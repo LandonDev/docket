@@ -1,10 +1,11 @@
-import { Archive, ListChecks, ListPlus, MessageSquarePlus, Pause, Play } from "../../../chrome/icons";
+import { Archive, ListChecks, ListPlus, MessageSquarePlus, Pause, Play, Square } from "../../../chrome/icons";
 import type { MenuRow } from "../../../chrome/menuRows";
 import type { EnvironmentStatus } from "../../../lib/connection/types";
 import { pairWorkspaces, partnersOf } from "../../../lib/projectPairs";
 import type { BatchState } from "@server/shared/contract-batch";
 import type { ProjectMeta, SessionMeta } from "../../../lib/tcserver/types";
-import { hasRunningTurn } from "../../../lib/threadBatch";
+import { hasRunningTurn, type BatchAction } from "../../../lib/threadBatch";
+import { THREAD_MENU_ICONS } from "../threadTypes";
 
 /**
  * The board's title-bar actions (docs/LAYOUT.md "Master"), pure: which
@@ -21,19 +22,24 @@ export type ArchiveWhich = "done" | "all";
 /** What the host says of its batch that Archive done reads. */
 export type BatchDone = Pick<BatchState, "done" | "blocked">;
 
-/** Is this id (bare on the master's host, `<env>:<id>` on another) the row's? */
-const names = (id: string, meta: Pick<SessionMeta, "id" | "environmentId">): boolean => id === meta.id || id === `${meta.environmentId}:${meta.id}`;
+/** A window's slot for a host ("local" for its own machine) as that host's own id; the slot itself where no one says. */
+export type HostIdOf = (slot: string) => string;
+
+/** Is this id (bare on the master's host, `<env>:<id>` on another) the row's? The host writes its own id for `<env>`,
+ *  which is not this window's slot for a machine it calls "local": `hostIdOf` reads the row's slot as the host does. */
+const names = (id: string, meta: Pick<SessionMeta, "id" | "environmentId">, hostIdOf?: HostIdOf): boolean =>
+  id === meta.id || id === `${meta.environmentId}:${meta.id}` || (!!hostIdOf && id === `${hostIdOf(meta.environmentId)}:${meta.id}`);
 
 /** The rows Archive done takes: the ones the host counts done
  *  (`BatchState.done`, batch.ts's rule: done, or idle on a completed turn
  *  with no failure). An older host sends no list: then done or idle, less
  *  the child the batch's `blocked` names (one idle on a turn it never
  *  completed). A stopped or errored row stays either way. */
-export function doneRows<T extends { meta: Pick<SessionMeta, "id" | "environmentId" | "status"> }>(rows: readonly T[], batch?: BatchDone | null): T[] {
+export function doneRows<T extends { meta: Pick<SessionMeta, "id" | "environmentId" | "status"> }>(rows: readonly T[], batch?: BatchDone | null, hostIdOf?: HostIdOf): T[] {
   const listed = batch?.done;
-  if (listed) return rows.filter((r) => listed.some((id) => names(id, r.meta)));
+  if (listed) return rows.filter((r) => listed.some((id) => names(id, r.meta, hostIdOf)));
   const blocked = batch?.blocked?.sessionId;
-  return rows.filter((r) => (r.meta.status === "idle" || r.meta.status === "done") && !(blocked && names(blocked, r.meta)));
+  return rows.filter((r) => (r.meta.status === "idle" || r.meta.status === "done") && !(blocked && names(blocked, r.meta, hostIdOf)));
 }
 
 /** The rows Resume all takes. */
@@ -62,12 +68,44 @@ export function boardMenuItems(counts: { pausable: number; paused: number; done:
 }
 
 /** The + menu: a new thread, or one the project already has; a row the key may not use is not drawn
- *  (the thread menu's batch-new and batch-adopt, one name each). */
-export function addMenuItems(candidates: number, may: { create: boolean; adopt: boolean } = { create: true, adopt: true }): MenuRow[] {
-  return [
+ *  (the thread menu's batch-new and batch-adopt, one name each). Then, for a key that may send the master a
+ *  message, the two orders that start many: Plan each… and Build each… (boardOrders.ts `eachWords`). */
+export function addMenuItems(candidates: number, may: { create: boolean; adopt: boolean; order?: boolean } = { create: true, adopt: true }): MenuRow[] {
+  const adds: MenuRow[] = [
     ...(may.create ? [{ kind: "item", id: "new", label: "New batch thread…", icon: MessageSquarePlus } as const] : []),
     ...(may.adopt ? [{ kind: "item", id: "adopt", label: "Add existing thread…", icon: ListPlus, disabled: candidates === 0 } as const] : []),
   ];
+  if (!may.order) return adds;
+  return [
+    ...adds,
+    ...(adds.length ? [{ kind: "sep" } as const] : []),
+    { kind: "item", id: "plan-each", label: "Plan each…", icon: THREAD_MENU_ICONS.planning },
+    { kind: "item", id: "build-each", label: "Build each…", icon: THREAD_MENU_ICONS.implementation },
+  ];
+}
+
+const SELECTION_ROWS: readonly { action: BatchAction; label: string; icon: typeof Pause }[] = [
+  { action: "pause", label: "Pause…", icon: Pause },
+  { action: "resume", label: "Resume", icon: Play },
+  { action: "stop", label: "Stop…", icon: Square },
+  { action: "archiveDone", label: "Archive done…", icon: Archive },
+];
+
+/** A right-click on one of several selected rows: the fleet switches over the selection, as the bar at the board's
+ *  foot has them. A switch with nothing to act on is disabled; all are held while every host of theirs is away. */
+export function selectionMenuItems(counts: Record<BatchAction, number>, held: string | null = null): MenuRow[] {
+  return SELECTION_ROWS.map(({ action, label, icon }) => ({
+    kind: "item",
+    id: `selection:${action}`,
+    label,
+    icon,
+    ...(held ? { disabled: true, reason: held } : counts[action] === 0 ? { disabled: true } : {}),
+  }));
+}
+
+/** The switch a pick in the selection's menu names, or null. */
+export function selectionPick(pick: string): BatchAction | null {
+  return SELECTION_ROWS.find(({ action }) => pick === `selection:${action}`)?.action ?? null;
 }
 
 const threads = (n: number) => (n === 1 ? "thread" : "threads");
@@ -133,9 +171,13 @@ export function pairedProjectIds(
 /** The id a thread of another host goes by on the master's host: the
  *  `<envId>:<sessionId>` form every cross-host supervision tool routes by
  *  (CLAUDE.md "Threads on the Mac from the box"); a thread at home keeps
- *  its own id. */
-export function batchThreadId(meta: Pick<SessionMeta, "id" | "environmentId">, master: Pick<SessionMeta, "environmentId">): string {
-  return meta.environmentId === master.environmentId ? meta.id : `${meta.environmentId}:${meta.id}`;
+ *  its own id. `hostIdOf`: where the id is read by the host or its master
+ *  (an order's words), `<envId>` is the host's own id, never this window's
+ *  slot for it. */
+export function batchThreadId(meta: Pick<SessionMeta, "id" | "environmentId">, master: Pick<SessionMeta, "environmentId">, hostIdOf: HostIdOf = (slot) => slot): string {
+  // A row may name its host by this window's slot or by the host's own id (the batch's list): one machine either way.
+  const host = hostIdOf(meta.environmentId);
+  return host === hostIdOf(master.environmentId) ? meta.id : `${host}:${meta.id}`;
 }
 
 /** The hosts the add sheet may start a child on: the master's own, and

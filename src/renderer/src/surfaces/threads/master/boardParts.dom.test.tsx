@@ -316,6 +316,21 @@ describe("a group's heading and a fold's line", () => {
     expect(classes(screen.getByRole("heading", { name: "Working" }))).toContain("h-8");
   });
 
+  it("a heading with a press of its own keeps its name and its box, and shows the press on its hover or the keyboard's focus", () => {
+    draw(<GroupHeading label="Working" id="working" action={<button type="button">End reviews and land</button>} />);
+    // Named by its word alone: the press is its own control.
+    const heading = screen.getByRole("heading", { name: "Working" });
+    expect(heading.getAttribute("data-group-header")).toBe("working");
+    expect(classes(heading)).toEqual(expect.arrayContaining(["h-8", "group"]));
+    const action = heading.querySelector("[data-group-action]")!;
+    expect(action.contains(screen.getByRole("button", { name: "End reviews and land" }))).toBe(true);
+    // Hidden at rest, shown by the heading's hover and by focus-visible inside it: never by a click's focus.
+    expect(classes(action)).toEqual(expect.arrayContaining(["opacity-0", "group-hover:opacity-100", "has-focus-visible:opacity-100"]));
+    expect(classes(action).some((c) => c.includes("focus-within"))).toBe(false);
+    // It takes no pointer until it shows: a click on the heading's bare end presses nothing.
+    expect(classes(action)).toEqual(expect.arrayContaining(["pointer-events-none", "group-hover:pointer-events-auto"]));
+  });
+
   it("a fold says what it holds, says whether it is open, and turns its chevron when it is", () => {
     const onToggle = vi.fn();
     const { rerender } = draw(<FoldLine label="64 earlier" open={false} onToggle={onToggle} name="done" />);

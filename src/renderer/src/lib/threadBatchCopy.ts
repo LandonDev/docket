@@ -20,6 +20,9 @@ export function scopePhrase(scope: BatchScope): string {
     case "project":
     case "projects":
       return `in ${scope.name}`;
+    // He picked them himself: the count says which.
+    case "threads":
+      return "";
   }
 }
 
@@ -50,11 +53,15 @@ export function batchConfirm(
   queued = 0,
 ): BatchConfirmCopy {
   const v = VERB[action];
-  const where = scopePhrase(scope);
+  const phrase = scopePhrase(scope);
+  // A scope with no words of its own leaves no space before the question mark.
+  const where = phrase ? ` ${phrase}` : "";
+  // The board's own word for a thread its host counts done.
+  const noun = scope.kind === "threads" && action === "archiveDone" ? "done" : v.noun;
   if (count === 0) {
     return {
-      title: `Nothing to ${v.imperative.toLowerCase()} ${where}`,
-      body: `No ${v.noun} ${threads(2)} ${where} right now.`,
+      title: `Nothing to ${v.imperative.toLowerCase()}${where}`,
+      body: `No ${noun} ${threads(2)}${where} right now.`,
       confirmLabel: v.imperative,
       danger: false,
       cleanup: null,
@@ -64,10 +71,10 @@ export function batchConfirm(
   const removal = queued > 0 ? `remove ${queued} from the queue` : null;
   const title =
     removal && acting === 0
-      ? `Remove ${queued} ${threads(queued)} from the queue ${where}?`
+      ? `Remove ${queued} ${threads(queued)} from the queue${where}?`
       : removal
-        ? `${v.imperative} ${acting} ${v.noun} ${threads(acting)} and ${removal} ${where}?`
-        : `${v.imperative} ${count} ${v.noun} ${threads(count)} ${where}?`;
+        ? `${v.imperative} ${acting} ${noun} ${threads(acting)} and ${removal}${where}?`
+        : `${v.imperative} ${count} ${noun} ${threads(count)}${where}?`;
   const body =
     removal && acting === 0
       ? "They have not started, so nothing is lost."
@@ -75,7 +82,9 @@ export function batchConfirm(
         ? PAUSE_ALL_BODY
         : action === "stop"
           ? "Their turns end now; each keeps its history."
-          : "Idle, read and waiting on nothing.";
+          : scope.kind === "threads"
+            ? "The master stays."
+            : "Idle, read and waiting on nothing.";
   const cleanup =
     action === "archiveDone" && resources !== null && resources > 0
       ? `and remove their ${resources} ${resources === 1 ? "worktree or simulator" : "worktrees and simulators"}`

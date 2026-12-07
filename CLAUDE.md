@@ -310,7 +310,7 @@ Read the file a task touches before changing that subject.
   (docs/PROJECT-PLAN.md). [docs/agents/plans-project-plan.md](docs/agents/plans-project-plan.md)
 - **Prototype threads** — show looks, never land: `pin_look`, Build this. [docs/agents/prototype-threads.md](docs/agents/prototype-threads.md)
 - **Master threads** — a master's batch, queue, cap, standing rules,
-  steps (`batch_gate`, `deploy_watch` report later), board, status, timeline, Tell and Ask,
+  steps (`batch_gate`, `deploy_watch` report later), board (its orders, `boardOrders.ts`; row selection), status, timeline, Tell and Ask,
   Also send to; the Masters page (shared/mastersPage.ts); orchestration retired; Master a type in a draft (chrome/DraftType.tsx),
   still the pin; a code chat pins itself at its first `app_start_thread` (`selfPin`); a master edits until
   a batch thread is live (`masterEditRefusal`); a sub-master lands only; "New master from this…" carries rules,

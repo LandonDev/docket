@@ -7,7 +7,14 @@ submenu in the rail's Hosts row (`HostsRow` in chrome/HostRows.tsx, with two
 or more hosts), and the Threads menu for everything; a project card in the
 workspace column offers Pause all, Resume all and Stop all over the project
 and its linked copies (the `projects` scope, `ids` of every copy), its
-archiving staying Archive dormant. Roots only, subagents follow their parent; a row with nothing to
+archiving staying Archive dormant. A master's board runs them over the
+rows he selected there (the `threads` scope: the threads by id, with no
+words of its own in the confirm, "Pause 2 running threads?"; its `done`
+list, the batch's `BatchState.done` asked again when the confirm is
+pressed, is what Archive done takes there in place of the read-and-idle
+rule, as "Archive 3 done threads?", less a thread no longer at rest; a
+thread whose host this window's key may not operate is left; the bar is
+master/SelectionBar.tsx, docs/LAYOUT.md "Master", "Selection"). Roots only, subagents follow their parent; a row with nothing to
 act on is disabled. The rules per row and the toast line are
 `src/renderer/src/lib/threadBatch.ts`, the confirm copy with its live count
 `lib/threadBatchCopy.ts` (out of the first paint; both unit-tested); the

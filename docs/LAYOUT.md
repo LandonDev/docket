@@ -1976,8 +1976,8 @@ more shows both side by side.
 │  ⊙  Should the survey cover the paid tiers?                                  │
 │  ☷  Icon set                                      ✺ Opus 5.5 High      1h 2m │
 │  ■  Stopped                                                           Resume │
-│  ◷  Fable 5.2 limit                                                      14m │
-│  ⊙  2 threads wait until 10:00 PM                                 Resume all │
+│  ◷  Fable is out until 10:00 PM                                          14m │
+│  ⊙  2 threads stopped                                         Resume as Opus │
 │  ▭  Screenshot pass  ›                                                    8m │
 │  ⓘ  Failed  2 screens differ from the baseline                     Run again │
 │ Working                                                                      │
@@ -2043,7 +2043,9 @@ more shows both side by side.
   rules dialog; it shows only once the batch's own rules are read, so the
   dialog never opens on the defaults and Save never writes them over the
   host's. + is a menu: New batch thread… (the add sheet; the thread
-  menu's name for it) and Add existing thread…
+  menu's name for it), Add existing thread… and, under a separator for a
+  key that may `session.send`, Plan each… and Build each… ("The orders"
+  below). Add existing thread… is the adopt sheet
   (`master/AdoptThreadDialog.tsx`: the project's unarchived root threads
   in no batch and no master themselves, on this host and on the project's
   paired copies elsewhere (`pairedProjectIds`, lib/projectPairs.ts), one
@@ -2094,8 +2096,13 @@ more shows both side by side.
   what `groupOf` (lib/threadGroups.ts) counts as running (starting,
   running, watching, paused, and an idle child whose subagents still
   work). Landed: the rest. Needs you lists what the master raised first,
-  then the threads, each limit, each failed step; Working the running
-  steps first, then the threads; within the threads, oldest first.
+  then the threads, each limit that asks him, each failed step; Working
+  the running steps first, then the threads; Waiting a limit its host
+  clears by itself, then its rows; within the threads,
+  oldest first. The Working heading has one press of its own, at its
+  line's end on the board's right edge, shown while the pointer is on the
+  heading or the keyboard on the press: End review and land ("The
+  orders").
   Nothing animates a reorder. The rows are the batch's children on every
   host the renderer knows (`masterChildrenOf` over the whole session
   store, which holds each connected or mirrored host's rows): a child the
@@ -2211,6 +2218,7 @@ more shows both side by side.
   ("Master" in its tooltip); its line is its own status wherever it is not
   asking him something, and a press opens its own board in the board's
   place.
+  A selected row (`data-selected`) is filled `muted` ("Selection").
   A row of a host that is away (`data-host-offline`; a dropped link only
   past the 1.5 s grace, a refused key or a stopped host at once:
   `hostDown`, as every held control) reads muted by its title and keeps
@@ -2281,16 +2289,33 @@ more shows both side by side.
   lands in its composer; on hover Dismiss clears it (`batch.clearNeed` on
   the master's host; held while it is away, absent for a key that may
   not). An item past `expiresAt` is hidden at
-  once, and the board shows while one is open (`boardShown`). **A model's
-  usage limit** is one Needs you row a model (`limitRows`,
-  `LimitRowView`): a clock glyph, "Fable 5.2 limit", the time since its
-  first thread stopped, and "3 threads wait until 10:00 PM" in amber
-  (one thread by its title; no time when the host does not know the
-  reset), with Resume or Resume all at rest (each thread's own
-  `session.resume` on its host; the first refusal is one toast, the rest
-  still resume; no press where a key may not resume on one of those
-  hosts, and held while one of them is away, the master's included). The threads it holds sit under Waiting with "<Model>
-  limit" as their cause, so the time is said once.
+  once, and the board shows while one is open (`boardShown`). **A usage
+  limit** is one row a limit (`limitRowsOf` in `master/boardModel.ts`
+  over `limitLinesOf`, src/shared/limitStrip.ts; `LimitRowView`,
+  MasterView's `LiveLimitRow`), in the words the rail's limits strip says
+  it in: a clock glyph, "Fable is out until 10:00 PM" ("Fable is back"
+  once its threads have room), the time since its first thread stopped,
+  and "3 threads stopped" in amber, with the strip's presses at rest at
+  line two's end: Resume all for the threads whose model has room again,
+  and Resume as Opus for the Fable threads that have none while Opus 5.5
+  has, the second beside the first when the threads split; a press that
+  reaches a part says how many ("Resume 2", "Resume 2 as Opus"). Each is
+  one `session.batch` a host (`continueLimit`, `continueAsFallback`,
+  lib/limitPress.ts `runLimitPressAt`) to its own threads on the host the
+  batch lists them on, and one toast of how it went; a press reaches the
+  hosts this window's key may operate, and is held, with that host's
+  words, only while none of its own hosts answers. A limit its host
+  clears by itself with no press on offer (`quiet`) asks nothing: the
+  same row heads Waiting, above the threads it holds, with the queue's
+  muted mark, and Needs you is not drawn for it. The threads a limit
+  holds sit under Waiting with "<Model> limit" as their cause, so the
+  time is said once. A held thread whose host stamped no limit keeps the
+  older row by its model ("Fable 5.2 limit", "3 threads wait until
+  10:00 PM") with Resume, offered only while the store holds every thread
+  where the batch lists it. A thread a limit holds also has that limit's
+  press for itself in its own menu (Resume, Resume as Opus; "The
+  orders"). The long account is docs/agents/provider-traffic.md "The
+  limits strip".
 - **The folds** (`waitingFold`, `landedFold` in `master/boardModel.ts`,
   drawn as `FoldLine`: a 28px ghost line, the chevron in the glyph column
   and the words 12px muted, "57 more in the queue", "64 earlier"). Waiting
@@ -2431,7 +2456,11 @@ more shows both side by side.
   ⋯, opens that thread's one menu (lib/threadMenu.ts, the rows every
   surface shows): Open and New pass… first; a queued thread's menu has
   Start now after them, Remove from queue (the fleet switches' Stop on a
-  queued root, which archives it) in Archive's place and no Compact. New pass… is a dialog (`master/NewPassDialog.tsx`,
+  queued root, which archives it) in Archive's place and no Compact. The
+  board's orders for that row follow, in the same first block (Start
+  another like this…, End review and land, a limit's press: "The orders").
+  A right-click on one of several selected rows is the selection's menu
+  instead ("Selection"). New pass… is a dialog (`master/NewPassDialog.tsx`,
   the Modal at `lg`): the thread's title, one quiet line with its status
   glyph and the board row's own words for what it does now, else its last
   words (`passLine`), and the same composer for that thread on its host.
@@ -2440,6 +2469,90 @@ more shows both side by side.
   Escape or a click outside closes it and the draft stays with the thread.
   A popover or the composer's `@`/`/` list open inside a Modal takes
   Escape first: each stops the key before the dialog hears it.
+- **The orders** (`master/boardOrders.ts`) are the things he typed to a
+  master most, one press each. A press sends the master one message in
+  his name, as if typed (`queue.add`, a steer, as Ask and Run again), and
+  the master acts with its own tools and by its own rules; no press
+  starts, stops or lands a thread itself. All need a key that may
+  `session.send` on the master's host and are held while it is away; a
+  refused message is one toast, or the dialog's red line. **End review
+  and land** is in the menu of a thread whose State line says "Review
+  round" (`inReview`: /council and /sol-loop write it; a review that
+  ended says "Review passed" or "Review stopped"), wherever it sits:
+  "Tell "Inbox swipe" (<id>) to end its review now: run no more
+  rounds, say what is left in its final message, then land." (the
+  standing review rule's own words for what a stopped review leaves). On
+  the Working heading "End reviews and land" reaches every Working thread
+  in a round, and shows only while two or more are (one thread's press is
+  its row's, where it says which): it asks first, "End 3 reviews and
+  land?", its body naming them ("Home screen, Inbox swipe and Search plan
+  stop reviewing, say what is left, and land.", three names and "27
+  more" past four, `endReviewsBody`), End 3,
+  and goes as one message naming each. The heading's press takes no
+  pointer until it shows. **Start another like this…** is in the menu of
+  a row that works or has landed: a dialog (`master/OrderDialog.tsx`,
+  Modal md, "Start another like <title>") with one field, Task, and
+  Start; the message asks for one more thread of the same type on the
+  same host, on the model the master's rules give that role, else the
+  one the thread runs on, with his line as its task. **Plan each…** and
+  **Build each…** are in the + menu: the same dialog with the field "What
+  to plan" or "What to build" ("One per line, or name the set"; its
+  placeholder, "What the master last listed", is what an empty field
+  means). While a message sends the field is read-only, never disabled,
+  so the keyboard stays in it, and a refusal is said as an alert under
+  it. Several lines are the
+  things themselves (a pasted list's bullets and numbers are taken off)
+  and the verb says how many, "Plan 4"; one line names them ("the cards
+  that need dev work"); the message asks for one planning or
+  implementation thread each, no model named so each takes the rules'
+  model for its role, and a queue for what must wait. ⌘↩ sends from the
+  field. A thread is named by its title and the id the master's tools
+  take (`<env>:<id>` on another host, `<env>` being that host's own id,
+  `sessionStore.hostIdOf`, never this window's slot for it). A
+  sub-master's row has no Start another like this: an order's words
+  cannot say "a master". Starting the builds of plans that are done is
+  not a press: a plan starts its own build.
+- **Selection** (`master/boardSelection.ts`). Thread rows are selected
+  as the Files place selects (DESIGN.md): a ⌘-click adds a row or takes
+  it out, a Shift-click takes the run from the row he last picked, and a
+  plain click still opens the thread. From the keyboard, with a row
+  focused: the arrows walk the threads (across groups, bringing a row
+  out of the list's window into view), Shift with an arrow takes the run,
+  Shift+Space adds the row or takes it out, ⌘A takes every row the list
+  shows, Escape none. The count is said from a live region that is there
+  before the first pick. A selected row is
+  filled `muted` in place of its hover wash and says "Selected" to a
+  reader; a run of selected rows is one block (a row gives up the corners
+  it shares with a selected neighbour). A selection holds threads, not
+  rows: a thread that leaves the list (archived, folded away, a plan
+  whose row its build took) leaves the selection. While any row is selected
+  one bar floats over the list's foot (`master/SelectionBar.tsx`), the
+  Files place's bar (DESIGN.md: 12px over the foot, 40px, radius 12, the
+  popover's depth): "3 selected" in 13px medium, the fleet switches over
+  the selection as ghost word buttons (Pause, Resume, Stop, Archive
+  done), and Clear, a muted word (Escape too). Under 30rem of list the
+  switches are one Actions menu between the count and Clear. It arrives
+  and leaves at once, so a selection made from the keyboard starts no
+  motion; while it shows the list keeps 56px under its last row and a row
+  brought into view stops above it. Clear from the bar, or Escape with
+  the keyboard on it, puts the focus back on a row. The switches run the
+  fleet's own path with
+  the `threads` scope (lib/threadBatch.ts, docs/agents/fleet-switches.md):
+  the same confirm ("Pause 2 running threads?", "Stop 2 running threads
+  and remove 1 from the queue?", "Archive 3 done threads?" with the
+  resources checkbox; Resume asks nothing), one `session.batch` a host
+  and the same toast. Pause, Resume and Stop reach what the fleet's rule
+  would; Archive done reaches the threads the batch's host counts done
+  (`BatchState.done`), so a row that landed this minute goes. The
+  threads are fixed at his press; what the host counts done, each
+  thread's rest and this window's key on each thread's own host
+  (`session.batch` there, whatever the key may do on the master's host)
+  are read again for the confirm's count and when it is pressed. A switch with nothing to act on rests; all
+  are held, with the host's words, while every host of the selection is
+  away. A right-click on one of
+  several selected rows, or its ⋯, opens the same four switches as a
+  menu in place of that thread's own. A step, a limit and what the master
+  raised are never selected: each has its one press.
 - **When done…** (the board's ⋯ menu, for a key that may
   `batch.setRules`, once the rules are read) opens the rules
   (`master/RulesDialog.tsx` through `master/MasterRulesDialog.tsx`, Modal

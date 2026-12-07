@@ -3267,3 +3267,444 @@ describe("a board push re-renders what it changed", () => {
     expect(screen.getByRole("button", { name: /Home screen/ }).textContent).toContain("Ended its turn without completing");
   });
 });
+
+describe("the orders and the selection (lane E3)", () => {
+  /** His messages to the master, as the host got them. */
+  const told = (): string[] => link.calls.filter((c) => c.method === "queue.add").map((c) => (c.params as { text: string }).text);
+  const steered = (): boolean => link.calls.filter((c) => c.method === "queue.add").every((c) => (c.params as { sessionId: string; steer?: boolean }).sessionId === "m" && (c.params as { steer?: boolean }).steer === true);
+  const rowOf = (name: RegExp): HTMLElement => screen.getByRole("button", { name });
+  const selectedIds = (): (string | null)[] => [...document.querySelectorAll("[data-selected]")].map((r) => r.getAttribute("data-menu-id"));
+  const bar = (): HTMLElement | null => document.querySelector<HTMLElement>("[data-selection-bar]");
+  const menuOf = async (name: RegExp): Promise<HTMLElement> => {
+    fireEvent.click(within(rowOf(name)).getByRole("button", { name: "Thread actions" }));
+    return screen.findByRole("menu", { name: "Thread actions" });
+  };
+  const REVIEW = "Review round 2 of 2: Opus 9, Sol 7.5; fixing Sol's two notes";
+
+  it("End review and land is in the menu of a row in a review round, and sends the master one message naming that thread", async () => {
+    seed([meta({ id: "c-rev", title: "Inbox swipe", status: "running", createdAt: 1 }), meta({ id: "c-run", title: "Home", status: "running", createdAt: 2 })]);
+    link.digests.set("c-rev", { state: REVIEW });
+    renderView();
+    await flush();
+    // A row not in a round has no such press.
+    expect(within(await menuOf(/Home/)).queryByText("End review and land")).toBeNull();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    await flush();
+    fireEvent.click(within(await menuOf(/Inbox swipe/)).getByText("End review and land"));
+    await flush();
+    expect(told()).toEqual(['Tell "Inbox swipe" (c-rev) to end its review now: run no more rounds, say what is left in its final message, then land.']);
+    expect(steered()).toBe(true);
+    // The press starts, stops and lands nothing itself: the master acts.
+    expect(link.calls.some((c) => ["session.interrupt", "session.send", "session.create", "session.batch"].includes(c.method))).toBe(false);
+  });
+
+  it("the Working heading offers End reviews and land while two or more threads are in a round: its confirm names them, then one message names each", async () => {
+    seed([
+      meta({ id: "c-a", title: "Inbox swipe", status: "running", createdAt: 1 }),
+      meta({ id: "c-b", title: "Tabs", status: "running", createdAt: 2 }),
+      meta({ id: "c-run", title: "Home", status: "running", createdAt: 3 }),
+    ]);
+    renderView();
+    await flush();
+    // No thread in a round: the heading has no press.
+    expect(document.querySelector("[data-end-reviews]")).toBeNull();
+    await act(async () => {
+      link.push({ push: "board", masterId: "m", sessionId: "c-a", digest: { state: REVIEW } } as ServerPush);
+      await new Promise((r) => setTimeout(r, 300));
+    });
+    // One thread in a round: its press is in its own row's menu, where it says which thread; the heading has none.
+    expect(document.querySelector("[data-end-reviews]")).toBeNull();
+    await act(async () => {
+      link.push({ push: "board", masterId: "m", sessionId: "c-b", digest: { state: "Review round 1 of 2: waiting on Sol" } } as ServerPush);
+      await new Promise((r) => setTimeout(r, 300));
+    });
+    const press = within(header("working")).getByRole("button", { name: "End reviews and land" });
+    // The heading is still named by its word alone.
+    expect(screen.getByRole("heading", { name: "Working" })).toBe(header("working"));
+    fireEvent.click(press);
+    expect(told()).toEqual([]);
+    const dialog = await confirmDialog();
+    expect(within(dialog).getByText("End 2 reviews and land?")).toBeTruthy();
+    expect(within(dialog).getByText("Inbox swipe and Tabs stop reviewing, say what is left, and land.")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "End 2" }));
+    await flush();
+    expect(told()).toEqual([
+      ["Tell these 2 threads to end their reviews now. Each runs no more rounds, says what is left in its final message, then lands.", '- "Inbox swipe" (c-a)', '- "Tabs" (c-b)'].join("\n"),
+    ]);
+  });
+
+  it("Start another like this… takes his one line and asks the master for a thread of the same type by its rules", async () => {
+    seed([meta({ id: "c-run", title: "Home", status: "running", threadType: "planning", createdAt: 1 })]);
+    renderView();
+    await flush();
+    fireEvent.click(within(await menuOf(/Home/)).getByText("Start another like this…"));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Start another like Home")).toBeTruthy();
+    const start = within(dialog).getByRole("button", { name: "Start" }) as HTMLButtonElement;
+    // Nothing typed: nothing to start.
+    expect(start.disabled).toBe(true);
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Task" }), { target: { value: "Plan the watch app" } });
+    fireEvent.click(start);
+    await flush();
+    expect(told()).toEqual([
+      'Start one more thread like "Home" (c-run): the same type (planning) on the same host. Use the model your rules give its role, else the one it runs on (Claude Opus 5.5, high effort, 1M context). Its task: Plan the watch app',
+    ]);
+    expect(startThread).not.toHaveBeenCalled();
+    expect(link.calls.some((c) => c.method === "session.create")).toBe(false);
+  });
+
+  it("a refused order stays in its dialog as the red line, with what he typed", async () => {
+    seed([meta({ id: "c-run", title: "Home", status: "running", createdAt: 1 })]);
+    link.fail.set("queue.add", "the master is moving to another host");
+    renderView();
+    await flush();
+    fireEvent.click(within(await menuOf(/Home/)).getByText("Start another like this…"));
+    const dialog = await screen.findByRole("dialog");
+    const field = within(dialog).getByRole("textbox", { name: "Task" }) as HTMLTextAreaElement;
+    fireEvent.change(field, { target: { value: "One more" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Start" }));
+    await flush();
+    expect(within(dialog).getByText("The master is moving to another host").className).toContain("text-destructive");
+    // The dialog is still open, its verb live again for another try.
+    expect((within(dialog).getByRole("button", { name: "Start" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(field.value).toBe("One more");
+  });
+
+  it("Plan each… and Build each… are in the + menu: a list is one thread a line, the verb says how many", async () => {
+    seed([meta({ id: "c-run", title: "Home", status: "running", createdAt: 1 })]);
+    renderView();
+    await flush();
+    const head = document.querySelector("[data-view-header]") as HTMLElement;
+    fireEvent.click(within(head).getByRole("button", { name: "Add thread" }));
+    expect(await screen.findByRole("menuitem", { name: "Build each…" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Plan each…" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("heading", { name: "Plan each" })).toBeTruthy();
+    // Nothing typed is what the master last listed: the verb is live.
+    expect((within(dialog).getByRole("button", { name: "Plan each" }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "What to plan" }), { target: { value: "- Vault display\n- Backend\n- Loot tables" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Plan 3" }));
+    await flush();
+    expect(told()).toEqual([
+      ["Start one planning thread for each of these 3. Name no model, so each runs on the one your rules give its role, and queue any that must wait for another.", "- Vault display", "- Backend", "- Loot tables"].join("\n"),
+    ]);
+    expect(link.calls.some((c) => c.method === "session.create")).toBe(false);
+  });
+
+  it("a key that may not send the master a message has no order anywhere", async () => {
+    seed([meta({ id: "c-rev", title: "Inbox swipe", status: "running", createdAt: 1 })]);
+    link.digests.set("c-rev", { state: REVIEW });
+    access.hello = { environmentId: "local", contract: 1, caps: ["read"], key: { id: "k" } };
+    onTestFinished(() => {
+      access.hello = null;
+    });
+    renderView();
+    await flush();
+    expect(document.querySelector("[data-end-reviews]")).toBeNull();
+    expect(within(document.querySelector("[data-view-header]") as HTMLElement).queryByRole("button", { name: "Add thread" })).toBeNull();
+  });
+
+  it("⌘-click adds a row to the selection and takes it out, Shift-click takes the run, and a plain click still opens the thread", async () => {
+    seed([
+      meta({ id: "c-a", title: "Alpha", status: "running", createdAt: 1 }),
+      meta({ id: "c-b", title: "Bravo", status: "running", createdAt: 2 }),
+      meta({ id: "c-c", title: "Charlie", status: "running", createdAt: 3 }),
+      meta({ id: "c-d", title: "Delta", status: "running", createdAt: 4 }),
+    ]);
+    renderView();
+    await flush();
+    expect(bar()).toBeNull();
+    fireEvent.click(rowOf(/Alpha/), { metaKey: true });
+    expect(selectedIds()).toEqual(["c-a"]);
+    // Nothing opened: the board is still the pane.
+    expect(document.querySelector("[data-child-view]")).toBeNull();
+    expect(bar()?.querySelector("[data-selected-count]")?.textContent).toBe("1 selected");
+    fireEvent.click(rowOf(/Charlie/), { shiftKey: true });
+    expect(selectedIds()).toEqual(["c-a", "c-b", "c-c"]);
+    // A run of selected rows is one block: its corners are the run's.
+    expect(selectedIds().map((id) => document.querySelector(`[data-menu-id='${id}']`)?.getAttribute("data-selected"))).toEqual(["first", "mid", "last"]);
+    expect(bar()?.querySelector("[data-selected-count]")?.textContent).toBe("3 selected");
+    fireEvent.click(rowOf(/Bravo/), { metaKey: true });
+    expect(selectedIds()).toEqual(["c-a", "c-c"]);
+    expect(document.querySelector("[data-menu-id='c-a']")?.getAttribute("data-selected")).toBe("only");
+    // Clear, from the bar, with the keyboard on it: the bar leaves, and the focus goes back to the list.
+    const clear = within(bar()!).getByRole("button", { name: "Clear" });
+    clear.focus();
+    fireEvent.click(clear);
+    expect(selectedIds()).toEqual([]);
+    expect(bar()).toBeNull();
+    expect(document.activeElement?.getAttribute("data-menu-id")).toBe("c-a");
+    // The same by Escape from a control of the bar.
+    fireEvent.click(rowOf(/Charlie/), { metaKey: true });
+    const pause = within(bar()!).getByRole("button", { name: "Pause" });
+    pause.focus();
+    fireEvent.keyDown(pause, { key: "Escape" });
+    expect(bar()).toBeNull();
+    expect(document.activeElement?.getAttribute("data-menu-id")).toBe("c-c");
+    // What is selected is said from a region that was there before the first pick.
+    expect(document.querySelector("[data-selection-said]")?.getAttribute("aria-live")).toBe("polite");
+    expect(document.querySelector("[data-selection-said]")?.textContent).toBe("");
+    fireEvent.click(rowOf(/Delta/));
+    await flush();
+    expect(document.querySelector("[data-child-view='c-d']")).toBeTruthy();
+  });
+
+  it("from the keyboard: the arrows walk the threads, Shift takes the run with them, ⌘A takes every row, Escape none", async () => {
+    seed([
+      meta({ id: "c-a", title: "Alpha", status: "running", createdAt: 1 }),
+      meta({ id: "c-b", title: "Bravo", status: "running", createdAt: 2 }),
+      meta({ id: "c-c", title: "Charlie", status: "idle", createdAt: 3 }),
+    ]);
+    renderView();
+    await flush();
+    const focused = () => document.activeElement?.getAttribute("data-menu-id");
+    rowOf(/Alpha/).focus();
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    expect(focused()).toBe("c-b");
+    expect(selectedIds()).toEqual([]);
+    // Across a group's heading: the next thread is the Landed one.
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown", shiftKey: true });
+    expect(focused()).toBe("c-c");
+    expect(selectedIds()).toEqual(["c-b", "c-c"]);
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowUp", shiftKey: true });
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowUp", shiftKey: true });
+    // The run is measured from where it began: it turns round, it does not grow.
+    expect(selectedIds()).toEqual(["c-a", "c-b"]);
+    fireEvent.keyDown(document.activeElement!, { key: "a", metaKey: true });
+    expect(selectedIds()).toEqual(["c-a", "c-b", "c-c"]);
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(selectedIds()).toEqual([]);
+    // Shift+Space is the keyboard's ⌘-click: one row in or out, wherever the others are.
+    rowOf(/Alpha/).focus();
+    fireEvent.keyDown(document.activeElement!, { key: " ", shiftKey: true });
+    rowOf(/Charlie/).focus();
+    fireEvent.keyDown(document.activeElement!, { key: " ", shiftKey: true });
+    expect(selectedIds()).toEqual(["c-a", "c-c"]);
+    expect(document.querySelector("[data-selection-said]")?.textContent).toBe("2 selected");
+    // While rows are selected the list keeps room under its last row for the bar, and a row brought into view stops above it.
+    expect(document.querySelector("[data-board-scroller]")?.className.split(/\s+/)).toEqual(expect.arrayContaining(["pb-14", "scroll-pb-14"]));
+    fireEvent.keyDown(document.activeElement!, { key: " ", shiftKey: true });
+    expect(selectedIds()).toEqual(["c-a"]);
+    expect(document.querySelector("[data-child-view]")).toBeNull();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    rowOf(/Alpha/).focus();
+    // Enter still opens the thread.
+    fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+    await flush();
+    expect(document.querySelector("[data-child-view='c-a']")).toBeTruthy();
+  });
+
+  it("the fleet switches act on the selection: each rests with nothing to act on, Resume runs at once on each thread's host, Pause asks first", async () => {
+    const { ThreadBatchDialog } = await import("../../chrome/ThreadBatchDialog");
+    const { resetThreadBatchForTests } = await import("../../lib/threadBatch");
+    resetThreadBatchForTests();
+    onTestFinished(() => resetThreadBatchForTests());
+    seed([
+      meta({ id: "c-run", title: "Alpha", status: "running", createdAt: 1 }),
+      meta({ id: "c-paused", title: "Bravo", status: "paused", createdAt: 2 }),
+      meta({ id: "c-other", title: "Charlie", status: "running", createdAt: 3 }),
+    ]);
+    seedBox([boxMeta({ id: "b-paused", title: "Box tabs", status: "paused", createdAt: 4 })], true);
+    const done = { attempted: [], succeeded: [], failed: [] };
+    link.answers.set("session.batch", done);
+    boxLink.answers.set("session.batch", done);
+    render(
+      <SessionActionsContext.Provider value={actions}>
+        <MasterView {...props} />
+        <ThreadBatchDialog />
+      </SessionActionsContext.Provider>,
+    );
+    await flush();
+    for (const name of [/Alpha/, /Bravo/, /Box tabs/]) fireEvent.click(rowOf(name), { metaKey: true });
+    const switches = () => Object.fromEntries([...bar()!.querySelectorAll<HTMLButtonElement>("[data-switch]")].map((b) => [b.getAttribute("data-switch"), b.disabled]));
+    // One runs, two are paused, none is done.
+    expect(switches()).toEqual({ pause: false, resume: false, stop: false, archiveDone: true });
+    fireEvent.click(within(bar()!).getByRole("button", { name: "Resume" }));
+    await flush();
+    const batches = (l: typeof link) => l.calls.filter((c) => c.method === "session.batch").map((c) => c.params);
+    // Only the selected threads, each on its own host; Charlie was never selected.
+    expect(batches(link)).toEqual([{ action: "resume", ids: ["c-paused"] }]);
+    expect(batches(boxLink)).toEqual([{ action: "resume", ids: ["b-paused"] }]);
+    link.calls = [];
+    fireEvent.click(within(bar()!).getByRole("button", { name: "Pause" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Pause 1 running thread?")).toBeTruthy();
+    expect(within(dialog).getByText(PAUSE_ALL_BODY)).toBeTruthy();
+    expect(batches(link)).toEqual([]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Pause 1" }));
+    await flush();
+    await waitFor(() => expect(batches(link)).toEqual([{ action: "pause", ids: ["c-run"] }]));
+  });
+
+  it("Archive done over a selection takes the threads the host counts done, and a right-click on a selected row is the selection's menu", async () => {
+    const { ThreadBatchDialog } = await import("../../chrome/ThreadBatchDialog");
+    const { resetThreadBatchForTests } = await import("../../lib/threadBatch");
+    resetThreadBatchForTests();
+    onTestFinished(() => {
+      resetThreadBatchForTests();
+      delete (batch as { done?: unknown }).done;
+    });
+    // Landed this second: the rail's read-and-idle rule would leave it; the host says it is done.
+    seed([meta({ id: "c-done", title: "Alpha", status: "idle", updatedAt: Date.now(), createdAt: 1 }), meta({ id: "c-idle", title: "Bravo", status: "idle", updatedAt: Date.now(), createdAt: 2 }), meta({ id: "c-run", title: "Charlie", status: "running", createdAt: 3 })]);
+    (batch as { done?: string[] }).done = ["c-done"];
+    link.answers.set("session.batch", { attempted: ["c-done"], succeeded: ["c-done"], failed: [] });
+    render(
+      <SessionActionsContext.Provider value={actions}>
+        <MasterView {...props} />
+        <ThreadBatchDialog />
+      </SessionActionsContext.Provider>,
+    );
+    await flush();
+    await flush();
+    for (const name of [/Alpha/, /Bravo/]) fireEvent.click(rowOf(name), { metaKey: true });
+    // A right-click on one of the selected rows: the switches over both, not that thread's own menu.
+    fireEvent.contextMenu(rowOf(/Bravo/));
+    const menu = await screen.findByRole("menu", { name: "Thread actions" });
+    expect(within(menu).getAllByRole("menuitem").map((item) => [item.textContent, item.getAttribute("aria-disabled") === "true" || item.hasAttribute("data-disabled")])).toEqual([
+      ["Pause…", true],
+      ["Resume", true],
+      ["Stop…", true],
+      ["Archive done…", false],
+    ]);
+    fireEvent.click(within(menu).getByText("Archive done…"));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Archive 1 done thread?")).toBeTruthy();
+    // While the confirm stands the host comes to count the other selected thread done too. He read "Archive 1": the
+    // press archives that one, whatever the dialog has drawn since.
+    await act(async () => {
+      link.push({ push: "batch", state: { ...batch, done: ["c-done", "c-idle"] } } as unknown as ServerPush);
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Archive [12]$/ }));
+    await waitFor(() => expect(link.calls.filter((c) => c.method === "session.batch").map((c) => c.params)).toEqual([{ action: "archive", ids: ["c-done"] }]));
+    // A row that is not selected keeps its own menu.
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    await flush();
+    expect(within(await menuOf(/Charlie/)).getByText("New pass…")).toBeTruthy();
+  });
+
+  it("a selection holds threads, not rows: a plan's row taken over by its build is no longer selected", async () => {
+    seed([meta({ id: "c-plan", title: "Search screen", status: "idle", threadType: "planning", createdAt: 1 }), meta({ id: "c-other", title: "Inbox", status: "running", createdAt: 3 })]);
+    renderView();
+    await flush();
+    fireEvent.click(rowOf(/Search screen/), { metaKey: true });
+    fireEvent.click(rowOf(/Inbox/), { metaKey: true });
+    expect(selectedIds().sort()).toEqual(["c-other", "c-plan"]);
+    // The plan starts its build: the row keeps its place and its title, and now shows a thread he never picked.
+    const { environmentId: _e, ...build } = meta({ id: "c-build", title: "Search: the results", status: "running", planThreadId: "c-plan", createdAt: 5 });
+    await act(async () => {
+      link.push({ push: "session", session: build } as unknown as ServerPush);
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(rowOf(/Search screen/).getAttribute("data-menu-id")).toBe("c-build");
+    expect(selectedIds()).toEqual(["c-other"]);
+    expect(bar()?.querySelector("[data-selected-count]")?.textContent).toBe("1 selected");
+  });
+
+  it("selection asks each thread's own host, not the master's: a key that only reads the master's host still acts on a thread it may operate", async () => {
+    seed([meta({ id: "c-paused", title: "Alpha", status: "paused", createdAt: 1 })]);
+    link.answers.set("session.batch", { attempted: [], succeeded: [], failed: [] });
+    access.hello = { environmentId: "local", contract: 1, caps: ["read"], key: { id: "k" } };
+    onTestFinished(() => {
+      access.hello = null;
+    });
+    // Each host's key, as linkMay reads it (the real registry module): the thread's host lets this window operate.
+    const { registry } = await import("../../lib/connection/registry");
+    const keys = new Map<string, unknown>();
+    const statusOf = vi.spyOn(registry, "statusOf").mockImplementation(((id: string) => ({ transport: "open", lastHello: keys.get(id) ?? null })) as never);
+    onTestFinished(() => statusOf.mockRestore());
+    const first = renderView();
+    await flush();
+    fireEvent.click(rowOf(/Alpha/), { metaKey: true });
+    const resume = () => within(bar()!).getByRole("button", { name: "Resume" }) as HTMLButtonElement;
+    expect(resume().disabled).toBe(false);
+    fireEvent.click(resume());
+    await flush();
+    expect(link.calls.filter((c) => c.method === "session.batch").map((c) => c.params)).toEqual([{ action: "resume", ids: ["c-paused"] }]);
+    first.unmount();
+    // A key that may not operate the thread's host: the row can be picked, and every switch rests.
+    keys.set("local", { environmentId: "local", contract: 3, caps: ["read"], key: { id: "k-local" } });
+    link.calls = [];
+    renderView();
+    await flush();
+    fireEvent.click(rowOf(/Alpha/), { metaKey: true });
+    expect([...bar()!.querySelectorAll<HTMLButtonElement>("[data-switch]")].every((b) => b.disabled)).toBe(true);
+  });
+
+  it("an order names a thread on another host by that host's own id, as the master's tools take it", async () => {
+    seed([meta({ id: "c-run", title: "Home", status: "running", createdAt: 1 })]);
+    seedBox([boxMeta({ id: "b-rev", title: "Box tabs", status: "running", createdAt: 2 })], true);
+    boxLink.digests.set("b-rev", { state: REVIEW });
+    // The box answers as its own id, which is not this window's slot for it.
+    const hostIdOf = vi.spyOn(sessionStore, "hostIdOf").mockImplementation((slot: string) => (slot === "box" ? "env_box9" : slot));
+    onTestFinished(() => hostIdOf.mockRestore());
+    renderView();
+    await flush();
+    await flush();
+    fireEvent.click(within(await menuOf(/Box tabs/)).getByText("End review and land"));
+    await flush();
+    expect(told()).toEqual(['Tell "Box tabs" (env_box9:b-rev) to end its review now: run no more rounds, say what is left in its final message, then land.']);
+  });
+
+  it("a child the batch's list places on this machine by the machine's own id is still at home: its order names it bare", async () => {
+    seed([meta({ id: "c-run", title: "Home", status: "running", createdAt: 1 })]);
+    // The master's host names a child before the store holds it, and its list of children says where each lives by
+    // the host's own id, which is not this window's slot ("local") for the same machine.
+    const { environmentId: _e, ...wire } = meta({ id: "c-new", title: "Just started", status: "running", createdAt: 2 });
+    link.boardChildren = [wire];
+    link.digests.set("c-new", { state: REVIEW });
+    (batch as { children?: unknown }).children = [{ sessionId: "c-new", environmentId: "env_mac1", title: "Just started", status: "running" }];
+    onTestFinished(() => {
+      delete (batch as { children?: unknown }).children;
+    });
+    const hostIdOf = vi.spyOn(sessionStore, "hostIdOf").mockImplementation((slot: string) => (slot === "local" ? "env_mac1" : slot));
+    onTestFinished(() => hostIdOf.mockRestore());
+    renderView();
+    await flush();
+    await flush();
+    expect(sessionStore.metaOf("c-new")).toBeNull();
+    // The row sits on the host the list names; its right-click is its menu.
+    expect(rowOf(/Just started/).getAttribute("data-host")).toBe("env_mac1");
+    fireEvent.contextMenu(rowOf(/Just started/));
+    fireEvent.click(within(await screen.findByRole("menu", { name: "Thread actions" })).getByText("End review and land"));
+    await flush();
+    expect(told()).toEqual(['Tell "Just started" (c-new) to end its review now: run no more rounds, say what is left in its final message, then land.']);
+  });
+
+  it("a thread a limit holds has that limit's press for itself in its own menu, sent to the host the row would send it to", async () => {
+    const until = Date.now() + 2 * 3_600_000;
+    const fable = { kind: "rate_limited", account: "Personal", summary: "Personal is out of Fable", cause: "", limit: { window: { model: "Fable" }, resetsAt: until, asOf: Date.now(), room: false, fallback: true }, resume: { made: 3, state: "spent" } } as SessionMeta["failure"];
+    seed([
+      meta({ id: "c-a", title: "Inbox swipe", status: "error", canContinue: true, model: "claude-fable-5-2", failure: fable, createdAt: 1 }),
+      meta({ id: "c-b", title: "Tabs", status: "error", canContinue: true, model: "claude-fable-5-2", failure: fable, createdAt: 2 }),
+      meta({ id: "c-run", title: "Home", status: "running", createdAt: 3 }),
+    ]);
+    link.answers.set("session.batch", { attempted: [], succeeded: [], failed: [] });
+    renderView();
+    await flush();
+    await flush();
+    // The limit's own row offers it over both; the one thread's menu over that thread alone.
+    expect(document.querySelector("[data-kind='limit']")?.textContent).toContain("Resume as Opus");
+    fireEvent.contextMenu(rowOf(/Tabs/));
+    fireEvent.click(within(await screen.findByRole("menu", { name: "Thread actions" })).getByText("Resume as Opus"));
+    await flush();
+    expect(link.calls.filter((c) => c.method === "session.batch").map((c) => c.params)).toEqual([{ action: "continueAsFallback", ids: ["c-b"] }]);
+    // A thread no limit holds has no such row.
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    await flush();
+    expect(within(await menuOf(/Home/)).queryByText("Resume as Opus")).toBeNull();
+  });
+
+  it("a row that leaves the board leaves the selection", async () => {
+    seed([meta({ id: "c-a", title: "Alpha", status: "running", createdAt: 1 }), meta({ id: "c-b", title: "Bravo", status: "running", createdAt: 2 })]);
+    renderView();
+    await flush();
+    for (const name of [/Alpha/, /Bravo/]) fireEvent.click(rowOf(name), { metaKey: true });
+    expect(bar()?.querySelector("[data-selected-count]")?.textContent).toBe("2 selected");
+    await act(async () => {
+      link.push({ push: "session-removed", sessionIds: ["c-b"] } as ServerPush);
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(selectedIds()).toEqual(["c-a"]);
+    expect(bar()?.querySelector("[data-selected-count]")?.textContent).toBe("1 selected");
+  });
+});

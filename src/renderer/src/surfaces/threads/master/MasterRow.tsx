@@ -14,6 +14,7 @@ import { useSlowClock } from "../../../lib/turnClock";
 import { ChevronRight, MessageSquare, MoreHorizontal, Pause, Play, Star } from "../../../chrome/icons";
 import { RowsMenu, type MenuRow } from "../../../chrome/menuRows";
 import { cn } from "../../../lib/cn";
+import { modKey } from "../../../lib/keys";
 import { useKept } from "../../../lib/keptValue";
 import * as commands from "../../../lib/tcserver/commands";
 import { useSessionMeta } from "../../../lib/tcserver/store";
@@ -31,6 +32,7 @@ import { agentTail, useRowAgents, type AgentLine, type RowAgents } from "./agent
 import { boardLine, rowClock, taskInHand, taskList, taskProgress, taskTally } from "./rowBody";
 import { useTaskFold } from "./taskFold";
 import { waitOf, type BoardGroupId } from "./boardModel";
+import type { PickHow } from "./boardSelection";
 import { typeWord, useBoardDigest, useRowMeta, type BoardRowRef, type RowHost } from "./useMasterModel";
 import { CutTip } from "../../../components/cutTip";
 
@@ -68,7 +70,10 @@ import { CutTip } from "../../../components/cutTip";
  * (Pause, Continue, Resume, Start now) and ⋯, the thread's menu
  * (lib/threadMenu.ts), which a right-click on the row or an agent line
  * opens too (MasterView's one context menu reads `data-menu-id`). Every
- * action goes to the row's own host.
+ * action goes to the row's own host. A ⌘-click adds the row to the
+ * selection or takes it out and a Shift-click takes the run
+ * (boardSelection.ts); a selected row is filled `muted`, a run of them as
+ * one block.
  *
  * `MasterRow` reads its own meta, its plan's, its digest (the host's
  * `batch.board`) and its agents' lines, and takes nothing else that
@@ -84,6 +89,12 @@ export type RowMenu = {
   onPick: (id: string, pick: string) => void;
   onOpenChange: (id: string, open: boolean) => void;
 };
+
+/** Where a selected row stands in a run of selected rows: the block's corners are the run's, not each row's. */
+export type SelectedAs = "only" | "first" | "mid" | "last";
+
+/** The corners a selected row gives up to its selected neighbours. */
+const RUN_CORNERS: Record<SelectedAs, string> = { only: "", first: "rounded-b-none", mid: "rounded-none", last: "rounded-t-none" };
 
 export type { HostGlyphOf };
 export { modelMarkName, modelMarkTip };
@@ -119,6 +130,8 @@ export const MasterRow = memo(function MasterRow({
   host,
   dense = false,
   fresh = false,
+  selected = false,
+  onSelect,
   onOpen,
   menu,
 }: {
@@ -135,6 +148,10 @@ export const MasterRow = memo(function MasterRow({
   dense?: boolean;
   /** A Landed row he has not seen yet. */
   fresh?: boolean;
+  /** He selected the row, and where it stands in a run of selected rows. */
+  selected?: SelectedAs | false;
+  /** A ⌘-click (`one`) or a Shift-click (`run`) on the row, by the id of the thread it shows. */
+  onSelect?: (key: string, how: PickHow) => void;
   /** Open the thread's full view; `focus` lands in its composer. */
   onOpen: (id: string, focus?: boolean) => void;
   /** The thread's menu: the ⋯ button's rows (a right-click reads `data-menu-id`). */
@@ -165,6 +182,9 @@ export const MasterRow = memo(function MasterRow({
       linkDown={rowRef.wait === "host-link"}
       dense={dense}
       fresh={fresh}
+      rowKey={rowRef.id}
+      selected={selected}
+      onSelect={onSelect}
       clock={rowClock(meta, digest, rowRef.group, now || Date.now())}
       tasksOpen={tasksOpen === true}
       onTasksOpen={setTasksOpen}
@@ -236,6 +256,9 @@ export function MasterRowView({
   linkDown = false,
   dense = false,
   fresh = false,
+  rowKey,
+  selected = false,
+  onSelect,
   clock = "",
   tasksOpen = false,
   onTasksOpen,
@@ -258,6 +281,10 @@ export function MasterRowView({
   linkDown?: boolean;
   dense?: boolean;
   fresh?: boolean;
+  /** What a selection holds the row by: the id of the thread it shows. */
+  rowKey?: string;
+  selected?: SelectedAs | false;
+  onSelect?: (key: string, how: PickHow) => void;
   /** The row's clock, as text (rowBody.ts `rowClock`). */
   clock?: string;
   /** He opened the task list under the bar. */
@@ -291,7 +318,9 @@ export function MasterRowView({
     if (e.target !== e.currentTarget || !own(e)) return;
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      onOpen(meta.id);
+      // Shift+Space is the keyboard's ⌘-click: it adds the row to the selection or takes it out.
+      if (e.key === " " && e.shiftKey && onSelect && rowKey !== undefined) onSelect(rowKey, "one");
+      else onOpen(meta.id);
     }
   };
   // Read with the row's own render (a map lookup, no subscription): the board's offline fact, then the key.
@@ -373,9 +402,21 @@ export function MasterRowView({
     role: "button",
     tabIndex: 0,
     onClick: (e: MouseEvent) => {
-      if (own(e)) onOpen(meta.id);
+      if (!own(e)) return;
+      // ⌘ adds the row or takes it out, Shift takes the run; a plain click opens the thread, as it always has.
+      const how: PickHow | null = !onSelect || rowKey === undefined ? null : e.shiftKey ? "run" : modKey(e) ? "one" : null;
+      if (how) onSelect?.(rowKey!, how);
+      else onOpen(meta.id);
+    },
+    // A Shift-click would select the text between the two rows: it selects rows. The row still takes the focus.
+    onMouseDown: (e: MouseEvent<HTMLElement>) => {
+      if (!e.shiftKey || !onSelect || !own(e)) return;
+      e.preventDefault();
+      e.currentTarget.focus({ preventScroll: true });
     },
     onKeyDown: onKey,
+    "data-board-key": rowKey,
+    "data-selected": selected || undefined,
     "data-menu-id": meta.id,
     "data-status": meta.status,
     "data-type": meta.threadType ?? undefined,
@@ -387,7 +428,12 @@ export function MasterRowView({
     "data-fresh": fresh || undefined,
   } as const;
   // A press on a control inside the row (its actions, the task bar) is that control's: the row keeps its hover fill.
-  const ROW = cn("group relative grid cursor-default grid-cols-[16px_1fr] gap-x-2 gap-y-0 rounded-md px-2", ROW_PRESS, "[&:has(button:active)]:bg-foreground/5");
+  // Selected is `muted`, darker than the hover wash and in its place (DESIGN.md: rest, hover, selected).
+  const ROW = cn(
+    "group relative grid cursor-default grid-cols-[16px_1fr] gap-x-2 gap-y-0 rounded-md px-2",
+    selected ? cn("bg-muted", RUN_CORNERS[selected]) : cn(ROW_PRESS, "[&:has(button:active)]:bg-foreground/5"),
+  );
+  const picked = selected ? <span className="sr-only">Selected</span> : null;
 
   if (dense) {
     return (
@@ -412,6 +458,7 @@ export function MasterRowView({
           )}
           {ends}
         </span>
+        {picked}
         {actions}
       </Item>
     );
@@ -470,6 +517,7 @@ export function MasterRowView({
         </>
       ) : null}
 
+      {picked}
       {actions}
     </Item>
   );

@@ -11,6 +11,8 @@ import {
   pairedProjectIds,
   pausedRows,
   remoteArchivePlan,
+  selectionMenuItems,
+  selectionPick,
 } from "./boardActions";
 
 const meta = (over: Partial<SessionMeta>): SessionMeta =>
@@ -148,5 +150,57 @@ describe("the batch across hosts", () => {
       { environmentId: "studio", stop: [], archive: ["studio-idle"] },
     ]);
     expect(remoteArchivePlan(rows, { environmentId: "local" }, "all", ["box-done", "box-run", "box-err", "box-covered", "studio-idle"])).toEqual([]);
+  });
+});
+
+describe("a thread on another host, as the host names it", () => {
+  // This window calls its own machine "local"; the box, where the master runs, knows that machine by its own id.
+  const hostIdOf = (slot: string) => (slot === "local" ? "env_mac" : slot);
+
+  it("an order names a far thread by its host's own id, never by this window's slot for it", () => {
+    const boxMaster = { environmentId: "box" };
+    expect(batchThreadId({ id: "c1", environmentId: "local" }, boxMaster, hostIdOf)).toBe("env_mac:c1");
+    expect(batchThreadId({ id: "c2", environmentId: "box" }, boxMaster, hostIdOf)).toBe("c2");
+    // A row the batch's list placed on the master's own machine by that machine's id is at home: a bare id.
+    expect(batchThreadId({ id: "c3", environmentId: "env_mac" }, { environmentId: "local" }, hostIdOf)).toBe("c3");
+    expect(batchThreadId({ id: "c3", environmentId: "local" }, { environmentId: "env_mac" }, hostIdOf)).toBe("c3");
+    // Without the reading, the slot stands (the adopt sheet's form).
+    expect(batchThreadId({ id: "c1", environmentId: "local" }, boxMaster)).toBe("local:c1");
+  });
+
+  it("the host's done list finds a far row by the host's id for its machine", () => {
+    const rows = [{ meta: meta({ id: "mac-done", environmentId: "local", status: "idle" }) }, { meta: meta({ id: "box-done", environmentId: "box", status: "idle" }) }, { meta: meta({ id: "mac-idle", environmentId: "local", status: "idle" }) }];
+    const batch = { done: ["env_mac:mac-done", "box-done"], blocked: null };
+    expect(doneRows(rows, batch, hostIdOf).map((r) => r.meta.id)).toEqual(["mac-done", "box-done"]);
+    // Read by the slot alone, the Mac's row was missed.
+    expect(doneRows(rows, batch).map((r) => r.meta.id)).toEqual(["box-done"]);
+  });
+});
+
+describe("the orders in the + menu and the selection's menu", () => {
+  const ids = (rows: ReturnType<typeof addMenuItems>) => rows.map((r) => (r.kind === "item" ? r.id : r.kind));
+
+  it("Plan each… and Build each… follow the two adds, only for a key that may send the master a message", () => {
+    expect(ids(addMenuItems(2, { create: true, adopt: true, order: true }))).toEqual(["new", "adopt", "sep", "plan-each", "build-each"]);
+    expect(ids(addMenuItems(2, { create: true, adopt: true }))).toEqual(["new", "adopt"]);
+    // With no add of its own the menu is the two orders, with no separator leading it.
+    expect(ids(addMenuItems(0, { create: false, adopt: false, order: true }))).toEqual(["plan-each", "build-each"]);
+    const labels = addMenuItems(0, { create: false, adopt: false, order: true }).map((r) => (r.kind === "item" ? r.label : ""));
+    expect(labels).toEqual(["Plan each…", "Build each…"]);
+  });
+
+  it("a right-click on a selection lists the four switches, one with nothing to act on disabled, all held while its hosts are away", () => {
+    const rows = selectionMenuItems({ pause: 1, resume: 0, stop: 2, archiveDone: 0 });
+    expect(rows.map((r) => (r.kind === "item" ? [r.id, r.label, !!r.disabled] : null))).toEqual([
+      ["selection:pause", "Pause…", false],
+      ["selection:resume", "Resume", true],
+      ["selection:stop", "Stop…", false],
+      ["selection:archiveDone", "Archive done…", true],
+    ]);
+    const held = selectionMenuItems({ pause: 1, resume: 1, stop: 1, archiveDone: 1 }, "The box is offline");
+    expect(held.every((r) => r.kind === "item" && r.disabled && r.reason === "The box is offline")).toBe(true);
+    expect(selectionPick("selection:stop")).toBe("stop");
+    expect(selectionPick("selection:archiveDone")).toBe("archiveDone");
+    expect(selectionPick("stop")).toBeNull();
   });
 });

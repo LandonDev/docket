@@ -4,6 +4,7 @@ import type { Catalog } from "./projectContext";
 import { workspacePathOfSession } from "./projectContext";
 import { sameProjectPath } from "./recents";
 import { registry } from "./connection/registry";
+import { linkMay } from "./linkMayCore";
 import * as serverCommands from "./tcserver/commands";
 import { sessionStore } from "./tcserver/store";
 import type { SessionMeta } from "./tcserver/types";
@@ -26,7 +27,13 @@ export type BatchScope =
   | { kind: "project"; path: string; paths?: readonly string[]; name: string }
   | { kind: "host"; environmentId: string; name: string }
   /** A project card in the workspace column: the project and its linked copies' ids. */
-  | { kind: "projects"; ids: readonly string[]; name: string };
+  | { kind: "projects"; ids: readonly string[]; name: string }
+  /** The threads he selected (a master board's rows), fixed at his press. `done`: the ones their host counts done
+   *  now, the batch's own rule, which Archive done takes in place of the read-and-idle rule (a row that just landed
+   *  is done there). It is asked again for the confirm's count and at the press, so a thread the host stopped
+   *  counting meanwhile is left, as is one no longer at rest (`atRest`). Only the threads whose own host this
+   *  window's key may operate are reached, read at the same moments. */
+  | { kind: "threads"; ids: readonly string[]; done?: () => readonly string[] };
 
 /** Idle for at least this long before Archive done takes a thread. */
 export const ARCHIVE_DONE_AGE_MS = 10 * 60_000;
@@ -73,7 +80,14 @@ function inScope(t: SessionMeta, scope: BatchScope, catalog: Catalog): boolean {
     }
     case "projects":
       return !!t.projectId && scope.ids.includes(t.projectId);
+    case "threads":
+      return scope.ids.includes(t.id) && linkMay(t.environmentId, "session.batch");
   }
+}
+
+/** Settled, with nothing live or held under it: what an archive may take without stopping anything. */
+function atRest(t: SessionMeta): boolean {
+  return (t.status === "idle" || t.status === "done") && !t.treeHasLiveWork && !t.treeHasPaused;
 }
 
 /** Does one root qualify for the action, scope aside. */
@@ -113,12 +127,15 @@ export function batchTargets(
 ): SessionMeta[] {
   const now = sel.now ?? Date.now();
   const floor = sel.floor ?? 0;
+  const { scope } = sel;
+  // A selection that names its done threads archives those: their host's word, not the rail's guess, read now.
+  const done = action === "archiveDone" && scope.kind === "threads" ? scope.done?.() : undefined;
   return metas.filter(
     (t) =>
       !t.parentId &&
       !t.archived &&
-      inScope(t, sel.scope, sel.catalog) &&
-      qualifies(action, t, sel.lastSeen, floor, now),
+      inScope(t, scope, sel.catalog) &&
+      (done ? done.includes(t.id) && atRest(t) : qualifies(action, t, sel.lastSeen, floor, now)),
   );
 }
 
@@ -205,12 +222,13 @@ export function requestThreadBatch(action: BatchAction, scope: BatchScope, sel: 
   return Promise.resolve();
 }
 
-/** The confirm's OK: runs the pending request on what qualifies now. */
-export async function confirmThreadBatch(sel: BatchSelection, options: { cleanup?: boolean } = {}): Promise<void> {
+/** The confirm's OK: runs the pending request on what qualifies now. `shown`: the threads its count stood for
+ *  ("Archive 1"); one that came to qualify since is left, so the press never does more than it said. */
+export async function confirmThreadBatch(sel: BatchSelection, options: { cleanup?: boolean } = {}, shown?: readonly string[]): Promise<void> {
   const pending = state.pending;
   if (!pending) return;
   set({ pending: null });
-  await runThreadBatch(pending.action, sel, options);
+  await runThreadBatch(pending.action, sel, options, shown);
 }
 
 const SERVER_ACTION: Record<BatchAction, serverCommands.SessionBatchAction> = {
@@ -229,8 +247,9 @@ export async function runThreadBatch(
   action: BatchAction,
   sel: BatchSelection,
   options: { cleanup?: boolean } = {},
+  shown?: readonly string[],
 ): Promise<void> {
-  const targets = batchTargets(action, sessionStore.metas(), sel).filter((t) => !sessionStore.isDraft(t.id));
+  const targets = batchTargets(action, sessionStore.metas(), sel).filter((t) => !sessionStore.isDraft(t.id) && (!shown || shown.includes(t.id)));
   await batchOver(SERVER_ACTION[action], action, targets, options);
 }
 

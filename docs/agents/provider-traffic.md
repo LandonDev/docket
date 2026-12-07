@@ -703,7 +703,9 @@ routed to (aliax-core's `forward`). Two listeners:
   target, the row's `quiet`) asks nothing:
   `boardItems` puts it at the head of Waiting, above the threads it
   holds, with the queue's muted mark and no press, and Needs you is not
-  drawn for it.
+  drawn for it. A thread a limit holds has the press for itself in its
+  row's menu too (master/boardOrders.ts `limitMenuRow`: the row's own
+  target for that thread, through `runLimitPressAt`).
   Tests: src/shared/limitStrip.test.ts (the rule and the words),
   sessions-limit-strip.test.ts (the stamps and the two presses over a fake
   gateway: a stale press, room lost while the harness boots, two presses

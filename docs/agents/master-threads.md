@@ -871,9 +871,21 @@ this is the short one.
   words, Run again → his message to the master, a press opens its log);
   the land step only once it failed; what the master raised
   (`NeedRow`, at the top of Needs you, a press replies, Dismiss →
-  `batch.clearNeed`, hidden at once past `expiresAt`); a model's limit
-  (`limitRows`, `LimitRowView`: "Fable 5.2 limit", "3 threads wait until
-  10:00 PM", Resume all through each thread's `session.resume`). Waiting
+  `batch.clearNeed`, hidden at once past `expiresAt`); a usage limit
+  (`limitRowsOf` over the limits strip's `limitLinesOf`, `LimitRowView`:
+  "Fable is out until 10:00 PM", "3 threads stopped", Resume all and
+  Resume as Opus through `runLimitPressAt`; under Needs you while it asks
+  him, at Waiting's head while its host clears it by itself; a thread it
+  holds has the press in its own menu).
+  The orders he types most are presses (master/boardOrders.ts): each is
+  his message to the master (`queue.add`, a steer), which acts by its
+  rules; End review and land and Start another like this… in a row's
+  menu, End reviews and land on the Working heading, Plan each… and Build
+  each… in the + menu (master/OrderDialog.tsx). Rows are selected with ⌘,
+  Shift, the arrows and ⌘A (master/boardSelection.ts), and the board's
+  foot is then the fleet switches over them (master/SelectionBar.tsx, the
+  `threads` scope of lib/threadBatch.ts; Archive done by
+  `BatchState.done`). Waiting
   folds the queue past its next three ("57 more in the queue",
   `waitingFold`) and Landed the seen rows past three ("64 earlier",
   `landedFold`). The timeline (master/Timeline.tsx, timelineModel.ts,

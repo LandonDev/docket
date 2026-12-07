@@ -697,6 +697,13 @@ the engine's own cycle would not have started (past a host out of reach,
 ahead of a queued landing's steps, twice for one press). One door starts
 the end, the review at all-done, and the master is the one that asks for
 it again.
+The board's orders are the same kind of press (master/boardOrders.ts,
+docs/LAYOUT.md "Master", "The orders"): End review and land, Start
+another like this…, Plan each… and Build each… each send the master one
+message in his name, and the master starts, tells and lands by its own
+rules (the recipe fills a start that names no model, `recipeFill`). The
+fleet switches over selected rows and a limit's Resume presses are not
+orders: they go to each thread's own host (`session.batch`).
 
 Each step carries its telemetry on the wire (`BatchStep`): its spec's
 `id`, `name` and `kind`, `status`
@@ -1095,10 +1102,18 @@ head, rows and timeline, the dialogs and the add sheet are the UI thread's
   Waiting, Landed, with no counts. With ten children the question you ask
   the board is "who is blocked on me", so that group leads and holds only
   what he alone can move: a question, a failure, a stopped thread, the
-  thread that blocks the batch's end, what the master raised, a limit, a
-  failed step. A row that only waits sits under Waiting with its cause; a
-  usage limit is one Needs you row a model, the threads it holds under
-  Waiting, so the time is said once.
+  thread that blocks the batch's end, what the master raised, a limit that
+  stopped a thread only he can move, a failed step. A row that only waits
+  sits under Waiting with its cause; a usage limit is one row, the
+  threads it holds under Waiting, so the time is said once, and a limit
+  the host resumes by itself is no ask: it heads Waiting.
+- **The orders he types, as presses.** He typed spawn orders about 460
+  times and "every thread in council, end and land" to masters. Each is
+  now one press that sends the master the message he would have typed, so
+  the master stays the one that acts and its chat says what it did. Rows
+  can be selected, and the fleet switches then act on the selection. No
+  toolbar at rest: a press is in a row's menu, on a heading's hover, in
+  the + menu, or in the bar that shows only while rows are selected.
 - **Two shapes of row.** A live row is two lines: the title, the model
   and the row's time in its state, then its own status line. A row that
   waits or landed is one line read down as columns. Nothing wraps; a cut

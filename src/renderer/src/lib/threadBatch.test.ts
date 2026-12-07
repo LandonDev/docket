@@ -265,6 +265,19 @@ describe("the request, the confirm and the run", () => {
     expect(__notices()[0]).toMatchObject({ action: "archiveDone", succeeded: 1, failed: [] });
   });
 
+  it("the confirm acts on the threads its count stood for: one that qualifies only since is left, one that no longer does is dropped", async () => {
+    sessionBatch.mockImplementation(async (_env, _action, ids) => ({ attempted: [...ids], succeeded: [...ids], failed: [] }));
+    await requestThreadBatch("pause", { kind: "all" }, () => all);
+    // The dialog said "Pause 1" over `a`; by the press `b` runs too, on the box.
+    await confirmThreadBatch(all, {}, ["a"]);
+    expect(sessionBatch.mock.calls.map(([env, action, ids]) => [env, action, ids])).toEqual([["local", "pause", ["a"]]]);
+    sessionBatch.mockClear();
+    // A thread it showed that has since stopped qualifying is not acted on either.
+    await requestThreadBatch("pause", { kind: "all" }, () => all);
+    await confirmThreadBatch(all, {}, ["a", "gone"]);
+    expect(sessionBatch.mock.calls.map(([env, action, ids]) => [env, action, ids])).toEqual([["local", "pause", ["a"]]]);
+  });
+
   it("names the host as the registry does", () => {
     expect(hostScope("env_box")).toEqual({ kind: "host", environmentId: "env_box", name: "the box" });
     expect(hostScope("env_other")).toEqual({ kind: "host", environmentId: "env_other", name: "env_other" });

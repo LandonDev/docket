@@ -1,7 +1,8 @@
 import { defaultRangeExtractor, measureElement, useVirtualizer, type Range, type Virtualizer, type VirtualizerOptions } from "@tanstack/react-virtual";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactElement, type RefObject } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { linkMay, useLinkMay } from "../../lib/linkMayCore";
 import { useGraceEnd, useHostHeld } from "../../lib/connection/degraded";
+import { hostsHeld } from "../../chrome/hostOffline";
 import { ConfirmDialog } from "../../chrome/ConfirmDialog";
 import { RowsContextMenu, RowsMenu, type MenuRow } from "../../chrome/menuRows";
 import { HeldTip } from "../../components/heldTip";
@@ -17,7 +18,10 @@ import { boardPaintLine } from "../../lib/firstPaint";
 import { useEnvironments, useEnvironmentStatuses } from "../../lib/connection/status";
 import * as commands from "../../lib/tcserver/commands";
 import type { SessionMeta } from "../../lib/tcserver/types";
-import { PAUSE_ALL_BODY, resourcesHeldBy } from "../../lib/threadBatch";
+import { PAUSE_ALL_BODY, requestThreadBatch, resourcesHeldBy, type BatchAction } from "../../lib/threadBatch";
+import { selectionFor } from "../../lib/threadBatchSelection";
+import { modKey } from "../../lib/keys";
+import { cn } from "../../lib/cn";
 import { actionFailed } from "../../lib/threadActionToast";
 import { useProjects, useWorkspaces } from "../../lib/tcserver/workspaces";
 import { useMetaById } from "../../lib/threads/agents";
@@ -26,23 +30,27 @@ import { sessionStore, useSessionMetasWhen } from "../../lib/tcserver/store";
 import { COLUMN_GUTTER_CLASS, chatOf, columnClass, heldRowOf } from "./chatSlots";
 import { ArchiveBatchDialog } from "./master/ArchiveBatchDialog";
 import { BatchAddDialog } from "./master/BatchAddDialogs";
-import type { NeedsYou } from "@server/shared/contract-batch";
-import { boardItems, clockOf, keptLimitRows, limitRowsOf, limitStopOf, needsLine, openNeeds, runAgainWords, stepRowsOf, stickyHeader, type BoardItem as ListItem, type LimitRow } from "./master/boardModel";
-import { limitLinesOf, limitPressLabel } from "@server/shared/limitStrip";
+import type { BatchState, NeedsYou } from "@server/shared/contract-batch";
+import { boardItems, clockOf, keptLimitRows, limitRowsOf, limitStopOf, needsLine, openNeeds, runAgainWords, stepRowsOf, stickyHeader, type BoardItem as ListItem, type LimitRow, type LimitTarget } from "./master/boardModel";
+import { limitLinesOf, limitPressLabel, type LimitPress } from "@server/shared/limitStrip";
 import { limitHostOf, runLimitPressAt } from "../../lib/limitPress";
 import { useSessionMetasWhere } from "../../lib/tcserver/metaSelect";
 import { resetClock } from "../../lib/resetClock";
 import { FoldLine, GroupHeading, StatusHead, StatusStrip, type BoardMode } from "./master/boardParts";
 import { LimitRowView, NeedRow, StepRow, type LimitFix } from "./master/BoardRows";
+import { EACH_FIELD, EACH_TITLE, ORDER_ANOTHER, ORDER_END_REVIEW, anotherWords, eachLabel, eachWords, endReviewWords, endReviewsBody, limitMenuRow, limitPressOf, orderMenuRows, rowOrders, withOrders, type EachKind, type OrderThread } from "./master/boardOrders";
+import { NO_SELECTION, pick as pickRow, pickAll, prune, selectedWords, selectionCounts, selectionScope, stepFrom, type PickHow, type Selection } from "./master/boardSelection";
+import { OrderDialog } from "./master/OrderDialog";
+import { SelectionBar } from "./master/SelectionBar";
 import { useBoardView, useLookedAt } from "./master/boardView";
 import { MasterRulesDialog } from "./master/MasterRulesDialog";
 import { taskFoldKey, taskFoldOpen } from "./master/taskFold";
 import { Timeline } from "./master/Timeline";
 import { useTimeline } from "./master/useTimeline";
-import { modelMarkName } from "./ModelMark";
-import { addMenuItems, adoptCandidates, boardMenuItems, doneRows, pairedProjectIds, pausableRows, pausedRows, type ArchiveWhich } from "./master/boardActions";
+import { modelMarkName, modelMarkTip } from "./ModelMark";
+import { addMenuItems, adoptCandidates, batchThreadId, boardMenuItems, doneRows, pairedProjectIds, pausableRows, pausedRows, selectionMenuItems, selectionPick, type ArchiveWhich } from "./master/boardActions";
 import { ChildPane } from "./master/ChildPane";
-import { MasterRow, type RowMenu } from "./master/MasterRow";
+import { MasterRow, type RowMenu, type SelectedAs } from "./master/MasterRow";
 import { RowBoundary } from "./master/RowBoundary";
 import { taskProgress } from "./master/rowBody";
 import { liveSteps } from "./master/steps";
@@ -61,7 +69,10 @@ import {
   useMasterModel,
   useMasterStatus,
   type BatchHolder,
+  type BoardDigests,
+  type BoardLayout,
   type BoardRowRef,
+  type MasterRowModel,
   type RowHost,
 } from "./master/useMasterModel";
 import { NARROW_FOLD, SplitShell, useShellWidth, useSplit } from "./SplitShell";
@@ -111,6 +122,15 @@ import { nameInLine } from "../../lib/hostWords";
  * render=<ms>` (stall.report): the wait for `batch.board`'s first answer,
  * then the answer to the paint.
  *
+ * The orders he types most are presses (master/boardOrders.ts): each sends
+ * the master one message in his name, and the master acts. End review and
+ * land and Start another like this… are in a row's menu, End review and
+ * land for every thread in a round shows on the Working heading, Plan
+ * each… and Build each… are in the + menu. Rows are selected with ⌘ and
+ * Shift, by click or from the keyboard (master/boardSelection.ts); while
+ * any is, the board's foot is the fleet switches over them
+ * (master/SelectionBar.tsx).
+ *
  * The master's own subagents (spawn_agent, not its batch) sit where every
  * thread's do: the right panel's Agents section and the pulse line above
  * the composer. They are never board rows.
@@ -148,6 +168,13 @@ type BatchPresses = {
   resume: (limit: LimitRow) => Promise<unknown>;
   /** The master's host away: the presses are held, this their tooltip. */
   held: string | null;
+};
+
+/** What the list asks of the selection: a pick, every row, none. Stable for the board's life. */
+type BoardSelect = {
+  pick: (key: string, how: PickHow, from?: string) => void;
+  all: () => void;
+  clear: () => void;
 };
 
 /** A step's row on the step alone: a log line renders nothing else on the board. */
@@ -197,6 +224,48 @@ const LiveLimitRow = memo(function LiveLimitRow({ limit, presses, hostOf }: { li
   }, [resume, limit, hostOf, presses.held, away, own]);
   const now = useBoardNow();
   return <LimitRowView limit={limit} clock={clockOf(limit.since, now)} fix={fixes[0]} also={fixes[1]} />;
+});
+
+const LIMIT_PRESSES: readonly LimitPress[] = ["resume", "fallback"];
+
+/** Where a selected row stands among its neighbours in the list: a run of selected rows is one block. */
+function selectedAs(items: readonly BoardItem[], index: number, keys: ReadonlySet<string>): SelectedAs | false {
+  const on = (i: number): boolean => {
+    const item = items[i];
+    return item?.kind === "thread" && keys.has(item.row.id);
+  };
+  if (!on(index)) return false;
+  const above = on(index - 1);
+  const below = on(index + 1);
+  return above && below ? "mid" : above ? "last" : below ? "first" : "only";
+}
+
+/** The threads of the Working group in a review round (boardOrders.ts `rowOrders`), in the board's order. */
+function reviewRows(layout: BoardLayout, digests: BoardDigests): BoardRowRef[] {
+  return layout.rows.filter((row) => {
+    if (row.group !== "working") return false;
+    const meta = sessionStore.metaOf(row.id) ?? row.fallback;
+    return !!meta && rowOrders(meta, row.group, digests.get(row.id).state).endReview;
+  });
+}
+
+/**
+ * End reviews and land for every Working thread in a round, on the Working
+ * heading: shown on the heading's hover and on the keyboard's focus, and
+ * only while two or more are in a round (one thread's press is in its own
+ * row's menu, where it says which thread). It reads the digests itself, so
+ * a round starting draws this and nothing else.
+ */
+const EndReviews = memo(function EndReviews({ layout, digests, held, onPress }: { layout: BoardLayout; digests: BoardDigests; held: string | null; onPress: () => void }) {
+  const count = useSyncExternalStore(digests.subscribe, () => reviewRows(layout, digests).length);
+  if (count < 2) return null;
+  return (
+    <HeldTip held={held}>
+      <Button variant="ghost" size="xs" disabled={!!held} onClick={onPress} data-end-reviews>
+        End reviews and land
+      </Button>
+    </HeldTip>
+  );
 });
 
 /** A group heading is 32px, its words on the last 16px with 4px under them;
@@ -250,6 +319,9 @@ const BoardList = memo(function BoardList({
   onFold,
   menu,
   presses,
+  selected,
+  select,
+  workingAction,
 }: {
   items: BoardItem[];
   /** The board's scroller, drawn here, so the virtualizer finds it attached in its first layout effect. */
@@ -269,8 +341,14 @@ const BoardList = memo(function BoardList({
   onFold: (fold: "queue" | "landed") => void;
   menu: RowMenu;
   presses: BatchPresses;
+  /** The selected rows, by the id of the thread each shows. */
+  selected: ReadonlySet<string>;
+  select: BoardSelect;
+  /** The Working heading's press (End review and land for every thread in a round). */
+  workingAction?: ReactNode;
 }) {
   const getItemKey = useCallback((i: number) => items[i]?.key ?? i, [items]);
+  const order = useMemo(() => threadKeys(items), [items]);
   // The heading that stays on top, set as the virtualizer reads its range.
   const sticky = useRef(0);
   const rangeExtractor = useCallback(
@@ -298,14 +376,55 @@ const BoardList = memo(function BoardList({
     };
   }, [api, virtualizer]);
   const shown = virtualizer.getVirtualItems();
+  // While rows are selected the bar floats over the list's foot: the list keeps 56px under its last row (the Files
+  // place's rule), and a row brought into view stops above the bar. The row the keyboard stands on when the bar
+  // arrives is brought clear of it.
+  const selecting = selected.size > 0;
+  useLayoutEffect(() => {
+    if (!selecting) return;
+    const at = document.activeElement;
+    if (at instanceof HTMLElement && at.dataset.boardKey !== undefined && scroller.current?.contains(at)) at.scrollIntoView?.({ block: "nearest" });
+  }, [selecting, scroller]);
+  // The keyboard on a row itself (a control inside one keeps its keys): the arrows walk the threads, Shift takes the
+  // run with them, ⌘A takes every row. Nothing here animates: a key is answered in the same frame.
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const row = e.target instanceof HTMLElement && e.target.dataset.boardKey !== undefined ? e.target : null;
+    if (!row || !e.currentTarget.contains(row)) return;
+    const key = row.dataset.boardKey!;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (modKey(e) || e.altKey) return;
+      e.preventDefault();
+      const next = stepFrom(order, key, e.key === "ArrowDown" ? 1 : -1);
+      if (!next) return;
+      if (e.shiftKey) select.pick(next, "run", key);
+      const land = (el: HTMLElement) => {
+        el.focus({ preventScroll: true });
+        el.scrollIntoView?.({ block: "nearest" });
+      };
+      const find = () => e.currentTarget.querySelector<HTMLElement>(`[data-board-key="${CSS.escape(next)}"]`);
+      const there = find();
+      if (there) return land(there);
+      // Past the rendered window: bring it in, and focus it once it is drawn.
+      const scrollerEl = e.currentTarget;
+      virtualizer.scrollToIndex(items.findIndex((item) => item.kind === "thread" && item.row.id === next), { align: "auto" });
+      requestAnimationFrame(() => {
+        const drawn = scrollerEl.querySelector<HTMLElement>(`[data-board-key="${CSS.escape(next)}"]`);
+        if (drawn) land(drawn);
+      });
+    } else if (modKey(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "a") {
+      e.preventDefault();
+      select.all();
+    }
+  };
   return (
     <div
       ref={scroller}
+      onKeyDown={onKeyDown}
       onScroll={(e) => {
         // Where the list stood, for its return from a child or from the timeline.
         savedScroll.current = e.currentTarget.scrollTop;
       }}
-      className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-1 pb-2"
+      className={cn("min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-1", selecting ? "scroll-pb-14 pb-14" : "pb-2")}
       data-board-scroller
     >
       <RowsContextMenu
@@ -331,7 +450,7 @@ const BoardList = memo(function BoardList({
                 style={stuck ? undefined : { transform: `translateY(${v.start}px)` }}
               >
                 {item.kind === "header" ? (
-                  <GroupHeading label={item.label} id={item.group} first={v.index === 0} />
+                  <GroupHeading label={item.label} id={item.group} first={v.index === 0} action={item.group === "working" ? workingAction : undefined} />
                 ) : item.kind === "thread" ? (
                   <BoardRow
                     masterId={masterId}
@@ -341,6 +460,8 @@ const BoardList = memo(function BoardList({
                     host={hostOf(item.row.environmentId)}
                     dense={item.dense}
                     fresh={item.fresh}
+                    selected={selectedAs(items, v.index, selected)}
+                    onSelect={select.pick}
                     onOpen={onOpen}
                     menu={menu}
                   />
@@ -363,6 +484,14 @@ const BoardList = memo(function BoardList({
     </div>
   );
 });
+
+/** The threads the list shows, top to bottom, by id: what a selection is made over. */
+const threadKeys = (items: readonly BoardItem[]): string[] => items.flatMap((item) => (item.kind === "thread" ? [item.row.id] : []));
+
+/** This window's slot for a host as the host's own id: what the host and its master write in `<env>:<id>`. */
+const hostId = (slot: string): string => sessionStore.hostIdOf(slot);
+/** A host named by a row, as this window's slot for it: the batch's list names a machine by its own id, the link by its slot. */
+const slotOf = (environmentId: string): string => sessionStore.attachedEnvironmentFor(environmentId) ?? environmentId;
 
 /** The head on the status alone: a new line, its age and the stale look render nothing else. */
 const LiveHead = memo(function LiveHead({
@@ -546,6 +675,40 @@ function BoardMenu({ label, icon, held, rows, onPick, onOpenChange }: { label: s
   );
 }
 
+/** The selection bar over the rows as they stand: what each switch would reach, and whether their hosts answer. */
+function LiveSelectionBar({ count, chosen, view, onAction, onClear }: { count: number; chosen: readonly MasterRowModel[]; view: Pick<BatchState, "done" | "blocked">; onAction: (action: BatchAction) => void; onClear: () => void }) {
+  const held = hostsHeld([...new Set(chosen.map((r) => slotOf(r.meta.environmentId)))]);
+  return <SelectionBar count={count} counts={selectionCounts(chosen, view, hostId)} held={held} onAction={onAction} onClear={onClear} />;
+}
+
+/** Start another like this…: his one line as the task of a thread like the row's (boardOrders.ts `anotherWords`). */
+function AnotherDialog({ id, layout, masterEnv, onSend, onClose }: { id: string; layout: BoardLayout; masterEnv: string; onSend: (text: string) => Promise<unknown>; onClose: () => void }) {
+  // Read once, as the dialog opens: the thread it names is the one he pressed on, whatever the row does meanwhile.
+  const [like] = useState(() => {
+    const ref = layout.rows.find((r) => r.id === id);
+    const meta = sessionStore.metaOf(id) ?? ref?.fallback;
+    if (!ref || !meta) return null;
+    const plan = ref.planId ? sessionStore.metaOf(ref.planId) : null;
+    return {
+      id: batchThreadId({ id, environmentId: ref.environmentId }, { environmentId: masterEnv }, hostId),
+      title: plan?.title || meta.title || "",
+      type: meta.threadType ?? "chat",
+      model: modelMarkTip(meta),
+    };
+  });
+  if (!like) return null;
+  return (
+    <OrderDialog
+      title={`Start another like ${like.title || "this thread"}`}
+      label="Task"
+      confirmLabel={() => "Start"}
+      required
+      onSend={(text) => onSend(anotherWords(like, text))}
+      onClose={onClose}
+    />
+  );
+}
+
 function MasterBoardView(props: ThreadViewProps) {
   const { session } = props;
   const meta = useMetaById(session.id);
@@ -616,6 +779,8 @@ function MasterBoardView(props: ThreadViewProps) {
     setSawBoard(hasBoard);
     if (hasBoard && !chatOpen) setChatOpen(true);
   }
+  const [selection, setSelection] = useState<Selection>(NO_SELECTION);
+  const selecting = selection.keys.size > 0;
   // The open title-bar menu: the rows' metas are read only while one is.
   const [menu, setMenu] = useState<"board" | "add" | null>(null);
   const [adding, setAdding] = useState<"new" | "adopt" | null>(null);
@@ -627,19 +792,28 @@ function MasterBoardView(props: ThreadViewProps) {
   const mayEditRules = maySetRules && rulesRead;
   const [focusComposer, setFocusComposer] = useState(false);
   const [passFor, setPassFor] = useState<string | null>(null);
+  // The orders that take his words, and the one that asks first: the thread a new one is modelled on, Plan each or
+  // Build each, and the threads whose reviews end.
+  const [another, setAnother] = useState<string | null>(null);
+  const [each, setEach] = useState<EachKind | null>(null);
+  const [ending, setEnding] = useState<OrderThread[] | null>(null);
   const threadMenu = useThreadMenu({
     onOpen: (id) => openRef.current(id),
     onNewPass: setPassFor,
     // A row the board's answer names before the store holds it menus from that answer.
     metaFor: (id) => layoutRef.current.rows.find((r) => r.id === id)?.fallback ?? null,
   });
-  // The rows' ⋯ and the board's one right-click read the same list, with Open and New pass….
+  // The rows' ⋯ and the board's one right-click read the same list, with Open and New pass…, then the board's orders
+  // for that row. A right-click on one of several selected rows is the selection's menu: the fleet switches over them.
   const menuApi = useRef(threadMenu);
   menuApi.current = threadMenu;
+  const orderApi = useRef<{ rowsFor: (id: string) => MenuRow[] | null; onPick: (id: string, pick: string) => boolean }>({ rowsFor: () => null, onPick: () => false });
   const rowMenu = useMemo<RowMenu>(
     () => ({
-      rowsFor: (id) => menuApi.current.rowsFor(id, { open: true, newPass: true }),
-      onPick: (id, pick) => menuApi.current.onPick(id, pick),
+      rowsFor: (id) => orderApi.current.rowsFor(id) ?? menuApi.current.rowsFor(id, { open: true, newPass: true }),
+      onPick: (id, pick) => {
+        if (!orderApi.current.onPick(id, pick)) menuApi.current.onPick(id, pick);
+      },
       onOpenChange: (id, open) => menuApi.current.onOpenChange(id, open),
     }),
     [],
@@ -647,7 +821,7 @@ function MasterBoardView(props: ThreadViewProps) {
   // The rows' metas (and the adopt candidates' count) are read, and
   // followed, only while a menu or a dialog needs them; never per frame of
   // the board. The add dialogs read their own (BatchAddDialog).
-  const reading = menu !== null || archiving !== null || pausing;
+  const reading = menu !== null || archiving !== null || pausing || selecting;
   const metas = useSessionMetasWhen(reading);
   const rows = useMemo(() => (reading ? rowModels(layout) : []), [reading, layout, metas]);
   const toPause = pausableRows(rows);
@@ -705,6 +879,21 @@ function MasterBoardView(props: ThreadViewProps) {
   const items = useMemo<BoardItem[]>(
     () => boardItems({ threads: layout.rows, needs, limits, steps, open: { queue: boardView.queue, landed: boardView.landed }, lookedAt }),
     [layout, needs, limits, steps, boardView.queue, boardView.landed, lookedAt],
+  );
+  // The rows he selected, by their threads; a thread the list no longer shows (archived, folded away, a plan whose
+  // row its build took) leaves the selection.
+  const keyOrder = useMemo(() => threadKeys(items), [items]);
+  const orderRef = useRef(keyOrder);
+  orderRef.current = keyOrder;
+  const kept = prune(selection, keyOrder);
+  if (kept !== selection) setSelection(kept);
+  const select = useMemo<BoardSelect>(
+    () => ({
+      pick: (key, how, from) => setSelection((sel) => pickRow(sel, orderRef.current, key, how, from)),
+      all: () => setSelection(pickAll(orderRef.current)),
+      clear: () => setSelection(NO_SELECTION),
+    }),
+    [],
   );
   // The child that blocks the batch's end says why on its own row (a far
   // child is named `<env>:<session>`); every other row gets null.
@@ -845,6 +1034,8 @@ function MasterBoardView(props: ThreadViewProps) {
     else if (id === "archive-done") setArchiving("done");
     else if (id === "archive-all") setArchiving("all");
     else if (id === "new" || id === "adopt") setAdding(id);
+    else if (id === "plan-each") setEach("plan");
+    else if (id === "build-each") setEach("build");
     else if (id === "rules") setEditingRules(true);
   };
 
@@ -884,12 +1075,12 @@ function MasterBoardView(props: ThreadViewProps) {
             onOpenChange={(open) => setMenu(open ? "board" : null)}
           />
         ) : null}
-        {mayCreate || mayAdopt ? (
+        {mayCreate || mayAdopt || maySend ? (
           <BoardMenu
             label="Add thread"
             icon={<Plus />}
             held={hostHeld}
-            rows={() => addMenuItems(candidateCount, { create: mayCreate, adopt: mayAdopt })}
+            rows={() => addMenuItems(candidateCount, { create: mayCreate, adopt: mayAdopt, order: maySend })}
             onPick={pick}
             onOpenChange={(open) => setMenu(open ? "add" : null)}
           />
@@ -903,7 +1094,7 @@ function MasterBoardView(props: ThreadViewProps) {
         </Tooltip>
       </>
     ),
-    [candidateCount, doneCount, pausableCount, pausedCount, pick, rowCount, mayBatch, mayCreate, mayAdopt, mayEditRules, hostHeld, foldBoard],
+    [candidateCount, doneCount, pausableCount, pausedCount, pick, rowCount, mayBatch, mayCreate, mayAdopt, maySend, mayEditRules, hostHeld, foldBoard],
   );
 
   // The presses of the rows that are not threads, stable across board renders: all go to the master's host.
@@ -951,6 +1142,97 @@ function MasterBoardView(props: ThreadViewProps) {
     };
   }, [masterEnv, masterId, batchTitle, hostHeld, mayStopStep, maySend, mayClearNeed, batch, setChatOpen]);
   const askStatus = useCallback(() => commands.queueAdd(masterId, ASK_STATUS, [], {}, true).catch((err: unknown) => actionFailed("ask for an update", batchTitle, err)), [masterId, batchTitle]);
+  // An order: his message to the master, as if typed (a steer, like Ask). The master acts, and its chat says what it did.
+  const order = useCallback((text: string): Promise<void> => commands.queueAdd(masterId, text, [], {}, true).then(() => undefined), [masterId]);
+  const tell = useCallback((text: string) => order(text).catch((err: unknown) => actionFailed("send it", batchTitle, err)), [order, batchTitle]);
+  // A thread as an order names it: the row's title (its plan's, when it is a plan's build) and the id the master's tools take.
+  const orderThread = useCallback(
+    (ref: BoardRowRef): OrderThread => {
+      const plan = ref.planId ? sessionStore.metaOf(ref.planId) : null;
+      return { id: batchThreadId({ id: ref.id, environmentId: ref.environmentId }, { environmentId: masterEnv }, hostId), title: plan?.title || (sessionStore.metaOf(ref.id) ?? ref.fallback)?.title || "" };
+    },
+    [masterEnv],
+  );
+  // End reviews and land for every Working thread in a round: it asks first, and its confirm names them.
+  const endReviews = useCallback(() => {
+    const threads = reviewRows(layoutRef.current, digests).map(orderThread);
+    if (threads.length > 1) setEnding(threads);
+  }, [digests, orderThread]);
+  const workingAction = useMemo(() => (maySend ? <EndReviews layout={layout} digests={digests} held={hostHeld} onPress={endReviews} /> : undefined), [maySend, layout, digests, hostHeld, endReviews]);
+
+  // The selection as the fleet switches read it, read afresh at each use (a render, a menu opening, a press): the
+  // selected rows whose host this window's key may operate now, each on its own host.
+  const chosenRows = () => (kept.keys.size ? rowModels(layout).filter((r) => kept.keys.has(r.meta.id) && linkMay(slotOf(r.meta.environmentId), "session.batch")) : []);
+  const heldFor = (chosen: readonly { meta: SessionMeta }[]) => hostsHeld([...new Set(chosen.map((r) => slotOf(r.meta.environmentId)))]);
+  const runSelection = (action: BatchAction) => {
+    // The threads are fixed at his press; what the batch counts done is read again when the confirm is pressed.
+    const scope = selectionScope(chosenRows(), () => batch.get(), hostId);
+    void requestThreadBatch(action, scope, () => selectionFor(scope));
+  };
+  // Clear, from the bar or by Escape. The bar leaves with the selection, so a focus inside it goes back to the list: to
+  // a row he can see, a selected one first (the selected ones may be scrolled away), else to any row still drawn.
+  const clearSelection = () => {
+    const list = scroller.current;
+    if (list && document.activeElement?.closest("[data-selection-bar]")) {
+      const box = list.getBoundingClientRect();
+      const inView = (row: HTMLElement): boolean => {
+        const r = row.getBoundingClientRect();
+        return r.bottom > box.top && r.top < box.bottom;
+      };
+      const rows = (selector: string): HTMLElement[] => [...list.querySelectorAll<HTMLElement>(selector)];
+      const to = rows("[data-selected]").find(inView) ?? rows("[data-board-key]").find(inView) ?? rows("[data-selected]")[0] ?? rows("[data-board-key]")[0];
+      to?.focus({ preventScroll: true });
+    }
+    select.clear();
+  };
+  const onListKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    // A menu or a dialog opened from a row is a portal: its Escape is its own.
+    if (e.key !== "Escape" || kept.keys.size === 0 || e.defaultPrevented || !e.currentTarget.contains(e.target as Node)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    clearSelection();
+  };
+
+  // The thread as one of a limit row's presses would move it (boardModel.ts `limitRowsOf`), if that press reaches it.
+  const limitTarget = (press: LimitPress, id: string): LimitTarget | undefined => limits.flatMap((limit) => limit.targets?.[press] ?? []).find((t) => t.id === id);
+  orderApi.current = {
+    rowsFor: (id) => {
+      const ref = layout.rows.find((r) => r.id === id);
+      // A subagent's line under a row: the thread's own menu.
+      if (!ref) return null;
+      if (kept.keys.size > 1 && kept.keys.has(ref.id)) {
+        const chosen = chosenRows();
+        return selectionMenuItems(selectionCounts(chosen, view, hostId), heldFor(chosen));
+      }
+      const threadRows = menuApi.current.rowsFor(id, { open: true, newPass: true });
+      const held = sessionStore.metaOf(id) ?? ref.fallback;
+      if (!held) return threadRows;
+      const orders = maySend ? orderMenuRows(rowOrders(held, ref.group, digests.get(id).state), hostHeld) : [];
+      // A thread a limit holds: its own share of the limit row's presses, on the host the row would send it to.
+      const limited = LIMIT_PRESSES.flatMap((press) => {
+        const target = limitTarget(press, id);
+        return target && linkMay(target.environmentId, "session.batch") ? [limitMenuRow(press, hostsHeld([target.environmentId]))] : [];
+      });
+      return withOrders(threadRows, [...limited, ...orders]);
+    },
+    onPick: (id, picked) => {
+      const action = selectionPick(picked);
+      if (action) {
+        runSelection(action);
+        return true;
+      }
+      const ref = layout.rows.find((r) => r.id === id);
+      if (!ref) return false;
+      if (picked === ORDER_END_REVIEW) void tell(endReviewWords([orderThread(ref)]));
+      else if (picked === ORDER_ANOTHER) setAnother(id);
+      else if (limitPressOf(picked)) {
+        const target = limitTarget(limitPressOf(picked)!, id);
+        if (target) void runLimitPressAt(limitPressOf(picked)!, [target]);
+      }
+      else return false;
+      return true;
+    },
+  };
   // A fact of the timeline opens its thread where a row would, when the board still lists it: by the thread's id on
   // the master's host, or as `<env>:<session>` for one on another. A fact with no row is plain text.
   const openable = useMemo(() => {
@@ -1011,6 +1293,7 @@ function MasterBoardView(props: ThreadViewProps) {
       <LiveHead holder={batch} mode={boardView.mode} both={wide} onMode={setMode} onAsk={maySend ? askStatus : undefined} held={hostHeld} />
       <div className="flex min-h-0 min-w-0 flex-1">
         {threads ? (
+          <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" onKeyDown={onListKey}>
           <BoardDigestContext.Provider value={digests}>
             <AgentSummaryContext.Provider value={summaries}>
               <BoardList
@@ -1029,9 +1312,18 @@ function MasterBoardView(props: ThreadViewProps) {
                 onFold={toggleFold}
                 menu={rowMenu}
                 presses={presses}
+                selected={kept.keys}
+                select={select}
+                workingAction={workingAction}
               />
             </AgentSummaryContext.Provider>
           </BoardDigestContext.Provider>
+          {/* Said as the selection changes, from a region that is there before the first pick. */}
+          <span className="sr-only" aria-live="polite" data-selection-said>
+            {kept.keys.size > 0 ? selectedWords(kept.keys.size) : ""}
+          </span>
+          {kept.keys.size > 0 ? <LiveSelectionBar count={kept.keys.size} chosen={chosenRows()} view={view} onAction={runSelection} onClear={clearSelection} /> : null}
+          </div>
         ) : null}
         {wide ? (
           <TimelinePane holder={batch} masterId={masterId} environmentId={masterEnv} onOpen={openFromTimeline} openable={openable} active={!covered} className="w-2/5 max-w-[640px] min-w-[480px] shrink-0 overflow-x-hidden overflow-y-auto border-l border-border px-1 pb-2" />
@@ -1069,6 +1361,28 @@ function MasterBoardView(props: ThreadViewProps) {
       {/* The batch's steps: the board shows one only while it runs or once it failed, so the list is edited here. */}
       {editingRules && mayEditRules ? <MasterRulesDialog masterId={masterId} rules={batch.get().rules} onSaveRules={saveRules} tab="done" onClose={() => setEditingRules(false)} /> : null}
       {threadMenu.dialogs}
+      {another ? <AnotherDialog id={another} layout={layout} masterEnv={masterEnv} onSend={order} onClose={() => setAnother(null)} /> : null}
+      {each ? (
+        <OrderDialog
+          title={EACH_TITLE[each]}
+          label={EACH_FIELD[each]}
+          hint="One per line, or name the set"
+          placeholder="What the master last listed"
+          confirmLabel={(text) => eachLabel(each, text)}
+          onSend={(text) => order(eachWords(each, text))}
+          onClose={() => setEach(null)}
+        />
+      ) : null}
+      {ending ? (
+        <ConfirmDialog
+          title={`End ${String(ending.length)} reviews and land?`}
+          body={endReviewsBody(ending)}
+          confirmLabel={`End ${String(ending.length)}`}
+          onCancel={() => setEnding(null)}
+          onConfirm={() => order(endReviewWords(ending))}
+          onDone={() => setEnding(null)}
+        />
+      ) : null}
       {passFor ? (
         <BoardDigestContext.Provider value={digests}>
           <NewPassDialog sessionId={passFor} landed={landed.has(passFor)} onClose={() => setPassFor(null)} />

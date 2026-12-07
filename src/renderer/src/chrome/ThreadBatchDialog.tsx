@@ -37,7 +37,8 @@ function Confirm({ request }: { request: BatchRequest }): JSX.Element {
   const copy = batchConfirm(request.action, targets.length, request.scope, resources, queued);
   const [cleanup, setCleanup] = useState(true);
   const confirm = () => {
-    void confirmThreadBatch(sel, copy.cleanup && cleanup ? { cleanup: true } : {});
+    // The threads the count stands for, as he read it: one that qualifies only since is not swept in.
+    void confirmThreadBatch(sel, copy.cleanup && cleanup ? { cleanup: true } : {}, ids);
   };
   return (
     <Modal onClose={cancelThreadBatch} title={copy.title} size="sm">

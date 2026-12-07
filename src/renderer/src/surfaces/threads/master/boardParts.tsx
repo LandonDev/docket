@@ -7,6 +7,7 @@ import { BusyLabel, Button } from "../../../components/ui/button";
 import { DISCLOSURE_CHEVRON } from "../../../components/ui/disclosure";
 import { ItemButton } from "../../../components/ui/item";
 import { ROW_PRESS } from "../../../components/ui/press";
+import { reveal } from "../../../components/ui/reveal";
 import { StatusMark, statusToneClass } from "../../../components/ui/status";
 import { Tabs, TabsIndicator, TabsList, TabsTrigger, TABS_PILL_TRIGGER } from "../../../components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../../components/ui/tooltip";
@@ -185,11 +186,28 @@ function BoardReadFailed({ onRetry }: { onRetry?: () => Promise<void> }) {
   );
 }
 
-/** A group's heading: the state's word once, no count. 32px with its words on the last 16px (the first 28px); the list keeps the current one at its top. */
-export function GroupHeading({ label, first = false, id }: { label: string; first?: boolean; id?: string }) {
+/** The heading's press takes no pointer until it shows (`overlay`): a click on the heading's bare end sends nothing. */
+const HEADING_REVEALS = reveal("", { overlay: true });
+
+/** A group's heading: the state's word once, no count. 32px with its words on the last 16px (the first 28px); the list
+ *  keeps the current one at its top. `action`: the group's own press, at the line's end on the board's right edge,
+ *  shown while the pointer is on the heading or the keyboard on the press (Working's End review and land). */
+export function GroupHeading({ label, first = false, id, action }: { label: string; first?: boolean; id?: string; action?: ReactNode }) {
+  const box = cn("flex items-end bg-background px-2 pb-1 text-xs leading-4 font-medium text-muted-foreground", first ? "h-7" : "h-8");
+  if (!action)
+    return (
+      <h3 className={box} data-group-header={id}>
+        {label}
+      </h3>
+    );
   return (
-    <h3 className={cn("flex items-end bg-background px-2 pb-1 text-xs leading-4 font-medium text-muted-foreground", first ? "h-7" : "h-8")} data-group-header={id}>
-      {label}
+    // Named by its word alone: the press inside is its own control, not part of the heading's name.
+    <h3 className={cn("group", box)} aria-label={label} data-group-header={id}>
+      <span className="min-w-0 flex-1">{label}</span>
+      {/* A 24px press on a 16px line: 4px of its own above and under; its word ends on the clock column's edge. */}
+      <span className={cn("-my-1 -me-2 flex shrink-0", HEADING_REVEALS)} data-group-action>
+        {action}
+      </span>
     </h3>
   );
 }

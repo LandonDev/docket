@@ -1,6 +1,8 @@
 // bun run ui:preview src/renderer/src/surfaces/threads/master/board.preview.tsx#BoardSmall --shot --fresh --width 1440
 // The board's states: BoardSmall, BoardTimeline, BoardWide, BoardLarge, BoardLargeLanded, BoardStale, BoardFolded (the set look C was
 // chosen on, `TZ=America/Chicago` for its clock times), BoardNarrow (the head at 320px), BoardLoading and BoardReadFailed.
+// BoardSelected and BoardSelectedNarrow (rows selected, the bar floating over the list's foot; under 30rem its switches
+// are one Actions menu) and BoardReviews (two threads in a round: the Working heading's End reviews and land, held shown).
 // The parts: BoardPreview, TaskBarPreview, TaskBarWidthPreview, MasterPreview, MasterReadOnly, MasterHeld, MasterOffline,
 // MasterRowFailed, MasterRevealed, MasterAtCap, MasterFolded and MasterSettledChat.
 // A data-popup-open marker holds the row's reveal. Drag, hover timing, the sticky heading and Retry need a live page.
@@ -17,7 +19,9 @@ import { BOARD_FIXTURE_CLOCK, FIXTURE_BOARD, FIXTURE_ROWS, LARGE_BOARD, LOOK_CLO
 import { clockOf, needsLine, type BoardGroupId } from "./boardModel";
 import { FoldLine, GroupHeading, StatusHead, StatusStrip, type BoardMode } from "./boardParts";
 import { LimitRowView, NeedRow, StepRow } from "./BoardRows";
-import { MasterRowView } from "./MasterRow";
+import { MasterRowView, type SelectedAs } from "./MasterRow";
+import { SelectionBar } from "./SelectionBar";
+import { rowOrders } from "./boardOrders";
 import { RowBoundary } from "./RowBoundary";
 import { rowClock } from "./rowBody";
 import { liveSteps } from "./steps";
@@ -54,6 +58,8 @@ export function BoardPreview({
   access = "owner",
   open,
   from,
+  selected,
+  ending = false,
 }: {
   board?: FixtureBoard;
   /** Other rows over the same batch. */
@@ -66,23 +72,51 @@ export function BoardPreview({
   open?: { queue: boolean; landed: boolean };
   /** The group the picture starts at, for what is under the first screen (a static page keeps no scroll). */
   from?: BoardGroupId;
+  /** The rows he selected, by id. */
+  selected?: readonly string[];
+  /** The Working heading's press, held shown. */
+  ending?: boolean;
 }) {
   const frame = useRef<HTMLDivElement>(null);
   const now = clock ?? (board === FIXTURE_BOARD ? BOARD_FIXTURE_CLOCK : LOOK_CLOCK);
   useEffect(() => {
     if (reveal) frame.current?.querySelector("[data-actions] button")?.setAttribute("data-popup-open", "");
-  }, [reveal]);
+    if (ending) frame.current?.querySelector("[data-group-action] button")?.setAttribute("data-popup-open", "");
+  }, [reveal, ending]);
+  const picked = new Set(selected);
+  /** Where a selected row stands in a run of them, as the board's list says it. */
+  const selectedAs = (items: typeof all, index: number): SelectedAs | false => {
+    const on = (i: number): boolean => {
+      const item = items[i];
+      return item?.kind === "thread" && picked.has(item.row.id);
+    };
+    if (!on(index)) return false;
+    return on(index - 1) && on(index + 1) ? "mid" : on(index - 1) ? "last" : on(index + 1) ? "first" : "only";
+  };
   const shown = rows ? { ...board, rows } : board;
   const steps = liveSteps(shown.batch);
   const held = access === "held" ? "This Mac is not connected" : null;
   let brokeOne = false;
   const all = fixtureItems(shown, open);
   const start = from ? Math.max(0, all.findIndex((item) => item.kind === "header" && item.group === from)) : 0;
+  const shownItems = all.slice(start);
+  // The heading's press is drawn by the board's own rule: two or more Working threads in a review round.
+  const inRound = all.filter((item) => item.kind === "thread" && item.row.group === "working" && rowOrders(item.row.row.meta, "working", item.row.row.digest.state).endReview).length;
   return (
-    <div ref={frame} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto bg-background px-1 pb-2" data-board-scroller>
+    <div ref={frame} className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto bg-background px-1 ${picked.size ? "pb-14" : "pb-2"}`} data-board-scroller>
       <div className="@container" data-board-pane>
-        {all.slice(start).map((item, index) => {
-          if (item.kind === "header") return <div key={item.key} className="sticky top-0 z-10"><GroupHeading label={item.label} id={item.group} first={index === 0} /></div>;
+        {shownItems.map((item, index) => {
+          if (item.kind === "header")
+            return (
+              <div key={item.key} className="sticky top-0 z-10">
+                <GroupHeading
+                  label={item.label}
+                  id={item.group}
+                  first={index === 0}
+                  action={ending && item.group === "working" && inRound >= 2 ? <Button variant="ghost" size="xs">End reviews and land</Button> : undefined}
+                />
+              </div>
+            );
           if (item.kind === "fold") return <FoldLine key={item.key} label={item.label} open={item.open} name={item.fold} onToggle={noop} />;
           if (item.kind === "need") {
             const need = shown.batch.needs?.find((n) => n.id === item.id);
@@ -117,6 +151,8 @@ export function BoardPreview({
               group={item.row.group}
               dense={item.dense}
               fresh={item.fresh}
+              rowKey={item.row.id}
+              selected={selectedAs(shownItems, index)}
               clock={rowClock(row.meta, row.digest, item.row.group, now)}
               tasksOpen={row.tasksOpen}
               onTasksOpen={noop}
@@ -138,14 +174,19 @@ function TimelinePreview({ entries, shownAt, className }: { entries: readonly Ti
 }
 
 /** The board column as MasterView draws it: the head, then the rows, the timeline, or both. */
-function BoardColumn({ board, mode = "threads", both = false, list, loaded = true, failed = false, access = "owner" }: { board: FixtureBoard; mode?: BoardMode; both?: boolean; list?: ReactNode; loaded?: boolean; failed?: boolean; access?: Access }) {
+function BoardColumn({ board, mode = "threads", both = false, list, foot, loaded = true, failed = false, access = "owner" }: { board: FixtureBoard; mode?: BoardMode; both?: boolean; list?: ReactNode; /** The selection bar, over the rows' foot. */ foot?: ReactNode; loaded?: boolean; failed?: boolean; access?: Access }) {
   const now = board === FIXTURE_BOARD ? BOARD_FIXTURE_CLOCK : LOOK_CLOCK;
   const threads = both || mode === "threads";
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <StatusHead status={board.status} now={now} mode={mode} both={both} onMode={noop} onAsk={access === "read" ? undefined : never} held={access === "held" ? "This Mac is not connected" : null} loaded={loaded} failed={failed} onRetry={never} />
       <div className="flex min-h-0 min-w-0 flex-1">
-        {threads ? (list ?? <BoardPreview board={board} access={access} />) : null}
+        {threads ? (
+          <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+            {list ?? <BoardPreview board={board} access={access} />}
+            {foot}
+          </div>
+        ) : null}
         {both ? (
           <TimelinePreview entries={board.timeline} shownAt={board.status?.at} className="w-2/5 max-w-[640px] min-w-[480px] shrink-0 overflow-x-hidden overflow-y-auto border-l border-border px-1 pb-2" />
         ) : threads ? null : (
@@ -219,6 +260,39 @@ const HALF = 720;
 /** The whole view over the small batch: status, the four groups, a running gate, the chat beside it. */
 export function BoardSmall() {
   return <Frame height={860} column={<BoardColumn board={SMALL_BOARD} />} />;
+}
+
+/** Three rows selected: two that work, as one block, and one that waits; the bar floats over the list's foot. */
+const PICKED = ["home", "watch", "live"];
+const PICKED_COUNTS = { pause: 2, resume: 0, stop: 2, archiveDone: 0 };
+
+export function BoardSelected() {
+  return (
+    <Frame
+      crop={HALF}
+      height={860}
+      column={<BoardColumn board={SMALL_BOARD} list={<BoardPreview board={SMALL_BOARD} selected={PICKED} />} foot={<SelectionBar count={PICKED.length} counts={PICKED_COUNTS} onAction={noop} onClear={noop} />} />}
+    />
+  );
+}
+
+/** The same in a board too narrow for the switches' words: one Actions menu between the count and Clear. */
+export function BoardSelectedNarrow() {
+  return (
+    <Frame
+      width={360}
+      height={860}
+      collapsed
+      column={<BoardColumn board={SMALL_BOARD} list={<BoardPreview board={SMALL_BOARD} selected={PICKED} />} foot={<SelectionBar count={PICKED.length} counts={PICKED_COUNTS} onAction={noop} onClear={noop} />} />}
+    />
+  );
+}
+
+/** Two threads in a review round: the Working heading's press, shown as on its hover. */
+const REVIEW_ROWS: FixtureRow[] = SMALL_BOARD.rows.map((row) => (row.meta.id === "live" ? { ...row, meta: { ...row.meta, status: "running" }, digest: { since: row.digest.since, state: "Review round 1 of 2: Sol reading" } } : row));
+
+export function BoardReviews() {
+  return <Frame crop={HALF} height={860} column={<BoardColumn board={SMALL_BOARD} list={<BoardPreview board={SMALL_BOARD} rows={REVIEW_ROWS} ending />} />} />;
 }
 
 /** The same board on its Timeline. */
