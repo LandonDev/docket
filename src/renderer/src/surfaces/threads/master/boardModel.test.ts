@@ -11,22 +11,29 @@ import {
   DONE_BY,
   expiryOf,
   expiryParts,
+  inOrder,
   isHeading,
   isStale,
+  isWorkingSort,
   keptLimitRows,
   landedFold,
   limitRows,
   limitRowsOf,
   limitStopOf,
   needsLine,
+  nextSort,
   openNeeds,
+  rowTimed,
+  SORT_NAME,
   stepRowsOf,
   stickyHeader,
   waitOf,
   waitingFold,
+  workingOrder,
   type BoardGroupId,
   type ListThread,
   type RowFacts,
+  type WorkingSort,
 } from "./boardModel";
 import type { AccountItem } from "./accountModel";
 
@@ -575,5 +582,88 @@ describe("the head", () => {
     expect(openNeeds(needs, NOW).map((n) => n.id)).toEqual(["b"]);
     expect(openNeeds(undefined, NOW)).toEqual([]);
     expect(needsLine(["Watch face looks", "", "Fable 5.2 limit"])).toBe("Watch face looks, Fable 5.2 limit");
+  });
+});
+
+describe("sorting Working by finish", () => {
+  // Working, in the board's own order: a, b, c, d, e. Their finishes, minutes from now; c and e have none.
+  const due: Record<string, number | null> = { a: 30, b: 10, c: null, d: 30, e: null };
+  const working = ["a", "b", "c", "d", "e"].map((k) => row(k, "working", { timed: due[k] !== null }));
+  const others = [row("ask", "needs"), row("q1", "waiting", { wait: "slot", timed: true }), row("q2", "waiting", { wait: "slot", timed: true }), row("old", "landed", { at: 1 })];
+  const threads = [others[0], ...working, others[1], others[2], others[3]];
+  const dueOf = (r: ListThread) => (due[r.key] ?? null);
+  const items = (sort: WorkingSort, order: readonly string[] | null) =>
+    boardItems({ threads, needs: [], limits: [], steps: { working: ["gate"], needs: [] }, open: { queue: false, landed: false }, lookedAt: 0, sort, order });
+  const keys = (list: ReturnType<typeof boardItems>) => list.map((i) => (i.kind === "header" ? `# ${i.group}` : i.kind === "thread" ? i.row.key : i.kind === "step" ? `step ${i.stepId}` : i.kind));
+
+  it("cycles from the board's order to soonest, to latest, and back, and names each", () => {
+    expect(nextSort("board")).toBe("soonest");
+    expect(nextSort("soonest")).toBe("latest");
+    expect(nextSort("latest")).toBe("board");
+    expect(SORT_NAME).toEqual({ board: "In the board's order", soonest: "Soonest first", latest: "Latest first" });
+    expect(["board", "soonest", "latest"].every(isWorkingSort)).toBe(true);
+    for (const bad of ["", "Soonest", "earliest", null, undefined, 3, {}]) expect(isWorkingSort(bad)).toBe(false);
+  });
+
+  it("orders soonest first, ties in the board's order, and the rows with no finish after, in the board's order", () => {
+    expect(workingOrder(threads, "soonest", dueOf)).toEqual(["b", "a", "d", "c", "e"]);
+  });
+
+  it("orders latest first, ties still in the board's order, and the rows with no finish still last", () => {
+    expect(workingOrder(threads, "latest", dueOf)).toEqual(["a", "d", "b", "c", "e"]);
+  });
+
+  it("is no order at all for the board's own, and names only Working's threads", () => {
+    expect(workingOrder(threads, "board", dueOf)).toBeNull();
+    // Needs you, Waiting and Landed rows are never in it, though Waiting's have finishes.
+    expect(workingOrder(threads, "soonest", (r) => (r.group === "working" ? dueOf(r) : 1))).not.toEqual(expect.arrayContaining(["ask", "q1", "q2", "old"]));
+    expect(workingOrder(threads, "soonest", dueOf)).toHaveLength(5);
+  });
+
+  it("moves no row for anything but its finish: dueOf is all it reads", () => {
+    // A stuck thread's amber fact is not among what the order is given: the same finishes give the same order.
+    const seen: string[] = [];
+    workingOrder(threads, "soonest", (r) => (seen.push(r.key), dueOf(r)));
+    expect(new Set(seen)).toEqual(new Set(["a", "b", "c", "d", "e"]));
+  });
+
+  it("draws Working's threads in the held order, the running steps first, the other groups in their own", () => {
+    const order = workingOrder(threads, "soonest", dueOf);
+    expect(keys(items("soonest", order))).toEqual(["# needs", "ask", "# working", "step gate", "b", "a", "d", "c", "e", "# waiting", "q1", "q2", "# landed", "old"]);
+    expect(keys(items("board", null))).toEqual(["# needs", "ask", "# working", "step gate", "a", "b", "c", "d", "e", "# waiting", "q1", "q2", "# landed", "old"]);
+  });
+
+  it("puts a row the held order does not name yet after the named ones, in the board's order", () => {
+    // f began to work after the order was taken; a too, but it is named.
+    const fresh = [...working.slice(0, 2), row("f", "working", { timed: true }), ...working.slice(2)];
+    expect(inOrder(fresh, ["d", "b", "a"]).map((r) => r.key)).toEqual(["d", "b", "a", "f", "c", "e"]);
+    expect(inOrder(fresh, null)).toBe(fresh);
+    expect(inOrder(fresh, undefined)).toBe(fresh);
+  });
+
+  it("puts the sort on Working's heading only where it says Done by", () => {
+    const heads = (list: ReturnType<typeof boardItems>) => Object.fromEntries(list.filter((i) => i.kind === "header").map((i) => [i.kind === "header" ? i.group : "", i]));
+    const timed = heads(items("latest", null));
+    expect(timed.working).toMatchObject({ times: DONE_BY, sort: "latest" });
+    // Waiting says Done by too, and has no press.
+    expect(timed.waiting).toMatchObject({ times: DONE_BY });
+    expect(timed.waiting).not.toHaveProperty("sort");
+    // The board's order is a sort too: the press is there to choose one.
+    expect(heads(items("board", null)).working).toMatchObject({ sort: "board" });
+    // No Working row has a finish: no word, and so no press.
+    const untimed = boardItems({ threads: threads.map((t) => (t.group === "working" ? { ...t, timed: false } : t)), needs: [], limits: [], steps: { working: [], needs: [] }, open: { queue: false, landed: false }, lookedAt: 0, sort: "soonest" });
+    const working = untimed.find((i) => i.kind === "header" && i.group === "working");
+    expect(working).not.toHaveProperty("times");
+    expect(working).not.toHaveProperty("sort");
+  });
+
+  it("judges a row timed by its host's time, a passed moment and a host out of reach", () => {
+    const r = row("a", "working", { timed: true, environmentId: "box" });
+    expect(rowTimed(r, {})).toBe(true);
+    expect(rowTimed(row("a", "working"), {})).toBe(false);
+    expect(rowTimed(r, { untimed: true })).toBe(false);
+    expect(rowTimed(r, { gone: new Set(["t:a"]) })).toBe(false);
+    expect(rowTimed(r, { away: (env) => env === "box" })).toBe(false);
+    expect(rowTimed(r, { away: (env) => env === "mac" })).toBe(true);
   });
 });

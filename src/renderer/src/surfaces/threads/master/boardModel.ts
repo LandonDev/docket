@@ -272,6 +272,49 @@ export const landedFoldWords = (n: number): string => `${String(n)} earlier`;
 /** One thread as the list lays it out: where it sits, why it waits, and when it settled. `timed`: its host says when it will be done. */
 export type ListThread = { key: string; id: string; group: BoardGroupId; wait: BoardWait["kind"] | null; at: number; timed?: boolean; environmentId?: string };
 
+/** How the Working group is ordered: the board's own order, or by each row's expected finish, soonest or latest first. */
+export type WorkingSort = "board" | "soonest" | "latest";
+const SORTS: readonly WorkingSort[] = ["board", "soonest", "latest"];
+/** A press on the heading's "Done by": soonest first, latest first, then the board's own order again. */
+export const nextSort = (sort: WorkingSort): WorkingSort => SORTS[(SORTS.indexOf(sort) + 1) % SORTS.length]!;
+export const isWorkingSort = (value: unknown): value is WorkingSort => SORTS.includes(value as WorkingSort);
+/** What each order is called: the control's name, and what its next press gives. */
+export const SORT_NAME: Record<WorkingSort, string> = { board: "In the board's order", soonest: "Soonest first", latest: "Latest first" };
+
+/** Whether a row shows a finish, as the heading's word and the sort judge it: its host gave one, the master's host
+ *  and its own are in reach, and its moment has not passed with no new one (`expiryParts`). */
+export function rowTimed(row: ListThread, at: { untimed?: boolean; gone?: ReadonlySet<string>; away?: (environmentId: string) => boolean }): boolean {
+  return !at.untimed && !!row.timed && !at.gone?.has(`t:${row.id}`) && !(row.environmentId !== undefined && at.away?.(row.environmentId));
+}
+
+/**
+ * The Working threads' keys in the order a sort by finish draws them; null for the board's own order. `dueOf` says a
+ * row's finish in view, or null with none (no time from its host, a host out of reach, a time whose moment passed). A
+ * row with a finish goes by it (soonest first, or latest); two with the same finish keep the board's order; a row with
+ * none comes after every one that has, in the board's order. Nothing else moves a row: a thread that may be stuck
+ * (its amber fact) keeps the place its time gives it.
+ */
+export function workingOrder<T extends ListThread>(rows: readonly T[], sort: WorkingSort, dueOf: (row: T) => number | null): string[] | null {
+  if (sort === "board") return null;
+  const working = rows.filter((row) => row.group === "working").map((row, place) => ({ key: row.key, place, due: dueOf(row) }));
+  const way = sort === "soonest" ? 1 : -1;
+  return working
+    .sort((a, b) => {
+      if (a.due === null || b.due === null) return a.due === b.due ? a.place - b.place : a.due === null ? 1 : -1;
+      return a.due === b.due ? a.place - b.place : (a.due - b.due) * way;
+    })
+    .map((row) => row.key);
+}
+
+/** Rows in a held order (`workingOrder`, as the view holds it): the ones it names, in its order; any it does not
+ *  name yet (a thread that just began to work) after them, in the board's own. */
+export function inOrder<T extends ListThread>(rows: readonly T[], order: readonly string[] | null | undefined): readonly T[] {
+  if (!order) return rows;
+  const place = new Map(order.map((key, i) => [key, i]));
+  const known = rows.filter((row) => place.has(row.key)).sort((a, b) => place.get(a.key)! - place.get(b.key)!);
+  return [...known, ...rows.filter((row) => !place.has(row.key))];
+}
+
 /** What the times in a group's clock column are, said once over it. */
 export const DONE_BY = "Done by";
 
@@ -346,7 +389,8 @@ export function expiryParts(word: string | undefined): { next: number | null; go
 
 export type BoardItem<T extends ListThread = ListThread> =
   /** `times`: what the clock column under it holds ("Done by"), when its rows show finish times. */
-  | { kind: "header"; key: string; group: BoardGroupId; label: string; times?: string }
+  /** `sort`: Working's order, said by its heading's "Done by", which is its press; only where the word stands. */
+  | { kind: "header"; key: string; group: BoardGroupId; label: string; times?: string; sort?: WorkingSort }
   /** `times`: the row's clock is its finish (or nothing, with no time), as its group's heading says. */
   | { kind: "thread"; key: string; row: T; dense: boolean; fresh: boolean; times?: boolean }
   | { kind: "need"; key: string; id: string }
@@ -396,14 +440,17 @@ export function boardItems<T extends ListThread>(input: {
   away?: (environmentId: string) => boolean;
   /** The times that have passed with no new one (`expiryOf`'s word): none of them is a finish in view. */
   expired?: string;
+  /** How he ordered Working, for its heading; and the order itself as the view holds it (`workingOrder`, `inOrder`). */
+  sort?: WorkingSort;
+  order?: readonly string[] | null;
 }): BoardItem<T>[] {
   const of = (group: BoardGroupId) => input.threads.filter((row) => row.group === group);
   const items: BoardItem<T>[] = [];
-  const head = (group: BoardGroupId, times = false) => items.push({ kind: "header", key: `h:${group}`, group, label: BOARD_GROUP_LABEL[group], ...(times ? { times: DONE_BY } : {}) });
+  const head = (group: BoardGroupId, times = false, sort?: WorkingSort) => items.push({ kind: "header", key: `h:${group}`, group, label: BOARD_GROUP_LABEL[group], ...(times ? { times: DONE_BY } : {}), ...(times && sort ? { sort } : {}) });
   const thread = (row: T, dense: boolean, fresh = false, times = false) => items.push({ kind: "thread", key: `r:${row.key}`, row, dense, fresh, ...(times ? { times } : {}) });
   // A running step's own finish, by its id.
   const { gone } = expiryParts(input.expired);
-  const timed = (row: T): boolean => !input.untimed && !!row.timed && !gone.has(`t:${row.id}`) && !(row.environmentId !== undefined && input.away?.(row.environmentId));
+  const timed = (row: T): boolean => rowTimed(row, { untimed: input.untimed, gone, away: input.away });
   const stepTimed = new Set(input.untimed ? [] : (input.eta?.coming ?? []).flatMap((c) => (c.kind === "step" && c.eta && !gone.has(`c:${c.id}`) ? [c.id] : [])));
   const listed = comingRows(input.eta?.coming, new Set([...input.steps.working, ...input.steps.needs, ...(input.steps.settled ?? [])]));
   const coming = listed.map((c) => (input.untimed || gone.has(`c:${c.id}`) ? { ...c, eta: null } : c));
@@ -421,10 +468,11 @@ export function boardItems<T extends ListThread>(input: {
 
   for (const item of input.account ?? []) items.push({ kind: "account", key: item.key, item });
 
-  const working = of("working");
+  // The running steps keep their place at the group's top whatever the order of its threads.
+  const working = inOrder(of("working"), input.order);
   if (working.length || input.steps.working.length) {
     const times = working.some(timed) || input.steps.working.some((id) => stepTimed.has(id));
-    head("working", times);
+    head("working", times, input.sort ?? "board");
     for (const stepId of input.steps.working) items.push({ kind: "step", key: `s:${stepId}`, stepId, group: "working", ...(times ? { times } : {}) });
     for (const row of working) thread(row, false, false, times);
   }

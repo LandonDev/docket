@@ -318,6 +318,7 @@ import { BoardFolded, BoardLarge, BoardLargeLanded, BoardNight, BoardNightSeen, 
 import { pendingTranscriptJump, takeTranscriptJump } from "../../lib/transcriptJump";
 import { VISIT_GAP_MS } from "./master/feedSeen";
 import { resetBoardViews } from "./master/boardView";
+import { ORDER_OPEN_MS, ORDER_SETTLE_MS } from "./master/heldOrder";
 import { resetTaskFolds } from "./master/taskFold";
 import { clockTime } from "../../lib/duration";
 import { resetClock } from "../../lib/resetClock";
@@ -5080,5 +5081,152 @@ describe("two columns leaving together", () => {
     await board.narrow();
     // 200px down the left column: Ask 4's row, 220 to 268px.
     expect(board.top()).toBe("r:c-ask4");
+  });
+});
+
+describe("Working sorted by finish", () => {
+  const SORT_KEY = "docket.boardSort";
+  beforeEach(() => localStorage.removeItem(SORT_KEY));
+  afterEach(() => localStorage.removeItem(SORT_KEY));
+  /** Working's items in document order, by their keys: the heading, its steps, its rows. */
+  const working = (): (string | null)[] => [...document.querySelectorAll("[data-group='working'][data-item-key]")].map((e) => e.getAttribute("data-item-key"));
+  const press = (): HTMLButtonElement | null => document.querySelector<HTMLButtonElement>("[data-group-header='working'] button[data-group-times][data-sort]");
+  const sortBy = async (): Promise<void> => {
+    await act(async () => {
+      fireEvent.click(press()!);
+    });
+  };
+  const selectedIds = (): (string | null)[] => [...document.querySelectorAll("[data-selected]")].map((r) => r.getAttribute("data-menu-id"));
+  const t = Date.now();
+  const eta = (minutes: number) => ({ eta: { at: t + minutes * 60_000, low: t, high: t + 2 * minutes * 60_000, asOf: t, basis: { from: "history", samples: 40 } } });
+  /** Four working threads, the board's order a b c d: c is due soonest, then a, then d; b has no finish. */
+  function seedTimed(): void {
+    seed([
+      meta({ id: "c-a", title: "Alpha", status: "running", createdAt: 1 }),
+      meta({ id: "c-b", title: "Bravo", status: "running", createdAt: 2 }),
+      meta({ id: "c-c", title: "Charlie", status: "running", createdAt: 3 }),
+      meta({ id: "c-d", title: "Delta", status: "running", createdAt: 4 }),
+    ]);
+    link.digests.set("c-a", eta(40));
+    link.digests.set("c-c", eta(20));
+    link.digests.set("c-d", eta(90));
+  }
+  const BOARD = ["h:working", "s:gate", "r:c-a", "r:c-b", "r:c-c", "r:c-d"];
+  const SOONEST = ["h:working", "s:gate", "r:c-c", "r:c-a", "r:c-d", "r:c-b"];
+  const LATEST = ["h:working", "s:gate", "r:c-d", "r:c-a", "r:c-c", "r:c-b"];
+
+  it("Done by over Working orders its rows soonest first, then latest first, then as the board has them, at once; rows with no finish last, the running step first", async () => {
+    seedTimed();
+    renderView();
+    await flush();
+    expect(working()).toEqual(BOARD);
+    expect(press()?.getAttribute("data-sort")).toBe("board");
+    expect(press()?.textContent).toBe("Done by");
+    expect(press()?.getAttribute("aria-label")).toBe("Done by: in the board's order");
+    await sortBy();
+    expect(working()).toEqual(SOONEST);
+    expect(press()?.getAttribute("data-sort")).toBe("soonest");
+    expect(press()?.getAttribute("aria-label")).toBe("Done by: soonest first");
+    await sortBy();
+    expect(working()).toEqual(LATEST);
+    expect(press()?.getAttribute("aria-label")).toBe("Done by: latest first");
+    await sortBy();
+    expect(working()).toEqual(BOARD);
+    expect(press()?.getAttribute("data-sort")).toBe("board");
+    expect(localStorage.getItem(SORT_KEY)).toBeNull();
+  });
+
+  it("keeps the choice for this master across an unmount and after the views are reset, and leaves another master's alone", async () => {
+    localStorage.setItem(SORT_KEY, JSON.stringify({ other: "latest" }));
+    seedTimed();
+    renderView();
+    await flush();
+    // Another master's choice is not this one's.
+    expect(working()).toEqual(BOARD);
+    await sortBy();
+    expect(working()).toEqual(SOONEST);
+    expect(JSON.parse(localStorage.getItem(SORT_KEY)!)).toEqual({ other: "latest", m: "soonest" });
+    cleanup();
+    renderView();
+    await flush();
+    // Kept, and drawn in that order from the first paint: no settle to wait out.
+    expect(press()?.getAttribute("data-sort")).toBe("soonest");
+    expect(working()).toEqual(SOONEST);
+    cleanup();
+    // A relaunch: the views held in memory are gone, the kept choice is read again.
+    resetBoardViews();
+    renderView();
+    await flush();
+    expect(press()?.getAttribute("data-sort")).toBe("soonest");
+    expect(working()).toEqual(SOONEST);
+    await sortBy();
+    await sortBy();
+    expect(working()).toEqual(BOARD);
+    expect(JSON.parse(localStorage.getItem(SORT_KEY)!)).toEqual({ other: "latest" });
+  });
+
+  // The rows' times arrive after the mount: inside the opening window the order they give is taken as it arrives.
+  it("a board opened with a kept sort draws its rows in that order from the first paint", async () => {
+    localStorage.setItem(SORT_KEY, JSON.stringify({ m: "soonest" }));
+    seedTimed();
+    renderView();
+    await flush();
+    expect(press()?.getAttribute("data-sort")).toBe("soonest");
+    expect(working()).toEqual(SOONEST);
+  });
+
+  it("a selection holds the same threads through a re-order", async () => {
+    seedTimed();
+    renderView();
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: /Alpha/ }), { metaKey: true });
+    fireEvent.click(screen.getByRole("button", { name: /Delta/ }), { metaKey: true });
+    expect(selectedIds()).toEqual(["c-a", "c-d"]);
+    await sortBy();
+    expect(working()).toEqual(SOONEST);
+    expect(new Set(selectedIds())).toEqual(new Set(["c-a", "c-d"]));
+    await sortBy();
+    expect(working()).toEqual(LATEST);
+    // Latest first, Delta then Alpha stand together: one block of two.
+    expect(selectedIds()).toEqual(["c-d", "c-a"]);
+    expect(selectedIds().map((id) => document.querySelector(`[data-menu-id='${id}']`)?.getAttribute("data-selected"))).toEqual(["first", "last"]);
+  });
+
+  it("a moved finish re-orders the rows only once it has settled, not in the same tick", async () => {
+    seedTimed();
+    renderView();
+    await flush();
+    await sortBy();
+    expect(working()).toEqual(SOONEST);
+    // Past the window his press opened: a moved time waits the settle from here on.
+    await act(() => new Promise((r) => setTimeout(r, ORDER_OPEN_MS + 50)));
+    // Delta's finish moves ahead of Charlie's.
+    act(() => link.push({ push: "board", masterId: "m", sessionId: "c-d", digest: eta(10) } as unknown as ServerPush));
+    await flush();
+    expect(working()).toEqual(SOONEST);
+    await act(() => new Promise((r) => setTimeout(r, 100)));
+    expect(working()).toEqual(SOONEST);
+    await act(() => new Promise((r) => setTimeout(r, ORDER_SETTLE_MS + 100)));
+    expect(working()).toEqual(["h:working", "s:gate", "r:c-d", "r:c-c", "r:c-a", "r:c-b"]);
+  });
+
+  it("offers no sort on Waiting's Done by, nor on Working's while none of its rows has a finish", async () => {
+    seed([meta({ id: "c-run", title: "Home", status: "running", createdAt: 1 }), meta({ id: "c-queued", title: "Search", status: "queued", createdAt: 2 })]);
+    link.eta = { coming: [{ kind: "planned", id: "p1", title: "Release notes", after: ["Search"], eta: eta(70).eta }] };
+    renderView();
+    await flush();
+    // Waiting's word stands, as a word.
+    const waiting = document.querySelector("[data-group-header='waiting'] [data-group-times]");
+    expect(waiting?.textContent).toBe("Done by");
+    expect(waiting?.tagName).not.toBe("BUTTON");
+    expect(waiting?.hasAttribute("data-sort")).toBe(false);
+    // Working has no finish: no word, no press.
+    expect(document.querySelector("[data-group-header='working'] [data-group-times]")).toBeNull();
+    expect(document.querySelector("[data-sort]")).toBeNull();
+    // Its thread is given a finish: Working's word is the press.
+    act(() => link.push({ push: "board", masterId: "m", sessionId: "c-run", digest: eta(30) } as unknown as ServerPush));
+    await flush();
+    expect(press()?.getAttribute("data-sort")).toBe("board");
+    expect(document.querySelectorAll("[data-sort]")).toHaveLength(1);
   });
 });

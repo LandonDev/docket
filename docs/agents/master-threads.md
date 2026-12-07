@@ -1002,7 +1002,10 @@ this is the short one.
   date), then the sentence alone. The row's fact stands apart from it
   (`rowFact`): amber "no output for 11m" or a muted "20 min late" at the
   end of line two, under the clock; the command's count with the line of
-  what the thread runs ("Running the tests, 14 of 40"). A board 1040px wide or more (`WIDE_BOARD_PX`) is
+  what the thread runs ("Running the tests, 14 of 40"). Working's "Done
+  by" is a press that orders its rows by finish, soonest or latest first
+  (`workingOrder`, `SortPress`; kept per board in `BoardView.sort`; a
+  moved time re-orders after a settle, never mid-press: `useHeldOrder`). A board 1040px wide or more (`WIDE_BOARD_PX`) is
   two columns, one board to the keyboard: Needs you and Updates, then the
   work. The board stays while the master has said anything, so its
   account outlives the last thread he archives. The Board toggle

@@ -2395,6 +2395,35 @@ switch in the head; the diagram below still shows that head.)
   whole on hover). A line that is not the thread's own status (what it
   runs, a task in hand, a question) has no time and starts on the
   title's edge: it reads as another kind of thing.
+  **Working by finish.** Landon: "I want an option to sort the working
+  threads by estimate done time each way." The heading's "Done by", the
+  word over the clock column, is the press that orders the rows under it
+  by those times (`SortPress` in master/boardParts.tsx), as a table's
+  column head does, so no toolbar is added to the board: a press gives
+  soonest first, the next latest first, the next the board's own order
+  again (`nextSort`). At rest in the board's order it reads as the plain
+  word did; while a sort is on a 12px arrow stands before the word (up:
+  soonest first; down: latest), so the word keeps the column's edge. It
+  is a real button named for the order that is on ("Done by: soonest
+  first") and its tooltip says what a press gives. It stands only where
+  "Done by" does: over Working, while a row under it has a finish. The
+  order is `workingOrder` (master/boardModel.ts): a row with a finish in
+  view goes by it; two with the same finish keep the board's order; a
+  row with none (no time from its host, a host out of reach, a time
+  whose moment passed) comes after every one that has, in the board's
+  order; a thread that may be stuck keeps the place its time gives it;
+  the running steps stay at the group's top. The choice is his for that
+  board on this device, kept across a relaunch (`BoardView.sort`,
+  localStorage `docket.boardSort`; a preference of the view, not on the
+  wire). His own press re-orders at once. When a time moves while a sort
+  is on, the new order is taken a moment later (`useHeldOrder`,
+  master/heldOrder.ts: 400 ms after the last change, 2 s after the first
+  at most, so a burst is one re-order) and never while a pointer or a
+  key is down, so no row leaves from under a press. A selection holds
+  across a re-order: it is kept by thread. Waiting has no such press: it
+  already lists what waits and what is coming in the order it will run,
+  which is the order its times follow, and a sort there would hide the
+  one fact that explains them.
   **The row's fact** is whether the thread is alive, in the thread's own
   words for it (`lineFact` through `rowFact`, `[data-line-fact]`), and it
   stands apart from the status. When what the thread runs has printed

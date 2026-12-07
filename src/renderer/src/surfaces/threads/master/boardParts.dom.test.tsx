@@ -544,6 +544,97 @@ describe("a fold's lead column", () => {
   });
 });
 
+describe("Done by as the sort's press", () => {
+  const press = () => document.querySelector<HTMLButtonElement>("[data-group-times]")!;
+  const heading = (value: "board" | "soonest" | "latest", onChange = vi.fn()) => {
+    draw(<GroupHeading label="Working" id="working" times="Done by" sort={{ value, onChange }} />);
+    return onChange;
+  };
+
+  it("is a real button named by the order that is on, its word Done by", () => {
+    for (const [value, name] of [
+      ["board", "Done by: in the board's order"],
+      ["soonest", "Done by: soonest first"],
+      ["latest", "Done by: latest first"],
+    ] as const) {
+      heading(value);
+      expect(press().tagName).toBe("BUTTON");
+      expect(press().getAttribute("data-sort")).toBe(value);
+      expect(press().textContent).toBe("Done by");
+      expect(screen.getByRole("button", { name })).toBe(press());
+      // The heading is still named by its word alone.
+      expect(screen.getByRole("heading", { name: "Working" }).getAttribute("data-group-header")).toBe("working");
+      cleanup();
+    }
+  });
+
+  it("shows an arrow before the word only while a sort is on, one way for soonest and the other for latest", () => {
+    heading("board");
+    expect(press().querySelector("svg")).toBeNull();
+    cleanup();
+    heading("soonest");
+    const up = press().querySelector("svg")!;
+    expect(press().firstElementChild).toBe(up);
+    expect(up.getAttribute("aria-hidden")).toBe("true");
+    const upShape = up.innerHTML;
+    cleanup();
+    heading("latest");
+    const down = press().querySelector("svg")!;
+    expect(down.innerHTML).not.toBe(upShape);
+  });
+
+  it("a press asks for the next order: soonest, then latest, then the board's", () => {
+    for (const [value, next] of [
+      ["board", "soonest"],
+      ["soonest", "latest"],
+      ["latest", "board"],
+    ] as const) {
+      const onChange = heading(value);
+      fireEvent.click(press());
+      expect(onChange).toHaveBeenCalledTimes(1);
+      expect(onChange).toHaveBeenCalledWith(next);
+      cleanup();
+    }
+  });
+
+  it("without a sort, Done by is the plain word, no press", () => {
+    draw(<GroupHeading label="Waiting" id="waiting" times="Done by" />);
+    const word = document.querySelector("[data-group-times]")!;
+    expect(word.tagName).toBe("SPAN");
+    expect(word.textContent).toBe("Done by");
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  describe("its tooltip", () => {
+    beforeEach(async () => {
+      await tooltipChunk.load();
+      warmTooltips();
+    });
+    afterEach(() => resetTooltips());
+    const tip = () => document.querySelector('[data-slot="tooltip-content"]');
+    const hover = (el: Element) => {
+      fireEvent.pointerEnter(el, { pointerType: "mouse" });
+      fireEvent.mouseEnter(el);
+      fireEvent.mouseMove(el);
+    };
+
+    it("says what the next press gives", async () => {
+      for (const [value, words] of [
+        ["board", "Sort by finish: soonest first"],
+        ["soonest", "Sort by finish: latest first"],
+        ["latest", "Back to the board's order"],
+      ] as const) {
+        heading(value);
+        hover(press());
+        await waitFor(() => expect(tip()?.textContent).toBe(words), { timeout: 2000 });
+        cleanup();
+        resetTooltips();
+        warmTooltips();
+      }
+    });
+  });
+});
+
 describe("a thing the master raised for him", () => {
   const need = { id: "n1", title: "Approve the deploy", detail: "The gate passed on the merged tree" };
   const row = () => document.querySelector('[data-need="n1"]') as HTMLElement;

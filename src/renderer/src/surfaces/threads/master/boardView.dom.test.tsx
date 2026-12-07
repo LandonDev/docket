@@ -1,15 +1,18 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { resetBoardViews, useBoardView } from "./boardView";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { BOARD_SORT_KEY, resetBoardViews, useBoardView } from "./boardView";
 
 beforeEach(() => {
   resetBoardViews();
   localStorage.clear();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
-const START = { board: true, queue: false, landed: false, lines: false, more: false, earlier: false };
+const START = { board: true, queue: false, landed: false, lines: false, more: false, earlier: false, sort: "board" };
 
 describe("useBoardView", () => {
   it("a board never touched starts shown, with every fold closed and the threads' lines hidden", () => {
@@ -55,5 +58,102 @@ describe("useBoardView", () => {
     first.unmount();
     resetBoardViews();
     expect(renderHook(() => useBoardView("m1")).result.current[0]).toEqual(START);
+  });
+
+  describe("sort", () => {
+    const stored = (): unknown => JSON.parse(localStorage.getItem(BOARD_SORT_KEY) ?? "null");
+
+    it("keeps his sort per master across a relaunch, and leaves another master's board on its own order", () => {
+      const one = renderHook(() => useBoardView("m1"));
+      act(() => one.result.current[1]({ sort: "latest" }));
+      expect(one.result.current[0]).toEqual({ ...START, sort: "latest" });
+      expect(stored()).toEqual({ m1: "latest" });
+      one.unmount();
+      // A relaunch: the views held in memory are gone, the stored choice is not.
+      resetBoardViews();
+      expect(renderHook(() => useBoardView("m1")).result.current[0]).toEqual({ ...START, sort: "latest" });
+      expect(renderHook(() => useBoardView("m2")).result.current[0]).toEqual(START);
+    });
+
+    it("choosing the board's own order again removes its entry", () => {
+      const one = renderHook(() => useBoardView("m1"));
+      const two = renderHook(() => useBoardView("m2"));
+      act(() => one.result.current[1]({ sort: "soonest" }));
+      act(() => two.result.current[1]({ sort: "latest" }));
+      act(() => one.result.current[1]({ sort: "board" }));
+      expect(stored()).toEqual({ m2: "latest" });
+      act(() => two.result.current[1]({ sort: "board" }));
+      expect(localStorage.getItem(BOARD_SORT_KEY)).toBeNull();
+      resetBoardViews();
+      expect(renderHook(() => useBoardView("m1")).result.current[0].sort).toBe("board");
+    });
+
+    it.each([
+      ["not JSON", "{m1: latest"],
+      ["an array", '["latest"]'],
+      ["a number", "5"],
+      ["null", "null"],
+    ])("ignores a stored value that is %s", (_, raw) => {
+      localStorage.setItem(BOARD_SORT_KEY, raw);
+      const one = renderHook(() => useBoardView("m1"));
+      expect(one.result.current[0]).toEqual(START);
+      // A choice made over it still keeps.
+      act(() => one.result.current[1]({ sort: "soonest" }));
+      expect(stored()).toEqual({ m1: "soonest" });
+    });
+
+    it("ignores an unknown sort word and keeps the good entries beside it", () => {
+      localStorage.setItem(BOARD_SORT_KEY, JSON.stringify({ m1: "sideways", m2: "latest", m3: 7 }));
+      expect(renderHook(() => useBoardView("m1")).result.current[0].sort).toBe("board");
+      expect(renderHook(() => useBoardView("m2")).result.current[0].sort).toBe("latest");
+      expect(renderHook(() => useBoardView("m3")).result.current[0].sort).toBe("board");
+    });
+
+    it("a patch of another field writes nothing to storage", () => {
+      localStorage.setItem(BOARD_SORT_KEY, JSON.stringify({ m1: "latest" }));
+      const before = localStorage.getItem(BOARD_SORT_KEY);
+      const set = vi.spyOn(Storage.prototype, "setItem");
+      const remove = vi.spyOn(Storage.prototype, "removeItem");
+      const one = renderHook(() => useBoardView("m1"));
+      act(() => one.result.current[1]({ lines: true }));
+      act(() => one.result.current[1]({ board: false, sort: "latest" }));
+      const two = renderHook(() => useBoardView("m2"));
+      act(() => two.result.current[1]({ queue: true }));
+      expect(set).not.toHaveBeenCalled();
+      expect(remove).not.toHaveBeenCalled();
+      expect(localStorage.getItem(BOARD_SORT_KEY)).toBe(before);
+    });
+
+    it("keeps at most 200 boards' sorts, the oldest choice dropped first", () => {
+      const many = Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`m${i}`, "soonest"]));
+      localStorage.setItem(BOARD_SORT_KEY, JSON.stringify(many));
+      // Choosing again makes m0 the newest; m1 is now the oldest.
+      const again = renderHook(() => useBoardView("m0"));
+      act(() => again.result.current[1]({ sort: "latest" }));
+      expect(Object.keys(stored() as object)).toHaveLength(200);
+      const fresh = renderHook(() => useBoardView("new"));
+      act(() => fresh.result.current[1]({ sort: "latest" }));
+      const kept = stored() as Record<string, string>;
+      expect(Object.keys(kept)).toHaveLength(200);
+      expect(kept.m1).toBeUndefined();
+      expect(kept.m0).toBe("latest");
+      expect(kept.m2).toBe("soonest");
+      expect(kept.new).toBe("latest");
+      expect(Object.keys(kept).at(-1)).toBe("new");
+    });
+  });
+
+  it("reads only a board's own kept sort, whatever its id is called, and takes a choice made in another window at its next sight", () => {
+    // A master's id is any string: one that names a member of every object has no sort of its own.
+    const odd = renderHook(() => useBoardView("constructor"));
+    expect(odd.result.current[0].sort).toBe("board");
+    odd.unmount();
+    const first = renderHook(() => useBoardView("m1"));
+    expect(first.result.current[0].sort).toBe("board");
+    first.unmount();
+    // Another window chose a sort for this board: the store holds it, this window's memory does not.
+    localStorage.setItem("docket.boardSort", JSON.stringify({ m1: "latest" }));
+    const again = renderHook(() => useBoardView("m1"));
+    expect(again.result.current[0].sort).toBe("latest");
   });
 });

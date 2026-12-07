@@ -4,7 +4,7 @@ import type { SessionMeta } from "../../../lib/tcserver/types";
 import type { RowAgents } from "./agentSummary";
 import { rowAgents } from "./agentSummary";
 import { accountItems } from "./accountModel";
-import { boardGroupOf, boardItems, expiryOf, limitRows, stepRowsOf, waitOf, type BoardItem, type ListThread } from "./boardModel";
+import { boardGroupOf, boardItems, expiryOf, limitRows, stepRowsOf, waitOf, type BoardItem, type ListThread, expiryParts, rowTimed, workingOrder, type WorkingSort } from "./boardModel";
 import { modelMarkName } from "../ModelMark";
 
 /**
@@ -180,6 +180,7 @@ export function fixtureItems(
   board: Pick<FixtureBoard, "rows" | "batch" | "lookedAt"> & Partial<Pick<FixtureBoard, "status" | "timeline" | "seen" | "clock" | "eta">>,
   open: { queue: boolean; landed: boolean } = { queue: false, landed: false },
   view: FixtureView = {},
+  sort: WorkingSort = "board",
 ): BoardItem<FixtureThread>[] {
   const threads = board.rows.map(threadOf);
   const limits = limitRows(
@@ -202,7 +203,10 @@ export function fixtureItems(
   const looked = board.seen ? Math.max(board.seen.at, board.seen.lookedAt) : board.lookedAt;
   const etas = new Map(board.rows.map((row) => [row.meta.id, row.digest.eta]));
   const expired = expiryOf(threads, (id) => etas.get(id), board.eta?.coming, board.clock ?? LOOK_CLOCK);
-  return boardItems({ threads, needs: board.batch.needs ?? [], limits, steps: stepRowsOf(board.batch.steps), open, lookedAt: looked, account, eta: board.eta, expired });
+  // Working by finish, as MasterView orders it: each row's finish in view, the board's own order among the rest.
+  const passed = expiryParts(expired).gone;
+  const order = workingOrder(threads, sort, (row) => (row.row.digest.eta && rowTimed(row, { gone: passed }) ? row.row.digest.eta.at : null));
+  return boardItems({ threads, needs: board.batch.needs ?? [], limits, steps: stepRowsOf(board.batch.steps), open, lookedAt: looked, account, eta: board.eta, expired, sort, order });
 }
 
 const t = at - 5 * 60_000;

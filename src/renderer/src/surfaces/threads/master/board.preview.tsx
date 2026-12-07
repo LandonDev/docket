@@ -20,7 +20,7 @@ import { setHarnessModels } from "../../../lib/models";
 import { SplitShell } from "../SplitShell";
 import { AGE_BOARD, BOARD_FIXTURE_CLOCK, FIXTURE_BOARD, FIXTURE_ROWS, LARGE_BOARD, LOOK_CLOCK, NIGHT_BOARD, NIGHT_LATE_BOARD, NIGHT_LONG_BOARD, NIGHT_NO_FINISH_BOARD, NIGHT_OWED_BOARD, NIGHT_SEEN_BOARD, NIGHT_UNTIMED_BOARD, SMALL_BOARD, STALE_BOARD, TASK_BAR_ROWS, TASK_BAR_WIDTH_ROWS, WEEKEND_BOARD, WEEKEND_READ_BOARD, fixtureItems, type FixtureBoard, type FixtureRow, type FixtureView } from "./boardFixture";
 import { AccountNow, AccountRow, type AccountPresses } from "./AccountRows";
-import { boardColumns, clockOf, needsLine, type BoardGroupId } from "./boardModel";
+import { boardColumns, clockOf, needsLine, type BoardGroupId, type WorkingSort } from "./boardModel";
 import { FoldLine, GroupHeading, StatusHead, StatusStrip } from "./boardParts";
 import { ComingRowView, FinishLine, HeadFinish } from "./boardTimes";
 import { dueClock } from "@shared/etaWords";
@@ -69,7 +69,10 @@ export function BoardPreview({
   ending = false,
   view,
   column,
+  sort = "board",
 }: {
+  /** How Working is ordered (the heading's "Done by" press). */
+  sort?: WorkingSort;
   board?: FixtureBoard;
   /** How he left the Updates section. */
   view?: FixtureView;
@@ -112,7 +115,7 @@ export function BoardPreview({
   const steps = liveSteps(shown.batch);
   const held = access === "held" ? "This Mac is not connected" : null;
   let brokeOne = false;
-  const whole = fixtureItems(shown, open, view);
+  const whole = fixtureItems(shown, open, view, sort);
   const all = column ? boardColumns(whole)[column] : whole;
   const start = from ? Math.max(0, all.findIndex((item) => item.kind === "header" && item.group === from)) : 0;
   const shownItems = all.slice(start);
@@ -131,6 +134,7 @@ export function BoardPreview({
                   first={index === 0}
                   action={ending && item.group === "working" && inRound >= 2 ? <Button variant="ghost" size="xs">End reviews and land</Button> : undefined}
                   times={item.times}
+                  sort={item.sort ? { value: item.sort, onChange: noop } : undefined}
                 />
               </div>
             );
@@ -412,6 +416,17 @@ export function BoardHead({ seen = false, at = "half" }: { seen?: boolean; at?: 
   return (
     <div data-board-shot className="flex h-[620px] w-full max-w-[400px] flex-col border-r border-border bg-background">
       {column}
+    </div>
+  );
+}
+
+/** Working ordered by each row's expected finish: `soonest` first (the arrow up before "Done by"), `latest` first
+ *  (the arrow down), or the board's own order (no arrow; the word is still the press). A row with no finish in view
+ *  comes last. `narrow`: a 400px pane. */
+export function BoardSorted({ sort = "soonest", narrow = false }: { sort?: WorkingSort; narrow?: boolean }) {
+  return (
+    <div data-board-shot className={`flex w-full flex-col bg-background ${narrow ? "h-[660px] max-w-[400px] border-r border-border" : "h-[500px] max-w-[720px]"}`}>
+      <BoardPreview board={AGE_BOARD} from="working" sort={sort} />
     </div>
   );
 }

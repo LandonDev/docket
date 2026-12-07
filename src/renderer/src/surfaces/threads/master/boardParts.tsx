@@ -1,6 +1,6 @@
 import { useCallback, useState, type ComponentProps, type ReactNode, type Ref } from "react";
 import type { MasterStatus } from "@server/shared/contract-batch";
-import { ChevronRight, PanelLeft } from "../../../chrome/icons";
+import { ArrowDownLong, ArrowUpLong, ChevronRight, PanelLeft } from "../../../chrome/icons";
 import { Region } from "../../../components/bones";
 import { HeldTip } from "../../../components/heldTip";
 import { BusyLabel, Button } from "../../../components/ui/button";
@@ -11,7 +11,7 @@ import { reveal } from "../../../components/ui/reveal";
 import { StatusMark } from "../../../components/ui/status";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../../components/ui/tooltip";
 import { cn } from "../../../lib/cn";
-import { ageWords, isStale } from "./boardModel";
+import { ageWords, isStale, nextSort, SORT_NAME, type WorkingSort } from "./boardModel";
 import { CutTip } from "../../../components/cutTip";
 
 /**
@@ -203,14 +203,17 @@ const HEADING_REVEALS = reveal("", { overlay: true });
  *  keeps the current one at its top. `action`: the group's own press, at the line's end on the board's right edge,
  *  shown while the pointer is on the heading or the keyboard on the press (Working's End review and land), or always
  *  (`atRest`: Updates' Show thread lines, the one way to the threads' lines). `times`: one quiet word over the rows'
- *  clock column, saying what the times under it are ("Done by"); the ETA lane sets it where its times show. */
-export function GroupHeading({ label, first = false, id, action, atRest = false, times }: { label: string; first?: boolean; id?: string; action?: ReactNode; atRest?: boolean; times?: string }) {
+ *  clock column, saying what the times under it are ("Done by"); the ETA lane sets it where its times show. `sort`:
+ *  the word is also the press that orders the rows under it by those times (`SortPress`). */
+export function GroupHeading({ label, first = false, id, action, atRest = false, times, sort }: { label: string; first?: boolean; id?: string; action?: ReactNode; atRest?: boolean; times?: string; sort?: { value: WorkingSort; onChange: (next: WorkingSort) => void } }) {
   const box = cn("flex items-end bg-background px-2 pb-1 text-xs leading-4 font-medium text-muted-foreground", first ? "h-7" : "h-8");
-  const column = times ? (
+  const column = !times ? null : sort ? (
+    <SortPress word={times} value={sort.value} onChange={sort.onChange} />
+  ) : (
     <span className="shrink-0 font-normal" data-group-times>
       {times}
     </span>
-  ) : null;
+  );
   if (!action)
     return (
       <h3 className={cn(box, column && "gap-2")} aria-label={column ? label : undefined} data-group-header={id}>
@@ -228,6 +231,32 @@ export function GroupHeading({ label, first = false, id, action, atRest = false,
       </span>
       {column}
     </h3>
+  );
+}
+
+/**
+ * The heading's "Done by" as the press that orders the rows under it by their finish: soonest first, latest first,
+ * then the board's own order again. It is the word itself, where a table's sort lives, and no control beside it: at
+ * rest in the board's order it reads as it did, and while a sort is on an arrow stands before the word (up: soonest
+ * first; down: latest), so the word keeps the clock column's edge. Its name says the order that is on, its tooltip
+ * the one a press gives.
+ */
+function SortPress({ word, value, onChange }: { word: string; value: WorkingSort; onChange: (next: WorkingSort) => void }) {
+  const next = nextSort(value);
+  const Arrow = value === "soonest" ? ArrowUpLong : value === "latest" ? ArrowDownLong : null;
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          // A 24px press on the heading's 16px line, its word ending on the clock column's edge as the plain word does.
+          <Button variant="ghost" size="xs" className="-my-1 -me-2 h-6 shrink-0 gap-1 px-2 font-normal text-muted-foreground" onClick={() => onChange(next)} aria-label={`${word}: ${SORT_NAME[value].toLowerCase()}`} data-group-times data-sort={value} />
+        }
+      >
+        {Arrow ? <Arrow aria-hidden className="size-3" /> : null}
+        {word}
+      </TooltipTrigger>
+      <TooltipContent>{next === "board" ? "Back to the board's order" : `Sort by finish: ${SORT_NAME[next].toLowerCase()}`}</TooltipContent>
+    </Tooltip>
   );
 }
 

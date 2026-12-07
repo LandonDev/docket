@@ -31,7 +31,7 @@ import { COLUMN_GUTTER_CLASS, chatOf, columnClass, heldRowOf } from "./chatSlots
 import { ArchiveBatchDialog } from "./master/ArchiveBatchDialog";
 import { BatchAddDialog } from "./master/BatchAddDialogs";
 import { updateUnseen, type BatchState, type FeedSeen, type NeedsYou } from "@server/shared/contract-batch";
-import { boardColumns, boardItems, clockOf, expiryOf, expiryParts, isHeading, keptLimitRows, limitRowsOf, limitStopOf, needsLine, openNeeds, runAgainWords, stepRowsOf, stickyHeader, type BoardItem as ListItem, type ComingRow, type LimitRow, type LimitTarget } from "./master/boardModel";
+import { boardColumns, boardItems, clockOf, expiryOf, expiryParts, isHeading, keptLimitRows, limitRowsOf, limitStopOf, needsLine, openNeeds, rowTimed, runAgainWords, stepRowsOf, stickyHeader, workingOrder, type BoardItem as ListItem, type ComingRow, type LimitRow, type LimitTarget, type WorkingSort } from "./master/boardModel";
 import { accountItems, linesWant, updateTimes, type AccountInput } from "./master/accountModel";
 import { AccountRow, type AccountPresses } from "./master/AccountRows";
 import { useFeedSeen, type RuleSight } from "./master/feedSeen";
@@ -49,6 +49,7 @@ import { NO_SELECTION, pick as pickRow, pickAll, prune, selectedWords, selection
 import { OrderDialog } from "./master/OrderDialog";
 import { SelectionBar } from "./master/SelectionBar";
 import { useBoardView } from "./master/boardView";
+import { useHeldOrder } from "./master/heldOrder";
 import { MasterRulesDialog } from "./master/MasterRulesDialog";
 import { taskFoldKey, taskFoldOpen } from "./master/taskFold";
 import { reaches } from "./master/timelineModel";
@@ -357,6 +358,7 @@ const BoardList = memo(function BoardList({
   selected,
   select,
   workingAction,
+  onSort,
   account,
   order,
   onCross,
@@ -385,6 +387,8 @@ const BoardList = memo(function BoardList({
   select: BoardSelect;
   /** The Working heading's press (End review and land for every thread in a round). */
   workingAction?: ReactNode;
+  /** He pressed Working's "Done by": order its rows by finish, the other way, or as the board has them. */
+  onSort: (next: WorkingSort) => void;
   /** The Updates section's presses. */
   account: AccountPresses;
   /** Every thread of the board, top to bottom: on a two-column board the other column's too, so the arrows walk both. */
@@ -525,7 +529,7 @@ const BoardList = memo(function BoardList({
                 style={stuck ? undefined : { transform: `translateY(${v.start}px)` }}
               >
                 {item.kind === "header" ? (
-                  <GroupHeading label={item.label} id={item.group} first={v.index === 0} action={item.group === "working" ? workingAction : undefined} times={item.times} />
+                  <GroupHeading label={item.label} id={item.group} first={v.index === 0} action={item.group === "working" ? workingAction : undefined} times={item.times} sort={item.sort ? { value: item.sort, onChange: onSort } : undefined} />
                 ) : item.kind === "thread" ? (
                   <BoardRow
                     masterId={masterId}
@@ -1049,11 +1053,26 @@ function MasterBoardView(props: ThreadViewProps) {
     const timer = setTimeout(() => expire((n) => n + 1), Math.max(nextExpiry - Date.now(), 0) + 50);
     return () => clearTimeout(timer);
   }, [nextExpiry, woke]);
+  // Working by finish, where he asked for it: the order as a word that changes only when the order does (a moved time
+  // that moves no row lays nothing out), then held still while a press is down and through a burst (heldOrder.ts).
+  const sort = boardView.sort;
+  const wantOrder = useSyncExternalStore(digests.subscribe, () => {
+    if (sort === "board") return "";
+    const passed = expiryParts(gone).gone;
+    const dueOf = (row: BoardRowRef): number | null => {
+      const eta = digests.get(row.id).eta;
+      return eta && rowTimed({ ...row, timed: true }, { untimed: !!hostHeld, gone: passed, away: (environmentId) => !!hostOf(environmentId)?.offline }) ? eta.at : null;
+    };
+    return (workingOrder(layout.rows, sort, dueOf) ?? []).join("\n");
+  });
+  const wantKeys = useMemo(() => (sort === "board" ? null : wantOrder ? wantOrder.split("\n") : []), [sort, wantOrder]);
+  const sortedOrder = useHeldOrder(wantKeys, `${session.id}:${sort}`);
+  const onSort = useCallback((next: WorkingSort) => setBoardView({ sort: next }), [setBoardView]);
   const items = useMemo<BoardItem[]>(
     // A host that keeps no mark shows no landing as new.
     // While the master's host is out of reach its times are from when it was last heard: none is drawn.
-    () => boardItems({ threads: layout.rows, needs, limits, steps, open: { queue: boardView.queue, landed: boardView.landed }, lookedAt: looked ?? Infinity, account, eta: batchEta, untimed: !!hostHeld, away: (environmentId) => !!hostOf(environmentId)?.offline, expired: gone }),
-    [layout, needs, limits, steps, boardView.queue, boardView.landed, looked, account, batchEta, hostHeld, hostOf, gone],
+    () => boardItems({ threads: layout.rows, needs, limits, steps, open: { queue: boardView.queue, landed: boardView.landed }, lookedAt: looked ?? Infinity, account, eta: batchEta, untimed: !!hostHeld, away: (environmentId) => !!hostOf(environmentId)?.offline, expired: gone, sort, order: sortedOrder }),
+    [layout, needs, limits, steps, boardView.queue, boardView.landed, looked, account, batchEta, hostHeld, hostOf, gone, sort, sortedOrder],
   );
   // A wide board's two columns; a narrow one is the one list.
   const columns = useMemo(() => (wide ? boardColumns(items) : null), [wide, items]);
@@ -1633,6 +1652,7 @@ function MasterBoardView(props: ThreadViewProps) {
     selected: kept.keys,
     select,
     workingAction,
+    onSort,
     account: accountPresses,
     order: keyOrder,
     onCross: crossTo,
