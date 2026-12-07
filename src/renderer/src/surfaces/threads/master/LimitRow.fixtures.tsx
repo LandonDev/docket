@@ -13,7 +13,7 @@ export const All = () => (
         <Row limit={{ key: "a", title: "Fable is out until 3:10 PM", detail: "3 threads stopped" }} fix={{ label: "Resume as Opus", run }} />
         <Row limit={{ key: "b", title: "Fable is back", detail: "3 threads stopped" }} fix={{ label: "Resume all", run }} />
         <Row limit={{ key: "c", title: "Fable is out until 3:10 PM", detail: "3 threads stopped" }} fix={{ label: "Resume 1", run }} also={{ label: "Resume 2 as Opus", run }} />
-        <Row limit={{ key: "d", title: "5-hour usage is out until about Thu 3:10 PM", detail: "2 threads resume then" }} />
+        <Row limit={{ key: "d", title: "5-hour usage is out until about Thu 3:10 PM", detail: "2 threads resume then", quiet: true }} />
         <Row limit={{ key: "e", title: "Fable is back", detail: "3 threads stopped" }} fix={{ label: "Resume all", run, held: "The box is offline" }} />
       </div>
     ))}

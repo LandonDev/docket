@@ -698,7 +698,12 @@ routed to (aliax-core's `forward`). Two listeners:
   though no thread moved, and they are the same objects until a word, a
   time or a target changes. A held thread whose host stamped no limit
   keeps the older row by its model, with Resume; one the strip's rule
-  let go (a press has just continued it) is in no row.
+  let go (a press has just continued it) is in no row. A limit its host
+  clears by itself with no press on offer (`needsHim` false and no
+  target, the row's `quiet`) asks nothing:
+  `boardItems` puts it at the head of Waiting, above the threads it
+  holds, with the queue's muted mark and no press, and Needs you is not
+  drawn for it.
   Tests: src/shared/limitStrip.test.ts (the rule and the words),
   sessions-limit-strip.test.ts (the stamps and the two presses over a fake
   gateway: a stale press, room lost while the harness boots, two presses

@@ -126,6 +126,20 @@ describe("a limit is one row", () => {
       // Its host stamped no limit on the failure: no line covers it, and it keeps the row by its model.
       { id: "old", title: "Survey", model: "GPT-6.2 Sol", environmentId: "box", since: min(5) },
     ]);
+    // The host has given up resuming them (`spent`): the row asks him.
+    expect(rows[0].quiet).toBeUndefined();
+    // While the host owes every thread a resume the row asks nothing.
+    const owed = (id: string) => ({ ...stop(id, {}), failure: { ...stop(id, {}).failure, resume: { made: 1, state: "owed" as const } } });
+    const self = limitRowsOf(limitLinesOf([owed("a"), owed("b")], () => "3:10 PM", now), [
+      { id: "a", title: "Inbox swipe", model: "Fable 5.2", environmentId: "box" },
+      { id: "b", title: "Board bones", model: "Fable 5.2", environmentId: "box" },
+    ]);
+    expect(self.map((r) => [r.detail, r.quiet, r.targets])).toEqual([["2 threads resume then", true, { resume: [], fallback: [] }]]);
+    // Owed, yet Opus is a way on he may take now: a row with a press is never quiet.
+    const opus = limitRowsOf(limitLinesOf([{ ...owed("a"), failure: { ...owed("a").failure, limit: { ...owed("a").failure.limit, fallback: true } } }], () => "3:10 PM", now), [
+      { id: "a", title: "Inbox swipe", model: "Fable 5.2", environmentId: "box" },
+    ]);
+    expect(opus.map((r) => [r.quiet, r.targets?.fallback])).toEqual([[undefined, [{ id: "a", environmentId: "box" }]]]);
     // Each press names its threads on the host the board lists them on.
     expect(rows.map((r) => [r.key, r.title, r.detail, r.ids, r.targets])).toEqual([
       [
@@ -287,6 +301,15 @@ describe("the list", () => {
       "new dense fresh",
       "> 5 earlier",
     ]);
+  });
+
+  it("a limit its host clears by itself asks nothing: it heads Waiting, and is no reason for Needs you", () => {
+    const quiet = { ...limitRows([{ id: "x", title: "Inbox swipe", model: "Fable 5.2" }])[0], key: "limit:q", title: "Fable is out until 3:10 PM", quiet: true as const };
+    const items = words(boardItems({ ...input, limits: [...input.limits, quiet] }));
+    expect(items.slice(0, items.indexOf("# Working"))).toEqual(["# Needs you", "need n1", "ask", "Fable 5.2 limit", "step shots"]);
+    expect(items.slice(items.indexOf("# Waiting"), items.indexOf("# Waiting") + 3)).toEqual(["# Waiting", "Fable is out until 3:10 PM", "gq dense"]);
+    // Alone on the board it draws Waiting, and no Needs you.
+    expect(words(boardItems({ ...input, threads: [], needs: [], limits: [quiet], steps: { working: [], needs: [] } }))).toEqual(["# Waiting", "Fable is out until 3:10 PM"]);
   });
 
   it("an opened fold lists its rows after its line", () => {

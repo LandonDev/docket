@@ -120,6 +120,18 @@ describe("a model's limit", () => {
     expect(opus).toHaveBeenCalledTimes(1);
   });
 
+  it("wears amber only while it asks him: a limit its host clears by itself has the queue's muted mark", () => {
+    draw(<LimitRowView limit={LIMIT} clock="18m" />);
+    const row = () => document.querySelector<HTMLElement>("[data-kind='limit']")!;
+    expect(row().hasAttribute("data-quiet")).toBe(false);
+    expect(row().innerHTML).toContain("text-warning");
+    cleanup();
+    draw(<LimitRowView limit={{ ...LIMIT, detail: "2 threads resume then", quiet: true }} clock="18m" />);
+    expect(row().hasAttribute("data-quiet")).toBe(true);
+    expect(row().innerHTML).not.toContain("text-warning");
+    expect(row().textContent).toContain("2 threads resume then");
+  });
+
   it("has no press for a key that may not resume, and holds it while the master's host is away", () => {
     draw(<LimitRowView limit={LIMIT} clock="18m" />);
     expect(screen.queryByRole("button")).toBeNull();

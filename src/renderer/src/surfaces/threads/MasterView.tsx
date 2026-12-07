@@ -973,7 +973,7 @@ function MasterBoardView(props: ThreadViewProps) {
     const titles: string[] = [];
     for (const item of items) {
       if (item.kind === "need") titles.push(needsById.get(item.id)?.title ?? "");
-      else if (item.kind === "limit") titles.push(item.limit.title);
+      else if (item.kind === "limit" && !item.limit.quiet) titles.push(item.limit.title);
       else if (item.kind === "step" && item.group === "needs") titles.push(liveSteps(batch.get()).find((s) => s.id === item.stepId)?.name ?? "");
       else if (item.kind === "thread" && item.row.group === "needs") {
         const plan = item.row.planId ? sessionStore.metaOf(item.row.planId) : null;

@@ -122,6 +122,8 @@ export type LimitRow = {
   until: number | null;
   /** The threads each of the limits strip's presses would move (`limitLinesOf`); absent on a row whose threads' hosts stamped no limit. */
   targets?: Record<LimitPress, LimitTarget[]>;
+  /** Its host resumes every thread by itself and no press is offered: it asks nothing of him, so it heads Waiting in no amber. */
+  quiet?: true;
 };
 
 /** The limit rows: one a model, in the order the first thread of each stopped. */
@@ -190,6 +192,8 @@ export function limitRowsOf(lines: readonly LimitLine[], held: readonly LimitHel
       since: sinces.length ? Math.min(...sinces) : null,
       until: line.resetsAt,
       targets: { resume: at(line.presses.resume), fallback: at(line.presses.fallback) },
+      // A way on he may take (Resume as Opus while the host waits for Fable) keeps the row where he looks for one.
+      ...(line.needsHim || line.presses.resume.length || line.presses.fallback.length ? {} : { quiet: true as const }),
     };
   });
   return [...rows, ...limitRows(held.filter((h) => !covered.has(h.id) && !h.ruled))];
@@ -272,9 +276,11 @@ export type BoardItem<T extends ListThread = ListThread> =
 
 /**
  * The board's list, top to bottom. Needs you: what the master raised, the
- * threads that wait on him, each limit, each failed step. Working: the
- * running steps first (they keep their place while threads come and go),
- * then the threads. Waiting and Landed fold (`waitingFold`, `landedFold`);
+ * threads that wait on him, each limit that asks him, each failed step.
+ * Working: the running steps first (they keep their place while threads
+ * come and go), then the threads. Waiting: first each limit its host clears
+ * by itself (`quiet`), the cause its threads wait on, then the threads.
+ * Waiting and Landed fold (`waitingFold`, `landedFold`);
  * an opened fold lists its rows after its line. Live rows take two lines;
  * a Waiting or Landed row is one dense line. A group with nothing in it is
  * not drawn.
@@ -294,11 +300,13 @@ export function boardItems<T extends ListThread>(input: {
   const thread = (row: T, dense: boolean, fresh = false) => items.push({ kind: "thread", key: `r:${row.key}`, row, dense, fresh });
 
   const needs = of("needs");
-  if (input.needs.length || needs.length || input.limits.length || input.steps.needs.length) {
+  const asking = input.limits.filter((l) => !l.quiet);
+  const quiet = input.limits.filter((l) => l.quiet);
+  if (input.needs.length || needs.length || asking.length || input.steps.needs.length) {
     head("needs");
     for (const need of input.needs) items.push({ kind: "need", key: `n:${need.id}`, id: need.id });
     for (const row of needs) thread(row, false);
-    for (const limit of input.limits) items.push({ kind: "limit", key: limit.key, limit });
+    for (const limit of asking) items.push({ kind: "limit", key: limit.key, limit });
     for (const stepId of input.steps.needs) items.push({ kind: "step", key: `s:${stepId}`, stepId, group: "needs" });
   }
 
@@ -310,8 +318,9 @@ export function boardItems<T extends ListThread>(input: {
   }
 
   const waiting = of("waiting");
-  if (waiting.length) {
+  if (waiting.length || quiet.length) {
     head("waiting");
+    for (const limit of quiet) items.push({ kind: "limit", key: limit.key, limit });
     const fold = waitingFold(waiting);
     for (const row of fold.shown) thread(row, true);
     if (fold.rest.length) {

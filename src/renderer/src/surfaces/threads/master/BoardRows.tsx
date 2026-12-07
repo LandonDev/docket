@@ -324,7 +324,8 @@ export const NeedRow = memo(function NeedRow({
  * stopped on it, and its presses at rest, the limits strip's own (Resume all
  * while the model has room, Resume as Opus for the Fable threads it has none
  * for; chrome/LimitStrip.tsx). The threads it holds sit under Waiting with
- * the limit as their cause, so the time is said here alone.
+ * the limit as their cause, so the time is said here alone. A limit its host
+ * clears by itself (`quiet`) asks nothing: the same row with no amber.
  */
 /** A press of the limit's row, with why it alone is held. */
 export type LimitFix = { label: string; run: () => Promise<unknown>; held?: string | null };
@@ -336,7 +337,7 @@ export const LimitRowView = memo(function LimitRowView({
   also,
   held = null,
 }: {
-  limit: Pick<LimitRow, "key" | "title" | "detail">;
+  limit: Pick<LimitRow, "key" | "title" | "detail" | "quiet">;
   /** Since the first of its threads stopped. */
   clock: string;
   /** The press that clears it ("Resume all"); none for a key that may not. Its own `held` when no host of its threads answers. */
@@ -348,8 +349,10 @@ export const LimitRowView = memo(function LimitRowView({
 }) {
   const press = useBusy(fix?.run);
   const second = useBusy(also?.run);
+  // Amber is a row that waits for him; one the host clears by itself wears the queue's muted mark.
+  const state = limit.quiet ? "queued" : "waiting";
   return (
-    <Item size="xs" className={cn(ROW, "cursor-default")} data-limit={limit.key} data-kind="limit">
+    <Item size="xs" className={cn(ROW, "cursor-default")} data-limit={limit.key} data-kind="limit" data-quiet={limit.quiet || undefined}>
       <span className={LEAD}>
         <Clock aria-hidden className="size-4" />
       </span>
@@ -365,11 +368,11 @@ export const LimitRowView = memo(function LimitRowView({
         </span>
       </span>
       <span className="flex h-4 items-center justify-center">
-        <StatusMark state="waiting" word={false} aria-hidden />
+        <StatusMark state={state} word={false} aria-hidden />
       </span>
       <span className="flex h-4 min-w-0 items-center gap-2">
         <CutTip text={limit.detail}>
-          <StatusMark state="waiting" glyph={false} word={false} detail={limit.detail} className={cn("min-w-0 flex-1", TONED)} />
+          <StatusMark state={state} glyph={false} word={false} detail={limit.detail} className={cn("min-w-0 flex-1", TONED)} />
         </CutTip>
         {fix ? (
           <HeldTip held={fix.held ?? held}>

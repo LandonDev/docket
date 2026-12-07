@@ -2912,6 +2912,25 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     expect(batches()[1]).toMatchObject({ action: "continueLimit", ids: ["c-a", "c-b"] });
   });
 
+  it("a limit its host resumes by itself asks nothing: the row heads Waiting in no amber with no press, and Needs you is not drawn for it", async () => {
+    const until = Date.now() + 2 * 3_600_000;
+    const owed = { kind: "rate_limited", account: "Personal", summary: "Personal is out of Fable", cause: "", limit: { window: { model: "Fable" }, resetsAt: until, asOf: Date.now(), room: false, fallback: false }, resume: { made: 1, state: "owed" } } as SessionMeta["failure"];
+    const fable = { model: "claude-fable-5-2", status: "error", canContinue: true } as const;
+    seed([meta({ id: "c-a", title: "Inbox swipe", ...fable, failure: owed, createdAt: 1 }), meta({ id: "c-b", title: "Tabs", ...fable, failure: owed, createdAt: 2 }), meta({ id: "c-run", title: "Home", status: "running", createdAt: 3 })]);
+    renderView();
+    await flush();
+    await flush();
+    expect(headers().map((h) => h.getAttribute("data-group-header"))).toEqual(["working", "waiting"]);
+    const limit = document.querySelector<HTMLElement>("[data-kind='limit']")!;
+    expect(limit.hasAttribute("data-quiet")).toBe(true);
+    expect(limit.textContent).toContain("2 threads resume then");
+    expect(limit.querySelector("button")).toBeNull();
+    expect(limit.innerHTML).not.toContain("text-warning");
+    // It sits between the Waiting heading and the threads it holds.
+    const order = [...document.querySelectorAll("[data-group-header], [data-kind='limit'], [data-menu-id]")].map((el) => el.getAttribute("data-group-header") ?? el.getAttribute("data-menu-id") ?? el.getAttribute("data-kind"));
+    expect(order.slice(order.indexOf("waiting"))).toEqual(["waiting", "limit", "c-a", "c-b"]);
+  });
+
   it("each press of a stamped limit goes to its own threads on the host the batch lists them on, one the store does not hold included, and is held only while none of its own hosts answers", async () => {
     const until = Date.now() + 2 * 3_600_000;
     const stop = (room: boolean) =>
