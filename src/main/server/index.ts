@@ -3029,6 +3029,7 @@ export async function startServer(
     })
     const offBoardEta = etas.onBatch((masterId, eta) => {
       if (boardWatch.isWatching(connection, masterId)) emitPush({ push: 'board-eta', masterId, eta })
+    })
     // What he has seen of a master's account moved (another window, the phone): the sockets watching it redraw one split.
     const offBoardSeen = batchTimeline.onSeen((masterId, seen) => {
       if (boardWatch.isWatching(connection, masterId)) emitPush({ push: 'board-seen', masterId, seen })
