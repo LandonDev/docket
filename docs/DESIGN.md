@@ -5274,8 +5274,11 @@ of each).
   person it loses in `warning`; the chosen time sits on `muted`. The first
   time's Pick is the page's one primary button; the others are secondary and
   show on the row's hover or focus. Once a time is set its row says Set, no
-  press, and every other row's press reads Move…; until he chooses a time the
-  one ringed is the set one, else the first. Asked under it: the 32px
+  press, and every other row's press reads Move…. The set meeting is its own
+  row, first, read from its saved start and end ("11:00 to 11:30 AM", inside
+  the best time 11:00 AM to 12:00 PM, which stays a row of its own to move
+  to), whether or not it is still a best time; until he chooses a time it is
+  the one ringed, else the first. Asked under it: the 32px
   rows of People's shape, each person where they stand at the time chosen, or
   at the cell ringed on the grid while one is (the best time again once it is
   cleared); a
@@ -5303,7 +5306,8 @@ of each).
   all (no ramp while no one has answered, each cell then "no answers yet") and
   names the hatch, the hatch only when a cell in the grid is hatched;
   the steps are never told apart by colour alone: each cell names its count to
-  a reader, and a press names the people in one 13px line under the legend,
+  a reader, and a press names the people in one 13px line under the legend
+  (in one column the line takes no room until something is pressed),
   the time first with a colon ("Tue, Dec 15, 10:00 AM: Sam, Dana free."). One tab stop; the arrows move. More than seven days
   page by week: the page follows the best time chosen, and turning it leaves a
   pressed cell behind. A best time's count reads "All 4 answers free", "3 of 4
@@ -5318,11 +5322,13 @@ of each).
   weekly poll's Day (the one meeting's date); Invite, a 32px row a person with
   a checkbox and where they stand at the end at the time chosen, not across
   the whole best time, each tick by default from that same time (a tick he
-  changed stays his whatever start he chooses) (`warning` for a must-attend
-  person who can't); an address not confirmed is muted and off, its name over
+  changed stays his whatever start he chooses; a move keeps the people the
+  meeting already invites) (`warning` for a must-attend person who can't); an address not confirmed is muted and off, its name over
   "says they are …" whole; the invitation as it will go (the link named by the
   poll's own kind, Google Meet or a Teams meeting) on
-  the `card` fill (his title, his note, where, the calendar); Send invites.
+  the `card` fill (his title, his whole note with its line breaks, where, the
+  calendar); with no calendar the line under the title says nothing it cannot
+  do and the press stays off beside its reason; Send invites.
 - **The page maker** is the poll maker's sheet and grammar: what (Title,
   Address as an input group whose prefix is the host and `/b/`, Note),
   Lengths (one hairline-ruled box, a row a length, its length and place
@@ -5399,7 +5405,9 @@ of each).
   every line of words ending in a stop, a length a line, a question indented
   16px under the gate's or the length's line that asks it, its wrap hung under
   its words, and saying required or optional, the address without its scheme,
-  as Share draws it, each line wrapping evenly (`text-pretty`) and anywhere
+  as Share draws it, the calendar as saved ("Calendar: esports@example.com", or
+  "Calendar: none chosen. A booking makes no meeting.", and then no line
+  promises a calendar's write or its mail), each line wrapping evenly (`text-pretty`) and anywhere
   when it must, a note's line breaks kept, a number's "-minute" with a
   non-breaking hyphen and a time on one line with its unit ("12 hours", "1 h 30 min"), every time in the makers' words.
   Above it the Outbox draws the kind's one sentence, which says only what

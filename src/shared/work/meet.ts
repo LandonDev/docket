@@ -497,11 +497,17 @@ export function pollMark(row: Pick<PollRow, 'state' | 'needsHim'>): MeetMark {
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
+/**
+ * Whether a set meeting is a whole day: a days poll's pick marked all day, or one a day long (a list's row carries no
+ * mark). One rule for every line that says it: the list's row, the report's header and its row for the meeting.
+ */
+export const allDayPick = (mode: PollDoc['mode'], picked: { start: number; end: number; allDay?: boolean }): boolean => mode === 'days' && (picked.allDay === true || picked.end - picked.start >= 23 * 3_600_000)
+
 /** A poll's one line of state: what he would ask of it first. */
 export function pollLine(row: PollRow, now: number, zone: string): string {
   if (row.state === 'draft') return 'Draft, not shared yet'
   // A days poll picked all day says so, never a midnight clock.
-  if (row.state === 'picked' && row.picked) return `Set for ${dayIn(row.picked.start, zone)}, ${row.mode === 'days' && row.picked.end - row.picked.start >= 23 * 3_600_000 ? 'all day' : clockIn(row.picked.start, zone)}`
+  if (row.state === 'picked' && row.picked) return `Set for ${dayIn(row.picked.start, zone)}, ${allDayPick(row.mode, row.picked) ? 'all day' : clockIn(row.picked.start, zone)}`
   const answers = row.asked > 0 ? `${row.answered} of ${row.asked} answered` : row.answers ? plural(row.answers, 'answer') : 'No answers yet'
   if (row.state === 'closed') return row.needsHim ? `Closed, ${answers}, pick a time` : `Closed, ${answers}`
   if (row.asked > 0 && row.answered >= row.asked) return 'Everyone has answered, pick a time'

@@ -38,6 +38,8 @@ function body(report: PollReport = REPORT) {
 }
 const best = (): HTMLElement[] => within(screen.getByRole("region", { name: "Best times" })).getAllByRole("listitem");
 const cell = (i: number): HTMLElement => document.querySelector<HTMLElement>(`[data-cell="${i}"]`)!;
+/** The cells ringed in `accent`: the time the grid speaks for. */
+const ringedCells = (): number[] => [...document.querySelectorAll("[data-cell].outline-accent")].map((c) => Number(c.getAttribute("data-cell")));
 
 describe("the best times", () => {
   it("stand in LifeOS's order, each its day and span, who it fits, and in amber a must-attend person it loses", () => {
@@ -149,10 +151,14 @@ describe("the grid", () => {
     expect(document.querySelectorAll("[data-heat-legend] i")).toHaveLength(1 + 4);
   });
 
-  it("names a pressed time's people under the grid", () => {
+  it("names a pressed time's people under the grid, its line taking room in one column only once something is pressed", () => {
     body();
+    const line = () => document.querySelector<HTMLElement>("[data-said]")!;
+    expect(line().className).not.toMatch(/(^| )(mt-3|min-h-5)( |$)/);
+    expect(line().className).toContain("@[760px]/report:min-h-5");
     fireEvent.click(cell(ROWS + 2));
     expect(document.querySelector("[data-said]")!.textContent).toBe("Tue, Dec 15, 10:00 AM: Sam, Dana and Jordan (not confirmed) free. Priya\u00a0if\u00a0needed.");
+    expect(line().className).toMatch(/(^| )mt-3( |$)/);
     fireEvent.click(cell(0));
     expect(document.querySelector("[data-said]")!.textContent).toContain("No one free.");
     expect(document.querySelector("[data-said]")!.textContent).toContain("You are busy.");
@@ -296,11 +302,24 @@ describe("Pick", () => {
     expect(within(dialog).queryByText(/did not make/)).toBeNull();
   });
 
+  it("shows his whole note in the invitation, its line breaks and all", async () => {
+    const note = "Bring your team's roster.\nParking is in Lot B, behind the arena.\nWe start on time.\nThe room is on the second floor.";
+    body({ ...REPORT, poll: { ...POLL, note } });
+    fireEvent.click(screen.getAllByRole("button", { name: /^Pick / })[0]!);
+    const shown = (await screen.findByRole("dialog")).querySelector<HTMLElement>("[data-invitation-note]")!;
+    expect(shown.textContent).toBe(note);
+    expect(shown.className).toContain("whitespace-pre-line");
+    expect(shown.className).not.toContain("line-clamp");
+  });
+
   it("words the line and the press from one count", () => {
     expect(pickWords(false, 3)).toEqual({ line: "Sends the invitation and closes the poll", press: "Send invites" });
     expect(pickWords(false, 0)).toEqual({ line: "Adds the meeting to your calendar and closes the poll", press: "Add to calendar" });
     expect(pickWords(true, 2)).toEqual({ line: "Moves the meeting and tells everyone invited", press: "Move the meeting" });
     expect(pickWords(true, 0)).toEqual({ line: "Moves the meeting on your calendar", press: "Move the meeting" });
+    // A poll already closed is not closed again.
+    expect(pickWords(false, 3, false)).toEqual({ line: "Sends the invitation", press: "Send invites" });
+    expect(pickWords(false, 0, false)).toEqual({ line: "Adds the meeting to your calendar", press: "Add to calendar" });
   });
 
   it("names the poll's own video kind in the invitation: a Teams meeting on an Outlook poll", async () => {
@@ -387,19 +406,28 @@ describe("Pick", () => {
     expect(within(dialog).getByRole("button", { name: "Move the meeting" })).toBeTruthy();
   });
 
-  it("finds the set time on a weekly poll by its weekday and its minute", () => {
-    // Thu Dec 17, 4:00 PM Central: the second best time, Thursdays 4:00 to 5:00 PM.
+  it("finds the set time on a weekly poll by its weekday and its minute, and says its own date", () => {
+    // Thu Dec 17, 4:00 to 4:30 PM Central: inside the second best time, Thursdays 4:00 to 5:00 PM.
     body({ ...WEEKLY_REPORT, poll: { ...WEEKLY_REPORT.poll, state: "picked", picked: { start: AT(3, 16), end: AT(3, 16, 30) } } });
-    expect(best()[0]!.querySelector("[data-best-set]")).toBeNull();
-    expect(best()[1]!.querySelector("[data-best-set]")!.textContent).toBe("Set");
+    const rows = best();
+    expect(rows[0]!.querySelector("[data-best-set]")!.textContent).toBe("Set");
+    expect(rows[0]!.textContent).toContain("Thu, Dec 174:00 to 4:30 PM");
+    expect(rows.slice(1).map((r) => r.querySelector("[data-best-set]"))).toEqual([null, null]);
+    expect(ringedCells()).toEqual([6]);
   });
 
-  it("says which time is set, and that every other one moves the meeting; nudges no one on a poll no longer open", async () => {
+  it("says which time is set, its own span, and that every other one moves the meeting; nudges no one on a poll no longer open", async () => {
+    // Set for 11:00 to 11:30 AM, inside the best time 11:00 AM to 12:00 PM: the meeting's own row says Set, and the
+    // best time around it is another time to move to.
     body({ ...REPORT, poll: { ...POLL, state: "picked", picked: { start: AT(1, 11), end: AT(1, 11, 30) } } });
     const rows = best();
     expect(rows[0]!.querySelector("[data-best-set]")!.textContent).toBe("Set");
+    expect(rows[0]!.textContent).toContain("Tue, Dec 1511:00 to 11:30 AM");
     expect(rows[0]!.querySelector("button[aria-label^='Move']")).toBeNull();
     expect(within(rows[1]!).getByRole("button", { name: /^Move the meeting to / }).textContent).toBe("Move…");
+    expect(rows[1]!.textContent).toContain("11:00 AM to 12:00 PM");
+    // The ring is the meeting's one cell, not the best time's two.
+    expect(ringedCells()).toEqual([ROWS + 4]);
     expect(screen.queryByRole("button", { name: /^Nudge/ })).toBeNull();
     // Under 32rem the fact the header drops stands above Best times.
     expect(document.querySelector("[data-report-fact]")!.textContent).toBe("Set for Tue, Dec 15, 11:00 AM");
@@ -410,13 +438,64 @@ describe("Pick", () => {
   });
 
   it("rings the set time by default, not the best, so Asked speaks for the meeting that is set", () => {
-    // The meeting is set for Tue 10:00 AM, the second best time: Priya is only free if needed then.
+    // The meeting is set for Tue 10:00 AM: Priya is only free if needed then.
     body({ ...REPORT, poll: { ...POLL, state: "picked", picked: { start: AT(1, 10), end: AT(1, 10, 30) } } });
     const rows = best();
-    expect(rows[1]!.querySelector("[data-best-set]")!.textContent).toBe("Set");
-    expect(rows[1]!.querySelector('[aria-pressed="true"]')).not.toBeNull();
-    expect(rows[0]!.querySelector('[aria-pressed="true"]')).toBeNull();
+    expect(rows[0]!.querySelector("[data-best-set]")!.textContent).toBe("Set");
+    expect(rows[0]!.querySelector('[aria-pressed="true"]')).not.toBeNull();
+    expect(rows.slice(1).every((r) => !r.querySelector('[aria-pressed="true"]'))).toBe(true);
     expect(screen.getByRole("button", { name: /^Priya Raman,/ }).getAttribute("aria-label")).toBe("Priya Raman, If needed");
+  });
+
+  it("reads the set meeting's own start and end, not the best time around it: Dana free at 11:30, though not at noon", () => {
+    // The best time is 11:30 AM to 12:30 PM, when Dana, who must attend, can't; the meeting is set for 11:30 to 12:00.
+    const run = { start: 5, cells: [ROWS + 5, ROWS + 6], from: AT(1, 11, 30), to: AT(1, 12, 30), free: ["a_sam", "a_priya", "a_jordan"], ifNeeded: [], cant: ["a_dana"], lostMust: ["a_dana"], mine: false };
+    body({ ...REPORT, ranked: [run], poll: { ...POLL, state: "picked", picked: { start: AT(1, 11, 30), end: AT(1, 12) } } });
+    const rows = best();
+    expect(rows.map((r) => r.querySelector("[data-best-set]")?.textContent ?? null)).toEqual(["Set", null]);
+    expect(rows[0]!.textContent).toContain("11:30 AM to 12:00 PM");
+    expect(rows[0]!.textContent).not.toContain("must attend and can't");
+    expect(ringedCells()).toEqual([ROWS + 5]);
+    expect(screen.getByRole("button", { name: /^Dana Lee,/ }).getAttribute("aria-label")).toBe("Dana Lee, Free");
+  });
+
+  it("keeps the set meeting's row when it is no longer one of the best times", () => {
+    // Set for Mon 9:00 AM, which no best time holds: it still leads the list, and Asked speaks for it.
+    body({ ...REPORT, poll: { ...POLL, state: "picked", picked: { start: AT(0, 9), end: AT(0, 9, 30) } } });
+    const rows = best();
+    expect(rows[0]!.querySelector("[data-best-set]")!.textContent).toBe("Set");
+    expect(rows[0]!.textContent).toContain("Mon, Dec 149:00 to 9:30 AM");
+    expect(rows).toHaveLength(1 + RANKED.length);
+    expect(ringedCells()).toEqual([0]);
+    expect(["Sam Ortiz", "Dana Lee", "Priya Raman"].map((n) => screen.getByRole("button", { name: new RegExp(`^${n},`) }).getAttribute("aria-label")!.split(", ").at(-1))).toEqual(["Can't", "Can't", "Can't"]);
+  });
+
+  it("keeps who the meeting already invites when it moves, whoever the new time suits", async () => {
+    // Set for Tue 11:00 AM with Dana and Priya invited; moved to the second best time, 10:00 AM, Sam is free and Dana too.
+    const { convex } = body({ ...REPORT, poll: { ...POLL, state: "picked", picked: { start: AT(1, 11), end: AT(1, 11, 30), attendees: ["Dana.Lee@example.com", "priya@example.com"] } } });
+    convex.onWrite("meet:pick", () => ({ opId: "op3", eventId: "ev1" }));
+    fireEvent.click(within(best()[2]!).getByRole("button", { name: /^Move the meeting to / }));
+    const dialog = await screen.findByRole("dialog");
+    const on = (name: string) => within(dialog).getByRole("checkbox", { name }).getAttribute("aria-checked") === "true";
+    expect(["Sam Ortiz", "Dana Lee", "Priya Raman", "Tom Beck"].map(on)).toEqual([false, true, true, false]);
+    // The state beside each name still says how the new time suits them.
+    expect(dialog.querySelector('[data-invite="sam.ortiz@example.com"]')!.textContent).toBe("Sam OrtizFree");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Move the meeting" }));
+    await waitFor(() => expect(writesOf(convex, "meet:pick")).toHaveLength(1));
+    expect(writesOf(convex, "meet:pick")[0]!.attendees).toEqual(["dana.lee@example.com", "priya@example.com"]);
+  });
+
+  it("says nothing it cannot do on a poll with no calendar, and no closing of a poll already closed", async () => {
+    body({ ...REPORT, poll: { ...POLL, target: null } });
+    fireEvent.click(screen.getAllByRole("button", { name: /^Pick / })[0]!);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByText(/Sends the invitation|Adds the meeting/)).toBeNull();
+    expect(within(dialog).getByText("This poll has no calendar to write to. Give it one in Edit.")).toBeTruthy();
+    expect((within(dialog).getByRole("button", { name: "Send invites" }) as HTMLButtonElement).disabled).toBe(true);
+    cleanup();
+    body({ ...REPORT, poll: { ...POLL, state: "closed" } });
+    fireEvent.click(screen.getAllByRole("button", { name: /^Pick / })[0]!);
+    expect(within(await screen.findByRole("dialog")).getByText("Sends the invitation")).toBeTruthy();
   });
 
   it("follows a move with no one invited in a move's words, never Adding", async () => {
@@ -439,6 +518,10 @@ describe("the report's header", () => {
     expect(standWords(POLL, AT(0, 10))).toBe("Closes Fri");
     expect(standWords({ ...POLL, state: "closed" }, AT(0, 10))).toBe("Closed");
     expect(standWords({ ...POLL, state: "picked", picked: { start: AT(1, 11), end: AT(1, 12) } }, AT(0, 10))).toBe("Set for Tue, Dec 15, 11:00 AM");
+    // A days poll's whole day is said as the list says it, by its mark or by its length.
+    expect(standWords({ ...POLL, mode: "days", state: "picked", picked: { start: AT(1, 0), end: AT(2, 0) } }, AT(0, 10))).toBe("Set for Tue, Dec 15, all day");
+    expect(standWords({ ...POLL, mode: "days", state: "picked", picked: { start: AT(1, 0), end: AT(2, 0), allDay: true } }, AT(0, 10))).toBe("Set for Tue, Dec 15, all day");
+    expect(standWords({ ...POLL, mode: "days", state: "picked", picked: { start: AT(1, 9), end: AT(1, 11) } }, AT(0, 10))).toBe("Set for Tue, Dec 15, 9:00 AM");
   });
 
   it("copies the report as a table, and closes and reopens the poll", async () => {

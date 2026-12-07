@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import { clockIn, closesWords, dateIn, dayIn, minuteIn, minutesWords, pollAddress, weekdayOf, zoneWords, type AnswerRow, type PollDoc, type PollReport as Report, type Ranked } from "@shared/work/meet";
+import { allDayPick, clockIn, closesWords, dayIn, minutesWords, pollAddress, zoneWords, type AnswerRow, type PollDoc, type PollReport as Report, type Ranked } from "@shared/work/meet";
 import { confirmAction } from "../../chrome/ConfirmDialog";
 import { Copy, CopyPlus, MoreHorizontal, Pencil, Star, Trash2 } from "../../chrome/icons";
 import { RowsMenu, type MenuRow } from "../../chrome/menuRows";
@@ -22,7 +22,7 @@ import { draftMail, meetErrorWords, meetWrites, saveCsv, useMeetOrigin, usePoll,
 import { HeatGrid, type GridLight } from "./HeatGrid";
 import { PickDialog } from "./PickDialog";
 import { openMaker, openShare, setPlace } from "./place";
-import { answerAt, answerName, cellWords, csvOf, fileNameOf, fitsWords, gridOf, namesLine, peopleOf, PERSON_WORDS, runPassed, runWords, tableOf, tsvOf, type Person } from "./report";
+import { answerAt, answerName, cellWords, csvOf, fileNameOf, fitsWords, gridOf, meetingRun, namesLine, peopleOf, PERSON_WORDS, runPassed, runWords, tableOf, tsvOf, type Person } from "./report";
 import { useMinute } from "../tasks/minute";
 
 /**
@@ -36,8 +36,8 @@ import { useMinute } from "../tasks/minute";
 const BEST_SHOWN = 5;
 
 /** What the header says of where the poll stands, one fact: when it closes, that it closed, or the time picked. */
-export function standWords(poll: Pick<PollDoc, "state" | "closesAt" | "picked" | "zone">, now: number): string | null {
-  if (poll.state === "picked" && poll.picked) return `Set for ${dayIn(poll.picked.start, poll.zone)}, ${poll.picked.allDay ? "all day" : clockIn(poll.picked.start, poll.zone)}`;
+export function standWords(poll: Pick<PollDoc, "state" | "closesAt" | "picked" | "zone" | "mode">, now: number): string | null {
+  if (poll.state === "picked" && poll.picked) return `Set for ${dayIn(poll.picked.start, poll.zone)}, ${allDayPick(poll.mode, poll.picked) ? "all day" : clockIn(poll.picked.start, poll.zone)}`;
   if (poll.state === "closed") return "Closed";
   if (poll.state === "open" && poll.closesAt) return `Closes ${closesWords(poll.closesAt, now, poll.zone)}`;
   return null;
@@ -179,10 +179,14 @@ export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; 
   const [picking, setPicking] = useState<Ranked | null>(null);
   const grid = useMemo(() => gridOf(report.cells, poll), [report.cells, poll]);
   const people = useMemo(() => peopleOf(report), [report]);
-  // The run that holds the meeting a pick made: it says Set, and every other best time moves the meeting.
-  const setRun = poll.picked ? (best.find((r) => holds(r, report, poll.picked!.start)) ?? null) : null;
+  // The meeting a pick made, read from its saved start and end: its own row first, saying Set, whether or not LifeOS
+  // still ranks it; a best time that is the same span is that row, never drawn twice. Every other row moves it.
+  const meeting = useMemo(() => meetingRun(report), [report]);
+  const setRun = meeting?.run ?? null;
+  const listed = setRun ? best.filter((r) => r.cells.join(",") !== setRun.cells.join(",")) : best;
+  const rows = setRun ? [setRun, ...listed] : listed;
   // The time the grid rings and Asked speaks for until he chooses one: the meeting's own once it is set, else the best.
-  const current = best.find((r) => r.cells.join(",") === runKey) ?? setRun ?? best[0] ?? null;
+  const current = rows.find((r) => r.cells.join(",") === runKey) ?? setRun ?? best[0] ?? null;
   const lit = person ? people.find((p) => p.key === person)?.answer : null;
   const light: GridLight = lit ? { kind: "person", answer: lit } : current && pressed === null ? { kind: "run", cells: current.cells } : null;
   // What the people's states speak for: the cell ringed on the grid while one is, else the best time chosen.
@@ -216,10 +220,10 @@ export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; 
             <h2 id="best-times" className={SECTION_HEADING}>
               Best times
             </h2>
-            {best.length ? (
+            {rows.length ? (
               <div role="list" className="-mx-2 flex flex-col gap-0.5">
-                {best.map((r, k) => (
-                  <BestRow key={r.cells.join(",")} run={r} first={k === 0 && !poll.picked} set={setRun === r} moving={!!poll.picked} report={report} current={!lit && pressed === null && r === current} onSelect={() => (setRunKey(r.cells.join(",")), setPerson(null), setPressed(null))} onPick={() => setPicking(r)} />
+                {rows.map((r, k) => (
+                  <BestRow key={r.cells.join(",")} run={r} words={r === setRun ? meeting! : undefined} first={k === 0 && !poll.picked} set={r === setRun} moving={!!poll.picked} report={report} current={!lit && pressed === null && r === current} onSelect={() => (setRunKey(r.cells.join(",")), setPerson(null), setPressed(null))} onPick={() => setPicking(r)} />
                 ))}
               </div>
             ) : (
@@ -291,21 +295,9 @@ function gridWords(poll: Pick<PollDoc, "zone" | "slot">): string {
   return `${zoneWords(poll.zone)}, ${minutesWords(poll.slot)} slots`;
 }
 
-/** Whether a run's time holds an instant (the start of the meeting a pick made). */
-function holds(run: Ranked, report: Report, at: number): boolean {
-  const first = report.cells[run.cells[0] ?? -1];
-  const last = report.cells[run.cells.at(-1) ?? -1];
-  if (!first || !last) return false;
-  if (report.poll.mode === "times") return (first.start ?? 0) <= at && at < (last.end ?? last.start ?? 0);
-  const day = dateIn(at, report.poll.zone);
-  if (report.poll.mode === "days") return !!first.date && first.date <= day && day <= (last.date ?? first.date);
-  // A weekly run is a weekday's minutes: the meeting's weekday and its start's minute on the poll's clock.
-  const minute = minuteIn(at, report.poll.zone);
-  return weekdayOf(day) === first.weekday && (first.minute ?? 0) <= minute && minute < (last.minute ?? 0) + report.poll.slot;
-}
 
-function BestRow({ run, first, set, moving, report, current, onSelect, onPick }: { run: Ranked; first: boolean; set: boolean; moving: boolean; report: Report; current: boolean; onSelect: () => void; onPick: () => void }) {
-  const { day, span } = runWords(run, report);
+function BestRow({ run, words, first, set, moving, report, current, onSelect, onPick }: { run: Ranked; /** the set meeting's own day and span, from its saved start and end */ words?: { day: string; span: string }; first: boolean; set: boolean; moving: boolean; report: Report; current: boolean; onSelect: () => void; onPick: () => void }) {
+  const { day, span } = words ?? runWords(run, report);
   const { fits, lost, cant } = fitsWords(run, report.answers);
   return (
     <div role="listitem" data-best={run.cells[0]} className={cn("group/row rounded-md", ROW_HOLDS, current && "bg-muted hover:bg-muted")}>
@@ -440,7 +432,9 @@ function Said({ report, pressed, person }: { report: Report; pressed: number | n
     );
   }
   return (
-    <p data-said aria-live="polite" className="mt-3 min-h-5 text-[13px] leading-5 text-muted-foreground">
+    // Beside the people (two halves) it keeps its line, so a press never moves them; in one column, where the people
+    // come after it, it takes no room while nothing is pressed, and the legend sits Asked's usual distance above them.
+    <p data-said aria-live="polite" className={cn("text-[13px] leading-5 text-muted-foreground @[760px]/report:mt-3 @[760px]/report:min-h-5", said && "mt-3")}>
       {said}
     </p>
   );

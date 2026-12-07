@@ -26,10 +26,12 @@ const words = (minute: number): string => clockIn(Date.UTC(2026, 0, 1, 0, minute
 /**
  * What the press does, said twice from one count of the people it invites: the dialog's line and its button. No one
  * to invite (none ticked, or no answer with an address) means no invitation goes: the meeting is his calendar's alone.
+ * A first pick closes the poll only while it is open: one already closed is not closed again.
  */
-export function pickWords(moving: boolean, invited: number): { line: string; press: string } {
+export function pickWords(moving: boolean, invited: number, open = true): { line: string; press: string } {
   if (moving) return invited ? { line: "Moves the meeting and tells everyone invited", press: "Move the meeting" } : { line: "Moves the meeting on your calendar", press: "Move the meeting" };
-  return invited ? { line: "Sends the invitation and closes the poll", press: "Send invites" } : { line: "Adds the meeting to your calendar and closes the poll", press: "Add to calendar" };
+  const closes = open ? " and closes the poll" : "";
+  return invited ? { line: `Sends the invitation${closes}`, press: "Send invites" } : { line: `Adds the meeting to your calendar${closes}`, press: "Add to calendar" };
 }
 
 /**
@@ -54,7 +56,7 @@ export function PickDialog({ env, lifeos, report, people, run, onClose }: { env:
   const [title, setTitle] = useState("Pick a time");
   const [line, setLine] = useState("");
   return (
-    <Modal onClose={onClose} busy={pending} title={title} description={line} size="sm" data-meet-pick="">
+    <Modal onClose={onClose} busy={pending} title={title} description={line || undefined} size="sm" data-meet-pick="">
       <Body env={env} lifeos={lifeos} report={report} people={people} run={run} onClose={onClose} pending={pending} setPending={setPending} onWhen={setTitle} onLine={setLine} />
     </Modal>
   );
@@ -113,15 +115,21 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
   const states = pickTicks(people, chosen.length ? chosen : run.cells);
   // A tick he made stands; any other follows the same cells as the state beside the name, so a must-attend person free
   // at the start chosen starts ticked, and one who can't then starts unticked.
-  const ticked = (key: string): boolean => mine.get(key) ?? states.get(key)?.ticked ?? false;
-  const attendees = people.filter((p) => ticked(p.key) && p.email).map((p) => p.email!.toLowerCase());
   // A poll that made its meeting moves it, reopened or not: LifeOS keeps the meeting it made.
   const moving = !!poll.picked;
+  // A move keeps who the meeting already invites, as it was saved: no one is dropped or added because the new time
+  // suits them less or more. The state beside each name still says how the new time suits them.
+  const invitedBefore = moving && poll.picked?.attendees ? new Set(poll.picked.attendees.map((a) => a.toLowerCase())) : null;
+  const byDefault = (p: Person): boolean => (invitedBefore ? !!p.email && invitedBefore.has(p.email.toLowerCase()) && !!states.get(p.key)?.proven : (states.get(p.key)?.ticked ?? false));
+  const ticked = (p: Person): boolean => mine.get(p.key) ?? byDefault(p);
+  const attendees = people.filter((p) => ticked(p) && p.email).map((p) => p.email!.toLowerCase());
   const noCalendar = !poll.target;
   const passed = from < Date.now();
   useLayoutEffect(() => onWhen(when), [when, onWhen]);
-  const said = pickWords(moving, attendees.length);
-  useLayoutEffect(() => onLine(said.line), [said.line, onLine]);
+  const said = pickWords(moving, attendees.length, poll.state === "open");
+  // With no calendar nothing can be added or moved: the dialog says why, under the people, and its line says nothing.
+  const line = noCalendar ? "" : said.line;
+  useLayoutEffect(() => onLine(line), [line, onLine]);
 
   const send = (): void => {
     setPending(true);
@@ -201,7 +209,7 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
               const reason = !p.email ? "Gave no address" : null;
               return (
                 <label key={p.key} data-invite={p.email ?? p.key} className={cn("flex min-h-8 min-w-0 gap-2.5 rounded-md px-2 text-[13px]", claim ? "items-start py-1.5" : "items-center", reason || claim ? "text-muted-foreground" : "text-foreground hover:bg-foreground/5")}>
-                  <Checkbox className={claim ? "mt-0.5" : undefined} checked={ticked(p.key)} disabled={!!(reason || claim)} aria-label={p.name} onCheckedChange={(on) => setMine((t) => new Map(t).set(p.key, !!on))} />
+                  <Checkbox className={claim ? "mt-0.5" : undefined} checked={ticked(p)} disabled={!!(reason || claim)} aria-label={p.name} onCheckedChange={(on) => setMine((t) => new Map(t).set(p.key, !!on))} />
                   {claim ? (
                     <span className="flex min-w-0 flex-col leading-5">
                       <span className="min-w-0 truncate">{p.name}</span>
@@ -235,7 +243,8 @@ function Invitation({ report }: { report: PollReport }) {
   return (
     <div data-invitation className="rounded-lg bg-card px-3 py-2.5 text-[13px] leading-5">
       <p className="font-medium text-foreground">{poll.title}</p>
-      {poll.note ? <p className="line-clamp-3 text-muted-foreground">{poll.note}</p> : null}
+      {/* His note goes out whole: every word and line break of it, read here before it is sent. */}
+      {poll.note ? <p data-invitation-note className="text-muted-foreground whitespace-pre-line [overflow-wrap:anywhere]">{poll.note}</p> : null}
       <p className="mt-1.5 text-xs text-muted-foreground">
         {where}
         {poll.target ? `, on ${poll.target.account}` : ""}

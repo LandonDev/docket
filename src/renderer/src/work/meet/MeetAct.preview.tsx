@@ -22,6 +22,7 @@ const PAGE_WORDS = [
   "Rules: 15 min free before and after, at least 4 hours ahead, up to 30 days ahead, at most 4 a day, Central Time.",
   "Before they book: name, email required, address confirmed.",
   "  1. Which team are you with? (Short answer, required)",
+  "Calendar: esports@example.com",
   "Booking: guests book right away. Docket sends the booking to your calendar.",
   "Changes: they may move or cancel until 12 hours before.",
   "Mail: a confirmation code. Your calendar sends invites, updates and cancellations.",
@@ -30,6 +31,7 @@ const PAGE_WORDS = [
 const POLL_WORDS = [
   "When: Dec 14 to 16, 9:00 AM to 5:00 PM, 30 min slots, Central Time.",
   "Meeting: 30 min, a Google Meet link made with the meeting.",
+  "Calendar: esports@example.com",
   "Asked: Dana Lee (dana.lee@example.com, must attend), Sam Ortiz (sam.ortiz@example.com); only they may answer.",
   "Before they answer: name, email required, address confirmed.",
   "  1. Which team are you with? (Short answer, required)",

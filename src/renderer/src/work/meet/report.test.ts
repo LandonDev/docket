@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AnswerRow, Cell, PollReport } from "@shared/work/meet";
-import { answerAt, cellWords, csvOf, datesOfWeekday, fileNameOf, fitsWords, gridOf, namesLine, peopleOf, pickTicks, runPassed, runWords, startsIn, tableOf, tsvOf } from "./report";
+import { answerAt, cellWords, meetingCells, meetingRun, csvOf, datesOfWeekday, fileNameOf, fitsWords, gridOf, namesLine, peopleOf, pickTicks, runPassed, runWords, startsIn, tableOf, tsvOf } from "./report";
 import { AT, CELLS, DAYS_REPORT, POLL, RANKED, REPORT, ROWS, WEEKLY_REPORT } from "./samples";
 
 const answer = (id: string, name: string, cells: string, over: Partial<AnswerRow> = {}): AnswerRow => ({ _id: id, name, email: `${id}@example.com`, confirmed: true, must: false, cells, answers: {}, at: 0, updatedAt: 0, ...over });
@@ -188,5 +188,32 @@ describe("the samples the pictures draw", () => {
       expect(run.ifNeeded.map(at), `if needed at ${run.cells}`).toEqual(run.ifNeeded.map(() => "if-needed"));
       expect(run.cant.map(at), `can't at ${run.cells}`).toEqual(run.cant.map(() => "cant"));
     }
+  });
+});
+
+describe("the meeting a pick made", () => {
+  // Read from its saved start and end, never the best time around it: nothing set, a time inside a longer run, a time
+  // no best time holds, a whole day, a weekly poll's dated meeting.
+  it.each([
+    ["nothing set", REPORT, []],
+    ["half an hour inside the best time", { ...REPORT, poll: { ...POLL, state: "picked" as const, picked: { start: AT(1, 11), end: AT(1, 11, 30) } } }, [ROWS + 4]],
+    ["the whole best time", { ...REPORT, poll: { ...POLL, state: "picked" as const, picked: { start: AT(1, 11), end: AT(1, 12) } } }, [ROWS + 4, ROWS + 5]],
+    ["a time no best time holds", { ...REPORT, poll: { ...POLL, state: "picked" as const, picked: { start: AT(0, 9), end: AT(0, 9, 30) } } }, [0]],
+    ["a time outside the grid", { ...REPORT, poll: { ...POLL, state: "picked" as const, picked: { start: AT(0, 6), end: AT(0, 6, 30) } } }, []],
+    ["a whole day", { ...DAYS_REPORT, poll: { ...DAYS_REPORT.poll, state: "picked" as const, picked: { start: AT(2, 0), end: AT(3, 0), allDay: true } } }, [2]],
+    ["a weekly poll's Thursday at 4:00 PM", { ...WEEKLY_REPORT, poll: { ...WEEKLY_REPORT.poll, state: "picked" as const, picked: { start: AT(3, 16), end: AT(3, 16, 30) } } }, [6]],
+  ] as const)("covers the cells of %s", (_, report, cells) => {
+    expect(meetingCells(report as PollReport)).toEqual(cells);
+  });
+
+  it("words the meeting from its own start and end, and says who is free then", () => {
+    const set = meetingRun({ ...REPORT, poll: { ...POLL, state: "picked", picked: { start: AT(1, 11), end: AT(1, 11, 30) } } })!;
+    expect([set.day, set.span]).toEqual(["Tue, Dec 15", "11:00 to 11:30 AM"]);
+    expect(set.run.free).toEqual(["a_sam", "a_dana", "a_priya", "a_jordan"]);
+    const day = meetingRun({ ...DAYS_REPORT, poll: { ...DAYS_REPORT.poll, state: "picked", picked: { start: AT(2, 0), end: AT(3, 0) } } })!;
+    expect([day.day, day.span]).toEqual(["Wed, Dec 16", "All day"]);
+    const weekly = meetingRun({ ...WEEKLY_REPORT, poll: { ...WEEKLY_REPORT.poll, state: "picked", picked: { start: AT(3, 16), end: AT(3, 16, 30) } } })!;
+    expect([weekly.day, weekly.span]).toEqual(["Thu, Dec 17", "4:00 to 4:30 PM"]);
+    expect(meetingRun(REPORT)).toBeNull();
   });
 });

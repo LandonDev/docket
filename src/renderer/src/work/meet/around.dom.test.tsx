@@ -52,24 +52,26 @@ describe("the held publish", () => {
     for (const p of shown) expect(p.className).toContain("text-pretty");
   });
 
-  it("keeps every time whole with its unit, and leaves the address as written", () => {
+  it("keeps every time whole with its unit, a clock with its AM or PM, a month with its day and a count with its noun, and leaves the address as written", () => {
     const content = [
       "When: Dec 14 to 16, 9:00 AM to 5:00 PM, 30 min slots, Central Time.",
       "Length: 1 h 30 min, to be said later.",
       "Rules: 15 min free before and after, at least 1 day ahead, up to 30 days ahead, at most 4 a day, Central Time.",
       "Changes: they may move or cancel until 12 hours before.",
       "Closes: Fri, Dec 18, 5:00 PM; answers kept 30 days after.",
+      "Ends: on Wed, Jun 30 or after 10,000 bookings.",
       "Address: meet.example.com/b/check-in-30-min",
     ];
     const { container } = render(<View item={held({ kind: "poll", id: "poll_1", sector: "purdue", rev: 1, title: "Kickoff", content })} env="box" />);
     const shown = [...container.querySelectorAll('[data-slot="act-payload"] p')].map((p) => p.textContent);
     const N = "\u00a0";
     expect(shown).toEqual([
-      `When: Dec 14 to 16, 9:00 AM to 5:00 PM, 30${N}min slots, Central Time.`,
+      `When: Dec${N}14 to 16, 9:00${N}AM to 5:00${N}PM, 30${N}min slots, Central Time.`,
       `Length: 1${N}h${N}30${N}min, to be said later.`,
       `Rules: 15${N}min free before and after, at least 1${N}day ahead, up to 30${N}days ahead, at most 4${N}a${N}day, Central Time.`,
       `Changes: they may move or cancel until 12${N}hours before.`,
-      `Closes: Fri, Dec 18, 5:00 PM; answers kept 30${N}days after.`,
+      `Closes: Fri, Dec${N}18, 5:00${N}PM; answers kept 30${N}days after.`,
+      `Ends: on Wed, Jun${N}30 or after 10,000${N}bookings.`,
       "Address: meet.example.com/b/check-in-30-min",
     ]);
   });

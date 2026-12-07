@@ -1,5 +1,5 @@
 import type { AnswerRow, Cell, InviteeState, PollDoc, PollReport, Ranked } from "@shared/work/meet";
-import { addDate, clockIn, dateIn, dateWords, dayIn, minuteIn, minuteWords, spanOf, WEEKDAY_NAMES, WEEKDAY_SHORT } from "@shared/work/meet";
+import { addDate, allDayPick, clockIn, dateIn, dateWords, dayIn, minuteIn, minuteWords, spanIn, spanOf, weekdayOf, WEEKDAY_NAMES, WEEKDAY_SHORT } from "@shared/work/meet";
 
 /**
  * A poll's report as the screen reads it (docs/agents/work-meet.md "The report"), pure for its tests: the grid's
@@ -78,6 +78,46 @@ export function runWords(run: Pick<Ranked, "cells">, report: Pick<PollReport, "c
   if (poll.mode === "days") return { day: first.date ? dateWords(first.date) : "", span: first.date === last.date ? "All day" : `to ${last.date ? dateWords(last.date) : ""}` };
   if (poll.mode === "weekly") return { day: `${WEEKDAY_NAMES[first.weekday ?? 0]}s`, span: spanOf(minuteWords(first.minute ?? 0), minuteWords((last.minute ?? 0) + poll.slot)) };
   return { day: dayIn(first.start ?? 0, poll.zone), span: spanOf(clockIn(first.start ?? 0, poll.zone), clockIn(last.end ?? last.start ?? 0, poll.zone)) };
+}
+
+/**
+ * The cells the meeting a pick made covers, read from its saved start and end, never from the best time around it: a
+ * times poll's cells that start inside it, a days poll's date or dates, a weekly poll's weekday at the minutes it
+ * spans on the poll's clock. None while nothing is set.
+ */
+export function meetingCells(report: Pick<PollReport, "cells" | "poll">): number[] {
+  const { poll, cells } = report;
+  const set = poll.picked;
+  if (!set) return [];
+  if (poll.mode === "times") return cells.filter((c) => c.start !== undefined && set.start <= c.start && c.start < set.end).map((c) => c.i);
+  if (poll.mode === "days") {
+    const from = dateIn(set.start, poll.zone);
+    const to = dateIn(set.end - 1, poll.zone);
+    return cells.filter((c) => !!c.date && from <= c.date && c.date <= to).map((c) => c.i);
+  }
+  const day = weekdayOf(dateIn(set.start, poll.zone));
+  const from = minuteIn(set.start, poll.zone);
+  const to = from + Math.round((set.end - set.start) / 60_000);
+  return cells.filter((c) => c.weekday === day && c.minute !== undefined && from <= c.minute && c.minute < to).map((c) => c.i);
+}
+
+/**
+ * The meeting a pick made as a best time's row: its own cells, who is free, if needed and not then, and its words from
+ * its saved start and end ("Tue, Dec 15", "11:00 to 11:30 AM"; a dated day even on a weekly poll), whether or not
+ * LifeOS still ranks it. Null while nothing is set, or when it covers no cell of the grid.
+ */
+export function meetingRun(report: Pick<PollReport, "cells" | "poll" | "answers" | "busy">): { run: Ranked; day: string; span: string } | null {
+  const set = report.poll.picked;
+  const cells = meetingCells(report);
+  if (!set || !cells.length) return null;
+  const at = (state: string) => report.answers.filter((a) => answerAt(a, cells) === state);
+  const cant = at("cant");
+  const allDay = allDayPick(report.poll.mode, set);
+  return {
+    run: { start: cells[0]!, cells, free: at("free").map((a) => a._id), ifNeeded: at("if-needed").map((a) => a._id), cant: cant.map((a) => a._id), lostMust: cant.filter((a) => a.must).map((a) => a._id), mine: cells.some((i) => report.busy[i] === "1") },
+    day: allDay ? dateWords(dateIn(set.start, report.poll.zone)) : dayIn(set.start, report.poll.zone),
+    span: allDay ? "All day" : spanIn(set.start, set.end, report.poll.zone),
+  };
 }
 
 /**
