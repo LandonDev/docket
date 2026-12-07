@@ -1,6 +1,6 @@
 // Made-up polls, people and answers for meeting pickers' tests and previews: example.com people, no real one.
 // Used by nothing in the app.
-import type { AnswerRow, Cell, InviteeState, MeetList, PageRow, PollDoc, PollReport, PollRow, Ranked } from "@shared/work/meet";
+import type { AnswerRow, BookingRow, Cell, DayHours, InviteeState, MeetList, PageDoc, PageRow, PollDoc, PollReport, PollRow, Ranked, Rules } from "@shared/work/meet";
 
 export const ZONE = "America/Chicago";
 /** Mon Dec 14 2026, midnight Central: the poll's first day. */
@@ -169,3 +169,61 @@ export const WEEKLY_REPORT: PollReport = (() => {
     ranked: [run(1, 3, ["a_sam", "a_dana", "a_jordan"], ["a_priya"], []), run(6, 8, ["a_sam", "a_dana", "a_jordan"], [], ["a_priya"])],
   };
 })();
+
+// ── a booking page and its bookings ──────────────────────────────────
+
+const WEEKDAYS_9_TO_5: PageDoc["hours"] = [[], [{ from: 540, to: 1020 }], [{ from: 540, to: 1020 }], [{ from: 540, to: 1020 }], [{ from: 540, to: 1020 }], [{ from: 540, to: 720 }], []];
+export const JOB_HOURS = { hours: WEEKDAYS_9_TO_5 as DayHours[], rules: { before: 15, after: 15, startEvery: 30, notice: 240, horizonDays: 30, perDay: 4, tentativeBusy: true, allDayBusy: false, travel: true, busySectors: [] } satisfies Rules };
+
+export const PAGE: PageDoc = {
+  _id: "page_intro",
+  sector: "purdue",
+  state: "live",
+  slug: "intro-call",
+  title: "Intro call",
+  note: "Meet the esports staff and ask about the spring season.",
+  types: [
+    { id: "15-min", minutes: 15, place: { kind: "video", video: "meet" }, questions: [] },
+    { id: "30-min", minutes: 30, place: { kind: "video", video: "meet" }, questions: [{ id: "qtopic", label: "What would you like to talk about?", type: "long", required: false }] },
+    { id: "60-min", minutes: 60, place: { kind: "place", text: "Room 204, Esports Center", drive: true }, questions: [] },
+  ],
+  hours: "saved",
+  rules: JOB_HOURS.rules,
+  mode: "instant",
+  change: { allowed: true, untilMinutes: 720 },
+  gate: { email: "required", domains: [], questions: [{ id: "qorg", label: "Which team are you with?", type: "short", required: false, maps: "organisation" }] },
+  confirmEmail: true,
+  limits: {},
+  target: { account: "esports@example.com", calendarId: "primary", route: "google" },
+  zone: ZONE,
+  rev: 2,
+  createdAt: AT(-20, 10),
+  updatedAt: AT(-1, 9),
+};
+
+const booking = (over: Partial<BookingRow> & { _id: string; start: number }): BookingRow => ({
+  pageId: "page_intro",
+  typeId: "30-min",
+  minutes: 30,
+  end: over.start + 30 * 60_000,
+  state: "booked",
+  calendar: "written",
+  who: { name: "Sam Ortiz", email: "sam.ortiz@example.com", confirmed: true, personId: "p_sam", invited: true },
+  answers: {},
+  place: { kind: "video", video: "meet" },
+  join: "https://meet.example.com/abc-defg-hij",
+  history: [{ at: AT(-2, 9), what: "Booked from the page" }, { at: AT(-2, 9, 1), what: "On the calendar" }],
+  publicId: "Bk3Vq8xTz2LmN4cR",
+  createdAt: AT(-2, 9),
+  ...over,
+});
+
+export const BOOKINGS: BookingRow[] = [
+  booking({ _id: "b_asked", start: AT(1, 14), state: "asked", calendar: "none", join: undefined, who: { name: "Maya Chen", email: "maya.chen@example.com", confirmed: true, invited: false }, answers: { qorg: "Ridgeline varsity", qtopic: "Joining the spring league." }, history: [{ at: AT(-1, 16), what: "Asked for this time" }] }),
+  booking({ _id: "b_booked", start: AT(0, 14), attendee: "accepted", answers: { qorg: "Purdue Esports" } }),
+  booking({ _id: "b_pending", start: AT(0, 16), calendar: "pending", join: undefined, who: { name: "Dana Lee", email: "dana.lee@example.com", confirmed: true, personId: "p_dana", invited: true }, history: [{ at: AT(-1, 10), what: "Booked from the page" }, { at: AT(-1, 10, 1), what: "The calendar write waits for the carrier" }] }),
+  booking({ _id: "b_unconfirmed", start: AT(2, 11), typeId: "60-min", minutes: 60, end: AT(2, 12), place: { kind: "place", text: "Room 204, Esports Center", drive: true }, join: undefined, who: { name: "Jordan Wells", email: "jordan.wells@example.com", confirmed: false, invited: false } }),
+  booking({ _id: "b_failed", start: AT(3, 10), calendar: "failed", calendarError: "The Google account must be connected again.", join: undefined, who: { name: "Priya Raman", email: "priya@example.com", confirmed: true, otherJob: true, invited: true }, differs: [{ field: "organisation", theirs: "Harlan Valley HS", held: "Harlan Valley High School" }], history: [{ at: AT(-2, 9), what: "Booked from the page" }, { at: AT(-2, 9, 1), what: "The calendar refused it" }] }),
+  booking({ _id: "b_clash", start: AT(3, 15), calendar: "clash", who: { name: "Tom Beck", email: "tom.beck@example.com", confirmed: true, personId: "p_tom", invited: true }, attendee: "tentative", history: [{ at: AT(-2, 9), what: "Booked from the page" }, { at: AT(-2, 9, 1), what: "On the calendar" }, { at: AT(-1, 8), what: "Another event came to the same time" }] }),
+  booking({ _id: "b_cancelled", start: AT(-1, 13), state: "cancelled", cancelledBy: "visitor", calendar: "written", join: undefined, history: [{ at: AT(-3, 9), what: "Booked from the page" }, { at: AT(-3, 9, 1), what: "On the calendar" }, { at: AT(-2, 11), what: "They cancelled" }] }),
+];

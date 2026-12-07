@@ -1,0 +1,191 @@
+// @vitest-environment jsdom
+/**
+ * A booking page's own screen and a booking's sheet: requests first with Approve and Decline; the bookings by day;
+ * the switch that pauses it; Delete's words; and each booking's states in words (unconfirmed with Link and Invite,
+ * pending and failed with Retry, a clash with Keep and Cancel, a join link, another job's contact, the differences,
+ * the attendee's answer). Share gives each length's address and, once LifeOS makes them, a link for one person.
+ */
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { workSwitch } from "../../lib/workSwitch";
+import { LIVE } from "./data";
+import { placeOf, setPlace } from "./place";
+import { AT, BOOKINGS, PAGE } from "./samples";
+import { fakeHost, stand, viewProps, writesOf } from "./stand.test-support";
+
+if (!Element.prototype.getAnimations) Element.prototype.getAnimations = () => [];
+const native = vi.hoisted(() => ({ opened: [] as string[] }));
+vi.mock("../../lib/native", async (original) => ({ ...(await original<object>()), openUrl: async (url: string) => void native.opened.push(url) }));
+const confirms = vi.hoisted(() => ({ asked: [] as { title: string; body?: string; action: string; run?: () => Promise<void> }[] }));
+vi.mock("../../chrome/ConfirmDialog", async (original) => ({ ...(await original<object>()), confirmAction: async (r: { title: string; body?: string; action: string; run?: () => Promise<void> }) => (confirms.asked.push(r), true) }));
+
+const { Bookings, PageHead } = await import("./PageScreen");
+const { SharePageDialog } = await import("./ShareDialog");
+
+beforeEach(() => {
+  vi.setSystemTime(AT(0, 10));
+  fakeHost((method) => (method === "work.meet.origin" ? { origin: "https://meet.example.com" } : undefined));
+  confirms.asked = [];
+  native.opened = [];
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  workSwitch.reset();
+  LIVE.personalLink = false;
+});
+
+function screenOf(rows = BOOKINGS) {
+  const { convex, lifeos } = stand({ "meet:page": PAGE, "meet:bookings": rows, "meet:booking": (args: Record<string, unknown>) => rows.find((b) => b._id === args.id) ?? null });
+  render(<Bookings env="box" workspaceId="ws" lifeos={lifeos} page={PAGE} rows={rows} />);
+  return { convex, lifeos };
+}
+const sections = (): string[] => [...document.querySelectorAll("[data-page-bookings] h2")].map((h) => h.textContent!);
+const row = (id: string): HTMLElement => document.querySelector<HTMLElement>(`[data-booking-row="${id}"]`)!;
+const open = async (id: string): Promise<HTMLElement> => {
+  fireEvent.click(within(row(id)).getAllByRole("button")[0]!);
+  return screen.findByRole("dialog");
+};
+
+describe("a booking page's screen", () => {
+  it("puts requests first, then the bookings by day, then what is over", () => {
+    screenOf();
+    expect(sections()).toEqual(["1 request", "Today", "Wed, Dec 16", "Thu, Dec 17", "Over or fell through"]);
+    expect(row("b_asked").textContent).toContain("Asks for this time");
+    expect(row("b_booked").textContent).toContain("30 min, Google Meet");
+    // A write that waits is the row's news, in amber.
+    expect(row("b_pending").querySelector(".text-warning")!.textContent).toBe("Waiting to reach the calendar");
+    expect(row("b_unconfirmed").textContent).toContain("says they are jordan.wells@example.com");
+    expect(row("b_cancelled").textContent).toContain("They cancelled");
+  });
+
+  it("says a paused page's state once, under the header's switch; a live one has only the switch", () => {
+    const { lifeos } = stand({ "meet:page": PAGE });
+    const { rerender } = render(<Bookings env="box" workspaceId="ws" lifeos={lifeos} page={PAGE} rows={BOOKINGS} />);
+    expect(screen.queryByText(/^Paused/)).toBeNull();
+    rerender(<Bookings env="box" workspaceId="ws" lifeos={lifeos} page={{ ...PAGE, state: "paused" }} rows={BOOKINGS} />);
+    expect(screen.getByText("Paused: its link takes no bookings")).toBeTruthy();
+    // A row away from its day's heading says its day over its time.
+    expect(row("b_asked").textContent).toContain("Tue, Dec 152:00 PM");
+  });
+
+  it("approves and declines a request in place, his press", async () => {
+    const { convex } = screenOf();
+    fireEvent.click(within(row("b_asked")).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(writesOf(convex, "meet:decide")).toEqual([{ id: "b_asked", approve: true }]));
+    fireEvent.click(within(row("b_asked")).getByRole("button", { name: "Decline" }));
+    await waitFor(() => expect(writesOf(convex, "meet:decide")).toHaveLength(2));
+    expect(writesOf(convex, "meet:decide")[1]).toEqual({ id: "b_asked", approve: false });
+  });
+
+  it("pauses and opens again with its one switch, and says Delete keeps the meetings", async () => {
+    const { convex, lifeos } = stand({ "meet:page": PAGE });
+    render(<PageHead {...viewProps(lifeos)} id="page_intro" />);
+    fireEvent.click(screen.getByRole("switch", { name: "Taking bookings" }));
+    await waitFor(() => expect(writesOf(convex, "meet:setPageState")).toEqual([{ id: "page_intro", state: "paused" }]));
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect((await screen.findAllByRole("menuitem")).map((r) => r.textContent)).toEqual(["Edit…", "Duplicate", "Delete…"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
+    await waitFor(() => expect(confirms.asked).toHaveLength(1));
+    expect(confirms.asked[0]).toMatchObject({ title: "Delete Intro call?", body: "Its link stops opening. Meetings already booked stay on your calendar.", action: "Delete page" });
+    setPlace("ws", { page: "page_intro" });
+    await act(async () => void (await confirms.asked[0]!.run!()));
+    expect(writesOf(convex, "meet:removePage")).toEqual([{ id: "page_intro" }]);
+    expect(placeOf("ws").page).toBeNull();
+  });
+});
+
+describe("a booking's sheet", () => {
+  it("reads a booked meeting: when, its join link, who, what they answered, on the calendar, their acceptance", async () => {
+    screenOf();
+    const sheet = await open("b_booked");
+    expect(within(sheet).getByRole("heading", { name: "Sam Ortiz" })).toBeTruthy();
+    expect(sheet.textContent).toContain("Mon, Dec 14, 2:00 to 2:30 PM");
+    expect(sheet.querySelector("[data-booking-state]")!.textContent).toBe("Booked, 30 min");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Join" }));
+    expect(native.opened).toEqual(["https://meet.example.com/abc-defg-hij"]);
+    expect(within(sheet).getByText("A contact in this job")).toBeTruthy();
+    expect(within(sheet).getByRole("region", { name: "What they answered" }).querySelector("dl")!.textContent).toBe("Which team are you with?Purdue Esports");
+    expect(sheet.querySelector("[data-booking-calendar]")!.textContent).toBe("On the calendar");
+    expect(within(sheet).getByText("They accepted the invitation")).toBeTruthy();
+    // Move and Cancel wait for LifeOS: not drawn.
+    expect(within(sheet).queryByRole("button", { name: "Cancel booking" })).toBeNull();
+  });
+
+  it("says an unconfirmed address as \"says they are\", with Link and Invite, his presses", async () => {
+    const { convex } = screenOf();
+    const sheet = await open("b_unconfirmed");
+    expect(within(sheet).getByText("says they are jordan.wells@example.com")).toBeTruthy();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Link" }));
+    await waitFor(() => expect(writesOf(convex, "meet:linkBooking")).toEqual([{ id: "b_unconfirmed" }]));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Invite" }));
+    await waitFor(() => expect(writesOf(convex, "meet:invite")).toEqual([{ id: "b_unconfirmed" }]));
+    expect(sheet.textContent).toContain("Room 204, Esports Center");
+  });
+
+  it("offers Retry for a write that waits or was refused, with the calendar's reason", async () => {
+    const { convex } = screenOf();
+    const sheet = await open("b_failed");
+    expect(sheet.querySelector("[data-booking-calendar]")!.textContent).toBe("The calendar refused it: The Google account must be connected again.");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(writesOf(convex, "meet:retry")).toEqual([{ id: "b_failed" }]));
+    // Another job's contact: one press adds them to this job; what they typed that differs is listed.
+    expect(within(sheet).getByText("Matches a contact in another job")).toBeTruthy();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Add to this job" }));
+    await waitFor(() => expect(writesOf(convex, "meetPeople:addToJob")).toEqual([{ bookingId: "b_failed" }]));
+    expect(sheet.querySelector("[data-booking-differs]")!.textContent).toBe("Organisation: they typed Harlan Valley HS, you hold Harlan Valley High School");
+  });
+
+  it("lets him keep or cancel a booking the calendar now clashes with", async () => {
+    const { convex } = screenOf();
+    const sheet = await open("b_clash");
+    expect(sheet.querySelector("[data-booking-calendar]")!.textContent).toBe("Something else is in the calendar at this time now");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Keep it" }));
+    await waitFor(() => expect(writesOf(convex, "meet:settleClash")).toEqual([{ id: "b_clash", keep: true }]));
+    expect(within(sheet).getByText("They said maybe to the invitation")).toBeTruthy();
+  });
+
+  it("approves or declines a request from its footer", async () => {
+    const { convex } = screenOf();
+    const sheet = await open("b_asked");
+    expect(sheet.querySelector("[data-booking-calendar]")!.textContent).toBe("Not on the calendar until you approve it");
+    expect(within(sheet).getByRole("region", { name: "What they answered" }).querySelector("dl")!.textContent).toBe("Which team are you with?Ridgeline varsityWhat would you like to talk about?Joining the spring league.");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(writesOf(convex, "meet:decide")).toEqual([{ id: "b_asked", approve: true }]));
+  });
+});
+
+describe("sharing a booking page", () => {
+  it("gives the page's address and each length's, and no one-person link until LifeOS makes them", async () => {
+    const { lifeos } = stand({ "meet:page": PAGE });
+    render(<SharePageDialog env="box" workspaceId="ws" sector="purdue" lifeos={lifeos} page="page_intro" onClose={() => {}} />);
+    expect(await screen.findByText("meet.example.com/b/intro-call")).toBeTruthy();
+    expect(screen.getByText("meet.example.com/b/intro-call/30-min")).toBeTruthy();
+    expect(screen.getByText("meet.example.com/b/intro-call/60-min")).toBeTruthy();
+    expect(document.querySelector("[data-meet-personal]")).toBeNull();
+  });
+
+  it("makes a link for one person with a secret made here, shown once", async () => {
+    LIVE.personalLink = true;
+    const { convex, lifeos } = stand({ "meet:page": PAGE });
+    convex.onWrite("meet:personalLink", () => ({ expiresAt: AT(14, 10) }));
+    render(<SharePageDialog env="box" workspaceId="ws" sector="purdue" lifeos={lifeos} page="page_intro" onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Make…" }));
+    const field = screen.getByRole("combobox", { name: "For" });
+    expect(field.textContent).toBe("Pick someone in this job");
+    expect((screen.getByRole("button", { name: "Make the link" }) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => fireEvent.click(field));
+    const option = await screen.findByRole("option", { name: "Dana Lee, dana.lee@example.com" });
+    await act(async () => {
+      fireEvent.pointerDown(option, { pointerType: "mouse" });
+      fireEvent.click(option);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Make the link" }));
+    await waitFor(() => expect(writesOf(convex, "meet:personalLink")).toHaveLength(1));
+    const asked = writesOf(convex, "meet:personalLink")[0] as { pageId: string; personId: string; secret: string };
+    expect(asked).toMatchObject({ pageId: "page_intro", personId: "p_dana" });
+    expect(asked.secret).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(await screen.findByText(`meet.example.com/b/intro-call#i=${asked.secret}`)).toBeTruthy();
+    expect(screen.getByText(/Shown this once/)).toBeTruthy();
+  });
+});

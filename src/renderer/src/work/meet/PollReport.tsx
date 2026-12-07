@@ -95,7 +95,7 @@ export function ReportHead({ env, workspace, lifeos, id }: WorkViewProps & { id:
     <span className="flex min-w-0 items-center gap-1">
       {fact ? <span className="me-2 hidden truncate text-xs whitespace-nowrap text-muted-foreground tabular-nums @min-[32rem]/viewhead:inline">{fact}</span> : null}
       {poll.publicId ? (
-        <Button variant="ghost" size="sm" onClick={() => openShare(workspace.id, id)}>
+        <Button variant="ghost" size="sm" onClick={() => openShare(workspace.id, { poll: id })}>
           <Share />
           Share
         </Button>

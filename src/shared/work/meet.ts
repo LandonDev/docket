@@ -134,6 +134,94 @@ export interface PageRow {
   updatedAt: number
   needsHim: boolean
 }
+/** His open hours for one weekday: wall-clock ranges in minutes of his day. Seven of them, Sunday first. */
+export type DayHours = { from: number; to: number }[]
+export interface Rules {
+  before: number
+  after: number
+  startEvery: number
+  notice: number
+  horizonDays: number
+  perDay?: number
+  tentativeBusy: boolean
+  allDayBusy: boolean
+  travel: boolean
+  /** the jobs whose busy time counts; empty: every job */
+  busySectors: MeetSector[]
+}
+export interface PageType {
+  /** 1-40 of [a-z0-9-] */
+  id: string
+  minutes: number
+  place: Place
+  questions: GateQuestion[]
+}
+export type PageMode = 'instant' | 'ask'
+export interface PageInput {
+  slug: string
+  title: string
+  note?: string
+  types: PageType[]
+  hours: 'saved' | DayHours[]
+  windows?: { start: number; end: number }[]
+  rules: Rules
+  mode: PageMode
+  change: { allowed: boolean; untilMinutes: number }
+  remind?: number
+  gate: Gate
+  confirmEmail: boolean
+  limits: { endsAt?: number; maxBookings?: number }
+  target: Target | null
+  mailAccount?: string
+  zone: string
+}
+export interface PageDoc extends PageInput {
+  _id: string
+  sector: MeetSector
+  state: PageState
+  rev: number
+  createdAt: number
+  updatedAt: number
+  test?: true
+}
+export type BookingState = 'asked' | 'booking' | 'booked' | 'taken' | 'declined' | 'lapsed' | 'cancelled'
+export type CalendarState = 'none' | 'queued' | 'written' | 'pending' | 'failed' | 'clash'
+export interface BookingRow {
+  _id: string
+  pageId: string
+  typeId: string
+  minutes: number
+  start: number
+  end: number
+  state: BookingState
+  calendar: CalendarState
+  calendarError?: string
+  checked?: 'live' | 'copy'
+  who: { name: string; email?: string; confirmed: boolean; personId?: string; otherJob?: true; invited: boolean }
+  answers: Record<string, string>
+  differs?: { field: string; theirs: string; held: string }[]
+  place: Place
+  join?: string
+  eventId?: string
+  opId?: string
+  attendee?: 'needsAction' | 'accepted' | 'declined' | 'tentative'
+  history: { at: number; what: string }[]
+  publicId: string
+  createdAt: number
+  cancelledBy?: 'visitor' | 'owner' | 'calendar'
+  test?: true
+}
+/** What wants him now (`meet:attention`): a row a tell and Today read, his own words and a time only. */
+export interface AttentionRow {
+  key: string
+  kind: 'booking.made' | 'booking.asked' | 'calendar.pending' | 'calendar.clash' | 'poll.complete' | 'poll.closing' | 'codes.capped'
+  sector: MeetSector
+  title: string
+  at: number
+  by?: number
+  ref: { table: string; id: string }
+}
+
 export interface MeetList {
   polls: PollRow[]
   pages: PageRow[]
@@ -200,6 +288,30 @@ export function newPublicId(random: (bytes: Uint8Array) => Uint8Array = (bytes) 
   for (const byte of bytes) text += String.fromCharCode(byte)
   return btoa(text).replace(/\+/g, '-').replace(/\//g, '_')
 }
+
+/** A personal link's secret: 32 random bytes as base64url, 43 characters, made here and shown once. */
+export function newSecret(random: (bytes: Uint8Array) => Uint8Array = (bytes) => globalThis.crypto.getRandomValues(bytes)): string {
+  const bytes = random(new Uint8Array(32))
+  let text = ''
+  for (const byte of bytes) text += String.fromCharCode(byte)
+  return btoa(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+/** A booking page's address, or one of its lengths' (`/b/<slug>/<type>`). */
+export const pageAddress = (origin: string, slug: string, typeId?: string): string => publicAddress(origin, `/b/${slug}${typeId ? `/${typeId}` : ''}`)
+
+/** A slug from his title: lower case, a dash between words, 48 at most. */
+export function slugOf(title: string): string {
+  return title
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48)
+    .replace(/-+$/, '')
+}
+export const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/
 
 /** The address a path LifeOS answered (`/p/<id>`) has on the public origin. */
 export const publicAddress = (origin: string, path: string): string => `${origin.replace(/\/+$/, '')}${path.startsWith('/') ? path : `/${path}`}`
@@ -366,3 +478,64 @@ export function pageLine(row: PageRow): string {
 export const listNeedsHim = (list: MeetList | null | undefined): boolean =>
   // An answer that is not a list (a LifeOS a build behind, a fault's shape) needs nothing of him.
   !!list && ((Array.isArray(list.polls) && list.polls.some((p) => p.needsHim)) || (Array.isArray(list.pages) && list.pages.some((p) => p.needsHim)))
+
+// ── a booking in words ─────────────────────────────────────────────────
+
+/** Where a booking stands, in words: every state has some, none is a bare badge. */
+export function bookingWords(b: Pick<BookingRow, 'state' | 'cancelledBy'>): string {
+  switch (b.state) {
+    case 'asked':
+      return 'Asks for this time'
+    case 'booking':
+      return 'Being booked'
+    case 'booked':
+      return 'Booked'
+    case 'taken':
+      return 'That time was taken first'
+    case 'declined':
+      return 'You declined it'
+    case 'lapsed':
+      return 'Lapsed with no answer'
+    case 'cancelled':
+      return b.cancelledBy === 'visitor' ? 'They cancelled' : b.cancelledBy === 'calendar' ? 'Gone from the calendar' : 'You cancelled it'
+  }
+}
+
+/** Where its meeting stands in his calendar, in words. */
+export function calendarWords(b: Pick<BookingRow, 'calendar' | 'calendarError' | 'state'>): string {
+  switch (b.calendar) {
+    case 'none':
+      return b.state === 'asked' ? 'Not on the calendar until you approve it' : 'Not on the calendar'
+    case 'queued':
+      return 'On its way to the calendar'
+    case 'written':
+      return 'On the calendar'
+    case 'pending':
+      return 'Waiting to reach the calendar'
+    case 'failed':
+      return b.calendarError ? `The calendar refused it: ${b.calendarError}` : 'The calendar refused it'
+    case 'clash':
+      return 'Something else is in the calendar at this time now'
+  }
+}
+
+/** Whether a booking still stands to happen (asked, being booked or booked). */
+export const bookingStands = (b: Pick<BookingRow, 'state'>): boolean => b.state === 'asked' || b.state === 'booking' || b.state === 'booked'
+
+/** "Mon to Thu 9:00 AM to 5:00 PM, Fri 9:00 AM to 12:00 PM": a week of hours, days of one span run together. */
+export function hoursWords(hours: readonly DayHours[]): string {
+  const order = [1, 2, 3, 4, 5, 6, 0]
+  const said = (day: DayHours) => day.map((r) => spanOf(minuteWords(r.from), minuteWords(r.to))).join(' and ')
+  const runs: { from: number; to: number; words: string }[] = []
+  for (const d of order) {
+    const day = hours[d] ?? []
+    if (!day.length) continue
+    const words = said(day)
+    const last = runs.at(-1)
+    const prev = last ? order[order.indexOf(last.to) + 1] : undefined
+    if (last && last.words === words && prev === d) last.to = d
+    else runs.push({ from: d, to: d, words })
+  }
+  if (!runs.length) return 'No open hours'
+  return runs.map((r) => `${r.from === r.to ? WEEKDAY_SHORT[r.from] : `${WEEKDAY_SHORT[r.from]} to ${WEEKDAY_SHORT[r.to]}`} ${r.words}`).join(', ')
+}

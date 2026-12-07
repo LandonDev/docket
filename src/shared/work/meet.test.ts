@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addDate, clockIn, instantIn, closesWords, dateIn, dateWords, listNeedsHim, minuteIn, minuteWords, newPublicId, pageLine, pageMark, pollAddress, pollLine, pollMark, PUBLIC_ID, publicAddress, spanIn, spanOf, type PageRow, type PollRow } from './meet'
+import { addDate, bookingWords, calendarWords, clockIn, hoursWords, instantIn, newSecret, pageAddress, slugOf, closesWords, dateIn, dateWords, listNeedsHim, minuteIn, minuteWords, newPublicId, pageLine, pageMark, pollAddress, pollLine, pollMark, PUBLIC_ID, publicAddress, spanIn, spanOf, type PageRow, type PollRow } from './meet'
 
 const ZONE = 'America/Chicago'
 // Mon Dec 14 2026, 9:00 AM Central.
@@ -113,5 +113,34 @@ describe("a booking page's row", () => {
     // An answer that is not a list (a LifeOS a build behind, a fault's shape) needs nothing of him and breaks nothing.
     for (const odd of [null, undefined, {}, [], 'error', { polls: null, pages: 5 }]) expect(listNeedsHim(odd as never)).toBe(false)
     expect(listNeedsHim(null)).toBe(false)
+  })
+})
+
+describe('a booking page in words', () => {
+  it('makes a personal link\'s secret of 32 random bytes, 43 characters', () => {
+    expect(newSecret()).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(newSecret((b) => b.fill(0))).toBe('A'.repeat(43))
+  })
+
+  it('gives a page\'s address and each length\'s', () => {
+    expect(pageAddress('https://meet.example.com', 'intro-call')).toBe('https://meet.example.com/b/intro-call')
+    expect(pageAddress('https://meet.example.com', 'intro-call', '30-min')).toBe('https://meet.example.com/b/intro-call/30-min')
+    expect(slugOf('  Intro Call: Spring!  ')).toBe('intro-call-spring')
+  })
+
+  it('says a week of hours with days of one span run together', () => {
+    const nine = [{ from: 540, to: 1020 }]
+    expect(hoursWords([[], nine, nine, nine, nine, [{ from: 540, to: 720 }], []])).toBe('Mon to Thu 9:00 AM to 5:00 PM, Fri 9:00 AM to 12:00 PM')
+    expect(hoursWords([[], nine, [], nine, [], [], []])).toBe('Mon 9:00 AM to 5:00 PM, Wed 9:00 AM to 5:00 PM')
+    expect(hoursWords([[], [], [], [], [], [], []])).toBe('No open hours')
+  })
+
+  it('says every state a booking and its calendar can take', () => {
+    expect(bookingWords({ state: 'asked' })).toBe('Asks for this time')
+    expect(bookingWords({ state: 'cancelled', cancelledBy: 'visitor' })).toBe('They cancelled')
+    expect(bookingWords({ state: 'lapsed' })).toBe('Lapsed with no answer')
+    expect(calendarWords({ state: 'booked', calendar: 'failed', calendarError: 'The Google account must be connected again.' })).toBe('The calendar refused it: The Google account must be connected again.')
+    expect(calendarWords({ state: 'asked', calendar: 'none' })).toBe('Not on the calendar until you approve it')
+    expect(calendarWords({ state: 'booked', calendar: 'clash' })).toBe('Something else is in the calendar at this time now')
   })
 })

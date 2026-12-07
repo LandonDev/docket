@@ -7,13 +7,17 @@
 // Add question dialog over the maker), `share` (after Publish), `share-qr`, `share-none` (no public origin on any
 // host), `report` (a poll's report: best times, the people asked, the grid), `report-person` (a person pressed),
 // `report-cell` (a time pressed), `report-picked`, `report-days`, `report-weekly`, `report-loading`, `pick`, `pick-days`
-// and `pick-weekly` (the Pick dialog of each kind). Rendered by nothing in the app.
+// and `pick-weekly` (the Pick dialog of each kind); `page-maker`, `page-maker-live`, `hours` (the job's hours dialog),
+// `length` (Add a length), `mails` (Mails this page sends), `page` (a page's screen), `page-paused`, `page-draft`,
+// `share-page`, `personal-link`, and a booking's sheet: `booking`, `booking-asked`, `booking-unconfirmed`,
+// `booking-pending`, `booking-failed`, `booking-clash`, `booking-cancelled`. Rendered by nothing in the app.
 import { useEffect } from "react";
 import { keepPlace } from "../shell/place";
 import { JOB, OverFrame, standUpView, usePressNamed, ViewAt } from "../kit.preview";
 import { WORK_VIEWS } from "../views/registry";
 import { layersChunk, meetLayer, setPlace } from "./place";
-import { AT, DAYS_REPORT, DRAFT, FULL_LIST, PEOPLE, POLL, REPORT, TARGETS, WEEKLY_REPORT } from "./samples";
+import { AT, BOOKINGS, DAYS_REPORT, DRAFT, FULL_LIST, JOB_HOURS, PAGE, PEOPLE, POLL, REPORT, TARGETS, WEEKLY_REPORT } from "./samples";
+import { LIVE } from "./data";
 
 /** The page's clock: Monday Dec 14 2026, 10:00 AM Central, the poll's first morning. */
 export const previewClock = AT(0, 10);
@@ -22,7 +26,9 @@ type State =
   | "full" | "empty" | "loading" | "agenda" | "menu"
   | "maker" | "maker-weekly" | "maker-days" | "maker-errors" | "maker-people" | "maker-draft" | "maker-open" | "question"
   | "share" | "share-qr" | "share-none"
-  | "report" | "report-person" | "report-cell" | "report-picked" | "report-days" | "report-weekly" | "report-loading" | "pick" | "pick-days" | "pick-weekly";
+  | "report" | "report-person" | "report-cell" | "report-picked" | "report-days" | "report-weekly" | "report-loading" | "pick" | "pick-days" | "pick-weekly"
+  | "page-maker" | "page-maker-live" | "hours" | "length" | "mails" | "page" | "page-paused" | "page-draft" | "share-page" | "personal-link"
+  | "booking" | "booking-asked" | "booking-unconfirmed" | "booking-pending" | "booking-failed" | "booking-clash" | "booking-cancelled";
 
 let ready = false;
 
@@ -32,11 +38,15 @@ export function SchedulingPreview({ state = "full" }: { state?: State }) {
   const agenda = state === "agenda" || state === "menu";
   const reportOf = state === "report-days" || state === "pick-days" ? DAYS_REPORT : state === "report-weekly" || state === "pick-weekly" ? WEEKLY_REPORT : state === "report-picked" ? { ...REPORT, poll: { ...POLL, state: "picked" as const, picked: { start: AT(1, 11), end: AT(1, 11, 30) } } } : REPORT;
   const onReport = state.startsWith("report") || state.startsWith("pick");
+  const bookingOf: Partial<Record<State, string>> = { booking: "b_booked", "booking-asked": "b_asked", "booking-unconfirmed": "b_unconfirmed", "booking-pending": "b_pending", "booking-failed": "b_failed", "booking-clash": "b_clash", "booking-cancelled": "b_cancelled" };
+  const onPage = state.startsWith("page") && state !== "page-maker" ? true : state.startsWith("booking") || state === "share-page" || state === "personal-link";
+  const pageDoc = state === "page-paused" ? { ...PAGE, state: "paused" as const } : state === "page-draft" ? { ...PAGE, state: "draft" as const } : PAGE;
   if (!ready) {
     ready = true;
     void layersChunk.load();
     void WORK_VIEWS.agenda.chunk.load();
-    setPlace(JOB.id, { poll: onReport ? reportOf.poll._id : null });
+    if (state === "personal-link") LIVE.personalLink = true;
+    setPlace(JOB.id, { poll: onReport ? reportOf.poll._id : null, page: onPage && state !== "page-maker-live" ? PAGE._id : null, booking: bookingOf[state] ?? null });
     keepPlace(JOB.id, "agenda", { view: "list", day: Date.now(), on: Date.now() });
     if (state === "maker-weekly") keepPlace(JOB.id, "meet-maker", { mode: "weekly" });
     if (state === "maker-days") keepPlace(JOB.id, "meet-maker", { mode: "days" });
@@ -46,6 +56,10 @@ export function SchedulingPreview({ state = "full" }: { state?: State }) {
         "meet:list": state === "loading" ? undefined : state === "empty" ? { polls: [], pages: [] } : FULL_LIST,
         "meet:poll": (args: Record<string, unknown>) => (args.id === DRAFT._id ? DRAFT : onReport ? reportOf.poll : POLL),
         "meet:report": state === "report-loading" ? undefined : reportOf,
+        "meet:page": pageDoc,
+        "meet:bookings": state === "page-draft" ? [] : BOOKINGS,
+        "meet:booking": (args: Record<string, unknown>) => BOOKINGS.find((b) => b._id === args.id) ?? null,
+        "meet:hours": JOB_HOURS,
         "people:directory": PEOPLE,
         "meet:targets": TARGETS,
         "events:range": [],
@@ -58,15 +72,19 @@ export function SchedulingPreview({ state = "full" }: { state?: State }) {
     const t = setTimeout(() => {
       if (state in MAKER) meetLayer.set({ workspaceId: JOB.id, kind: "maker", ...(MAKER[state] ? { poll: MAKER[state]! } : {}) });
       if (state === "share" || state === "share-qr" || state === "share-none") meetLayer.set({ workspaceId: JOB.id, kind: "share", poll: POLL._id, path: `/p/${POLL.publicId!}` });
+      if (state === "page-maker" || state === "hours" || state === "length" || state === "mails") meetLayer.set({ workspaceId: JOB.id, kind: "page-maker" });
+      if (state === "page-maker-live") meetLayer.set({ workspaceId: JOB.id, kind: "page-maker", page: PAGE._id });
+      if (state === "share-page" || state === "personal-link") meetLayer.set({ workspaceId: JOB.id, kind: "share-page", page: PAGE._id });
     }, 60);
     return () => clearTimeout(t);
   }, [state]);
   usePressNamed(state === "maker-errors" ? "Publish" : state === "question" ? "Add question" : null, 240);
+  usePressDrawn(state === "hours" ? "Edit" : state === "length" ? "Add a length" : state === "mails" ? "Read" : state === "personal-link" ? "Make…" : null);
   useQr(state === "share-qr");
   usePeople(state === "maker-people" || state === "question");
   useMenu(state === "menu");
   useClick(state === "report-person" ? '[aria-label^="Sam Ortiz,"]' : state === "report-cell" ? `[data-cell="${16 + 2}"]` : state.startsWith("pick") ? 'button[aria-label^="Pick "]' : null);
-  const height = state.startsWith("maker") || state === "question" ? 1500 : onReport ? 720 : 560;
+  const height = state.startsWith("maker") || state === "question" || state === "page-maker" || state === "page-maker-live" || state === "hours" || state === "length" || state === "mails" ? 1700 : onReport ? 720 : onPage ? 760 : 560;
   if (state === "menu") return <OverFrame height={420} maxWidth={864} place={{ top: 44, right: 16 }}><MenuPage /></OverFrame>;
   return <ViewAt view={agenda ? "agenda" : "scheduling"} height={height} />;
 }
@@ -123,4 +141,21 @@ function usePeople(on: boolean): void {
     }, 200);
     return () => clearTimeout(t);
   }, [on]);
+}
+
+/**
+ * Presses the button named `name` the moment it is drawn, never the frame's still copy of it: the preview reads its
+ * markup once two reads agree, and a sheet from a lazy chunk settles before a timed press would land.
+ */
+function usePressDrawn(name: string | null): void {
+  useEffect(() => {
+    if (!name) return;
+    const tick = setInterval(() => {
+      const button = [...document.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.trim() === name && !b.closest("[data-portal-copy]"));
+      if (!button) return;
+      clearInterval(tick);
+      button.click();
+    }, 10);
+    return () => clearInterval(tick);
+  }, [name]);
 }

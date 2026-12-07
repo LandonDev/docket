@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import type { SectorKey } from "@shared/work";
-import { closesWords, pollAddress, publicAddress, type PollDoc } from "@shared/work/meet";
+import { closesWords, newSecret, pageAddress, pollAddress, publicAddress, type PollDoc } from "@shared/work/meet";
 import { DialogFooter } from "../../chrome/ConfirmDialog";
 import { Modal, ModalBody, useModalClose } from "../../chrome/Modal";
+import { Field } from "../../chrome/DialogField";
 import { Check, Copy } from "../../chrome/icons";
 import { Bone, Region } from "../../components/bones";
 import { Tip } from "../../components/tip";
@@ -13,7 +14,9 @@ import { SwapIcon } from "../../motion/IconSwap";
 import { sayError } from "../canvas/frame";
 import { QrCode } from "../icons";
 import type { LifeosSession } from "../shell/lifeos";
-import { draftMail, useMeetOrigin, usePoll } from "./data";
+import { ChoiceCombobox } from "../../components/choice-combobox";
+import { draftMail, LIVE, meetErrorWords, meetWrites, useMeetOrigin, usePage, usePeople, usePoll } from "./data";
+import { minutesWords } from "./pageModel";
 
 /**
  * After Publish, and Share on a poll's report (docs/agents/work-meet.md "Sharing"): the poll's address with Copy, its
@@ -120,6 +123,144 @@ function Body({ env, workspaceId, lifeos, poll, path, onClose }: ShareDialogProp
         ) : null}
       </ModalBody>
       <DialogFooter confirmLabel="Done" onConfirm={done} />
+    </>
+  );
+}
+
+/** One address as words to select, with Copy: a length's own under its page's. */
+function AddressRow({ label, address }: { label?: string; address: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(t);
+  }, [copied]);
+  return (
+    <div data-meet-address={label ?? ""} className="flex h-9 min-w-0 items-center gap-2 rounded-lg border border-input ps-3 pe-1">
+      {label ? <span className="w-12 shrink-0 text-xs text-muted-foreground tabular-nums">{label}</span> : null}
+      <span className="min-w-0 flex-1 truncate text-[13px] tabular-nums select-all">{address.replace(/^https?:\/\//, "")}</span>
+      <Button
+        variant="ghost"
+        size="xs"
+        aria-label={label ? `Copy the ${label} address` : "Copy"}
+        onClick={() =>
+          navigator.clipboard.writeText(address).then(
+            () => setCopied(true),
+            (err: unknown) => sayError(err, "Couldn't copy the address"),
+          )
+        }
+      >
+        <SwapIcon swapped={copied} from={<Copy />} to={<Check />} />
+        {copied ? "Copied" : "Copy"}
+      </Button>
+    </div>
+  );
+}
+
+/** A booking page's addresses (docs/agents/work-meet.md "Sharing"): the page's, each length's straight to it, and a link for one person once that is live. */
+export function SharePageDialog({ env, sector, lifeos, page, onClose }: { env: string; workspaceId: string; sector: ShareDialogProps["sector"]; lifeos: LifeosSession; page: string; onClose: () => void }) {
+  const [making, setMaking] = useState(false);
+  return (
+    <Modal onClose={onClose} title={making ? "A link for one person" : "Share"} size="sm" data-meet-share-page="">
+      {making ? <PersonalLink env={env} lifeos={lifeos} sector={sector} page={page} onBack={() => setMaking(false)} /> : <PageBody env={env} lifeos={lifeos} page={page} onPersonal={() => setMaking(true)} onClose={onClose} />}
+    </Modal>
+  );
+}
+
+function PageBody({ env, lifeos, page, onPersonal, onClose }: { env: string; lifeos: LifeosSession; page: string; onPersonal: () => void; onClose: () => void }) {
+  const close = useModalClose();
+  const origin = useMeetOrigin(env);
+  const read = usePage(lifeos, page);
+  const doc = read.status === "ready" ? read.value : null;
+  const waiting = origin === undefined || read.status === "loading";
+  return (
+    <>
+      <ModalBody>
+        <Region loading={waiting} label="Reading the address" bones={<Bone className="h-8 w-full rounded-lg" />}>
+          {origin && doc ? (
+            <div className="flex flex-col gap-2">
+              <AddressRow address={pageAddress(origin, doc.slug)} />
+              {doc.types.length > 1 ? (
+                <>
+                  <p className="mt-2 text-xs text-muted-foreground">Straight to one length</p>
+                  {doc.types.map((t) => (
+                    <AddressRow key={t.id} label={minutesWords(t.minutes)} address={pageAddress(origin, doc.slug, t.id)} />
+                  ))}
+                </>
+              ) : null}
+            </div>
+          ) : (
+            <p data-meet-no-origin className="text-[13px] leading-5 text-muted-foreground">
+              The public address is not set up yet, so there is no link to share.
+            </p>
+          )}
+        </Region>
+        {origin && doc && LIVE.personalLink ? (
+          <div data-meet-personal className="flex min-w-0 items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="text-[13px] leading-5 text-foreground">A link for one person</p>
+              <p className="text-xs text-muted-foreground">Works once, for 14 days, with no questions</p>
+            </div>
+            <Button variant="secondary" size="sm" onClick={onPersonal}>
+              Make…
+            </Button>
+          </div>
+        ) : null}
+      </ModalBody>
+      <DialogFooter confirmLabel="Done" onConfirm={() => (close ? close(onClose) : onClose())} />
+    </>
+  );
+}
+
+/**
+ * A link for one person (`meet:personalLink`): he picks someone of the job's People; the secret is made here (32
+ * random bytes) and the address shown once, his alone to copy. It skips the questions, works once and lasts 14 days.
+ */
+function PersonalLink({ env, lifeos, sector, page, onBack }: { env: string; lifeos: LifeosSession; sector: ShareDialogProps["sector"]; page: string; onBack: () => void }) {
+  const people = usePeople(lifeos, sector);
+  const read = usePage(lifeos, page);
+  const origin = useMeetOrigin(env);
+  const [person, setPerson] = useState("");
+  const [made, setMade] = useState<{ address: string; expiresAt: number } | null>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const rows = people.status === "ready" ? people.value.filter((p) => p.emails.length) : [];
+  const make = (): void => {
+    const doc = read.status === "ready" ? read.value : null;
+    if (!person || !doc || !origin) return;
+    const secret = newSecret();
+    setPending(true);
+    setError(null);
+    meetWrites(lifeos)
+      .personalLink(doc._id, person, secret)
+      .then(
+        ({ expiresAt }) => {
+          setPending(false);
+          setMade({ address: `${pageAddress(origin, doc.slug)}#i=${secret}`, expiresAt });
+        },
+        (err: unknown) => {
+          setPending(false);
+          setError(meetErrorWords(err, "LifeOS did not make the link"));
+        },
+      );
+  };
+  return (
+    <>
+      <ModalBody>
+        {made ? (
+          <>
+            <AddressRow address={made.address} />
+            <p className="text-xs text-muted-foreground">Shown this once. It works one time, until {new Date(made.expiresAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}.</p>
+          </>
+        ) : (
+          <Field label="For">
+            {/* Before a pick the trigger says what it wants: a value no option has is shown as its own words. */}
+            <ChoiceCombobox label="For" className="w-full" value={person || "Pick someone in this job"} options={rows.map((p) => ({ value: p._id, label: `${p.name}, ${p.emails[0]}` }))} onChange={setPerson} />
+          </Field>
+        )}
+        {error ? <p className="text-xs text-destructive">{error}</p> : null}
+      </ModalBody>
+      {made ? <DialogFooter confirmLabel="Done" onConfirm={onBack} /> : <DialogFooter onCancel={onBack} confirmLabel="Make the link" pending={pending} disabled={!person} onConfirm={make} />}
     </>
   );
 }

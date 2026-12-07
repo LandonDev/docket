@@ -302,8 +302,13 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
 | Share | `meet:poll`; host `work.meet.origin` |
 | The report | `meet:report`, `meet:poll`, `meet:linkAnswer`, `meet:closePoll`, `meet:reopenPoll`, `meet:duplicate`, `meet:removePoll`; host `work.meet.origin` (Nudge) |
 | Pick | `meet:pick`, then `calendarOps:get` (the toast follows the calendar op) |
+| The page maker | `meet:page`, `meet:hours`, `meet:saveHours`, `meet:targets`, `meet:savePage`, `meet:publish`, `meet:duplicatePage`; host `work.meet.origin` |
+| A page's screen | `meet:page`, `meet:bookings`, `meet:decide`, `meet:setPageState`, `meet:duplicatePage`, `meet:removePage` |
+| A booking | `meet:booking`, `meet:decide`, `meet:invite`, `meet:linkBooking`, `meet:retry`, `meet:settleClash`, `meetPeople:addToJob`; `meet:cancelBooking` and `meet:moveBooking` once live |
+| Share a page | `meet:page`, `people:directory`; host `work.meet.origin`; `meet:personalLink` once live |
 
-- **Agenda's header.** New is a menu, New event and Poll for a time…; a quiet
+- **Agenda's header.** New is a menu, New event, Poll for a time… and Booking
+  page…; a quiet
   Scheduling press beside it wears the wait mark while a row `needsHim`
   ([work-agenda.md](work-agenda.md)).
 - **Scheduling** (`view.ts`, the view `scheduling`, the lazy chunk
@@ -312,10 +317,13 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
   (`pollLine`, `pageLine`), the time last; ↑ ↓ between rows. A draft opens the
   maker; any other poll opens its report, a place within the same view
   (`place.ts` `setPlace`, kept in the workspace's record), so the header's way
-  back walks report, list, Agenda. A booking page's row opens nothing until
-  booking pages land. An empty list is one Empty with Poll for a time….
+  back walks report, list, Agenda. A booking page's row opens its maker while
+  a draft, else its screen, a place of the same kind. An empty list is one
+  Empty with Poll for a time… and Booking page…. `openScheduling(workspaceId,
+  {poll} | {page} | {booking, page?})` is the one way in from a press, a tell
+  or another view's row.
 - **The layer** over Agenda or Scheduling (`place.ts` `meetLayer`, drawn by each
-  view's `Kept`, the chunk `work-meet-layers`): the maker or the share dialog,
+  view's `Kept`, the chunk `work-meet-layers`): a maker or a share dialog,
   one at a time.
 - **The maker** (`MakerSheet.tsx`, a 480px sheet). What, Days (Dates, Days of
   the week, Days with no times; a month he drags across, `DayPicker.tsx`), From,
@@ -333,12 +341,14 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
   with Duplicate to change; its title, note, people asked, close day and the
   names switch stay his, and a calendar can still be given to one opened
   without. Preview shows only once the meet contract names a preview method
-  (`PREVIEW_ON`).
+  (`PREVIEW_ON`). Mails this poll sends reads the code mail's fixed words
+  (`MailsDialog.tsx`).
 - **The gate builder.** Name always; the address required, optional or not
   asked, held to his domains, confirmed by a code (on by default once the gate
   holds a domain or the poll names people asked); his questions, at most 12,
   written in the forms pillar's Add question shape with a phone number among the
-  kinds (`QuestionDialog`).
+  kinds (`QuestionDialog`); an answer may fill the contact's organisation or
+  role (`maps`), and a phone number fills the phone.
 - **Share** (`ShareDialog.tsx`). The address (the workspace's host's
   `work.meet.origin`, else the first other host's) with Copy and the QR code,
   and Draft mail: a draft to the people asked in the job's own Mail
@@ -385,35 +395,50 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
   turned into its instant in the poll's zone by `instantIn`, never by today's
   offset.
 
-## His screens
-
-`src/renderer/src/work/meet/`, each a lazy chunk, all over one seam
-(`data.ts`): LifeOS reads are live subscriptions on the workspace's sector
-session and writes are his own presses on it, as People and New event are;
-the host is asked only for the origin and a Preview's address. The look is
-docs/DESIGN.md "Scheduling".
-
-- **Agenda's header**: New is a menu (New event, Poll for a time…), and a
-  quiet Scheduling press beside it wears the wait mark while a row needs
-  him ([work-agenda.md](work-agenda.md)).
-- **Scheduling** (a view `inside: 'agenda'`): polls, then booking pages,
-  a row each with its state's line. A poll's row opens its report, a place
-  within the view.
-- **The maker** (a sheet): a poll's days (dates, days of the week, days
-  with no times), hours and slot, the meeting's length and place, which
-  calendar, who is asked and who must attend, the gate (`GateBuilder`),
-  names, close day, how long answers are kept. An open poll's shape is
-  read-only. Publish is `meet:publish` on his session with a public id made
-  in the window; Preview asks the host.
-- **Share**: the address with Copy, a QR, and a mail to the people asked
-  opened in Mail's composer, sent only by his Send there.
-- **The report**: best times first with who each fits and loses, the people
-  asked with their states and Link for a "says they are" answer, Nudge (a
-  mail in the composer), the heat grid with his busy time hatched; Copy as
-  a table, Export CSV, Close, Reopen, Duplicate, Delete. **Pick** shows the
-  time, the people ticked by the rule (free or if needed with a proven
-  address, and those asked who have not answered) and the invitation before
-  Send invites (`meet:pick`).
+- **The page maker** (`PageMaker.tsx`, `pageModel.ts`, the same 480px
+  sheet). Title, then the address written from it (`slugOf`) with the whole
+  address beside it, fixed once the page is out; "That address is taken" is
+  `meet:savePage`'s own `slug-taken`. Lengths (`LengthDialog.tsx`: minutes,
+  the same Where choices, Leave time to drive on by default in person, and the
+  length's own questions). Open hours: the job's saved hours (`meet:hours`,
+  edited in `HoursDialog.tsx` and saved at once by `meet:saveHours` with the
+  saved rules) or this page's own, kept in the form. The rules (free before
+  and after, starts every, notice, open ahead, a day at most), Busy when (any
+  job's calendar, tentative, all day), Books at once or Asks me first, the
+  calendar (Purdue's says it can be 15 minutes behind), change or cancel until,
+  remind, ends, bookings in all, Mails this page sends (the code; the reminder
+  when set; booked, moved and cancelled are the calendar's own invitations), and
+  the gate. Defaults are `pageDefaults` (`PAGE_RULES`, his last choices kept as
+  `meet-page-maker`); `checkPage` says each fault beside its field. Publish
+  saves and opens Share; Save draft saves; a page already out has Save.
+- **A page's screen** (`PageScreen.tsx`). The header: Publish… for a draft,
+  else the Taking bookings switch (`meet:setPageState`, live or paused), Share
+  and More (Edit…, Duplicate, Delete… whose confirm says meetings already
+  booked stay on his calendar). The body: a paused page's one line, then
+  requests first with Approve and Decline in the row (`meet:decide`), then the
+  bookings to come by day (Today, then the date), then the last ten over or
+  fallen through. A row's line is the length and place, or where it stands when
+  that is the news (amber for a request and a calendar that waits, refused or
+  clashes).
+- **A booking** (`BookingSheet.tsx`, a side sheet on the page's screen, its id
+  in the place). When; the state in words with the length; Where with Join once
+  the calendar made the link ("The link will follow" while it is written); Who,
+  an unconfirmed address as "says they are …" with Link (`meet:linkBooking`)
+  and Invite (`meet:invite`); another job's contact with Add to this job
+  (`meetPeople:addToJob`), this job's with Open; what they typed that differs
+  from the contact; their answers as plain text; Calendar in words with Retry
+  for a write that waits or was refused, Keep it and Cancel the booking for a
+  clash (`meet:settleClash`), and their answer to the invitation; What
+  happened. A request's footer is Decline and Approve. Move and Cancel booking
+  are drawn only once LifeOS has them (`LIVE`).
+- **Share a page** (`SharePageDialog`). The page's address and each length's
+  own, each with Copy; A link for one person… (once `meet:personalLink` is
+  live): a person from People, a secret made here (`newSecret`, 32 random bytes,
+  43 characters), and `<origin>/b/<slug>#i=<secret>` shown once.
+- **Not live yet.** `LIVE` in `data.ts` names the calls the second backend
+  pass adds (`meet:cancelBooking`, `meet:moveBooking`, `meet:personalLink`);
+  each is behind the seam already, and its control is hidden until its flag
+  turns on.
 
 ## The public page
 
@@ -460,7 +485,11 @@ and without an origin; the report's rules, `report.test.ts`: the grid, a best
 time's words, the ticks' rule each case, the starts, Copy's and the CSV's text;
 `PollReport.dom.test.tsx`: the ranked list's order and words, the hatch and the
 legend, a person and a time pressed, Link, Nudge, Pick of each kind, Copy as a
-table, Close and Reopen), `work/agenda/AgendaView.dom.test.tsx` (New's menu, the
+table, Close and Reopen; `pageModel.test.ts`, `PageMaker.dom.test.tsx`: the
+page's defaults, the address and "taken", hours both ways, a length, Mails,
+Publish; `PageScreen.dom.test.tsx`: the sections, Approve and Decline, the
+switch and Delete, each booking state, Share's lengths and the one-person
+link), `work/agenda/AgendaView.dom.test.tsx` (New's menu, the
 Scheduling press and its mark). Previews: `work/meet/Scheduling.preview.tsx`.
 
 `src/main/server/work/service/meetHost.test.ts` (every 404 the host rule

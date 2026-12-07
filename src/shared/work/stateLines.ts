@@ -129,7 +129,13 @@ export const STATE_LINES: Readonly<Record<string, readonly Line[]>> = {
     ["Copied", "local"],
     ["Done", "local"],
     ["Copied", "local"],
+    ["Done", "local"],
+    ["Done", "local"],
+    ["Copied", "local"],
   ],
+  [`${R}/meet/PageMaker.tsx`]: [["`Saved ${title} as a draft`", "answer"]],
+  [`${R}/meet/MailsDialog.tsx`]: [["Done", "local"]],
+  [`${R}/meet/BookingSheet.tsx`]: [["Done", "local"]],
   [`${R}/guests/ShareSheet.tsx`]: [
     ["Done", "local"],
     ["Done", "local"],

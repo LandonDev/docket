@@ -5055,7 +5055,7 @@ from the approved pages in `.temp-code/prototypes/work-meet/` (the first tab
 of each).
 
 - **Agenda's header** holds New as a menu (a ghost `sm` press, its still
-  chevron muted): New event, then Poll for a time…. A quiet Scheduling press
+  chevron muted): New event, then Poll for a time… and Booking page…. A quiet Scheduling press
   stands before it and wears the wait mark (`StatusMark` waiting, glyph alone)
   while a poll or a page needs him; nothing else says so. Under 40rem both are
   28px icon presses with their tips.
@@ -5065,9 +5065,9 @@ of each).
   Polls, then Booking pages, each under the 12px medium muted heading, one row
   each, 44px: the 14px state mark on the title's line, the title in 13px
   `foreground` over one 12px line of state (in `warning` when it needs him),
-  the time at the end, tabular. A draft opens the maker; any other poll its
-  report, in place, the header then walking back to the list. Empty is one
-  `Empty` with its verb.
+  the time at the end, tabular. A draft opens its maker; any other poll its
+  report, any other page its screen, in place, the header then walking back to
+  the list. Empty is one `Empty` with its two verbs.
 - **The maker** is the 480px side sheet: one column, groups 28px apart, each
   under a 13px medium `foreground` name over its fields 16px apart (the
   fields' own labels are the 12px muted ones). The order is how he thinks:
@@ -5123,8 +5123,47 @@ of each).
   where they stand at the end (`warning` for a must-attend person who can't,
   muted and off for an address not confirmed); the invitation as it will go on
   the `card` fill (his title, his note, where, the calendar); Send invites.
-- **Motion** is the house's: the sheet, the dialogs, the menus and the toast.
-  Nothing in the list, the month or the grid moves.
+- **The page maker** is the poll maker's sheet and grammar: what (Title,
+  Address as an input group whose prefix is the host and `/b/`, Note),
+  Lengths (one hairline-ruled box, a row a length with its Edit, then Add a
+  length), Open hours (a segmented choice, the job's or this page's own, over
+  one 13px line of the hours with a secondary Edit, then the rules three to a
+  row), Busy when (switch rows, each its 13px label over a 12px muted line
+  where one helps), When someone books (the mode as a segmented choice, the
+  calendar with Purdue's 12px muted line, then two to a row; Mails this page
+  sends with Read), Before they book. The hours are the small form dialog: a
+  row a weekday, its switch, its spans as two time fields with "to", a ghost
+  plus for a second span, Closed muted when off.
+- **A page's screen** is the list's 720px column. The header holds Publish…
+  for a draft, else Taking bookings as a 12px muted label with its switch (the
+  label drops under 32rem), Share and More. The body: a paused page's one 12px
+  muted line, then sections under the 12px medium muted heading: requests ("1
+  request"), each day ("Today", then the date), and "Over or fell through".
+  A row is 44px: the time in a 112px 12px muted tabular column (the day over
+  it where no heading says it), the name in 13px over one 12px line, the line
+  in `warning` when it waits on him or on the calendar; a request's Decline
+  (ghost) and Approve (secondary) stand at its end and go under its words when
+  the row is narrow.
+- **A booking** is the right side sheet: the name as its title over the day
+  and span, then one 13px line of state with the length muted, then parts 24px
+  apart, each a 12px medium muted name over what it says: Where (a link-styled
+  Join beside the place), Who ("says they are …" muted, Link and Invite as
+  secondary `sm` presses; another job's contact a 12px muted line with a ghost
+  Add to this job), What they answered (a label over each answer, as text),
+  Calendar (its words, `warning` when it waits, was refused or clashes, with
+  Retry, or Keep it and a destructive ghost Cancel the booking), What happened
+  (a 112px day column, then the event). A request's footer is Decline at its
+  start and Approve.
+- **Share a page** is Share's dialog with the page's address and then each
+  length's own under "Straight to one length", each the same address row; A
+  link for one person is a row with a secondary Make…, which turns the dialog
+  to its one field and, once made, the address row with "Shown this once".
+- **Mails this page sends** is the small dialog: each mail's name in 13px
+  medium over when it goes, its subject and body on the `muted` fill as the
+  visitor reads them, then one 12px muted line saying the calendar's own
+  invitations tell a booking, a move and a cancel.
+- **Motion** is the house's: the sheets, the dialogs, the menus and the toast.
+  Nothing in the lists, the month or the grid moves.
 
 #### The public meeting pages
 

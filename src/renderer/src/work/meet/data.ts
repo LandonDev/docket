@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { makeFunctionReference } from "convex/server";
 import type { SectorKey } from "@shared/work";
-import type { MeetList, PollDoc, PollInput, PollReport, Target } from "@shared/work/meet";
+import type { BookingRow, DayHours, MeetList, PageDoc, PageInput, PollDoc, PollInput, PollReport, Rules, Target } from "@shared/work/meet";
 import { MeetRequestSchemas, type MeetOrigin } from "@shared/contract-work-meet";
 import { registry } from "../../lib/connection";
 import { saveDownload } from "../../lib/native";
@@ -27,6 +27,21 @@ export const useMeetList = (lifeos: LifeosSession, sector: SectorKey): LifeosQue
 export const usePoll = (lifeos: LifeosSession, id: string): LifeosQuery<PollDoc | null> => useLifeosQuery<PollDoc | null>(lifeos, "meet:poll", { id });
 export const useReport = (lifeos: LifeosSession, id: string): LifeosQuery<PollReport | null> => useLifeosQuery<PollReport | null>(lifeos, "meet:report", { id });
 export const usePeople = (lifeos: LifeosSession, sector: SectorKey): LifeosQuery<DirectoryPerson[]> => useLifeosQuery<DirectoryPerson[]>(lifeos, "people:directory", { sector });
+export const usePage = (lifeos: LifeosSession, id: string): LifeosQuery<PageDoc | null> => useLifeosQuery<PageDoc | null>(lifeos, "meet:page", { id });
+export const useBookings = (lifeos: LifeosSession, pageId: string): LifeosQuery<BookingRow[]> => useLifeosQuery<BookingRow[]>(lifeos, "meet:bookings", { pageId });
+export const useBooking = (lifeos: LifeosSession, id: string): LifeosQuery<BookingRow | null> => useLifeosQuery<BookingRow | null>(lifeos, "meet:booking", { id });
+/** The job's saved open hours (seven days, Sunday first) and its default rules; LifeOS's defaults while unset. */
+export const useHours = (lifeos: LifeosSession, sector: SectorKey): LifeosQuery<{ hours: DayHours[]; rules: Rules }> => useLifeosQuery<{ hours: DayHours[]; rules: Rules }>(lifeos, "meet:hours", { sector });
+
+/**
+ * LifeOS functions that are not live yet (CONTRACT.md §4, reports/backend2.md): a control that calls one is not
+ * drawn until its flag is true here. The build thread turns each on as it lands.
+ */
+export const LIVE: Record<"cancelBooking" | "moveBooking" | "personalLink", boolean> = {
+  cancelBooking: false,
+  moveBooking: false,
+  personalLink: false,
+};
 
 /**
  * A calendar a poll or page of the job may write to (`meet:targets`): the job's Google calendars whose grant writes,
@@ -96,6 +111,24 @@ export function meetWrites(lifeos: LifeosSession) {
     linkAnswer: (answerId: string) => write<{ ok: true }>(lifeos, "meet:linkAnswer", { answerId }),
     removeAnswer: (answerId: string) => write<{ ok: true }>(lifeos, "meet:removeAnswer", { answerId }),
     pick: (args: PickArgs) => write<{ opId?: string; eventId?: string }>(lifeos, "meet:pick", args),
+    // Booking pages.
+    savePage: (args: { id?: string; sector: SectorKey; page: PageInput }) => write<{ id: string; rev: number }>(lifeos, "meet:savePage", args),
+    publishPage: (args: { id: string; rev: number }) => write<{ path: string }>(lifeos, "meet:publish", { kind: "page", ...args }),
+    setPageState: (id: string, state: "live" | "paused") => write<{ ok: true }>(lifeos, "meet:setPageState", { id, state }),
+    removePage: (id: string) => write<{ ok: true }>(lifeos, "meet:removePage", { id }),
+    duplicatePage: (id: string) => write<{ id: string }>(lifeos, "meet:duplicate", { kind: "page", id }),
+    saveHours: (sector: SectorKey, hours: DayHours[], rules: Rules) => write<{ ok: true }>(lifeos, "meet:saveHours", { sector, hours, rules }),
+    decide: (id: string, approve: boolean) => write<{ ok: true }>(lifeos, "meet:decide", { id, approve }),
+    invite: (id: string) => write<{ ok: true }>(lifeos, "meet:invite", { id }),
+    linkBooking: (id: string) => write<{ ok: true }>(lifeos, "meet:linkBooking", { id }),
+    retry: (id: string) => write<{ ok: true }>(lifeos, "meet:retry", { id }),
+    settleClash: (id: string, keep: boolean) => write<{ ok: true }>(lifeos, "meet:settleClash", { id, keep }),
+    /** His Add to this job on a booking or an answer whose address is a contact of another job. */
+    addToJob: (row: { bookingId: string } | { answerId: string }) => write<{ personId?: string; none?: string }>(lifeos, "meetPeople:addToJob", row),
+    // Not live yet (`LIVE`): no control calls these until their flag is on.
+    cancelBooking: (id: string) => write<{ ok: true }>(lifeos, "meet:cancelBooking", { id }),
+    moveBooking: (id: string, start: number) => write<{ ok: true }>(lifeos, "meet:moveBooking", { id, start }),
+    personalLink: (pageId: string, personId: string, secret: string) => write<{ expiresAt: number }>(lifeos, "meet:personalLink", { pageId, personId, secret }),
   };
 }
 export type MeetWrites = ReturnType<typeof meetWrites>;

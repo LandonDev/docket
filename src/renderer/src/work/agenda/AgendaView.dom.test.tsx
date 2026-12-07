@@ -78,17 +78,21 @@ describe("the Agenda's header", () => {
     expect(container.querySelector('[data-agenda-scheduling="icon"]')!.className).toContain("@min-[40rem]/viewhead:hidden");
   });
 
-  it("opens New event or the poll maker from New's menu", async () => {
+  it("opens New event, the poll maker or the page maker from New's menu", async () => {
     const { container } = render(<Head {...({ workspace: { id: "ws" }, lifeos: READS } as never)} />);
     fireEvent.click(container.querySelector('[data-agenda-new="word"]')!);
     const rows = await screen.findAllByRole("menuitem");
-    expect(rows.map((r) => r.textContent)).toEqual(["New event", "Poll for a time…"]);
+    expect(rows.map((r) => r.textContent)).toEqual(["New event", "Poll for a time…", "Booking page…"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "New event" }));
     expect(agendaPlace.get().adding).toBe("now");
     act(() => agendaPlace.set({ ...agendaPlace.get(), adding: null }));
     fireEvent.click(container.querySelector('[data-agenda-new="word"]')!);
     fireEvent.click(await screen.findByRole("menuitem", { name: "Poll for a time…" }));
     expect(meetLayer.get()).toEqual({ workspaceId: "ws", kind: "maker" });
+    act(() => meetLayer.set(null));
+    fireEvent.click(container.querySelector('[data-agenda-new="word"]')!);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Booking page…" }));
+    expect(meetLayer.get()).toEqual({ workspaceId: "ws", kind: "page-maker" });
     act(() => meetLayer.set(null));
   });
 

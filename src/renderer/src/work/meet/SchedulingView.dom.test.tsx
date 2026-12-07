@@ -86,12 +86,21 @@ describe("Scheduling", () => {
     expect(workViewNow()).toEqual({ workspaceId: "ws", view: "agenda" });
   });
 
-  it("is one Empty with its verb when the job has none", () => {
+  it("is one Empty with its two verbs when the job has none", () => {
     const { lifeos } = stand({ "meet:list": { polls: [], pages: [] } });
     render(<View {...viewProps(lifeos)} />);
     expect(screen.getByText("No polls or booking pages")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Poll for a time…" }));
     expect(meetLayer.get()).toEqual({ workspaceId: "ws", kind: "maker" });
+    fireEvent.click(screen.getByRole("button", { name: "Booking page…" }));
+    expect(meetLayer.get()).toEqual({ workspaceId: "ws", kind: "page-maker" });
+  });
+
+  it("opens a booking page's row on its own screen", () => {
+    const { lifeos } = stand({ "meet:list": FULL_LIST });
+    render(<View {...viewProps(lifeos)} />);
+    fireEvent.click(rows()[5]!);
+    expect(placeOf("ws")).toEqual({ poll: null, page: "page_intro", booking: null });
   });
 
   it("names a poll with no title, and says a failed read with Retry", () => {

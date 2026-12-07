@@ -28,6 +28,12 @@ export const KIND_WORDS: Record<GateQuestionKind, string> = {
   phone: "Phone number",
 };
 const KINDS = (Object.keys(KIND_WORDS) as GateQuestionKind[]).map((value) => ({ value, label: KIND_WORDS[value] }));
+const MAPS: { value: "none" | "organisation" | "role"; label: string }[] = [
+  { value: "none", label: "Nothing" },
+  { value: "organisation", label: "Organisation" },
+  { value: "role", label: "Role" },
+];
+const MAPS_WORDS: Record<string, string> = { phone: "fills their phone", organisation: "fills their organisation", role: "fills their role" };
 const EMAIL: { value: GateEmail; label: string }[] = [
   { value: "required", label: "Required" },
   { value: "optional", label: "Optional" },
@@ -47,7 +53,8 @@ function Row({ label, detail, children }: { label: string; detail?: string; chil
   return (
     <div data-gate-row className="flex min-h-9 min-w-0 items-center gap-2 py-1 ps-3 pe-1.5 text-[13px] leading-5">
       <span className="min-w-0 flex-1 truncate text-foreground">{label}</span>
-      {detail ? <span className="shrink-0 text-xs text-muted-foreground">{detail}</span> : null}
+      {/* The question is the row's news: its kind gives way first, at two fifths of the row at most. */}
+      {detail ? <span className="min-w-0 max-w-2/5 truncate text-xs text-muted-foreground">{detail}</span> : null}
       {children}
     </div>
   );
@@ -89,7 +96,7 @@ export function GateBuilder({
           {readOnly ? null : <ChoiceSelect label="Email" size="sm" value={gate.email} options={EMAIL} onChange={(email) => onChange({ ...gate, email })} aria-invalid={emailError ? true : undefined} aria-describedby={emailError ? "gate-email-error" : undefined} />}
         </Row>
         {gate.questions.map((q) => (
-          <Row key={q.id} label={q.label} detail={`${KIND_WORDS[q.type]}${q.required ? ", required" : ""}`}>
+          <Row key={q.id} label={q.label} detail={`${KIND_WORDS[q.type]}${q.required ? ", required" : ""}${q.maps ? `, ${MAPS_WORDS[q.maps]}` : ""}`}>
             {readOnly ? null : (
               <span className="flex shrink-0 items-center">
                 <Tip label="Edit">
@@ -178,6 +185,8 @@ function QuestionBody({ question, onSave, onClose }: { question: GateQuestion | 
   const [type, setType] = useState<GateQuestionKind>(question?.type ?? "short");
   const [options, setOptions] = useState((question?.options ?? []).join("\n"));
   const [required, setRequired] = useState(question?.required ?? false);
+  // What the answer fills on the contact a confirmed address makes or matches; a phone number fills their phone.
+  const [maps, setMaps] = useState<"none" | "phone" | "organisation" | "role">(question?.maps ?? "none");
   const [tried, setTried] = useState(false);
   const listed = type === "choice" || type === "dropdown";
   const choices = [...new Set(optionLines(options))];
@@ -186,14 +195,17 @@ function QuestionBody({ question, onSave, onClose }: { question: GateQuestion | 
   const submit = (): void => {
     setTried(true);
     if (!label.trim() || (listed && choices.length < 2)) return;
-    onSave({ label: label.trim(), type, required, ...(listed ? { options: choices } : {}), ...(type === "phone" ? { maps: "phone" as const } : {}) });
+    const fills = type === "phone" ? "phone" : maps === "phone" ? "none" : maps;
+    onSave({ label: label.trim(), type, required, ...(listed ? { options: choices } : {}), ...(fills !== "none" ? { maps: fills } : {}) });
     if (close) close(onClose);
     else onClose();
   };
   return (
     <form
       onSubmit={(e) => {
+        // Its own submit alone: a form it opens over (a length's) hears nothing of it.
         e.preventDefault();
+        e.stopPropagation();
         submit();
       }}
     >
@@ -209,6 +221,11 @@ function QuestionBody({ question, onSave, onClose }: { question: GateQuestion | 
             <Textarea rows={3} value={options} onChange={(e) => setOptions(e.target.value)} />
           </Field>
         ) : null}
+        {type === "phone" ? null : (
+          <FieldRow label="Fills the contact's" description="When the address is confirmed">
+            <ChoiceSelect label="Fills the contact's" value={maps === "phone" ? "none" : maps} options={MAPS} onChange={setMaps} />
+          </FieldRow>
+        )}
         <FieldRow label="Required">
           <Switch checked={required} onCheckedChange={setRequired} />
         </FieldRow>

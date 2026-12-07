@@ -10,7 +10,7 @@ import { RowsMenu, type MenuRow } from "../../chrome/menuRows";
 import { StatusMark } from "../../components/ui/status";
 import { listNeedsHim } from "@shared/work/meet";
 import { useMeetList } from "../meet/data";
-import { layersChunk, MeetLayers, openMaker, openScheduling } from "../meet/place";
+import { layersChunk, MeetLayers, openMaker, openPageMaker, openScheduling } from "../meet/place";
 import { Bones, Region } from "../../components/bones";
 import { ChoiceSelect } from "../../components/choice-select";
 import { ChoiceToggle } from "../../components/choice-toggle";
@@ -190,12 +190,13 @@ export function Head({ workspace, lifeos, sector }: WorkViewProps) {
   );
 }
 
-/** New's rows: an event, or a poll for a time (the meeting pickers' maker, work/meet). */
+/** New's rows: an event, a poll for a time, or a booking page (the meeting pickers' makers, work/meet). */
 const NEW_ROWS: readonly MenuRow[] = [
   { kind: "item", id: "event", label: "New event", icon: Calendar },
   { kind: "item", id: "poll", label: "Poll for a time…", icon: Users },
+  { kind: "item", id: "page", label: "Booking page…", icon: CalendarCheck },
 ];
-const pickNew = (id: string, workspaceId: string): void => (id === "poll" ? openMaker(workspaceId) : go({ adding: "now" }));
+const pickNew = (id: string, workspaceId: string): void => (id === "poll" ? openMaker(workspaceId) : id === "page" ? openPageMaker(workspaceId) : go({ adding: "now" }));
 
 /**
  * Scheduling's press: the job's polls and booking pages (work/meet), with the wait mark while one needs him (a poll

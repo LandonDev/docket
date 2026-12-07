@@ -1,7 +1,9 @@
-import { memo, useState, type KeyboardEvent } from "react";
+import { memo, useEffect, useState, type KeyboardEvent } from "react";
 import { formatStamp } from "work-kit/views/lib/format";
 import { pageLine, pageMark, pollLine, pollMark, type MeetList, type PageRow, type PollRow } from "@shared/work/meet";
-import { Plus } from "../../chrome/icons";
+import { CalendarCheck, ChevronDown, Plus, Users } from "../../chrome/icons";
+import { RowsMenu, type MenuRow } from "../../chrome/menuRows";
+import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "../../components/ui/empty";
 import { Region } from "../../components/bones";
 import { Button } from "../../components/ui/button";
 import { ItemButton } from "../../components/ui/item";
@@ -17,8 +19,9 @@ import { downOf } from "../shell/lifeosDown";
 import { useMinute } from "../tasks/minute";
 import type { WorkViewProps } from "../views/registry";
 import { LIST_COLUMN, ROW_BOX, RowWords, SchedulingDrawing, SECTION_HEADING } from "./bones";
-import { meetErrorWords, useMeetList } from "./data";
-import { MeetLayers, layersChunk, openMaker, setPlace, useMeetPlace } from "./place";
+import { meetErrorWords, useBooking, useMeetList } from "./data";
+import { PageHead, PageScreen } from "./PageScreen";
+import { MeetLayers, layersChunk, openMaker, openPageMaker, setPlace, useMeetPlace } from "./place";
 import { PollReport, ReportHead } from "./PollReport";
 
 /**
@@ -30,26 +33,44 @@ import { PollReport, ReportHead } from "./PollReport";
 const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 export function Title(props: WorkViewProps) {
-  const { poll } = useMeetPlace(props.workspace.id);
+  const { poll, page } = useMeetPlace(props.workspace.id);
   const list = useMeetList(props.lifeos, props.sector);
-  if (!poll) return <BackTitle back="Agenda" name="Scheduling" onBack={() => openWorkView({ workspaceId: props.workspace.id, view: "agenda" })} />;
-  const title = list.status === "ready" ? list.value.polls.find((p) => p._id === poll)?.title : undefined;
-  return <BackTitle back="Scheduling" name={title} onBack={() => setPlace(props.workspace.id, { poll: null })} />;
+  if (!poll && !page) return <BackTitle back="Agenda" name="Scheduling" onBack={() => openWorkView({ workspaceId: props.workspace.id, view: "agenda" })} />;
+  const rows = list.status === "ready" ? list.value : null;
+  const title = poll ? rows?.polls.find((p) => p._id === poll)?.title : rows?.pages.find((p) => p._id === page)?.title;
+  return <BackTitle back="Scheduling" name={title} onBack={() => setPlace(props.workspace.id, { poll: null, page: null, booking: null })} />;
 }
 
+/** New's rows here and in Agenda's header: a poll, or a booking page. */
+export const NEW_ROWS: MenuRow[] = [
+  { kind: "item", id: "poll", label: "Poll for a time…", icon: Users },
+  { kind: "item", id: "page", label: "Booking page…", icon: CalendarCheck },
+];
+
 export function Head(props: WorkViewProps) {
-  const { poll } = useMeetPlace(props.workspace.id);
+  const { poll, page } = useMeetPlace(props.workspace.id);
   const list = useMeetList(props.lifeos, props.sector);
   // What the header's verbs act on is LifeOS's: a session that is down has nothing under them.
   if (downOf(props.lifeos)) return null;
   if (poll) return <ReportHead {...props} id={poll} />;
-  // An empty list's own Empty holds the verb: it is not said twice.
+  if (page) return <PageHead {...props} id={page} />;
+  // An empty list's own Empty holds the verbs: they are not said twice.
   if (list.status === "ready" && !list.value.polls.length && !list.value.pages.length) return null;
   return (
-    <Button variant="ghost" size="sm" {...layersChunk.intent} onClick={() => openMaker(props.workspace.id)}>
-      <Plus />
-      New poll
-    </Button>
+    <RowsMenu
+      label="New"
+      align="end"
+      rows={NEW_ROWS}
+      onPick={(id) => (id === "page" ? openPageMaker(props.workspace.id) : openMaker(props.workspace.id))}
+      onOpenChange={(open) => open && layersChunk.preload()}
+      trigger={
+        <Button variant="ghost" size="sm">
+          <Plus />
+          New
+          <ChevronDown className="-ms-0.5 text-muted-foreground" />
+        </Button>
+      }
+    />
   );
 }
 
@@ -59,11 +80,24 @@ export function Kept(props: WorkViewProps) {
 }
 
 export function View(props: WorkViewProps) {
-  const { poll } = useMeetPlace(props.workspace.id);
+  const { poll, page, booking } = useMeetPlace(props.workspace.id);
   // A session that cannot read is the frame's to say, with its own press; nothing pulses under it.
   if (!props.lifeos.client && !sessionWaits(props.lifeos)) return null;
   if (poll) return <PollReport {...props} id={poll} />;
+  if (page) return <PageScreen {...props} id={page} />;
+  if (booking) return <BookingsPage {...props} id={booking} />;
   return <SchedulingList {...props} />;
+}
+
+/** A booking named alone (a tell's): its page is read from it, then its screen stands with the booking open. */
+function BookingsPage(props: WorkViewProps & { id: string }) {
+  const read = useBooking(props.lifeos, props.id);
+  const pageId = read.status === "ready" ? read.value?.pageId : undefined;
+  useEffect(() => {
+    if (pageId) setPlace(props.workspace.id, { page: pageId });
+    else if (read.status === "ready") setPlace(props.workspace.id, { booking: null });
+  }, [pageId, read.status, props.workspace.id]);
+  return <SchedulingDrawing />;
 }
 
 function SchedulingList(props: WorkViewProps) {
@@ -109,7 +143,22 @@ const rowKeys = (e: KeyboardEvent<HTMLElement>): void => void moveBetweenRows(e,
 export function ListRows({ workspaceId, list, now }: { workspaceId: string; list: MeetList; now?: number }) {
   const minute = useMinute();
   const at = now ?? minute;
-  if (!list.polls.length && !list.pages.length) return <EmptyState title="No polls or booking pages" action={{ label: "Poll for a time…", onClick: () => openMaker(workspaceId) }} />;
+  if (!list.polls.length && !list.pages.length)
+    return (
+      <Empty>
+        <EmptyHeader>
+          <EmptyTitle>No polls or booking pages</EmptyTitle>
+        </EmptyHeader>
+        <EmptyContent className="flex-row justify-center gap-2">
+          <Button size="sm" variant="secondary" onClick={() => openMaker(workspaceId)}>
+            Poll for a time…
+          </Button>
+          <Button size="sm" variant="secondary" onClick={() => openPageMaker(workspaceId)}>
+            Booking page…
+          </Button>
+        </EmptyContent>
+      </Empty>
+    );
   return (
     <div data-scheduling={workspaceId} onKeyDown={rowKeys} className={LIST_COLUMN}>
       {list.polls.length ? (
@@ -131,7 +180,7 @@ export function ListRows({ workspaceId, list, now }: { workspaceId: string; list
           </h2>
           <div role="list">
             {list.pages.map((row) => (
-              <PageRowView key={row._id} row={row} now={at} />
+              <PageRowView key={row._id} workspaceId={workspaceId} row={row} now={at} />
             ))}
           </div>
         </section>
@@ -149,7 +198,7 @@ const PollRowView = memo(function PollRowView({ workspaceId, row, now }: { works
         data-meet-row={row._id}
         size="xs"
         aria-label={`${title || "Untitled poll"}, ${mark.word}`}
-        onClick={() => (row.state === "draft" ? openMaker(workspaceId, row._id) : setPlace(workspaceId, { poll: row._id }))}
+        onClick={() => (row.state === "draft" ? openMaker(workspaceId, row._id) : setPlace(workspaceId, { poll: row._id, page: null, booking: null }))}
         className={cn(ROW_BOX, "h-auto flex-nowrap", ROW_PRESS)}
       >
         <RowWords
@@ -164,12 +213,20 @@ const PollRowView = memo(function PollRowView({ workspaceId, row, now }: { works
   );
 });
 
-/** A booking page's row. Its own screen comes with booking pages; until then the row says where it stands and opens nothing. */
-const PageRowView = memo(function PageRowView({ row, now }: { row: PageRow; now: number }) {
+/** A booking page's row: a draft opens its maker, any other its own screen. */
+const PageRowView = memo(function PageRowView({ workspaceId, row, now }: { workspaceId: string; row: PageRow; now: number }) {
   const mark = pageMark(row);
   return (
-    <div role="listitem" data-meet-row={row._id} tabIndex={-1} aria-label={`${row.title}, ${mark.word}`} className={cn(ROW_BOX, "border border-transparent")}>
-      <RowWords mark={<StatusMark state={mark.state} word={false} aria-hidden />} title={row.title} line={pageLine(row)} when={formatStamp(row.updatedAt, now)} tone={row.needsHim ? "warning" : undefined} />
+    <div role="listitem">
+      <ItemButton
+        data-meet-row={row._id}
+        size="xs"
+        aria-label={`${row.title}, ${mark.word}`}
+        onClick={() => (row.state === "draft" ? openPageMaker(workspaceId, row._id) : setPlace(workspaceId, { page: row._id, poll: null, booking: null }))}
+        className={cn(ROW_BOX, "h-auto flex-nowrap", ROW_PRESS)}
+      >
+        <RowWords mark={<StatusMark state={mark.state} word={false} aria-hidden />} title={row.title} line={pageLine(row)} when={formatStamp(row.updatedAt, now)} tone={row.needsHim ? "warning" : undefined} />
+      </ItemButton>
     </div>
   );
 });

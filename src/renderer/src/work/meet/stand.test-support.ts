@@ -35,7 +35,7 @@ export function fakeHost(answer: HostAnswer): { asked: { method: string; params:
 export function stand(answers: Record<string, unknown | ((args: Record<string, unknown>) => unknown)> = {}): { convex: FakeConvex; lifeos: LifeosSession } {
   resetLifeos();
   closeLayer();
-  setPlace("ws", { poll: null });
+  setPlace("ws", { poll: null, page: null, booking: null });
   const convex = new FakeConvex();
   convex.answer("people:directory", PEOPLE).answer("meet:targets", TARGETS);
   for (const [name, value] of Object.entries(answers)) convex.answer(name, value);

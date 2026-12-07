@@ -26,6 +26,7 @@ import { Asked } from "./Asked";
 import { meetErrorWords, meetWrites, PREVIEW_ON, previewAddress, useCalendars, usePeople, usePoll, type Calendar } from "./data";
 import { MonthPicker, WeekdayPicker } from "./DayPicker";
 import { GateBuilder } from "./GateBuilder";
+import { MailsDialog } from "./MailsDialog";
 import {
   checkForm,
   confirmOf,
@@ -108,7 +109,7 @@ function Existing({ id, ...props }: Inner & { id: string }) {
 }
 
 /** The sheet's shape while what it shows is read: its title, then the first groups in their own words. */
-function MakerBones({ title }: { title: string }) {
+export function MakerBones({ title }: { title: string }) {
   return (
     <>
       <SheetHeader>
@@ -138,7 +139,7 @@ function Ready(props: Inner & { doc: PollDoc | null }) {
 const today = (): string => dateIn(Date.now(), ZONE);
 
 /** A group: its name in the 13px medium heading, then its fields 16px apart. */
-function Group({ title, children, id }: { title?: string; children: ReactNode; id?: string }) {
+export function Group({ title, children, id }: { title?: string; children: ReactNode; id?: string }) {
   return (
     <section data-maker-group={id} aria-label={title} className="flex flex-col gap-3">
       {title ? <h3 className="text-[13px] leading-5 font-medium text-foreground">{title}</h3> : null}
@@ -148,7 +149,7 @@ function Group({ title, children, id }: { title?: string; children: ReactNode; i
 }
 
 /** An open poll's fixed part: what it is, in words, one line each. */
-function Fixed({ lines, children }: { lines: string[]; children?: ReactNode }) {
+export function Fixed({ lines, children }: { lines: string[]; children?: ReactNode }) {
   return (
     <div data-maker-fixed className="flex flex-col gap-0.5">
       {lines.map((line, i) => (
@@ -203,6 +204,7 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, pending, setPe
   const [checked, setChecked] = useState<"draft" | "publish" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [asked, setAsked] = useState(0);
+  const [mailsOpen, setMailsOpen] = useState(false);
   const body = useRef<HTMLDivElement>(null);
   const people = usePeople(lifeos, sector);
   const patch = (p: Partial<MakerForm>): void => setForm((f) => ({ ...f, ...p }));
@@ -248,7 +250,7 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, pending, setPe
       return void setError(outcome.failed ?? null);
     }
     const saved = outcome.saved;
-    if (press === "publish") return closeThen(() => openShare(workspaceId, saved.id, outcome.path));
+    if (press === "publish") return closeThen(() => openShare(workspaceId, { poll: saved.id, ...(outcome.path ? { path: outcome.path } : {}) }));
     if (press === "preview") {
       if (outcome.preview) window.open(outcome.preview, "_blank", "noopener");
       return setPending(null);
@@ -434,6 +436,15 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, pending, setPe
                   </Field>
                 )}
               </div>
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[13px] leading-5 text-foreground">Mails this poll sends</p>
+                  <p className="text-xs text-muted-foreground">{confirm ? "The code" : "None"}</p>
+                </div>
+                <Button variant="outline" size="sm" onClick={() => setMailsOpen(true)}>
+                  Read
+                </Button>
+              </div>
             </Group>
           </div>
         </fieldset>
@@ -465,6 +476,7 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, pending, setPe
           </Button>
         )}
       </DialogFooter>
+      {mailsOpen ? <MailsDialog kind="poll" confirm={confirm} remind={null} account={null} onClose={() => setMailsOpen(false)} /> : null}
     </div>
   );
 }
