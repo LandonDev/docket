@@ -213,20 +213,23 @@ public enum Methods {
         public struct Params: Codable, Hashable, Sendable {
             public let sessionId: String?
             public let shown: Patch<String>?
+            public let zone: String?
 
-            public init(sessionId: String?, shown: Patch<String>? = nil) {
+            public init(sessionId: String?, shown: Patch<String>? = nil, zone: String? = nil) {
                 self.sessionId = sessionId
                 self.shown = shown
+                self.zone = zone
             }
 
             private enum CodingKeys: String, CodingKey {
-                case sessionId, shown
+                case sessionId, shown, zone
             }
 
             public func encode(to encoder: any Encoder) throws {
                 var container = encoder.container(keyedBy: CodingKeys.self)
                 try container.encode(sessionId, forKey: .sessionId)
                 try container.encodeIfPresent(shown, forKey: .shown)
+                try container.encodeIfPresent(zone, forKey: .zone)
             }
         }
 
@@ -1468,6 +1471,86 @@ public enum Methods {
         }
 
         public typealias Output = TempCodeContract.BatchTimeline
+    }
+
+    public enum EtaGet: ContractMethod {
+        public static let name = "eta.get"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let sessionId: String
+
+            public init(sessionId: String) {
+                self.sessionId = sessionId
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public let eta: ThreadEta?
+
+            public init(eta: ThreadEta?) {
+                self.eta = eta
+            }
+
+            private enum CodingKeys: String, CodingKey {
+                case eta
+            }
+
+            public func encode(to encoder: any Encoder) throws {
+                var container = encoder.container(keyedBy: CodingKeys.self)
+                try container.encode(eta, forKey: .eta)
+            }
+        }
+    }
+
+    public enum EtaBoard: ContractMethod {
+        public static let name = "eta.board"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let masterId: String
+
+            public init(masterId: String) {
+                self.masterId = masterId
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public let threads: [String: ThreadEta]
+            public let batch: BatchEta
+
+            public init(threads: [String: ThreadEta], batch: BatchEta) {
+                self.threads = threads
+                self.batch = batch
+            }
+        }
+    }
+
+    public enum EtaUsual: ContractMethod {
+        public static let name = "eta.usual"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let kind: String
+
+            public init(kind: String) {
+                self.kind = kind
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public let usual: Usual?
+
+            public init(usual: Usual?) {
+                self.usual = usual
+            }
+
+            private enum CodingKeys: String, CodingKey {
+                case usual
+            }
+
+            public func encode(to encoder: any Encoder) throws {
+                var container = encoder.container(keyedBy: CodingKeys.self)
+                try container.encode(usual, forKey: .usual)
+            }
+        }
     }
 
     public enum BatchSetRules: ContractMethod {

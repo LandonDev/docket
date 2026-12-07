@@ -1,0 +1,182 @@
+import { z } from 'zod'
+
+/**
+ * Expected times on the wire (docs/agents/etas.md): when a thread's result
+ * and each of its steps is expected, when a batch is done, and what has not
+ * started. Every time is an instant (epoch ms). The reader says it, on a
+ * 12-hour clock in its own timezone (etaWords.ts); no formatted time ever
+ * crosses the wire.
+ *
+ * The host works them out (src/main/server/eta/): a thread's steps are its
+ * task list, the thread may end each task's name with its own minutes ("(40m)"),
+ * and the host corrects those from the threads already finished and adds
+ * the waits it knows.
+ */
+
+/** A wait the host knows of and counted into a time, never a guess. */
+export const EtaWaitSchema = z.object({
+  /** the gate queue behind `ahead` runs; a usage limit until its reset (`until`); its sibling; a free slot; the batch's steps before it */
+  kind: z.enum(['gate-queue', 'limit', 'sibling', 'slot', 'steps']),
+  /** how long the wait is expected to hold it from now */
+  ms: z.number().int(),
+  until: z.number().int().optional(),
+  ahead: z.number().int().optional()
+})
+export type EtaWait = z.infer<typeof EtaWaitSchema>
+
+/** What a time rests on, for the hover (etaWords.ts `basisWords`). */
+export const EtaBasisSchema = z.object({
+  /** `estimates`: the thread's own minutes, corrected; `history`: finished threads like it and its pace so far; `measured`: a step's own past runs */
+  from: z.enum(['estimates', 'history', 'measured']),
+  /** how many finished steps or threads stand behind it */
+  samples: z.number().int(),
+  /** how the thread's own estimates have run: 1.4 is 40% over; absent without estimates */
+  ratio: z.number().optional(),
+  waits: z.array(EtaWaitSchema).optional()
+})
+export type EtaBasis = z.infer<typeof EtaBasisSchema>
+
+/** One expected time and its doubt. No `Eta` at all means no basis: show nothing. */
+export const EtaSchema = z.object({
+  /** when it is expected; never before `asOf` */
+  at: z.number().int(),
+  /** the range 8 in 10 land inside */
+  low: z.number().int(),
+  high: z.number().int(),
+  /** when the host worked it out */
+  asOf: z.number().int(),
+  /** the time it last promised has passed with no result: how many ms ago. `at` is then the new estimate */
+  late: z.number().int().optional(),
+  basis: EtaBasisSchema
+})
+export type Eta = z.infer<typeof EtaSchema>
+
+/** A step not done, in the order of the thread's list. */
+export const EtaStepSchema = z.object({
+  name: z.string(),
+  status: z.enum(['pending', 'in_progress']),
+  /** when it is expected to end; absent with no basis */
+  at: z.number().int().optional(),
+  /** the thread's own estimate for it, in minutes, when it gave one */
+  minutes: z.number().optional()
+})
+export type EtaStep = z.infer<typeof EtaStepSchema>
+
+/** The most steps a thread's time lists. */
+export const ETA_STEPS_MAX = 12
+
+/** A thread's result, the step it is on and every step left. */
+export const ThreadEtaSchema = EtaSchema.extend({
+  /** the step it is on, with when that ends */
+  step: z.object({ name: z.string(), at: z.number().int().optional() }).optional(),
+  /** every step not done, ETA_STEPS_MAX at most; `more` counts the rest */
+  steps: z.array(EtaStepSchema).optional(),
+  more: z.number().int().optional(),
+  /** a thread that has not started: when it is expected to */
+  startAt: z.number().int().optional()
+})
+export type ThreadEta = z.infer<typeof ThreadEtaSchema>
+
+/** A thread's time, short, on its own meta: its header, the rail, a notice. */
+export const MetaEtaSchema = z.object({
+  at: z.number().int(),
+  late: z.number().int().optional(),
+  /** the step it is on */
+  step: z.string().optional()
+})
+export type MetaEta = z.infer<typeof MetaEtaSchema>
+
+/** A thread the master said it will start (`plan_threads`), until it starts. */
+export const PlannedThreadSchema = z.object({
+  /** the host's id for the entry */
+  id: z.string(),
+  title: z.string(),
+  threadType: z.string().optional(),
+  /** what it waits for, in the master's words: titles of threads or steps */
+  after: z.array(z.string()).optional(),
+  /** the master's own estimate of its length */
+  minutes: z.number().optional()
+})
+export type PlannedThread = z.infer<typeof PlannedThreadSchema>
+
+/** What has not started, with when it should start and end. */
+export const ComingSchema = z.object({
+  /** a thread the master will start, or one of the batch's own steps (test, release, publish, deploy) */
+  kind: z.enum(['planned', 'step']),
+  id: z.string(),
+  title: z.string(),
+  threadType: z.string().optional(),
+  /** a step's kind (`BatchStepSpec.kind`) */
+  stepKind: z.string().optional(),
+  after: z.array(z.string()).optional(),
+  startAt: z.number().int().optional(),
+  eta: EtaSchema.optional()
+})
+export type Coming = z.infer<typeof ComingSchema>
+
+/** The whole batch: when it is done and what has not started, in the order it is expected. */
+export const BatchEtaSchema = z.object({
+  /** when the batch is done: its slowest path through the running threads, the ones waiting behind them, the planned ones and its steps. Absent with no basis */
+  finish: EtaSchema.optional(),
+  coming: z.array(ComingSchema)
+})
+export type BatchEta = z.infer<typeof BatchEtaSchema>
+
+/** Why a time moved, for the timeline's line (etaWords.ts `etaMoveWords`). */
+export const ETA_MOVE_WHYS = ['step-late', 'step-early', 'more-work', 'less-work', 'gate-failed', 'review-round', 'limit', 'queue', 'late', 'estimate', 'thread-started', 'other'] as const
+export const EtaMoveWhySchema = z.enum(ETA_MOVE_WHYS)
+export type EtaMoveWhy = z.infer<typeof EtaMoveWhySchema>
+
+/** How long a thing of a known kind has been taking (`eta.usual`): a check, a landing, a review round, a batch step, a command. */
+export const UsualSchema = z.object({
+  median: z.number().int(),
+  low: z.number().int(),
+  high: z.number().int(),
+  samples: z.number().int()
+})
+export type Usual = z.infer<typeof UsualSchema>
+
+// ── the tools' shapes (apptools.ts, scripts/app-mcp-bridge.mjs) ───────
+
+export const PLAN_THREADS_TOOL = 'plan_threads'
+/** The most threads a master may hold as planned. */
+export const PLANNED_MAX = 40
+export const PLAN_THREADS_DESCRIPTION =
+  'Master only. Name the threads you will start and have not: the whole list each call (an empty list clears it). The board shows them as what is coming, each with a time, and the batch\'s finish counts them. An entry leaves the list when a thread with its title starts.'
+export const PLAN_THREADS_PARAMS = {
+  threads: 'Each thread you will start: its title as you will give it, its type, your estimate of its length in minutes, and the titles it waits for.'
+} as const
+
+// ── the reads ─────────────────────────────────────────────────────────
+
+/** What `eta.get` answers: a thread's time, null with no basis. */
+export const EtaGetResultSchema = z.object({ eta: ThreadEtaSchema.nullable() })
+export type EtaGetResult = z.infer<typeof EtaGetResultSchema>
+
+/** What `eta.board` answers: every thread of a master's batch on this host that has a time, and the batch's outlook. */
+export const EtaBoardResultSchema = z.object({ threads: z.record(z.string(), ThreadEtaSchema), batch: BatchEtaSchema })
+export type EtaBoardResult = z.infer<typeof EtaBoardResultSchema>
+
+/** What `eta.usual` answers. */
+export const EtaUsualResultSchema = z.object({ usual: UsualSchema.nullable() })
+export type EtaUsualResult = z.infer<typeof EtaUsualResultSchema>
+
+const request = <M extends string, P extends z.ZodType>(method: M, params: P) => z.object({ id: z.string(), method: z.literal(method), params })
+
+export const EtaRequestSchemas = [
+  // → EtaGetResult: one root thread's expected result and steps, for its own header.
+  request('eta.get', z.object({ sessionId: z.string() })),
+  // → EtaBoardResult: a master's batch in one answer, for a client that does not ask `batch.board`.
+  request('eta.board', z.object({ masterId: z.string() })),
+  // → EtaUsualResult: how long a thing of a known kind has been taking here: `gate`, `landing`, `review-round`,
+  //   `step/<kind>` (a batch step), `command/<its first words>`.
+  request('eta.usual', z.object({ kind: z.string().min(1).max(200) })),
+  // The bridge's plan_threads (scripts/app-mcp-bridge.mjs): the same body as the claude tool.
+  request(
+    'app.planThreads',
+    z.object({
+      sessionId: z.string(),
+      threads: z.array(z.object({ title: z.string(), type: z.string().optional(), minutes: z.number().optional(), after: z.array(z.string()).optional() }))
+    })
+  )
+] as const

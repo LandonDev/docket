@@ -1,0 +1,274 @@
+import { describe, expect, it } from 'vitest'
+import { kindOf, familyOf, minutesIn, stripEstimate } from './kinds'
+import { foldReviewer, foldTrack, newTrack, workedAt, type Track, type TrackFact } from './track'
+
+const MIN = 60_000
+const T0 = 1_000_000_000_000
+
+/** A thread played by hand: each call folds one row a minute offset from the start. */
+function play(): { t: Track; facts: TrackFact[]; at(minute: number, e: Record<string, unknown>): TrackFact[] } {
+  const t = newTrack()
+  const facts: TrackFact[] = []
+  return {
+    t,
+    facts,
+    at(minute, e) {
+      const got = foldTrack(t, e as never, T0 + minute * MIN)
+      facts.push(...got)
+      return got
+    }
+  }
+}
+const create = (callId: string, subject: string) => ({ type: 'tool-call', callId, name: 'TaskCreate', input: { subject } })
+const created = (callId: string, n: number) => ({ type: 'tool-result', callId, output: `Task #${n} created successfully` })
+const update = (callId: string, taskId: string, status: string) => ({ type: 'tool-call', callId, name: 'TaskUpdate', input: { taskId, status } })
+const status = (s: string) => ({ type: 'status', status: s })
+
+function threeSteps(): ReturnType<typeof play> {
+  const p = play()
+  p.at(0, { type: 'user-text', text: 'x'.repeat(900) })
+  p.at(0, status('running'))
+  p.at(1, create('c1', 'Read the board code'))
+  p.at(1, created('c1', 1))
+  p.at(1, create('c2', 'Build the estimator'))
+  p.at(1, created('c2', 2))
+  p.at(1, create('c3', '/sol-loop review, then land'))
+  p.at(1, created('c3', 3))
+  return p
+}
+
+describe('kinds', () => {
+  it('reads a step kind from its name, a build when nothing says otherwise', () => {
+    expect(kindOf('Build the estimator')).toBe('build')
+    expect(kindOf('/sol-loop with gpt-6.2-sol; land only on approval')).toBe('review')
+    expect(kindOf('Land with merge_branch')).toBe('land')
+    expect(kindOf('Running the e2e proof')).toBe('proof')
+    expect(kindOf('Docs and the journal line')).toBe('docs')
+    expect(kindOf('Reading the board code')).toBe('read')
+  })
+
+  it('reads a model family', () => {
+    expect(familyOf('claude-fable-5-2')).toBe('fable')
+    expect(familyOf('claude-opus-5-5')).toBe('opus')
+    expect(familyOf('gpt-6.2-sol')).toBe('gpt')
+    expect(familyOf('muse-wonder-1.0')).toBe('muse')
+  })
+})
+
+describe('the track', () => {
+  it('makes a step of each task, with its kind', () => {
+    const { t } = threeSteps()
+    expect(t.steps.map((s) => [s.name, s.kind, s.status])).toEqual([
+      ['Read the board code', 'read', 'pending'],
+      ['Build the estimator', 'build', 'pending'],
+      ['/sol-loop review, then land', 'review', 'pending']
+    ])
+    expect(t.run).toMatchObject({ startedAt: T0, brief: 900, peak: 3 })
+  })
+
+  it('stamps when a step began and reports what it took when it ends', () => {
+    const p = threeSteps()
+    p.at(2, update('u1', '1', 'in_progress'))
+    const got = p.at(9, update('u2', '1', 'completed'))
+    expect(got).toEqual([{ fact: 'step', kind: 'read', took: 7 * MIN, at: T0 + 9 * MIN, position: 0, total: 3 }])
+    expect(p.t.steps[0]).toMatchObject({ status: 'completed', took: 7 * MIN, beganAt: T0 + 2 * MIN })
+  })
+
+  it('stops the worked clock while the thread does not work', () => {
+    const p = threeSteps()
+    p.at(2, update('u1', '2', 'in_progress'))
+    p.at(10, status('error'))
+    // Three hours stopped on a limit, then on again.
+    p.at(190, status('running'))
+    const got = p.at(200, update('u2', '2', 'completed'))
+    expect(got[0]).toMatchObject({ fact: 'step', took: 18 * MIN })
+    expect(workedAt(p.t, T0 + 205 * MIN)).toBe(25 * MIN)
+  })
+
+  it('counts watching as work, and waiting on his answer as none', () => {
+    const p = threeSteps()
+    p.at(5, status('watching'))
+    p.at(15, status('running'))
+    p.at(20, status('waiting'))
+    p.at(50, status('running'))
+    expect(workedAt(p.t, T0 + 50 * MIN)).toBe(20 * MIN)
+  })
+
+  it('ends a run when the thread comes to rest, clean when no step is left open', () => {
+    const p = threeSteps()
+    for (const [i, id] of ['1', '2', '3'].entries()) {
+      p.at(2 + i * 10, update(`a${id}`, id, 'in_progress'))
+      p.at(10 + i * 10, update(`b${id}`, id, 'completed'))
+    }
+    p.at(31, { type: 'turn-complete' })
+    const got = p.at(31, status('idle'))
+    expect(got).toEqual([{ fact: 'run', took: 31 * MIN, wall: 31 * MIN, at: T0 + 31 * MIN, tasks: 3, brief: 900, steers: 0, rounds: 0, heldLandings: 0, clean: true }])
+    expect(p.t.run).toBeNull()
+  })
+
+  it('keeps a run that stopped with steps open, and goes on with it when the thread is resumed', () => {
+    const p = threeSteps()
+    p.at(2, update('u1', '1', 'in_progress'))
+    p.at(8, status('idle'))
+    expect(p.facts.at(-1)).toMatchObject({ fact: 'run', clean: false })
+    p.at(20, { type: 'user-text', text: 'continue' })
+    p.at(20, status('running'))
+    expect(p.t.run?.startedAt).toBe(T0)
+    expect(p.t.steps).toHaveLength(3)
+    expect(workedAt(p.t, T0 + 25 * MIN)).toBe(13 * MIN)
+  })
+
+  it('begins a new run, with a clean list, at a message after a finished one', () => {
+    const p = threeSteps()
+    for (const id of ['1', '2', '3']) p.at(5, update(`b${id}`, id, 'completed'))
+    p.at(6, status('idle'))
+    p.at(60, { type: 'user-text', text: 'one more thing' })
+    expect(p.t.run).toMatchObject({ startedAt: T0 + 60 * MIN, brief: 14 })
+    expect(p.t.steps).toEqual([])
+    expect(p.t.worked).toBe(0)
+  })
+
+  it('counts a message that reaches a working thread as a steer, not a new run', () => {
+    const p = threeSteps()
+    p.at(4, { type: 'user-text', text: 'also do this' })
+    expect(p.t.run).toMatchObject({ startedAt: T0, steers: 1 })
+  })
+
+  it('takes the minutes a task name ends with as the thread own estimate, and keeps the name clean', () => {
+    const p = play()
+    p.at(0, { type: 'user-text', text: 'go' })
+    p.at(0, status('running'))
+    p.at(1, { type: 'tool-call', callId: 'c1', name: 'TaskCreate', input: { subject: 'Read the board code (5m)', activeForm: 'Reading the board code' } })
+    p.at(1, created('c1', 1))
+    p.at(1, create('c2', 'Build the estimator (1h 30m)'))
+    p.at(1, created('c2', 2))
+    p.at(1, create('c3', 'Land'))
+    p.at(1, created('c3', 3))
+    expect(p.t.steps.map((s) => [s.name, s.est?.minutes])).toEqual([
+      ['Reading the board code', 5],
+      ['Build the estimator', 90],
+      ['Land', undefined]
+    ])
+    expect(p.t.estimatedAt).toBe(T0 + 1 * MIN)
+  })
+
+  it('judges an estimate from when it was said, and takes a rename as a new one for what is left', () => {
+    const p = play()
+    p.at(0, { type: 'user-text', text: 'go' })
+    p.at(0, status('running'))
+    p.at(1, create('c1', 'Build the estimator (5m)'))
+    p.at(1, created('c1', 1))
+    p.at(2, update('u1', '1', 'in_progress'))
+    // Six minutes in it says there are twenty left: a rename, with no change of state.
+    p.at(8, { type: 'tool-call', callId: 'u2', name: 'TaskUpdate', input: { taskId: '1', subject: 'Build the estimator (20m)' } })
+    expect(p.t.steps[0]).toMatchObject({ name: 'Build the estimator', status: 'in_progress', began: 2 * MIN, est: { minutes: 20, worked: 8 * MIN } })
+    expect(p.t.estimatedAt).toBe(T0 + 8 * MIN)
+    // The step sample keeps the whole fourteen minutes; the estimate is judged on the eight after it was said.
+    const got = p.at(16, update('u3', '1', 'completed'))
+    expect(got[0]).toMatchObject({ fact: 'step', took: 14 * MIN, est: 20 * MIN, estTook: 8 * MIN })
+  })
+
+  it('keeps an estimate said again as the one that stands, from when it was first said', () => {
+    const p = play()
+    p.at(0, { type: 'user-text', text: 'go' })
+    p.at(0, status('running'))
+    const write = (id: string, a: string) => ({ type: 'tool-call', callId: id, name: 'TodoWrite', input: { todos: [{ content: 'Fix the parser (30m)', status: a }, { content: 'Run the tests (10m)', status: 'pending' }] } })
+    p.at(1, write('w1', 'pending'))
+    p.at(5, write('w2', 'in_progress'))
+    expect(p.t.steps.map((s) => [s.name, s.est?.minutes, s.est?.at])).toEqual([
+      ['Fix the parser', 30, T0 + 1 * MIN],
+      ['Run the tests', 10, T0 + 1 * MIN]
+    ])
+    expect(p.t.steps[0].began).toBe(5 * MIN)
+  })
+
+  it('reads minutes at the end of a name in the ways a thread writes them', () => {
+    expect(minutesIn('Fix the parser (40m)')).toBe(40)
+    expect(minutesIn('Fix the parser (40 min)')).toBe(40)
+    expect(minutesIn('Fix the parser (~20 minutes)')).toBe(20)
+    expect(minutesIn('Fix the parser (1h)')).toBe(60)
+    expect(minutesIn('Fix the parser (1h 30m).')).toBe(90)
+    expect(minutesIn('Fix the parser (2.5 hr)')).toBe(150)
+    // Not an estimate: a note in brackets, a number with no unit, minutes mid-name, none, too many.
+    expect(minutesIn('Fix the parser (again)')).toBeNull()
+    expect(minutesIn('Fix the parser (3)')).toBeNull()
+    expect(minutesIn('Wait (5m) then retry')).toBeNull()
+    expect(minutesIn('Fix the parser')).toBeNull()
+    expect(minutesIn('Fix the parser (0m)')).toBeNull()
+    expect(minutesIn('Fix the parser (99999h)')).toBeNull()
+    expect(minutesIn(undefined)).toBeNull()
+    expect(stripEstimate('Fix the parser (1h 30m)')).toBe('Fix the parser')
+    expect(stripEstimate('Fix the parser (again)')).toBe('Fix the parser (again)')
+  })
+
+  it('times a landing from its call to its answer, and counts one held', () => {
+    const p = threeSteps()
+    p.at(5, { type: 'tool-call', callId: 'm1', name: 'mcp__app__merge_branch', input: {} })
+    expect(p.t.landing).toEqual({ callId: 'm1', since: T0 + 5 * MIN })
+    expect(p.at(9, { type: 'tool-result', callId: 'm1', output: 'HELD: typecheck failed on x' })).toEqual([{ fact: 'landing', took: 4 * MIN, at: T0 + 9 * MIN, ok: false }])
+    expect(p.t.run?.heldLandings).toBe(1)
+    p.at(12, { type: 'tool-call', callId: 'm2', name: 'mcp__app__merge_branch', input: {} })
+    expect(p.at(15, { type: 'tool-result', callId: 'm2', output: 'merged x into master' })[0]).toMatchObject({ fact: 'landing', ok: true })
+    expect(p.t.landing).toBeNull()
+  })
+
+  it('reads a review round and its cap from the status line, and counts a burst of reviewers as one round', () => {
+    const p = threeSteps()
+    p.at(5, { type: 'status-update', line: 'Review round 2 of 5: Sol reading.' })
+    expect(p.t.review).toEqual({ round: 2, cap: 5, at: T0 + 5 * MIN, worked: 5 * MIN })
+    // The next round begins: the one before took the time between them.
+    expect(p.at(27, { type: 'status-update', line: 'Review round 3 of 5: Sol reading.' })).toEqual([{ fact: 'round', took: 22 * MIN, at: T0 + 27 * MIN }])
+    expect(p.at(28, { type: 'status-update', line: 'Review round 3 of 5: Sol 7; two notes fixed.' })).toEqual([])
+    foldReviewer(p.t, T0 + 6 * MIN)
+    foldReviewer(p.t, T0 + 7 * MIN)
+    foldReviewer(p.t, T0 + 30 * MIN)
+    expect(p.t.run?.rounds).toBe(2)
+  })
+
+  it('folds a list written whole (TodoWrite, update_plan) the same way', () => {
+    const p = play()
+    p.at(0, { type: 'user-text', text: 'go' })
+    p.at(0, status('running'))
+    const list = (a: string, b: string) => ({ type: 'tool-call', callId: `w${a}${b}`, name: 'update_plan', input: { plan: [{ step: 'Fix the parser', status: a }, { step: 'Run the tests', status: b }] } })
+    p.at(1, list('in_progress', 'pending'))
+    const got = p.at(6, list('completed', 'in_progress'))
+    expect(got[0]).toMatchObject({ fact: 'step', kind: 'build', took: 5 * MIN })
+    expect(p.t.steps[1]).toMatchObject({ kind: 'proof', status: 'in_progress', began: 6 * MIN })
+  })
+
+  it('follows a step by its name when a list written whole reorders, and starts a replaced one clean', () => {
+    const p = play()
+    p.at(0, { type: 'user-text', text: 'go' })
+    p.at(0, status('running'))
+    const write = (id: string, items: [string, string][]) => ({ type: 'tool-call', callId: id, name: 'TodoWrite', input: { todos: items.map(([content, s]) => ({ content, status: s })) } })
+    p.at(1, write('w1', [['Fix the parser (30m)', 'in_progress'], ['Write the docs (5m)', 'pending'], ['Run the tests (10m)', 'pending']]))
+    // The same three, reordered: each keeps its own estimate and start.
+    p.at(4, write('w2', [['Run the tests (10m)', 'pending'], ['Fix the parser (30m)', 'in_progress'], ['Write the docs (5m)', 'pending']]))
+    expect(p.t.steps.map((s) => [s.name, s.est?.minutes, s.began])).toEqual([
+      ['Run the tests', 10, undefined],
+      ['Fix the parser', 30, 1 * MIN],
+      ['Write the docs', 5, undefined]
+    ])
+    // One replaced in place by another task: nothing of the old one is carried.
+    p.at(6, write('w3', [['Run the tests (10m)', 'pending'], ['Fix the parser (30m)', 'in_progress'], ['Ship it', 'pending']]))
+    expect(p.t.steps[2]).toEqual({ name: 'Ship it', kind: 'land', status: 'pending' })
+  })
+
+  it('keeps a task its place when the task tools rename it', () => {
+    const p = play()
+    p.at(0, { type: 'user-text', text: 'go' })
+    p.at(0, status('running'))
+    p.at(1, create('c1', 'Read (5m)'))
+    p.at(1, created('c1', 1))
+    p.at(1, create('c2', 'Build the estimator (40m)'))
+    p.at(1, created('c2', 2))
+    p.at(2, { type: 'tool-call', callId: 'u1', name: 'TaskUpdate', input: { taskId: '2', status: 'in_progress', activeForm: 'Building the estimator' } })
+    expect(p.t.steps[1]).toMatchObject({ name: 'Building the estimator', status: 'in_progress', est: { minutes: 40 } })
+  })
+
+  it('ignores a subagent rows on its parent', () => {
+    const p = threeSteps()
+    p.at(2, { ...update('u1', '1', 'in_progress'), parentCallId: 'toolu_x' })
+    expect(p.t.steps[0].status).toBe('pending')
+  })
+})

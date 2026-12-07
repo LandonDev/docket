@@ -3,6 +3,8 @@ import { z, type ZodType } from 'zod'
 import { BatchStepSpecSchema, STATUS_MAX_CHARS } from '@shared/contract-batch'
 import { StandingPatchSchema } from '@shared/rules'
 import { NOTE_DECISION_DESCRIPTION, NOTE_DECISION_MAX_CHARS, NOTE_DECISION_PARAMS, NOTE_DECISION_TOOL_NAME } from '@shared/away'
+import { PLAN_THREADS_DESCRIPTION, PLAN_THREADS_PARAMS, PLAN_THREADS_TOOL, PLANNED_MAX } from '@shared/contract-eta'
+import { etas } from './eta/host'
 import {
   createSdkMcpServer,
   tool,
@@ -1064,7 +1066,18 @@ export function appPostStatus(reg: Pick<SessionRegistry, 'notes'>, caller: Sessi
   const next = withStateLine(current || emptyNotes(), line)
   if (stateLine(next) === stateLine(current)) return 'not posted: that is already your status.'
   reg.notes.write(caller.id, next, Date.now(), 'tool')
-  return 'posted'
+  // With the answer goes the time the board shows for its result, so its next "when" is the board's (eta/host.ts).
+  const note = statusEta(caller, line)
+  return note ? `posted.${note}` : 'posted'
+}
+
+/** The board's time for the thread's result, said with a posted status; nothing when the host has none. */
+function statusEta(caller: SessionMeta, line: string): string {
+  try {
+    return etas()?.statusNote(caller, line) ?? ''
+  } catch {
+    return ''
+  }
 }
 
 export const POST_STATUS_SHAPE = {
@@ -1077,6 +1090,14 @@ export function appNoteDecision(reg: Pick<SessionRegistry, 'awayNotice'>, caller
   if (!decision) return 'refused: say what you decided.'
   if (decision.length > NOTE_DECISION_MAX_CHARS) return `refused: one line of at most ${NOTE_DECISION_MAX_CHARS} characters.`
   return reg.awayNotice(caller.id, 'decision', decision) ? 'noted' : 'already noted'
+}
+
+/** plan_threads (eta/host.ts): the threads a master will start. */
+export const PLAN_THREADS_SHAPE = {
+  threads: z
+    .array(z.object({ title: z.string(), type: z.string().optional(), minutes: z.number().optional(), after: z.array(z.string()).optional() }))
+    .max(PLANNED_MAX)
+    .describe(PLAN_THREADS_PARAMS.threads)
 }
 
 export const NOTE_DECISION_SHAPE = {
@@ -1592,6 +1613,14 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
                 const live = registry?.get(session.id) ?? session
                 return text(b ? b.needsYouTool(live, args) : 'refused: batches are not available here')
               })
+            ),
+            // plan_threads: the threads a master will start and has not, so the board can show what is coming (eta/host.ts).
+            batchTool(
+              tool(PLAN_THREADS_TOOL, PLAN_THREADS_DESCRIPTION, PLAN_THREADS_SHAPE, async (args) => {
+                const e = etas()
+                const live = registry?.get(session.id) ?? session
+                return text(e ? e.planThreads(live, args) : 'refused: expected times are not available here')
+              })
             )
           ]
         : []),
@@ -1738,6 +1767,7 @@ export const APP_TOOLS = [
   `mcp__app__${UPDATE_NOTES_TOOL_NAME}`,
   `mcp__app__${POST_STATUS_TOOL_NAME}`,
   `mcp__app__${NOTE_DECISION_TOOL_NAME}`,
+  `mcp__app__${PLAN_THREADS_TOOL}`,
   `mcp__app__${HTML_PREVIEW_TOOL_NAME}`,
   `mcp__app__${HTML_RENDER_TOOL_NAME}`,
   `mcp__app__${CITE_TOOL_NAME}`,

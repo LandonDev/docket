@@ -13,6 +13,7 @@ import { CITE_TOOL_DESCRIPTION, CITE_TOOL_PARAMS } from '@shared/research'
 import { NOTES_STREAK_STOP, POST_STATUS_DESCRIPTION, POST_STATUS_PARAMS, POST_STATUS_TOOL_NAME, UPDATE_NOTES_DESCRIPTION, UPDATE_NOTES_PARAMS, UPDATE_NOTES_TOOL_NAME } from '@shared/notes'
 import { ThreadTypeSchema } from '@shared/domain'
 import { NOTE_DECISION_DESCRIPTION, NOTE_DECISION_PARAMS, NOTE_DECISION_TOOL_NAME } from '@shared/away'
+import { PLAN_THREADS_DESCRIPTION, PLAN_THREADS_PARAMS, PLAN_THREADS_TOOL } from '@shared/contract-eta'
 import {
   ADOPT_THREAD_PARAMS,
   ADOPT_THREAD_TOOL_DESCRIPTION,
@@ -32,7 +33,7 @@ import {
   NEEDS_YOU_TOOL_DESCRIPTION,
   NEEDS_YOU_TOOL_NAME
 } from '@shared/gate'
-import { NOTE_DECISION_SHAPE, POST_STATUS_SHAPE, SKILL_REMOVE_SHAPE, SKILL_WRITE_SHAPE, ADOPT_THREAD_SHAPE, ARCHIVE_THREADS_SHAPE, NEEDS_YOU_SHAPE, BATCH_GATE_SHAPE, BATCH_RULES_SHAPE, CITE_SHAPE, HTML_PREVIEW_SHAPE, HTML_RENDER_SHAPE, MERGE_BRANCH_SHAPE, REPORT_FINDINGS_SHAPE } from './apptools'
+import { PLAN_THREADS_SHAPE, NOTE_DECISION_SHAPE, POST_STATUS_SHAPE, SKILL_REMOVE_SHAPE, SKILL_WRITE_SHAPE, ADOPT_THREAD_SHAPE, ARCHIVE_THREADS_SHAPE, NEEDS_YOU_SHAPE, BATCH_GATE_SHAPE, BATCH_RULES_SHAPE, CITE_SHAPE, HTML_PREVIEW_SHAPE, HTML_RENDER_SHAPE, MERGE_BRANCH_SHAPE, REPORT_FINDINGS_SHAPE } from './apptools'
 import * as addons from '@shared/addons'
 import { BUILD_LOOK_PARAMS, BUILD_LOOK_TOOL_DESCRIPTION, BUILD_LOOK_TOOL_NAME, PIN_LOOK_PARAMS, PIN_LOOK_TOOL_DESCRIPTION, PIN_LOOK_TOOL_NAME } from '@shared/looks'
 import { BUILD_LOOK_SHAPE, PIN_LOOK_SHAPE, bridgeMcpConfig, setAppAddons, setAppBridge } from './apptools'
@@ -534,6 +535,19 @@ describe('app-mcp-bridge archive_threads', () => {
     for (const [name, schema] of Object.entries(t.inputSchema.properties)) {
       expect(schema.description).toBe(ARCHIVE_THREADS_PARAMS[name as keyof typeof ARCHIVE_THREADS_PARAMS])
     }
+  })
+})
+
+describe('app-mcp-bridge plan_threads', () => {
+  it('lists plan_threads to a master alone, with the shared description and params, and maps it to app.planThreads', () => {
+    expect(bridge.TOOLS.some((x) => x.name === PLAN_THREADS_TOOL)).toBe(false)
+    expect(bridge.listedTools('', false, false, false, false).some((x) => x.name === PLAN_THREADS_TOOL)).toBe(false)
+    expect(bridge.listedTools('', false, false, false, true).some((x) => x.name === PLAN_THREADS_TOOL)).toBe(true)
+    const tool = bridge.MASTER_TOOLS.find((x) => x.name === PLAN_THREADS_TOOL)!
+    expect(tool.description).toBe(PLAN_THREADS_DESCRIPTION)
+    expect(Object.keys(tool.inputSchema.properties)).toEqual(Object.keys(PLAN_THREADS_SHAPE))
+    expect(tool.inputSchema.properties.threads.description).toBe(PLAN_THREADS_PARAMS.threads)
+    expect(bridge.METHOD_FOR.plan_threads).toBe('app.planThreads')
   })
 })
 

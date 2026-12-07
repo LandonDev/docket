@@ -1,3 +1,4 @@
+import type { Eta } from '@shared/contract-eta'
 import type { BatchState, MasterBrief, MasterBriefs, MasterStatus } from '@shared/contract-batch'
 import type { SessionMeta } from '@shared/events'
 import { blockedOf, briefOfBatch, briefOfMeta, landedOf, threadOut } from '@shared/mastersMenu'
@@ -30,6 +31,8 @@ export interface MastersBriefDeps {
   farThreads(masterId: string): readonly { sessionId: string; environmentId: string; title: string; status: string }[]
   /** the master's status line and when it wrote it (boardDigest.ts `lineOf`) */
   line(masterId: string): Promise<Pick<MasterStatus, 'line' | 'at'> | null>
+  /** when its batch is expected done, as the host last showed it (eta/host.ts `finishShown`: a read that settles nothing) */
+  finish?(masterId: string): Eta | null
   now?: () => number
 }
 
@@ -55,8 +58,9 @@ export async function mastersBrief(deps: MastersBriefDeps): Promise<MasterBriefs
     const named = all.map((t) => ({ sessionId: t.id, environmentId: t.host, title: t.title }))
     const landed = landedOf(batch.landed, named, batch.finishedAt, batch.landedCount)
     const blocked = blockedOf(batch.blocked, named)
+    const finish = deps.finish?.(meta.id) ?? null
     const { seen: _seen, ...own } = briefOfMeta({ ...meta, failure: deps.failure(meta.id) })
-    masters.push({ ...own, needs, failedStep, threads, line: line?.line ?? null, lineAt: line?.at ?? null, ...(landed ? { landed } : {}), ...(blocked ? { blocked } : {}) })
+    masters.push({ ...own, needs, failedStep, threads, line: line?.line ?? null, lineAt: line?.at ?? null, ...(landed ? { landed } : {}), ...(blocked ? { blocked } : {}), ...(finish ? { eta: finish } : {}) })
   }
   return { masters, out }
 }

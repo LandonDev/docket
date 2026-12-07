@@ -135,4 +135,38 @@ describe('GateQueue', () => {
     expect(await re).toBe('E')
     expect(ran).toEqual(['c'])
   })
+
+  it('tells how long each run took once it ends, its wait in line not counted', async () => {
+    const q = new GateQueue()
+    const runs: { label: string; owner?: string; ms: number }[] = []
+    const off = q.onRun((run) => runs.push(run))
+    const a = deferred<void>()
+    const ra = q.run('land a', () => a.promise, undefined, 'A')
+    const rb = q.run('gate', async () => undefined)
+    await tick()
+    expect(runs).toEqual([])
+    await new Promise((r) => setTimeout(r, 30))
+    // While it runs, its owner can be told how long it has run; nobody else is running.
+    expect(q.runningFor('A')).toBeGreaterThanOrEqual(25)
+    expect(q.runningFor('B')).toBeNull()
+    // By label, for a batch's step: the one running and for how long, the one waiting and behind how many.
+    expect((q.stateOf('land a') as { running: number }).running).toBeGreaterThanOrEqual(25)
+    expect(q.stateOf('gate')).toEqual({ ahead: 1 })
+    expect(q.stateOf('nothing')).toBeNull()
+    a.resolve()
+    await ra
+    await rb
+    expect(runs.map((r) => [r.label, r.owner])).toEqual([['land a', 'A'], ['gate', undefined]])
+    expect(runs[0].ms).toBeGreaterThanOrEqual(25)
+    // The second waited the whole of the first and ran in no time.
+    expect(runs[1].ms).toBeLessThan(20)
+    expect(q.runningFor('A')).toBeNull()
+    off()
+    // A listener that throws does not take the run's answer with it.
+    q.onRun(() => {
+      throw new Error('listener')
+    })
+    expect(await q.run('later', async () => 'ok')).toBe('ok')
+    expect(runs).toHaveLength(2)
+  })
 })

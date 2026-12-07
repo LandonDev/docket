@@ -1,4 +1,5 @@
 import { fitLine, STATUS_MAX_CHARS, statusStale, type BatchBoard, type BatchState, type BatchStep, type BoardDigest, type BoardTodo, type BoardWait, type MasterStatus } from '@shared/contract-batch'
+import type { BatchEta, ThreadEta } from '@shared/contract-eta'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import { digestLooks, type LooksDoc, type ThreadLooks } from '@shared/looks'
 import { stateLine } from '@shared/notes'
@@ -74,6 +75,9 @@ export interface BoardDigestsDeps {
   /** A prototype thread's looks and his pick (looks.ts), as the host holds them. */
   looks?(sessionId: string): LooksDoc | null
   onLooks?(listener: (sessionId: string) => void): () => void
+  /** A child's expected time and steps, and the batch's outlook (eta/host.ts); a time that moved is told through `waitsMoved`. */
+  eta?(meta: SessionMeta): ThreadEta | null
+  batchEta?(masterId: string): BatchEta
   now?: () => number
   pushEveryMs?: number
 }
@@ -234,7 +238,8 @@ export class BoardDigests {
     read(children)
     const digests: Record<string, BoardDigest> = {}
     for (const child of children) digests[child.id] = this.digest(child)
-    return { children, digests, state: state(), status }
+    const eta = this.deps.batchEta?.(masterId)
+    return { children, digests, state: state(), status, ...(eta ? { eta } : {}) }
   }
 
   /** The master's status now, its newest status row read first when this host has not yet. */
@@ -319,6 +324,8 @@ export class BoardDigests {
     if (since) out.since = since
     const wait = this.waitOf(meta)
     if (wait) out.wait = wait
+    const eta = this.deps.eta?.(meta)
+    if (eta) out.eta = eta
     if (meta.threadType === 'prototype') {
       const doc = this.deps.looks?.(meta.id)
       const looks = doc ? digestLooks(meta, doc) : null
@@ -514,7 +521,8 @@ export function hostBoardDigests(
   watched: (masterId: string) => boolean,
   steps?: (masterId: string) => readonly BatchStep[],
   gateAhead?: (sessionId: string) => number | null,
-  looks?: { get(sessionId: string): LooksDoc; onChange(listener: (doc: ThreadLooks) => void): () => void }
+  looks?: { get(sessionId: string): LooksDoc; onChange(listener: (doc: ThreadLooks) => void): () => void },
+  etas?: { eta(meta: SessionMeta): ThreadEta | null; batchEta(masterId: string): BatchEta }
 ): BoardDigests {
   return new BoardDigests({
     children: (masterId) => registry.batchChildren(masterId),
@@ -536,6 +544,8 @@ export function hostBoardDigests(
     looks: looks ? (sessionId) => looks.get(sessionId) : undefined,
     onLooks: looks ? (listener) => looks.onChange((doc) => listener(doc.sessionId)) : undefined,
     afterMet: (meta) => registry.scheduler.afterState(meta).met,
+    eta: etas ? (meta) => etas.eta(meta) : undefined,
+    batchEta: etas ? (masterId) => etas.batchEta(masterId) : undefined,
     watched,
     onEvent: (listener) => registry.onEvent(listener),
     onMeta: (listener) => registry.onMeta(listener),

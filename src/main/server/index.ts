@@ -312,9 +312,12 @@ import { NO_MERGE_PREFIX } from './landsNothing'
 import { LOOK_HTML_WIDTH } from '@shared/looks'
 import { markMasterNews, watchMasterNews } from './masterNews'
 import { hostBoardDigests } from './boardDigest'
+import { Etas, setEtas, TRACK_PAYLOAD_SQL, TRACK_ROWS_MAX, TRACK_ROWS_SQL } from './eta/host'
+import { hisZone, sayZone } from './zone'
 import { mastersBrief } from './mastersBrief'
 import { MastersWatch } from './mastersWatch'
 import type { MasterBriefs } from '@shared/contract-batch'
+import type { EtaBoardResult, ThreadEta } from '@shared/contract-eta'
 import { hostBatchTimeline } from './batchTimeline'
 import { gateQueue } from './gateQueue'
 import { STATUS_STALE_LINE } from './notesPrompts'
@@ -2338,14 +2341,58 @@ export async function startServer(
   // A master's board in one answer (batch.board) and its pushes, only to
   // the sockets watching that master (boardDigest.ts, boardWatch.ts).
   const boardWatch = new BoardWatch(focus)
+  // Expected times (eta/host.ts): a track per root thread from its rows, the model seeded from finished threads and
+  // taught by what ends here, and each batch's outlook. A time that moves is a timeline fact and a line its master
+  // reads at its next wake; nothing here wakes a thread or tells him.
+  const etas = new Etas({
+    db,
+    meta: (id) => registry.get(id),
+    children: (masterId) => registry.batchChildren(masterId),
+    readRows: (sessionId) => store.readRows(sessionId, { afterSeq: 0, limit: TRACK_ROWS_MAX, whereSql: TRACK_ROWS_SQL, payloadSql: TRACK_PAYLOAD_SQL }),
+    onEvent: (listener) => registry.onEvent(listener),
+    onMeta: (listener) => registry.onMeta(listener),
+    onRemoved: (listener) => registry.onRemoved(listener),
+    gateAhead: (sessionId) => gateQueue().aheadOf(sessionId),
+    gateRunning: (sessionId) => gateQueue().runningFor(sessionId),
+    stepQueue: (label) => gateQueue().stateOf(label),
+    slots: () => {
+      const { cap, running } = admission.state()
+      return { cap, running }
+    },
+    afterMet: (meta) => registry.scheduler.afterState(meta).met,
+    steps: (masterId) => batchRuns.stepsOf(masterId),
+    openMasters: () => batchRuns.openMasters(),
+    fact: (masterId, entry) => batchTimeline.eta(masterId, entry),
+    whisper: (masterId, line) => registry.whisper(masterId, line),
+    zone: () => hisZone(store),
+    // A batch's threads on other hosts: known from this host's own record, each timed by its own host over the
+    // link. A host out of reach answers none, and its threads then hold the finish open.
+    farKnown: (masterId) => crossHostAgents.batchChildren(masterId).map((r) => ({ id: `${r.environmentId}:${r.sessionId}`, title: r.title, status: r.status })),
+    farTimes: async (masterId) => {
+      const out: Record<string, ThreadEta> = {}
+      const hosts = new Set<string>(crossHostAgents.batchChildren(masterId).map((r) => r.environmentId))
+      for (const hostId of hosts) {
+        const link = peers.get(hostId)
+        const answer = link?.connected ? await link.request<EtaBoardResult>('eta.board', { masterId }).catch(() => null) : null
+        for (const [sessionId, eta] of Object.entries(answer?.threads ?? {})) out[`${hostId}:${sessionId}`] = eta
+      }
+      return out
+    }
+  })
+  etas.attach()
+  etas.prune()
+  setEtas(etas)
+  const offGateRuns = gateQueue().onRun((run) => etas.gateRan(run.ms))
   const boardDigests = hostBoardDigests(
     registry,
     store,
     (masterId) => boardWatch.watched(masterId),
     (masterId) => batchRuns.stepsOf(masterId),
     (sessionId) => gateQueue().aheadOf(sessionId),
-    threadLooks
+    threadLooks,
+    etas
   )
+  etas.onThreads((sessionIds) => boardDigests.waitsMoved(sessionIds))
   gateQueue().onChange((owners) => boardDigests.waitsMoved(owners))
   boardDigests.attach()
   registry.onRemoved((sessionIds) => boardDigests.forget(sessionIds))
@@ -2363,7 +2410,8 @@ export async function startServer(
       failure: (id) => registry.foldOf(id)?.failure ?? null,
       batch: (id) => batchRuns.peek(id),
       farThreads: (id) => crossHostAgents.batchChildren(id),
-      line: (id) => boardDigests.lineOf(id)
+      line: (id) => boardDigests.lineOf(id),
+      finish: (id) => etas.finishShown(id)
     })
   const mastersWatch = new MastersWatch({
     localId: environmentId,
@@ -2979,6 +3027,9 @@ export async function startServer(
     })
     const offBoardStatus = boardDigests.onStatus((p) => {
       if (boardWatch.isWatching(connection, p.masterId)) emitPush({ push: 'board-status', ...p })
+    })
+    const offBoardEta = etas.onBatch((masterId, eta) => {
+      if (boardWatch.isWatching(connection, masterId)) emitPush({ push: 'board-eta', masterId, eta })
     })
     const offCatalog = registry.onCatalog((kind) => emitPush(kind === 'workspaces'
       ? { push: 'workspaces', workspaces: registry.listWorkspaces() }
@@ -4280,6 +4331,9 @@ export async function startServer(
             else deskFocus.delete(connection)
             focus.set(connection, req.params.sessionId)
             focus.setShown(connection, req.params.shown ?? null)
+            // His desktop's timezone, for a time the host writes into text (zone.ts): from this machine's own window,
+            // or his paired desktop's key (admin, and no device's), never from any key that may merely operate.
+            if (req.params.zone && (principal.kind === 'local' || (principal.caps.includes('admin') && !principal.caps.includes('device')))) sayZone(store, req.params.zone)
             // Threads still waiting for the boot's resume: the ones he looks at come back first (resumeAfterBoot.ts).
             bootResumer.prefer([req.params.sessionId, req.params.shown].filter((id): id is string => !!id))
             sendFrame({ id: req.id, ok: true, result: null })
@@ -4389,6 +4443,32 @@ export async function startServer(
                   ? await skillWrite(skillToolDeps, caller, args as Parameters<typeof skillWrite>[2])
                   : await skillRemove(skillToolDeps, caller, args as Parameters<typeof skillRemove>[2])
             sendFrame({ id: req.id, ok: true, result })
+            break
+          }
+          case 'eta.get': {
+            const meta = registry.get(req.params.sessionId)
+            sendFrame({ id: req.id, ok: true, result: { eta: meta ? etas.eta(meta) : null } })
+            break
+          }
+          case 'eta.board': {
+            // A batch is a master's, or (asked by the master's own host over a link) the threads here that carry its id.
+            if (!registry.get(req.params.masterId)?.isMaster && !registry.batchChildren(req.params.masterId).length) {
+              sendFrame({ id: req.id, ok: true, result: { threads: {}, batch: { coming: [] } } })
+              break
+            }
+            const board = etas.board(req.params.masterId)
+            const threads: Record<string, ThreadEta> = {}
+            for (const [id, eta] of board.threads) if (eta) threads[id] = eta
+            sendFrame({ id: req.id, ok: true, result: { threads, batch: board.batch } })
+            break
+          }
+          case 'eta.usual':
+            sendFrame({ id: req.id, ok: true, result: { usual: etas.usual(req.params.kind) } })
+            break
+          case 'app.planThreads': {
+            const caller = registry.get(req.params.sessionId)
+            if (!caller) throw new Error(`unknown session: ${req.params.sessionId}`)
+            sendFrame({ id: req.id, ok: true, result: etas.planThreads(caller, req.params) })
             break
           }
           case 'app.noteDecision': {
@@ -4948,6 +5028,7 @@ export async function startServer(
       offBatch()
       offBoard()
       offBoardStatus()
+      offBoardEta()
       boardWatch.drop(connection)
       offCatalog()
       offQueue()
@@ -5305,6 +5386,9 @@ export async function startServer(
       away.dispose()
       // Before the store closes: a batch step still out when it ends writes nothing (batch.ts `disposed`).
       batchRuns.dispose()
+      etas.dispose()
+      offGateRuns()
+      setEtas(null)
       await registry.close()
       offCheckpointEdits()
       closeWarmPools()

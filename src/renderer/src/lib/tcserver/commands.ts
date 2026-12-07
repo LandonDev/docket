@@ -618,11 +618,21 @@ export class FocusSignal {
         continue;
       }
       this.sent.set(environmentId, next);
-      void link.request("session.focus", next, { retry: false }).catch(() => {
+      // With a thread in focus goes this desktop's timezone: a time the host writes into text for an agent is his (src/main/server/zone.ts).
+      void link.request("session.focus", next.sessionId ? { ...next, zone: deviceZone() } : next, { retry: false }).catch(() => {
         // It may have landed (a late answer) or not: the next change goes to this host either way.
         if (this.sent.get(environmentId) === next) this.sent.set(environmentId, UNKNOWN);
       });
     }
+  }
+}
+
+/** This device's timezone as an IANA name; undefined where the runtime gives none. */
+function deviceZone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    return undefined;
   }
 }
 

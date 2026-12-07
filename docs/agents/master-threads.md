@@ -815,6 +815,13 @@ this is the short one.
   `/council` and `/sol-loop` post where a review stands in plain words
   ("In review: …"), then how it ended (docs/master-threads.md "A review in
   the status").
+  **Expected times** ([etas.md](etas.md)): each child's digest carries `eta`
+  (when its result and each step left is expected), `batch.board` answers
+  `eta` (the batch's finish and what has not started: the threads the master
+  named with `plan_threads`, then its steps) and pushes `board-eta`; a time
+  that moves by a quarter of what was left is a timeline entry of kind `eta`
+  and an `<eta-moved>` line the master reads at its next wake, never a
+  notice to him; a settle report and `list_agents` carry the times.
 - **The view** (docs/LAYOUT.md "Master"): `MasterView` (surfaces/threads,
   routed when the session's `isMaster` flag is on, whatever its type;
   `isMasterThread(session)` and `useMasterIds()` in lib/masterThread.ts,

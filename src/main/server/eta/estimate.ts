@@ -1,0 +1,209 @@
+import { ETA_STEPS_MAX, type Eta, type EtaMoveWhy, type EtaWait, type ThreadEta } from '@shared/contract-eta'
+import { phiInv } from './model'
+import { isWorking, type TrackStep } from './track'
+import type { WorkLeft } from './work'
+
+/**
+ * A thread's work left as clock times (docs/agents/etas.md "The clock"):
+ * the waits the host knows are added, never guessed; a time once shown
+ * holds until the new one differs enough to matter; a time that passes
+ * with no result is said to be late and a new one is given, never one in
+ * the past. Pure: the host (host.ts) brings the facts and keeps the state.
+ */
+
+const MIN = 60_000
+const Z90 = phiInv(0.9)
+
+/** The waits the host knows for one thread, now. */
+export interface KnownWaits {
+  /** its landing's check on the gate queue: `ahead` runs before it (0 once its own has begun), each taking about `each` ms, and its own running for `running` ms when it has begun */
+  gate?: { ahead: number; each: number; running?: number } | null
+  /** it is stopped on a usage limit: `until` the reset the host knows, null when it knows none */
+  limit?: { until: number | null } | null
+  /** it has not started: when it should (outlook.ts), and why it waits */
+  start?: { at: number; wait: EtaWait } | null
+}
+
+export interface ThreadNow {
+  now: number
+  /** the thread's status (SessionMeta.status) */
+  status: string
+  /** the work left of its run; null with no basis */
+  work: WorkLeft | null
+  steps: readonly TrackStep[]
+  waits?: KnownWaits
+}
+
+const minute = (at: number): number => Math.round(at / MIN) * MIN
+
+/** The thread's result and each step left as instants; null when nothing can be said. */
+export function threadEta(t: ThreadNow): ThreadEta | null {
+  const { now, work } = t
+  if (!work) return null
+  const waits: EtaWait[] = []
+  let base = now
+  let floor = 0
+  if (isWorking(t.status)) {
+    const gate = t.waits?.gate
+    if (gate && gate.each > 0 && (gate.ahead > 0 || gate.running !== undefined)) {
+      // The runs ahead, then what is left of its own: the landing cannot answer sooner.
+      const own = gate.running === undefined ? gate.each : Math.max(gate.each - gate.running, gate.each * 0.2)
+      floor = gate.ahead * gate.each + own
+      if (gate.ahead > 0) waits.push({ kind: 'gate-queue', ms: Math.round(gate.ahead * gate.each), ahead: gate.ahead })
+    }
+  } else if (t.waits?.limit) {
+    const until = t.waits.limit.until
+    // A limit whose reset the host does not know has no time.
+    if (until === null) return null
+    base = Math.max(now, until)
+    waits.push({ kind: 'limit', ms: Math.max(base - now, 0), until })
+  } else if (t.status === 'queued' && t.waits?.start) {
+    base = Math.max(now, t.waits.start.at)
+    waits.push({ ...t.waits.start.wait, ms: Math.max(base - now, 0) })
+  } else return null
+
+  const left = Math.max(work.left, floor)
+  const at = minute(base + left)
+  const open = t.steps.map((s, index) => ({ s, index })).filter(({ s }) => s.status !== 'completed')
+  const untilOf = new Map(work.steps.map((s) => [s.index, s.until]))
+  // A step's time never passes the result's, and the last step with a wait under it ends with the wait.
+  const steps = open.slice(0, ETA_STEPS_MAX).map(({ s, index }, i) => {
+    const until = untilOf.get(index)
+    const last = i === open.length - 1
+    const end = until === undefined ? undefined : Math.min(minute(base + (last ? Math.max(until, floor) : until)), at)
+    return {
+      name: s.name,
+      status: s.status === 'in_progress' ? ('in_progress' as const) : ('pending' as const),
+      ...(end !== undefined ? { at: Math.max(end, minute(now) + MIN) } : {}),
+      ...(s.est ? { minutes: s.est.minutes } : {})
+    }
+  })
+  const current = steps.find((s) => s.status === 'in_progress')
+  return {
+    at: Math.max(at, minute(now) + MIN),
+    low: minute(base + Math.max(work.low, floor * 0.8)),
+    high: Math.max(minute(base + Math.max(work.high, floor * 1.3)), at),
+    asOf: now,
+    basis: { from: work.from, samples: work.samples, ...(work.ratio !== undefined ? { ratio: Math.round(work.ratio * 100) / 100 } : {}), ...(waits.length ? { waits } : {}) },
+    ...(current ? { step: { name: current.name, ...(current.at !== undefined ? { at: current.at } : {}) } } : {}),
+    ...(steps.length ? { steps } : {}),
+    ...(open.length > ETA_STEPS_MAX ? { more: open.length - ETA_STEPS_MAX } : {}),
+    ...(t.status === 'queued' ? { startAt: minute(base) } : {})
+  }
+}
+
+/** The middle and spread (of logs) of what is left, read back off a time and its range. */
+export function spreadOf(eta: Pick<Eta, 'at' | 'high'>, now: number): { median: number; sd: number } {
+  const median = Math.max(eta.at - now, MIN)
+  const high = Math.max(eta.high - now, median)
+  return { median, sd: Math.max(Math.log(high / median) / Z90, 0.15) }
+}
+
+// ── what is shown: holding a time, and saying it is late ──────────────
+
+/** A time is shown again only when it differs from the one shown by this much: two minutes, or a tenth of what is left. */
+export const HOLD_MIN_MS = 2 * MIN
+export const HOLD_SHARE = 0.1
+
+/** The time to show: the one already shown while it is still ahead and the new one is close to it. */
+export function hold(shown: number | undefined, next: number, now: number): number {
+  if (shown === undefined || shown <= now) return next
+  return Math.abs(next - shown) < Math.max(HOLD_MIN_MS, HOLD_SHARE * (shown - now)) ? shown : next
+}
+
+/** What the host last showed for one thread or batch, and the time it stands by. */
+export interface Shown<E extends Eta = Eta> {
+  eta: E
+  /** the run the time is for: a new run starts clean */
+  run: number
+  /** the time promised, and when it was: the first one shown, moved only by a move worth telling (`moved`), and kept once it has passed while the result is still out */
+  promise: number
+  promisedAt: number
+}
+
+/**
+ * The time to show now, from the one shown before and the fresh estimate.
+ * The time shown may creep (a step that runs on is re-read every look);
+ * the promise does not: it moves only when the estimate moves by enough
+ * to be told. So a thread that slips a little at a time still runs past
+ * its promise, and from then `late` counts from it while `at` is the fresh
+ * estimate. A fresh run, or no estimate, starts clean.
+ */
+export function settle<E extends Eta>(prev: Shown<E> | undefined, next: E | null, run: number, now: number): Shown<E> | null {
+  if (!next) return null
+  if (!prev || prev.run !== run) return { eta: next, run, promise: next.at, promisedAt: now }
+  const passed = now >= prev.promise
+  const at = hold(prev.eta.at, next.at, now)
+  const kept = at === prev.eta.at
+  const eta: E = {
+    ...next,
+    at,
+    low: kept ? Math.min(prev.eta.low, at) : Math.min(next.low, at),
+    high: kept ? Math.max(prev.eta.high, at) : Math.max(next.high, at),
+    asOf: kept ? prev.eta.asOf : next.asOf
+  }
+  if (passed && now - prev.promise >= MIN / 2) eta.late = minute(now - prev.promise)
+  else delete eta.late
+  const steps = (next as unknown as ThreadEta).steps
+  if (steps) {
+    const before = (prev.eta as unknown as ThreadEta).steps ?? []
+    // Each step's time holds the same way, by its name, and none ends after the result shown.
+    const held = steps.map((s) => {
+      const was = before.find((b) => b.name === s.name)
+      if (s.at === undefined) return s
+      return { ...s, at: Math.min(was?.at !== undefined ? hold(was.at, s.at, now) : s.at, at) }
+    })
+    ;(eta as unknown as ThreadEta).steps = held
+    const current = held.find((s) => s.status === 'in_progress')
+    if (current) (eta as unknown as ThreadEta).step = { name: current.name, ...(current.at !== undefined ? { at: current.at } : {}) }
+  }
+  // Before it passes, the promise follows only a move worth telling; after, it stands until the result.
+  const repromise = !passed && moved({ at: prev.promise, asOf: prev.promisedAt }, { at })
+  return { eta, run, promise: repromise ? at : prev.promise, promisedAt: repromise ? now : prev.promisedAt }
+}
+
+// ── a move worth a line in the timeline ───────────────────────────────
+
+/** A time has moved, for the timeline, when it is off the last one told by a quarter of what was then left, and by ten minutes at least. */
+export const MOVE_SHARE = 0.25
+export const MOVE_MIN_MS = 10 * MIN
+
+export interface Told {
+  at: number
+  asOf: number
+  late?: boolean
+}
+
+export function moved(told: Told | undefined, eta: Pick<Eta, 'at' | 'late'>): boolean {
+  if (!told) return false
+  if (eta.late && eta.late >= MOVE_MIN_MS && !told.late) return true
+  return Math.abs(eta.at - told.at) >= Math.max(MOVE_MIN_MS, MOVE_SHARE * (told.at - told.asOf))
+}
+
+/** What the host can tell changed between two looks at a thread, for the line's cause. */
+export interface Glance {
+  limited: boolean
+  heldLandings: number
+  reviewRound: number
+  steps: number
+  estimatedAt: number
+  gateAhead: number
+  /** the step in progress */
+  step?: string
+  late: boolean
+}
+
+/** Why the time moved, from what changed since it was last told; `text` names the step where one is the cause. */
+export function whyMoved(before: Glance | undefined, after: Glance, later: boolean): { why: EtaMoveWhy; text?: string } {
+  if (!before) return { why: 'other' }
+  if (after.limited && !before.limited) return { why: 'limit' }
+  if (after.heldLandings > before.heldLandings) return { why: 'gate-failed' }
+  if (after.reviewRound > before.reviewRound && later) return { why: 'review-round' }
+  if (after.estimatedAt > before.estimatedAt) return { why: 'estimate' }
+  if (after.steps > before.steps && later) return { why: 'more-work' }
+  if (after.steps < before.steps && !later) return { why: 'less-work' }
+  if (after.gateAhead > before.gateAhead && later) return { why: 'queue' }
+  if (after.late && !before.late) return { why: 'late' }
+  if (later) return { why: 'step-late', ...(after.step ? { text: after.step } : {}) }
+  return { why: 'step-early', ...(before.step ? { text: before.step } : {}) }
+}

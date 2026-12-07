@@ -27,6 +27,19 @@ import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import { CONTRACT_VERSION, METHOD_CAPABILITY } from '../src/shared/capabilities'
 import { ClientRequestSchema, SuccessorPlanSchema } from '../src/shared/contract'
+import {
+  BatchEtaSchema,
+  ComingSchema,
+  EtaBasisSchema,
+  EtaBoardResultSchema,
+  EtaGetResultSchema,
+  EtaSchema,
+  EtaStepSchema,
+  EtaUsualResultSchema,
+  EtaWaitSchema,
+  ThreadEtaSchema,
+  UsualSchema
+} from '../src/shared/contract-eta'
 import { RevealAnswerSchema, RevealTargetSchema } from '../src/shared/contract-work-reveal'
 import { SearchHitSchema, SearchOpenSchema } from '../src/shared/contract-work-search'
 import { ReviewBodySchema } from '../src/shared/contract-work-review'
@@ -246,6 +259,15 @@ export const SUBSET: SubsetEntry[] = [
   type('TimelineEntry', TimelineEntrySchema),
   type('AwayStretch', AwayStretchSchema),
   type('BatchTimeline', BatchTimelineSchema),
+  // expected times (contract-eta.ts)
+  type('EtaWait', EtaWaitSchema),
+  type('EtaBasis', EtaBasisSchema),
+  type('Eta', EtaSchema),
+  type('EtaStep', EtaStepSchema),
+  type('ThreadEta', ThreadEtaSchema),
+  type('Coming', ComingSchema),
+  type('BatchEta', BatchEtaSchema),
+  type('Usual', UsualSchema),
   type('NeedsYou', NeedsYouSchema),
   type('BoardWait', BoardWaitSchema),
   type('BoardDigest', BoardDigestSchema),
@@ -374,6 +396,9 @@ export const SUBSET: SubsetEntry[] = [
   method('batch.clearNeed', BatchStateSchema),
   method('batch.children', W.BatchChildrenSchema),
   method('batch.timeline', BatchTimelineSchema),
+  method('eta.get', EtaGetResultSchema),
+  method('eta.board', EtaBoardResultSchema),
+  method('eta.usual', EtaUsualResultSchema),
   method('batch.setRules', BatchStateSchema),
   method('batch.stopStep', W.BatchStoppedSchema),
   method('batch.adopt', BatchAdoptResultSchema),

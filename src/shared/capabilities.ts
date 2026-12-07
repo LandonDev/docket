@@ -70,6 +70,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'app.updateNotes': 'local',
   'app.postStatus': 'local',
   'app.noteDecision': 'local',
+  'app.planThreads': 'local',
   'app.mergeBranch': 'local',
   'app.reportFindings': 'local',
   'app.batchGate': 'local',
@@ -358,6 +359,10 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'batch.get': 'read',
   'batch.board': 'read',
   'batch.timeline': 'read',
+  // Expected times (contract-eta.ts): reads.
+  'eta.get': 'read',
+  'eta.board': 'read',
+  'eta.usual': 'read',
   'batch.children': 'read',
   'batch.masters': 'read',
   'batch.setRules': 'operate',

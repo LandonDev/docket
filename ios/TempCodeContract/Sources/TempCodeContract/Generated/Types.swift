@@ -2525,6 +2525,7 @@ public struct TimelineEntry: Codable, Hashable, Sendable {
         case limited
         case step
         case away
+        case eta
         /// A value this build does not know; `rawValue` keeps it.
         case unknown(String)
 
@@ -2538,6 +2539,7 @@ public struct TimelineEntry: Codable, Hashable, Sendable {
             case "limited": self = .limited
             case "step": self = .step
             case "away": self = .away
+            case "eta": self = .eta
             default: self = .unknown(rawValue)
             }
         }
@@ -2552,6 +2554,59 @@ public struct TimelineEntry: Codable, Hashable, Sendable {
             case .limited: "limited"
             case .step: "step"
             case .away: "away"
+            case .eta: "eta"
+            case .unknown(let value): value
+            }
+        }
+    }
+    public enum Why: RawRepresentable, Codable, Hashable, Sendable {
+        case stepLate
+        case stepEarly
+        case moreWork
+        case lessWork
+        case gateFailed
+        case reviewRound
+        case limit
+        case queue
+        case late
+        case estimate
+        case threadStarted
+        case other
+        /// A value this build does not know; `rawValue` keeps it.
+        case unknown(String)
+
+        public init(rawValue: String) {
+            switch rawValue {
+            case "step-late": self = .stepLate
+            case "step-early": self = .stepEarly
+            case "more-work": self = .moreWork
+            case "less-work": self = .lessWork
+            case "gate-failed": self = .gateFailed
+            case "review-round": self = .reviewRound
+            case "limit": self = .limit
+            case "queue": self = .queue
+            case "late": self = .late
+            case "estimate": self = .estimate
+            case "thread-started": self = .threadStarted
+            case "other": self = .other
+            default: self = .unknown(rawValue)
+            }
+        }
+
+        public var rawValue: String {
+            switch self {
+            case .stepLate: "step-late"
+            case .stepEarly: "step-early"
+            case .moreWork: "more-work"
+            case .lessWork: "less-work"
+            case .gateFailed: "gate-failed"
+            case .reviewRound: "review-round"
+            case .limit: "limit"
+            case .queue: "queue"
+            case .late: "late"
+            case .estimate: "estimate"
+            case .threadStarted: "thread-started"
+            case .other: "other"
             case .unknown(let value): value
             }
         }
@@ -2565,8 +2620,11 @@ public struct TimelineEntry: Codable, Hashable, Sendable {
     public let stepId: String?
     public let stepStatus: BatchStepStatus?
     public let on: Bool?
+    public let eta: Int?
+    public let was: Int?
+    public let why: Why?
 
-    public init(kind: Kind, at: Int, text: String? = nil, sessionId: String? = nil, title: String? = nil, stepId: String? = nil, stepStatus: BatchStepStatus? = nil, on: Bool? = nil) {
+    public init(kind: Kind, at: Int, text: String? = nil, sessionId: String? = nil, title: String? = nil, stepId: String? = nil, stepStatus: BatchStepStatus? = nil, on: Bool? = nil, eta: Int? = nil, was: Int? = nil, why: Why? = nil) {
         self.kind = kind
         self.at = at
         self.text = text
@@ -2575,6 +2633,9 @@ public struct TimelineEntry: Codable, Hashable, Sendable {
         self.stepId = stepId
         self.stepStatus = stepStatus
         self.on = on
+        self.eta = eta
+        self.was = was
+        self.why = why
     }
 }
 
@@ -2618,6 +2679,252 @@ public struct BatchTimeline: Codable, Hashable, Sendable {
         try container.encode(entries, forKey: .entries)
         try container.encode(before, forKey: .before)
         try container.encodeIfPresent(away, forKey: .away)
+    }
+}
+
+public struct EtaWait: Codable, Hashable, Sendable {
+    public enum Kind: RawRepresentable, Codable, Hashable, Sendable {
+        case gateQueue
+        case limit
+        case sibling
+        case slot
+        case steps
+        /// A value this build does not know; `rawValue` keeps it.
+        case unknown(String)
+
+        public init(rawValue: String) {
+            switch rawValue {
+            case "gate-queue": self = .gateQueue
+            case "limit": self = .limit
+            case "sibling": self = .sibling
+            case "slot": self = .slot
+            case "steps": self = .steps
+            default: self = .unknown(rawValue)
+            }
+        }
+
+        public var rawValue: String {
+            switch self {
+            case .gateQueue: "gate-queue"
+            case .limit: "limit"
+            case .sibling: "sibling"
+            case .slot: "slot"
+            case .steps: "steps"
+            case .unknown(let value): value
+            }
+        }
+    }
+
+    public let kind: Kind
+    public let ms: Int
+    public let until: Int?
+    public let ahead: Int?
+
+    public init(kind: Kind, ms: Int, until: Int? = nil, ahead: Int? = nil) {
+        self.kind = kind
+        self.ms = ms
+        self.until = until
+        self.ahead = ahead
+    }
+}
+
+public struct EtaBasis: Codable, Hashable, Sendable {
+    public enum From: RawRepresentable, Codable, Hashable, Sendable {
+        case estimates
+        case history
+        case measured
+        /// A value this build does not know; `rawValue` keeps it.
+        case unknown(String)
+
+        public init(rawValue: String) {
+            switch rawValue {
+            case "estimates": self = .estimates
+            case "history": self = .history
+            case "measured": self = .measured
+            default: self = .unknown(rawValue)
+            }
+        }
+
+        public var rawValue: String {
+            switch self {
+            case .estimates: "estimates"
+            case .history: "history"
+            case .measured: "measured"
+            case .unknown(let value): value
+            }
+        }
+    }
+
+    public let from: From
+    public let samples: Int
+    public let ratio: Double?
+    public let waits: [EtaWait]?
+
+    public init(from: From, samples: Int, ratio: Double? = nil, waits: [EtaWait]? = nil) {
+        self.from = from
+        self.samples = samples
+        self.ratio = ratio
+        self.waits = waits
+    }
+}
+
+public struct Eta: Codable, Hashable, Sendable {
+    public let at: Int
+    public let low: Int
+    public let high: Int
+    public let asOf: Int
+    public let late: Int?
+    public let basis: EtaBasis
+
+    public init(at: Int, low: Int, high: Int, asOf: Int, late: Int? = nil, basis: EtaBasis) {
+        self.at = at
+        self.low = low
+        self.high = high
+        self.asOf = asOf
+        self.late = late
+        self.basis = basis
+    }
+}
+
+public struct EtaStep: Codable, Hashable, Sendable {
+    public enum Status: RawRepresentable, Codable, Hashable, Sendable {
+        case pending
+        case inProgress
+        /// A value this build does not know; `rawValue` keeps it.
+        case unknown(String)
+
+        public init(rawValue: String) {
+            switch rawValue {
+            case "pending": self = .pending
+            case "in_progress": self = .inProgress
+            default: self = .unknown(rawValue)
+            }
+        }
+
+        public var rawValue: String {
+            switch self {
+            case .pending: "pending"
+            case .inProgress: "in_progress"
+            case .unknown(let value): value
+            }
+        }
+    }
+
+    public let name: String
+    public let status: Status
+    public let at: Int?
+    public let minutes: Double?
+
+    public init(name: String, status: Status, at: Int? = nil, minutes: Double? = nil) {
+        self.name = name
+        self.status = status
+        self.at = at
+        self.minutes = minutes
+    }
+}
+
+public struct ThreadEta: Codable, Hashable, Sendable {
+    public struct Step: Codable, Hashable, Sendable {
+        public let name: String
+        public let at: Int?
+
+        public init(name: String, at: Int? = nil) {
+            self.name = name
+            self.at = at
+        }
+    }
+
+    public let at: Int
+    public let low: Int
+    public let high: Int
+    public let asOf: Int
+    public let late: Int?
+    public let basis: EtaBasis
+    public let step: Step?
+    public let steps: [EtaStep]?
+    public let more: Int?
+    public let startAt: Int?
+
+    public init(at: Int, low: Int, high: Int, asOf: Int, late: Int? = nil, basis: EtaBasis, step: Step? = nil, steps: [EtaStep]? = nil, more: Int? = nil, startAt: Int? = nil) {
+        self.at = at
+        self.low = low
+        self.high = high
+        self.asOf = asOf
+        self.late = late
+        self.basis = basis
+        self.step = step
+        self.steps = steps
+        self.more = more
+        self.startAt = startAt
+    }
+}
+
+public struct Coming: Codable, Hashable, Sendable {
+    public enum Kind: RawRepresentable, Codable, Hashable, Sendable {
+        case planned
+        case step
+        /// A value this build does not know; `rawValue` keeps it.
+        case unknown(String)
+
+        public init(rawValue: String) {
+            switch rawValue {
+            case "planned": self = .planned
+            case "step": self = .step
+            default: self = .unknown(rawValue)
+            }
+        }
+
+        public var rawValue: String {
+            switch self {
+            case .planned: "planned"
+            case .step: "step"
+            case .unknown(let value): value
+            }
+        }
+    }
+
+    public let kind: Kind
+    public let id: String
+    public let title: String
+    public let threadType: String?
+    public let stepKind: String?
+    public let after: [String]?
+    public let startAt: Int?
+    public let eta: Eta?
+
+    public init(kind: Kind, id: String, title: String, threadType: String? = nil, stepKind: String? = nil, after: [String]? = nil, startAt: Int? = nil, eta: Eta? = nil) {
+        self.kind = kind
+        self.id = id
+        self.title = title
+        self.threadType = threadType
+        self.stepKind = stepKind
+        self.after = after
+        self.startAt = startAt
+        self.eta = eta
+    }
+}
+
+public struct BatchEta: Codable, Hashable, Sendable {
+    public let finish: Eta?
+    public let coming: [Coming]
+
+    public init(finish: Eta? = nil, coming: [Coming]) {
+        self.finish = finish
+        self.coming = coming
+    }
+}
+
+public struct Usual: Codable, Hashable, Sendable {
+    public let median: Int
+    public let low: Int
+    public let high: Int
+    public let samples: Int
+
+    public init(median: Int, low: Int, high: Int, samples: Int) {
+        self.median = median
+        self.low = low
+        self.high = high
+        self.samples = samples
     }
 }
 
@@ -2759,8 +3066,9 @@ public struct BoardDigest: Codable, Hashable, Sendable {
     public let since: Int?
     public let wait: BoardWait?
     public let looks: Looks?
+    public let eta: ThreadEta?
 
-    public init(todos: [Todo]? = nil, last: String? = nil, state: String? = nil, question: String? = nil, failure: String? = nil, since: Int? = nil, wait: BoardWait? = nil, looks: Looks? = nil) {
+    public init(todos: [Todo]? = nil, last: String? = nil, state: String? = nil, question: String? = nil, failure: String? = nil, since: Int? = nil, wait: BoardWait? = nil, looks: Looks? = nil, eta: ThreadEta? = nil) {
         self.todos = todos
         self.last = last
         self.state = state
@@ -2769,6 +3077,7 @@ public struct BoardDigest: Codable, Hashable, Sendable {
         self.since = since
         self.wait = wait
         self.looks = looks
+        self.eta = eta
     }
 }
 

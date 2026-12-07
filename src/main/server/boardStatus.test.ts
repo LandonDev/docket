@@ -207,6 +207,32 @@ describe('why a child only waits', () => {
   })
 })
 
+describe('expected times on the board', () => {
+  it('a row carries its thread time, the answer the batch outlook, and neither when the host has none', async () => {
+    const sessions = new Map<string, SessionMeta>([
+      ['a', meta('a', { masterId: 'm', status: 'running' })],
+      ['b', meta('b', { masterId: 'm', status: 'idle' })]
+    ])
+    const eta = { at: 9_000_000, low: 8_000_000, high: 9_900_000, asOf: 1_000, basis: { from: 'history' as const, samples: 12 }, step: { name: 'Build', at: 8_500_000 } }
+    const batch = { finish: { at: 9_900_000, low: 9_000_000, high: 11_000_000, asOf: 1_000, basis: { from: 'history' as const, samples: 2 } }, coming: [{ kind: 'step' as const, id: 'gate', title: 'Gate' }] }
+    const deps = {
+      children: () => [...sessions.values()],
+      meta: (id: string) => sessions.get(id) ?? null,
+      masterOf: (id: string) => sessions.get(id)?.masterId ?? null,
+      todos: () => null,
+      notesText: () => null,
+      readTail: async () => [],
+      watched: () => true
+    }
+    const d = new BoardDigests({ ...deps, eta: (m) => (m.id === 'a' ? eta : null), batchEta: () => batch })
+    expect(d.digest(sessions.get('a')!).eta).toEqual(eta)
+    expect(d.digest(sessions.get('b')!).eta).toBeUndefined()
+    const state = { masterId: 'm' } as never
+    expect((await d.board('m', () => state)).eta).toEqual(batch)
+    expect((await new BoardDigests(deps).board('m', () => state)).eta).toBeUndefined()
+  })
+})
+
 describe('the board after review', () => {
   it('a cleared status heads the board with nothing', async () => {
     const w = world({ lastStatus: { sessionId: 'm', seq: 9, ts: 95 * MIN, event: { type: 'status-update', line: 'First.' } } })

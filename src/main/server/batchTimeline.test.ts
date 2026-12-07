@@ -136,6 +136,18 @@ describe("a master's timeline", () => {
     expect((await work.t.page('w')).away).toEqual({ since: 150, until: null })
   })
 
+  it('records an expected time that moved, a thread own or the batch own, as instants and a cause', async () => {
+    const { t } = timeline()
+    now = 60
+    t.eta('m', { at: 60, sessionId: 'a', title: 'T a', eta: 9_000, was: 4_000, why: 'gate-failed' })
+    now = 70
+    t.eta('m', { at: 70, eta: 12_000, was: 9_500, why: 'other' })
+    expect((await t.page('m')).entries).toEqual([
+      { kind: 'eta', at: 70, eta: 12_000, was: 9_500, why: 'other' },
+      { kind: 'eta', at: 60, sessionId: 'a', title: 'T a', eta: 9_000, was: 4_000, why: 'gate-failed' }
+    ])
+  })
+
   it('pages back through both sources without a gap or a repeat', async () => {
     const { t, row } = timeline()
     for (let i = 1; i <= 7; i++) {

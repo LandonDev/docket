@@ -1,0 +1,214 @@
+import { describe, expect, it } from 'vitest'
+import type { ThreadEta } from '@shared/contract-eta'
+import { hold, moved, settle, spreadOf, threadEta, whyMoved, type Glance, type Shown } from './estimate'
+import type { TrackStep } from './track'
+import type { WorkLeft } from './work'
+
+const MIN = 60_000
+const NOW = Date.UTC(2026, 11, 7, 21, 0)
+
+const work = (leftMin: number, more: Partial<WorkLeft> = {}): WorkLeft => ({
+  left: leftMin * MIN,
+  raw: leftMin * MIN,
+  low: leftMin * MIN * 0.6,
+  high: leftMin * MIN * 1.8,
+  steps: [
+    { index: 1, until: leftMin * MIN * 0.4 },
+    { index: 2, until: leftMin * MIN * 0.95 }
+  ],
+  from: 'history',
+  samples: 40,
+  features: [],
+  ...more
+})
+const steps: TrackStep[] = [
+  { name: 'Read', kind: 'read', status: 'completed' },
+  { name: 'Building the estimator', kind: 'build', status: 'in_progress', est: { minutes: 25, worked: 0, at: 0 } },
+  { name: 'Land', kind: 'land', status: 'pending' }
+]
+
+describe('a thread time', () => {
+  it('is now plus the work left for a working thread, with each step left in order', () => {
+    const eta = threadEta({ now: NOW, status: 'running', work: work(60), steps })!
+    expect(eta.at).toBe(NOW + 60 * MIN)
+    expect(eta.low).toBeLessThan(eta.at)
+    expect(eta.high).toBeGreaterThan(eta.at)
+    expect(eta.step).toEqual({ name: 'Building the estimator', at: NOW + 24 * MIN })
+    expect(eta.steps).toEqual([
+      { name: 'Building the estimator', status: 'in_progress', at: NOW + 24 * MIN, minutes: 25 },
+      { name: 'Land', status: 'pending', at: NOW + 57 * MIN }
+    ])
+    expect(eta.basis).toEqual({ from: 'history', samples: 40 })
+  })
+
+  it('has nothing to say with no work estimate, or for a thread that only rests', () => {
+    expect(threadEta({ now: NOW, status: 'running', work: null, steps })).toBeNull()
+    for (const status of ['idle', 'done', 'paused', 'error', 'waiting', 'stopped']) expect(threadEta({ now: NOW, status, work: work(60), steps })).toBeNull()
+  })
+
+  it('counts the gate queue: the runs ahead and its own cannot be beaten', () => {
+    const eta = threadEta({ now: NOW, status: 'watching', work: work(5), steps, waits: { gate: { ahead: 3, each: 8 * MIN } } })!
+    expect(eta.at).toBe(NOW + 32 * MIN)
+    expect(eta.basis.waits).toEqual([{ kind: 'gate-queue', ms: 24 * MIN, ahead: 3 }])
+    // Work longer than the queue stands as it was.
+    expect(threadEta({ now: NOW, status: 'watching', work: work(90), steps, waits: { gate: { ahead: 3, each: 8 * MIN } } })!.at).toBe(NOW + 90 * MIN)
+  })
+
+  it('keeps what is left of its own check once the check has begun', () => {
+    const at = (running: number): number => threadEta({ now: NOW, status: 'watching', work: work(1), steps, waits: { gate: { ahead: 0, each: 8 * MIN, running } } })!.at
+    expect(at(0)).toBe(NOW + 8 * MIN)
+    expect(at(3 * MIN)).toBe(NOW + 5 * MIN)
+    // A check that has outrun its usual length still has a little left.
+    expect(at(20 * MIN)).toBe(NOW + 2 * MIN)
+    expect(threadEta({ now: NOW, status: 'watching', work: work(1), steps, waits: { gate: { ahead: 0, each: 8 * MIN, running: 0 } } })!.basis.waits).toBeUndefined()
+  })
+
+  it('starts a thread stopped on a limit at the reset, and says nothing when the reset is not known', () => {
+    const eta = threadEta({ now: NOW, status: 'idle', work: work(30), steps, waits: { limit: { until: NOW + 120 * MIN } } })!
+    expect(eta.at).toBe(NOW + 150 * MIN)
+    expect(eta.basis.waits).toEqual([{ kind: 'limit', ms: 120 * MIN, until: NOW + 120 * MIN }])
+    expect(threadEta({ now: NOW, status: 'idle', work: work(30), steps, waits: { limit: { until: null } } })).toBeNull()
+    // A reset already past: it resumes now.
+    expect(threadEta({ now: NOW, status: 'error', work: work(30), steps, waits: { limit: { until: NOW - 5 * MIN } } })!.at).toBe(NOW + 30 * MIN)
+  })
+
+  it('starts a queued thread when its sibling or slot frees, and says when', () => {
+    const eta = threadEta({ now: NOW, status: 'queued', work: work(45, { steps: [] }), steps: [], waits: { start: { at: NOW + 40 * MIN, wait: { kind: 'sibling', ms: 40 * MIN } } } })!
+    expect(eta.startAt).toBe(NOW + 40 * MIN)
+    expect(eta.at).toBe(NOW + 85 * MIN)
+    expect(eta.basis.waits).toEqual([{ kind: 'sibling', ms: 40 * MIN }])
+    expect(threadEta({ now: NOW, status: 'queued', work: work(45), steps: [] })).toBeNull()
+  })
+
+  it('never puts a time in the past, nor a step after the result', () => {
+    const eta = threadEta({ now: NOW, status: 'running', work: work(0.1), steps })!
+    expect(eta.at).toBeGreaterThan(NOW)
+    for (const s of eta.steps!) expect(s.at!).toBeLessThanOrEqual(eta.at)
+  })
+
+  it('reads a spread back off a time and its range', () => {
+    const s = spreadOf({ at: NOW + 60 * MIN, high: NOW + 180 * MIN }, NOW)
+    expect(s.median).toBe(60 * MIN)
+    expect(s.sd).toBeCloseTo(Math.log(3) / 1.2816, 2)
+  })
+})
+
+describe('what is shown', () => {
+  const eta = (atMin: number, asOf = NOW): ThreadEta => ({ at: NOW + atMin * MIN, low: NOW + atMin * MIN * 0.7, high: NOW + atMin * MIN * 1.6, asOf, basis: { from: 'history', samples: 3 } })
+
+  it('holds a time while the new one is within two minutes or a tenth of what is left', () => {
+    expect(hold(NOW + 60 * MIN, NOW + 64 * MIN, NOW)).toBe(NOW + 60 * MIN)
+    expect(hold(NOW + 60 * MIN, NOW + 70 * MIN, NOW)).toBe(NOW + 70 * MIN)
+    expect(hold(NOW + 10 * MIN, NOW + 11 * MIN, NOW)).toBe(NOW + 10 * MIN)
+    expect(hold(NOW + 10 * MIN, NOW + 13 * MIN, NOW)).toBe(NOW + 13 * MIN)
+    expect(hold(undefined, NOW + 13 * MIN, NOW)).toBe(NOW + 13 * MIN)
+  })
+
+  it('shows the first estimate as it is, and promises it', () => {
+    expect(settle(undefined, eta(60), 1, NOW)).toEqual({ eta: eta(60), run: 1, promise: NOW + 60 * MIN, promisedAt: NOW })
+    expect(settle(undefined, null, 1, NOW)).toBeNull()
+  })
+
+  it('keeps the time shown over a small change and moves it over a large one', () => {
+    const first = settle(undefined, eta(60), 1, NOW)!
+    const later = NOW + 5 * MIN
+    const small = settle(first, { ...eta(62), asOf: later }, 1, later)!
+    expect(small.eta.at).toBe(NOW + 60 * MIN)
+    expect(small.eta.asOf).toBe(NOW)
+    const big = settle(first, { ...eta(95), asOf: later }, 1, later)!
+    expect(big.eta.at).toBe(NOW + 95 * MIN)
+    expect(big.promise).toBe(NOW + 95 * MIN)
+    expect(big.eta.late).toBeUndefined()
+  })
+
+  it('says late once the promised time has passed, counts from that promise, and gives a new time never in the past', () => {
+    const first = settle(undefined, eta(30), 1, NOW)!
+    const t1 = NOW + 50 * MIN
+    const late = settle(first, { ...eta(62), asOf: t1 }, 1, t1)!
+    expect(late.eta.late).toBe(20 * MIN)
+    expect(late.eta.at).toBe(NOW + 62 * MIN)
+    expect(late.eta.at).toBeGreaterThan(t1)
+    expect(late.promise).toBe(NOW + 30 * MIN)
+    // The second time passes too: it is late by the whole stretch since the first promise.
+    const t2 = NOW + 80 * MIN
+    const later = settle(late, { ...eta(95), asOf: t2 }, 1, t2)!
+    expect(later.eta.late).toBe(50 * MIN)
+    expect(later.eta.at).toBe(NOW + 95 * MIN)
+  })
+
+  it('goes late on a thread that slips a little at each look: the time shown creeps, the promise does not', () => {
+    let shown = settle(undefined, eta(30), 1, NOW)!
+    // Every half minute the step in progress is re-read a little further out, as one that runs on is.
+    let wentLate = 0
+    for (let t = NOW + 30_000; t <= NOW + 45 * MIN; t += 30_000) {
+      const fresh = Math.max(NOW + 30 * MIN, t + 4 * MIN)
+      shown = settle(shown, { ...eta(0), at: fresh, low: fresh, high: fresh, asOf: t }, 1, t)!
+      expect(shown.eta.at).toBeGreaterThan(t)
+      if (shown.eta.late && !wentLate) wentLate = t
+    }
+    expect(wentLate).toBeGreaterThanOrEqual(NOW + 30 * MIN)
+    expect(wentLate).toBeLessThanOrEqual(NOW + 31 * MIN)
+    expect(shown.promise).toBe(NOW + 30 * MIN)
+    expect(shown.eta.late).toBe(15 * MIN)
+  })
+
+  it('holds a time in its last minute too', () => {
+    expect(hold(NOW + 60_000, NOW + 90_000, NOW + 30_000)).toBe(NOW + 60_000)
+    expect(hold(NOW + 60_000, NOW + 90_000, NOW + 61_000)).toBe(NOW + 90_000)
+  })
+
+  it('starts clean at a new run', () => {
+    const first = settle(undefined, eta(30), 1, NOW)!
+    const t1 = NOW + 50 * MIN
+    const fresh = settle(first, { ...eta(70), asOf: t1 }, 2, t1)!
+    expect(fresh.eta.late).toBeUndefined()
+    expect(fresh.promise).toBe(NOW + 70 * MIN)
+    expect(settle(first, null, 1, t1)).toBeNull()
+  })
+
+  it('holds each step time the same way', () => {
+    const withSteps = (a: number, b: number): ThreadEta => ({ ...eta(b), steps: [{ name: 'Build', status: 'in_progress', at: NOW + a * MIN }, { name: 'Land', status: 'pending', at: NOW + b * MIN }] })
+    const first = settle(undefined, withSteps(30, 60), 1, NOW) as Shown<ThreadEta>
+    const next = settle(first, withSteps(31, 61), 1, NOW + MIN)!
+    expect(next.eta.steps!.map((s) => s.at)).toEqual([NOW + 30 * MIN, NOW + 60 * MIN])
+    expect(next.eta.step).toEqual({ name: 'Build', at: NOW + 30 * MIN })
+    // A step not seen before never ends after the result that is held.
+    const grown: ThreadEta = { ...eta(61), steps: [{ name: 'Build', status: 'in_progress', at: NOW + 31 * MIN }, { name: 'Docs', status: 'pending', at: NOW + 61 * MIN }] }
+    expect(settle(first, grown, 1, NOW + MIN)!.eta.steps!.map((s) => s.at)).toEqual([NOW + 30 * MIN, NOW + 60 * MIN])
+  })
+})
+
+describe('a move worth a line', () => {
+  it('is a quarter of what was left when it was last told, and ten minutes at least', () => {
+    const told = { at: NOW + 60 * MIN, asOf: NOW }
+    expect(moved(undefined, { at: NOW + 200 * MIN })).toBe(false)
+    expect(moved(told, { at: NOW + 70 * MIN })).toBe(false)
+    expect(moved(told, { at: NOW + 76 * MIN })).toBe(true)
+    expect(moved(told, { at: NOW + 40 * MIN })).toBe(true)
+    // Six minutes on a twenty-minute wait is over a quarter, and still under ten minutes.
+    expect(moved({ at: NOW + 20 * MIN, asOf: NOW }, { at: NOW + 26 * MIN })).toBe(false)
+    // Four hours out, a twenty-minute move is noise.
+    expect(moved({ at: NOW + 240 * MIN, asOf: NOW }, { at: NOW + 260 * MIN })).toBe(false)
+  })
+
+  it('is going late, once', () => {
+    const told = { at: NOW + 60 * MIN, asOf: NOW }
+    expect(moved(told, { at: NOW + 62 * MIN, late: 12 * MIN })).toBe(true)
+    expect(moved({ ...told, late: true }, { at: NOW + 62 * MIN, late: 14 * MIN })).toBe(false)
+  })
+
+  it('names its cause from what changed', () => {
+    const g = (over: Partial<Glance> = {}): Glance => ({ limited: false, heldLandings: 0, reviewRound: 0, steps: 6, estimatedAt: 0, gateAhead: 0, late: false, step: 'Build', ...over })
+    expect(whyMoved(g(), g({ limited: true }), true)).toEqual({ why: 'limit' })
+    expect(whyMoved(g(), g({ heldLandings: 1 }), true)).toEqual({ why: 'gate-failed' })
+    expect(whyMoved(g({ reviewRound: 1 }), g({ reviewRound: 2 }), true)).toEqual({ why: 'review-round' })
+    expect(whyMoved(g(), g({ estimatedAt: 5 }), false)).toEqual({ why: 'estimate' })
+    expect(whyMoved(g(), g({ steps: 9 }), true)).toEqual({ why: 'more-work' })
+    expect(whyMoved(g(), g({ steps: 4 }), false)).toEqual({ why: 'less-work' })
+    expect(whyMoved(g(), g({ gateAhead: 4 }), true)).toEqual({ why: 'queue' })
+    expect(whyMoved(g(), g({ late: true }), true)).toEqual({ why: 'late' })
+    expect(whyMoved(g(), g(), true)).toEqual({ why: 'step-late', text: 'Build' })
+    expect(whyMoved(g(), g({ step: 'Land' }), false)).toEqual({ why: 'step-early', text: 'Build' })
+    expect(whyMoved(undefined, g(), true)).toEqual({ why: 'other' })
+  })
+})

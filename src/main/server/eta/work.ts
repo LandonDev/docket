@@ -1,0 +1,358 @@
+import { leftOf, phiInv, type Model } from './model'
+import type { StepKind } from './kinds'
+import type { TrackStep } from './track'
+
+/**
+ * How much work a thread has left, as worked time (docs/agents/etas.md
+ * "The work left"). Pure: the thread's track, what the model has learned,
+ * and nothing of the clock. The waits and the wall time are estimate.ts.
+ *
+ * Three readings are made:
+ *
+ * - from the steps: each step not done is given the length steps of its
+ *   kind have had (`step/<kind>/<family>`), scaled by this thread's own
+ *   pace over the steps it has finished; the step in progress is reduced
+ *   by what has passed of it and never to nothing (model.ts `leftOf`).
+ * - from the whole: threads of its type and model with a list of its size
+ *   (or, with no list, a brief of its size) have run so long; what is left
+ *   is the middle of those still possible now that it has worked this long.
+ * - from the thread's own minutes, when it gave any (`estimate_steps`):
+ *   each corrected by how estimates of that kind have run
+ *   (`ratio/<kind>/<family>`) and by how this thread's own have run so far.
+ *
+ * The first two are put together with weights fitted to the threads already
+ * finished (`Blend`, from the seed): which reading to believe changes with
+ * how much of the list is done, and the fit knows it. The thread's own
+ * minutes are then weighed against that by spread: estimates that have
+ * proven close count for nearly all of the answer, ones never yet judged
+ * for about half. Last, the answer is set right by how it has done at the
+ * same point of a thread on this host (`calib/<bucket>`).
+ */
+
+export interface WorkFacts {
+  /** the thread type ('implementation', 'planning', …) */
+  type: string
+  /** the model's family (kinds.ts `familyOf`) */
+  family: string
+  /** ms worked in this run so far */
+  worked: number
+  steps: readonly TrackStep[]
+  /** the length of the message that began the run, in characters */
+  brief: number
+  /** messages that reached the run while it worked */
+  steers: number
+  /** a merge_branch call is out */
+  landing: boolean
+  /** the review round its status names and the cap it names, and how long the round has run (worked ms) */
+  review?: { round: number; cap: number; since: number }
+}
+
+export interface StepLeft {
+  /** the step's place in the list */
+  index: number
+  /** ms of work from now until this step ends */
+  until: number
+}
+
+export interface WorkLeft {
+  /** ms of work left: the middle */
+  left: number
+  /** the same before the calibration set it right (what the calibration learns from) */
+  raw: number
+  /** the range 8 in 10 land inside */
+  low: number
+  high: number
+  /** each step not done, in order, with when it ends */
+  steps: StepLeft[]
+  /** what the reading rests on most */
+  from: 'estimates' | 'history'
+  /** how many finished steps or threads stand behind it */
+  samples: number
+  /** how the thread's own estimates of these kinds have run (1.4 is 40% over), when it gave any */
+  ratio?: number
+  /** what the blend was fitted on, for a row of its training (replay.ts) */
+  features: number[]
+}
+
+/** The fitted weights (seed.json `blend`): one list for a thread with a task list, one for a thread with none, and each fit's spread. */
+export interface Blend {
+  listed: number[]
+  bare: number[]
+  sd: { listed: number; bare: number }
+}
+
+/** How many finished steps of its own a thread needs before its pace counts half. */
+const PACE_SHRINK = 2
+/** The spread taken for a thread's own estimates before any has been judged (ln units). */
+export const ESTIMATE_SD = 1.0
+/** The spread of the fitted reading when the seed gives none. */
+const BLEND_SD = 1.1
+/** After the last step: the report and the turn's end. */
+const TAIL_MS = 60_000
+/** How many of its samples a calibration bucket needs before it is believed, and before it is believed half. */
+const CALIB_MIN = 20
+
+export const briefBucket = (chars: number): string => (chars < 400 ? 'b0' : chars < 2_000 ? 'b1' : chars < 6_000 ? 'b2' : 'b3')
+export const sizeBucket = (tasks: number): string => (tasks <= 3 ? 't1' : tasks <= 6 ? 't4' : tasks <= 9 ? 't7' : tasks <= 14 ? 't10' : 't15')
+/** Threads like it: with a task list, those of its type and model whose list was its size; with none yet, every one of its type and model with a brief of its size. */
+export const runKey = (f: Pick<WorkFacts, 'type' | 'family' | 'brief'>, tasks: number): string =>
+  tasks > 0 ? `run/${f.type}/${f.family}/${sizeBucket(tasks)}` : `runAll/${f.type}/${f.family}/${briefBucket(f.brief)}`
+export const stepKey = (kind: StepKind, family: string): string => `step/${kind}/${family}`
+export const ratioKey = (kind: StepKind, family: string): string => `ratio/${kind}/${family}`
+
+/** Where a thread stands, for the calibration: how much of its list is done, in thirds; with no list, how long it has worked. */
+export function calibKey(f: WorkFacts): string {
+  const total = f.steps.length
+  if (!total) return `calib/none/${f.worked < 10 * 60_000 ? 'early' : 'on'}`
+  const done = f.steps.filter((s) => s.status === 'completed').length / total
+  return `calib/list/${done < 0.34 ? 'a' : done < 0.67 ? 'b' : 'c'}`
+}
+
+/** Two readings of one length weighed by their spreads (each a middle and an sd of logs): the surer one counts for more. */
+function weigh(a: { median: number; sd: number }, b: { median: number; sd: number }): { median: number; sd: number } {
+  const wa = 1 / (a.sd * a.sd)
+  const wb = 1 / (b.sd * b.sd)
+  return { median: Math.exp((Math.log(a.median) * wa + Math.log(b.median) * wb) / (wa + wb)), sd: Math.sqrt(1 / (wa + wb)) }
+}
+
+/** The mean of a log-normal from its middle and spread: what a sum of many such adds up by. */
+const meanOf = (r: { median: number; sd: number }): number => r.median * Math.exp(Math.min(r.sd * r.sd, 2.5) / 2)
+
+/** ln of a length in minutes, floored at half a minute. */
+const ln = (ms: number): number => Math.log(Math.max(ms, 30_000) / 60_000)
+
+const dot = (w: readonly number[], x: readonly number[]): number => w.reduce((sum, v, i) => sum + v * (x[i] ?? 0), 0)
+
+export function workLeft(f: WorkFacts, model: Model, blend?: Blend | null): WorkLeft | null {
+  const open = f.steps.map((s, index) => ({ s, index })).filter(({ s }) => s.status !== 'completed')
+  const done = f.steps.filter((s) => s.status === 'completed')
+  const listed = f.steps.length > 0
+
+  // From the whole: threads like it, given it has worked this long.
+  const whole = model.read(runKey(f, f.steps.length))
+  const fromWhole = whole ? Math.max(leftOf(whole.median, whole.sd, f.worked), 1_000) : null
+
+  // The thread's pace: how its finished steps ran against steps of their kind.
+  let logs = 0
+  let judged = 0
+  for (const s of done) {
+    const usual = s.took !== undefined && s.took > 0 ? model.read(stepKey(s.kind, f.family)) : null
+    if (!usual) continue
+    logs += Math.log(Math.max(s.took!, 5_000) / usual.median)
+    judged++
+  }
+  const pace = Math.exp(logs / (judged + PACE_SHRINK))
+
+  // From the steps, by their kinds: each open step's share, and their sum.
+  const shares: number[] = []
+  let known = 0
+  for (const { s } of open) {
+    const usual = model.read(stepKey(s.kind, f.family))
+    if (!usual) {
+      shares.push(0)
+      continue
+    }
+    known += usual.n
+    const reading = { median: usual.median * pace, sd: usual.sd }
+    const since = s.status === 'in_progress' && s.began !== undefined ? f.worked - s.began : 0
+    let share = s.status === 'in_progress' ? leftOf(reading.median, reading.sd, since) * Math.exp(Math.min(reading.sd * reading.sd, 2.5) / 4) : meanOf(reading)
+    // A review in progress whose status names its round and its cap cannot run past the rounds it has left.
+    if (s.status === 'in_progress' && s.kind === 'review' && f.review) share = Math.min(share, roundsLeft(f.review, model))
+    shares.push(share)
+  }
+  const fromSteps = open.length && shares.every((x) => x > 0) ? shares.reduce((a, b) => a + b, 0) + TAIL_MS : null
+
+  // The two put together: by the fitted weights, else by an even hand.
+  const features = [
+    1,
+    ln(f.worked),
+    fromSteps ? ln(fromSteps) : 0,
+    fromWhole ? ln(fromWhole) : 0,
+    listed ? done.length / f.steps.length : 0,
+    Math.log(open.length + 1),
+    open.some(({ s }) => s.kind === 'review') ? 1 : 0,
+    f.landing ? 1 : 0,
+    open.some(({ s }) => s.status === 'in_progress') ? 1 : 0,
+    Math.min(f.steers, 5)
+  ]
+  let history: { median: number; sd: number } | null = null
+  const weights = blend ? (listed ? blend.listed : blend.bare) : null
+  if (weights?.length && (listed ? fromSteps && fromWhole : fromWhole)) {
+    history = { median: Math.exp(dot(weights, features)) * 60_000, sd: listed ? blend!.sd.listed : blend!.sd.bare }
+  } else if (fromSteps && fromWhole) {
+    history = { median: Math.exp((Math.log(fromSteps) + Math.log(fromWhole)) / 2), sd: BLEND_SD }
+  } else if (fromSteps ?? fromWhole) {
+    history = { median: (fromSteps ?? fromWhole)!, sd: BLEND_SD }
+  }
+
+  // The thread's own minutes for the steps it put them on.
+  const own = ownMinutes(f, model, open, shares)
+  if (!history && !own) return null
+  const said = history && own?.whole ? weigh(history, own.whole) : (own?.whole ?? history!)
+
+  // Each open step's share of the answer: its own minutes where it has them, its kind's length elsewhere.
+  const parts = open.map((_, i) => own?.parts[i] ?? shares[i])
+  const sum = parts.reduce((a, b) => a + b, 0)
+  let until = 0
+  const steps: StepLeft[] =
+    sum > 0
+      ? open.map(({ index }, i) => {
+          until += (parts[i] / sum) * Math.max(said.median - TAIL_MS, said.median * 0.9)
+          return { index, until }
+        })
+      : []
+
+  // Set right by how the same reading has done at this point of a thread before. The mean of the misses is taken,
+  // not their middle: a thread runs long far more often than short, so the answer leans late, which is where the truth lies.
+  const calib = model.get(calibKey(f))
+  let left = said.median
+  let spread = said.sd
+  if (calib && calib.n >= CALIB_MIN) {
+    const sd = Math.sqrt(calib.m2 / (calib.n - 1))
+    left = said.median * Math.exp((calib.mean * calib.n) / (calib.n + CALIB_MIN))
+    spread = own?.whole ? Math.min(spread, sd) : sd
+  }
+  const scale = left / said.median
+  const z = phiInv(0.9)
+  return {
+    left,
+    raw: said.median,
+    low: left * Math.exp(-z * spread),
+    high: left * Math.exp(z * spread),
+    steps: steps.map((s) => ({ index: s.index, until: s.until * scale })),
+    from: own && own.count * 2 >= open.length ? 'estimates' : 'history',
+    samples: Math.round(own ? own.samples : listed ? known : (whole?.n ?? 0)),
+    ...(own ? { ratio: own.ratio } : {}),
+    features
+  }
+}
+
+/**
+ * The reading from the thread's own minutes: every open step that has an
+ * estimate, corrected by the ratio its kind has run at and by the ratio
+ * this thread's own judged estimates have run at; a step with none takes
+ * its kind's share. Null when no open step has an estimate.
+ */
+function ownMinutes(
+  f: WorkFacts,
+  model: Model,
+  open: readonly { s: TrackStep; index: number }[],
+  shares: readonly number[]
+): { whole: { median: number; sd: number } | null; parts: (number | undefined)[]; count: number; samples: number; ratio: number } | null {
+  if (!open.some(({ s }) => s.est && s.est.minutes > 0)) return null
+  // How this thread's own estimates have run, against what the table already expects of them.
+  let logs = 0
+  let judged = 0
+  for (const s of f.steps) {
+    if (s.status !== 'completed' || !s.est || s.took === undefined || !(s.est.minutes > 0)) continue
+    const expected = s.est.minutes * 60_000 * (model.read(ratioKey(s.kind, f.family))?.median ?? 1)
+    const took = s.began !== undefined ? Math.max(s.took - Math.max(s.est.worked - s.began, 0), 5_000) : s.took
+    logs += Math.log(Math.max(took, 5_000) / expected)
+    judged++
+  }
+  const mine = Math.exp(logs / (judged + PACE_SHRINK))
+  const parts: (number | undefined)[] = []
+  let sum = 0
+  let variance = 0
+  let sds = 0
+  let count = 0
+  let samples = 0
+  let ratios = 0
+  let complete = true
+  open.forEach(({ s }, i) => {
+    if (!s.est || !(s.est.minutes > 0)) {
+      parts.push(undefined)
+      if (!(shares[i] > 0)) complete = false
+      sum += shares[i]
+      return
+    }
+    const r = model.read(ratioKey(s.kind, f.family))
+    const ratio = (r?.median ?? 1) * mine
+    const sd = r && r.n >= 3 ? r.sd : ESTIMATE_SD
+    const median = s.est.minutes * 60_000 * ratio
+    // An estimate says what is left from when it was said: what has passed of the step since then comes off.
+    const since = s.status === 'in_progress' ? Math.max(f.worked - Math.max(s.est.worked, s.began ?? s.est.worked), 0) : 0
+    const left = s.status === 'in_progress' ? leftOf(median, sd, since) : median * Math.exp((sd * sd) / 8)
+    parts.push(left)
+    sum += left
+    variance += (left * sd) ** 2
+    sds += sd
+    count++
+    samples += r?.n ?? 0
+    ratios += ratio
+  })
+  if (!complete || !(sum > 0)) return { whole: null, parts, count, samples, ratio: ratios / count }
+  // A thread that runs long runs long on every step: the steps' misses lean the same way, so their sum is not much surer than one of them.
+  const sd = Math.max(Math.sqrt(variance) / sum, (sds / count) * 0.7)
+  return { whole: { median: sum + TAIL_MS, sd }, parts, count, samples, ratio: ratios / count }
+}
+
+/**
+ * The most a review can still take: what is left of the round it is in and
+ * every round after it up to the cap, each at the long end of what a round
+ * has taken (`review-round`; half an hour before any is known).
+ */
+function roundsLeft(review: NonNullable<WorkFacts['review']>, model: Model): number {
+  const round = model.read('review-round')
+  const long = round ? round.median * Math.exp(round.sd) : 30 * 60_000
+  const after = Math.max(review.cap - review.round, 0)
+  return Math.max(long - review.since, long * 0.2) + after * long
+}
+
+/** What a reading missed by, for the calibration: ln(true / said). */
+export const missOf = (said: number, truth: number): number => Math.log(Math.max(truth, 30_000) / Math.max(said, 30_000))
+
+// ── fitting the blend ─────────────────────────────────────────────────
+
+/** One finished point of a finished thread: the features the reading had and what was truly left. */
+export interface BlendRow {
+  listed: boolean
+  features: number[]
+  truth: number
+}
+
+/** Least squares with a small ridge on every weight but the first (the constant), by elimination. */
+function ridge(rows: readonly BlendRow[], lambda = 1): { weights: number[]; sd: number } | null {
+  const k = rows[0]?.features.length ?? 0
+  if (!k || rows.length < k * 10) return null
+  const A = Array.from({ length: k }, () => new Array<number>(k).fill(0))
+  const b = new Array<number>(k).fill(0)
+  for (const r of rows) {
+    const y = ln(r.truth)
+    for (let i = 0; i < k; i++) {
+      b[i] += r.features[i] * y
+      for (let j = 0; j < k; j++) A[i][j] += r.features[i] * r.features[j]
+    }
+  }
+  for (let i = 1; i < k; i++) A[i][i] += lambda
+  A[0][0] += 1e-9
+  for (let c = 0; c < k; c++) {
+    let p = c
+    for (let r = c + 1; r < k; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r
+    ;[A[c], A[p]] = [A[p], A[c]]
+    ;[b[c], b[p]] = [b[p], b[c]]
+    if (Math.abs(A[c][c]) < 1e-12) return null
+    for (let r = c + 1; r < k; r++) {
+      const m = A[r][c] / A[c][c]
+      for (let d = c; d < k; d++) A[r][d] -= m * A[c][d]
+      b[r] -= m * b[c]
+    }
+  }
+  const weights = new Array<number>(k).fill(0)
+  for (let c = k - 1; c >= 0; c--) {
+    let s = b[c]
+    for (let d = c + 1; d < k; d++) s -= A[c][d] * weights[d]
+    weights[c] = s / A[c][c]
+  }
+  let sq = 0
+  for (const r of rows) sq += (ln(r.truth) - dot(weights, r.features)) ** 2
+  return { weights: weights.map((w) => Math.round(w * 1e4) / 1e4), sd: Math.round(Math.sqrt(sq / rows.length) * 1e3) / 1e3 }
+}
+
+/** The weights that best put the readings together over these rows; null with too few. */
+export function fitBlend(rows: readonly BlendRow[]): Blend | null {
+  const listed = ridge(rows.filter((r) => r.listed && r.features[2] !== 0 && r.features[3] !== 0))
+  const bare = ridge(rows.filter((r) => !r.listed && r.features[3] !== 0))
+  if (!listed || !bare) return null
+  return { listed: listed.weights, bare: bare.weights, sd: { listed: listed.sd, bare: bare.sd } }
+}

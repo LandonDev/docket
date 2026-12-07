@@ -18,6 +18,7 @@ import { RelayRequestSchemas } from './contract-relay'
 import { MacBridgeRulesRequestSchemas } from './contract-macbridge-rules'
 import { ProjectPlanRequestSchemas } from './contract-projectplan'
 import { BatchRequestSchemas, BatchRulesSchema } from './contract-batch'
+import { EtaRequestSchemas } from './contract-eta'
 import { LooksRequestSchemas } from './looks'
 import { MacJobRequestSchemas } from './contract-macjobs'
 import { HostRequestSchemas } from './contract-host'
@@ -255,6 +256,8 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   ...ProjectPlanRequestSchemas,
   // A master thread's batch (contract-batch.ts): its steps and its children.
   ...BatchRequestSchemas,
+  // Expected times (contract-eta.ts): a thread's, a batch's, a known kind of wait's, and the two tools over the bridge.
+  ...EtaRequestSchemas,
   // A prototype thread's looks (looks.ts): what it pinned, his pick, and the two bridge tools.
   ...LooksRequestSchemas,
   ...MacJobRequestSchemas,
@@ -1052,7 +1055,9 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
     // `shown`: the thread the window's focused pane displays, whatever the
     // window's focus or the person's attention; only the push coalescer
     // reads it (index.ts). An older host ignores it.
-    params: z.object({ sessionId: z.string().nullable(), shown: z.string().nullable().optional() })
+    // `zone`: the desktop's timezone (an IANA name), so a time the host writes into text for an agent
+    // or a notice is his (src/main/server/zone.ts). Said by the desktop alone; an older host ignores it.
+    params: z.object({ sessionId: z.string().nullable(), shown: z.string().nullable().optional(), zone: z.string().max(64).optional() })
   }),
   z.object({
     id: z.string(),
@@ -1692,6 +1697,9 @@ export type ServerPush =
   // last moved; boardDigest.ts), coalesced with the digests; only to the
   // sockets watching it.
   | { push: 'board-status'; masterId: string; status: import('./contract-batch').MasterStatus | null }
+  // The batch's outlook moved (when it is done, what has not started; eta/host.ts), looked at every half
+  // minute; only to the sockets watching the master. Not in the phone's subset.
+  | { push: 'board-eta'; masterId: string; eta: import('./contract-eta').BatchEta }
   // A prototype thread's looks changed (looks.ts: a look pinned or replaced, his pick). Every client gets it,
   // as it gets a thread's notes. Not in the phone's subset yet (lane P1).
   | { push: 'looks'; sessionId: string; looks: import('./looks').ThreadLooks }

@@ -4,6 +4,7 @@ import { notesMechanicsFor, STEER_MECHANICS } from './notesPrompts'
 import { awayMechanics } from './awayPrompts'
 import { nanoid } from 'nanoid'
 import { computerMechanicsFor } from './apptools'
+import { etas } from './eta/host'
 import { anglePathFor, SHOWING_VISUALS } from './threads'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -528,9 +529,21 @@ export function notifyParentOfSettle(reg: SessionRegistry, child: SessionMeta): 
       agentId: child.id,
       title: child.title,
       status: child.status,
-      text: `<subagent-report>\nAutomatic notification: ${what} settled with status ${child.status}.\n${material}${body}\nUse check_agent for detail, send_to_agent to follow up. Continue your work accordingly — do not reply to this notification itself.\n</subagent-report>`
+      text: `<subagent-report>\nAutomatic notification: ${what} settled with status ${child.status}.\n${material}${body}${batchTimes(child, targetId)}\nUse check_agent for detail, send_to_agent to follow up. Continue your work accordingly — do not reply to this notification itself.\n</subagent-report>`
     })
   }
+}
+
+/** With a batch thread's report to its master: when the threads still out, what has not started and the batch are expected done (eta/host.ts). */
+function batchTimes(child: SessionMeta, targetId: string): string {
+  if (child.parentId || child.masterId !== targetId) return ''
+  let lines: string[] = []
+  try {
+    lines = etas()?.linesFor(targetId) ?? []
+  } catch {
+    // A report goes out with or without its times.
+  }
+  return lines.length ? `\nExpected times, as the board shows them:\n${lines.join('\n')}` : ''
 }
 
 /** The line before a code thread's reply in the report a Work thread reads of it (docs/agents/workspace-links.md "Reach between threads"). */
@@ -1307,6 +1320,16 @@ export async function orchInterruptAgent(parent: SessionMeta, agentId: string): 
   return INTERRUPT_WORDS.subagent
 }
 
+/** A batch thread's expected time for its list_agents row, when the host has one. */
+function etaOf(s: SessionMeta): { expectedDone?: string } {
+  try {
+    const line = etas()?.lineFor(s)
+    return line ? { expectedDone: line } : {}
+  } catch {
+    return {}
+  }
+}
+
 export async function orchListAgents(parent: SessionMeta): Promise<string> {
   if (!registry) return 'orchestration registry not ready'
   const local = registry
@@ -1337,7 +1360,8 @@ export async function orchListAgents(parent: SessionMeta): Promise<string> {
     host,
     status: statusOf(s),
     idleForSeconds: idleSeconds(s.id),
-    cwd: s.cwd
+    cwd: s.cwd,
+    ...etaOf(s)
   }))
   // Threads on other hosts follow: live state over the link, the last seen state with linkDown when it is down.
   const remote = crossHost ? await crossHost.list(parent) : []
@@ -1637,7 +1661,7 @@ Mac's thread cap means wait and retry, never start it here), and \`after\` names
 a sibling it waits for. They carry your id, so the supervision tools
 (check_agent, wait_for_agent, send_to_agent, interrupt_agent, answer_agent,
 list_agents) work on them by id; list_agents marks each row \`thread\`
-(a batch thread) or \`subagent\`. A thread one of them starts (a plan's
+or \`subagent\`. A thread one of them starts (a plan's
 build) joins the batch too. adopt_thread brings an existing thread in.
 interrupt_agent stops a batch thread with its own subagents (a queued one
 leaves the queue unstarted, archived); archive_threads takes threads out
@@ -1651,8 +1675,7 @@ tools refuse); with none live, a small fix is yours.
 When you open a batch, call batch_rules with the whole list of steps the
 app runs when the last thread is done, written for THIS project: the
 built-in kinds (land, gate, release, publish, deploy) and shell steps of
-your own (a Minecraft plugin: build, deploy to the dev server, smoke test;
-this app: gate, release, publish, deploy), plus land as they finish or all
+your own (a Minecraft plugin: build, deploy to the dev server, smoke test), plus land as they finish or all
 at once and then notify or archive the children; state the steps to the
 person in one line. The app runs those steps, not you and not the threads:
 do not run the gate or the release from here or ask a thread to;
@@ -1666,8 +1689,7 @@ Prefer ending your turn to blocking in wait_for_agent: the batch's settles
 and reports wake you, and you stay live (watching) until the batch is
 done. A person's message reaches you at once, into a live turn as a
 <user-steer> or as a wake; a wait_for_agent in flight returns on it.
-Answer a steer first in one short line (what you took from it, what you
-will do), then act on it.
+Answer a steer first in one short line, then act on it.
 A question is not a go: answer it and wait.
 Do what your tools can do (deploy, sign in by computer use, ssh); never
 hand the person a command to run.
@@ -1677,6 +1699,9 @@ happens (a part of the goal is done, something broke, he is needed), say
 it with post_status, not at every wake: one plain sentence; no thread
 list, no recap, no counts. needs_you raises only what only he can do (a
 sign-in code, a publish press) and clears it when done.
+
+plan_threads names the threads you will start. Say "when" from your
+reports' times, never a guess.
 
 While the person is away, your batch's final report gathers every child's
 decisions under "Decisions made while you were away".`

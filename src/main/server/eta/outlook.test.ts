@@ -1,0 +1,299 @@
+import { describe, expect, it } from 'vitest'
+import { allDone, matchTitle, outlook, sameTitle, type Length, type OutlookChild } from './outlook'
+
+const MIN = 60_000
+const NOW = Date.UTC(2026, 11, 7, 21, 0)
+const len = (minutes: number, sd = 0.5, n = 30): Length => ({ median: minutes * MIN, sd, n })
+/** A working thread due in `minutes`, its range a factor of 1.6 either side. */
+const working = (id: string, minutes: number, over: Partial<OutlookChild> = {}): OutlookChild => ({
+  id,
+  title: id,
+  createdAt: 0,
+  done: false,
+  eta: { at: NOW + minutes * MIN, low: NOW + (minutes / 1.6) * MIN, high: NOW + minutes * 1.6 * MIN },
+  ...over
+})
+const minutes = (at: number | undefined): number => Math.round(((at ?? NaN) - NOW) / MIN)
+
+describe('allDone', () => {
+  it('is one thread own middle for one thread', () => {
+    expect(allDone([{ start: 0, median: 60 * MIN, sd: 0.5 }], 0.5) / MIN).toBeCloseTo(60, 0)
+    expect(allDone([], 0.5)).toBe(0)
+  })
+
+  it('is later than any one of many alike: one of thirty runs long', () => {
+    const thirty = Array.from({ length: 30 }, () => ({ start: 0, median: 60 * MIN, sd: 0.5 }))
+    const all = allDone(thirty, 0.5) / MIN
+    expect(all).toBeGreaterThan(120)
+    expect(all).toBeLessThan(260)
+    expect(allDone(thirty, 0.9)).toBeGreaterThan(allDone(thirty, 0.5))
+    expect(allDone(thirty, 0.1)).toBeLessThan(allDone(thirty, 0.5))
+  })
+
+  it('is set by the slowest, however many quick ones are out', () => {
+    const outs = [{ start: 0, median: 240 * MIN, sd: 0.3 }, ...Array.from({ length: 10 }, () => ({ start: 0, median: 5 * MIN, sd: 0.3 }))]
+    expect(allDone(outs, 0.5) / MIN).toBeCloseTo(240, -1)
+  })
+})
+
+describe('a batch outlook', () => {
+  it('finishes at its slowest thread with nothing else out', () => {
+    const o = outlook({ now: NOW, children: [working('a', 30), working('b', 90), { id: 'c', title: 'c', createdAt: 0, done: true }], planned: [], steps: [] })
+    expect(minutes(o.finish?.at)).toBeGreaterThanOrEqual(90)
+    expect(minutes(o.finish?.at)).toBeLessThan(120)
+    expect(o.coming).toEqual([])
+    expect(o.held).toEqual([])
+  })
+
+  it('starts a thread queued behind its sibling when the sibling is due, and counts its own length', () => {
+    const o = outlook({
+      now: NOW,
+      children: [working('a', 40), { id: 'b', title: 'b', createdAt: 1, done: false, queued: { after: 'a', whole: len(50) } }],
+      planned: [],
+      steps: []
+    })
+    expect(minutes(o.queued.b.startAt)).toBe(40)
+    expect(minutes(o.queued.b.eta.at)).toBe(90)
+    expect(o.queued.b.wait).toEqual({ kind: 'sibling', ms: 40 * MIN })
+    expect(minutes(o.finish?.at)).toBeGreaterThanOrEqual(90)
+  })
+
+  it('follows a chain of waiters, each behind the one before', () => {
+    const o = outlook({
+      now: NOW,
+      children: [
+        { id: 'c', title: 'c', createdAt: 1, done: false, queued: { after: 'b', whole: len(20) } },
+        { id: 'b', title: 'b', createdAt: 2, done: false, queued: { after: 'a', whole: len(30) } },
+        working('a', 10)
+      ],
+      planned: [],
+      steps: []
+    })
+    expect(minutes(o.queued.b.startAt)).toBe(10)
+    expect(minutes(o.queued.c.startAt)).toBe(40)
+    expect(minutes(o.queued.c.eta.at)).toBe(60)
+  })
+
+  it('starts the threads waiting for a slot as the working ones finish, oldest first', () => {
+    const o = outlook({
+      now: NOW,
+      children: [
+        working('a', 20),
+        working('b', 50),
+        { id: 'late', title: 'late', createdAt: 9, done: false, queued: { after: null, whole: len(30) } },
+        { id: 'early', title: 'early', createdAt: 5, done: false, queued: { after: null, whole: len(30) } }
+      ],
+      planned: [],
+      steps: []
+    })
+    expect(minutes(o.queued.early.startAt)).toBe(20)
+    expect(minutes(o.queued.late.startAt)).toBe(50)
+    expect(o.queued.early.wait.kind).toBe('slot')
+  })
+
+  it('gives each slot that frees to one waiter, and a waiter that starts holds its slot until it is due', () => {
+    const waiter = (id: string, createdAt: number): OutlookChild => ({ id, title: id, createdAt, done: false, queued: { after: null, whole: len(30) } })
+    const o = outlook({ now: NOW, children: [working('a', 20), waiter('w1', 1), waiter('w2', 2), waiter('w3', 3)], planned: [], steps: [] })
+    // One slot: each waiter runs after the one before it.
+    expect([o.queued.w1, o.queued.w2, o.queued.w3].map((q) => minutes(q.startAt))).toEqual([20, 50, 80])
+  })
+
+  it('gives two threads waiting on one sibling its slot once: the second waits for the next slot', () => {
+    const o = outlook({
+      now: NOW,
+      children: [
+        working('a', 40),
+        working('other', 100),
+        { id: 'b', title: 'b', createdAt: 1, done: false, queued: { after: 'a', whole: len(50) } },
+        { id: 'c', title: 'c', createdAt: 2, done: false, queued: { after: 'a', whole: len(50) } }
+      ],
+      planned: [],
+      steps: []
+    })
+    expect(minutes(o.queued.b.startAt)).toBe(40)
+    expect(o.queued.b.wait.kind).toBe('sibling')
+    // b took the slot a left; c is ready at 40 too and starts when b is due, the next slot to free.
+    expect(minutes(o.queued.c.startAt)).toBe(90)
+    expect(o.queued.c.wait.kind).toBe('slot')
+  })
+
+  it('takes no slot from a thread on another host', () => {
+    const o = outlook({
+      now: NOW,
+      children: [working('mac:x', 10, { far: true }), working('a', 60), { id: 'w', title: 'w', createdAt: 1, done: false, queued: { after: null, whole: len(30) } }],
+      planned: [],
+      steps: []
+    })
+    expect(minutes(o.queued.w.startAt)).toBe(60)
+  })
+
+  it('starts a step that waits its turn in the gate queue after its wait, never as if it ran', () => {
+    const steps = [
+      { id: 'gate', name: 'Gate', kind: 'gate', startedAt: NOW - 20 * MIN, wait: 16 * MIN, usual: len(12, 0.3, 9) },
+      { id: 'release', name: 'Release', kind: 'release', usual: len(6, 0.3, 9) }
+    ]
+    const o = outlook({ now: NOW, children: [], planned: [], steps })
+    expect(minutes(o.coming[0].eta?.at)).toBe(28)
+    expect(o.coming[0].eta?.basis.waits).toEqual([{ kind: 'gate-queue', ms: 16 * MIN }])
+    expect(minutes(o.coming[1].startAt)).toBe(28)
+    expect(minutes(o.finish?.at)).toBe(34)
+  })
+
+  it('counts the host: a slot free now starts a waiter now, another batch thread frees one when it is due, and with neither there is no time', () => {
+    const waiter = (id: string, createdAt: number): OutlookChild => ({ id, title: id, createdAt, done: false, queued: { after: null, whole: len(30) } })
+    const kids = [waiter('w1', 1), waiter('w2', 2)]
+    const free = outlook({ now: NOW, children: kids, planned: [], steps: [], slots: { free: 1, others: [NOW + 45 * MIN] } })
+    expect(minutes(free.queued.w1.startAt)).toBe(0)
+    expect(minutes(free.queued.w2.startAt)).toBe(30)
+    const full = outlook({ now: NOW, children: kids, planned: [], steps: [], slots: { free: 0, others: [NOW + 45 * MIN] } })
+    expect(minutes(full.queued.w1.startAt)).toBe(45)
+    expect(minutes(full.queued.w2.startAt)).toBe(75)
+    // The host is full of threads nothing is known of: no start, so no finish.
+    const blind = outlook({ now: NOW, children: kids, planned: [], steps: [], slots: { free: 0, others: [] } })
+    expect(blind.queued).toEqual({})
+    expect(blind.held).toEqual(['w1', 'w2'])
+    expect(blind.finish).toBeUndefined()
+  })
+
+  it('gives no time to a planned thread that waits on a name nothing matches, nor to what waits on it, and no finish', () => {
+    const o = outlook({
+      now: NOW,
+      children: [working('The status feed', 60)],
+      planned: [
+        { id: 'p1', title: 'The phone board', after: ['A thread never named'], minutes: 90, whole: len(90) },
+        { id: 'p2', title: 'Docs sweep', after: ['The phone board'], whole: len(20) },
+        { id: 'p3', title: 'Standalone', whole: len(15) }
+      ],
+      steps: []
+    })
+    const by = new Map(o.coming.map((c) => [c.id, c]))
+    expect(by.get('p1')?.eta).toBeUndefined()
+    expect(by.get('p2')?.eta).toBeUndefined()
+    expect(minutes(by.get('p3')?.eta?.at)).toBe(15)
+    expect(o.finish).toBeUndefined()
+  })
+
+  it('gives no time to planned threads that wait on each other', () => {
+    const o = outlook({
+      now: NOW,
+      children: [working('a', 10)],
+      planned: [
+        { id: 'p1', title: 'First of two', after: ['Second of two'], whole: len(10) },
+        { id: 'p2', title: 'Second of two', after: ['First of two'], whole: len(10) }
+      ],
+      steps: []
+    })
+    expect(o.coming.map((c) => [c.id, c.eta])).toEqual([['p1', undefined], ['p2', undefined]])
+    expect(o.finish).toBeUndefined()
+  })
+
+  it('waits on a planned thread whose own wait is a thread with no time by showing neither a time', () => {
+    const o = outlook({
+      now: NOW,
+      children: [{ id: 'x', title: 'The stuck one', createdAt: 0, done: false, eta: null }],
+      planned: [{ id: 'p1', title: 'After it', after: ['The stuck one'], whole: len(10) }],
+      steps: []
+    })
+    expect(o.coming[0].eta).toBeUndefined()
+    expect(o.finish).toBeUndefined()
+  })
+
+  it('lists what the master will start, each after what it waits for, by title', () => {
+    const o = outlook({
+      now: NOW,
+      children: [working('DP S1 Status feed', 60)],
+      planned: [
+        { id: 'p2', title: 'The phone board', threadType: 'implementation', after: ['S1 status feed', 'The estimates'], minutes: 90, whole: len(90) },
+        { id: 'p1', title: 'The estimates', minutes: 45, whole: len(45) }
+      ],
+      steps: []
+    })
+    expect(o.coming.map((c) => [c.kind, c.title, minutes(c.startAt), minutes(c.eta?.at)])).toEqual([
+      ['planned', 'The estimates', 0, 45],
+      ['planned', 'The phone board', 60, 150]
+    ])
+    expect(o.coming[1].after).toEqual(['S1 status feed', 'The estimates'])
+    expect(o.coming[1].eta?.basis.from).toBe('estimates')
+    expect(minutes(o.finish?.at)).toBeGreaterThanOrEqual(150)
+  })
+
+  it('runs the batch steps after the last thread, one after another, each with a time', () => {
+    const o = outlook({
+      now: NOW,
+      children: [working('a', 60)],
+      planned: [],
+      steps: [
+        { id: 'gate', name: 'Gate', kind: 'gate', usual: len(12, 0.3, 9) },
+        { id: 'release', name: 'Release', kind: 'release', usual: len(6, 0.3, 9) }
+      ]
+    })
+    const [gate, release] = o.coming
+    expect(gate).toMatchObject({ kind: 'step', id: 'gate', title: 'Gate', stepKind: 'gate' })
+    expect(minutes(gate.startAt)).toBe(60)
+    expect(minutes(gate.eta?.at)).toBe(72)
+    expect(minutes(release.startAt)).toBe(72)
+    expect(minutes(release.eta?.at)).toBe(78)
+    expect(gate.eta?.basis).toMatchObject({ from: 'measured', samples: 9 })
+    expect(minutes(o.finish?.at)).toBe(78)
+    expect(o.finish!.low).toBeLessThan(o.finish!.at)
+    expect(o.finish!.high).toBeGreaterThan(o.finish!.at)
+  })
+
+  it('takes what has passed off a step that runs', () => {
+    const o = outlook({ now: NOW, children: [], planned: [], steps: [{ id: 'gate', name: 'Gate', kind: 'gate', startedAt: NOW - 5 * MIN, usual: len(12, 0.3, 9) }] })
+    expect(minutes(o.finish?.at)).toBeGreaterThan(4)
+    expect(minutes(o.finish?.at)).toBeLessThan(12)
+    expect(o.finish?.basis.from).toBe('measured')
+  })
+
+  it('keeps the threads still out in the finish while a step already runs', () => {
+    // The batch lands all at once: its land step runs from the first branch held, with threads hours from done.
+    const o = outlook({ now: NOW, children: [working('a', 180)], planned: [], steps: [{ id: 'gate', name: 'Gate', kind: 'gate', startedAt: NOW - MIN, usual: len(12, 0.3, 9) }, { id: 'release', name: 'Release', kind: 'release', usual: len(6, 0.3, 9) }] })
+    expect(minutes(o.finish?.at)).toBeGreaterThanOrEqual(186)
+    expect(minutes(o.coming[1].startAt)).toBe(180)
+  })
+
+  it('has no finish while a step has failed and stops the rest', () => {
+    const o = outlook({ now: NOW, children: [], planned: [], steps: [{ id: 'release', name: 'Release', kind: 'release', usual: len(6, 0.3, 9) }], stuck: true })
+    expect(o.finish).toBeUndefined()
+    expect(o.coming).toHaveLength(1)
+  })
+
+  it('has no finish while a thread still out has no time, and names it', () => {
+    const o = outlook({ now: NOW, children: [working('a', 30), { id: 'stuck', title: 'stuck', createdAt: 0, done: false, eta: null }], planned: [], steps: [] })
+    expect(o.finish).toBeUndefined()
+    expect(o.held).toEqual(['stuck'])
+  })
+
+  it('has no finish with a step nothing is known of, a planned thread of no length, or nothing out at all', () => {
+    expect(outlook({ now: NOW, children: [working('a', 30)], planned: [], steps: [{ id: 's', name: 'Smoke', kind: 'shell', usual: null }] }).finish).toBeUndefined()
+    expect(outlook({ now: NOW, children: [working('a', 30)], planned: [{ id: 'p', title: 'Later', whole: null }], steps: [] }).finish).toBeUndefined()
+    expect(outlook({ now: NOW, children: [{ id: 'a', title: 'a', createdAt: 0, done: true }], planned: [], steps: [] }).finish).toBeUndefined()
+  })
+
+  it('never gives a finish in the past', () => {
+    const o = outlook({ now: NOW, children: [working('a', 0.01)], planned: [], steps: [] })
+    expect(o.finish!.at).toBeGreaterThan(NOW)
+  })
+})
+
+describe('sameTitle', () => {
+  it('matches the same words whatever the case and marks, and one title holding the other', () => {
+    expect(sameTitle('DP T1 ETAs for threads and batches', 'dp t1: ETAs for threads and batches')).toBe(true)
+    expect(sameTitle('ETAs for threads', 'DP T1 ETAs for threads and batches')).toBe(true)
+    expect(sameTitle('The phone', 'The estimates')).toBe(false)
+    expect(sameTitle('T1', 'DP T1 ETAs')).toBe(false)
+    expect(sameTitle('', 'x')).toBe(false)
+    // Whole words only: a title inside another word is another thread.
+    expect(sameTitle('Build API', 'Rebuild API')).toBe(false)
+    expect(sameTitle('Build API', 'DP Build API now')).toBe(true)
+  })
+
+  it('names the one entry a title means: the same words first, else the only one that holds it', () => {
+    expect(matchTitle(['Rebuild API', 'Build API'], 'Build API')).toBe(1)
+    expect(matchTitle(['The phone board', 'Docs sweep'], 'DP P2 The phone board')).toBe(0)
+    // Two entries could be meant: neither is taken.
+    expect(matchTitle(['The phone board', 'The phone board, part two'], 'DP The phone board, part two, rerun')).toBe(-1)
+    expect(matchTitle(['Docs sweep'], 'Something else')).toBe(-1)
+  })
+})

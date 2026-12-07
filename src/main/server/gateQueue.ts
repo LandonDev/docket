@@ -26,9 +26,11 @@ export class LeftQueue extends Error {}
 
 export class GateQueue {
   private running: Entry | null = null
+  private runningSince: number | null = null
   private readonly waiting: Entry[] = []
   private tail: Promise<void> = Promise.resolve()
   private readonly listeners = new Set<(owners: string[]) => void>()
+  private readonly runListeners = new Set<(run: { label: string; owner?: string; ms: number }) => void>()
 
   /** Labels on the queue: the running one first, then the waiters in order. */
   get labels(): string[] {
@@ -45,10 +47,28 @@ export class GateQueue {
     return i < 0 ? null : i + (this.running ? 1 : 0)
   }
 
+  /** How long the owner's run has been running, in ms; null when it is not the one running. */
+  runningFor(owner: string): number | null {
+    return this.running?.owner === owner && this.runningSince !== null ? Date.now() - this.runningSince : null
+  }
+
+  /** Where the run with this label stands: running, for how long; waiting, behind how many; null when it is not on the queue. */
+  stateOf(label: string): { running: number } | { ahead: number } | null {
+    if (this.running?.label === label && this.runningSince !== null) return { running: Date.now() - this.runningSince }
+    const i = this.waiting.findIndex((e) => e.label === label)
+    return i < 0 ? null : { ahead: i + (this.running ? 1 : 0) }
+  }
+
   /** Hears the owners of the runs on the queue each time it moves (a run queued, started or ended). */
   onChange(listener: (owners: string[]) => void): () => void {
     this.listeners.add(listener)
     return () => this.listeners.delete(listener)
+  }
+
+  /** Hears each run as it ends, with how long it ran (not how long it waited): what a check has been taking here (eta/host.ts). */
+  onRun(listener: (run: { label: string; owner?: string; ms: number }) => void): () => void {
+    this.runListeners.add(listener)
+    return () => this.runListeners.delete(listener)
   }
 
   /** Runs `fn` when every earlier run has finished. `onWait` hears the
@@ -71,9 +91,20 @@ export class GateQueue {
       this.waiting.splice(i, 1)
       this.running = entry
       this.changed(entry)
+      const began = Date.now()
+      this.runningSince = began
       try {
         return await fn()
       } finally {
+        this.runningSince = null
+        // A listener that throws must not take the run's answer with it.
+        for (const l of this.runListeners) {
+          try {
+            l({ label, ...(owner ? { owner } : {}), ms: Date.now() - began })
+          } catch {
+            // The run ended either way.
+          }
+        }
         this.running = null
         for (const w of this.waiting) this.report(w)
         this.changed(entry)

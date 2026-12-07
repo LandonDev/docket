@@ -1060,6 +1060,27 @@ export const MASTER_TOOLS = [
         clear: { type: 'string', description: 'The id of an item to clear, as the raise answered it.' }
       }
     }
+  },
+  {
+    // A copy of src/shared/contract-eta.ts's PLAN_THREADS_DESCRIPTION and PLAN_THREADS_PARAMS; app-bridge.test.ts keeps them equal.
+    name: 'plan_threads',
+    description:
+      "Master only. Name the threads you will start and have not: the whole list each call (an empty list clears it). The board shows them as what is coming, each with a time, and the batch's finish counts them. An entry leaves the list when a thread with its title starts.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        threads: {
+          type: 'array',
+          description: 'Each thread you will start: its title as you will give it, its type, your estimate of its length in minutes, and the titles it waits for.',
+          items: {
+            type: 'object',
+            properties: { title: { type: 'string' }, type: { type: 'string' }, minutes: { type: 'number' }, after: { type: 'array', items: { type: 'string' } } },
+            required: ['title']
+          }
+        }
+      },
+      required: ['threads']
+    }
   }
 ]
 
@@ -1172,6 +1193,7 @@ export const METHOD_FOR = {
   update_notes: 'app.updateNotes',
   post_status: 'app.postStatus',
   note_decision: 'app.noteDecision',
+  plan_threads: 'app.planThreads',
   merge_branch: 'app.mergeBranch',
   report_findings: 'app.reportFindings',
   batch_gate: 'app.batchGate',

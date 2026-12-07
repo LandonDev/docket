@@ -147,6 +147,11 @@ export class BatchTimeline {
     })
   }
 
+  /** An expected time moved enough to say (eta/host.ts): the thread's, or the batch's with no thread named. */
+  eta(masterId: string, move: Pick<TimelineEntry, 'at' | 'sessionId' | 'title' | 'eta' | 'was' | 'why' | 'text'>): void {
+    this.add(masterId, { kind: 'eta', ...move })
+  }
+
   /** Away turned on or off for a kind of thread: the host's own fact, in the timeline of every master of that kind. */
   away(kind: AwayKind, on: boolean): void {
     this.add('', { kind: 'away', at: this.now(), text: kind, on })

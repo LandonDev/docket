@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { EtaMoveWhySchema, EtaSchema, ThreadEtaSchema } from './contract-eta'
 import { DigestLooksSchema } from './looks'
 
 /**
@@ -293,7 +294,9 @@ export const BoardDigestSchema = z.object({
   /** why it only waits, when it does and the host knows */
   wait: BoardWaitSchema.optional(),
   /** a prototype's looks (looks.ts): the newest round as small pictures, and whether it is showing them ("Showing you N looks", under Needs you) */
-  looks: DigestLooksSchema.optional()
+  looks: DigestLooksSchema.optional(),
+  /** when its result and each step left is expected (contract-eta.ts); absent with no basis */
+  eta: ThreadEtaSchema.optional()
 })
 export type BoardDigest = z.infer<typeof BoardDigestSchema>
 
@@ -361,6 +364,8 @@ export const MasterBriefSchema = z.object({
   readAt: z.number().int().optional(),
   /** the master whose batch it sits in, when it is a sub-master (its meta's `masterId`); additive */
   parent: z.string().optional(),
+  /** when its batch is expected done (contract-eta.ts `BatchEta.finish`); absent with no basis; additive */
+  eta: EtaSchema.optional(),
   /** the thread that blocks its batch's end, as the engine last decided (`BatchState.blocked`), with its title and
    *  the host it lives on: a batch nobody works on that cannot finish. Absent while nothing blocks; additive */
   blocked: z.object({ id: z.string(), title: z.string(), why: z.string(), host: z.string().optional() }).optional(),
@@ -400,6 +405,8 @@ export interface BatchBoard {
   state: BatchState
   /** the master's own status; null before it wrote one (absent from an older host). Moves as the `board-status` push. */
   status?: MasterStatus | null
+  /** when the batch is done and what has not started (contract-eta.ts); absent from an older host. Moves as the `board-eta` push. */
+  eta?: import('./contract-eta').BatchEta
 }
 
 /** How long one `batch.board` keeps its socket hearing the master's pushes. */
@@ -448,7 +455,7 @@ export function rulesLine(rules: BatchRules): string {
  * `stepStatus`, `text` its detail); `away`, Away turned on or off (`on`)
  * for the master's kind of thread.
  */
-export const TimelineKindSchema = z.enum(['status', 'message', 'started', 'landed', 'errored', 'limited', 'step', 'away'])
+export const TimelineKindSchema = z.enum(['status', 'message', 'started', 'landed', 'errored', 'limited', 'step', 'away', 'eta'])
 export type TimelineKind = z.infer<typeof TimelineKindSchema>
 
 export const TimelineEntrySchema = z.object({
@@ -459,7 +466,11 @@ export const TimelineEntrySchema = z.object({
   title: z.string().optional(),
   stepId: z.string().optional(),
   stepStatus: BatchStepStatusSchema.optional(),
-  on: z.boolean().optional()
+  on: z.boolean().optional(),
+  /** kind `eta`: an expected time moved (the thread's, or the batch's with no `sessionId`): the new time, the one before, and why. Said by etaWords.ts `etaMoveWords`. A status row: the finish as it stood when the status was written */
+  eta: z.number().int().optional(),
+  was: z.number().int().optional(),
+  why: EtaMoveWhySchema.optional()
 })
 export type TimelineEntry = z.infer<typeof TimelineEntrySchema>
 

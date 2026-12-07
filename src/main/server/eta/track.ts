@@ -1,0 +1,312 @@
+import type { AgentEvent } from '@shared/events'
+import { foldTodo, newTodoFold, type TodoFold } from '../todos'
+import { kindOf, minutesIn, stripEstimate, type StepKind } from './kinds'
+
+/**
+ * What the estimator knows of one thread, folded from its rows as they are
+ * appended (docs/agents/etas.md "The track"): its steps (the task list the
+ * row's bar counts, todos.ts) with when each began and what it took, the
+ * thread's own estimates, how long it has worked, its review rounds and its
+ * landing in flight. The same fold runs over the history the correction is
+ * seeded from (scripts/eta-replay.ts), so the replay measures this code.
+ *
+ * Time is kept twice: the wall clock, and the worked clock, which stands
+ * still while the thread does (idle, stopped on a limit, paused, queued,
+ * waiting on his answer). A step's length and a thread's are worked time;
+ * the waits are added back as what is known of them (estimate.ts).
+ */
+
+/** The statuses whose time counts as work: a turn on, or its own background work and subagents out. */
+const WORKING = new Set(['running', 'starting', 'watching'])
+export const isWorking = (status: string): boolean => WORKING.has(status)
+
+export interface TrackStep {
+  name: string
+  kind: StepKind
+  status: 'pending' | 'in_progress' | 'completed'
+  /** the worked clock and the wall clock when it began */
+  began?: number
+  beganAt?: number
+  /** worked ms from its start to its end */
+  took?: number
+  endedAt?: number
+  /** the thread's own estimate: minutes of work left in it, said at this worked time */
+  est?: { minutes: number; worked: number; at: number }
+}
+
+export interface TrackRun {
+  startedAt: number
+  /** the length of the message that began it, in characters */
+  brief: number
+  /** messages that reached it while it worked */
+  steers: number
+  /** the most tasks its list has held */
+  peak: number
+  /** landings refused or held in it (a red gate, a held review) */
+  heldLandings: number
+  /** reviewer rounds begun in it */
+  rounds: number
+}
+
+export interface Track {
+  todo: TodoFold
+  steps: TrackStep[]
+  status: string
+  /** the wall time of the newest row folded */
+  at: number
+  /** ms worked in this run up to `at` */
+  worked: number
+  run: TrackRun | null
+  /** a merge_branch call that has not answered */
+  landing: { callId: string; since: number } | null
+  /** the review round its status line names ("Review round 2 of 5"), with the cap it names, and the worked clock when the round began */
+  review: { round: number; cap: number | null; at: number; worked: number } | null
+  /** wall time of the newest reviewer spawned (a burst is one round) */
+  lastReviewer: number
+  /** when the thread last gave or changed an estimate */
+  estimatedAt: number
+}
+
+/** What a fold may report: a step that ended, a run that ended. */
+export type TrackFact =
+  | { fact: 'step'; kind: StepKind; took: number; at: number; position: number; total: number; est?: number; estTook?: number }
+  | { fact: 'run'; took: number; wall: number; at: number; tasks: number; brief: number; steers: number; rounds: number; heldLandings: number; clean: boolean }
+  | { fact: 'landing'; took: number; at: number; ok: boolean }
+  | { fact: 'round'; took: number; at: number }
+
+export function newTrack(): Track {
+  return { todo: newTodoFold(), steps: [], status: 'idle', at: 0, worked: 0, run: null, landing: null, review: null, lastReviewer: 0, estimatedAt: 0 }
+}
+
+/** Reviewers spawned within this long of each other are one round. */
+const ROUND_BURST_MS = 3 * 60_000
+const REVIEW_LINE = /\bround (\d+)(?: of (\d+))?/i
+
+const STEP_STATUS = new Set(['pending', 'in_progress', 'completed'])
+
+/**
+ * The steps after the list moved, each keeping its times and stamped at a
+ * change of state. The task tools address a task by its number, so there a
+ * step is its place in the list, whatever its name becomes (a task in
+ * progress is named by its active form). A list written whole (TodoWrite,
+ * update_plan) may reorder or replace: there a step is its name, and a
+ * name not seen before is a new step with nothing carried over.
+ */
+function syncSteps(t: Track, ts: number, facts: TrackFact[], whole: boolean): void {
+  const list = t.todo.list
+  const taken = new Set<number>()
+  const prevOf = (item: { name: string }, i: number): TrackStep | undefined => {
+    if (!whole) return t.steps[i]
+    // The same name at the same place first, then the same name anywhere not yet taken.
+    const at = t.steps[i]?.name === item.name && !taken.has(i) ? i : t.steps.findIndex((p, j) => p.name === item.name && !taken.has(j))
+    if (at < 0) return undefined
+    taken.add(at)
+    return t.steps[at]
+  }
+  const next: TrackStep[] = list.map((raw, i) => {
+    // A step's name is the task's without the estimate it ends with: a changed estimate is the same step.
+    const item = { status: raw.status, name: stripEstimate(raw.name) }
+    const status = (STEP_STATUS.has(item.status) ? item.status : 'pending') as TrackStep['status']
+    const prev = prevOf(item, i)
+    const step: TrackStep = prev ? { ...prev, name: item.name, status } : { name: item.name, kind: kindOf(item.name), status }
+    if (prev && prev.name !== item.name) step.kind = kindOf(item.name)
+    const was = prev ? prev.status : 'pending'
+    if (status === 'in_progress' && was !== 'in_progress') {
+      step.began = t.worked
+      step.beganAt = ts
+      delete step.took
+      delete step.endedAt
+    }
+    if (status === 'completed' && was !== 'completed') {
+      step.endedAt = ts
+      if (step.began !== undefined) {
+        step.took = t.worked - step.began
+        facts.push({
+          fact: 'step',
+          kind: step.kind,
+          took: step.took,
+          at: ts,
+          position: i,
+          total: list.length,
+          // An estimate is judged from when it was said: what was left then against what it then took.
+          ...(step.est ? { est: step.est.minutes * 60_000, estTook: t.worked - Math.max(step.began, step.est.worked) } : {})
+        })
+      }
+    }
+    if (status === 'pending' && was !== 'pending') {
+      delete step.began
+      delete step.beganAt
+      delete step.took
+      delete step.endedAt
+    }
+    return step
+  })
+  t.steps = next
+  if (t.run) t.run.peak = Math.max(t.run.peak, next.length)
+}
+
+function endRun(t: Track, ts: number, facts: TrackFact[]): void {
+  const run = t.run
+  if (!run) return
+  const open = t.steps.some((s) => s.status !== 'completed')
+  facts.push({
+    fact: 'run',
+    took: t.worked,
+    wall: ts - run.startedAt,
+    at: ts,
+    tasks: run.peak,
+    brief: run.brief,
+    steers: run.steers,
+    rounds: run.rounds,
+    heldLandings: run.heldLandings,
+    clean: !open
+  })
+}
+
+/**
+ * Fold one row. `ts` is the row's time. Returns what ended with it (a step,
+ * a run, a landing), for the samples the correction learns from.
+ */
+export function foldTrack(t: Track, e: AgentEvent | { type: string; [k: string]: unknown }, ts: number): TrackFact[] {
+  const facts: TrackFact[] = []
+  if ('parentCallId' in e && e.parentCallId) return facts
+  // The worked clock runs to this row while the thread was working.
+  if (t.at && ts > t.at && isWorking(t.status)) t.worked += ts - t.at
+  if (ts > t.at) t.at = ts
+  const event = e as AgentEvent
+  switch (event.type) {
+    case 'user-text': {
+      const chars = (e as { chars?: unknown }).chars
+      const brief = typeof chars === 'number' ? chars : (event.text?.length ?? 0)
+      const before = t.todo.list
+      foldTodo(t.todo, event, ts)
+      const fresh = t.todo.list !== before && t.todo.list.length === 0 && before.length > 0
+      if (isWorking(t.status) && t.run) {
+        t.run.steers++
+        break
+      }
+      const unfinished = t.steps.some((s) => s.status !== 'completed')
+      // A message to a thread at rest begins a run, unless it takes up a list left unfinished (a resume after a limit, "continue").
+      if (!t.run || fresh || !unfinished) {
+        t.run = { startedAt: ts, brief, steers: 0, peak: 0, heldLandings: 0, rounds: 0 }
+        t.worked = 0
+        t.review = null
+        t.lastReviewer = 0
+        if (fresh || !unfinished) t.steps = []
+      }
+      syncSteps(t, ts, facts, false)
+      break
+    }
+    case 'status': {
+      const was = t.status
+      t.status = event.status
+      foldTodo(t.todo, event, ts)
+      // A run ends when the thread comes to rest after a turn. An error or a stop leaves it open: a resume goes on.
+      if ((event.status === 'idle' || event.status === 'done') && isWorking(was) && t.run) {
+        endRun(t, ts, facts)
+        if (!t.steps.some((s) => s.status !== 'completed')) t.run = null
+      }
+      break
+    }
+    case 'turn-complete':
+      foldTodo(t.todo, event, ts)
+      break
+    case 'tool-result': {
+      foldTodo(t.todo, event, ts)
+      if (t.landing && event.callId === t.landing.callId) {
+        const ok = /^\s*(merged|landed|fast-forward)/i.test(String(event.output ?? ''))
+        facts.push({ fact: 'landing', took: ts - t.landing.since, at: ts, ok })
+        if (!ok && t.run) t.run.heldLandings++
+        t.landing = null
+      }
+      break
+    }
+    case 'tool-call': {
+      if (event.partial) break
+      if (typeof event.name === 'string' && event.name.endsWith('merge_branch')) {
+        if (t.landing?.callId !== event.callId) t.landing = { callId: event.callId, since: ts }
+        break
+      }
+      const before = t.todo.list
+      foldTodo(t.todo, event, ts)
+      if (t.todo.list !== before) syncSteps(t, ts, facts, event.name === 'TodoWrite' || event.name === 'update_plan')
+      for (const [i, minutes] of estimatesIn(t, event, t.todo.list !== before)) {
+        const step = t.steps[i]
+        // The same minutes said again are the estimate that stands, from when it was first said.
+        if (!step || step.status === 'completed' || step.est?.minutes === minutes) continue
+        t.steps = t.steps.map((s, j) => (j === i ? { ...s, est: { minutes, worked: t.worked, at: ts } } : s))
+        t.estimatedAt = ts
+      }
+      break
+    }
+    case 'status-update': {
+      const m = REVIEW_LINE.exec(event.line ?? '')
+      if (m && /review|sol|council/i.test(event.line)) {
+        const round = Number(m[1])
+        if (!t.review || round !== t.review.round) {
+          // The round before it is over: what it took, the fixes after the read included.
+          if (t.review && round === t.review.round + 1 && t.worked > t.review.worked) facts.push({ fact: 'round', took: t.worked - t.review.worked, at: ts })
+          t.review = { round, cap: m[2] ? Number(m[2]) : (t.review?.cap ?? null), at: ts, worked: t.worked }
+        }
+      }
+      break
+    }
+    case 'agent-spawned':
+      break
+    default:
+      break
+  }
+  return facts
+}
+
+/** A reviewer was spawned under the thread (the registry says which children are reviewers): a burst is one round. */
+export function foldReviewer(t: Track, ts: number): void {
+  if (ts - t.lastReviewer > ROUND_BURST_MS && t.run) t.run.rounds++
+  t.lastReviewer = ts
+}
+
+/** The worked clock at `now`, past the newest row. */
+export function workedAt(t: Track, now: number): number {
+  return t.worked + (isWorking(t.status) && now > t.at ? now - t.at : 0)
+}
+
+/**
+ * The estimates a task-list call carries, each with the step's place: a
+ * task's name may end with the thread's minutes for it, "(40m)" (kinds.ts
+ * `minutesIn`). A task made or renamed by the task tools is found by its
+ * number; a list written whole gives each item's.
+ */
+function estimatesIn(t: Track, event: Extract<AgentEvent, { type: 'tool-call' }>, grew: boolean): [number, number][] {
+  const input = (event.input ?? {}) as { subject?: unknown; activeForm?: unknown; taskId?: unknown; todos?: unknown; plan?: unknown }
+  const said = (...names: unknown[]): number | null => {
+    for (const name of names) {
+      const minutes = minutesIn(name)
+      if (minutes !== null) return minutes
+    }
+    return null
+  }
+  if (event.name === 'TaskCreate') {
+    const minutes = grew ? said(input.subject, input.activeForm) : null
+    return minutes === null ? [] : [[t.todo.list.length - 1, minutes]]
+  }
+  if (event.name === 'TaskUpdate') {
+    const i = t.todo.taskIdx.get(String(input.taskId))
+    const minutes = said(input.subject, input.activeForm)
+    return i === undefined || minutes === null ? [] : [[i, minutes]]
+  }
+  if (event.name !== 'TodoWrite' && event.name !== 'update_plan') return []
+  let items = event.name === 'TodoWrite' ? input.todos : input.plan
+  if (typeof items === 'string') {
+    try {
+      items = JSON.parse(items)
+    } catch {
+      return []
+    }
+  }
+  if (!Array.isArray(items)) return []
+  return items.flatMap((item, i): [number, number][] => {
+    const it = (item ?? {}) as { content?: unknown; activeForm?: unknown; step?: unknown }
+    const minutes = said(it.content, it.step, it.activeForm)
+    return minutes === null ? [] : [[i, minutes]]
+  })
+}
