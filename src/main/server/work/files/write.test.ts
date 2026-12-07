@@ -267,6 +267,35 @@ describe('across volumes', () => {
     expect(statSync(await moveNoReplace({ roots: [root] }, join(dir, 'a.txt'), join(dir, 'to'), 'a.txt', { inPlace: true })).ino).toBe(ino)
   })
 
+  it('asked to move in place, renames a file and a folder in one step and never over a taken name, an empty folder included', async () => {
+    const dir = join(root, 'one-step')
+    mkdirSync(join(dir, 'to'), { recursive: true })
+    mkdirSync(join(dir, 'Old', 'deep'), { recursive: true })
+    put(join(dir, 'Old', 'deep', 'x'), 'x')
+    put(join(dir, 'a.txt'), 'A')
+    const folder = statSync(join(dir, 'Old')).ino
+    // taken: a file by a file, a folder by an empty folder (a plain rename would replace that one) and by a file
+    put(join(dir, 'to', 'a.txt'), 'other')
+    mkdirSync(join(dir, 'to', 'Old'))
+    put(join(dir, 'to', 'Old2'), 'file')
+    expect((await refusedWith(moveNoReplace(fence, join(dir, 'a.txt'), join(dir, 'to'), 'a.txt', { inPlace: true }), 'taken')).message).toBe('A file named "a.txt" is already there.')
+    expect((await refusedWith(moveNoReplace(fence, join(dir, 'Old'), join(dir, 'to'), 'Old', { inPlace: true }), 'taken')).message).toBe('A folder named "Old" is already there.')
+    await refusedWith(moveNoReplace(fence, join(dir, 'Old'), join(dir, 'to'), 'Old2', { inPlace: true }), 'taken')
+    expect(readFileSync(join(dir, 'to', 'a.txt'), 'utf8')).toBe('other')
+    expect(readdirSync(join(dir, 'to', 'Old'))).toEqual([])
+    expect(readFileSync(join(dir, 'a.txt'), 'utf8')).toBe('A')
+    // free: the folder itself under its new name, nothing reserved first and nothing copied
+    let seen: string[] = []
+    writeSeams.beforeRename = () => void (seen = readdirSync(join(dir, 'to')).sort())
+    const to = await moveNoReplace(fence, join(dir, 'Old'), join(dir, 'to'), '2025', { inPlace: true })
+    expect(seen).toEqual(['Old', 'Old2', 'a.txt'])
+    expect(statSync(to).ino).toBe(folder)
+    expect(readFileSync(join(to, 'deep', 'x'), 'utf8')).toBe('x')
+    expect(existsSync(join(dir, 'Old'))).toBe(false)
+    await refusedWith(moveNoReplace(fence, join(dir, 'gone'), join(dir, 'to'), 'gone', { inPlace: true }), 'gone')
+    await refusedWith(moveNoReplace(fence, to, join(to, 'deep'), '2025', { inPlace: true }), 'outside')
+  })
+
   it('moves a file and a folder as a checked copy, then removes the source', async () => {
     writeSeams.across = true
     const file = put(join(root, 'a.txt'), 'A')

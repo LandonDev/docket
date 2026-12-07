@@ -763,7 +763,9 @@ and Upload.
   never replaced, and what one put inside it is left there (the rename is
   refused, `ENOTEMPTY`). On Windows, where a folder cannot be renamed onto
   one, the reserved folder is kept and the move is a checked copy into it
-  (as across volumes, 2 GB at most), the source removed only after. A taken
+  (as across volumes, 2 GB at most), the source removed only after. A move
+  that went with no card is none of these: it is the disk's one rename that
+  never replaces, or nothing ("Agents" below). A taken
   name answers "A file named "x" is already there."
 - Across volumes a move is a copy, synced to disk and read back (size, and
   sha256 for a file of 64 MB or less), then the source removed; a folder over
@@ -1654,10 +1656,19 @@ anything else. Then:
   lies in (`liesIn`: the innermost place that holds its path, as the writer
   finds it), not the one the thread named it through. The host that writes
   holds the same line itself: a row that runs with no card, and his Undo of
-  one, carry `origin.inPlace`, and under it `moveNoReplace` (write.ts) makes
-  the one rename or refuses (`IN_PLACE_ONLY`). It never falls back to a copy
-  and a removal (no hard links on the disk, another volume, a folder on
-  Windows), and `moveVerb` refuses a move into another place. Such a refusal
+  one, carry `origin.inPlace`, and under it `moveNoReplace` (write.ts
+  `moveInPlace`) makes the disk's own one rename that never replaces, of a
+  file or a folder, or refuses (`IN_PLACE_ONLY`): there is no moment with two
+  names, and a taken name, an empty folder included, is refused by the call
+  itself, never looked at first (exclusiveRename.ts: `renameat2` with
+  `RENAME_NOREPLACE` by perl's `syscall` on Linux, `renamex_np` with
+  `RENAME_EXCL` by osascript's JavaScript bridge on macOS, `MoveFileExW` with
+  no flags by a C# helper csc compiles once on Windows, as procTree.ts's job
+  helper is). It never falls back to a copy and a removal (another volume, a
+  disk or system without the call, a folder something holds open), and
+  `moveVerb` refuses a move into another place. `bun
+  scripts/proof-exclusive-rename.ts <folder>` proves the call in a real sync
+  folder. Such a refusal
   changes nothing and the row then waits in his Outbox as any held change
   (`PRESS_AFTER_ALL`, outbox/kinds.ts): the thread is answered "Held as item
   N", and his press there runs it afresh without the bound (a run that moved

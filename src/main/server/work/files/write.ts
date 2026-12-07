@@ -5,13 +5,15 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { nameProblem } from '@shared/work/files'
 import { driveOf } from '../office/files/reach'
+import { renameExclusive } from './exclusiveRename'
 
 /**
  * The one way the Files place changes a disk on this host (docs/agents/work-files.md). Every verb that makes,
  * renames, moves, copies, trashes, restores or uploads comes through here, so three rules hold in one place:
  * a name is one path component, both ends of a change lie inside the fence by their real paths, and nothing
  * is ever written over. Node has no `openat` and no no-replace rename, so each write resolves its folder
- * just before it writes, and checks where the result really landed just after.
+ * just before it writes, and checks where the result really landed just after. A move with no card is the one
+ * exception that needs the disk's own no-replace rename, and gets it from the system (exclusiveRename.ts).
  */
 
 /** `unknown`: a change whose outcome its disk did not say (a mapped drive that went away mid-delete). */
@@ -19,9 +21,10 @@ export type RefusedCode = 'name' | 'taken' | 'outside' | 'link' | 'gone' | 'too-
 
 /**
  * A move asked for in place (a change that went with no card, docs/agents/work-outbox.md "Only what leaves him")
- * that this disk could do only as a copy and a removal of the original: nothing was changed.
+ * that this disk or computer cannot make as one rename that never replaces (another disk, a disk or system without
+ * that call, a folder something holds open): nothing was changed.
  */
-export const IN_PLACE_ONLY = 'Here this move would copy the thing and remove the original, so it needs the owner\'s press.'
+export const IN_PLACE_ONLY = 'Here this move cannot be made as one rename that keeps the thing itself, so it needs the owner\'s press.'
 
 /** A refusal a person reads: thrown for a name that is not allowed, a taken name, a path that left its root. */
 export class FileRefused extends Error {
@@ -354,7 +357,7 @@ async function copyAside(from: string, parent: string, to: string): Promise<void
  * sha256 for a file of 64 MB or less, size alone above), then the source removed. A folder across volumes
  * over 2 GB, or holding a link (a copy leaves links out), is refused. Returns the new path.
  */
-export async function moveNoReplace(fence: WriteFence, from: string, toDir: string, name: string, opts: { /** only as one step that keeps the thing itself (a hard link then the old name dropped, a folder's rename); where the disk would need a copy and a removal instead, refuse (`IN_PLACE_ONLY`) and change nothing */ inPlace?: boolean } = {}): Promise<string> {
+export async function moveNoReplace(fence: WriteFence, from: string, toDir: string, name: string, opts: { /** only as the disk's one rename that never replaces (`moveInPlace`); where it cannot make that, refuse (`IN_PLACE_ONLY`) and change nothing */ inPlace?: boolean } = {}): Promise<string> {
   checkName(name)
   const src = await admitPath(fence, from)
   if ((await realRoots(fence)).includes(src)) throw new FileRefused('outside', 'A place itself cannot be moved.')
@@ -369,6 +372,7 @@ export async function moveNoReplace(fence: WriteFence, from: string, toDir: stri
     await rename(src, to)
     return to
   }
+  if (opts.inPlace) return moveInPlace(src, info, parent, to, name)
   if (!info.isDirectory()) {
     try {
       if (acrossSeam(src)) throw Object.assign(new Error('across'), { code: 'EXDEV' })
@@ -377,7 +381,6 @@ export async function moveNoReplace(fence: WriteFence, from: string, toDir: stri
       if (codeOf(e) === 'EEXIST') throw await taken(name, to)
       // No hard link here (another volume, or a disk without them): copy, check, then remove the source.
       if (!['EXDEV', 'EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'EMLINK'].includes(codeOf(e) ?? '')) throw e
-      if (opts.inPlace) throw new FileRefused('copy', IN_PLACE_ONLY)
       await copyOne(src, to, true).catch(async (e) => {
         throw codeOf(e) === 'EEXIST' ? await taken(name, to) : e
       })
@@ -407,9 +410,6 @@ export async function moveNoReplace(fence: WriteFence, from: string, toDir: stri
   }
 
   if (within(parent, src)) throw new FileRefused('outside', 'A folder cannot go inside itself.')
-  // A folder goes in one step only on one volume, and never on Windows (below): asked for in place, anything else is
-  // refused before a reservation is made.
-  if (opts.inPlace && (acrossSeam(src) || process.platform === 'win32' || (await lstat(parent)).dev !== info.dev)) throw new FileRefused('copy', IN_PLACE_ONLY)
   const made = await makeEmpty(name, to)
   await landed(parent, to, removeIfSame(made))
   // A folder is renamed only onto the empty folder reserved for it: POSIX allows that and refuses when anything
@@ -434,7 +434,6 @@ export async function moveNoReplace(fence: WriteFence, from: string, toDir: stri
       if (e instanceof FileRefused) throw e
       if (['ENOTEMPTY', 'EEXIST'].includes(codeOf(e) ?? '')) throw await taken(name, to)
       if (codeOf(e) !== 'EXDEV') throw e
-      if (opts.inPlace) throw new FileRefused('copy', IN_PLACE_ONLY)
       // A bind mount on one device still answers EXDEV: copy instead, into a fresh empty folder.
       return moveAcross(fence, src, parent, to, await makeEmpty(name, to))
     } finally {
@@ -444,6 +443,28 @@ export async function moveNoReplace(fence: WriteFence, from: string, toDir: stri
     return to
   }
   return moveAcross(fence, src, parent, to, made, !acrossSeam(src) && info.dev === made.dev)
+}
+
+/**
+ * A move with no card: one rename by the disk that never replaces (exclusiveRename.ts), a file or a folder alike, so
+ * there is no moment with two names and nothing is copied or removed. Where the call refuses, the disk says why: a
+ * name taken, the thing gone, or else a disk or computer that cannot make the one step (`IN_PLACE_ONLY`). A call
+ * whose answer was lost but whose rename was made is read as made.
+ */
+async function moveInPlace(src: string, info: Stats, parent: string, to: string, name: string): Promise<string> {
+  if (info.isDirectory() && within(parent, src)) throw new FileRefused('outside', 'A folder cannot go inside itself.')
+  if (acrossSeam(src)) throw new FileRefused('copy', IN_PLACE_ONLY)
+  await writeSeams.beforeRename?.(to)
+  if (!(await renameExclusive(src, to))) {
+    const there = await lstat(to).catch(() => null)
+    if (!there || there.ino !== info.ino || there.dev !== info.dev) {
+      if (there) throw await taken(name, to)
+      if (!(await lstat(src).catch(() => null))) throw gone()
+      throw new FileRefused('copy', IN_PLACE_ONLY)
+    }
+  }
+  await landed(parent, to, (real) => renameExclusive(real, src))
+  return to
 }
 
 /** A folder moved as a copy (to another volume, or on Windows): copied into `to` (new, empty and held), checked, then the source removed. */
