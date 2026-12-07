@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it, vi } from 'vitest'
 import type { BatchStep } from '@shared/contract-batch'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
-import { commandHead, Etas, marksOf, type EtasDeps } from './host'
+import { Etas, marksOf, TRACK_PAYLOAD_SQL, type EtasDeps } from './host'
 
 const MIN = 60_000
 /** Monday 2026-12-07, 3:00 PM Central. */
@@ -55,6 +55,8 @@ function rig(over: Partial<EtasDeps> = {}, db = new DatabaseSync(':memory:')): R
     whisper: (masterId, line) => void whispers.push({ masterId, line }),
     zone: () => 'America/Chicago',
     now: () => clock.now,
+    // The forecasts below were worked out by hand on these lengths, the first build's guesses.
+    stepDefaults: { gate: 12 * MIN, release: 6 * MIN, publish: 30 * MIN, deploy: 6 * MIN, shell: 5 * MIN, land: 4 * MIN },
     ...over
   })
   etas.attach()
@@ -2953,24 +2955,27 @@ describe('a batch on the host', () => {
   })
 
   it('learns how long a batch step takes from one it saw end', () => {
-    const r = rig()
+    const r = rig({ stepDefaults: undefined })
     batch(r)
     const gate = (status: BatchStep['status'], more: Partial<BatchStep> = {}): BatchStep => ({ id: 'gate', name: 'Gate', kind: 'gate', status, detail: '', at: null, log: [], ...more })
     const usual = (): number => Math.exp(r.etas.model.get('bstep/gate')!.mean) / MIN
-    expect(usual()).toBeCloseTo(12, 5)
+    // Before any run here: what a batch's gate took on the box (operations.ts STEP_DEFAULT_MS).
+    expect(usual()).toBeCloseTo(4, 5)
     r.steps.set('m', [gate('running', { startedAt: r.clock.now })])
     r.etas.tick()
-    r.steps.set('m', [gate('passed', { startedAt: r.clock.now, endedAt: r.clock.now + 4 * MIN })])
+    r.steps.set('m', [gate('passed', { startedAt: r.clock.now, endedAt: r.clock.now + 2 * MIN })])
     r.etas.tick()
     expect(r.etas.model.get('bstep/gate')!.n).toBe(2)
-    expect(usual()).toBeLessThan(12)
+    expect(usual()).toBeLessThan(4)
   })
 })
 
 describe('a thing of a known kind', () => {
   it('says how long a batch step, a check and a landing have been taking', () => {
-    const r = rig()
-    expect(r.etas.usual('step/gate')).toMatchObject({ median: 12 * MIN, samples: 1 })
+    const r = rig({ stepDefaults: undefined })
+    // Before any run here, what such a step took on the box: a batch's gate 4 min, its release 8, a publish with its Windows leg 12, a deploy 2.
+    expect(['gate', 'release', 'publish', 'deploy'].map((kind) => r.etas.usual(`step/${kind}`)!.median / MIN)).toEqual([4, 8, 12, 2])
+    expect(r.etas.usual('step/gate')).toMatchObject({ median: 4 * MIN, samples: 1 })
     expect(r.etas.usual('gate')).toBeNull()
     r.etas.gateRan(8 * MIN)
     expect(r.etas.usual('gate')).toMatchObject({ median: 8 * MIN, samples: 1 })
@@ -2979,27 +2984,146 @@ describe('a thing of a known kind', () => {
     expect(r.etas.usual('ratio/build/opus')).toBeNull()
   })
 
-  it('learns a command by its first words once it has ended three times', () => {
+  it('times a command by what it is, whatever is wrapped around it', () => {
     const r = rig()
-    r.meta('a')
-    for (let i = 0; i < 3; i++) {
-      expect(r.etas.usual('command/bun run typecheck')).toBeNull()
-      r.row('a', i * 10, { type: 'tool-call', callId: `b${i}`, name: 'Bash', input: { command: 'cd /x && NODE_ENV=test bun run typecheck 2>&1 | tail -5' } })
-      r.row('a', i * 10 + 6, { type: 'tool-result', callId: `b${i}`, output: 'ok' })
+    r.meta('a', { workspaceId: 'w1', cwd: '/x' } as Partial<SessionMeta>)
+    const n = (): number => r.etas.model.get('cmd/typecheck/changed/w1')?.n ?? 0
+    // An absolute bun path, Codex's shell wrapper and the heavy queue each stopped the old first-words key.
+    const forms = ['cd /x && NODE_ENV=test bun run typecheck 2>&1 | tail -5', '/srv/agents/home/.bun/bin/bun run typecheck', '.temp-code/bin/heavy --tc bun run typecheck']
+    for (const [i, command] of forms.entries()) {
+      r.row('a', i * 10, { type: 'tool-call', callId: `e${i}`, name: 'Edit', input: { file_path: '/x/src/a.ts' } })
+      r.row('a', i * 10, { type: 'tool-call', callId: `b${i}`, name: i === 1 ? 'shell' : 'Bash', input: { command } })
+      r.row('a', i * 10 + 3, { type: 'tool-result', callId: `b${i}`, output: 'ok' })
     }
-    expect(r.etas.usual('command/bun run typecheck')).toMatchObject({ median: 6 * MIN, samples: 3 })
-    // A command sent to the background answers at once and teaches nothing.
-    r.row('a', 40, { type: 'tool-call', callId: 'bg', name: 'Bash', input: { command: 'bun run build', run_in_background: true } })
-    r.row('a', 50, { type: 'tool-result', callId: 'bg', output: 'started' })
-    expect(r.etas.model.get('command/bun run build')).toBeUndefined()
+    expect(n()).toBe(3)
+    // Asked for by a command's own words: the slow pile, the seed's six samples and these three.
+    expect(r.etas.usual('command/bun run typecheck')).toMatchObject({ samples: 9 })
+    expect(r.etas.usual('command/ls -la')).toBeNull()
+    expect(r.etas.usual('command/sleep 30')).toBeNull()
   })
 
-  it('reads a command first words past its folder, variables, flags and paths', () => {
-    expect(commandHead('cd /srv/x && NODE_ENV=test bunx vitest run src/a.test.ts')).toBe('vitest run')
-    expect(commandHead('bun run typecheck 2>&1 | tail -20')).toBe('bun run typecheck')
-    expect(commandHead('export PATH=/x:$PATH; nice -n 15 bun scripts/eta-history.ts --limit 3')).toBe('bun')
-    expect(commandHead('git fetch origin -q')).toBe('git fetch origin')
-    expect(commandHead('   ')).toBeNull()
+  it('keeps a whole typecheck in two piles: the tree changed since the checkout last ran one, or it did not', () => {
+    const r = rig()
+    r.meta('a', { workspaceId: 'w1', cwd: '/x' } as Partial<SessionMeta>)
+    const pile = (name: string): number => r.etas.model.get(`cmd/typecheck/${name}/w1`)?.n ?? 0
+    const typecheck = (minute: number, id: string): void => {
+      r.row('a', minute, { type: 'tool-call', callId: id, name: 'Bash', input: { command: 'bun run typecheck' } })
+      r.row('a', minute + 1, { type: 'tool-result', callId: id, output: 'ok' })
+    }
+    // The first in a checkout is the slow kind: nothing is known of its tree.
+    typecheck(0, 't1')
+    expect([pile('changed'), pile('unchanged')]).toEqual([1, 0])
+    // Again with no edit between: the fast kind.
+    typecheck(2, 't2')
+    expect([pile('changed'), pile('unchanged')]).toEqual([1, 1])
+    // An edit under the checkout, by any thread: slow again. An edit elsewhere changes nothing here.
+    r.row('a', 4, { type: 'tool-call', callId: 'e1', name: 'Write', input: { file_path: '/y/b.ts' } })
+    typecheck(5, 't3')
+    expect(pile('unchanged')).toBe(2)
+    r.row('a', 7, { type: 'tool-call', callId: 'e2', name: 'Edit', input: { file_path: '/x/src/b.ts' } })
+    typecheck(8, 't4')
+    expect([pile('changed'), pile('unchanged')]).toEqual([2, 2])
+    // A rebase moves the tree under it, once it has run.
+    r.row('a', 10, { type: 'tool-call', callId: 'g1', name: 'Bash', input: { command: 'git fetch origin -q && git rebase origin/master' } })
+    r.row('a', 10.1, { type: 'tool-result', callId: 'g1', output: 'ok' })
+    typecheck(11, 't5')
+    expect(pile('changed')).toBe(3)
+  })
+
+  it('times a command in the background to the row that says its task ended, and one moved there the same way', () => {
+    const r = rig()
+    r.meta('a', { workspaceId: 'w1', cwd: '/x' } as Partial<SessionMeta>)
+    const n = (): number => r.etas.model.get('cmd/build/w1')?.n ?? 0
+    r.row('a', 0, { type: 'tool-call', callId: 'bg', name: 'Bash', input: { command: 'bun run build', run_in_background: true } })
+    r.row('a', 0.05, { type: 'tool-result', callId: 'bg', output: 'Command running in background with ID: bq7. Output is being written to: /tmp/x' })
+    // The call's own answer is no run.
+    expect(n()).toBe(0)
+    r.row('a', 4, { type: 'background-task', taskId: 'bq7', description: 'build', status: 'completed' })
+    expect(n()).toBe(1)
+    expect(Math.exp(r.etas.model.get('cmd/build/w1')!.mean)).toBeCloseTo(4 * MIN, 3)
+    // One the harness moved to the background at its timeout.
+    r.row('a', 10, { type: 'tool-call', callId: 'fg', name: 'Bash', input: { command: 'bun run build' } })
+    r.row('a', 12, { type: 'tool-result', callId: 'fg', output: 'Command was moved to the background (ID: bq8) after a steer' })
+    expect(n()).toBe(1)
+    r.row('a', 15, { type: 'background-task', taskId: 'bq8', description: 'build', status: 'completed' })
+    expect(n()).toBe(2)
+    // Claude's other receipt, with no colon: a handoff, not the run's end.
+    r.row('a', 16, { type: 'tool-call', callId: 'fg2', name: 'Bash', input: { command: 'bun run build' } })
+    r.row('a', 17, { type: 'tool-result', callId: 'fg2', output: 'Command was manually backgrounded by user with ID bq8b' })
+    expect(n()).toBe(2)
+    r.row('a', 19, { type: 'background-task', taskId: 'bq8b', description: 'build', status: 'completed' })
+    expect(n()).toBe(3)
+    // One a host restart ended did not run its length.
+    r.row('a', 20, { type: 'tool-call', callId: 'bg3', name: 'Bash', input: { command: 'bun run build', run_in_background: true } })
+    r.row('a', 20.05, { type: 'tool-result', callId: 'bg3', output: 'Command running in background with ID: bq9.' })
+    r.row('a', 21, { type: 'background-task', taskId: 'bq9', description: 'build', status: 'stopped' })
+    expect(n()).toBe(3)
+  })
+
+  it('starts from the box own table of operations, and keeps commands apart from what a thread time rests on', () => {
+    const db = new DatabaseSync(':memory:')
+    const r = rig({}, db)
+    // Before any run here: a build about 3.3 min, a whole typecheck after edits about 2.5.
+    expect(r.etas.usual('command/bun run build')!.median / MIN).toBeCloseTo(3.3, 1)
+    expect(r.etas.usual('command/bunx vitest run src/a.test.ts')!.median).toBe(3_800)
+    r.meta('a', { workspaceId: 'w1', cwd: '/x' } as Partial<SessionMeta>)
+    // Commands by the hundred, then the prune: the newest 300 of a key stay, and a step's sample is not pushed out.
+    r.etas.gateRan(8 * MIN)
+    for (let i = 0; i < 320; i++) {
+      r.row('a', i, { type: 'tool-call', callId: `v${i}`, name: 'Bash', input: { command: 'bunx vitest run src/a.test.ts' } })
+      r.row('a', i + 0.1, { type: 'tool-result', callId: `v${i}`, output: 'ok' })
+    }
+    db.exec(`INSERT INTO eta_samples (at, key, value) VALUES (1, 'command/bun run typecheck', 5000)`)
+    r.etas.prune()
+    const count = (like: string): number => (db.prepare(`SELECT count(*) AS n FROM eta_samples WHERE key LIKE ?`).get(like) as { n: number }).n
+    expect(count('cmd/vitest/1/explicit/w1')).toBe(300)
+    expect(count('gate')).toBe(1)
+    // Read back at boot the same way, before any prune: the newest 300 of a busy key, and a quiet key's one run beside them.
+    for (let i = 0; i < 40; i++) db.prepare(`INSERT INTO eta_samples (at, key, value) VALUES (?, 'cmd/vitest/1/explicit/w1', 6000)`).run(T0 + 400 * MIN + i)
+    db.prepare(`INSERT INTO eta_samples (at, key, value) VALUES (?, 'cmd/build/w1', 200000)`).run(T0 - 60 * MIN)
+    const again = rig({}, db)
+    expect(again.etas.model.get('cmd/vitest/1/explicit/w1')!.n).toBeGreaterThan(295)
+    expect(again.etas.model.get('cmd/vitest/1/explicit/w1')!.n).toBeLessThanOrEqual(300)
+    expect(again.etas.model.get('cmd/build/w1')!.n).toBeCloseTo(1, 1)
+    // What was kept by a command's first words is read by nothing, and goes.
+    expect(count('command/%')).toBe(0)
+  })
+
+  it('forgets a length that grows with the tree in a week, and the rest in a month', () => {
+    const db = new DatabaseSync(':memory:')
+    rig({}, db)
+    const week = 7 * 24 * 60 * MIN
+    db.exec(`DELETE FROM eta_samples`)
+    for (const key of ['cmd/typecheck/changed/w1', 'cmd/git_commit/w1']) db.prepare(`INSERT INTO eta_samples (at, key, value) VALUES (?, ?, ?)`).run(T0 - week, key, 60_000)
+    const again = rig({}, db)
+    // The seed's six samples stand under each; the kept one counts for half after a week where the tree moves it.
+    expect(again.etas.model.get('cmd/typecheck/changed/w1')!.n).toBeCloseTo(0.5, 2)
+    expect(again.etas.model.get('cmd/git_commit/w1')!.n).toBeCloseTo(Math.pow(0.5, 7 / 30), 2)
+  })
+
+  it('stops a thread worked clock where its work stopped: a subagent rows are its sign of life', () => {
+    const r = rig()
+    started(r, 'a')
+    // Two hours with nothing but a subagent's rows, then silence, and four hours later a status sets it right.
+    r.meta('kid', { parentId: 'a' } as Partial<SessionMeta>)
+    r.row('kid', 119, { type: 'tool-call', callId: 'k1', name: 'Bash', input: { command: 'ls' } })
+    r.row('a', 360, { type: 'status', status: 'idle' })
+    // Half an hour past the last sign of life, not six hours.
+    expect(r.etas.workedOf('a')).toBe((119 + 30) * MIN)
+  })
+
+  it('reads a stored status with when the work last showed life before it', () => {
+    expect(TRACK_PAYLOAD_SQL).toContain(`'$.prev', (SELECT p.ts FROM {events} p WHERE p.session_id = events.session_id AND p.seq < events.seq`)
+    const db = new DatabaseSync(':memory:')
+    db.exec(`CREATE TABLE events (session_id TEXT NOT NULL, seq INTEGER NOT NULL, ts INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (session_id, seq))`)
+    const put = (seq: number, ts: number, payload: unknown): void => void db.prepare(`INSERT INTO events VALUES ('a', ?, ?, ?)`).run(seq, ts, JSON.stringify(payload))
+    put(1, 100, { type: 'user-text', text: 'go' })
+    put(2, 200, { type: 'tool-result', callId: 'c', output: 'x' })
+    put(3, 300, { type: 'notice', text: 'a notice is no work' })
+    put(4, 900, { type: 'status', status: 'idle' })
+    const rows = db.prepare(`SELECT ${TRACK_PAYLOAD_SQL.replaceAll('{events}', 'events')} AS payload FROM events WHERE session_id = 'a' ORDER BY seq`).all() as { payload: string }[]
+    expect(JSON.parse(rows[0].payload)).toEqual({ type: 'user-text', newPass: null, chars: 2, asks: 0, noLimit: 0, capped: 0 })
+    expect(JSON.parse(rows[3].payload)).toMatchObject({ type: 'status', status: 'idle', prev: 200 })
   })
 })
 

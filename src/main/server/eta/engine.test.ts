@@ -73,6 +73,8 @@ function world(threads: SessionMeta[]) {
     meta: (id) => sessions.get(id) ?? null,
     children: (masterId) => registry.batchChildren(masterId),
     readRows: async () => [],
+    // The times below were worked out by hand on the first build's guess for a gate: twelve minutes.
+    stepDefaults: { gate: 12 * 60_000, release: 6 * 60_000, publish: 30 * 60_000, deploy: 6 * 60_000, shell: 5 * 60_000, land: 4 * 60_000 },
     onEvent: (l) => {
       rowListeners.add(l)
       return () => rowListeners.delete(l)

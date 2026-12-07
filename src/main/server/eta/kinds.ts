@@ -20,11 +20,34 @@ export function kindOf(name: string): StepKind {
   return 'build'
 }
 
-/** A model's family: estimates are kept by it, since a release changes little and a family much. */
+/** A model's family: the level a new version or an effort never yet seen starts from. */
 export function familyOf(model: string): string {
   const m = /^(claude-)?([a-z]+)/.exec(model.toLowerCase().replace(/^cursor-/, ''))
   if (model.startsWith('gpt') || model.startsWith('codex')) return 'gpt'
   return m?.[2] ?? 'other'
 }
+
+/**
+ * The reasoning effort a model runs at and its version, as the end of a
+ * key under its family: `high/opus-5-5`. Effort alone moves the time a
+ * task takes many times over, and two versions of one family may differ
+ * by half again or more (.temp-code/reports/eta/public-knowledge.md §6
+ * row 1). A length is kept at the whole path and read at the effort
+ * (work.ts `runKey`); a level with few samples is pulled toward the one
+ * above it (model.ts SHRINK).
+ */
+export function tierOf(model: string, effort?: string | null): string {
+  const version = model.toLowerCase().replace(/^cursor-/, '').replace(/^claude-/, '').replace(/\[.*$/, '').replace(/[^a-z0-9.-]/g, '') || 'other'
+  return `${(effort ?? '').toLowerCase().replace(/[^a-z]/g, '') || 'default'}/${version}`
+}
+
+/** Whose lengths a thread's are kept with: its type, its model's family, and under that the effort and the version. */
+export interface Who {
+  type: string
+  family: string
+  tier?: string
+}
+
+export const whoOf = (type: string | null | undefined, model: string | null | undefined, effort?: string | null): Who => ({ type: type ?? 'chat', family: familyOf(model ?? ''), tier: tierOf(model ?? '', effort) })
 
 export { ESTIMATE_MAX_MINUTES, minutesIn, stripEstimate } from '@shared/estimate'

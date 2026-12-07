@@ -15,7 +15,7 @@
 import { Database } from 'bun:sqlite'
 import { existsSync, mkdirSync, writeFileSync, appendFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { REVIEW_ASK_SQL } from '../src/main/server/eta/track'
+import { REVIEW_ASK_SQL, prevWorkSql } from '../src/main/server/eta/track'
 
 const arg = (name: string, fallback: string): string => {
   const i = process.argv.indexOf(`--${name}`)
@@ -24,19 +24,20 @@ const arg = (name: string, fallback: string): string => {
 
 const dbPath = arg('db', '/srv/agents/temp-code-data/docket.db')
 const coldPath = dbPath.replace(/\.db$/, '-cold.db')
-const outPath = arg('out', '/srv/agents/tmp/t1-eta/traces.jsonl')
+const outPath = arg('out', '/srv/agents/tmp/t2-eta/traces.jsonl')
 const limit = Number(arg('limit', '0'))
 
-const ROWS_SQL = `SELECT seq, ts,
+const rowsSql = (table: string): string => `SELECT seq, ts,
   CASE json_extract(payload, '$.type')
     WHEN 'tool-result' THEN json_object('type', 'tool-result', 'callId', json_extract(payload, '$.callId'), 'output', substr(json_extract(payload, '$.output'), 1, 40))
     WHEN 'user-text' THEN json_object('type', 'user-text', 'newPass', json_extract(payload, '$.newPass'), 'by', json_extract(payload, '$.by.kind'), 'chars', length(json_extract(payload, '$.text')),
       'asks', ${REVIEW_ASK_SQL.asks}, 'noLimit', ${REVIEW_ASK_SQL.noLimit}, 'capped', ${REVIEW_ASK_SQL.capped})
     WHEN 'status-update' THEN json_object('type', 'status-update', 'line', substr(json_extract(payload, '$.line'), 1, 80))
     WHEN 'turn-complete' THEN '{"type":"turn-complete"}'
+    WHEN 'status' THEN json_set(payload, '$.prev', ${prevWorkSql(table)})
     ELSE payload
   END AS payload
-FROM events
+FROM ${table}
 WHERE session_id = ? AND json_valid(payload) AND (
   json_extract(payload, '$.type') IN ('status', 'turn-complete', 'user-text', 'status-update', 'agent-spawned', 'tool-result')
   OR (json_extract(payload, '$.type') = 'tool-call' AND json_extract(payload, '$.partial') IS NULL AND json_extract(payload, '$.parentCallId') IS NULL
@@ -54,20 +55,23 @@ interface SessionRow {
   cold: number
   created_at: number
   master_id: string | null
+  after_id: string | null
   is_master: number
+  plan_path: string | null
+  context_1m: number
 }
 
 const hot = new Database(dbPath, { readonly: true })
 const cold = existsSync(coldPath) ? new Database(coldPath, { readonly: true }) : null
 const sessions = hot
   .query(
-    `SELECT id, provider, model, reasoning, thread_type, status, cold, created_at, master_id, is_master FROM sessions
+    `SELECT id, provider, model, reasoning, thread_type, status, cold, created_at, master_id, after_id, is_master, plan_path, context_1m FROM sessions
      WHERE parent_id IS NULL AND thread_type IN ('implementation', 'planning', 'research', 'chat', 'prototype', 'project-plan')
        AND status IN ('idle', 'done') ORDER BY created_at${limit ? ` LIMIT ${limit}` : ''}`
   )
   .all() as SessionRow[]
 const reviewers = hot.query(`SELECT created_at, updated_at FROM sessions WHERE parent_id = ? AND agent_type = 'reviewer' ORDER BY created_at`)
-const rowsOf = { hot: hot.query(ROWS_SQL), cold: cold?.query(ROWS_SQL) ?? null }
+const rowsOf = { hot: hot.query(rowsSql('events')), cold: cold?.query(rowsSql('events')) ?? null }
 
 mkdirSync(dirname(outPath), { recursive: true })
 writeFileSync(outPath, '')
@@ -100,7 +104,11 @@ for (const [n, s] of sessions.entries()) {
       reasoning: s.reasoning,
       type: s.thread_type,
       batch: !!s.master_id,
+      masterId: s.master_id,
+      after: s.after_id,
       master: !!s.is_master,
+      plan: !!s.plan_path,
+      ctx1m: !!s.context_1m,
       createdAt: s.created_at,
       reviews,
       events

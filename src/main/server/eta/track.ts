@@ -57,6 +57,10 @@ export interface Track {
   status: string
   /** the wall time of the newest row folded */
   at: number
+  /** the wall time of the newest row the work itself wrote (`WORK_ROWS`), folded or not: where it last showed life */
+  seen: number
+  /** ms of work counted since then: what a status that finds the stretch stale sets right (`strideOf`) */
+  unseen: number
   /** ms worked in this run up to `at` */
   worked: number
   run: TrackRun | null
@@ -91,10 +95,65 @@ export type TrackFact =
   | { fact: 'round'; took: number; at: number }
 
 export function newTrack(): Track {
-  return { todo: newTodoFold(), steps: [], status: 'idle', at: 0, worked: 0, run: null, landing: null, review: null, lastReviewer: 0, estimatedAt: 0, turns: 0, turn: 0, starts: [] }
+  return { todo: newTodoFold(), steps: [], status: 'idle', at: 0, seen: 0, unseen: 0, worked: 0, run: null, landing: null, review: null, lastReviewer: 0, estimatedAt: 0, turns: 0, turn: 0, starts: [] }
 }
 
 const TURN_STARTS_KEPT = 48
+
+/**
+ * The rows the work itself writes: a tool's call and result, the model's
+ * words, a background job's end, a subagent's report. A thread whose
+ * status says it works and that writes none of them for a long while has
+ * stopped, whatever its status says (a harness that died, a host that
+ * restarted and left the status until a reconcile): 47% of the worked
+ * clock over the box's history was such a stretch
+ * (.temp-code/reports/eta/thread-lengths.md §5).
+ */
+export const WORK_ROWS: ReadonlySet<string> = new Set(['tool-result', 'background-task', 'background-tasks', 'agent-report', 'assistant-text', 'thinking', 'tool-call', 'turn-complete', 'usage', 'compaction', 'status-update', 'agent-spawned'])
+/** How long past its last sign of life a working stretch still counts as work, when a status ends it. */
+export const STALE_MS = 30 * 60_000
+
+/**
+ * The time of the newest row before this one that the work itself wrote,
+ * as SQL over the row's own table (`events` or `cold.events`): read with a
+ * `status` row as its `prev`, so a track folded from stored rows knows
+ * where the work last showed life (host.ts TRACK_PAYLOAD_SQL,
+ * scripts/eta-history.ts). One seek on the primary key.
+ */
+export const prevWorkSql = (table: string): string =>
+  `(SELECT p.ts FROM ${table} p WHERE p.session_id = events.session_id AND p.seq < events.seq AND json_valid(p.payload) AND json_extract(p.payload, '$.type') IN (${[...WORK_ROWS].map((t) => `'${t}'`).join(', ')}) ORDER BY p.seq DESC LIMIT 1)`
+
+/**
+ * How much of the stretch from the track's newest row to a row at `ts` was
+ * work: all of it while the thread was working, unless the row that ends
+ * it is a status that comes more than STALE_MS after the work's last sign
+ * of life (the newest the track was told of, or the row's `prev`; a
+ * thread's turn to working is one): then the clock stopped STALE_MS past
+ * that sign, whatever was counted since it (`unseen`: a message in between
+ * counted its stretch whole, and the status takes the surplus back, so
+ * the answer may be below zero). A message alone ends no stretch early:
+ * one that reaches a thread at work in a long silent wait (its subagent's
+ * rows are not its own) is no sign that it had stopped.
+ */
+export function strideOf(t: Track, e: { type: string; prev?: unknown }, ts: number): number {
+  if (!t.at || ts <= t.at || !isWorking(t.status)) return 0
+  const prev = typeof e.prev === 'number' ? Math.min(e.prev, ts) : 0
+  const life = Math.max(t.seen, prev)
+  if (e.type !== 'status' || ts - life <= STALE_MS) return ts - t.at
+  // The clock is to read what it read at that sign, and STALE_MS more: what lies between the track's newest row and
+  // a later sign is still to count, and what was counted past an earlier one comes off (all of `unseen` for the
+  // track's own sign; for a newer one the row carries, the part past it).
+  if (life >= t.at) return life - t.at + STALE_MS
+  return STALE_MS - (prev > t.seen ? Math.min(t.at - prev, t.unseen) : t.unseen)
+}
+
+/** A row the work wrote was appended at `ts` (host.ts tells of each, whether the fold reads it or not). */
+export function sawWork(t: Track, ts: number): void {
+  if (ts <= t.seen) return
+  t.seen = ts
+  // What the fold has counted past this sign is what is still unseen: nothing, for a row it has folded.
+  t.unseen = isWorking(t.status) ? Math.max(t.at - ts, 0) : 0
+}
 
 /** The turn a moment fell in, by when the thread's turns began; undefined for a moment before the oldest start kept. */
 export function turnAt(t: Pick<Track, 'starts'>, at: number): number | undefined {
@@ -198,8 +257,11 @@ export function foldTrack(t: Track, e: AgentEvent | { type: string; [k: string]:
   const facts: TrackFact[] = []
   if ('parentCallId' in e && e.parentCallId) return facts
   // The worked clock runs to this row while the thread was working.
-  if (t.at && ts > t.at && isWorking(t.status)) t.worked += ts - t.at
+  const stride = strideOf(t, e, ts)
+  t.worked += stride
+  t.unseen += stride
   if (ts > t.at) t.at = ts
+  if (WORK_ROWS.has(e.type)) sawWork(t, ts)
   const event = e as AgentEvent
   switch (event.type) {
     case 'user-text': {
@@ -239,6 +301,8 @@ export function foldTrack(t: Track, e: AgentEvent | { type: string; [k: string]:
         if (isWorking(was) && t.turns > t.turn) t.ended = ts
       }
       else if (isWorking(event.status)) delete t.rest
+      // The turn to working is the stretch's first sign of life.
+      if (!isWorking(was) && isWorking(event.status)) sawWork(t, ts)
       foldTodo(t.todo, event, ts)
       // A run ends when the thread comes to rest after a turn. An error or a stop leaves it open: a resume goes on.
       if ((event.status === 'idle' || event.status === 'done') && isWorking(was) && t.run) {
@@ -344,7 +408,7 @@ function said(run: TrackRun, ask: ReturnType<typeof reviewAsk>): void {
   if (ask.limit) run.noLimit = ask.limit === 'none'
 }
 
-/** The worked clock at `now`, past the newest row. */
+/** The worked clock at `now`, past the newest row: a stretch still open counts whole, and is set right by the row that ends it (`strideOf`). */
 export function workedAt(t: Track, now: number): number {
   return t.worked + (isWorking(t.status) && now > t.at ? now - t.at : 0)
 }

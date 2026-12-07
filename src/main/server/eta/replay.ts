@@ -1,6 +1,7 @@
-import { familyOf } from './kinds'
+import { whoOf, type Who } from './kinds'
 import type { Model } from './model'
-import { foldReviewer, foldTrack, isWorking, newTrack, workedAt, type Track, type TrackFact } from './track'
+import { outlook, type Length, type OutlookChild } from './outlook'
+import { foldReviewer, foldTrack, isWorking, newTrack, strideOf, workedAt, type Track, type TrackFact } from './track'
 import { calibKey, calibrate, fitBlend, ratioKey, runKey, stepKey, workLeft, type Blend, type BlendRow, type WorkFacts } from './work'
 
 /**
@@ -18,7 +19,13 @@ import { calibKey, calibrate, fitBlend, ratioKey, runKey, stepKey, workLeft, typ
 
 /** One finished thread as scripts/eta-history.ts reads it. */
 export interface Trace {
+  /** the thread, the master whose batch it is in and the sibling it was queued behind: the batch measure reads them */
+  id?: string
+  masterId?: string | null
+  after?: string | null
   model: string
+  /** the reasoning effort it ran at */
+  reasoning?: string
   type: string | null
   createdAt: number
   /** each reviewer spawned under it: when, and how long it ran */
@@ -27,6 +34,8 @@ export interface Trace {
 }
 
 export const REPLAY_POINTS = [0.25, 0.5, 0.75] as const
+/** The start: the answer before a run has worked, what a thread waiting in a batch and the batch's finish are read from. Scored, never judged into the range. */
+export const START_POINT = 0
 /** The points the blend is fitted on: spread over a run, as the moments someone looks are. */
 export const FIT_POINTS = [0.05, 0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 0.95] as const
 /** A run shorter than this is not scored: nobody waits on a time for it. */
@@ -47,23 +56,22 @@ export interface ReplayShot {
 }
 
 /** What the model takes from a thread's facts: the samples the live host records as they happen (host.ts). */
-export function learn(model: Model, fact: TrackFact, ctx: { type: string; family: string }): void {
+export function learn(model: Model, fact: TrackFact, ctx: Who): void {
   if (fact.fact === 'step') {
-    model.add(stepKey(fact.kind, ctx.family), Math.max(fact.took, 5_000))
-    if (fact.est && fact.estTook !== undefined) model.add(ratioKey(fact.kind, ctx.family), Math.max(fact.estTook, 5_000) / fact.est)
+    model.add(stepKey(fact.kind, ctx, true), Math.max(fact.took, 5_000))
+    if (fact.est && fact.estTook !== undefined) model.add(ratioKey(fact.kind, ctx, true), Math.max(fact.estTook, 5_000) / fact.est)
   } else if (fact.fact === 'run') {
     if (!fact.clean || fact.took < 20_000) return
-    const who = { type: ctx.type, family: ctx.family, brief: fact.brief }
-    model.add(runKey(who, 0), fact.took)
-    if (fact.tasks > 0) model.add(runKey(who, fact.tasks), fact.took)
+    const who = { ...ctx, brief: fact.brief }
+    model.add(runKey(who, 0, true), fact.took)
+    if (fact.tasks > 0) model.add(runKey(who, fact.tasks, true), fact.took)
   } else if (fact.fact === 'round') {
     model.add('review-round', Math.max(fact.took, 30_000))
   } else if (fact.ok) model.add('landing', Math.max(fact.took, 1_000))
 }
 
-export const factsOf = (t: Track, ctx: { type: string; family: string }, now: number): WorkFacts => ({
-  type: ctx.type,
-  family: ctx.family,
+export const factsOf = (t: Track, ctx: Who, now: number): WorkFacts => ({
+  ...ctx,
   worked: workedAt(t, now),
   steps: t.steps,
   brief: t.run?.brief ?? 0,
@@ -82,32 +90,67 @@ export const factsOf = (t: Track, ctx: { type: string; family: string }, now: nu
  * called once the thread has ended (`replay`), since nothing of a thread
  * is known before then.
  */
+/** A thread's runs, each at its last end (one that came to rest with steps open and was taken up again ends later), and every fact its rows gave. */
+export function runsOf(trace: Trace): { ends: RunEnd[]; facts: TrackFact[] } {
+  const ends: RunEnd[] = []
+  const facts: TrackFact[] = []
+  const t = newTrack()
+  const revs = [...trace.reviews]
+  for (const [ts, e] of trace.events) {
+    while (revs.length && revs[0][0] <= ts) foldReviewer(t, revs.shift()![0])
+    for (const f of foldTrack(t, e, ts)) {
+      facts.push(f)
+      if (f.fact !== 'run') continue
+      const last = ends[ends.length - 1]
+      if (last && last.startedAt === f.startedAt) Object.assign(last, { took: f.took, clean: f.clean, endedAt: f.at })
+      else ends.push({ startedAt: f.startedAt, took: f.took, clean: f.clean, endedAt: f.at })
+    }
+  }
+  return { ends, facts }
+}
+
+export interface RunEnd {
+  startedAt: number
+  endedAt: number
+  took: number
+  clean: boolean
+}
+
+/** A thread asked at a moment of the wall clock, for a look at its batch (`batchShots`): at work in a run, what it said was left and what was; not yet started, the length the host has for one like it and what its first run took. */
+export type WallShot =
+  | { id: string; at: number; left: number; low: number; high: number; truth: number }
+  | { id: string; at: number; after: string | null; whole: Length | null; total: number }
+
 export function scoreThread(
   trace: Trace,
   model: Model,
   blend: Blend | null,
-  points: readonly number[] = REPLAY_POINTS
-): { shots: ReplayShot[]; endedAt: number; teach: () => void } {
-  const ctx = { type: trace.type ?? 'chat', family: familyOf(trace.model) }
+  points: readonly number[] = REPLAY_POINTS,
+  /** moments of the wall clock to ask it at as well, for its batch */
+  walls: readonly number[] = []
+): { shots: ReplayShot[]; walls: WallShot[]; endedAt: number; teach: () => void } {
+  const ctx = whoOf(trace.type, trace.model, trace.reasoning)
   // First pass: where each run ended and how long it worked.
-  const ends: { startedAt: number; took: number; clean: boolean }[] = []
-  const facts: TrackFact[] = []
-  {
-    const t = newTrack()
-    const revs = [...trace.reviews]
-    for (const [ts, e] of trace.events) {
-      while (revs.length && revs[0][0] <= ts) foldReviewer(t, revs.shift()![0])
-      for (const f of foldTrack(t, e, ts)) {
-        facts.push(f)
-        // A run is done at its last end: one that came to rest with steps open and was taken up again ends later.
-        if (f.fact !== 'run') continue
-        const last = ends[ends.length - 1]
-        if (last && last.startedAt === f.startedAt) Object.assign(last, { took: f.took, clean: f.clean })
-        else ends.push({ startedAt: f.startedAt, took: f.took, clean: f.clean })
-      }
-    }
-  }
+  const { ends, facts } = runsOf(trace)
   const shots: ReplayShot[] = []
+  const wallShots: WallShot[] = []
+  const wallsLeft = [...walls].sort((a, b) => a - b)
+  const id = trace.id ?? ''
+  const askAt = (at: number, t: Track): void => {
+    const first = ends[0]
+    if (!t.run) {
+      // Not yet started: as the host has it for a thread that waits (host.ts `wholeOf`, a brief of the middle size).
+      if (!first || at >= first.startedAt || at < trace.createdAt || first.took < 60_000) return
+      const read = model.read(runKey({ ...ctx, brief: 2_000 }, 0))
+      wallShots.push({ id, at, after: trace.after ?? null, whole: read ? { median: read.median, sd: read.sd, n: read.n } : null, total: first.took })
+      return
+    }
+    const end = ends.find((r) => r.startedAt === t.run!.startedAt)
+    if (!end || end.endedAt <= at || !isWorking(t.status)) return
+    const f = factsOf(t, ctx, at)
+    const est = workLeft(f, model, blend)
+    if (est && end.took - f.worked > 0) wallShots.push({ id, at, left: est.left, low: est.low, high: est.high, truth: end.took - f.worked })
+  }
   const t = newTrack()
   const revs = [...trace.reviews]
   const scored = ends.filter((r) => r.clean && r.took >= REPLAY_MIN_MS)
@@ -116,9 +159,10 @@ export function scoreThread(
   const judged: { key: string; raw: number; left: number; worked: number; more?: number; truth: number }[] = []
   for (const [ts, e] of trace.events) {
     while (revs.length && revs[0][0] <= ts) foldReviewer(t, revs.shift()![0])
+    while (wallsLeft.length && wallsLeft[0] < ts) askAt(wallsLeft.shift()!, t)
     const targets = t.run ? pending.get(t.run.startedAt) : undefined
     // The worked clock passes a point between two rows: the estimator is asked at that instant, on what it had then.
-    while (targets?.length && isWorking(t.status) && t.at && t.worked + (ts - t.at) >= targets[0]) {
+    while (targets?.length && isWorking(t.status) && t.at && t.worked + strideOf(t, e, ts) >= targets[0]) {
       const target = targets.shift()!
       const now = t.at + (target - t.worked)
       const total = totals.get(t.run!.startedAt)!
@@ -133,6 +177,7 @@ export function scoreThread(
   }
   return {
     shots,
+    walls: wallShots,
     endedAt: trace.events.length ? trace.events[trace.events.length - 1][0] : trace.createdAt,
     teach: () => {
       // Each mark of each run counts alike.
@@ -157,6 +202,8 @@ export interface ReplayRow {
   within25: number
   /** the share of truths inside the range the answer gave */
   inRange: number
+  /** how often "done by" held: the share of runs that had ended by the time said */
+  held: number
   /** the middle of said/truth: under 1 says too early */
   bias: number
   /** the same share and middle with each run counted by its length, as he meets them */
@@ -219,6 +266,7 @@ export function summarize(shots: readonly ReplayShot[], points: readonly number[
       medianMinutes: middle(miss) / 60_000,
       within25: at.filter((s, i) => miss[i] <= 0.25 * s.total).length / Math.max(at.length, 1),
       inRange: at.filter((s) => s.truth >= s.low && s.truth <= s.high).length / Math.max(at.length, 1),
+      held: at.filter((s) => s.truth <= s.said).length / Math.max(at.length, 1),
       bias: middle(at.map((s) => s.said / Math.max(s.truth, 1))),
       inRangeByLength: at.filter((s) => s.truth >= s.low && s.truth <= s.high).reduce((sum, s) => sum + byLength(s.total), 0) / Math.max(at.reduce((sum, s) => sum + byLength(s.total), 0), 1e-9),
       biasByLength: weighedMiddle(at.map((s) => [s.said / Math.max(s.truth, 1), byLength(s.total)])),
@@ -239,11 +287,20 @@ export function summarize(shots: readonly ReplayShot[], points: readonly number[
 export function replay(
   traces: readonly Trace[],
   model: Model,
-  opts: { blend?: Blend | null; refit?: number; onThread?: (i: number, shots: ReplayShot[], blend: Blend | null) => void } = {}
-): { shots: ReplayShot[]; rows: BlendRow[]; blend: Blend | null } {
+  opts: {
+    blend?: Blend | null
+    refit?: number
+    /** `starts`: the same thread's answers before its runs had worked (START_POINT) */
+    onThread?: (i: number, shots: ReplayShot[], blend: Blend | null, starts?: ReplayShot[]) => void
+    /** the moments each thread is asked at for its batch, by thread id (`batchLooks`) */
+    walls?: ReadonlyMap<string, readonly number[]>
+  } = {}
+): { shots: ReplayShot[]; starts: ReplayShot[]; walls: WallShot[]; rows: BlendRow[]; blend: Blend | null } {
   let blend = opts.blend ?? null
   const rows: BlendRow[] = []
   const shots: ReplayShot[] = []
+  const starts: ReplayShot[] = []
+  const walls: WallShot[] = []
   const ordered = [...traces].sort((a, b) => a.createdAt - b.createdAt)
   // The threads still out, soonest to end first, each holding what it will teach.
   const out: { endedAt: number; teach: () => void; rows: BlendRow[] }[] = []
@@ -259,12 +316,141 @@ export function replay(
     settle(trace.createdAt)
     if (opts.refit && i > 0 && i % opts.refit === 0) blend = fitBlend(rows) ?? blend
     opts.onThread?.(i, [], blend)
-    const got = scoreThread(trace, model, blend, opts.refit ? [...new Set([...REPLAY_POINTS, ...FIT_POINTS])].sort((a, b) => a - b) : REPLAY_POINTS)
+    const got = scoreThread(trace, model, blend, [START_POINT, ...(opts.refit ? [...new Set([...REPLAY_POINTS, ...FIT_POINTS])].sort((a, b) => a - b) : REPLAY_POINTS)], opts.walls?.get(trace.id ?? '') ?? [])
     const scored = got.shots.filter((s) => REPLAY_POINTS.some((p) => Math.abs(p - s.point) < 1e-6))
+    const began = got.shots.filter((s) => s.point === START_POINT)
     shots.push(...scored)
+    starts.push(...began)
+    walls.push(...got.walls)
     out.push({ endedAt: got.endedAt, teach: got.teach, rows: opts.refit ? got.shots.filter((s) => FIT_POINTS.some((p) => Math.abs(p - s.point) < 1e-6)).map(rowOf) : [] })
-    opts.onThread?.(i, scored, blend)
+    opts.onThread?.(i, scored, blend, began)
   })
   settle(Infinity)
-  return { shots, rows, blend }
+  return { shots, starts, walls, rows, blend }
+}
+
+// ── the batch's finish against the truth ─────────────────────────────
+
+/** How many threads of a batch must be at work at a look for it to be scored. */
+const BATCH_MIN = 2
+
+/** How far apart a past batch is looked at, and the most looks one batch gets (spread evenly over it). */
+const BATCH_LOOK_MS = 30 * 60_000
+const BATCH_LOOKS_MAX = 240
+
+/**
+ * The moments past batches are looked at: every half hour from a batch's
+ * first run to its last end (fewer, evenly, for one that ran for days),
+ * for every master with three threads or more. By thread id: the moments
+ * that fall in its own life, which it is asked at (`replay`'s `walls`). A
+ * look is scored only where two threads or more were then at work
+ * (`batchShots`).
+ */
+export function batchLooks(traces: readonly Trace[]): Map<string, number[]> {
+  const spans = new Map<string, { from: number; to: number; lives: { id: string; from: number; to: number }[] }>()
+  for (const trace of traces) {
+    if (!trace.id || !trace.masterId) continue
+    const { ends } = runsOf(trace)
+    if (!ends.length) continue
+    const span = spans.get(trace.masterId) ?? { from: Infinity, to: 0, lives: [] }
+    const to = Math.max(...ends.map((r) => r.endedAt))
+    span.from = Math.min(span.from, ...ends.map((r) => r.startedAt))
+    span.to = Math.max(span.to, to)
+    span.lives.push({ id: trace.id, from: trace.createdAt, to })
+    spans.set(trace.masterId, span)
+  }
+  const out = new Map<string, number[]>()
+  for (const span of spans.values()) {
+    if (span.lives.length < 3) continue
+    const step = Math.max(BATCH_LOOK_MS, (span.to - span.from) / BATCH_LOOKS_MAX)
+    const at: number[] = []
+    for (let t = span.from + step; t < span.to; t += step) at.push(Math.round(t))
+    for (const life of span.lives) out.set(life.id, at.filter((t) => t >= life.from && t < life.to))
+  }
+  return out
+}
+
+/** One look at a past batch: how many threads it timed, when it said they would all be done (ms from the look, with its range), and when they were. In worked time: a thread's stops for a limit or for him are no part of either. */
+export interface BatchShot {
+  masterId: string
+  at: number
+  threads: number
+  said: number
+  low: number
+  high: number
+  truth: number
+}
+
+/**
+ * The batch's finish as the outlook gives it, set against the truth: at
+ * each look, the threads then at work (each with the time the estimator
+ * gave it) and the threads queued behind one of them go through `finish`
+ * (the outlook's own reckoning unless another is tried), and the answer
+ * is set beside the moment the last of them ended.
+ */
+export function batchShots(traces: readonly Trace[], walls: readonly WallShot[], finish: (children: OutlookChild[], now: number) => { at: number; low: number; high: number } | null = outlookFinish): BatchShot[] {
+  const masterOf = new Map(traces.flatMap((t) => (t.id && t.masterId ? [[t.id, t.masterId] as const] : [])))
+  const looks = new Map<string, WallShot[]>()
+  for (const w of walls) {
+    const master = masterOf.get(w.id)
+    if (!master) continue
+    const key = `${master} ${w.at}`
+    looks.set(key, [...(looks.get(key) ?? []), w])
+  }
+  const out: BatchShot[] = []
+  for (const [key, all] of looks) {
+    const [masterId, at] = [key.slice(0, key.indexOf(' ')), Number(key.slice(key.indexOf(' ') + 1))]
+    const working = all.filter((w): w is Extract<WallShot, { truth: number }> => 'truth' in w)
+    if (working.length < BATCH_MIN) continue
+    // When each truly ended, from the look: a thread at work by what it had left, one queued behind it after that.
+    const ends = new Map(working.map((w) => [w.id, w.truth]))
+    const waiting = all.filter((w): w is Extract<WallShot, { total: number }> => 'total' in w && !!w.after)
+    for (let grew = true; grew; ) {
+      grew = false
+      for (const w of waiting) {
+        if (ends.has(w.id) || !ends.has(w.after!)) continue
+        ends.set(w.id, ends.get(w.after!)! + w.total)
+        grew = true
+      }
+    }
+    // One queued behind them with no length known leaves the batch with no finish to score.
+    if (waiting.some((w) => ends.has(w.id) && !w.whole)) continue
+    const children: OutlookChild[] = [
+      ...working.map((w) => ({ id: w.id, title: w.id, createdAt: 0, done: false, eta: { at: at + w.left, low: at + w.low, high: at + w.high } })),
+      ...waiting.filter((w) => ends.has(w.id)).map((w, i) => ({ id: w.id, title: w.id, createdAt: i + 1, done: false, queued: { after: w.after, whole: w.whole } }))
+    ]
+    const said = finish(children, at)
+    if (!said) continue
+    out.push({ masterId, at, threads: children.length, said: said.at - at, low: said.low - at, high: said.high - at, truth: Math.max(...ends.values()) })
+  }
+  return out
+}
+
+/** The finish the outlook gives a batch of these threads and nothing else. */
+export function outlookFinish(children: OutlookChild[], now: number): { at: number; low: number; high: number } | null {
+  return outlook({ now, children, planned: [], steps: [] }).finish ?? null
+}
+
+export interface BatchRow {
+  looks: number
+  /** the middle miss as a share of what was truly left, and in minutes */
+  medianShare: number
+  medianMinutes: number
+  /** the middle of said/true: under 1 says too early */
+  bias: number
+  inRange: number
+  /** how often the batch was done by the time said */
+  held: number
+}
+
+export function summarizeBatches(shots: readonly BatchShot[]): BatchRow {
+  const miss = shots.map((s) => Math.abs(s.said - s.truth))
+  return {
+    looks: shots.length,
+    medianShare: middle(shots.map((s, i) => miss[i] / Math.max(s.truth, 60_000))),
+    medianMinutes: middle(miss) / 60_000,
+    bias: middle(shots.map((s) => s.said / Math.max(s.truth, 60_000))),
+    inRange: shots.filter((s) => s.truth >= s.low && s.truth <= s.high).length / Math.max(shots.length, 1),
+    held: shots.filter((s) => s.truth <= s.said).length / Math.max(shots.length, 1)
+  }
 }

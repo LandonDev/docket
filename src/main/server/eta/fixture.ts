@@ -14,6 +14,9 @@ function packName(name: string, ...names: unknown[]): string {
   return `${kindOf(stripEstimate(name))}${minutes ? ` (${minutes}m)` : ''}`
 }
 
+/** When the work last showed life before a status (track.ts `strideOf`), where the row carries it. */
+const prev = (at: unknown): { prev?: number } => (typeof at === 'number' ? { prev: at } : {})
+
 export function packTrace(trace: Trace): Trace {
   const calls = new Map<string, string>()
   const call = (id: unknown): string => {
@@ -28,9 +31,9 @@ export function packTrace(trace: Trace): Trace {
   const events = trace.events.flatMap(([ts, e]): Trace['events'] => {
     switch (e.type) {
       case 'user-text':
-        return [[ts, { type: 'user-text', chars: e.chars, asks: e.asks ? 1 : 0, noLimit: e.noLimit ? 1 : 0, capped: e.capped ? 1 : 0, ...(e.newPass !== null && e.newPass !== undefined ? { newPass: e.newPass } : {}) }]]
+        return [[ts, { type: 'user-text', chars: e.chars, asks: e.asks ? 1 : 0, noLimit: e.noLimit ? 1 : 0, capped: e.capped ? 1 : 0, ...prev(e.prev), ...(e.newPass !== null && e.newPass !== undefined ? { newPass: e.newPass } : {}) }]]
       case 'status':
-        return [[ts, { type: 'status', status: e.status }]]
+        return [[ts, { type: 'status', status: e.status, ...prev(e.prev) }]]
       case 'turn-complete':
         return [[ts, { type: 'turn-complete' }]]
       case 'status-update': {
@@ -79,5 +82,5 @@ export function packTrace(trace: Trace): Trace {
         return []
     }
   })
-  return { model: trace.model, type: trace.type, createdAt: trace.createdAt, reviews: trace.reviews, events }
+  return { model: trace.model, ...(trace.reasoning ? { reasoning: trace.reasoning } : {}), type: trace.type, createdAt: trace.createdAt, reviews: trace.reviews, events }
 }

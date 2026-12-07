@@ -2518,8 +2518,10 @@ export class Store {
    * on the writer otherwise. `payloadSql` is the expression read as each
    * row's payload and `whereSql` an extra predicate, both over the `payload`
    * column: the caller cuts what it never reads (a fold's bodies, a mirror's
-   * deltas) in the worker, before anything crosses to this thread. The
-   * rows through `throughSeq` that this tick appended land first.
+   * deltas) in the worker, before anything crosses to this thread; in
+   * `payloadSql`, `{events}` stands for the table the rows are read from
+   * (a session's rows may be in the cold file). The rows through
+   * `throughSeq` that this tick appended land first.
    */
   async readRows(
     sessionId: string,
@@ -2527,7 +2529,7 @@ export class Store {
   ): Promise<EventRow[]> {
     this.flushEvents()
     const sqlFor = (table: string): string =>
-      `SELECT seq, ts, ${opts.payloadSql ?? 'payload'} AS payload FROM ${table}
+      `SELECT seq, ts, ${(opts.payloadSql ?? 'payload').replaceAll('{events}', table)} AS payload FROM ${table}
          WHERE session_id = ? AND seq > ? AND seq <= ?${opts.whereSql ? ` AND (${opts.whereSql})` : ''}
          ORDER BY seq${opts.newest ? ' DESC' : ''} LIMIT ?`
     const params = [sessionId, opts.afterSeq, opts.throughSeq ?? Number.MAX_SAFE_INTEGER, opts.limit]

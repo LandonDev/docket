@@ -15,12 +15,14 @@ import { clockWords, durationWords, etaLine, etaMoveWords, etaWords, moveCause, 
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import { earliest, moved, settle, threadEta, whyMoved, type Glance, type KnownWaits, type Shown, type Told } from './estimate'
 import { PLAN_HOLD_MAX_MS, planShape, stands } from './schedule'
-import { ESTIMATE_MAX_MINUTES, familyOf, kindOf } from './kinds'
+import { ESTIMATE_MAX_MINUTES, kindOf, whoOf, type Who } from './kinds'
+import { classifyCommand, commandKey } from './commands'
+import { STEP_DEFAULT_MS, halfLifeOf, seedOperations } from './operations'
 import { leftOf, Model, phiInv, type Stats } from './model'
 import { matchTitle, outlook, sameTitle, sameWords, type Length, type Outlook, type OutlookChild, type OutlookInput } from './outlook'
 import { factsOf, learn, REPLAY_MIN_MS } from './replay'
 import { EtaHistory } from './history'
-import { foldReviewer, foldTrack, isWorking, newTrack, REVIEW_ASK_SQL, turnAt, workedAt, type Track, type TrackFact } from './track'
+import { WORK_ROWS, foldReviewer, foldTrack, isWorking, newTrack, prevWorkSql, REVIEW_ASK_SQL, sawWork, turnAt, workedAt, type Track, type TrackFact } from './track'
 import { calibKey, calibrate, RANGE_UP_Z, runKey, workLeft, type Blend, type WorkFacts } from './work'
 import seed from './seed.json'
 
@@ -43,27 +45,34 @@ const Z90 = phiInv(0.9)
 export const ETA_TICK_MS = 30_000
 /** The newest samples kept on disk; older ones have long been outweighed. */
 const SAMPLES_KEPT = 20_000
-/** A sample counts for half after this long. */
-const SAMPLE_HALF_LIFE_MS = 30 * 24 * 3_600_000
+/** The newest samples kept of one command key: commands end by the thousand a day, and would else push out everything a thread's time rests on. */
+const COMMAND_SAMPLES_KEPT = 300
 /** The rows of a thread the track is folded from (the same cut as scripts/eta-history.ts reads). */
 export const TRACK_ROWS_SQL = `json_extract(payload, '$.type') IN ('status', 'turn-complete', 'user-text', 'status-update', 'agent-spawned')
   OR (json_extract(payload, '$.type') = 'tool-result' AND length(json_extract(payload, '$.output')) < 400)
   OR (json_extract(payload, '$.type') = 'tool-call' AND json_extract(payload, '$.partial') IS NULL AND json_extract(payload, '$.parentCallId') IS NULL
       AND (json_extract(payload, '$.name') IN ('TodoWrite', 'update_plan', 'TaskCreate', 'TaskUpdate') OR json_extract(payload, '$.name') LIKE '%merge_branch'))`
-/** A user message's text is cut to its length and what it says of reviews (track.ts `reviewAsk`): the fold reads no words. */
+/** A user message's text is cut to its length and what it says of reviews (track.ts `reviewAsk`): the fold reads no words.
+ *  A status carries when the work last showed life before it (`prev`, track.ts `prevWorkSql`; `{events}` is the
+ *  table read, db.ts `readRows`), so a stretch a dead harness left "running" is not read as work. */
 export const TRACK_PAYLOAD_SQL = `CASE json_extract(payload, '$.type')
   WHEN 'user-text' THEN json_object('type', 'user-text', 'newPass', json_extract(payload, '$.newPass'), 'chars', length(json_extract(payload, '$.text')),
     'asks', ${REVIEW_ASK_SQL.asks}, 'noLimit', ${REVIEW_ASK_SQL.noLimit}, 'capped', ${REVIEW_ASK_SQL.capped})
+  WHEN 'status' THEN json_set(payload, '$.prev', ${prevWorkSql('{events}')})
   WHEN 'tool-result' THEN json_object('type', 'tool-result', 'callId', json_extract(payload, '$.callId'), 'output', substr(json_extract(payload, '$.output'), 1, 40))
   ELSE payload END`
 /** The most rows one track is read from: a longer thread is folded from its first. */
 export const TRACK_ROWS_MAX = 50_000
-/** How long a batch step takes before this host has run one: weighed as one sample, so the first real run mostly replaces it. */
-const STEP_DEFAULT_MS: Record<string, number> = { gate: 12 * MIN, release: 6 * MIN, publish: 30 * MIN, deploy: 6 * MIN, shell: 5 * MIN, land: 4 * MIN }
 /** The newest gate runs kept for "how long a check has been taking tonight". */
 const GATE_RUNS_KEPT = 5
 /** A command shorter than this teaches nothing: nobody waits on it. */
-const COMMAND_MIN_MS = 20_000
+const COMMAND_MIN_MS = 2_000
+/** A command the harness moved to the background, or began there: the task its result names. */
+const BACKGROUND_ID = /(?:running in (?:the )?background with ID:?\s*|moved to the background \(ID:?\s*|backgrounded[^\n]{0,40}?\bID:?\s+)([A-Za-z0-9_-]+)/
+/** The tools that change files in a checkout: after one, its next whole typecheck is the slow kind. */
+const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'apply_patch'])
+/** The commands that change a checkout's tree under it. */
+const TREE_MOVES = new Set(['git_rebase', 'git_merge', 'git_pull', 'bun_install'])
 const LIMITS = new Set(['rate_limited', 'quota'])
 
 export interface EtasDeps {
@@ -138,6 +147,8 @@ export interface EtasDeps {
   /** His timezone, as his desktop last reported it (zone.ts). */
   zone?(): string
   now?: () => number
+  /** How long a batch step of each kind takes before this host has run one, in ms; absent: the box's own measured table (operations.ts STEP_DEFAULT_MS). */
+  stepDefaults?: Record<string, number>
 }
 
 /** One look at a batch: what the outlook was given (the same look can be counted from another moment), what it
@@ -192,6 +203,7 @@ export class Etas {
   private readonly tracks = new Map<string, Track>()
   private readonly loading = new Map<string, { done: Promise<void>; live: EventRow[] }>()
   private readonly roots = new Map<string, boolean>()
+  private readonly rootIds = new Map<string, string>()
   private readonly shown = new Map<string, Shown<ThreadEta>>()
   private readonly finishes = new Map<string, Shown<Eta>>()
   /** what each master was last told of a thread's time (`''` is the batch's own), and what the thread looked like then */
@@ -203,7 +215,11 @@ export class Etas {
   /** the minutes a master gave a thread while it was planned */
   private readonly plannedMinutes = new Map<string, number>()
   private readonly planned = new Map<string, Planned[]>()
-  private readonly commands = new Map<string, { head: string; at: number }>()
+  private readonly commands = new Map<string, CommandRun & { at: number }>()
+  /** commands that run in the background, by thread and task id */
+  private readonly background = new Map<string, CommandRun & { at: number }>()
+  /** by checkout: whether its tree changed since the last whole typecheck there (`commandRun`) */
+  private readonly treeChanged = new Map<string, boolean>()
   private readonly stepSeen = new Map<string, string>()
   private readonly gateRuns: number[] = []
   private readonly threadListeners = new Set<(sessionIds: string[], together?: boolean, forecast?: { masterId: string; rev: number }) => void>()
@@ -276,8 +292,9 @@ export class Etas {
     this.now = deps.now ?? Date.now
     const file = seed as unknown as { blend: Blend | null; stats: Stats }
     this.model = new Model(file.stats)
+    seedOperations(this.model)
     this.blend = file.blend
-    for (const [kind, ms] of Object.entries(STEP_DEFAULT_MS)) if (!this.model.get(`bstep/${kind}`)) this.model.add(`bstep/${kind}`, ms)
+    for (const [kind, ms] of Object.entries(deps.stepDefaults ?? STEP_DEFAULT_MS)) if (!this.model.get(`bstep/${kind}`)) this.model.add(`bstep/${kind}`, ms)
     deps.db.exec(`
       CREATE TABLE IF NOT EXISTS eta_samples (at INTEGER NOT NULL, key TEXT NOT NULL, value REAL NOT NULL);
       CREATE INDEX IF NOT EXISTS eta_samples_at ON eta_samples(at);
@@ -287,11 +304,18 @@ export class Etas {
     this.history = new EtaHistory(deps.db, (err) => this.failed(err))
     for (const r of deps.db.prepare(`SELECT session_id, turn FROM eta_landed`).all() as unknown as { session_id: string; turn: number }[]) this.landedTurn.set(r.session_id, r.turn)
     const now = this.now()
-    const rows = deps.db.prepare(`SELECT at, key, value FROM eta_samples ORDER BY at DESC LIMIT ${SAMPLES_KEPT}`).all() as unknown as { at: number; key: string; value: number }[]
+    // Commands are kept apart (`cmd/…`, the newest of each key: `prune`), so they never push out what a thread's
+    // time rests on. Those once kept by a command's first words (`command/…`) say nothing of a kind, and are not read.
+    const rows = [
+      ...(deps.db.prepare(`SELECT at, key, value FROM eta_samples WHERE key NOT LIKE 'cmd/%' AND key NOT LIKE 'command/%' ORDER BY at DESC LIMIT ${SAMPLES_KEPT}`).all() as unknown as { at: number; key: string; value: number }[]),
+      ...(deps.db
+        .prepare(`SELECT at, key, value FROM (SELECT at, key, value, row_number() OVER (PARTITION BY key ORDER BY at DESC) AS place FROM eta_samples WHERE key LIKE 'cmd/%') WHERE place <= ${COMMAND_SAMPLES_KEPT}`)
+        .all() as unknown as { at: number; key: string; value: number }[])
+    ].sort((a, b) => b.at - a.at)
     for (const r of rows.reverse()) {
       // A master's minutes were first kept under the step ratios' tree: read under their own.
       const key = r.key.replace(/^ratio\/thread\//, 'planRatio/')
-      this.model.add(key, r.value, Math.pow(0.5, Math.max(now - r.at, 0) / SAMPLE_HALF_LIFE_MS))
+      this.model.add(key, r.value, Math.pow(0.5, Math.max(now - r.at, 0) / halfLifeOf(key)))
       this.judged.set(key, (this.judged.get(key) ?? 0) + 1)
     }
     for (const r of deps.db.prepare(`SELECT master_id, json FROM eta_planned`).all() as unknown as { master_id: string; json: string }[]) {
@@ -510,6 +534,7 @@ export class Etas {
       this.tracks.delete(id)
       this.loading.delete(id)
       this.roots.delete(id)
+      this.rootIds.delete(id)
       this.shown.delete(id)
       this.finishes.delete(id)
       this.finishTold.delete(id)
@@ -545,11 +570,36 @@ export class Etas {
     return root
   }
 
+  /** The root thread a session's rows are signs of life for: itself, or the thread at the top of its parents. */
+  private rootOf(sessionId: string): string | null {
+    let root = this.rootIds.get(sessionId)
+    if (root === undefined) {
+      let meta = this.deps.meta(sessionId)
+      if (!meta) return null
+      for (let i = 0; meta.parentId && i < 8; i++) {
+        const parent = this.deps.meta(meta.parentId)
+        if (!parent) break
+        meta = parent
+      }
+      root = meta.id
+      this.rootIds.set(sessionId, root)
+      if (this.rootIds.size > 5_000) this.rootIds.delete(this.rootIds.keys().next().value!)
+    }
+    return root
+  }
+
+  private alive(sessionId: string, ts: number): void {
+    const track = this.tracks.get(sessionId) ?? this.tracks.get(this.rootOf(sessionId) ?? '')
+    if (track) sawWork(track, ts)
+  }
+
   private onRow(row: EventRow): void {
     const e = row.event
+    // A row the work wrote is a sign of life for its thread's worked clock, a subagent's for the thread above it.
+    if (WORK_ROWS.has(e.type)) this.alive(row.sessionId, row.ts)
     // The stream's own rows never move a track: out before anything is looked up.
     if (e.type === 'thinking' || (e.type === 'assistant-text' && e.delta) || (e.type === 'tool-call' && e.partial)) return
-    if (e.type === 'tool-call' || e.type === 'tool-result') this.command(row)
+    if (e.type === 'tool-call' || e.type === 'tool-result' || e.type === 'background-task') this.command(row)
     if (!TRACKED.has(e.type)) return
     if (!this.isRoot(row.sessionId)) return
     const reading = this.loading.get(row.sessionId)
@@ -586,7 +636,7 @@ export class Etas {
   private learned(sessionId: string, facts: readonly TrackFact[]): void {
     const meta = this.deps.meta(sessionId)
     if (!meta) return
-    const ctx = { type: meta.threadType ?? 'chat', family: familyOf(meta.model ?? '') }
+    const ctx = whoOf(meta.threadType, meta.model, meta.reasoning)
     for (const fact of facts) {
       this.teach(fact, ctx)
       if (fact.fact !== 'run') continue
@@ -629,7 +679,7 @@ export class Etas {
     return !!meta.failure || !!this.deps.subOpen?.(meta) || (!!meta.isMaster && (this.planned.get(meta.id)?.length ?? 0) > 0)
   }
 
-  private teach(fact: TrackFact, ctx: { type: string; family: string }): void {
+  private teach(fact: TrackFact, ctx: Who): void {
     // learn() is the one rule of what a fact teaches; a model that records each add keeps it on disk.
     const adds: [string, number][] = []
     const recorder = { add: (key: string, value: number) => void adds.push([key, value]) } as unknown as Model
@@ -644,7 +694,7 @@ export class Etas {
     this.judged.set(key, (this.judged.get(key) ?? 0) + 1)
     // What was learned corrects every thread's time, in every batch: each is looked at now, so no board keeps a
     // forecast the next read would not give. (A command's usual length is read where it is shown, and times no thread.)
-    if (!key.startsWith('command/')) this.waitsChanged()
+    if (!key.startsWith('cmd/')) this.waitsChanged()
     try {
       this.deps.db.prepare(`INSERT INTO eta_samples (at, key, value) VALUES (?, ?, ?)`).run(this.now(), key, value)
       if (++this.samplesSince >= 2_000) {
@@ -659,7 +709,12 @@ export class Etas {
   /** Old samples go: at boot, and every 2,000 samples after. */
   prune(): void {
     this.history.prune(this.now())
-    this.deps.db.exec(`DELETE FROM eta_samples WHERE rowid NOT IN (SELECT rowid FROM eta_samples ORDER BY at DESC LIMIT ${SAMPLES_KEPT})`)
+    this.deps.db.exec(`
+      DELETE FROM eta_samples WHERE key LIKE 'command/%';
+      DELETE FROM eta_samples WHERE key NOT LIKE 'cmd/%' AND rowid NOT IN (SELECT rowid FROM eta_samples WHERE key NOT LIKE 'cmd/%' ORDER BY at DESC LIMIT ${SAMPLES_KEPT});
+      DELETE FROM eta_samples WHERE key LIKE 'cmd/%' AND rowid NOT IN (
+        SELECT rowid FROM (SELECT rowid, row_number() OVER (PARTITION BY key ORDER BY at DESC) AS place FROM eta_samples WHERE key LIKE 'cmd/%') WHERE place <= ${COMMAND_SAMPLES_KEPT});
+    `)
   }
 
   /**
@@ -713,12 +768,12 @@ export class Etas {
   // ── a thread's time ─────────────────────────────────────────────────
 
   private facts(meta: SessionMeta, track: Track, now: number): WorkFacts {
-    return factsOf(track, { type: meta.threadType ?? 'chat', family: familyOf(meta.model ?? '') }, now)
+    return factsOf(track, whoOf(meta.threadType, meta.model, meta.reasoning), now)
   }
 
   /** The length a thread like this runs before it has begun: finished threads of its type and model with a brief of its size. */
-  private wholeOf(meta: Pick<SessionMeta, 'threadType' | 'model'>, brief: number): Length | null {
-    const read = this.model.read(runKey({ type: meta.threadType ?? 'chat', family: familyOf(meta.model ?? ''), brief }, 0))
+  private wholeOf(meta: Pick<SessionMeta, 'threadType' | 'model' | 'reasoning'>, brief: number): Length | null {
+    const read = this.model.read(runKey({ ...whoOf(meta.threadType, meta.model, meta.reasoning), brief }, 0))
     return read ? { median: read.median, sd: read.sd, n: read.n } : null
   }
 
@@ -1725,31 +1780,86 @@ export class Etas {
 
   // ── commands and waits of a known kind ──────────────────────────────
 
+  /**
+   * A shell command's run is timed by what it is (commands.ts): from its call to its result, and for one begun in
+   * the background or moved there at its timeout, to the row that says its task ended (the host once skipped the
+   * first, 45% of typechecks and 71% of builds, and cut the second at the timeout). Kept under `cmd/<key>`, and
+   * under that by workspace: the same `bun run typecheck` is another job in another repository. A whole typecheck
+   * is one of two piles, by whether its checkout's tree changed since the last one there (`treeChanged`).
+   */
   private command(row: EventRow): void {
     const e = row.event
     if (e.type === 'tool-call') {
+      if (EDIT_TOOLS.has(e.name)) {
+        const path = (e.input as { file_path?: unknown; notebook_path?: unknown } | null)?.file_path
+        this.treeMoved(typeof path === 'string' ? path : (this.deps.meta(row.sessionId)?.cwd ?? ''))
+        return
+      }
       if (e.name !== 'Bash' && e.name !== 'shell' && e.name !== 'exec_command') return
-      const input = e.input as { command?: unknown; cmd?: unknown; run_in_background?: unknown } | null
+      const input = e.input as { command?: unknown; cmd?: unknown; cwd?: unknown; workdir?: unknown } | null
       const command = typeof input?.command === 'string' ? input.command : typeof input?.cmd === 'string' ? input.cmd : null
-      if (!command || input?.run_in_background) return
-      const head = commandHead(command)
-      if (head) this.commands.set(e.callId, { head, at: row.ts })
+      if (!command) return
+      const meta = this.deps.meta(row.sessionId)
+      // Codex names the folder a command runs in beside it.
+      const dir = [input?.cwd, input?.workdir].find((d): d is string => typeof d === 'string' && d.startsWith('/'))
+      const run = this.commandRun(command, dir ?? meta?.cwd ?? '')
+      if (!run) return
+      this.commands.set(e.callId, { ...run, ...(run.key ? { key: `${run.key}/${meta?.workspaceId || 'none'}` } : {}), at: row.ts })
       if (this.commands.size > 2_000) this.commands.delete(this.commands.keys().next().value!)
+      return
+    }
+    if (e.type === 'background-task') {
+      const began = this.background.get(`${row.sessionId} ${e.taskId}`)
+      if (!began) return
+      this.background.delete(`${row.sessionId} ${e.taskId}`)
+      // One that failed or was stopped (a host restart ends every one) did not run its length.
+      if (e.status === 'completed') this.commandRan(began, row.ts)
       return
     }
     if (e.type !== 'tool-result') return
     const began = this.commands.get(e.callId)
     if (!began) return
     this.commands.delete(e.callId)
-    if (row.ts - began.at >= COMMAND_MIN_MS) this.sample(`command/${began.head}`, row.ts - began.at)
+    const task = BACKGROUND_ID.exec(String(e.output ?? '').slice(0, 600))?.[1]
+    if (task) {
+      this.background.set(`${row.sessionId} ${task}`, began)
+      if (this.background.size > 2_000) this.background.delete(this.background.keys().next().value!)
+      return
+    }
+    this.commandRan(began, row.ts)
+  }
+
+  private commandRan(began: CommandRun & { at: number }, at: number): void {
+    if (began.typecheck) this.treeChanged.set(began.typecheck, false)
+    if (began.moves) this.treeMoved(began.moves)
+    if (began.key && at - began.at >= COMMAND_MIN_MS) this.sample(`cmd/${began.key}`, at - began.at)
+  }
+
+  /** What a command is kept as (`CommandRun`). Null for one that is nothing to time and moves no tree. */
+  private commandRun(command: string, cwd: string): CommandRun | null {
+    const c = classifyCommand(command, cwd)
+    const dir = c.dirs.find((d) => d.startsWith('/')) ?? cwd
+    const moves = c.kinds.some((k) => TREE_MOVES.has(k)) ? dir : undefined
+    const key = commandKey(c)
+    if (!key) return moves ? { key: null, moves } : null
+    if (key !== 'typecheck') return { key, ...(moves ? { moves } : {}) }
+    // A first typecheck in a checkout is the slow kind: nothing is known of its tree.
+    return { key: `typecheck/${this.treeChanged.get(dir) === false ? 'unchanged' : 'changed'}`, typecheck: dir }
+  }
+
+  /** A file under a checkout changed, or its tree moved: its next whole typecheck is the slow kind. The checkouts known are those a typecheck ran in. */
+  private treeMoved(path: string): void {
+    for (const dir of this.treeChanged.keys()) if (path === dir || path.startsWith(`${dir}/`)) this.treeChanged.set(dir, true)
   }
 
   /** How long a thing of a known kind has been taking (`eta.usual`); null until it has ended three times here, or for a kind nothing is known of. */
   usual(kind: string): Usual | null {
-    const key = kind.startsWith('step/') ? `bstep/${kind.slice(5)}` : kind.startsWith('command/') ? `command/${commandHead(kind.slice(8)) ?? kind.slice(8)}` : kind
-    if (!/^(gate|landing|review-round|bstep\/[a-z]+|command\/.+)$/.test(key)) return null
+    // A command is asked for by its words (the command itself, or a key as kept): what it is decides its key.
+    // A command is asked for by its own words: what it is decides its key (a whole typecheck: the slow kind, the one worth a number).
+    const key = kind.startsWith('step/') ? `bstep/${kind.slice(5)}` : kind.startsWith('command/') ? `cmd/${this.commandRun(kind.slice(8), '')?.key ?? ''}` : kind
+    if (!/^(gate|landing|review-round|bstep\/[a-z]+|cmd\/.+)$/.test(key)) return null
     const stat = this.model.get(key)
-    if (!stat || stat.n < (key.startsWith('command/') ? 3 : 1)) return null
+    if (!stat || stat.n < (key.startsWith('cmd/') ? 3 : 1)) return null
     const median = key === 'gate' ? this.gateEach() : Math.exp(stat.mean)
     const sd = stat.n >= 2 ? Math.sqrt(stat.m2 / (stat.n - 1)) : 0.5
     return { median: Math.round(median), low: Math.round(median * Math.exp(-Z90 * sd)), high: Math.round(median * Math.exp(Z90 * sd)), samples: Math.round(stat.n) }
@@ -2004,23 +2114,11 @@ function byMinutes<T extends { left: number; raw: number; low: number; high: num
   return { ...work, left, low: work.low * scale, high: work.high * scale }
 }
 
-/**
- * A shell command by its first words, for `command/<name>`: the last
- * command of a chain, without its variables, flags, paths and arguments
- * ("cd x && NODE_ENV=test bunx vitest run src/a.test.ts" is `vitest run`).
- */
-export function commandHead(command: string): string | null {
-  const segments = command.split(/&&|\|\||;|\n/).map((s) => s.trim()).filter(Boolean)
-  const real = segments.filter((s) => !/^(cd|export|set|source|\.|echo|sleep|mkdir|true)\b/.test(s))
-  const segment = (real[real.length - 1] ?? segments[segments.length - 1] ?? '').split('|')[0]
-  const words = segment.split(/\s+/).filter((w) => w && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w))
-  while (words.length && /^(env|nice|time|timeout|nohup|sudo|bunx|npx|exec|-\S*|\d+)$/.test(words[0])) words.shift()
-  const head: string[] = []
-  for (const w of words) {
-    if (head.length >= 3 || /^-/.test(w) || /[/.$"'`=<>()]/.test(w)) break
-    head.push(w)
-  }
-  return head.length ? head.join(' ').slice(0, 60) : null
+/** What a command is kept as: its key (null: nothing to time), the checkout a whole typecheck clears, the checkout it changes the tree of. */
+interface CommandRun {
+  key: string | null
+  typecheck?: string
+  moves?: string
 }
 
 export { kindOf }

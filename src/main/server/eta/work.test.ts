@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Model } from './model'
 import type { TrackStep } from './track'
-import { calibKey, calibrate, fitBlend, NO_LIMIT_ROUNDS, RANGE_DOWN_Z, RANGE_UP_Z, runKey, workLeft, type BlendRow, type WorkFacts } from './work'
+import { calibKey, calibrate, fitBlend, NO_LIMIT_ROUNDS, RANGE_DOWN_Z, RANGE_UP_Z, ratioKey, runKey, stepKey, workLeft, type BlendRow, type WorkFacts } from './work'
 
 const MIN = 60_000
 
@@ -223,6 +223,30 @@ describe('the work left', () => {
   it('keys threads like it by list size, and one with no list yet by its brief', () => {
     expect(runKey({ type: 'implementation', family: 'opus', brief: 900 }, 8)).toBe('run/implementation/opus/t7')
     expect(runKey({ type: 'implementation', family: 'opus', brief: 900 }, 0)).toBe('runAll/implementation/opus/b1')
+    // Under the family: read at the effort, kept at the effort and the version.
+    const who = { type: 'implementation', family: 'opus', tier: 'high/opus-5-5', brief: 900 }
+    expect(runKey(who, 8)).toBe('run/implementation/opus/t7/high')
+    expect(runKey(who, 8, true)).toBe('run/implementation/opus/t7/high/opus-5-5')
+    expect(runKey(who, 0, true)).toBe('runAll/implementation/opus/b1/high/opus-5-5')
+    expect(stepKey('build', who)).toBe('step/build/opus/high')
+    expect(ratioKey('review', who, true)).toBe('ratio/review/opus/high/opus-5-5')
+  })
+
+  it('reads a length at its effort, pulled toward the family while the effort has few runs of its own', () => {
+    const m = taught()
+    const who = { tier: 'max/opus-5-5' }
+    const family = workLeft(facts([], 0), m)!.left
+    // Nothing known of the effort: the family's reading.
+    expect(workLeft(facts([], 0, who), m)!.left).toBeCloseTo(family, 0)
+    // Its own runs, three times as long: the reading moves toward them, and reads them alone once there are many.
+    for (let i = 0; i < 4; i++) m.add('runAll/implementation/opus/b1/max/opus-5-5', 240 * MIN)
+    const few = workLeft(facts([], 0, who), m)!.left
+    expect(few).toBeGreaterThan(family * 1.2)
+    expect(few).toBeLessThan(240 * MIN)
+    // Another effort of the same model is moved by them only through the family's own share.
+    expect(workLeft(facts([], 0, { tier: 'low/opus-5-5' }), m)!.left).toBeLessThan(few)
+    for (let i = 0; i < 200; i++) m.add('runAll/implementation/opus/b1/max/opus-5-5', 240 * MIN)
+    expect(workLeft(facts([], 0, who), m)!.left / MIN).toBeGreaterThan(200)
     expect(calibKey(facts([], 2 * MIN))).toBe('calib/none/early')
     expect(calibKey(facts([step('a', 'completed'), step('b', 'pending')], 0))).toBe('calib/list/b')
   })

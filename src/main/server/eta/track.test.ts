@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { kindOf, familyOf, minutesIn, stripEstimate } from './kinds'
-import { foldReviewer, foldTrack, newTrack, reviewAsk, workedAt, type Track, type TrackFact } from './track'
+import { kindOf, familyOf, minutesIn, stripEstimate, tierOf, whoOf } from './kinds'
+import { foldReviewer, foldTrack, newTrack, reviewAsk, sawWork, STALE_MS, workedAt, type Track, type TrackFact } from './track'
 
 const MIN = 60_000
 const T0 = 1_000_000_000_000
@@ -52,6 +52,83 @@ describe('kinds', () => {
     expect(familyOf('claude-opus-5-5')).toBe('opus')
     expect(familyOf('gpt-6.2-sol')).toBe('gpt')
     expect(familyOf('muse-wonder-1.0')).toBe('muse')
+  })
+})
+
+describe('the worked clock where the work stopped', () => {
+  it('stops half an hour past the last sign of life when a status ends a silent stretch', () => {
+    const p = threeSteps()
+    // The last row the work wrote is at minute 1. Nine hours later a status sets it right: a harness that died.
+    p.at(540, status('idle'))
+    expect(p.t.worked).toBe(1 * MIN + STALE_MS)
+  })
+
+  it('counts the whole stretch when the work itself ends it, however long it was silent', () => {
+    const p = threeSteps()
+    // A two-hour wait on a subagent ends with its result: work to the end.
+    p.at(120, created('c9', 9))
+    p.at(121, status('idle'))
+    expect(p.t.worked).toBe(121 * MIN)
+  })
+
+  it('takes a status as the end of work only past the stale time, and a message never', () => {
+    const p = threeSteps()
+    p.at(30, status('watching'))
+    expect(p.t.worked).toBe(30 * MIN)
+    // A message into a long silent wait (a subagent's rows are not the thread's own) is no sign it had stopped.
+    const q = threeSteps()
+    q.at(200, { type: 'user-text', text: 'a steer' })
+    expect(q.t.worked).toBe(200 * MIN)
+  })
+
+  it('sets right what a message counted when the status after it finds the stretch stale', () => {
+    const p = threeSteps()
+    // The work's last row is at minute 1. A steer at 65 counts its stretch whole; the idle at 125 finds no work
+    // since minute 1 and leaves the clock half an hour past it.
+    p.at(65, { type: 'user-text', text: 'a steer into a thread whose harness had died' })
+    expect(p.t.worked).toBe(65 * MIN)
+    p.at(125, status('idle'))
+    expect(p.t.worked).toBe(1 * MIN + STALE_MS)
+    // With work after the steer, the steer's stretch stands.
+    const q = threeSteps()
+    q.at(65, { type: 'user-text', text: 'a steer into a long wait' })
+    q.at(70, created('c9', 9))
+    q.at(71, status('idle'))
+    expect(q.t.worked).toBe(71 * MIN)
+  })
+
+  it('never gives a stretch twice: a message, then the status that ends it', () => {
+    const p = threeSteps()
+    // The work's last row is at minute 1; a status at 100 stops the clock at 31, and one at 300 adds nothing.
+    p.at(100, status('running'))
+    expect(p.t.worked).toBe(1 * MIN + STALE_MS)
+    p.at(300, status('idle'))
+    expect(p.t.worked).toBe(1 * MIN + STALE_MS)
+    // A thread that turns to working again shows life by that: the next half hour counts.
+    const q = threeSteps()
+    q.at(10, status('waiting'))
+    q.at(500, status('running'))
+    q.at(900, status('idle'))
+    expect(q.t.worked).toBe(10 * MIN + STALE_MS)
+  })
+
+  it('knows the last sign of life from a row the fold never saw: told by the host, or carried by a stored row', () => {
+    const live = threeSteps()
+    sawWork(live.t, T0 + 100 * MIN)
+    live.at(200, status('idle'))
+    expect(live.t.worked).toBe(100 * MIN + STALE_MS)
+    const stored = threeSteps()
+    stored.at(200, { ...status('idle'), prev: T0 + 190 * MIN })
+    expect(stored.t.worked).toBe(200 * MIN)
+  })
+})
+
+describe('whose lengths a thread is kept with', () => {
+  it('names the effort and the version under the family', () => {
+    expect(tierOf('claude-opus-5-5', 'high')).toBe('high/opus-5-5')
+    expect(tierOf('claude-fable-5-2[1m]', 'xhigh')).toBe('xhigh/fable-5-2')
+    expect(tierOf('gpt-6.2-sol', null)).toBe('default/gpt-6.2-sol')
+    expect(whoOf(null, 'gpt-6.2-sol', 'high')).toEqual({ type: 'chat', family: 'gpt', tier: 'high/gpt-6.2-sol' })
   })
 })
 

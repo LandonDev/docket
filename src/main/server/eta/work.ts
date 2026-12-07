@@ -34,6 +34,8 @@ export interface WorkFacts {
   type: string
   /** the model's family (kinds.ts `familyOf`) */
   family: string
+  /** its version and effort under the family (kinds.ts `tierOf`); absent: the family's own reading */
+  tier?: string
   /** ms worked in this run so far */
   worked: number
   steps: readonly TrackStep[]
@@ -101,10 +103,17 @@ const CALIB_MIN = 20
 export const briefBucket = (chars: number): string => (chars < 400 ? 'b0' : chars < 2_000 ? 'b1' : chars < 6_000 ? 'b2' : 'b3')
 export const sizeBucket = (tasks: number): string => (tasks <= 3 ? 't1' : tasks <= 6 ? 't4' : tasks <= 9 ? 't7' : tasks <= 14 ? 't10' : 't15')
 /** Threads like it: with a task list, those of its type and model whose list was its size; with none yet, every one of its type and model with a brief of its size. */
-export const runKey = (f: Pick<WorkFacts, 'type' | 'family' | 'brief'>, tasks: number): string =>
-  tasks > 0 ? `run/${f.type}/${f.family}/${sizeBucket(tasks)}` : `runAll/${f.type}/${f.family}/${briefBucket(f.brief)}`
-export const stepKey = (kind: StepKind, family: string): string => `step/${kind}/${family}`
-export const ratioKey = (kind: StepKind, family: string): string => `ratio/${kind}/${family}`
+/**
+ * The end of a key under the family: the effort, and under it the version (kinds.ts `tierOf`). A length is
+ * **kept** at the whole path (`deep`) and **read** at the effort: on the box's history, reading at the version too
+ * made the answer better early in a run and worse late (docs/agents/etas.md "Version and effort"), and reading at
+ * the effort made no cell worse. The version's level fills all the same, for the day a new model is unlike its family.
+ */
+const tier = (f: { tier?: string }, deep: boolean): string => (f.tier ? `/${deep ? f.tier : f.tier.split('/')[0]}` : '')
+export const runKey = (f: Pick<WorkFacts, 'type' | 'family' | 'brief' | 'tier'>, tasks: number, deep = false): string =>
+  tasks > 0 ? `run/${f.type}/${f.family}/${sizeBucket(tasks)}${tier(f, deep)}` : `runAll/${f.type}/${f.family}/${briefBucket(f.brief)}${tier(f, deep)}`
+export const stepKey = (kind: StepKind, f: Pick<WorkFacts, 'family' | 'tier'>, deep = false): string => `step/${kind}/${f.family}${tier(f, deep)}`
+export const ratioKey = (kind: StepKind, f: Pick<WorkFacts, 'family' | 'tier'>, deep = false): string => `ratio/${kind}/${f.family}${tier(f, deep)}`
 
 /** Where a thread stands, for the calibration: how much of its list is done, in thirds; with no list, how long it has worked. */
 export function calibKey(f: WorkFacts): string {
@@ -142,7 +151,7 @@ export function workLeft(f: WorkFacts, model: Model, blend?: Blend | null): Work
   let logs = 0
   let judged = 0
   for (const s of done) {
-    const usual = s.took !== undefined && s.took > 0 ? model.read(stepKey(s.kind, f.family)) : null
+    const usual = s.took !== undefined && s.took > 0 ? model.read(stepKey(s.kind, f)) : null
     if (!usual) continue
     logs += Math.log(Math.max(s.took!, 5_000) / usual.median)
     judged++
@@ -153,7 +162,7 @@ export function workLeft(f: WorkFacts, model: Model, blend?: Blend | null): Work
   const shares: number[] = []
   let known = 0
   for (const { s } of open) {
-    const usual = model.read(stepKey(s.kind, f.family))
+    const usual = model.read(stepKey(s.kind, f))
     if (!usual) {
       shares.push(0)
       continue
@@ -323,7 +332,7 @@ function ownMinutes(
   let judged = 0
   for (const s of f.steps) {
     if (s.status !== 'completed' || !s.est || s.took === undefined || !(s.est.minutes > 0)) continue
-    const expected = s.est.minutes * 60_000 * (model.read(ratioKey(s.kind, f.family))?.median ?? 1)
+    const expected = s.est.minutes * 60_000 * (model.read(ratioKey(s.kind, f))?.median ?? 1)
     const took = s.began !== undefined ? Math.max(s.took - Math.max(s.est.worked - s.began, 0), 5_000) : s.took
     logs += Math.log(Math.max(took, 5_000) / expected)
     judged++
@@ -344,7 +353,7 @@ function ownMinutes(
       sum += shares[i]
       return
     }
-    const r = model.read(ratioKey(s.kind, f.family))
+    const r = model.read(ratioKey(s.kind, f))
     const ratio = (r?.median ?? 1) * mine
     const sd = r && r.n >= 3 ? r.sd : ESTIMATE_SD
     const median = s.est.minutes * 60_000 * ratio

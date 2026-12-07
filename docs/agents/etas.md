@@ -44,12 +44,41 @@ a clock time he can read off the board. Read this before changing
   whatever its name becomes; a list written whole (TodoWrite, update_plan)
   may reorder, so there a step is its name, and a name not seen before is a
   new step with nothing carried over.
+  **The worked clock stops where the work stopped** (`strideOf`,
+  `STALE_MS` 30 min; thread-lengths.md §5 and §7.6). A status left at
+  running after a harness died or the host restarted was read as work
+  until a reconcile set it right: 47% of the raw worked clock over the
+  box's history, 6.7% in builds, most of a planning thread's far tail. So
+  a stretch that a status ends more than half an hour after the work's
+  last sign of life counts to half an hour past that sign, and no more is
+  given for it by a later status. A sign of life is any row the work
+  writes (`WORK_ROWS`: a tool's call and result, the model's words, a
+  background job's end, a subagent's report), folded or not, and a
+  thread's turn to working: the host tells the track of each as it is
+  appended, a subagent's for the thread above it (`Etas.alive`,
+  `sawWork`), and a track read from stored rows gets it with each status
+  as `prev` (`prevWorkSql`, one seek on the events key; `{events}` in
+  `TRACK_PAYLOAD_SQL` is the table read, db.ts `readRows`). A stretch the
+  work itself ends (a two-hour wait that ends with its tool's result)
+  counts whole, and one still open counts whole until the row that ends
+  it. **Only a status ends a stretch early**: of the 6,509 phantom hours
+  a status ended 6,066 and a message 227, and a message that reaches a
+  thread in a long wait on its subagent is no sign it had stopped. So a
+  message counts its stretch whole, and the status after it, finding no
+  work since the last sign of life, takes the surplus back (`unseen`:
+  work at minute 2, a steer at 65 and idle at 125 read 32 minutes, not
+  64). A stored row knows the thread's own
+  rows alone: read back after a restart, a wait in which only a subagent
+  wrote, ended by a status (a pause), counts half an hour. The history
+  script carries the same `prev`, so the replay measures this rule.
 
 - **Kinds** (`eta/kinds.ts`). A step's kind is read from its name: `review`
   (review, council, sol-loop), `land` (land, merge, rebase, release, deploy),
   `proof` (proof, verify, test, typecheck, gate), `docs`, `read` (read,
   explore, set up, plan, design), else `build`. The first rule that matches
-  wins, in that order. A model is kept by family (`fable`, `opus`, `gpt`).
+  wins, in that order. A model is kept by family (`fable`, `opus`, `gpt`),
+  and under it by the reasoning effort it runs at and its version
+  (`tierOf`: `high/opus-5-5`; "Version and effort" below).
 
 - **What it learns** (`eta/model.ts`). For each key, the count, mean and
   spread of the logarithm of each sample: lengths of work are close to
@@ -63,14 +92,68 @@ a clock time he can read off the board. Read this before changing
   `runAll/<type>/<family>/<brief>` (any thread of that type, by its brief's
   length: read for one with no list yet), `planRatio/<type>` (a thread's
   length over what its master said), `landing`, `gate` (one check on this
-  host), `bstep/<kind>` (a batch step), `command/<first words>` (a shell
-  command of 20 s or more), `calib/<bucket>` (how the answer has missed),
+  host), `bstep/<kind>` (a batch step), `cmd/<key>/<workspace>` (a shell
+  command by what it is: "Commands" below), `calib/<bucket>` (how the answer has missed),
   `calibUp/<bucket>` and `calibDown/<bucket>` (how far the truth fell on
   each side of the time shown).
   The table starts from **the seed** (`eta/seed.json`, each key counting for
   `SEED_WEIGHT` 40 samples at most) and takes every sample this host records
-  (`eta_samples`, the newest 20,000 kept, each halving in weight every 30
-  days), so the host's own nights soon outweigh the seed.
+  (`eta_samples`, the newest 20,000 kept and beside them the newest 300 of
+  each command key, each halving in weight every 30 days), so the host's
+  own nights soon outweigh the seed. **A length that grows with the tree
+  halves in a week** (`halfLifeOf`, operations.ts: the whole typecheck,
+  the build, the gate and its rows, the whole suite, a landing's check,
+  a batch's gate and release): the whole typecheck rose fourfold in five
+  weeks and the build threefold (operations.md §5.5), and a month's
+  memory keeps last month's number in the middle.
+
+- **Version and effort** (measured 2026-12-07). The step, ratio and run
+  keys end with the effort and then the version: `step/build/opus/high/
+  opus-5-5`, `run/implementation/opus/t7/high/opus-5-5`. A sample is
+  **kept** at the whole path and a length is **read** at the effort
+  (`runKey`, `stepKey`, `ratioKey`: `deep` is the kept path). The public
+  record says effort moves a task's time many times over and versions of
+  a family half again or more (public-knowledge.md §6 row 1). On the
+  box's history, read at the effort no cell moved by more than 0.3 of a
+  point and the start improved (73.1% to 71.9%); read at the version too,
+  the early cells improved by a point and a half (a quarter into a long
+  run 51.1% to 49.6%) and the late ones worsened (half way in every run
+  20.6% to 21.4%, three quarters of a long run 11.0% to 11.6%), in either
+  order of the two. A newer version's runs are the newer, longer runs, so
+  the version key is the same dial as "Two fits": early against late. It
+  is kept and not read, so the level fills for the day a model is unlike
+  its family.
+
+- **Commands** (`eta/commands.ts`, `eta/operations.ts`; operations.md
+  §2.2, §5). A shell command is timed by what it is, not by its first
+  words: `classifyCommand` (the research's classify.py in TypeScript, its
+  39 examples the test) unwraps Codex's `/bin/bash -lc "…"`, drops
+  heredocs, splits a chain, strips `cd`, variables, `timeout`, `nohup`,
+  the heavy queue's wrapper and an absolute tool path, and names each
+  segment's kind; `commandKey` adds the detail that moves the time
+  twofold: `vitest/<1|2-3|4-10|11+>/<explicit|pattern>` and
+  `vitest/whole`, `e2e/<script>`, `gate/<only or tier>`, a chain of
+  different kinds `chain/<a>+<b>`; a wait loop, a `sleep` and a read have
+  no key. (The first-words key gave none to 42% of typechecks and 35% of
+  vitest runs.) **A whole typecheck is one of two piles**
+  (`typecheck/changed`, `typecheck/unchanged`: 153 s against 13 s in the
+  middle): the host keeps, by checkout, whether a file under it was
+  edited (Edit, Write, apply_patch) or its tree moved (a rebase, merge,
+  pull or install that ended) since the last whole typecheck there
+  (`Etas.treeChanged`; a first one in a checkout is the slow kind).
+  **A run in the background is timed to its end**: one begun there, or
+  moved there at its timeout or by a steer, is timed to the
+  `background-task` row of the task its result names, and only when that
+  says completed (the host once skipped the first, 45% of typechecks and
+  71% of builds, and cut the second at the timeout). A sample is kept
+  under `cmd/<key>/<workspace id>`: the same `bun run typecheck` is an
+  8-second job in another repository; a workspace with few runs of its
+  own reads the key's. Runs of two seconds or more are kept. The tree
+  starts from **the box's own table** (`seedOperations`: each kind's
+  10th, 50th and 90th percentile from operations.md, six samples a row).
+  Samples kept under the first-words key (`command/…`) are read by
+  nothing and go at the next prune. `eta.usual { kind: 'command/<the
+  command>' }` answers for what the command is.
 
 - **The work left** (`eta/work.ts` `workLeft`, pure, in worked time). Three
   readings. From the steps: each open step takes its kind's length scaled by
@@ -180,8 +263,11 @@ a clock time he can read off the board. Read this before changing
   each by how long its kind has taken here, which for a step that ran on
   the gate queue is what the queue says its run took as it ends (`onRun`
   with the run's key, `Etas.stepRan`), never the time since it began to
-  wait its turn (`bstep/<kind>`; before any run,
-  12 min for a gate, 6 a release, 30 a publish, 6 a deploy, counted as one
+  wait its turn (`bstep/<kind>`; before any run, what such a step took on
+  the box, operations.ts `STEP_DEFAULT_MS` from operations.md §5.11:
+  4 min for a gate (3.5 in the middle of ten), 8 a release (7.9), 12 a
+  publish (6.9 on the Mac and 3 for the Windows leg), 2 a deploy from a
+  release (1.9); the first build guessed 12, 6, 30 and 6. Counted as one
   sample; a step's length is read from its own runs alone, `stepUsual`,
   since a gate says nothing of a publish). A step that already runs is
   under way beside the threads still out, never in their place. One that
@@ -639,8 +725,8 @@ a clock time he can read off the board. Read this before changing
   showed it (`finishShown`: a read that settles nothing). Reads: `eta.get {
   sessionId }` (any root thread, for its own header), `eta.board { masterId
   }`, `eta.usual { kind }` (how long a `gate`, a `landing`, a `step/<kind>`
-  or a `command/<first words>` has been taking: for a running command's
-  "usually 8 min"). All three are `read`, and relayed over a link.
+  or a `command/<the command>` has been taking: for a running command's
+  "usually 8 min"; "Commands"). All three are `read`, and relayed over a link.
 
 - **His timezone** (`src/main/server/zone.ts`). The desktop sends its IANA
   zone with `session.focus` when a thread is in focus; the host keeps the
@@ -721,9 +807,13 @@ a clock time he can read off the board. Read this before changing
 - **History and the seed.** `bun scripts/eta-history.ts` reads every
   finished root thread of a host's database (read only, by session id, hot
   and cold file) into traces of the few rows the track reads, with no text
-  (a message is its length and two facts about reviews, read in SQL). `bun scripts/eta-replay.ts --write` plays them
+  (a message is its length and two facts about reviews, read in SQL; a
+  status carries when the work last showed life before it),
+  each with its model, effort, master and the sibling it was queued
+  behind. `bun scripts/eta-replay.ts --write` plays them
   and writes `eta/seed.json` (the table and the blend) and
-  `eta/replay.fixture.json.gz`. Run both to seed from a newer history.
+  `eta/replay.fixture.json.gz`. Run both to seed from a newer history
+  (half a minute, then two seconds).
 
 - **How far off it is** (`eta/replay.ts`, `eta/replay.test.ts`). Finished
   threads are played in the order they ran; at a quarter, half and three
@@ -733,26 +823,54 @@ a clock time he can read off the board. Read this before changing
   to all of the other's answers), and the blend is fitted again every 250
   threads on the rows in hand. Only runs that came to a clean end, every step done, are scored,
   as only those teach the host. History holds no estimates of a thread's
-  own, so this measures the floor: a thread that names no minutes. On the
-  box's 5,205 finished threads (2026-12-07), over the 3,992 such runs of
-  five minutes or more after the first 30% (`bun scripts/eta-replay.ts`),
-  the middle miss as a share of the run's whole length:
+  own, so this measures the floor: a thread that names no minutes. Three
+  more things are measured since the research (2026-12-07):
+  **the start**, the answer before a run has worked (`START_POINT`,
+  scored and never judged into the range); **how often "done by" held**,
+  the share of runs that had ended by the time said (`ReplayRow.held`);
+  and **the batch's finish**: each past batch of three threads or more is
+  looked at every half hour of its life (`batchLooks`), and where two
+  threads or more were at work, those and the threads queued behind them
+  go through the outlook with the times the estimator gave them, and its
+  finish is set beside the moment the last of them ended (`batchShots`,
+  in worked time: a stop for a limit or for him is in neither). The
+  replay keeps no half-life, where the host halves a sample in a month:
+  with one, the early cells improve by a point and three quarters of
+  every run worsens by a point and a half ("Two fits": the same dial).
+  On the box's 5,214 finished threads (`bun scripts/eta-replay.ts --md
+  <label>` prints a row), over the 3,981 clean runs of five minutes or
+  more after the first 30%, 1,160 of them an hour or more (the first
+  build's clock: 4,002 and 1,179), the middle miss as a share of the
+  run's whole length:
 
-  | | first fit | by length (undone) | now |
-  |---|---|---|---|
-  | Every run, a quarter in | 39% (11 min) | 31% (9 min) | 39% (11 min) |
-  | half way | 20% (6 min) | 36% (11 min) | 20% (6 min) |
-  | three quarters | 24% (7 min) | 70% (22 min) | 24% (7 min) |
-  | Runs of an hour or more, a quarter in | 51% (57 min) | 32% (37 min) | 51% (57 min) |
-  | half way | 24% (26 min) | 17% (23 min) | 24% (26 min) |
-  | three quarters | 11% (14 min) | 41% (51 min) | 11% (14 min) |
-  | Range holds the truth, every run | not measured so | 95%, 97%, 84% | 88%, 97%, 84% |
-  | runs of an hour or more | not measured so | 92%, 98%, 98% | 82%, 98%, 94% |
-  | Range's middle width, far end over near | not measured so | 19, 21, 27 times | 12, 13, 13 times |
-  | the same in minutes, every run | not measured so | 80, 114, 153 | 41, 58, 68 |
+  | | the first build | counted right (slice A) |
+  |---|---|---|
+  | Every run, a quarter in | 38.9% (11 min) | 39.0% (11 min) |
+  | half way | 20.4% (6 min) | 20.6% (6 min) |
+  | three quarters | 24.1% (7 min) | 23.3% (7 min) |
+  | Runs of an hour or more, a quarter in | 51.0% (57 min) | 51.4% (56 min) |
+  | half way | 23.5% (26 min) | 23.5% (26 min) |
+  | three quarters | 10.9% (14 min) | 10.4% (14 min) |
+  | The start, every run | 73.1%, said/true 0.33, range holds 54% | 71.4%, 0.36, 56% |
+  | the start, an hour or more | 91.9%, said/true 0.08, range holds 5% | 91.3%, 0.09, 5% |
+  | Range holds the truth, every run | 88%, 97%, 84% | 88%, 97%, 84% |
+  | runs of an hour or more | 82%, 98%, 93% | 81%, 97%, 94% |
+  | Range's middle width, far end over near | 12.1, 12.6, 13.3 times | 11.9, 12.8, 13.3 times |
+  | "Done by" held, every run | 22%, 47%, 86% | 22%, 46%, 85% |
+  | runs of an hour or more | 1%, 13%, 65% | 1%, 12%, 63% |
+  | The batch's finish (about 780 looks) | 58.3% of what was left (82 min), said/true 0.57, range holds 75%, done by held 26% | 59.2% (82 min), 0.56, 75%, 26% |
 
-  The time is the first fit's again. The test holds the newest 300 threads
-  to floors for all six cells, the range's hold in each, and its width.
+  The first column is the first build's code on this history (its own
+  table of that morning read 39%, 20%, 24% and 51%, 24%, 11% on 5,205
+  threads). Slice A changes what is counted, not the fit: the worked
+  clock's correction changes the truth itself (twenty runs fall under
+  five minutes, nineteen under the hour), and each cell is within 0.8 of
+  a point of the first build's: two better, three worse by 0.1 to 0.4,
+  one the same. The batch's finish moves with the truth the same way
+  (58.3% to 59.2%). Each later
+  slice's row is in `.temp-code/plans/docket-philosophy/t2-scores.md`.
+  The test holds the newest 300 threads to floors for all six cells, the
+  range's hold in each, and its width.
 
 - **A known limit: early in a long run the time is short by about half.**
   A quarter of the way into a run of an hour or more, the middle miss is
