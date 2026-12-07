@@ -32,6 +32,7 @@ import { computerActivity } from '@shared/computer/words'
 import type { SessionBatchResult } from '@shared/contract'
 import { batchChildIds, runSessionBatch, type SessionBatchAction } from './sessionBatch'
 import { ThreadScheduler, type QueuedLine } from './scheduler'
+import { CallsInFlight, STEER_MOVE_FLOOR_MS } from './steerMove'
 import type { Admission } from './admission'
 import type { AwayService } from './away'
 import { askDeciderOf, awayKindOfSession, awayVerdict, decideAsk, type AskDecider, type AwayKind } from '@shared/away'
@@ -796,6 +797,14 @@ export class SessionRegistry {
    *  next turn's first output may stamp it received (a driver that does not
    *  confirm steers, or a steer still at sent when its turn settled). */
   private readonly steers = new Map<string, Map<string, { state: SteerState; fallback: boolean }>>()
+  /** The shell and subagent calls open in each thread's turn, for a steer to move aside (steerMove.ts). */
+  private readonly callsInFlight = new CallsInFlight()
+  /** A steer sits unread behind a call still under the floor: the timer that moves the call when it gets there. */
+  private readonly steerMoveTimers = new Map<string, NodeJS.Timeout>()
+  /** Calls the harness is being asked to move right now, by call id: the answer every caller shares. */
+  private readonly movingCalls = new Map<string, Promise<boolean>>()
+  /** The steers each harness took: only its own unread ones move its calls, never those a harness before it left unread. */
+  private readonly steersTaken = new WeakMap<DriverHandle, Set<string>>()
   /** Masters the person stopped while they watched: idle for real (no slot) until the next turn starts. */
   private readonly stopWatching = new Set<string>()
   /** The user row (its seq) the first-output watchdog re-queued once; a second silence on it fails the turn. */
@@ -1128,6 +1137,11 @@ export class SessionRegistry {
     }
     return pids
   }
+
+  /** The process guard's words for a call the host moves to the background (index.ts): `spare` before
+   *  the harness is asked, so the call's processes outlive its result whichever the harness reports
+   *  first; `settled` with the harness's answer. */
+  callSpare: { spare(callId: string): void; settled(sessionId: string, callId: string, moved: boolean): void } | null = null
 
   /** The line the host adds to a finished shell call's result (index.ts: a dev server's forward). */
   toolResultTail: ((sessionId: string, callId: string, output: string) => Promise<string | null>) | null = null
@@ -4892,6 +4906,9 @@ export class SessionRegistry {
     const handle = this.handles.get(sessionId)
     this.handles.delete(sessionId)
     this.starting.delete(sessionId)
+    // The process takes its calls with it: nothing of them is left to move for a steer.
+    this.callsInFlight.forget(sessionId)
+    this.disarmSteerMove(sessionId)
     if (handle) await handle.dispose().catch(() => {})
     if (handle || inflight) this.scheduler.schedule()
     // The process took its background tasks with it: a watching row has
@@ -5327,6 +5344,11 @@ export class SessionRegistry {
     // generated one (fire-and-forget; the slice stays if the call fails).
     if (event.type === 'turn-complete') this.maybeRetitle(sessionId)
     if (event.type === 'turn-complete' || (event.type === 'status' && (event.status === 'idle' || event.status === 'error'))) this.steersSettled(sessionId)
+    // The calls a steer may move aside; one the model starts with a steer still unread is timed from here.
+    this.callsInFlight.observe(sessionId, event, row.ts)
+    // A turn running again after an approval too: its command starts now (the row's status is written below).
+    if (event.type === 'tool-call' && !event.parentCallId) this.armSteerMove(sessionId)
+    else if (event.type === 'status' && event.status === 'running') this.armSteerMove(sessionId, 'running')
     // Track "where it's at" for the tabs; a change on a non-status event
     // pushes its own meta update (status events notify below regardless).
     // A send's `running` (and the `starting` before it) keeps the turn's
@@ -5851,6 +5873,11 @@ export class SessionRegistry {
       await handle.send(wrapSteer(text), undefined, { steerId })
       if (this.closed) return
       this.stampSteer(sessionId, steerId, 'sent', { fallback: !handle.confirmsSteers })
+      // The harness holds the steer: the call it waits behind moves aside (after the hand-over, so the
+      // steer is there when the moved call's result sends the harness back to the model).
+      const taken = this.steersTaken.get(handle) ?? new Set<string>()
+      this.steersTaken.set(handle, taken.add(steerId))
+      this.armSteerMove(sessionId)
     }
     void deliver()
       .catch(async (err: unknown) => {
@@ -5872,6 +5899,84 @@ export class SessionRegistry {
       })
     this.resolveSteerWaiters(sessionId, text)
     return true
+  }
+
+  /** Send the thread's running foreground calls to the background (steerMove.ts): each shell command
+   *  or subagent open for `floorMs` or more returns at once, runs to its end behind the turn and wakes
+   *  the model with its result, as a run_in_background one does. For a steer (armSteerMove), and for
+   *  Stop with a steer pending (floor 0, `again` to ask for a call a steer already asked about). The
+   *  process guard is told before the harness. Answers the calls moved, none on a harness with no
+   *  such call (codex and the rest); never throws. */
+  async backgroundRunning(sessionId: string, opts: { floorMs?: number; again?: boolean } = {}): Promise<string[]> {
+    const handle = this.handles.get(sessionId)
+    if (!handle?.backgroundCall || this.closed) return []
+    const moved: string[] = []
+    for (const callId of this.callsInFlight.take(sessionId, Date.now(), opts.floorMs ?? STEER_MOVE_FLOOR_MS, opts.again)) {
+      // One request a call at a time: a second caller (Stop, as the timer's ask is out) waits on the first's answer.
+      let ask = this.movingCalls.get(callId)
+      if (!ask) {
+        ask = this.moveCall(sessionId, handle.backgroundCall, callId).finally(() => this.movingCalls.delete(callId))
+        this.movingCalls.set(callId, ask)
+      }
+      if (await ask) moved.push(callId)
+    }
+    return moved
+  }
+
+  /** One call to the background: the guard told first, the harness asked, the guard told its answer. */
+  private async moveCall(sessionId: string, backgroundCall: (callId: string) => Promise<boolean>, callId: string): Promise<boolean> {
+    this.callSpare?.spare(callId)
+    let ok = false
+    try {
+      ok = await backgroundCall(callId)
+    } catch (err) {
+      console.warn(`[steer] moving ${callId} of ${sessionId} to the background failed: ${err instanceof Error ? err.message : String(err)}`)
+    }
+    this.callSpare?.settled(sessionId, callId, ok)
+    return ok
+  }
+
+  /** While a steer sits unread in the thread's turn, the calls it waits behind move to the
+   *  background: one past the floor now, a younger one when it gets there, and one the model starts
+   *  before it reads the steer (the CLI reads its input only between calls). Each call is asked once. */
+  private armSteerMove(sessionId: string, statusNow?: SessionMeta['status']): void {
+    this.disarmSteerMove(sessionId)
+    const handle = this.handles.get(sessionId)
+    if (this.closed || !handle?.backgroundCall || !this.steerUnreadBy(sessionId, handle)) return
+    // Pause writes its status past `append`: a paused turn moves nothing.
+    const status = statusNow ?? this.store.getSession(sessionId)?.status
+    if ((status !== 'running' && status !== 'starting') || this.isTreePaused(sessionId)) return
+    const wait = this.callsInFlight.nextDue(sessionId, Date.now())
+    if (wait === null) return
+    if (wait > 0) {
+      const next = setTimeout(() => {
+        this.steerMoveTimers.delete(sessionId)
+        this.armSteerMove(sessionId)
+      }, wait)
+      next.unref?.()
+      this.steerMoveTimers.set(sessionId, next)
+      return
+    }
+    void this.backgroundRunning(sessionId).then(() => this.armSteerMove(sessionId))
+  }
+
+  /** A steer this harness took that the model has not read, its turn still open (steerUnread, for one harness). */
+  private steerUnreadBy(sessionId: string, handle: DriverHandle): boolean {
+    const taken = this.steersTaken.get(handle)
+    if (!taken) return false
+    const byId = this.steers.get(sessionId)
+    for (const steerId of taken) {
+      const s = byId?.get(steerId)
+      if (s?.state === 'sent' && !s.fallback) return true
+      taken.delete(steerId)
+    }
+    return false
+  }
+
+  private disarmSteerMove(sessionId: string): void {
+    const timer = this.steerMoveTimers.get(sessionId)
+    if (timer) clearTimeout(timer)
+    this.steerMoveTimers.delete(sessionId)
   }
 
   /** A steer's `steer` row, once per change: received is final (a driver's

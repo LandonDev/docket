@@ -1603,6 +1603,8 @@ export async function startServer(
   })
   registry.onEvent((row) => guard.observeEvent(row))
   threadPorts.onCallEnd((sessionId, callId) => void guard.callEnded(sessionId, callId))
+  // A call a steer moves to the background keeps its processes past its result (sessions.ts backgroundRunning).
+  registry.callSpare = { spare: (callId) => guard.spare(callId), settled: (sessionId, callId, moved) => void guard.spareSettled(sessionId, callId, moved) }
   guard.start()
   registry.toolResultTail = async (sessionId, callId, output) => {
     const lines = [guard.tail(callId), await portTail.tail(sessionId, callId, output)].filter((l): l is string => !!l)

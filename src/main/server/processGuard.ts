@@ -30,7 +30,8 @@ import { ADDON_MARK } from './addons/addonWire'
  *     own, then SIGKILLs what is left at the next sweep after KILL_GRACE_MS;
  *     never a harness, never a pid the ledger knows (a `port` row's dev
  *     server), and never a call the thread backgrounded on purpose
- *     (`run_in_background`, or a live background task the harness lists).
+ *     (`run_in_background`, or a live background task the harness lists)
+ *     or one the host moved to the background for a steer (`spare`).
  *     Only a thread in full access carries the call mark: a prompting
  *     thread's permission rules match the command as written, so its calls
  *     carry the thread's marks alone.
@@ -266,6 +267,8 @@ export class ProcessGuard {
   private readonly orphanSeen = new Map<number, number>()
   /** Pids and groups (negative) that got SIGTERM, and when: SIGKILL follows after KILL_GRACE_MS when they are still there. */
   private readonly terminated = new Map<number, number>()
+  /** Calls the host is moving to the background (spare), until the harness's answer (spareSettled). */
+  private readonly spared = new Set<string>()
   /** Calls the memory cap killed: the tool result's line (tail) comes from here, once. */
   private readonly capped = new Map<string, { rssBytes: number; capBytes: number }>()
   /** Markers by pid and command (a pid is recycled; its command tells). */
@@ -304,7 +307,8 @@ export class ProcessGuard {
       if (ev.partial || ev.parentCallId) return
       if (!/^(?:Bash|bash|shell|Shell|exec_command|run_terminal_cmd)$/.test(ev.name)) return
       const input = ev.input && typeof ev.input === 'object' ? (ev.input as Record<string, unknown>) : {}
-      this.calls.set(ev.callId, { threadId: row.sessionId, startedAt: this.now(), background: input.run_in_background === true })
+      // A call's row comes more than once (ahead of its input, then whole; on Muse at every update): a call spared or moved stays so.
+      this.calls.set(ev.callId, { threadId: row.sessionId, startedAt: this.now(), background: input.run_in_background === true || this.calls.get(ev.callId)?.background === true })
       return
     }
     if (ev.type === 'status' && SETTLE_STATUSES.has(ev.status)) void this.turnEnded(row.sessionId)
@@ -316,6 +320,33 @@ export class ProcessGuard {
     this.calls.delete(callId)
     if (call?.background || this.deps.backgroundCalls(threadId).has(callId)) return
     await this.killCall(callId, 'call ended')
+  }
+
+  /**
+   * The host is about to move an open call to the background (a steer:
+   * sessions.ts backgroundRunning). Said before the harness is asked: the
+   * moved call's result ("backgrounded") ends the call here, and its
+   * processes must outlive that whichever the harness reports first, the
+   * result or its list of background tasks.
+   */
+  spare(callId: string): void {
+    const call = this.calls.get(callId)
+    if (!call || call.background) return
+    call.background = true
+    this.spared.add(callId)
+  }
+
+  /**
+   * The harness answered. Moved: the call is the thread's background work
+   * from here, on the harness's list. Not moved: a call still open ends as
+   * any other does, and one that ended by itself in the meantime, spared,
+   * loses what it left behind now (the turn may have settled since).
+   */
+  async spareSettled(threadId: string, callId: string, moved: boolean): Promise<void> {
+    if (!this.spared.delete(callId) || moved) return
+    const call = this.calls.get(callId)
+    if (call) call.background = false
+    else if (!this.deps.backgroundCalls(threadId).has(callId)) await this.killCall(callId, 'call ended')
   }
 
   /** Stop, an error, the harness gone: every open call of the thread is over. */
@@ -370,7 +401,7 @@ export class ProcessGuard {
       if (r.ppid !== 1 || r.pid === own || harness.has(r.pid) || ledger.has(r.pid)) continue
       const m = await this.markersFor(r)
       if (!m.threadId || !this.owns(m)) continue
-      if (m.callId && (this.calls.get(m.callId)?.background || this.deps.backgroundCalls(m.threadId).has(m.callId))) continue
+      if (m.callId && (this.calls.get(m.callId)?.background || this.spared.has(m.callId) || this.deps.backgroundCalls(m.threadId).has(m.callId))) continue
       const since = this.orphanSeen.get(r.pid)
       if (since === undefined) {
         this.orphanSeen.set(r.pid, now)

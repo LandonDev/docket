@@ -48,7 +48,11 @@ mismatch logs one `[muse]` line.
   settings file is generated; `turn/start` carries the effort on every turn
   (`minimal` joins the ladder with half 1; `none` is never sent); a steer is
   `turn/steer` on the live turn, received when the `userMessage` item with our
-  `commandId` lands; Stop is `turn/cancel`; approvals answer `approval/decide`
+  `commandId` lands, and a shell command or subagent it waits behind goes to
+  the background by `task/background` with the tool row's item id
+  (`backgroundCall`; box.md "A steer moves the running command to the
+  background"): the task is listed, the turn ends in Watching, and the
+  turn Muse starts with the result is a turn here; Stop is `turn/cancel`; approvals answer `approval/decide`
   with the request's own `approved` choice, or `abort` (the wire offers no
   `denied`), never a session-wide or policy choice, and the app's own tools
   (`mcp__app__*`) are approved without a card; questions are

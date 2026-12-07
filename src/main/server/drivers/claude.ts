@@ -17,6 +17,7 @@ import { join } from 'node:path'
 import { nativeImage } from 'electron'
 import type { Attachment, BackgroundTask, BackgroundTaskKind, PermissionPolicy } from '@shared/events'
 import { BACKGROUND_CHECK_WORDS } from '@shared/statusWords'
+import { STEER_MOVED_NOTE } from '../notesPrompts'
 import { limitField } from '../limitText'
 import { currentLag } from '../stalls'
 import type { DriverCtx, DriverHandle, HarnessDriver, SendOpts } from './types'
@@ -214,6 +215,11 @@ export interface StreamState {
    *  (most never report; one was listed live for hours after its process
    *  died), so they never hold the thread in 'watching'. */
   foreground: Set<string>
+  /** tool-use ids of foreground calls the host moved to the background for
+   *  a steer (handle.backgroundCall). Unlike a timeout's, such a task holds
+   *  the thread in 'watching' as a run_in_background one does: the model was
+   *  waiting on it, and its result is still to come. */
+  moved: Set<string>
   /** when each live task was first seen (the forgotten-task check) */
   since: Map<string, number>
   /** tasks this turn referred to (a tool input naming the id: TaskOutput,
@@ -276,6 +282,7 @@ export function newStreamState(): StreamState {
     known: new Map(),
     ambient: new Set(),
     foreground: new Set(),
+    moved: new Set(),
     since: new Map(),
     touched: new Set(),
     checked: new Map(),
@@ -307,11 +314,42 @@ export function whisperInto(state: Pick<StreamState, 'working' | 'pendingWhisper
 }
 
 /** The PostToolUse output that hands the waiting host lines to the model
- *  (every tool, MCP tools too); nothing waiting adds nothing. */
-export function whisperHookOutput(state: Pick<StreamState, 'pendingWhispers'>): HookJSONOutput {
-  if (!state.pendingWhispers.length) return { continue: true }
-  const additionalContext = state.pendingWhispers.splice(0).join('\n\n')
-  return { continue: true, hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext } }
+ *  (every tool, MCP tools too); nothing waiting adds nothing. The result of
+ *  a call the host moved to the background for a steer carries the
+ *  hand-over first (movedNote). */
+export function whisperHookOutput(state: Pick<StreamState, 'pendingWhispers' | 'moved'>, hookInput?: unknown): HookJSONOutput {
+  const lines = [movedNote(state, hookInput), ...state.pendingWhispers.splice(0)].filter((l): l is string => !!l)
+  if (!lines.length) return { continue: true }
+  return { continue: true, hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: lines.join('\n\n') } }
+}
+
+/** The hand-over for a call the host moved to the background (STEER_MOVED_NOTE), on that call's own
+ *  result. The result says so itself, which tells a moved call from one that ended by itself as the
+ *  host asked: `backgroundedByUser` on a command, `status: 'async_launched'` on a subagent. */
+export function movedNote(state: Pick<StreamState, 'moved'>, hookInput: unknown): string | null {
+  const i = (hookInput ?? {}) as { tool_use_id?: string; tool_response?: unknown }
+  if (!i.tool_use_id || !state.moved.has(i.tool_use_id)) return null
+  const r = (i.tool_response && typeof i.tool_response === 'object' ? i.tool_response : {}) as { backgroundedByUser?: unknown; status?: unknown }
+  if (r.backgroundedByUser !== true && r.status !== 'async_launched') return null
+  state.moved.delete(i.tool_use_id)
+  return STEER_MOVED_NOTE
+}
+
+/** The host is about to move a foreground call to the background: its
+ *  task, known since task_started, may hold the thread from here on. */
+export function releaseMoved(state: Pick<StreamState, 'moved' | 'foreground' | 'known'>, callId: string): void {
+  state.moved.add(callId)
+  for (const id of state.foreground) if (state.known.get(id)?.callId === callId) state.foreground.delete(id)
+}
+
+/** The harness moved nothing (the call had ended, or is no task): every
+ *  task of the call, one that started while the request was out too, is a
+ *  foreground one again. Returns their ids. */
+export function keepForeground(state: Pick<StreamState, 'moved' | 'foreground' | 'known'>, callId: string): string[] {
+  state.moved.delete(callId)
+  const ids = [...state.known].filter(([, info]) => info.callId === callId).map(([id]) => id)
+  for (const id of ids) state.foreground.add(id)
+  return ids
 }
 
 /** The turn ended (its result, a dead stream, a watchdog abort, a dispose)
@@ -326,7 +364,7 @@ export function returnWhispers(ctx: Pick<DriverCtx, 'returnWhispers'>, state: Pi
  *  every tool. The SDK runs both on a Bash call and joins their contexts. */
 export function postToolUseHooks(
   bashTail: (input: unknown) => Promise<HookJSONOutput>,
-  whisper: () => Promise<HookJSONOutput>
+  whisper: (input: unknown) => Promise<HookJSONOutput>
 ): { matcher?: string; hooks: ((input: unknown) => Promise<HookJSONOutput>)[] }[] {
   return [{ matcher: 'Bash', hooks: [bashTail] }, { hooks: [whisper] }]
 }
@@ -1086,7 +1124,7 @@ export function handleMessage(ctx: DriverCtx, state: StreamState, msg: SDKMessag
       } else if (msg.subtype === 'task_started') {
         if (msg.ambient) state.ambient.add(msg.task_id)
         else {
-          if (msg.is_backgrounded === false) state.foreground.add(msg.task_id)
+          if (msg.is_backgrounded === false && !(msg.tool_use_id && state.moved.has(msg.tool_use_id))) state.foreground.add(msg.task_id)
           const before = liveKey(state)
           const info = learn(state, {
             id: msg.task_id,
@@ -1900,7 +1938,7 @@ export const claudeDriver: HarnessDriver = {
           { matcher: 'Edit|Write|MultiEdit|NotebookEdit|Bash', hooks: [baselineHook] },
           ...(session.permission === 'auto' ? [{ matcher: 'Bash', hooks: [guardHook] }] : [])
         ],
-        PostToolUse: postToolUseHooks(bashTailHook, async () => whisperHookOutput(state)),
+        PostToolUse: postToolUseHooks(bashTailHook, async (hookInput) => whisperHookOutput(state, hookInput)),
         // Session crons only surface here (see stopHookFor).
         Stop: [{ hooks: [stopHookFor(watchedCtx, state)] }]
       },
@@ -2192,6 +2230,9 @@ export const claudeDriver: HarnessDriver = {
       }
     }
 
+    /** Calls the harness confirmed it moved to the background (backgroundCall). */
+    const movedCalls = new Set<string>()
+
     return {
       confirmsSteers: true,
       async whisper(text: string): Promise<boolean> {
@@ -2237,6 +2278,31 @@ export const claudeDriver: HarnessDriver = {
         if (dead) throw new Error('harness gone')
         // The CLI's stopped notification retires the task (retireTask).
         await q.stopTask(taskId)
+      },
+      // Ctrl+B for one call (Query.backgroundTasks): the call returns at once
+      // with "manually backgrounded" as its result, the turn goes on (and
+      // reads a steer waiting on the input), the task runs on and wakes the
+      // model with its notification. The task level arrives before this
+      // resolves, so the task is released first.
+      async backgroundCall(callId: string): Promise<boolean> {
+        // A call already moved is a background task now: asking again would only undo that.
+        if (dead || disposed || movedCalls.has(callId)) return false
+        releaseMoved(state, callId)
+        let moved = false
+        try {
+          moved = await q.backgroundTasks(callId)
+        } finally {
+          if (!moved) {
+            // The tool timeout moved it in the same moment and a level listed it: it holds nothing.
+            for (const id of keepForeground(state, callId)) {
+              if (!state.tasks.has(id)) continue
+              const before = liveKey(state)
+              state.tasks.delete(id)
+              liveSetChanged(ctx, state, before)
+            }
+          } else movedCalls.add(callId)
+        }
+        return moved
       },
       approve(requestId: string, allow: boolean, reason?: string): boolean {
         const finish = pendingApprovals.get(requestId)

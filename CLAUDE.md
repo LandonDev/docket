@@ -260,8 +260,9 @@ Read the file a task touches before changing that subject.
   (lib/video: guest size, raw input, local hardware cursor, ping and draw times), Computers page
   (surfaces/ComputersView.tsx); the phone's viewer (ios/TempCodeClient Video/, `LivePicture`). [docs/agents/live-video.md](docs/agents/live-video.md)
 - **Keep awake** — the Mac's display held awake while threads work (server/keepAwake.ts); a passwordless screen saver is not a lock (shared/screenState.ts). [docs/box.md](docs/box.md) "Keep awake"
-- **Background work and watching** — background tasks on the session row, the
-  Watching state, the Activity section (src/shared/watch.ts, lib/activity.ts).
+- **Background work and watching** — background tasks, Watching, Activity
+  (watch.ts, lib/activity.ts); a steer backgrounds the command
+  (steerMove.ts).
   [docs/agents/background-work-and-watching.md](docs/agents/background-work-and-watching.md)
 - **Review before merge** — the `merge_branch` reviewer and gate. The box keeps global Reviews. [docs/agents/review-before-merge.md](docs/agents/review-before-merge.md)
 - **The desktop transcript** — a viewport window (AgentTranscript.tsx,

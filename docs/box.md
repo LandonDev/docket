@@ -498,12 +498,102 @@ your message", "Compacting context, then your message"
 (`thenYourMessage` in shared/statusWords.ts, `steerUnread` in sessions.ts;
 Received, or the turn settling, ends it). A Bash call is named by its first
 command past a `cd`, an `export` or a `NAME=value` (`commandLead`). The
-message cannot be made to reach the model sooner: no harness interrupts a
-running tool for input, and the call is the model's own work; a person who
-wants it read now Stops the call, as before. Proof: `bun run
-script:e2e-steer-ack` reads the row through the slow call ("Running sleep,
-then your message", no `running` row from the steer, "Running echo" once
-read); unit: sessions-phases.test.ts and claude-steer.test.ts.
+CLI still reads its input only between calls, so the host moves the call
+aside (next paragraph); what a steer still waits behind is a call no
+harness can move. Proof: `bun run script:e2e-steer-ack` reads the row in
+the call's first seconds ("Running sleep, then your message", no `running`
+row from the steer, "Running echo" once read); unit:
+sessions-phases.test.ts and claude-steer.test.ts.
+
+**A steer moves the running command to the background.** Steers sat behind
+poll loops the model wrote and behind long Bash: 16 of his steers (worst
+302 s) and 23 of a master's relays into its children (median 4 min), in
+.temp-code/reports/0ZpYEARoPO6d.md. Claude Code can send a running
+foreground command or subagent to the background, as Ctrl+B does in its
+terminal (`Query.backgroundTasks(toolUseId)`): the call returns at once
+with "Command was manually backgrounded", the turn goes on to its next
+model request, which carries the steer, the command runs to its end, and
+the CLI wakes the model with its result. So, while a steer sits unread in
+a live turn (`steerUnread`), the registry moves every top-level shell
+command or subagent call that has run for 5 s (`STEER_MOVE_FLOOR_MS`; the
+rule is src/main/server/steerMove.ts, `movesOnSteer` and `CallsInFlight`):
+one past the floor at once, a younger one when it gets there, and one the
+model starts before it has read the steer (`armSteerMove` and
+`backgroundRunning` in sessions.ts, through `DriverHandle.backgroundCall`).
+A call under the floor is left alone: most end by themselves, and the CLI
+lists a foreground command as a task only about 3 s in (a call that
+waited on an approval counts from the moment the turn runs again). Each
+call is asked once. The order matters twice:
+
+- The steer goes to the harness first, then the call moves, so the steer
+  is on the CLI's input when the moved call's result sends it back to the
+  model.
+- The process guard is told before the harness (`ProcessGuard.spare`,
+  through `registry.callSpare`): the moved call's result ends the call for
+  the guard, and its processes must outlive that. Through Docket's relay
+  the harness's task list did arrive before the result (the
+  `background-tasks` row one seq ahead of the `tool-result` row), which
+  alone would spare it; `spare` makes it safe in the other order too. The
+  harness's answer goes back (`spareSettled`): when it moved nothing, a
+  call still open ends as any other, and one that ended in the meantime
+  loses what it left then.
+
+The moved task holds the thread in Watching as a `run_in_background` one
+does (the driver's `moved` set keeps it out of `foreground`, the set of
+commands the tool timeout backgrounded, which hold nothing), and the model
+is told on the call's own result what happened (`STEER_MOVED_NOTE` through
+the PostToolUse hook, on a result that says `backgroundedByUser`): the
+command still runs, do not start it again, do not wait on it or poll it,
+its result comes by itself. `STEER_MECHANICS`, which every thread and
+every master reads, now also says to wait for a deploy, a release or a log
+in a background command and an ended turn, never a foreground loop
+(`MASTER_MECHANICS` got no line of its own: the master's prompt was at its
+byte budget, and it carries `STEER_MECHANICS` already).
+
+Muse does the same through `task/background { taskId }` (the tool row's
+item id; drivers/muse.ts), for its `bash` tool, a shell the person ran and
+a subagent, never another tool that takes a `command` (an MCP tool reads
+as a shell row there). Muse tells its own model the task went to the
+background, so no note is sent; the call's row stays open until the
+command ends, the driver lists the task and ends the turn in Watching
+(`movedTasks`), and when the item completes Muse starts a turn of its own
+with the result, which the driver now treats as a turn (`turn/started`
+with none open: running, then its settle); a moved command that ends with
+no turn following (it was stopped) gets its result on its row and the
+watch ends 5 s later. Not covered:
+
+- **Codex** and the other harnesses have no such call: a steer there
+  waits for the running command as before.
+- **App and MCP tools**: no harness can background those. The app's own
+  long tools (`batch_gate`, `merge_branch`) have to give way to a steer
+  themselves, and their accounts say where that stands
+  (docs/master-threads.md, docs/agents/review-before-merge.md); a
+  `mac_run` on the Mac bridge and every other MCP tool hold the steer
+  until they return.
+- **A compaction** still holds it.
+- The CLI stops a background command at its own limit (30 min on CLI
+  2.1.311, said on the moved call's result); a foreground one already
+  moves there at the Bash timeout.
+
+`registry.backgroundRunning(sessionId, { floorMs, again })` is the seam for
+Stop with a steer pending ("answer me now": move the call with no floor,
+then interrupt). Proof, 2026-12-06, `bun run script:e2e-steer-move`
+(`STEER_MOVE_PROVIDER=muse STEER_MOVE_MODEL=muse-spark-1.3` for Muse): a
+real claude-sonnet-5-5 thread on an in-process registry with the real
+ports relay and process guard ran a 90 s command; a steer 15 s in was
+stamped Received 52 ms later (35 and 186 ms on two later runs; the call's
+result 33 ms after the steer),
+the model answered it and ended its turn Watching "Run nap script", the
+guard killed nothing at the call's end or on its sweeps, the command
+finished at 90 s, and the wake turn reported what it printed; the command
+was started once. The same pass on a live muse-spark-1.3 thread (a 60 s
+command): Received 50 ms after the steer (352 ms on a later run),
+Watching, finished at 60 s, the turn Muse started reported the output and
+settled idle. Unit: steerMove.test.ts (which calls, the floor),
+sessions-steer-move.test.ts (the order, the timer, a refusal, a pause, an
+approval, a replaced harness),
+processGuard.test.ts (spare in both orders, a refusal), claude-tasks.test.ts
+(Watching, the note), muse.test.ts.
 
 ### Surviving a restart: threads mid-turn come back
 

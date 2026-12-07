@@ -111,6 +111,13 @@ export interface DriverHandle {
   /** Stop one background task by the CLI's id (claude's query.stopTask);
    *  its settle arrives as the usual task notification. */
   stopTask?: (taskId: string) => Promise<void>
+  /** Send one running foreground call (a shell command, a subagent) to the
+   *  background by its call id: the call returns at once, the turn goes on,
+   *  the work runs to its end and the harness tells the model then (claude's
+   *  query.backgroundTasks, muse's task/background). False when the harness
+   *  moved nothing: the call had ended, or is no task of its own. Absent on
+   *  a harness with no such call (codex and the rest). */
+  backgroundCall?: (callId: string) => Promise<boolean>
   /** Answer a pending approval-request. Returns whether the request was
    *  still pending here — false lets the registry handle a stale one
    *  (asked by a previous process of this harness). A denial reason reaches

@@ -124,6 +124,37 @@ async function runTurn(sid, turnId, text) {
     await message(sid, turnId, allowed ? 'removed build' : 'left it alone')
     return done()
   }
+  if (text.startsWith('nap')) {
+    // A long command in the foreground: it ends only when the client sends it to the background.
+    const tool = item(sid, 'toolCall', { turnId, tool: 'shell', callId: 'call-nap', commandText: 'sleep 90' })
+    started(sid, tool)
+    const moved = new Promise((resolve) => (t.resolveBackground = { taskId: tool.itemId, resolve }))
+    const steer = new Promise((resolve) => (t.resolveSteer = resolve))
+    await moved
+    notify('item/updated', { sessionId: sid, turnId, item: { ...tool, background: true, backgroundInitiator: 'user' }, viewCursor: cursor(sid) })
+    const steered = await steer
+    if (steered === 'cancelled') return done({ terminal: 'cancelled' })
+    await message(sid, turnId, `heard ${steered.text}`)
+    done()
+    // The command ends behind the finished turn, and the host starts a turn of its own with the result.
+    await sleep(60)
+    completed(sid, { ...tool, background: true, backgroundInitiator: 'user', exitCode: 0, visibleOutput: 'SLEPT' })
+    const wake = `turn-${++turnSeq}`
+    notify('turn/started', { sessionId: sid, turnId: wake, commandId: wake, sourceRange: range(), viewCursor: cursor(sid) })
+    await message(sid, wake, 'it printed SLEPT')
+    notify('turn/completed', { sessionId: sid, turnId: wake, terminal: 'completed', durationMs: 20, sourceRange: range(), viewCursor: cursor(sid) })
+    return
+  }
+  if (text.startsWith('macnap')) {
+    // An MCP tool that takes a `command`: it reads as a shell row, and is no task a steer may move.
+    const tool = item(sid, 'toolCall', { turnId, tool: 'mcp__app__mac_run', callId: 'call-mac', args: JSON.stringify({ command: 'xcodebuild' }) })
+    started(sid, tool)
+    t.resolveBackground = { taskId: tool.itemId, resolve: () => {} }
+    const steered = await new Promise((resolve) => (t.resolveSteer = resolve))
+    completed(sid, { ...tool, visibleOutput: 'built' })
+    await message(sid, turnId, `heard ${steered.text}`)
+    return done()
+  }
   if (text.startsWith('steer')) {
     const steered = await new Promise((resolve) => (t.resolveSteer = resolve))
     if (steered === 'cancelled') return done({ terminal: 'cancelled' })
@@ -224,6 +255,15 @@ rl.on('line', async (line) => {
     case 'session/compact':
       process.stderr.write('fake: compact\n')
       return reply(id, { commandId: params.commandId, status: 'accepted' })
+    case 'task/background': {
+      const t = [...live.values()].find((x) => x.resolveBackground?.taskId === params.taskId)
+      if (!t) return refuse(id, -32030, 'commandRejected', 'no such foreground task', { reason: 'not_found' })
+      process.stderr.write(`fake: task/background ${params.taskId}\n`)
+      reply(id, { commandId: params.commandId, status: 'accepted', taskId: params.taskId })
+      t.resolveBackground.resolve()
+      t.resolveBackground = null
+      return
+    }
     case 'task/stop':
       process.stderr.write(`fake: task/stop ${params.taskId}\n`)
       return reply(id, { commandId: params.commandId, status: 'accepted' })

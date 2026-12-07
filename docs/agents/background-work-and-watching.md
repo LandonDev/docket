@@ -23,6 +23,30 @@
   (`waitLine`, `statusWordsOf`; an id `env_…:<sid>` reads by its bare
   `<sid>`), and a parent below the root re-words when its child's title
   lands.
+- A steer moves the running command into this state. While a person's
+  message sits unread in a live turn, the registry sends each top-level
+  shell command or subagent call that has run for 5 s to the background
+  (src/main/server/steerMove.ts: `movesOnSteer`, `STEER_MOVE_FLOOR_MS`,
+  `CallsInFlight`; sessions.ts `armSteerMove`, `backgroundRunning`;
+  `DriverHandle.backgroundCall`, claude's `query.backgroundTasks(toolUseId)`
+  and Muse's `task/background`). The call's result reads "Command was
+  manually backgrounded", the model reads the steer at its next request,
+  and the command runs on as a background task with its `callId`: it holds
+  the thread in Watching, shows in Activity, can be stopped there, and
+  wakes the thread with its result. A command the Bash timeout
+  backgrounded is different and still holds nothing (the driver's
+  `foreground` set; a steer's call is in `moved`). The process guard
+  spares the moved call's processes (`ProcessGuard.spare`, told before the
+  harness is asked). On Claude Code the model is told on that result that
+  the command still runs and must not be started again, waited on or
+  polled (`STEER_MOVED_NOTE`); Muse tells its own model, keeps the call's
+  row open until the command ends, and its driver lists the task itself
+  (`movedTasks` in drivers/muse.ts). Never moved: a call under the floor, one already
+  `run_in_background`, a subagent's own calls, an app or MCP tool
+  (`batch_gate`, `merge_branch`, `mac_run`), and any call on Codex, which
+  has no such request. The whole account, its proof and its limits:
+  [docs/box.md](../box.md) "A steer moves the running command to the
+  background".
 - A wait is a state of the turn, never a transcript row
   (surfaces/agentSteps.ts): while open, `isHiddenTool` hides it and the
   working line says `waitLine` (its `wait` phase, fed by TurnEnd when

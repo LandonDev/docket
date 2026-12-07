@@ -5,8 +5,24 @@ import type { DriverCtx } from './types'
 
 vi.mock('electron', () => ({ nativeImage: {} }))
 
-const { checkForgottenTasks, handleMessage, kindOf, newStreamState, NOTICE_RESULT_GRACE_MS, noteSend, permittedWebTools, phaseAfterSend, stopHookFor, taskLabel } =
-  await import('./claude')
+const {
+  checkForgottenTasks,
+  handleMessage,
+  keepForeground,
+  kindOf,
+  movedNote,
+  newStreamState,
+  NOTICE_RESULT_GRACE_MS,
+  noteSend,
+  permittedWebTools,
+  phaseAfterSend,
+  releaseMoved,
+  stopHookFor,
+  taskLabel,
+  whisperHookOutput,
+  whisperInto
+} = await import('./claude')
+const { STEER_MOVED_NOTE } = await import('../notesPrompts')
 
 /**
  * Background work over the SDK stream: the task level and edges, the Stop
@@ -362,6 +378,69 @@ it('a foreground command moved to the background by its timeout never holds the 
   // It still gets its transcript row if it ever reports.
   handleMessage(ctx, state, notification('t', 'completed'))
   expect(events).toContainEqual({ type: 'background-task', taskId: 't', description: 'grep the scheduler', status: 'completed' })
+})
+
+// ── a call the host moved to the background for a steer ───────────────
+
+const startedBy = (task_id: string, tool_use_id: string, description: string): SDKMessage =>
+  msg({ type: 'system', subtype: 'task_started', task_id, tool_use_id, description, is_backgrounded: false, task_type: 'local_bash' })
+
+it('a foreground command the host moved for a steer holds the thread, with its call id for the guard', () => {
+  startTurn()
+  handleMessage(ctx, state, startedBy('t', 'call-1', 'wait for the deploy'))
+  // handle.backgroundCall: released before the harness is asked, since the level comes before its answer.
+  releaseMoved(state, 'call-1')
+  handleMessage(ctx, state, level([{ task_id: 't', description: 'wait for the deploy' }]))
+  handleMessage(ctx, state, msg({ type: 'system', subtype: 'task_updated', task_id: 't', patch: { is_backgrounded: true } }))
+  expect(itemLists().at(-1)).toMatchObject([{ id: 't', label: 'wait for the deploy', kind: 'shell', callId: 'call-1' }])
+  handleMessage(ctx, state, result())
+  expect(statuses()).toEqual(['watching'])
+  // Its end wakes the thread as a run_in_background task's does.
+  handleMessage(ctx, state, notification('t', 'completed'))
+  expect(events).toContainEqual({ type: 'background-task', taskId: 't', description: 'wait for the deploy', status: 'completed' })
+  expect(taskLists().at(-1)).toEqual([])
+})
+
+it('a task that starts after the host asked for its call is never filed as foreground', () => {
+  startTurn()
+  releaseMoved(state, 'call-1')
+  handleMessage(ctx, state, startedBy('t', 'call-1', 'wait for the deploy'))
+  handleMessage(ctx, state, level([{ task_id: 't', description: 'wait for the deploy' }]))
+  expect(taskLists().at(-1)).toEqual(['wait for the deploy'])
+  // The harness then moved nothing: the task that started meanwhile is a foreground one too.
+  expect(keepForeground(state, 'call-1')).toEqual(['t'])
+  handleMessage(ctx, state, level([{ task_id: 't', description: 'wait for the deploy' }]))
+  expect(taskLists().at(-1)).toEqual([])
+})
+
+it('a call the harness would not move stays a foreground one', () => {
+  startTurn()
+  handleMessage(ctx, state, startedBy('t', 'call-1', 'grep the scheduler'))
+  releaseMoved(state, 'call-1')
+  expect(keepForeground(state, 'call-1')).toEqual(['t'])
+  // The tool timeout moves it later: as before, it holds nothing.
+  handleMessage(ctx, state, level([{ task_id: 't', description: 'grep the scheduler' }]))
+  expect(taskLists()).toEqual([])
+  expect(movedNote(state, { tool_use_id: 'call-1', tool_name: 'Bash', tool_response: { backgroundedByUser: true } })).toBeNull()
+})
+
+it("the moved call's own result carries the hand-over, once, ahead of the host's other lines", () => {
+  startTurn()
+  releaseMoved(state, 'call-1')
+  whisperInto(state, '<dev-server>y</dev-server>')
+  // Another tool's result, and the call ending by itself, say nothing of a move.
+  expect(movedNote(state, { tool_use_id: 'call-2', tool_name: 'Bash', tool_response: { backgroundedByUser: true } })).toBeNull()
+  expect(movedNote(state, { tool_use_id: 'call-1', tool_name: 'Bash', tool_response: { stdout: 'done', stderr: '' } })).toBeNull()
+  const moved = { tool_use_id: 'call-1', tool_name: 'Bash', tool_response: { stdout: '', backgroundTaskId: 't', backgroundedByUser: true } }
+  expect(whisperHookOutput(state, moved)).toEqual({
+    continue: true,
+    hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: `${STEER_MOVED_NOTE}\n\n<dev-server>y</dev-server>` }
+  })
+  expect(whisperHookOutput(state, moved)).toEqual({ continue: true })
+  // A subagent's receipt says it another way; one that finished by itself says nothing of a move.
+  releaseMoved(state, 'call-3')
+  expect(movedNote(state, { tool_use_id: 'call-3', tool_name: 'Agent', tool_response: { status: 'completed' } })).toBeNull()
+  expect(movedNote(state, { tool_use_id: 'call-3', tool_name: 'Agent', tool_response: { status: 'async_launched' } })).toBe(STEER_MOVED_NOTE)
 })
 
 it('an ambient task in the Stop hook list is ignored too', async () => {

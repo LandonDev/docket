@@ -245,6 +245,47 @@ describe('the muse driver over the fake host', () => {
     expect(await h.whisper!('after the turn')).toBe(false)
   })
 
+  it('backgroundCall sends the running command to the background by its item id: the task is listed, the turn ends watching, and the turn Muse starts with its result runs and settles idle', async () => {
+    const t = ctxFor()
+    const h = await museDriver.start(t.ctx)
+    handles.push(h)
+    expect(await h.backgroundCall!('call-nap')).toBe(false)
+    await h.send('nap')
+    await waitFor(() => of(t.events, 'tool-call').some((e) => e.callId === 'call-nap'), 'the running command')
+    expect(await h.backgroundCall!('call-other')).toBe(false)
+    // The registry's order: the steer first, then the move.
+    await h.send('status?', [], { steerId: 'st-1' })
+    expect(await h.backgroundCall!('call-nap')).toBe(true)
+    // Asked again (Stop with a steer pending): nothing new moves, and the task stays listed.
+    expect(await h.backgroundCall!('call-nap')).toBe(false)
+    expect(of(t.events, 'background-tasks').at(-1)).toMatchObject({ tasks: ['sleep 90'], items: [{ label: 'sleep 90', kind: 'shell', command: 'sleep 90', callId: 'call-nap' }] })
+    await waitFor(() => settled(t.events) === 1, 'the turn after the move')
+    expect(of(t.events, 'assistant-text').filter((e) => !e.delta).at(-1)?.text).toBe('heard status? ')
+    expect(of(t.events, 'status').at(-1)?.status).toBe('watching')
+    // The command ends: its row gets its result, the task leaves the list, and the wake turn is a turn.
+    await waitFor(() => settled(t.events) === 2, 'the wake turn')
+    expect(of(t.events, 'tool-result').find((e) => e.callId === 'call-nap')).toMatchObject({ output: 'SLEPT', isError: false })
+    expect(of(t.events, 'background-task')).toEqual([{ type: 'background-task', taskId: expect.any(String), description: 'sleep 90', status: 'completed' }])
+    expect(of(t.events, 'background-tasks').at(-1)).toMatchObject({ tasks: [] })
+    expect(of(t.events, 'status').map((e) => e.status).slice(-3)).toEqual(['watching', 'running', 'idle'])
+    expect(of(t.events, 'assistant-text').filter((e) => !e.delta).at(-1)?.text).toBe('it printed SLEPT ')
+    expect(of(t.events, 'error')).toEqual([])
+  })
+
+  it('a tool that only takes a command (an MCP tool) is no task a steer may move', async () => {
+    const t = ctxFor()
+    const h = await museDriver.start(t.ctx)
+    handles.push(h)
+    await h.send('macnap')
+    await waitFor(() => of(t.events, 'tool-call').some((e) => e.callId === 'call-mac'), 'the running tool')
+    expect(of(t.events, 'tool-call').find((e) => e.callId === 'call-mac')?.name).toBe('Bash')
+    expect(await h.backgroundCall!('call-mac')).toBe(false)
+    await h.send('go on', [], { steerId: 'st-2' })
+    await waitFor(() => settled(t.events) === 1, 'the turn')
+    expect(of(t.events, 'status').at(-1)?.status).toBe('idle')
+    expect(of(t.events, 'background-tasks')).toEqual([])
+  })
+
   it('a quota stop errors the row as a resetting limit and tells the host; usage and context reach their hooks', async () => {
     const windows: unknown[] = []
     const limits: unknown[] = []

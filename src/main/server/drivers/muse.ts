@@ -16,7 +16,7 @@ import type {
   UserInputRequestParams
 } from '@muse-code/sdk/dist/src/msp'
 import { realpathSync } from 'node:fs'
-import type { Attachment } from '@shared/events'
+import type { Attachment, BackgroundTask } from '@shared/events'
 import { fencedSession } from '@shared/work/ids'
 import { bridgeMcpConfig } from '../apptools'
 import { harnessDeniedOf } from '../work/narrowing'
@@ -27,6 +27,7 @@ import {
   answersOf,
   approvalChoice,
   approvalTitle,
+  commandOf,
   foldDelta,
   foldItem,
   questionsOf,
@@ -56,7 +57,11 @@ import type { DriverCtx, DriverHandle, HarnessDriver, SendOpts } from './types'
  *   send       `turn/start` (effort on every turn, `ifBusy: queue`); a
  *              steer mid-turn is `turn/steer` on the live turn, received
  *              when its `userMessage` item lands (its commandId is ours).
- *   interrupt  `turn/cancel`; compact `session/compact`; stopTask `task/stop`.
+ *   interrupt  `turn/cancel`; compact `session/compact`; stopTask `task/stop`;
+ *              backgroundCall `task/background` (a steer moves the running
+ *              command aside, sessions.ts backgroundRunning): the task is
+ *              listed and the turn ends in watching, until its item
+ *              completes and Muse starts a turn of its own with the result.
  *   approvals  `approval/requested` → ctx.requestApproval → `approval/decide`
  *              with the request's own approved/denied choice; a stage
  *              advance (`approval/updated`) re-sends the decision.
@@ -83,6 +88,13 @@ export function museNarrowRefusal(denied: readonly string[]): string | null {
 
 /** A message pushed this long ago with nothing back: the row errors and the registry re-queues it once. */
 export const FIRST_OUTPUT_MS = 60_000
+
+/** After the last moved command ended with no turn open, how long to wait for Muse's own turn before the watch ends. */
+const WATCH_SETTLE_MS = 5_000
+
+/** What a steer may send to the background: Muse's shell tool, a shell the person ran, a subagent.
+ *  Never another tool that happens to take a `command` (an MCP tool reads as a shell row here). */
+const movable = (item: Item): boolean => item.kind === 'subagent' || item.kind === 'userShell' || (item.kind === 'toolCall' && /^(?:bash|shell)$/.test(item.tool ?? ''))
 
 /** TEMP_CODE_MUSE_TRACE=1 logs one line per frame each way. */
 const TRACE = process.env.TEMP_CODE_MUSE_TRACE === '1'
@@ -120,6 +132,32 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
   let firstFrame = false
   let watchdog: NodeJS.Timeout | null = null
   const itemKinds = new Map<string, Item['kind']>()
+  /** A running shell command's or subagent's call id → its item, whose id is its task id (`task/background`). */
+  const callItems = new Map<string, { itemId: string; label: string; kind: BackgroundTask['kind']; command?: string }>()
+  /** Commands the host moved to the background for a steer (backgroundCall), by item id. Each holds
+   *  the thread in watching past its turn; when its item completes, Muse starts a turn of its own
+   *  with the result (`turn/started` with no turn open here). */
+  const movedTasks = new Map<string, BackgroundTask>()
+  let watchSettle: NodeJS.Timeout | null = null
+  const clearWatchSettle = (): void => {
+    if (watchSettle) clearTimeout(watchSettle)
+    watchSettle = null
+  }
+  const emitTasks = (): void => {
+    const items = [...movedTasks.values()]
+    emit({ type: 'background-tasks', tasks: items.map((i) => i.label), items })
+  }
+  /** Nothing moved is left with no turn open: idle, unless a turn starts first. */
+  const endWatchSoon = (): void => {
+    if (turnOpen || movedTasks.size > 0) return
+    clearWatchSettle()
+    watchSettle = setTimeout(() => {
+      watchSettle = null
+      if (disposed || turnOpen || movedTasks.size > 0) return
+      emit({ type: 'status', status: 'idle' })
+    }, WATCH_SETTLE_MS)
+    watchSettle.unref?.()
+  }
   const toolOutput = new Map<string, string>()
   const steers = new Map<string, string>()
   const approvals = new Map<string, { request: ApprovalRequestParams; allow?: boolean; decided: Set<string> }>()
@@ -159,11 +197,14 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
     currentTurnId = null
     clearWatchdog()
     emit({ type: 'phase', phase: null })
-    translator.settleTurn()
+    translator.settleTurn(movedTasks.size ? 'watching' : 'idle')
   }
 
   const onExit = (): void => {
     if (disposed) return
+    // The process took its background tasks with it: nothing is left to watch.
+    movedTasks.clear()
+    clearWatchSettle()
     const words = host ? exitWords(hostExit ?? { kind: 'crash', exitCode: null, exitSignal: null, stderrTail: stderrLines }) : null
     if (turnOpen) {
       emit({ type: 'error', message: words ?? 'muse serve exited unexpectedly mid-turn' })
@@ -240,9 +281,25 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
     const events = foldItem(phase, item, toolOutput.get(item.itemId) ?? '')
     for (const ev of events) {
       if (ev.type === 'tool.started' || ev.type === 'message.delta') ctx.mark?.('first-content')
-      translator.push(ev)
+      if (ev.type === 'tool.started' && movable(item)) {
+        const command = commandOf(item)
+        callItems.set(ev.callId, { itemId: item.itemId, label: (command?.trim().split('\n')[0] ?? ev.title ?? 'background task').slice(0, 60), kind: item.kind === 'subagent' ? 'agent' : 'shell', ...(command ? { command } : {}) })
+      } else if (ev.type === 'tool.updated') callItems.delete(ev.callId)
+      // A moved command that ends with no turn open: its row gets its result, and no turn is opened for it.
+      if (ev.type === 'tool.updated' && !turnOpen && movedTasks.has(item.itemId)) emit({ type: 'tool-result', callId: ev.callId, output: ev.detail ?? '', isError: ev.status !== 'completed' })
+      else translator.push(ev)
     }
-    if (phase === 'completed') toolOutput.delete(item.itemId)
+    if (phase === 'completed') {
+      toolOutput.delete(item.itemId)
+      const task = movedTasks.get(item.itemId)
+      if (task) {
+        movedTasks.delete(item.itemId)
+        emitTasks()
+        emit({ type: 'background-task', taskId: task.id, description: task.label, status: item.status === 'completed' ? 'completed' : item.status === 'cancelled' ? 'stopped' : 'failed' })
+        // Muse answers the result in a turn of its own; one that never comes (the task was stopped) ends the watch.
+        endWatchSoon()
+      }
+    }
   }
 
   const onDelta = (params: ItemDeltaParams): void => {
@@ -355,6 +412,12 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
         // notice, an approval or a question lands (a host that opens a turn
         // and then says nothing is the silence it exists for).
         currentTurnId = String(params.turnId)
+        // A turn Muse starts by itself (a moved command ended, and its result is the turn's input) is a turn like any other.
+        if (!turnOpen) {
+          clearWatchSettle()
+          turnOpen = true
+          translator.beginTurn()
+        }
         return
       case 'item/started':
         sawFrame()
@@ -509,11 +572,35 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
     async stopTask(taskId: string): Promise<void> {
       await command('task/stop', { sessionId: nativeId, taskId })
     },
+    // A running shell command or subagent to the background (`task/background`:
+    // the tool row's item id is the task id). Muse tells its own model the
+    // task went to the background and starts a turn with its result when it
+    // ends; here the task is listed and holds the thread in watching until
+    // then. A refusal (the task ended, or is none) answers false.
+    async backgroundCall(callId: string): Promise<boolean> {
+      const call = callItems.get(callId)
+      // A task already moved stays as it is: asking again would only take it off the list.
+      if (disposed || !host?.alive() || !call || movedTasks.has(call.itemId)) return false
+      // Held before the request: a turn that settles ahead of the ack still ends in watching.
+      movedTasks.set(call.itemId, { id: call.itemId, label: call.label, kind: call.kind, startedAt: Date.now(), ...(call.command ? { command: call.command } : {}), callId })
+      try {
+        await command('task/background', { sessionId: nativeId, taskId: call.itemId })
+      } catch {
+        movedTasks.delete(call.itemId)
+        endWatchSoon()
+        return false
+      }
+      // It ended while the request was out (its completion took it off the list): nothing is left to watch.
+      if (!movedTasks.has(call.itemId)) return false
+      emitTasks()
+      return true
+    },
     alive: () => !!host?.alive(),
     pid: () => host?.pid ?? null,
     async dispose(): Promise<void> {
       disposed = true
       clearWatchdog()
+      clearWatchSettle()
       await host?.close()
       // The CLI rotates the access token in place on some calls: a copy
       // that moved on goes back to the vault.

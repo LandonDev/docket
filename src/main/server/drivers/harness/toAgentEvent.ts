@@ -41,8 +41,9 @@ export interface Translator {
    *  event opens a turn too, without the status. */
   beginTurn: () => void
   /** Finalize open blocks, then turn-complete + status idle — once per
-   *  turn; a no-op when no turn is open. */
-  settleTurn: () => void
+   *  turn; a no-op when no turn is open. `rest` is the status the turn
+   *  ends in: watching when work the harness will report on runs on. */
+  settleTurn: (rest?: 'idle' | 'watching') => void
   /** The engine's numeric id behind a requestId the UI answered; undefined
    *  once resolved or when unknown. */
   approvalNumber: (requestId: string) => number | undefined
@@ -244,12 +245,12 @@ export function createTranslator(ctx: DriverCtx, opts: TranslatorOptions = {}): 
     emit({ type: 'status', status: 'running' })
   }
 
-  const settleTurn = (): void => {
+  const settleTurn = (rest: 'idle' | 'watching' = 'idle'): void => {
     if (!turnOpen) return
     closeBlock()
     turnOpen = false
     emit({ type: 'turn-complete' })
-    emit({ type: 'status', status: 'idle' })
+    emit({ type: 'status', status: rest })
   }
 
   return { push, beginTurn, settleTurn, approvalNumber: (id) => approvals.get(id) }

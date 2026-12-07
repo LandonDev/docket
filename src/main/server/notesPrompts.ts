@@ -45,7 +45,15 @@ export const notesMechanicsFor = (session: Pick<SessionMeta, 'scope'>): string =
  *  beside the notes mechanics (orchestration.ts for claude's system
  *  prompt, threads.ts for the others' first message). */
 export const STEER_MECHANICS = `## A message during your turn
-The person may write into your running turn; it arrives inside <user-steer>. Answer it first in one short line of your own words (what you took from it and what you will do), then carry on with the work it changes.`
+The person may write into your running turn; it arrives inside <user-steer>. Answer it first in one short line of your own words (what you took from it and what you will do), then carry on with the work it changes.
+Never wait in a foreground loop: wait for a deploy, a release or a log in a background command (Claude Code: run_in_background) and end the turn; its end wakes you.`
+
+/** What the model reads on the result of a call the host moved to the
+ *  background so a steer could be read (sessions.ts backgroundRunning; the
+ *  claude driver's PostToolUse hook; Muse tells its own model): the job
+ *  still runs, where its result will come from, and what not to do about it. */
+export const STEER_MOVED_NOTE =
+  'Docket moved this command to the background so you could read a message the person just sent. It is still running: do not start it again, and do not wait on it or poll its output. Answer the person, then carry on or end your turn; its result reaches you by itself when it ends.'
 
 /** A person's steer as the harness reads it (sessions.ts steerLive): the
  *  text in its tag, then the one-line rule, so a harness that missed

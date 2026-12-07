@@ -250,6 +250,68 @@ describe("a call's processes", () => {
     expect(w.guard.openCalls()).toEqual([])
   })
 
+  it('a call the host moves to the background for a steer keeps its processes, whichever comes first: its result or the harness list', async () => {
+    // The result first: the harness lists the task only after the call ended.
+    const w = world([proc(500, 100, 500, 'bun run gate')], { 500: marked('t1', 'cm') })
+    w.guard.observeEvent(bashCall('t1', 'cm', { command: 'bun run gate' }))
+    w.guard.spare('cm')
+    // The call's row again (whole, after the early one): still spared.
+    w.guard.observeEvent(bashCall('t1', 'cm', { command: 'bun run gate' }))
+    await w.guard.callEnded('t1', 'cm')
+    expect(w.kills).toEqual([])
+    // The list first: the same.
+    const v = world([proc(500, 100, 500, 'bun run gate')], { 500: marked('t1', 'cm') })
+    v.guard.observeEvent(bashCall('t1', 'cm', { command: 'bun run gate' }))
+    v.guard.spare('cm')
+    v.background.set('t1', new Set(['cm']))
+    await v.guard.callEnded('t1', 'cm')
+    expect(v.kills).toEqual([])
+  })
+
+  it('a call the harness would not move ends as any other: still open, at its end; ended meanwhile, at once', async () => {
+    const w = world([proc(500, 100, 500, 'bun test')], { 500: marked('t1', 'c1') })
+    w.guard.observeEvent(bashCall('t1', 'c1', { command: 'bun test' }))
+    w.guard.spare('c1')
+    await w.guard.spareSettled('t1', 'c1', false)
+    expect(w.kills).toEqual([])
+    await w.guard.callEnded('t1', 'c1')
+    expect(w.kills).toEqual(['SIGTERM -500'])
+    // It ended by itself between the host's word and the harness's answer, leaving a child behind;
+    // the turn settled too, and the orphan sweep ran past its grace: the answer still cleans up.
+    const v = world([proc(600, 1, 600, 'vitest worker')], { 600: marked('t1', 'c2') })
+    v.guard.observeEvent(bashCall('t1', 'c2', { command: 'bunx vitest' }))
+    v.guard.spare('c2')
+    await v.guard.callEnded('t1', 'c2')
+    await v.guard.turnEnded('t1')
+    await v.guard.tick()
+    later(v, ORPHAN_GRACE_MS)
+    await v.guard.tick()
+    expect(v.kills).toEqual([])
+    await v.guard.spareSettled('t1', 'c2', false)
+    expect(v.kills).toEqual(['SIGTERM -600'])
+    // Never twice, and never for a call nobody spared.
+    await v.guard.spareSettled('t1', 'c2', false)
+    await v.guard.spareSettled('t1', 'c9', false)
+    expect(v.kills).toEqual(['SIGTERM -600'])
+  })
+
+  it('a moved call is the thread\'s background work once the harness said so: nothing is killed at the answer', async () => {
+    const w = world([proc(500, 100, 500, 'bun run gate')], { 500: marked('t1', 'cm') })
+    w.guard.observeEvent(bashCall('t1', 'cm', { command: 'bun run gate' }))
+    w.guard.spare('cm')
+    await w.guard.callEnded('t1', 'cm')
+    await w.guard.spareSettled('t1', 'cm', true)
+    expect(w.kills).toEqual([])
+    // Muse keeps the moved call's row open and sends it again at every update: it stays moved to its end.
+    const v = world([proc(500, 100, 500, 'bun run gate')], { 500: marked('t1', 'cm') })
+    v.guard.observeEvent(bashCall('t1', 'cm', { command: 'bun run gate' }))
+    v.guard.spare('cm')
+    await v.guard.spareSettled('t1', 'cm', true)
+    v.guard.observeEvent(bashCall('t1', 'cm', { command: 'bun run gate' }))
+    await v.guard.callEnded('t1', 'cm')
+    expect(v.kills).toEqual([])
+  })
+
   it("the turn ending kills every open call of the thread, not another thread's", async () => {
     const w = world([proc(500, 100, 500, 'bun test'), proc(600, 101, 600, 'bun test')], { 500: MARKED, 600: marked('t2', 'c2') })
     w.guard.observeEvent(bashCall('t1', 'c1', { command: 'bun test' }))

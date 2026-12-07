@@ -460,8 +460,11 @@ this is the short one.
   the phone the same (`SteerStamp`, TranscriptRows.swift; its time is the locale's clock, `TimeFormat.clock`). The CLI reads a
   steer only at its next model request, after the call it is running or
   the compaction it is in (the box, 2026-11-06: one waited through a 600 s
-  Bash call, one through a 3 min gate; nothing was open at the provider),
-  so a send into an open turn announces nothing (`announcesSend`,
+  Bash call, one through a 3 min gate; nothing was open at the provider).
+  A running shell command or subagent is therefore moved to the background
+  5 s in, on Claude Code and Muse (steerMove.ts; box.md "A steer moves the
+  running command to the background"); an app tool, a compaction and any
+  call on Codex still hold the steer. A send into an open turn announces nothing (`announcesSend`,
   drivers/claude.ts: no `running`, no `waiting-provider`, no first-output
   watchdog), a `running` repeated on a running row keeps the turn's
   activity, and while a confirming driver's steer is unread the row reads
