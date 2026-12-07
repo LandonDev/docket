@@ -23,7 +23,8 @@
   is on; a thread working in its own worktree passes `branch`) and pushes
   when the repo has an origin. With the set on, it first starts a reviewer
   child (agentType reviewer, parentId = the thread, titled `Review: <branch>
-  → <target>`, run in the worktree that has the branch) with the diff against
+  → <target>`, run in a checkout of the head made for the review: "What is
+  judged is the commit that lands" below) with the diff against
   the merge-base, the commits, the files and the thread's first message, and
   waits for ONE `report_findings` call (the ReportFindings shape: file, line,
   summary, failure_scenario, verdict) or the time limit. Why a tool and not
@@ -129,14 +130,16 @@ the call are two things (`Flight` in mergeReview.ts):
   while its landing runs. Under the lock the landing reads the branch's
   head before the rebase and again before the merge (`movedSince`); a head
   that moved, or cannot be read, is refused with "call merge_branch again
-  to land the new head". The rebase says which head it began from
-  (`rebaseOnto`'s `from`, git's ORIG_HEAD) and another than the checked one
-  is refused (Merge anyway is not held to it: it takes the branch as it
-  stands); the fast-forward names the checked commit, not the branch
-  (`fastForwardMerge`'s `at`); and a worktree that left the branch while its
-  gate ran lands nothing. Not held: a branch that IS the target (its head
-  moves with every landing), the branch a batch holds for its end, and
-  edits in the worktree while the gate runs there.
+  to land the new head". The rebase is made from the checked head in the
+  app's own checkout and the branch is moved to its result only if it is
+  still at that head (`rebaseOnto`; Merge anyway is not held to it: it
+  takes the branch as it stands); and the fast-forward names the checked
+  commit, not the branch (`fastForwardMerge`'s `at`). What the thread does
+  to the files of its worktree meanwhile (an edit, a file it has not
+  added, another branch checked out) changes nothing: the gate and the
+  reviewer read their own checkouts. A branch that IS the target and a
+  branch a batch holds for its end are held to the commit too. All of it
+  is the next section.
 - **A batch waits for it.** A child whose turn ended while its landing
   still runs reads idle. The batch asks `MergeReviews.landing(id)`
   (`BatchesDeps.landing`, batch.ts `done`): such a child is not done, so
@@ -147,12 +150,18 @@ the call are two things (`Flight` in mergeReview.ts):
   had the bridge's two-minute client deadline, shorter than a review; the
   call now waits as `wait_for_agent` does (`clientTimeoutMs`).
 - **A restart owes the report.** A call that let go writes
-  `landing:promised:<thread>` in settings; the landing's end removes it. At
-  boot each one left is answered, five seconds in, with a report that the
-  app does not know how far the landing got (merged, pushed or neither) and
-  to read the project branch and origin before calling again
-  (`reportLost`); the key goes only then, or when a new landing of the
-  thread has overtaken it.
+  `landing:promised:<thread>` in settings (`Owed`: the landing's id and
+  names). At boot, five seconds in, each key left is answered
+  (`reportLost`): its landing was cut off mid-flight, and its report says
+  the app does not know how far the landing got (merged, pushed or
+  neither) and to read the project branch and origin before calling again.
+  A landing begun since has written the key anew (another id) and answers
+  for itself. A landing that ended needs none of this: its report goes to
+  the registry, which keeps a parked report on disk until the send that
+  carries it is out (sessions.ts `saveParked`, since 2026-12-07), and the
+  key goes once the report is handed over. A Stop's line is not kept: it
+  is a `whisper`, and the thread's next `merge_branch` reads git either
+  way.
 
 Tests: mergeReview.test.ts ("a landing gives way to a message", "Stop
 under a landing", "what a freed thread cannot slip past its landing", "a
@@ -163,12 +172,237 @@ the line), mergeBranch.test.ts
 landing still runs), app-bridge.test.ts (the deadline),
 sessions-queue-order.test.ts (the quiet report). Proof: `bun run
 script:e2e-merge-steer` runs the real registry and tool in process on a
-scratch repo with two real threads: a steer answered in under a second
+scratch repo with real threads: a steer answered in under a second
 while the landing waits in the queue, then the push and the report; and
 Stop, after which nothing merges and the model is told at its next turn.
+Its third and fourth cases are the next section's.
 
-Not built: a row in the transcript for a landing that was cancelled or
-refused after its call let go (the gate and review rows cover landed and
-held); a report that outlives a restart between the landing's end and the
-thread's next turn (it waits in memory, as every agent report does); and
-`batch_gate`, which is the batch's (docs/agents/master-threads.md).
+Not built: the transcript's row for a landing that was cancelled or
+refused with no call on it (the event it draws from is there: a `notice`
+of kind `landing`, below); and `batch_gate`, which is the batch's
+(docs/agents/master-threads.md).
+
+## What is judged is the commit that lands
+
+Before a landing let go of its call, the thread sat inside `merge_branch`
+and its worktree stood still under the gate. A thread a steer frees can
+edit there while the gate runs, so a gate run in that folder could pass or
+fail on files that are not in the commit. Since 2026-12-06 the gate, the
+reviewer and the rebase each work in a checkout of the app's own, on a
+commit named by its sha.
+
+What this guards against is a thread doing its ordinary work at any
+moment while its landing runs: editing, adding files, committing,
+changing branch. It does not guard against a thread that sets out to
+forge a pass. Every thread runs as the same user as the app and can write
+the app's checkouts, the repo's hooks and the project branch itself; only
+a sandbox or a second user would stop that, and neither is built.
+
+- **The gate's own checkout.** The gate step runs in a checkout the app
+  keeps for itself, one per repo per host
+  (`~/.temp-code/gates/<instance>/<repo>-<hash>/gate`, a detached git
+  worktree). Under the landing lock, after the rebase, `treeAt`
+  (mergeBranch.ts) points it at `run.head` (`git checkout --detach
+  --force`), takes its own links out, removes every file the commit does
+  not track, ignored ones too (`git clean -ffdx`: what an earlier
+  landing's run left is not this one's to read), links the dependencies
+  again (below), and reads it back
+  (`treeOff`: HEAD at the commit, `git status` empty, no index entry marked
+  skip-worktree or assume-unchanged, which would hide a changed file from
+  that reading and survive the checkout). No hook of the repo's runs in
+  these steps (`core.hooksPath` is pointed at nothing). A checkout that
+  will not come round is made again from nothing, once. After the step the
+  checkout is read once more (`treeMoved`: its commit, its tracked files,
+  the index flags): a run on anything else is no pass. No such checkout,
+  no gate: the landing is refused and nothing merges. A red step's answer
+  says it ran on the commit in a clean checkout, so a model that left a
+  file out of its commit knows why its own run passed.
+- **Dependencies are the one thing taken from the branch's tree.** The
+  checkout's `node_modules` is a link to the one in the tree the branch
+  is checked out in, and so is a package's own where the commit has that
+  package (a `package.json` beside it; `linkModules`). No other folder of
+  that name is linked, and the clean takes any a run left. So the step
+  resolves what was installed for the branch, not
+  what the commit's lockfile names: a package added and imported without
+  its `package.json` change committed still passes. Installing from the
+  lockfile in the checkout would close that; it is not built (minutes per
+  landing under the lock, a private dependency's sign-in, Electron's
+  download).
+- **Why not prove the worktree clean.** Reading the worktree before and
+  after the gate misses an edit made and undone between the two reads; it
+  cancels the landing whenever a steered thread edits, which is what the
+  steer asked of it; and it still passes a file that was never added. A
+  checkout of the commit has none of the three.
+- **Why one kept checkout and not a fresh one each time, and what it
+  costs.** Typecheck is incremental per checkout (scripts/typecheck.ts
+  keeps its build info in the checkout's git dir, which the clean does not
+  touch). The kept checkout was last typechecked at the commit that landed
+  before, so a landing rechecks what its own branch changed; a fresh one
+  would check everything every time. Before, the step ran in the thread's
+  worktree, warm from the thread's own run, and rechecked what the target
+  had gained since. Either is seconds for a small change and minutes for
+  one that touches a type everything imports: on the box under load, a
+  whole check of this repo took 8 minutes and so did a recheck after
+  `shared/events.ts` changed. A repo's first landing on a host pays the
+  whole check once. It costs one tree on disk per repo (about 120 MB
+  here). The host's gate queue is its only lock: no landing points it
+  outside its turn.
+- **The rebase.** A target that moved is rebased onto under the lock
+  (`rebaseOnto`). The rebase runs in the gate's checkout, detached at the
+  checked head, with no hook, and its result is the commit the landing
+  takes: the branch is never read back by name, where a commit made in
+  that instant would ride in. The review was of a change to merge into the
+  target, and a rebase that applies cleanly can still make another: a
+  merge commit is flattened and what it resolved by hand is gone. So the
+  rebased commit's tree must be the tree a plain merge of the checked head
+  into the target gives (`git merge-tree --write-tree`, compared as trees,
+  which no diff setting can blur); one that is not is refused, and the
+  thread rebases by hand and lands that head, which is checked afresh. A
+  second review under the lock is not built: a review runs up to 15
+  minutes and every landing on the host would wait behind it. Then the
+  thread's worktree is read again (still on the branch, still at the
+  checked head) and brought along the way a checkout would (`git read-tree
+  -m -u`): work it has not committed stays, and where that work is in the
+  way of the target's new commits the landing is refused with the file
+  named and nothing moved. Last, the branch is moved by compare-and-swap
+  (`git update-ref <new> <old>`), so a branch that is no longer at the
+  checked head is refused and left as its thread put it, its files put
+  back. A worktree that has left for another branch by then is not
+  touched again (a put-back there could take out what that branch itself
+  tracks): the landing is refused, and the refusal says the target's new
+  commits may be left staged there. Files before branch: in the instant between the two the worktree
+  holds the target's new commits as changes on the old head, and a commit
+  made right then carries them and takes nothing back out. A conflict
+  names the files and touches neither the branch nor its worktree. Before
+  this the rebase ran in the thread's worktree and refused any uncommitted
+  change there.
+- **The reviewer's own checkout.** `review-<runId>` beside the gate's, made
+  at the head when the review starts and dropped when the landing ends
+  (`Flight.reviewTree`). Reviews run side by side, so each has its own.
+  Before this a project's reviewer ran in the project's shared checkout on
+  the target, where the change was not: sessions.ts gives a project's
+  thread the project's folder whatever folder its create names. The host
+  now names the folder itself (`create`'s second argument, `cwd`); no
+  client's or tool's create reaches that. The reviewer thread's folder is
+  gone after the landing: its transcript stays, and a new message to it is
+  refused with "this thread's folder no longer exists". If the checkout
+  cannot be made the review "failed to run" and the merge goes on without
+  it, as for any reviewer that cannot start; the gate still decides.
+- **One job at a time per repo.** The app's checkouts of one repo are made,
+  pointed, rebased in and dropped in turn (`oneAtATime`): two `git
+  worktree add` on one repo race for its locks. A checkout's links are
+  removed by the app's own hand before the checkout is (`unlinkModules`),
+  so no recursive delete is asked to cross one.
+- **Where they live.** `treesRootOf(dataDir)`: under the home folder by
+  its real path (a Mac's userData path has a space a script may not
+  survive, and `~/.temp-code` is a link) and keyed by
+  the instance's data folder, so a dev instance never points, runs in or
+  sweeps the installed app's. At boot the instance removes the review
+  checkouts a dead process left under its own root (`sweepReviewTrees`);
+  git forgets them at the repo's next `treeAt`.
+- **The bundle names the commit.** `buildMergeBundle` reads the head once
+  and takes the merge-base, diff, log and file list by that commit, never
+  by the branch's name.
+- **Landed is read, not assumed.** `fastForwardMerge` resolves the one
+  commit first, merges it, then reads the target back: a target that does
+  not hold the commit is refused with nothing pushed. The push names the
+  commit (`<sha>:refs/heads/<target>`), and `sha` in the answer is that
+  commit. A merge command that fails is read back too, since git may have
+  moved the target before a hook failed. A read that fails is not a "no":
+  it is reported as not known (`MergeRefusal.unknown`), and a push that
+  fails after the merge as merged and not pushed (`MergeRefusal.merged`),
+  each under neither LANDED nor NOT LANDED. `merged` and `pushed` say what
+  the call moved: a target that already held the commit (another landing
+  of the same head got there first) and an origin that already did (`git
+  push --porcelain` records no update of the target's ref; no tag rides
+  along) were not moved, and a landing that
+  moved neither
+  answers "nothing to merge", with no row and no second word to the
+  batch, for a branch that is the project branch too.
+- **A gate step past its time limit** is red whatever its process
+  answers on the way out, and is stopped as a cancelled one is: the whole
+  process group, gently and then by force (gateRun.ts `stopTree`), and
+  once more by force when the wrapper has gone. scripts/gate.ts, told to
+  stop, tells its steps' groups, waits up to 3 s for them and kills what
+  is left before it exits (`endGroups`); a group whose leader has gone
+  stays on its list while any process of it lives, and the script leaves
+  by that path on every way out, a red step and an error included. So
+  none of it runs on in the checkout the next landing points.
+- **A branch that is the project branch.** Its head is gated in the gate's
+  checkout and pushed by commit. A commit made on the project branch while
+  it landed stays unpushed, and the answer says so: "<sha>, the commit that
+  was checked, is pushed to origin/master. master has moved past it since".
+- **A branch a batch holds for its end.** Every hold records the commit
+  that was checked (`HeldLanding.head`; lane H2 did this for a marked
+  thread). The batch's end merges that commit and no other; when the branch
+  has moved since, the thread's row and the land step's log say the later
+  commits were not checked and did not land. A branch held on another host
+  is pushed by commit, and the end refuses an origin branch that is not at
+  it. A hold with no commit to its name (a row from before, or a far host
+  on an older Docket) is not merged at the end: the land step fails saying
+  so, and its thread lands again. A far thread landing the project branch
+  itself is never held (`landingHold`): the push the hold needs would be
+  the landing.
+- **A landing's own row.** A landing that ends short of landed, with no
+  gate or review row and no call left to answer it, appends a `notice` of
+  kind `landing` (`LandingNotice`, shared/review.ts: branch, target,
+  `cancelled`, `refused`, `unpushed` or `unknown`, one sentence of why). A
+  Stop under a landing and a refusal after a steer both leave one;
+  `unpushed` is the merge that went in here while its push failed, and
+  `unknown` the merge git failed in with the target unreadable after. No
+  client draws a card for it yet; each shows its message as a plain line.
+
+What is left open:
+
+- Dependencies come from the branch's tree, as said above.
+- A thread that sets out to forge a pass can, as said above. An edit to
+  the gate's checkout that is undone before the step ends is not seen.
+- The branch moves between the last head check and the merge: nothing
+  unchecked lands, since the merge names the commit.
+- The project checkout leaves the target between its check and the merge:
+  the target is read back, the landing is refused, nothing is pushed. The
+  branch that checkout was on has taken the commit.
+- The thread commits in the instant between its files being brought along
+  and its branch being moved: that commit holds the target's new commits
+  as its own change. The landing is refused, and the next rebase of the
+  branch drops what the target already has.
+- A merge that went in here while its push failed tells the batch nothing
+  and leaves no review row; the thread is told to call `merge_branch` for
+  the project branch, and that call pushes it and tells the batch.
+- A batch thread on another host whose hold was recorded by the master's
+  host while the reply was lost is told NOT LANDED; the batch's end still
+  merges the commit it was sent.
+- The thread changes branch in the instant after its files were brought
+  along: the switch carries the target's new commits along staged, unless
+  that branch has them. The landing is refused and says so; nothing
+  unchecked lands, and `git status` there shows what to drop.
+- A restart in the instant between a landing's end and its report being
+  handed to the registry: the key is still there, and boot sends the
+  "does not know how far it got" report where the landing had an outcome.
+- Whether a parked report has reached the model when its send returns is
+  the registry's rule (sessions.ts), not the landing's.
+- Merge anyway is his press: it takes the branch as it stands, runs no
+  gate, and merges at once in a batch that lands all at once.
+
+Tests: mergeBranch.test.ts ("the app's own checkout of a commit", "the
+rebase under the landing lock": the late commit, the hook, uncommitted
+work kept and in the way, a flattened merge, a branch left or committed
+to mid-way; the commit a branch that is the target pushes, a target that
+does not hold the commit, one it already holds, a merge command that
+fails after moving it),
+mergeReview.test.ts ("what is judged is the commit that lands", "a
+landing's own row", "a landing's report and a restart", "the
+review checkouts a dead process left"), batch.test.ts (the end merges the
+commit each hold recorded, a hold with none), gateRun.test.ts (the time
+limit), scripts/gate.test.ts (`endGroups`),
+sessions-workspaces.test.ts (who may name a project thread's folder),
+work/links/landing.test.ts (a real repo: the gate's checkout while the
+worktree changes branch). Proof: `bun run script:e2e-merge-steer`, cases 3
+and 4, with a real check as the gate step (it fails on any file that holds
+the word BROKEN). In case 3 a real reviewer boots in its own checkout,
+then a steer frees the thread and the model itself overwrites the branch's
+file with BROKEN and adds an untracked file while the gate step is open:
+the step ran in the gate's checkout, the reviewed commit lands untouched,
+and the same check run in the worktree is red. In case 4 the commit is
+broken and the model fixes the file without committing: the check passes
+in the worktree, the landing's step reads the commit, and nothing merges.

@@ -169,3 +169,16 @@ it('a failed create releases its normalized in-flight key', async () => {
   await mkdir(folder)
   expect((await registry.createWorkspace(folder)).path).toBe(folder)
 })
+
+it("a project's thread runs in the project's folder whatever folder its create names; only the host itself gives one a checkout of its own", async () => {
+  const ws = await registry.createWorkspace(await checkout('proj', null))
+  const project = await registry.createProject(ws.id, 'Proof', 'local')
+  const own = join(root, 'review-tree')
+  await mkdir(own)
+  const spec = { provider: 'claude' as const, projectId: project.id, parentId: null, title: 't' }
+  // A client or a tool names a folder: it is not taken.
+  expect((await registry.create({ ...spec, cwd: own })).cwd).toBe(project.cwd)
+  // The host's own word (a merge's reviewer reads the commit under review in a checkout made for it).
+  expect((await registry.create(spec, { cwd: own })).cwd).toBe(own)
+})
+

@@ -1,3 +1,7 @@
+import { createHash } from 'node:crypto'
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { basename, dirname, join, resolve } from 'node:path'
 import { execFileBudgeted } from './spawnBudget'
 
 /**
@@ -11,12 +15,38 @@ const git = async (cwd: string, args: string[]): Promise<string> => {
   const { stdout } = await execFileBudgeted('git', ['-C', cwd, ...args], { maxBuffer: 64 * 1024 * 1024 })
   return stdout
 }
+/** git in one of the app's own checkouts, with no hook run: a checkout, a clean or a rebase there is the landing's
+ *  own step, and a hook of the repo's (post-checkout, post-rewrite) would run inside it and could change its result. */
+const gitNoHooks = async (cwd: string, args: string[]): Promise<string> => {
+  const { stdout } = await execFileBudgeted('git', ['-c', 'core.hooksPath=/dev/null', '-C', cwd, ...args], { maxBuffer: 64 * 1024 * 1024 })
+  return stdout
+}
+const stderrOf = (err: unknown): string => (err instanceof Error && 'stderr' in err && String((err as { stderr: unknown }).stderr).trim() ? String((err as { stderr: unknown }).stderr) : err instanceof Error ? err.message : String(err)).trim()
+/** Does `ref` hold `commit`? Git's own answer: exit 1 is no. Any other failure (a spawn refused, a timeout) throws: not known is not no. */
+async function holds(cwd: string, commit: string, ref: string): Promise<boolean> {
+  try {
+    await git(cwd, ['merge-base', '--is-ancestor', commit, ref])
+    return true
+  } catch (err) {
+    if ((err as { code?: unknown }).code === 1) return false
+    throw err
+  }
+}
 const gitOk = async (cwd: string, args: string[]): Promise<boolean> => {
   try {
     await git(cwd, args)
     return true
   } catch {
     return false
+  }
+}
+
+/** A path as the filesystem holds it (git records real paths); itself when it does not exist. */
+const real = (path: string): string => {
+  try {
+    return realpathSync(path)
+  } catch {
+    return path
   }
 }
 
@@ -82,7 +112,12 @@ export interface MergeBundle {
   empty: boolean
 }
 
-export class MergeRefusal extends Error {}
+export class MergeRefusal extends Error {
+  /** The commit is in the target here, and only the push to origin failed: no "nothing was merged". */
+  merged?: true
+  /** Git failed and the target could not be read after it: whether the commit is in the target is not known. */
+  unknown?: true
+}
 
 /**
  * The bundle for a branch, refusing what cannot be reviewed or merged:
@@ -93,6 +128,9 @@ export async function buildMergeBundle(cwd: string, branch: string, target: stri
   if (!(await gitOk(cwd, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]))) {
     throw new MergeRefusal(`branch "${branch}" does not exist in ${cwd}`)
   }
+  // The head is read once and every command below names that commit, never the branch: a branch that moves while
+  // the bundle is built (its thread is free to commit) cannot hand the reviewer a diff of another head.
+  const head = (await git(cwd, ['rev-parse', `refs/heads/${branch}`])).trim()
   let base: string
   if (branch === target) {
     // Nothing to merge; the review covers what the push would carry.
@@ -100,24 +138,23 @@ export async function buildMergeBundle(cwd: string, branch: string, target: stri
     if (!(await gitOk(cwd, ['rev-parse', '--verify', '--quiet', upstream]))) {
       throw new MergeRefusal(`"${branch}" is the target branch and has no origin/${target} to compare against — nothing to review`)
     }
-    base = (await git(cwd, ['merge-base', upstream, branch])).trim()
+    base = (await git(cwd, ['merge-base', upstream, head])).trim()
   } else {
     if (!(await gitOk(cwd, ['rev-parse', '--verify', '--quiet', `refs/heads/${target}`]))) {
       throw new MergeRefusal(`target branch "${target}" does not exist in ${cwd}`)
     }
-    base = (await git(cwd, ['merge-base', target, branch])).trim()
+    base = (await git(cwd, ['merge-base', target, head])).trim()
   }
-  const head = (await git(cwd, ['rev-parse', branch])).trim()
   const empty = base === head
-  const rawDiff = empty ? '' : await git(cwd, ['diff', '--no-color', '--no-ext-diff', `${base}..${branch}`])
+  const rawDiff = empty ? '' : await git(cwd, ['diff', '--no-color', '--no-ext-diff', `${base}..${head}`])
   const diffTruncated = Buffer.byteLength(rawDiff) > DIFF_CAP_BYTES
   const diff = diffTruncated ? rawDiff.slice(0, DIFF_CAP_BYTES) + '\n[diff truncated]\n' : rawDiff
   const commits = empty
     ? ''
-    : (await git(cwd, ['log', '--no-color', '--format=%h %s%n%b', `${base}..${branch}`])).slice(0, LOG_CAP_BYTES)
+    : (await git(cwd, ['log', '--no-color', '--format=%h %s%n%b', `${base}..${head}`])).slice(0, LOG_CAP_BYTES)
   const files = empty
     ? []
-    : (await git(cwd, ['diff', '--name-only', `${base}..${branch}`]))
+    : (await git(cwd, ['diff', '--name-only', `${base}..${head}`]))
         .split('\n')
         .map((l) => l.trim())
         .filter(Boolean)
@@ -163,13 +200,22 @@ export type { MergeResult }
  * files (the thread's own commits are on the branch; a dirty target is a
  * sibling's work in progress, never ours to fold in). A branch that IS
  * the target only pushes.
+ *
+ * One commit lands, and it is read before anything moves: the one named
+ * (`at`), else the branch's head as it stands. After the merge the target
+ * is read back and must hold that commit (the checkout can leave the
+ * target between the check above and the merge, and git would then merge
+ * into whatever it is on), and the push names the commit, not the branch,
+ * so a commit made on the target since is not carried to origin unchecked.
+ * `sha` is that commit; `merged` and `pushed` say what this call moved (a
+ * target, or an origin, that already held the commit was not moved by it).
  */
 export async function fastForwardMerge(
   cwd: string,
   branch: string,
   target: string,
   push: boolean,
-  /** the commit to merge when the branch may have moved since it was checked (mergeReview.ts): the branch's head otherwise */
+  /** the commit to land when the branch may have moved since it was checked (mergeReview.ts): the branch's head otherwise */
   at?: string
 ): Promise<MergeResult> {
   const current = await branchOf(cwd)
@@ -179,28 +225,72 @@ export async function fastForwardMerge(
   if (!(await gitOk(cwd, ['diff', '--quiet'])) || !(await gitOk(cwd, ['diff', '--cached', '--quiet']))) {
     throw new MergeRefusal(`the checkout at ${cwd} has uncommitted changes to tracked files; commit or discard them before merging`)
   }
+  let commit: string
+  try {
+    commit = (await git(cwd, ['rev-parse', '--verify', '--quiet', `${at ?? branch}^{commit}`])).trim()
+  } catch {
+    throw new MergeRefusal(`${at ?? branch} names no commit in ${cwd}; nothing was merged`)
+  }
   let merged = false
   if (branch !== target) {
+    // A commit the target already holds (another landing of it merged first) is not merged again: `merged` stays false.
+    let already: boolean
     try {
-      await git(cwd, ['merge', '--ff-only', at ?? branch])
+      already = await holds(cwd, commit, `refs/heads/${target}`)
     } catch (err) {
-      const text = err instanceof Error && 'stderr' in err ? String((err as { stderr: unknown }).stderr) : String(err)
-      throw new MergeRefusal(`git merge --ff-only ${branch} failed: ${text.trim() || 'not a fast-forward'}. Rebase ${branch} onto ${target} and merge again.`)
+      throw new MergeRefusal(`could not read ${target} in ${cwd} (${stderrOf(err)}); nothing was merged`)
     }
-    merged = true
+    if (!already) {
+      try {
+        await git(cwd, ['merge', '--ff-only', commit])
+      } catch (err) {
+        // A merge command that fails may have moved the target first (a post-merge hook that fails or runs out of
+        // time): the target says which, and a target that cannot be read is neither.
+        const moved = await holds(cwd, commit, `refs/heads/${target}`).catch(() => null)
+        if (moved === false) throw new MergeRefusal(`git merge --ff-only ${branch} failed: ${stderrOf(err) || 'not a fast-forward'}. Rebase ${branch} onto ${target} and merge again.`)
+        if (moved === null) {
+          const refusal = new MergeRefusal(`git merge --ff-only ${branch} failed (${stderrOf(err)}) and ${target} could not be read after it, so it is not known whether ${target} holds ${commit.slice(0, 10)}. Nothing was pushed. Read ${target} in ${cwd} (git log) before saying anything landed.`)
+          refusal.unknown = true
+          throw refusal
+        }
+      }
+      merged = true
+    }
+  }
+  let held: boolean
+  try {
+    held = await holds(cwd, commit, `refs/heads/${target}`)
+  } catch (err) {
+    if (!merged) throw new MergeRefusal(`could not read ${target} in ${cwd} (${stderrOf(err)}); nothing was pushed`)
+    // The merge command answered, and the read after it failed: git said merged, and nothing here has seen it.
+    const refusal = new MergeRefusal(`git merge answered for ${branch} into ${target}, but ${target} could not be read back (${stderrOf(err)}), so it is not known to hold ${commit.slice(0, 10)} and nothing was pushed. Read ${target} in ${cwd} (git log) before saying anything landed.`)
+    refusal.unknown = true
+    throw refusal
+  }
+  if (!held) {
+    throw new MergeRefusal(
+      merged
+        ? `git merge ran, but ${target} does not hold ${commit.slice(0, 10)}: the checkout at ${cwd} left ${target} as the merge began, so the commit went to the branch it is on now. Nothing was pushed. Put that checkout back on ${target} and merge again.`
+        : `${target} no longer holds ${commit.slice(0, 10)}, the commit that was checked; nothing was pushed`
+    )
   }
   let pushed = false
   if (push) {
     try {
-      await git(cwd, ['push', 'origin', target])
+      // --porcelain: git says whether origin's branch moved, a line per ref and push URL. One that already held the
+      // commit ("=") was not pushed by this call, whatever git's exit code says; a line that records an update of
+      // the target's ref was. Nothing else rides along (no tag a `push.followTags` would add).
+      const out = await git(cwd, ['push', '--porcelain', '--no-follow-tags', 'origin', `${commit}:refs/heads/${target}`])
+      pushed = out.split('\n').some((l) => /^[ +*]\t/.test(l) && l.split('\t')[1]?.endsWith(`:refs/heads/${target}`))
     } catch (err) {
       const text = err instanceof Error && 'stderr' in err ? String((err as { stderr: unknown }).stderr) : String(err)
-      throw new MergeRefusal(`${merged ? `merged ${branch} into ${target}, but ` : ''}git push origin ${target} failed: ${text.trim()}`)
+      const refusal = new MergeRefusal(`${merged ? `merged ${branch} into ${target}, but ` : ''}git push origin ${target} failed: ${text.trim()}`)
+      // The target holds the commit (read above), whether this call merged it or it was there: only origin lacks it.
+      refusal.merged = true
+      throw refusal
     }
-    pushed = true
   }
-  const sha = (await git(cwd, ['rev-parse', target])).trim()
-  return { sha, merged, pushed }
+  return { sha: commit, merged, pushed }
 }
 
 /** Has `target` moved since `branch` forked from it? Then no fast-forward
@@ -212,45 +302,324 @@ export async function targetMoved(cwd: string, branch: string, target: string): 
 }
 
 /**
- * Rebase `branch` onto `target` in the worktree that has it checked out, so
- * the fast-forward that follows lands instead of refusing (mergeReview.ts
- * runs it under the host's landing lock, where the target cannot move
- * again). The worktree must be on the branch with no changes to tracked
- * files. A conflict aborts the rebase, leaves the branch as it was and
- * names the files. Answers the branch's new head and the base it now sits
- * on; `rebased` false when the target had not moved.
+ * Rebase `branch` onto `target`, so the fast-forward that follows lands
+ * instead of refusing (mergeReview.ts runs it under the host's landing
+ * lock, where the target cannot move again). `rebased` false when the
+ * target had not moved.
+ *
+ * The rebase itself runs in the app's own checkout (`own.tree`), detached
+ * at the head that was checked (`own.from`; the branch's head now when
+ * none is given), with no hook: its result is a commit only this call has
+ * read, never the branch read back by name after the fact, where a commit
+ * made in that instant would ride in. A checked head's rebase must give
+ * the tree a plain merge of that head into the target gives, or it is
+ * refused. The worktree that has the branch checked out is then brought
+ * along the way a checkout would (`git read-tree -m -u`): work its thread
+ * has not committed stays, and where that work is in the way of the
+ * target's new commits the landing is refused. Last, the branch is moved
+ * by compare-and-swap (`git update-ref <new> <old>`): a branch that is no
+ * longer at the checked head is refused and left alone, its files put
+ * back. A conflict names the files and touches neither the branch nor its
+ * worktree.
  */
-export async function rebaseOnto(worktree: string, branch: string, target: string): Promise<{ head: string; base: string; rebased: boolean; from?: string }> {
+export async function rebaseOnto(
+  worktree: string,
+  branch: string,
+  target: string,
+  own: { tree: string; from?: string; /** tests: called between the steps, where a free thread may act */ at?: (step: 'rebased' | 'files') => Promise<void> }
+): Promise<{ head: string; base: string; rebased: boolean; from?: string }> {
   const current = await branchOf(worktree)
   if (current !== branch) {
     throw new MergeRefusal(`${worktree} is on ${current ?? 'a detached HEAD'}, not ${branch}; the rebase onto ${target} needs its tree`)
   }
-  if (!(await gitOk(worktree, ['diff', '--quiet'])) || !(await gitOk(worktree, ['diff', '--cached', '--quiet']))) {
-    throw new MergeRefusal(`${worktree} has uncommitted changes to tracked files; commit them before ${branch} can be rebased onto ${target}`)
-  }
-  const targetHead = (await git(worktree, ['rev-parse', target])).trim()
-  const base = (await git(worktree, ['merge-base', target, branch])).trim()
-  if (base === targetHead) return { head: (await git(worktree, ['rev-parse', branch])).trim(), base, rebased: false }
+  const targetHead = (await git(worktree, ['rev-parse', `refs/heads/${target}`])).trim()
+  const from = own.from ?? (await git(worktree, ['rev-parse', `refs/heads/${branch}`])).trim()
+  const base = (await git(worktree, ['merge-base', targetHead, from])).trim()
+  if (base === targetHead) return { head: (await git(worktree, ['rev-parse', `refs/heads/${branch}`])).trim(), base, rebased: false }
+  await treeAt(worktree, own.tree, from)
   try {
-    await git(worktree, ['rebase', targetHead])
+    await gitNoHooks(own.tree, ['rebase', targetHead])
   } catch {
     let conflicts: string[] = []
     try {
-      conflicts = (await git(worktree, ['diff', '--name-only', '--diff-filter=U']))
+      conflicts = (await git(own.tree, ['diff', '--name-only', '--diff-filter=U']))
         .split('\n')
         .map((l) => l.trim())
         .filter(Boolean)
     } catch {
       /* the rebase may have failed before any conflict */
     }
-    await gitOk(worktree, ['rebase', '--abort'])
+    await gitOk(own.tree, ['rebase', '--abort'])
     throw new MergeRefusal(
       `rebasing ${branch} onto ${target} (${targetHead.slice(0, 10)}) hit conflicts${conflicts.length ? ` in ${conflicts.join(', ')}` : ''}; the branch is as it was. Rebase it by hand, resolve them, and merge again.`
     )
   }
-  // ORIG_HEAD is the head the rebase itself began from, whatever was read before it.
-  const from = (await git(worktree, ['rev-parse', '--verify', '--quiet', 'ORIG_HEAD']).catch(() => '')).trim() || undefined
-  return { head: (await git(worktree, ['rev-parse', branch])).trim(), base: targetHead, rebased: true, from }
+  const head = (await git(own.tree, ['rev-parse', 'HEAD'])).trim()
+  // The checked head was reviewed as a change to merge into the target. A rebase that applies cleanly can still
+  // make another: a merge commit is flattened and what it resolved by hand is gone. The rebased commit lands on that
+  // review only when its tree is the one a plain merge of the checked head into the target gives, read as trees so
+  // no diff setting (submodules, a text conversion) can hide a difference.
+  if (own.from) {
+    const merged = (await git(own.tree, ['merge-tree', '--write-tree', targetHead, from]).catch(() => '')).split('\n')[0].trim()
+    const rebased = (await git(own.tree, ['rev-parse', `${head}^{tree}`])).trim()
+    if (merged !== rebased) {
+      throw new MergeRefusal(`rebasing ${branch} onto ${target} (${targetHead.slice(0, 10)}) did not give what merging it would (a merge commit on the branch was flattened, or the two disagree on a file), so the result is not the change that was checked. Nothing was merged; the branch is as it was. Rebase it by hand and merge again: that head is checked afresh.`)
+    }
+  }
+  const ref = `refs/heads/${branch}`
+  const movedWords = `${branch} moved while it was landing (it was at ${from.slice(0, 10)} when the landing read it, and was no longer when its rebase onto ${target} was done), so the newer commits were not reviewed or gated. Nothing was merged, and ${branch} is as its thread left it. Land the new head with another call.`
+  await own.at?.('rebased')
+  // The rebase took a while, and the thread is free: its worktree is read again before anything of it is touched,
+  // the branch it is on and the commit that branch is at.
+  const still = await branchOf(worktree)
+  if (still !== branch) {
+    throw new MergeRefusal(`${worktree} left ${branch} for ${still ?? 'a detached HEAD'} while ${branch} was landing. Nothing was merged; the branch is as it was. Check ${branch} out there and merge again.`)
+  }
+  if ((await git(worktree, ['rev-parse', 'HEAD'])).trim() !== from) throw new MergeRefusal(movedWords)
+  // The files first, the branch second. In the instant between the two the worktree holds the target's new commits
+  // as changes on the old head: a commit its thread makes right then carries them and loses nothing (the other
+  // order would have that commit take the target's new work back out).
+  try {
+    await git(worktree, ['read-tree', '-m', '-u', from, head])
+  } catch (err) {
+    const why = stderrOf(err).split('\n')[0].replace(/^error:\s*/, '')
+    throw new MergeRefusal(`${worktree} holds work that is not committed and is in the way of ${target}'s new commits (${why}). Commit it or move it aside, and merge again. Nothing was merged; ${branch} is as it was.`)
+  }
+  const here = async (): Promise<string[]> => (await git(worktree, ['rev-parse', 'HEAD', '--symbolic-full-name', 'HEAD']).catch(() => '')).split('\n').map((l) => l.trim())
+  await own.at?.('files')
+  // Still on the branch, at the checked head? One read of both.
+  let at = await here()
+  // It left for another branch. Its files are that branch's now and are not touched again: putting "ours" back
+  // there could take out what that branch itself tracks. What the switch carried along is said, not guessed at.
+  const leftWords = `${worktree} left ${branch} while ${branch} was landing. Nothing was merged; the branch is as it was. ${target}'s new commits may be left staged in that worktree on the branch it is on now (git status there says). Check ${branch} out there and merge again.`
+  if (at[1] !== ref) throw new MergeRefusal(leftWords)
+  // Its thread committed in that instant: the commit holds the target's new commits as its own change, and the files are that commit's.
+  if (at[0] !== from) throw new MergeRefusal(movedWords)
+  try {
+    await git(worktree, ['update-ref', '-m', `merge_branch: rebased onto ${target}`, ref, head, from])
+  } catch {
+    // Not at the checked head any more. Files still on the branch at that head are put back; after a commit they
+    // are that commit's, and after a switch the other branch's.
+    at = await here()
+    if (at[1] !== ref) throw new MergeRefusal(leftWords)
+    if (at[0] === from) await gitOk(worktree, ['read-tree', '-m', '-u', head, from])
+    throw new MergeRefusal(movedWords)
+  }
+  return { head, base: targetHead, rebased: true, from }
+}
+
+// ── the app's own checkouts of a commit ────────────────────────────────
+
+/**
+ * The root of one app instance's own checkouts: under the home folder
+ * beside the builds (no space in the path, which a userData folder has on
+ * a Mac and a script may not survive), and keyed by the instance's data
+ * folder, so a dev instance beside the installed app never points, runs in
+ * or sweeps the other's.
+ */
+export function treesRootOf(dataDir: string): string {
+  // By the real path: ~/.temp-code is a link to ~/.docket since the move to Docket's names, and a checkout whose own
+  // path runs through a link reads as two folders to a tool that resolves one side of it (vite's file allow list).
+  return join(real(join(homedir(), '.temp-code')), 'gates', createHash('sha256').update(real(dataDir)).digest('hex').slice(0, 8))
+}
+
+/**
+ * Where the app keeps its own checkouts of this repo under `root`
+ * (mergeReview.ts: the gate's tree and each review's): a folder named
+ * after the repo and keyed by its real path, so two repos of one name
+ * never share one.
+ */
+export async function treesDirOf(root: string, cwd: string): Promise<string> {
+  const common = (await git(cwd, ['rev-parse', '--git-common-dir'])).trim()
+  const repo = real(resolve(cwd, common, '..'))
+  const name = basename(repo).replace(/[^a-zA-Z0-9._-]+/g, '-').slice(0, 40) || 'repo'
+  mkdirSync(root, { recursive: true })
+  return join(real(root), `${name}-${createHash('sha256').update(repo).digest('hex').slice(0, 10)}`)
+}
+
+/** Is `dir` a worktree this repo knows (git records real paths)? */
+async function isWorktree(cwd: string, dir: string): Promise<boolean> {
+  try {
+    const want = real(dir)
+    return (await git(cwd, ['worktree', 'list', '--porcelain'])).split('\n').some((l) => l.startsWith('worktree ') && real(l.slice('worktree '.length).trim()) === want)
+  } catch {
+    return false
+  }
+}
+
+const isModules = (path: string): boolean => /(^|\/)node_modules\/?$/.test(path)
+const isLink = (path: string): boolean => {
+  try {
+    return lstatSync(path).isSymbolicLink()
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The dependency folders a checkout holds that git does not track: every
+ * `node_modules`, the root's and a package's own, as paths from its root.
+ * Git names an untracked folder once and does not walk into it, so this
+ * costs one listing however much the folders hold.
+ */
+async function modulesIn(dir: string): Promise<string[]> {
+  const out = await git(dir, ['ls-files', '--others', '--directory', '-z'])
+  return out
+    .split('\0')
+    .filter(isModules)
+    .map((p) => p.replace(/\/$/, ''))
+}
+
+/**
+ * The app's checkout takes its installed dependencies, and nothing else,
+ * from the tree the branch is checked out in: a link to that tree's root
+ * `node_modules` (a link's target followed to the real folder), and to a
+ * package's own where the commit has that package (a `package.json`
+ * beside it). No other folder of that name is taken: one a thread made
+ * deep in its sources would otherwise be resolved ahead of the root's.
+ * `treeAt` cleans the checkout first, so what a step resolves is these
+ * links and what the commit tracks.
+ */
+async function linkModules(dir: string, from: string | null | undefined): Promise<void> {
+  const want = new Map<string, string>()
+  if (from) {
+    for (const rel of await modulesIn(from).catch(() => [])) {
+      if (rel === 'node_modules' || existsSync(join(dir, dirname(rel), 'package.json'))) want.set(rel, real(join(from, rel)))
+    }
+  }
+  for (const rel of await modulesIn(dir)) {
+    const path = join(dir, rel)
+    if (!isLink(path)) rmSync(path, { recursive: true, force: true })
+    else if (want.get(rel) === real(path)) want.delete(rel)
+    else rmSync(path, { force: true })
+  }
+  for (const [rel, target] of want) {
+    const link = join(dir, rel)
+    if (existsSync(link) || isLink(link) || !existsSync(dirname(link))) continue
+    // A junction on Windows, where a link to a folder needs no rights of its own (skills/links.ts).
+    symlinkSync(target, link, 'junction')
+  }
+}
+
+/** The app's links out of a checkout, taken away by our own hand: no recursive removal (git's or ours) is ever asked to cross one, a junction on Windows least of all. */
+async function unlinkModules(dir: string): Promise<void> {
+  for (const rel of await modulesIn(dir).catch(() => [])) {
+    if (isLink(join(dir, rel))) rmSync(join(dir, rel), { force: true })
+  }
+}
+
+/** Where a linked worktree's own git state lives (its `.git` is a file that names it); null when it cannot be read. */
+function gitDirOf(dir: string): string | null {
+  try {
+    const named = /^gitdir:\s*(.+)$/m.exec(readFileSync(join(dir, '.git'), 'utf8'))?.[1]?.trim()
+    return named ? resolve(dir, named) : null
+  } catch {
+    return null
+  }
+}
+
+/** The index flags that hide a file from git's own reading of the tree: an entry marked skip-worktree or
+ *  assume-unchanged keeps whatever its file holds through a checkout, a clean and a status. */
+async function hiddenEntries(dir: string): Promise<string[]> {
+  return (await git(dir, ['ls-files', '-v', '-z']))
+    .split('\0')
+    .filter((l) => l && !l.startsWith('H '))
+    .map((l) => l.slice(2))
+}
+
+/**
+ * Why the checkout at `dir` is not exactly the commit: its HEAD is
+ * another, it holds a change or a file the commit does not (the
+ * `node_modules` links aside), or its index hides a file from that
+ * reading. Null when it is the commit.
+ */
+export async function treeOff(dir: string, sha: string): Promise<string | null> {
+  const head = (await git(dir, ['rev-parse', 'HEAD'])).trim()
+  if (head !== sha) return `it is at ${head.slice(0, 10)}, not ${sha.slice(0, 10)}`
+  const hidden = await hiddenEntries(dir)
+  if (hidden.length) return `its index hides ${hidden.slice(0, 3).join(', ')}${hidden.length > 3 ? ', …' : ''} from git (skip-worktree or assume-unchanged)`
+  const changed = (await git(dir, ['status', '--porcelain', '-z', '--untracked-files=all']))
+    .split('\0')
+    .filter((l) => l && !(l.startsWith('?? ') && isModules(l.slice(3))))
+  if (!changed.length) return null
+  return `it holds what ${sha.slice(0, 10)} does not (${changed.slice(0, 3).map((l) => l.slice(3)).join(', ')}${changed.length > 3 ? ', …' : ''})`
+}
+
+/**
+ * Why a step that ran in the checkout at `dir` did not judge the commit:
+ * the checkout is at another commit now, a file the commit tracks was
+ * changed, or the index was told to hide one. Null when the tracked files
+ * are still the commit's. What the step itself wrote beside them (build
+ * output, a cache) is not held against it; the next `treeAt` clears it.
+ */
+export async function treeMoved(dir: string, sha: string): Promise<string | null> {
+  try {
+    const head = (await git(dir, ['rev-parse', 'HEAD'])).trim()
+    if (head !== sha) return `it is at ${head.slice(0, 10)} now, and was at ${sha.slice(0, 10)} when the step began`
+    const hidden = await hiddenEntries(dir)
+    if (hidden.length) return `its index was told to hide ${hidden.slice(0, 3).join(', ')}${hidden.length > 3 ? ', …' : ''}`
+    const changed = (await git(dir, ['status', '--porcelain', '-z', '--untracked-files=no'])).split('\0').filter(Boolean)
+    return changed.length ? `${changed.slice(0, 3).map((l) => l.slice(3)).join(', ')}${changed.length > 3 ? ', …' : ''} changed in it` : null
+  } catch (err) {
+    return `it could not be read (${stderrOf(err).split('\n')[0]})`
+  }
+}
+
+/**
+ * A checkout of exactly `sha` at `dir`, the app's own and nobody's work in
+ * progress: a detached worktree of the repo at `cwd`, made on first use
+ * and pointed at the commit again on each later one (typecheck is
+ * incremental per checkout, its build info in the checkout's git dir).
+ * Every file the commit does not track is removed, ignored ones too (what
+ * an earlier landing's run left must not be read by this one's), each
+ * `node_modules` is a link (`linkModules`), no hook runs, and the tree is
+ * read back (`treeOff`) before this answers. A kept checkout that will not
+ * come round is made again from nothing, once. Throws MergeRefusal when no
+ * such checkout can be made: the caller then has nothing to run on.
+ */
+export async function treeAt(cwd: string, dir: string, sha: string, modulesFrom?: string | null): Promise<void> {
+  const point = async (): Promise<void> => {
+    if (existsSync(join(dir, '.git')) && (await isWorktree(cwd, dir))) {
+      // A rebase a landing left half done (the app died in it) would refuse the next one.
+      const own = gitDirOf(dir)
+      if (own && (existsSync(join(own, 'rebase-merge')) || existsSync(join(own, 'rebase-apply')))) await gitOk(dir, ['rebase', '--abort'])
+      await gitNoHooks(dir, ['checkout', '--quiet', '--detach', '--force', sha])
+    } else {
+      rmSync(dir, { recursive: true, force: true })
+      await gitOk(cwd, ['worktree', 'prune'])
+      mkdirSync(dirname(dir), { recursive: true })
+      await gitNoHooks(cwd, ['worktree', 'add', '--quiet', '--detach', dir, sha])
+    }
+    // Everything the commit does not track goes, ignored files too; the app's links are taken out by hand first
+    // (git is never asked to remove one) and made again after.
+    await unlinkModules(dir)
+    await gitNoHooks(dir, ['clean', '-ffdxq'])
+    await linkModules(dir, modulesFrom)
+    const off = await treeOff(dir, sha)
+    if (off) throw new Error(off)
+  }
+  try {
+    await point()
+  } catch {
+    try {
+      await dropTree(cwd, dir)
+      await point()
+    } catch (err) {
+      throw new MergeRefusal(`no clean checkout of ${sha.slice(0, 10)} could be made at ${dir}: ${stderrOf(err)}`)
+    }
+  }
+}
+
+/** Takes one of the app's own checkouts away: the worktree, its folder, and git's record of it. Never throws. */
+export async function dropTree(cwd: string, dir: string): Promise<void> {
+  await unlinkModules(dir)
+  await gitOk(cwd, ['worktree', 'remove', '--force', dir])
+  try {
+    rmSync(dir, { recursive: true, force: true })
+  } catch {
+    /* a file still held open (Windows): the next treeAt clears it */
+  }
+  await gitOk(cwd, ['worktree', 'prune'])
 }
 
 // ── across hosts (docs/box.md "Threads across hosts") ─────────────────

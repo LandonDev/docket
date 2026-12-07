@@ -9,10 +9,12 @@ import { killTree } from './procTree'
 
 /**
  * One gate step as a child process (shared/gate.ts says where each runs):
- * `typecheck` is `bun run typecheck` in a branch's worktree, `gate` is
- * `bun scripts/gate.ts --tier commit [--since <ref>]` on the project
- * checkout, `release` is `bun scripts/release.ts --notes-file <tmp> --push`
- * there, the notes written to a file under the host's tmp dir and removed
+ * `typecheck` is `bun run typecheck` and `gate` is `bun scripts/gate.ts
+ * --tier commit [--since <ref>]`, each in the folder its caller names: a
+ * landing's, in the app's own checkout of the commit (mergeReview.ts
+ * `land`); a batch's own gate, on the project checkout. `release` is
+ * `bun scripts/release.ts --notes-file <tmp> --push` on the project
+ * checkout, the notes written to a file under the host's tmp dir and removed
  * when the run ends (Linux refuses one argv string over 128 KiB: a batch of
  * forty landings once failed with `spawn E2BIG`). Output
  * is one merged stream; the caller hears every line (the batch streams the
@@ -185,16 +187,24 @@ export function runGateStep(opts: GateRunOptions): Promise<GateRunResult> {
     }
     child.stdout?.on('data', feed)
     child.stderr?.on('data', feed)
-    const timer = setTimeout(() => {
-      lines.push(`${opts.step} timed out after ${Math.round((opts.timeoutMs ?? DEFAULT_GATE_TIMEOUT_MS) / 60_000)} min`)
-      child.kill('SIGKILL')
-    }, opts.timeoutMs ?? DEFAULT_GATE_TIMEOUT_MS)
     let kill: ReturnType<typeof setTimeout> | null = null
-    const onAbort = (): void => {
-      lines.push(`${opts.step} cancelled`)
-      if (!child.pid) return
+    // A run that was stopped is red whatever its process answers on the way out.
+    let stopped = false
+    // The whole group is told, gently first: gate.ts ends its own steps on SIGTERM (each runs in a group of its
+    // own, which a kill of gate.ts alone would leave running in a checkout the next landing is about to point).
+    const stopTree = (): void => {
+      stopped = true
+      if (!child.pid || kill) return
       killTree(child.pid, 'SIGTERM')
       kill = setTimeout(() => child.pid && killTree(child.pid, 'SIGKILL'), STOP_GRACE_MS)
+    }
+    const timer = setTimeout(() => {
+      lines.push(`${opts.step} timed out after ${Math.round((opts.timeoutMs ?? DEFAULT_GATE_TIMEOUT_MS) / 60_000)} min`)
+      stopTree()
+    }, opts.timeoutMs ?? DEFAULT_GATE_TIMEOUT_MS)
+    const onAbort = (): void => {
+      lines.push(`${opts.step} cancelled`)
+      stopTree()
     }
     if (opts.signal?.aborted) onAbort()
     else opts.signal?.addEventListener('abort', onAbort, { once: true })
@@ -204,10 +214,12 @@ export function runGateStep(opts: GateRunOptions): Promise<GateRunResult> {
     child.on('close', (code) => {
       clearTimeout(timer)
       if (kill) clearTimeout(kill)
+      // The wrapper is gone; what it started in its group and did not take with it goes now, before the caller reuses the folder.
+      if (stopped && child.pid) killTree(child.pid, 'SIGKILL')
       opts.signal?.removeEventListener('abort', onAbort)
       notes?.remove()
       if (partial.trim()) feed(Buffer.from('\n'))
-      resolve({ ok: code === 0, log: tailOf(lines.join('\n')), ms: Date.now() - started, exitCode: code, firstError })
+      resolve({ ok: code === 0 && !stopped, log: tailOf(lines.join('\n')), ms: Date.now() - started, exitCode: code, firstError })
     })
   })
 }

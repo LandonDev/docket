@@ -1,3 +1,6 @@
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import { DEFAULT_REVIEW_SETTINGS, PROTOTYPE_NO_MERGE, type ReviewSettings } from '@shared/review'
@@ -92,9 +95,11 @@ function fakeRegistry() {
     },
     getProject: () => ({ id: 'p1', workspaceId: 'w1', name: 'p', mode: 'local', branch: 'master', cwd: '/repo', archived: false, createdAt: 1 }),
     effectiveReview: () => ({ settings: review ?? DEFAULT_REVIEW_SETTINGS, source: review ? 'project' : 'default' }),
-    create: async (raw) => {
+    create: async (raw, internal) => {
       const m = meta({
         ...(raw as Partial<SessionMeta>),
+        // The host names the folder beside the spec (sessions.ts `create`): a project's thread takes no folder from the spec itself.
+        cwd: internal?.cwd ?? '/repo',
         status: 'running',
         threadType: null,
         permission: (raw.permission ?? 'auto') as SessionMeta['permission']
@@ -189,8 +194,12 @@ function fakeRegistry() {
 
 function fakeGit(over: Partial<NonNullable<MergeReviewDeps['git']>> = {}) {
   const calls: string[] = []
-  /** the commit each merge named (undefined: the branch's head, as a branch that is the target lands) */
+  /** the commit each merge named */
   const pinned: (string | undefined)[] = []
+  /** the app's own checkouts: each one made (where, of which commit, node_modules from where), what each holds now, and those dropped */
+  const made: { dir: string; sha: string; from: string | null | undefined }[] = []
+  const trees = new Map<string, string>()
+  const dropped: string[] = []
   const bundle: MergeBundle = {
     cwd: '/repo',
     branch: 'feature',
@@ -207,6 +216,9 @@ function fakeGit(over: Partial<NonNullable<MergeReviewDeps['git']>> = {}) {
     calls,
     pinned,
     bundle,
+    made,
+    trees,
+    dropped,
     git: {
       branchOf: async (cwd: string) => (cwd === '/wt' ? 'feature' : 'master'),
       defaultBranchOf: async () => 'master',
@@ -221,6 +233,19 @@ function fakeGit(over: Partial<NonNullable<MergeReviewDeps['git']>> = {}) {
       targetMoved: async () => false,
       rebaseOnto: async () => ({ head: 'head0000000', base: 'base0000000', rebased: false }),
       headOf: async () => bundle.head,
+      changedPaths: async () => [],
+      unpushedOn: async () => 0,
+      treesDirOf: async () => '/trees/repo',
+      treeAt: async (_cwd: string, dir: string, sha: string, from?: string | null) => {
+        made.push({ dir, sha, from })
+        trees.set(dir, sha)
+      },
+      // A checkout stays the commit it was pointed at unless a test says a step moved it.
+      treeMoved: async (dir: string, sha: string) => (trees.get(dir) === sha ? null : `it is at ${(trees.get(dir) ?? 'nothing').slice(0, 10)} now, and was at ${sha.slice(0, 10)} when the step began`),
+      dropTree: async (_cwd: string, dir: string) => {
+        dropped.push(dir)
+        trees.delete(dir)
+      },
       ...over
     }
   }
@@ -312,18 +337,22 @@ describe('merge_branch without a review', () => {
 describe('merge_branch under review', () => {
   it('sends the reviewer the diff against the merge-base, the commits, the files and the brief', async () => {
     reg.setReview(ON)
-    const { git, bundle } = fakeGit()
+    const { git, bundle, made } = fakeGit()
     const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, runGate: green, git })
     const impl = reg.add({ cwd: '/wt' })
     reg.append(impl.id, { type: 'user-text', text: 'Build the thing.\n\nWith care.' })
     const pending = reviews.mergeBranch(impl, {})
     await tick()
     const reviewer = reg.reviewer()!
-    expect(reviewer).toMatchObject({ parentId: impl.id, provider: 'claude', model: 'claude-haiku-5-5', reasoning: 'low', permission: 'auto', cwd: '/wt', projectId: 'p1' })
+    expect(reviewer).toMatchObject({ parentId: impl.id, provider: 'claude', model: 'claude-haiku-5-5', reasoning: 'low', permission: 'auto', projectId: 'p1' })
+    // Its own checkout of the head, never the thread's worktree (a freed thread may be editing there).
+    expect(reviewer.cwd).toMatch(/^\/trees\/repo\/review-[\w-]{10}$/)
+    expect(made).toEqual([{ dir: reviewer.cwd, sha: bundle.head, from: '/wt' }])
     expect(reviewer.title).toBe('Review: feature → master')
     expect(reg.rows(impl.id).some((r) => r.event.type === 'agent-spawned')).toBe(true)
     const brief = reg.sent.find((s) => s.id === reviewer.id)!.text
     expect(brief).toContain('merge of branch feature into master in /repo')
+    expect(brief).toContain('Your working directory is a clean checkout of the commit under review (head000000), made for this review')
     expect(brief).toContain('Build the thing.\n\nWith care.')
     expect(brief).toContain(bundle.commits.trim())
     expect(brief).toContain('x.ts')
@@ -336,9 +365,9 @@ describe('merge_branch under review', () => {
     await pending
   })
 
-  it('a thread in the project checkout names its branch; the reviewer runs in that branch\'s worktree', async () => {
+  it("a thread in the project checkout names its branch; the reviewer's checkout takes the node_modules of that branch's worktree", async () => {
     reg.setReview(ON)
-    const { git } = fakeGit()
+    const { git, made } = fakeGit()
     const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, runGate: green, git })
     const impl = reg.add({ cwd: '/repo' })
     const onTarget = fakeGit({ buildMergeBundle: async () => ({ ...fakeGit().bundle, branch: 'master', empty: true }) })
@@ -348,8 +377,8 @@ describe('merge_branch under review', () => {
     const pending = reviews.mergeBranch(impl, { branch: 'feature' })
     await tick()
     const reviewer = reg.reviewer()!
-    expect(reviewer.cwd).toBe('/wt')
-    expect(reg.sent.find((s) => s.id === reviewer.id)!.text).toContain('The change is checked out in your working directory.')
+    expect(reviewer.cwd).toMatch(/^\/trees\/repo\/review-/)
+    expect(made).toEqual([{ dir: reviewer.cwd, sha: 'head0000000', from: '/wt' }])
     reviews.reportFindings(reviewer, { findings: [] })
     await pending
   })
@@ -522,14 +551,14 @@ describe('merge_branch under review', () => {
 })
 
 describe('the gate before the merge', () => {
-  it('a batch child runs typecheck alone in its worktree, on the queue, and lands a green gate row', async () => {
+  it("a batch child runs typecheck alone, in the app's own checkout of the head, on the queue, and lands a green gate row", async () => {
     const { git, calls } = fakeGit()
     const { runs, runGate } = fakeGate()
     const landed: Landed[] = []
     const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate, queue: new GateQueue(), onLanded: (l) => landed.push(l) })
     const child = reg.add({ cwd: '/wt', masterId: 'master1' })
     const text = await reviews.mergeBranch(child, {})
-    expect(runs).toEqual([{ cwd: '/wt', step: 'typecheck', branch: 'feature', since: undefined }])
+    expect(runs).toEqual([{ cwd: '/trees/repo/gate', step: 'typecheck', branch: 'feature', since: undefined }])
     expect(calls).toEqual(['merge feature->master@/repo push'])
     expect(text).toContain('Merged feature into master')
     expect(text).toContain('Typecheck passed on feature in 1s')
@@ -564,7 +593,7 @@ describe('the gate before the merge', () => {
     const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate })
     const impl = reg.add({ cwd: '/wt' })
     const text = await reviews.mergeBranch(impl, {})
-    expect(runs).toEqual([{ cwd: '/wt', step: 'gate', branch: 'feature', since: 'base0000000' }])
+    expect(runs).toEqual([{ cwd: '/trees/repo/gate', step: 'gate', branch: 'feature', since: 'base0000000' }])
     expect(calls).toHaveLength(1)
     expect(text).toContain('Gate passed on feature')
     const red = fakeGate(() => ({ ok: false, log: '✓ typecheck 2s passed\n✗ vitest 40s failed: 1 test', exitCode: 1 }))
@@ -771,7 +800,8 @@ describe('a landing gives way to a message', () => {
     expect(text).not.toMatch(/Merged |is at [0-9a-f]{6}|pushed to origin|no blocking findings/)
     expect(calls).toEqual([])
     expect(reg.reports).toEqual([])
-    expect(reg.settings.get(`landing:promised:${impl.id}`)).toBe(JSON.stringify({ branch: 'feature', target: 'master' }))
+    // The landing's own id rides the record: two landings of one branch never read as one.
+    expect(JSON.parse(reg.settings.get(`landing:promised:${impl.id}`)!)).toEqual({ id: expect.stringMatching(/^[\w-]{8}$/), branch: 'feature', target: 'master' })
     // The reviewer still reports into the run, and the merge follows.
     reviews.reportFindings(reg.reviewer()!, { findings: [] })
     await ticks()
@@ -780,6 +810,7 @@ describe('a landing gives way to a message', () => {
     expect(reg.reports[0]).toMatchObject({ id: impl.id, quiet: true, status: 'done' })
     expect(reg.reports[0].text).toMatch(/^<merge-report>\nThe landing merge_branch began \(feature into master\) has ended, and no call was left waiting on it: this is its whole outcome\. LANDED\. Reviewed by Haiku 5\.5: no blocking findings\. master is at head000000, pushed to origin\./)
     expect(reg.reports[0].text).toMatch(/<\/merge-report>$/)
+    // Handed to the registry, which keeps a parked report on disk until its send is out: the promise goes with the hand-over.
     expect(reg.settings.has(`landing:promised:${impl.id}`)).toBe(false)
     expect(reg.whispers).toEqual([])
   })
@@ -1009,7 +1040,10 @@ describe('Stop under a landing', () => {
     expect(await p).toMatch(/^CANCELLED before the merge: .* while it was running typecheck/)
     expect(signal?.aborted).toBe(true)
     expect(calls).toEqual([])
-    expect(reg.notices(impl.id, null)).toEqual([])
+    // No gate row and no review row; the landing's own row says how it ended (no call was left to answer it).
+    expect(reg.notices(impl.id, null)).toEqual([
+      { type: 'notice', kind: 'landing', message: 'Landing cancelled: feature into master', landing: { branch: 'feature', target: 'master', outcome: 'cancelled', detail: expect.stringMatching(/^The turn that waited on it ended while it was running typecheck/) } }
+    ])
   })
 
   it('once the merge has begun it finishes, and the thread hears LANDED at its next turn', async () => {
@@ -1177,6 +1211,7 @@ describe('a promised report across a restart', () => {
     // Still owed until it is handed over: a second restart inside the wait loses nothing.
     expect([...reg.settings.keys()].filter((k) => k.startsWith('landing:'))).toHaveLength(3)
     await ticks()
+    // The thread that is gone and the key nobody owns are dropped; the report that went out is the registry's to keep.
     expect([...reg.settings.keys()].filter((k) => k.startsWith('landing:'))).toEqual([])
     expect(reg.reports).toHaveLength(1)
     expect(reg.reports[0]).toMatchObject({ id: impl.id, quiet: true, status: 'failed' })
@@ -1191,7 +1226,7 @@ describe('a promised report across a restart', () => {
 })
 
 describe('what the review of the change added', () => {
-  it('the merge names the commit that was checked, never the branch (a branch that is the target lands as itself)', async () => {
+  it('the merge names the commit that was checked, never the branch; a branch that is the target pushes that commit too', async () => {
     const a = fakeGit()
     const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git: a.git, runGate: green, queue: new GateQueue() })
     await reviews.mergeBranch(reg.add({ cwd: '/wt', masterId: 'm' }), {})
@@ -1199,7 +1234,7 @@ describe('what the review of the change added', () => {
     const b = fakeGit({ buildMergeBundle: async () => ({ ...fakeGit().bundle, branch: 'master' }) })
     const onTarget = new MergeReviews({ registry: reg.registry, store: reg.store, git: b.git, runGate: green, queue: new GateQueue() })
     await onTarget.mergeBranch(reg.add({ cwd: '/repo', masterId: 'm' }), {})
-    expect(b.pinned).toEqual([undefined])
+    expect(b.pinned).toEqual(['head0000000'])
   })
 
   it('a rebase that began from another head than the one checked refuses the landing', async () => {
@@ -1215,17 +1250,23 @@ describe('what the review of the change added', () => {
     expect(calls).toEqual([])
   })
 
-  it('a worktree that left the branch while its gate ran lands nothing', async () => {
+  it("what the thread does in its worktree while the gate runs changes nothing: the step ran in the app's own checkout of the commit", async () => {
     let on = 'feature'
-    const { git, calls } = fakeGit({ branchOf: async (cwd: string) => (cwd === '/wt' ? on : 'master') })
-    const runGate = async (): Promise<GateRunResult> => {
+    const { git, calls, made, pinned } = fakeGit({ branchOf: async (cwd: string) => (cwd === '/wt' ? on : 'master') })
+    const cwds: string[] = []
+    const runGate = async (o: GateRunOptions): Promise<GateRunResult> => {
+      cwds.push(o.cwd)
+      // A steered thread leaves its branch (and edits what it likes) while the step runs.
       on = 'other'
       return { ok: true, log: '', ms: 900, exitCode: 0 }
     }
     const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate, queue: new GateQueue() })
     const text = await reviews.mergeBranch(reg.add({ cwd: '/wt', masterId: 'm' }), {})
-    expect(text).toMatch(/^refused: \/wt left feature while its typecheck ran, so the run did not check what would land\. Nothing was merged\./)
-    expect(calls).toEqual([])
+    expect(made).toEqual([{ dir: '/trees/repo/gate', sha: 'head0000000', from: '/wt' }])
+    expect(cwds).toEqual(['/trees/repo/gate'])
+    expect(text).toMatch(/^Merged feature into master/)
+    expect(calls).toEqual(['merge feature->master@/repo push'])
+    expect(pinned).toEqual(['head0000000'])
   })
 
   it("the person's Stop reaches the reviewer of a landing no call waits on: nothing merges, and no report wakes the thread", async () => {
@@ -1281,7 +1322,8 @@ describe('what the review of the change added', () => {
   it('a push that fails after the merge is reported in its own words, under neither LANDED nor NOT LANDED', async () => {
     const { git } = fakeGit({
       fastForwardMerge: async () => {
-        throw new MergeRefusal('merged feature into master, but git push origin master failed: remote hung up')
+        // The git side marks the one refusal that leaves the commit in the target (mergeBranch.ts).
+        throw Object.assign(new MergeRefusal('merged feature into master, but git push origin master failed: remote hung up'), { merged: true as const })
       }
     })
     const running = gate()
@@ -1300,6 +1342,55 @@ describe('what the review of the change added', () => {
     expect(reg.reports).toHaveLength(1)
     expect(reg.reports[0].text).toContain('this is its whole outcome. refused: merged feature into master, but git push origin master failed: remote hung up')
     expect(reg.reports[0].text).not.toMatch(/LANDED\./)
+    // Its row says the half that happened: never "refused" for a commit that is in the target.
+    expect(reg.notices(impl.id, 'landing').map((n) => [n.message, n.landing?.outcome])).toEqual([['Merged but not pushed: feature into master', 'unpushed']])
+  })
+
+  it('a merge nobody could read back is neither LANDED nor NOT LANDED, and its row says it is not known', async () => {
+    const { git } = fakeGit({
+      fastForwardMerge: async () => {
+        throw Object.assign(new MergeRefusal('git merge --ff-only feature failed (timed out) and master could not be read after it, so it is not known whether master holds head000000. Nothing was pushed.'), { unknown: true as const })
+      }
+    })
+    const running = gate()
+    const runGate = async (): Promise<GateRunResult> => {
+      await running.closed
+      return { ok: true, log: '', ms: 900, exitCode: 0 }
+    }
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate, queue: new GateQueue() })
+    const impl = reg.add({ cwd: '/wt', status: 'running', masterId: 'm' })
+    const p = reviews.mergeBranch(impl, {})
+    await tick()
+    reg.steer(impl.id, 'status?')
+    await p
+    running.open()
+    await ticks()
+    expect(reg.reports[0].text).toContain('this is its whole outcome. refused: git merge --ff-only feature failed (timed out) and master could not be read after it')
+    expect(reg.reports[0].text).not.toMatch(/LANDED\./)
+    expect(reg.notices(impl.id, 'landing').map((n) => [n.message, n.landing?.outcome])).toEqual([['Not known whether it merged: feature into master', 'unknown']])
+  })
+
+  it('a merge that is refused with nothing merged says NOT LANDED, and its row says refused', async () => {
+    const { git } = fakeGit({
+      fastForwardMerge: async () => {
+        throw new MergeRefusal('git merge --ff-only feature failed: not a fast-forward. Rebase feature onto master and merge again.')
+      }
+    })
+    const running = gate()
+    const runGate = async (): Promise<GateRunResult> => {
+      await running.closed
+      return { ok: true, log: '', ms: 900, exitCode: 0 }
+    }
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate, queue: new GateQueue() })
+    const impl = reg.add({ cwd: '/wt', status: 'running', masterId: 'm' })
+    const p = reviews.mergeBranch(impl, {})
+    await tick()
+    reg.steer(impl.id, 'status?')
+    await p
+    running.open()
+    await ticks()
+    expect(reg.reports[0].text).toContain('this is its whole outcome. NOT LANDED. refused: git merge --ff-only feature failed')
+    expect(reg.notices(impl.id, 'landing').map((n) => [n.message, n.landing?.outcome])).toEqual([['Landing refused: feature into master', 'refused']])
   })
 
   it('a call for another branch does not join a landing that has yet to read its own branch', async () => {
@@ -1554,3 +1645,385 @@ describe('what the fourth round of review added', () => {
     expect(reg.reports).toEqual([])
   })
 })
+
+describe('what is judged is the commit that lands', () => {
+  it("the gate's checkout is pointed at the head under the lock: after a rebase, at the rebased head, with the node_modules of the branch's worktree", async () => {
+    const order: string[] = []
+    const { git, made, pinned } = fakeGit({
+      targetMoved: async () => true,
+      rebaseOnto: async (cwd: string, branch: string, target: string, own: { tree: string; from?: string }) => {
+        // In the app's own checkout, from the head that was checked: never the branch read by name.
+        order.push(`rebase ${branch} onto ${target} for ${cwd} in ${own.tree} from ${own.from}`)
+        return { head: 'head1111111', base: 'base1111111', rebased: true, from: own.from }
+      },
+      headOf: async () => (order.length ? 'head1111111' : 'head0000000')
+    })
+    const runGate = async (o: GateRunOptions): Promise<GateRunResult> => {
+      order.push(`gate in ${o.cwd} at ${made.at(-1)?.sha}`)
+      return { ok: true, log: '', ms: 900, exitCode: 0 }
+    }
+    const queue = new GateQueue()
+    const ahead = gate()
+    void queue.run('land other', () => ahead.closed)
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate, queue })
+    const p = reviews.mergeBranch(reg.add({ cwd: '/wt', masterId: 'm' }), {})
+    await ticks()
+    // Nothing is checked out while it waits its turn: the checkout is one per repo, and the lock is its only guard.
+    expect(made).toEqual([])
+    ahead.open()
+    expect(await p).toMatch(/^Merged feature into master/)
+    expect(order).toEqual(['rebase feature onto master for /wt in /trees/repo/gate from head0000000', 'gate in /trees/repo/gate at head1111111'])
+    expect(made).toEqual([{ dir: '/trees/repo/gate', sha: 'head1111111', from: '/wt' }])
+    expect(pinned).toEqual(['head1111111'])
+  })
+
+  it("the app's checkouts of one repo are made one at a time, though reviews start side by side", async () => {
+    reg.setReview(ON)
+    let open = 0
+    let most = 0
+    const { git, made } = fakeGit({
+      treeAt: async (_cwd: string, dir: string, sha: string, from?: string | null) => {
+        most = Math.max(most, ++open)
+        await tick()
+        open--
+        made.push({ dir, sha, from })
+      }
+    })
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green, queue: new GateQueue() })
+    const both = [reg.add({ cwd: '/wt', status: 'running' }), reg.add({ cwd: '/wt', status: 'running' })].map((impl) => reviews.mergeBranch(impl, {}))
+    await ticks(8)
+    expect(made.map((m) => m.dir)).toHaveLength(2)
+    expect(most).toBe(1)
+    for (const reviewer of [...reg.sessions.values()].filter((x) => x.agentType === 'reviewer')) reviews.reportFindings(reviewer, { findings: [] })
+    await Promise.all(both)
+  })
+
+  it('no clean checkout of the commit, no gate: the landing is refused and nothing merges', async () => {
+    const { git, calls } = fakeGit({
+      treeAt: async () => {
+        throw new MergeRefusal('no clean checkout of head000000 could be made at /trees/repo/gate: No space left on device')
+      }
+    })
+    const { runs, runGate } = fakeGate()
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate, queue: new GateQueue() })
+    const impl = reg.add({ cwd: '/wt', masterId: 'm' })
+    const text = await reviews.mergeBranch(impl, {})
+    expect(text).toMatch(/^refused: no clean checkout of head000000 could be made at \/trees\/repo\/gate: No space left on device\. The typecheck runs only on a clean checkout of the commit, so it did not run and nothing was merged\./)
+    expect(runs).toEqual([])
+    expect(calls).toEqual([])
+    expect(reg.notices(impl.id, null)).toEqual([])
+  })
+
+  it('a checkout that did not stay the commit while the step ran is no pass, however green the step', async () => {
+    const { git, calls, trees } = fakeGit()
+    const runGate = async (o: GateRunOptions): Promise<GateRunResult> => {
+      trees.set(o.cwd, 'other000000')
+      return { ok: true, log: '', ms: 900, exitCode: 0 }
+    }
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate, queue: new GateQueue() })
+    const text = await reviews.mergeBranch(reg.add({ cwd: '/wt', masterId: 'm' }), {})
+    expect(text).toMatch(/^refused: the checkout the typecheck ran in did not stay the commit while it ran \(it is at other00000 now, and was at head000000 when the step began\), so the run did not check what would land\. Nothing was merged\./)
+    expect(calls).toEqual([])
+  })
+
+  it('a red step says it ran on the commit in a clean checkout: a file never committed is not in it', async () => {
+    const { git } = fakeGit()
+    const { runGate } = fakeGate(() => ({ ok: false, log: "src/a.ts(1,19): error TS2307: Cannot find module './new'", exitCode: 1 }))
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate, queue: new GateQueue() })
+    const text = await reviews.mergeBranch(reg.add({ cwd: '/wt', masterId: 'm' }), {})
+    expect(text).toMatch(/^HELD: typecheck failed on feature/)
+    expect(text).toContain('It ran on commit head000000 in a clean checkout, not in your worktree: a file you have not committed is not in it.')
+  })
+
+  it("the reviewer's checkout is dropped when the landing ends: merged, held, or cancelled", async () => {
+    reg.setReview(ON)
+    for (const end of ['pass', 'held', 'stop'] as const) {
+      const { git, dropped } = fakeGit()
+      const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green, queue: new GateQueue() })
+      const impl = reg.add({ cwd: '/wt', status: 'running' })
+      const stop = new AbortController()
+      const p = reviews.mergeBranch(impl, {}, stop.signal)
+      await tick()
+      const reviewer = [...reg.sessions.values()].filter((x) => x.agentType === 'reviewer').at(-1)!
+      expect(dropped).toEqual([])
+      if (end === 'stop') stop.abort()
+      else reviews.reportFindings(reviewer, { findings: end === 'held' ? [finding()] : [] })
+      await p
+      expect(dropped).toEqual([reviewer.cwd])
+    }
+  })
+
+  it('no checkout for the reviewer is a review that failed to run: the row says so, and the gate still decides', async () => {
+    reg.setReview(ON)
+    const { git, calls, made } = fakeGit()
+    const treeAt = git.treeAt
+    git.treeAt = async (cwd: string, dir: string, sha: string, from?: string | null) => {
+      if (dir.includes('/review-')) throw new MergeRefusal('no clean checkout of head000000 could be made')
+      return treeAt(cwd, dir, sha, from)
+    }
+    const { runs, runGate } = fakeGate()
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate, queue: new GateQueue() })
+    const impl = reg.add({ cwd: '/wt' })
+    const text = await reviews.mergeBranch(impl, {})
+    expect(reg.reviewer()).toBeNull()
+    expect(reg.notices(impl.id).map((n) => [n.review?.outcome, n.review?.reason])).toEqual([['failed', 'no checkout of head000000 could be made for the reviewer: no clean checkout of head000000 could be made']])
+    expect(runs.map((r) => r.cwd)).toEqual(['/trees/repo/gate'])
+    expect(made.map((m) => m.dir)).toEqual(['/trees/repo/gate'])
+    expect(calls).toEqual(['merge feature->master@/repo push'])
+    expect(text).toMatch(/^Review by Haiku 5\.5 failed to run \(no checkout of head000000 could be made for the reviewer: .*\) — merged without it\. master is at head000000, pushed to origin\. Gate passed on feature/)
+  })
+
+  it('a commit the target already holds lands nothing a second time: no row, and the batch is not told again', async () => {
+    const { git } = fakeGit({
+      // Another landing of the same head merged first (Merge anyway while this one waited its turn).
+      fastForwardMerge: async () => ({ sha: 'head0000000', merged: false, pushed: false })
+    })
+    const landed: Landed[] = []
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green, queue: new GateQueue(), onLanded: (l) => landed.push(l) })
+    const impl = reg.add({ cwd: '/wt', masterId: 'm' })
+    const text = await reviews.mergeBranch(impl, {})
+    expect(text).toMatch(/^nothing to merge: master already holds head000000, the head of feature this landing checked; this landing moved nothing\./)
+    expect(landed).toEqual([])
+    expect(reg.notices(impl.id)).toEqual([])
+  })
+
+  it('a project branch whose push moved nothing did not land: origin already held it, or the push is off', async () => {
+    for (const [push, why] of [[true, 'origin already holds head000000, the head of master this landing checked'], [false, 'master is where it was, and this landing does not push']] as const) {
+      const { git } = fakeGit({
+        buildMergeBundle: async () => ({ ...fakeGit().bundle, branch: 'master' }),
+        // Git exits zero for a push that is already up to date; the git side says it moved nothing.
+        fastForwardMerge: async () => ({ sha: 'head0000000', merged: false, pushed: false })
+      })
+      const landed: Landed[] = []
+      const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green, queue: new GateQueue(), onLanded: (l) => landed.push(l) })
+      const impl = reg.add({ cwd: '/repo', masterId: 'm' })
+      expect(await reviews.mergeBranch(impl, { push })).toBe(`nothing to merge: ${why}; this landing moved nothing. Typecheck passed on master in 1s.`)
+      expect(landed).toEqual([])
+      expect(reg.notices(impl.id)).toEqual([])
+    }
+  })
+
+  it('a landing begun after boot never loses its promise to the boot timer, though it names the same branch', async () => {
+    const { git } = fakeGit()
+    const running = gate()
+    const runGate = async (): Promise<GateRunResult> => {
+      await running.closed
+      return { ok: true, log: '', ms: 900, exitCode: 0 }
+    }
+    const impl = reg.add({ cwd: '/wt', status: 'running', masterId: 'm' })
+    const key = `landing:promised:${impl.id}`
+    // A landing of this branch was cut off by the restart; the thread lands it again at once and is steered.
+    reg.settings.set(key, JSON.stringify({ id: 'before00', branch: 'feature', target: 'master' }))
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate, queue: new GateQueue(), lostReportDelayMs: 30 })
+    const p = reviews.mergeBranch(impl, {})
+    await tick()
+    reg.steer(impl.id, 'answer me')
+    await p
+    const promised = reg.settings.get(key)
+    expect(JSON.parse(promised!).id).not.toBe('before00')
+    await new Promise((r) => setTimeout(r, 60))
+    // The boot timer found another record under the key and left it: a second restart still owes this landing's report.
+    expect(reg.settings.get(key)).toBe(promised)
+    expect(reg.reports).toEqual([])
+    running.open()
+    await ticks()
+  })
+
+  it('Merge anyway rebases the branch as it stands: no head is named to the rebase', async () => {
+    reg.setReview(ON)
+    const asked: unknown[] = []
+    const { git, calls } = fakeGit({
+      targetMoved: async () => true,
+      rebaseOnto: async (_cwd: string, _branch: string, _target: string, own: { tree: string; from?: string }) => {
+        asked.push(own)
+        return { head: 'head1111111', base: 'base1111111', rebased: true, from: 'head0000000' }
+      }
+    })
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green, queue: new GateQueue() })
+    const impl = reg.add({ cwd: '/wt' })
+    const p = reviews.mergeBranch(impl, {})
+    await tick()
+    reviews.reportFindings(reg.reviewer()!, { findings: [finding()] })
+    expect(await p).toMatch(/^HELD/)
+    const runId = reg.notices(impl.id)[0].review!.runId
+    await reviews.override(impl.id, runId)
+    expect(asked).toEqual([{ tree: '/trees/repo/gate' }])
+    expect(calls).toEqual(['merge feature->master@/repo push'])
+  })
+
+  it('a hold records the commit that was checked, for every thread: the batch merges that one', async () => {
+    const { git } = fakeGit()
+    const held: unknown[] = []
+    const reviews = new MergeReviews({
+      registry: reg.registry,
+      store: reg.store,
+      git,
+      runGate: green,
+      queue: new GateQueue(),
+      hold: (_s, l) => {
+        held.push(l)
+        return 'HELD: the batch lands all at once.'
+      }
+    })
+    await reviews.mergeBranch(reg.add({ cwd: '/wt', masterId: 'm' }), {})
+    expect(held).toEqual([{ cwd: '/repo', branch: 'feature', target: 'master', push: true, subjects: ['feature: do the thing'], head: 'head0000000' }])
+  })
+
+  it('a branch that is the project branch lands the commit that was checked, and says what the branch holds past it', async () => {
+    let target = 'head0000000'
+    const { git, pinned, made } = fakeGit({
+      buildMergeBundle: async () => ({ ...fakeGit().bundle, branch: 'master' }),
+      headOf: async () => target
+    })
+    const runGate = async (): Promise<GateRunResult> => {
+      // The freed thread commits straight to the project branch while its landing is gated.
+      target = 'late0000000'
+      return { ok: true, log: '', ms: 900, exitCode: 0 }
+    }
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate, queue: new GateQueue() })
+    const text = await reviews.mergeBranch(reg.add({ cwd: '/repo', masterId: 'm' }), {})
+    // Gated in the app's checkout of the head it read, with the project checkout's node_modules; pushed by that commit.
+    expect(made).toEqual([{ dir: '/trees/repo/gate', sha: 'head0000000', from: '/repo' }])
+    expect(pinned).toEqual(['head0000000'])
+    expect(text).toContain('head000000, the commit that was checked, is pushed to origin/master. master has moved past it since (late000000 now): what came after was not checked and not pushed. Call merge_branch again to land it.')
+    expect(text).not.toContain('master is at')
+  })
+})
+
+describe("a landing's own row", () => {
+  it('a landing refused after its call let go leaves a `landing` notice beside the report; one a call answers leaves none', async () => {
+    let head = 'head0000000'
+    const { git } = fakeGit({ headOf: async () => head })
+    const running = gate()
+    const runGate = async (): Promise<GateRunResult> => {
+      await running.closed
+      return { ok: true, log: '', ms: 900, exitCode: 0 }
+    }
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate, queue: new GateQueue() })
+    const impl = reg.add({ cwd: '/wt', status: 'running', masterId: 'm' })
+    const p = reviews.mergeBranch(impl, {})
+    await tick()
+    reg.steer(impl.id, 'also fix the typo')
+    expect(await p).toMatch(/^NOT LANDED YET/)
+    // The steered thread commits the fix: the branch moved, and the landing refuses it.
+    head = 'head1111111'
+    running.open()
+    await ticks()
+    expect(reg.reports).toHaveLength(1)
+    expect(reg.reports[0].text).toContain('NOT LANDED. refused: feature moved while it was landing')
+    expect(reg.notices(impl.id, 'landing')).toEqual([
+      {
+        type: 'notice',
+        kind: 'landing',
+        message: 'Landing refused: feature into master',
+        landing: { branch: 'feature', target: 'master', outcome: 'refused', detail: 'feature moved while it was landing (head000000 when the landing read it, head111111 now), so the newer commits were not reviewed or gated.' }
+      }
+    ])
+    // The same refusal answered by a call that waited is the tool's own result: no row.
+    const waited = reg.add({ cwd: '/wt', status: 'running', masterId: 'm' })
+    head = 'head0000000'
+    const again = new MergeReviews({ registry: reg.registry, store: reg.store, git: fakeGit({ headOf: async () => 'head2222222' }).git, runGate: green, queue: new GateQueue() })
+    expect(await again.mergeBranch(waited, {})).toMatch(/^refused: feature moved while it was landing/)
+    expect(reg.notices(waited.id, 'landing')).toEqual([])
+  })
+
+  it('a landing that merged, or that a red gate held, has its review or gate row and no `landing` notice', async () => {
+    for (const ok of [true, false]) {
+      const { git } = fakeGit()
+      const running = gate()
+      const runGate = async (): Promise<GateRunResult> => {
+        await running.closed
+        return { ok, log: ok ? '' : 'error TS1: no', ms: 900, exitCode: ok ? 0 : 1 }
+      }
+      const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate, queue: new GateQueue() })
+      const impl = reg.add({ cwd: '/wt', status: 'running', masterId: 'm' })
+      const p = reviews.mergeBranch(impl, {})
+      await tick()
+      reg.steer(impl.id, 'go on')
+      await p
+      running.open()
+      await ticks()
+      expect(reg.notices(impl.id, 'landing')).toEqual([])
+      expect(reg.notices(impl.id, 'gate').map((n) => n.gate?.ok)).toEqual([ok])
+    }
+  })
+
+  it("his Stop on the reviewer of a landing no call is on leaves a cancelled row", async () => {
+    const { git } = fakeGit()
+    reg.setReview(ON)
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green })
+    const impl = reg.add({ cwd: '/wt', status: 'running' })
+    const p = reviews.mergeBranch(impl, {})
+    await tick()
+    reg.steer(impl.id, 'answer me')
+    await p
+    reg.stop(reg.reviewer()!.id)
+    await ticks()
+    expect(reg.notices(impl.id, 'landing').map((n) => n.landing)).toEqual([{ branch: 'feature', target: 'master', outcome: 'cancelled', detail: 'Its review was stopped before it reported' }])
+  })
+})
+
+describe("a landing's report and a restart", () => {
+  it('a landing that ended hands its report to the registry and owes nothing more: the next boot says nothing of it', async () => {
+    const { git } = fakeGit()
+    const impl = reg.add({ cwd: '/wt', status: 'running', masterId: 'm' })
+    const running = gate()
+    const queue = new GateQueue()
+    void queue.run('land other', () => running.closed)
+    const p = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green, queue }).mergeBranch(impl, {})
+    await tick()
+    reg.steer(impl.id, 'answer me')
+    await p
+    const key = `landing:promised:${impl.id}`
+    // While it runs with no call on it, the promise is on disk: a restart here is answered "not known how far it got".
+    expect(JSON.parse(reg.settings.get(key)!)).toMatchObject({ branch: 'feature', target: 'master' })
+    running.open()
+    await ticks()
+    expect(reg.reports).toHaveLength(1)
+    expect(reg.reports[0].text).toContain('LANDED. Merged feature into master.')
+    // The report is the registry's now (it keeps a parked report on disk until its send is out): no key is left,
+    // so a restart before the thread's next turn brings no second, vaguer report.
+    expect(reg.settings.has(key)).toBe(false)
+    new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green, lostReportDelayMs: 0 })
+    await ticks()
+    expect(reg.reports).toHaveLength(1)
+  })
+
+  it('a report for a thread that is gone keeps nothing', async () => {
+    const { git } = fakeGit()
+    const running = gate()
+    const queue = new GateQueue()
+    void queue.run('land other', () => running.closed)
+    const impl = reg.add({ cwd: '/wt', status: 'running', masterId: 'm' })
+    const p = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green, queue }).mergeBranch(impl, {})
+    await tick()
+    reg.steer(impl.id, 'answer me')
+    await p
+    reg.sessions.set(impl.id, { ...reg.sessions.get(impl.id)!, archived: true })
+    running.open()
+    await ticks()
+    expect(reg.reports).toEqual([])
+    expect(reg.settings.has(`landing:promised:${impl.id}`)).toBe(false)
+  })
+})
+
+describe("the review checkouts a dead process left", () => {
+  it("are swept from this app's own root at boot; the gate's checkout, kept for its caches, is not", async () => {
+    const root = mkdtempSync(join(tmpdir(), 'tc-trees-'))
+    try {
+      for (const dir of ['repo-abc/review-old1', 'repo-abc/review-old2', 'repo-abc/gate', 'other-def/review-x']) {
+        mkdirSync(join(root, dir), { recursive: true })
+        writeFileSync(join(root, dir, 'a.txt'), 'x')
+      }
+      new MergeReviews({ registry: reg.registry, store: reg.store, git: fakeGit().git, runGate: green, treesRoot: root })
+      await new Promise((r) => setTimeout(r, 50))
+      expect(existsSync(join(root, 'repo-abc/review-old1'))).toBe(false)
+      expect(existsSync(join(root, 'repo-abc/review-old2'))).toBe(false)
+      expect(existsSync(join(root, 'other-def/review-x'))).toBe(false)
+      expect(existsSync(join(root, 'repo-abc/gate/a.txt'))).toBe(true)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
+

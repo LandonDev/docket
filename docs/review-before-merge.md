@@ -88,14 +88,20 @@ on who calls (`src/shared/gate.ts`):
 
 | Caller | Step | Where |
 | --- | --- | --- |
-| a batch child (a session with `masterId`) | `bun run typecheck` | the branch's worktree |
-| a thread outside any batch | `bun scripts/gate.ts --tier commit --since <merge-base>` | the branch's worktree |
+| a batch child (a session with `masterId`) | `bun run typecheck` | the app's own checkout of the commit |
+| a thread outside any batch | `bun scripts/gate.ts --tier commit --since <merge-base>` | the app's own checkout of the commit |
 
 A batch child runs typecheck alone so a break is named to its thread; the
 batch's own gate runs the whole commit tier once on the merged tree
 (`batch_gate`, CLAUDE.md "Master threads"). A thread outside a batch keeps
 the commit tier it used to run itself, now serialized with every other gate
-on the host. A branch checked out nowhere is refused: the gate needs its tree.
+on the host. The step never runs in the thread's worktree: it runs in a
+checkout the app keeps per repo and points at the commit under the landing
+lock, and the reviewer reads a checkout made for its review
+(docs/agents/review-before-merge.md "What is judged is the commit that
+lands"). A branch checked out nowhere is refused: its tree is brought
+along after a rebase onto the target, and its node_modules serve the app's
+checkout.
 
 Every run lands as a `notice` row of kind `gate` (`GateNotice`: step,
 branch, ok, the last 40 lines, when) drawn by `GateCard.tsx`: "Typecheck

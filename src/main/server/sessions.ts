@@ -3499,7 +3499,7 @@ export class SessionRegistry {
     return after
   }
 
-  async create(raw: CreateSessionInput, internal: { handoff?: boolean; routineRunId?: string; farWork?: boolean; ceiling?: SessionMeta['permission']; eager?: boolean; linkFrom?: LinkFrom } = {}): Promise<SessionMeta> {
+  async create(raw: CreateSessionInput, internal: { handoff?: boolean; routineRunId?: string; farWork?: boolean; ceiling?: SessionMeta['permission']; eager?: boolean; linkFrom?: LinkFrom; cwd?: string } = {}): Promise<SessionMeta> {
     if (raw.id && this.store.getSession(raw.id)) throw new Error(`session id already taken: ${raw.id}`)
     // "New master from this…": pinned, in the old project or the next folder, with the old rules (masterSuccessor.ts).
     const successor = raw.successor ? await successorCreate(this.successorDeps(), SuccessorPickSchema.parse(raw.successor), raw) : null
@@ -3553,6 +3553,10 @@ export class SessionRegistry {
       if (!own) throw new WorkRefused(`refused: a thread a job's thread starts runs in its own git worktree, and ${project.name} is not a git checkout; nothing was started.`)
       cwd = own
     }
+    // A code thread the host itself runs in a checkout of its own, whatever its project's folder: a merge's reviewer
+    // reads the commit under review there (mergeReview.ts), never the project's shared checkout. The host's word
+    // alone: a create from a client or a tool names no folder for a project's thread (`params.cwd`, above).
+    if (!stamp && internal.cwd) cwd = internal.cwd
     const reportsRoot = this.reportsRootFor({
       projectId: params.projectId,
       workspaceId: workspace?.id ?? null,

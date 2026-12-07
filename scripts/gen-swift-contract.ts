@@ -86,7 +86,7 @@ import {
   SessionStatusSchema
 } from '../src/shared/events'
 import { GateNoticeSchema, GateStepSchema } from '../src/shared/gate'
-import { ReviewFindingSchema, ReviewNoticeSchema, ReviewScopeSchema, ReviewSettingsSchema } from '../src/shared/review'
+import { LandingNoticeSchema, ReviewFindingSchema, ReviewNoticeSchema, ReviewScopeSchema, ReviewSettingsSchema } from '../src/shared/review'
 import { PlanScopeSchema, PlanSettingsSchema } from '../src/shared/plans'
 import { ProjectSettingsBundleSchema } from '../src/shared/projectLinks'
 import { BuildConfigSchema } from '../src/shared/build'
@@ -184,6 +184,7 @@ export const SUBSET: SubsetEntry[] = [
   type('PreambleStamp', PreambleStampSchema),
   type('ReviewFinding', ReviewFindingSchema),
   type('ReviewNotice', ReviewNoticeSchema),
+  type('LandingNotice', LandingNoticeSchema),
   type('GateStep', GateStepSchema),
   type('GateNotice', GateNoticeSchema),
   type('AwayNotice', AwayNoticeSchema),

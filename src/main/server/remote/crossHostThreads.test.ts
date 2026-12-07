@@ -553,6 +553,10 @@ describe('CrossHostThreads: a batch thread here landing', () => {
     expect(answers[0]).toMatchObject({ from: MAC, sessionId, masterId: 'box-master', phase: 'ask', branch: 'held-one', target: 'master', subjects: ['one'] })
     expect(await svc.landingHold(session, { cwd: '/wt', branch: 'free', target: 'master', subjects: [] })).toBeNull()
     expect(pushed).toEqual(['/wt:held-one', '/wt:free'])
+    // The project branch itself is never pushed for the owner to hold: that push would be the landing, before the batch's word.
+    expect(await svc.landingHold(session, { cwd: '/repo', branch: 'master', target: 'master', subjects: [] })).toBeNull()
+    expect(pushed).toEqual(['/wt:held-one', '/wt:free'])
+    expect(answers).toHaveLength(2)
     // landed: reported, counted on the owner.
     expect(svc.landingDone(session, { branch: 'free', target: 'master', sha: 'abc', subjects: [] })).toBe(true)
     await new Promise((r) => setTimeout(r, 0))

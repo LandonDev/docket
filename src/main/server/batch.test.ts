@@ -662,12 +662,54 @@ describe('Batches: the end of the batch', () => {
     expect(b.open('m')).toBe(false)
   })
 
+  it('all at once: the end merges the commit each hold recorded, and says when the branch has moved past it', async () => {
+    const w = world()
+    const merged: { branch: string; at?: string }[] = []
+    const C0FFEE = 'c0ffee0000000000000000000000000000000000'
+    const b = w.make({
+      merge: async (_cwd, branch, _target, push, at) => {
+        merged.push({ branch, at })
+        return { sha: at ?? 'abcdef1234567890', merged: true, pushed: push }
+      }
+    })
+    b.setRules('m', { land: 'all-at-once' })
+    // b's branch is where it was held (the world reads every branch at c0ffee); a's has a commit made after its hold.
+    b.hold(w.sessions.get('b')!, { cwd: '/repo', branch: 'feat-b', target: 'master', push: true, subjects: ['b: two'], head: C0FFEE })
+    b.hold(w.sessions.get('a')!, { cwd: '/repo', branch: 'feat-a', target: 'master', push: true, subjects: ['a: one'], head: 'a11ce00000000000000000000000000000000000' })
+    w.set('b', { status: 'idle' })
+    await b.review('m')
+    // The commit that was reviewed and typechecked merges, never the branch's name.
+    expect(merged).toEqual([{ branch: 'feat-b', at: C0FFEE }, { branch: 'feat-a', at: 'a11ce00000000000000000000000000000000000' }])
+    expect(w.rows.b.map((e) => (e as { message?: string }).message)).toEqual(['Merged by the batch: feat-b → master at c0ffee0000, pushed'])
+    expect(w.rows.a.map((e) => (e as { message?: string }).message)).toEqual(['Merged by the batch: feat-a → master at a11ce00000, pushed. feat-a has commits after it: they were not checked and did not land'])
+    expect(b.get('m').steps.find((s) => s.kind === 'land')!.log).toContain('feat-a: only a11ce00000, the commit that was held, merged; later commits were not checked and did not land')
+    expect(steps(b.get('m')).land).toEqual(['passed', '2 of 2 landed'])
+  })
+
+  it('all at once: a hold with no commit to its name is not merged at the end; its thread lands it again', async () => {
+    const w = world()
+    const b = w.make()
+    b.setRules('m', { land: 'all-at-once' })
+    // A row kept from before every hold recorded the commit that was checked (or sent by a host that does not send it).
+    b.hold(w.sessions.get('a')!, { cwd: '/repo', branch: 'feat-a', target: 'master', push: true, subjects: ['a: one'] })
+    w.set('b', { status: 'idle' })
+    await b.review('m')
+    expect(w.merges).toEqual([])
+    expect(steps(b.get('m')).land[0]).toBe('failed')
+    expect(b.get('m').steps[0].log.join('\n')).toContain('✗ feat-a: it was held without the commit that was checked, so the branch as it stands now may hold work nobody checked; call merge_branch on its thread again')
+    expect(w.runs).toHaveLength(0)
+    // The thread lands again: this hold names the commit, and the end merges it.
+    b.hold(w.sessions.get('a')!, { cwd: '/repo', branch: 'feat-a', target: 'master', push: true, subjects: ['a: one'], head: 'c0ffee0000000000000000000000000000000000' })
+    await b.review('m')
+    expect(w.merges.map((m) => m.branch)).toEqual(['feat-a'])
+  })
+
   it('all at once: the held branches merge in landing order at the end, then the rest runs; a refused merge fails land and tells the master', async () => {
     const w = world()
     const b = w.make()
     b.setRules('m', { land: 'all-at-once' })
-    b.hold(w.sessions.get('b')!, { cwd: '/repo', branch: 'feat-b', target: 'master', push: true, subjects: ['b: two'] })
-    b.hold(w.sessions.get('a')!, { cwd: '/repo', branch: 'feat-a', target: 'master', push: true, subjects: ['a: one'] })
+    b.hold(w.sessions.get('b')!, { cwd: '/repo', branch: 'feat-b', target: 'master', push: true, subjects: ['b: two'], head: 'c0ffee0000000000000000000000000000000000' })
+    b.hold(w.sessions.get('a')!, { cwd: '/repo', branch: 'feat-a', target: 'master', push: true, subjects: ['a: one'], head: 'c0ffee0000000000000000000000000000000000' })
     w.set('b', { status: 'idle' })
     await b.review('m')
     expect(w.merges.map((m) => m.branch)).toEqual(['feat-b', 'feat-a'])
@@ -683,13 +725,13 @@ describe('Batches: the end of the batch', () => {
     expect(w.runs).toHaveLength(2)
     expect(b.open('m')).toBe(false)
     // A branch held from outside the pass still arms the next one.
-    b.hold(w.sessions.get('a')!, { cwd: '/repo', branch: 'feat-a2', target: 'master', push: true, subjects: ['a: again'] })
+    b.hold(w.sessions.get('a')!, { cwd: '/repo', branch: 'feat-a2', target: 'master', push: true, subjects: ['a: again'], head: 'c0ffee0000000000000000000000000000000000' })
     expect(b.open('m')).toBe(true)
 
     const w2 = world()
     const b2 = w2.make()
     b2.setRules('m', { land: 'all-at-once' })
-    b2.hold(w2.sessions.get('a')!, { cwd: '/repo', branch: 'feat-a', target: 'master', push: true, subjects: [] })
+    b2.hold(w2.sessions.get('a')!, { cwd: '/repo', branch: 'feat-a', target: 'master', push: true, subjects: [], head: 'c0ffee0000000000000000000000000000000000' })
     w2.refuseMerge('not a fast-forward')
     w2.set('b', { status: 'idle' })
     await b2.review('m')
@@ -2033,8 +2075,8 @@ describe('Batches: children on other hosts', () => {
     const fromOrigin: string[] = []
     const b = w.make({ remote, mergeFromOrigin: async (cwd, branch, target, push) => (fromOrigin.push(`${cwd} ${branch}→${target} push=${push}`), { sha: 'beef000000000000', merged: true, pushed: push }), fetchFastForward: async () => ({ sha: 'x', merged: false, pushed: false }) })
     b.setRules('m', { land: 'all-at-once' })
-    expect(b.remoteLanding({ masterId: 'm', environmentId: MACID, sessionId: 'x1', phase: 'ask', branch: 'far-branch', target: 'master', subjects: ['x1: far'] })).toEqual({ hold: true })
-    expect(b.hold(w.sessions.get('a')!, { cwd: '/wt-a', branch: 'near', target: 'master', push: true, subjects: ['a: near'] })).toContain('HELD')
+    expect(b.remoteLanding({ masterId: 'm', environmentId: MACID, sessionId: 'x1', phase: 'ask', branch: 'far-branch', target: 'master', subjects: ['x1: far'], sha: 'beef000000000000000000000000000000000000' })).toEqual({ hold: true })
+    expect(b.hold(w.sessions.get('a')!, { cwd: '/wt-a', branch: 'near', target: 'master', push: true, subjects: ['a: near'], head: 'c0ffee0000000000000000000000000000000000' })).toContain('HELD')
     expect(b.get('m').held).toEqual([`${MACID}:x1`, 'a'])
     expect(b.get('m').steps[0].log).toContain('far-branch held for the end (pushed to origin from Landon Mac)')
     await b.review('m')

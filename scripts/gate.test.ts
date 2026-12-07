@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { STEPS, TIER_PATHS, LANE_AFTER, formatReport, gateDir, matchPath, parseArgs, readStoredHash, runSteps, selectSteps, shouldSkipTypecheck, storeHash, tiersForPaths, typecheckHash, type Step, macOnlySkips, judgeReport, spawnStep, stepArgs, atPublishSkips, fmtCap, SOAK_CAP_MS, BUILD_WAIT_MS, proofCap, STORE_MEASURED_MS, STORE_CAP_MS, COMPUTER_MEASURED_MS, COMPUTER_CAP_MS, buildBarrier, gate, screenOnlySkips, EVERY_ROW_PATHS, rowTouched, rowBase, rowSkips, readRowsGreen, storeRowsGreen, proofLines, proofsPhaseLine, fmtPhase, SECOND_TRY_PASSED, SECOND_TRY_FAILED, whenAskedSkips, GUARD_TESTS, rerunVerdict, type Report } from './gate'
+import { endGroups, STEPS, TIER_PATHS, LANE_AFTER, formatReport, gateDir, matchPath, parseArgs, readStoredHash, runSteps, selectSteps, shouldSkipTypecheck, storeHash, tiersForPaths, typecheckHash, type Step, macOnlySkips, judgeReport, spawnStep, stepArgs, atPublishSkips, fmtCap, SOAK_CAP_MS, BUILD_WAIT_MS, proofCap, STORE_MEASURED_MS, STORE_CAP_MS, COMPUTER_MEASURED_MS, COMPUTER_CAP_MS, buildBarrier, gate, screenOnlySkips, EVERY_ROW_PATHS, rowTouched, rowBase, rowSkips, readRowsGreen, storeRowsGreen, proofLines, proofsPhaseLine, fmtPhase, SECOND_TRY_PASSED, SECOND_TRY_FAILED, whenAskedSkips, GUARD_TESTS, rerunVerdict, type Report } from './gate'
 import { BENCH_TIMING } from './lib/computerBench'
 
 describe('the step list', () => {
@@ -981,3 +981,27 @@ describe('the proofs after a release', () => {
     }
   })
 })
+
+describe('stopping the gate', () => {
+  it("ends what a step started even when the step's own process went first and a worker of its ignored the signal", async () => {
+    if (process.platform === 'win32') return
+    const dir = mkdtempSync(join(tmpdir(), 'tc-gate-groups-'))
+    const pidFile = join(dir, 'worker.pid')
+    // The leader dies on SIGTERM; its worker ignores it and has no pipe left open to anyone.
+    // (The worker writes its own pid: `$$` in a subshell is still the leader's.)
+    const child = spawn('sh', ['-c', `(trap '' TERM; exec sh -c 'echo $$ > ${pidFile}; exec sleep 30') >/dev/null 2>&1 &\nwait`], { detached: true, stdio: 'ignore' })
+    const groups = new Set([child.pid!])
+    await vi.waitFor(() => expect(existsSync(pidFile) && readFileSync(pidFile, 'utf8').trim()).toBeTruthy())
+    const worker = Number(readFileSync(pidFile, 'utf8'))
+    expect(worker).not.toBe(child.pid)
+    // The signal alone does not end it: the leader goes, the worker stays.
+    process.kill(-child.pid!, 'SIGTERM')
+    await new Promise((r) => setTimeout(r, 150))
+    expect(() => process.kill(worker, 0)).not.toThrow()
+    await endGroups(groups, 'SIGTERM', 400)
+    await new Promise((r) => setTimeout(r, 100))
+    expect(() => process.kill(worker, 0)).toThrow()
+    rmSync(dir, { recursive: true, force: true })
+  })
+})
+

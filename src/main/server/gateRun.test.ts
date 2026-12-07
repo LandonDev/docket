@@ -102,6 +102,36 @@ describe('gateRun', () => {
     expect(again.log).toContain('typecheck cancelled')
   })
 
+  it('a step past its time limit is stopped as a whole group, as a cancelled one is: nothing of it runs on in the checkout', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'tc-gate-late-'))
+    const bin = join(home, '.bun', 'bin')
+    mkdirSync(bin, { recursive: true })
+    const pidFile = join(home, 'worker.pid')
+    writeFileSync(join(bin, 'bun'), `#!/bin/sh\nsleep 30 &\necho $! > ${pidFile}\necho started\nwait\n`)
+    chmodSync(join(bin, 'bun'), 0o755)
+    const started = Date.now()
+    const result = await runGateStep({ cwd: home, step: 'typecheck', branch: 'b', env: { ...process.env, HOME: home, BUN_INSTALL: join(home, '.bun') }, timeoutMs: 400 })
+    expect(result.ok).toBe(false)
+    expect(result.log).toContain('typecheck timed out')
+    expect(Date.now() - started).toBeLessThan(STOP_GRACE_MS)
+    const worker = Number(readFileSync(pidFile, 'utf8'))
+    await new Promise((r) => setTimeout(r, 100))
+    expect(() => process.kill(worker, 0)).toThrow()
+  })
+
+  it('a step that answers green on its way out after the time limit is still red', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'tc-gate-late-green-'))
+    const bin = join(home, '.bun', 'bin')
+    mkdirSync(bin, { recursive: true })
+    // It catches the stop and exits 0, as a runner that "finishes cleanly" on SIGTERM does.
+    writeFileSync(join(bin, 'bun'), `#!/bin/sh\ntrap 'exit 0' TERM\necho started\nsleep 30 &\nwait\n`)
+    chmodSync(join(bin, 'bun'), 0o755)
+    const result = await runGateStep({ cwd: home, step: 'typecheck', branch: 'b', env: { ...process.env, HOME: home, BUN_INSTALL: join(home, '.bun') }, timeoutMs: 300 })
+    expect(result.exitCode).toBe(0)
+    expect(result.ok).toBe(false)
+    expect(result.log).toContain('typecheck timed out')
+  })
+
   it('a bad stub is ignored', () => {
     expect(parseGateStub('nope')).toBeNull()
     expect(parseGateStub(null)).toBeNull()

@@ -444,6 +444,49 @@ public struct ReviewNotice: Codable, Hashable, Sendable {
     }
 }
 
+public struct LandingNotice: Codable, Hashable, Sendable {
+    public enum Outcome: RawRepresentable, Codable, Hashable, Sendable {
+        case cancelled
+        case refused
+        case unpushed
+        case unknown
+        /// A value this build does not know; `rawValue` keeps it.
+        case unrecognized(String)
+
+        public init(rawValue: String) {
+            switch rawValue {
+            case "cancelled": self = .cancelled
+            case "refused": self = .refused
+            case "unpushed": self = .unpushed
+            case "unknown": self = .unknown
+            default: self = .unrecognized(rawValue)
+            }
+        }
+
+        public var rawValue: String {
+            switch self {
+            case .cancelled: "cancelled"
+            case .refused: "refused"
+            case .unpushed: "unpushed"
+            case .unknown: "unknown"
+            case .unrecognized(let value): value
+            }
+        }
+    }
+
+    public let branch: String
+    public let target: String
+    public let outcome: Outcome
+    public let detail: String
+
+    public init(branch: String, target: String, outcome: Outcome, detail: String) {
+        self.branch = branch
+        self.target = target
+        self.outcome = outcome
+        self.detail = detail
+    }
+}
+
 public struct GateNotice: Codable, Hashable, Sendable {
     public let step: GateStep
     public let branch: String

@@ -830,14 +830,16 @@ public struct NoticeEvent: Codable, Hashable, Sendable {
     public let review: ReviewNotice?
     public let gate: GateNotice?
     public let away: AwayNotice?
+    public let landing: LandingNotice?
 
-    public init(kind: NoticeKind, message: String, account: String? = nil, review: ReviewNotice? = nil, gate: GateNotice? = nil, away: AwayNotice? = nil) {
+    public init(kind: NoticeKind, message: String, account: String? = nil, review: ReviewNotice? = nil, gate: GateNotice? = nil, away: AwayNotice? = nil, landing: LandingNotice? = nil) {
         self.kind = kind
         self.message = message
         self.account = account
         self.review = review
         self.gate = gate
         self.away = away
+        self.landing = landing
     }
 }
 

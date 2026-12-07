@@ -117,6 +117,7 @@ import { CrossHostAgents } from './crossHostAgents'
 import { HostDevicesHub, MacDevices, handleHostDevices, hostDevicesOffers, isMacHost } from './devices/hostDevices'
 import { readSimulatorHolders } from './devices/ledger'
 import { MergeReviews, mergeReviews, setMergeReviews } from './mergeReview'
+import { treesRootOf } from './mergeBranch'
 import { MacThreadTokens, MacTools, macToolsHooks, rebootWhenSettled } from './macTools'
 import type { AppRef } from '@shared/computer/protocol'
 import { computerUnavailable } from './computer/binary'
@@ -2406,7 +2407,9 @@ export async function startServer(
         if (s.masterId && !s.parentId) batchRuns.schedule(s.masterId)
       },
       // landingHold pushes a batch thread's branch to origin before it asks the master's host.
-      pushesFirst: (s) => !!s.masterId && !!crossHostThreads.ownerOf(s.id)
+      pushesFirst: (s) => !!s.masterId && !!crossHostThreads.ownerOf(s.id),
+      // The gate's checkout of each repo and each review's: this instance's own.
+      treesRoot: treesRootOf(options.dataDir ?? dirname(dbPath))
     })
   )
   // A thread that ends here (archived, deleted, moved away) takes its interactive jobs on the Mac with it.

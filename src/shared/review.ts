@@ -119,7 +119,7 @@ export function splitFindings(
 
 /** What `merge_branch` and `review.override` answer (mergeBranch.ts does the git). */
 export interface MergeResult {
-  /** the target's commit after the merge */
+  /** the commit that landed: the target was read to hold it, and a push named it */
   sha: string
   merged: boolean
   pushed: boolean
@@ -200,3 +200,26 @@ export const REVIEW_FINDING_PARAMS = {
   category: 'Short kebab-case slug of the finding type, e.g. "correctness"',
   short_summary: 'Compressed label (≤60 chars): the claim alone'
 }
+
+// ── a landing that ended with nothing merged (the `notice` event's `landing` payload) ───
+
+/**
+ * A landing no call was left to answer, that ended short of landed and
+ * with no gate or review row to say so (mergeReview.ts): a Stop cancelled
+ * it (`cancelled`); it was refused on the way with nothing merged
+ * (`refused`: the branch moved while it landed, a rebase conflict, the
+ * merge refused); the commit is in the target on this host and the push
+ * to origin failed (`unpushed`); or git failed in the merge and the target
+ * could not be read after it, so nobody knows (`unknown`). The
+ * transcript's record of it; a landing
+ * that merged and pushed, or that a review or a red gate held, has its
+ * review or gate row instead.
+ */
+export const LandingNoticeSchema = z.object({
+  branch: z.string(),
+  target: z.string(),
+  outcome: z.enum(['cancelled', 'refused', 'unpushed', 'unknown']),
+  /** why, in one sentence */
+  detail: z.string()
+})
+export type LandingNotice = z.infer<typeof LandingNoticeSchema>

@@ -1108,6 +1108,9 @@ export class CrossHostThreads {
   async landingHold(session: SessionMeta, landing: { cwd: string; branch: string; target: string; subjects: string[]; head?: string }): Promise<string | null> {
     const owner = this.remoteBatchOwner(session)
     if (!owner) return null
+    // A branch that IS the project branch has nothing to hold: pushing it to origin for the owner to merge later would
+    // be the landing itself, done before the batch's word and whatever `push` says. It lands by its own push, and the owner hears it landed.
+    if (landing.branch === landing.target) return null
     // A marked thread's landing is one checked commit (`head`): origin's branch takes that commit, and the owner is told which.
     await (this.deps.pushBranch ?? pushBranchToOrigin)(landing.cwd, landing.branch, landing.head)
     const params: CrossHostLanding = {

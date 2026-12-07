@@ -155,7 +155,7 @@ export interface HeldLanding {
   subjects: string[]
   /** A thread on another host: its host pushed the branch to origin, the end merges it from there. */
   host?: string
-  /** A marked code thread's landing, checked as this one commit (mergeReview.ts `markedLanding`): the end merges it, never the branch's name. */
+  /** The commit the landing checked (reviewed and typechecked): the end merges it and no other, whatever the branch has become since. A hold without one (made before every hold recorded it, 2026-12-06, or sent by an older host) is not merged at the end: its thread lands again. */
   head?: string
 }
 
@@ -1528,16 +1528,23 @@ export class Batches {
         this.progress(row, land, { done: i, total: toMerge.length, label: h.branch })
         let result: MergeResult
         try {
+          // A hold with no commit to its name (made before holds recorded one, or sent by a host that does not send
+          // it) would merge whatever the branch has become: its thread lands it again, and that hold names the commit.
+          if (!h.head) throw new Error(`it was held without the commit that was checked${h.host ? ` (${this.hostName(id)} runs an older Docket)` : ''}, so the branch as it stands now may hold work nobody checked; call merge_branch on its thread again`)
           result = h.host ? await this.mergeFromOrigin(project.cwd, h.branch, h.target, h.push, h.head) : await this.merge(h.cwd, h.branch, h.target, h.push, h.head)
         } catch (err) {
           const why = err instanceof Error ? err.message : String(err)
           this.logLine(row, land, `✗ ${h.branch}: ${why}`)
           return this.fail(master, row, land, `The batch's merge of ${h.branch} failed: ${why}. Rebase it on a child and call merge_branch there again; the batch finishes once every thread is done.`)
         }
+        // A hold names the commit that was checked, and that commit is what merged. A branch that has moved since
+        // holds work nobody reviewed or typechecked: it stays out, and the row and the log say so.
+        const past = !h.host && !!h.head && (await this.revParse(h.cwd, h.branch).then((now) => now !== h.head, () => false))
         // This pass is the end for what it merges itself: only a landing or a hold from outside it arms another.
         this.record(row, id, h.branch, h.subjects, false)
-        if (!h.host) this.deps.registry.append(id, { type: 'notice', kind: 'batch', message: `Merged by the batch: ${h.branch} → ${h.target} at ${result.sha.slice(0, 10)}${result.pushed ? ', pushed' : ''}` })
+        if (!h.host) this.deps.registry.append(id, { type: 'notice', kind: 'batch', message: `Merged by the batch: ${h.branch} → ${h.target} at ${result.sha.slice(0, 10)}${result.pushed ? ', pushed' : ''}${past ? `. ${h.branch} has commits after it: they were not checked and did not land` : ''}` })
         else this.logLine(row, land, `${h.branch} merged from origin at ${result.sha.slice(0, 10)}`)
+        if (past) this.logLine(row, land, `${h.branch}: only ${h.head!.slice(0, 10)}, the commit that was held, merged; later commits were not checked and did not land`)
         this.save(row)
       }
       // A child on another host landed through its own host's merge_branch,

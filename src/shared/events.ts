@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { GateNoticeSchema } from './gate'
-import { ReviewNoticeSchema } from './review'
+import { LandingNoticeSchema, ReviewNoticeSchema } from './review'
 import type { AgentType, ProviderId, Reasoning } from './catalog'
 import type { ThreadType } from './domain'
 import type { SessionScope } from './work/ids'
@@ -240,7 +240,7 @@ export type Failure = z.infer<typeof FailureSchema>
  * (`review`, `gate`, `account`), so a reader switches on `kind` and `message`
  * always reads; the phone's decoder keeps an unknown kind as `unknown(String)`.
  */
-export const NoticeKindSchema = z.enum(['review', 'gate', 'batch', 'account-gone', 'plan-build', 'away', 'limit'])
+export const NoticeKindSchema = z.enum(['review', 'gate', 'batch', 'account-gone', 'plan-build', 'away', 'limit', 'landing'])
 export type NoticeKind = z.infer<typeof NoticeKindSchema>
 
 /** A notice of kind `away` (src/main/server/away.ts): a decision the thread
@@ -602,7 +602,9 @@ export const AgentEventSchema = z.discriminatedUnion('type', [
     /** kind `gate`: a gate run before a merge or at a batch's end (shared/gate.ts) */
     gate: GateNoticeSchema.optional(),
     /** kind `away`: what was decided, answered or skipped while the person was away */
-    away: AwayNoticeSchema.optional()
+    away: AwayNoticeSchema.optional(),
+    /** kind `landing`: a landing that ended with nothing merged and no call left to answer it (shared/review.ts) */
+    landing: LandingNoticeSchema.optional()
   })
 ])
 export type AgentEvent = z.infer<typeof AgentEventSchema>

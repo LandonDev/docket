@@ -758,9 +758,11 @@ this is the short one.
 - **The gate out of the children** (src/main/server/{gateQueue,gateRun}.ts,
   src/shared/gate.ts, docs/review-before-merge.md): `merge_branch` gates
   the branch after the optional review and before the fast-forward: a
-  batch child runs `bun run typecheck` alone in its worktree (a break is
+  batch child runs `bun run typecheck` alone (a break is
   named to its thread); a thread outside any batch runs `bun
-  scripts/gate.ts --tier commit --since <merge-base>` there. A red run
+  scripts/gate.ts --tier commit --since <merge-base>`. Either runs in the
+  app's own checkout of the commit, never the thread's worktree
+  (docs/agents/review-before-merge.md). A red run
   answers "HELD: typecheck failed on <branch> · 3 errors", the last 20
   lines, "call merge_branch again", and lands a `notice` row of kind `gate`
   (`GateNotice`, surfaces/GateCard.tsx). The gate's hub, ios, ios-client and

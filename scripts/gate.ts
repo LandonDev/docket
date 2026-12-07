@@ -1157,6 +1157,37 @@ export function rerunVerdict(exitCode: number | null, output: string, report: Js
 /** Every step's process group still running, so a signal to the gate reaches
  *  what it started (release-publish's exit trap after a failed build). */
 const liveGroups = new Set<number>()
+/** Does the process group still hold a process (its leader may be gone)? */
+function groupAlive(pid: number): boolean {
+  try {
+    process.kill(-pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Ends the step groups: each is told `sig`, given `waitMs` to go, and what
+ * is left of any is killed (a step whose leader ended on the signal while
+ * a worker of its ignored it). Groups started meanwhile are killed too:
+ * the set is read again at the end.
+ */
+export async function endGroups(groups: Set<number>, sig: NodeJS.Signals, waitMs = 3000): Promise<void> {
+  const tell = (how: NodeJS.Signals): void => {
+    for (const pid of groups) {
+      try {
+        process.kill(-pid, how)
+      } catch {
+        /* already gone */
+      }
+    }
+  }
+  tell(sig)
+  const began = Date.now()
+  while ([...groups].some(groupAlive) && Date.now() - began < waitMs) await new Promise((r) => setTimeout(r, 50))
+  tell('SIGKILL')
+}
 
 /**
  * The build barrier. When a run selects the `build` step, the proofs beside
@@ -1239,7 +1270,8 @@ export function spawnStep(opts: { repo: string; logDir: string; verbose: boolean
         resolvePromise({ result: { exitCode: null, tail: `${err.message}\n(log: ${logFile})` }, exitCode: null, logFile, jsonFile })
       })
       child.on('close', (code, sig) => {
-        if (child.pid) liveGroups.delete(child.pid)
+        // A group whose leader has gone may still hold what it started: it stays on the list until none is left.
+        if (child.pid && !groupAlive(child.pid)) liveGroups.delete(child.pid)
         signal.removeEventListener('abort', onAbort)
         if (partial) lines.push(partial)
         const tailText = lines.slice(-tailLines).join('\n')
@@ -1447,23 +1479,28 @@ if (import.meta.main) {
     console.error(err instanceof Error ? err.message : String(err))
     process.exit(2)
   }
+  // The gate does not leave before its steps have: a caller that stopped it reuses the checkout next (the app's
+  // landing, gateRun.ts, which waits 5 s for this). Once told to stop, only the stop exits the process.
+  let stopping = false
   for (const sig of ['SIGTERM', 'SIGINT'] as const) {
     process.on(sig, () => {
-      for (const pid of liveGroups) {
-        try {
-          process.kill(-pid, sig)
-        } catch {
-          /* already gone */
-        }
-      }
-      process.exit(sig === 'SIGINT' ? 130 : 143)
+      if (stopping) return
+      stopping = true
+      void endGroups(liveGroups, sig).then(() => process.exit(sig === 'SIGINT' ? 130 : 143))
     })
   }
+  // On every way out, what a step left running is ended first: a red step stops its siblings, and a worker of
+  // one that ignored the signal would run on in the checkout after the gate has answered.
+  const leave = (code: number): void => {
+    if (stopping) return
+    stopping = true
+    void endGroups(liveGroups, 'SIGTERM').then(() => process.exit(code))
+  }
   gate({ repo, ...opts }).then(
-    (report) => process.exit(report.ok ? 0 : 1),
+    (report) => leave(report.ok ? 0 : 1),
     (err) => {
       console.error(err instanceof Error ? err.message : String(err))
-      process.exit(2)
+      leave(2)
     }
   )
 }

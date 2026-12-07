@@ -441,21 +441,28 @@ describe('a marked thread lands through merge_branch', () => {
     })
     expect(await moving.mergeBranch(registry.get(late.id)!, {})).toMatch(/tc\/link-\S+ moved while it was landing/)
     expect(existsSync(join(code.path, 'src/early.ts'))).toBe(false)
-    // Its folder moved to another branch while the gate ran: the typecheck read other files than the commit's.
+    // Its folder moved to another branch while the gate ran. The typecheck never read that folder: it ran in the
+    // app's own checkout of the commit (mergeReview.ts `land`), so the commit that was checked is the one that lands.
     git(code.path, 'branch', 'elsewhere')
     const mover = await startCode(master.id, project)
     commit(mover, 'src/mover.ts', 'export const mover = 1\n')
+    const checked = git(mover.cwd, 'rev-parse', 'HEAD').trim()
+    let ranIn = ''
     const switching = new MergeReviews({
       registry,
       store,
       queue: new GateQueue(),
-      runGate: async () => {
+      runGate: async (o) => {
+        ranIn = o.cwd
         git(registry.get(mover.id)!.cwd, 'checkout', '-q', 'elsewhere')
         return green()
       }
     })
-    expect(await switching.mergeBranch(registry.get(mover.id)!, {})).toMatch(/left tc\/link-\S+ while its typecheck ran/)
-    expect(existsSync(join(code.path, 'src/mover.ts'))).toBe(false)
+    expect(await switching.mergeBranch(registry.get(mover.id)!, {})).toMatch(/^Merged tc\/link-\S+ into staging/)
+    expect(ranIn).not.toBe(mover.cwd)
+    expect(git(ranIn, 'rev-parse', 'HEAD').trim()).toBe(checked)
+    expect(git(code.path, 'rev-parse', 'staging').trim()).toBe(checked)
+    expect(existsSync(join(code.path, 'src/mover.ts'))).toBe(true)
   })
 
   it('it pushes its own commits, never his: a project branch ahead of origin waits for him', async () => {
