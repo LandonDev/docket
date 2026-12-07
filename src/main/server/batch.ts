@@ -46,7 +46,7 @@ import { adoptTree, killTree, treeSpawnOptions } from './procTree'
 import { spawnLowered } from './childPriority'
 import { encodeAgentId, isRemoteAgentId } from '@shared/contract-crosshost'
 import type { RemoteBatchAction, RemoteChildRecord, RemoteLanding } from './crossHostAgents'
-import { MergeRefusal, branchOf, fastForwardFromOrigin, fastForwardMerge, fetchFastForward, missingFrom, revParse, type MergeResult } from './mergeBranch'
+import { MergeRefusal, ShuttingDown, branchOf, fastForwardFromOrigin, fastForwardMerge, fetchFastForward, missingFrom, revParse, type MergeResult } from './mergeBranch'
 import type { Landed } from './mergeReview'
 import type { SessionBatchAction } from './sessionBatch'
 import type { SessionRegistry } from './sessions'
@@ -1832,7 +1832,9 @@ export class Batches {
             this.merging.delete(`${master.id}\0${id}`)
           }
         } catch (err) {
-          if (this.disposed) return
+          // The host closing (this engine, or the landing's own close before it): no merge failed. The land step stays
+          // running, so the next boot runs the end again, and a merge is safe to make twice.
+          if (this.disposed || err instanceof ShuttingDown) return
           const why = err instanceof Error ? err.message : String(err)
           this.logLine(row, land, `✗ ${h.branch}: ${why}`)
           out.push({ branch: h.branch, why })

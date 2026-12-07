@@ -119,6 +119,10 @@ export class MergeRefusal extends Error {
   unknown?: true
 }
 
+/** A refusal because this host is closing: nothing was tried, and the caller is closing too (the batch's end leaves
+ *  its land step running for the next boot to run again, never a failed merge). */
+export class ShuttingDown extends MergeRefusal {}
+
 /**
  * The bundle for a branch, refusing what cannot be reviewed or merged:
  * a missing branch, a target that is not a branch, a branch that is the
@@ -728,7 +732,7 @@ export async function fetchFastForward(cwd: string, target: string, signal?: Abo
     throw new MergeRefusal(`git fetch origin ${target} failed: ${text.trim()}`)
   }
   const closed = async (): Promise<void> => {
-    if (signal?.aborted) throw new MergeRefusal(`this host is shutting down, so origin/${target} was fetched and not merged`)
+    if (signal?.aborted) throw new ShuttingDown(`this host is shutting down, so origin/${target} was fetched and not merged`)
   }
   await closed()
   const theirs = await revParse(cwd, `refs/remotes/origin/${target}`)
@@ -762,7 +766,7 @@ export async function fastForwardFromOrigin(cwd: string, branch: string, target:
   // The caller closing (the batch engine as the app shuts down) while the fetch ran: no merge or push begins after
   // it. Read again in the instant before the target moves: the reads between take time too.
   const closed = async (): Promise<void> => {
-    if (signal?.aborted) throw new MergeRefusal(`this host is shutting down, so ${branch} was fetched and not merged`)
+    if (signal?.aborted) throw new ShuttingDown(`this host is shutting down, so ${branch} was fetched and not merged`)
   }
   await closed()
   // A held landing that was checked as one commit merges that commit, or nothing: origin's branch may have moved since.

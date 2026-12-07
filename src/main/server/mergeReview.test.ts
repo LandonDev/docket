@@ -6,8 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import { DEFAULT_REVIEW_SETTINGS, PROTOTYPE_NO_MERGE, type ReviewSettings } from '@shared/review'
 import { NO_MERGE_PREFIX } from './landsNothing'
-import { MergeRefusal, type MergeBundle } from './mergeBranch'
-import { GateQueue, LeftQueue } from './gateQueue'
+import { MergeRefusal, ShuttingDown, type MergeBundle } from './mergeBranch'
+import { GateQueue } from './gateQueue'
 import type { GateRunOptions, GateRunResult } from './gateRun'
 import { MergeReviews, subjectsOf, type Landed, type MergeReviewDeps } from './mergeReview'
 import { settleSuppressed } from './orchestration'
@@ -2434,7 +2434,8 @@ describe("a branch the batch held, landed at the batch's end", () => {
     const second = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green, queue }).landHeld(child, hold, { signal: waiting.signal })
     await ticks()
     waiting.abort()
-    await expect(second).rejects.toBeInstanceOf(LeftQueue)
+    // Left the queue on the close: the refusal says the host is closing, which the batch's end reads as closed, never a failed merge.
+    await expect(second).rejects.toBeInstanceOf(ShuttingDown)
     free()
     expect(calls).toEqual([])
     // Closed while it waited its turn at the app's checkout: the rebase does not begin, and no branch moves.

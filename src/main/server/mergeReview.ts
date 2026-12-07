@@ -38,6 +38,7 @@ import {
   treesDirOf,
   unpushedOn,
   worktreeOf,
+  ShuttingDown,
   type MergeBundle,
   type MergeResult
 } from './mergeBranch'
@@ -1282,7 +1283,7 @@ ${bundle.diff}
     // The batch engine closing, or this: either stops it before its next step.
     const stop = opts.signal ? AbortSignal.any([opts.signal, this.closing.signal]) : this.closing.signal
     const open = (): void => {
-      if (stop.aborted) throw new MergeRefusal(`this host is shutting down, so the landing of ${hold.branch} stopped where it stood`)
+      if (stop.aborted) throw new ShuttingDown(`this host is shutting down, so the landing of ${hold.branch} stopped where it stood`)
     }
     open()
     return this.queue.run(
@@ -1355,7 +1356,11 @@ ${bundle.diff}
       undefined,
       undefined,
       stop
-    )
+    ).catch((err: unknown) => {
+      // Closed while it waited its turn: the same refusal as a close at any later step.
+      if (err instanceof LeftQueue) open()
+      throw err
+    })
   }
 
   // ── Merge anyway ─────────────────────────────────────────────────────

@@ -5478,8 +5478,11 @@ export async function startServer(
       }
     },
     close: async () => {
-      // First: a landing stops before its next step and writes nothing once the batch engine and the registry close.
+      // First, and both before any wait: a landing stops before its next step and writes nothing once the registry
+      // closes, and the batch's end, which lands its holds through those landings, closes with them (a landing
+      // stopped here is no failed merge to it; its land step stays running for the next boot).
       mergeReviews()?.dispose()
+      batchRuns.dispose()
       await stopMirrors(registry)
       masterRelease.stop()
       keepAwake.stop()
@@ -5572,8 +5575,6 @@ export async function startServer(
       headroom.flush()
       admission.stop()
       away.dispose()
-      // Before the store closes: a batch step still out when it ends writes nothing (batch.ts `disposed`).
-      batchRuns.dispose()
       etas.dispose()
       offGateRuns()
       setEtas(null)

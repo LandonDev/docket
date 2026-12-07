@@ -177,8 +177,9 @@ the call are two things (`Flight` in mergeReview.ts):
   a read only), and the batch counts it not done; the read also names its
   last landing, kept as it lands (`keepLanded`), so a `landed` report lost
   on the way is counted from the read, once.
-- **The app closing.** `MergeReviews.dispose()` is the first thing
-  index.ts's close does, before the batch engine and the registry close.
+- **The app closing.** `MergeReviews.dispose()` and the batch engine's
+  `dispose()` are the first things index.ts's close does, together, before
+  any wait and before the registry closes.
   Every landing that has not begun to merge is cancelled ("the app is
   shutting down"): it leaves the gate queue, its step is stopped and lands
   no row, its reviewer is left to the registry's own stop. A landing
@@ -189,9 +190,12 @@ the call are two things (`Flight` in mergeReview.ts):
   refused, and the boot report timer is cleared; the next boot tells each
   thread whose landing was cut off to read git (`reportLost`). A held
   landing at the batch's end stops at its next step on either close
-  (`landHeld`), and `fastForwardFromOrigin` and `fetchFastForward` take the
-  engine's signal and read it after the fetch and again in the instant
-  before the target's ref moves; batch.ts passes it to both.
+  (`landHeld`) with a `ShuttingDown` refusal, which the end reads as its own
+  close, never a failed merge: its land step stays running, nothing is
+  told, and the next boot runs the end again. `fastForwardFromOrigin` and
+  `fetchFastForward` take the engine's signal and read it after the fetch
+  and again in the instant before the target's ref moves; batch.ts passes
+  it to both.
 - **No deadline on the bridge.** A Codex or Muse thread's `merge_branch`
   had the bridge's two-minute client deadline, shorter than a review; the
   call now waits as `wait_for_agent` does (`clientTimeoutMs`).

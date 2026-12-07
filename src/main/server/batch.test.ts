@@ -12,7 +12,7 @@ import { FocusSet } from './focus'
 import { GateQueue } from './gateQueue'
 import { runGateStep, type GateRunOptions, type GateRunResult } from './gateRun'
 import type { Landed } from './mergeReview'
-import { MergeRefusal as MergeRefusalFor, branchOf as realBranchOf, fetchFastForward as realFetch, missingFrom as realMissing, revParse as realRevParse } from './mergeBranch'
+import { MergeRefusal as MergeRefusalFor, ShuttingDown as ShuttingDownFor, branchOf as realBranchOf, fetchFastForward as realFetch, missingFrom as realMissing, revParse as realRevParse } from './mergeBranch'
 import { execFileSync } from 'node:child_process'
 import { MasterRules } from './masterRules'
 import { patchStanding as applyPatch, type EffectiveRules, type StandingPatch } from '@shared/standingRules'
@@ -4377,5 +4377,32 @@ describe('Batches: the steps run on the commit they name, in a checkout others s
     const again = await gateReport(w, b)
     expect(again.status).toBe('done')
     expect(w.runs.map((r) => [r.step, r.expect])).toEqual([['gate', undefined], ['gate', undefined], ['release', head]])
+  })
+})
+
+describe('Batches: the host closing under the end\'s held merges (R2-O1)', () => {
+  it('a landing stopped by the close is no failed merge: nothing is told, the land step stays running, and the next boot lands them', async () => {
+    const C = (n: number) => String(n).repeat(40)
+    const holdOf = (id: string, n: number) => ({ cwd: `/wt-${id}`, branch: `feat-${id}`, target: 'master', push: true, subjects: [`${id}: did it`], head: C(n) })
+    const w = world({ children: [meta('m'), meta('a', { masterId: 'm' }), meta('b', { masterId: 'm' })] })
+    const tried: string[] = []
+    // MergeReviews closed first (index.ts), the engine still live for a moment: each held landing is refused as shutting down.
+    const b = w.make({ landHeld: async (_t, h) => (tried.push(h.branch), Promise.reject(new ShuttingDownFor(`this host is shutting down, so the landing of ${h.branch} stopped where it stood`))) })
+    b.setRules('m', { land: 'all-at-once' })
+    b.hold(w.sessions.get('a')!, holdOf('a', 1))
+    b.hold(w.sessions.get('b')!, holdOf('b', 2))
+    await b.review('m')
+    expect(tried).toEqual(['feat-a'])
+    expect(w.reports).toEqual([])
+    expect(steps(b.get('m')).land[0]).toBe('running')
+    expect(b.get('m').held).toEqual(['a', 'b'])
+    b.dispose()
+    // The next boot: the end runs again over the same holds.
+    const landed: string[] = []
+    const b2 = w.make({ landHeld: async (_t, h) => (landed.push(h.branch), { sha: h.head, merged: true, pushed: true, rebased: false }) })
+    await b2.resumeAfterBoot()
+    await until(() => w.runs.length === 2)
+    expect(landed).toEqual(['feat-a', 'feat-b'])
+    expect(b2.get('m').landed).toEqual(['a', 'b'])
   })
 })
