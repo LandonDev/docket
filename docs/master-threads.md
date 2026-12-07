@@ -1122,7 +1122,8 @@ row at the top of Needs you (docs/LAYOUT.md "Master").
   review: two reviewers are reading the change", "In review, second pass:
   fixing two things the reviewers found"; when it ends, "Reviewed and ready
   to merge" or "Review ended with two things left, written in my final
-  message". No scores, model names or round counts in the line (they are in
+  message". A score may be said plainly ("at 8 and 9 of 10 after two
+  passes"); no model names and no codes like "round 2 of 3" (the rest is in
   the thread's final reply): lane M6 wrote "Review round 2 of 2: Opus 9,
   Sol 7.5" there until 2026-12-07, and he could not read it. The pass
   scores and round cap still come from the first message's "Reviews
