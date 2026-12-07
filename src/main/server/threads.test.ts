@@ -269,7 +269,7 @@ it('a prototype builds looks from the design system on a scratch branch, pins th
   expect(text).toContain('`ui:preview`')
   // Looks are pinned, in rounds that stay.
   expect(text).toContain('pin_look')
-  expect(text).toContain('newRound: true')
+  expect(text).toContain('round: 2')
   expect(text).toContain('earlier rounds stay')
   // It never lands, hands the pick over, and reviews only when asked.
   expect(text).toContain('Never merge, push or open a PR from here; merge_branch refuses this thread')

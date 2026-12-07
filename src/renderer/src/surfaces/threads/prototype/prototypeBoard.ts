@@ -28,9 +28,8 @@ export function boardLine(status: string, doc: Pick<ThreadLooks, "looks" | "pick
   return round > 1 ? `Round ${round}, ${count}` : count;
 }
 
-/** The looks compare opens on: the one asked for, else the first two of the newest round. */
-export function compareStart(looks: readonly Look[], asked?: string): string[] {
-  if (asked && looks.some((look) => look.id === asked)) return [asked];
+/** The looks compare opens on: the first two of the newest round. */
+export function compareStart(looks: readonly Look[]): string[] {
   return looksOfRound(looks, newestRound(looks))
     .slice(0, 2)
     .map((look) => look.id);

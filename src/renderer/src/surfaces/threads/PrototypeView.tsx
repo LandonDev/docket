@@ -289,9 +289,11 @@ function CompareStage({
   const rounds = roundsOf(looks);
   return (
     <div data-compare className="flex min-h-0 flex-1 flex-col">
-      <div className="grid min-h-0 flex-1 auto-cols-fr grid-flow-col gap-4 px-6 pt-4">
+      {/* Two rows shared by every look: the captions' row as tall as the tallest, so the frames under them start on
+          one line and have the same height to fill. A look's two parts are the grid's own cells (`contents`). */}
+      <div className="grid min-h-0 flex-1 auto-cols-fr grid-flow-col grid-rows-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 px-6 pt-4">
         {shown.map((look) => (
-          <section key={look.id} data-look={look.id} aria-label={look.title} className="flex min-h-0 min-w-0 flex-col gap-2">
+          <section key={look.id} data-look={look.id} aria-label={look.title} className="contents">
             <LookCaption look={look} letter={letterOf(looks, look.id)} actions={actions} />
             <LookFrame
               look={look}
@@ -299,7 +301,7 @@ function CompareStage({
               picked={actions.pick?.lookId === look.id}
               hug
               onZoom={(from) => onZoom(shown, look, from)}
-              className="min-h-0 w-full flex-1"
+              className="min-h-0 min-w-0"
             />
           </section>
         ))}

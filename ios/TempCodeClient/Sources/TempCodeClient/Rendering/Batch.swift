@@ -308,7 +308,7 @@ public enum MasterBoard {
 
     // MARK: words
 
-    /// "Implementation", "Plan", "Project plan", "Orchestration", "Research", "Chat"; "" for nil/unknown.
+    /// "Implementation", "Plan", "Project plan", "Orchestration", "Research", "Prototype", "Chat"; "" for nil/unknown.
     public static func typeWord(_ type: ThreadType?) -> String {
         switch type {
         case .implementation?: "Implementation"
@@ -316,6 +316,7 @@ public enum MasterBoard {
         case .projectPlan?: "Project plan"
         case .orchestration?: "Orchestration"
         case .research?: "Research"
+        case .prototype?: "Prototype"
         case .chat?: "Chat"
         default: ""
         }

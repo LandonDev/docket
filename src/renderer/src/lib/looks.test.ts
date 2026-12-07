@@ -33,6 +33,8 @@ describe("where a look's live address opens (lookOpenUrl)", () => {
     expect(lookOpenUrl("http://localhost:5199/looks/a?x=1#top", "box", [port(5199, "box", 5199)], "mac")).toBe("http://localhost:5199/looks/a?x=1#top");
     expect(lookOpenUrl("http://localhost:5173/looks/a", "box", [port(5173, "box", 5174)], "mac")).toBe("http://localhost:5174/looks/a");
     expect(lookOpenUrl("http://0.0.0.0:5173/", "box", [port(5173, "box", 5174)], "mac")).toBe("http://localhost:5174/");
+    // The forward carries the bytes as they are: a server that speaks TLS keeps its scheme.
+    expect(lookOpenUrl("https://localhost:5173/a", "box", [port(5173, "box", 5174)], "mac")).toBe("https://localhost:5174/a");
   });
 
   it("cannot open when the server is not up, its port is another host's, or it is not forwarded here", () => {

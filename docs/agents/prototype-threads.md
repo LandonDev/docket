@@ -70,18 +70,28 @@ is on (`LookSchema`, src/shared/looks.ts).
   spawn (a retype reboots the harness). A chat or a subagent that calls it
   is refused with what to do instead.
 - The picture must be an absolute path to a png, jpg, webp or gif of at
-  most 10 MiB. The app copies it to `<the thread's attachment
-  folder>/looks/<id>.<ext>`, so the look outlives its scratch worktree and
-  goes when the thread's attachments do, and writes a small copy beside it
-  (`<id>.thumb.png`, 480px on its longest edge, Electron's `nativeImage`;
-  `electronScale`). It keeps the picture's size (`width`, `height`) where
-  it could read it. A host that cannot scale shows the picture itself as
-  the small one.
-- **Rounds.** `newRound: true` starts a round; earlier rounds stay. A look
-  pinned again under its title in the same round replaces the first and
-  keeps its place. A round holds 12 looks, a thread 20 rounds. A look's
-  letter is its place in its round (A, B, …): how he and the thread name
-  it.
+  most 10 MiB, and its first bytes must be that kind of picture's
+  (`isPicture`): the app copies the file where a window may read it, so a
+  name or a link alone does not pass. The copy is `<the thread's attachment
+  folder>/looks/<id>-<rev>.<ext>`, so the look outlives its scratch
+  worktree and goes when the thread's attachments do, with a small copy
+  beside it (`<id>-<rev>.thumb.png`, 480px on its longest edge, Electron's
+  `nativeImage`; `electronScale`). Each pin writes names of its own: a
+  replaced picture never shares a path with the one before it (a window
+  keeps pictures by path), and the old files go only once the row names
+  the new ones. It keeps the picture's size (`width`, `height`) where it
+  could read it. A host that cannot scale shows the picture itself as the
+  small one.
+- **Rounds.** `round` is the round a look belongs to: the newest when
+  left out, and the next number starts a round ("round 2 mocks": `round:
+  2` on each of its looks, which starts it once). Earlier rounds stay; a
+  number past the next is refused. A look pinned again under its title in
+  the same round replaces the first and keeps its place. A round holds 12
+  looks, a thread 20 rounds. A look's letter is its place in its round (A,
+  B, …): how he and the thread name it.
+- Pins of one thread run one at a time (a harness may call the tool
+  several times at once), each on the row the one before it wrote. A pin
+  or a build that outlives its thread writes no row back.
 - The branch holds for the looks that follow until the thread names
   another.
 - The looks of a thread are one settings row, `looks:<sessionId>`
@@ -124,7 +134,11 @@ its own. Beyond that (`done`, `blockOf`, `archivable`):
 - It holds the batch open only while it works. Once it has stopped,
   whatever the reason (showing looks, a question, failed, stopped, paused),
   the batch's end runs without it.
-- It never blocks the end: no "the batch cannot finish" for a prototype.
+- One that is idle and never finished a turn is not done, as any thread in
+  that state: a thread is idle between its create and its first send, and
+  the end must not run in that gap. Cut before it finished a turn, it
+  blocks as `no-turn` or `interrupted` and the master is told; that is the
+  only way a prototype blocks.
 - Archive done and `then: archive-children` leave a prototype that is
   showing looks he has not picked from; Archive all takes it.
 - A batch of one prototype ends when the prototype stops ("nothing
@@ -155,7 +169,11 @@ its own. Beyond that (`done`, `blockOf`, `archivable`):
   along as attachments.
 - The pick is kept on the row (`pick`: the look and the build thread). A
   look already picked answers its build while that thread is not archived;
-  two presses at once start one build.
+  two presses at once on one look start one build, and a press on another
+  look while a build starts is refused until it has started.
+- **The press is his** (`pressRefusal`): `looks.build` from a thread on
+  the local socket (a shell's tc-local) is refused. A thread picks through
+  its own `build_look`, which answers for the calling thread alone.
 - **The master is told** which look won, by a `<subagent-report>` to the
   prototype's master, else to whoever started it.
 
@@ -196,5 +214,10 @@ live `port` row. While its server is not up the press is held.
 - The workspace's design-system setting, live looks at real sizes and
   themes, notes on a look, the Prototypes place (lane C4).
 - The phone's looks (lane P1); `looks.get` and `looks.build` are relayed.
-- A prototype on another host: its looks are that host's, so this host's
-  board carries no digest for it and Archive done leaves it.
+- A prototype on another host than its master. Its looks are that host's:
+  the master's board carries no digest for it, Archive done leaves it, its
+  settle report there lists no looks, and a build its pick starts is
+  unseen by the master's host, as a far plan's build is. A
+  subagent a prototype spawns on another host is not refused at
+  `merge_branch` there (that host does not hold its parent's row); the
+  thread's own rules still say never merge.

@@ -72,7 +72,8 @@ const ROUND_ONE: Look[] = [
 ];
 const ROUND_TWO: Look[] = [
   look("modes2", 2, "Two modes, tighter", "Rows at 28px and no card round the head", { url: "http://localhost:5199/looks/modes-2" }),
-  look("tall", 2, "Two modes, one page", "The whole board on one long page, no switch"),
+  // A line long enough to wrap in compare: the frames under the captions still start on one line.
+  look("tall", 2, "Two modes, one page", "The whole board on one long page with no switch: the feed runs under the board and the rail folds to glyphs past the fold"),
   // A look that only runs live: no picture was taken.
   look("live", 2, "Two modes, live only", "The switch remembers its side per thread", { picture: undefined, thumb: undefined, width: undefined, height: undefined, url: "http://localhost:5199/looks/modes-3" }),
 ];

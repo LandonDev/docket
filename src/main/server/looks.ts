@@ -1,6 +1,6 @@
 import { nanoid } from 'nanoid'
-import { copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
-import { extname, isAbsolute, join } from 'node:path'
+import { copyFile, mkdir, open, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { dirname, extname, isAbsolute, join } from 'node:path'
 import { clampReasoning, modelInfo, resolveModel, supportsContext1m, type ProviderId, type Reasoning } from '@shared/catalog'
 import type { CreateSessionInput } from '@shared/contract'
 import type { Attachment, SessionMeta, UserTextBy } from '@shared/events'
@@ -23,6 +23,7 @@ import {
   type ThreadLooks
 } from '@shared/looks'
 import type { RolePick } from '@shared/standingRules'
+import { attachmentFor } from './attachments'
 
 /**
  * A prototype thread's looks on its host (docs/agents/prototype-threads.md):
@@ -57,7 +58,47 @@ export interface PinLookArgs {
   picture?: string
   url?: string
   branch?: string
-  newRound?: boolean
+  /** the round the look belongs to: the newest when left out; the next number starts a round */
+  round?: number
+}
+
+/** A look's kept files, and the picture's size where the host could read it. */
+interface Kept {
+  picture: string
+  thumb: string
+  width?: number
+  height?: number
+}
+
+/** The first bytes of the four kinds of picture a look may be. */
+async function isPicture(path: string): Promise<boolean> {
+  const file = await open(path, 'r').catch(() => null)
+  if (!file) return false
+  try {
+    const head = Buffer.alloc(12)
+    const { bytesRead } = await file.read(head, 0, 12, 0)
+    if (bytesRead < 12) return false
+    const png = head.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+    const jpg = head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff
+    const gif = ['GIF87a', 'GIF89a'].includes(head.toString('latin1', 0, 6))
+    const webp = head.toString('latin1', 0, 4) === 'RIFF' && head.toString('latin1', 8, 12) === 'WEBP'
+    return png || jpg || gif || webp
+  } finally {
+    await file.close()
+  }
+}
+
+/**
+ * Why a press on Build this is refused by who pressed, or null. The press
+ * is the person's: his window, or a key that could act as him. A thread
+ * that reaches the socket (a shell's tc-local) picks through its own
+ * `build_look`, which answers for the calling thread alone and gives the
+ * build that thread's access; over the press it would name any prototype
+ * and take that one's.
+ */
+export function pressRefusal(by: UserTextBy): string | null {
+  if (by.kind === 'owner' || by.kind === 'key') return null
+  return 'a thread picks a look with its own build_look tool, on his word; Build this is his press'
 }
 
 export interface BuildLookArgs {
@@ -169,8 +210,8 @@ export function buildBrief(proto: Pick<SessionMeta, 'id' | 'title'>, doc: Thread
 export class Looks {
   private readonly listeners = new Set<(doc: ThreadLooks) => void>()
   private readonly rows = new Map<string, ThreadLooks>()
-  /** builds starting now, per thread: a second press joins the first */
-  private readonly building = new Map<string, Promise<LookBuilt | string>>()
+  /** the build starting now, per thread, and the look it is for: a second press on that look joins it */
+  private readonly building = new Map<string, { lookId: string; run: Promise<LookBuilt | string> }>()
   private readonly now: () => number
   private detach: (() => void) | null = null
 
@@ -229,8 +270,22 @@ export class Looks {
     return `refused: ${tool} is a prototype thread's tool, and this is ${session.parentId ? 'a subagent' : `a ${session.threadType ?? 'plain'} thread`}. ${session.parentId ? 'Send the look to the prototype thread that spawned you; it pins it.' : 'Show a picture with html_render, or ask the person for a prototype thread.'}`
   }
 
+  /** Pins of one thread run one at a time, each on the row the one before it wrote (a harness may call the tool several times at once). */
+  private readonly pinning = new Map<string, Promise<void>>()
+
   /** `pin_look`: pin one look, or replace the one of that title in its round. Never throws. */
-  async pin(caller: SessionMeta, args: PinLookArgs): Promise<string> {
+  pin(caller: SessionMeta, args: PinLookArgs): Promise<string> {
+    const before = this.pinning.get(caller.id) ?? Promise.resolve()
+    const run = before.then(() => this.pinNow(caller, args)).catch((err) => `refused: the look could not be pinned (${err instanceof Error ? err.message : String(err)}).`)
+    const tail = run.then(() => {})
+    this.pinning.set(caller.id, tail)
+    void tail.then(() => {
+      if (this.pinning.get(caller.id) === tail) this.pinning.delete(caller.id)
+    })
+    return run
+  }
+
+  private async pinNow(caller: SessionMeta, args: PinLookArgs): Promise<string> {
     const session = this.deps.registry.get(caller.id) ?? caller
     const no = this.refusal(session, 'pin_look')
     if (no) return no
@@ -250,26 +305,35 @@ export class Looks {
       const info = await stat(picture).catch(() => null)
       if (!info?.isFile()) return `refused: no picture at ${picture}.`
       if (info.size > LOOK_PICTURE_MAX_BYTES) return `refused: the picture is ${(info.size / 1024 / 1024).toFixed(1)} MiB; ${LOOK_PICTURE_MAX_BYTES / 1024 / 1024} at most.`
+      // The app copies the file where a window may read it: only a picture is copied, whatever the name says or links to.
+      if (!(await isPicture(picture))) return `refused: ${picture} is not a png, jpg, webp or gif picture.`
     }
 
     const doc = this.get(session.id)
     const latest = newestRound(doc.looks)
-    const round = latest === 0 ? 1 : args.newRound ? latest + 1 : latest
+    const round = args.round ?? Math.max(latest, 1)
+    if (!Number.isInteger(round) || round < 1) return 'refused: round is a whole number from 1.'
+    if (round > latest + 1) return `refused: round ${round} does not follow round ${latest}; the next round is ${latest + 1}.`
     if (round > LOOK_ROUNDS_MAX) return `refused: a thread keeps ${LOOK_ROUNDS_MAX} rounds at most.`
     const inRound = looksOfRound(doc.looks, round)
     const had = inRound.find((look) => look.title.toLowerCase() === title.toLowerCase())
-    if (!had && inRound.length >= LOOKS_PER_ROUND_MAX) return `refused: a round holds ${LOOKS_PER_ROUND_MAX} looks at most. Start another with newRound: true, or pin again under a title already there to replace it.`
+    if (!had && inRound.length >= LOOKS_PER_ROUND_MAX) return `refused: a round holds ${LOOKS_PER_ROUND_MAX} looks at most. Start round ${latest + 1}, or pin again under a title already there to replace it.`
     // The branch holds for the looks that follow until the thread names another.
     const branch = args.branch?.trim() || had?.branch || doc.looks.at(-1)?.branch
     const id = had?.id ?? nanoid(10)
 
-    let kept: { picture: string; thumb: string; width?: number; height?: number } | null = null
+    let kept: Kept | null = null
     if (picture) {
       try {
         kept = await this.keep(session, id, picture)
       } catch (err) {
         return `refused: the picture could not be kept (${err instanceof Error ? err.message : String(err)}).`
       }
+    }
+    // The thread was deleted while the picture was copied: its row stays gone, and the copy goes too.
+    if (!this.deps.registry.get(session.id)) {
+      await this.drop(kept)
+      return 'refused: this thread is gone.'
     }
     const look: Look = {
       id,
@@ -281,32 +345,42 @@ export class Looks {
       ...(branch ? { branch } : {}),
       at: this.now()
     }
-    // Read again: another pin of this thread may have landed while the picture was copied.
-    const now = this.get(session.id)
-    const looks = now.looks.some((each) => each.id === id) ? now.looks.map((each) => (each.id === id ? look : each)) : [...now.looks, look]
-    this.save({ ...now, looks })
+    const looks = had ? doc.looks.map((each) => (each.id === id ? look : each)) : [...doc.looks, look]
+    this.save({ ...this.get(session.id), looks })
+    // The replaced look's files go only now, once the row names the new ones.
+    if (had && had.picture !== look.picture) await this.drop(had.picture ? { picture: had.picture, thumb: had.thumb ?? had.picture } : null, join(this.deps.attachmentDir(session), 'looks'))
     const shown = looksOfRound(looks, round)
     const letter = lookLetter(shown.findIndex((each) => each.id === id))
     const rounds = round > 1 ? ` of round ${round}` : ''
     return `${had ? 'Replaced' : 'Pinned'} look ${letter}${rounds}: "${title}" (${id}). He sees ${shown.length} look${shown.length === 1 ? '' : 's'}${round > 1 ? ' in this round' : ''}, at the top of this thread and on its master's board.`
   }
 
-  /** The app's own copy of a look's picture, and its small one. */
-  private async keep(session: SessionMeta, id: string, from: string): Promise<{ picture: string; thumb: string; width?: number; height?: number }> {
+  /**
+   * The app's own copy of a look's picture, and its small one, under names
+   * of their own each time: a replaced picture never shares a path with the
+   * one before it, so no reader holds the old bytes under the new look.
+   */
+  private async keep(session: SessionMeta, id: string, from: string): Promise<Kept> {
     const dir = join(this.deps.attachmentDir(session), 'looks')
     await mkdir(dir, { recursive: true })
-    const ext = extname(from).toLowerCase()
-    // A replaced look may change its picture's kind: the old files go first.
-    await Promise.all([...PICTURE_EXTS].map((e) => rm(join(dir, `${id}${e}`), { force: true })))
-    const picture = join(dir, `${id}${ext}`)
+    const stem = `${id}-${nanoid(6)}`
+    const picture = join(dir, `${stem}${extname(from).toLowerCase()}`)
     await copyFile(from, picture)
-    await rm(join(dir, `${id}.thumb.png`), { force: true })
     const read = await (this.deps.scale ?? (async () => null))(await readFile(picture), LOOK_THUMB_EDGE).catch(() => null)
     const size = read && read.width > 0 && read.height > 0 ? { width: read.width, height: read.height } : {}
     if (!read?.small) return { picture, thumb: picture, ...size }
-    const thumb = join(dir, `${id}.thumb.png`)
+    const thumb = join(dir, `${stem}.thumb.png`)
     await writeFile(thumb, read.small)
     return { picture, thumb, ...size }
+  }
+
+  /** Remove a look's kept files; with `within`, only the ones that sit in that folder (a row from elsewhere names none of ours). */
+  private async drop(kept: Pick<Kept, 'picture' | 'thumb'> | null, within?: string): Promise<void> {
+    if (!kept) return
+    for (const path of new Set([kept.picture, kept.thumb])) {
+      if (within && dirname(path) !== within) continue
+      await rm(path, { force: true }).catch(() => {})
+    }
   }
 
   /** The look a thread's word names: an id, a letter of the newest round, or a title. */
@@ -326,27 +400,29 @@ export class Looks {
   /**
    * "Build this": start the implementation thread for a look, keep the pick,
    * tell whoever started the prototype. A look already picked answers its
-   * build while that thread is there; a string is a refusal in words.
+   * build while that thread is there; a string is a refusal in words. A
+   * second ask for the same look while its build starts joins the first;
+   * one for another look is refused until the first has started.
    */
   build(caller: SessionMeta, args: BuildLookArgs, by: UserTextBy, ceiling?: SessionMeta['permission']): Promise<LookBuilt | string> {
-    const flying = this.building.get(caller.id)
-    if (flying) return flying
-    const run = this.buildNow(caller, args, by, ceiling).finally(() => this.building.delete(caller.id))
-    this.building.set(caller.id, run)
-    return run
-  }
-
-  private async buildNow(caller: SessionMeta, args: BuildLookArgs, by: UserTextBy, ceiling?: SessionMeta['permission']): Promise<LookBuilt | string> {
     const proto = this.deps.registry.get(caller.id) ?? caller
     const no = this.refusal(proto, 'build_look')
-    if (no) return no
+    if (no) return Promise.resolve(no)
     const doc = this.get(proto.id)
-    if (!doc.looks.length) return 'refused: this thread has pinned no looks yet; pin them with pin_look first.'
+    if (!doc.looks.length) return Promise.resolve('refused: this thread has pinned no looks yet; pin them with pin_look first.')
     const look = this.find(doc, args.look)
     if (!look) {
       const shown = looksOfRound(doc.looks, newestRound(doc.looks))
-      return `refused: no look "${oneLine(args.look).slice(0, 80)}". The newest round has ${shown.map((each, i) => `${lookLetter(i)} "${each.title}"`).join(', ')}.`
+      return Promise.resolve(`refused: no look "${oneLine(args.look).slice(0, 80)}". The newest round has ${shown.map((each, i) => `${lookLetter(i)} "${each.title}"`).join(', ')}.`)
     }
+    const flying = this.building.get(proto.id)
+    if (flying) return flying.lookId === look.id ? flying.run : Promise.resolve(`refused: the build of another look of this thread is starting. Once it has started, pick "${look.title}" again if he wants that one built too.`)
+    const run = this.buildNow(proto, doc, look, args, by, ceiling).finally(() => this.building.delete(proto.id))
+    this.building.set(proto.id, { lookId: look.id, run })
+    return run
+  }
+
+  private async buildNow(proto: SessionMeta, doc: ThreadLooks, look: Look, args: BuildLookArgs, by: UserTextBy, ceiling?: SessionMeta['permission']): Promise<LookBuilt | string> {
     if (doc.pick?.lookId === look.id) {
       const built = this.deps.registry.get(doc.pick.threadId)
       if (built && !built.archived) return { threadId: built.id, title: built.title }
@@ -356,7 +432,8 @@ export class Looks {
     const text = buildBrief(proto, doc, look, hisNotes.slice(-HIS_NOTES_MAX).map((note) => (note.length > HIS_NOTE_CHARS ? `${note.slice(0, HIS_NOTE_CHARS)}…` : note)), notes)
     const attachments: Attachment[] = [
       { path: `thread:${proto.id}`, name: proto.title, kind: 'thread', sessionId: proto.id },
-      ...(look.picture ? [{ path: look.picture, name: `${look.title}${extname(look.picture)}`, kind: 'image' as const }] : [])
+      // The picture as the harness takes one: its kind and its mime (attachments.ts).
+      ...(look.picture ? [{ ...attachmentFor(look.picture), name: `${look.title}${extname(look.picture)}` }] : [])
     ]
     const run = buildRunOf(proto, this.deps.implementer?.(proto))
     let built: SessionMeta
@@ -386,6 +463,8 @@ export class Looks {
     } catch (err) {
       return `refused: the build did not start (${err instanceof Error ? err.message : String(err)}).`
     }
+    // The prototype was deleted while its build started: the build stands, and no row comes back for a thread that is gone.
+    if (!this.deps.registry.get(proto.id)) return { threadId: built.id, title: built.title }
     this.save({ ...this.get(proto.id), pick: { lookId: look.id, threadId: built.id, at: this.now() } })
     this.tellStarter(proto, doc, look, built)
     return { threadId: built.id, title: built.title }

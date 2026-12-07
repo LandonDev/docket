@@ -305,7 +305,7 @@ import type { SkillInput, SkillMeta } from '@shared/contract-skills'
 import { ProjectPlans, handleProjectPlan } from './projectPlan'
 import { Batches, STALL_CHECK_MS, batchChildren, handleBatch, setBatches } from './batch'
 import { successorPlan } from './masterSuccessor'
-import { Looks, buildAnswer, electronScale, setLooks } from './looks'
+import { Looks, buildAnswer, electronScale, pressRefusal, setLooks } from './looks'
 import { showingCount } from '@shared/looks'
 import { markMasterNews, watchMasterNews } from './masterNews'
 import { hostBoardDigests } from './boardDigest'
@@ -4748,6 +4748,9 @@ export async function startServer(
           case 'looks.build': {
             const proto = registry.get(req.params.sessionId)
             if (!proto) throw new Error(`unknown session: ${req.params.sessionId}`)
+            // The press is his: a thread on the local socket picks through its own build_look (looks.ts pressRefusal).
+            const notHis = pressRefusal(userTextByOf(principal))
+            if (notHis) throw new Error(notHis)
             const built = await threadLooks.build(proto, { look: req.params.lookId, notes: req.params.notes }, userTextByOf(principal), principal.kind === 'remote' ? accessCeiling(principal.caps) : undefined)
             if (typeof built === 'string') throw new Error(built.replace(/^refused: /, ''))
             sendFrame({ id: req.id, ok: true, result: built })

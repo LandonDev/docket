@@ -67,7 +67,12 @@ export function loadLooks(environmentId: string, sessionId: string): Promise<Thr
   return p;
 }
 
-/** A thread's looks, live. Fetches on first use; `undefined` until the host answered. */
+/**
+ * A thread's looks, live; `undefined` until the host answered. Read from the
+ * host each time a view of the thread mounts, so a pin or a pick made while
+ * this window's link was down shows when he opens the thread again; the
+ * push keeps it current in between.
+ */
 export function useLooks(environmentId: string | null | undefined, sessionId: string | null | undefined): ThreadLooks | undefined {
   const key = environmentId && sessionId ? keyOf(environmentId, sessionId) : null;
   const doc = useSyncExternalStore(
@@ -75,7 +80,7 @@ export function useLooks(environmentId: string | null | undefined, sessionId: st
     () => (key ? docs.get(key) : undefined),
   );
   useEffect(() => {
-    if (environmentId && sessionId && !docs.has(keyOf(environmentId, sessionId))) void loadLooks(environmentId, sessionId);
+    if (environmentId && sessionId) void loadLooks(environmentId, sessionId);
   }, [environmentId, sessionId]);
   return doc;
 }
@@ -166,8 +171,8 @@ export function lookOpenUrl(url: string, environmentId: string, rows: readonly T
   const row = rows.find((r) => r.kind === "port" && !r.removedAt && r.identifier === number && r.environmentId === environmentId);
   const open = row ? rowOpen(row, localId) : null;
   if (!open) return null;
+  // The forward carries the connection as it is: the address keeps its own scheme, and takes this computer's name and port.
   const here = new URL(open.url);
-  at.protocol = here.protocol;
   at.hostname = here.hostname;
   at.port = here.port;
   return at.href;

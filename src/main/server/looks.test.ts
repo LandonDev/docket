@@ -1,12 +1,24 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { CreateSessionInput } from '@shared/contract'
 import type { Attachment, SessionMeta, UserTextBy } from '@shared/events'
-import { LOOK_NOTE_MAX, LOOK_TITLE_MAX, LOOKS_PER_ROUND_MAX, digestLooks, letterOf, lookLetter, roundsOf, showingCount, showingWords, type ThreadLooks } from '@shared/looks'
-import { buildAnswer, buildBrief, buildRunOf, Looks, type LooksDeps } from './looks'
+import { LOOK_NOTE_MAX, LOOK_TITLE_MAX, LOOKS_PER_ROUND_MAX, digestLooks, letterOf, lookLetter, looksOfRound, roundsOf, showingCount, showingWords, type ThreadLooks } from '@shared/looks'
+import { buildAnswer, buildBrief, buildRunOf, Looks, pressRefusal, type LooksDeps } from './looks'
 import { prototypeLooksLines } from './orchestration'
+
+/** The first bytes of a png, jpg, gif or webp file by its name, then `rest`: what pin_look reads to know a picture. */
+const pictureBytes = (name: string, rest = 'pixels'): Buffer => {
+  const head = /\.jpe?g$/.test(name)
+    ? Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1])
+    : name.endsWith('.gif')
+      ? Buffer.from('GIF89a\u0001\u0000\u0001\u0000\u0000\u0000', 'latin1')
+      : name.endsWith('.webp')
+        ? Buffer.from('RIFF\u0000\u0000\u0000\u0000WEBP', 'latin1')
+        : Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d])
+  return Buffer.concat([head, Buffer.from(rest)])
+}
 
 let root: string
 beforeEach(async () => {
@@ -65,9 +77,10 @@ function world(over: Partial<LooksDeps> = {}) {
     now: () => ++clock,
     ...over
   })
-  const picture = async (name: string, bytes = 'png'): Promise<string> => {
+  /** A file that starts as its kind of picture does (`pictureBytes`), then `rest`. */
+  const picture = async (name: string, rest = 'pixels'): Promise<string> => {
     const path = join(root, name)
-    await writeFile(path, bytes)
+    await writeFile(path, pictureBytes(name, rest))
     return path
   }
   return { looks, sessions, settings, started, reports, add, picture, remove: (ids: string[]) => removed.forEach((l) => l(ids)) }
@@ -82,10 +95,11 @@ describe('pin_look', () => {
     expect(said).toMatch(/^Pinned look A: "Head" \([\w-]+\)\. He sees 1 look, at the top of this thread and on its master's board\.$/)
     const [look] = w.looks.get('proto').looks
     expect(look).toMatchObject({ round: 1, title: 'Head', note: 'Status leads the board', branch: 'proto/menu', width: 2560, height: 1600 })
-    // Its own copy under the thread's attachments: the scratch worktree may go.
-    expect(look.picture).toBe(join(root, 'attachments', 'proto', 'looks', `${look.id}.png`))
-    expect(await readFile(look.picture!, 'utf8')).toBe('the picture')
-    expect(look.thumb).toBe(join(root, 'attachments', 'proto', 'looks', `${look.id}.thumb.png`))
+    // Its own copy under the thread's attachments, under a name of its own: the scratch worktree may go.
+    const dir = join(root, 'attachments', 'proto', 'looks')
+    expect(look.picture).toMatch(new RegExp(`^${dir}/${look.id}-[\\w-]{6}\\.png$`))
+    expect((await readFile(look.picture!)).equals(pictureBytes('a.png', 'the picture'))).toBe(true)
+    expect(look.thumb).toBe(look.picture!.replace(/\.png$/, '.thumb.png'))
     expect(await readFile(look.thumb!, 'utf8')).toBe('small')
     // The row is what a restart reads.
     expect(JSON.parse(w.settings.get('looks:proto')!).looks).toHaveLength(1)
@@ -130,22 +144,27 @@ describe('pin_look', () => {
     ])
   })
 
-  it('newRound starts a round and keeps the earlier ones', async () => {
+  it('the next round number starts a round and keeps the earlier ones; a round past the next is refused', async () => {
     const w = world()
     const proto = w.add({})
     await w.looks.pin(proto, { title: 'Head', note: 'n', url: 'http://localhost:1/a' })
     await w.looks.pin(proto, { title: 'Feed', note: 'n', url: 'http://localhost:1/b' })
-    const said = await w.looks.pin(proto, { title: 'Head, tighter', note: 'n', url: 'http://localhost:1/c', newRound: true })
+    expect(await w.looks.pin(proto, { title: 'Too far', note: 'n', url: 'http://localhost:1/x', round: 3 })).toBe('refused: round 3 does not follow round 1; the next round is 2.')
+    expect(await w.looks.pin(proto, { title: 'None', note: 'n', url: 'http://localhost:1/x', round: 0 })).toBe('refused: round is a whole number from 1.')
+    const said = await w.looks.pin(proto, { title: 'Head, tighter', note: 'n', url: 'http://localhost:1/c', round: 2 })
     expect(said).toContain('Pinned look A of round 2: "Head, tighter"')
     expect(said).toContain('He sees 1 look in this round')
-    await w.looks.pin(proto, { title: 'Feed, tighter', note: 'n', url: 'http://localhost:1/d' })
+    // Naming the round on each of its looks starts it once: the second joins it, and so does one that names none.
+    await w.looks.pin(proto, { title: 'Feed, tighter', note: 'n', url: 'http://localhost:1/d', round: 2 })
+    await w.looks.pin(proto, { title: 'Rail, tighter', note: 'n', url: 'http://localhost:1/e' })
     const doc = w.looks.get('proto')
     expect(roundsOf(doc.looks).map((r) => [r.round, r.looks.map((l) => l.title)])).toEqual([
-      [2, ['Head, tighter', 'Feed, tighter']],
+      [2, ['Head, tighter', 'Feed, tighter', 'Rail, tighter']],
       [1, ['Head', 'Feed']]
     ])
-    // The same title in another round is another look.
-    expect(doc.looks).toHaveLength(4)
+    // A look may still join an earlier round by its number.
+    await w.looks.pin(proto, { title: 'Late', note: 'n', url: 'http://localhost:1/f', round: 1 })
+    expect(looksOfRound(w.looks.get('proto').looks, 1).map((l) => l.title)).toEqual(['Head', 'Feed', 'Late'])
   })
 
   it('refuses in words: no title, a long title or note, neither picture nor address, a bad address, a missing or wrong picture, a full round', async () => {
@@ -161,6 +180,13 @@ describe('pin_look', () => {
     expect(await w.looks.pin(proto, { title: 'Head', note: 'n', picture: 'shots/a.png' })).toMatch(/^refused: picture must be an absolute path/)
     expect(await w.looks.pin(proto, { title: 'Head', note: 'n', picture: join(root, 'missing.png') })).toMatch(/^refused: no picture at /)
     expect(await w.looks.pin(proto, { title: 'Head', note: 'n', picture: await w.picture('page.html') })).toMatch(/^refused: picture must be a png, jpg, webp or gif file/)
+    // A name alone does not make a picture: the app copies the file where a window reads it, so its bytes must be one.
+    const secret = join(root, 'key.png')
+    await writeFile(secret, '-----BEGIN OPENSSH PRIVATE KEY-----')
+    expect(await w.looks.pin(proto, { title: 'Head', note: 'n', picture: secret })).toBe(`refused: ${secret} is not a png, jpg, webp or gif picture.`)
+    const link = join(root, 'link.png')
+    await symlink(secret, link)
+    expect(await w.looks.pin(proto, { title: 'Head', note: 'n', picture: link })).toBe(`refused: ${link} is not a png, jpg, webp or gif picture.`)
     expect(w.looks.get('proto').looks).toEqual([])
     for (let i = 0; i < LOOKS_PER_ROUND_MAX; i++) expect(await w.looks.pin(proto, { ...ok, title: `Look ${i}` })).toMatch(/^Pinned/)
     expect(await w.looks.pin(proto, { ...ok, title: 'One more' })).toMatch(new RegExp(`^refused: a round holds ${LOOKS_PER_ROUND_MAX} looks at most`))
@@ -207,7 +233,7 @@ describe('the words and the state (shared/looks.ts)', () => {
     expect(showingWords(3)).toBe('Showing you 3 looks')
     expect(showingWords(1)).toBe('Showing you 1 look')
     // A second round shows its own count.
-    await w.looks.pin(proto, { title: 'Head 2', note: 'n', url: 'http://localhost:1/a', newRound: true })
+    await w.looks.pin(proto, { title: 'Head 2', note: 'n', url: 'http://localhost:1/a', round: 2 })
     expect(showingCount('idle', w.looks.get('proto'))).toBe(1)
   })
 
@@ -272,7 +298,7 @@ describe('Build this', () => {
     // The prototype thread and the look's picture ride along.
     expect(start.opts?.attachments).toEqual([
       { path: 'thread:proto', name: 'Menu looks', kind: 'thread', sessionId: 'proto' },
-      { path: lookB.picture, name: 'Feed.png', kind: 'image' }
+      { path: lookB.picture, name: 'Feed.png', kind: 'image', mime: 'image/png' }
     ])
     // The pick is kept, and the thread is no longer showing looks.
     const doc = w.looks.get('proto')
@@ -312,13 +338,53 @@ describe('Build this', () => {
     expect(await w.looks.build(proto, { look: 'A' }, { kind: 'owner' })).toMatchObject({ threadId: 'built2' })
   })
 
-  it('two presses at once start one build', async () => {
+  it('two presses at once on one look start one build; a press on another look while it starts is refused, not answered with the first', async () => {
     const w = world()
     const proto = w.add({})
     await pinThree(w, proto)
-    const [a, b] = await Promise.all([w.looks.build(proto, { look: 'A' }, { kind: 'owner' }), w.looks.build(proto, { look: 'A' }, { kind: 'owner' })])
+    const [a, b, other] = await Promise.all([
+      w.looks.build(proto, { look: 'A' }, { kind: 'owner' }),
+      w.looks.build(proto, { look: 'Head' }, { kind: 'owner' }),
+      w.looks.build(proto, { look: 'B' }, { kind: 'owner' })
+    ])
     expect(a).toEqual(b)
+    expect(other).toBe('refused: the build of another look of this thread is starting. Once it has started, pick "Feed" again if he wants that one built too.')
     expect(w.started).toHaveLength(1)
+    expect(w.looks.get('proto').pick).toMatchObject({ lookId: w.looks.get('proto').looks[0].id })
+  })
+
+  it('Build this is his press: a thread, a host or the app on the socket is refused there', () => {
+    expect(pressRefusal({ kind: 'owner' })).toBeNull()
+    expect(pressRefusal({ kind: 'key', keyId: 'k', owner: false })).toBeNull()
+    for (const by of [{ kind: 'thread', sessionId: 'other' }, { kind: 'host', environmentId: 'mac' }, { kind: 'app' }] as const) {
+      expect(pressRefusal(by)).toBe('a thread picks a look with its own build_look tool, on his word; Build this is his press')
+    }
+  })
+
+  it("the look's picture rides to the build as a picture a harness takes: its kind and its mime", async () => {
+    const w = world()
+    const proto = w.add({})
+    await pinThree(w, proto)
+    await w.looks.build(proto, { look: 'A' }, { kind: 'owner' })
+    const head = w.looks.get('proto').looks[0]
+    expect(w.started[0].opts?.attachments?.[1]).toEqual({ path: head.picture, name: 'Head.png', kind: 'image', mime: 'image/png' })
+  })
+
+  it('a prototype deleted while its build starts gets no row back', async () => {
+    const w = world()
+    const proto = w.add({})
+    await pinThree(w, proto)
+    w.looks.attach()
+    const registry = (w.looks as unknown as { deps: LooksDeps }).deps.registry
+    const start = registry.startWith
+    registry.startWith = async (...args) => {
+      w.sessions.delete('proto')
+      w.remove(['proto'])
+      return start(...args)
+    }
+    expect(await w.looks.build(proto, { look: 'A' }, { kind: 'owner' })).toMatchObject({ threadId: 'built1' })
+    expect(w.settings.has('looks:proto')).toBe(false)
+    expect(w.reports).toEqual([])
   })
 
   it('a key without approve is held to its ceiling', async () => {
@@ -365,16 +431,63 @@ describe('Build this', () => {
 })
 
 describe('the pictures on disk', () => {
-  it('a replaced look whose picture changes kind leaves no old file behind', async () => {
+  it('a replaced picture takes a path of its own, the row names it before the old file goes, and no old file is left', async () => {
+    const w = world({ scale: async () => ({ width: 10, height: 10, small: Buffer.from('small') }) })
+    const proto = w.add({})
+    await w.looks.pin(proto, { title: 'Head', note: 'n', picture: await w.picture('a.png', 'first') })
+    const first = w.looks.get('proto').looks[0]
+    // The same kind of file again: a window that kept the first by its path must not show it for the second.
+    await w.looks.pin(proto, { title: 'Head', note: 'n', picture: await w.picture('a.png', 'second') })
+    const second = w.looks.get('proto').looks[0]
+    expect(second.id).toBe(first.id)
+    expect(second.picture).not.toBe(first.picture)
+    expect(second.thumb).not.toBe(first.thumb)
+    expect((await readFile(second.picture!)).equals(pictureBytes('a.png', 'second'))).toBe(true)
+    expect(await stat(first.picture!).catch(() => null)).toBeNull()
+    expect(await stat(first.thumb!).catch(() => null)).toBeNull()
+    // Another kind of file, then no picture at all: each time the one before goes.
+    await w.looks.pin(proto, { title: 'Head', note: 'n', picture: await w.picture('a.webp') })
+    const third = w.looks.get('proto').looks[0]
+    expect(third.picture!.endsWith('.webp')).toBe(true)
+    expect(await stat(second.picture!).catch(() => null)).toBeNull()
+    await w.looks.pin(proto, { title: 'Head', note: 'n', url: 'http://localhost:1/a' })
+    expect(w.looks.get('proto').looks[0].picture).toBeUndefined()
+    expect(await stat(third.picture!).catch(() => null)).toBeNull()
+  })
+
+  it('pins made at once land one after another: the same title is one look, and a full round stays full', async () => {
     const w = world()
     const proto = w.add({})
-    await w.looks.pin(proto, { title: 'Head', note: 'n', picture: await w.picture('a.png') })
-    const first = w.looks.get('proto').looks[0].picture!
-    await w.looks.pin(proto, { title: 'Head', note: 'n', picture: await w.picture('a.webp') })
-    const second = w.looks.get('proto').looks[0].picture!
-    expect(second.endsWith('.webp')).toBe(true)
-    expect(await stat(first).catch(() => null)).toBeNull()
-    expect((await stat(second)).isFile()).toBe(true)
+    const said = await Promise.all([
+      w.looks.pin(proto, { title: 'Head', note: 'first', picture: await w.picture('a.png') }),
+      w.looks.pin(proto, { title: 'Head', note: 'second', picture: await w.picture('b.png') }),
+      w.looks.pin(proto, { title: 'Feed', note: 'n', picture: await w.picture('c.png') })
+    ])
+    expect(said.map((line) => line.split(':')[0])).toEqual(['Pinned look A', 'Replaced look A', 'Pinned look B'])
+    expect(w.looks.get('proto').looks.map((l) => [l.title, l.note])).toEqual([
+      ['Head', 'second'],
+      ['Feed', 'n']
+    ])
+    const full = world()
+    const p2 = full.add({})
+    const many = await Promise.all(Array.from({ length: LOOKS_PER_ROUND_MAX + 2 }, (_, i) => full.looks.pin(p2, { title: `Look ${i}`, note: 'n', url: 'http://localhost:1/a' })))
+    expect(many.filter((line) => line.startsWith('Pinned'))).toHaveLength(LOOKS_PER_ROUND_MAX)
+    expect(full.looks.get('proto').looks).toHaveLength(LOOKS_PER_ROUND_MAX)
+  })
+
+  it('a thread deleted while its picture is copied gets no row back, and the copy goes', async () => {
+    const w = world({
+      scale: async () => {
+        w.sessions.delete('proto')
+        w.remove(['proto'])
+        return null
+      }
+    })
+    const proto = w.add({})
+    w.looks.attach()
+    expect(await w.looks.pin(proto, { title: 'Head', note: 'n', picture: await w.picture('a.png') })).toBe('refused: this thread is gone.')
+    expect(w.settings.has('looks:proto')).toBe(false)
+    expect(await readdir(join(root, 'attachments', 'proto', 'looks'))).toEqual([])
   })
 })
 

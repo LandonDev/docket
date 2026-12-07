@@ -1314,7 +1314,7 @@ export const PIN_LOOK_SHAPE = {
   picture: z.string().max(4_000).optional().describe(PIN_LOOK_PARAMS.picture),
   url: z.string().max(2_000).optional().describe(PIN_LOOK_PARAMS.url),
   branch: z.string().max(400).optional().describe(PIN_LOOK_PARAMS.branch),
-  newRound: z.boolean().optional().describe(PIN_LOOK_PARAMS.newRound)
+  round: z.number().int().optional().describe(PIN_LOOK_PARAMS.round)
 }
 
 export const BUILD_LOOK_SHAPE = {

@@ -30,11 +30,9 @@ describe("the board's state line", () => {
 });
 
 describe("compare", () => {
-  it("opens on the first two looks of the newest round, or on the one asked for", () => {
+  it("opens on the first two looks of the newest round", () => {
     expect(compareStart(ONE)).toEqual(["a", "b"]);
     expect(compareStart(TWO)).toEqual(["d", "e"]);
-    expect(compareStart(TWO, "c")).toEqual(["c"]);
-    expect(compareStart(TWO, "gone")).toEqual(["d", "e"]);
     expect(compareStart([look("a")])).toEqual(["a"]);
   });
 

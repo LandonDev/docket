@@ -166,7 +166,7 @@ export const PIN_LOOK_PARAMS = {
   picture: 'Absolute path of a picture of the look on this host (png, jpg, webp or gif); the app keeps its own copy.',
   url: 'The look running live: an http(s) address on this host, such as a dev server page. It reaches his Mac as the dev server does.',
   branch: 'The scratch branch that holds this look\'s code. Kept for the looks that follow until you name another.',
-  newRound: 'true starts a new round with this look ("round 2 mocks"); earlier rounds stay.'
+  round: 'The round this look belongs to: the newest when left out. The next number starts a round ("round 2 mocks": round 2 on each of its looks); earlier rounds stay.'
 }
 
 export const BUILD_LOOK_TOOL_NAME = 'build_look'
@@ -195,7 +195,7 @@ export const LooksRequestSchemas = [
       picture: z.string().max(4_000).optional(),
       url: z.string().max(2_000).optional(),
       branch: z.string().max(400).optional(),
-      newRound: z.boolean().optional()
+      round: z.number().int().min(1).max(LOOK_ROUNDS_MAX).optional()
     })
   ),
   request('app.buildLook', z.object({ sessionId: z.string(), look: z.string().max(400), notes: z.string().max(LOOK_BUILD_NOTES_MAX).optional() }))

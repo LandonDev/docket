@@ -15,7 +15,7 @@ import type { Landed } from './mergeReview'
 const meta = (id: string, patch: Partial<SessionMeta> = {}): SessionMeta =>
   ({ id, parentId: null, archived: false, createdAt: 1, status: 'idle', title: `T ${id}`, projectId: 'p1', threadType: 'implementation', masterId: id === 'm' ? undefined : 'm', ...patch }) as SessionMeta
 
-function world(children: SessionMeta[], showing: string[] = []) {
+function world(children: SessionMeta[], showing: string[] = [], unfinished: string[] = []) {
   const sessions = new Map<string, SessionMeta>([['m', meta('m', { isMaster: true, threadType: 'chat' })], ...children.map((s) => [s.id, s] as const)])
   const settings = new Map<string, string>()
   const reports: { to: string; status: string; text: string }[] = []
@@ -23,13 +23,16 @@ function world(children: SessionMeta[], showing: string[] = []) {
   const runs: GateRunOptions[] = []
   const archived: string[] = []
   const shows = new Set(showing)
+  /** Idle threads that never finished a turn; `fresh` are the ones no message has reached yet. */
+  const turnless = new Set(unfinished)
+  const fresh = new Set(unfinished)
   const registry: BatchesDeps['registry'] = {
     batchChildren: (masterId) => [...sessions.values()].filter((s) => !s.archived && !s.parentId && s.masterId === masterId).sort((a, b) => a.createdAt - b.createdAt),
     get: (id) => sessions.get(id) ?? null,
     getProject: () => ({ id: 'p1', workspaceId: 'w1', name: 'p', mode: 'local', branch: 'master', cwd: '/repo', archived: false, createdAt: 1 }),
     append: (id, e) => void (rows[id] ??= []).push(e),
-    hasCompletedTurn: () => true,
-    hasUserText: () => true,
+    hasCompletedTurn: (id) => !turnless.has(id),
+    hasUserText: (id) => !fresh.has(id),
     lastActivityAt: () => 1000,
     setArchived: async (id, on) => {
       archived.push(id)
@@ -63,7 +66,7 @@ function world(children: SessionMeta[], showing: string[] = []) {
   })
   const landed = (id: string): Landed => ({ session: sessions.get(id)!, branch: `br-${id}`, target: 'master', sha: 'abc', subjects: [`${id}: did it`] })
   const set = (id: string, patch: Partial<SessionMeta>): void => void sessions.set(id, { ...sessions.get(id)!, ...patch })
-  return { b, sessions, reports, runs, archived, shows, landed, set, tick: (ms: number) => (now += ms) }
+  return { b, sessions, reports, runs, archived, shows, turnless, fresh, landed, set, tick: (ms: number) => (now += ms) }
 }
 
 const steps = (s: BatchState) => Object.fromEntries(s.steps.map((x) => [x.id, [x.status, x.detail]]))
@@ -111,6 +114,35 @@ describe('a prototype in a batch', () => {
       await w.b.review('m')
       expect(w.runs.map((r) => r.step), status).toEqual(['gate', 'release'])
     }
+  })
+
+  it('a prototype just created, idle before its first message reaches it, holds the batch open: the end does not run in that gap', async () => {
+    const w = world([meta('a', { createdAt: 2 }), proto({ status: 'idle' })], [], ['p'])
+    w.b.landed(w.landed('a'))
+    await w.b.review('m')
+    expect(w.runs).toEqual([])
+    expect(w.b.open('m')).toBe(true)
+    expect(w.b.get('m').blocked).toBeNull()
+    expect(w.reports).toEqual([])
+    // Its message arrives and it works, then shows looks: the end runs.
+    w.fresh.delete('p')
+    w.set('p', { status: 'running' })
+    await w.b.review('m')
+    expect(w.runs).toEqual([])
+    w.turnless.delete('p')
+    w.set('p', { status: 'idle' })
+    await w.b.review('m')
+    expect(w.runs.map((r) => r.step)).toEqual(['gate', 'release'])
+  })
+
+  it('a prototype cut before it finished a turn has shown nothing: it blocks as any thread in that state, and the master is told', async () => {
+    const w = world([meta('a', { createdAt: 2 }), proto({ status: 'idle' })], [], ['p'])
+    w.fresh.delete('p')
+    w.b.landed(w.landed('a'))
+    await w.b.review('m')
+    expect(w.b.get('m').blocked).toMatchObject({ sessionId: 'p', why: 'no-turn' })
+    expect(w.runs).toEqual([])
+    expect(w.reports.at(-1)).toMatchObject({ status: 'blocked' })
   })
 
   it('a batch of one prototype ends with nothing landed and no step run, once the prototype has stopped', async () => {

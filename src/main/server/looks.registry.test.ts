@@ -167,7 +167,7 @@ describe('a prototype thread on a real registry', () => {
     await settle()
     for (const title of ['Head', 'Feed', 'Two modes']) {
       const shot = join(root, `${title}.png`)
-      await writeFile(shot, 'png')
+      await writeFile(shot, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 1, 2, 3]))
       expect(await looks.pin(registry.get(id)!, { title, note: `${title} note`, picture: shot, branch: 'proto/menu' })).toMatch(/^Pinned look/)
     }
     const digests = hostBoardDigests(registry, store, () => true, undefined, undefined, looks)
