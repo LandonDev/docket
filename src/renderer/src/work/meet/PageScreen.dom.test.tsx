@@ -54,7 +54,7 @@ describe("a booking page's screen", () => {
     expect(row("b_asked").textContent).toContain("Asks for this time");
     expect(row("b_booked").textContent).toContain("30 min, Google Meet");
     // A write that waits is the row's news, in amber.
-    expect(row("b_pending").querySelector(".text-warning")!.textContent).toBe("Waiting to reach the calendar: No calendar has taken it yet.");
+    expect(row("b_pending").querySelector(".text-warning")!.textContent).toBe("Waiting to reach the calendar: no calendar has taken it yet");
     expect(row("b_unconfirmed").textContent).toContain("says they are jordan.wells@example.com");
     expect(row("b_cancelled").textContent).toContain("They cancelled");
   });
@@ -154,14 +154,14 @@ describe("a booking's sheet", () => {
   it("offers Retry for a write that waits or was refused, with the calendar's reason", async () => {
     const { convex } = screenOf();
     const sheet = await open("b_failed");
-    expect(sheet.querySelector("[data-booking-calendar]")!.textContent).toBe("The calendar refused it: The Google account must be connected again.");
+    expect(sheet.querySelector("[data-booking-calendar]")!.textContent).toBe("The calendar refused it: the Google account must be connected again");
     fireEvent.click(within(sheet).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(writesOf(convex, "meet:retry")).toEqual([{ id: "b_failed" }]));
     // Another job's contact: one press adds them to this job; what they typed that differs is listed.
     expect(within(sheet).getByText("Matches a contact in another job")).toBeTruthy();
     fireEvent.click(within(sheet).getByRole("button", { name: "Add to this job" }));
     await waitFor(() => expect(writesOf(convex, "meetPeople:addToJob")).toEqual([{ bookingId: "b_failed" }]));
-    expect(sheet.querySelector("[data-booking-differs]")!.textContent).toBe("Organisation: they typed Harlan Valley HS, you hold Harlan Valley High School");
+    expect(sheet.querySelector("[data-booking-differs]")!.textContent).toBe("Organization: they typed Harlan Valley HS, you hold Harlan Valley High School");
   });
 
   it("lets him keep or cancel a booking the calendar now clashes with", async () => {

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { bookingStands, calendarWords, bookingWords, dayIn, spanIn, type BookingRow, type PageDoc } from "@shared/work/meet";
+import { bookingStands, calendarWords, bookingWords, clockIn, dayIn, sheetWords, spanIn, type BookingRow, type PageDoc } from "@shared/work/meet";
 import { confirmAction, DialogFooter, ErrorLine } from "../../chrome/ConfirmDialog";
 import { useClosingDialog } from "../../chrome/Modal";
 import { BusyLabel, Button } from "../../components/ui/button";
@@ -19,9 +19,9 @@ import { minutesWords } from "./pageModel";
  * Every state has words; none is a bare badge. A visitor's words are shown as text, never as anything that runs.
  */
 
-type Press = "approve" | "decline" | "invite" | "link" | "join" | "retry" | "keep" | "drop";
+type Press = "approve" | "decline" | "invite" | "link" | "join" | "retry" | "keep";
 
-const FIELD_WORDS: Record<string, string> = { name: "Name", phone: "Phone", organisation: "Organisation", role: "Role" };
+const FIELD_WORDS: Record<string, string> = { name: "Name", phone: "Phone", organisation: "Organization", role: "Role" };
 const ATTENDEE_WORDS: Record<NonNullable<BookingRow["attendee"]>, string> = { accepted: "They accepted the invitation", declined: "They declined the invitation", tentative: "They said maybe to the invitation", needsAction: "They have not answered the invitation" };
 
 export function placeWords(b: Pick<BookingRow, "place" | "join" | "calendar" | "state">): string {
@@ -113,8 +113,9 @@ function Body({ booking: b, page, workspaceId, lifeos, pending, setPending, clos
       </SheetHeader>
       <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
         <div className="flex flex-col gap-6 px-5 pb-6">
-          <p data-booking-state className={cn("text-[13px] leading-5", b.state === "asked" ? "text-warning" : "text-foreground")}>
-            {bookingWords(b)}
+          {/* A time the calendar does not hold yet never reads as plain Booked (`sheetWords`). */}
+          <p data-booking-state className={cn("text-[13px] leading-5", b.state === "asked" || sheetWords(b) !== bookingWords(b) ? "text-warning" : "text-foreground")}>
+            {sheetWords(b)}
             <span className="text-muted-foreground">, {minutesWords(b.minutes)}</span>
           </p>
 
@@ -122,7 +123,7 @@ function Body({ booking: b, page, workspaceId, lifeos, pending, setPending, clos
             {b.place.kind === "video" && b.join ? (
               <div className="flex min-w-0 items-center gap-2">
                 <span className="text-[13px] leading-5 text-foreground">{placeWords(b)}</span>
-                <Button variant="link" size="xs" className="h-auto px-0" onClick={() => void openUrl(b.join!)}>
+                <Button variant="link" size="xs" className="h-auto px-0 text-link" onClick={() => void openUrl(b.join!)}>
                   Join
                 </Button>
               </div>
@@ -193,6 +194,8 @@ function Body({ booking: b, page, workspaceId, lifeos, pending, setPending, clos
               <p data-booking-calendar className={cn("text-[13px] leading-5", b.calendar === "failed" || b.calendar === "pending" || b.calendar === "clash" ? "text-warning" : "text-foreground")}>
                 {calendarWords(b)}
               </p>
+              {/* Their answer to the invitation is a fact of the calendar's: it stands above what he may do about it. */}
+              {b.attendee ? <p className="text-xs text-muted-foreground">{ATTENDEE_WORDS[b.attendee]}</p> : null}
               {b.calendar === "failed" || b.calendar === "pending" ? (
                 <div>
                   <Button variant="secondary" size="sm" disabled={busy} onClick={() => run("retry", () => writes.retry(b._id), "LifeOS did not try again")}>
@@ -200,16 +203,13 @@ function Body({ booking: b, page, workspaceId, lifeos, pending, setPending, clos
                   </Button>
                 </div>
               ) : b.calendar === "clash" ? (
-                <div className="flex flex-wrap gap-2">
+                // Keep it settles the clash; the one way to cancel is the footer's Cancel booking, with its confirm.
+                <div>
                   <Button variant="secondary" size="sm" disabled={busy} onClick={() => run("keep", () => writes.settleClash(b._id, true), "LifeOS did not keep it")}>
                     <BusyLabel busy={pending === "keep"} label="Keep it" />
                   </Button>
-                  <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive" disabled={busy} onClick={() => run("drop", () => writes.settleClash(b._id, false), "LifeOS did not cancel it")}>
-                    <BusyLabel busy={pending === "drop"} label="Cancel the booking" />
-                  </Button>
                 </div>
               ) : null}
-              {b.attendee ? <p className="text-xs text-muted-foreground">{ATTENDEE_WORDS[b.attendee]}</p> : null}
             </Part>
           ) : null}
 
@@ -218,7 +218,8 @@ function Body({ booking: b, page, workspaceId, lifeos, pending, setPending, clos
               <ol className="flex flex-col gap-0.5 text-xs text-muted-foreground">
                 {b.history.map((h, k) => (
                   <li key={k} className="flex gap-2">
-                    <span className="w-28 shrink-0 tabular-nums">{dayIn(h.at, zone)}</span>
+                    {/* A day said once: the next event on the same day says its time. */}
+                    <span className="w-28 shrink-0 tabular-nums">{k > 0 && dayIn(b.history[k - 1]!.at, zone) === dayIn(h.at, zone) ? clockIn(h.at, zone) : dayIn(h.at, zone)}</span>
                     <span className="min-w-0">{h.what}</span>
                   </li>
                 ))}

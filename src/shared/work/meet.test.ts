@@ -89,10 +89,10 @@ describe("a poll's row in Scheduling", () => {
     expect(pollLine(poll({ state: 'draft' }), MON_9, ZONE)).toBe('Draft, not shared yet')
     expect(pollMark(poll({ state: 'draft' }))).toEqual({ state: 'queued', word: 'Draft' })
     expect(pollLine(poll({ state: 'closed' }), MON_9, ZONE)).toBe('Closed, 4 of 6 answered')
-    expect(pollLine(poll({ state: 'picked', picked: { start: MON_9 + 5 * 3_600_000, end: MON_9 + 6 * 3_600_000 } }), MON_9, ZONE)).toBe('Mon, Dec 14, 2:00 PM')
+    expect(pollLine(poll({ state: 'picked', picked: { start: MON_9 + 5 * 3_600_000, end: MON_9 + 6 * 3_600_000 } }), MON_9, ZONE)).toBe('Set for Mon, Dec 14, 2:00 PM')
     expect(pollMark(poll({ state: 'picked' })).state).toBe('done')
     // A days poll picked all day says so, never midnight.
-    expect(pollLine(poll({ state: 'picked', mode: 'days', picked: { start: Date.UTC(2026, 11, 16, 6), end: Date.UTC(2026, 11, 17, 6) } }), MON_9, ZONE)).toBe('Wed, Dec 16, all day')
+    expect(pollLine(poll({ state: 'picked', mode: 'days', picked: { start: Date.UTC(2026, 11, 16, 6), end: Date.UTC(2026, 11, 17, 6) } }), MON_9, ZONE)).toBe('Set for Wed, Dec 16, all day')
   })
 })
 
@@ -139,7 +139,7 @@ describe('a booking page in words', () => {
     expect(bookingWords({ state: 'asked' })).toBe('Asks for this time')
     expect(bookingWords({ state: 'cancelled', cancelledBy: 'visitor' })).toBe('They cancelled')
     expect(bookingWords({ state: 'lapsed' })).toBe('Lapsed with no answer')
-    expect(calendarWords({ state: 'booked', calendar: 'failed', calendarError: 'The Google account must be connected again.' })).toBe('The calendar refused it: The Google account must be connected again.')
+    expect(calendarWords({ state: 'booked', calendar: 'failed', calendarError: 'The Google account must be connected again.' })).toBe('The calendar refused it: the Google account must be connected again')
     expect(calendarWords({ state: 'asked', calendar: 'none' })).toBe('Not on the calendar until you approve it')
     expect(calendarWords({ state: 'booked', calendar: 'clash' })).toBe('Something else is in the calendar at this time now')
   })

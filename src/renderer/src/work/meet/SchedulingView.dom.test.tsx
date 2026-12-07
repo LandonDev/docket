@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { workViewNow, workSwitch } from "../../lib/workSwitch";
 import { clockIn, dayIn } from "@shared/work/meet";
 import { meetLayer, placeOf } from "./place";
-import { AT, BOOKINGS, FULL_LIST, PAGE, pollRow } from "./samples";
+import { AT, BOOKINGS, FULL_LIST, PAGE, POLL, pollRow } from "./samples";
 import { fakeHost, stand, viewProps } from "./stand.test-support";
 
 if (!Element.prototype.getAnimations) Element.prototype.getAnimations = () => [];
@@ -65,8 +65,8 @@ describe("Scheduling", () => {
     expect(document.activeElement).toBe(rows()[3]);
   });
 
-  it("opens a draft in the maker and any other poll on its report, whose title walks back", () => {
-    const { lifeos } = stand({ "meet:list": FULL_LIST });
+  it("opens a draft in the maker and any other poll on its report, whose title walks back", async () => {
+    const { lifeos } = stand({ "meet:list": FULL_LIST, "meet:poll": POLL });
     render(
       <>
         <Title {...viewProps(lifeos)} />
@@ -79,7 +79,8 @@ describe("Scheduling", () => {
     expect(screen.getByRole("button", { name: "Back to Agenda" })).toBeTruthy();
     fireEvent.click(rows()[1]!);
     expect(placeOf("ws").poll).toBe("poll_spring");
-    expect(screen.getByText("Spring planning call")).toBeTruthy();
+    // The name is the open poll's own, read with it.
+    expect(await screen.findByText("Spring planning call")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Back to Scheduling" }));
     expect(placeOf("ws").poll).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Back to Agenda" }));

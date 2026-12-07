@@ -1,5 +1,5 @@
 import type { Gate, GateEmail, Invitee, PollDoc, PollInput, PollMode, PollSlot, Target } from "@shared/work/meet";
-import { addDate, dateIn, dateWords, daysBetween, minuteWords, spanOf, WEEKDAY_NAMES, weekdayOf } from "@shared/work/meet";
+import { addDate, dateIn, dateWords, datesSummary, daysBetween, minuteWords, spanOf, weekdayOf, weekdaysSummary } from "@shared/work/meet";
 import type { Calendar } from "./data";
 
 /**
@@ -271,35 +271,7 @@ export function checkForm(form: MakerForm, today: string, publish: boolean): Mak
 
 // ── an open poll's fixed shape, in words ──────────────────────────────
 
-const MONTH_DAY = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
-const monthDay = (date: string): string => MONTH_DAY.format(Date.parse(`${date}T12:00:00Z`));
-
-/** "Dec 14 to 18, Dec 21": the dates as runs of days in a row. */
-export function datesSummary(dates: readonly string[]): string {
-  const sorted = [...dates].sort();
-  const runs: [string, string][] = [];
-  for (const date of sorted) {
-    const last = runs.at(-1);
-    if (last && daysBetween(last[1], date) === 1) last[1] = date;
-    else runs.push([date, date]);
-  }
-  return runs
-    .map(([a, b]) => {
-      if (a === b) return monthDay(a);
-      const sameMonth = a.slice(0, 7) === b.slice(0, 7);
-      return `${monthDay(a)} to ${sameMonth ? Number(b.slice(8)) : monthDay(b)}`;
-    })
-    .join(", ");
-}
-
-/** "Mondays and Wednesdays", "Weekdays", "Every day". */
-export function weekdaysSummary(days: readonly number[]): string {
-  const sorted = [...new Set(days)].sort((a, b) => a - b);
-  if (sorted.length === 7) return "Every day";
-  if (sorted.join() === "1,2,3,4,5") return "Weekdays";
-  const names = sorted.map((d) => `${WEEKDAY_NAMES[d]}s`);
-  return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
-}
+export { datesSummary, weekdaysSummary };
 
 /** The days and the hours of a poll, as one line each: what an open poll keeps fixed. */
 export function shapeLines(form: Pick<MakerForm, "mode" | "dates" | "weekdays" | "from" | "to" | "slot">): { days: string; hours: string } {

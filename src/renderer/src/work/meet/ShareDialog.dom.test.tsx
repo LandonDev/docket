@@ -71,7 +71,7 @@ describe("sharing a poll", () => {
 
   it("offers no link, no QR and no mail while no host has a public origin", async () => {
     const { host } = share(null);
-    expect(await screen.findByText("The public address is not set up yet, so there is no link to share.")).toBeTruthy();
+    expect(await screen.findByText("The public address for meeting pages is not set up on any computer.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
     expect(screen.queryByRole("button", { name: "QR code" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Draft mail" })).toBeNull();

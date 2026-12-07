@@ -27,7 +27,7 @@ import { GateBuilder } from "./GateBuilder";
 import { HoursDialog } from "./HoursDialog";
 import { LengthDialog } from "./LengthDialog";
 import { MailsDialog } from "./MailsDialog";
-import { Fixed, Group, MakerBones, NARROW_FOOTER, PreviewPress, THREE_ACROSS } from "./MakerSheet";
+import { Fixed, Group, MakerBones, NARROW_FOOTER, PreviewPress, THREE_ACROSS, TWO_ACROSS } from "./MakerSheet";
 import { fitWhere, targetKey } from "./model";
 import {
   AHEAD_CHOICES,
@@ -253,7 +253,8 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, saved, pending
                 {published ? (
                   <Input readOnly value={`${host ?? ""}/b/${form.slug}`} />
                 ) : (
-                  <InputGroup leading={<span className="text-[13px] text-muted-foreground">{host ? `${host}/b/` : "/b/"}</span>} className="[&_[data-slot=input-group-leading]]:me-[-0.5rem]">
+                  // The host and /b/ are the address's fixed start, set off by a hairline so an empty slug never reads as a placeholder.
+                  <InputGroup leading={<span className="border-e border-border pe-2 text-[13px] text-muted-foreground">{host ? `${host}/b/` : "/b/"}</span>}>
                     <GroupInput
                       aria-label="Address"
                       value={form.slug}
@@ -274,9 +275,12 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, saved, pending
             <Group title="Lengths" id="lengths">
               <div aria-invalid={errors.lengths ? true : undefined} className="divide-y divide-border rounded-lg border border-border">
                 {form.lengths.map((l) => (
-                  <div key={l.id} data-length={l.id} className="flex min-h-9 min-w-0 items-center gap-2 py-1 ps-3 pe-1.5 text-[13px]">
-                    <span className="min-w-0 flex-1 truncate text-foreground">{lengthLine(l)}</span>
-                    {l.questions.length ? <span className="shrink-0 text-xs text-muted-foreground">{l.questions.length === 1 ? "1 question" : `${l.questions.length} questions`}</span> : null}
+                  // A length's words are its news and wrap whole (a long place); its questions are a muted line under them.
+                  <div key={l.id} data-length={l.id} className="flex min-h-9 min-w-0 items-start gap-2 py-1.5 ps-3 pe-1.5 text-[13px] leading-5">
+                    <span className="flex min-w-0 flex-1 flex-col py-0.5">
+                      <span className="break-words text-foreground">{lengthLine(l)}</span>
+                      {l.questions.length ? <span className="text-xs text-muted-foreground">{l.questions.length === 1 ? "1 question" : `${l.questions.length} questions`}</span> : null}
+                    </span>
                     <Tip label="Edit">
                       <Button variant="ghost" size="icon-xs" aria-label={`Edit ${lengthLine(l)}`} onClick={() => setEditing(l)}>
                         <Pencil />
@@ -316,7 +320,15 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, saved, pending
               />
               <div className="flex min-w-0 items-center gap-3">
                 <p data-hours-line aria-invalid={errors.hours ? true : undefined} className="min-w-0 flex-1 text-[13px] leading-5 text-foreground">
-                  {hoursWords(shownHours)}
+                  {/* A line breaks between runs of days, never inside one ("Fri 9:00 AM to 12:00 PM" stays whole). */}
+                  {hoursWords(shownHours)
+                    .split(", ")
+                    .map((run, i, all) => (
+                      <span key={i} className="whitespace-nowrap">
+                        {run}
+                        {i < all.length - 1 ? ", " : ""}
+                      </span>
+                    ))}
                 </p>
                 <Button variant="outline" size="sm" onClick={() => setHoursOpen(true)}>
                   Edit
@@ -339,9 +351,9 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, saved, pending
                 <Field label="Open ahead">
                   <ChoiceSelect label="Open ahead" className="w-full" value={String(form.rules.horizonDays)} options={AHEAD_CHOICES} onChange={(v) => patch({ rules: { ...form.rules, horizonDays: Number(v) } })} />
                 </Field>
-                <Field label="A day at most">
+                <Field label="Bookings a day">
                   <ChoiceSelect
-                    label="A day at most"
+                    label="Bookings a day"
                     className="w-full"
                     value={String(form.rules.perDay ?? 0)}
                     options={PER_DAY_CHOICES}
@@ -355,7 +367,7 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, saved, pending
             </Group>
 
             <Group title="Busy when" id="busy">
-              <FieldRow label="Any job's calendar has an event" description="Only its time crosses over, never what it is">
+              <FieldRow label="Any job's calendar has an event" description="Only its time counts, never what it is">
                 <Switch checked={form.rules.busySectors.length === 0} onCheckedChange={(all) => patch({ rules: { ...form.rules, busySectors: all ? [] : [sector as MeetSector] } })} />
               </FieldRow>
               <FieldRow label="A tentative event counts">
@@ -369,7 +381,7 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, saved, pending
             <Group title="When someone books" id="booking">
               <ChoiceToggle label="When someone books" value={form.mode} options={MODES} onChange={(mode) => patch({ mode })} className="w-full *:flex-1" />
               {choices.length > 1 || (!chosen && choices.length > 0) ? (
-                <Field label="Calendar" hint={sector === "purdue" ? "Purdue's calendar can be 15 minutes behind." : undefined}>
+                <Field label="Calendar" hint={sector === "purdue" ? "Purdue's calendar can be 15 minutes behind" : undefined}>
                   <ChoiceSelect
                     label="Calendar"
                     className="w-full"
@@ -383,13 +395,13 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, saved, pending
                   />
                 </Field>
               ) : chosen ? (
-                <Fixed lines={[chosen.label, ...(sector === "purdue" ? ["Purdue's calendar can be 15 minutes behind."] : [])]} />
+                <Fixed lines={[chosen.label, ...(sector === "purdue" ? ["Purdue's calendar can be 15 minutes behind"] : [])]} />
               ) : (
                 <p data-no-calendar className="text-xs text-muted-foreground">
                   {jobNameNow(sector)} has no calendar that takes new events, so a booking makes no meeting.
                 </p>
               )}
-              <div className="grid grid-cols-2 gap-3">
+              <div className={TWO_ACROSS}>
                 <Field label="They may change or cancel">
                   <ChoiceSelect label="They may change or cancel" className="w-full" value={String(form.changeUntil ?? -1)} options={CHANGE_CHOICES} onChange={(v) => patch({ changeUntil: Number(v) < 0 ? null : Number(v) })} />
                 </Field>
@@ -406,11 +418,14 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, saved, pending
               <div className="flex min-w-0 items-center gap-3">
                 <div className="min-w-0 flex-1">
                   <p className="text-[13px] leading-5 text-foreground">Mails this page sends</p>
-                  <p className="text-xs text-muted-foreground">{mailsWords(confirm, form.remind)}</p>
+                  <p className="text-xs text-muted-foreground">{confirm || form.remind ? mailsWords(confirm, form.remind) : "None: bookings go as your calendar's own invitations"}</p>
                 </div>
-                <Button variant="outline" size="sm" onClick={() => setMailsOpen(true)}>
-                  Read
-                </Button>
+                {/* Read only when there is a mail to read. */}
+                {confirm || form.remind ? (
+                  <Button variant="outline" size="sm" onClick={() => setMailsOpen(true)}>
+                    Read
+                  </Button>
+                ) : null}
               </div>
             </Group>
 

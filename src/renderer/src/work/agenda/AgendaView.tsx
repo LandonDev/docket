@@ -16,7 +16,7 @@ import { ChoiceSelect } from "../../components/choice-select";
 import { ChoiceToggle } from "../../components/choice-toggle";
 import { Tip, useTruncated } from "../../components/tip";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip";
-import { Calendar } from "../icons";
+import { Calendar, Link } from "../icons";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "../../components/ui/context-menu";
 import { Button } from "../../components/ui/button";
 import { ItemButton } from "../../components/ui/item";
@@ -192,9 +192,9 @@ export function Head({ workspace, lifeos, sector }: WorkViewProps) {
 
 /** New's rows: an event, a poll for a time, or a booking page (the meeting pickers' makers, work/meet). */
 const NEW_ROWS: readonly MenuRow[] = [
-  { kind: "item", id: "event", label: "New event", icon: Calendar },
+  { kind: "item", id: "event", label: "New event…", icon: Calendar },
   { kind: "item", id: "poll", label: "Poll for a time…", icon: Users },
-  { kind: "item", id: "page", label: "Booking page…", icon: CalendarCheck },
+  { kind: "item", id: "page", label: "Booking page…", icon: Link },
 ];
 const pickNew = (id: string, workspaceId: string): void => (id === "poll" ? openMaker(workspaceId) : id === "page" ? openPageMaker(workspaceId) : go({ adding: "now" }));
 
@@ -215,7 +215,9 @@ function SchedulingPress({ workspaceId, lifeos, sector }: Pick<WorkViewProps, "l
       </Button>
       <Tip label={name}>
         <Button variant="ghost" size="icon-sm" aria-label={name} data-agenda-scheduling="icon" className="@min-[40rem]/viewhead:hidden" onClick={open}>
-          {needs ? <StatusMark state="waiting" word={false} aria-hidden /> : <CalendarCheck />}
+          <CalendarCheck />
+          {/* The press keeps its picture; the wait is a 6px amber dot on its upper trailing corner. */}
+          {needs ? <span data-agenda-scheduling-dot aria-hidden className="absolute end-1 top-1 size-1.5 rounded-full bg-warning" /> : null}
         </Button>
       </Tip>
     </>

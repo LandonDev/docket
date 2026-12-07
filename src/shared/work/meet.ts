@@ -393,6 +393,48 @@ export const dateWords = (date: string): string => DATE_WORDS.format(Date.parse(
 export const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const
 export const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
 
+const MONTH_DAY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+const monthDay = (date: string): string => MONTH_DAY.format(Date.parse(`${date}T12:00:00Z`))
+const dayNumber = (date: string): number => Date.parse(`${date}T12:00:00Z`) / 86_400_000
+
+/** "Dec 14 to 18, Dec 21": dates as runs of days in a row, the maker's words and the held card's. */
+export function datesSummary(dates: readonly string[]): string {
+  const runs: [string, string][] = []
+  for (const date of [...dates].sort()) {
+    const last = runs.at(-1)
+    if (last && Math.round(dayNumber(date) - dayNumber(last[1])) === 1) last[1] = date
+    else runs.push([date, date])
+  }
+  return runs.map(([a, b]) => (a === b ? monthDay(a) : `${monthDay(a)} to ${a.slice(0, 7) === b.slice(0, 7) ? Number(b.slice(8)) : monthDay(b)}`)).join(', ')
+}
+
+/** "Mondays and Wednesdays", "Weekdays", "Every day". */
+export function weekdaysSummary(days: readonly number[]): string {
+  const sorted = [...new Set(days)].sort((a, b) => a - b)
+  if (sorted.length === 7) return 'Every day'
+  if (sorted.join() === '1,2,3,4,5') return 'Weekdays'
+  const names = sorted.map((d) => `${WEEKDAY_NAMES[d]}s`)
+  return names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+}
+
+/** A question's kind as the gate builder names it. */
+export const KIND_WORDS: Record<GateQuestionKind, string> = {
+  short: 'Short answer',
+  long: 'Long answer',
+  choice: 'Choice',
+  dropdown: 'Dropdown',
+  phone: 'Phone number'
+}
+
+/** "Central Time": a zone by its name, as the report says it; an engine with no such name keeps the zone's own. */
+export function zoneWords(zone: string): string {
+  try {
+    return new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longGeneric' }).formatToParts(0).find((p) => p.type === 'timeZoneName')?.value ?? zone
+  } catch {
+    return zone
+  }
+}
+
 /** The weekday (0 = Sunday) of a zone-less date. */
 export const weekdayOf = (date: string): number => new Date(`${date}T12:00:00Z`).getUTCDay()
 
@@ -443,7 +485,7 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 export function pollLine(row: PollRow, now: number, zone: string): string {
   if (row.state === 'draft') return 'Draft, not shared yet'
   // A days poll picked all day says so, never a midnight clock.
-  if (row.state === 'picked' && row.picked) return `${dayIn(row.picked.start, zone)}, ${row.mode === 'days' && row.picked.end - row.picked.start >= 23 * 3_600_000 ? 'all day' : clockIn(row.picked.start, zone)}`
+  if (row.state === 'picked' && row.picked) return `Set for ${dayIn(row.picked.start, zone)}, ${row.mode === 'days' && row.picked.end - row.picked.start >= 23 * 3_600_000 ? 'all day' : clockIn(row.picked.start, zone)}`
   const answers = row.asked > 0 ? `${row.answered} of ${row.asked} answered` : row.answers ? plural(row.answers, 'answer') : 'No answers yet'
   if (row.state === 'closed') return row.needsHim ? `Closed, ${answers}, pick a time` : `Closed, ${answers}`
   if (row.asked > 0 && row.answered >= row.asked) return 'Everyone has answered, pick a time'
@@ -506,6 +548,22 @@ export function bookingWords(b: Pick<BookingRow, 'state' | 'cancelledBy'>): stri
   }
 }
 
+/** LifeOS's reason as the end of one of our lines: no capital after the colon (an acronym keeps its), no stop. */
+export function reasonOf(reason: string): string {
+  const trimmed = reason.trim().replace(/[.\s]+$/, '')
+  return /^[A-Z][a-z]/.test(trimmed) ? trimmed[0]!.toLowerCase() + trimmed.slice(1) : trimmed
+}
+
+/**
+ * A booking's state on its sheet: a booked time the calendar does not hold yet says so, never plain "Booked" (a write
+ * that waits, was refused, or now clashes).
+ */
+export function sheetWords(b: Pick<BookingRow, 'state' | 'cancelledBy' | 'calendar'>): string {
+  if (b.state === 'booked' && (b.calendar === 'queued' || b.calendar === 'pending' || b.calendar === 'failed')) return 'Held, not on the calendar yet'
+  if (b.state === 'booked' && b.calendar === 'clash') return 'Booked, clashes now'
+  return bookingWords(b)
+}
+
 /** Where its meeting stands in his calendar, in words. */
 export function calendarWords(b: Pick<BookingRow, 'calendar' | 'calendarError' | 'state'>): string {
   switch (b.calendar) {
@@ -517,9 +575,9 @@ export function calendarWords(b: Pick<BookingRow, 'calendar' | 'calendarError' |
       return 'On the calendar'
     case 'pending':
       // No carrier took the write within a minute, or the one it needs cannot carry it now: LifeOS says which.
-      return b.calendarError ? `Waiting to reach the calendar: ${b.calendarError}` : 'Waiting to reach the calendar'
+      return b.calendarError ? `Waiting to reach the calendar: ${reasonOf(b.calendarError)}` : 'Waiting to reach the calendar'
     case 'failed':
-      return b.calendarError ? `The calendar refused it: ${b.calendarError}` : 'The calendar refused it'
+      return b.calendarError ? `The calendar refused it: ${reasonOf(b.calendarError)}` : 'The calendar refused it'
     case 'clash':
       return 'Something else is in the calendar at this time now'
   }

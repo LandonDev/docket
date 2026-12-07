@@ -49,7 +49,7 @@ describe("a new booking page", () => {
     expect(screen.getByRole("heading", { name: "New booking page" })).toBeTruthy();
     expect(document.querySelector("[data-length]")!.textContent).toContain("30 min, Google Meet");
     expect(document.querySelector("[data-hours-line]")!.textContent).toBe("Mon to Thu 9:00 AM to 5:00 PM, Fri 9:00 AM to 12:00 PM");
-    expect([combo("Free before"), combo("Free after"), combo("Starts every"), combo("Notice"), combo("Open ahead"), combo("A day at most")]).toEqual(["15 min", "15 min", "30 min", "4 hours", "30 days", "4"]);
+    expect([combo("Free before"), combo("Free after"), combo("Starts every"), combo("Notice"), combo("Open ahead"), combo("Bookings a day")]).toEqual(["15 min", "15 min", "30 min", "4 hours", "30 days", "4"]);
     expect(screen.getByRole("button", { name: "Books at once" }).getAttribute("aria-pressed")).toBe("true");
     expect(combo("They may change or cancel")).toBe("12 hours before");
     expect(combo("Remind them")).toBe("No reminder");
@@ -60,7 +60,7 @@ describe("a new booking page", () => {
     // A page that books at once confirms the address by default.
     expect(screen.getByRole("switch", { name: "Confirm the address with a code" }).getAttribute("aria-checked")).toBe("true");
     // Purdue's calendar is read from its feed, a quarter hour behind at worst.
-    expect(screen.getByText("Purdue's calendar can be 15 minutes behind.")).toBeTruthy();
+    expect(screen.getByText("Purdue's calendar can be 15 minutes behind")).toBeTruthy();
   });
 
   it("writes the address from the title, shows it whole, and says a taken one beside it", async () => {
@@ -130,7 +130,7 @@ describe("a new booking page", () => {
     expect(dialog.textContent).toContain("123456 is your confirmation code");
     expect(dialog.textContent).toContain("Your confirmation code is 123456. It works for ten minutes.");
     expect(dialog.textContent).not.toContain("The reminder");
-    expect(dialog.textContent).toContain("A booking, a move and a cancel are told by the calendar's own invitation");
+    expect(dialog.textContent).toContain("Your calendar sends invites, updates and cancellations.");
   });
 
   it("previews a page as a visitor sees it: saved first, then the host's test address for the page, opened outside", async () => {

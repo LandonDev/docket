@@ -65,7 +65,7 @@ const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const MODES = [
   { value: "times", label: "Dates" },
   // Short enough that three share a narrow sheet's row: dates with times, a weekly time, whole days.
-  { value: "weekly", label: "Weekdays" },
+  { value: "weekly", label: "Weekly" },
   { value: "days", label: "Whole days" },
 ] as const;
 const KEEP = KEEP_DAYS.map((d) => ({ value: String(d), label: `${d} days after it closes` }));
@@ -86,6 +86,8 @@ export interface MakerSheetProps {
 
 /** Three fields to a row while the sheet has room; two in a narrow window, so no value is cut. */
 export const THREE_ACROSS = "grid grid-cols-2 gap-3 @min-[26rem]/maker:grid-cols-3";
+/** Two fields to a row while the sheet has room; one to a row in a narrow window, so a date or a phrase is whole. */
+export const TWO_ACROSS = "grid grid-cols-1 gap-3 @min-[26rem]/maker:grid-cols-2";
 /** Under 26rem the footer drops Cancel: the sheet's own close in its header does the same, and Publish keeps its line. */
 export const NARROW_FOOTER = "@max-[26rem]/maker:[&_[data-dialog-cancel]]:hidden";
 
@@ -99,7 +101,7 @@ export function PreviewPress({ busy, disabled, onClick }: { busy: boolean; disab
       <Button variant="ghost" aria-label="Preview" disabled={disabled} onClick={onClick} className={busy ? undefined : "px-2 @min-[26rem]/maker:px-3"}>
         <Eye />
         <span className={busy ? "inline-flex" : "hidden @min-[26rem]/maker:inline-flex"}>
-          <BusyLabel busy={busy} label="Preview" />
+          <BusyLabel busy={busy} label="Preview" align="start" />
         </span>
       </Button>
     </Tip>
@@ -330,7 +332,7 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, pending, setPe
               {open ? (
                 <Fixed lines={[shape.days, shape.hours, form.mode === "days" ? "" : form.onlyFree ? "Only times you are free" : "Every time, free or not"].filter(Boolean)}>
                   <div className="mt-1.5">
-                    <Button variant="ghost" size="xs" className="-ms-2" onClick={duplicate}>
+                    <Button variant="ghost" size="xs" className="-ms-2.5" onClick={duplicate}>
                       <BusyLabel busy={pending === "duplicate"} label="Duplicate to change" />
                     </Button>
                   </div>
@@ -352,7 +354,8 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, pending, setPe
                   </div>
                   {form.mode === "days" ? null : (
                     <>
-                      <div className={THREE_ACROSS}>
+                      {/* From, To and Each slot keep one row at every width: each is short ("12:30 PM", "30 min"). */}
+                      <div className="grid grid-cols-3 gap-3">
                         <Field label="From">
                           <TimeField required value={form.from} aria-invalid={errors.window ? true : undefined} aria-describedby={errors.window ? "maker-window-error" : undefined} onChange={(from) => patch({ from })} />
                         </Field>
@@ -449,14 +452,16 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, pending, setPe
               <FieldRow label="People see each other's names" description="Never their addresses">
                 <Switch checked={form.showNames} onCheckedChange={(showNames) => patch({ showNames })} />
               </FieldRow>
-              <div className="grid grid-cols-2 gap-3">
+              <div className={TWO_ACROSS}>
                 <Field label="Closes" error={errors.closes}>
                   <DateField value={form.closes} min={day} placeholder="Never" onChange={(closes) => patch({ closes })} />
                 </Field>
                 {open ? (
-                  <Field label="Keep answers">
-                    <Input readOnly value={KEEP.find((k) => k.value === String(form.keepDays))?.label ?? `${form.keepDays} days after it closes`} />
-                  </Field>
+                  // Fixed once the poll is open: words under its label, as the poll's other fixed parts read.
+                  <div className="flex min-w-0 flex-col gap-1.5">
+                    <span className="text-xs text-muted-foreground">Keep answers</span>
+                    <span data-keep-fixed className="text-[13px] leading-5 text-foreground">{KEEP.find((k) => k.value === String(form.keepDays))?.label ?? `${form.keepDays} days after it closes`}</span>
+                  </div>
                 ) : (
                   <Field label="Keep answers">
                     <ChoiceSelect label="Keep answers" className="w-full" value={String(form.keepDays)} options={KEEP} onChange={(keepDays) => patch({ keepDays: Number(keepDays) })} />
@@ -466,11 +471,14 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, pending, setPe
               <div className="flex min-w-0 items-center gap-3">
                 <div className="min-w-0 flex-1">
                   <p className="text-[13px] leading-5 text-foreground">Mails this poll sends</p>
-                  <p className="text-xs text-muted-foreground">{confirm ? "The code" : "None"}</p>
+                  <p className="text-xs text-muted-foreground">{confirm ? "The code" : "None: a picked time goes as your calendar's invitation"}</p>
                 </div>
-                <Button variant="outline" size="sm" onClick={() => setMailsOpen(true)}>
-                  Read
-                </Button>
+                {/* Read only when there is a mail to read. */}
+                {confirm ? (
+                  <Button variant="outline" size="sm" onClick={() => setMailsOpen(true)}>
+                    Read
+                  </Button>
+                ) : null}
               </div>
             </Group>
           </div>

@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { GATE_QUESTIONS_AT_MOST, type Gate, type GateEmail, type GateQuestion, type GateQuestionKind } from "@shared/work/meet";
+import { GATE_QUESTIONS_AT_MOST, KIND_WORDS, type Gate, type GateEmail, type GateQuestion, type GateQuestionKind } from "@shared/work/meet";
+import { cn } from "../../lib/cn";
 import { DialogFooter } from "../../chrome/ConfirmDialog";
 import { Field, FieldRow } from "../../chrome/DialogField";
 import { Modal, ModalBody, useModalClose } from "../../chrome/Modal";
@@ -20,20 +21,14 @@ import { domainsOf } from "./model";
  * the kinds. Nothing here is saved by itself: the maker saves the poll.
  */
 
-export const KIND_WORDS: Record<GateQuestionKind, string> = {
-  short: "Short answer",
-  long: "Long answer",
-  choice: "Choice",
-  dropdown: "Dropdown",
-  phone: "Phone number",
-};
+export { KIND_WORDS };
 const KINDS = (Object.keys(KIND_WORDS) as GateQuestionKind[]).map((value) => ({ value, label: KIND_WORDS[value] }));
 const MAPS: { value: "none" | "organisation" | "role"; label: string }[] = [
   { value: "none", label: "Nothing" },
-  { value: "organisation", label: "Organisation" },
+  { value: "organisation", label: "Organization" },
   { value: "role", label: "Role" },
 ];
-const MAPS_WORDS: Record<string, string> = { phone: "fills their phone", organisation: "fills their organisation", role: "fills their role" };
+const MAPS_WORDS: Record<string, string> = { phone: "fills their phone", organisation: "fills their organization", role: "fills their role" };
 const EMAIL: { value: GateEmail; label: string }[] = [
   { value: "required", label: "Required" },
   { value: "optional", label: "Optional" },
@@ -49,12 +44,26 @@ const questionId = (taken: readonly GateQuestion[]): string => {
 };
 
 /** A row of the gate's list: what is asked, then how, then its presses. */
-function Row({ label, detail, children }: { label: string; detail?: string; children?: ReactNode }) {
+/**
+ * One row of the gate's box. A fixed row (Name, Email) is one line, its fact at the end, inset 12px each side (a row
+ * with a control at its end keeps 6px there, the control's own padding the rest). A question (`stacked`) is never cut:
+ * its words wrap whole, its kind on a 12px muted line under them, Edit and Remove at the end.
+ */
+function Row({ label, detail, stacked = false, children }: { label: string; detail?: string | undefined; stacked?: boolean; children?: ReactNode }) {
+  if (stacked)
+    return (
+      <div data-gate-row className="flex min-h-9 min-w-0 items-start gap-2 py-1.5 ps-3 pe-1.5 text-[13px] leading-5">
+        <span className="flex min-w-0 flex-1 flex-col py-0.5">
+          <span className="break-words text-foreground">{label}</span>
+          {detail ? <span className="text-xs text-pretty text-muted-foreground">{detail}</span> : null}
+        </span>
+        {children}
+      </div>
+    );
   return (
-    <div data-gate-row className="flex min-h-9 min-w-0 items-center gap-2 py-1 ps-3 pe-1.5 text-[13px] leading-5">
+    <div data-gate-row className={cn("flex min-h-9 min-w-0 items-center gap-2 py-1 ps-3 text-[13px] leading-5", children ? "pe-1.5" : "pe-3")}>
       <span className="min-w-0 flex-1 truncate text-foreground">{label}</span>
-      {/* The question is the row's news: its kind gives way first, at two fifths of the row at most. */}
-      {detail ? <span className="min-w-0 max-w-2/5 truncate text-xs text-muted-foreground">{detail}</span> : null}
+      {detail ? <span className="shrink-0 text-xs text-muted-foreground">{detail}</span> : null}
       {children}
     </div>
   );
@@ -96,7 +105,7 @@ export function GateBuilder({
           {readOnly ? null : <ChoiceSelect label="Email" size="sm" value={gate.email} options={EMAIL} onChange={(email) => onChange({ ...gate, email })} aria-invalid={emailError ? true : undefined} aria-describedby={emailError ? "gate-email-error" : undefined} />}
         </Row>
         {gate.questions.map((q) => (
-          <Row key={q.id} label={q.label} detail={`${KIND_WORDS[q.type]}${q.required ? ", required" : ""}${q.maps ? `, ${MAPS_WORDS[q.maps]}` : ""}`}>
+          <Row key={q.id} stacked label={q.label} detail={`${KIND_WORDS[q.type]}${q.required ? ", required" : ""}${q.maps ? `, ${MAPS_WORDS[q.maps]}` : ""}`}>
             {readOnly ? null : (
               <span className="flex shrink-0 items-center">
                 <Tip label="Edit">
@@ -222,8 +231,8 @@ function QuestionBody({ question, onSave, onClose }: { question: GateQuestion | 
           </Field>
         ) : null}
         {type === "phone" ? null : (
-          <FieldRow label="Fills the contact's" description="When the address is confirmed">
-            <ChoiceSelect label="Fills the contact's" value={maps === "phone" ? "none" : maps} options={MAPS} onChange={setMaps} />
+          <FieldRow label="Save answer to contact" description="When the address is confirmed">
+            <ChoiceSelect label="Save answer to contact" value={maps === "phone" ? "none" : maps} options={MAPS} onChange={setMaps} />
           </FieldRow>
         )}
         <FieldRow label="Required">

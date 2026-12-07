@@ -25,7 +25,7 @@ export function MailsDialog({ kind, confirm, remind, account, onClose }: { kind:
         ) : null}
         {!confirm && !(kind === "page" && remind) ? <p className="text-[13px] leading-5 text-foreground">{kind === "poll" ? "This poll sends no mail by itself." : "This page sends no mail by itself."}</p> : null}
         <p className="text-xs text-muted-foreground">
-          {kind === "page" ? "A booking, a move and a cancel are told by the calendar's own invitation, not by a mail of this page." : "A picked time is told by the calendar's own invitation, sent on your press."}
+          {kind === "page" ? "Your calendar sends invites, updates and cancellations." : "Your calendar sends the invitation when you pick a time."}
         </p>
       </ModalBody>
       <DialogFooter confirmLabel="Done" onConfirm={onClose} closeOnConfirm />

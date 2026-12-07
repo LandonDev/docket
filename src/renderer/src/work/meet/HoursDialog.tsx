@@ -60,18 +60,20 @@ function Body({ hours, onSave, onClose, pending, setPending }: { hours: readonly
         save();
       }}
     >
-      <ModalBody className="gap-1">
+      <ModalBody className="@container/hours gap-1">
         {ORDER.map((d) => {
           const day = week[d]!;
           const open = day.length > 0;
           return (
-            <div key={d} data-hours-day={SHORT[d]} className="grid min-h-9 grid-cols-[3rem_2.5rem_minmax(0,1fr)] items-start gap-2 py-0.5">
+            // A day is one row while the dialog has room; in a narrow window its times take a row of their own under the
+            // day and its switch, so no field cuts its time.
+            <div key={d} data-hours-day={SHORT[d]} className="grid min-h-9 grid-cols-[3rem_minmax(0,1fr)] items-start gap-x-2 gap-y-1 py-0.5 @min-[24rem]/hours:grid-cols-[3rem_2.5rem_minmax(0,1fr)]">
               <span className="flex h-8 items-center text-[13px] text-foreground">{SHORT[d]}</span>
               <span className="flex h-8 items-center">
                 <Switch aria-label={`Open on ${WEEKDAY_NAMES[d]}`} checked={open} onCheckedChange={(on) => setDay(d, on ? [{ ...NINE_TO_FIVE }] : [])} />
               </span>
               {open ? (
-                <div className="flex min-w-0 flex-col gap-1.5">
+                <div className="col-span-2 flex min-w-0 flex-col gap-1.5 @min-[24rem]/hours:col-span-1">
                   {day.map((range, k) => (
                     <div key={k} className="flex min-w-0 items-center gap-1.5">
                       <TimeField required size="sm" aria-label={`${WEEKDAY_NAMES[d]} from`} value={timeOf(range.from)} onChange={(t) => setDay(d, day.map((r, j) => (j === k ? { ...r, from: minutesOf(t) } : r)))} className="w-24" />
@@ -94,7 +96,7 @@ function Body({ hours, onSave, onClose, pending, setPending }: { hours: readonly
                   ))}
                 </div>
               ) : (
-                <span className="flex h-8 items-center text-[13px] text-muted-foreground">Closed</span>
+                <span className="col-span-2 flex h-8 items-center text-[13px] text-muted-foreground @min-[24rem]/hours:col-span-1">Closed</span>
               )}
             </div>
           );

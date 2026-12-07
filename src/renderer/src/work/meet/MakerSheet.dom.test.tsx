@@ -67,7 +67,7 @@ describe("a new poll", () => {
 
   it("asks each Days mode for its own: a month of dates, the days of a week, or dates with no hours", () => {
     maker();
-    fireEvent.click(screen.getByRole("button", { name: "Weekdays" }));
+    fireEvent.click(screen.getByRole("button", { name: "Weekly" }));
     const week = screen.getByRole("group", { name: "Days of the week offered" });
     expect(within(week).getAllByRole("button", { pressed: true }).map((b) => b.getAttribute("aria-label"))).toEqual(["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]);
     fireEvent.click(within(week).getByRole("button", { name: "Saturday" }));

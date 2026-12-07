@@ -13,21 +13,22 @@ import { meetErrorWords, meetRefusal, meetWrites, useSlots } from "./data";
  * Move (docs/agents/work-meet.md "A booking"): Pick's shape over the page's open starts for the booking's length
  * (`meet:slots` with the booking's own time set aside), four weeks of them. The title is the new time, so he reads it
  * before his press; under the fields, who the move tells. LifeOS's refusals are said in place: `taken` with the next
- * open times as presses, `wait` while the calendar writes the meeting this moment.
+ * open times as presses (Move stays off while the refused time is the one chosen), `wait` while the calendar writes
+ * the meeting this moment, a wait said in amber rather than a fault.
  */
 
 const DAY = 86_400_000;
 /** How far ahead Move offers: four weeks, inside the 31 days `meet:slots` reads at once. */
 const AHEAD = 28 * DAY;
 
-type Fault = { words: string; next: number[] } | null;
+type Fault = { words: string; next: number[]; wait?: boolean; refused?: number } | null;
 
 export function MoveDialog({ lifeos, booking, page, onClose }: { lifeos: LifeosSession; booking: BookingRow; page: PageDoc; onClose: () => void }) {
   const [pending, setPending] = useState(false);
   const [title, setTitle] = useState("Move the booking");
   const zone = page.zone;
   return (
-    <Modal onClose={onClose} busy={pending} title={title} description={`Now ${dayIn(booking.start, zone)}, ${spanIn(booking.start, booking.end, zone)}`} size="sm" data-meet-move="">
+    <Modal onClose={onClose} busy={pending} title={title} description={`From ${dayIn(booking.start, zone)}, ${spanIn(booking.start, booking.end, zone)}`} size="sm" data-meet-move="">
       <Body lifeos={lifeos} booking={booking} page={page} onClose={onClose} pending={pending} setPending={setPending} onWhen={setTitle} />
     </Modal>
   );
@@ -55,6 +56,8 @@ function Body({ lifeos, booking: b, page, onClose, pending, setPending, onWhen }
   const open = (loaded?.slots ?? []).filter((s) => s !== b.start);
   const slots = picked !== null && !open.includes(picked) ? [...open, picked].sort((x, y) => x - y) : open;
   const [fault, setFault] = useState<Fault>(null);
+  // The starts LifeOS refused as taken: Move stays off while one of them is the time chosen.
+  const [gone, setGone] = useState<readonly number[]>([]);
   const start = picked ?? slots[0] ?? null;
   const day = start === null ? null : dateIn(start, zone);
   const days = [...new Set(slots.map((s) => dateIn(s, zone)))];
@@ -76,7 +79,9 @@ function Body({ lifeos, booking: b, page, onClose, pending, setPending, onWhen }
         },
         (err: unknown) => {
           setPending(false);
-          setFault(faultOf(err, start, zone));
+          const said = faultOf(err, start, zone);
+          if (said.refused !== undefined) setGone((g) => [...g, start]);
+          setFault(said);
         },
       );
   };
@@ -105,7 +110,7 @@ function Body({ lifeos, booking: b, page, onClose, pending, setPending, onWhen }
               zone={zone}
               onDay={(d) => {
                 setFault(null);
-                setPicked(slots.find((s) => dateIn(s, zone) === d) ?? null);
+                setPicked(slots.find((s) => dateIn(s, zone) === d && !gone.includes(s)) ?? null);
               }}
               onStart={(s) => {
                 setFault(null);
@@ -122,7 +127,7 @@ function Body({ lifeos, booking: b, page, onClose, pending, setPending, onWhen }
         ) : null}
         {fault ? (
           <div data-move-fault className="flex flex-col gap-2">
-            <ErrorLine error={fault.words} />
+            {fault.wait ? <p className="text-xs text-warning">{fault.words}</p> : <ErrorLine error={fault.words} />}
             {fault.next.length ? (
               <div className="flex flex-wrap gap-1.5" aria-label="Next open times" role="group">
                 {fault.next.map((n) => (
@@ -136,7 +141,7 @@ function Body({ lifeos, booking: b, page, onClose, pending, setPending, onWhen }
                       setPicked(n);
                     }}
                   >
-                    {dayIn(n, zone)}, {clockIn(n, zone)}
+                    {oneDay(fault.next, zone) ? clockIn(n, zone) : `${dayIn(n, zone)}, ${clockIn(n, zone)}`}
                   </Button>
                 ))}
               </div>
@@ -144,7 +149,7 @@ function Body({ lifeos, booking: b, page, onClose, pending, setPending, onWhen }
           </div>
         ) : null}
       </ModalBody>
-      <DialogFooter onCancel={onClose} confirmLabel="Move" pending={pending} disabled={start === null || read.status !== "ready"} />
+      <DialogFooter onCancel={onClose} confirmLabel="Move" pending={pending} disabled={start === null || read.status !== "ready" || gone.includes(start ?? NaN)} />
     </form>
   );
 }
@@ -163,10 +168,17 @@ function Fields({ days, day, starts, start, zone, onDay, onStart }: { days: stri
   );
 }
 
+/** Whether the next open times all fall on one day: then the line names it once and the presses say times alone. */
+const oneDay = (next: readonly number[], zone: string): boolean => next.length > 1 && next.every((n) => dateIn(n, zone) === dateIn(next[0]!, zone));
+
 /** LifeOS's refusal of a move in his words: `taken` with the next open times, `wait` while the calendar writes. */
 export function faultOf(err: unknown, start: number, zone: string): NonNullable<Fault> {
   const refusal = meetRefusal(err);
-  if (refusal?.code === "taken") return { words: `${clockIn(start, zone)} is no longer open. The next open times:`, next: refusal.next.slice(0, 3) };
-  if (refusal?.code === "wait") return { words: "The calendar is writing this meeting right now. Try again in a minute.", next: [] };
+  if (refusal?.code === "taken") {
+    const next = refusal.next.slice(0, 3);
+    const on = oneDay(next, zone) ? ` on ${dayIn(next[0]!, zone)}` : "";
+    return { words: `${clockIn(start, zone)} is no longer open. The next open times${on}:`, next, refused: start };
+  }
+  if (refusal?.code === "wait") return { words: "The calendar is writing this meeting right now. Try again in a minute.", next: [], wait: true };
   return { words: meetErrorWords(err, "LifeOS did not move the booking"), next: [] };
 }

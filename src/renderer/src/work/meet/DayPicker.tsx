@@ -14,6 +14,8 @@ import { dayName, monthWeeks, monthWords, shiftMonth } from "./model";
  */
 
 const LETTERS = ["S", "M", "T", "W", "T", "F", "S"] as const;
+/** A weekly poll's day presses stand alone, with no dates under them: two letters tell Tuesday from Thursday. */
+const SHORT = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] as const;
 const DAY =
   "relative grid size-8 place-items-center rounded-full text-[13px] tabular-nums select-none disabled:text-faint-foreground aria-pressed:bg-primary aria-pressed:font-medium aria-pressed:text-primary-foreground";
 const IDLE = "text-foreground enabled:hover:bg-muted";
@@ -164,7 +166,7 @@ export function WeekdayPicker({ value, onChange, invalid, describedBy }: { value
   const paint = usePaint((k) => latest.current.has(Number(k)), set);
   return (
     <div role="group" aria-label="Days of the week offered" aria-invalid={invalid || undefined} aria-describedby={describedBy} {...paint} className="grid touch-none grid-cols-7 justify-items-center">
-      {LETTERS.map((letter, day) => (
+      {SHORT.map((letter, day) => (
         <button
           key={day}
           type="button"

@@ -19,7 +19,7 @@ vi.mock("../today/open", async (original) => ({ ...(await original<object>()), g
 vi.mock("../today/lifeos", async (original) => ({ ...(await original<object>()), act: async ({ run }: { run: () => Promise<unknown> }) => run() }));
 
 const { View } = await import("./MeetActView");
-const { attentionRows, source, waysOf } = await import("./today");
+const { attentionRows, source, titleTime, waysOf } = await import("./today");
 const { TODAY_SOURCES } = await import("../today/sources");
 const { todayNow } = await import("../today/store");
 const { EventRow } = await import("../agenda/AgendaView");
@@ -35,13 +35,14 @@ const held = (payload: unknown): HeldItem =>
 
 describe("the held publish", () => {
   it("shows the poll or page in the host's words, whole, a line each", () => {
-    const content = ["Booking page: Intro call", "Lengths: 30 minutes, a Google Meet link made with the meeting", "Before they answer: name, email required, confirmed by a code mailed to it.", "  1. Which team are you with? (short, required)", "Its address will be https://meet.example.com/b/intro-call"];
+    const content = ["Lengths: 30 minutes, a Google Meet link made with the meeting", "Before they book: name, email required, confirmed by a code sent to that address", "  1. Which team are you with? (Short answer, required)", "Booking: guests book right away. Docket sends the booking to your calendar.", "Address: https://meet.example.com/b/intro-call"];
     const { container } = render(<View item={held({ kind: "page", id: "page_1", sector: "purdue", rev: 2, title: "Intro call", content })} env="box" />);
     const shown = [...container.querySelectorAll('[data-slot="act-payload"] p')];
     expect(shown.map((p) => p.textContent)).toEqual(content.map((l) => l.trim()));
     // A line's own name is muted before its words; a question sits under the gate.
-    expect(shown[1]!.querySelector(".text-muted-foreground")!.textContent).toBe("Lengths:");
-    expect(shown[3]!.className).toContain("ps-4");
+    expect(shown[0]!.querySelector(".text-muted-foreground")!.textContent).toBe("Lengths:");
+    expect(shown[4]!.querySelector(".text-muted-foreground")!.textContent).toBe("Address:");
+    expect(shown[2]!.className).toContain("ps-4");
   });
 
   it("takes the generic view for a payload with no words", () => {
@@ -62,10 +63,12 @@ describe("Scheduling on Today", () => {
   });
 
   it("lists a request, a poll everyone answered and a calendar write that waits; never a booked meeting", () => {
+    // Local wall-clock times, so the words hold in any zone the suite runs in.
+    const local = (d: number, h: number, m = 0): number => new Date(2026, 11, d, h, m).getTime();
     const rows = attentionRows(
       [
-        row({}),
-        row({ key: "poll.complete:p1", kind: "poll.complete", title: "Captains check-in", at: 300, by: undefined, ref: { table: "meetPolls", id: "p1" } }),
+        row({ by: local(15, 14) }),
+        row({ key: "poll.complete:p1", kind: "poll.complete", title: "Captains check-in", at: local(13, 16, 12), by: undefined, ref: { table: "meetPolls", id: "p1" } }),
         row({ key: "calendar.pending:b2", kind: "calendar.pending", title: "Intro call, Wed, Dec 16, 11:00 AM", at: 200, by: undefined, ref: { table: "meetBookings", id: "b2" } }),
         row({ key: "booking.made:b3", kind: "booking.made" }),
         row({ key: "booking.changed:b4:1", kind: "booking.changed" }),
@@ -73,14 +76,23 @@ describe("Scheduling on Today", () => {
         row({ key: "booking.asked:b5", sector: "ref" }),
       ],
       ways,
+      local(14, 10),
     );
-    expect(rows.map((r) => [r.key, r.title, r.detail, r.at, r.acts?.map((a) => a.label) ?? []])).toEqual([
-      ["meet:booking.asked:b1", "Intro call, Tue, Dec 15, 2:00 PM", "A request waits for you", 5000, ["Approve", "Decline"]],
-      ["meet:poll.complete:p1", "Captains check-in", "Everyone has answered", undefined, []],
-      ["meet:calendar.pending:b2", "Intro call, Wed, Dec 16, 11:00 AM", "Not on the calendar yet", undefined, ["Retry"]],
+    // The time LifeOS words in a title goes to the time column; a poll's is its last answer. Approve ends the row.
+    expect(rows.map((r) => [r.key, r.title, r.detail, r.when, r.at, r.acts?.map((a) => a.label) ?? []])).toEqual([
+      ["meet:booking.asked:b1", "Intro call", "A request waits for you", "Tomorrow, 2:00 PM", local(15, 14), ["Decline", "Approve"]],
+      ["meet:poll.complete:p1", "Captains check-in", "Everyone has answered", "Sun 4:12 PM", undefined, []],
+      ["meet:calendar.pending:b2", "Intro call", "Not on the calendar yet", "Wed, 11:00 AM", undefined, ["Retry"]],
     ]);
     rows[1]!.open();
     expect(ways.open).toHaveBeenCalledWith(purdue, { poll: "p1" });
+  });
+
+  it("reads LifeOS's time back out of a title, and keeps a title with none whole", () => {
+    const now = new Date(2026, 11, 30, 9).getTime();
+    expect(titleTime("Intro call, Fri, Jan 1, 9:30 AM", now)).toEqual({ title: "Intro call", at: new Date(2027, 0, 1, 9, 30).getTime() });
+    expect(titleTime("Intro call, Tue, Dec 8, 12:00\u202fPM", now)).toEqual({ title: "Intro call", at: new Date(2026, 11, 8, 12).getTime() });
+    expect(titleTime("Captains check-in", now)).toEqual({ title: "Captains check-in", at: null });
   });
 
   it("approves through the session that read the sector, the row leaving at once; opens Scheduling on the booking", async () => {

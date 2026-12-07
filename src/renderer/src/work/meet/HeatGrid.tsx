@@ -127,8 +127,9 @@ export function HeatGrid({ report, grid, light, pressed, onPress }: { report: Po
         style={{ gridTemplateColumns: `${days ? "" : "3.25rem "}repeat(${columns.length}, minmax(0, 1fr))` }}
       >
         {days ? null : <span aria-hidden />}
+        {/* A weekly column has no date: its weekday alone, with no empty line above it. */}
         {columns.map((c) => (
-          <span key={c.key} aria-hidden className="flex h-10 flex-col items-center justify-end pb-1.5 text-xs leading-4 text-muted-foreground">
+          <span key={c.key} aria-hidden className={cn("flex flex-col items-center justify-end pb-1.5 text-xs leading-4 text-muted-foreground", c.date ? "h-10" : "h-6")}>
             {c.weekday}
             {c.date ? <b className="text-[13px] leading-[18px] font-medium text-foreground tabular-nums">{Number(c.date.slice(8))}</b> : null}
           </span>

@@ -11,7 +11,7 @@ import { Bone, Bones } from "../../components/bones";
 const SAMPLE = [
   { title: "Spring planning call", line: "4 of 6 answered, closes Fri", when: "Tue" },
   { title: "Captains check-in", line: "Everyone has answered, pick a time", when: "Today" },
-  { title: "Budget review", line: "Tue, Dec 8, 2:00 PM", when: "Nov 30" },
+  { title: "Budget review", line: "Set for Tue, Dec 8, 2:00 PM", when: "Nov 30" },
 ] as const;
 
 /** The list's column: the 720px measure People's list keeps, sections 24px apart. */
@@ -21,17 +21,23 @@ export const SECTION_HEADING = "mb-1 text-xs font-medium text-muted-foreground";
 /** A row's box: two lines beside a 14px mark, the time at its end; inset so its words start on the heading's edge. */
 export const ROW_BOX = "-mx-2 flex min-h-11 w-[calc(100%+16px)] min-w-0 items-start gap-3 rounded-md px-2 py-1.5 text-start";
 
+/**
+ * The time stands on the title's line alone; the state line under them runs the row's whole width and wraps, never
+ * cut: in a narrow window "pick a time" is still said whole.
+ */
 export function RowWords({ mark, title, line, when, tone }: { mark: ReactNode; title: ReactNode; line: string; when: string; tone?: "warning" }) {
   return (
     <>
       <span className="flex h-5 shrink-0 items-center">{mark}</span>
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-[13px] leading-5 text-foreground">{title}</span>
-        <span data-row-line={tone ?? ""} className={tone === "warning" ? "truncate text-xs text-warning" : "truncate text-xs text-muted-foreground"}>
+        <span className="flex min-w-0 items-baseline gap-3">
+          <span className="min-w-0 flex-1 truncate text-[13px] leading-5 text-foreground">{title}</span>
+          <span className="shrink-0 text-xs leading-5 text-muted-foreground tabular-nums">{when}</span>
+        </span>
+        <span data-row-line={tone ?? ""} className={tone === "warning" ? "text-xs text-pretty text-warning" : "text-xs text-pretty text-muted-foreground"}>
           {line}
         </span>
       </span>
-      <span className="shrink-0 text-xs leading-5 text-muted-foreground tabular-nums">{when}</span>
     </>
   );
 }

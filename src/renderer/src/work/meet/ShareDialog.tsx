@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import QRCode from "qrcode";
 import type { SectorKey } from "@shared/work";
 import { closesWords, newSecret, pageAddress, pollAddress, publicAddress, type PollDoc } from "@shared/work/meet";
@@ -45,17 +45,37 @@ export function inviteMail(doc: Pick<PollDoc, "title" | "invitees" | "closesAt" 
   };
 }
 
-export function ShareDialog(props: ShareDialogProps) {
+/**
+ * An address as words that wrap whole in a narrow window: a break falls after a slash first, and inside the long id
+ * only when it must. Its scheme is left to Copy, which copies the whole address.
+ */
+function Breakable({ address }: { address: string }) {
+  const parts = address.replace(/^https?:\/\//, "").split("/");
   return (
-    <Modal onClose={props.onClose} title={props.path ? "The poll is open" : "Share"} size="sm" data-meet-share="">
-      <Body {...props} />
+    <span className="min-w-0 flex-1 text-[13px] leading-5 tabular-nums select-all [overflow-wrap:anywhere]">
+      {parts.map((part, i) => (
+        <Fragment key={i}>
+          {i > 0 ? "/" : null}
+          {i > 0 ? <wbr /> : null}
+          {part}
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
+export function ShareDialog(props: ShareDialogProps) {
+  // No public address on any host: nothing to share, and the title says so rather than a success it cannot keep.
+  const origin = useMeetOrigin(props.env);
+  return (
+    <Modal onClose={props.onClose} title={origin === null ? "No address to share yet" : props.path ? "The poll is open" : "Share"} size="sm" data-meet-share="">
+      <Body {...props} origin={origin} />
     </Modal>
   );
 }
 
-function Body({ env, workspaceId, lifeos, poll, path, onClose }: ShareDialogProps) {
+function Body({ workspaceId, lifeos, poll, path, onClose, origin }: ShareDialogProps & { origin: string | null | undefined }) {
   const close = useModalClose();
-  const origin = useMeetOrigin(env);
   const read = usePoll(lifeos, poll);
   const doc = read.status === "ready" ? read.value : null;
   const address = origin ? (path ? publicAddress(origin, path) : pollAddress(origin, doc?.publicId)) : null;
@@ -83,8 +103,8 @@ function Body({ env, workspaceId, lifeos, poll, path, onClose }: ShareDialogProp
           {address ? (
             <div className="flex flex-col gap-3">
               {/* The address as guests' links draw theirs (work/guests/Share.tsx), its scheme left to Copy: the words, Copy, the QR. */}
-              <div data-meet-address className="flex h-9 min-w-0 items-center gap-1 rounded-lg border border-input ps-3 pe-1">
-                <span className="min-w-0 flex-1 truncate text-[13px] tabular-nums select-all">{address.replace(/^https?:\/\//, "")}</span>
+              <div data-meet-address className="flex min-h-9 min-w-0 items-center gap-1 rounded-lg border border-input py-1 ps-3 pe-1">
+                <Breakable address={address} />
                 <Button variant="ghost" size="xs" onClick={copy}>
                   <SwapIcon swapped={copied} from={<Copy />} to={<Check />} />
                   {copied ? "Copied" : "Copy"}
@@ -99,7 +119,7 @@ function Body({ env, workspaceId, lifeos, poll, path, onClose }: ShareDialogProp
             </div>
           ) : (
             <p data-meet-no-origin className="text-[13px] leading-5 text-muted-foreground">
-              The public address is not set up yet, so there is no link to share.
+              The public address for meeting pages is not set up on any computer.
             </p>
           )}
         </Region>
@@ -107,7 +127,7 @@ function Body({ env, workspaceId, lifeos, poll, path, onClose }: ShareDialogProp
           <div data-meet-mail className="flex min-w-0 items-center gap-3">
             <div className="min-w-0 flex-1">
               <p className="truncate text-[13px] leading-5 text-foreground">{people === 1 ? `Mail ${doc.invitees[0]!.name}` : `Mail the ${people} people asked`}</p>
-              <p className="text-xs text-muted-foreground">A draft in Mail, sent when you send it</p>
+              <p className="text-xs text-muted-foreground">Opens a draft in Mail</p>
             </div>
             <Button
               variant="secondary"
@@ -136,9 +156,9 @@ function AddressRow({ label, address }: { label?: string; address: string }) {
     return () => clearTimeout(t);
   }, [copied]);
   return (
-    <div data-meet-address={label ?? ""} className="flex h-9 min-w-0 items-center gap-2 rounded-lg border border-input ps-3 pe-1">
+    <div data-meet-address={label ?? ""} className="flex min-h-9 min-w-0 items-center gap-2 rounded-lg border border-input py-1 ps-3 pe-1">
       {label ? <span className="w-12 shrink-0 text-xs text-muted-foreground tabular-nums">{label}</span> : null}
-      <span className="min-w-0 flex-1 truncate text-[13px] tabular-nums select-all">{address.replace(/^https?:\/\//, "")}</span>
+      <Breakable address={address} />
       <Button
         variant="ghost"
         size="xs"
@@ -191,7 +211,7 @@ function PageBody({ env, lifeos, page, onPersonal, onClose }: { env: string; lif
             </div>
           ) : (
             <p data-meet-no-origin className="text-[13px] leading-5 text-muted-foreground">
-              The public address is not set up yet, so there is no link to share.
+              The public address for meeting pages is not set up on any computer.
             </p>
           )}
         </Region>
@@ -199,7 +219,7 @@ function PageBody({ env, lifeos, page, onPersonal, onClose }: { env: string; lif
           <div data-meet-personal className="flex min-w-0 items-center gap-3">
             <div className="min-w-0 flex-1">
               <p className="text-[13px] leading-5 text-foreground">A link for one person</p>
-              <p className="text-xs text-muted-foreground">Works once, for 14 days, with no questions</p>
+              <p className="text-xs text-pretty text-muted-foreground">Works once, for 14 days, with no questions</p>
             </div>
             <Button variant="secondary" size="sm" onClick={onPersonal}>
               Make…

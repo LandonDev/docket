@@ -351,8 +351,20 @@ describe('making one is a draft and a held publish', () => {
     const payload = MeetPublishSchema.parse(held.payload)
     expect(payload).toMatchObject({ kind: 'poll', id: 'pollNew', sector: 'unify', rev: 1, title: 'Venue walkthrough' })
     expect(payload.publicId).toMatch(/^[A-Za-z0-9_-]{16}$/)
-    expect(payload.content.join('\n')).toContain('Asked: Dana Lee <dana@example.com> (must attend)')
-    expect(payload.content.join('\n')).toContain('Once published it takes answers by itself')
+    // The card speaks to him, a named line a fact, in his words: no title again (the card's heading has it), the
+    // zone by its name, the dates as a run, a question's kind as the builder names it, and no meeting promised.
+    expect(payload.content).toEqual([
+      'When: Jan 12 to 13, 9:00 AM to 12:30 PM, 30-minute slots, Central Time',
+      'Meeting: 30 minutes, a Google Meet link made with the meeting',
+      'Asked: Dana Lee <dana@example.com> (must attend); anyone with the link may also answer',
+      'Before they answer: name, email required, only @example.com, confirmed by a code sent to that address',
+      '  1. Your team (Dropdown: Red / Blue)',
+      "Offers: only times you are free; people see each other's names, never addresses",
+      'Closes: Sun, Jan 10, 11:59 PM; answers kept 30 days after',
+      'Once public: it takes answers and mails only a confirmation code. You pick the time after people answer.',
+      `Address: https://meet.landonhale.com/p/${payload.publicId}`
+    ])
+    expect(payload.content.join('\n')).not.toMatch(/\b(he|his|him)\b/)
     // The thread is told it is held, not failed, and the address it will have.
     expect(out.text).toContain('Held as item 7')
     expect(out.text).toContain('Nothing is public yet.')
@@ -382,7 +394,13 @@ describe('making one is a draft and a held publish', () => {
     const saved = r.calls.find((c) => c.fn === 'meet:savePage')!.args.page as Record<string, unknown>
     expect(saved).toMatchObject({ slug: 'intro-call', hours: 'saved', mode: 'instant', confirmEmail: true, zone: ZONE, rules: { before: 15, notice: 240 } })
     expect((saved.types as { id: string }[]).map((t) => t.id)).toEqual(['30', '30-2', '60'])
-    expect(MeetPublishSchema.parse(r.held[0]!.payload)).toMatchObject({ kind: 'page', id: 'pageNew', rev: 1 })
+    const page = MeetPublishSchema.parse(r.held[0]!.payload)
+    expect(page).toMatchObject({ kind: 'page', id: 'pageNew', rev: 1 })
+    // A page books at once: the card promises the send to his calendar, never a meeting already on it.
+    expect(page.content).toContain('Booking: guests book right away. Docket sends the booking to your calendar.')
+    expect(page.content.find((l) => l.startsWith('Before they book: '))).toBeTruthy()
+    expect(page.content.find((l) => l.startsWith('Rules: '))).toMatch(/, Central Time$/)
+    expect(page.content.join('\n')).not.toMatch(/\b(he|his|him)\b|Booking page: /)
     expect(out.text).toContain('its address is https://meet.landonhale.com/b/intro-call')
     r.on('meet:savePage', { ok: false, code: 'slug-taken' })
     expect((await r.call('meet_page_create', { title: 'Intro call', slug: 'intro-call', lengths: [{ minutes: 30 }] })).text).toBe('The address "intro-call" is taken. Choose another slug.')

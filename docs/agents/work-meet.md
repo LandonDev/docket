@@ -221,7 +221,13 @@ in a thread reads them; states, counts and open times are no answers.
 booking page waiting to go public. Payload `{kind, id, sector, rev, title,
 content, publicId?}`: `content` is the poll or page in words, a line each
 (`pollWords`, `pageWords`), and `publicId` is a poll's public id, made when
-it was held, so the thread can say the address it will have.
+it was held, so the thread can say the address it will have. The words speak
+to him ("only times you are free", "You pick the time after people answer."),
+each line led by its name ("When:", "Before they book:", "Address:"), the zone
+by its name (`zoneWords`), dates as runs (`datesSummary`), a question's kind
+as the builder names it (`KIND_WORDS`), and never the title again; a page
+that books at once says "Guests book right away. Docket sends the booking to
+your calendar.", never that the meeting is made.
 
 - **Only his press.** No matcher, so no grant fits it; `neverAuto`, so a
   job's "Approve everything automatically" passes it by on its three paths
@@ -339,7 +345,7 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
   view's `Kept`, the chunk `work-meet-layers`): a maker or a share dialog,
   one at a time.
 - **The maker** (`MakerSheet.tsx`, a 480px sheet). What, Days (Dates,
-  Weekdays, Whole days; a month he drags across, `DayPicker.tsx`), From,
+  Weekly, Whole days; a month he drags across, `DayPicker.tsx`), From,
   To and Each slot, Only offer times I am free; the meeting (length, where,
   calendar); Asked (`Asked.tsx`, from People or typed, each with Must attend);
   the gate (`GateBuilder.tsx`); Answers (names shown, closes, keep). Defaults
@@ -360,7 +366,7 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
   address (`work.meet.preview` with its kind, `previewAddress`) and opens it
   outside (`openUrl`); it shows while the contract names the method
   (`PREVIEW_ON`). Mails this poll sends reads the code mail's fixed words
-  (`MailsDialog.tsx`).
+  (`MailsDialog.tsx`); with no code mail it says none goes, with no Read.
 - **The gate builder.** Name always; the address required, optional or not
   asked, held to his domains, confirmed by a code (on by default once the gate
   holds a domain or the poll names people asked); his questions, at most 12,
@@ -372,18 +378,25 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
   and Draft mail: a draft to the people asked in the job's own Mail
   (`draftMail`: Mail's composer, as Running late opens it), sent only by his Send
   there. With no origin on any host it says the address is not set up and
-  offers no link.
+  offers no link, its title "No address to share yet".
 
 - **The report** (`PollReport.tsx`, `report.ts`). Best times at the left, in
   LifeOS's rank (`meet:report`'s `ranked`, five shown): the day and span, who it
-  fits ("All 4 free", "3 of 4 free, Priya if needed"), a must-attend person it
-  loses in `warning` ("Dana must attend and can't"), the others who can't;
-  the first one's Pick is the page's one primary button. Asked under them: each
+  fits, counted against the answers ("All 4 answers free", "3 of 4 answers
+  free, Priya if needed"), a must-attend person it loses in `warning` ("Dana
+  must attend and can't"), the others who can't; an answer not confirmed is
+  named with its mark wherever it is named (`answerName`: "Jordan (not
+  confirmed)"). The first one's Pick is the page's one primary button; once a
+  time is set its row says Set and the others' press is Move… (Pick's move).
+  Under 760px the grid follows the best times and the people come last; a
+  person pressed brings the grid into view. Asked under them: each
   person asked where they stand at the time chosen (Free, If needed, Can't, No
   answer yet), then anyone else who answered; an answer whose address is not
-  confirmed reads "says they are …" with Link (`meet:linkAnswer`). Nudge drafts
-  one mail to those asked who have not answered, with the link, in the job's
-  Mail. The header says one fact (Closes Fri, Closed, Set for …) beside Share
+  confirmed reads on two lines, the name over "says they are …", with Link
+  (`meet:linkAnswer`). Nudge, while the poll is open, drafts one mail to those
+  asked who have not answered, with the link, in the job's Mail. The header
+  says one fact (Closes Fri, Closed, Set for …; under 32rem it stands above
+  Best times instead) beside Share
   and More: Edit…, Copy as a table (tab-separated) and Export CSV (into
   Downloads), both with every field that starts with = + - @, a tab or a return
   made inert (`inert`), Close the poll or Reopen
@@ -402,7 +415,7 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
   there as text only.
 - **Pick** (`PickDialog.tsx`), titled with the meeting's time: Starts where the
   run is longer than the meeting; a days poll's start (a `TimeField`, its
-  length the poll's) with All day on a Google calendar; a weekly poll's first
+  length the poll's) with All day on a Google calendar; a weekly poll's Day, a
   date on its weekday (a select of the next eight, one meeting). Who is ticked is
   `pickTicks`: free and if needed with a confirmed address, and those asked who
   have not answered; never anyone who can't, nor an unconfirmed answer (shown,
@@ -424,32 +437,36 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
   and after, starts every, notice, open ahead, a day at most), Busy when (any
   job's calendar, tentative, all day), Books at once or Asks me first, the
   calendar (Purdue's says it can be 15 minutes behind), change or cancel until,
-  remind, ends, bookings in all, Mails this page sends (the code; the reminder
-  when set; booked, moved and cancelled are the calendar's own invitations), and
+  remind, ends, bookings a day, Mails this page sends (the code; the reminder
+  when set; "Your calendar sends invites, updates and cancellations."), and
   the gate. Defaults are `pageDefaults` (`PAGE_RULES`, his last choices kept as
   `meet-page-maker`); `checkPage` says each fault beside its field. Publish
   saves and opens Share; Save draft saves; a page already out has Save.
 - **A page's screen** (`PageScreen.tsx`). The header: Publish… for a draft,
   else the Taking bookings switch (`meet:setPageState`, live or paused), Share
   and More (Edit…, Duplicate, Delete… whose confirm says meetings already
-  booked stay on his calendar). The body: a paused page's one line, then
+  booked stay on his calendar); a page with no bookings is its Empty with no
+  verb, the header holding the one. The body: a paused page's one line, then
   requests first with Approve and Decline in the row (`meet:decide`), then the
   bookings to come by day (Today, then the date), then the last ten over or
   fallen through. A row's line is the length and place, or where it stands when
   that is the news (amber for a request and a calendar that waits, refused or
   clashes). A write that waits or was refused says LifeOS's reason
   (`calendarError`: "No calendar has taken it yet." when no carrier took it
-  within a minute, else the carrier's) and has Retry in the row.
+  within a minute, else the carrier's; `reasonOf` lower-cases it after the
+  colon and drops its stop) and has Retry in the row.
 - **A booking** (`BookingSheet.tsx`, a side sheet on the page's screen, its id
-  in the place). When; the state in words with the length; Where with Join once
+  in the place). When; the state in words with the length (`sheetWords`: "Held,
+  not on the calendar yet" while the write waits or was refused, never
+  "Booked"); Where with Join once
   the calendar made the link ("The link will follow" while it is written); Who,
   an unconfirmed address as "says they are …" with Link (`meet:linkBooking`)
   and Invite (`meet:invite`); another job's contact with Add to this job
   (`meetPeople:addToJob`), this job's with Open; what they typed that differs
   from the contact; their answers as plain text; Calendar in words with Retry
-  for a write that waits or was refused, Keep it and Cancel the booking for a
-  clash (`meet:settleClash`), and their answer to the invitation; What
-  happened. A request's footer is Decline and Approve; a booking that holds a
+  for a write that waits or was refused, their answer to the invitation and
+  then Keep it for a clash (`meet:settleClash`; the footer's Cancel booking is
+  the one cancel); What happened. A request's footer is Decline and Approve; a booking that holds a
   time has Cancel booking at the footer's start, then Move… and Done.
 - **Cancel booking** asks first, saying who is told (`cancelTold`): an invited
   guest gets the calendar's own cancellation; an address never confirmed, or a
@@ -458,10 +475,12 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
 - **Move** (`MoveDialog.tsx`), Pick's shape: Day and Starts over four weeks of
   the page's open starts for the booking's length (`meet:slots` with
   `booking`, its own time set aside), the new time as the title before his
-  press, now's time under it, and who the move tells (`moveTold`). Refusals
-  (`meetRefusal`): `taken` says the time is no longer open, with the next three
-  open times as presses; `wait` says the calendar is writing the meeting this
-  moment. Nothing open: one line, and Move stays off.
+  press, "From" and its time now under it, and who the move tells
+  (`moveTold`). Refusals (`meetRefusal`): `taken` says the time is no longer
+  open, with the next three open times as presses (times alone when they
+  share a day), and Move stays off while the refused time is chosen; `wait`
+  says, in amber, the calendar is writing the meeting this moment. Nothing
+  open: one line, and Move stays off.
 - **Share a page** (`SharePageDialog`). The page's address and each length's
   own, each with Copy; A link for one person…: a person from People, a secret
   made here (`newSecret`, 32 random bytes, 43 characters), and
@@ -618,8 +637,10 @@ the phone's contract mirrors, would not change: such a row is
 - **Today** (`work/meet/today.ts`, one line in `TODAY_SOURCES`): the section
   Scheduling, order 45, drawn only while it has a row, from `meet:attention`
   on Today's one session (`useLifeosRows`, so a sector the session lacks is
-  read on another host). Three kinds: a request (Approve and Decline in the
-  row, `meet:decide` through the session that read its sector; the row
+  read on another host). The time LifeOS words after a title (`titleTime`)
+  goes to the row's time column; a poll's is its last answer. Three kinds: a
+  request (Decline and Approve in the row, Approve on the edge as on the
+  page, `meet:decide` through the session that read its sector; the row
   leaves at once and comes back if LifeOS refuses), a poll everyone has
   answered (its press opens the report to pick), a calendar write that waits
   or was refused (Retry, `meet:retry`). Never a booked meeting: Meetings

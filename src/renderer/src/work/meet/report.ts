@@ -1,5 +1,5 @@
 import type { AnswerRow, Cell, InviteeState, PollDoc, PollReport, Ranked } from "@shared/work/meet";
-import { addDate, clockIn, dateIn, dateWords, dayIn, minuteIn, minuteWords, spanOf, WEEKDAY_SHORT } from "@shared/work/meet";
+import { addDate, clockIn, dateIn, dateWords, dayIn, minuteIn, minuteWords, spanOf, WEEKDAY_NAMES, WEEKDAY_SHORT } from "@shared/work/meet";
 
 /**
  * A poll's report as the screen reads it (docs/agents/work-meet.md "The report"), pure for its tests: the grid's
@@ -63,7 +63,7 @@ export function gridOf(cells: readonly Cell[], poll: Pick<PollDoc, "mode" | "zon
 /** A cell's name for a reader and for the line under the grid: "Tue, Dec 15, 10:00 AM". */
 export function cellWords(cell: Cell, poll: Pick<PollDoc, "mode" | "zone">): string {
   if (poll.mode === "days") return cell.date ? dateWords(cell.date) : "";
-  if (poll.mode === "weekly") return `${WEEKDAY_SHORT[cell.weekday ?? 0]}, ${minuteWords(cell.minute ?? 0)}`;
+  if (poll.mode === "weekly") return `${WEEKDAY_NAMES[cell.weekday ?? 0]}s, ${minuteWords(cell.minute ?? 0)}`;
   return `${dayIn(cell.start ?? 0, poll.zone)}, ${cell.label ?? clockIn(cell.start ?? 0, poll.zone)}`;
 }
 
@@ -76,7 +76,7 @@ export function runWords(run: Pick<Ranked, "cells">, report: Pick<PollReport, "c
   const { poll } = report;
   if (!first || !last) return { day: "", span: "" };
   if (poll.mode === "days") return { day: first.date ? dateWords(first.date) : "", span: first.date === last.date ? "All day" : `to ${last.date ? dateWords(last.date) : ""}` };
-  if (poll.mode === "weekly") return { day: `${WEEKDAY_SHORT[first.weekday ?? 0]}s`, span: spanOf(minuteWords(first.minute ?? 0), minuteWords((last.minute ?? 0) + poll.slot)) };
+  if (poll.mode === "weekly") return { day: `${WEEKDAY_NAMES[first.weekday ?? 0]}s`, span: spanOf(minuteWords(first.minute ?? 0), minuteWords((last.minute ?? 0) + poll.slot)) };
   return { day: dayIn(first.start ?? 0, poll.zone), span: spanOf(clockIn(first.start ?? 0, poll.zone), clockIn(last.end ?? last.start ?? 0, poll.zone)) };
 }
 
@@ -95,6 +95,9 @@ export function runPassed(run: Pick<Ranked, "cells">, report: Pick<PollReport, "
 /** A person's first name for a line of names, the whole name when it is one word. */
 export const firstName = (name: string): string => name.trim().split(/\s+/)[0] ?? name;
 
+/** An answer's name in a line of names: an address not confirmed is said with it, wherever the name stands. */
+export const answerName = (a: Pick<AnswerRow, "name" | "confirmed">): string => (a.confirmed ? firstName(a.name) : `${firstName(a.name)} (not confirmed)`);
+
 /** "Sam", "Sam and Dana", "Sam, Dana and Priya". */
 export function namesLine(names: readonly string[]): string {
   if (names.length <= 1) return names[0] ?? "";
@@ -103,10 +106,11 @@ export function namesLine(names: readonly string[]): string {
 
 /** Who a run fits and who it loses: the line under its time, and the line under that in `warning` when a must-attend person can't. */
 export function fitsWords(run: Ranked, answers: readonly AnswerRow[]): { fits: string; lost: string | null; cant: string | null } {
-  const name = new Map(answers.map((a) => [a._id, firstName(a.name)]));
+  const name = new Map(answers.map((a) => [a._id, answerName(a)]));
   const named = (ids: readonly string[]) => namesLine(ids.map((id) => name.get(id) ?? "Someone"));
+  // Counted against the answers there are, never the people asked ("3 of 6 answered" is the Asked line's own count).
   const total = answers.length;
-  let fits = run.free.length === total && total > 1 ? `All ${total} free` : run.free.length === 0 ? "No one free" : `${run.free.length} of ${total} free`;
+  let fits = run.free.length === total && total > 1 ? `All ${total} answers free` : run.free.length === 0 ? "No one free" : `${run.free.length} of ${total} answers free`;
   if (run.ifNeeded.length) fits += `, ${named(run.ifNeeded)} if needed`;
   if (run.mine) fits += ", but you are busy";
   const lostIds = new Set(run.lostMust);
@@ -175,7 +179,7 @@ export function startsIn(run: Pick<Ranked, "cells">, report: Pick<PollReport, "c
   return cells.map((c) => c.start!).filter((start) => start + report.poll.length * 60_000 <= end);
 }
 
-/** The next `count` dates of a weekday from `today` on: a weekly poll's first meeting. */
+/** The next `count` dates of a weekday from `today` on: the days Pick offers a weekly poll's one meeting. */
 export function datesOfWeekday(weekday: number, today: string, count = 8): string[] {
   const out: string[] = [];
   for (let day = today; out.length < count; day = addDate(day, 1)) if (new Date(`${day}T12:00:00Z`).getUTCDay() === weekday) out.push(day);

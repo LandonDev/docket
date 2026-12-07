@@ -1,5 +1,5 @@
-import { useMemo, useState, type ReactNode } from "react";
-import { clockIn, closesWords, dayIn, pollAddress, type AnswerRow, type PollDoc, type PollReport as Report, type Ranked } from "@shared/work/meet";
+import { useMemo, useRef, useState, type ReactNode } from "react";
+import { clockIn, closesWords, dateIn, dayIn, minuteIn, pollAddress, weekdayOf, zoneWords, type AnswerRow, type PollDoc, type PollReport as Report, type Ranked } from "@shared/work/meet";
 import { confirmAction } from "../../chrome/ConfirmDialog";
 import { Copy, CopyPlus, MoreHorizontal, Pencil, Star, Trash2 } from "../../chrome/icons";
 import { RowsMenu, type MenuRow } from "../../chrome/menuRows";
@@ -22,7 +22,7 @@ import { draftMail, meetErrorWords, meetWrites, saveCsv, useMeetOrigin, usePoll,
 import { HeatGrid, type GridLight } from "./HeatGrid";
 import { PickDialog } from "./PickDialog";
 import { openMaker, openShare, setPlace } from "./place";
-import { answerAt, cellWords, csvOf, fileNameOf, firstName, fitsWords, gridOf, namesLine, peopleOf, PERSON_WORDS, runPassed, runWords, tableOf, tsvOf, type Person } from "./report";
+import { answerAt, answerName, cellWords, csvOf, fileNameOf, fitsWords, gridOf, namesLine, peopleOf, PERSON_WORDS, runPassed, runWords, tableOf, tsvOf, type Person } from "./report";
 import { useMinute } from "../tasks/minute";
 
 /**
@@ -156,7 +156,15 @@ function ReportRead({ env, workspace, lifeos, id, again }: WorkViewProps & { id:
 }
 
 /** The report's two halves, side by side from 760px of the view and stacked under it. */
-const COLUMNS = "mx-auto grid w-full max-w-[880px] grid-cols-1 items-start gap-x-8 gap-y-8 px-6 py-5 @[760px]/report:grid-cols-[300px_minmax(0,1fr)]";
+/**
+ * Best times, the grid and the people as three parts of one grid: in two columns from 760px (best times over the
+ * people at the left, the grid down the right), one column under it, where the grid follows the best times it
+ * evidences and the people come last.
+ */
+const COLUMNS = "mx-auto grid w-full max-w-[880px] grid-cols-1 items-start gap-x-8 gap-y-6 px-6 py-5 @[760px]/report:grid-cols-[300px_minmax(0,1fr)] @[760px]/report:grid-rows-[auto_1fr]";
+const AT_LEFT_TOP = "min-w-0 @[760px]/report:col-start-1 @[760px]/report:row-start-1";
+const AT_RIGHT = "min-w-0 @[760px]/report:col-start-2 @[760px]/report:row-start-1 @[760px]/report:row-span-2";
+const AT_LEFT_BOTTOM = "flex min-w-0 flex-col gap-6 @[760px]/report:col-start-1 @[760px]/report:row-start-2";
 
 export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; workspaceId: string; lifeos: WorkViewProps["lifeos"]; report: Report }) {
   const { poll, answers } = report;
@@ -177,6 +185,16 @@ export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; 
   const origin = useMeetOrigin(env);
   const address = origin ? pollAddress(origin, poll.publicId) : null;
   const waiting = people.filter((p) => p.asked && !p.answer);
+  const fact = standWords(poll, now);
+  // The run that holds the meeting a pick made: it says Set, and every other best time moves the meeting.
+  const setRun = poll.picked ? (best.find((r) => holds(r, report, poll.picked!.start)) ?? null) : null;
+  const gridAt = useRef<HTMLElement>(null);
+  // A person pressed lights the grid: in one column it stands above the people, so it is brought into view.
+  const pressPerson = (key: string): void => {
+    setPerson(person === key ? null : key);
+    setPressed(null);
+    if (person !== key) gridAt.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  };
   const answered = report.invitees.length - report.invitees.filter((p) => p.state === "no-answer").length;
 
   const nudge = (): void =>
@@ -189,21 +207,33 @@ export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; 
   return (
     <div className="@container/report w-full">
       <div className={COLUMNS}>
-        <div className="flex min-w-0 flex-col gap-6">
-          <section aria-labelledby="best-times">
+          <section aria-labelledby="best-times" className={AT_LEFT_TOP}>
+            {/* Under 32rem the header has no room for its one fact: it stands here, above what it is about. */}
+            {fact ? <p data-report-fact className="mb-3 text-xs text-muted-foreground tabular-nums @[32rem]/report:hidden">{fact}</p> : null}
             <h2 id="best-times" className={SECTION_HEADING}>
               Best times
             </h2>
             {best.length ? (
               <div role="list" className="-mx-2 flex flex-col gap-0.5">
                 {best.map((r, k) => (
-                  <BestRow key={r.cells.join(",")} run={r} first={k === 0} report={report} current={!lit && pressed === null && r === current} onSelect={() => (setRunKey(r.cells.join(",")), setPerson(null), setPressed(null))} onPick={() => setPicking(r)} />
+                  <BestRow key={r.cells.join(",")} run={r} first={k === 0 && !poll.picked} set={setRun === r} moving={!!poll.picked} report={report} current={!lit && pressed === null && r === current} onSelect={() => (setRunKey(r.cells.join(",")), setPerson(null), setPressed(null))} onPick={() => setPicking(r)} />
                 ))}
               </div>
             ) : (
               <p className="text-[13px] leading-5 text-muted-foreground">{!answers.length ? "No answers yet" : report.ranked.length ? "Every time it offered has passed" : "No time fits the meeting yet"}</p>
             )}
           </section>
+          <section aria-labelledby="by-time" className={AT_RIGHT} ref={gridAt}>
+            <div className="mb-1 flex h-6 items-baseline gap-2">
+              <h2 id="by-time" className="text-xs font-medium text-muted-foreground">
+                Answers by time
+              </h2>
+              <span className="text-xs text-muted-foreground">{gridWords(poll)}</span>
+            </div>
+            <HeatGrid report={report} grid={grid} light={light} pressed={pressed} onPress={(i) => (setPressed(pressed === i ? null : i), setPerson(null))} />
+            <Said report={report} pressed={pressed} person={lit ?? null} />
+          </section>
+          <div className={AT_LEFT_BOTTOM}>
           {people.some((p) => p.asked) ? (
             <section aria-labelledby="asked">
               <div className="mb-1 flex h-6 items-center gap-2">
@@ -213,7 +243,8 @@ export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; 
                 <span className="text-xs text-muted-foreground tabular-nums">
                   {answered} of {report.invitees.length} answered
                 </span>
-                {waiting.length && address ? (
+                {/* Nudge asks people to answer: only while the poll still takes answers. */}
+                {poll.state === "open" && waiting.length && address ? (
                   <Tip label="A mail to those who have not answered, as a draft in Mail">
                     <Button variant="ghost" size="xs" className="ms-auto -me-2" onClick={nudge}>
                       Nudge {waiting.length}
@@ -221,7 +252,7 @@ export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; 
                   </Tip>
                 ) : null}
               </div>
-              <PersonRows people={people.filter((p) => p.asked)} current={current} pressed={person} onPress={(key) => (setPerson(person === key ? null : key), setPressed(null))} lifeos={lifeos} env={env} />
+              <PersonRows people={people.filter((p) => p.asked)} current={current} pressed={person} onPress={pressPerson} lifeos={lifeos} env={env} />
             </section>
           ) : null}
           {people.some((p) => !p.asked) ? (
@@ -229,20 +260,10 @@ export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; 
               <h2 id="also" className={SECTION_HEADING}>
                 {people.some((p) => p.asked) ? "Also answered" : "Answered"}
               </h2>
-              <PersonRows people={people.filter((p) => !p.asked)} current={current} pressed={person} onPress={(key) => (setPerson(person === key ? null : key), setPressed(null))} lifeos={lifeos} env={env} />
+              <PersonRows people={people.filter((p) => !p.asked)} current={current} pressed={person} onPress={pressPerson} lifeos={lifeos} env={env} />
             </section>
           ) : null}
-        </div>
-        <section aria-labelledby="by-time" className="min-w-0">
-          <div className="mb-1 flex h-6 items-baseline gap-2">
-            <h2 id="by-time" className="text-xs font-medium text-muted-foreground">
-              Answers by time
-            </h2>
-            <span className="text-xs text-muted-foreground">{zoneWords(poll)}</span>
           </div>
-          <HeatGrid report={report} grid={grid} light={light} pressed={pressed} onPress={(i) => (setPressed(pressed === i ? null : i), setPerson(null))} />
-          <Said report={report} pressed={pressed} person={lit ?? null} />
-        </section>
       </div>
       {picking ? <PickDialog env={env} lifeos={lifeos} report={report} people={people} run={picking} onClose={() => setPicking(null)} /> : null}
     </div>
@@ -250,18 +271,24 @@ export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; 
 }
 
 /** "Central Time, 30 min slots": the zone the grid's times are in, and its step. */
-function zoneWords(poll: Pick<PollDoc, "zone" | "slot" | "mode">): string {
-  if (poll.mode === "days") return "Whole days";
-  let zone = poll.zone;
-  try {
-    zone = new Intl.DateTimeFormat("en-US", { timeZone: poll.zone, timeZoneName: "longGeneric" }).formatToParts(0).find((p) => p.type === "timeZoneName")?.value ?? poll.zone;
-  } catch {
-    // an engine with no generic names keeps the zone's own
-  }
-  return `${zone}, ${poll.slot} min slots`;
+function gridWords(poll: Pick<PollDoc, "zone" | "slot" | "mode">): string {
+  return poll.mode === "days" ? "Whole days" : `${zoneWords(poll.zone)}, ${poll.slot} min slots`;
 }
 
-function BestRow({ run, first, report, current, onSelect, onPick }: { run: Ranked; first: boolean; report: Report; current: boolean; onSelect: () => void; onPick: () => void }) {
+/** Whether a run's time holds an instant (the start of the meeting a pick made). */
+function holds(run: Ranked, report: Report, at: number): boolean {
+  const first = report.cells[run.cells[0] ?? -1];
+  const last = report.cells[run.cells.at(-1) ?? -1];
+  if (!first || !last) return false;
+  if (report.poll.mode === "times") return (first.start ?? 0) <= at && at < (last.end ?? last.start ?? 0);
+  const day = dateIn(at, report.poll.zone);
+  if (report.poll.mode === "days") return !!first.date && first.date <= day && day <= (last.date ?? first.date);
+  // A weekly run is a weekday's minutes: the meeting's weekday and its start's minute on the poll's clock.
+  const minute = minuteIn(at, report.poll.zone);
+  return weekdayOf(day) === first.weekday && (first.minute ?? 0) <= minute && minute < (last.minute ?? 0) + report.poll.slot;
+}
+
+function BestRow({ run, first, set, moving, report, current, onSelect, onPick }: { run: Ranked; first: boolean; set: boolean; moving: boolean; report: Report; current: boolean; onSelect: () => void; onPick: () => void }) {
   const { day, span } = runWords(run, report);
   const { fits, lost, cant } = fitsWords(run, report.answers);
   return (
@@ -277,12 +304,19 @@ function BestRow({ run, first, report, current, onSelect, onPick }: { run: Ranke
         {lost ? <span className="text-xs text-pretty text-warning">{lost}</span> : null}
         {cant ? <span className="text-xs text-pretty text-muted-foreground">{cant}</span> : null}
       </span>
-      {/* The first time's Pick is the page's one primary press; the others show on the row's hover or focus. */}
-      <span className={cn("absolute end-2 top-2", first ? null : reveal("row", { row: true }))}>
-        <Button size="sm" variant={first ? "default" : "secondary"} aria-label={`Pick ${day}, ${span}`} onClick={onPick}>
-          Pick
-        </Button>
-      </span>
+      {/* The first time's Pick is the page's one primary press; the others show on the row's hover or focus. Once a time
+          is picked its row says Set, and every other row's press moves the meeting there. */}
+      {set ? (
+        <span data-best-set className="absolute end-3 top-2 flex h-8 items-center text-xs font-medium text-foreground">
+          Set
+        </span>
+      ) : (
+        <span className={cn("absolute end-2 top-2", first ? null : reveal("row", { row: true }))}>
+          <Button size="sm" variant={first ? "default" : "secondary"} aria-label={moving ? `Move the meeting to ${day}, ${span}` : `Pick ${day}, ${span}`} onClick={onPick}>
+            {moving ? "Move…" : "Pick"}
+          </Button>
+        </span>
+      )}
     </div>
   );
 }
@@ -310,9 +344,10 @@ function PersonRow({ person: p, current, pressed, onPress, lifeos, env }: { pers
           <Star aria-label="Must attend" className="size-3 shrink-0 fill-current text-muted-foreground" />
         </Tip>
       ) : null}
-      {unproven ? <span className="min-w-0 truncate text-xs text-muted-foreground">says they are {p.answer!.email ?? "no one"}</span> : null}
     </>
   );
+  // An address not confirmed is the fact he judges before Link: a line of its own under the name, whole.
+  const claim = unproven ? <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">says they are {p.answer!.email ?? "no one"}</span> : null;
   if (!p.answer)
     return (
       <div role="listitem" data-person={p.key} className="flex h-8 min-w-0 items-center gap-2 px-2 text-[13px]">
@@ -329,11 +364,18 @@ function PersonRow({ person: p, current, pressed, onPress, lifeos, env }: { pers
       .finally(() => setLinking(false));
   };
   return (
-    <div role="listitem" data-person={p.key} className={cn("group/row flex h-8 min-w-0 items-center gap-2 rounded-md px-2 text-[13px]", ROW_HOLDS, pressed && "bg-muted hover:bg-muted")}>
+    <div role="listitem" data-person={p.key} className={cn("group/row flex min-h-8 min-w-0 gap-2 rounded-md px-2 text-[13px]", claim ? "items-start py-1.5" : "items-center", ROW_HOLDS, pressed && "bg-muted hover:bg-muted")}>
       <ItemButton data-row-open aria-pressed={pressed} aria-label={`${p.name}${unproven ? `, says they are ${p.answer.email ?? ""}` : ""}, ${at}`} onClick={onPress} className={ROW_OPEN} />
-      <span className={cn("flex min-w-0 flex-1 items-center gap-2", ROW_SHOWS)}>
+      <span className={cn("flex min-w-0 flex-1 items-center gap-2", claim && "items-start", ROW_SHOWS)}>
         {face}
-        {words}
+        {claim ? (
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="flex min-w-0 items-center gap-2 leading-5">{words}</span>
+            {claim}
+          </span>
+        ) : (
+          words
+        )}
       </span>
       {unproven && p.answer.email ? (
         <Tip label={`Count this answer as ${p.answer.email}`}>
@@ -368,12 +410,13 @@ function Said({ report, pressed, person }: { report: Report; pressed: number | n
     const free: string[] = [];
     const maybe: string[] = [];
     const cant: string[] = [];
-    for (const a of report.answers) (a.cells[pressed] === "1" ? free : a.cells[pressed] === "2" ? maybe : cant).push(firstName(a.name));
+    for (const a of report.answers) (a.cells[pressed] === "1" ? free : a.cells[pressed] === "2" ? maybe : cant).push(answerName(a));
     said = (
       <>
         <span className="font-medium text-foreground">{cellWords(report.cells[pressed]!, report.poll)}</span>{" "}
         {free.length ? `${namesLine(free)} free.` : "No one free."}
-        {maybe.length ? ` ${namesLine(maybe)} if needed.` : ""}
+        {/* "if needed" stays with the names it belongs to: no break inside it. */}
+        {maybe.length ? ` ${namesLine(maybe)}\u00a0if\u00a0needed.` : ""}
         {cant.length ? ` ${namesLine(cant)} can't.` : ""}
         {report.busy[pressed] === "1" ? " You are busy." : ""}
       </>

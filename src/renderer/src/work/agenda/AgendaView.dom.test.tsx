@@ -82,8 +82,8 @@ describe("the Agenda's header", () => {
     const { container } = render(<Head {...({ workspace: { id: "ws" }, lifeos: READS } as never)} />);
     fireEvent.click(container.querySelector('[data-agenda-new="word"]')!);
     const rows = await screen.findAllByRole("menuitem");
-    expect(rows.map((r) => r.textContent)).toEqual(["New event", "Poll for a time…", "Booking page…"]);
-    fireEvent.click(screen.getByRole("menuitem", { name: "New event" }));
+    expect(rows.map((r) => r.textContent)).toEqual(["New event…", "Poll for a time…", "Booking page…"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "New event…" }));
     expect(agendaPlace.get().adding).toBe("now");
     act(() => agendaPlace.set({ ...agendaPlace.get(), adding: null }));
     fireEvent.click(container.querySelector('[data-agenda-new="word"]')!);
@@ -104,6 +104,10 @@ describe("the Agenda's header", () => {
     act(() => void meet.answer("meet:list", { polls: [{ _id: "p1", title: "Captains check-in", state: "open", mode: "times", asked: 4, answered: 4, answers: 4, updatedAt: 0, needsHim: true }], pages: [] }));
     expect(press.getAttribute("aria-label")).toBe("Scheduling, needs you");
     expect(press.querySelector('[data-slot="status-mark"]')!.getAttribute("data-state")).toBe("waiting");
+    // The narrow press keeps its picture and takes the amber dot on its corner.
+    const icon = container.querySelector<HTMLElement>('[data-agenda-scheduling="icon"]')!;
+    expect(icon.querySelector("svg")).not.toBeNull();
+    expect(icon.querySelector("[data-agenda-scheduling-dot]")!.className).toContain("bg-warning");
     fireEvent.click(press);
     expect(workViewNow()).toEqual({ workspaceId: "ws", view: "scheduling" });
     act(() => void meet.answer("meet:list", { polls: [], pages: [] }));

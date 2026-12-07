@@ -70,10 +70,10 @@ export function PageHead({ env, workspace, lifeos, id }: WorkViewProps & { id: s
           {page.state === "ended" ? (
             <span className="me-2 text-xs text-muted-foreground">Ended</span>
           ) : (
-            <label className="me-2 flex items-center gap-2 text-xs text-muted-foreground">
-              <span className="hidden @min-[32rem]/viewhead:inline">Taking bookings</span>
+            // The switch stops a live page taking bookings: it keeps its words at every width, and Share gives up its own.
+            <label className="me-2 flex items-center gap-2 text-xs whitespace-nowrap text-muted-foreground">
+              Taking bookings
               <Switch
-                aria-label="Taking bookings"
                 checked={live}
                 disabled={turning}
                 onCheckedChange={(on) => {
@@ -86,9 +86,9 @@ export function PageHead({ env, workspace, lifeos, id }: WorkViewProps & { id: s
               />
             </label>
           )}
-          <Button variant="ghost" size="sm" onClick={() => openShare(workspace.id, { page: id })}>
+          <Button variant="ghost" size="sm" aria-label="Share" className="@max-[32rem]/viewhead:px-2" onClick={() => openShare(workspace.id, { page: id })}>
             <Share />
-            Share
+            <span className="@max-[32rem]/viewhead:hidden">Share</span>
           </Button>
         </>
       )}
@@ -168,10 +168,11 @@ export function Bookings({ env, workspaceId, lifeos, page, rows, now: given }: {
   return (
     <>
       {!rows.length ? (
-        <EmptyState title={page.state === "draft" ? "Not shared yet" : "No bookings yet"} action={page.state === "draft" ? { label: "Publish…", onClick: () => openPageMaker(workspaceId, page._id) } : { label: "Share", onClick: () => openShare(workspaceId, { page: page._id }) }} />
+        // Its one verb, Publish… or Share, stands in the header: the empty page says only where it stands.
+        <EmptyState title={page.state === "draft" ? "Not shared yet" : "No bookings yet"} />
       ) : (
-        <div data-page-bookings={page._id} onKeyDown={rowKeys} className={LIST_COLUMN}>
-          {page.state === "paused" ? <p className="-mb-3 text-xs text-muted-foreground">Paused: its link takes no bookings</p> : null}
+        <div data-page-bookings={page._id} onKeyDown={rowKeys} className={cn("@container/bookings", LIST_COLUMN)}>
+          {page.state === "paused" ? <p className="text-[13px] leading-5 text-muted-foreground">Paused: its link takes no bookings</p> : null}
           {requests.length ? (
             <section aria-labelledby="requests">
               <h2 id="requests" className={SECTION_HEADING}>
@@ -267,16 +268,15 @@ function BookingRowView({ booking: b, zone, withDay, quiet, lifeos, env, onOpen 
     <div role="listitem" data-booking-row={b._id} className={cn("group/row -mx-2 flex min-h-11 min-w-0 flex-wrap items-start gap-x-3 gap-y-1 rounded-md px-2 py-1.5", ROW_HOLDS)}>
       <ItemButton data-row-open aria-label={`${who}, ${when}. ${line.text}`} onClick={onOpen} className={ROW_OPEN} />
       {/* A row away from its day's heading says its day over its time, the two lines beside the name's two. */}
-      <span className={cn("flex w-28 shrink-0 flex-col text-xs leading-5 text-muted-foreground tabular-nums", ROW_SHOWS)}>
+      <span className={cn("flex w-28 shrink-0 flex-col text-xs leading-5 text-muted-foreground tabular-nums @max-[26rem]/bookings:w-20", ROW_SHOWS)}>
         {withDay ? <span>{dayIn(b.start, zone)}</span> : null}
         <span>{time}</span>
       </span>
       <span className={cn("flex min-w-0 flex-1 basis-40 flex-col", ROW_SHOWS)}>
-        <span className={cn("truncate text-[13px] leading-5", quiet ? "text-muted-foreground" : "text-foreground")}>
-          {who}
-          {!b.who.confirmed && b.who.email ? <span className="ms-1.5 text-xs text-muted-foreground">says they are {b.who.email}</span> : null}
-        </span>
-        <span className={cn("truncate text-xs", line.warn ? "text-warning" : "text-muted-foreground")}>{line.text}</span>
+        <span className={cn("truncate text-[13px] leading-5", quiet ? "text-muted-foreground" : "text-foreground")}>{who}</span>
+        {/* The claim and the line are what he acts on: they wrap rather than cut. */}
+        {!b.who.confirmed && b.who.email ? <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">says they are {b.who.email}</span> : null}
+        <span className={cn("line-clamp-2 text-xs text-pretty", line.warn ? "text-warning" : "text-muted-foreground")}>{line.text}</span>
       </span>
       {b.state === "asked" ? (
         <span className="relative ms-auto flex shrink-0 items-center gap-1">

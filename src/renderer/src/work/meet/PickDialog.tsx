@@ -115,8 +115,8 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
         ) : null}
         {poll.mode === "weekly" ? (
           <div className="grid grid-cols-2 gap-3">
-            <Field label="First meeting">
-              <ChoiceSelect label="First meeting" className="w-full" value={date} options={dates.map((d) => ({ value: d, label: dateWords(d) }))} onChange={setDate} />
+            <Field label="Day">
+              <ChoiceSelect label="Day" className="w-full" value={date} options={dates.map((d) => ({ value: d, label: dateWords(d) }))} onChange={setDate} />
             </Field>
             {minutes.length > 1 ? (
               <Field label="Starts">
@@ -154,12 +154,23 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
             {people.map((p) => {
               const state = states.get(p.key)!;
               const lost = p.must && state.at === "cant";
-              const reason = !p.email ? "Gave no address" : !state.proven ? `Says they are ${p.email}` : null;
+              // An address not confirmed is never invited: the claim stands whole on a line under the name, as the report says it.
+              const claim = p.email && !state.proven ? `says they are ${p.email}` : null;
+              const reason = !p.email ? "Gave no address" : null;
               return (
-                <label key={p.key} data-invite={p.email ?? p.key} className={cn("flex h-8 min-w-0 items-center gap-2.5 rounded-md px-2 text-[13px]", reason ? "text-muted-foreground" : "text-foreground hover:bg-foreground/5")}>
-                  <Checkbox checked={!!ticked.get(p.key)} disabled={!!reason} aria-label={p.name} onCheckedChange={(on) => setTicked((t) => new Map(t).set(p.key, !!on))} />
-                  <span className="min-w-0 truncate">{p.name}</span>
-                  <span className={cn("ms-auto shrink-0 text-xs", lost ? "text-warning" : "text-muted-foreground")}>{reason ?? `${PERSON_WORDS[state.at]}${lost ? ", must attend" : ""}`}</span>
+                <label key={p.key} data-invite={p.email ?? p.key} className={cn("flex min-h-8 min-w-0 gap-2.5 rounded-md px-2 text-[13px]", claim ? "items-start py-1.5" : "items-center", reason || claim ? "text-muted-foreground" : "text-foreground hover:bg-foreground/5")}>
+                  <Checkbox className={claim ? "mt-0.5" : undefined} checked={!!ticked.get(p.key)} disabled={!!(reason || claim)} aria-label={p.name} onCheckedChange={(on) => setTicked((t) => new Map(t).set(p.key, !!on))} />
+                  {claim ? (
+                    <span className="flex min-w-0 flex-col leading-5">
+                      <span className="min-w-0 truncate">{p.name}</span>
+                      <span className="text-xs [overflow-wrap:anywhere]">{claim}</span>
+                    </span>
+                  ) : (
+                    <>
+                      <span className="min-w-0 truncate">{p.name}</span>
+                      <span className={cn("ms-auto shrink-0 text-xs", lost ? "text-warning" : "text-muted-foreground")}>{reason ?? `${PERSON_WORDS[state.at]}${lost ? ", must attend" : ""}`}</span>
+                    </>
+                  )}
                 </label>
               );
             })}

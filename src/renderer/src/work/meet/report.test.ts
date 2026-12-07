@@ -51,15 +51,15 @@ describe("the grid", () => {
 describe("a best time in words", () => {
   it("says the day and the run's span, then who it fits", () => {
     expect(runWords(RANKED[0]!, REPORT)).toEqual({ day: "Tue, Dec 15", span: "11:00 AM to 12:00 PM" });
-    expect(fitsWords(RANKED[0]!, REPORT.answers)).toEqual({ fits: "All 4 free", lost: null, cant: null });
-    expect(fitsWords(RANKED[1]!, REPORT.answers)).toEqual({ fits: "3 of 4 free, Priya if needed", lost: null, cant: null });
-    expect(fitsWords(RANKED[2]!, REPORT.answers)).toEqual({ fits: "3 of 4 free", lost: null, cant: "Jordan can't" });
+    expect(fitsWords(RANKED[0]!, REPORT.answers)).toEqual({ fits: "All 4 answers free", lost: null, cant: null });
+    expect(fitsWords(RANKED[1]!, REPORT.answers)).toEqual({ fits: "3 of 4 answers free, Priya if needed", lost: null, cant: null });
+    expect(fitsWords(RANKED[2]!, REPORT.answers)).toEqual({ fits: "3 of 4 answers free", lost: null, cant: "Jordan (not confirmed) can't" });
   });
 
   it("names a must-attend person a time loses apart from the rest", () => {
     expect(fitsWords(RANKED[3]!, REPORT.answers).lost).toBe("Dana must attend and can't");
-    expect(fitsWords(RANKED[4]!, REPORT.answers)).toEqual({ fits: "1 of 4 free", lost: "Sam and Dana must attend and can't", cant: "Priya can't" });
-    expect(fitsWords({ ...RANKED[0]!, mine: true }, REPORT.answers).fits).toBe("All 4 free, but you are busy");
+    expect(fitsWords(RANKED[4]!, REPORT.answers)).toEqual({ fits: "1 of 4 answers free", lost: "Sam and Dana must attend and can't", cant: "Priya can't" });
+    expect(fitsWords({ ...RANKED[0]!, mine: true }, REPORT.answers).fits).toBe("All 4 answers free, but you are busy");
     expect(namesLine(["Sam", "Dana", "Priya"])).toBe("Sam, Dana and Priya");
   });
 
@@ -67,7 +67,7 @@ describe("a best time in words", () => {
     const days: PollReport = { ...REPORT, poll: { ...POLL, mode: "days" }, cells: [{ i: 0, date: "2026-12-14" }, { i: 1, date: "2026-12-15" }] };
     expect(runWords({ cells: [0] }, days)).toEqual({ day: "Mon, Dec 14", span: "All day" });
     const weekly: PollReport = { ...REPORT, poll: { ...POLL, mode: "weekly" }, cells: [{ i: 0, weekday: 2, minute: 600 }, { i: 1, weekday: 2, minute: 630 }] };
-    expect(runWords({ cells: [0, 1] }, weekly)).toEqual({ day: "Tues", span: "10:00 to 11:00 AM" });
+    expect(runWords({ cells: [0, 1] }, weekly)).toEqual({ day: "Tuesdays", span: "10:00 to 11:00 AM" });
   });
 });
 

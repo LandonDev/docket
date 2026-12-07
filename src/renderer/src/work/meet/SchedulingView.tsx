@@ -1,7 +1,8 @@
 import { memo, useEffect, useState, type KeyboardEvent } from "react";
 import { formatStamp } from "work-kit/views/lib/format";
 import { pageLine, pageMark, pollLine, pollMark, type MeetList, type PageRow, type PollRow } from "@shared/work/meet";
-import { CalendarCheck, ChevronDown, Plus, Users } from "../../chrome/icons";
+import { ChevronDown, Plus, Users } from "../../chrome/icons";
+import { Link } from "../icons";
 import { RowsMenu, type MenuRow } from "../../chrome/menuRows";
 import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "../../components/ui/empty";
 import { Region } from "../../components/bones";
@@ -19,7 +20,7 @@ import { downOf } from "../shell/lifeosDown";
 import { useMinute } from "../tasks/minute";
 import type { WorkViewProps } from "../views/registry";
 import { LIST_COLUMN, ROW_BOX, RowWords, SchedulingDrawing, SECTION_HEADING } from "./bones";
-import { meetErrorWords, useBooking, useMeetList } from "./data";
+import { meetErrorWords, useBooking, useMeetList, usePage, usePoll } from "./data";
 import { PageHead, PageScreen } from "./PageScreen";
 import { MeetLayers, layersChunk, openMaker, openPageMaker, placeFor, setPlace, targetOf, useMeetPlace } from "./place";
 import { PollReport, ReportHead } from "./PollReport";
@@ -32,19 +33,32 @@ import { PollReport, ReportHead } from "./PollReport";
 
 const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
+// No screen of Scheduling has a title below its header: each keeps its name there at every width (`keepName`).
 export function Title(props: WorkViewProps) {
   const { poll, page } = useMeetPlace(props.workspace.id);
-  const list = useMeetList(props.lifeos, props.sector);
-  if (!poll && !page) return <BackTitle back="Agenda" name="Scheduling" onBack={() => openWorkView({ workspaceId: props.workspace.id, view: "agenda" })} />;
-  const rows = list.status === "ready" ? list.value : null;
-  const title = poll ? rows?.polls.find((p) => p._id === poll)?.title : rows?.pages.find((p) => p._id === page)?.title;
-  return <BackTitle back="Scheduling" name={title} onBack={() => setPlace(props.workspace.id, { poll: null, page: null, booking: null })} />;
+  if (!poll && !page) return <BackTitle keepName back="Agenda" name="Scheduling" onBack={() => openWorkView({ workspaceId: props.workspace.id, view: "agenda" })} />;
+  return poll ? <PollTitle {...props} id={poll} /> : <PageTitle {...props} id={page!} />;
+}
+
+const back = (workspaceId: string) => () => setPlace(workspaceId, { poll: null, page: null, booking: null });
+
+/** A poll's name, from the poll itself: one the list does not hold yet is still named. */
+function PollTitle(props: WorkViewProps & { id: string }) {
+  const read = usePoll(props.lifeos, props.id);
+  const title = read.status === "ready" ? read.value?.title || "Untitled poll" : undefined;
+  return <BackTitle keepName back="Scheduling" name={title} onBack={back(props.workspace.id)} />;
+}
+
+function PageTitle(props: WorkViewProps & { id: string }) {
+  const read = usePage(props.lifeos, props.id);
+  const title = read.status === "ready" ? read.value?.title || "Untitled page" : undefined;
+  return <BackTitle keepName back="Scheduling" name={title} onBack={back(props.workspace.id)} />;
 }
 
 /** New's rows here and in Agenda's header: a poll, or a booking page. */
 export const NEW_ROWS: MenuRow[] = [
   { kind: "item", id: "poll", label: "Poll for a time…", icon: Users },
-  { kind: "item", id: "page", label: "Booking page…", icon: CalendarCheck },
+  { kind: "item", id: "page", label: "Booking page…", icon: Link },
 ];
 
 export function Head(props: WorkViewProps) {
@@ -54,8 +68,9 @@ export function Head(props: WorkViewProps) {
   if (downOf(props.lifeos)) return null;
   if (poll) return <ReportHead {...props} id={poll} />;
   if (page) return <PageHead {...props} id={page} />;
-  // An empty list's own Empty holds the verbs: they are not said twice.
-  if (list.status === "ready" && !list.value.polls.length && !list.value.pages.length) return null;
+  // An empty list's own Empty holds the verbs: they are not said twice. Until the list answers, New waits too, so the
+  // header does not draw a press an empty list then takes away.
+  if (list.status !== "ready" || (!list.value.polls.length && !list.value.pages.length)) return null;
   return (
     <RowsMenu
       label="New"

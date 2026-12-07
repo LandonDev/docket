@@ -5055,20 +5055,26 @@ from the approved pages in `.temp-code/prototypes/work-meet/` (the first tab
 of each).
 
 - **Agenda's header** holds New as a menu (a ghost `sm` press, its still
-  chevron muted): New event, then Poll for a time… and Booking page…. A quiet Scheduling press
-  stands before it and wears the wait mark (`StatusMark` waiting, glyph alone)
-  while a poll or a page needs him; nothing else says so. Under 40rem both are
-  28px icon presses with their tips.
+  chevron muted): New event…, then Poll for a time… and Booking page… (a link
+  glyph, never Scheduling's). A quiet Scheduling press stands before it and
+  wears the wait mark (`StatusMark` waiting, glyph alone) while a poll or a
+  page needs him; nothing else says so. Under 40rem both are 28px icon presses
+  with their tips, and Scheduling keeps its glyph, the wait a 6px `warning`
+  dot on its upper trailing corner.
 - **Scheduling** is a view inside Agenda with no row in the column; its 40px
-  header is People's way back ("Agenda", then "Scheduling" muted) with New,
-  the same menu as Agenda's, absent while the list is empty. The body is People's 720px column:
+  header is People's way back ("Agenda", then "Scheduling" muted; under 26rem
+  the name alone, in `foreground`, since no title stands below) with New, the
+  same menu as Agenda's, absent until the list has answered and while it is
+  empty. The body is People's 720px column:
   Polls, then Booking pages, each under the 12px medium muted heading, one row
   each, 44px: the 14px state mark on the title's line, the title in 13px
-  `foreground` over one 12px line of state (in `warning` when it needs him,
-  one comma sentence with no stop: "Everyone has answered, pick a time"), the
-  time of its last change at the end, tabular. A draft opens its maker; any other poll its
-  report, any other page its screen, in place, the header then walking back to
-  the list. Empty is one `Empty` with its two verbs.
+  `foreground` with the time of its last change at that line's end, tabular,
+  over one 12px line of state the row's whole width, wrapping rather than cut
+  (in `warning` when it needs him, one comma sentence with no stop: "Everyone
+  has answered, pick a time"; a picked poll "Set for Tue, Dec 8, 2:00 PM"). A
+  draft opens its maker; any other poll its report, any other page its screen,
+  in place, the header then walking back to the list under the open poll's or
+  page's own name. Empty is one `Empty` with its two verbs.
 - **The maker** is the 480px side sheet: one column, groups 28px apart, each
   under a 13px medium `foreground` name over its fields 16px apart (the
   fields' own labels are the 12px muted ones). The order is how he thinks:
@@ -5076,38 +5082,54 @@ of each).
   segmented choice over the month he drags across: 32px round days, the chosen
   filled `primary`, a past day `faint-foreground`, today semibold; a drag sets
   or clears every day it crosses, by the first, and nothing moves under the
-  pointer. From, To and Each slot share a row. Where offers a video link only
+  pointer. Dates, Weekly and Whole days are the segments, a weekly poll's days
+  "Su Mo Tu We Th Fr Sa". From, To and Each slot share a row, three across at
+  every width; two-field rows (Closes and Keep answers) stack under 26rem of
+  the sheet. Where offers a video link only
   where the calendar's carrier makes one (Google Meet on Google, a Teams
   meeting on Outlook), and changing the calendar swaps the link for the one it
   makes. An open poll's fixed part reads
   as words, its first line 13px `foreground`, the rest 12px muted, with a ghost
-  Duplicate to change. A field's fault is the red line under it, in his words,
+  Duplicate to change; Keep answers reads as words there too. Mails this poll
+  sends offers Read only when a mail goes; else its line says none goes and
+  why. A field's fault is the red line under it, in his words,
   and the press that found it takes the keys there. The footer is the dialog
   footer: Preview at its start once a host offers it, Cancel, Save draft,
   Publish.
-- **The gate builder** is one hairline-ruled box of rows (Name, Email with its
-  select, then each question with its kind and Edit and Remove), then the
+- **The gate builder** is one hairline-ruled box of rows, 12px in on both
+  sides (Name, Email with its select, then each question, its label wrapping
+  over its kind on a 12px muted line, with Edit and Remove), then the
   domain field and the code switch; Add question is a ghost press, and at the
   twelfth question a 12px muted line takes its place. A question is written in
   the small form dialog.
 - **Share** is the small dialog: the address row as a guest link's (its words
   13px and selectable, its scheme left to Copy, Copy, the QR toggle), the QR at
   160px on `image-outline` under it with Copy picture, then Mail the people
-  asked with Draft mail, then Done. No origin on any host: one muted line, no
-  link.
+  asked with Draft mail ("Opens a draft in Mail"), then Done. An address
+  breaks only at a slash, so the end that tells links apart is never cut. No
+  origin on any host: the title says "No address to share yet" over one muted
+  line, and no link.
 - **The report** is two halves from 760px of the view, 32px apart in an 880px
-  column (stacked under it): Best times at the left (300px), each a two- or
-  three-line row: the day in 13px medium with its span muted beside it, who it
-  fits in 12px muted, and a must-attend person it loses in `warning`; the
-  chosen time sits on `muted`. The first time's Pick is the page's one primary
-  button; the others are secondary and show on the row's hover or focus. Asked
-  under it: the 32px rows of People's shape, each person where they stand at
-  the time chosen; a must-attend person carries a 12px star; an answer not
-  confirmed reads "says they are …" with a ghost Link. Nudge is a ghost `xs`
-  press on the heading's line. The header holds one muted fact (Closes Fri,
-  Closed, Set for …), Share and More.
+  column: Best times at the left (300px) over the people, the grid down the
+  right. Under 760px it is one column in the order of the argument: Best
+  times, the grid that evidences them, then the people; pressing a person
+  brings the grid into view. Each best time is a two- or three-line row: the
+  day in 13px medium with its span muted beside it, who it fits in 12px muted
+  counted against the answers ("3 of 4 answers free", an unconfirmed answer
+  named "Jordan (not confirmed)" wherever it is named), and a must-attend
+  person it loses in `warning`; the chosen time sits on `muted`. The first
+  time's Pick is the page's one primary button; the others are secondary and
+  show on the row's hover or focus. Once a time is set its row says Set, no
+  press, and every other row's press reads Move…. Asked under it: the 32px
+  rows of People's shape, each person where they stand at the time chosen; a
+  must-attend person carries a 12px star; an answer not confirmed is two
+  lines, the name over "says they are …" muted and whole, with a ghost Link.
+  Nudge is a ghost `xs` press on the heading's line while the poll is open.
+  The header holds one muted fact (Closes Fri, Closed, Set for …), Share and
+  More; under 32rem the fact stands as a 12px muted line above Best times.
 - **The heat grid** is the evidence at the right: a column a day (weekday over
-  the date), a row a slot at 20px (40px for whole days), 2px apart and 4px more
+  the date; a weekly column its weekday alone, with no empty line over it), a
+  row a slot at 20px (40px for whole days), 2px apart and 4px more
   above each whole hour, the hours labelled at the left. A cell's fill is the
   neutral series' ramp (`ramp`, aliax/charts/palette.ts): every count its own
   step up to five people, five even steps past that; a cell no one is free in
@@ -5123,66 +5145,85 @@ of each).
 - **Pick** is the small dialog titled with the meeting's time, its one line
   saying what goes (or that a second pick moves the meeting): Starts where the
   run is longer than the meeting, a days poll's start (All day on Google), a
-  weekly poll's first date; Invite, a 32px row a person with a checkbox and
-  where they stand at the end (`warning` for a must-attend person who can't,
-  muted and off for an address not confirmed); the invitation as it will go on
+  weekly poll's Day (the one meeting's date); Invite, a 32px row a person with
+  a checkbox and where they stand at the end (`warning` for a must-attend
+  person who can't); an address not confirmed is muted and off, its name over
+  "says they are …" whole; the invitation as it will go on
   the `card` fill (his title, his note, where, the calendar); Send invites.
 - **The page maker** is the poll maker's sheet and grammar: what (Title,
   Address as an input group whose prefix is the host and `/b/`, Note),
-  Lengths (one hairline-ruled box, a row a length with its Edit, then Add a
-  length), Open hours (a segmented choice, the job's or this page's own, over
-  one 13px line of the hours with a secondary Edit, then the rules three to a
-  row), Busy when (switch rows, each its 13px label over a 12px muted line
-  where one helps), When someone books (the mode as a segmented choice, the
-  calendar with Purdue's 12px muted line, then two to a row; Mails this page
-  sends with Read), Before they book. The hours are the small form dialog: a
-  row a weekday, its switch, its spans as two time fields with "to", a ghost
-  plus for a second span, Closed muted when off.
+  Lengths (one hairline-ruled box, a row a length, its length over its place
+  and questions on a 12px muted line, with its Edit, then Add a length), Open
+  hours (a segmented choice, the job's or this page's own, over one 13px line
+  of the hours, broken only at a comma, with a secondary Edit, then the rules
+  three to a row), Busy when (switch rows, each its 13px label over a 12px
+  muted line where one helps), When someone books (the mode as a segmented
+  choice, the calendar with Purdue's 12px muted line, then two to a row,
+  stacked under 26rem; Mails this page sends with Read when a mail goes),
+  Before they book. The address's prefix stands behind a hairline, never read
+  as the field's placeholder. The hours are the small form dialog: a row a
+  weekday, its switch, its spans as two time fields with "to", a ghost plus
+  for a second span, Closed muted when off; under 24rem the times go on a
+  line of their own under the weekday.
 - **A page's screen** is the list's 720px column. The header holds Publish…
-  for a draft, else Taking bookings as a 12px muted label with its switch (the
-  label drops under 32rem), Share and More. The body: a paused page's one 12px
-  muted line, then sections under the 12px medium muted heading: requests ("1
-  request"), each day ("Today", then the date), and "Over or fell through".
-  A row is 44px: the time in a 112px 12px muted tabular column (the day over
-  it where no heading says it), the name in 13px over one 12px line, the line
-  in `warning` when it waits on him or on the calendar (a write that waits or
-  was refused says LifeOS's reason); a request's Decline (ghost) and Approve
-  (secondary), or a stuck write's ghost Retry, stand at its end and go under
-  its words when the row is narrow.
+  for a draft, else Taking bookings as a 12px muted label with its switch (at
+  every width: the switch stops a live page), Share (its icon alone under
+  32rem) and More. A page with no bookings is its `Empty` with no verb: the
+  header holds the one. The body: a paused page's one 13px muted line, then
+  sections under the 12px medium muted heading: requests ("1 request"), each
+  day ("Today", then the date), and "Over or fell through". A row is 44px: the
+  time in a 112px 12px muted tabular column (80px under 26rem; the day over it
+  where no heading says it), the name in 13px, an address not confirmed on a
+  12px muted line under it, then one 12px line that wraps to two rather than
+  cut, in `warning` when it waits on him or on the calendar (a write that
+  waits or was refused says LifeOS's reason, lower-cased after the colon, no
+  stop); a request's Decline (ghost) and Approve (secondary), or a stuck
+  write's ghost Retry, stand at its end and go under its words when the row is
+  narrow.
 - **A booking** is the right side sheet: the name as its title over the day
-  and span, then one 13px line of state with the length muted, then parts 24px
+  and span, then one 13px line of state with the length muted (in `warning`
+  "Held, not on the calendar yet" while the calendar write waits or was
+  refused, "Booked, clashes now" on a clash), then parts 24px
   apart, each a 12px medium muted name over what it says: Where (a link-styled
   Join beside the place), Who ("says they are …" muted, Link and Invite as
   secondary `sm` presses; another job's contact a 12px muted line with a ghost
   Add to this job), What they answered (a label over each answer, as text),
   Calendar (its words, `warning` when it waits, was refused or clashes, with
-  Retry, or Keep it and a destructive ghost Cancel the booking), What happened
-  (a 112px day column, then the event). A request's footer is Decline at its
+  Retry, or on a clash the attendee's answer and then Keep it alone: the
+  footer's Cancel booking is the one cancel), What happened (a 112px column,
+  the day, or the time where the day repeats, then the event). A request's footer is Decline at its
   start and Approve; a booking that holds a time has a destructive ghost Cancel
   booking at its start, then a secondary Move… and Done. Cancel booking asks
   in the house confirm: the title names whose booking, the body what goes and
   who is told, and its dismiss reads Keep booking, never a second "Cancel".
-- **Move** is Pick's small dialog: the new time as its title, "Now" and the
+- **Move** is Pick's small dialog: the new time as its title, "From" and the
   old time under it, Day and Starts as two selects in a row, one 12px muted
   line of who the move tells, then Cancel and Move. A taken time is the red
-  line with the next three open times as secondary `xs` presses under it;
-  nothing open is one 13px muted line, and Move stays off.
+  line with the next three open times as secondary `xs` presses under it (the
+  times alone when they share a day, the line naming it once), and Move stays
+  off while the time refused is the one chosen; the calendar writing the
+  meeting that moment is one amber line, a wait and not a fault; nothing open
+  is one 13px muted line, and Move stays off.
 - **Share a page** is Share's dialog with the page's address and then each
   length's own under "Straight to one length", each the same address row; A
   link for one person is a row with a secondary Make…, which turns the dialog
   to its one field and, once made, the address row with "Shown this once".
 - **Mails this page sends** is the small dialog: each mail's name in 13px
   medium over when it goes, its subject and body on the `muted` fill as the
-  visitor reads them, then one 12px muted line saying the calendar's own
-  invitations tell a booking, a move and a cancel.
+  visitor reads them, then one 12px muted line: "Your calendar sends invites,
+  updates and cancellations."
 - **The held card** (`meet.publish` in the Outbox) is the host's words in
-  14px on 22px lines, a fact a line 6px apart, in the host's order: a line's
-  own name muted before its words ("Lengths:"), a gate's question indented
+  14px on 22px lines, a fact a line 6px apart, in the host's order, speaking
+  to him ("only times you are free"), never naming the thing again under its
+  heading and never promising a calendar write done: each line's own name
+  muted before its words ("Lengths:", "Address:"), a gate's question indented
   16px under the gate's line, the address wrapping anywhere. Nothing else.
 - **Today** gives Scheduling a section of its own while something waits:
-  the title as LifeOS words it over one 12px line of what waits ("A request
-  waits for you", "Everyone has answered", "Not on the calendar yet"), with
-  Approve and Decline, or Retry, as the row's verbs. No glyph leads.
+  his page's or poll's title over one 12px line of what waits ("A request
+  waits for you", "Everyone has answered", "Not on the calendar yet"), the
+  time LifeOS words after the title in the row's time column ("Tue, 2:00 PM";
+  a poll's, its last answer), with Decline and Approve, or Retry, as the row's
+  verbs, Approve on the edge as on the page. No glyph leads.
 - **A meeting's prep page** shows "From <title>" in the page's section
   grammar after last time's: each answer a 12px muted label over its 13px
   text, the heading the way back to the booking or poll.
