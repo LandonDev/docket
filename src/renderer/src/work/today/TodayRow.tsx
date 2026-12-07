@@ -28,7 +28,7 @@ import type { TodayAct, TodayRow } from "./types";
 export const ROW_GRID = "grid grid-cols-[16px_minmax(0,1fr)_112px_80px] gap-x-3 @max-[30rem]/today:grid-cols-[16px_minmax(0,1fr)_16px_72px] @max-[30rem]/today:gap-x-2";
 /** The job's name in its column: gone under 480px, where it leads the second line instead. */
 const WIDE_JOB = "@max-[30rem]/today:hidden";
-/** The job's name at the head of the second line, under 480px alone: medium where the line's detail is regular, 4px before it. */
+/** The job's name at the head of the second line, under 480px alone: medium where the line's detail is regular, 8px before it, so the two read as two facts. */
 const NARROW_JOB = "hidden font-medium @max-[30rem]/today:inline";
 /** Under 480px a row with a job: its words span the dot's and the fact's tracks, on the first row of the grid. */
 const NARROW_WORDS = "@max-[30rem]/today:col-start-2 @max-[30rem]/today:col-span-3 @max-[30rem]/today:row-start-1";
@@ -127,6 +127,7 @@ export const TodayRowView = memo(function TodayRowView({ row, job, leaving = fal
     };
   }, [ticked, tickHeld]);
   const acts = row.acts?.slice(0, 2) ?? [];
+  const heldWhen = !!(row.actsOnWhen && row.when && acts.length);
   const gives = acts.length > 0 ? yields("row") : "";
   const Glyph = lead?.kind === "glyph" ? lead.glyph : null;
   // One tab stop for the whole list: only the row the arrows are on takes Tab, and its own controls with it.
@@ -201,13 +202,13 @@ export const TodayRowView = memo(function TodayRowView({ row, job, leaving = fal
         </span>
         {row.detail || job ? (
           // Under 480px the job's name leads this line; a row with no detail has the line only there.
-          <span data-row-detail className={cn("truncate text-xs leading-4 text-muted-foreground", !row.detail && "hidden @max-[30rem]/today:block", job && NARROW_LINE, job && row.whenLine && NARROW_TITLE)}>
+          <span data-row-detail className={cn("truncate text-xs leading-4 text-muted-foreground", !row.detail && "hidden @max-[30rem]/today:block", job && NARROW_LINE, job && row.whenLine && NARROW_TITLE, heldWhen && "@max-[30rem]/today:pe-20")}>
             {job ? (
               <span aria-hidden data-row-job className={NARROW_JOB}>
                 {job}
               </span>
             ) : null}
-            {row.detail ? <span className={cn(job && "@max-[30rem]/today:ms-1", row.detailLate && "text-destructive")}>{row.detail}</span> : null}
+            {row.detail ? <span className={cn(job && "@max-[30rem]/today:ms-2", row.detailLate && "text-destructive")}>{row.detail}</span> : null}
             {/* The row's own line after a mark's note: 4px on where the note is in the fault's tone (two facts that differ in colour), else one comma sentence. */}
             {row.detailAfter ? row.detailLate ? <span className="ms-1">{row.detailAfter}</span> : `, ${row.detailAfter}` : null}
           </span>
@@ -223,6 +224,13 @@ export const TodayRowView = memo(function TodayRowView({ row, job, leaving = fal
         <span id={`${id}-when`} className={cn("flex min-w-0 flex-col items-end text-xs tabular-nums", job && NARROW_FACT, ROW_SHOWS, gives)}>
           {row.when ? <span className={cn("leading-5 whitespace-nowrap", row.late ? "text-destructive" : "text-muted-foreground")}>{row.when}</span> : null}
           {row.whenLine ? <span className="leading-4 font-medium whitespace-nowrap text-foreground">{row.whenLine}</span> : null}
+        </span>
+      ) : null}
+      {heldWhen ? (
+        // The time the verbs act on, at the second line's end while they show (the column's own yields to them); read
+        // once by the row's description, so hidden from a reader here.
+        <span aria-hidden data-when-held className={cn("pointer-events-none absolute top-[26px] right-3 text-xs leading-4 whitespace-nowrap text-muted-foreground tabular-nums", reveal("row", { row: true }))}>
+          {row.when}
         </span>
       ) : null}
       {acts.length > 0 ? (

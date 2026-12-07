@@ -89,6 +89,28 @@ it("gives the second line the row's width under 480px, the job's name still firs
   expect(container.querySelector<HTMLElement>('[id$="-when"]')!.className).toContain("@max-[30rem]/today:col-start-4");
 });
 
+it("keeps a time its verbs act on readable while they show, at the second line's end, said once at rest", () => {
+  const request: TodayRow = { key: "meet:booking.asked:b1", section: "meet", sector: "purdue", title: "Intro call", detail: "A request waits for you", when: "Tue 2:00 PM", actsOnWhen: true, acts: [{ label: "Decline", run: () => undefined }, { label: "Approve", run: () => undefined }], open: () => undefined };
+  const { container } = render(<TodayRowView row={request} job="Purdue Esports" />);
+  const held = container.querySelector<HTMLElement>("[data-when-held]")!;
+  expect(held.textContent).toBe("Tue 2:00 PM");
+  // Shown as the verbs are (the row's hover or keyboard focus), out of the flow, and not read twice.
+  expect(held.className).toContain("hover-reveal");
+  expect(held.className).toContain("opacity-0");
+  expect(held.className).toContain("absolute");
+  expect(held.getAttribute("aria-hidden")).toBe("true");
+  // The column's own time still yields to the verbs, as every row's does.
+  expect(container.querySelector<HTMLElement>('[id$="-when"]')!.className).toContain("hover-yield");
+  // The narrow second line keeps clear of it.
+  expect(container.querySelector<HTMLElement>("[data-row-detail]")!.className).toContain("@max-[30rem]/today:pe-20");
+});
+
+it("draws no held time for a row whose verbs do not act on its time", () => {
+  const message: TodayRow = { key: "msg:1", section: "messages", sector: "purdue", title: "Dana Reyes", detail: "Can you confirm?", when: "8:50 AM", acts: [{ label: "Reply", run: () => undefined }], open: () => undefined };
+  const { container } = render(<TodayRowView row={message} job="Purdue Esports" />);
+  expect(container.querySelector("[data-when-held]")).toBeNull();
+});
+
 it("keeps the narrow second line clear of a fact's own second line", () => {
   const meeting: TodayRow = { key: "event:3", section: "meetings", sector: "ref", title: "JV basketball", detail: "Harrison High School", when: "6:00 PM", whenLine: "Leave 5:10 PM", open: () => undefined };
   const { container } = render(<TodayRowView row={meeting} job="Refereeing" />);

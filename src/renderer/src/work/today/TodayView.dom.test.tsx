@@ -242,7 +242,7 @@ describe("Today", () => {
     const column = row.querySelector('[data-sector="purdue"]')!.nextElementSibling!;
     expect(column.textContent).toBe("Purdue Esports");
     expect(column.className).toContain("@max-[30rem]/today:hidden");
-    // The second line names it first, in medium, 4px before the detail, drawn only there and read once.
+    // The second line names it first, in medium, 8px before the detail, drawn only there and read once.
     const line = row.querySelector<HTMLElement>("[data-row-detail]")!;
     const lead = line.querySelector<HTMLElement>("[data-row-job]")!;
     expect(line.firstElementChild).toBe(lead);
@@ -252,7 +252,7 @@ describe("Today", () => {
     expect(lead.className).toContain("font-medium");
     expect(lead.getAttribute("aria-hidden")).toBe("true");
     expect(lead.nextElementSibling!.textContent).toBe("Sponsor deck");
-    expect(lead.nextElementSibling!.className).toContain("@max-[30rem]/today:ms-1");
+    expect(lead.nextElementSibling!.className).toContain("@max-[30rem]/today:ms-2");
   });
 
   it("draws bones only for a section that has never answered, beside the rows of one that has; then its empty line", async () => {

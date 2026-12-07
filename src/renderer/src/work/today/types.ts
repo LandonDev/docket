@@ -58,6 +58,12 @@ export type TodayRow = {
   whenLine?: string;
   /** `when` is overdue. */
   late?: boolean;
+  /**
+   * The verbs act on `when` (a request's Approve, a write's Retry): while they show, where `when` stood, the time
+   * stays readable at the second line's end, so two rows of one title still read apart at the press. At rest it is
+   * said once, in its column.
+   */
+  actsOnWhen?: boolean;
   /** It is over (a meeting that ended): drawn muted, and folded at the section's head. */
   past?: boolean;
   /** The 16px slot before the title: a task's tick, or the thing's kind. */

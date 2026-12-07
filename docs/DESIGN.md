@@ -3553,7 +3553,7 @@ own selected fill is a card's fill at rest in light.
   `foreground/5`, a press `foreground/12`, at once. In a column under 480px
   (the window at its least, beside the rail and the Chats column) the page's
   inset is 12px, the gaps 8px, the job's column the dot's 16px and the fact's
-  72px: the job's name leads the second line in medium, 4px before its detail
+  72px: the job's name leads the second line in medium, 8px before its detail
   (a row with none has the name alone there), so the title gets the room and
   no job is cut to four letters (`@container/today`). There the second line
   runs on under the dot and the fact, the row's whole width, and wraps to two
