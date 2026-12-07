@@ -35,7 +35,7 @@ export interface OutlookChild {
   /** it has its result: nothing is left of it */
   done: boolean
   /** its time as shown, when it is working or stopped on a limit with a known reset */
-  eta?: Pick<Eta, 'at' | 'low' | 'high'> | null
+  eta?: (Pick<Eta, 'at' | 'low' | 'high'> & { basis?: Pick<Eta['basis'], 'noLimit'> }) | null
   /** it has not started: the sibling it waits for (null: a free slot), and the length a thread like it runs */
   queued?: { after: string | null; whole: Length | null } | null
   /** it runs on another host: it holds and frees no slot here */
@@ -138,7 +138,7 @@ export function outlook(input: OutlookInput): Outlook {
       held.push(c.id)
       continue
     }
-    const s = spreadOf({ at: c.eta.at, high: c.eta.high }, now)
+    const s = spreadOf(c.eta, now)
     outs.set(c.id, { start: 0, median: s.median, sd: s.sd })
   }
   const finishOf = (id: string): number | null => {

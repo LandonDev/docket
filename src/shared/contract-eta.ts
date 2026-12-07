@@ -32,7 +32,9 @@ export const EtaBasisSchema = z.object({
   samples: z.number().int(),
   /** how the thread's own estimates have run: 1.4 is 40% over; absent without estimates */
   ratio: z.number().optional(),
-  waits: z.array(EtaWaitSchema).optional()
+  waits: z.array(EtaWaitSchema).optional(),
+  /** its review has no round limit: the far end of the range (`high`) was widened by this many ms for it. Not doubt about the time: a reader of the spread takes it off */
+  noLimit: z.number().int().optional()
 })
 export type EtaBasis = z.infer<typeof EtaBasisSchema>
 

@@ -1,7 +1,6 @@
 import { ETA_STEPS_MAX, type Eta, type EtaMoveWhy, type EtaWait, type ThreadEta } from '@shared/contract-eta'
-import { phiInv } from './model'
 import { isWorking, type TrackStep } from './track'
-import type { WorkLeft } from './work'
+import { RANGE_UP_Z, type WorkLeft } from './work'
 
 /**
  * A thread's work left as clock times (docs/agents/etas.md "The clock"):
@@ -12,7 +11,6 @@ import type { WorkLeft } from './work'
  */
 
 const MIN = 60_000
-const Z90 = phiInv(0.9)
 
 /** The waits the host knows for one thread, now. */
 export interface KnownWaits {
@@ -82,9 +80,10 @@ export function threadEta(t: ThreadNow): ThreadEta | null {
   return {
     at: Math.max(at, minute(now) + MIN),
     low: minute(base + Math.max(work.low, floor * 0.8)),
-    high: Math.max(minute(base + Math.max(work.high, floor * 1.3)), at),
+    // The no-limit allowance goes on last: past any wait, and never taken up by the gate's floor.
+    high: Math.max(minute(base + Math.max(work.high, floor * 1.3) + (work.allowance ?? 0)), at),
     asOf: now,
-    basis: { from: work.from, samples: work.samples, ...(work.ratio !== undefined ? { ratio: Math.round(work.ratio * 100) / 100 } : {}), ...(waits.length ? { waits } : {}) },
+    basis: { from: work.from, samples: work.samples, ...(work.ratio !== undefined ? { ratio: Math.round(work.ratio * 100) / 100 } : {}), ...(waits.length ? { waits } : {}), ...(work.allowance ? { noLimit: work.allowance } : {}) },
     ...(current ? { step: { name: current.name, ...(current.at !== undefined ? { at: current.at } : {}) } } : {}),
     ...(steps.length ? { steps } : {}),
     ...(open.length > ETA_STEPS_MAX ? { more: open.length - ETA_STEPS_MAX } : {}),
@@ -92,11 +91,11 @@ export function threadEta(t: ThreadNow): ThreadEta | null {
   }
 }
 
-/** The middle and spread (of logs) of what is left, read back off a time and its range. */
-export function spreadOf(eta: Pick<Eta, 'at' | 'high'>, now: number): { median: number; sd: number } {
+/** The middle and spread (of logs) of what is left, read back off a time and the far end of its range (work.ts `RANGE_UP_Z`), less what a review with no round limit widened it by. */
+export function spreadOf(eta: Pick<Eta, 'at' | 'high'> & { basis?: Pick<Eta['basis'], 'noLimit'> }, now: number): { median: number; sd: number } {
   const median = Math.max(eta.at - now, MIN)
-  const high = Math.max(eta.high - now, median)
-  return { median, sd: Math.max(Math.log(high / median) / Z90, 0.15) }
+  const high = Math.max(eta.high - (eta.basis?.noLimit ?? 0) - now, median)
+  return { median, sd: Math.max(Math.log(high / median) / RANGE_UP_Z, 0.15) }
 }
 
 // ── what is shown: holding a time, and saying it is late ──────────────
@@ -134,7 +133,8 @@ export function settle<E extends Eta>(prev: Shown<E> | undefined, next: E | null
   if (!prev || prev.run !== run) return { eta: next, run, promise: next.at, promisedAt: now }
   const passed = now >= prev.promise
   const at = hold(prev.eta.at, next.at, now)
-  const kept = at === prev.eta.at
+  // The time may be held while its range is not: a message that lifts or sets a round limit moves the far end at once.
+  const kept = at === prev.eta.at && (prev.eta.basis.noLimit ?? 0) === (next.basis.noLimit ?? 0)
   const eta: E = {
     ...next,
     at,

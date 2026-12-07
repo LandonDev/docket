@@ -2782,12 +2782,14 @@ public struct EtaBasis: Codable, Hashable, Sendable {
     public let samples: Int
     public let ratio: Double?
     public let waits: [EtaWait]?
+    public let noLimit: Int?
 
-    public init(from: From, samples: Int, ratio: Double? = nil, waits: [EtaWait]? = nil) {
+    public init(from: From, samples: Int, ratio: Double? = nil, waits: [EtaWait]? = nil, noLimit: Int? = nil) {
         self.from = from
         self.samples = samples
         self.ratio = ratio
         self.waits = waits
+        self.noLimit = noLimit
     }
 }
 

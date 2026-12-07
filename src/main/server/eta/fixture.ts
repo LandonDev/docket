@@ -28,7 +28,7 @@ export function packTrace(trace: Trace): Trace {
   const events = trace.events.flatMap(([ts, e]): Trace['events'] => {
     switch (e.type) {
       case 'user-text':
-        return [[ts, { type: 'user-text', chars: e.chars, ...(e.newPass !== null && e.newPass !== undefined ? { newPass: e.newPass } : {}) }]]
+        return [[ts, { type: 'user-text', chars: e.chars, asks: e.asks ? 1 : 0, noLimit: e.noLimit ? 1 : 0, capped: e.capped ? 1 : 0, ...(e.newPass !== null && e.newPass !== undefined ? { newPass: e.newPass } : {}) }]]
       case 'status':
         return [[ts, { type: 'status', status: e.status }]]
       case 'turn-complete':

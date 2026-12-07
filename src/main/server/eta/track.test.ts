@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { kindOf, familyOf, minutesIn, stripEstimate } from './kinds'
-import { foldReviewer, foldTrack, newTrack, workedAt, type Track, type TrackFact } from './track'
+import { foldReviewer, foldTrack, newTrack, reviewAsk, workedAt, type Track, type TrackFact } from './track'
 
 const MIN = 60_000
 const T0 = 1_000_000_000_000
@@ -102,7 +102,7 @@ describe('the track', () => {
     }
     p.at(31, { type: 'turn-complete' })
     const got = p.at(31, status('idle'))
-    expect(got).toEqual([{ fact: 'run', took: 31 * MIN, wall: 31 * MIN, at: T0 + 31 * MIN, tasks: 3, brief: 900, steers: 0, rounds: 0, heldLandings: 0, clean: true }])
+    expect(got).toEqual([{ fact: 'run', startedAt: T0, took: 31 * MIN, wall: 31 * MIN, at: T0 + 31 * MIN, tasks: 3, brief: 900, steers: 0, rounds: 0, heldLandings: 0, clean: true }])
     expect(p.t.run).toBeNull()
   })
 
@@ -264,6 +264,42 @@ describe('the track', () => {
     p.at(1, created('c2', 2))
     p.at(2, { type: 'tool-call', callId: 'u1', name: 'TaskUpdate', input: { taskId: '2', status: 'in_progress', activeForm: 'Building the estimator' } })
     expect(p.t.steps[1]).toMatchObject({ name: 'Building the estimator', status: 'in_progress', est: { minutes: 40 } })
+  })
+
+  it('reads off a message whether it asks for a review and what it says of the round limit', () => {
+    expect(reviewAsk({ type: 'user-text', text: 'Build it, then /sol-loop with gpt-6.2-sol.' })).toEqual({ asks: true, limit: null })
+    expect(reviewAsk({ type: 'user-text', text: 'Run council on it until it gets a 9 from both, no limit.' })).toEqual({ asks: true, limit: 'none' })
+    expect(reviewAsk({ type: 'user-text', text: 'Keep reviewing: no round limit.' })).toEqual({ asks: false, limit: 'none' })
+    expect(reviewAsk({ type: 'user-text', text: 'Fix the parser.' })).toEqual({ asks: false, limit: null })
+    // "No limit" about something else is not about reviews.
+    expect(reviewAsk({ type: 'user-text', text: 'Build a list with no limits on its length.' })).toEqual({ asks: false, limit: null })
+    // A batch's standing rules ride in the preamble, and name a rule.
+    const rules = { text: '- Reviews (/council, /sol-loop): pass at Opus 9 and Sol 8; stop after 2 rounds and say what is left.' }
+    expect(reviewAsk({ type: 'user-text', text: 'Fix the parser.', preamble: rules })).toEqual({ asks: true, limit: 'capped' })
+    // The words written for this thread win over the standing rule in the same message.
+    expect(reviewAsk({ type: 'user-text', text: 'Council until both give 9, no limit.', preamble: rules })).toEqual({ asks: true, limit: 'none' })
+    // A row of the history carries the facts already, its words left behind.
+    expect(reviewAsk({ type: 'user-text', chars: 900, asks: 1, noLimit: 0, capped: 1 })).toEqual({ asks: true, limit: 'capped' })
+    expect(reviewAsk({ type: 'user-text', chars: 900, asks: 0, noLimit: 1, capped: 1 })).toEqual({ asks: false, limit: 'none' })
+  })
+
+  it('keeps what its messages say of reviews on the run: a later one may lift the limit, and a later one set it again', () => {
+    const p = play()
+    p.at(0, { type: 'user-text', text: 'Build it, then /sol-loop.' })
+    p.at(0, status('running'))
+    expect(p.t.run).toMatchObject({ asks: true, noLimit: false })
+    p.at(30, { type: 'user-text', text: 'Keep the council going until both give 9: no limit.' })
+    expect(p.t.run).toMatchObject({ asks: true, noLimit: true, steers: 1 })
+    p.at(40, { type: 'user-text', text: 'Also rename the file.' })
+    expect(p.t.run).toMatchObject({ noLimit: true, steers: 2 })
+    p.at(50, { type: 'user-text', text: 'Change of plan: stop after 2 rounds.' })
+    expect(p.t.run).toMatchObject({ asks: true, noLimit: false, steers: 3 })
+  })
+
+  it('says with a run that ended which run it was', () => {
+    const p = threeSteps()
+    const got = p.at(8, status('idle'))
+    expect(got[0]).toMatchObject({ fact: 'run', startedAt: T0, clean: false })
   })
 
   it('ignores a subagent rows on its parent', () => {

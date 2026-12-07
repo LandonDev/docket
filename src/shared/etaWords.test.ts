@@ -60,6 +60,7 @@ describe('etaWords', () => {
       'From hundreds of finished steps and threads like it, and its pace so far. Counts 16 min in the test queue behind 2.'
     )
     expect(basisWords({ from: 'history', samples: 9, waits: [{ kind: 'limit', ms: HOUR, until: NOW + HOUR }] }, NOW, CT)).toContain('a usage limit until 4:00 PM')
+    expect(basisWords({ from: 'history', samples: 9, noLimit: 80 * MIN }, NOW, CT)).toBe('From 9 finished steps and threads like it, and its pace so far. Its review has no round limit, so it may run well past this.')
     expect(etaTitle({ at: NOW + 40 * MIN, low: NOW + 20 * MIN, high: NOW + 75 * MIN, asOf: NOW, basis: { from: 'measured', samples: 4 } }, NOW, CT)).toBe('Likely 3:20 to 4:15 PM. From its last 4 runs.')
   })
 

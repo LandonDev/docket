@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { ThreadEta } from '@shared/contract-eta'
 import { hold, moved, settle, spreadOf, threadEta, whyMoved, type Glance, type Shown } from './estimate'
 import type { TrackStep } from './track'
-import type { WorkLeft } from './work'
+import { RANGE_UP_Z, type WorkLeft } from './work'
 
 const MIN = 60_000
 const NOW = Date.UTC(2026, 11, 7, 21, 0)
@@ -39,6 +39,20 @@ describe('a thread time', () => {
       { name: 'Land', status: 'pending', at: NOW + 57 * MIN }
     ])
     expect(eta.basis).toEqual({ from: 'history', samples: 40 })
+  })
+
+  it('widens the far end for a review with no round limit, past any wait, and says by how much', () => {
+    const plain = threadEta({ now: NOW, status: 'running', work: work(60), steps })!
+    const open = threadEta({ now: NOW, status: 'running', work: work(60, { allowance: 80 * MIN }), steps })!
+    expect(open.basis).toEqual({ from: 'history', samples: 40, noLimit: 80 * MIN })
+    expect(open.high - plain.high).toBe(80 * MIN)
+    expect([open.at, open.low]).toEqual([plain.at, plain.low])
+    // The gate's floor does not take it up: four runs ahead push the far end out, and the allowance still goes on top.
+    const gate = { gate: { ahead: 20, each: 8 * MIN } }
+    const queued = threadEta({ now: NOW, status: 'watching', work: work(5), steps, waits: gate })!
+    expect(threadEta({ now: NOW, status: 'watching', work: work(5, { allowance: 80 * MIN }), steps, waits: gate })!.high - queued.high).toBe(80 * MIN)
+    // Read back as a spread, the allowance comes off: it is not doubt about the time.
+    expect(spreadOf(open, NOW)).toEqual(spreadOf(plain, NOW))
   })
 
   it('has nothing to say with no work estimate, or for a thread that only rests', () => {
@@ -89,7 +103,7 @@ describe('a thread time', () => {
   it('reads a spread back off a time and its range', () => {
     const s = spreadOf({ at: NOW + 60 * MIN, high: NOW + 180 * MIN }, NOW)
     expect(s.median).toBe(60 * MIN)
-    expect(s.sd).toBeCloseTo(Math.log(3) / 1.2816, 2)
+    expect(s.sd).toBeCloseTo(Math.log(3) / RANGE_UP_Z, 2)
   })
 })
 
@@ -155,6 +169,20 @@ describe('what is shown', () => {
   it('holds a time in its last minute too', () => {
     expect(hold(NOW + 60_000, NOW + 90_000, NOW + 30_000)).toBe(NOW + 60_000)
     expect(hold(NOW + 60_000, NOW + 90_000, NOW + 61_000)).toBe(NOW + 90_000)
+  })
+
+  it('moves the far end at once when a round limit is lifted or set, while the time is held', () => {
+    const first = settle(undefined, eta(60), 1, NOW)!
+    const lifted: ThreadEta = { ...eta(61), high: eta(61).high + 80 * MIN, basis: { from: 'history', samples: 3, noLimit: 80 * MIN } }
+    const shown = settle(first, lifted, 1, NOW + MIN)!
+    expect(shown.eta.at).toBe(NOW + 60 * MIN)
+    expect(shown.eta.high).toBe(lifted.high)
+    expect(shown.eta.basis.noLimit).toBe(80 * MIN)
+    expect(shown.promise).toBe(first.promise)
+    // Set again: the far end comes back in.
+    const capped = settle(shown, eta(61), 1, NOW + 2 * MIN)!
+    expect(capped.eta.high).toBe(eta(61).high)
+    expect(capped.eta.basis.noLimit).toBeUndefined()
   })
 
   it('starts clean at a new run', () => {

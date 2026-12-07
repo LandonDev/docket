@@ -1,4 +1,4 @@
-import { leftOf, phiInv, type Model } from './model'
+import { leftOf, type Model } from './model'
 import type { StepKind } from './kinds'
 import type { TrackStep } from './track'
 
@@ -45,6 +45,8 @@ export interface WorkFacts {
   landing: boolean
   /** the review round its status names and the cap it names, and how long the round has run (worked ms) */
   review?: { round: number; cap: number; since: number }
+  /** its messages say its review has no round limit */
+  noLimit?: boolean
 }
 
 export interface StepLeft {
@@ -70,6 +72,8 @@ export interface WorkLeft {
   samples: number
   /** how the thread's own estimates of these kinds have run (1.4 is 40% over), when it gave any */
   ratio?: number
+  /** its review has no round limit: how much the far end of the range is to be widened for it, in ms (added last, after any wait: estimate.ts) */
+  allowance?: number
   /** what the blend was fitted on, for a row of its training (replay.ts) */
   features: number[]
 }
@@ -202,30 +206,86 @@ export function workLeft(f: WorkFacts, model: Model, blend?: Blend | null): Work
         })
       : []
 
-  // Set right by how the same reading has done at this point of a thread before. The mean of the misses is taken,
-  // not their middle: a thread runs long far more often than short, so the answer leans late, which is where the truth lies.
-  const calib = model.get(calibKey(f))
+  // Set right by how the same reading has done at this point of a thread before, and given the range those misses
+  // have had: the far side and the near side each by its own spread, since a thread runs long by more than it
+  // runs short.
+  const key = calibKey(f)
+  const calib = model.get(key)
   let left = said.median
-  let spread = said.sd
+  let up = said.sd
+  let down = said.sd
   if (calib && calib.n >= CALIB_MIN) {
-    const sd = Math.sqrt(calib.m2 / (calib.n - 1))
     left = said.median * Math.exp((calib.mean * calib.n) / (calib.n + CALIB_MIN))
-    spread = own?.whole ? Math.min(spread, sd) : sd
+    const sd = Math.sqrt(calib.m2 / (calib.n - 1))
+    up = sideSpread(model.get(sideKey(key, 'Up'))) ?? sd
+    down = sideSpread(model.get(sideKey(key, 'Down'))) ?? sd
+    if (own?.whole) {
+      up = Math.min(up, said.sd)
+      down = Math.min(down, said.sd)
+    }
   }
   const scale = left / said.median
-  const z = phiInv(0.9)
+  // A review with no round limit: a loop that passes two rounds runs two more in the middle and four more one time
+  // in four, so the far end is to take four long rounds more. The time itself stays where threads like it have
+  // ended, and the range's own spread is left as it is (a batch reads it as doubt, which this is not).
+  const round = f.noLimit ? model.read('review-round') : null
+  const allowance = f.noLimit ? Math.round(4 * (round ? round.median * Math.exp(round.sd) : 30 * 60_000)) : 0
   return {
     left,
     raw: said.median,
-    low: left * Math.exp(-z * spread),
-    high: left * Math.exp(z * spread),
+    low: left * Math.exp(-RANGE_DOWN_Z * down),
+    high: left * Math.exp(RANGE_UP_Z * up),
     steps: steps.map((s) => ({ index: s.index, until: s.until * scale })),
     from: own && own.count * 2 >= open.length ? 'estimates' : 'history',
     samples: Math.round(own ? own.samples : listed ? known : (whole?.n ?? 0)),
     ...(own ? { ratio: own.ratio } : {}),
+    ...(allowance ? { allowance } : {}),
     features
   }
 }
+
+/**
+ * How wide the range is drawn, in spreads of the reading's misses on each
+ * side of the time. It is meant to hold the truth 8 times in 10 at a
+ * quarter, half and three quarters of the way through a run alike, whether
+ * runs are counted each alike or by their length (as he meets them). The
+ * near side is the wider: at an equal state a thread may be a quarter into
+ * a long run or nearly done with a short one, so "any minute now" stays
+ * inside. Set from the replay of the whole history (scripts/eta-replay.ts
+ * prints the share held at each mark); at a look at any moment the range
+ * holds about 9 in 10.
+ */
+export const RANGE_UP_Z = 1.4
+export const RANGE_DOWN_Z = 2
+
+/**
+ * A side's spread from its samples (each exp of a miss's distance from the time, on that side): the mean distance
+ * of a half-normal is its spread times sqrt(2/pi). A side is believed from half the weight a bucket's lean needs:
+ * weight is in half hours of looked-at run (`lookWeight`), not a count of looks.
+ */
+function sideSpread(stat: { n: number; mean: number } | undefined): number | null {
+  return stat && stat.n >= CALIB_MIN / 2 ? Math.max(stat.mean * Math.sqrt(Math.PI / 2), 0.1) : null
+}
+
+/**
+ * One answer judged against the truth, into the calibration: what the
+ * reading before correction missed by (the bucket's lean), and on which
+ * side of the time shown the truth fell and how far (the range's two
+ * spreads). `weight` is the stretch of the run the answer stands for, in
+ * half hours: an answer is one look, and a look at a random moment lands
+ * on a long run in proportion to its length.
+ */
+export function calibrate(add: (key: string, value: number, weight: number) => void, key: string, answer: { raw: number; left: number }, truth: number, weight: number): void {
+  add(key, Math.exp(missOf(answer.raw, truth)), weight)
+  const off = missOf(answer.left, truth)
+  add(sideKey(key, off >= 0 ? 'Up' : 'Down'), Math.exp(Math.abs(off)), weight)
+}
+
+/** A bucket's key for one side of the range: `calibUp/list/a` beside `calib/list/a` (a key of its own tree, since a sample counts at every parent of its key). */
+const sideKey = (key: string, side: 'Up' | 'Down'): string => key.replace(/^calib\//, `calib${side}/`)
+
+/** How much a look counts for, from the stretch of a run it stands for: in half hours, a run of eight hours at most. */
+export const lookWeight = (span: number): number => Math.min(Math.max(span, 0), 8 * 3_600_000) / (30 * 60_000)
 
 /**
  * The reading from the thread's own minutes: every open step that has an
@@ -309,6 +369,8 @@ export interface BlendRow {
   listed: boolean
   features: number[]
   truth: number
+  /** how much the row counts for (`lookWeight`); 1 when absent */
+  weight?: number
 }
 
 /** Least squares with a small ridge on every weight but the first (the constant), by elimination. */
@@ -317,13 +379,19 @@ function ridge(rows: readonly BlendRow[], lambda = 1): { weights: number[]; sd: 
   if (!k || rows.length < k * 10) return null
   const A = Array.from({ length: k }, () => new Array<number>(k).fill(0))
   const b = new Array<number>(k).fill(0)
+  let total = 0
   for (const r of rows) {
     const y = ln(r.truth)
+    const w = r.weight ?? 1
+    total += w
     for (let i = 0; i < k; i++) {
-      b[i] += r.features[i] * y
-      for (let j = 0; j < k; j++) A[i][j] += r.features[i] * r.features[j]
+      b[i] += w * r.features[i] * y
+      for (let j = 0; j < k; j++) A[i][j] += w * r.features[i] * r.features[j]
     }
   }
+  if (!(total > 0)) return null
+  // The ridge keeps its strength whatever the rows weigh in all.
+  lambda *= total / rows.length
   for (let i = 1; i < k; i++) A[i][i] += lambda
   A[0][0] += 1e-9
   for (let c = 0; c < k; c++) {
@@ -345,8 +413,8 @@ function ridge(rows: readonly BlendRow[], lambda = 1): { weights: number[]; sd: 
     weights[c] = s / A[c][c]
   }
   let sq = 0
-  for (const r of rows) sq += (ln(r.truth) - dot(weights, r.features)) ** 2
-  return { weights: weights.map((w) => Math.round(w * 1e4) / 1e4), sd: Math.round(Math.sqrt(sq / rows.length) * 1e3) / 1e3 }
+  for (const r of rows) sq += (r.weight ?? 1) * (ln(r.truth) - dot(weights, r.features)) ** 2
+  return { weights: weights.map((w) => Math.round(w * 1e4) / 1e4), sd: Math.round(Math.sqrt(sq / total) * 1e3) / 1e3 }
 }
 
 /** The weights that best put the readings together over these rows; null with too few. */

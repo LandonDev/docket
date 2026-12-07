@@ -46,6 +46,9 @@ export interface TrackRun {
   heldLandings: number
   /** reviewer rounds begun in it */
   rounds: number
+  /** what its messages say of reviews (`reviewAsk`): one is asked for, and there is no round limit */
+  asks: boolean
+  noLimit: boolean
 }
 
 export interface Track {
@@ -70,7 +73,7 @@ export interface Track {
 /** What a fold may report: a step that ended, a run that ended. */
 export type TrackFact =
   | { fact: 'step'; kind: StepKind; took: number; at: number; position: number; total: number; est?: number; estTook?: number }
-  | { fact: 'run'; took: number; wall: number; at: number; tasks: number; brief: number; steers: number; rounds: number; heldLandings: number; clean: boolean }
+  | { fact: 'run'; startedAt: number; took: number; wall: number; at: number; tasks: number; brief: number; steers: number; rounds: number; heldLandings: number; clean: boolean }
   | { fact: 'landing'; took: number; at: number; ok: boolean }
   | { fact: 'round'; took: number; at: number }
 
@@ -151,6 +154,7 @@ function endRun(t: Track, ts: number, facts: TrackFact[]): void {
   const open = t.steps.some((s) => s.status !== 'completed')
   facts.push({
     fact: 'run',
+    startedAt: run.startedAt,
     took: t.worked,
     wall: ts - run.startedAt,
     at: ts,
@@ -181,19 +185,21 @@ export function foldTrack(t: Track, e: AgentEvent | { type: string; [k: string]:
       const before = t.todo.list
       foldTodo(t.todo, event, ts)
       const fresh = t.todo.list !== before && t.todo.list.length === 0 && before.length > 0
+      const ask = reviewAsk(e)
       if (isWorking(t.status) && t.run) {
         t.run.steers++
+        said(t.run, ask)
         break
       }
       const unfinished = t.steps.some((s) => s.status !== 'completed')
       // A message to a thread at rest begins a run, unless it takes up a list left unfinished (a resume after a limit, "continue").
       if (!t.run || fresh || !unfinished) {
-        t.run = { startedAt: ts, brief, steers: 0, peak: 0, heldLandings: 0, rounds: 0 }
+        t.run = { startedAt: ts, brief, steers: 0, peak: 0, heldLandings: 0, rounds: 0, asks: ask.asks, noLimit: ask.limit === 'none' }
         t.worked = 0
         t.review = null
         t.lastReviewer = 0
         if (fresh || !unfinished) t.steps = []
-      }
+      } else said(t.run, ask)
       syncSteps(t, ts, facts, false)
       break
     }
@@ -263,6 +269,45 @@ export function foldTrack(t: Track, e: AgentEvent | { type: string; [k: string]:
 export function foldReviewer(t: Track, ts: number): void {
   if (ts - t.lastReviewer > ROUND_BURST_MS && t.run) t.run.rounds++
   t.lastReviewer = ts
+}
+
+/**
+ * What a message says of reviews: whether it asks for one (/council,
+ * /sol-loop), and what it says of the round limit: `none` when it says
+ * there is none ("no round limit", or "no limit" in a message that speaks
+ * of a review or of rounds), `capped` when it names a rule ("stop after 2
+ * rounds", "3 rounds at most"), null when it says neither. A message that
+ * says both lifts the limit: the words written for this thread win over a
+ * standing rule in the same message. A live row is read whole, its
+ * preamble with it (a batch's standing rules ride there); a row of the
+ * history carries the facts already, read in SQL (`REVIEW_ASK_SQL`) so its
+ * words stay in the database.
+ */
+export function reviewAsk(e: { [k: string]: unknown }): { asks: boolean; limit: 'none' | 'capped' | null } {
+  if ('asks' in e || 'noLimit' in e || 'capped' in e) return { asks: !!e.asks, limit: e.noLimit ? 'none' : e.capped ? 'capped' : null }
+  const preamble = (e.preamble as { text?: unknown } | undefined)?.text
+  const text = `${typeof e.text === 'string' ? e.text : ''} ${typeof preamble === 'string' ? preamble : ''}`.toLowerCase()
+  const has = (words: string): boolean => text.includes(words)
+  const asks = has('sol-loop') || has('sol loop') || has('council')
+  const none = has('no round limit') || (has('no limit') && (asks || has('round')))
+  const capped = (has('stop after ') && has(' round')) || has(' rounds at most')
+  return { asks, limit: none ? 'none' : capped ? 'capped' : null }
+}
+
+/** `reviewAsk` as SQL over a `user-text` row's payload: the same facts, each 0 or 1 (scripts/eta-history.ts, host.ts TRACK_PAYLOAD_SQL). */
+const BRIEF_SQL = `lower(coalesce(json_extract(payload, '$.text'), '') || ' ' || coalesce(json_extract(payload, '$.preamble.text'), ''))`
+const has = (words: string): string => `instr(${BRIEF_SQL}, '${words}') > 0`
+const ASKS_SQL = `(${has('sol-loop')} OR ${has('sol loop')} OR ${has('council')})`
+export const REVIEW_ASK_SQL = {
+  asks: ASKS_SQL,
+  noLimit: `(${has('no round limit')} OR (${has('no limit')} AND (${ASKS_SQL} OR ${has('round')})))`,
+  capped: `((${has('stop after ')} AND ${has(' round')}) OR ${has(' rounds at most')})`
+} as const
+
+/** A message into a run: it may ask for a review, lift its round limit, or set one again. */
+function said(run: TrackRun, ask: ReturnType<typeof reviewAsk>): void {
+  run.asks ||= ask.asks
+  if (ask.limit) run.noLimit = ask.limit === 'none'
 }
 
 /** The worked clock at `now`, past the newest row. */

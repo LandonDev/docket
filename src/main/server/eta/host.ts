@@ -17,8 +17,8 @@ import { ESTIMATE_MAX_MINUTES, familyOf, kindOf } from './kinds'
 import { Model, phiInv, type Stats } from './model'
 import { matchTitle, outlook, sameTitle, type Length, type Outlook, type OutlookChild } from './outlook'
 import { factsOf, learn } from './replay'
-import { foldReviewer, foldTrack, isWorking, newTrack, workedAt, type Track, type TrackFact } from './track'
-import { calibKey, missOf, runKey, workLeft, type Blend, type WorkFacts } from './work'
+import { foldReviewer, foldTrack, isWorking, newTrack, REVIEW_ASK_SQL, workedAt, type Track, type TrackFact } from './track'
+import { calibKey, calibrate, lookWeight, runKey, workLeft, type Blend, type WorkFacts } from './work'
 import seed from './seed.json'
 
 /**
@@ -47,9 +47,10 @@ export const TRACK_ROWS_SQL = `json_extract(payload, '$.type') IN ('status', 'tu
   OR (json_extract(payload, '$.type') = 'tool-result' AND length(json_extract(payload, '$.output')) < 400)
   OR (json_extract(payload, '$.type') = 'tool-call' AND json_extract(payload, '$.partial') IS NULL AND json_extract(payload, '$.parentCallId') IS NULL
       AND (json_extract(payload, '$.name') IN ('TodoWrite', 'update_plan', 'TaskCreate', 'TaskUpdate') OR json_extract(payload, '$.name') LIKE '%merge_branch'))`
-/** A user message's text is cut to its length: the fold reads no words. */
+/** A user message's text is cut to its length and what it says of reviews (track.ts `reviewAsk`): the fold reads no words. */
 export const TRACK_PAYLOAD_SQL = `CASE json_extract(payload, '$.type')
-  WHEN 'user-text' THEN json_object('type', 'user-text', 'newPass', json_extract(payload, '$.newPass'), 'chars', length(json_extract(payload, '$.text')))
+  WHEN 'user-text' THEN json_object('type', 'user-text', 'newPass', json_extract(payload, '$.newPass'), 'chars', length(json_extract(payload, '$.text')),
+    'asks', ${REVIEW_ASK_SQL.asks}, 'noLimit', ${REVIEW_ASK_SQL.noLimit}, 'capped', ${REVIEW_ASK_SQL.capped})
   WHEN 'tool-result' THEN json_object('type', 'tool-result', 'callId', json_extract(payload, '$.callId'), 'output', substr(json_extract(payload, '$.output'), 1, 40))
   ELSE payload END`
 /** The most rows one track is read from: a longer thread is folded from its first. */
@@ -108,6 +109,8 @@ interface Planned extends PlannedThread {
 interface Shot {
   worked: number
   raw: number
+  /** the answer as it was shown, after correction */
+  left: number
   key: string
 }
 
@@ -121,7 +124,8 @@ export class Etas {
   private readonly finishes = new Map<string, Shown<Eta>>()
   /** what each master was last told of a thread's time (`''` is the batch's own), and what the thread looked like then */
   private readonly told = new Map<string, { told: Told; glance: Glance }>()
-  private readonly shots = new Map<string, Shot[]>()
+  /** the answers remembered along each thread's run, with the run they belong to (its start) */
+  private readonly shots = new Map<string, { run: number; shots: Shot[] }>()
   /** the minutes a master gave a thread while it was planned */
   private readonly plannedMinutes = new Map<string, number>()
   private readonly planned = new Map<string, Planned[]>()
@@ -155,9 +159,12 @@ export class Etas {
       CREATE INDEX IF NOT EXISTS eta_samples_at ON eta_samples(at);
       CREATE TABLE IF NOT EXISTS eta_planned (master_id TEXT PRIMARY KEY, json TEXT NOT NULL);
     `)
+    // A sample's weight, added after the table (the database only gains defaulted columns).
+    const columns = deps.db.prepare(`PRAGMA table_info(eta_samples)`).all() as unknown as { name: string }[]
+    if (!columns.some((c) => c.name === 'weight')) deps.db.exec(`ALTER TABLE eta_samples ADD COLUMN weight REAL NOT NULL DEFAULT 1`)
     const now = this.now()
-    const rows = deps.db.prepare(`SELECT at, key, value FROM eta_samples ORDER BY at DESC LIMIT ${SAMPLES_KEPT}`).all() as unknown as { at: number; key: string; value: number }[]
-    for (const r of rows.reverse()) this.model.add(r.key, r.value, Math.pow(0.5, Math.max(now - r.at, 0) / SAMPLE_HALF_LIFE_MS))
+    const rows = deps.db.prepare(`SELECT at, key, value, weight FROM eta_samples ORDER BY at DESC LIMIT ${SAMPLES_KEPT}`).all() as unknown as { at: number; key: string; value: number; weight: number }[]
+    for (const r of rows.reverse()) this.model.add(r.key, r.value, r.weight * Math.pow(0.5, Math.max(now - r.at, 0) / SAMPLE_HALF_LIFE_MS))
     for (const r of deps.db.prepare(`SELECT master_id, json FROM eta_planned`).all() as unknown as { master_id: string; json: string }[]) {
       try {
         this.planned.set(r.master_id, JSON.parse(r.json) as Planned[])
@@ -322,7 +329,17 @@ export class Etas {
       this.teach(fact, ctx)
       if (fact.fact !== 'run') continue
       // What the answers given along this run missed by.
-      if (fact.clean) for (const shot of this.shots.get(sessionId) ?? []) this.sample(shot.key, Math.exp(missOf(shot.raw, fact.took - shot.worked)))
+      // What the answers given along this run missed by, each counted by the stretch of the run it stood for (to the
+      // next answer, or the end): a look at a random moment lands on a long stretch in proportion.
+      const kept = this.shots.get(sessionId)
+      // Only the answers given in this very run are judged by its end: one left by a run that was given up is not.
+      if (fact.clean && kept?.run === fact.startedAt) {
+        const shots = kept.shots
+        shots.forEach((shot, i) => {
+          const span = (shots[i + 1]?.worked ?? fact.took) - shot.worked
+          calibrate((key, value, weight) => this.sample(key, value, weight), shot.key, shot, fact.took - shot.worked, lookWeight(span))
+        })
+      }
       const minutes = this.plannedMinutes.get(sessionId)
       if (fact.clean && minutes) this.sample(`ratio/thread/${ctx.type}`, Math.max(fact.took, 5_000) / (minutes * MIN))
       if (fact.clean) {
@@ -342,11 +359,11 @@ export class Etas {
   }
 
   /** One sample into the model and onto disk. */
-  private sample(key: string, value: number): void {
-    if (!(value > 0) || !Number.isFinite(value)) return
-    this.model.add(key, value)
+  private sample(key: string, value: number, weight = 1): void {
+    if (!(value > 0) || !Number.isFinite(value) || !(weight > 0)) return
+    this.model.add(key, value, weight)
     try {
-      this.deps.db.prepare(`INSERT INTO eta_samples (at, key, value) VALUES (?, ?, ?)`).run(this.now(), key, value)
+      this.deps.db.prepare(`INSERT INTO eta_samples (at, key, value, weight) VALUES (?, ?, ?, ?)`).run(this.now(), key, value, weight)
       if (++this.samplesSince >= 2_000) {
         this.samplesSince = 0
         this.prune()
@@ -467,7 +484,6 @@ export class Etas {
     // A master's own minutes for a thread it planned stand in until the thread has a list of its own.
     const minutes = this.plannedMinutes.get(meta.id)
     if (work && minutes && !facts.steps.length) work = weighMinutes(work, minutes * MIN * (this.model.read(`ratio/thread/${facts.type}`)?.median ?? 1), facts.worked)
-    if (work && !queued) this.shoot(meta.id, facts, work.raw)
     const working = isWorking(meta.status)
     const gateAhead = working ? (this.deps.gateAhead?.(meta.id) ?? 0) : 0
     const gateRunning = working ? (this.deps.gateRunning?.(meta.id) ?? null) : null
@@ -481,6 +497,9 @@ export class Etas {
     const settled = settle(this.shown.get(meta.id), eta, track.run?.startedAt ?? 0, now)
     if (settled) this.shown.set(meta.id, settled)
     else this.shown.delete(meta.id)
+    // The answer is remembered as it was shown (held, and past the gate's floor): that is what the range is judged
+    // around. One shown for a thread at rest on a limit counts a wait, not work, and is not remembered.
+    if (work && settled && track.run && isWorking(meta.status)) this.shoot(meta.id, track.run.startedAt, facts, { raw: work.raw, left: Math.max(settled.eta.at - now, MIN) })
     return settled?.eta ?? null
   }
 
@@ -501,12 +520,16 @@ export class Etas {
   }
 
   /** A few answers along a run are remembered, each further on than the last, and judged when the run ends. */
-  private shoot(sessionId: string, facts: WorkFacts, raw: number): void {
-    const shots = this.shots.get(sessionId) ?? []
-    const last = shots[shots.length - 1]
-    if (shots.length >= 8 || (last && facts.worked < last.worked * 1.5 + 2 * MIN)) return
-    shots.push({ worked: facts.worked, raw, key: calibKey(facts) })
-    this.shots.set(sessionId, shots)
+  private shoot(sessionId: string, run: number, facts: WorkFacts, work: { raw: number; left: number }): void {
+    let kept = this.shots.get(sessionId)
+    // A new run starts its own: what a run that was given up left behind goes.
+    if (kept?.run !== run) {
+      kept = { run, shots: [] }
+      this.shots.set(sessionId, kept)
+    }
+    const last = kept.shots[kept.shots.length - 1]
+    if (kept.shots.length >= 16 || (last && facts.worked < last.worked * 1.5 + 2 * MIN)) return
+    kept.shots.push({ worked: facts.worked, raw: work.raw, left: work.left, key: calibKey(facts) })
   }
 
   // ── a batch's outlook ───────────────────────────────────────────────

@@ -610,6 +610,75 @@ describe('a batch on the host', () => {
     expect(r.etas.lineFor(r.metas.get('a')!)).toMatch(/^about .+ Central$/)
   })
 
+  it('judges the answers it gave along a run when the run ends, each counted by the stretch it stood for', () => {
+    const r = rig()
+    const meta = started(r, 'a')
+    const n = (key: string): number => r.etas.model.get(key)?.n ?? 0
+    const before = n('calib/list/a') + n('calib/list/b') + n('calib/list/c')
+    // Looked at one minute in, then ninety minutes in; the run ends at two hours.
+    r.etas.eta(meta)
+    r.clock.now = T0 + 90 * MIN
+    r.etas.eta(meta)
+    for (const id of ['1', '2', '3']) r.row('a', 119, { type: 'tool-call', callId: `d${id}`, name: 'TaskUpdate', input: { taskId: id, status: 'completed' } })
+    r.row('a', 120, { type: 'status', status: 'idle' })
+    // The first answer stood for 89 minutes of the run, the second for 30: weights in half hours.
+    expect(n('calib/list/a') + n('calib/list/b') + n('calib/list/c') - before).toBeCloseTo(89 / 30 + 30 / 30, 1)
+    const kept = r.db.prepare(`SELECT key, weight FROM eta_samples WHERE key LIKE 'calib/%' ORDER BY rowid`).all() as { key: string; weight: number }[]
+    expect(kept.map((k) => Math.round(k.weight * 10) / 10)).toEqual([3, 1])
+    // Each answer also says which side of it the truth fell on.
+    expect((r.db.prepare(`SELECT count(*) AS c FROM eta_samples WHERE key LIKE 'calibUp/%' OR key LIKE 'calibDown/%'`).get() as { c: number }).c).toBe(2)
+    // Kept across a restart with their weights.
+    const again = rig({}, r.db)
+    expect((again.etas.model.get('calib/list/a')?.n ?? 0) + (again.etas.model.get('calib/list/b')?.n ?? 0) + (again.etas.model.get('calib/list/c')?.n ?? 0) - before).toBeCloseTo(89 / 30 + 1, 0)
+  })
+
+  it('opens a samples table made before samples had a weight', () => {
+    const db = new DatabaseSync(':memory:')
+    db.exec(`CREATE TABLE eta_samples (at INTEGER NOT NULL, key TEXT NOT NULL, value REAL NOT NULL); INSERT INTO eta_samples VALUES (${T0}, 'gate', 600000)`)
+    const r = rig({}, db)
+    expect(r.etas.model.get('gate')?.n).toBeCloseTo(1, 1)
+    r.etas.gateRan(9 * MIN)
+    expect((db.prepare(`SELECT count(*) AS c FROM eta_samples WHERE weight = 1`).get() as { c: number }).c).toBe(2)
+  })
+
+  it('says so in a time whose review has no round limit', () => {
+    const r = rig()
+    const meta = r.meta('a')
+    r.row('a', 0, { type: 'user-text', text: 'Build it, then council until both give 9, no limit.' })
+    r.row('a', 0, { type: 'status', status: 'running' })
+    r.row('a', 1, { type: 'tool-call', callId: 'c0', name: 'TaskCreate', input: { subject: 'Build it' } })
+    r.row('a', 1, { type: 'tool-result', callId: 'c0', output: 'Task #1 created' })
+    const open = r.etas.eta(meta)!
+    expect(open.basis.noLimit).toBeGreaterThan(30 * MIN)
+    expect(r.etas.eta(started(r, 'b'))!.basis.noLimit).toBeUndefined()
+    // A later message sets a limit again: the far end comes back in at once, though the time is held.
+    r.row('a', 2, { type: 'user-text', text: 'Change of plan: stop after 2 rounds.' })
+    const capped = r.etas.eta(meta)!
+    expect(capped.basis.noLimit).toBeUndefined()
+    expect(open.high - capped.high).toBeGreaterThan(30 * MIN)
+  })
+
+  it('judges a run by the answers given in it alone: one left by a run that was given up is dropped', () => {
+    const r = rig()
+    const meta = started(r, 'a')
+    const n = (): number => ['a', 'b', 'c'].reduce((sum, k) => sum + (r.etas.model.get(`calib/list/${k}`)?.n ?? 0), 0)
+    const before = n()
+    r.clock.now = T0 + 90 * MIN
+    r.etas.eta(meta)
+    // The run is given up with its list open; a new message starts a fresh list and a fresh run.
+    r.row('a', 95, { type: 'status', status: 'idle' })
+    r.row('a', 200, { type: 'user-text', text: 'x'.repeat(50), newPass: true })
+    r.row('a', 200, { type: 'status', status: 'running' })
+    r.row('a', 201, { type: 'tool-call', callId: 'n1', name: 'TaskCreate', input: { subject: 'Fix one thing' } })
+    r.row('a', 201, { type: 'tool-result', callId: 'n1', output: 'Task #1 created' })
+    r.clock.now = T0 + 203 * MIN
+    r.etas.eta(meta)
+    r.row('a', 210, { type: 'tool-call', callId: 'n2', name: 'TaskUpdate', input: { taskId: '1', status: 'completed' } })
+    r.row('a', 211, { type: 'status', status: 'idle' })
+    // One answer judged, the new run's, standing for its last eight minutes: nothing of the ninety-minute one.
+    expect(n() - before).toBeCloseTo(8 / 30, 1)
+  })
+
   it('learns how long a batch step takes from one it saw end', () => {
     const r = rig()
     batch(r)

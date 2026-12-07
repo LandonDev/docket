@@ -259,6 +259,13 @@ describe('a batch outlook', () => {
     expect(o.coming).toHaveLength(1)
   })
 
+  it('reads a thread spread without what a no-limit review widened its far end by', () => {
+    const plain = outlook({ now: NOW, children: [working('a', 30), working('b', 50)], planned: [], steps: [] })
+    const b = working('b', 50)
+    const padded = outlook({ now: NOW, children: [working('a', 30), { ...b, eta: { ...b.eta!, high: b.eta!.high + 120 * MIN, basis: { noLimit: 120 * MIN } } }], planned: [], steps: [] })
+    expect(padded.finish).toEqual(plain.finish)
+  })
+
   it('has no finish while a thread still out has no time, and names it', () => {
     const o = outlook({ now: NOW, children: [working('a', 30), { id: 'stuck', title: 'stuck', createdAt: 0, done: false, eta: null }], planned: [], steps: [] })
     expect(o.finish).toBeUndefined()

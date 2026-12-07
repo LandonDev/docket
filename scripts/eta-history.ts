@@ -5,9 +5,9 @@
  *
  * Read only (`readonly: true`, both files), and by session id alone: the
  * events table is never scanned across threads. A row's text never leaves
- * the database: a message is its length, a tool result its first 40
- * characters (a TaskCreate result names its "#N" there), a status line its
- * first 80.
+ * the database: a message is its length and three facts about reviews
+ * (track.ts REVIEW_ASK_SQL), a tool result its first 40 characters (a TaskCreate result
+ * names its "#N" there), a status line its first 80.
  *
  * Run:  bun scripts/eta-history.ts [--db <docket.db>] [--out <traces.jsonl>] [--limit N]
  * Then: bun scripts/eta-replay.ts --traces <traces.jsonl> [--write]
@@ -15,6 +15,7 @@
 import { Database } from 'bun:sqlite'
 import { existsSync, mkdirSync, writeFileSync, appendFileSync } from 'node:fs'
 import { dirname } from 'node:path'
+import { REVIEW_ASK_SQL } from '../src/main/server/eta/track'
 
 const arg = (name: string, fallback: string): string => {
   const i = process.argv.indexOf(`--${name}`)
@@ -29,7 +30,8 @@ const limit = Number(arg('limit', '0'))
 const ROWS_SQL = `SELECT seq, ts,
   CASE json_extract(payload, '$.type')
     WHEN 'tool-result' THEN json_object('type', 'tool-result', 'callId', json_extract(payload, '$.callId'), 'output', substr(json_extract(payload, '$.output'), 1, 40))
-    WHEN 'user-text' THEN json_object('type', 'user-text', 'newPass', json_extract(payload, '$.newPass'), 'by', json_extract(payload, '$.by.kind'), 'chars', length(json_extract(payload, '$.text')))
+    WHEN 'user-text' THEN json_object('type', 'user-text', 'newPass', json_extract(payload, '$.newPass'), 'by', json_extract(payload, '$.by.kind'), 'chars', length(json_extract(payload, '$.text')),
+      'asks', ${REVIEW_ASK_SQL.asks}, 'noLimit', ${REVIEW_ASK_SQL.noLimit}, 'capped', ${REVIEW_ASK_SQL.capped})
     WHEN 'status-update' THEN json_object('type', 'status-update', 'line', substr(json_extract(payload, '$.line'), 1, 80))
     WHEN 'turn-complete' THEN '{"type":"turn-complete"}'
     ELSE payload
