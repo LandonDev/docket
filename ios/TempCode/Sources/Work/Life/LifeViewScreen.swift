@@ -347,6 +347,8 @@ struct ItemChip: View {
         case .doc: "tc.kind.doc"
         case .file: "doc"
         case .msform: "list.bullet.rectangle"
+        // A poll or a booking page: the desktop draws CalendarCheck, which the phone's icon table does not hold yet.
+        case .meet: "calendar"
         case .item: "tc.kind.template"
         case .held: WorkGlyph.outbox
         case .routine: "clock"

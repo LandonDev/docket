@@ -702,7 +702,8 @@ anything in a Work Chat that needs a workspace's view are labels.
 The composer's `@` offers Work's things beside files, threads and notes:
 LifeOS's tasks, mail threads, events, projects, people and documents, the
 workspace's files, the thread's own canvas items, the held acts waiting in
-the Outbox and the workspace's routines. A pick becomes a chip, and the message carries its
+the Outbox, the workspace's routines, its Microsoft forms, and its polls and
+booking pages (`meet`, work-meet.md "Search and @"). A pick becomes a chip, and the message carries its
 line with a short excerpt quoted under it (`chipLine`), so the model gets a
 reference it can open with its tools and a few words of what it says.
 

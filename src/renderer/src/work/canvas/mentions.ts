@@ -49,6 +49,7 @@ const GROUP: Record<ChipKind, string> = {
   chat: "Messages",
   file: "Files",
   msform: "Microsoft forms",
+  meet: "Polls and booking pages",
 };
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });

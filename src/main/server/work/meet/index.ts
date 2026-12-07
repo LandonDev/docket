@@ -5,7 +5,7 @@ import { byPerson, preview } from './host'
 import { proofMake, proofRemove } from './proof'
 import { watchNews } from './news'
 import { meetOrigin, setMeetOrigin } from './origin'
-import { meetSearch } from './search'
+import { meetMentions, meetSearch } from './search'
 import { ensureTold, MEET_TELLS, watchAttention } from './tells'
 import { meetTools } from './tools'
 
@@ -29,6 +29,7 @@ export const meet: WorkModule = {
   acts: [meetPublishKind as unknown as ActKindDef],
   tells: MEET_TELLS,
   search: [meetSearch],
+  mentions: [meetMentions],
   start(ctx) {
     const offNews = watchNews(ctx)
     const offAttention = watchAttention(ctx)

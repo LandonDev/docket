@@ -3850,6 +3850,7 @@ public enum Methods {
                 case chat
                 case file
                 case msform
+                case meet
                 /// A value this build does not know; `rawValue` keeps it.
                 case unknown(String)
 
@@ -3869,6 +3870,7 @@ public enum Methods {
                     case "chat": self = .chat
                     case "file": self = .file
                     case "msform": self = .msform
+                    case "meet": self = .meet
                     default: self = .unknown(rawValue)
                     }
                 }
@@ -3889,6 +3891,7 @@ public enum Methods {
                     case .chat: "chat"
                     case .file: "file"
                     case .msform: "msform"
+                    case .meet: "meet"
                     case .unknown(let value): value
                     }
                 }

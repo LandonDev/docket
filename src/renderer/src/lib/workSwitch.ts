@@ -246,13 +246,17 @@ export interface OpenWorkView {
   /** Messages alone: the LifeOS conversation to open (a sent conversation chip, a search hit, a tell), and the message in it to stand on. Taken once, then cleared. */
   chat?: string;
   message?: string;
+  /** Scheduling: its poll or page, "poll:<id>" or "page:<id>". */
+  at?: string;
 }
 let openView: OpenWorkView | null = null;
 /** How many times he has chosen somewhere to go: see `choose`. */
 let choice = 0;
 
+/** What makes two ways in the same: every field. */
+const SAME = ["workspaceId", "view", "project", "task", "mail", "event", "person", "doc", "chat", "message", "at"] as const;
 export function openWorkView(next: OpenWorkView | null): void {
-  if (openView?.workspaceId === next?.workspaceId && openView?.view === next?.view && openView?.project === next?.project && openView?.task === next?.task && openView?.mail === next?.mail && openView?.event === next?.event && openView?.person === next?.person && openView?.doc === next?.doc && openView?.chat === next?.chat && openView?.message === next?.message) return;
+  if (SAME.every((k) => openView?.[k] === next?.[k])) return;
   // Another view is a choice of his. The same view shedding what it was opened on (Agenda taking its event) is not.
   if (next && (openView?.workspaceId !== next.workspaceId || openView?.view !== next.view)) choice++;
   openView = next;

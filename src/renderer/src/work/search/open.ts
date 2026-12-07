@@ -84,7 +84,7 @@ export type Opened = "opened" | "gone" | "failed" | "nothing" | "kept";
 /** The view a chip's thing opens in, as a sent chip's does (work/canvas/SentChips.tsx), on the thing itself. */
 function viewOfChip(chip: ContextChip, workspaceId: string): OpenWorkView | null {
   const ref = chip.ref;
-  if (ref.at === "work") return ref.pillar === "routines" ? { workspaceId, view: "routines" } : null;
+  if (ref.at === "work") return ref.pillar === "routines" ? { workspaceId, view: "routines" } : ref.pillar === "meet" ? { workspaceId, view: "scheduling", at: ref.id } : null;
   if (ref.at !== "lifeos") return null;
   if (ref.table === "tasks") return chip.kind === "card" ? { workspaceId, view: "projects", task: ref.id } : { workspaceId, view: "tasks", task: ref.id };
   if (ref.table === "mailThreads") return { workspaceId, view: "mail", mail: ref.id };

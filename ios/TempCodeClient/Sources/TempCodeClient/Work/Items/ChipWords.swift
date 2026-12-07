@@ -30,6 +30,7 @@ public enum ChipWords {
         case .held: "held act"
         case .chat: "conversation"
         case .msform: "Microsoft form"
+        case .meet: "poll or booking page"
         default: kind.rawValue
         }
     }
@@ -41,6 +42,7 @@ public enum ChipWords {
         case "held act": .held
         case "conversation": .chat
         case "Microsoft form": .msform
+        case "poll or booking page": .meet
         default: ContextChip.Kind(rawValue: noun)
         }
     }

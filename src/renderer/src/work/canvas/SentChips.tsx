@@ -2,7 +2,7 @@ import { CanvasSourceSchema, CHIP_NOUN, type CanvasSource, type ChipKind } from 
 import type { SentChip } from "./sentChipsOf";
 import { sessionStore } from "../../lib/tcserver/store";
 import { useProjects } from "../../lib/tcserver/workspaces";
-import { openWorkView } from "../../lib/workSwitch";
+import { openWorkView, type OpenWorkView } from "../../lib/workSwitch";
 import { loadToast } from "../../components/ui/toaster";
 import { TruncateTip } from "../../components/tip";
 import { Layers } from "../../chrome/icons";
@@ -57,8 +57,13 @@ export function openerOf(chip: SentChip, at: { environmentId: string; sessionId:
   if (head === "canvas" && table === "item") return () => openItem(at.environmentId, at.sessionId, { itemId: id });
   if (head === "Work" && table === "outbox") return () => openHeld({ at: "host", id }, at.environmentId);
   if (head === "Work" && table === "routines" && at.workspaceId) return () => openWorkView({ workspaceId: at.workspaceId!, view: "routines" });
+  // A poll or a booking page opens Scheduling on it, as its search hit does (`at`: "poll:<id>", "page:<id>").
+  if (head === "Work" && table === "meet" && at.workspaceId) return () => openWorkView(schedulingAt(at.workspaceId!, id));
   return null;
 }
+
+/** Scheduling in a job, standing on a poll or a page: the open shape meet's search hit gives (work/meet/search.ts `meetHit`). */
+export const schedulingAt = (workspaceId: string, at: string): OpenWorkView => ({ workspaceId, view: "scheduling", at });
 
 /** A file chip's reference read back: the source it was written as, or null for words that are not one. */
 function fileSourceOf(ref: string): CanvasSource | null {

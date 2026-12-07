@@ -496,32 +496,38 @@ prep/tools.ts), and then a line says they are withheld. A failed read leaves the
 part out without naming a problem: `PrepProblem` is mirrored by the renderer's
 labels and the phone, and a new value there is a change for both.
 
-## Search
+## Search and @
 
 `meetSearch` (work/meet/search.ts, on the module's `search`): kind `meet`,
 "Polls and booking pages", read from LifeOS (`lifeos: true`, network tier).
-For each sector in reach, one `meet:list {sector}`, which LifeOS answers for that
-sector alone; a thread is narrowed to its own job first, as Microsoft forms'
-source is. A row is kept when every word asked is in its title (a page's slug
-too). A hit's detail is "Poll, open" or "Booking page, live"; it opens
-`{to: 'view', view: 'scheduling', with: {at: 'poll:<id>' | 'page:<id>'}}`. Today
-that opens Scheduling's list: `at` rides the open view (`OpenWorkView`) for
-Scheduling to read when the renderer takes it.
+For each sector in reach, one `meet:list {sector}` (`listOf`), which LifeOS
+answers for that sector alone; a thread is narrowed to its own job first, as
+Microsoft forms' source is. A row is kept when every word asked is in its title
+(a page's slug too). A hit's detail is "Poll, open" or "Booking page, live"; it
+opens `{to: 'view', view: 'scheduling', with: {at: 'poll:<id>' | 'page:<id>'}}`,
+and `at` is a field of `OpenWorkView` (lib/workSwitch.ts) that Scheduling stands
+on, compared like the others so a second row in the same view still opens.
 
-**No `@` yet.** The plan's `@` inserts the plain public address as text. A
-`MentionHit` is a `ContextChip` (src/shared/work/mentions.ts), the composer
-inserts a chip and never text, and a chip's kind must be one of `CHIP_KINDS`
-(src/shared/work/canvas.ts), which the phone's generated contract mirrors
-(ios/TempCodeContract Generated/Types.swift and Methods.swift, by `bun run
-gen:swift`) and whose answers the phone's composer decodes
-(ios/TempCodeClient Work/Mentions/Mentions.swift). A meet mention needs: (1) a
-way for a hit to insert text, say `MentionHit.insert?: string`, read by the
-desktop's `@` (src/renderer/src/work/canvas/mentions.ts and its pickers) and by
-the phone's Mentions.swift; and (2) a chip kind for the row, `meet` in
-`CHIP_KINDS` with `ref {at: 'work', pillar: 'meet', id}`, the contract
-regenerated and the phone rebuilt. Then a `MentionSource` beside `meetSearch`
-answers `{chip, insert: '<origin>/p/<publicId>' | '<origin>/b/<slug>'}` from
-`publicOrigin` (reach.ts), a draft poll with no address left out.
+**The composer's `@`** (`meetMentions`, same file, on the module's `mentions`)
+puts a chip in the message, never text: chip kind `meet` (`CHIP_KINDS`, noun
+"poll or booking page", glyph `CalendarCheck`, group "Polls and booking pages",
+after Microsoft forms in `MENTION_ORDER`), `ref {at: 'work', pillar: 'meet', id:
+'poll:<id>' | 'page:<id>'}`, his title its label. Only a Work thread of a job is
+offered them, its own job's, drafts too (he may want a thread to work on one); a
+Work Chat and a code thread are offered none. Newest first, `MENTION_PER_KIND`
+rows, each with "Poll, open" or "Booking page, live". The chip's line
+(`chipLine`) reads "About this poll or booking page: <title> (Work meet
+poll:<id>)", and quoted under it (`meetChipWords`, the chip's excerpt) the kind
+and his title in quotes with its state, its public address once published
+(`publicOrigin` + `/p/<publicId>` or `/b/<slug>`, on a line of its own; a draft
+says it has none), and the tool that reads it (`meet_report, poll <id>` or
+`meet_bookings, page <id>`). No visitor's word, no personal link, no key: a thread
+may put that address in a `draft_mail` body. A sent chip pressed in the
+transcript opens Scheduling in the thread's job on that row (SentChips.tsx
+`openerOf`, `schedulingAt`), as does a hit the search picker opens by its chip
+(search/open.ts `viewOfChip`); a chip in the composer is a label with Remove, as
+every kind's is. The phone mirrors the kind (`bun run gen:swift`) and its noun
+(ChipWords.swift `noun` and `kind(ofNoun:)`).
 
 ## Routines
 

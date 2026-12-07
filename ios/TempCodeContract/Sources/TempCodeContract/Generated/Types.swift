@@ -522,6 +522,7 @@ public struct ContextChip: Codable, Hashable, Sendable {
         case chat
         case file
         case msform
+        case meet
         /// A value this build does not know; `rawValue` keeps it.
         case unknown(String)
 
@@ -541,6 +542,7 @@ public struct ContextChip: Codable, Hashable, Sendable {
             case "chat": self = .chat
             case "file": self = .file
             case "msform": self = .msform
+            case "meet": self = .meet
             default: self = .unknown(rawValue)
             }
         }
@@ -561,6 +563,7 @@ public struct ContextChip: Codable, Hashable, Sendable {
             case .chat: "chat"
             case .file: "file"
             case .msform: "msform"
+            case .meet: "meet"
             case .unknown(let value): value
             }
         }
@@ -6718,6 +6721,7 @@ public struct MentionAnswer: Codable, Hashable, Sendable {
         case chat
         case file
         case msform
+        case meet
         /// A value this build does not know; `rawValue` keeps it.
         case unknown(String)
 
@@ -6737,6 +6741,7 @@ public struct MentionAnswer: Codable, Hashable, Sendable {
             case "chat": self = .chat
             case "file": self = .file
             case "msform": self = .msform
+            case "meet": self = .meet
             default: self = .unknown(rawValue)
             }
         }
@@ -6757,6 +6762,7 @@ public struct MentionAnswer: Codable, Hashable, Sendable {
             case .chat: "chat"
             case .file: "file"
             case .msform: "msform"
+            case .meet: "meet"
             case .unknown(let value): value
             }
         }

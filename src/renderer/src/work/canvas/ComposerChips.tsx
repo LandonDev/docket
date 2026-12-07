@@ -1,5 +1,5 @@
 import { CHIP_NOUN, type ChipKind } from "@shared/work";
-import { Clock, File, Layers, ListChecks, Outbox, X, type IconComponent } from "../../chrome/icons";
+import { CalendarCheck, Clock, File, Layers, ListChecks, Outbox, X, type IconComponent } from "../../chrome/icons";
 import { TruncateTip } from "../../components/tip";
 import { Button } from "../../components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip";
@@ -22,6 +22,7 @@ export const CHIP_GLYPH: Record<ChipKind, IconComponent> = {
   chat: Chat,
   file: File,
   msform: ListChecks,
+  meet: CalendarCheck,
 };
 
 /**

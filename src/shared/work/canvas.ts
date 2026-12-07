@@ -162,9 +162,9 @@ export const CanvasItemSchema = z.object({
  * What a chip can be: a task, a mail, an event or a selection (milestone 25,
  * Ask), and every kind the composer's `@` offers (F-mentions: a project, a
  * person, a LifeOS document, a canvas item, a held act, a routine, a
- * project's card, a file of the workspace's places). The phone decodes a kind it does not know.
+ * project's card, a file of the workspace's places, a Microsoft form, a poll or a booking page). The phone decodes a kind it does not know.
  */
-export const CHIP_KINDS = ['task', 'mail', 'event', 'selection', 'project', 'person', 'doc', 'item', 'held', 'routine', 'card', 'chat', 'file', 'msform'] as const
+export const CHIP_KINDS = ['task', 'mail', 'event', 'selection', 'project', 'person', 'doc', 'item', 'held', 'routine', 'card', 'chat', 'file', 'msform', 'meet'] as const
 export type ChipKind = (typeof CHIP_KINDS)[number]
 /** The LifeOS rows a chip may name directly (a LifeOS document is a `CanvasSource`). */
 export const CHIP_LIFEOS_TABLES = ['tasks', 'mailThreads', 'events', 'projects', 'people', 'chats'] as const
@@ -209,7 +209,8 @@ export const CHIP_NOUN: Record<ChipKind, string> = {
   card: 'card',
   chat: 'conversation',
   file: 'file',
-  msform: 'Microsoft form'
+  msform: 'Microsoft form',
+  meet: 'poll or booking page'
 }
 export const ContextChipSchema = z.object({
   kind: z.enum(CHIP_KINDS),
