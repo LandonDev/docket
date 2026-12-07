@@ -634,6 +634,19 @@ export const FROM_PARAM_DESCRIPTION = "With master: the master this one follows,
 /** Why a Work build from a plan starts on the plan's host: its plan file is in this host's Work folder. */
 export const WORK_PLAN_STAYS = "refused: the plan file is on this host, and a Work build on another host cannot read it; start the build here (leave environmentId out). Nothing was started."
 
+/** Why `after` keeps a start on this host: thread.start carries no `after`, so the far thread would start at once. */
+export const AFTER_HERE_ONLY = 'refused: after cannot ride to another host, and the thread would start there at once; start it on this host, or start it there once that thread is done. Nothing was started.'
+
+/** `after` on a batch's start: a thread of the same batch on this host, else the refusal; null when it may be carried. */
+function afterRefusal(reg: SessionRegistry, membership: { masterId: string } | {}, after: string | undefined): string | null {
+  if (!after) return null
+  if (!('masterId' in membership)) return "refused: after names a sibling in a master's batch, and this thread is in none; leave after out. Nothing was started."
+  const sibling = reg.get(after)
+  if (!sibling || (sibling.masterId !== membership.masterId && sibling.id !== membership.masterId))
+    return `refused: after names "${after}", which is not a thread of this batch on this host; name one app_list_threads lists. Nothing was started.`
+  return null
+}
+
 /** Why a master stays on this host: thread.start to another host carries no pin. */
 export const MASTER_HERE_ONLY = 'refused: a master starts on this host only; leave environmentId out, or start a plain thread there.'
 
@@ -766,6 +779,7 @@ async function startThread(
   if (args.environmentId?.trim()) {
     if (!crossHost) return 'refused: threads on other hosts are not available here'
     if (args.seedThreadIds?.length) return 'refused: seedThreadIds cannot ride to another host; put what the thread needs into firstMessage.'
+    if (args.after) return AFTER_HERE_ONLY
     // A Work plan is a file of this host's Work folder, which no other host reads: the build would start with no plan, and say nothing of it.
     if (work && args.threadType === 'implementation' && (args.planPath || (caller.threadType === 'planning' && caller.planPath))) return WORK_PLAN_STAYS
     // A code chat that starts a thread is a master from that start (sessions.ts selfPin), told once the far host took it.
@@ -910,6 +924,7 @@ async function startAcrossLink(
   if (far) {
     if (!crossHost) return 'refused: threads on other hosts are not available here'
     if (args.seedThreadIds?.length) return 'refused: seedThreadIds cannot ride to another host; put what the thread needs into firstMessage.'
+    if (args.after) return AFTER_HERE_ONLY
     const common = { threadType: args.threadType, provider: run.provider, model: run.model, reasoning: run.reasoning, ...(args.context1m ? { context1m: true } : {}), ...(args.title ? { title: args.title } : {}), firstMessage: '', projectId: null, cwd: callerNow.cwd }
     try {
       return await crossHost.startThread(
@@ -939,6 +954,10 @@ async function startAcrossLink(
   if (seeds.some((s) => !s)) return 'refused: seedThreadIds contains an unknown thread id. app_list_threads shows valid ids.'
   const unreached = seeds.find((s) => !withinFence(facts, callerNow, s!))
   if (unreached) return `refused: seed thread "${unreached.id}" is outside this thread's reach. Nothing was started; seed it with threads app_list_threads lists.`
+  // A master's `after` holds here as on any start of its batch (scheduler.ts): the sibling it names must be of that batch.
+  const membership = batchMembershipOf(callerNow)
+  const afterRefused = afterRefusal(reg, membership, args.after)
+  if (afterRefused) return afterRefused
   let thread: SessionMeta
   try {
     thread = await reg.startWith(
@@ -953,6 +972,7 @@ async function startAcrossLink(
         parentId: null,
         ...(args.master ? { master: true } : {}),
         startedBy: caller.id,
+        ...(args.after ? { after: args.after } : {}),
         ...(project ? { projectId: project.id } : { workspaceId: target.id })
       },
       args.firstMessage,
@@ -966,7 +986,8 @@ async function startAcrossLink(
     throw err
   }
   const created = reg.get(thread.id) ?? thread
-  return { threadId: thread.id, title: created.title, ...(created.status === 'queued' ? { status: 'queued' } : {}) }
+  const detail = created.status === 'queued' ? reg.queuedDetail(thread.id) : null
+  return { threadId: thread.id, title: created.title, ...(created.status === 'queued' ? { status: detail ? `queued: ${detail}` : 'queued' } : {}) }
 }
 
 /** A thread's own workspace as a link names it, and whether it is a job; null outside every workspace. */

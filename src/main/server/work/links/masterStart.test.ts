@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionMeta } from '@shared/events'
 import { WORK_SETTING_KEY } from '@shared/work'
-import { appStartThread, appToolsMcp, MASTER_HERE_ONLY, MASTER_PARAM_DESCRIPTION, setAppToolsRegistry } from '../../apptools'
+import { AFTER_HERE_ONLY, appStartThread, appToolsMcp, MASTER_HERE_ONLY, MASTER_PARAM_DESCRIPTION, setAppCrossHost, setAppToolsRegistry } from '../../apptools'
 import { openDb, Store } from '../../db'
 import type { DriverCtx, DriverHandle } from '../../drivers/types'
 import { cancelMirrors } from '../../mirror'
@@ -62,6 +62,7 @@ beforeEach(() => {
 })
 afterEach(async () => {
   process.env.HOME = realHome
+  setAppCrossHost(null)
   setLinkSource({ host: '', rows: () => [] })
   cancelMirrors()
   await registry.close()
@@ -135,6 +136,24 @@ describe('a Work thread starts a master', () => {
     const child = await made(master.id, { master: false })
     expect(child).toMatchObject({ masterId: master.id })
     expect(marked(child)).toBe(true)
+  })
+
+  it("carries its `after` across the link: the start waits for the sibling of its batch; another thread, or a far start, is refused", async () => {
+    const { code, workThread } = await setup()
+    const master = await made(workThread.id)
+    const first = await made(master.id, { master: false, workspaceId: code.id })
+    expect(first).toMatchObject({ masterId: master.id, status: 'running' })
+    const second = await start(master.id, { master: false, workspaceId: code.id, after: first.id })
+    if (typeof second === 'string') throw new Error(second)
+    expect(registry.get(second.threadId)).toMatchObject({ masterId: master.id, after: first.id, status: 'queued' })
+    expect(second.status).toMatch(/^queued/)
+    expect(await start(master.id, { master: false, workspaceId: code.id, after: workThread.id })).toBe(
+      `refused: after names "${workThread.id}", which is not a thread of this batch on this host; name one app_list_threads lists. Nothing was started.`
+    )
+    const far = vi.fn()
+    setAppCrossHost({ startThread: far } as never)
+    expect(await start(master.id, { master: false, workspaceId: code.id, environmentId: 'mac', after: first.id })).toBe(AFTER_HERE_ONLY)
+    expect(far).not.toHaveBeenCalled()
   })
 
   it('names only the types a Work thread starts', async () => {
