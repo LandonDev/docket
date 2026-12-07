@@ -264,6 +264,7 @@ describe("a row's clock under Done by", () => {
     const LINE = "Two columns work in landscape; portrait is next";
     const words = "Two columns work in landscape; portrait is next.";
     const late = (over: Partial<BoardDigest> = {}): BoardDigest => ({ state: words, eta: eta(68, { slip: 55 * MIN }), ...over });
+    // The classes of the line's end, which holds the fact (and a status's age after it).
     const NARROW = ["-ms-2", "@max-[32rem]:order-last", "@max-[32rem]:ms-0", "@max-[32rem]:basis-full"];
     const working = (m: SessionMeta, digest: BoardDigest) =>
       draw(<MasterRowView meta={m} digest={digest} agents={null} landed={false} host={null} hostGlyph={() => null} onOpen={() => {}} menu={menu} group="working" clock={rowDue(digest, NOW)} due now={NOW} />);
@@ -273,13 +274,13 @@ describe("a row's clock under Done by", () => {
     let status = document.querySelector<HTMLElement>("[data-row-status]")!;
     let fact = status.querySelector<HTMLElement>("[data-line-fact]")!;
     expect(status.textContent).toBe(`${LINE}, 55 min late`);
-    expect(classes(fact)).toEqual(expect.arrayContaining(NARROW));
+    expect(classes(fact.parentElement)).toEqual(expect.arrayContaining(NARROW));
     expect(classes(fact.firstElementChild)).toEqual(expect.arrayContaining(["text-muted-foreground", "@max-[32rem]:hidden"]));
     expect(fact.firstElementChild?.textContent).toBe(", ");
     expect(classes(status)).toContain("@max-[32rem]:flex-wrap");
     // The line's words take the room under 32rem; the spacer after the fact is gone there.
     expect(classes(status.querySelector("[aria-label]"))).toContain("@max-[32rem]:flex-1");
-    expect(classes(fact.nextElementSibling)).toEqual(expect.arrayContaining(["flex-1", "@max-[32rem]:hidden"]));
+    expect(classes(fact.parentElement!.nextElementSibling)).toEqual(expect.arrayContaining(["flex-1", "@max-[32rem]:hidden"]));
     cleanup();
 
     // A Working row with a bar: the line under the bar.
@@ -289,7 +290,7 @@ describe("a row's clock under Done by", () => {
     fact = status.querySelector<HTMLElement>("[data-line-fact]")!;
     expect(status.textContent).toBe(`${LINE}, 55 min late`);
     expect(classes(status)).toContain("@max-[32rem]:flex-wrap");
-    expect(classes(fact)).toEqual(expect.arrayContaining(NARROW));
+    expect(classes(fact.parentElement)).toEqual(expect.arrayContaining(NARROW));
     cleanup();
 
     // A Waiting row with a finish: the cause, then the slip.
@@ -297,8 +298,8 @@ describe("a row's clock under Done by", () => {
     const cause = document.querySelector<HTMLElement>("[data-row-status]")!;
     fact = document.querySelector<HTMLElement>("[data-line-fact]")!;
     expect(`${cause.textContent}${fact.textContent}`).toBe("Waiting to merge, 1 ahead, 55 min late");
-    expect(classes(fact)).toEqual(expect.arrayContaining(NARROW));
-    expect(classes(fact.parentElement)).toContain("@max-[32rem]:flex-wrap");
+    expect(classes(fact.parentElement)).toEqual(expect.arrayContaining(NARROW));
+    expect(classes(fact.parentElement!.parentElement)).toContain("@max-[32rem]:flex-wrap");
   });
 
   it("keeps the comma muted when the fact is amber", () => {
@@ -334,7 +335,7 @@ describe("a row's clock under Done by", () => {
     const fact = document.querySelector("[data-line-fact]")!;
     expect(fact.textContent).toBe(", 20 min late");
     expect(classes(fact)).toContain("text-muted-foreground");
-    expect(fact.previousElementSibling).toBe(document.querySelector("[data-row-status]"));
+    expect(fact.parentElement!.previousElementSibling).toBe(document.querySelector("[data-row-status]"));
     expect(classes(document.querySelector("[data-clock]"))).toContain("text-foreground");
     expect(computeAccessibleName(document.querySelector("[data-group='waiting']")!).match(/20 min late/g)).toHaveLength(1);
     cleanup();

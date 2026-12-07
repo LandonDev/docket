@@ -18,7 +18,7 @@ import { Button } from "../../../components/ui/button";
 import { Toggle } from "../../../components/ui/toggle";
 import { setHarnessModels } from "../../../lib/models";
 import { SplitShell } from "../SplitShell";
-import { BOARD_FIXTURE_CLOCK, FIXTURE_BOARD, FIXTURE_ROWS, LARGE_BOARD, LOOK_CLOCK, NIGHT_BOARD, NIGHT_LATE_BOARD, NIGHT_LONG_BOARD, NIGHT_NO_FINISH_BOARD, NIGHT_OWED_BOARD, NIGHT_SEEN_BOARD, NIGHT_UNTIMED_BOARD, SMALL_BOARD, STALE_BOARD, TASK_BAR_ROWS, TASK_BAR_WIDTH_ROWS, WEEKEND_BOARD, WEEKEND_READ_BOARD, fixtureItems, type FixtureBoard, type FixtureRow, type FixtureView } from "./boardFixture";
+import { AGE_BOARD, BOARD_FIXTURE_CLOCK, FIXTURE_BOARD, FIXTURE_ROWS, LARGE_BOARD, LOOK_CLOCK, NIGHT_BOARD, NIGHT_LATE_BOARD, NIGHT_LONG_BOARD, NIGHT_NO_FINISH_BOARD, NIGHT_OWED_BOARD, NIGHT_SEEN_BOARD, NIGHT_UNTIMED_BOARD, SMALL_BOARD, STALE_BOARD, TASK_BAR_ROWS, TASK_BAR_WIDTH_ROWS, WEEKEND_BOARD, WEEKEND_READ_BOARD, fixtureItems, type FixtureBoard, type FixtureRow, type FixtureView } from "./boardFixture";
 import { AccountRow, type AccountPresses } from "./AccountRows";
 import { boardColumns, clockOf, needsLine, type BoardGroupId } from "./boardModel";
 import { FoldLine, GroupHeading, StatusHead, StatusStrip } from "./boardParts";
@@ -384,6 +384,17 @@ export function BoardTimesTasks({ width = 720 }: { width?: number }) {
   return (
     <div data-board-shot className="flex h-[420px] max-w-full flex-col bg-background" style={{ width }}>
       <BoardPreview board={NIGHT_BOARD} rows={rows} from="working" />
+    </div>
+  );
+}
+
+/** A Working row's own status says how long ago it was posted, after its line and its fact: a moment ago, minutes,
+ *  hours (one he has seen, muted); none where the line is what the thread runs. `narrow`: a 400px pane, the facts on
+ *  a line of their own. */
+export function BoardStatusAge({ narrow = false }: { narrow?: boolean }) {
+  return (
+    <div data-board-shot className={`flex w-full flex-col bg-background ${narrow ? "h-[640px] max-w-[400px] border-r border-border" : "h-[480px] max-w-[720px]"}`}>
+      <BoardPreview board={AGE_BOARD} from="working" />
     </div>
   );
 }

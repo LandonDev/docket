@@ -43,7 +43,7 @@ describe("the row's fact", () => {
     const line = c.querySelector("[data-row-status]")!;
     const mark = line.querySelector("[data-slot=status-mark]")!.closest("[aria-label]")!;
     expect(classes(mark)).not.toContain("flex-1");
-    expect(classes(f.nextElementSibling)).toContain("flex-1");
+    expect(classes(f.parentElement!.nextElementSibling)).toContain("flex-1");
   });
 
   it("a row with its own status and a fresh count shows no fact", () => {
@@ -67,7 +67,7 @@ describe("the row's fact", () => {
     const c = row({ meta: { ...base.meta, threadType: "implementation", statusDetail: undefined, busyWith: busyWith("Running the upload test", QUIET) }, digest: { since: 0, todos, state: "Wiring the board" } });
     expect(c.querySelector("[data-task-bar]")).not.toBeNull();
     const f = fact(c)!;
-    expect(f.closest("[data-row-status]")!.lastElementChild).toBe(f);
+    expect(f.closest("[data-row-status]")!.lastElementChild).toBe(f.parentElement);
     expect(f.hasAttribute("data-quiet")).toBe(true);
   });
 

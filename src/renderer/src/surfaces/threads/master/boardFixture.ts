@@ -545,6 +545,14 @@ export const NIGHT_BOARD: FixtureBoard = {
   clock: NIGHT_CLOCK,
   eta: NIGHT_ETA,
 };
+/** A status's age on a Working row, in every case: posted a moment ago, minutes ago with the amber fact before it,
+ *  hours ago and seen (muted); a row with no bar; and none on the row whose line is what its thread runs. */
+const AGE_AT: Record<string, number> = { merge: NIGHT_CLOCK - 20_000, search: NIGHT_CLOCK - 4 * MIN };
+const AGE_ROWS: FixtureRow[] = [
+  ...NIGHT_ROWS.map((row) => (AGE_AT[row.meta.id] ? { ...row, digest: { ...row.digest, stateAt: AGE_AT[row.meta.id] } } : row)),
+  nightRow("queues", "How mail apps queue sends", { ...SOL, status: "running", threadType: "research" }, { since: night(6, 5), state: "Three apps read; all keep the queue on disk and send oldest first.", stateAt: night(6, 34), eta: due(night(7, 45)) }),
+];
+export const AGE_BOARD: FixtureBoard = { ...NIGHT_BOARD, rows: AGE_ROWS, batch: batchOf(AGE_ROWS, [landStep], [NIGHT_NEED]) };
 /** The same board on a host that keeps no times: every clock is how long, no word over the column, nothing coming. */
 export const NIGHT_UNTIMED_BOARD: FixtureBoard = { ...NIGHT_BOARD, rows: NIGHT_ROWS.map((row) => ({ ...row, digest: { ...row.digest, eta: undefined } })), eta: undefined };
 /** The same morning when the host cannot say when the batch is done: a thread it cannot time holds a planned one, so

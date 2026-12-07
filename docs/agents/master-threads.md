@@ -945,7 +945,8 @@ this is the short one.
   foreground (`newLine`). A Working row's line is the thread's own status,
   else what it runs (`busyWith.line`), never "Watching"; after a comma it
   says one fact of whether the thread is alive (`rowFact`: amber "no output
-  for 11m", muted "20 min late", or the command's count beside its line). A board 1040px wide or more (`WIDE_BOARD_PX`) is
+  for 11m", muted "20 min late", or the command's count beside its line), then, where the line is its own
+  status, how long ago it posted it (`digest.stateAt`, the head's `ageWords`: "4 min ago"), muted and never cut. A board 1040px wide or more (`WIDE_BOARD_PX`) is
   two columns, one board to the keyboard: Needs you and Updates, then the
   work. The board stays while the master has said anything, so its
   account outlives the last thread he archives. The Board toggle

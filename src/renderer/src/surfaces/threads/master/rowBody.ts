@@ -188,6 +188,13 @@ export function boardLine(
   return { state: status.state, word: plain ? false : STATUS_WORD[status.state], detail: own || status.detail, toned: false };
 }
 
+/** Whether a Working row's line is the thread's own status (the digest's `state`), by where its words came from and
+ *  never by their text: a master's line is its status wherever it has posted one, any other thread's while it is at
+ *  its plain work (its line has no word; `rowStatus` reads `state` first there). What reads new, and what has an age. */
+export function ownStatusLine(meta: Pick<SessionMeta, "isMaster">, digest: Pick<BoardDigest, "state">, line: Pick<BoardLine, "word">, group: BoardGroupId): boolean {
+  return group === "working" && !!detailText(digest.state) && (!!meta.isMaster || line.word === false);
+}
+
 /**
  * The one fact a Working row adds to its line about what its thread runs (`lineFact`, the thread's own words for
  * it): whether it is alive. Gone quiet past what is normal ("no output for 11m", `warn`: the row's one amber thing,

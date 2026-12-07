@@ -29,9 +29,9 @@ import { tasksOf } from "../implementationBoard";
 import { LookStrip } from "../prototype/LookStrip";
 import { TypeGlyph } from "../TypeGlyph";
 import { agentTail, useRowAgents, type AgentLine, type RowAgents } from "./agentSummary";
-import { barShape, boardLine, rowClock, rowDue, rowFact, taskDues, taskList, taskTally } from "./rowBody";
+import { barShape, boardLine, ownStatusLine, rowClock, rowDue, rowFact, taskDues, taskList, taskTally } from "./rowBody";
 import { useTaskFold } from "./taskFold";
-import { DONE_BY, waitOf, type BoardGroupId } from "./boardModel";
+import { ageWords, DONE_BY, waitOf, type BoardGroupId } from "./boardModel";
 import type { PickHow } from "./boardSelection";
 import { SeenMarkContext, typeWord, useBoardDigest, useRowMeta, type BoardRowRef, type RowHost } from "./useMasterModel";
 import { CutTip } from "../../../components/cutTip";
@@ -355,26 +355,40 @@ export function MasterRowView({
   // how far its finish has slipped. A Waiting row whose clock is its finish says the same two after its cause (a
   // thread waiting to merge may be late, or stuck); the command's count is a Working row's alone.
   const finish = due && !host?.offline ? digest.eta : null;
-  const fact = dense ? (group === "waiting" && due ? rowFact(meta, now, false, finish) : null) : group === "working" ? rowFact(meta, now, !!detail && detail === meta.busyWith?.line.trim(), finish) : null;
-  const statusLabel = fact ? `${lineSaid}, ${fact.text}` : lineSaid;
-  // Said once to a reader: the row's label holds the fact, so the words on screen are the eye's alone.
-  // The fact is a second thing said on the line, so a comma parts it from the line's words (DESIGN.md: two facts on a
+  // The line is the thread's own status, by where its words came from (a question, a failure and a cause are not).
+  const ownStatus = !dense && !!detail && ownStatusLine(meta, digest, line, group);
+  const fact = dense ? (group === "waiting" && due ? rowFact(meta, now, false, finish) : null) : group === "working" ? rowFact(meta, now, !ownStatus && !!detail && detail === meta.busyWith?.line.trim(), finish) : null;
+  // A status says how long ago the thread posted it, from the row that carried the line (`stateAt`), in the head's
+  // words for its own status's age ("4 min ago"), on the board's half-minute clock. The line of what a thread runs
+  // has its own age instead, which is why a status never takes the command's count or last output as its fact.
+  const age = ownStatus && digest.stateAt !== undefined && now > 0 ? ageWords(now - digest.stateAt) : "";
+  const statusLabel = [lineSaid, fact?.text, age].filter(Boolean).join(", ");
+  // Said once to a reader: the row's label holds the facts, so the words on screen are the eye's alone.
+  // A fact is a second thing said on the line, so a comma parts it from the line's words (DESIGN.md: two facts on a
   // line never differ by space alone): "…portrait is next, 55 min late" is the row's slip, never the sentence's end. It
-  // hugs the words (the gap before it taken back). In a pane under 32rem, where the line takes two lines, the fact goes
-  // on a line of its own under it and needs no comma.
-  const quietMark = fact ? (
-    <span
-      aria-hidden
-      className={cn("-ms-2 shrink-0 text-xs leading-4 tabular-nums @max-[32rem]:order-last @max-[32rem]:ms-0 @max-[32rem]:basis-full", fact.warn ? "text-warning" : "text-muted-foreground")}
-      data-line-fact
-      data-quiet={fact.warn || undefined}
-    >
-      <span className="text-muted-foreground @max-[32rem]:hidden">, </span>
-      {fact.text}
-    </span>
-  ) : null;
+  // hugs the words (the gap before it taken back) and is never cut: the sentence gives way. The status's age comes
+  // last, muted whatever the fact's tone or the line's ("…smaller pieces, no output for 11m, 7 min ago"), and never
+  // breaks inside. In a pane under 32rem, where the line takes two lines, the facts go on a line of their own under
+  // it, with no comma before the first.
+  const lineEnd =
+    fact || age ? (
+      <span aria-hidden className="-ms-2 shrink-0 text-xs leading-4 text-muted-foreground tabular-nums @max-[32rem]:order-last @max-[32rem]:ms-0 @max-[32rem]:basis-full" data-line-end>
+        {fact ? (
+          <span aria-hidden className={fact.warn ? "text-warning" : "text-muted-foreground"} data-line-fact data-quiet={fact.warn || undefined}>
+            <span className="text-muted-foreground @max-[32rem]:hidden">, </span>
+            {fact.text}
+          </span>
+        ) : null}
+        {age ? (
+          <span className="whitespace-nowrap" data-line-age>
+            <span className={fact ? undefined : "@max-[32rem]:hidden"}>, </span>
+            {age}
+          </span>
+        ) : null}
+      </span>
+    ) : null;
   const tally = dense || progress || group === "landed" ? null : taskTally(tasks);
-  const fresher = newLine && group === "working" && !toned && !!ownLine && detail === ownLine;
+  const fresher = newLine && ownStatus;
   // A row of a host that is away, and a landing he has seen, read muted by the title.
   const quiet = !!host?.offline || (group === "landed" && !fresh);
   const type = typeWord(meta);
@@ -526,7 +540,7 @@ export function MasterRowView({
                   {detail}
                 </span>
               </CutTip>
-              {quietMark}
+              {lineEnd}
             </span>
           ) : detail ? (
             <CutTip text={detail}>
@@ -539,7 +553,7 @@ export function MasterRowView({
               <span className="sr-only" data-row-status>
                 {statusLabel}
               </span>
-              {quietMark}
+              {lineEnd}
             </>
           )}
           {ends}
@@ -568,15 +582,15 @@ export function MasterRowView({
         {glyph}
       </span>
       {progress ? (
-        <TaskBar bar={progress} working={state === "working"} todos={tasks} open={tasksOpen} onOpenChange={(next) => onTasksOpen?.(next ? true : undefined)} aside={detail} asideNew={fresher} asideEnd={quietMark} eta={due && !host?.offline ? digest.eta : undefined} now={now || undefined} />
+        <TaskBar bar={progress} working={state === "working"} todos={tasks} open={tasksOpen} onOpenChange={(next) => onTasksOpen?.(next ? true : undefined)} aside={detail} asideNew={fresher} asideEnd={lineEnd} eta={due && !host?.offline ? digest.eta : undefined} now={now || undefined} />
       ) : (
         <span className="flex min-h-4 min-w-0 items-center gap-x-2 @max-[32rem]:flex-wrap @max-[32rem]:items-start" data-row-status>
           <CutTip text={detail}>
-            <StatusMark state={state} glyph={false} word={line.word} detail={detail || undefined} aria-label={statusLabel} className={cn("min-w-0", fact ? "@max-[32rem]:flex-1" : "flex-1", toned && TONED, fresher && NEW_LINE, WHOLE_LINE)} />
+            <StatusMark state={state} glyph={false} word={line.word} detail={detail || undefined} aria-label={statusLabel} className={cn("min-w-0", lineEnd ? "@max-[32rem]:flex-1" : "flex-1", toned && TONED, fresher && NEW_LINE, WHOLE_LINE)} />
           </CutTip>
-          {/* The fact follows the line's words; what ends the line (the tally, a fix) stays at its end. */}
-          {quietMark}
-          {fact ? <span className="flex-1 @max-[32rem]:hidden" /> : null}
+          {/* The facts follow the line's words; what ends the line (the tally, a fix) stays at its end. */}
+          {lineEnd}
+          {lineEnd ? <span className="flex-1 @max-[32rem]:hidden" /> : null}
           {tally ? (
             <span className="shrink-0 text-xs text-muted-foreground tabular-nums" data-tally>
               {tally}
@@ -661,7 +675,7 @@ function TaskBar({
   aside?: string;
   /** The line is newer than he has seen. */
   asideNew?: boolean;
-  /** What stands at the line's end, uncut (the quiet fact). */
+  /** What stands at the line's end, uncut (the row's fact, its status's age). */
   asideEnd?: ReactNode;
   working: boolean;
   todos: ReturnType<typeof taskList>;
