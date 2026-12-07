@@ -871,6 +871,8 @@ export class SessionRegistry {
   private readonly steerWords = new Map<string, { sessionId: string; text: string; by: UserTextBy; attachments?: Attachment[]; seenAt?: number }>()
   /** Each thread's assistant output so far (text and calls), a count: a steer read with none since is unanswered. */
   private readonly outputs = new Map<string, number>()
+  /** Threads whose last Stop let the model answer a steer it had read: the next press stops. */
+  private readonly letAnswer = new Set<string>()
   /** Steers a Stop's receipt has yet to answer for, and those it sent again (once each, ever). */
   private readonly receiptSteers = new Set<string>()
   private readonly replayed = new Set<string>()
@@ -3735,6 +3737,7 @@ export class SessionRegistry {
     // A new turn is never the old stop.
     this.stopping.delete(sessionId)
     this.stopAnswered.delete(sessionId)
+    this.letAnswer.delete(sessionId)
     this.compactionFailed.delete(sessionId)
     this.stopBooting.delete(sessionId)
     this.quietSettles.delete(sessionId)
@@ -4305,11 +4308,14 @@ export class SessionRegistry {
       const outputs = this.outputs.get(sessionId) ?? 0
       const unanswered = held.filter((s) => s.state === 'sent' || s.seenAt === outputs)
       const unread = held.filter((s) => s.state === 'sent')
-      // Read and not yet answered: the model is answering it now, and "answer me now" holds. Once it has said something, a Stop stops.
-      if (unanswered.length && !unread.length) {
+      // Read and not yet answered: the model is answering it now, and "answer me now" holds for one press.
+      // A second press stops, as does any press once it has said something.
+      if (unanswered.length && !unread.length && !this.letAnswer.has(sessionId)) {
+        this.letAnswer.add(sessionId)
         this.stopping.delete(sessionId)
         return
       }
+      this.letAnswer.delete(sessionId)
       const answers = unread.length > 0 && !!handle.interruptHeld
       // A steer waits: the harness drops it with the turn, and the host
       // sends it again as a fresh turn once the stop settles. Nothing else

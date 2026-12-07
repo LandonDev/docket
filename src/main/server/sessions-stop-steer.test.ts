@@ -455,7 +455,7 @@ it('Stop with a steer behind a command too young to move leaves it to the steer\
   expect((registry as unknown as { steerMoveTimers: Map<string, unknown> }).steerMoveTimers.has(id)).toBe(true)
 })
 
-it('Stop while the model has read the steer and not yet answered lets it answer', async () => {
+it('Stop while the model has read the steer and not yet answered lets it answer; once it has, a Stop stops', async () => {
   const id = await busy()
   registry.queueAdd(id, 'Status?', { steer: true, by: HIM })
   await settle()
@@ -464,6 +464,18 @@ it('Stop while the model has read the steer and not yet answered lets it answer'
   await registry.interrupt(id, PERSON)
   expect(interrupts.get(id) ?? 0).toBe(before)
   emit(id, { type: 'assistant-text', text: 'Building.', delta: false })
+  await registry.interrupt(id, PERSON)
+  expect(interrupts.get(id)).toBe(before + 1)
+})
+
+it('a second press a moment later stops a turn still answering his steer', async () => {
+  const id = await busy()
+  registry.queueAdd(id, 'Status?', { steer: true, by: HIM })
+  await settle()
+  emit(id, { type: 'steer', steerId: sends.get(id)![1].steerId!, state: 'received', how: 'in-turn' })
+  const before = interrupts.get(id) ?? 0
+  await registry.interrupt(id, PERSON)
+  expect(interrupts.get(id) ?? 0).toBe(before)
   await registry.interrupt(id, PERSON)
   expect(interrupts.get(id)).toBe(before + 1)
 })
@@ -527,4 +539,53 @@ describe('Sol round 6', () => {
     await new Promise((r) => setTimeout(r, 3_800))
     expect(interrupts.get(id)).toBe(before + 1)
   }, 10_000)
+})
+
+describe('a press after the windows always stops', () => {
+  let shift = 0
+  const realNow = Date.now
+  beforeEach(() => {
+    shift = 0
+    vi.spyOn(Date, 'now').mockImplementation(() => realNow() + shift)
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  it('past 5 s, a press while the stop has still not ended reaches the harness again', async () => {
+    const id = await busy()
+    await registry.interrupt(id, PERSON)
+    expect(interrupts.get(id)).toBe(1)
+    shift = 4_900
+    await registry.interrupt(id, PERSON)
+    expect(interrupts.get(id)).toBe(1)
+    shift = 5_001
+    await registry.interrupt(id, PERSON)
+    expect(interrupts.get(id)).toBe(2)
+  })
+
+  it('past 2 s after a stop that sent his steer again, a press stops the turn answering it', async () => {
+    const id = await busy()
+    registry.queueAdd(id, 'Status?', { steer: true, by: HIM })
+    await settle()
+    await registry.interrupt(id, PERSON)
+    stoppedSettle(id)
+    await settle()
+    expect(sends.get(id)!.at(-1)!.text).toBe('Status?')
+    const after = interrupts.get(id)
+    shift = 1_900
+    await registry.interrupt(id, PERSON)
+    expect(interrupts.get(id)).toBe(after)
+    shift = 2_001
+    await registry.interrupt(id, PERSON)
+    expect(interrupts.get(id)).toBe(after! + 1)
+  })
+
+  it('after a plain stop that settled, the very next press stops a new turn at once', async () => {
+    const id = await busy()
+    await registry.interrupt(id, PERSON)
+    stoppedSettle(id)
+    await registry.send(id, 'again')
+    await settle()
+    await registry.interrupt(id, PERSON)
+    expect(interrupts.get(id)).toBe(2)
+  })
 })
