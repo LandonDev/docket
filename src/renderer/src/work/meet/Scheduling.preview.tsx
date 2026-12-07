@@ -9,7 +9,11 @@
 // with Retry), `share-gone` (the poll deleted), `report` (a poll's report: best times, the people asked, the grid), `report-person` (a person pressed),
 // `report-cell` (a time pressed), `report-picked`, `report-days`, `report-weekly`, `report-loading`, `pick`, `pick-days`
 // and `pick-weekly` (the Pick dialog of each kind), `pick-teams` (a poll on an Outlook calendar, a Teams meeting),
-// `pick-none` (every Invite check cleared: the meeting goes to his calendar alone); `page-maker`, `page-maker-live`, `hours` (the job's hours dialog),
+// `pick-none` (every Invite check cleared: the meeting goes to his calendar alone); a set meeting's report of the other
+// two kinds, `report-picked-days` and `report-picked-weekly`, and its Move: `pick-move` (Move… on the best time that
+// holds the meeting: it opens on the other start), `pick-move-same` (the meeting's own start chosen back: the press
+// off), `pick-move-days` (another hour of the meeting's day), `pick-move-weekly`, `pick-move-none` (a meeting that
+// invites no one); `page-maker`, `page-maker-live`, `hours` (the job's hours dialog),
 // `length` (Add a length), `mails` (Mails this page sends), `page` (a page's screen), `page-paused`, `page-draft`,
 // `share-page`, `share-page-long` (a 24-character slug, one length's Copy pressed), `share-page-alike` (three 30-minute
 // lengths, two of them alike, named apart), `share-page-90` (30, 60 and 90 minutes: "1 h 30 min" stacks every row), `personal-link`, and a booking's sheet: `booking`, `booking-asked`, `booking-unconfirmed`,
@@ -35,26 +39,31 @@ type State =
   | "maker" | "maker-weekly" | "maker-days" | "maker-errors" | "maker-people" | "maker-draft" | "maker-open" | "question"
   | "share" | "share-qr" | "share-none" | "share-unchecked" | "share-failed" | "share-gone"
   | "report" | "report-person" | "report-cell" | "report-picked" | "report-days" | "report-weekly" | "report-loading" | "pick" | "pick-days" | "pick-weekly" | "pick-teams" | "pick-none"
+  | "report-picked-days" | "report-picked-weekly" | "pick-move" | "pick-move-same" | "pick-move-days" | "pick-move-weekly" | "pick-move-none"
   | "page-maker" | "page-maker-live" | "hours" | "length" | "mails" | "page" | "page-paused" | "page-draft" | "share-page" | "share-page-long" | "share-page-alike" | "share-page-90" | "personal-link"
   | "booking" | "booking-asked" | "booking-unconfirmed" | "booking-pending" | "booking-failed" | "booking-clash" | "booking-cancelled"
   | "booking-cancel" | "booking-cancel-held" | "move" | "move-taken" | "move-wait" | "move-none" | "page-maker-outlook";
 
 let ready = false;
 
+/** Who a set meeting invites, as the pick saved them: the three whose address is confirmed. */
+const INVITED = ["sam.ortiz@example.com", "dana.lee@example.com", "priya@example.com"];
+
 const MAKER: Partial<Record<State, string | null>> = { maker: null, "maker-weekly": null, "maker-days": null, "maker-errors": null, "maker-people": null, "maker-draft": DRAFT._id, "maker-open": POLL._id, question: null };
 
 export function SchedulingPreview({ state = "full" }: { state?: State }) {
   const agenda = state === "agenda" || state === "menu";
+  // A report by its kind; one with its meeting set: a half hour inside Tuesday's best hour, Wednesday's first two
+  // hours, a Tuesday half hour.
+  const kind = state.endsWith("-days") ? DAYS_REPORT : state.endsWith("-weekly") ? WEEKLY_REPORT : REPORT;
+  const setAt = kind === DAYS_REPORT ? { start: AT(2, 9), end: AT(2, 11) } : kind === WEEKLY_REPORT ? { start: AT(1, 15, 30), end: AT(1, 16) } : { start: AT(1, 11), end: AT(1, 11, 30) };
+  const moving = state.startsWith("pick-move");
   const reportOf =
-    state === "report-days" || state === "pick-days"
-      ? DAYS_REPORT
-      : state === "report-weekly" || state === "pick-weekly"
-        ? WEEKLY_REPORT
-        : state === "report-picked"
-          ? { ...REPORT, poll: { ...POLL, state: "picked" as const, picked: { start: AT(1, 11), end: AT(1, 11, 30) } } }
-          : state === "pick-teams"
-            ? { ...REPORT, poll: { ...POLL, place: { kind: "video" as const, video: "teams" as const }, target: { ...POLL.target!, route: "outlook" as const } } }
-            : REPORT;
+    moving || state.startsWith("report-picked")
+      ? { ...kind, poll: { ...kind.poll, state: "picked" as const, picked: { ...setAt, attendees: state === "pick-move-none" ? [] : INVITED } } }
+      : state === "pick-teams"
+        ? { ...REPORT, poll: { ...POLL, place: { kind: "video" as const, video: "teams" as const }, target: { ...POLL.target!, route: "outlook" as const } } }
+        : kind;
   const onReport = state.startsWith("report") || state.startsWith("pick");
   const bookingOf: Partial<Record<State, string>> = { "booking-cancel": "b_booked", "booking-cancel-held": "b_pending", move: "b_booked", "move-taken": "b_booked", "move-wait": "b_booked", "move-none": "b_booked", booking: "b_booked", "booking-asked": "b_asked", "booking-unconfirmed": "b_unconfirmed", "booking-pending": "b_pending", "booking-failed": "b_failed", "booking-clash": "b_clash", "booking-cancelled": "b_cancelled" };
   const onPage = state.startsWith("page") && state !== "page-maker" && state !== "page-maker-outlook" ? true : state.startsWith("booking") || state.startsWith("move") || state === "share-page" || state === "share-page-long" || state === "share-page-alike" || state === "share-page-90" || state === "personal-link";
@@ -113,10 +122,10 @@ export function SchedulingPreview({ state = "full" }: { state?: State }) {
     }, 60);
     return () => clearTimeout(t);
   }, [state]);
-  useSteps(state === "maker-errors" ? ERRORS : state === "maker-people" ? PEOPLE_ASKED : state === "question" ? [...PEOPLE_ASKED, press("Add question")] : state === "share-qr" ? QR_SHOWN : state === "pick-none" ? NONE_INVITED : state === "share-page-long" ? COPY_LONG : null, state);
+  useSteps(state === "maker-errors" ? ERRORS : state === "maker-people" ? PEOPLE_ASKED : state === "question" ? [...PEOPLE_ASKED, press("Add question")] : state === "share-qr" ? QR_SHOWN : state === "pick-none" ? NONE_INVITED : state === "pick-move-same" ? MOVE_SAME : moving ? MOVE : state === "share-page-long" ? COPY_LONG : null, state);
   usePressDrawn(state === "hours" ? ["Edit"] : state === "length" ? ["Add a length"] : state === "mails" ? ["Read"] : state === "personal-link" ? ["Make…"] : state === "booking-cancel" || state === "booking-cancel-held" ? ["Cancel booking"] : state === "move" || state === "move-none" ? ["Move…"] : state === "move-taken" || state === "move-wait" ? ["Move…", "Move"] : null);
   useMenu(state === "menu");
-  useClick(state === "report-person" ? '[aria-label^="Sam Ortiz,"]' : state === "report-cell" ? `[data-cell="${16 + 2}"]` : state.startsWith("pick") ? 'button[aria-label^="Pick "]' : null);
+  useClick(state === "report-person" ? '[aria-label^="Sam Ortiz,"]' : state === "report-cell" ? `[data-cell="${16 + 2}"]` : moving ? null : state.startsWith("pick") ? 'button[aria-label^="Pick "]' : null);
   const height = state.startsWith("maker") || state === "question" || state.startsWith("page-maker") || state === "hours" || state === "length" || state === "mails" ? 1700 : onReport ? 1500 : onPage ? 760 : 560;
   // The preview tool lays the open menu's own markup over the stage: no frame of copies around it.
   if (state === "menu") return <MenuPage />;
@@ -226,6 +235,22 @@ const NONE_INVITED: Step[] = [
     find: () => drawn('[data-meet-pick] [data-slot="checkbox"][data-checked]'),
     act: () => {
       for (const box of document.querySelectorAll<HTMLElement>('[data-meet-pick] [data-slot="checkbox"][data-checked]')) if (!box.closest("[data-portal-copy]")) box.click();
+    },
+  },
+];
+
+/** Move… pressed on the first best time under the set meeting's row. */
+const MOVE: Step[] = [{ find: () => drawn('button[aria-label^="Move the meeting to "]') }];
+
+/** Then the meeting's own start chosen back from Starts: nothing would move, so the press is off and says why. */
+const MOVE_SAME: Step[] = [
+  ...MOVE,
+  { find: () => drawn('[data-meet-pick] [role="combobox"]') },
+  {
+    find: () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.trim() === "11:00 AM" && !o.closest("[data-portal-copy]")),
+    act: (option) => {
+      option.dispatchEvent(new (window.PointerEvent ?? MouseEvent)("pointerdown", { bubbles: true, pointerType: "mouse" } as PointerEventInit));
+      option.click();
     },
   },
 ];
