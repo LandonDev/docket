@@ -294,7 +294,8 @@ function Ended({ front, grid, id }: { front: Exclude<PollFront, OpenFront>; grid
       <aside className="flex min-w-0 flex-col md:sticky md:top-10">{said}</aside>
       <section aria-label="Your answer" className="mt-8 flex min-w-0 flex-col md:mt-0">
         {/* what the answer's fills mean beside its heading: the brush that named them is gone */}
-        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        {/* the key 16px after its heading, centred on the heading's line (its first item is a swatch, with no baseline) */}
+        <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1">
           <h2 className="text-[13px] leading-5 text-muted-foreground">
             <span className="font-medium text-foreground">Your answer</span>
             {grid.mode === 'days' ? null : <>, in {zoneLong(zone, Date.now(), pageLocale(lang()))}</>}
