@@ -36,7 +36,7 @@ describe("the row's fact", () => {
   it("a row whose line is the busy line shows the muted count after its words, the line's end kept free", () => {
     const c = row({ meta: chat(busyWith("Running the sign-in tests", COUNTING)), digest: { since: 0 } });
     const f = fact(c)!;
-    expect(f.textContent).toBe("14 of 40");
+    expect(f.textContent).toBe(", 14 of 40");
     expect(f.hasAttribute("data-quiet")).toBe(false);
     expect(classes(f)).toContain("text-muted-foreground");
     // The fact follows the line's words, which no longer stretch; a spacer takes the rest of the line.
@@ -56,7 +56,7 @@ describe("the row's fact", () => {
     for (const digest of [{ since: 0, state: "Large files stall" }, { since: 0 }] as BoardDigest[]) {
       const c = row({ meta: chat(busyWith("Running the upload test", QUIET)), digest });
       const f = fact(c)!;
-      expect(f.textContent).toBe("no output for 11m");
+      expect(f.textContent).toBe(", no output for 11m");
       expect(f.getAttribute("data-quiet")).toBe("true");
       expect(classes(f)).toContain("text-warning");
       cleanup();

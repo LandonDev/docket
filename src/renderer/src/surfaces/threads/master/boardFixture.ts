@@ -553,8 +553,8 @@ export const NIGHT_NO_FINISH_BOARD: FixtureBoard = {
   eta: { heldBy: { title: "iPad layout", more: 0, why: "no-time" }, coming: NIGHT_ETA.coming.map(({ eta: _eta, startAt: _startAt, ...c }) => c) },
 };
 /** The same morning with the finish past the time it first promised, as a host says it: one thread has slipped
- *  (iPad layout, from 9:05 to 10:00), the steps that wait for every thread start after it, and the head's finish is
- *  the last of them, 45 minutes later than 9:45. The row says how late it is; the head says how late the batch is. */
+ *  (iPad layout, from 9:05 AM to 10:00 AM), the steps that wait for every thread start after it, and the head's finish is
+ *  the last of them, 45 minutes later than 9:45 AM. The row says how late it is; the head says how late the batch is. */
 export const NIGHT_LATE_BOARD: FixtureBoard = {
   ...NIGHT_BOARD,
   rows: NIGHT_ROWS.map((row) => (row.meta.id === "ipad" ? { ...row, digest: { ...row.digest, eta: due(night(10, 0), { late: 55 * MIN }) } } : row)),

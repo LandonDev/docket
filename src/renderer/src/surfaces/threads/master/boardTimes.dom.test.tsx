@@ -225,7 +225,7 @@ describe("a row's clock under Done by", () => {
       draw(<MasterRowView meta={m} digest={late} agents={null} landed={false} host={null} hostGlyph={() => null} onOpen={() => {}} menu={menu} group="working" clock={due ? rowDue(late, NOW) : "41m"} due={due} now={NOW} />);
     row(meta());
     const fact = document.querySelector("[data-line-fact]")!;
-    expect(fact.textContent).toBe("20 min late");
+    expect(fact.textContent).toBe(", 20 min late");
     expect(classes(fact)).toContain("text-muted-foreground");
     expect(fact.className).not.toMatch(/warning|destructive/);
     // The clock is the revised time, in the foreground as every finish is, with no word of its own.
@@ -238,11 +238,64 @@ describe("a row's clock under Done by", () => {
     cleanup();
     // Before the command's count or sign of life.
     row(meta({ busyWith: { line: "Running the tests", since: NOW - 5 * MIN, item: "t1", lastOutputAt: NOW - 20_000, count: { done: 14, total: 40 } } }));
-    expect(document.querySelector("[data-line-fact]")!.textContent).toBe("20 min late");
+    expect(document.querySelector("[data-line-fact]")!.textContent).toBe(", 20 min late");
     cleanup();
     // Where the row's clock is no finish (its heading says nothing over it), no lateness is said either.
     row(meta(), false);
     expect(document.querySelector("[data-line-fact]")).toBeNull();
+  });
+
+  it("parts the fact from the line's words with a muted comma, so the line and its fact read as one sentence and a slip", () => {
+    const LINE = "Two columns work in landscape; portrait is next";
+    const words = "Two columns work in landscape; portrait is next.";
+    const late = (over: Partial<BoardDigest> = {}): BoardDigest => ({ state: words, eta: eta(68, { late: 55 * MIN }), ...over });
+    const NARROW = ["-ms-2", "@max-[32rem]:order-last", "@max-[32rem]:ms-0", "@max-[32rem]:basis-full"];
+    const working = (m: SessionMeta, digest: BoardDigest) =>
+      draw(<MasterRowView meta={m} digest={digest} agents={null} landed={false} host={null} hostGlyph={() => null} onOpen={() => {}} menu={menu} group="working" clock={rowDue(digest, NOW)} due now={NOW} />);
+
+    // A Working row with no bar: the plain status line.
+    working(meta({ threadType: "chat" }), late());
+    let status = document.querySelector<HTMLElement>("[data-row-status]")!;
+    let fact = status.querySelector<HTMLElement>("[data-line-fact]")!;
+    expect(status.textContent).toBe(`${LINE}, 55 min late`);
+    expect(classes(fact)).toEqual(expect.arrayContaining(NARROW));
+    expect(classes(fact.firstElementChild)).toEqual(expect.arrayContaining(["text-muted-foreground", "@max-[32rem]:hidden"]));
+    expect(fact.firstElementChild?.textContent).toBe(", ");
+    expect(classes(status)).toContain("@max-[32rem]:flex-wrap");
+    // The line's words take the room under 32rem; the spacer after the fact is gone there.
+    expect(classes(status.querySelector("[aria-label]"))).toContain("@max-[32rem]:flex-1");
+    expect(classes(fact.nextElementSibling)).toEqual(expect.arrayContaining(["flex-1", "@max-[32rem]:hidden"]));
+    cleanup();
+
+    // A Working row with a bar: the line under the bar.
+    working(meta({ threadType: "implementation" }), late({ todos: [{ content: "Landscape", status: "completed" }, { content: "Portrait", status: "in_progress" }] }));
+    expect(document.querySelector("[data-task-bar]")).not.toBeNull();
+    status = document.querySelector<HTMLElement>("[data-task-bar] ~ [data-row-status], [data-row-status]:has([data-bar-aside])")!;
+    fact = status.querySelector<HTMLElement>("[data-line-fact]")!;
+    expect(status.textContent).toBe(`${LINE}, 55 min late`);
+    expect(classes(status)).toContain("@max-[32rem]:flex-wrap");
+    expect(classes(fact)).toEqual(expect.arrayContaining(NARROW));
+    cleanup();
+
+    // A Waiting row with a finish: the cause, then the slip.
+    draw(<MasterRowView meta={meta()} digest={{ wait: { kind: "gate-queue", ahead: 1 }, eta: eta(13, { late: 55 * MIN }) }} agents={null} landed={false} host={null} hostGlyph={() => null} onOpen={() => {}} menu={menu} group="waiting" dense clock="7:25 AM" due now={NOW} />);
+    const cause = document.querySelector<HTMLElement>("[data-row-status]")!;
+    fact = document.querySelector<HTMLElement>("[data-line-fact]")!;
+    expect(`${cause.textContent}${fact.textContent}`).toBe("Waiting to merge, 1 ahead, 55 min late");
+    expect(classes(fact)).toEqual(expect.arrayContaining(NARROW));
+    expect(classes(fact.parentElement)).toContain("@max-[32rem]:flex-wrap");
+  });
+
+  it("keeps the comma muted when the fact is amber", () => {
+    const quiet = meta({ threadType: "chat", busyWith: { line: "Running the upload test", since: NOW - 32 * MIN, item: "t1", quietSince: NOW - 11 * MIN, lastOutputAt: NOW - 11 * MIN } });
+    draw(<MasterRowView meta={quiet} digest={{ state: "Large files stall on cellular." }} agents={null} landed={false} host={null} hostGlyph={() => null} onOpen={() => {}} menu={menu} group="working" now={NOW} />);
+    const fact = document.querySelector<HTMLElement>("[data-line-fact]")!;
+    expect(classes(fact)).toContain("text-warning");
+    const comma = fact.firstElementChild!;
+    expect(comma.textContent).toBe(", ");
+    expect(classes(comma)).toContain("text-muted-foreground");
+    expect(classes(comma)).not.toContain("text-warning");
+    expect(document.querySelector("[data-row-status]")!.textContent).toBe("Large files stall on cellular, no output for 11m");
   });
 
   it("says the slip once in the row's name, whichever shape the row has", () => {
@@ -264,7 +317,7 @@ describe("a row's clock under Done by", () => {
       draw(<MasterRowView meta={m} digest={late} agents={null} landed={false} host={null} hostGlyph={() => null} onOpen={() => {}} menu={menu} group="waiting" dense clock={rowDue(late, NOW)} due now={NOW} />);
     waiting(meta());
     const fact = document.querySelector("[data-line-fact]")!;
-    expect(fact.textContent).toBe("20 min late");
+    expect(fact.textContent).toBe(", 20 min late");
     expect(classes(fact)).toContain("text-muted-foreground");
     expect(fact.previousElementSibling).toBe(document.querySelector("[data-row-status]"));
     expect(classes(document.querySelector("[data-clock]"))).toContain("text-foreground");
@@ -272,7 +325,7 @@ describe("a row's clock under Done by", () => {
     cleanup();
     // Its command has printed nothing for eleven minutes: the amber fact, and a clock that is no fact to read.
     waiting(meta({ busyWith: { line: "Running the merge tests", since: NOW - 32 * MIN, item: "t1", quietSince: NOW - 11 * MIN, lastOutputAt: NOW - 11 * MIN } }));
-    expect(document.querySelector("[data-line-fact]")!.textContent).toBe("no output for 11m");
+    expect(document.querySelector("[data-line-fact]")!.textContent).toBe(", no output for 11m");
     const clock = document.querySelector("[data-clock]")!;
     expect(clock.hasAttribute("data-unsure")).toBe(true);
     expect(classes(clock)).not.toContain("text-foreground");
@@ -287,7 +340,7 @@ describe("a row's clock under Done by", () => {
     const quiet = meta({ busyWith: { line: "Running the upload test", since: NOW - 32 * MIN, item: "t1", quietSince: NOW - 11 * MIN, lastOutputAt: NOW - 11 * MIN } });
     draw(<MasterRowView meta={quiet} digest={late} agents={null} landed={false} host={null} hostGlyph={() => null} onOpen={() => {}} menu={menu} group="working" clock={rowDue(late, NOW)} due now={NOW} />);
     const fact = document.querySelector("[data-line-fact]")!;
-    expect(fact.textContent).toBe("no output for 11m");
+    expect(fact.textContent).toBe(", no output for 11m");
     expect(classes(fact)).toContain("text-warning");
     const clock = document.querySelector("[data-clock]")!;
     expect(clock.textContent).toBe(`Done by ${dueClock(NOW + 53 * MIN, NOW)}`);

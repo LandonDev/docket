@@ -358,8 +358,18 @@ export function MasterRowView({
   const fact = dense ? (group === "waiting" && due ? rowFact(meta, now, false, finish) : null) : group === "working" ? rowFact(meta, now, !!detail && detail === meta.busyWith?.line.trim(), finish) : null;
   const statusLabel = fact ? `${lineSaid}, ${fact.text}` : lineSaid;
   // Said once to a reader: the row's label holds the fact, so the words on screen are the eye's alone.
+  // The fact is a second thing said on the line, so a comma parts it from the line's words (DESIGN.md: two facts on a
+  // line never differ by space alone): "…portrait is next, 55 min late" is the row's slip, never the sentence's end. It
+  // hugs the words (the gap before it taken back). In a pane under 32rem, where the line takes two lines, the fact goes
+  // on a line of its own under it and needs no comma.
   const quietMark = fact ? (
-    <span aria-hidden className={cn("shrink-0 text-xs leading-4 tabular-nums", fact.warn ? "text-warning" : "text-muted-foreground")} data-line-fact data-quiet={fact.warn || undefined}>
+    <span
+      aria-hidden
+      className={cn("-ms-2 shrink-0 text-xs leading-4 tabular-nums @max-[32rem]:order-last @max-[32rem]:ms-0 @max-[32rem]:basis-full", fact.warn ? "text-warning" : "text-muted-foreground")}
+      data-line-fact
+      data-quiet={fact.warn || undefined}
+    >
+      <span className="text-muted-foreground @max-[32rem]:hidden">, </span>
       {fact.text}
     </span>
   ) : null;
@@ -510,7 +520,7 @@ export function MasterRowView({
           </span>
           {detail && fact ? (
             // The fact follows the cause's words and goes under the title with them in a narrow pane.
-            <span className="flex min-w-0 flex-1 items-center gap-2 @max-[32.5rem]:order-last @max-[32.5rem]:basis-full @max-[32.5rem]:pb-1">
+            <span className="flex min-w-0 flex-1 items-center gap-2 @max-[32rem]:flex-wrap @max-[32.5rem]:order-last @max-[32.5rem]:basis-full @max-[32.5rem]:pb-1">
               <CutTip text={detail}>
                 <span className={cn("min-w-0 truncate text-xs text-muted-foreground", WHOLE_TEXT)} data-row-status aria-label={statusLabel}>
                   {detail}
@@ -560,13 +570,13 @@ export function MasterRowView({
       {progress ? (
         <TaskBar bar={progress} working={state === "working"} todos={tasks} open={tasksOpen} onOpenChange={(next) => onTasksOpen?.(next ? true : undefined)} aside={detail} asideNew={fresher} asideEnd={quietMark} eta={due && !host?.offline ? digest.eta : undefined} now={now || undefined} />
       ) : (
-        <span className="flex min-h-4 min-w-0 items-center gap-2 @max-[32rem]:items-start" data-row-status>
+        <span className="flex min-h-4 min-w-0 items-center gap-x-2 @max-[32rem]:flex-wrap @max-[32rem]:items-start" data-row-status>
           <CutTip text={detail}>
-            <StatusMark state={state} glyph={false} word={line.word} detail={detail || undefined} aria-label={statusLabel} className={cn("min-w-0", !fact && "flex-1", toned && TONED, fresher && NEW_LINE, WHOLE_LINE)} />
+            <StatusMark state={state} glyph={false} word={line.word} detail={detail || undefined} aria-label={statusLabel} className={cn("min-w-0", fact ? "@max-[32rem]:flex-1" : "flex-1", toned && TONED, fresher && NEW_LINE, WHOLE_LINE)} />
           </CutTip>
           {/* The fact follows the line's words; what ends the line (the tally, a fix) stays at its end. */}
           {quietMark}
-          {fact ? <span className="flex-1" /> : null}
+          {fact ? <span className="flex-1 @max-[32rem]:hidden" /> : null}
           {tally ? (
             <span className="shrink-0 text-xs text-muted-foreground tabular-nums" data-tally>
               {tally}
@@ -676,7 +686,7 @@ function TaskBar({
         </CollapsibleTrigger>
       </div>
       {aside || asideEnd || !open ? (
-        <div className="flex min-h-4 min-w-0 items-center gap-2 @max-[32rem]:items-start" data-row-status>
+        <div className="flex min-h-4 min-w-0 items-center gap-x-2 @max-[32rem]:flex-wrap @max-[32rem]:items-start" data-row-status>
           {aside ? (
             <CutTip text={aside}>
               <span className={cn("min-w-0 truncate text-xs leading-4", WHOLE_TEXT, asideNew ? "text-foreground" : "text-muted-foreground")} data-bar-aside>

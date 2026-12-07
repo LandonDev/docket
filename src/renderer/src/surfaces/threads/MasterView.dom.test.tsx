@@ -920,7 +920,7 @@ describe("the master view", () => {
     await flush();
     const rowOf = (id: string) => document.querySelector<HTMLElement>(`[data-menu-id='${id}']`)!;
     expect(rowOf("c-run").getAttribute("data-group")).toBe("working");
-    expect(rowOf("c-run").querySelector("[data-quiet]")?.textContent).toBe("no output for 11m");
+    expect(rowOf("c-run").querySelector("[data-quiet]")?.textContent).toBe(", no output for 11m");
     expect(rowOf("c-run").querySelector("[data-row-status] [data-slot=status-detail]")?.textContent).toBe("Running the upload test on a slow link");
     expect(rowOf("c-queued").getAttribute("data-group")).toBe("waiting");
     expect(rowOf("c-queued").querySelector("[data-quiet]")).toBeNull();
@@ -937,7 +937,7 @@ describe("the master view", () => {
     await flush();
     const row = document.querySelector<HTMLElement>("[data-menu-id='c-run']")!;
     const fact = row.querySelector<HTMLElement>("[data-line-fact]")!;
-    expect(fact.textContent).toBe("14 of 40");
+    expect(fact.textContent).toBe(", 14 of 40");
     expect(fact.hasAttribute("data-quiet")).toBe(false);
     expect(fact.className).toContain("text-muted-foreground");
   });
@@ -2384,11 +2384,11 @@ describe("the board's static preview", () => {
     expect(signin.querySelector("[data-row-status] [data-slot=status-detail]")?.textContent).toBe("Running the sign-in tests on a phone");
     // Its line is the busy line: the count it printed a moment ago follows it, muted.
     expect(signin.querySelector("[data-quiet]")).toBeNull();
-    expect(signin.querySelector("[data-line-fact]")?.textContent).toBe("14 of 40");
+    expect(signin.querySelector("[data-line-fact]")?.textContent).toBe(", 14 of 40");
     const files = document.querySelector<HTMLElement>("[data-menu-id='files']")!;
     // Its own status stays its line; the quiet fact follows it.
     expect(files.querySelector("[data-bar-aside]")?.textContent).toBe("Large files stall on cellular; trying smaller pieces");
-    expect(files.querySelector("[data-quiet]")?.textContent).toBe("no output for 11m");
+    expect(files.querySelector("[data-quiet]")?.textContent).toBe(", no output for 11m");
     // No row on the board says Watching.
     expect([...document.querySelectorAll("[data-slot=status-word]")].map((w) => w.textContent)).not.toContain("Watching");
   });
