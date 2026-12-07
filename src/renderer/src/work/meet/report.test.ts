@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AnswerRow, Cell, PollReport } from "@shared/work/meet";
 import { answerAt, cellWords, csvOf, datesOfWeekday, fileNameOf, fitsWords, gridOf, namesLine, peopleOf, pickTicks, runPassed, runWords, startsIn, tableOf, tsvOf } from "./report";
-import { AT, CELLS, POLL, RANKED, REPORT, ROWS, WEEKLY_REPORT } from "./samples";
+import { AT, CELLS, DAYS_REPORT, POLL, RANKED, REPORT, ROWS, WEEKLY_REPORT } from "./samples";
 
 const answer = (id: string, name: string, cells: string, over: Partial<AnswerRow> = {}): AnswerRow => ({ _id: id, name, email: `${id}@example.com`, confirmed: true, must: false, cells, answers: {}, at: 0, updatedAt: 0, ...over });
 
@@ -148,5 +148,21 @@ describe("Copy as a table and Export CSV", () => {
     // Copy as a table is as inert as the CSV: a name a visitor typed never runs in the sheet it is pasted into.
     expect(tsvOf([["=HYPERLINK(1)", "@x", "\tlead"]])).toBe("'=HYPERLINK(1)\t'@x\t' lead");
     expect(fileNameOf('Spring: "LAN" call?')).toBe("Spring LAN call.csv");
+  });
+});
+
+describe("the samples the pictures draw", () => {
+  // LifeOS ranks the best times from the answers; a sample that says otherwise draws a picture that contradicts itself.
+  it.each([
+    ["times", REPORT],
+    ["days", DAYS_REPORT],
+    ["weekly", WEEKLY_REPORT],
+  ] as const)("%s: each best time's free, if-needed and can't are what the answers say at its cells", (_, report) => {
+    for (const run of report.ranked) {
+      const at = (id: string) => answerAt(report.answers.find((a) => a._id === id)!, run.cells);
+      expect(run.free.map(at), `free at ${run.cells}`).toEqual(run.free.map(() => "free"));
+      expect(run.ifNeeded.map(at), `if needed at ${run.cells}`).toEqual(run.ifNeeded.map(() => "if-needed"));
+      expect(run.cant.map(at), `can't at ${run.cells}`).toEqual(run.cant.map(() => "cant"));
+    }
   });
 });

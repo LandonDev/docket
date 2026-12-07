@@ -8,7 +8,7 @@ import { saveDownload } from "../../lib/native";
 import { openWorkView } from "../../lib/workSwitch";
 import { workErrorWords } from "../../lib/workErrorWords";
 import { loadToast } from "../../components/ui/toaster";
-import { tellAdded, type OpWatcher } from "../agenda/added";
+import { tellAdded, type AddedWords, type OpWatcher } from "../agenda/added";
 import { writeMail } from "../mail/mailto";
 import type { DirectoryPerson } from "../people/model";
 import { sessionWords, useLifeosQuery, type LifeosQuery, type LifeosSession } from "../shell/lifeos";
@@ -160,14 +160,15 @@ export function meetWrites(lifeos: LifeosSession) {
 export type MeetWrites = ReturnType<typeof meetWrites>;
 
 /**
- * After a pick: one toast that follows LifeOS's calendar change as New event's does. It reads the same count of people
- * invited as the dialog's line and button: with some, "Sending invites: …" then "Invites sent: …"; with none, "Adding
- * …" then "Added …"; or the provider's reason. A pick with no change to follow (a test poll) says nothing.
+ * After a pick: one toast that follows LifeOS's calendar change as New event's does, in the words Pick made from the
+ * same move and the same count of people invited as its line and press (`pickTold`): "Adding …" then "Added …",
+ * "Sending invites: …" then "Invites sent: …", "Moving …" then "Moved …", or the provider's reason. A pick with no
+ * change to follow (a test poll) says nothing.
  */
-export function followPick(lifeos: LifeosSession, opId: string | undefined, title: string, invited: number, load: () => Promise<Parameters<typeof tellAdded>[1]> = loadToast): void {
+export function followPick(lifeos: LifeosSession, opId: string | undefined, title: string, words: AddedWords, load: () => Promise<Parameters<typeof tellAdded>[1]> = loadToast): void {
   const client = lifeos.client as unknown as OpWatcher | null;
   if (!opId || !client) return;
-  void load().then((toast) => tellAdded(client, toast, { id: opId, title, invites: invited > 0 }));
+  void load().then((toast) => tellAdded(client, toast, { id: opId, title, invites: false, words }));
 }
 
 // ── the host ───────────────────────────────────────────────────────────

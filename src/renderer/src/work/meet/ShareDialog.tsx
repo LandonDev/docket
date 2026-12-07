@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useState } from "react";
 import QRCode from "qrcode";
 import type { SectorKey } from "@shared/work";
-import { closesWords, newSecret, pageAddress, pollAddress, publicAddress, type PollDoc } from "@shared/work/meet";
+import { closesWords, newSecret, pageAddress, pollAddress, publicAddress, type PageDoc, type PollDoc } from "@shared/work/meet";
 import { DialogFooter } from "../../chrome/ConfirmDialog";
 import { Modal, ModalBody, useModalClose } from "../../chrome/Modal";
 import { Field } from "../../chrome/DialogField";
@@ -16,7 +16,7 @@ import { QrCode } from "../icons";
 import { refreshLifeos, type LifeosSession } from "../shell/lifeos";
 import { ChoiceCombobox } from "../../components/choice-combobox";
 import { draftMail, LIVE, meetErrorWords, meetWrites, useMeetOrigin, useMeetOriginRead, usePage, usePeople, usePoll } from "./data";
-import { minutesWords } from "./pageModel";
+import { lengthFormOf, lengthNames, minutesWords } from "./pageModel";
 
 /**
  * After Publish, and Share on a poll's report (docs/agents/work-meet.md "Sharing"): the poll's address with Copy, its
@@ -73,6 +73,17 @@ function Breakable({ address, className }: { address: string; className?: string
       ))}
     </span>
   );
+}
+
+/** "Copied" for 1.5 s after the last press: a second press starts the time again, never ending it early. */
+function useCopied(): [boolean, () => void] {
+  const [press, setPress] = useState(0);
+  useEffect(() => {
+    if (!press) return;
+    const t = setTimeout(() => setPress(0), 1500);
+    return () => clearTimeout(t);
+  }, [press]);
+  return [press > 0, () => setPress((n) => n + 1)];
 }
 
 /** Copy's word, always as wide as "Copied" (an unseen copy in the same cell), so a press never moves the address beside it. */
@@ -155,17 +166,12 @@ function Body({ env, workspaceId, lifeos, poll, path, onClose, origin: originRea
   useLayoutEffect(() => {
     if (!waiting) onMissing(missing?.title ?? null);
   }, [waiting, missing?.title, onMissing]);
-  const [copied, setCopied] = useState(false);
+  const [copied, markCopied] = useCopied();
   const [qr, setQr] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const t = setTimeout(() => setCopied(false), 1500);
-    return () => clearTimeout(t);
-  }, [copied]);
   const copy = (): void => {
     if (!address) return;
     navigator.clipboard.writeText(address).then(
-      () => setCopied(true),
+      () => markCopied(),
       (err: unknown) => sayError(err, "Couldn't copy the address"),
     );
   };
@@ -196,7 +202,8 @@ function Body({ env, workspaceId, lifeos, poll, path, onClose, origin: originRea
             <NoAddress missing={missing} origin={originRead} env={env} again={again} />
           )}
         </Region>
-        {address && doc && people > 0 ? (
+        {/* Asking people to mark their times is true only while the poll takes answers. */}
+        {address && doc && people > 0 && doc.state === "open" ? (
           <div data-meet-mail className="flex min-w-0 items-center gap-3">
             <div className="min-w-0 flex-1">
               <p className="truncate text-[13px] leading-5 text-foreground">{people === 1 ? `Mail ${doc.invitees[0]!.name}` : `Mail the ${people} people asked`}</p>
@@ -220,28 +227,29 @@ function Body({ env, workspaceId, lifeos, poll, path, onClose, origin: originRea
   );
 }
 
+/** A length's row with its address under its label, Copy at the label's end: always (`STACKED`), or in a narrow dialog. */
+const STACKED = { row: "flex-wrap gap-y-0 pb-2.5", label: "min-w-0 flex-1", words: "order-last basis-full" };
+const NARROW = { row: "@max-[20rem]/share:flex-wrap @max-[20rem]/share:gap-y-0 @max-[20rem]/share:pb-2.5", label: "@max-[20rem]/share:flex-1", words: "@max-[20rem]/share:order-last @max-[20rem]/share:basis-full" };
+
 /**
  * One address as words to select, with Copy: a length's own under its page's. In a narrow dialog (the list's container
  * under 20rem) a length's address goes under its label, the row's whole width, with Copy kept at the label's end.
  */
-function AddressRow({ label, address }: { label?: string; address: string }) {
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const t = setTimeout(() => setCopied(false), 1500);
-    return () => clearTimeout(t);
-  }, [copied]);
+function AddressRow({ label, what, address, stacked = false }: { label?: string; what?: string; address: string; stacked?: boolean }) {
+  const [copied, markCopied] = useCopied();
+  // Its press is named for its own address, in the word it shows: "Copy the address for 30 min", then "Copied …".
+  const named = label ? `the address for ${label}` : (what ?? "the address");
   return (
-    <div data-meet-address={label ?? ""} className={cn("flex min-h-9 min-w-0 items-center gap-2 rounded-lg border border-input py-1 ps-3 pe-1", label && "@max-[20rem]/share:flex-wrap @max-[20rem]/share:gap-y-0 @max-[20rem]/share:pb-2.5")}>
-      {label ? <span className="w-12 shrink-0 text-xs text-muted-foreground tabular-nums @max-[20rem]/share:flex-1">{label}</span> : null}
-      <Breakable address={address} className={label ? "@max-[20rem]/share:order-last @max-[20rem]/share:basis-full" : undefined} />
+    <div data-meet-address={label ?? ""} className={cn("flex min-h-9 min-w-0 items-center gap-2 rounded-lg border border-input py-1 ps-3 pe-1", label && (stacked ? STACKED.row : NARROW.row))}>
+      {label ? <span className={cn("text-xs text-muted-foreground tabular-nums", stacked ? STACKED.label : cn("w-12 shrink-0", NARROW.label))}>{label}</span> : null}
+      <Breakable address={address} className={label ? (stacked ? STACKED.words : NARROW.words) : undefined} />
       <Button
         variant="ghost"
         size="xs"
-        aria-label={label ? `Copy the ${label} address` : "Copy"}
+        aria-label={`${copied ? "Copied" : "Copy"} ${named}`}
         onClick={() =>
           navigator.clipboard.writeText(address).then(
-            () => setCopied(true),
+            () => markCopied(),
             (err: unknown) => sayError(err, "Couldn't copy the address"),
           )
         }
@@ -251,6 +259,16 @@ function AddressRow({ label, address }: { label?: string; address: string }) {
       </Button>
     </div>
   );
+}
+
+/**
+ * Each length's address, named as the maker names it (`lengthNames`): two of the same minutes say their places, and
+ * then every row puts its address under its name, so the longer names never squeeze a column.
+ */
+function LengthRows({ origin, doc }: { origin: string; doc: PageDoc }) {
+  const names = lengthNames(doc.types.map(lengthFormOf));
+  const stacked = names.some((n, i) => n !== minutesWords(doc.types[i]!.minutes));
+  return doc.types.map((t, i) => <AddressRow key={t.id} label={names[i]} stacked={stacked} address={pageAddress(origin, doc.slug, t.id)} />);
 }
 
 /** A booking page's addresses (docs/agents/work-meet.md "Sharing"): the page's, each length's straight to it, and a link for one person once that is live. */
@@ -282,13 +300,11 @@ function PageBody({ env, lifeos, page, origin: originRead, onPersonal, onClose, 
         <Region loading={waiting} label="Reading the address" bones={<Bone className="h-8 w-full rounded-lg" />}>
           {origin && doc ? (
             <div className="@container/share flex flex-col gap-2">
-              <AddressRow address={pageAddress(origin, doc.slug)} />
+              <AddressRow what="the page's address" address={pageAddress(origin, doc.slug)} />
               {doc.types.length > 1 ? (
                 <>
                   <p className="mt-2 text-xs text-muted-foreground">Straight to one length</p>
-                  {doc.types.map((t) => (
-                    <AddressRow key={t.id} label={minutesWords(t.minutes)} address={pageAddress(origin, doc.slug, t.id)} />
-                  ))}
+                  <LengthRows origin={origin} doc={doc} />
                 </>
               ) : null}
             </div>
@@ -350,7 +366,7 @@ function PersonalLink({ env, lifeos, sector, page, onBack }: { env: string; life
       <ModalBody>
         {made ? (
           <>
-            <AddressRow address={made.address} />
+            <AddressRow what="the link" address={made.address} />
             <p className="text-xs text-muted-foreground">Shown this once. It works one time, until {new Date(made.expiresAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}.</p>
           </>
         ) : (
@@ -369,7 +385,7 @@ function PersonalLink({ env, lifeos, sector, page, onBack }: { env: string; life
 /** The address as a QR code, drawn here from the link alone, with Copy picture under it. */
 function Qr({ link }: { link: string }) {
   const [src, setSrc] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, markCopied] = useCopied();
   useEffect(() => {
     let on = true;
     // Black on white, the library's own, with the standard four-module white border: a scanner reads it in either theme.
@@ -381,17 +397,12 @@ function Qr({ link }: { link: string }) {
       on = false;
     };
   }, [link]);
-  useEffect(() => {
-    if (!copied) return;
-    const t = setTimeout(() => setCopied(false), 1500);
-    return () => clearTimeout(t);
-  }, [copied]);
   const copy = async (): Promise<void> => {
     if (!src) return;
     try {
       const blob = await (await fetch(src)).blob();
       await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-      setCopied(true);
+      markCopied();
     } catch (err) {
       sayError(err, "Couldn't copy the picture");
     }

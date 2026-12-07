@@ -187,8 +187,7 @@ export function HeatGrid({ report, grid, light, pressed, onPress }: { report: Po
 const SHORT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 const shortDate = (date: string): string => SHORT.format(Date.parse(`${date}T12:00:00Z`));
 
-/** What the fills mean: the ramp's steps numbered from none to all, or a person's three, and the hatch. */
-/** The fill's key, and the hatch's only when a cell in the grid is hatched. */
+/** What the fills mean: the ramp's steps numbered from none to all, or a person's three, and the hatch only when a cell in the grid is hatched. */
 function Legend({ total, person, hatched }: { total: number; person: AnswerRow | null; hatched: boolean }) {
   const swatch = "inline-block h-2.5 w-4 rounded-[3px]";
   return (

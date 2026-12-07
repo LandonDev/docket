@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import type { LifeosSession } from "../shell/lifeos";
 import { followPick } from "./data";
+import { pickTold } from "./PickDialog";
 
 /** LifeOS's calendar op as a watch reads it: set it, and every listener hears. */
 function lifeos(): { session: LifeosSession; set(row: unknown): void } {
@@ -29,26 +30,44 @@ const toaster = () => {
 const settle = () => new Promise((done) => setTimeout(done, 0));
 
 describe("the toast after a pick", () => {
-  it("says invites only when the pick invited someone, while it waits and once it is done", async () => {
-    const none = lifeos();
-    const quiet = toaster();
-    followPick(none.session, "op1", "Spring planning call", 0, quiet.load);
+  async function told(moving: boolean, invited: number, end: unknown): Promise<[string, string][]> {
+    const row = lifeos();
+    const toast = toaster();
+    followPick(row.session, "op1", "Spring planning call", pickTold(moving, invited, "Spring planning call"), toast.load);
     await settle();
-    none.set({ status: "queued" });
-    none.set({ status: "done" });
-    expect(quiet.said).toEqual([
+    row.set({ status: "queued" });
+    row.set(end);
+    return toast.said;
+  }
+
+  it("says invites only when the pick invited someone, while it waits and once it is done", async () => {
+    expect(await told(false, 0, { status: "done" })).toEqual([
       ["loading", "Adding Spring planning call"],
       ["success", "Added Spring planning call"],
     ]);
-
-    const some = lifeos();
-    const sent = toaster();
-    followPick(some.session, "op2", "Spring planning call", 3, sent.load);
-    await settle();
-    some.set({ status: "done" });
-    expect(sent.said).toEqual([
+    expect(await told(false, 3, { status: "done" })).toEqual([
       ["loading", "Sending invites: Spring planning call"],
       ["success", "Invites sent: Spring planning call"],
     ]);
+  });
+
+  it("says a move is a move, with no one invited and with some, and in its failure", async () => {
+    expect(await told(true, 0, { status: "done" })).toEqual([
+      ["loading", "Moving Spring planning call"],
+      ["success", "Moved Spring planning call"],
+    ]);
+    expect(await told(true, 2, { status: "done" })).toEqual([
+      ["loading", "Moving Spring planning call"],
+      ["success", "Moved Spring planning call. Everyone invited is told."],
+    ]);
+    expect(await told(true, 0, { status: "failed", error: "The calendar refused the change." })).toEqual([
+      ["loading", "Moving Spring planning call"],
+      ["error", "Spring planning call was not moved"],
+    ]);
+  });
+
+  it("names no calendar it may not be when no answer comes", () => {
+    expect(pickTold(false, 0, "Kickoff")).toMatchObject({ queued: "Kickoff is queued in LifeOS", queuedNote: "It shows on Agenda once the calendar has it." });
+    expect(pickTold(true, 0, "Kickoff")).toMatchObject({ queued: "The move of Kickoff is queued in LifeOS", queuedNote: "It moves on Agenda once the calendar has it." });
   });
 });

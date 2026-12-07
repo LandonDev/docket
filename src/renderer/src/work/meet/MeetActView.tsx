@@ -12,12 +12,12 @@ import { cn } from "../../lib/cn";
  * payload with no words takes the generic view.
  */
 
-/** "Length: 30 minutes, …" → its name and its words; a sentence has no name. */
-const NAMED = /^([A-Z][A-Za-z' ]{0,20}): (.+)$/;
+/** "Length: 30 minutes, …" → its name and its words, a note's line breaks and all; a sentence has no name. */
+const NAMED = /^([A-Z][A-Za-z' ]{0,20}): (.+)$/s;
 
-/** A number's "-minute" never breaks at its hyphen ("30‑minute slots"): drawn with a non-breaking one, the words
- *  unchanged. Never in the address, a value he may select and copy. */
-const whole = (words: string): string => words.replace(/(\d)-minute\b/g, "$1\u2011minute");
+/** A number's "-minute" never breaks at its hyphen ("30‑minute slots"), nor a number from its unit ("12 hours"): drawn
+ *  with a non-breaking hyphen and space, the words unchanged. Never in the address, a value he may select and copy. */
+const whole = (words: string): string => words.replace(/(\d)-minute\b/g, "$1\u2011minute").replace(/(\d) (minutes?|hours?|days?)\b/g, "$1\u00a0$2");
 
 export function View(props: ActViewProps) {
   const lines = publishLines(props.item.payload);
@@ -28,7 +28,7 @@ export function View(props: ActViewProps) {
         const under = /^\s/.test(line);
         const named = under ? null : NAMED.exec(line);
         return (
-          <p key={i} className={cn("min-w-0 text-pretty [overflow-wrap:anywhere]", under && "-mt-1.5 ps-4")}>
+          <p key={i} className={cn("min-w-0 text-pretty whitespace-pre-line [overflow-wrap:anywhere]", under && "-mt-1.5 ps-8 -indent-4")}>
             {named ? (
               <>
                 <span className="text-muted-foreground">{named[1]}:</span> {named[1] === "Address" ? shown(named[2]!) : whole(shown(named[2]!))}

@@ -3,7 +3,7 @@
  * After Publish: the poll's address with Copy and its QR code, and a mail to the people asked as a draft in the job's
  * Mail, sent by nothing here. With no public origin on any host there is no link at all.
  */
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { workViewNow, workSwitch } from "../../lib/workSwitch";
 import { POLL } from "./samples";
@@ -38,6 +38,33 @@ function share(origin: string | null, path: string | null = "/p/k3Vq8xTz2LmN4cRw
 const words = (): string | undefined => document.querySelector("[data-address-words]")?.textContent ?? undefined;
 
 describe("sharing a poll", () => {
+  it("keeps Copied for 1.5 s after the last press: a second press starts the time again", async () => {
+    Object.assign(navigator, { clipboard: { writeText: vi.fn(async () => {}) } });
+    share("https://meet.example.com");
+    await waitFor(() => expect(words()).toBeTruthy());
+    vi.useRealTimers();
+    vi.useFakeTimers({ now: new Date(2026, 11, 14, 10) });
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    await act(async () => {});
+    expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
+    await act(async () => void vi.advanceTimersByTime(1000));
+    fireEvent.click(screen.getByRole("button", { name: "Copied" }));
+    await act(async () => {});
+    await act(async () => void vi.advanceTimersByTime(1000));
+    expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
+    await act(async () => void vi.advanceTimersByTime(600));
+    expect(screen.getByRole("button", { name: "Copy" })).toBeTruthy();
+  });
+
+  it("offers no mail asking people to mark their times once the poll takes no answers", async () => {
+    share("https://meet.example.com", null, { ...POLL, state: "closed" });
+    await waitFor(() => expect(words()).toBe("meet.example.com/p/k3Vq8xTz2LmN4cRw"));
+    expect(screen.queryByRole("button", { name: "Draft mail" })).toBeNull();
+    cleanup();
+    share("https://meet.example.com", null, POLL);
+    expect(await screen.findByRole("button", { name: "Draft mail" })).toBeTruthy();
+  });
+
   it("gives the address on the public origin, with Copy and the QR code", async () => {
     const write = vi.fn(async () => {});
     Object.assign(navigator, { clipboard: { writeText: write } });

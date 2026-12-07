@@ -14,9 +14,9 @@ export const STATE_LINES: Readonly<Record<string, readonly Line[]>> = {
     ["`Moved ${view.title} to ${to.name}`", "answer"],
   ],
   [`${R}/agenda/added.ts`]: [
-    ["`Sending invites: ${op.title}`", "queued"],
-    ["`Invites sent: ${op.title}`", "answer"],
-    ["`Added ${op.title}`", "answer"],
+    ["`Sending invites: ${title}`", "queued"],
+    ["`Invites sent: ${title}`", "answer"],
+    ["`Added ${title}`", "answer"],
   ],
   [`${R}/canvas/KindBar.tsx`]: [
     ["Saved to Downloads", "answer"],
@@ -128,9 +128,15 @@ export const STATE_LINES: Readonly<Record<string, readonly Line[]>> = {
   [`${R}/meet/ShareDialog.tsx`]: [
     ["Copied", "local"],
     ["Done", "local"],
+    ["Copied", "local"],
     ["Done", "local"],
     ["Done", "local"],
     ["Copied", "local"],
+  ],
+  // A move is said done only once LifeOS's calendar change is done (agenda/added.ts tellAdded), as an add is.
+  [`${R}/meet/PickDialog.tsx`]: [
+    ["`Moved ${title}. Everyone invited is told.`", "answer"],
+    ["`Moved ${title}`", "answer"],
   ],
   [`${R}/meet/PageMaker.tsx`]: [["`Saved ${title} as a draft`", "answer"]],
   [`${R}/meet/MailsDialog.tsx`]: [["Done", "local"]],

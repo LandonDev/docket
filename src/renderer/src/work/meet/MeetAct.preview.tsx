@@ -1,4 +1,5 @@
 import type { OutboxItem } from "@shared/contract-work-outbox";
+import { publishEffect } from "@shared/work/meet";
 import { setWorkOn } from "../../lib/workSwitch";
 import { ACT_VIEWS } from "../acts/registry";
 import { ItemInPlace } from "../outbox/HeldDetail";
@@ -49,6 +50,8 @@ const item = (kind: "page" | "poll"): OutboxItem => ({
   account: null,
   state: "held",
   payload: { kind, id: `${kind}_1`, sector: "purdue", rev: 2, title: kind === "page" ? "Intro call" : "Captains check-in", content: kind === "page" ? PAGE_WORDS : POLL_WORDS },
+  // The sentence the Outbox draws above the words, as the host's kind says it.
+  effect: publishEffect(kind),
   createdAt: at(6, 9, 40),
   decidedBy: null,
   decidedAt: null,

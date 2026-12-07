@@ -9,6 +9,7 @@ import { Switch } from "../../components/ui/switch";
 import { TimeField } from "../../components/ui/time-field";
 import { cn } from "../../lib/cn";
 import type { LifeosSession } from "../shell/lifeos";
+import { addedWords, type AddedWords } from "../agenda/added";
 import { followPick, meetErrorWords, meetWrites } from "./data";
 import { minutesOf } from "./model";
 import { datesOfWeekday, PERSON_WORDS, pickTicks, startsIn, type Person } from "./report";
@@ -29,6 +30,21 @@ const words = (minute: number): string => clockIn(Date.UTC(2026, 0, 1, 0, minute
 export function pickWords(moving: boolean, invited: number): { line: string; press: string } {
   if (moving) return invited ? { line: "Moves the meeting and tells everyone invited", press: "Move the meeting" } : { line: "Moves the meeting on your calendar", press: "Move the meeting" };
   return invited ? { line: "Sends the invitation and closes the poll", press: "Send invites" } : { line: "Adds the meeting to your calendar and closes the poll", press: "Add to calendar" };
+}
+
+/**
+ * The toast after the press, from the same move and count as `pickWords`: a move says Moving and Moved, never Adding;
+ * people invited hear of it, none means the calendar alone. The calendar is named as the calendar, whichever it is.
+ */
+export function pickTold(moving: boolean, invited: number, title: string): AddedWords {
+  if (!moving) return { ...addedWords(title, invited > 0), queuedNote: "It shows on Agenda once the calendar has it." };
+  return {
+    waiting: `Moving ${title}`,
+    done: invited ? `Moved ${title}. Everyone invited is told.` : `Moved ${title}`,
+    failed: `${title} was not moved`,
+    queued: `The move of ${title} is queued in LifeOS`,
+    queuedNote: "It moves on Agenda once the calendar has it.",
+  };
 }
 
 export function PickDialog({ env, lifeos, report, people, run, onClose }: { env: string; lifeos: LifeosSession; report: PollReport; people: readonly Person[]; run: Ranked; onClose: () => void }) {
@@ -65,7 +81,6 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
   const [allDay, setAllDay] = useState(false);
   const [ticked, setTicked] = useState(() => new Map([...pickTicks(people, run.cells)].map(([key, t]) => [key, t.ticked])));
   const [error, setError] = useState<string | null>(null);
-  const states = pickTicks(people, run.cells);
 
   // The meeting's span, as the dialog's choices make it.
   let from: number;
@@ -84,6 +99,16 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
     to = from + poll.length * 60_000;
   }
   const when = poll.mode === "days" && allDay ? `${dateWords(date)}, all day` : `${dayIn(from, zone)}, ${spanIn(from, to, zone)}`;
+  // Each person's state beside their name speaks for the meeting as chosen (the title's time), never the whole best
+  // time around it: the cells the chosen start covers, a weekly poll's minutes, a days poll's day.
+  const chosen = run.cells.filter((i) => {
+    const c = report.cells[i];
+    if (!c) return false;
+    if (poll.mode === "times") return c.start !== undefined && c.start >= from && c.start < to;
+    if (poll.mode === "weekly") return c.minute !== undefined && c.minute >= Number(minute) && c.minute < Number(minute) + poll.length;
+    return c.date === date;
+  });
+  const states = pickTicks(people, chosen.length ? chosen : run.cells);
   const attendees = people.filter((p) => ticked.get(p.key) && p.email).map((p) => p.email!.toLowerCase());
   // A poll that made its meeting moves it, reopened or not: LifeOS keeps the meeting it made.
   const moving = !!poll.picked;
@@ -101,7 +126,7 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
       .then(
         (made) => {
           setPending(false);
-          followPick(lifeos, made.opId, poll.title, attendees.length);
+          followPick(lifeos, made.opId, poll.title, pickTold(moving, attendees.length, poll.title));
           if (close) close(onClose);
           else onClose();
         },

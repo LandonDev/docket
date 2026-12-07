@@ -134,21 +134,26 @@ export function pageInputOf(form: PageForm, zone: string, calendars: readonly Ca
 }
 
 /** A page he made, as the form shows it again. */
+/** A saved length as the maker edits it. */
+export function lengthFormOf(t: PageDoc["types"][number]): LengthForm {
+  return {
+    id: t.id,
+    minutes: t.minutes,
+    where: t.place.kind === "video" ? t.place.video : t.place.kind,
+    placeText: t.place.kind === "place" ? t.place.text : "",
+    calls: t.place.kind === "phone" ? t.place.calls : "me",
+    drive: t.place.kind === "place" ? !!t.place.drive : true,
+    questions: t.questions.map((q) => ({ ...q })),
+  };
+}
+
 export function pageFormOf(doc: PageDoc): PageForm {
   return {
     title: doc.title,
     slug: doc.slug,
     slugSet: true,
     note: doc.note ?? "",
-    lengths: doc.types.map((t) => ({
-      id: t.id,
-      minutes: t.minutes,
-      where: t.place.kind === "video" ? t.place.video : t.place.kind,
-      placeText: t.place.kind === "place" ? t.place.text : "",
-      calls: t.place.kind === "phone" ? t.place.calls : "me",
-      drive: t.place.kind === "place" ? !!t.place.drive : true,
-      questions: t.questions.map((q) => ({ ...q })),
-    })),
+    lengths: doc.types.map(lengthFormOf),
     hours: doc.hours === "saved" ? "saved" : doc.hours.map((d) => d.map((r) => ({ ...r }))),
     rules: { ...doc.rules, busySectors: [...doc.rules.busySectors] },
     mode: doc.mode,
@@ -219,6 +224,19 @@ export { minutesWords };
 export function lengthLine(l: LengthForm): string {
   const where = l.where === "meet" ? "Google Meet" : l.where === "teams" ? "Teams meeting" : l.where === "place" ? l.placeText.trim() || "In person" : l.where === "phone" ? (l.calls === "me" ? "Phone call, you call them" : "Phone call, they call you") : "Place to follow";
   return `${minutesWords(l.minutes)}, ${where}`;
+}
+
+/**
+ * Each length's name in Share, never two alike, for its row and its Copy press: its minutes alone ("30 min"), or with
+ * its place in the maker's words when another length has the same minutes ("30 min, Google Meet"). Two that still
+ * read alike take their number in the maker's order ("30 min, Google Meet (2)").
+ */
+export function lengthNames(lengths: readonly LengthForm[]): string[] {
+  const base = lengths.map((l) => (lengths.some((o) => o !== l && o.minutes === l.minutes) ? lengthLine(l) : minutesWords(l.minutes)));
+  return base.map((name, i) => {
+    if (base.filter((n) => n === name).length < 2) return name;
+    return `${name} (${base.slice(0, i + 1).filter((n) => n === name).length})`;
+  });
 }
 
 /** The sectors as LifeOS names them, for "Busy when". */

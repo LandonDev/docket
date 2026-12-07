@@ -229,7 +229,7 @@ describe("sharing a booking page", () => {
     expect(row.className).toContain("@max-[20rem]/share:flex-wrap");
     expect(words.className).toContain("@max-[20rem]/share:order-last @max-[20rem]/share:basis-full");
     // Copy is as wide as Copied, so the press never moves the words: only its own word changes.
-    const press = within(row).getByRole("button", { name: "Copy the 15 min address" });
+    const press = within(row).getByRole("button", { name: "Copy the address for 15 min" });
     const word = press.querySelector("span[data-copy-word]")!;
     expect(word.className).toContain("before:content-['Copied']");
     expect(word.textContent).toBe("Copy");
@@ -238,6 +238,58 @@ describe("sharing a booking page", () => {
     expect(word.className).toContain("before:content-['Copied']");
     expect(write).toHaveBeenCalledWith("https://meet.example.com/b/weekend-coaching-windows/15-min");
     expect(row.querySelector("[data-address-words]")!.textContent).toBe("meet.example.com/b/weekend-coaching-windows/15-min");
+  });
+
+  it("names two lengths of the same minutes by their places, the maker's order breaking a tie, and each Copy copies its own", async () => {
+    const write = vi.fn(async (_: string) => {});
+    Object.assign(navigator, { clipboard: { writeText: write } });
+    const meet = { kind: "video" as const, video: "meet" as const };
+    const types = [
+      { id: "30-min", minutes: 30, place: meet, questions: [] },
+      { id: "30-min-2", minutes: 30, place: { kind: "place" as const, text: "Room 204", drive: true }, questions: [] },
+      { id: "30-min-3", minutes: 30, place: meet, questions: [{ id: "q1", label: "Your team", type: "short" as const, required: false }] },
+      { id: "60-min", minutes: 60, place: meet, questions: [] },
+    ];
+    const { lifeos } = stand({ "meet:page": { ...PAGE, types } });
+    render(<SharePageDialog env="box" workspaceId="ws" sector="purdue" lifeos={lifeos} page="page_intro" onClose={() => {}} />);
+    await waitFor(() => expect(addresses()).toHaveLength(5));
+    const rows = [...document.querySelectorAll<HTMLElement>("[data-meet-address]")].slice(1);
+    const names = ["30 min, Google Meet (1)", "30 min, Room 204", "30 min, Google Meet (2)", "1 hour"];
+    expect(rows.map((r) => r.getAttribute("data-meet-address"))).toEqual(names);
+    // The longer names put every row's address under its name, so no name squeezes a column.
+    for (const row of rows) expect(row.className).toContain("flex-wrap");
+    for (const [i, row] of rows.entries()) {
+      fireEvent.click(within(row).getByRole("button", { name: `Copy the address for ${names[i]}` }));
+      await waitFor(() => expect(write).toHaveBeenLastCalledWith(`https://meet.example.com/b/intro-call/${types[i]!.id}`));
+    }
+    expect(write).toHaveBeenCalledTimes(4);
+  });
+
+  it("names each Copy for its own address, in the word it shows: the page's, a length's, a person's link", async () => {
+    Object.assign(navigator, { clipboard: { writeText: vi.fn(async () => {}) } });
+    const { lifeos } = stand({ "meet:page": PAGE });
+    render(<SharePageDialog env="box" workspaceId="ws" sector="purdue" lifeos={lifeos} page="page_intro" onClose={() => {}} />);
+    await waitFor(() => expect(addresses()).toHaveLength(4));
+    expect(screen.getAllByRole("button", { name: /^Cop(y|ied) / }).map((b) => b.getAttribute("aria-label"))).toEqual(["Copy the page's address", "Copy the address for 15 min", "Copy the address for 30 min", "Copy the address for 1 hour"]);
+    fireEvent.click(screen.getByRole("button", { name: "Copy the page's address" }));
+    expect(await screen.findByRole("button", { name: "Copied the page's address" })).toBeTruthy();
+  });
+
+  it("gives a page of one length its own address alone, with no length rows", async () => {
+    const { lifeos } = stand({ "meet:page": { ...PAGE, types: PAGE.types.slice(0, 1) } });
+    render(<SharePageDialog env="box" workspaceId="ws" sector="purdue" lifeos={lifeos} page="page_intro" onClose={() => {}} />);
+    await waitFor(() => expect(addresses()).toEqual(["meet.example.com/b/intro-call"]));
+    expect(screen.queryByText("Straight to one length")).toBeNull();
+  });
+
+  it("names lengths by their minutes alone while no two share them", async () => {
+    const { lifeos } = stand({ "meet:page": PAGE });
+    render(<SharePageDialog env="box" workspaceId="ws" sector="purdue" lifeos={lifeos} page="page_intro" onClose={() => {}} />);
+    await waitFor(() => expect(addresses()).toHaveLength(4));
+    const rows = [...document.querySelectorAll<HTMLElement>("[data-meet-address]")].slice(1);
+    expect(rows.map((r) => r.getAttribute("data-meet-address"))).toEqual(["15 min", "30 min", "1 hour"]);
+    expect(screen.getAllByRole("button", { name: /^Copy the address for / }).map((b) => b.getAttribute("aria-label"))).toEqual(["Copy the address for 15 min", "Copy the address for 30 min", "Copy the address for 1 hour"]);
+    for (const row of rows) expect(row.className).not.toMatch(/(^| )flex-wrap/);
   });
 
   it("hides the one-person link while LifeOS does not make them", async () => {
@@ -270,5 +322,6 @@ describe("sharing a booking page", () => {
     expect(asked.secret).toMatch(/^[A-Za-z0-9_-]{43}$/);
     await waitFor(() => expect(addresses()).toEqual([`meet.example.com/b/intro-call#i=${asked.secret}`]));
     expect(screen.getByText(/Shown this once/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy the link" })).toBeTruthy();
   });
 });

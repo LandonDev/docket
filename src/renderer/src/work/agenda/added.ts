@@ -54,15 +54,36 @@ export function useOpOutcome(id: string | null): OpOutcome | null {
 /** How long the toast waits on LifeOS before it says where the event stands instead. */
 export const ADD_WAIT_MS = 45_000;
 
+/** What the toast says while the change waits, once it is done, if it fails, and if no answer comes. */
+export interface AddedWords {
+  waiting: string;
+  done: string;
+  failed: string;
+  queued: string;
+  queuedNote: string;
+}
+
+/** A new event's words, Agenda's own; a caller with other news (a meeting moved) passes its own `words`. */
+export function addedWords(title: string, invites: boolean): AddedWords {
+  return {
+    waiting: invites ? `Sending invites: ${title}` : `Adding ${title}`,
+    done: invites ? `Invites sent: ${title}` : `Added ${title}`,
+    failed: `${title} was not added`,
+    queued: `${title} is queued in LifeOS`,
+    queuedNote: "It shows on Agenda once Google has it.",
+  };
+}
+
 /**
  * One toast for a new event, saying only what is true when it is said. His Add queues the change in LifeOS; Google
  * writes it a moment later, or refuses it. The toast once read "Invites sent" at the queue, and a refusal after was
  * told nowhere. It reads "Adding …" until LifeOS's row is `done` ("Added …", "Invites sent: …") or `failed` (the
  * reason), and "Queued in LifeOS" if no answer comes in `ADD_WAIT_MS`. Returns the stop.
  */
-export function tellAdded(client: OpWatcher, toast: ToastApi, op: { id: string; title: string; invites: boolean }, waitMs = ADD_WAIT_MS): () => void {
+export function tellAdded(client: OpWatcher, toast: ToastApi, op: { id: string; title: string; invites: boolean; words?: AddedWords }, waitMs = ADD_WAIT_MS): () => void {
   const id = `event-added:${op.id}`;
-  toast.loading(op.invites ? `Sending invites: ${op.title}` : `Adding ${op.title}`, { id });
+  const w = op.words ?? addedWords(op.title, op.invites);
+  toast.loading(w.waiting, { id });
   const watch = client.watchQuery(get, { id: op.id });
   let off: () => void = () => undefined;
   const stop = (): void => {
@@ -71,7 +92,7 @@ export function tellAdded(client: OpWatcher, toast: ToastApi, op: { id: string; 
   };
   const timer = setTimeout(() => {
     stop();
-    toast.message(`${op.title} is queued in LifeOS`, { id, description: "It shows on Agenda once Google has it." });
+    toast.message(w.queued, { id, description: w.queuedNote });
   }, waitMs);
   const read = (): void => {
     let row: Op;
@@ -84,10 +105,10 @@ export function tellAdded(client: OpWatcher, toast: ToastApi, op: { id: string; 
     const outcome = outcomeOf(row);
     if (outcome.status === "done") {
       stop();
-      toast.success(op.invites ? `Invites sent: ${op.title}` : `Added ${op.title}`, { id });
+      toast.success(w.done, { id });
     } else if (outcome.status === "failed") {
       stop();
-      toast.error(`${op.title} was not added`, { id, description: outcome.reason });
+      toast.error(w.failed, { id, description: outcome.reason });
     }
   };
   off = watch.onUpdate(read);

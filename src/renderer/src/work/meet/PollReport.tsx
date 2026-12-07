@@ -182,6 +182,8 @@ export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; 
   const current = best.find((r) => r.cells.join(",") === runKey) ?? best[0] ?? null;
   const lit = person ? people.find((p) => p.key === person)?.answer : null;
   const light: GridLight = lit ? { kind: "person", answer: lit } : current && pressed === null ? { kind: "run", cells: current.cells } : null;
+  // What the people's states speak for: the cell ringed on the grid while one is, else the best time chosen.
+  const speaksFor = pressed !== null ? [pressed] : (current?.cells ?? null);
   const origin = useMeetOrigin(env);
   const address = origin ? pollAddress(origin, poll.publicId) : null;
   const waiting = people.filter((p) => p.asked && !p.answer);
@@ -264,7 +266,7 @@ export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; 
                   </Tip>
                 ) : null}
               </div>
-              <PersonRows people={people.filter((p) => p.asked)} current={current} pressed={person} onPress={pressPerson} lifeos={lifeos} env={env} />
+              <PersonRows people={people.filter((p) => p.asked)} at={speaksFor} pressed={person} onPress={pressPerson} lifeos={lifeos} env={env} />
             </section>
           ) : null}
           {people.some((p) => !p.asked) ? (
@@ -272,7 +274,7 @@ export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; 
               <h2 id="also" className={SECTION_HEADING}>
                 {people.some((p) => p.asked) ? "Also answered" : "Answered"}
               </h2>
-              <PersonRows people={people.filter((p) => !p.asked)} current={current} pressed={person} onPress={pressPerson} lifeos={lifeos} env={env} />
+              <PersonRows people={people.filter((p) => !p.asked)} at={speaksFor} pressed={person} onPress={pressPerson} lifeos={lifeos} env={env} />
             </section>
           ) : null}
           </div>
@@ -333,20 +335,21 @@ function BestRow({ run, first, set, moving, report, current, onSelect, onPick }:
   );
 }
 
-function PersonRows({ people, current, pressed, onPress, lifeos, env }: { people: Person[]; current: Ranked | null; pressed: string | null; onPress: (key: string) => void; lifeos: WorkViewProps["lifeos"]; env: string }) {
+/** The people, each with their state at `at`: the pressed cell, or the best time chosen. */
+function PersonRows({ people, at, pressed, onPress, lifeos, env }: { people: Person[]; at: readonly number[] | null; pressed: string | null; onPress: (key: string) => void; lifeos: WorkViewProps["lifeos"]; env: string }) {
   return (
     <div role="list" className="-mx-2 flex flex-col">
       {people.map((p) => (
-        <PersonRow key={p.key} person={p} current={current} pressed={pressed === p.key} onPress={() => onPress(p.key)} lifeos={lifeos} env={env} />
+        <PersonRow key={p.key} person={p} cells={at} pressed={pressed === p.key} onPress={() => onPress(p.key)} lifeos={lifeos} env={env} />
       ))}
     </div>
   );
 }
 
-function PersonRow({ person: p, current, pressed, onPress, lifeos, env }: { person: Person; current: Ranked | null; pressed: boolean; onPress: () => void; lifeos: WorkViewProps["lifeos"]; env: string }) {
+function PersonRow({ person: p, cells, pressed, onPress, lifeos, env }: { person: Person; cells: readonly number[] | null; pressed: boolean; onPress: () => void; lifeos: WorkViewProps["lifeos"]; env: string }) {
   const [linking, setLinking] = useState(false);
   const unproven = !!p.answer && !p.answer.confirmed;
-  const at = p.answer ? (current ? PERSON_WORDS[answerAt(p.answer, current.cells)] : "Answered") : PERSON_WORDS["no-answer"];
+  const at = p.answer ? (cells ? PERSON_WORDS[answerAt(p.answer, cells)] : "Answered") : PERSON_WORDS["no-answer"];
   const face = <Face name={p.name} address={p.email} size="bar" />;
   const words = (
     <>

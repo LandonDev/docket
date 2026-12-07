@@ -145,7 +145,7 @@ export const REPORT: PollReport = { poll: POLL, cells: CELLS, busy: BUSY, answer
 export const DAYS_REPORT: PollReport = (() => {
   const dates = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"];
   const cells: Cell[] = dates.map((date, i) => ({ i, date, label: new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).format(Date.parse(`${date}T12:00:00Z`)) }));
-  const marks = ["01110", "11100", "01210", "00111"];
+  const marks = ["01100", "11100", "01210", "00111"];
   const answers = ANSWERS.map((a, k) => ({ ...a, cells: marks[k]! }));
   const run = (i: number, free: string[], ifNeeded: string[], cant: string[]): Ranked => ({ start: i, cells: [i], date: dates[i], free, ifNeeded, cant, lostMust: cant.filter((id) => id === "a_sam" || id === "a_dana"), mine: false });
   return {
@@ -161,7 +161,7 @@ export const DAYS_REPORT: PollReport = (() => {
 /** A weekly poll: Tuesdays and Thursdays, 3 to 5 PM. */
 export const WEEKLY_REPORT: PollReport = (() => {
   const cells: Cell[] = [2, 4].flatMap((weekday, d) => Array.from({ length: 4 }, (_, r) => ({ i: d * 4 + r, weekday, minute: 900 + r * 30, label: `${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][weekday]} ${clock(900 + r * 30)}` })));
-  const marks = ["11110011", "01110111", "21100000", "11001111"];
+  const marks = ["11110011", "01110111", "22200000", "11101111"];
   const answers = ANSWERS.map((a, k) => ({ ...a, cells: marks[k]! }));
   const run = (from: number, to: number, free: string[], ifNeeded: string[], cant: string[]): Ranked => ({ start: from, cells: Array.from({ length: to - from }, (_, k) => from + k), free, ifNeeded, cant, lostMust: [], mine: false });
   return {

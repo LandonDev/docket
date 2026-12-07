@@ -11,7 +11,8 @@ import type { AttentionRow } from "@shared/work/meet";
 import { workViewNow } from "../../lib/workSwitch";
 import type { AgendaEvent } from "../tasks/client";
 import type { TodayWorkspace } from "../today/types";
-import { stand, writesOf } from "./stand.test-support";
+import { publishEffect } from "@shared/work/meet";
+import { fakeHost, stand, writesOf } from "./stand.test-support";
 
 if (!Element.prototype.getAnimations) Element.prototype.getAnimations = () => [];
 const went = vi.hoisted(() => ({ to: [] as unknown[] }));
@@ -30,6 +31,9 @@ afterEach(() => {
   went.to = [];
 });
 
+/** The drawn words as the host wrote them: the card's non-breaking hyphen and spaces read as plain ones. */
+const plain = (text: string | null): string => (text ?? "").replace(/\u00a0/g, " ").replace(/\u2011/g, "-");
+
 const held = (payload: unknown): HeldItem =>
   ({ ref: { at: "host", id: "h1" }, kind: "meet.publish", workspaceId: "ws", sessionId: "s1", sector: "purdue", summary: "Publish the booking page Intro call", verb: "Publish", account: null, state: "waiting", payload, createdAt: 1, decidedBy: null, decidedAt: null }) as unknown as HeldItem;
 
@@ -38,21 +42,56 @@ describe("the held publish", () => {
     const content = ["Length: 30 minutes, a Google Meet link made with the meeting.", "Before they book: name, email required, address confirmed.", "  1. Which team are you with? (Short answer, required)", "Booking: guests book right away. Docket sends the booking to your calendar.", "Address: meet.example.com/b/intro-call"];
     const { container } = render(<View item={held({ kind: "page", id: "page_1", sector: "purdue", rev: 2, title: "Intro call", content })} env="box" />);
     const shown = [...container.querySelectorAll('[data-slot="act-payload"] p')];
-    expect(shown.map((p) => p.textContent)).toEqual(content.map((l) => l.trim()));
+    expect(shown.map((p) => plain(p.textContent))).toEqual(content.map((l) => l.trim()));
     // A line's own name is muted before its words; a question sits under the gate.
     expect(shown[0]!.querySelector(".text-muted-foreground")!.textContent).toBe("Length:");
     expect(shown[4]!.querySelector(".text-muted-foreground")!.textContent).toBe("Address:");
-    expect(shown[2]!.className).toContain("ps-4");
+    // Hung 16px under its line, its wrap under its words, not under its number.
+    expect(shown[2]!.className).toContain("ps-8 -indent-4");
     // Each line wraps evenly, never one word alone on its last line.
     for (const p of shown) expect(p.className).toContain("text-pretty");
   });
 
   it('draws a number\'s "-minute" with a non-breaking hyphen, and leaves the address as written', () => {
-    const content = ["When: Dec 14 to 16, 9:00 AM to 5:00 PM, 30-minute slots, Central Time.", "Address: meet.example.com/b/check-in-30-minute"];
+    const content = ["When: Dec 14 to 16, 9:00 AM to 5:00 PM, 30-minute slots, Central Time.", "Changes: they may move or cancel until 12 hours before.", "Closes: Fri, Dec 18, 5:00 PM; answers kept 30 days after.", "Address: meet.example.com/b/check-in-30-minute"];
     const { container } = render(<View item={held({ kind: "poll", id: "poll_1", sector: "purdue", rev: 1, title: "Kickoff", content })} env="box" />);
     const shown = [...container.querySelectorAll('[data-slot="act-payload"] p')].map((p) => p.textContent);
     expect(shown[0]).toBe("When: Dec 14 to 16, 9:00 AM to 5:00 PM, 30\u2011minute slots, Central Time.");
-    expect(shown[1]).toBe("Address: meet.example.com/b/check-in-30-minute");
+    // A number keeps its unit on its line.
+    expect(shown[1]).toBe("Changes: they may move or cancel until 12\u00a0hours before.");
+    expect(shown[2]).toBe("Closes: Fri, Dec 18, 5:00 PM; answers kept 30\u00a0days after.");
+    expect(shown[3]).toBe("Address: meet.example.com/b/check-in-30-minute");
+  });
+
+  it("draws the whole held item as the Outbox does: what Publish does, then the words that say who may answer and whether a booking waits", async () => {
+    const { ItemInPlace } = await import("../outbox/HeldDetail");
+    const { ACT_VIEWS } = await import("../acts/registry");
+    await ACT_VIEWS["meet.publish"].chunk?.load();
+    const cases = [
+      { kind: "poll" as const, content: ["Asked: Dana Lee (dana@example.com); only they may answer.", "Once public: it takes answers and mails nothing. You pick the time after people answer."] },
+      { kind: "page" as const, content: ["Length: 30 minutes, to be said later.", "Booking: each one is a request you approve or decline.", "Mail: none of its own. Your calendar sends invites, updates and cancellations."] },
+    ];
+    for (const { kind, content } of cases) {
+      const item = { ...held({ kind, id: `${kind}_1`, sector: "purdue", rev: 1, title: "Intro call", content }), effect: publishEffect(kind), environmentId: "box", n: 3, why: "pillar", updatedAt: 2 } as never;
+      // The detail reads the whole item from its host, as the Outbox does.
+      fakeHost((method) => (method === "work.outbox.get" ? item : undefined));
+      const { container, unmount } = render(<ItemInPlace item={item} host="The box" />);
+      await act(async () => {});
+      const paragraphs = [...container.querySelectorAll("p")].map((p) => plain(p.textContent));
+      // The sentence first, saying only that the link opens; then the words, whole, which say the rest.
+      expect(paragraphs[0]).toBe(publishEffect(kind));
+      expect(paragraphs.slice(-content.length)).toEqual(content);
+      expect(container.textContent).not.toMatch(/anyone with the link may answer|no further press|mails confirmation codes by itself/);
+      unmount();
+    }
+  });
+
+  it("keeps a note's line breaks, under its name", () => {
+    const { container } = render(<View item={held({ kind: "page", id: "page_1", sector: "purdue", rev: 1, title: "Intro call", content: ["Note: Bring your team's roster.\nParking is in Lot B."] })} env="box" />);
+    const note = container.querySelector('[data-slot="act-payload"] p')!;
+    expect(note.querySelector(".text-muted-foreground")!.textContent).toBe("Note:");
+    expect(note.textContent).toBe("Note: Bring your team's roster.\nParking is in Lot B.");
+    expect(note.className).toContain("whitespace-pre-line");
   });
 
   it("takes the generic view for a payload with no words", () => {

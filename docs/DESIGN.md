@@ -5237,14 +5237,20 @@ of each).
 - **Share** is the small dialog: the address row as a guest link's (its words
   13px and selectable, its scheme left to Copy, Copy, the QR toggle), the QR at
   160px on `image-outline` under it with Copy picture, then Mail the people
-  asked with Draft mail ("Opens a draft in Mail"), then Done. An address
+  asked with Draft mail ("Opens a draft in Mail"), only while the poll takes
+  answers, then Done. An address
   breaks only at a slash, each part between slashes whole, so the end that
   tells links apart is never cut; a part wider than the address's column
   wraps inside itself, after a dot or a hyphen first, and never runs under
-  Copy. Copy is always as wide as "Copied", so a press never moves the words.
-  A booking page's Share lists each length's address under its page's; in a
-  dialog under 20rem wide a length's address goes under its label, the row's
-  whole width, with Copy at the label's end.
+  Copy. Copy is always as wide as "Copied", so a press never moves the words;
+  it says Copied for 1.5s after the last press, and a reader hears it named
+  for its own address in the word it shows ("Copy the address for 30 min",
+  "Copied the page's address"). A booking page's Share lists each length's
+  address under its page's, each named by its minutes ("30 min"), with its
+  place when two share the minutes ("30 min, Google Meet") and its number in
+  the maker's order when the place is the same too ("30 min, Google Meet
+  (2)"); with such names, or in a dialog under 20rem wide, a length's address
+  goes under its name, the row's whole width, with Copy at the name's end.
   With no address, the title says why and one 13px muted line under it: no
   origin on any host that answered ("No address to share yet"), a host that
   did not answer ("The address could not be checked", Retry asking the hosts
@@ -5264,7 +5270,9 @@ of each).
   time's Pick is the page's one primary button; the others are secondary and
   show on the row's hover or focus. Once a time is set its row says Set, no
   press, and every other row's press reads Move…. Asked under it: the 32px
-  rows of People's shape, each person where they stand at the time chosen; a
+  rows of People's shape, each person where they stand at the time chosen, or
+  at the cell ringed on the grid while one is (the best time again once it is
+  cleared); a
   must-attend person carries a 12px star; an answer not confirmed is two
   lines, the name over "says they are …" muted and whole, with a ghost Link.
   Nudge is a ghost `xs` press on the heading's line while the poll is open.
@@ -5294,11 +5302,12 @@ of each).
 - **Pick** is the small dialog titled with the meeting's time, its one line
   saying what goes and its button saying the same, both from the people it
   invites (none ticked: "Adds the meeting to your calendar" and Add to
-  calendar; a second pick moves the meeting): Starts where the
+  calendar; a second pick moves the meeting), and so is the toast after it
+  ("Adding …", "Sending invites: …", "Moving …" then "Moved …"): Starts where the
   run is longer than the meeting, a days poll's start (All day on Google), a
   weekly poll's Day (the one meeting's date); Invite, a 32px row a person with
-  a checkbox and where they stand at the end (`warning` for a must-attend
-  person who can't); an address not confirmed is muted and off, its name over
+  a checkbox and where they stand at the end at the time chosen, not across
+  the whole best time (`warning` for a must-attend person who can't); an address not confirmed is muted and off, its name over
   "says they are …" whole; the invitation as it will go (the link named by the
   poll's own kind, Google Meet or a Teams meeting) on
   the `card` fill (his title, his note, where, the calendar); Send invites.
@@ -5376,10 +5385,15 @@ of each).
   heading and never promising a calendar write done, nor a mail that will not
   go: each line's own name muted before its words ("Length:", "Address:"),
   every line of words ending in a stop, a length a line, a question indented
-  16px under the gate's or the length's line that asks it and saying required
-  or optional, the address without its scheme, as Share draws it, each line
-  wrapping evenly (`text-pretty`) and anywhere when it must, a number's
-  "-minute" with a non-breaking hyphen. Nothing else.
+  16px under the gate's or the length's line that asks it, its wrap hung under
+  its words, and saying required or optional, the address without its scheme,
+  as Share draws it, each line wrapping evenly (`text-pretty`) and anywhere
+  when it must, a note's line breaks kept, a number's "-minute" with a
+  non-breaking hyphen and a number on one line with its unit ("12 hours").
+  Above it the Outbox draws the kind's one sentence, which says only what
+  Publish does ("Opens the poll's link to visitors.", `publishEffect`): who
+  may answer, what mail goes and whether a booking waits for him are the
+  words' own lines. Nothing else.
 - **Today** gives Scheduling a section of its own while something waits:
   his page's or poll's title over one 12px line of what waits ("A request
   waits for you", "Everyone has answered", "Not on the calendar yet"), the
