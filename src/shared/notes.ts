@@ -164,7 +164,8 @@ export function withStateLine(text: string, line: string): string {
     const lines = state.body.split('\n')
     // The line `stateLine` reads: a bare marker above it (an empty checkbox) is not the status.
     const first = lines.findIndex((l) => cleanLine(l))
-    if (first < 0) state.body = line
+    // Nothing there reads as a status (bare markers at most): the post goes above what is there.
+    if (first < 0) state.body = state.body.trim() ? `${line}\n${state.body}` : line
     else {
       lines[first] = line
       state.body = lines.join('\n')

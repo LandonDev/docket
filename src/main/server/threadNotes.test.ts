@@ -130,6 +130,10 @@ describe('a posted status', () => {
     const next = withStateLine(text, 'The search box filters as you type.')
     expect(stateLine(next)).toBe('The search box filters as you type.')
     expect(sectionBody(next, 'State')).toBe('- [ ]\nThe search box filters as you type.\n- Branch: search')
+    // Only bare markers under State: the post goes above them and they stay.
+    const bare = withStateLine(applyNoteEdit(emptyNotes(), { section: 'State', content: '- [ ]\n- [ ]' }), 'Starting.')
+    expect(sectionBody(bare, 'State')).toBe('Starting.\n- [ ]\n- [ ]')
+    expect(stateLine(bare)).toBe('Starting.')
   })
 
   it('starts State in notes that have none, and in a file with no headings', () => {
