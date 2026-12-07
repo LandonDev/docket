@@ -810,16 +810,18 @@ public enum RulesEdit {
 public enum BoardActions {
     /// A batch switch some threads refused: the alert's title says what did
     /// not happen to how many ("Couldn't pause 2 threads"), its message why
-    /// (the first refusal, with its thread's title).
+    /// (the first refusal, with its thread's title). The limits strip's two
+    /// presses resume, the fallback's as Opus (the desktop's toast words).
     public static func failureWords(_ action: Methods.SessionBatch.Params.Action, failed: Int, firstTitle: String, firstError: String) -> (title: String, message: String) {
         let verb = switch action {
         case .pause: "pause"
-        case .resume: "resume"
+        case .resume, .continueLimit, .continueAsFallback: "resume"
         case .stop: "stop"
         case .archive: "archive"
         case .unknown: "change"
         }
-        return ("Couldn't \(verb) \(failed) \(failed == 1 ? "thread" : "threads")", "\(firstTitle): \(firstError)")
+        let how = action == .continueAsFallback ? " as Opus" : ""
+        return ("Couldn't \(verb) \(failed) \(failed == 1 ? "thread" : "threads")\(how)", "\(firstTitle): \(firstError)")
     }
 
     public enum Which: String, Sendable {

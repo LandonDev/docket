@@ -574,6 +574,10 @@ public struct ThreadFold: Sendable, Hashable {
                 }
             }
             append(.system(SystemLine(seq: row.seq, ts: row.ts, kind: .status, text: event.message, detail: event.kind.rawValue, stopped: false, notice: event)))
+        case .statusUpdate:
+            // The thread's state line, read by its master's timeline and the
+            // board: never a transcript row, as on the desktop.
+            break
         case .context, .phase:
             // Activity, never a row: the host folds both onto the session
             // meta (the context meter, the activity line) and drops the event.

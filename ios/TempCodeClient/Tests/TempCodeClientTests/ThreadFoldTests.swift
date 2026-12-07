@@ -362,6 +362,11 @@ import TempCodeContract
         #expect(!cleared.items.contains { $0.item.isError })
     }
 
+    @Test func `a status update is never a transcript row`() {
+        let fold = ThreadFold.fold(rows([.statusUpdate(StatusUpdateEvent(line: "Gate running"))]))
+        #expect(fold.items.isEmpty)
+    }
+
     @Test func `a user row keeps its preamble stamp`() {
         let stamp = PreambleStamp(text: "- Work in your own worktree.", words: 212)
         let fold = ThreadFold.fold(rows([

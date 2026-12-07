@@ -173,4 +173,9 @@ import TempCodeContract
         #expect(words.message == "Backfill: not running")
         #expect(BoardActions.failureWords(.archive, failed: 1, firstTitle: "A", firstError: "e").title == "Couldn't archive 1 thread")
     }
+
+    @Test func `the limits strip's presses resume, the fallback's as Opus`() {
+        #expect(BoardActions.failureWords(.continueLimit, failed: 2, firstTitle: "A", firstError: "e").title == "Couldn't resume 2 threads")
+        #expect(BoardActions.failureWords(.continueAsFallback, failed: 1, firstTitle: "A", firstError: "e").title == "Couldn't resume 1 thread as Opus")
+    }
 }

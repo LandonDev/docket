@@ -30,8 +30,27 @@ export function generatedCases(name: string): string[] {
   return [...body.matchAll(/^\s*case\s+([a-z]\w*)\s*$/gm)].map((m) => m[1]!)
 }
 
+/**
+ * Every enum the generated contract declares, nested ones too (`Methods.SessionBatch.Params.Action`), with its cases but
+ * `unknown`, payload cases included (`AgentEvent`). 1.0.457's ios-client row failed when `session.batch` gained the limits
+ * strip's two actions and `AgentEvent` gained `statusUpdate`, neither a set named below.
+ */
+export function contractEnums(): { name: string; cases: string[] }[] {
+  const dir = join(IOS, 'TempCodeContract', 'Sources', 'TempCodeContract', 'Generated')
+  const found = new Map<string, { name: string; cases: string[] }>()
+  for (const file of readdirSync(dir).filter((f) => f.endsWith('.swift'))) {
+    const source = readFileSync(join(dir, file), 'utf8')
+    for (const m of source.matchAll(/\benum (\w+):[^{\n]*\{/g)) {
+      const body = source.slice(m.index + m[0].length).split(/\n\s*(?:public init|init\(|public var|private enum|public static)/)[0]!
+      const cases = [...body.matchAll(/^\s*case\s+([a-z]\w*)\s*(?:\(|$)/gm)].map((c) => c[1]!).filter((c) => c !== 'unknown')
+      if (cases.length) found.set(cases.join(','), { name: `${m[1]} (Generated/${file})`, cases })
+    }
+  }
+  return [...found.values()]
+}
+
 const SETS: { name: string; cases: string[] }[] = [
-  { name: 'capabilities (Capability, Generated/Enums.swift)', cases: generatedCases('Capability') },
+  ...contractEnums(),
   { name: 'act kinds (ACT_KINDS, src/shared/work/acts.ts)', cases: ACT_KINDS.map(swiftCase) },
   { name: 'chip kinds (CHIP_KINDS, src/shared/work/canvas.ts)', cases: CHIP_KINDS.map(swiftCase) },
   { name: 'pillar ids (PILLAR_IDS, src/shared/work/ids.ts)', cases: PILLAR_IDS.map(swiftCase) },
@@ -48,8 +67,8 @@ function swiftFiles(dir: string): string[] {
 }
 
 /** Each `switch … {` block's own cases (not a nested switch's), whether it has a `default`, and its line. */
-export function switchesOf(source: string): { line: number; cases: string[]; defaulted: boolean }[] {
-  const found: { line: number; cases: string[]; defaulted: boolean }[] = []
+export function switchesOf(source: string): { line: number; cases: string[]; bare: string[]; defaulted: boolean }[] {
+  const found: { line: number; cases: string[]; bare: string[]; defaulted: boolean }[] = []
   const re = /\bswitch\b[^{\n]*\{/g
   for (let m = re.exec(source); m; m = re.exec(source)) {
     let depth = 1
@@ -65,8 +84,21 @@ export function switchesOf(source: string): { line: number; cases: string[]; def
       prev = body
       body = body.replace(/\{[^{}]*\}/g, '')
     }
-    const cases = [...body.matchAll(/^\s*case\s+([^:]+):/gm)].flatMap((c) => [...c[1]!.matchAll(/(?:^|,)\s*\.([A-Za-z_]\w*)\s*(?=,|$)/g)].map((x) => x[1]!))
-    found.push({ line: source.slice(0, m.index).split('\n').length, cases, defaulted: /^\s*default\s*:/m.test(body) })
+    // a pattern's own names: `.notice(let event)` and `.chat?` name `notice` and `chat`; `bare`, those with no payload
+    const names = (pattern: string, payloads: boolean): string[] => {
+      for (let prev = ''; payloads && prev !== pattern; ) {
+        prev = pattern
+        pattern = pattern.replace(/\([^()]*\)/g, '')
+      }
+      return [...pattern.matchAll(/(?:^|,)\s*\.([A-Za-z_]\w*)\??\s*(?=,|$)/g)].map((x) => x[1]!)
+    }
+    const patterns = [...body.matchAll(/^\s*case\s+([^:]+):/gm)].map((c) => c[1]!)
+    found.push({
+      line: source.slice(0, m.index).split('\n').length,
+      cases: patterns.flatMap((p) => names(p, true)),
+      bare: patterns.flatMap((p) => names(p, false)),
+      defaulted: /^\s*default\s*:/m.test(body)
+    })
   }
   return found
 }
@@ -78,11 +110,14 @@ describe('the phone switches over the contract stay whole', () => {
       const source = readFileSync(file, 'utf8')
       for (const sw of switchesOf(source)) {
         if (sw.defaulted) continue
-        const named = sw.cases.filter((c) => c !== 'unknown')
+        const named = [...new Set(sw.cases.filter((c) => c !== 'unknown'))]
+        const bare = sw.bare.filter((c) => c !== 'unknown')
         // two builds adding the same case each: the second is dead code that Swift only warns about
-        for (const c of new Set(named.filter((x, i) => named.indexOf(x) !== i))) missing.push(`${relative(ROOT, file)}:${sw.line} names .${c} twice`)
-        for (const set of SETS) {
-          if (named.length < Math.max(3, Math.ceil(set.cases.length / 2)) || !named.every((c) => set.cases.includes(c))) continue
+        for (const c of new Set(bare.filter((x, i) => bare.indexOf(x) !== i))) missing.push(`${relative(ROOT, file)}:${sw.line} names .${c} twice`)
+        const over = SETS.filter((set) => named.length >= Math.max(3, Math.ceil(set.cases.length / 2)) && named.every((c) => set.cases.includes(c)))
+        // the tightest fit is the switch's enum: one over `Reasoning` also fits `ImplementReasoning`, which adds `none`
+        const fit = Math.min(...over.map((set) => set.cases.length))
+        for (const set of over.filter((set) => set.cases.length === fit)) {
           for (const c of set.cases) if (!named.includes(c)) missing.push(`${relative(ROOT, file)}:${sw.line} lacks .${c} of the ${set.name}`)
         }
       }
@@ -96,6 +131,13 @@ describe('the phone switches over the contract stay whole', () => {
     const file = join(IOS, 'TempCodeClient', 'Sources', 'TempCodeClient', 'Shell', 'HostPresentation.swift')
     const over = switchesOf(readFileSync(file, 'utf8')).filter((sw) => !sw.defaulted && CAPABILITIES.every((c) => sw.cases.includes(c)))
     expect(over.length).toBe(2)
+  })
+
+  it('reads every enum of the generated contract, nested and payload ones too', () => {
+    const cases = (name: string) => contractEnums().find((e) => e.name.startsWith(`${name} `))?.cases
+    expect(cases('Action')).toEqual(['pause', 'resume', 'stop', 'archive', 'continueLimit', 'continueAsFallback'])
+    expect(cases('AgentEvent')).toContain('statusUpdate')
+    expect(cases('AgentEvent')).not.toContain('unknown')
   })
 
   it('names no top-level type twice in one Swift target', () => {
@@ -117,8 +159,10 @@ describe('the phone switches over the contract stay whole', () => {
 
   it('reads a switch at its own level, and its default', () => {
     const src = 'switch kind {\ncase .mailSend, .officeMailSend: "a"\ncase .x:\n  switch y {\n  case .inner: 1\n  default: 2\n  }\ncase .unknown: "c"\n}'
-    expect(switchesOf(src)[0]).toEqual({ line: 1, cases: ['mailSend', 'officeMailSend', 'x', 'unknown'], defaulted: false })
+    expect(switchesOf(src)[0]).toEqual({ line: 1, cases: ['mailSend', 'officeMailSend', 'x', 'unknown'], bare: ['mailSend', 'officeMailSend', 'x', 'unknown'], defaulted: false })
     expect(switchesOf(src)[1]).toMatchObject({ cases: ['inner'], defaulted: true })
+    const payloads = 'switch row.event {\ncase .notice(let e), .steer(let e): 1\ncase .push(.a): 2\ncase .push(.b): 3\ncase .chat?: 4\n}'
+    expect(switchesOf(payloads)[0]).toMatchObject({ cases: ['notice', 'steer', 'push', 'push', 'chat'], bare: ['chat'] })
     expect(swiftCase('office.calendar.op')).toBe('officeCalendarOp')
     expect(swiftCase('share.guestLink')).toBe('shareGuestLink')
   })

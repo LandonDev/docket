@@ -121,9 +121,13 @@
   `MentionAnswer` named; a hit's chip is the generated `ContextChip`) and
   `work.canvas.reorder` (answered as `work.canvas.list` is).
 
-**Switches that must stay whole.** A new held act kind, chip kind or pillar id
-regenerates the Swift contract, and every phone `switch` over that enum with
-no `default` stops compiling (`WorkGlyph.of`, `LifeViewScreen.symbol`), which
-only the Mac's build would see. `scripts/swiftSwitches.test.ts` reads each
-such switch in `ios/` as text on the box and fails naming the missing case,
-the file and the line. Add the case there in the same commit as the new kind.
+**Switches that must stay whole.** A new case in any contract enum (an
+`AgentEvent`, a `session.batch` action, a held act kind, a chip kind, a pillar
+id) regenerates the Swift contract, and every phone `switch` over that enum
+with no `default` stops compiling (`WorkGlyph.of`, `ThreadFold.apply`,
+`BoardActions.failureWords`), which only the Mac's build would see.
+`scripts/swiftSwitches.test.ts` reads every enum in `Generated/`, nested and
+payload ones too, and each such switch in `ios/` as text on the box, judges a
+switch against the smallest enum that holds all its cases, and fails naming
+the missing case, the file and the line. Add the case there in the same commit
+as the new kind.
