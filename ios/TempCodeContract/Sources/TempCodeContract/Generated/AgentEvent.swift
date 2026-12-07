@@ -324,9 +324,10 @@ public struct BackgroundTasksEvent: Codable, Hashable, Sendable {
         public let callId: String?
         public let foreground: Bool?
         public let sources: [String]?
+        public let opens: Int?
         public let life: Life?
 
-        public init(id: String, label: String, kind: Kind, startedAt: Int, command: String? = nil, callId: String? = nil, foreground: Bool? = nil, sources: [String]? = nil, life: Life? = nil) {
+        public init(id: String, label: String, kind: Kind, startedAt: Int, command: String? = nil, callId: String? = nil, foreground: Bool? = nil, sources: [String]? = nil, opens: Int? = nil, life: Life? = nil) {
             self.id = id
             self.label = label
             self.kind = kind
@@ -335,6 +336,7 @@ public struct BackgroundTasksEvent: Codable, Hashable, Sendable {
             self.callId = callId
             self.foreground = foreground
             self.sources = sources
+            self.opens = opens
             self.life = life
         }
     }
@@ -378,11 +380,13 @@ public struct BackgroundTaskEvent: Codable, Hashable, Sendable {
     public let taskId: String
     public let description: String
     public let status: Status
+    public let ranMs: Int?
 
-    public init(taskId: String, description: String, status: Status) {
+    public init(taskId: String, description: String, status: Status, ranMs: Int? = nil) {
         self.taskId = taskId
         self.description = description
         self.status = status
+        self.ranMs = ranMs
     }
 }
 

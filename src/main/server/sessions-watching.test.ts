@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -571,9 +571,36 @@ it("a command the open turn waits on is a row once it is ten seconds old, named 
   })
   emit(id, { type: 'tool-result', callId: 'c1', output: 'ok', isError: false })
   off()
-  expect(pushed.at(-1)).toBeNull()
-  expect(registry.get(id)?.background ?? null).toBeNull()
+  // It is no longer running, and stays a while as what just ended, so a reader of its output keeps it.
+  expect(pushed.at(-1)).toMatchObject({ tasks: [], ended: [{ id: 'call:c1', callId: 'c1', label: 'Run the whole suite on the key-code fix', outcome: 'finished' }] })
+  expect(registry.get(id)?.background?.ended?.[0]).not.toHaveProperty('foreground')
   expect(registry.get(id)?.busyWith ?? null).toBeNull()
+  vi.useRealTimers()
+})
+
+it('a command of the open turn that failed says so, one that only moved to the background is not said to have ended, and a short one leaves nothing', async () => {
+  const id = await live()
+  vi.useFakeTimers()
+  emit(id, { type: 'status', status: 'running' })
+  emit(id, { type: 'tool-call', callId: 'quick', name: 'Bash', input: { command: 'ls' } })
+  emit(id, { type: 'tool-result', callId: 'quick', output: 'a', isError: false })
+  expect(registry.get(id)?.background ?? null).toBeNull()
+  emit(id, { type: 'tool-call', callId: 'c1', name: 'Bash', input: { command: 'bun run package', description: 'Build the package' } })
+  await vi.advanceTimersByTimeAsync(12_000)
+  emit(id, { type: 'tool-result', callId: 'c1', output: 'Exit code 1\nENOSPC', isError: true })
+  expect(registry.get(id)?.background?.ended?.map((t) => [t.id, t.outcome])).toEqual([['call:c1', 'failed']])
+  // Its time limit moved it to the background: the call returned, the command runs on.
+  emit(id, { type: 'tool-call', callId: 'c2', name: 'Bash', input: { command: 'bunx vitest run', description: 'Run the suite' } })
+  await vi.advanceTimersByTimeAsync(12_000)
+  emit(id, { type: 'tool-result', callId: 'c2', output: 'Command running in background with ID: bx1. Output is being written to: /tmp/claude-999/x/tasks/bx1.output', isError: false })
+  expect(registry.get(id)?.background?.ended?.map((t) => t.id)).toEqual(['call:c1'])
+  // A steer moved it and the harness lists it as a task: it runs, it has not ended.
+  emit(id, { type: 'tool-call', callId: 'c3', name: 'Bash', input: { command: 'bun run build', description: 'Build the app' } })
+  await vi.advanceTimersByTimeAsync(12_000)
+  emit(id, { type: 'background-tasks', tasks: ['Build the app'], items: [{ id: 'bw1', label: 'Build the app', kind: 'shell', startedAt: Date.now(), callId: 'c3' }] })
+  emit(id, { type: 'tool-result', callId: 'c3', output: 'moved', isError: false })
+  expect(registry.get(id)?.background?.ended?.map((t) => t.id)).toEqual(['call:c1'])
+  expect(registry.get(id)?.background?.tasks.map((t) => t.id)).toEqual(['bw1'])
   vi.useRealTimers()
 })
 
@@ -678,7 +705,7 @@ it("the watch's life and log names ride on each row, and a quiet item leads the 
   const meta = registry.get(id)!
   expect(meta.background?.tasks[1]).toMatchObject({ id: 't2', sources: ['build.log', 'Output'], life: { lastOutputAt: 60, quietSince: 60 } })
   expect(meta.background?.tasks[0]).not.toHaveProperty('life')
-  expect(meta.busyWith).toEqual({ line: 'Building the phone app and 1 more', since: 9, item: 't2', quietSince: 60 })
+  expect(meta.busyWith).toEqual({ line: 'Building the phone app and 1 more', since: 9, item: 't2', quietSince: 60, lastOutputAt: 60 })
   registry.runLifeOf = null
 })
 
@@ -688,6 +715,7 @@ it("the watch joined to the registry reads stored rows: a meta read never loops,
   const wired = wireRuns({
     registry,
     row: (sid) => store.getSession(sid),
+    pastTask: (sid, taskId) => store.backgroundTaskItem(sid, taskId),
     fileOfCall: () => null,
     fileOfTask: (_s, taskId) => (taskId === 't1' ? file : null),
     serves: () => false
@@ -717,5 +745,99 @@ it("the watch joined to the registry reads stored rows: a meta read never loops,
   expect(await readTaskLog(wired.taskLogDeps, 'another-thread', 'call:c7', undefined)).toEqual({ source: 'none', data: '', next: 0 })
   emit(id, { type: 'tool-result', callId: 'c7', output: 'bundling\ndone\n', isError: false })
   expect(wired.runOutputs.has(id, 'c7')).toBe(false)
+  // A task long ended, opened from its row in the transcript: its command, as the thread's log last said it, names
+  // the log its output went to, and the first source asked for is that log.
+  const log = join(root, 'package.log')
+  await writeFile(log, 'error: ENOSPC\n')
+  const old: BackgroundTask = { id: 'old1', label: 'Build the package', kind: 'shell', startedAt: Date.now() - 60_000, command: `bun run package > ${log} 2>&1` }
+  emit(id, { type: 'background-tasks', tasks: [old.label], items: [old] })
+  emit(id, { type: 'background-tasks', tasks: [], items: [] })
+  expect(await readTaskLog(wired.taskLogDeps, id, 'old1', undefined, 0)).toMatchObject({ source: 'file', data: 'error: ENOSPC\n' })
+  // However many listings came after it: the lookup is by the task's id.
+  for (let i = 0; i < 12; i++) emit(id, { type: 'background-tasks', tasks: [`n${i}`], items: [{ id: `n${i}`, label: `n${i}`, kind: 'shell', startedAt: 1 }] })
+  expect(store.backgroundTaskItem(id, 'old1')?.command).toBe(old.command)
+  expect(store.backgroundTaskItem(id, 'never')).toBeNull()
+  // The first source of an item with no log is its own output.
+  expect(await readTaskLog(wired.taskLogDeps, id, 't1', undefined, 0)).toMatchObject({ source: 'file', data: 'test 3 of 9\n' })
+  wired.runWatch.dispose()
+})
+
+it("a log opens first only once it is there and is this run's: not one still to be written, one a later run wrote again, or one an earlier run left", async () => {
+  const id = await live()
+  const log = join(root, 'suite.log')
+  const own = join(root, 'b1.output')
+  const wired = wireRuns({
+    registry,
+    row: (sid) => store.getSession(sid),
+    pastTask: (sid, taskId) => store.backgroundTaskItem(sid, taskId),
+    fileOfCall: () => null,
+    fileOfTask: (_s, taskId) => (taskId === 'b1' ? own : null),
+    serves: () => false
+  })
+  const item: BackgroundTask = { id: 'b1', label: 'Run the suite', kind: 'shell', startedAt: Date.now() - 60_000, command: `bunx vitest run > ${log} 2>&1; echo EXIT` }
+  emit(id, { type: 'background-tasks', tasks: [item.label], items: [item] })
+  emit(id, { type: 'status', status: 'watching' })
+  // Its command names a log nothing has written yet: the list is the command's, and its own output opens first.
+  expect(registry.get(id)?.background?.tasks[0]).toMatchObject({ sources: ['suite.log', 'Output'], opens: 1 })
+  await writeFile(log, 'run one: 3 failed\n')
+  await writeFile(own, 'EXIT\n')
+  await wired.runWatch.tick()
+  expect(registry.get(id)?.background?.tasks[0].sources).toEqual(['suite.log', 'Output'])
+  expect(registry.get(id)?.background?.tasks[0]).not.toHaveProperty('opens')
+  const first = await readTaskLog(wired.taskLogDeps, id, 'b1', undefined, 0)
+  expect(first).toMatchObject({ source: 'file', data: 'run one: 3 failed\n' })
+  expect(first.file).toMatch(/^\d+:\d+$/)
+  // It ends; its log is still its own.
+  emit(id, { type: 'background-task', taskId: 'b1', description: item.label, status: 'failed' })
+  emit(id, { type: 'background-tasks', tasks: [], items: [] })
+  expect(registry.get(id)?.background?.ended?.[0]).toMatchObject({ id: 'b1', sources: ['suite.log', 'Output'] })
+  expect(registry.get(id)?.background?.ended?.[0]).not.toHaveProperty('opens')
+  // A retry writes the same path a second later (no grace hides it: the log is no longer the file it was when the
+  // first run ended): the ended run opens its own output, and a read of the log by its index gets that, marked.
+  await writeFile(log, 'run two: all passed\n')
+  const next = new Date(Date.now() + 1_000)
+  await utimes(log, next, next)
+  // At once: an ended run's logs are looked at afresh each time, and checked again on the file as it is opened.
+  expect(registry.get(id)?.background?.ended?.[0]).toMatchObject({ sources: ['suite.log', 'Output'], opens: 1 })
+  expect(await readTaskLog(wired.taskLogDeps, id, 'b1', undefined, 0)).toMatchObject({ source: 'file', data: 'EXIT\n', own: true })
+  // The record in the transcript asks for whatever the host opens first: the same.
+  expect(await readTaskLog(wired.taskLogDeps, id, 'b1', undefined, 'first')).toMatchObject({ source: 'file', data: 'EXIT\n' })
+  // A log left by an earlier run, which this run's command names and has not written yet, is not its output.
+  const stale = join(root, 'old.log')
+  await writeFile(stale, 'last week\n')
+  const before = new Date(Date.now() - 3_600_000)
+  await utimes(stale, before, before)
+  const fresh: BackgroundTask = { id: 'b2', label: 'Run it again', kind: 'shell', startedAt: Date.now(), command: `bunx vitest run > ${stale} 2>&1` }
+  emit(id, { type: 'background-tasks', tasks: [fresh.label], items: [fresh] })
+  expect(registry.get(id)?.background?.tasks.find((t) => t.id === 'b2')).toMatchObject({ sources: ['old.log', 'Output'], opens: 1 })
+  // A log written past a run's end is a later run's even when the host's first look at the ended run comes after
+  // that write (the stamp of the end would hold the retry's file): the end bounds a stamped log too.
+  const late = join(root, 'late.log')
+  const third: BackgroundTask = { id: 'b3', label: 'Run the gate', kind: 'shell', startedAt: Date.now() - 60_000, command: `bun run gate > ${late} 2>&1` }
+  emit(id, { type: 'background-tasks', tasks: [fresh.label, third.label], items: [fresh, third] })
+  await writeFile(late, 'the retry: all passed\n')
+  const after = new Date(Date.now() + 1_000)
+  await utimes(late, after, after)
+  emit(id, { type: 'background-task', taskId: 'b3', description: third.label, status: 'failed' })
+  emit(id, { type: 'background-tasks', tasks: [fresh.label], items: [fresh] })
+  expect(registry.get(id)?.background?.ended?.find((t) => t.id === 'b3')).toMatchObject({ sources: ['late.log', 'Output'], opens: 1 })
+  expect((await readTaskLog(wired.taskLogDeps, id, 'b3', undefined, 0)).data).toBe('')
+  expect((await readTaskLog(wired.taskLogDeps, id, 'b3', undefined, 'first')).data).toBe('')
+  // A last write in the very millisecond the run ended is the run's: a file's time is finer than the end's.
+  const edge = join(root, 'edge.log')
+  const fourth: BackgroundTask = { id: 'b4', label: 'Run the build', kind: 'shell', startedAt: Date.now() - 60_000, command: `bun run build > ${edge} 2>&1` }
+  emit(id, { type: 'background-tasks', tasks: [fresh.label, fourth.label], items: [fresh, fourth] })
+  const end = Date.now()
+  await writeFile(edge, 'built\n')
+  await utimes(edge, (end + 0.276) / 1000, (end + 0.276) / 1000)
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(end)
+  emit(id, { type: 'background-task', taskId: 'b4', description: fourth.label, status: 'completed' })
+  emit(id, { type: 'background-tasks', tasks: [fresh.label], items: [fresh] })
+  const done = registry.get(id)?.background?.ended?.find((t) => t.id === 'b4')
+  clock.mockRestore()
+  expect(done).toMatchObject({ endedAt: end, sources: ['edge.log', 'Output'] })
+  expect(done).not.toHaveProperty('opens')
+  expect((await stat(edge)).mtimeMs).toBeGreaterThan(end)
+  expect(await readTaskLog(wired.taskLogDeps, id, 'b4', undefined, 0)).toMatchObject({ source: 'file', data: 'built\n' })
   wired.runWatch.dispose()
 })

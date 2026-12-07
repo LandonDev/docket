@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { open, readlink, stat } from 'node:fs/promises'
+import { open, readlink, stat, type FileHandle } from 'node:fs/promises'
 import type { DevPortLog } from '@shared/contract-devservers'
 import type { ThreadResource } from '@shared/contract-resources'
 import type { SharedScanner } from './threadPorts'
@@ -64,12 +64,21 @@ export async function readTail(path: string, from: number | undefined): Promise<
   if (end <= start) return { data: '', next: start }
   const fh = await open(path, 'r')
   try {
-    const buf = Buffer.alloc(end - start)
-    const { bytesRead } = await fh.read(buf, 0, buf.length, start)
-    return { data: buf.subarray(0, bytesRead).toString('utf8'), next: start + bytesRead }
+    return await readTailOf(fh, size, from)
   } finally {
     await fh.close()
   }
+}
+
+/** The same read from a file already open, whose size the caller took from that handle: what is read is the file
+ *  that was checked, whatever the path holds a moment later. */
+export async function readTailOf(fh: FileHandle, size: number, from: number | undefined): Promise<{ data: string; next: number }> {
+  const start = from === undefined || from > size ? Math.max(0, size - FIRST_BYTES) : from
+  const end = Math.min(size, start + READ_BYTES)
+  if (end <= start) return { data: '', next: start }
+  const buf = Buffer.alloc(end - start)
+  const { bytesRead } = await fh.read(buf, 0, buf.length, start)
+  return { data: buf.subarray(0, bytesRead).toString('utf8'), next: start + bytesRead }
 }
 
 export class PortLogs {

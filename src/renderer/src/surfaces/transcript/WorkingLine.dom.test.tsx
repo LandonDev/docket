@@ -15,6 +15,7 @@ import { TranscriptSessionContext } from "../transcriptSession";
 import { TurnStateContext, type TurnSession } from "../turnState";
 import { ActionGroup } from "./ActionGroup";
 import { TurnEnd } from "./TurnEnd";
+import { TurnLine } from "./WorkingLine";
 import { openedLive, setOpenedLive } from "./workingOpen";
 import { revealDrainForTest } from "../revealDrain";
 import { clockForTest } from "../../lib/turnClock";
@@ -267,8 +268,26 @@ describe("the thinking line", () => {
   });
 });
 
+describe("a turn held by a wait on its subagents", () => {
+  it("says who it waits on, and its press opens them", async () => {
+    const open = vi.fn(() => true);
+    const view = render(<TurnLine live held={false} draining={false} turn={[user]} waitOn="Review the mail fix" onOpenActivity={open} closing={null} />);
+    await hold();
+    const button = lineEl(view.container)!.querySelector("button")!;
+    expect(button.getAttribute("aria-label")).toBe("Waiting on Review the mail fix, open its subagents");
+    expect(button.hasAttribute("aria-expanded")).toBe(false);
+    fireEvent.click(button);
+    expect(open).toHaveBeenCalledTimes(1);
+    view.unmount();
+    // With no panel to open, the line is words alone.
+    const plain = render(<TurnLine live held={false} draining={false} turn={[user]} waitOn="Review the mail fix" closing={null} />);
+    await hold();
+    expect(lineEl(plain.container)!.querySelector("button")).toBeNull();
+  });
+});
+
 describe("a turn held by one long command", () => {
-  const held = (busyWith: object, onOpenActivity?: () => void) => {
+  const held = (busyWith: object, onOpenActivity?: () => boolean | void) => {
     const blocks = [user, bash("b1")];
     const state = { status: "running", busy: true, blocks, busyWith } as unknown as TurnSession;
     return (
@@ -280,14 +299,46 @@ describe("a turn held by one long command", () => {
     );
   };
 
-  it("says the host's line for it, and its press still opens the command under the line", async () => {
-    const view = render(held({ line: "Running the whole suite on the key-code fix", since: Date.now() - 5 * 60_000, item: "call:b1" }));
+  it("says the host's line for it, and its press opens that command's output in Activity, never the body under the line", async () => {
+    const open = vi.fn(() => true);
+    const view = render(held({ line: "Running the whole suite on the key-code fix", since: Date.now() - 5 * 60_000, item: "call:b1" }, open));
     await hold();
     expect(label(view.container)).toBe("Running the whole suite on the key-code fix");
     const button = lineEl(view.container)!.querySelector("button")!;
-    expect(button.getAttribute("aria-label")).toBe("Running the whole suite on the key-code fix");
+    expect(button.getAttribute("aria-label")).toBe("Running the whole suite on the key-code fix, open its output");
+    expect(button.hasAttribute("aria-expanded")).toBe(false);
     fireEvent.click(button);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(button.hasAttribute("aria-expanded")).toBe(false);
+  });
+
+  it("opens the command under the line when the panel has no room, and with no panel to open", async () => {
+    const open = vi.fn(() => false);
+    const view = render(held({ line: "Running the whole suite on the key-code fix", since: Date.now() - 5 * 60_000, item: "call:b1" }, open));
+    await hold();
+    const button = lineEl(view.container)!.querySelector("button")!;
+    fireEvent.click(button);
+    expect(open).toHaveBeenCalledTimes(1);
     expect(button.getAttribute("aria-expanded")).toBe("true");
+    // Open in place, the next press closes it: it asks for no panel.
+    fireEvent.click(button);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(button.hasAttribute("aria-expanded")).toBe(false);
+    view.unmount();
+    const plain = render(held({ line: "Running the whole suite on the key-code fix", since: Date.now() - 5 * 60_000, item: "call:b1" }));
+    await hold();
+    const own = lineEl(plain.container)!.querySelector("button")!;
+    expect(own.getAttribute("aria-label")).toBe("Running the whole suite on the key-code fix");
+    fireEvent.click(own);
+    expect(own.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("says the count its tool printed, muted, while it prints", async () => {
+    const view = render(held({ line: "Running the export check", since: Date.now() - 5 * 60_000, item: "call:b1", lastOutputAt: Date.now() - 2_000, count: { done: 27, total: 800 } }));
+    await hold();
+    const fact = lineEl(view.container)!.querySelector('[data-slot="life-fact"]');
+    expect(fact?.textContent).toBe(", 27 of 800");
+    expect(lineEl(view.container)!.querySelectorAll(".text-warning")).toHaveLength(0);
   });
 
   it("says in amber only that it has gone quiet, in whole minutes", async () => {
@@ -305,10 +356,15 @@ describe("a turn held by one long command", () => {
     expect(lineEl(view.container)!.querySelector(".text-warning")?.textContent).toBe("Not started");
   });
 
-  it("says a landing's stage for the call that lands", async () => {
-    const view = render(held({ line: "Landing, behind 2 in the queue", since: Date.now() - 60_000 }));
+  it("keeps the body under the line for a call that is no row in Activity (a landing's stage)", async () => {
+    const open = vi.fn(() => true);
+    const view = render(held({ line: "Landing, behind 2 in the queue", since: Date.now() - 60_000 }, open));
     await hold();
     expect(label(view.container)).toBe("Landing, behind 2 in the queue");
+    const button = lineEl(view.container)!.querySelector("button")!;
+    fireEvent.click(button);
+    expect(open).not.toHaveBeenCalled();
+    expect(button.getAttribute("aria-expanded")).toBe("true");
   });
 });
 

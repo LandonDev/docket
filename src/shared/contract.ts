@@ -1356,7 +1356,11 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
       taskId: z.string(),
       from: z.number().int().min(0).optional(),
       /** Which of the item's sources to read (an index into `BackgroundTask.sources`); absent reads its own output. */
-      source: z.number().int().min(0).optional()
+      source: z.number().int().min(0).optional(),
+      /** Read the source the host itself opens first (the item's `opens`), whatever `source` says: for a reader
+       *  with no list to choose from, a transcript's record of a task that ended. Sent with `source: 0`, which is
+       *  what a host from before this field reads. */
+      first: z.boolean().optional()
     })
   }),
   // Live context-window usage breakdown (claude: the /context data);
@@ -1572,6 +1576,12 @@ export interface TaskLog {
   next: number
   /** When that source last grew (epoch ms): a file's last write, the keep's last piece. Absent for the transcript and none. */
   lastAt?: number
+  /** The item's own output was read in place of the source asked for (that log is not there, cannot be read, or is
+   *  another run's now): the reader shows it as "Output". */
+  own?: boolean
+  /** A file source's own identity: it changes when the path holds another file (a log removed and made again), and a
+   *  reader that held an offset into the old one starts over. */
+  file?: string
 }
 
 export interface DoctorProfileResult {

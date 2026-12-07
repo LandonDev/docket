@@ -182,10 +182,10 @@ describe("staleWatchers", () => {
     const quieter = busy("quieter", { line: "Waiting for test.log", since: 0, quietSince: now - 40 * 60_000 });
     const unstarted = busy("unstarted", { line: "Not started Read the reply", since: now - 60_000, notStarted: true });
     expect(staleWatchers([working, quiet, quieter, unstarted], "a", undefined, now).map((m) => m.id)).toEqual(["quieter", "quiet", "unstarted"]);
-    expect(staleText([quiet], now)).toEqual({ subject: "quiet", detail: "no output for 11m" });
+    expect(staleText([quiet], now)).toEqual({ subject: "quiet", detail: "for 11m" });
     expect(staleText([unstarted], now)).toEqual({ subject: "unstarted", detail: "its command has not started" });
-    expect(staleText([busy("silent", { line: "Running x", since: 0, quietSince: now - 31 * 60_000, neverPrinted: true })], now).detail).toBe("no output in 31m");
-    expect(staleText([quiet, quieter], now)).toEqual({ subject: "2 threads", detail: "no output for a while" });
+    expect(staleText([busy("silent", { line: "Running x", since: 0, quietSince: now - 31 * 60_000, neverPrinted: true })], now).detail).toBe("for 31m");
+    expect(staleText([quiet, quieter], now)).toEqual({ subject: "2 threads", detail: "for a while" });
   });
 
   it("says the age in whole minutes, so the half-minute clock never jumps a second hand", () => {

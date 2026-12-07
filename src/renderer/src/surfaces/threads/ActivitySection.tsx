@@ -1,43 +1,58 @@
-import { memo, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
+import { memo, useMemo, useState, type ComponentType, type ReactNode } from "react";
+import type { TaskLog } from "@server/shared/contract";
 import { sessionStore } from "../../lib/tcserver/store";
 import { loadToast } from "../../components/ui/toaster";
 import { useLinkMay } from "../../lib/linkMayCore";
 import { useHostHeld } from "../../lib/connection/degraded";
 import { HeldTip } from "../../components/heldTip";
 import { Button } from "@renderer/components/ui/button";
-import { Collapsible, CollapsibleContent } from "@renderer/components/ui/collapsible";
 import { Item, ItemActions, ItemButton, ItemContent, ItemMedia } from "@renderer/components/ui/item";
 import { ROW_HOLDS, ROW_OPEN, ROW_SHOWS } from "@renderer/components/ui/press";
-import { Region } from "@renderer/components/bones";
-import { CONSOLE } from "@renderer/components/ui/console";
+import { ToggleGroup, ToggleGroupItem } from "@renderer/components/ui/toggle-group";
 import { TruncateTip, useTruncated } from "@renderer/components/tip";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@renderer/components/ui/tooltip";
 import { cn } from "@renderer/lib/cn";
 import { Bot, Clock, Eye, Globe, Laptop, Layers, Square, SquareMousePointer, Terminal, Workflow } from "../../chrome/icons";
 import { usePaneVisible } from "../../hooks/paneVisibility";
-import { rowStale, stopActivity, useActivity, type ActivityKind, type ActivityRow } from "../../lib/activity";
+import { activityPick, leadRow, pickedRow, rowFact, rowStale, sourceOf, stopActivity, useActivity, useActivityPick, type ActivityKind, type ActivityRow, type RowFact } from "../../lib/activity";
 import { devPane } from "../../lib/devPane";
 import { taskLog } from "../../lib/tcserver/commands";
 import type { SessionMeta } from "../../lib/tcserver/types";
 import { minuteAge } from "../../lib/duration";
 import { useSlowClock } from "../../lib/turnClock";
+import { terminalChunk } from "../chunks";
+import type { RunConsoleSource } from "../RunConsole";
+import { SurfaceSkeleton } from "../SurfaceSkeleton";
 import { ComputerLines } from "./ComputerLines";
 
 /**
- * The right panel's Activity section: what a thread has running in the
- * background, one 28px line each (docs/DESIGN.md "Panels"). No heading, no
- * card, no separators. A row carries its kind's glyph, the work in the
- * model's words, its age, and Stop. A shell row opens under it onto its
- * command and its live output (session.taskLog, every 1.5 s while open and
- * on screen; a read that fails says so and keeps what it had), and so does a
- * monitor, whose events the host reads the same way; a dev server
- * opens the dev servers pane; a computer session this desktop cannot draw
- * says its window and app and the tier of its last action, and opens in
- * place, with no height animation, onto what it waits on (ComputerLines: a
- * card on its Mac, a held step). A session it can draw is the Computer
- * section's and has no row here; subagents are the Agents section's alone.
- * Rows have no enter or leave motion: a row leaves when its push says the
- * work ended, and an open log closes with it.
+ * The right panel's Activity section: what a thread is running, whether it
+ * is alive, and what it prints (docs/agents/background-work-and-watching.md
+ * "What a thread is running"; docs/DESIGN.md "Panels"). No heading, no card.
+ *
+ * One thing running, the one the thread's own line names (nine waits in
+ * ten): no list. Where its output is read from, Find, Copy and Stop sit on
+ * the output's own row, and the output fills the section. Its one fact shows
+ * only when the moving output cannot say it (quiet, never started, or last
+ * printed a while ago): the thread's line already has the count.
+ *
+ * Several things: a row each, the output of the chosen one under them. A
+ * command or a monitor says under its name the one fact the host has seen
+ * of its life ("Last output 4m ago", "Watches gate.log", and the count its
+ * tool printed), in amber only when it has gone quiet past what is normal
+ * for it or never started; what just ended says how ("Failed 3m ago", red)
+ * and stays a few minutes, its output still there to read. The row the
+ * thread's line names is chosen until the reader presses another; a press
+ * on a command picks it, never folds it, and a press on the thread's line
+ * picks the item the line names. A dev server opens the dev servers
+ * pane; a computer session this desktop cannot draw says its window and app
+ * and the tier of its last action, and opens in place onto what it waits on
+ * (ComputerLines). A session it can draw is the Computer section's and has
+ * no row here; subagents are the Agents section's alone.
+ *
+ * Nothing here moves: a row comes and goes when its push says so, an age is
+ * whole minutes on the half-minute clock, and the output is the only thing
+ * that grows.
  */
 
 const GLYPH: Record<ActivityKind, ComponentType<{ className?: string }>> = {
@@ -53,14 +68,30 @@ const GLYPH: Record<ActivityKind, ComponentType<{ className?: string }>> = {
   computer: SquareMousePointer,
 };
 
-/** How often an open log asks for more. */
-const LOG_POLL_MS = 1_500;
-/** The most of a log the fold keeps. */
-const LOG_KEEP = 64 * 1024;
+const FACT_TONE: Record<RowFact["tone"], string> = {
+  muted: "text-muted-foreground",
+  warning: "text-warning",
+  danger: "text-destructive",
+};
 
-// Colour codes and cursor moves a terminal would act on; the fold shows the text.
-// eslint-disable-next-line no-control-regex
-const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
+/** A map with one key gone. */
+function without<T>(map: Record<string, T>, key: string): Record<string, T> {
+  const next = { ...map };
+  delete next[key];
+  return next;
+}
+
+/** The output console: xterm, in the terminal's chunk, loaded when a row with output is first shown. */
+const RunConsole = terminalChunk.surface("RunConsole", <SurfaceSkeleton kind="terminal" label="Loading the output" />);
+
+type ConsoleProps = {
+  source: RunConsoleSource;
+  active: boolean;
+  onOwn?: () => void;
+  lead?: ReactNode;
+  trailing?: ReactNode;
+  read?: (sessionId: string, taskId: string, from?: number, source?: number) => Promise<TaskLog>;
+};
 
 export function ActivitySection({ threadId }: { threadId: string }) {
   const { rows, meta } = useActivity(threadId);
@@ -69,14 +100,12 @@ export function ActivitySection({ threadId }: { threadId: string }) {
   const mayStop = useLinkMay(host ?? "", "session.stopTask");
   // Round 2: one read of the host's link for the section, handed to each row's Stop (no subscription per row).
   const held = useHostHeld(host);
-  // What just ended is not drawn yet: a row here says only what runs.
-  const live = useMemo(() => rows.filter((row) => !row.ended), [rows]);
-  const shown = useMemo(() => (mayStop ? live : live.map((row) => (row.stop ? { ...row, stop: undefined } : row))), [live, mayStop]);
+  const shown = useMemo(() => (mayStop ? rows : rows.map((row) => (row.stop ? { ...row, stop: undefined } : row))), [rows, mayStop]);
   if (!meta) return null;
   return <ActivityRows threadId={threadId} rows={shown} meta={meta} held={held} />;
 }
 
-/** The rows alone, given the join (ActivitySection; tests). */
+/** The rows and the chosen one's output, given the join (ActivitySection; tests). */
 export const ActivityRows = memo(function ActivityRows({
   threadId,
   rows,
@@ -84,73 +113,166 @@ export const ActivityRows = memo(function ActivityRows({
   initialOpen = null,
   readLog = taskLog,
   held = null,
+  Console = RunConsole,
+  at,
 }: {
   threadId: string;
   rows: ActivityRow[];
   /** The thread's host away (D5): every Stop is held, this its tooltip. */
   held?: string | null;
   meta: Pick<SessionMeta, "status" | "background"> & Partial<Pick<SessionMeta, "busyWith">>;
-  /** The row shown open at mount (a fixture's open fold). */
+  /** The row chosen at mount (a fixture's), in place of the one the thread's line names. */
   initialOpen?: string | null;
   readLog?: typeof taskLog;
+  /** The console drawn for the chosen row (a test's stand-in for xterm). */
+  Console?: ComponentType<ConsoleProps>;
+  /** A fixed clock (a fixture). */
+  at?: number;
 }) {
   const shown = usePaneVisible();
-  const now = useSlowClock(shown && rows.length > 0);
-  const [openKey, setOpenKey] = useState<string | null>(initialOpen);
-  // An open log closes with its row.
-  const open = rows.some((r) => r.key === openKey) ? openKey : null;
+  const ticking = useSlowClock(at === undefined && shown && rows.length > 0);
+  const now = at ?? ticking;
+  // The reader's pick, kept for the thread (lib/activity.ts `activityPick`): a row's press, or the thread's line's.
+  const picked = useActivityPick(threadId) ?? (initialOpen ? { key: initialOpen } : null);
+  // A computer row's lines, open in place.
+  const [linesKey, setLinesKey] = useState<string | null>(initialOpen);
+  // Which of an item's sources its console reads, by the item (its call, else its task): the choice holds when its
+  // row changes, a command moving to the background or ending.
+  const [sources, setSources] = useState<Record<string, number>>({});
+  const itemOf = (row: ActivityRow): string => row.callId ?? row.taskId ?? row.key;
+  // The host read an item's own output in place of the log asked for: "Output" is shown for it, apart from the
+  // reader's own pick, and only until the host's word on what opens first moves again (the log is back, or gone
+  // for good), when the automatic choice is the host's once more.
+  const [fell, setFell] = useState<Record<string, number>>({});
+
+  const lead = leadRow(rows, meta.busyWith?.item);
+  // What the reader was shown stays when it ends: its row is then the ended one of the same item, and the output
+  // they were reading does not give way to another row's because the command finished. It gives way when the
+  // thread's line names something new, or the reader picks.
+  const [reading, setReading] = useState<{ key: string; taskId?: string; callId?: string } | null>(null);
+  const same = (r: ActivityRow): boolean => !!reading && ((!!reading.taskId && r.taskId === reading.taskId) || (!!reading.callId && r.callId === reading.callId));
+  const kept = reading && !rows.some((r) => !r.ended && same(r)) ? rows.find((r) => !!r.ended && r.open === "log" && same(r)) : undefined;
+  const named = meta.busyWith?.item ? rows.find((r) => r.taskId === meta.busyWith?.item && !r.ended) : undefined;
+  const chosen = pickedRow(rows, picked) ?? named ?? kept ?? lead;
+  if (chosen && chosen.open === "log" && reading?.key !== chosen.key) setReading({ key: chosen.key, ...(chosen.taskId ? { taskId: chosen.taskId } : {}), ...(chosen.callId ? { callId: chosen.callId } : {}) });
+  // The one thing the thread's line names, and nothing else: its row would say the line again.
+  const alone = rows.length === 1 && !!chosen && !chosen.ended && chosen.taskId === meta.busyWith?.item;
 
   const activate = (row: ActivityRow): void => {
-    if (row.open === "log" || row.open === "lines") setOpenKey(open === row.key ? null : row.key);
+    if (row.open === "log") activityPick.set(threadId, { key: row.key, ...(row.callId ? { callId: row.callId } : {}) });
+    else if (row.open === "lines") setLinesKey(linesKey === row.key ? null : row.key);
     else if (row.open === "dev") devPane.open(row.devKey);
   };
 
+  const fellAt = chosen ? fell[itemOf(chosen)] : undefined;
+  const fellNow = !!chosen && fellAt !== undefined && fellAt === (chosen.opens ?? 0);
+  if (chosen && fellAt !== undefined && !fellNow) {
+    // The host's word moved: the fallback is spent, whatever it says next.
+    const item = itemOf(chosen);
+    setFell((prev) => without(prev, item));
+  }
+  const picks = chosen ? sourceOf(chosen, sources[itemOf(chosen)] ?? (fellNow ? (chosen.sources?.length ?? 1) - 1 : undefined)) : null;
+  const fact = chosen ? rowFact(chosen, now) : null;
+  const several = !!chosen?.sources && chosen.sources.length > 1;
+  // Alone, the item has no row. Its Stop stands on the output's own row. Its one fact shows only when the output
+  // under it cannot say it: it has gone quiet, never started, or last printed a while ago. While it prints, the
+  // thread's line has the count and the output is moving in front of the reader. The fact stands on the output's
+  // row, or on a line over it when that row holds the choice of where the output is read from.
+  const said = alone && fact && !fact.fresh ? fact : null;
+  const output =
+    chosen && chosen.taskId && picks ? (
+      <Console
+        // One console per item and source: another starts clean.
+        key={`${chosen.callId ?? chosen.taskId}:${picks.index}`}
+        source={{ sessionId: threadId, taskId: chosen.taskId, ...(picks.own ? {} : { source: picks.index }), command: chosen.detail ?? null }}
+        active={shown}
+        read={readLog}
+        // The host read its own output in place of the log asked for: that is the place shown as chosen.
+        onOwn={() => {
+          const item = itemOf(chosen);
+          const at = chosen.opens ?? 0;
+          // The reader's own pick of that log gives way too: it cannot be read.
+          setSources((prev) => (prev[item] === undefined ? prev : without(prev, item)));
+          setFell((prev) => (prev[item] === at ? prev : { ...prev, [item]: at }));
+        }}
+        trailing={alone ? <StopButton row={chosen} held={held} /> : null}
+        lead={
+          alone && !several ? (
+            said ? <Fact fact={said} /> : null
+          ) : chosen.sources && several ? (
+            <ToggleGroup
+              aria-label="Output from"
+              size="xs"
+              spacing={0.5}
+              value={[String(picks.index)]}
+              onValueChange={(next) => {
+                const to = (next as string[])[0];
+                if (to === undefined) return;
+                const item = itemOf(chosen);
+                setSources((prev) => ({ ...prev, [item]: Number(to) }));
+              }}
+              className="-ms-1.5 w-auto min-w-0"
+            >
+              {chosen.sources.map((name, i) => (
+                <ToggleGroupItem key={name + i} value={String(i)} className="min-w-0 shrink px-1.5 font-normal">
+                  <span className="truncate">{name}</span>
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+          ) : null
+        }
+      />
+    ) : null;
+
   // No TooltipProvider round the scroller: each row's one Stop keeps its own delay.
   return (
-    <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto" data-slot="activity-scroller">
-      <div className="flex flex-col px-1 py-3" data-slot="activity-section">
-        {rows.map((row) => (
-          <Row
-            key={row.key}
-            threadId={threadId}
-            row={row}
-            now={now}
-            stale={now > 0 && rowStale(row, meta, now)}
-            expanded={open === row.key}
-            onActivate={row.open ? () => activate(row) : undefined}
-            live={shown}
-            readLog={readLog}
-            held={held}
-          />
-        ))}
-      </div>
+    <div className="flex min-h-0 flex-1 flex-col" data-slot="activity-section">
+      {alone ? null : (
+        <div className={cn("overflow-x-hidden overflow-y-auto", output ? "max-h-[45%] shrink-0 border-b border-border" : "min-h-0 flex-1")} data-slot="activity-scroller">
+          <div className={cn("flex flex-col px-1 pt-3", output ? "pb-2" : "pb-3")}>
+            {rows.map((row) => (
+              <Row
+                key={row.key}
+                row={row}
+                now={now}
+                fact={row.open === "log" || row.ended ? rowFact(row, now) : null}
+                // Against an older host, which says nothing of a row's life: the age of an old row of a stale watch, in amber.
+                stale={!row.life && now > 0 && rowStale(row, meta, now)}
+                selected={row.open === "log" ? chosen?.key === row.key : undefined}
+                expanded={row.open === "lines" && linesKey === row.key}
+                onActivate={row.open ? () => activate(row) : undefined}
+                held={held}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+      {several && said ? (
+        <div data-slot="run-alone" className="flex h-8 shrink-0 items-end ps-3 pe-2">
+          <span className="flex h-6 min-w-0 flex-1 items-center">
+            <Fact fact={said} />
+          </span>
+        </div>
+      ) : null}
+      {output}
     </div>
   );
 });
 
-function Row({
-  threadId,
-  row,
-  now,
-  stale,
-  expanded,
-  onActivate,
-  live,
-  readLog,
-  held,
-}: {
-  threadId: string;
-  held: string | null;
-  row: ActivityRow;
-  now: number;
-  stale: boolean;
-  expanded: boolean;
-  onActivate?: () => void;
-  live: boolean;
-  readLog: typeof taskLog;
-}) {
-  const Glyph = GLYPH[row.kind];
+/** A row's one fact, in its tone, with the count its tool printed after it. */
+function Fact({ fact, className }: { fact: RowFact; className?: string }) {
+  return (
+    <span data-slot="run-fact" className={cn("min-w-0 truncate text-xs leading-4 tabular-nums", FACT_TONE[fact.tone], className)}>
+      {fact.text}
+      {fact.count ? <span className="text-muted-foreground">, {fact.count}</span> : null}
+    </span>
+  );
+}
+
+/** A row's Stop: its own request, a toast when it fails, held with the link's words while the host is away. */
+function StopButton({ row, held, className }: { row: ActivityRow; held: string | null; className?: string }) {
   const [stopping, setStopping] = useState(false);
+  if (!row.stop) return null;
   const stop = (): void => {
     if (stopping) return;
     setStopping(true);
@@ -158,13 +280,58 @@ function Row({
       .catch(() => loadToast().then((toast) => toast.error("Couldn't stop it", { description: row.label })))
       .finally(() => setStopping(false));
   };
-  // A row that opens (a shell's log, a dev server's pane) is a plain
+  if (held)
+    return (
+      <HeldTip held={held} className={cn("pointer-events-auto", className)}>
+        <Button variant="ghost" size="icon-xs" className="text-muted-foreground" aria-label="Stop" disabled>
+          <Square className="size-2.5 fill-current" />
+        </Button>
+      </HeldTip>
+    );
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button variant="ghost" size="icon-xs" className={cn("pointer-events-auto text-muted-foreground hover:text-foreground", className)} aria-label="Stop" disabled={stopping} onClick={stop} />
+        }
+      >
+        <Square className="size-2.5 fill-current" />
+      </TooltipTrigger>
+      <TooltipContent>Stop</TooltipContent>
+    </Tooltip>
+  );
+}
+
+function Row({
+  row,
+  now,
+  fact,
+  stale,
+  selected,
+  expanded,
+  onActivate,
+  held,
+}: {
+  held: string | null;
+  row: ActivityRow;
+  now: number;
+  stale: boolean;
+  /** A command's or a monitor's one fact, under its name. */
+  fact: RowFact | null;
+  /** A row with output: it is the one whose output shows. */
+  selected?: boolean;
+  /** A computer row's lines are open under it. */
+  expanded: boolean;
+  onActivate?: () => void;
+}) {
+  const Glyph = GLYPH[row.kind];
+  // A row that opens (a command's output, a dev server's pane) is a plain
   // container with its open control laid over it and Stop beside it, so no
   // button holds a button (press.ts ROW_HOLDS).
   const opens = !!onActivate;
   const { ref: labelRef, cut } = useTruncated(row.label);
   const label = (
-    <span ref={opens ? labelRef : undefined} className="block truncate text-[13px] leading-5 text-foreground">
+    <span ref={opens ? labelRef : undefined} className={cn("block truncate text-[13px] leading-5", row.ended ? "text-muted-foreground" : "text-foreground")}>
       {row.label}
     </span>
   );
@@ -175,7 +342,13 @@ function Row({
     </span>
   ) : null;
   const item = (
-    <Item size="xs" data-kind={row.kind} className={cn("min-h-7 flex-nowrap py-0", opens && ROW_HOLDS, expanded && "bg-muted hover:bg-muted")}>
+    <Item
+      size="xs"
+      data-kind={row.kind}
+      data-ended={row.ended ? "" : undefined}
+      // One line is 28px; a row with its fact under its name is 44px, its glyph, age and Stop on the name's line.
+      className={cn("flex-nowrap", fact ? "min-h-11 items-start py-1" : "min-h-7 py-0", opens && ROW_HOLDS, (selected || expanded) && "bg-muted hover:bg-muted")}
+    >
       {opens ? (
         // Always the same tree, the tooltip off while the label fits.
         <Tooltip disabled={!cut}>
@@ -183,8 +356,9 @@ function Row({
             render={
               <ItemButton
                 data-row-open
-                aria-label={row.tierWords ? `${row.label}, ${row.tierWords}` : row.label}
-                aria-expanded={row.open === "log" || row.open === "lines" ? expanded : undefined}
+                aria-label={row.tierWords ? `${row.label}, ${row.tierWords}` : fact ? `${row.label}, ${fact.text}` : row.label}
+                aria-expanded={row.open === "lines" ? expanded : undefined}
+                aria-pressed={selected}
                 onClick={onActivate}
                 className={ROW_OPEN}
               />
@@ -193,44 +367,22 @@ function Row({
           {cut ? <TooltipContent>{row.label}</TooltipContent> : null}
         </Tooltip>
       ) : null}
-      <ItemMedia className={cn(opens && ROW_SHOWS)}>
+      <ItemMedia className={cn(fact && "h-5", opens && ROW_SHOWS)}>
         <Glyph className="size-3.5 text-muted-foreground" />
       </ItemMedia>
       <ItemContent className={cn("min-w-0", words && "flex-row items-baseline", opens && ROW_SHOWS)}>
         {opens ? label : <TruncateTip text={row.label}>{label}</TruncateTip>}
         {words}
+        {fact ? <Fact fact={fact} /> : null}
       </ItemContent>
-      <ItemActions className={cn("gap-1", opens && ROW_SHOWS)}>
-        {now > 0 ? (
-          <span className={cn("pointer-events-none text-xs leading-5 tabular-nums", stale ? "text-warning" : "text-muted-foreground")}>{minuteAge(now - row.since)}</span>
+      <ItemActions className={cn("gap-1", fact && "h-5", opens && ROW_SHOWS)}>
+        {/* How long it has run, in whole minutes. An expected time ("usually 8 min", lane T1) goes right after it. */}
+        {now > 0 && !row.ended ? (
+          <span data-slot="row-age" className={cn("pointer-events-none text-xs leading-5 tabular-nums", stale ? "text-warning" : "text-muted-foreground")}>
+            {minuteAge(now - row.since)}
+          </span>
         ) : null}
-        {row.stop && held ? (
-          <HeldTip held={held} className="pointer-events-auto">
-            <Button variant="ghost" size="icon-xs" className="text-muted-foreground" aria-label="Stop" disabled>
-              <Square className="size-2.5 fill-current" />
-            </Button>
-          </HeldTip>
-        ) : row.stop ? (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  className="pointer-events-auto text-muted-foreground hover:text-foreground"
-                  aria-label="Stop"
-                  disabled={stopping}
-                  onClick={stop}
-                />
-              }
-            >
-              <Square className="size-2.5 fill-current" />
-            </TooltipTrigger>
-            <TooltipContent>Stop</TooltipContent>
-          </Tooltip>
-        ) : (
-          <span className="size-6 shrink-0" aria-hidden="true" />
-        )}
+        {row.stop ? <StopButton row={row} held={held} /> : <span className="size-6 shrink-0" aria-hidden="true" />}
       </ItemActions>
     </Item>
   );
@@ -243,105 +395,5 @@ function Row({
       </div>
     );
   }
-  if (row.open !== "log" || !row.taskId) return item;
-  return (
-    <Collapsible open={expanded}>
-      {item}
-      {/* The panel drops the log once its close has run, so the fold never
-          closes an emptied box; the polling stops as the close starts. */}
-      <CollapsibleContent>
-        <TaskLogFold threadId={threadId} taskId={row.taskId} command={row.detail} live={live && expanded} readLog={readLog} />
-      </CollapsibleContent>
-    </Collapsible>
-  );
+  return item;
 }
-
-/** A task's command (when it says more than the label) and its live output, pinned to its end while the reader has not scrolled up. */
-function TaskLogFold({ threadId, taskId, command, live, readLog }: { threadId: string; taskId: string; command?: string; live: boolean; readLog: typeof taskLog }) {
-  const [text, setText] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-  const next = useRef<number | undefined>(undefined);
-  const scroller = useRef<HTMLPreElement>(null);
-  const pinned = useRef(true);
-  const ready = !!text;
-
-  useEffect(() => {
-    if (!live) return;
-    let alive = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const poll = async (): Promise<void> => {
-      try {
-        const log = await readLog(threadId, taskId, next.current);
-        if (!alive) return;
-        // Either source answers only what is new since `from`.
-        next.current = log.next;
-        setFailed(false);
-        setText((prev) => ((prev ?? "") + log.data.replace(ANSI, "")).slice(-LOG_KEEP));
-      } catch {
-        // The host is out of reach or the read failed: say so, keep what was read.
-        if (!alive) return;
-        setFailed(true);
-        setText((prev) => prev ?? "");
-      }
-      if (alive) timer = setTimeout(() => void poll(), LOG_POLL_MS);
-    };
-    void poll();
-    return () => {
-      alive = false;
-      if (timer) clearTimeout(timer);
-    };
-  }, [live, readLog, taskId, threadId]);
-
-  useEffect(() => {
-    const viewport = scroller.current;
-    if (!viewport) return;
-    const onScroll = (): void => {
-      pinned.current = viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - 4;
-    };
-    viewport.addEventListener("scroll", onScroll, { passive: true });
-    return () => viewport.removeEventListener("scroll", onScroll);
-  }, [ready]);
-
-  useEffect(() => {
-    const viewport = scroller.current;
-    if (viewport && pinned.current) viewport.scrollTop = viewport.scrollHeight;
-  }, [text]);
-
-  // One console: the command as its first line, then the output; while the
-  // first read is out, the same console drawn from sample output, the command
-  // in it as it is (it is known at once).
-  const head = command ? (
-    <span data-slot="task-command" className="block break-all">
-      $ {command}
-    </span>
-  ) : null;
-  return (
-    <div className="px-2 pt-0.5 pb-2">
-      <Region
-        loading={text === null}
-        label="Loading the output"
-        bones={() => (
-          <pre className={cn(CONSOLE, "break-words whitespace-pre-wrap")}>
-            {head ? <span skullet-own="">{head}</span> : null}
-            {SAMPLE_OUTPUT}
-          </pre>
-        )}
-      >
-        {text === null ? null : !text && !head ? (
-          <p className="text-xs text-muted-foreground">{failed ? "Couldn't read the output" : "No output yet"}</p>
-        ) : (
-          <>
-            <pre ref={scroller} tabIndex={0} data-slot="task-log" className={cn(CONSOLE, "max-h-60 overflow-x-hidden overflow-y-auto break-words whitespace-pre-wrap")}>
-              {head}
-              {text || <span className="font-sans">{failed ? "Couldn't read the output" : "No output yet"}</span>}
-            </pre>
-            {failed && text ? <p className="pt-1 text-xs text-muted-foreground">Couldn't read the output</p> : null}
-          </>
-        )}
-      </Region>
-    </div>
-  );
-}
-
-/** Two lines of a task's output, for its console's bones. */
-const SAMPLE_OUTPUT = "VITE v6.2.0 ready in 412 ms\nLocal: http://localhost:5173/";

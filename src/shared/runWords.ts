@@ -203,7 +203,112 @@ const TURNED: Record<string, string> = {
   queue: 'Queueing',
   keep: 'Keeping',
   read: 'Reading',
-  find: 'Finding'
+  find: 'Finding',
+  // The verbs a model's description of a command most often begins with. One not here keeps its label after
+  // "Running": a word that is as often a name as a verb (release, bundle, format, time) is left out on purpose.
+  count: 'Counting',
+  print: 'Printing',
+  sleep: 'Sleeping',
+  compile: 'Compiling',
+  generate: 'Generating',
+  create: 'Creating',
+  make: 'Making',
+  download: 'Downloading',
+  upload: 'Uploading',
+  fetch: 'Fetching',
+  pull: 'Pulling',
+  clone: 'Cloning',
+  copy: 'Copying',
+  move: 'Moving',
+  remove: 'Removing',
+  delete: 'Deleting',
+  clean: 'Cleaning',
+  clear: 'Clearing',
+  list: 'Listing',
+  show: 'Showing',
+  search: 'Searching',
+  grep: 'Searching',
+  verify: 'Verifying',
+  validate: 'Validating',
+  lint: 'Linting',
+  typecheck: 'Typechecking',
+  package: 'Packaging',
+  publish: 'Publishing',
+  sign: 'Signing',
+  notarize: 'Notarizing',
+  measure: 'Measuring',
+  render: 'Rendering',
+  capture: 'Capturing',
+  sync: 'Syncing',
+  update: 'Updating',
+  upgrade: 'Upgrading',
+  migrate: 'Migrating',
+  seed: 'Seeding',
+  apply: 'Applying',
+  commit: 'Committing',
+  merge: 'Merging',
+  rebase: 'Rebasing',
+  compare: 'Comparing',
+  diff: 'Comparing',
+  get: 'Getting',
+  write: 'Writing',
+  save: 'Saving',
+  open: 'Opening',
+  stop: 'Stopping',
+  kill: 'Stopping',
+  prove: 'Proving',
+  try: 'Trying',
+  probe: 'Probing',
+  inspect: 'Inspecting',
+  confirm: 'Confirming',
+  ensure: 'Ensuring',
+  extract: 'Extracting',
+  unpack: 'Unpacking',
+  unzip: 'Unpacking',
+  convert: 'Converting',
+  export: 'Exporting',
+  import: 'Importing',
+  load: 'Loading',
+  boot: 'Booting',
+  drive: 'Driving',
+  reproduce: 'Reproducing',
+  simulate: 'Simulating',
+  scan: 'Scanning',
+  collect: 'Collecting',
+  gather: 'Gathering',
+  parse: 'Parsing',
+  query: 'Querying',
+  ping: 'Pinging',
+  connect: 'Connecting',
+  send: 'Sending',
+  call: 'Calling',
+  trigger: 'Triggering',
+  soak: 'Soaking',
+  prepare: 'Preparing',
+  set: 'Setting',
+  add: 'Adding',
+  fix: 'Fixing',
+  edit: 'Editing',
+  replace: 'Replacing',
+  rename: 'Renaming',
+  reset: 'Resetting',
+  restore: 'Restoring',
+  revert: 'Reverting',
+  resolve: 'Resolving',
+  review: 'Reviewing',
+  retry: 'Retrying',
+  repeat: 'Repeating',
+  exercise: 'Exercising',
+  kick: 'Kicking',
+  spin: 'Spinning',
+  bring: 'Bringing',
+  tear: 'Tearing',
+  shut: 'Shutting',
+  drop: 'Dropping',
+  cut: 'Cutting',
+  look: 'Looking',
+  sort: 'Sorting',
+  tally: 'Tallying'
 }
 
 /** First words that mean the item waits for something else and does no work of its own. */
@@ -305,6 +410,10 @@ function minutes(ms: number): string {
   return m % 60 ? `${h}h ${m % 60}m` : `${h}h`
 }
 
+/** Output this young is "just now". Longer than the minute the wire holds a last-output time for while a command
+ *  prints without a stop (runWatch.ts), so such a command never reads "1m ago" between two refreshes. */
+export const FRESH_MS = 90_000
+
 /** What an item's life is, as the wire carries it (events.ts `RunLife`). */
 export interface LifeFacts {
   lastOutputAt?: number
@@ -324,12 +433,18 @@ export interface LifeFacts {
 export function lifeWords(life: LifeFacts | undefined, now: number): string | null {
   if (!life) return null
   if (life?.notStarted) return 'Not started'
+  // A wait prints nothing of its own: its sign of life is the file it watches.
+  if (life?.watches) {
+    if (life.quietSince !== undefined) return `${life.watches} not written for ${minutes(now - life.quietSince)}`
+    if (life.lastOutputAt === undefined) return `Watches ${life.watches}`
+    const ago = now - life.lastOutputAt
+    return ago < FRESH_MS ? `${life.watches} written just now` : `${life.watches} written ${minutes(ago)} ago`
+  }
   if (life?.quietSince !== undefined) return life.lastOutputAt === undefined ? `No output in ${minutes(now - life.quietSince)}` : `No output for ${minutes(now - life.quietSince)}`
   if (life?.lastOutputAt !== undefined) {
     const ago = now - life.lastOutputAt
-    return ago < 60_000 ? 'Last output just now' : `Last output ${minutes(ago)} ago`
+    return ago < FRESH_MS ? 'Last output just now' : `Last output ${minutes(ago)} ago`
   }
-  if (life?.watches) return `Watches ${life.watches}`
   return 'No output yet'
 }
 
@@ -339,11 +454,49 @@ export function quietWords(life: LifeFacts | undefined, now: number): string | n
   return life.lastOutputAt === undefined ? `no output in ${minutes(now - life.quietSince)}` : `no output for ${minutes(now - life.quietSince)}`
 }
 
+/** The one fact a thread's line says after its age, and whether it is the alarm. */
+export interface LineFact {
+  text: string
+  /** Quiet past what is normal: the one amber thing on the line. */
+  warn: boolean
+}
+
+/**
+ * What a thread's line says after its age of the thing it names (events.ts
+ * `Busy`): whether it is alive, in one fact. Quiet past what is normal, in
+ * amber ("no output for 11m"; a wait's file "not written for 11m"). Else,
+ * with output in the last minute, the count its tool printed ("428 of
+ * 1471") or "last output just now"; with older output, when ("last output
+ * 4m ago", a wait's "written 4m ago"). Null when the host has seen no
+ * output of it (a wait on agents, a landing, a command whose file it cannot
+ * see), and for one that never started, whose lead says so.
+ */
+export function lineFact(
+  busy: { quietSince?: number; neverPrinted?: boolean; notStarted?: boolean; lastOutputAt?: number; count?: { done: number; total: number }; watches?: string } | null | undefined,
+  now: number
+): LineFact | null {
+  if (!busy || busy.notStarted || now <= 0) return null
+  if (busy.quietSince !== undefined) {
+    const span = minutes(now - busy.quietSince)
+    if (busy.watches) return { text: `not written for ${span}`, warn: true }
+    return { text: busy.neverPrinted ? `no output in ${span}` : `no output for ${span}`, warn: true }
+  }
+  if (busy.lastOutputAt === undefined) return null
+  const ago = now - busy.lastOutputAt
+  if (ago < FRESH_MS) {
+    // A wait's sign of life is the file it watches: the count in that file is another command's, not its own.
+    if (busy.watches) return { text: 'written just now', warn: false }
+    if (busy.count) return { text: `${busy.count.done} of ${busy.count.total}`, warn: false }
+    return { text: 'last output just now', warn: false }
+  }
+  return { text: busy.watches ? `written ${minutes(ago)} ago` : `last output ${minutes(ago)} ago`, warn: false }
+}
+
 /** How an item ended, for its row: "Finished 3m ago", "Failed 3m ago", "Stopped 3m ago". */
 export function endedWords(outcome: 'finished' | 'failed' | 'stopped', endedAt: number, now: number): string {
   const word = outcome === 'failed' ? 'Failed' : outcome === 'stopped' ? 'Stopped' : 'Finished'
   const ago = now - endedAt
-  return ago < 60_000 ? `${word} just now` : `${word} ${minutes(ago)} ago`
+  return ago < FRESH_MS ? `${word} just now` : `${word} ${minutes(ago)} ago`
 }
 
 // eslint-disable-next-line no-control-regex

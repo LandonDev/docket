@@ -12,6 +12,7 @@ import {
   isWaiter,
   landingWords,
   lifeWords,
+  lineFact,
   quietSince,
   quietWords,
   runLabel,
@@ -123,6 +124,16 @@ describe('runPhrase', () => {
     expect(runPhrase('Serve build 6 on the private port')).toEqual({ lead: 'Serving', about: 'build 6 on the private port' })
   })
 
+  it('turns the verbs a description most often begins with, and leaves a word that is as often a name', () => {
+    expect(runPhrase('Compile the phone app')).toEqual({ lead: 'Compiling', about: 'the phone app' })
+    expect(runPhrase('Typecheck both projects')).toEqual({ lead: 'Typechecking', about: 'both projects' })
+    expect(runPhrase('Commit the fix by path')).toEqual({ lead: 'Committing', about: 'the fix by path' })
+    expect(runPhrase('Set up the scratch checkout')).toEqual({ lead: 'Setting', about: 'up the scratch checkout' })
+    expect(runPhrase('Grep the log for failures')).toEqual({ lead: 'Searching', about: 'the log for failures' })
+    expect(runPhrase('Release gate on HEAD')).toEqual({ lead: 'Running', about: 'release gate on HEAD' })
+    expect(runPhrase('Bundle size check')).toEqual({ lead: 'Running', about: 'bundle size check' })
+  })
+
   it('says Running for a start, which goes on running', () => {
     expect(runPhrase('Start the fixture dev server on port 3034')).toEqual({ lead: 'Running', about: 'the fixture dev server on port 3034' })
     expect(runPhrase('Restart the rig bridge')).toEqual({ lead: 'Running', about: 'the rig bridge' })
@@ -185,6 +196,29 @@ describe('quietSince', () => {
   })
 })
 
+describe('lineFact', () => {
+  it('says the count while output is fresh, else when it last printed, and nothing when the host saw none', () => {
+    expect(lineFact({ lastOutputAt: 1_000, count: { done: 428, total: 1471 } }, 3_000)).toEqual({ text: '428 of 1471', warn: false })
+    expect(lineFact({ lastOutputAt: 1_000 }, 3_000)).toEqual({ text: 'last output just now', warn: false })
+    // A command that prints without a stop is refreshed on the wire once a minute: it never reads "1m ago" between.
+    expect(lineFact({ lastOutputAt: 0 }, 75_000)).toEqual({ text: 'last output just now', warn: false })
+    expect(lineFact({ lastOutputAt: 0, count: { done: 79, total: 94 } }, 6 * MIN)).toEqual({ text: 'last output 6m ago', warn: false })
+    expect(lineFact({}, 5 * MIN)).toBeNull()
+    expect(lineFact(null, 5 * MIN)).toBeNull()
+  })
+
+  it('says in amber that it has gone quiet, and a wait by the file it watches', () => {
+    expect(lineFact({ lastOutputAt: 0, quietSince: 0, count: { done: 79, total: 94 } }, 11 * MIN)).toEqual({ text: 'no output for 11m', warn: true })
+    expect(lineFact({ quietSince: 0, neverPrinted: true }, 31 * MIN)).toEqual({ text: 'no output in 31m', warn: true })
+    expect(lineFact({ watches: 'test.log', lastOutputAt: 0 }, 4 * MIN)).toEqual({ text: 'written 4m ago', warn: false })
+    // The count in the file a wait watches is another command's: the wait says only that the file was written.
+    expect(lineFact({ watches: 'test.log', lastOutputAt: 1_000, count: { done: 428, total: 1471 } }, 3_000)).toEqual({ text: 'written just now', warn: false })
+    expect(lineFact({ watches: 'test.log', lastOutputAt: 0, quietSince: 0 }, 11 * MIN)).toEqual({ text: 'not written for 11m', warn: true })
+    // A command that never started says so in its lead, not here.
+    expect(lineFact({ notStarted: true }, 5 * MIN)).toBeNull()
+  })
+})
+
 describe('lifeWords', () => {
   it('says one fact, in whole minutes', () => {
     expect(lifeWords({ lastOutputAt: 100 }, 100 + 2_000)).toBe('Last output just now')
@@ -193,6 +227,10 @@ describe('lifeWords', () => {
     expect(lifeWords({ quietSince: 0 }, 31 * MIN)).toBe('No output in 31m')
     expect(lifeWords({ notStarted: true }, 0)).toBe('Not started')
     expect(lifeWords({ watches: 'gate.log' }, 0)).toBe('Watches gate.log')
+    // A wait prints nothing of its own: its fact is the file it watches, and when that was last written.
+    expect(lifeWords({ watches: 'gate.log', lastOutputAt: 100 }, 100 + 2_000)).toBe('gate.log written just now')
+    expect(lifeWords({ watches: 'gate.log', lastOutputAt: 0 }, 4 * MIN)).toBe('gate.log written 4m ago')
+    expect(lifeWords({ watches: 'test.log', lastOutputAt: 0, quietSince: 0 }, 11 * MIN)).toBe('test.log not written for 11m')
     expect(lifeWords({}, 0)).toBe('No output yet')
     // The host sees no file of its output: nothing true to say.
     expect(lifeWords(undefined, 0)).toBeNull()

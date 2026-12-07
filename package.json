@@ -173,6 +173,8 @@
     "script:e2e-computer-input": "bash scripts/mac/input-proof.sh",
     "script:e2e-computer-capture": "bash scripts/mac/proof-computer-capture.sh",
     "script:e2e-queue": "bun --preload scripts/lib/electron-stub.ts scripts/e2e-queue.ts",
+    "script:e2e-running": "env -i HOME=\"$HOME\" PATH=\"$PATH\" NODE_ENV=production bun --preload scripts/lib/electron-stub.ts scripts/e2e-running.ts",
+    "script:e2e-running-window": "env -i HOME=\"$HOME\" PATH=\"$PATH\" NODE_ENV=production bun --preload scripts/lib/electron-stub.ts scripts/e2e-running-window.ts",
     "script:e2e-titled-threads": "bun --preload scripts/lib/electron-stub.ts scripts/e2e-titled-threads.ts",
     "script:e2e-checkpoint-turn": "bun --preload scripts/lib/electron-stub.ts scripts/e2e-checkpoint-turn.ts",
     "script:e2e-stats-loop": "bun --preload scripts/lib/electron-stub.ts scripts/e2e-stats-loop.ts",

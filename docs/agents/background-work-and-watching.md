@@ -7,7 +7,18 @@ monitor, a wait on subagents or batch threads, a landing) says what it runs
 or waits on as one line, never "Watching". The line and the times behind it
 are `SessionMeta.busyWith` (`BusySchema`, src/shared/events.ts): `line`,
 `since`, `item` (the row a press opens), `quietSince`, `neverPrinted`,
-`notStarted`. Every client draws that line; none composes its own.
+`notStarted`, and what the host last saw of the item the line names:
+`lastOutputAt`, `count`, `watches`. Every client draws that line; none
+composes its own. After the line comes its age, then one fact that says
+whether the thing is alive (`lineFact` in runWords.ts): the count its
+tool printed while output is fresh ("428 of 1471"), else "last output
+just now" or "last output 4m ago" (a wait's file: "written 4m ago"), and
+in amber only once it is quiet ("no output for 11m"); nothing where the
+host sees no output (a wait on agents, a landing). A wait says only that
+its file was written, never the count in it, which is another command's.
+"Just now" lasts 90
+seconds (`FRESH_MS`), longer than the minute the wire holds a last-output
+time, so a command that prints without a stop never reads "1m ago".
 `statusDetail` and `activity` keep the older shape (the subject alone for a
 watching row) for a reader that still says "Watching" in front.
 
@@ -37,8 +48,13 @@ watching row) for a reader that still says "Watching" in front.
   `RunsInFlight`, kept from the live event stream, so a call whose harness
   restarted is never shown as running). A command that moves to the
   background (a steer) keeps its start: one item, one age. `ended` lists
-  the tasks that settled in the last 10 minutes with how (`finished`,
-  `failed`, `stopped`; `EndedRuns`). A foreground row never holds the
+  what settled in the last 10 minutes with how (`finished`, `failed`,
+  `stopped`; `EndedRuns`): background tasks, and a command of the open
+  turn that had been a row (`RunsInFlight.closed`: its result finished or
+  failed it, a settle under it stopped it), so a reader of its output keeps
+  it when it ends. Never a command that only moved to the background: the
+  harness lists that as a task, or its result is the Bash tool's receipt
+  for one it moved (`detached`: the whole first line, id and file). A foreground row never holds the
   thread, has no Stop of its own, is no background call to the process
   guard, and never makes Activity the right panel's first section. A wait
   on agents keeps one start across a `wait_for_agent` that timed out and
@@ -76,13 +92,123 @@ watching row) for a reader that still says "Watching" in front.
   `source`, an index into the task's `sources` (the logs its command names
   and the file a waiter watches, by name, then "Output"); a log is read
   only under the thread's folder or a temp folder (`readableLog`). It
-  answers `lastAt`, when that source last grew.
+  answers `lastAt`, when that source last grew, `file`, the file's own
+  identity, and `own` when it read the item's own output in the place of a
+  log that is not there, cannot be read or is another run's.
+- **The place** (surfaces/threads/ActivitySection.tsx, the right panel's
+  Activity). One thing running, the one the thread's line names (nine
+  waits in ten): no list. Its Stop stands on the output's own row and its
+  output fills the section; with more than one place to read from
+  ("suite.log", "Output") those are a toggle on that row, the first
+  chosen. Its one fact shows only when the moving output cannot say it:
+  quiet or never started (amber), or last printed a while ago ("Last output
+  6m ago, 412 of 1471"); while it prints, the thread's line has the count
+  and a second copy here would trail it. The list of places is the
+  command's and never changes (an index into it keeps its meaning); what
+  the host adds is which one opens first (`opens`): the first log that is
+  there and is THIS run's (written since the item began; for one that
+  ended, not written a moment past its end and, where the host stamped
+  the moment it ended from a fresh look, the same file by inode, size and
+  write time as then), else its own output. The same check is made again
+  on the file as the reader opens it, an open that never waits on a pipe,
+  and the bytes come from that open file (`verify`, taskLog.ts
+  `readFile`). A record's read (`first`) goes on to the next log that is
+  the run's when the first cannot be opened. A path a later run wrote again, or one an earlier run left,
+  is not this run's output (`usable`, `logsOf` in runWiring.ts); a read of
+  such a log, or of one that cannot be opened, gets the item's own output
+  marked `own`, and the console shows "Output" for it: a fallback kept
+  apart from the reader's own pick, spent when the host's `opens` moves
+  again. The file a wait watches is another
+  command's by nature and is read as it stands. Several things: a row
+  each (name, the one fact under it, its age in whole minutes, Stop), what
+  ended in the last ten minutes last ("Failed 3m ago", red), and the output
+  of the chosen row under them. The row the thread's line names is chosen
+  until the reader presses another; the pick is kept per thread outside the
+  section (`activityPick`, lib/activity.ts), by row key and by the call
+  that started it, so a command keeps its place when it moves to the
+  background. What the reader was shown stays when it ends (its ended
+  row, the console never swapped) until the thread's line names the next
+  thing or the reader picks. A wait says the file it watches and when that was last
+  written ("gate.log written 4m ago"; "Watches gate.log" before any write
+  is seen), never its own silence and never the count in that file, which
+  is another command's.
+- **One move.** A press on the thread's line (the transcript's closing
+  line while it waits, the working line while its turn runs one long
+  command) opens the panel on what the line names (`lineOpens`): that
+  command's output in Activity, its subagents in Agents when it waits on
+  any and the line names no command, else Activity; a turn held by a wait
+  on subagents opens Agents by name (its agents may be another host's). Where no panel can show (a row too
+  narrow, a bare view such as the Work dock's, a subagent's own tab:
+  `usePanelReach` in lib/rightPanel.ts, set by ThreadView) the closing
+  line is plain words, never a press that does nothing, and the working
+  line opens its command under itself as before. While a thread is busy
+  under a settled turn the turn's closing line is left out and the
+  thread's line stands in its place ("Worked for 4m" over "Running the
+  suite, 42m" would read as finished); it comes back, with its hover
+  actions, once the thread is at rest.
+- **The console** (surfaces/RunConsole.tsx, lib/runConsole.ts). xterm,
+  read-only, in the terminal's lazy chunk (`terminalChunk`, exported from
+  TerminalView.tsx: the first paint carries none of it). It reads
+  `session.taskLog` from the offset it last read, once a second while on
+  screen, and writes what is new: the command's own colours, long lines
+  wrapped, 20,000 lines to scroll back through. It follows the end; a
+  reader who scrolls up stays where they are and is offered "Latest". Find
+  (the row's button, ⌘F with the console focused) counts every place a
+  word stands and steps through them newest first, built on xterm's own
+  buffer (no add-on, no new dependency): a printed line that wrapped is
+  searched whole, and a hit is selected by its cells (`findHits`, `cellAt`:
+  a wide character is two). Find's field takes the place of the row's
+  toggle while it is open, so the output never moves or resizes under it
+  (a row resize would drop the hit's selection). Copy takes the whole
+  output as printed. A log written over from its start, or a path that
+  holds another file now (`TaskLog.file`, its inode and birth), clears the
+  console; a finished call's output is read once from the transcript and
+  not asked for again. The panel is 320px wide until dragged: from about
+  480px a test suite reads one line a test, and the width carries to the
+  next thread. A command's first line is the command itself, dimmed, on its
+  own output; a log does not repeat it.
+- **The record** (surfaces/transcript). A call that held its turn a minute
+  or more says how long on its own row once it settles ("Ran the whole
+  suite 42m"; `ranFor` in actionModel.ts, from the block's `ts` and
+  `doneTs`), and opens onto its command and output as every call does. A
+  background task that settled is one step ("Task failed Build the Linux
+  package 27m"; `background-task.ranMs`, from when the driver first saw
+  it) that opens onto what it printed: the log its command wrote, else the
+  file the CLI kept (`TaskStepRow` in ActivityRow.tsx asks for the source the host itself
+  opens first, `session.taskLog`'s `first`, then
+  the task's own output when the log is gone; a read that failed says so
+  and is tried again at the next press; a read slower than 300 ms says
+  "Loading" in plain words, with no spinner; the host finds a long-ended task's
+  command by the task's id in the thread's own log, db.ts
+  `backgroundTaskItem`, asked only by such a press and never handed a path). A command the open turn waited on leaves no second step
+  (the Claude driver's `awaited` map: its call's row is its record; the
+  task's settle and the call's result may come in either order, five
+  seconds apart at most), one whose call answered with the Bash tool's
+  background receipt (`detached` in runItems.ts: its time limit moved it)
+  or returned long before, or that the CLI says it moved, leaves its own
+  (a move the host only asked for, and the harness refused, changes
+  nothing), and a task the CLI marks ended before it says so keeps
+  its name and its clock for its step.
+- **Proofs.** `bun run script:e2e-running` runs one real Claude turn
+  against the registry and the watch (a foreground command printing a line
+  a second, a subagent, a background command) and checks the line, the
+  life, the count and the reads against the CLI's real files.
+  `bun run script:e2e-running-window` drives a window of the built tree
+  paired to a server in the script, with real files growing: one press to
+  the output, the frames with the output still and at 400 lines a second,
+  scrolling back, Latest, Find, Copy, three things with one quiet and one
+  failed, the working line, a wait on a subagent. On the box (xvfb, 60 Hz):
+  410 ms from the first press to the first lines with both chunks cold, 70
+  ms after; 60 frames a second still and following, no frame over 33 ms and
+  no long task in either.
 - **Not done here.** A command the Bash tool's 10-minute limit moved to
   the background is still left out of the list by the Claude driver (its
-  `foreground` set: the CLI's bookkeeping for those is unreliable). A
-  background agent's and a workflow's own output are a transcript, not a
-  log: they open as threads. No percent and no time left: only how long a
-  thing has run (lane T1 owns estimates).
+  `foreground` set: the CLI's bookkeeping for those is unreliable); it
+  leaves its step when it ends. A background agent's and a workflow's own
+  output are a transcript, not a log: they open as threads. A landing's
+  stages are words on the line, not a panel. No percent and no time left:
+  only how long a thing has run (lane T1 owns estimates; its slot is right
+  after an age, on the line and on a row).
 
 ## The older account: tasks, the steer move, waits and the Activity section
 
@@ -185,9 +311,9 @@ watching row) for a reader that still says "Watching" in front.
   row for subagents, which the Agents section lists; a background shell that opened a listed dev server is
   that server's row, matched by call id, else by command; `rowStale`, `hasActivity`, `stopActivity`, `stopAll` =
   `session.killBackground`). `surfaces/threads/ActivitySection.tsx` is the
-  right panel's Activity section: 28px rows (glyph, label, the age, Stop;
-  a failed Stop toasts), a shell or a monitor row folding open onto its command and its
-  `session.taskLog` output (a failed read says so), a dev
+  right panel's Activity section ("The place" above): rows of glyph, label,
+  the age and Stop (a failed Stop toasts), a shell or a monitor row choosing
+  whose output the console under the rows shows, a dev
   server row the dev servers pane. The slot above the composer (`WorkingStrip`, its rule
   `composerSlotOf` in lib/threadStripModel.ts) holds only the open turn's
   elapsed time and Stop while it works or waits, and the held rows (paused
@@ -196,15 +322,16 @@ watching row) for a reader that still says "Watching" in front.
   the last settled turn says the thread's line ("Running the commit-tier
   gate and 2 more", its lead in the word's weight) with its age and, in
   amber, only that it has gone quiet (", no output for 11m") or the lead
-  "Not started", and opens Agents when it waits on subagents, else
-  Activity (`watchSection` in lib/rightPanel.ts; `WatchingLine` in
+  "Not started", and opens what it names: that command's output in
+  Activity, else Agents when it waits on subagents, else Activity
+  (`lineOpens` in lib/activity.ts, `watchSection` in lib/rightPanel.ts; `WatchingLine` in
   surfaces/transcript/TurnEnd.tsx, `onOpenActivity` through AgentTranscript).
   The thread on screen is left out of the paused banner (every thread has
   the slot, an orchestration parent's too, and no transcript draws the live
   turn under it) and out of the
   recovery banner for its own failure (its FailureCard has Continue; a
   failed descendant keeps the line). A watch is
-  stale (`isStaleWatch`: the amber, the banner, which says "Quiet") when what
+  stale (`isStaleWatch`: the amber, the banner, which says "Quiet", the thread and for how long: "Quiet  Ship the phone build  for 11m") when what
   its line names has gone quiet or never started (against a host that sends
   no `busyWith`: past `STALE_WATCH_MS` on the thread's own tasks alone), and
   Stop all

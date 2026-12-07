@@ -1,13 +1,15 @@
-import { useMemo } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { unwrapBashCommand } from "@server/shared/bashMarks";
 import type { BackgroundTaskKind, EndedTask, RunLife } from "@server/shared/events";
 import type { MacBridgeRequest } from "@server/shared/contract-macbridge";
 import { STALE_WATCH_MS, isStaleWatch } from "@server/shared/watch";
 import { COMPUTER_TIER_WORDS } from "@server/shared/statusWords";
+import { FRESH_MS, endedWords, lifeWords } from "@server/shared/runWords";
 import { stopComputer, useComputerEntries, type ComputerEntry } from "./computerSessions";
 import { stopLiveServer, useLiveDevServers, type LiveServer } from "./devServers";
 import { stopMacBridgeAll, useMacBridgeRunning } from "./macBridge";
 import { killBackground, stopTask } from "./tcserver/commands";
+import { watchSection, type Section } from "./rightPanel";
 import { useSessionMeta } from "./tcserver/store";
 import { useSessionTree } from "./tcserver/metaSelect";
 import type { SessionMeta } from "./tcserver/types";
@@ -53,6 +55,8 @@ export interface ActivityRow {
   life?: RunLife;
   /** `log` rows: where the output is read from, by name, the first the one to open ("suite10.log", "Output"). */
   sources?: string[];
+  /** The index in `sources` to open first, when not the first (the host's: a log not there yet, or another run's now). */
+  opens?: number;
   /** A command the open turn waits on: it has no Stop of its own (the turn's Stop ends it). */
   foreground?: boolean;
   /** The call that started it: a command keeps its row when it moves to the background. */
@@ -108,6 +112,7 @@ export function activityRows(src: ActivitySources): ActivityRow[] {
       ...(LOG_KINDS.has(t.kind) ? { open: "log" as const, taskId: t.id } : {}),
       ...(t.life ? { life: t.life } : {}),
       ...(t.sources ? { sources: t.sources } : {}),
+      ...(t.opens ? { opens: t.opens } : {}),
       ...(t.foreground ? { foreground: true } : {}),
       ...(t.callId ? { callId: t.callId } : {}),
     });
@@ -150,6 +155,7 @@ export function activityRows(src: ActivitySources): ActivityRow[] {
       since: t.startedAt,
       ...(LOG_KINDS.has(t.kind) ? { open: "log" as const, taskId: t.id } : {}),
       ...(t.sources ? { sources: t.sources } : {}),
+      ...(t.opens ? { opens: t.opens } : {}),
       ...(t.callId ? { callId: t.callId } : {}),
       ended: { at: t.endedAt, outcome: t.outcome },
     };
@@ -157,10 +163,64 @@ export function activityRows(src: ActivitySources): ActivityRow[] {
   return [...head, ...rest, ...ended];
 }
 
-/** The row a thread's line names (`busyWith.item`), else the oldest live row that opens onto output, else none. */
+/** The row whose output shows before the reader picks one: the row the thread's line names (`busyWith.item`), else
+ *  the oldest live row that opens onto output, else what ended last (how it ended is what he came to read), else none. */
 export function leadRow(rows: readonly ActivityRow[], item: string | null | undefined): ActivityRow | null {
   const named = item ? rows.find((r) => r.taskId === item && !r.ended) : undefined;
-  return named ?? rows.find((r) => r.open === "log" && !r.ended) ?? null;
+  return named ?? rows.find((r) => r.open === "log" && !r.ended) ?? rows.find((r) => r.open === "log") ?? null;
+}
+
+/** Whose output the Activity section shows: a row by its key, and by the call that started it, so a command keeps
+ *  its place when it moves to the background. */
+export type ActivityPick = { key: string; callId?: string };
+
+const picks = new Map<string, ActivityPick>();
+const pickListeners = new Set<() => void>();
+const onPick = (l: () => void): (() => void) => {
+  pickListeners.add(l);
+  return () => {
+    pickListeners.delete(l);
+  };
+};
+
+/** The reader's pick per thread, kept outside the section: it holds while the panel is closed or shows another
+ *  section, and a press on the thread's line can name the item the line is about. Never persisted. */
+export const activityPick = {
+  get: (threadId: string): ActivityPick | null => picks.get(threadId) ?? null,
+  set(threadId: string, pick: ActivityPick): void {
+    const prev = picks.get(threadId);
+    if (prev?.key === pick.key && prev.callId === pick.callId) return;
+    picks.set(threadId, pick);
+    for (const l of pickListeners) l();
+  },
+  /** Test seam. */
+  clear(): void {
+    picks.clear();
+    for (const l of pickListeners) l();
+  },
+};
+
+export function useActivityPick(threadId: string): ActivityPick | null {
+  return useSyncExternalStore(
+    onPick,
+    () => activityPick.get(threadId),
+    () => null,
+  );
+}
+
+/** The row a pick means among these rows: the one with its key, else the one its call became. */
+export function pickedRow(rows: readonly ActivityRow[], pick: ActivityPick | null): ActivityRow | undefined {
+  if (!pick) return undefined;
+  return rows.find((r) => r.key === pick.key && r.open === "log") ?? (pick.callId ? rows.find((r) => r.callId === pick.callId && r.open === "log") : undefined);
+}
+
+/** What a press on a thread's line opens: Activity on the item the line names when that is a command or a monitor
+ *  (its output is there), else its subagents when it waits on any, else Activity. */
+export function lineOpens(meta: Pick<SessionMeta, "background" | "busyWith"> | null | undefined): { section: Section; pick?: ActivityPick } {
+  const item = meta?.busyWith?.item;
+  const task = item ? meta?.background?.tasks.find((t) => t.id === item) : undefined;
+  if (task && LOG_KINDS.has(task.kind)) return { section: "activity", pick: { key: `task:${task.id}`, ...(task.callId ? { callId: task.callId } : {}) } };
+  return { section: watchSection(meta?.background) };
 }
 
 /** "Untitled in TextEdit" for the app the session used last (the one its preview shows); the app alone when its window has no title; "Computer use" before any app. */
@@ -189,6 +249,46 @@ function computerRow(entry: ComputerEntry): ActivityRow {
 function opened(server: LiveServer, callId: string | undefined, command: string | undefined): boolean {
   if (server.callId && callId) return server.callId === callId;
   return !!command && command === server.command;
+}
+
+/** One fact about a row's life, for the line under its name or the head of its output, and its tone. */
+export interface RowFact {
+  text: string;
+  /** warning: it has gone quiet past what is normal for it, or never started; danger: it failed. */
+  tone: "muted" | "warning" | "danger";
+  /** The count its tool printed last, "79 of 94". */
+  count?: string;
+  /** Its output is moving now (or has not begun): the output itself says as much to whoever is reading it. */
+  fresh?: boolean;
+}
+
+/** A command's or a monitor's one fact: how it ended, else what the host has seen of its output ("Last output 4m
+ *  ago", "No output for 11m", "Not started", "Watches gate.log"); null when there is nothing true to say. */
+export function rowFact(row: ActivityRow, now: number): RowFact | null {
+  if (now <= 0) return null;
+  if (row.ended) return { text: endedWords(row.ended.outcome, row.ended.at, now), tone: row.ended.outcome === "failed" ? "danger" : "muted" };
+  const text = lifeWords(row.life, now);
+  if (!text) return null;
+  const count = row.life?.count;
+  const alarm = row.life?.quietSince !== undefined || !!row.life?.notStarted;
+  const at = row.life?.lastOutputAt;
+  return {
+    text,
+    tone: alarm ? "warning" : "muted",
+    // The count in the file a wait watches is another command's, never said as the wait's own.
+    ...(count && !row.life?.watches ? { count: `${count.done} of ${count.total}` } : {}),
+    ...(!alarm && (at === undefined || now - at < FRESH_MS) ? { fresh: true } : {}),
+  };
+}
+
+/** Which of a row's sources a console reads: the index the reader chose, else the one the host says to open first
+ *  (the log its command names, where the output is; its own output while that log is not there or is another
+ *  run's); the last source is the item's own output, which the host reads with no index. */
+export function sourceOf(row: ActivityRow, chosen: number | undefined): { index: number; own: boolean } {
+  const count = row.sources?.length ?? 1;
+  const first = row.opens !== undefined && row.opens < count ? row.opens : 0;
+  const index = chosen !== undefined && chosen < count ? chosen : first;
+  return { index, own: index === count - 1 };
 }
 
 /** A row whose work may be stuck: it has gone quiet past what is normal for it, or never started (the host's `life`).

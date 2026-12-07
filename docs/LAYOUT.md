@@ -594,15 +594,22 @@ drawer's map, the orchestrator log's state, the classic diff pane) are gone.
   the section the person
   picks is remembered per thread, and a remembered section that no longer
   exists falls back to the default. The transcript's closing line of a
-  thread still busy ("Running the commit-tier gate, 22m") opens
-  Agents when the thread waits on subagents, else Activity (`watchSection`).
+  thread still busy ("Running the commit-tier gate, 22m") opens what it
+  names: that command's output in Activity (the item chosen, `lineOpens`
+  and `activityPick` in lib/activity.ts), else Agents when the thread waits
+  on subagents, else Activity (`watchSection`). The working line of a turn
+  held by one long command opens the same.
   There is no Watching section: a wait on subagents is the Agents rows.
   Activity also lists a shell command the open turn has waited on for 10
   seconds; such a row, and one that just ended, never makes Activity the
   default (`activityHeld`), so the panel does not change section for the
-  length of a command.
-- **Frame.** A docked column, 320px by default, 260 to 480 by the sash on
-  its left edge, and it yields to the thread: the thread column never goes
+  length of a command. Activity's body is the running work and its output
+  (docs/agents/background-work-and-watching.md "The place"): one thing
+  running is its output alone, several are rows with the chosen one's
+  output under them.
+- **Frame.** A docked column, 320px by default, 260 to 720 by the sash on
+  its left edge (720 so a command's output reads a line at a time;
+  `PANEL_MAX`), and it yields to the thread: the thread column never goes
   under 360px (`THREAD_MIN`), so in a narrow row the panel is drawn
   narrower, down to 260 (`panelFit`), and in a row narrower than 620 it is
   not drawn at all. Its stored open state stays, so it returns when the row
@@ -627,9 +634,8 @@ drawer's map, the orchestrator log's state, the classic diff pane) are gone.
   rows one, Activity none): the
   lazy provider remounts what it wraps when tooltips warm, so none sits
   round a scroller, the Changes list, an open log, Notes' markdown or
-  editor, Build's log or Debug's stack and console. An Activity
-  shell row's log stays in its fold while the fold closes and stops asking
-  for output as the close starts. Computer use is the Computer section's
+  editor, Build's log or Debug's stack and console. Activity's
+  console reads output only while its pane is on screen. Computer use is the Computer section's
   (`surfaces/threads/computer/`, the `computer` lazy chunk, warmed by the
   header segment's and the cue's hover; docs/DESIGN.md "The Computer
   section"): a 36px row per live session, the viewport, and the step list,

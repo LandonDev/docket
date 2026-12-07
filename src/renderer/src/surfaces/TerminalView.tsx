@@ -31,6 +31,7 @@ import "@xterm/xterm/css/xterm.css";
 
 // The Dev servers pane and its read-only console ride the same chunk as the shell (xterm).
 export { DevServersPane } from "./DevServersPane";
+export { RunConsole } from "./RunConsole";
 
 type Props = {
   id: string;
@@ -110,6 +111,15 @@ export function monoFont(): string {
 }
 
 let canvas: CanvasRenderingContext2D | null | undefined;
+
+/** A read-only console's scheme: the terminal's, with a selection as plain unfocused as focused. A Find hit is a
+ *  selection made while the Find field has the focus, and the terminal's 8% would hide it. */
+export function consoleScheme(): TerminalScheme {
+  const scheme = terminalScheme();
+  const fallback = (isLightScheme() ? TERMINAL_FALLBACK.light : TERMINAL_FALLBACK.dark).accent;
+  const tint = `${hexOf(cssColor("var(--color-accent)", fallback), fallback)}4d`;
+  return { ...scheme, theme: { ...scheme.theme, selectionBackground: tint, selectionInactiveBackground: tint } };
+}
 
 /** A computed CSS colour as `#rrggbb`, what an OSC reply carries; an oklch value resolves through a 1px canvas. */
 export function hexOf(color: string, fallback: string): string {

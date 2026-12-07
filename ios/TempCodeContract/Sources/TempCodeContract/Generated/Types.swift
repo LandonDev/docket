@@ -1030,9 +1030,10 @@ public struct SessionMeta: Codable, Hashable, Sendable {
             public let callId: String?
             public let foreground: Bool?
             public let sources: [String]?
+            public let opens: Int?
             public let life: Life?
 
-            public init(id: String, label: String, kind: Kind, startedAt: Int, command: String? = nil, callId: String? = nil, foreground: Bool? = nil, sources: [String]? = nil, life: Life? = nil) {
+            public init(id: String, label: String, kind: Kind, startedAt: Int, command: String? = nil, callId: String? = nil, foreground: Bool? = nil, sources: [String]? = nil, opens: Int? = nil, life: Life? = nil) {
                 self.id = id
                 self.label = label
                 self.kind = kind
@@ -1041,6 +1042,7 @@ public struct SessionMeta: Codable, Hashable, Sendable {
                 self.callId = callId
                 self.foreground = foreground
                 self.sources = sources
+                self.opens = opens
                 self.life = life
             }
         }
@@ -1121,10 +1123,11 @@ public struct SessionMeta: Codable, Hashable, Sendable {
             public let command: String?
             public let callId: String?
             public let sources: [String]?
+            public let opens: Int?
             public let endedAt: Int
             public let outcome: Outcome
 
-            public init(id: String, label: String, kind: Kind, startedAt: Int, command: String? = nil, callId: String? = nil, sources: [String]? = nil, endedAt: Int, outcome: Outcome) {
+            public init(id: String, label: String, kind: Kind, startedAt: Int, command: String? = nil, callId: String? = nil, sources: [String]? = nil, opens: Int? = nil, endedAt: Int, outcome: Outcome) {
                 self.id = id
                 self.label = label
                 self.kind = kind
@@ -1132,6 +1135,7 @@ public struct SessionMeta: Codable, Hashable, Sendable {
                 self.command = command
                 self.callId = callId
                 self.sources = sources
+                self.opens = opens
                 self.endedAt = endedAt
                 self.outcome = outcome
             }
@@ -1165,20 +1169,36 @@ public struct SessionMeta: Codable, Hashable, Sendable {
         }
     }
     public struct BusyWith: Codable, Hashable, Sendable {
+        public struct Count: Codable, Hashable, Sendable {
+            public let done: Int
+            public let total: Int
+
+            public init(done: Int, total: Int) {
+                self.done = done
+                self.total = total
+            }
+        }
+
         public let line: String
         public let since: Int?
         public let item: String?
         public let quietSince: Int?
         public let neverPrinted: Bool?
         public let notStarted: Bool?
+        public let lastOutputAt: Int?
+        public let count: Count?
+        public let watches: String?
 
-        public init(line: String, since: Int? = nil, item: String? = nil, quietSince: Int? = nil, neverPrinted: Bool? = nil, notStarted: Bool? = nil) {
+        public init(line: String, since: Int? = nil, item: String? = nil, quietSince: Int? = nil, neverPrinted: Bool? = nil, notStarted: Bool? = nil, lastOutputAt: Int? = nil, count: Count? = nil, watches: String? = nil) {
             self.line = line
             self.since = since
             self.item = item
             self.quietSince = quietSince
             self.neverPrinted = neverPrinted
             self.notStarted = notStarted
+            self.lastOutputAt = lastOutputAt
+            self.count = count
+            self.watches = watches
         }
     }
     public struct Tasks: Codable, Hashable, Sendable {

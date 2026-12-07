@@ -331,8 +331,8 @@ function usePanelFacts(session: Session, state: PanelState, inPane: boolean): Pa
   // A draft in a Work workspace is Work before the host stamps it.
   const work = useWorkSession(session);
   const results = resultsListed(useResults(session.environmentId, session.id, work && !session.parentId));
-  // The rows the section draws: what just ended is not drawn yet, so it keeps no section open.
-  const activityShown = activity.filter((row) => !row.ended).length;
+  // The rows the section draws: what just ended stays a few minutes, its output still there to read.
+  const activityShown = activity.length;
   // The rows that outlast the open turn: only these make Activity the section shown first.
   const activityHeld = activity.filter((row) => !row.foreground && !row.ended).length;
   const facts = useMemo<PanelFacts>(

@@ -57,7 +57,8 @@ import { AgentTranscript, type JumpState } from "./AgentTranscript";
 import { DeferredMount } from "./DeferredMount";
 import { ChatColumn, type ChatOpts, type ChatSlots } from "./threads/chatSlots";
 import { WorkingStrip } from "./threads/WorkingStrip";
-import { rightPanel, watchSection } from "../lib/rightPanel";
+import { rightPanel, usePanelReach } from "../lib/rightPanel";
+import { activityPick, lineOpens } from "../lib/activity";
 import { desktopOnly } from "../lib/nativeWeb";
 import { askOnGesture } from "../lib/preconnect";
 import { useKept } from "../lib/keptValue";
@@ -412,8 +413,20 @@ export function useThreadChat({
   const start = useCallback(() => serverCommands.startNow(sessionId).catch(() => undefined), [sessionId]);
   const stop = useCallback(() => onStop(sessionId), [onStop, sessionId]);
   const disarmNewPass = useCallback(() => setNewPassArmed(false), []);
-  // The Watching line opens what the thread watches: its subagents, else its background work.
-  const openActivity = useCallback(() => rightPanel.open(sessionId, watchSection(sessionStore.metaOf(sessionId)?.background)), [sessionId]);
+  // The thread's line opens what it names: that command's output in Activity, else its subagents, else its
+  // background work. False when the row has no room for the panel, so the line can open in place.
+  const openActivity = useCallback((section?: unknown) => {
+    // A wait on subagents names its section itself: the agents may be another host's, which this thread's own
+    // list of live children does not hold.
+    // (Only the word "agents" counts: a line that is a button hands its click event here.)
+    const to = section === "agents" ? { section: "agents" as const } : lineOpens(sessionStore.metaOf(sessionId));
+    if ("pick" in to && to.pick) activityPick.set(sessionId, to.pick);
+    rightPanel.open(sessionId, to.section);
+    return rightPanel.reaches(sessionId) && rightPanel.hasRoom(sessionId);
+  }, [sessionId]);
+  // A bare view (the Work dock's, a subagent's own tab) has no panel, and a narrow row no room for one: the thread's
+  // line is then no press (the closing line is plain words, the working line opens its command under itself).
+  const panelOpens = usePanelReach(sessionId);
   // The strip reads no streamed text: it keeps the session it drew until
   // something else in it changes. The composer keeps it until a field it
   // draws changes (a busy master's activity moves on every batch push).
@@ -466,7 +479,7 @@ export function useThreadChat({
             onSelectSession={onOpenSession}
             onSecondOpinion={onTurnSecondOpinion}
             onHandoff={onTurnHandoff}
-            onOpenActivity={openActivity}
+            onOpenActivity={panelOpens ? openActivity : undefined}
             onJumpToBottomChange={setJumpState}
             onPlacementChange={setPlacement}
             onJumpToBottomReady={onJumpToBottomReady}

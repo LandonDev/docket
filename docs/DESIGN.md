@@ -842,8 +842,12 @@ hairline and no number (the heading's "Queued 2" is the one count), so the
 composer's card stays the one line there; Send's glyph while it queues is a
 list with a plus (`ListPlus`). What the thread does is the transcript's
 working line, a pending approval or question is its card, and a watching
-thread's state is the transcript's closing line (its line then its age,
-ticking every second, then in amber only that it has gone quiet, opening the Activity section; an
+thread's state is the transcript's closing line (its line then its age, in
+seconds for the first minute and whole minutes after, each turned on its
+second: a second hand on a long wait is motion that says nothing; then one
+muted fact of whether it is alive, "428 of 1471" or "last output 4m ago",
+and in amber only that it has gone quiet; a press opens what the line names, its
+output in the Activity section; an
 age a half-minute clock refreshes, a banner's or an Activity row's, is whole
 minutes, `minuteAge`); nothing above the composer
 repeats the working line, and no banner repeats the slot. A person's Stop
@@ -980,12 +984,28 @@ The right side is one panel, one width (320px, resizable), one header, with
 sections that exist only when they have content (Agents, Activity, Computer,
 Changes, Notes) and a 40px header of flat icon buttons, the selected one filled, that
 lists only those sections, each named on hover and by its accessible name;
-its default section follows the thread's state, Agents first. An Activity row, folded, is one 28px line
-of plain words (glyph, label, age, Stop); one that opens (a shell's log, a
-dev server's pane) has its open control laid over it with Stop beside it,
-as every row with controls of its own; a shell's command shows only in
-its fold, as the first line of its output, one `CONSOLE` capped at 240px
-whose first read draws skeleton lines in the same box. The panel's header
+its default section follows the thread's state, Agents first. Activity is
+where a thread's running work is read. One thing running draws no list:
+its Stop stands on its output's row and its output fills the section; its
+one fact shows over the output only when the output cannot say it (quiet,
+never started, or last printed a while ago).
+Several draw a row each, 28px, or 44px with the row's one fact under its
+name in 12px muted (glyph, label, age, Stop on the name's line), what just
+ended last and muted, and the chosen row's output under them (the list at
+most 45% of the section, a hairline between). A row that opens (a
+command's output, a dev server's pane) has its open control laid over it
+with Stop beside it, as every row with controls of its own; a command or a
+monitor is chosen, never folded, and the chosen row carries the `muted`
+fill. The output is the terminal's own part (xterm, read-only, 12px mono
+on 1.3) on the panel's ground with no box: its 32px row above holds where
+the output is read from (a toggle, only with more than one place), Find
+(its field takes the toggle's place while open: the output never moves),
+Copy and, alone, Stop; "Latest" is a small secondary button
+at its bottom right only while the reader has scrolled up; a Find hit is
+the selection, in the accent at 30%. Colour means something is wrong and
+nothing else: amber for quiet or never started, red for failed. Nothing in
+the section moves but the output: no spinner, no pulse, ages in whole
+minutes. The panel's header
 draws its segments 24px wide with no gap when they would not fit at 28px
 (`sectionsCompact`: eight sections in a 260px panel).
 
@@ -6344,15 +6364,18 @@ every row, its thoughts among them. A step waiting on the person keeps it open; 
 as it is; a group that mounts while working shows open with no motion, one
 that mounts settled shows closed. Live
 background work is the right panel's Activity section; a task that settled
-is one step of the run it woke ("Task finished  deploy the preview"),
-never a row of its own. No timestamps
+is one step of the run it woke ("Task finished  deploy the preview  22m":
+its run time once that is a minute, in the tally's place), never a row of
+its own, and it opens onto what the task printed. A call that held its
+turn a minute or more carries its run time the same way ("Ran the whole
+suite  42m"). No timestamps
 in the flow; the closing line says what the turn took and nothing else. A
 live turn's time is the slot above the composer's: the transcript draws
 the closing line once the turn is over, and a paused turn is not over (only
 a surface with no slot, the fleet's agent detail, draws the live state as
 its last row, working on the still dot under the working line's moving mark). A thread still watching ends in its line (what it runs or waits on) with its
-age under its last closing line, on every surface; in a pane it opens the
-Activity section.
+age under its last closing line, on every surface; in a pane it opens what
+it names: that command's output in the Activity section, or its subagents.
 An approval card carries the amber glyph and its two buttons, not the
 word; the call's row above it keeps its tool icon, so the mark shows once,
 and reads as asked, in the plain verb ("Remove the build output"), since the

@@ -19,7 +19,7 @@ vi.mock("./tcserver/store", () => ({ useSessionMeta: () => null, useSessionMetas
 const { stopComputer } = vi.hoisted(() => ({ stopComputer: vi.fn(() => Promise.resolve()) }));
 vi.mock("./computerSessions", () => ({ stopComputer, useComputerEntries: () => [] }));
 
-const { activityRows, hasActivity, leadRow, rowStale, stopActivity, stopAll, threadServers } = await import("./activity");
+const { activityPick, activityRows, hasActivity, leadRow, lineOpens, pickedRow, rowStale, stopActivity, stopAll, threadServers } = await import("./activity");
 
 const bg = (over: Partial<BackgroundWork>): BackgroundWork => ({ tasks: [], agents: [], batch: null, watchingSince: null, ...over });
 const server: LiveServer = {
@@ -148,6 +148,8 @@ describe("activityRows", () => {
     expect(leadRow(rows, undefined)?.taskId).toBe("t1");
     expect(leadRow(rows, "gone")?.taskId).toBe("t1");
     expect(leadRow([], "t2")).toBeNull();
+    // Nothing runs: what ended last.
+    expect(leadRow(rows.filter((r) => r.ended), undefined)?.taskId).toBe("t0");
   });
 
   it("shows a guarded shell's command as written: the host's marks never reach the row", () => {
@@ -250,6 +252,37 @@ describe("rowStale", () => {
     expect(rowStale(row("dev"), stale, now)).toBe(false);
     expect(rowStale(row("mac"), stale, now)).toBe(false);
     expect(rowStale(row("monitor"), { status: "running", background: stale.background }, now)).toBe(false);
+  });
+});
+
+describe("whose output shows", () => {
+  const task = (id: string, over: object = {}) => ({ id, label: id, kind: "shell" as const, startedAt: 1, ...over });
+
+  it("a press on the thread's line opens Activity on the command or monitor the line names", () => {
+    const background = bg({ tasks: [task("t1"), task("call:c1", { callId: "c1", foreground: true })], agents: ["a1"] });
+    expect(lineOpens({ background, busyWith: { line: "Running the suite", item: "call:c1" } })).toEqual({ section: "activity", pick: { key: "task:call:c1", callId: "c1" } });
+    expect(lineOpens({ background, busyWith: { line: "Running the suite and 1 more", item: "t1" } })).toEqual({ section: "activity", pick: { key: "task:t1" } });
+  });
+
+  it("opens its subagents when the line names no command and it waits on any, else Activity", () => {
+    expect(lineOpens({ background: bg({ agents: ["a1"], tasks: [task("ag", { kind: "agent" })] }), busyWith: { line: "Waiting on the reviewer", item: "ag" } })).toEqual({ section: "agents" });
+    expect(lineOpens({ background: bg({ tasks: [task("t1")] }), busyWith: { line: "Landing, in review" } })).toEqual({ section: "activity" });
+    expect(lineOpens(null)).toEqual({ section: "activity" });
+  });
+
+  it("keeps a pick per thread, and finds its row by key, then by the call it began as", () => {
+    activityPick.clear();
+    expect(activityPick.get("s1")).toBeNull();
+    activityPick.set("s1", { key: "task:call:c1", callId: "c1" });
+    expect(activityPick.get("s2")).toBeNull();
+    const meta = (tasks: object[]) => ({ id: "s1", status: "watching" as const, background: bg({ tasks: tasks as BackgroundWork["tasks"] }) });
+    const before = activityRows({ meta: meta([task("t0"), task("call:c1", { callId: "c1", foreground: true })]), devServers: [], macCalls: [] });
+    expect(pickedRow(before, activityPick.get("s1"))?.taskId).toBe("call:c1");
+    // The command moved to the background: a task with its own id, the same call.
+    const after = activityRows({ meta: meta([task("t0"), task("bg9", { callId: "c1" })]), devServers: [], macCalls: [] });
+    expect(pickedRow(after, activityPick.get("s1"))?.taskId).toBe("bg9");
+    expect(pickedRow(activityRows({ meta: meta([task("t0")]), devServers: [], macCalls: [] }), activityPick.get("s1"))).toBeUndefined();
+    activityPick.clear();
   });
 });
 

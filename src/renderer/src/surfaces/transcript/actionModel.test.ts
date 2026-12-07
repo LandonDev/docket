@@ -144,6 +144,24 @@ describe("actionOf", () => {
   });
 });
 
+describe("how long a call ran", () => {
+  const T = 1_800_000_000_000;
+  const ran = (ms: number, extra: Parameters<typeof call>[2] = {}): Block => ({ ...call("Bash", { command: "bunx vitest run", description: "Run the whole suite" }, extra), ts: T, doneTs: T + ms });
+
+  it("says the minutes of a settled call that held the turn a minute or more, and nothing of a short one", () => {
+    expect(actionOf(ran(42 * 60_000 + 20_000), CWD).tally).toBe("42m");
+    expect(actionOf(ran(125 * 60_000), CWD).tally).toBe("2h 5m");
+    expect(actionOf(ran(59_000), CWD).tally).toBeUndefined();
+  });
+
+  it("says nothing while the call runs, nor of one that waited on the person", () => {
+    expect(actionOf({ ...ran(5 * 60_000, { status: "running" }), streaming: true }, CWD).tally).toBeUndefined();
+    expect(actionOf(ran(5 * 60_000, { approval: { requestId: "r1", decided: "allow" } as Block["approval"] }), CWD).tally).toBeUndefined();
+    const { doneTs: _doneTs, ...open } = ran(5 * 60_000);
+    expect(actionOf(open, CWD).tally).toBeUndefined();
+  });
+});
+
 describe("GLYPH", () => {
   it("has an icon for every kind", () => {
     const kinds: ToolKind[] = [

@@ -1578,6 +1578,7 @@ export async function startServer(
   const { taskLogDeps, runWatch } = wireRuns({
     registry,
     row: (id) => store.getSession(id),
+    pastTask: (sessionId, taskId) => store.backgroundTaskItem(sessionId, taskId),
     fileOfCall: (sessionId, callId) => portSweep.fileOfCall(callId, sessionId),
     fileOfTask: (sessionId, taskId) => portSweep.fileOfTask(taskId, sessionId),
     // A shell that opened a listed dev server is silent by nature.
@@ -4617,7 +4618,7 @@ export async function startServer(
             sendFrame({
               id: req.id,
               ok: true,
-              result: await readTaskLog(taskLogDeps, req.params.sessionId, req.params.taskId, req.params.from, req.params.source)
+              result: await readTaskLog(taskLogDeps, req.params.sessionId, req.params.taskId, req.params.from, req.params.first ? 'first' : req.params.source)
             })
             break
           case 'queue.list':

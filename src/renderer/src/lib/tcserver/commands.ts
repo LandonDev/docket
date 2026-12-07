@@ -754,10 +754,11 @@ export async function stopTask(sessionId: string, taskId: string): Promise<void>
   await link.request("session.stopTask", { sessionId, taskId }, UI);
 }
 
-/** One background task's output from `from` on (the Activity section's log fold). */
-export async function taskLog(sessionId: string, taskId: string, from?: number): Promise<TaskLog> {
+/** One running item's output from `from` on (the Activity section's console): its own, or the log `source` names
+ *  (an index into the item's `sources`). */
+export async function taskLog(sessionId: string, taskId: string, from?: number, source?: number | "first"): Promise<TaskLog> {
   const link = linkFor(sessionId);
-  return link.request<TaskLog>("session.taskLog", { sessionId, taskId, ...(from === undefined ? {} : { from }) });
+  return link.request<TaskLog>("session.taskLog", { sessionId, taskId, ...(from === undefined ? {} : { from }), ...(source === undefined ? {} : source === "first" ? { first: true, source: 0 } : { source }) });
 }
 
 export async function setGoal(sessionId: string, condition: string): Promise<void> {

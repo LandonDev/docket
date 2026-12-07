@@ -245,18 +245,23 @@ describe("TurnEnd of a watching thread", () => {
     },
   } as unknown as TurnSession;
 
-  it("draws Worked for, then what it runs with its age, as a live status row: never the word Watching", () => {
-    const { container } = end(watching);
-    expect(container.textContent).toMatch(/^Worked for 2s/);
-    const row = container.querySelector('[role="status"]')!;
+  it("draws what it runs with its age as a live status row, never the word Watching, and no Worked for over it", () => {
+    const first = end(watching);
+    // The turn is over and the thread is not: "Worked for 2s" over "Running …, 5m" would read as finished.
+    expect(first.container.textContent).not.toContain("Worked for");
+    first.unmount();
+    // At rest the closing line says what the turn took.
+    const rest = end({ ...watching, status: "idle", background: null } as unknown as TurnSession);
+    expect(rest.container.textContent).toMatch(/^Worked for 2s/);
+    rest.unmount();
+    const row = end(watching).container.querySelector('[role="status"]')!;
     expect(row.getAttribute("aria-label")).toBe("Running sleep 90 seconds");
     expect(row.querySelector('[data-state="watching"]')).not.toBeNull();
     // The line's lead stands where the state's word did, in its weight.
     expect(row.querySelector('[data-slot="status-word"]')?.textContent).toBe("Running");
     expect(row.querySelector('[data-slot="status-detail"]')?.textContent).toBe("sleep 90 seconds");
     expect(row.textContent).toMatch(/^Runningsleep 90 seconds5m( \d+s)?$/);
-    expect(container.textContent).not.toContain("Watching");
-    expect(container.textContent?.indexOf("Worked for")).toBeLessThan(container.textContent!.indexOf("Running"));
+    expect(document.body.textContent).not.toContain("Watching");
   });
 
   it("reads an idle parent with a live subagent as watching, with no age", () => {
@@ -345,13 +350,38 @@ describe("the Watching line's age", () => {
   });
   const age = (c: HTMLElement) => c.querySelector('[role="status"] [aria-hidden="true"]:not([data-slot])')?.textContent;
 
-  it("ticks every second, never a half minute at a time", () => {
-    const { container } = render(<WatchingLine since={t - (5 * 60_000 + 15_000)} line="Waiting on 3 subagents" />);
-    expect(age(container)).toBe("5m 15s");
+  it("counts seconds for the first minute, then whole minutes, each turned on its second", () => {
+    const young = render(<WatchingLine since={t - 15_000} line="Waiting on 3 subagents" />);
+    expect(age(young.container)).toBe("15s");
     act(() => vi.advanceTimersByTime(1_000));
-    expect(age(container)).toBe("5m 16s");
-    act(() => vi.advanceTimersByTime(29_000));
-    expect(age(container)).toBe("5m 45s");
+    expect(age(young.container)).toBe("16s");
+    young.unmount();
+    // Past a minute no second hand: the text holds still, and the minute turns when it is due, never a half minute late.
+    const { container } = render(<WatchingLine since={Date.now() - (5 * 60_000 + 15_000)} line="Waiting on 3 subagents" />);
+    expect(age(container)).toBe("5m");
+    act(() => vi.advanceTimersByTime(44_000));
+    expect(age(container)).toBe("5m");
+    act(() => vi.advanceTimersByTime(1_000));
+    expect(age(container)).toBe("6m");
+  });
+
+  it("says one fact of the thing's life after the age: the count, or when it last printed, muted; amber only when quiet", () => {
+    const fact = (c: HTMLElement) => c.querySelector<HTMLElement>('[data-slot="life-fact"], [data-slot="quiet-fact"]');
+    const alive = render(<WatchingLine since={t - 42 * 60_000} line="Running the whole suite" life={{ lastOutputAt: t - 2_000, count: { done: 428, total: 1471 } }} />);
+    expect(fact(alive.container)?.textContent).toBe(", 428 of 1471");
+    expect(fact(alive.container)?.className ?? "").not.toContain("text-warning");
+    expect(alive.container.querySelector('[role="status"]')?.getAttribute("aria-label")).toBe("Running the whole suite, 428 of 1471");
+    alive.unmount();
+    const slow = render(<WatchingLine since={t - 16 * 60_000} line="Building the phone app" life={{ lastOutputAt: t - 6 * 60_000, count: { done: 79, total: 94 } }} />);
+    expect(fact(slow.container)?.textContent).toBe(", last output 6m ago");
+    slow.unmount();
+    const quiet = render(<WatchingLine since={t - 16 * 60_000} line="Building the phone app" life={{ lastOutputAt: t - 11 * 60_000, quietSince: t - 11 * 60_000 }} />);
+    expect(fact(quiet.container)?.textContent).toBe(", no output for 11m");
+    expect(fact(quiet.container)?.className).toContain("text-warning");
+    quiet.unmount();
+    // A wait on agents has no output the host sees: the line says nothing of one.
+    const agents = render(<WatchingLine since={t - 5 * 60_000} line="Waiting on 3 subagents" life={{}} />);
+    expect(fact(agents.container)).toBeNull();
   });
 
   it("parts the line from the age with a comma; with no age it takes none", () => {

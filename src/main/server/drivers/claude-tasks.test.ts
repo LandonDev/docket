@@ -100,7 +100,7 @@ it("a dead task's notice answered ahead of the pending message: the notice turn'
   sendTurn()
   // The resumed CLI answers the task's notification first: the notice, its turn, its result.
   handleMessage(ctx, state, notification('t1', 'failed'))
-  expect(events).toContainEqual({ type: 'background-task', taskId: 't1', description: 'background task', status: 'failed' })
+  expect(events).toContainEqual(expect.objectContaining({ type: 'background-task', taskId: 't1', description: 'background task', status: 'failed' }))
   handleMessage(ctx, state, assistant([{ type: 'text', text: 'The task died.' }]))
   handleMessage(ctx, state, result())
   expect(statuses()).toEqual([])
@@ -237,7 +237,7 @@ it('the wake turn: empty level, named notification, running on the first assista
   expect(taskLists()).toEqual([[]])
   expect(statuses()).toEqual([])
   handleMessage(ctx, state, notification('t1', 'completed'))
-  expect(events).toContainEqual({ type: 'background-task', taskId: 't1', description: 'poll CI', status: 'completed' })
+  expect(events).toContainEqual(expect.objectContaining({ type: 'background-task', taskId: 't1', description: 'poll CI', status: 'completed' }))
   handleMessage(ctx, state, assistant())
   expect(statuses()).toEqual(['running'])
   expect(state.working).toBe(true)
@@ -285,9 +285,9 @@ it('a task named by task_started is labelled even when the level never listed it
   startTurn()
   handleMessage(ctx, state, msg({ type: 'system', subtype: 'task_started', task_id: 't9', description: 'gradle build' }))
   handleMessage(ctx, state, notification('t9', 'failed'))
-  expect(events).toContainEqual({ type: 'background-task', taskId: 't9', description: 'gradle build', status: 'failed' })
+  expect(events).toContainEqual(expect.objectContaining({ type: 'background-task', taskId: 't9', description: 'gradle build', status: 'failed' }))
   handleMessage(ctx, state, notification('zz', 'stopped'))
-  expect(events).toContainEqual({ type: 'background-task', taskId: 'zz', description: 'background task', status: 'stopped' })
+  expect(events).toContainEqual(expect.objectContaining({ type: 'background-task', taskId: 'zz', description: 'background task', status: 'stopped' }))
 })
 
 it('a session cron from the Stop hook keeps the thread watching and names the wake-up', async () => {
@@ -377,7 +377,7 @@ it('a foreground command moved to the background by its timeout never holds the 
   expect(statuses()).toEqual(['idle'])
   // It still gets its transcript row if it ever reports.
   handleMessage(ctx, state, notification('t', 'completed'))
-  expect(events).toContainEqual({ type: 'background-task', taskId: 't', description: 'grep the scheduler', status: 'completed' })
+  expect(events).toContainEqual(expect.objectContaining({ type: 'background-task', taskId: 't', description: 'grep the scheduler', status: 'completed' }))
 })
 
 // ── a call the host moved to the background for a steer ───────────────
@@ -397,8 +397,117 @@ it('a foreground command the host moved for a steer holds the thread, with its c
   expect(statuses()).toEqual(['watching'])
   // Its end wakes the thread as a run_in_background task's does.
   handleMessage(ctx, state, notification('t', 'completed'))
-  expect(events).toContainEqual({ type: 'background-task', taskId: 't', description: 'wait for the deploy', status: 'completed' })
+  expect(events).toContainEqual(expect.objectContaining({ type: 'background-task', taskId: 't', description: 'wait for the deploy', status: 'completed' }))
   expect(taskLists().at(-1)).toEqual([])
+})
+
+const toolResult = (tool_use_id: string, content = 'ok'): SDKMessage =>
+  msg({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id, content }] }, parent_tool_use_id: null })
+const taskRows = () => events.filter((e) => e.type === 'background-task')
+
+it("a command the open turn waits on leaves no task row when it ends: its call's own row is the record", () => {
+  startTurn()
+  handleMessage(ctx, state, startedBy('t', 'call-1', 'Run the whole suite'))
+  handleMessage(ctx, state, notification('t', 'completed'))
+  handleMessage(ctx, state, toolResult('call-1'))
+  expect(taskRows()).toEqual([])
+})
+
+it('the same holds when the CLI says the result first and the task after', () => {
+  startTurn()
+  handleMessage(ctx, state, startedBy('t', 'call-1', 'Run the whole suite'))
+  handleMessage(ctx, state, toolResult('call-1'))
+  handleMessage(ctx, state, notification('t', 'completed'))
+  expect(taskRows()).toEqual([])
+})
+
+it('a call the host tried to move and could not, whose time limit then moved it, still leaves its row', () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(3_000_000)
+  startTurn()
+  handleMessage(ctx, state, startedBy('t', 'call-1', 'Run the whole suite'))
+  releaseMoved(state, 'call-1')
+  expect(keepForeground(state, 'call-1')).toEqual(['t'])
+  handleMessage(ctx, state, toolResult('call-1', 'Command running in background with ID: t. Output is being written to: /tmp/claude-999/x/tasks/t.output'))
+  vi.setSystemTime(3_000_000 + 120_000)
+  handleMessage(ctx, state, notification('t', 'completed'))
+  expect(taskRows()).toHaveLength(1)
+})
+
+it("a command its time limit moved leaves its row even when it ends within a moment of the receipt", () => {
+  startTurn()
+  handleMessage(ctx, state, startedBy('t', 'call-1', 'Run the whole suite'))
+  handleMessage(ctx, state, toolResult('call-1', 'Command running in background with ID: t. Output is being written to: /tmp/claude-999/x/tasks/t.output'))
+  handleMessage(ctx, state, notification('t', 'completed'))
+  expect(taskRows()).toHaveLength(1)
+})
+
+it('a command that ends while the host asks to move it, and is not moved, leaves no second row', () => {
+  startTurn()
+  handleMessage(ctx, state, startedBy('t', 'call-1', 'Run the whole suite'))
+  releaseMoved(state, 'call-1')
+  // It ended under the turn before the harness answered: the call still waits, so this is the call's own end.
+  handleMessage(ctx, state, notification('t', 'completed'))
+  handleMessage(ctx, state, toolResult('call-1'))
+  expect(keepForeground(state, 'call-1')).toEqual([])
+  expect(taskRows()).toEqual([])
+})
+
+it('a plain result and its settle that both come while a move is asked for, and then refused, leave no second row', () => {
+  startTurn()
+  handleMessage(ctx, state, startedBy('t', 'call-1', 'Run the whole suite'))
+  releaseMoved(state, 'call-1')
+  handleMessage(ctx, state, toolResult('call-1'))
+  handleMessage(ctx, state, notification('t', 'completed'))
+  expect(keepForeground(state, 'call-1')).toEqual([])
+  expect(taskRows()).toEqual([])
+})
+
+it('a call the harness confirms it moved for the host leaves its row even when its task ends at once', () => {
+  startTurn()
+  handleMessage(ctx, state, startedBy('t', 'call-1', 'Run the whole suite'))
+  releaseMoved(state, 'call-1')
+  // The hook on the call's own result says the move happened, before the result reaches the stream.
+  expect(movedNote(state, { tool_use_id: 'call-1', tool_name: 'Bash', tool_response: { backgroundedByUser: true } })).toBe(STEER_MOVED_NOTE)
+  handleMessage(ctx, state, toolResult('call-1', 'Command was manually backgrounded by user with ID t'))
+  handleMessage(ctx, state, notification('t', 'completed'))
+  expect(taskRows()).toHaveLength(1)
+})
+
+it('a task the CLI says it moved to the background leaves its row even when it ends at once', () => {
+  startTurn()
+  handleMessage(ctx, state, startedBy('t', 'call-1', 'Run the whole suite'))
+  handleMessage(ctx, state, msg({ type: 'system', subtype: 'task_updated', task_id: 't', patch: { is_backgrounded: true } }))
+  handleMessage(ctx, state, toolResult('call-1', 'Command running in background with ID: t. Output is being written to: /tmp/claude-999/x/tasks/t.output'))
+  handleMessage(ctx, state, notification('t', 'completed'))
+  expect(taskRows()).toHaveLength(1)
+})
+
+it('a command its timeout moved to the background leaves its row when it ends later, with how long it ran', () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(1_000_000)
+  startTurn()
+  handleMessage(ctx, state, startedBy('t', 'call-1', 'Run the whole suite'))
+  // The call returns at its limit, the command still running.
+  vi.setSystemTime(1_000_000 + 600_000)
+  handleMessage(ctx, state, toolResult('call-1', 'Command running in background with ID: t. Output is being written to: /tmp/claude-999/x/tasks/t.output'))
+  vi.setSystemTime(1_000_000 + 900_000)
+  handleMessage(ctx, state, notification('t', 'completed'))
+  expect(taskRows()).toEqual([{ type: 'background-task', taskId: 't', description: 'Run the whole suite', status: 'completed', ranMs: 900_000 }])
+})
+
+it("a task the CLI marks ended before it says so keeps its name and its time for its row", () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(2_000_000)
+  startTurn()
+  handleMessage(ctx, state, started('b1', 'Print a tick a second', true))
+  handleMessage(ctx, state, level([{ task_id: 'b1', description: 'Print a tick a second' }]))
+  handleMessage(ctx, state, result())
+  vi.setSystemTime(2_000_000 + 50_000)
+  handleMessage(ctx, state, msg({ type: 'system', subtype: 'task_updated', task_id: 'b1', patch: { status: 'completed' } }))
+  expect(taskLists().at(-1)).toEqual([])
+  handleMessage(ctx, state, notification('b1', 'completed'))
+  expect(taskRows()).toEqual([{ type: 'background-task', taskId: 'b1', description: 'Print a tick a second', status: 'completed', ranMs: 50_000 }])
 })
 
 it('a task that starts after the host asked for its call is never filed as foreground', () => {
@@ -487,7 +596,7 @@ it('an old task a whole turn never used gets one check; the stopped answer retir
   // The model stops it; the CLI's stopped notification retires the task.
   handleMessage(ctx, state, assistant())
   handleMessage(ctx, state, notification('zomb', 'stopped'))
-  expect(events).toContainEqual({ type: 'background-task', taskId: 'zomb', description: 'Rerun PR 3 and wait', status: 'stopped' })
+  expect(events).toContainEqual(expect.objectContaining({ type: 'background-task', taskId: 'zomb', description: 'Rerun PR 3 and wait', status: 'stopped' }))
   handleMessage(ctx, state, result())
   expect(statuses().at(-1)).toBe('idle')
   expect(checks).toHaveLength(1)

@@ -42,7 +42,8 @@ export const SECTION_LABEL: Record<Section, string> = {
 
 export const PANEL_WIDTH = 320;
 export const PANEL_MIN = 260;
-export const PANEL_MAX = 480;
+/** Wide enough to read a command's output a line at a time (the Activity section's console); the thread keeps `THREAD_MIN`. */
+export const PANEL_MAX = 720;
 /** The thread column never goes narrower than this beside its panel. */
 export const THREAD_MIN = 360;
 
@@ -193,6 +194,8 @@ let focusedId: string | null = null;
 const visibleIds = new Set<string>();
 /** Threads whose row is too narrow for the panel right now (never persisted). */
 const noRoom = new Set<string>();
+/** Threads whose view draws a panel of its own (ThreadView, for a root that is not bare); never persisted. */
+const owners = new Set<string>();
 /** The section each drawn panel shows (RightPanel's `shownSection`), never persisted. */
 const shown = new Map<string, Section>();
 /** The thread a pane shows in place of its tab's (a master's open child), by the pane's tab id; never persisted. */
@@ -343,8 +346,20 @@ export const rightPanel = {
     else noRoom.add(id);
     emit();
   },
+  /** ThreadView's word that a thread's view draws a panel (a root's, never a bare view's or a subagent's own tab). */
+  setOwner(id: string, owns: boolean): void {
+    if (owns === owners.has(id)) return;
+    if (owns) owners.add(id);
+    else owners.delete(id);
+    emit();
+  },
+  /** Whether a panel can open for `id`: its own view draws one, or the pane that shows it does. */
+  reaches(id: string): boolean {
+    return owners.has(paneOf(id));
+  },
+  /** Whether the pane that draws `id`'s panel has room for it. */
   hasRoom(id: string): boolean {
-    return !noRoom.has(id);
+    return !noRoom.has(paneOf(id));
   },
   /** RightPanel's report of the section it draws (null once it stops drawing one). */
   setShown(id: string, section: Section | null): void {
@@ -390,6 +405,7 @@ export const rightPanel = {
     focusedId = null;
     visibleIds.clear();
     noRoom.clear();
+    owners.clear();
     shown.clear();
     shownThreads.clear();
     merged.clear();
@@ -407,6 +423,16 @@ function subscribe(l: () => void): () => void {
   return () => {
     listeners.delete(l);
   };
+}
+
+/** Whether a panel can show for the thread right now: a view draws one for it (its own, or the pane's that shows
+ *  it) and the row has room. What opens the panel from the thread (its line) is a press only then. */
+export function usePanelReach(id: string): boolean {
+  return useSyncExternalStore(
+    subscribe,
+    () => owners.has(paneOf(id)) && !noRoom.has(paneOf(id)),
+    () => false,
+  );
 }
 
 /** Whether the thread's row has room for its panel (true until measured). */

@@ -1235,7 +1235,7 @@ function foldRow(d: Draft, s: Scalars, row: EventRow, cwd: string): void {
         id: fresh("t"),
         role: "system",
         text: e.description,
-        task: { id: e.taskId, label: e.description, status: e.status },
+        task: { id: e.taskId, label: e.description, status: e.status, ...(e.ranMs !== undefined ? { ranMs: e.ranMs } : {}) },
       });
       break;
     case "background-tasks":

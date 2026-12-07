@@ -39,7 +39,7 @@ import type { SessionBatchResult } from '@shared/contract'
 import { batchChildIds, runSessionBatch, type SessionBatchAction } from './sessionBatch'
 import { ThreadScheduler, type QueuedLine } from './scheduler'
 import { CallsInFlight, STEER_MOVE_FLOOR_MS } from './steerMove'
-import { EndedRuns, RunsInFlight } from './runItems'
+import { EndedRuns, RunsInFlight, detached } from './runItems'
 import type { Admission } from './admission'
 import type { AwayService } from './away'
 import { AWAY_KINDS, askDeciderOf, awayKindOfSession, awayVerdict, decideAsk, type AskDecider, type AwayKind } from '@shared/away'
@@ -79,7 +79,7 @@ import {
 } from '@shared/session-lifecycle'
 import { isAccountProvider, pickedProviderOf, routedProviderOf, type AccountPins, type AccountProvider, type AccountRoute } from '@shared/accounts'
 import { resolvePin, type ResolvedPin, type RouteOptions } from './accountRouting'
-import type { AwayNotice, LimitWindow, LinkFrom, PreambleStamp, RunLife, UserTextBy } from '@shared/events'
+import type { AwayNotice, EndedTask, LimitWindow, LinkFrom, PreambleStamp, RunLife, UserTextBy } from '@shared/events'
 import { writtenByOwner } from '@shared/events'
 import type { UsageWindow } from 'aliax-core'
 import { foldEvent, foldLog, newFoldState, reviveTodo, serializeTodo, toFoldRow } from './folds'
@@ -929,7 +929,7 @@ export class SessionRegistry {
   /** When each thread's wait on its agents began, kept across a wait_for_agent that timed out and was called again. */
   private readonly awaitSince = new Map<string, { since: number; endedAt: number | null }>()
   /** One running item's life and the names of its logs, from the watch of its files (runWatch.ts); set by the host. */
-  runLifeOf: ((sessionId: string, task: BackgroundTask) => { life?: RunLife; sources?: string[] } | null) | null = null
+  runLifeOf: ((sessionId: string, task: BackgroundTask | EndedTask) => { life?: RunLife; sources?: string[]; opens?: number } | null) | null = null
   /** A thread has something new to watch: the host keeps the watch's clock running (runWatch.ts `poke`). */
   runsMoved: (() => void) | null = null
   /** The thread scheduler: `after` and the running cap (CLAUDE.md "Master threads"). */
@@ -6645,8 +6645,17 @@ export class SessionRegistry {
     this.callsInFlight.observe(sessionId, event, row.ts)
     // The commands the open turn waits on, as rows of what it runs; a task that settled, kept a while with how it ended.
     // A row that leaves (its command returned) or an ending that arrives is said at once, not at the next push.
-    let runsMoved = this.runsInFlight.closesRow(sessionId, event, row.ts)
+    const closed = this.runsInFlight.closed(sessionId, event, row.ts)
+    let runsMoved = closed.length > 0
     if (this.runsInFlight.observe(sessionId, event, row.ts)) this.runsMoved?.()
+    // A command of the open turn that was a row stays a while as what just ended, so a reader of its output keeps
+    // it and sees how it ended (its call's row is the transcript's record; this adds none). Never one that only
+    // moved to the background: the harness lists that as a task, or its result says it runs on.
+    for (const { item, status } of closed) {
+      const moved = (this.watching.get(sessionId) ?? []).some((t) => t.callId === item.callId) || (event.type === 'tool-result' && detached(event.output))
+      if (!moved) this.endedRuns.note(sessionId, item, status, row.ts)
+    }
+    if (closed.length) this.runsMoved?.()
     if (event.type === 'background-task') {
       // The harness often drops a task from its live list just before it says how it ended (claude's task_updated,
       // muse): what the list dropped a moment ago is still known here.
@@ -8629,11 +8638,15 @@ export class SessionRegistry {
       // A task that was this call a moment ago began when the call did: one item, one age, across the move.
       const begun = t.foreground || !t.callId ? t.startedAt : Math.min(t.startedAt, this.callStarts.get(t.callId) ?? t.startedAt)
       const seen = this.runLifeOf?.(session.id, t) ?? null
-      return { ...t, startedAt: begun, ...(seen?.sources?.length ? { sources: seen.sources } : {}), ...(seen?.life ? { life: seen.life } : {}) }
+      return { ...t, startedAt: begun, ...(seen?.sources?.length ? { sources: seen.sources } : {}), ...(seen?.opens ? { opens: seen.opens } : {}), ...(seen?.life ? { life: seen.life } : {}) }
     })
     for (const c of calls) if (c.callId) this.callStarts.set(c.callId, c.startedAt)
     if (this.callStarts.size > 256) this.callStarts.delete(this.callStarts.keys().next().value as string)
-    const ended = this.endedRuns.list(session.id, now)
+    // What ended keeps the places its output is read from: a log its command named outlives it.
+    const ended = this.endedRuns.list(session.id, now).map((t) => {
+      const seen = this.runLifeOf?.(session.id, t)
+      return seen?.sources?.length ? { ...t, sources: seen.sources, ...(seen.opens ? { opens: seen.opens } : {}) } : t
+    })
     const agents = (index.byParent.get(session.id) ?? [])
       .filter((c) => !c.archived && LIVE_STATUSES.has(c.status))
       .map((c) => c.id)

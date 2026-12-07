@@ -1,5 +1,6 @@
 // A8 (action rows): what one action row draws, decided once and tested.
 import { addonCallOf, addonTitle } from "@shared/addonNames";
+import { minuteAge } from "../../lib/duration";
 import type { Block } from "../../lib/session";
 import { useTitlesOf } from "../../lib/threadMentions";
 import { kindOf, sentenceName, toolPhraseParts, type ToolKind } from "../../lib/toolPhrase";
@@ -72,7 +73,15 @@ function connectorOf(block: Block): string | undefined {
  * decision about a row lives here; the components only draw it.
  */
 export function actionOf(block: Block, cwd?: string, app: AppView | null = null, live?: boolean): Action {
-  return foldFiller(rowAction(block, cwd, app, live));
+  return ranFor(block, foldFiller(rowAction(block, cwd, app, live)));
+}
+
+/** A call that held the turn a minute or more says how long once it settles ("Ran the whole suite 42m"): the
+ *  record a long wait leaves. Never for one that waited on the person, whose time is not the call's. */
+function ranFor(block: Block, action: Action): Action {
+  if (action.tally || action.running || action.pending || block.approval || block.ts === undefined || block.doneTs === undefined) return action;
+  const ms = block.doneTs - block.ts;
+  return ms >= 60_000 ? { ...action, tally: minuteAge(ms) } : action;
 }
 
 function rowAction(block: Block, cwd: string | undefined, app: AppView | null, live: boolean | undefined): Action {

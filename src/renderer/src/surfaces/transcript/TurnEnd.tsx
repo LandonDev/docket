@@ -13,11 +13,12 @@ import { playCue } from "../../lib/sounds";
 import { type TurnInfo } from "../transcriptRows";
 import { type Block, type HarnessId } from "../../lib/session";
 import { bareAgentId, busyLine, waitSubject } from "@server/shared/watch";
-import { quietWords } from "@shared/runWords";
+import { lineFact } from "@shared/runWords";
+import { lineOpens } from "../../lib/activity";
 import { Button } from "../../components/ui/button";
 import { TooltipProvider } from "../../components/ui/tooltip";
 import { isTurnHeld, isTurnPaused, turnElapsed, useClock } from "../../lib/turnClock";
-import { duration } from "../../lib/duration";
+import { duration, minuteAge } from "../../lib/duration";
 import { threadStatus } from "../../lib/threadStripModel";
 import { useTurnState, type TurnSession } from "../turnState";
 import { usePaneVisible } from "../../hooks/paneVisibility";
@@ -61,7 +62,7 @@ export function TurnEnd({
   harnessOf: (turn: Block[]) => HarnessId | undefined;
   turnState: TurnSession | null;
   liveState?: boolean;
-  onOpenActivity?: () => void;
+  onOpenActivity?: (to?: "agents") => boolean | void;
   onSaveNote?: (text: string) => void;
   onSecondOpinion?: SecondOpinionHandler;
   onHandoff?: HandoffHandler;
@@ -93,6 +94,10 @@ export function TurnEnd({
   const [armed, intent] = useArmOnIntent();
   // Over, with its duration still to land: "Worked", which the time fills in.
   const pending = settled && !stopped && durationMs == null;
+  // Still busy under a settled turn: the thread's line below is its state, and "Worked for 4m" over "Running the
+  // suite, 42m" would read as finished. The closing line is left out, so the thread's line stands in its place
+  // right under the turn, and comes back with its words and its hover actions once the thread is at rest.
+  const busyUnder = isLast && settled && !stopped && !!turnState && isWatching(turnState);
   const closes = !draining && (stopped || pending || (settled && durationMs != null));
   const output = settled && !pending ? threadMentionsToTitles(turnCopyText(turn.blocks), storeTitleOf) : "";
   const sessionId = useTranscriptSession();
@@ -114,8 +119,9 @@ export function TurnEnd({
         waitOn={wait ? waitSubject(ids, titleOf) : null}
         // The host's line only while its row is live: a settled row's is the closing line's.
         busy={turnState?.status === "running" || turnState?.status === "starting" ? turnState.busyWith : null}
+        onOpenActivity={onOpenActivity}
         closing={
-          closes
+          closes && !busyUnder
             ? {
                 words: <ClosingWords elapsedMs={durationMs ?? null} stopped={stopped} />,
                 pending,
@@ -141,7 +147,7 @@ export function TurnEnd({
           <LiveTurnDuration turn={turn.blocks} active={!settled} />
         </KeptFold>
       ) : null}
-      {isLast && turnState ? <WatchingFold session={turnState} watching={settled && isWatching(turnState)} onOpen={onOpenActivity} /> : null}
+      {isLast && turnState ? <WatchingFold session={turnState} watching={settled && isWatching(turnState)} onOpen={onOpenActivity ? () => void onOpenActivity() : undefined} /> : null}
     </>
   );
 }
@@ -205,7 +211,9 @@ function WatchingTail({ session, active, onOpen }: { session: TurnSession; activ
   const titleOf = useTitlesOf(session.background?.agents ?? NO_AGENTS);
   const busy = (session.status === "watching" ? session.busyWith : null) ?? busyLine(session.background, titleOf);
   const since = active ? (busy.since ?? session.background?.watchingSince ?? null) : null;
-  return <WatchingLine line={busy.line} since={since} quietSince={active ? busy.quietSince : undefined} neverPrinted={busy.neverPrinted} notStarted={active && busy.notStarted} onOpen={onOpen} />;
+  const to = lineOpens(session);
+  const opens = to.pick ? "its output" : to.section === "agents" ? "its subagents" : "Activity";
+  return <WatchingLine line={busy.line} since={since} life={active ? busy : undefined} notStarted={active && busy.notStarted} onOpen={onOpen} opens={opens} />;
 }
 
 const NO_AGENTS: string[] = [];
@@ -214,35 +222,37 @@ const NO_AGENTS: string[] = [];
  * A settled turn's thread still busy with its background work or its
  * subagents: what it runs or waits on as one line, its lead in the word's
  * place ("Running" then "the commit-tier gate and 2 more", never
- * "Watching"), and how long, ticking every second like the closing line's
- * timer (one element per transcript, gated on the pane being shown). Amber
- * only when something may be wrong: the fact that it has gone quiet past
- * what is normal for it (", no output for 11m", whole minutes), or the lead
- * itself when its command never started. The Activity section has the list
+ * "Watching"), how long (seconds for the first minute, whole minutes after,
+ * each turned on its second by the one-second clock; one element per
+ * transcript, gated on the pane being shown), then one fact of whether it is
+ * alive (`lineFact`). Amber only when something may be wrong: the fact that
+ * it has gone quiet past what is normal for it (", no output for 11m"), or
+ * the lead itself when its command never started. The Activity section has the list
  * and the output, which the line opens when given `onOpen`.
  */
 export function WatchingLine({
   line,
   since,
-  quietSince,
-  neverPrinted = false,
+  life,
   notStarted = false,
   onOpen,
+  opens = "Activity",
 }: {
   /** What the thread runs or waits on, lead first (shared/watch.ts `busyLine`). */
   line: string;
   since: number | null;
-  /** Since when what the line names has been quiet past what is normal for it. */
-  quietSince?: number;
-  /** It never printed at all: the fact reads "no output in 31m". */
-  neverPrinted?: boolean;
+  /** What the host has seen of the thing the line names (`busyWith`): the line's one fact after its age says whether
+   *  it is alive ("428 of 1471", "last output 4m ago"), in amber only when it has gone quiet ("no output for 11m"). */
+  life?: Parameters<typeof lineFact>[0];
   notStarted?: boolean;
   onOpen?: () => void;
+  /** What the press opens, for its accessible name: "its output", "its subagents", "Activity". */
+  opens?: string;
 }) {
   const shown = usePaneVisible();
   const now = useClock(since != null && shown);
   const aged = since != null && now > 0;
-  const quiet = aged && quietSince !== undefined ? quietWords({ quietSince, ...(neverPrinted ? {} : { lastOutputAt: quietSince }) }, now) : null;
+  const fact = aged ? lineFact(life, now) : null;
   const body = (
     <>
       {/* The line and the age are two facts of one style: a comma parts them, as Facts does
@@ -255,13 +265,15 @@ export function WatchingLine({
       />
       {aged ? (
         <span aria-hidden className="shrink-0">
-          {duration(Math.max(0, now - since))}
-          {quiet ? <span data-slot="quiet-fact" className="text-warning">, {quiet}</span> : null}
+          {/* Seconds for the first minute, whole minutes after: a second hand on a long wait is motion that says
+              nothing, and it ticks whether or not the work is alive. */}
+          {now - since < 60_000 ? duration(Math.max(0, now - since)) : minuteAge(now - since)}
+          {fact ? <span data-slot={fact.warn ? "quiet-fact" : "life-fact"} className={fact.warn ? "text-warning" : undefined}>, {fact.text}</span> : null}
         </span>
       ) : null}
     </>
   );
-  const said = quiet ? `${line}, ${quiet}` : line;
+  const said = fact ? `${line}, ${fact.text}` : line;
   return (
     <div role="status" aria-label={said} className={LINE}>
       {onOpen ? (
@@ -269,7 +281,7 @@ export function WatchingLine({
           variant="ghost"
           size="xs"
           onClick={onOpen}
-          aria-label={`${said}, open Activity`}
+          aria-label={`${said}, open ${opens}`}
           className="-ml-2 min-w-0 shrink gap-1 text-[13px] font-normal text-muted-foreground transition-none hover:bg-transparent hover:text-foreground focus-visible:text-foreground active:bg-transparent"
         >
           {body}

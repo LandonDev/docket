@@ -1,6 +1,5 @@
 import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { isStaleWatch } from "@shared/watch";
-import { quietWords } from "@shared/runWords";
 import { limitOnlyRoots } from "@shared/limitStrip";
 import { stopAll } from "../lib/activity";
 import { heldSuffix, useMacHeldTotal } from "../lib/macBridge";
@@ -121,13 +120,14 @@ export type BannerLine = { subject: string; detail: string | null };
 /** Since when a thread has been quiet (an older host: since it began to watch). */
 const quietFrom = (m: Pick<SessionMeta, "background" | "busyWith">): number => m.busyWith?.quietSince ?? m.busyWith?.since ?? m.background?.watchingSince ?? 0;
 
-/** The quiet banner's line: the thread and its quiet fact in whole minutes ("no output for 11m", amber; the banner
+/** The quiet banner's line: the thread and for how long it has been quiet in whole minutes ("for 11m", amber; the banner
  *  reads the half-minute clock), or the count. An older host's thread says how long it has watched. */
 export function staleText(stale: readonly Pick<SessionMeta, "title" | "background" | "busyWith">[], now: number): BannerLine {
-  if (stale.length !== 1) return { subject: `${stale.length} threads`, detail: stale.some((m) => !m.busyWith) ? "for over 30 min" : "no output for a while" };
+  if (stale.length !== 1) return { subject: `${stale.length} threads`, detail: stale.some((m) => !m.busyWith) ? "for over 30 min" : "for a while" };
   const { title, busyWith: busy, background } = stale[0];
   if (busy?.notStarted) return { subject: title, detail: "its command has not started" };
-  const quiet = busy?.quietSince === undefined ? null : quietWords({ quietSince: busy.quietSince, ...(busy.neverPrinted ? {} : { lastOutputAt: busy.quietSince }) }, now);
+  // Under the word Quiet the fact is only for how long: "Quiet  Ship the phone build  for 11m".
+  const quiet = busy?.quietSince === undefined ? null : `for ${minuteAge(now - busy.quietSince)}`;
   return { subject: title, detail: quiet ?? minuteAge(now - (background?.watchingSince ?? now)) };
 }
 

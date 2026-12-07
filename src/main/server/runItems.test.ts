@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AgentEvent, BackgroundTask } from '@shared/events'
-import { DROPPED_KEEP_MS, ENDED_KEEP_MS, EndedRuns, RUN_ROW_FLOOR_MS, RunsInFlight, outcomeOf, shellInput } from './runItems'
+import { DROPPED_KEEP_MS, ENDED_KEEP_MS, EndedRuns, RUN_ROW_FLOOR_MS, RunsInFlight, detached, outcomeOf, shellInput } from './runItems'
 
 const call = (callId: string, input: unknown, over: object = {}): AgentEvent => ({ type: 'tool-call', callId, name: 'Bash', input, ...over }) as AgentEvent
 const result = (callId: string): AgentEvent => ({ type: 'tool-result', callId, output: '', isError: false }) as AgentEvent
@@ -62,6 +62,14 @@ describe('RunsInFlight', () => {
     expect(runs.closesRow('t', status('idle'), RUN_ROW_FLOOR_MS)).toBe(true)
     expect(runs.closesRow('t', status('running'), RUN_ROW_FLOOR_MS)).toBe(false)
     expect(runs.closesRow('nobody', result('c1'), RUN_ROW_FLOOR_MS)).toBe(false)
+    // What closes, and how: a result finished or failed, a settle stopped what was still open.
+    expect(runs.closed('t', result('c1'), RUN_ROW_FLOOR_MS).map((c) => [c.item.id, c.status])).toEqual([['call:c1', 'completed']])
+    expect(runs.closed('t', { ...result('c1'), isError: true } as AgentEvent, RUN_ROW_FLOOR_MS).map((c) => c.status)).toEqual(['failed'])
+    expect(runs.closed('t', status('idle'), RUN_ROW_FLOOR_MS).map((c) => c.status)).toEqual(['stopped'])
+    expect(detached('Command running in background with ID: bx1. Output is being written to: /tmp/claude-999/x/tasks/bx1.output')).toBe(true)
+    // A command's own output that begins with the same words is not the receipt.
+    expect(detached('Command running in background, see the log')).toBe(false)
+    expect(detached('ok')).toBe(false)
   })
 
   it('reads a codex command', () => {

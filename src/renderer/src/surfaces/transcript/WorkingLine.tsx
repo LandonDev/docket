@@ -14,7 +14,7 @@ import { cn } from "../../lib/cn";
 import { DUR, EASE_SWAP_CSS, FADE_OUT, SPRING_LAYOUT } from "../../lib/ease";
 import { useHeldPhase, useHeldWord } from "../../lib/heldWord";
 import type { Busy } from "@server/shared/events";
-import { quietWords } from "@shared/runWords";
+import { lineFact } from "@shared/runWords";
 import { usePaneVisible } from "../../hooks/paneVisibility";
 import { useSlowClock } from "../../lib/turnClock";
 import type { Block } from "../../lib/session";
@@ -91,6 +91,7 @@ export function TurnLine({
   titleOf,
   waitOn,
   busy,
+  onOpenActivity,
   closing,
 }: {
   live: boolean;
@@ -106,6 +107,9 @@ export function TurnLine({
   /** The host's one line while the turn is held by one thing (`busyWith`): a landing's stage, a long command by its
    *  label and since when it has been quiet, a command that never started. */
   busy?: Busy | null;
+  /** Opens the item the host's line names in the Activity section, where its live output is; false when the panel
+   *  has no room, and the line then opens in place. */
+  onOpenActivity?: (to?: "agents") => boolean | void;
   closing: Closing | null;
 }) {
   const reduce = useReducedMotion() === true;
@@ -180,8 +184,16 @@ export function TurnLine({
 
   if (!everLive && !shownClosing) return null;
 
+  // The command is a row in Activity (the host's line names it): the line opens its live output there, which shows
+  // the command too, in place of the body under the line.
+  const followed = !!call && !!onOpenActivity && !!busyItem && busyItem === `call:${call.block.tool?.callId ?? ""}`;
+  // A turn held by a wait on its subagents: the line opens them (the Agents section), as the closing line does
+  // once the turn has settled.
+  const toAgents = live && phase.key === "wait" && !!onOpenActivity;
   const toggle = () => {
+    if (toAgents) return void onOpenActivity?.("agents");
     if (!call) return;
+    if (followed && !bodyOpen && onOpenActivity?.() !== false) return;
     const open = !bodyOpen;
     setOpenId(open ? call.block.id : null);
     setOpenedLive(call.block.id, open);
@@ -196,11 +208,11 @@ export function TurnLine({
         className={cn(LINE, "group/turnend relative min-w-0")}
         {...(saying ? undefined : closing?.intent)}
       >
-        {hasBody ? (
+        {hasBody || toAgents ? (
           <Button
             variant="ghost"
-            aria-label={phase.words}
-            aria-expanded={bodyOpen}
+            aria-label={toAgents ? `${phase.words}, open its subagents` : followed ? `${phase.words}, open its output` : phase.words}
+            aria-expanded={toAgents || (followed && !bodyOpen) ? undefined : bodyOpen}
             onClick={toggle}
             className="absolute inset-0 h-auto rounded-md hover:bg-transparent active:bg-transparent aria-expanded:bg-transparent"
           />
@@ -212,15 +224,15 @@ export function TurnLine({
             </motion.span>
           ) : null}
         </AnimatePresence>
-        <div ref={words} data-turn-words className={cn("flex min-w-0 items-center gap-1", hasBody && "pointer-events-none", saying && "pl-5.5")}>
+        <div ref={words} data-turn-words className={cn("flex min-w-0 items-center gap-1", (hasBody || toAgents) && "pointer-events-none", saying && "pl-5.5")}>
           {/* A call's counts and chevron are its words': they leave and arrive with them. */}
           <MorphText state={saying ? phase.key : "closed"} className="min-w-0">
             {saying ? (
               <span className="flex min-w-0 items-center gap-1">
                 <PhaseWords phase={phase} live={live} />
-                {live && busy?.quietSince !== undefined && phase.said ? <QuietFact since={busy.quietSince} never={busy.neverPrinted === true} /> : null}
+                {live && busy && phase.said ? <LifeFact busy={busy} /> : null}
                 {edit && (adds || dels) ? <Counts added={adds} removed={dels} /> : null}
-                {hasBody ? (
+                {hasBody || toAgents ? (
                   <ChevronRight
                     aria-hidden
                     className={cn(
@@ -263,15 +275,16 @@ export function TurnLine({
   );
 }
 
-/** The one amber fact of a line: what it names has gone quiet past what is normal for it (", no output for 11m"),
- *  in whole minutes on the half-minute clock. */
-function QuietFact({ since, never }: { since: number; never: boolean }) {
+/** The line's one fact of the command it names (`lineFact`): whether it is alive (", 428 of 1471", ", last output 4m
+ *  ago"), muted, and in amber only when it has gone quiet past what is normal for it (", no output for 11m"). Whole
+ *  minutes on the half-minute clock. */
+function LifeFact({ busy }: { busy: Busy }) {
   const shown = usePaneVisible();
   const now = useSlowClock(shown);
-  const words = now > 0 ? quietWords({ quietSince: since, ...(never ? {} : { lastOutputAt: since }) }, now) : null;
-  return words ? (
-    <span data-slot="quiet-fact" className="-ms-1 shrink-0 text-warning">
-      , {words}
+  const fact = lineFact(busy, now);
+  return fact ? (
+    <span data-slot={fact.warn ? "quiet-fact" : "life-fact"} className={cn("-ms-1 shrink-0", fact.warn ? "text-warning" : "text-muted-foreground")}>
+      , {fact.text}
     </span>
   ) : null;
 }

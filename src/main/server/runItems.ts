@@ -69,17 +69,26 @@ export class RunsInFlight {
     return false
   }
 
-  /** Whether this event takes a row away: the result of a command old enough to be one, or a settle with one open. */
-  closesRow(threadId: string, event: AgentEvent, now: number, floorMs = RUN_ROW_FLOOR_MS): boolean {
-    if (this.held.has(threadId)) return false
+  /** The rows this event takes away, each with how its command ended: the result of a command old enough to be a
+   *  row ('completed', 'failed'), or a settle with such commands still open ('stopped': the turn ended under them).
+   *  Asked BEFORE `observe` takes the event. */
+  closed(threadId: string, event: AgentEvent, now: number, floorMs = RUN_ROW_FLOOR_MS): { item: BackgroundTask; status: 'completed' | 'failed' | 'stopped' }[] {
+    if (this.held.has(threadId)) return []
     const runs = this.open.get(threadId)
-    if (!runs?.size) return false
+    if (!runs?.size) return []
+    const row = (run: OpenRun): BackgroundTask => ({ id: callItemId(run.callId), label: run.label, kind: 'shell', startedAt: run.startedAt, command: run.command, callId: run.callId, foreground: true })
     const old = (run: OpenRun): boolean => now - run.startedAt >= floorMs
     if (event.type === 'tool-result') {
       const run = runs.get(event.callId)
-      return !!run && old(run)
+      return run && old(run) ? [{ item: row(run), status: event.isError ? 'failed' : 'completed' }] : []
     }
-    return event.type === 'status' && event.status !== 'running' && event.status !== 'waiting' && event.status !== 'starting' && [...runs.values()].some(old)
+    if (event.type !== 'status' || event.status === 'running' || event.status === 'waiting' || event.status === 'starting') return []
+    return [...runs.values()].filter(old).map((run) => ({ item: row(run), status: 'stopped' as const }))
+  }
+
+  /** Whether this event takes a row away. */
+  closesRow(threadId: string, event: AgentEvent, now: number, floorMs = RUN_ROW_FLOOR_MS): boolean {
+    return this.closed(threadId, event, now, floorMs).length > 0
   }
 
   /** The thread's open commands old enough to be rows, oldest first; `floorMs` 0 gives every one. */
@@ -112,6 +121,16 @@ export class RunsInFlight {
 
 /** How long a task the live list dropped is remembered for the settle that says how it ended. */
 export const DROPPED_KEEP_MS = 60_000
+
+/** The receipt Claude's Bash tool answers for a command it moved to the background (its time limit, a steer): the
+ *  call returned, the command runs on. The whole first line, with the task's id and its file, so a command's own
+ *  output that begins with the same words is not taken for it. */
+const DETACHED = /^Command running in background with ID: [A-Za-z0-9_-]+\. Output is being written to: \S/
+
+/** Whether a call's result is that receipt. */
+export function detached(output: string): boolean {
+  return DETACHED.test(output)
+}
 
 /** A task's settle status as the list says it ended. */
 export function outcomeOf(status: string): EndedTask['outcome'] {

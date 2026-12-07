@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import type { BackgroundWork } from "@server/shared/events";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { BackgroundWork, Busy } from "@server/shared/events";
+import { PaneVisibilityContext } from "../../hooks/paneVisibility";
 import { STALE_WATCH_MS } from "@server/shared/watch";
 import type { LiveServer } from "../../lib/devServers";
 
@@ -20,16 +21,19 @@ vi.mock("../../lib/tcserver/store", () => ({ useSessionMeta: () => null, useSess
 // jsdom has no Web Animations; Base UI's collapsible asks the panel for its running ones.
 if (!Element.prototype.getAnimations) Element.prototype.getAnimations = () => [];
 
-import { activityRows } from "../../lib/activity";
+import type { ReactNode } from "react";
+import { activityPick, activityRows, type ActivityRow } from "../../lib/activity";
 import { resetTooltips, tooltipChunk, warmTooltips } from "../../components/ui/tooltip";
 import { ActivityRows } from "./ActivitySection";
 
 afterEach(() => {
   cleanup();
+  activityPick.clear();
   vi.clearAllMocks();
 });
 
-const now = Date.now();
+const now = 1_800_000_000_000;
+const MIN = 60_000;
 const server: LiveServer = {
   key: "env/r1",
   environmentId: "env",
@@ -38,229 +42,342 @@ const server: LiveServer = {
   port: { number: 5173, environmentId: "env", forwards: undefined },
   runId: null,
   resource: { id: "r1", sessionId: "s1" },
-  startedAt: now - 2 * 60_000,
+  startedAt: now - 2 * MIN,
 };
-const background: BackgroundWork = {
-  tasks: [
-    { id: "t1", label: "Serve the app", kind: "shell", startedAt: now - 10 * 60_000, command: "bun run dev --port 5173", callId: "c1" },
-    { id: "m1", label: "Tail the deploy log", kind: "monitor", startedAt: now - 2 * STALE_WATCH_MS },
-  ],
-  agents: ["a1", "a2", "a3"],
-  batch: null,
-  watchingSince: now - 2 * STALE_WATCH_MS,
-};
-const meta = { id: "s1", status: "watching" as const, background };
-const rows = activityRows({ meta, devServers: [server], macCalls: [] });
 
-function mount() {
-  render(<ActivityRows threadId="s1" rows={rows} meta={meta} />);
+/** The console's stand-in: what it was asked to read, and the row it was given. */
+const consoles: { taskId: string; source?: number; command?: string | null; active: boolean }[] = [];
+const consoleOwn: ((() => void) | undefined)[] = [];
+function Console({ source, active, lead, trailing, onOwn }: { source: { sessionId: string; taskId: string; source?: number; command?: string | null }; active: boolean; lead?: ReactNode; trailing?: ReactNode; onOwn?: () => void }) {
+  consoles.push({ taskId: source.taskId, source: source.source, command: source.command, active });
+  consoleOwn.push(onOwn);
+  return (
+    <div data-slot="run-console" data-task={source.taskId} data-source={source.source ?? "own"}>
+      <div data-slot="console-lead">{lead}</div>
+      <div data-slot="console-trailing">{trailing}</div>
+    </div>
+  );
 }
-const rowOf = (kind: string): HTMLElement => document.querySelector(`[data-kind="${kind}"]`) as HTMLElement;
-/** A row's open control, laid over the row. */
-const openOf = (kind: string): HTMLButtonElement => rowOf(kind).querySelector("[data-row-open]") as HTMLButtonElement;
+beforeEach(() => {
+  consoles.length = 0;
+  consoleOwn.length = 0;
+});
 
-describe("ActivitySection", () => {
-  it("mounts no tooltip trigger for a label that fits", async () => {
-    await act(async () => { await tooltipChunk.load(); warmTooltips(); });
-    mount();
-    expect(screen.getByText("Serve the app").getAttribute("data-slot")).not.toBe("tooltip-trigger");
+const bg = (over: Partial<BackgroundWork>): BackgroundWork => ({ tasks: [], agents: [], batch: null, watchingSince: null, ...over });
+type Meta = { id: string; status: "watching" | "running" | "idle"; background: BackgroundWork; busyWith?: Busy };
+function mount(meta: Meta, extra: { devServers?: LiveServer[]; held?: string | null } = {}) {
+  const rows = activityRows({ meta, devServers: extra.devServers ?? [], macCalls: [] });
+  return { rows, ...render(<ActivityRows threadId="s1" rows={rows} meta={meta} at={now} Console={Console} held={extra.held ?? null} />) };
+}
+const rowOf = (key: string): HTMLElement => document.querySelector(`[data-kind][data-key="${key}"]`) ?? (document.querySelectorAll("[data-kind]")[Number(key)] as HTMLElement);
+const rowsOn = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>("[data-kind]")];
+const byLabel = (label: string): HTMLElement => rowsOn().find((r) => r.textContent?.includes(label))!;
+const openOf = (row: HTMLElement): HTMLButtonElement => row.querySelector("[data-row-open]") as HTMLButtonElement;
+const consoleEl = (): HTMLElement | null => document.querySelector('[data-slot="run-console"]');
+
+const suite: Meta = {
+  id: "s1",
+  status: "watching",
+  background: bg({
+    watchingSince: now - 42 * MIN,
+    tasks: [
+      {
+        id: "suite",
+        label: "Whole suite then bundle check",
+        kind: "shell",
+        startedAt: now - 42 * MIN,
+        command: "bunx vitest run > /tmp/psugg/suite10.log 2>&1; bun run check:bundle > /tmp/psugg/bundle10.log 2>&1",
+        sources: ["suite10.log", "bundle10.log", "Output"],
+        life: { lastOutputAt: now - 2_000, count: { done: 412, total: 1471 } },
+      },
+    ],
+  }),
+  busyWith: { line: "Running whole suite then bundle check", since: now - 42 * MIN, item: "suite" },
+};
+
+const three: Meta = {
+  id: "s1",
+  status: "watching",
+  background: bg({
+    watchingSince: now - 22 * MIN,
+    tasks: [
+      { id: "wait", label: "Wait for the gate to finish", kind: "shell", startedAt: now - 23 * MIN, command: 'until grep -q "^EXIT" /tmp/p/gate.log; do sleep 20; done', sources: ["gate.log", "Output"], life: { watches: "gate.log" } },
+      { id: "gate", label: "Run the commit-tier gate", kind: "shell", startedAt: now - 22 * MIN, command: "bun run gate > /tmp/p/gate.log 2>&1", sources: ["gate.log", "Output"], life: { lastOutputAt: now - 8_000 }, callId: "c-gate" },
+      { id: "build", label: "Build the phone app", kind: "shell", startedAt: now - 20 * MIN, sources: ["Output"], life: { lastOutputAt: now - 11 * MIN, quietSince: now - 11 * MIN, count: { done: 79, total: 94 } } },
+    ],
+    ended: [{ id: "package", label: "Build the Linux package", kind: "shell", startedAt: now - 30 * MIN, command: "bun run package:linux", endedAt: now - 3 * MIN, outcome: "failed" }],
+  }),
+  busyWith: { line: "Running the commit-tier gate and 2 more", since: now - 22 * MIN, item: "gate" },
+};
+
+describe("one thing running, the one the thread's line names", () => {
+  it("draws no list, and while it prints says nothing over the output: Stop on the output's row, which reads the log its command names first", () => {
+    mount(suite);
+    expect(rowsOn()).toHaveLength(0);
+    // The thread's line has the count and the output is moving: a fact here would say both again.
+    expect(document.querySelector('[data-slot="run-alone"]')).toBeNull();
+    expect(document.querySelector('[data-slot="run-fact"]')).toBeNull();
+    expect(document.querySelector('[data-slot="console-trailing"] [aria-label="Stop"]')).not.toBeNull();
+    // Its name is the thread's own line, said once, there.
+    expect(document.body.textContent).not.toContain("Whole suite then bundle check");
+    expect(consoleEl()?.dataset.task).toBe("suite");
+    expect(consoleEl()?.dataset.source).toBe("0");
+    expect(consoles.at(-1)?.active).toBe(true);
   });
 
-  it("lists the thread's own work oldest first, each one plain line, and never a subagents row: Agents lists them", () => {
-    mount();
-    const kinds = [...document.querySelectorAll("[data-kind]")].map((e) => e.getAttribute("data-kind"));
-    expect(kinds).toEqual(["monitor", "shell", "dev"]);
-    expect(document.body.textContent).not.toContain("subagents");
-    // Folded, a shell row is its label alone: the command shows only in its fold.
-    expect(rowOf("shell").textContent).toContain("Serve the app");
-    expect(document.body.textContent).not.toContain("bun run dev --port 5173");
-    expect(rowOf("shell").className).toContain("min-h-7");
-    expect(rowOf("shell").className).toContain("py-0");
-    expect(rowOf("dev").textContent).toContain("bun run dev");
-    expect(rowOf("dev").textContent).not.toContain("5173");
-    // Live subagents carry the wait, so nothing is stale yet.
-    expect(rowOf("monitor").querySelector(".text-warning")).toBeNull();
-    expect(rowOf("shell").querySelector(".text-warning")).toBeNull();
-    expect(rowOf("shell").textContent).toContain("10m");
-    // Each task and the dev server carries its Stop.
-    for (const kind of ["monitor", "shell", "dev"]) expect(rowOf(kind).querySelector('[aria-label="Stop"]')).not.toBeNull();
+  it("offers each place its output is read from, and reads its own output with no index", () => {
+    mount(suite);
+    const from = screen.getByRole("group", { name: "Output from" });
+    const names = [...from.querySelectorAll("button")].map((b) => b.textContent);
+    expect(names).toEqual(["suite10.log", "bundle10.log", "Output"]);
+    fireEvent.click(screen.getByRole("button", { name: "bundle10.log" }));
+    expect(consoleEl()?.dataset.source).toBe("1");
+    fireEvent.click(screen.getByRole("button", { name: "Output" }));
+    expect(consoleEl()?.dataset.source).toBe("own");
+    // The command is the first line of its own output only: a log does not repeat it.
+    expect(consoles.at(-1)?.command).toContain("bunx vitest run");
   });
 
-  it("Stop reaches the task's session.stopTask and the dev server's own stop", () => {
-    mount();
-    fireEvent.click(rowOf("shell").querySelector('[aria-label="Stop"]')!);
-    expect(stopTask).toHaveBeenCalledWith("s1", "t1");
-    fireEvent.click(rowOf("dev").querySelector('[aria-label="Stop"]')!);
+  it("says when it last printed once that is a while ago: on the output's own row with one place to read, on a line over it with several", () => {
+    const slow = { ...suite.background.tasks[0], life: { lastOutputAt: now - 6 * MIN, count: { done: 412, total: 1471 } } };
+    const one: Meta = { ...suite, background: bg({ ...suite.background, tasks: [{ ...slow, sources: ["Output"] }] }) };
+    const view = mount(one);
+    expect(document.querySelector('[data-slot="run-alone"]')).toBeNull();
+    expect(document.querySelector('[data-slot="console-lead"] [data-slot="run-fact"]')?.textContent).toBe("Last output 6m ago, 412 of 1471");
+    expect(document.querySelector('[data-slot="console-trailing"] [aria-label="Stop"]')).not.toBeNull();
+    expect(screen.queryByRole("group", { name: "Output from" })).toBeNull();
+    view.unmount();
+    mount({ ...suite, background: bg({ ...suite.background, tasks: [slow] }) });
+    expect(document.querySelector('[data-slot="run-alone"] [data-slot="run-fact"]')?.textContent).toBe("Last output 6m ago, 412 of 1471");
+    expect(document.querySelector('[data-slot="run-alone"] [aria-label="Stop"]')).toBeNull();
+    expect(document.querySelectorAll('[aria-label="Stop"]')).toHaveLength(1);
+  });
+
+  it("says in amber that it has gone quiet, and nothing else is amber", () => {
+    const quiet: Meta = {
+      ...suite,
+      background: bg({ tasks: [{ ...suite.background.tasks[0], life: { lastOutputAt: now - 11 * MIN, quietSince: now - 11 * MIN, count: { done: 79, total: 94 } } }] }),
+      busyWith: { ...suite.busyWith!, quietSince: now - 11 * MIN },
+    };
+    mount(quiet);
+    const amber = document.querySelectorAll(".text-warning");
+    expect(amber).toHaveLength(1);
+    expect(amber[0].textContent).toBe("No output for 11m, 79 of 94");
+    // The count is a count, not the alarm.
+    expect(amber[0].querySelector(".text-muted-foreground")?.textContent).toBe(", 79 of 94");
+  });
+
+  it("a command the open turn waits on has no Stop of its own: the turn's Stop ends it", () => {
+    const running: Meta = {
+      id: "s1",
+      status: "running",
+      background: bg({ tasks: [{ id: "call:c1", label: "Run the whole suite", kind: "shell", startedAt: now - 5 * MIN, command: "bunx vitest run", callId: "c1", foreground: true, sources: ["Output"], life: { lastOutputAt: now - 2 * MIN } }] }),
+      busyWith: { line: "Running the whole suite", since: now - 5 * MIN, item: "call:c1" },
+    };
+    mount(running);
+    expect(document.querySelector('[aria-label="Stop"]')).toBeNull();
+    expect(document.querySelector('[data-slot="run-fact"]')?.textContent).toBe("Last output 2m ago");
+    expect(consoleEl()?.dataset.task).toBe("call:c1");
+  });
+});
+
+describe("several things running", () => {
+  it("lists them oldest first, what just ended last, each command saying one fact under its name", () => {
+    mount(three);
+    const rows = rowsOn();
+    expect(rows.map((r) => r.querySelector(".text-\\[13px\\]")?.textContent)).toEqual(["Wait for the gate to finish", "Run the commit-tier gate", "Build the phone app", "Build the Linux package"]);
+    expect(rows.map((r) => r.querySelector('[data-slot="run-fact"]')?.textContent)).toEqual(["Watches gate.log", "Last output just now", "No output for 11m, 79 of 94", "Failed 3m ago"]);
+    // Two lines a row, the name's line carrying the glyph, the age and Stop.
+    for (const row of rows) expect(row.className).toContain("min-h-11");
+    expect(rows.map((r) => r.querySelector('[data-slot="row-age"]')?.textContent ?? null)).toEqual(["23m", "22m", "20m", null]);
+    expect(rows.map((r) => !!r.querySelector('[aria-label="Stop"]'))).toEqual([true, true, true, false]);
+  });
+
+  it("uses colour only for what is wrong: amber for the quiet one, red for the one that failed", () => {
+    mount(three);
+    expect([...document.querySelectorAll(".text-warning")].map((e) => e.textContent)).toEqual(["No output for 11m, 79 of 94"]);
+    expect([...document.querySelectorAll(".text-destructive")].map((e) => e.textContent)).toEqual(["Failed 3m ago"]);
+    expect(byLabel("Build the Linux package").hasAttribute("data-ended")).toBe(true);
+  });
+
+  it("shows the output of the row the thread's line names, until the reader presses another", () => {
+    mount(three);
+    expect(consoleEl()?.dataset.task).toBe("gate");
+    expect(openOf(byLabel("Run the commit-tier gate")).getAttribute("aria-pressed")).toBe("true");
+    expect(openOf(byLabel("Wait for the gate to finish")).getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(openOf(byLabel("Build the Linux package")));
+    expect(consoleEl()?.dataset.task).toBe("package");
+    expect(openOf(byLabel("Build the Linux package")).getAttribute("aria-pressed")).toBe("true");
+    expect(byLabel("Build the Linux package").className).toContain("bg-muted");
+    // Its Stop is on its row, never doubled over the output.
+    expect(document.querySelector('[data-slot="console-trailing"]')?.children).toHaveLength(0);
+  });
+
+  it("keeps the reader's pick when the command moves to the background under another id", () => {
+    const fore: Meta = {
+      id: "s1",
+      status: "running",
+      background: bg({
+        tasks: [
+          { id: "call:c1", label: "Build the app", kind: "shell", startedAt: now - 2 * MIN, callId: "c1", foreground: true, sources: ["Output"] },
+          { id: "t9", label: "Serve the fixtures on :3137", kind: "shell", startedAt: now - 9 * MIN, sources: ["Output"] },
+        ],
+      }),
+    };
+    const view = mount(fore);
+    fireEvent.click(openOf(byLabel("Build the app")));
+    expect(consoleEl()?.dataset.task).toBe("call:c1");
+    const moved: Meta = { ...fore, status: "watching", background: bg({ tasks: [{ id: "bw1", label: "Build the app", kind: "shell", startedAt: now - 2 * MIN, callId: "c1", sources: ["Output"] }, fore.background.tasks[1]] }) };
+    const rows = activityRows({ meta: moved, devServers: [], macCalls: [] });
+    view.rerender(<ActivityRows threadId="s1" rows={rows} meta={moved} at={now} Console={Console} />);
+    expect(consoleEl()?.dataset.task).toBe("bw1");
+  });
+
+  it("keeps the output a reader is on when its command ends, and follows the thread's line to the next one", () => {
+    const task = { id: "call:c1", label: "Build the app", kind: "shell" as const, startedAt: now - 2 * MIN, callId: "c1", sources: ["Output"] };
+    const other = { id: "t9", label: "Serve the fixtures on :3137", kind: "shell" as const, startedAt: now - 9 * MIN, sources: ["Output"] };
+    const running: Meta = { id: "s1", status: "running", background: bg({ tasks: [{ ...task, foreground: true }, other] }), busyWith: { line: "Building the app", item: "call:c1" } };
+    const view = mount(running);
+    expect(consoleEl()?.dataset.task).toBe("call:c1");
+    const mounts = consoles.length;
+    // It ended: its row is what just ended, and the console is still its own (never the other row's, never remounted).
+    const ended: Meta = { id: "s1", status: "running", background: bg({ tasks: [other], ended: [{ ...task, endedAt: now, outcome: "finished" }] }) };
+    view.rerender(<ActivityRows threadId="s1" rows={activityRows({ meta: ended, devServers: [], macCalls: [] })} meta={ended} at={now} Console={Console} />);
+    expect(consoleEl()?.dataset.task).toBe("call:c1");
+    expect(byLabel("Build the app").hasAttribute("data-ended")).toBe(true);
+    expect(openOf(byLabel("Build the app")).getAttribute("aria-pressed")).toBe("true");
+    expect(consoles.slice(mounts).every((c) => c.taskId === "call:c1")).toBe(true);
+    // The thread's line names its next command: the output follows it.
+    const next = { id: "call:c2", label: "Run the tests", kind: "shell" as const, startedAt: now, callId: "c2", foreground: true, sources: ["Output"] };
+    const after: Meta = { id: "s1", status: "running", background: bg({ tasks: [other, next], ended: ended.background.ended }), busyWith: { line: "Running the tests", item: "call:c2" } };
+    view.rerender(<ActivityRows threadId="s1" rows={activityRows({ meta: after, devServers: [], macCalls: [] })} meta={after} at={now} Console={Console} />);
+    expect(consoleEl()?.dataset.task).toBe("call:c2");
+  });
+
+  it("keeps the place the reader chose to read from when the command ends", () => {
+    const task = { id: "call:c1", label: "Build the app", kind: "shell" as const, startedAt: now - 2 * MIN, callId: "c1", sources: ["build.log", "Output"] };
+    const running: Meta = { id: "s1", status: "running", background: bg({ tasks: [{ ...task, foreground: true }] }), busyWith: { line: "Building the app", item: "call:c1" } };
+    const view = mount(running);
+    expect(consoleEl()?.dataset.source).toBe("0");
+    fireEvent.click(screen.getByRole("button", { name: "Output" }));
+    expect(consoleEl()?.dataset.source).toBe("own");
+    const ended: Meta = { id: "s1", status: "running", background: bg({ ended: [{ ...task, endedAt: now, outcome: "finished" }] }) };
+    view.rerender(<ActivityRows threadId="s1" rows={activityRows({ meta: ended, devServers: [], macCalls: [] })} meta={ended} at={now} Console={Console} />);
+    expect(consoleEl()?.dataset.task).toBe("call:c1");
+    expect(consoleEl()?.dataset.source).toBe("own");
+  });
+
+  it("opens the place the host says to read first, and moves to Output when the host read that in a log's place", () => {
+    const task = { id: "b1", label: "Run the suite", kind: "shell" as const, startedAt: now - 2 * MIN, sources: ["suite.log", "Output"], opens: 1 };
+    const meta: Meta = { id: "s1", status: "watching", background: bg({ tasks: [task] }), busyWith: { line: "Running the suite", item: "b1" } };
+    // The log is not there yet: its own output is read first, with no index.
+    const view = mount(meta);
+    expect(consoleEl()?.dataset.source).toBe("own");
+    // The log is there now: the default follows the host.
+    const ready: Meta = { ...meta, background: bg({ tasks: [{ ...task, opens: undefined }] }) };
+    view.rerender(<ActivityRows threadId="s1" rows={activityRows({ meta: ready, devServers: [], macCalls: [] })} meta={ready} at={now} Console={Console} />);
+    expect(consoleEl()?.dataset.source).toBe("0");
+    // The host could not read the log and read the item's own output in its place: the choice shown is Output.
+    act(() => consoleOwn.at(-1)?.());
+    expect(consoleEl()?.dataset.source).toBe("own");
+    expect(screen.getByRole("button", { name: "Output" }).getAttribute("aria-pressed")).toBe("true");
+    // That was no pick of the reader's: once the host's word moves (the log is gone, then back), the log opens again.
+    view.rerender(<ActivityRows threadId="s1" rows={activityRows({ meta, devServers: [], macCalls: [] })} meta={meta} at={now} Console={Console} />);
+    expect(consoleEl()?.dataset.source).toBe("own");
+    view.rerender(<ActivityRows threadId="s1" rows={activityRows({ meta: ready, devServers: [], macCalls: [] })} meta={ready} at={now} Console={Console} />);
+    expect(consoleEl()?.dataset.source).toBe("0");
+  });
+
+  it("an ended row with no output of its own still says how it ended", () => {
+    mount({ id: "s1", status: "idle", background: bg({ ended: [{ id: "w1", label: "Review the plan", kind: "workflow", startedAt: now - 9 * MIN, endedAt: now - 2 * MIN, outcome: "failed" }] }) });
+    expect(byLabel("Review the plan").querySelector('[data-slot="run-fact"]')?.textContent).toBe("Failed 2m ago");
+  });
+
+  it("Stop reaches the task's session.stopTask and the dev server's own stop, and a failure says so", async () => {
+    mount(three, { devServers: [server] });
+    fireEvent.click(byLabel("Run the commit-tier gate").querySelector('[aria-label="Stop"]')!);
+    expect(stopTask).toHaveBeenCalledWith("s1", "gate");
+    fireEvent.click(byLabel("bun run dev").querySelector('[aria-label="Stop"]')!);
     expect(stopLiveServer).toHaveBeenCalledWith(server);
-  });
-
-  it("clicking the shell row opens its log from session.taskLog", async () => {
-    mount();
-    expect(openOf("shell").getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(openOf("shell"));
-    expect(openOf("shell").getAttribute("aria-expanded")).toBe("true");
-    expect(await screen.findByText(/listening on :5173/)).toBeTruthy();
-    expect(taskLog).toHaveBeenCalledWith("s1", "t1", undefined);
-  });
-
-  it("the shell row's open control opens its fold: the command first as $ <command>, then the output", async () => {
-    mount();
-    openOf("shell").focus();
-    fireEvent.click(openOf("shell"));
-    expect(openOf("shell").getAttribute("aria-expanded")).toBe("true");
-    // While the first read is out: the console drawn as bones from sample output, the command in it as it is, not a spinner.
-    const loading = document.querySelector<HTMLElement>("[data-region][data-bones]")!;
-    expect(loading.getAttribute("aria-busy")).toBe("true");
-    expect(loading.querySelector("[skullet-loading] [skullet-own]")!.textContent).toBe("$ bun run dev --port 5173");
-    expect(document.querySelector('[data-slot="spinner"]')).toBeNull();
-    const output = await screen.findByText(/listening on :5173/);
-    // One console (CONSOLE: 12px mono on 20px lines, a pre that takes focus, capped at 240px) holds both.
-    const log = document.querySelector<HTMLElement>('[data-slot="task-log"]')!;
-    expect(log.tagName).toBe("PRE");
-    expect(log.tabIndex).toBe(0);
-    for (const cls of ["font-mono", "leading-5", "bg-card", "max-h-60", "focus-ring"]) expect(log.className).toContain(cls);
-    const head = log.querySelector('[data-slot="task-command"]')!;
-    expect(head.textContent).toBe("$ bun run dev --port 5173");
-    // The command line comes before the output.
-    expect(output.textContent!.indexOf("$ bun run dev --port 5173")).toBe(0);
-    expect(output.textContent).toMatch(/listening on :5173/);
+    stopTask.mockRejectedValueOnce(new Error("no"));
+    fireEvent.click(byLabel("Build the phone app").querySelector('[aria-label="Stop"]')!);
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+    expect(toastError).toHaveBeenCalledWith("Couldn't stop it", { description: "Build the phone app" });
   });
 
   it("a row that opens is a container with its open control laid over it, Stop beside it, pressing to /12", () => {
-    mount();
-    for (const kind of ["shell", "monitor", "dev"]) {
-      const row = rowOf(kind);
-      const open = openOf(kind);
+    mount(three, { devServers: [server] });
+    // (A row that is not the chosen one: the chosen row holds its fill under the pointer.)
+    for (const row of [byLabel("Wait for the gate to finish"), byLabel("bun run dev")]) {
+      const open = openOf(row);
       // A native button over the whole row: Enter and Space open it, and no button holds a button.
       expect(open.tagName).toBe("BUTTON");
       expect(open.getAttribute("type")).toBe("button");
       expect(open.className.split(/\s+/)).toEqual(expect.arrayContaining(["absolute", "inset-0"]));
       expect(row.getAttribute("role")).toBeNull();
-      expect(row.hasAttribute("tabindex")).toBe(false);
       const stop = row.querySelector('[aria-label="Stop"]')!;
       expect(open.contains(stop)).toBe(false);
-      expect(stop.closest("button")!.querySelector("button")).toBeNull();
       expect(row.className).toContain("hover:bg-foreground/5");
       expect(row.className).toContain("has-[>[data-row-open]:active]:bg-foreground/12");
-      // What the row shows takes no pointer, so a click anywhere on it reaches the open control.
+      // What the row shows takes no pointer, so a click anywhere on it reaches the open control; Stop alone takes its own.
       expect(row.querySelector('[data-slot="item-content"]')!.className).toContain("pointer-events-none");
-    }
-    expect(openOf("shell").getAttribute("aria-label")).toBe("Serve the app");
-    fireEvent.click(rowOf("dev").querySelector('[aria-label="Stop"]')!);
-    expect(openOf("shell").getAttribute("aria-expanded")).toBe("false");
-  });
-
-  it("the age and the spacer at a row's end take no pointer, Stop alone does: a click there reaches the open control", () => {
-    mount();
-    for (const kind of ["shell", "dev"]) {
-      const row = rowOf(kind);
-      const actions = row.querySelector('[data-slot="item-actions"]')!;
-      expect(actions.className.split(/\s+/)).toEqual(expect.arrayContaining(["pointer-events-none", "relative"]));
-      const stop = row.querySelector('[aria-label="Stop"]')!;
+      expect(row.querySelector('[data-slot="item-actions"]')!.className.split(/\s+/)).toEqual(expect.arrayContaining(["pointer-events-none", "relative"]));
       expect(stop.className.split(/\s+/)).toContain("pointer-events-auto");
     }
+    expect(openOf(byLabel("Run the commit-tier gate")).getAttribute("aria-label")).toBe("Run the commit-tier gate, Last output just now");
+    // A dev server row is one line and opens its pane, never a console.
+    expect(byLabel("bun run dev").className).toContain("min-h-7");
+    expect(openOf(byLabel("bun run dev")).hasAttribute("aria-pressed")).toBe(false);
+  });
+});
+
+describe("the edges", () => {
+  it("nothing runs: what ended last shows its output, in a row that says how it ended", () => {
+    mount({ id: "s1", status: "idle", background: bg({ ended: three.background.ended }) });
+    expect(rowsOn()).toHaveLength(1);
+    expect(rowsOn()[0].querySelector('[data-slot="run-fact"]')?.textContent).toBe("Failed 3m ago");
+    expect(consoleEl()?.dataset.task).toBe("package");
   });
 
-  it("a shell row whose command is its label opens on the output alone", async () => {
-    const plain = { ...meta, background: { ...background, agents: [], tasks: [{ id: "t2", label: "sleep 90", kind: "shell" as const, startedAt: now, command: "sleep 90" }] } };
-    render(<ActivityRows threadId="s1" rows={activityRows({ meta: plain, devServers: [], macCalls: [] })} meta={plain} />);
-    fireEvent.click(openOf("shell"));
-    expect(await screen.findByText(/listening on :5173/)).toBeTruthy();
-    expect(document.querySelector('[data-slot="task-command"]')).toBeNull();
+  it("rows with no output (a wake-up, a batch) are one line each and fill the section: no console", () => {
+    mount({ id: "s1", status: "watching", background: bg({ watchingSince: now - 5 * MIN, batch: { out: 2, total: 5 }, tasks: [{ id: "cron:1", label: "one-shot wake-up (50 3 * * *)", kind: "cron", startedAt: now - 5 * MIN }] }) });
+    expect(rowsOn().map((r) => r.className.includes("min-h-7"))).toEqual([true, true]);
+    expect(consoleEl()).toBeNull();
+    expect(document.querySelector('[data-slot="activity-scroller"]')?.className).toContain("flex-1");
   });
 
-  it("turns an old task's age amber once the thread waits on its own tasks alone", () => {
-    const alone = { ...meta, background: { ...background, agents: [] } };
-    render(<ActivityRows threadId="s1" rows={activityRows({ meta: alone, devServers: [], macCalls: [] })} meta={alone} />);
-    expect(rowOf("monitor").querySelector(".text-warning")?.textContent).toBe("1h");
-    expect(rowOf("shell").querySelector(".text-warning")).toBeNull();
+  it("against an older host, which says nothing of a row's life: its name and its age, amber once the watch is stale, and its output still opens", () => {
+    const old: Meta = { id: "s1", status: "watching", background: bg({ watchingSince: now - 2 * STALE_WATCH_MS, tasks: [{ id: "t1", label: "Serve the app", kind: "shell", startedAt: now - 2 * STALE_WATCH_MS, command: "bun run dev --port 5173" }] }) };
+    mount(old);
+    const row = rowsOn()[0];
+    expect(row.className).toContain("min-h-7");
+    expect(row.querySelector('[data-slot="run-fact"]')).toBeNull();
+    expect(row.querySelector(".text-warning")?.textContent).toBe("1h");
+    expect(consoleEl()?.dataset.task).toBe("t1");
+    expect(consoleEl()?.dataset.source).toBe("own");
   });
 
-  it("says a failed log read and a failed Stop instead of looking quiet", async () => {
-    taskLog.mockImplementationOnce(() => Promise.reject(new Error("linkDown")));
-    stopTask.mockImplementationOnce(() => Promise.reject(new Error("no live harness")));
-    mount();
-    fireEvent.click(openOf("shell"));
-    expect(await screen.findByText("Couldn't read the output")).toBeTruthy();
-    fireEvent.click(rowOf("shell").querySelector('[aria-label="Stop"]')!);
-    await vi.waitFor(() => expect(toastError).toHaveBeenCalledWith("Couldn't stop it", { description: "Serve the app" }));
+  it("holds Stop with the link's words while the host is away", () => {
+    mount(three, { held: "The box is not connected" });
+    const stop = byLabel("Run the commit-tier gate").querySelector<HTMLButtonElement>('[aria-label="Stop"]')!;
+    expect(stop.disabled).toBe(true);
   });
-  it("tooltips warming keep the scroller and an open log: no provider sits round them", async () => {
+
+  it("mounts no tooltip trigger for a label that fits, and keeps its rows when tooltips warm", async () => {
+    await act(async () => { await tooltipChunk.load(); warmTooltips(); });
+    mount(three);
+    expect(screen.getAllByText("Run the commit-tier gate")[0].getAttribute("data-slot")).not.toBe("tooltip-trigger");
+    expect(rowsOn()).toHaveLength(4);
     resetTooltips();
-    mount();
-    fireEvent.click(openOf("shell"));
-    await screen.findByText(/listening on :5173/);
-    const scroller = document.querySelector<HTMLElement>('[data-slot="activity-scroller"]')!;
-    const log = document.querySelector<HTMLElement>('[data-slot="task-log"]')!;
-    scroller.scrollTop = 30;
-    log.scrollTop = 12;
-    await tooltipChunk.load();
-    act(() => warmTooltips());
-    // The Stops are the primitive's tooltips now; the scroller and the log are the same nodes, still scrolled.
-    expect(document.querySelector('[data-slot="activity-scroller"]')).toBe(scroller);
-    expect(document.querySelector('[data-slot="task-log"]')).toBe(log);
-    expect(scroller.scrollTop).toBe(30);
-    expect(log.scrollTop).toBe(12);
-    resetTooltips();
   });
 
-  it("a closing log keeps its command and output until its close has run, and stops asking as the close starts", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    // The dom setup turns Base UI's animation wait off; this test needs it on.
-    const flags = globalThis as { BASE_UI_ANIMATIONS_DISABLED?: boolean };
-    let finished = false;
-    let finish: () => void = () => {};
-    const done = new Promise<void>((resolve) => (finish = () => ((finished = true), resolve())));
-    const running = {
-      finished: done,
-      pending: false,
-      get playState() {
-        return finished ? "finished" : "running";
-      },
-      effect: { getTiming: () => ({ duration: 150, iterations: 1 }) },
-      // The bones engine ends the sweeps of what leaves the page (bonesBridge.ts `endSweeps`).
-      cancel: () => {},
-    } as unknown as Animation;
-    const getAnimations = Element.prototype.getAnimations;
-    // The panel's height transition (`.collapsible-resize`), which jsdom reads from the sheet.
-    const sheet = document.head.appendChild(document.createElement("style"));
-    sheet.textContent = '[data-slot="collapsible-content"] { transition-duration: 150ms; }';
-    // jsdom lays nothing out: the open panel measures 120px, so the close has a height to run from.
-    const scrollHeight = Object.getOwnPropertyDescriptor(Element.prototype, "scrollHeight")!;
-    Object.defineProperty(Element.prototype, "scrollHeight", {
-      configurable: true,
-      get(this: Element) {
-        return this.matches('[data-slot="collapsible-content"]') ? 120 : 0;
-      },
-    });
-    try {
-      mount();
-      fireEvent.click(openOf("shell"));
-      await screen.findByText(/listening on :5173/);
-      // The close's height animation is still running.
-      flags.BASE_UI_ANIMATIONS_DISABLED = false;
-      Element.prototype.getAnimations = () => [running];
-      fireEvent.click(openOf("shell"));
-      expect(openOf("shell").getAttribute("aria-expanded")).toBe("false");
-      const asked = taskLog.mock.calls.length;
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(5_000);
-      });
-      expect(taskLog.mock.calls.length).toBe(asked);
-      expect(document.querySelector('[data-slot="task-command"]')?.textContent).toBe("$ bun run dev --port 5173");
-      expect(document.body.textContent).toContain("listening on :5173");
-      await act(async () => {
-        finish();
-        await vi.advanceTimersByTimeAsync(100);
-      });
-      expect(document.querySelector('[data-slot="task-log"]')).toBeNull();
-      expect(document.querySelector('[data-slot="task-command"]')).toBeNull();
-    } finally {
-      Element.prototype.getAnimations = getAnimations;
-      flags.BASE_UI_ANIMATIONS_DISABLED = true;
-      sheet.remove();
-      Object.defineProperty(Element.prototype, "scrollHeight", scrollHeight);
-      vi.useRealTimers();
-    }
+  it("a hidden pane's console is told so: nothing is read while it cannot be seen", () => {
+    const rows: ActivityRow[] = activityRows({ meta: suite, devServers: [], macCalls: [] });
+    render(
+      <PaneVisibilityContext.Provider value={false}>
+        <ActivityRows threadId="s1" rows={rows} meta={suite} at={now} Console={Console} />
+      </PaneVisibilityContext.Provider>,
+    );
+    expect(consoles.at(-1)?.active).toBe(false);
   });
 });

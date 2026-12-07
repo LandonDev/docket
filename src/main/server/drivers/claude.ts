@@ -19,6 +19,7 @@ import { nativeImage } from 'electron'
 import type { Attachment, BackgroundTask, BackgroundTaskKind, PermissionPolicy } from '@shared/events'
 import { BACKGROUND_CHECK_WORDS } from '@shared/statusWords'
 import { runLabel } from '@shared/runWords'
+import { detached } from '../runItems'
 import { STEER_MOVED_NOTE } from '../notesPrompts'
 import { QUESTION_HOOK_TIMEOUT_S } from '@shared/questions'
 import { limitField } from '../limitText'
@@ -224,6 +225,11 @@ export interface StreamState {
    *  the thread in 'watching' as a run_in_background one does: the model was
    *  waiting on it, and its result is still to come. */
   moved: Set<string>
+  /** tool-use ids of the calls a task started for in the foreground: null while the open turn still waits on the
+   *  call, then when its result came. A task that settles while its call waits, or within a moment of its result
+   *  (the CLI says the two in either order), ended as the call did, and the call's own row is its record. One whose
+   *  call returned long before (its time limit moved it to the background) leaves a step of its own. */
+  awaited: Map<string, number | null>
   /** when each live task was first seen (the forgotten-task check) */
   since: Map<string, number>
   /** tasks this turn referred to (a tool input naming the id: TaskOutput,
@@ -290,6 +296,7 @@ export function newStreamState(): StreamState {
     ambient: new Set(),
     foreground: new Set(),
     moved: new Set(),
+    awaited: new Map(),
     since: new Map(),
     touched: new Set(),
     checked: new Map(),
@@ -334,14 +341,19 @@ export function whisperHookOutput(state: Pick<StreamState, 'pendingWhispers' | '
 /** The hand-over for a call the host moved to the background (STEER_MOVED_NOTE), on that call's own
  *  result. The result says so itself, which tells a moved call from one that ended by itself as the
  *  host asked: `backgroundedByUser` on a command, `status: 'async_launched'` on a subagent. */
-export function movedNote(state: Pick<StreamState, 'moved'>, hookInput: unknown): string | null {
+export function movedNote(state: Pick<StreamState, 'moved'> & Partial<Pick<StreamState, 'awaited'>>, hookInput: unknown): string | null {
   const i = (hookInput ?? {}) as { tool_use_id?: string; tool_response?: unknown }
   if (!i.tool_use_id || !state.moved.has(i.tool_use_id)) return null
   const r = (i.tool_response && typeof i.tool_response === 'object' ? i.tool_response : {}) as { backgroundedByUser?: unknown; status?: unknown }
   if (r.backgroundedByUser !== true && r.status !== 'async_launched') return null
   state.moved.delete(i.tool_use_id)
+  // The move happened: the turn waits on this call no longer, and its task's end, however soon, is a step of its own.
+  state.awaited?.delete(i.tool_use_id)
   return STEER_MOVED_NOTE
 }
+
+/** How long after a call's result its task's own settle still counts as the same end. */
+const RETURN_GRACE_MS = 5_000
 
 /** The host is about to move a foreground call to the background: its
  *  task, known since task_started, may hold the thread from here on. */
@@ -844,9 +856,13 @@ function liveSetChanged(ctx: DriverCtx, state: StreamState, before: string): voi
 }
 
 /** A task ended (edge message): drop it whatever the last level said. */
-function retireTask(ctx: DriverCtx, state: StreamState, id: string): void {
-  state.known.delete(id)
-  state.since.delete(id)
+function retireTask(ctx: DriverCtx, state: StreamState, id: string, settled = true): void {
+  // A task the CLI only marked ended (task_updated) keeps its name and its clock for the notification that
+  // follows, which writes its row: what ran and for how long.
+  if (settled) {
+    state.known.delete(id)
+    state.since.delete(id)
+  }
   state.checked.delete(id)
   if (!state.tasks.has(id)) return
   const before = liveKey(state)
@@ -1131,6 +1147,12 @@ export function handleMessage(ctx: DriverCtx, state: StreamState, msg: SDKMessag
         if (msg.ambient) state.ambient.add(msg.task_id)
         else {
           if (msg.is_backgrounded === false && !(msg.tool_use_id && state.moved.has(msg.tool_use_id))) state.foreground.add(msg.task_id)
+          if (msg.is_backgrounded === false && msg.tool_use_id) {
+            state.awaited.set(msg.tool_use_id, null)
+            if (state.awaited.size > 64) state.awaited.delete(state.awaited.keys().next().value as string)
+          }
+          // Its clock starts here, for how long it ran; the level keeps it when it lists the task later.
+          if (!state.since.has(msg.task_id)) state.since.set(msg.task_id, Date.now())
           // The call's task: its output file is `…/tasks/<task id>.output` from its first line, foreground or not (runWatch.ts).
           if (msg.tool_use_id) ctx.observeRun?.({ callId: msg.tool_use_id, taskId: msg.task_id })
           const before = liveKey(state)
@@ -1153,19 +1175,33 @@ export function handleMessage(ctx: DriverCtx, state: StreamState, msg: SDKMessag
         // content already seen, changes nothing.
         if (state.pendingSend && !state.contentSinceSend) state.noticeTurn = true
         // One settled task — the transcript's record of why the thread
-        // woke. The wake turn itself shows what the model made of it.
-        if (!msg.ambient && !state.ambient.has(msg.task_id)) {
+        // woke. The wake turn itself shows what the model made of it. A
+        // command the open turn still waits on is no such task: it ended as
+        // its call did, and the call's own row says what ran and for how long.
+        const ownCall = state.known.get(msg.task_id)?.callId
+        const returned = ownCall === undefined ? undefined : state.awaited.get(ownCall)
+        // Its call still waits, or returned a moment ago with a plain result: the command ended under the turn, said
+        // in either order. A call that was moved to the background is not here any more: the Bash tool's receipt or
+        // the CLI's own word took it out, so a move the host only asked for, and the harness refused, changes nothing.
+        const inTurn = returned !== undefined && (returned === null || Date.now() - returned < RETURN_GRACE_MS)
+        if (ownCall !== undefined) state.awaited.delete(ownCall)
+        if (!msg.ambient && !state.ambient.has(msg.task_id) && !inTurn) {
+          const since = state.since.get(msg.task_id)
           emit({
             type: 'background-task',
             taskId: msg.task_id,
             description: state.known.get(msg.task_id)?.description ?? 'background task',
-            status: msg.status
+            status: msg.status,
+            ...(since !== undefined ? { ranMs: Math.max(0, Date.now() - since) } : {})
           })
         }
         retireTask(ctx, state, msg.task_id)
       } else if (msg.subtype === 'task_updated') {
         const st = msg.patch.status
-        if (st === 'completed' || st === 'failed' || st === 'killed') retireTask(ctx, state, msg.task_id)
+        if (st === 'completed' || st === 'failed' || st === 'killed') retireTask(ctx, state, msg.task_id, false)
+        // The CLI says it moved the task to the background: the turn waits on it no longer.
+        const movedCall = msg.patch.is_backgrounded === true ? state.known.get(msg.task_id)?.callId : undefined
+        if (movedCall !== undefined) state.awaited.delete(movedCall)
       }
       // task_progress: chatter.
       break
@@ -1361,6 +1397,12 @@ export function handleMessage(ctx: DriverCtx, state: StreamState, msg: SDKMessag
                 : (block.content ?? [])
                     .map((c) => (c.type === 'text' ? c.text : `[${c.type}]`))
                     .join('\n')
+            // The call returned. With the Bash tool's receipt its command runs on in the background, and the turn
+            // waits on it no longer; else a task of its that settles within a moment ended with it.
+            if (state.awaited.has(block.tool_use_id)) {
+              if (detached(text)) state.awaited.delete(block.tool_use_id)
+              else state.awaited.set(block.tool_use_id, Date.now())
+            }
             emit({
               type: 'tool-result',
               callId: block.tool_use_id,

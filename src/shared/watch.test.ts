@@ -143,7 +143,7 @@ describe('busyLine', () => {
 
   it('leads with the item that went quiet or never started, with its times', () => {
     const quiet = run('Run the build', 2, { life: { lastOutputAt: 60, quietSince: 60 } })
-    expect(busyLine(bg({ tasks: [run('Run the gate', 1), quiet], agents: ['a'] }))).toEqual({ line: 'Running the build and 2 more', since: 2, item: 'Run the build', quietSince: 60 })
+    expect(busyLine(bg({ tasks: [run('Run the gate', 1), quiet], agents: ['a'] }))).toEqual({ line: 'Running the build and 2 more', since: 2, item: 'Run the build', quietSince: 60, lastOutputAt: 60 })
     const never = run('Run the build', 2, { life: { quietSince: 2 } })
     expect(busyLine(bg({ tasks: [never] }))).toEqual({ line: 'Running the build', since: 2, item: 'Run the build', quietSince: 2, neverPrinted: true })
     const unstarted = run("Read the run's final reply", 2, { life: { notStarted: true } })

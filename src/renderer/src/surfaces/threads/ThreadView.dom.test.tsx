@@ -99,6 +99,9 @@ describe("ThreadView's panel", () => {
     view();
     act(() => resize(1200));
     expect(panel()?.getAttribute("data-width")).toBe("320");
+    // This view draws the thread's panel, and says so: a press that opens it knows one will show.
+    expect(rightPanel.reaches("t1")).toBe(true);
+    expect(rightPanel.reaches("another")).toBe(false);
 
     act(() => resize(THREAD_MIN + 280));
     expect(panel()?.getAttribute("data-width")).toBe("280");

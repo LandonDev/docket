@@ -209,7 +209,7 @@ describe('RunWatch', () => {
     const after = { ...before, command: 'until grep -q "^EXIT" /tmp/p/gate.log; do sleep 20; done' }
     items[0] = after
     await r.at(10_000)
-    expect(r.watch.sourcesOf(after)).toEqual([{ name: 'gate.log', path: '/tmp/p/gate.log' }])
+    expect(r.watch.sourcesOf(after)).toEqual([{ name: 'gate.log', path: '/tmp/p/gate.log', watched: true }])
     expect(r.watch.lifeOf(after)).toEqual({ watches: 'gate.log' })
   })
 

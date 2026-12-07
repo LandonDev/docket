@@ -90,6 +90,12 @@ export function ThreadView(props: ThreadViewProps) {
     rightPanel.setRoom(session.id, fit !== null);
   }, [fit, root, session.id]);
   useEffect(() => (root ? () => rightPanel.setRoom(session.id, true) : undefined), [root, session.id]);
+  // This view draws the thread's panel: a press that opens it (the thread's line) can know one will show.
+  useEffect(() => {
+    if (!root) return;
+    rightPanel.setOwner(session.id, true);
+    return () => rightPanel.setOwner(session.id, false);
+  }, [root, session.id]);
   const pane = usePaneMotion(session.id, panel.open, fit);
   const own = props.quiet ? <div className="flex min-h-0 min-w-0 flex-1 flex-col">{props.quiet}</div> : master ? <MasterView {...props} /> : typeView(props);
   // The row decides, never the Work switch: a thread stamped Work shows its canvas beside it.

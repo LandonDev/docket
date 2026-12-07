@@ -41,6 +41,8 @@ export interface WatchedItem extends BackgroundTask {
 export interface RunSource {
   name: string
   path: string
+  /** The file a waiter watches: another command's output, never the item's own. */
+  watched?: boolean
 }
 
 export interface RunWatchDeps {
@@ -201,7 +203,8 @@ export class RunWatch {
     const watches = shape?.waiter || shape?.follower ? (shape.watches.map(readable).filter((p): p is string => !!p)[0] ?? null) : null
     const own = this.deps.ownFile(item)
     const sources: RunSource[] = []
-    for (const path of [...writes, ...(watches ? [watches] : [])]) if (!sources.some((s) => s.path === path)) sources.push({ name: fileName(path), path })
+    for (const path of writes) if (!sources.some((s) => s.path === path)) sources.push({ name: fileName(path), path })
+    if (watches && !sources.some((s) => s.path === watches)) sources.push({ name: fileName(watches), path: watches, watched: true })
     // A waiter's own output says nothing of the work it waits for: its life is the file it watches.
     const waiter = !!shape && (shape.waiter || shape.follower)
     const life = waiter ? (watches ? [watches] : []) : [...writes, ...(own ? [own] : [])]

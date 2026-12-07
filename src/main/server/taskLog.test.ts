@@ -1,4 +1,5 @@
-import { appendFile, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { chmod, appendFile, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
@@ -68,9 +69,49 @@ it('reads a log its command names by its place in the sources, and its own outpu
   expect(await readTaskLog(d, 's1', 't1', undefined, 2)).toEqual({ source: 'none', data: '', next: 0 })
 })
 
-it('says none for a named log that is not there yet, never another file', async () => {
+it("reads the item's own output, said as such, in place of a named log that is not there or is not this run's; none when it has none", async () => {
   const d = deps({ logs: () => [join(dir, 'later.log')], ownFile: () => join(dir, 'missing.output'), callOutput: () => 'started' })
-  expect(await readTaskLog(d, 's1', 't1', undefined, 0)).toEqual({ source: 'none', data: '', next: 0 })
+  // The reader asked for the log at an offset into it: its own output is read from its start, and marked.
+  expect(await readTaskLog(d, 's1', 't1', 4_000, 0)).toEqual({ source: 'transcript', data: 'started', next: 7, own: true })
+  const there = join(dir, 'suite.log')
+  await writeFile(there, 'another run\n')
+  // Not one of the item's, and one the check refuses on the file as opened (another run wrote it): both read its own.
+  const other = deps({ logs: () => [there], verify: () => null, callOutput: () => 'mine' })
+  expect(await readTaskLog(other, 's1', 't1', undefined, 0)).toEqual({ source: 'transcript', data: 'mine', next: 4, own: true })
+  const seen: number[] = []
+  const rewritten = deps({ logs: () => [there], verify: () => (st) => (seen.push(st.size), false), callOutput: () => 'mine' })
+  expect(await readTaskLog(rewritten, 's1', 't1', undefined, 0)).toMatchObject({ source: 'transcript', own: true })
+  expect(seen).toEqual(['another run\n'.length])
+  // A log that cannot be opened is no log: its own output, never an error.
+  const locked = join(dir, 'locked.log')
+  await writeFile(locked, 'x\n')
+  await chmod(locked, 0o000)
+  if (process.getuid?.() !== 0) expect(await readTaskLog(deps({ logs: () => [locked], callOutput: () => 'mine' }), 's1', 't1', undefined, 0)).toMatchObject({ source: 'transcript', own: true })
+  await chmod(locked, 0o600)
+  // 'first' is the source the host itself opens first: here the second log, the first not being this run's.
+  const second = join(dir, 'second.log')
+  await writeFile(second, 'the real output\n')
+  const two = deps({ logs: () => [there, second], opens: () => 1 })
+  expect(await readTaskLog(two, 's1', 't1', undefined, 'first')).toMatchObject({ source: 'file', data: 'the real output\n' })
+  // 'first' goes on past a log that passes for this run's and then cannot be opened, to the next that can; a
+  // reader's own pick of that log does not.
+  await chmod(locked, 0o000)
+  const past = deps({ logs: () => [locked, second], opens: () => 0, callOutput: () => 'mine' })
+  if (process.getuid?.() !== 0) {
+    expect(await readTaskLog(past, 's1', 't1', undefined, 'first')).toMatchObject({ source: 'file', data: 'the real output\n' })
+    expect(await readTaskLog(past, 's1', 't1', undefined, 0)).toMatchObject({ source: 'transcript', own: true })
+  }
+  await chmod(locked, 0o600)
+  expect(await readTaskLog(deps({ logs: () => [there] }), 's1', 't1', undefined, 0)).toMatchObject({ source: 'file', data: 'another run\n' })
+  expect(await readTaskLog(deps({ logs: () => [join(dir, 'later.log')] }), 's1', 'nothing', undefined, 0)).toEqual({ source: 'none', data: '', next: 0 })
+})
+
+it.skipIf(process.platform === 'win32')('never waits on a path that holds a pipe by now: it is no log, and the own output is read', async () => {
+  const pipe = join(dir, 'suite.log')
+  execFileSync('mkfifo', [pipe])
+  // Nothing writes the pipe: an open that waited for a writer would hold this read until the test's own limit.
+  expect(await readTaskLog(deps({ logs: () => [pipe], callOutput: () => 'mine' }), 's1', 't1', undefined, 0)).toMatchObject({ source: 'transcript', own: true })
+  expect(await readTaskLog(deps({ ownFile: () => pipe, callOutput: () => 'mine' }), 's1', 't1', undefined)).toMatchObject({ source: 'transcript', data: 'mine' })
 })
 
 it("reads the host's keep of a running call that writes no file", async () => {

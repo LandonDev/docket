@@ -156,7 +156,7 @@ type Props = {
    *  settled turn shows either way. */
   liveState?: boolean;
   /** The watching line's click: the right panel's Activity section. Stable, or every row re-renders. */
-  onOpenActivity?: () => void;
+  onOpenActivity?: (to?: "agents") => boolean | void;
 };
 
 /** Memoized: a view that rebuilds its slots for a push of its own (a board,
@@ -1301,7 +1301,7 @@ type RowViewProps = {
   /** The session, for the live turn's closing row only (`rowTurnState`). */
   turnState: TurnSession | null;
   liveState: boolean;
-  onOpenActivity?: () => void;
+  onOpenActivity?: (to?: "agents") => boolean | void;
   register: (key: string, el: HTMLElement | null) => void;
   onLoadEarlier: () => void | Promise<unknown>;
   onApproval?: Props["onApproval"];

@@ -193,7 +193,7 @@ export type Block = {
    *  (`status` on a report; `batch` when the master's batch reported). */
   agent?: { id: string; title?: string; status?: string; batch?: boolean };
   /** A background task that settled (`background-task`): a step of the run, never a row. */
-  task?: { id: string; label: string; status: "completed" | "failed" | "stopped" };
+  task?: { id: string; label: string; status: "completed" | "failed" | "stopped"; /** How long it ran. */ ranMs?: number };
   /** The harness checking on its background tasks: a step of the run. */
   backgroundCheck?: boolean;
   /** A plan-handoff system row: the build thread started from this plan. */

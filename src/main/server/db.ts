@@ -14,7 +14,7 @@ import { dirname } from 'node:path'
 import type { LinkFrom } from '@shared/events'
 import { encodedBytes, eventsPageAsync, projectRow, seedRowJson, type EventRead, type EventWindow, type RemoteEventRead } from './wire'
 import type { EventsPage } from '@shared/wire'
-import type { AgentEvent, EventRow, Failure, PreambleStamp, SessionMeta, SessionStatus } from '@shared/events'
+import type { AgentEvent, EndedTask, EventRow, Failure, PreambleStamp, SessionMeta, SessionStatus } from '@shared/events'
 import type { ProjectMeta, WorkspaceMeta } from '@shared/domain'
 import type { StartOn } from '@shared/defaults'
 import { DesignSystemSchema, type DesignSystem } from '@shared/designSystem'
@@ -1456,6 +1456,30 @@ export class Store {
       .stmt(`SELECT seq, ts, payload FROM ${this.eventsTable(sessionId)} WHERE session_id = ? AND json_extract(payload, '$.type') = 'user-text' ORDER BY seq DESC LIMIT ?`)
       .all(sessionId, limit) as unknown as { seq: number; ts: number; payload: string }[]
     return rows.map((r) => ({ sessionId, seq: Number(r.seq), ts: Number(r.ts), event: JSON.parse(r.payload) as AgentEvent }))
+  }
+
+  /** A task as the newest `background-tasks` row of a session that lists it says it (a long-ended task's command,
+   *  for its log: runWiring.ts `pastTask`), with when it ended (its settle row's time; the listing's own when no
+   *  settle was written); null when none names it. The rows are matched on the task's id in the query, so no count
+   *  of newer listings hides an old one. */
+  backgroundTaskItem(sessionId: string, taskId: string): EndedTask | null {
+    this.flushEvents()
+    const table = this.eventsTable(sessionId)
+    const listed = this
+      .stmt(`SELECT ts, payload FROM ${table} WHERE session_id = ? AND json_extract(payload, '$.type') = 'background-tasks' AND instr(payload, ?) > 0 ORDER BY seq DESC LIMIT 8`)
+      .all(sessionId, `"id":${JSON.stringify(taskId)}`) as unknown as { ts: number; payload: string }[]
+    for (const r of listed) {
+      const event = JSON.parse(r.payload) as AgentEvent
+      const item = event.type === 'background-tasks' ? event.items?.find((t) => t.id === taskId) : undefined
+      if (!item) continue
+      const settled = this
+        .stmt(`SELECT ts, payload FROM ${table} WHERE session_id = ? AND json_extract(payload, '$.type') = 'background-task' AND json_extract(payload, '$.taskId') = ? ORDER BY seq DESC LIMIT 1`)
+        .get(sessionId, taskId) as { ts: number; payload: string } | undefined
+      const status = settled ? (JSON.parse(settled.payload) as { status?: string }).status : undefined
+      const { life: _life, foreground: _foreground, ...rest } = item
+      return { ...rest, endedAt: Number(settled?.ts ?? r.ts), outcome: status === 'failed' ? 'failed' : status === 'stopped' ? 'stopped' : 'finished' }
+    }
+    return null
   }
 
   /**

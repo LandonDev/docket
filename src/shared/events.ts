@@ -50,8 +50,12 @@ export const BackgroundTaskSchema = z.object({
   callId: z.string().optional(),
   /** A command the open turn waits on: it holds nothing once the turn ends, and its Stop is the turn's. */
   foreground: z.boolean().optional(),
-  /** Where its output is read from, by name, the one a reader opens first: the log its command names, then its own output ("Output"); `session.taskLog`'s `source` is an index here. */
+  /** Where its output is read from, by name: the logs its command names, then its own output ("Output"). The list is
+   *  the command's, so an index into it (`session.taskLog`'s `source`) keeps its meaning for the item's whole life. */
   sources: z.array(z.string()).optional(),
+  /** The index in `sources` a reader opens first, when that is not the first: the first log that is there to read
+   *  and is this run's, else its own output (a log not written yet, or one a later run has written since). */
+  opens: z.number().int().optional(),
   life: RunLifeSchema.optional()
 })
 export type BackgroundTask = z.infer<typeof BackgroundTaskSchema>
@@ -78,7 +82,13 @@ export const BusySchema = z.object({
   /** `quietSince` with no output ever seen: the fact reads "no output in 31m". */
   neverPrinted: z.boolean().optional(),
   /** That item never started. */
-  notStarted: z.boolean().optional()
+  notStarted: z.boolean().optional(),
+  /** When that item's output, or the file it watches, last grew: the line's sign of life ("last output 4m ago"). */
+  lastOutputAt: z.number().int().optional(),
+  /** The count that item's tool printed last ("428 of 1471"); never an estimate. */
+  count: z.object({ done: z.number().int(), total: z.number().int() }).optional(),
+  /** That item waits on a file, named here: its sign of life is the file's ("written 4m ago"). */
+  watches: z.string().optional()
 })
 export type Busy = z.infer<typeof BusySchema>
 
@@ -455,7 +465,9 @@ export const AgentEventSchema = z.discriminatedUnion('type', [
     type: z.literal('background-task'),
     taskId: z.string(),
     description: z.string(),
-    status: z.enum(['completed', 'failed', 'stopped'])
+    status: z.enum(['completed', 'failed', 'stopped']),
+    /** How long it ran, from when the driver first saw it; absent when it never did. */
+    ranMs: z.number().int().nonnegative().optional()
   }),
 
   // End of a turn, with whatever accounting the provider reports.

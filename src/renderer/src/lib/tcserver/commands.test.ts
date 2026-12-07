@@ -29,6 +29,7 @@ import {
   SUCCESSOR_MOVED,
   startThread,
   steer,
+  taskLog,
   toServerAttachments,
 } from "./commands";
 import { sessionStore, type Link } from "./store";
@@ -550,6 +551,13 @@ describe("thread commands", () => {
     link.push({ push: "session", session: wireMeta({ id: "s1", threadType: "chat" }) });
     await retype("s1", "research");
     expect(link.of("session.retype")[0]).toEqual({ sessionId: "s1", threadType: "research" });
+  });
+
+  it("a read of the place the host opens first names the first source too, which is what a host from before `first` reads", async () => {
+    link.push({ push: "session", session: wireMeta({ id: "s1" }) });
+    await taskLog("s1", "t1", undefined, "first");
+    await taskLog("s1", "t1", 40, 1);
+    expect(link.of("session.taskLog")).toEqual([{ sessionId: "s1", taskId: "t1", first: true, source: 0 }, { sessionId: "s1", taskId: "t1", from: 40, source: 1 }]);
   });
 
   it("readFile returns null for anything the server refuses", async () => {
