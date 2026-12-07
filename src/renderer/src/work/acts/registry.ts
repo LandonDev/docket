@@ -13,6 +13,7 @@ import { frameioActs } from "../frameio/act";
 import { messagesActs } from "../messages/act";
 import { filesActs } from "../files/act";
 import { msformsActs } from "../msforms/act";
+import { meetActs } from "../meet/act";
 
 /**
  * How each kind of held act is shown (docs/agents/work-outbox.md): one view
@@ -53,4 +54,5 @@ export const ACT_VIEWS: Record<ActKind, ActKindView> = {
   ...messagesActs,
   ...filesActs,
   ...msformsActs,
+  ...meetActs,
 };

@@ -74,17 +74,19 @@ describe('the names', () => {
       browser: 'browser', history: 'history', meeting: 'meetings', form: 'forms', dashboard: 'dashboards', file: 'files', msform: 'msforms'
     })
   })
-  it('lists the nineteen act kinds, each with the pillar that shows it', () => {
+  it('lists the twenty act kinds, each with the pillar that shows it', () => {
     expect([...ACT_KINDS]).toEqual([
       'mail.send', 'calendar.op', 'teams.post', 'office.mail.send', 'office.calendar.op', 'office.edit', 'share.guestLink',
       'share.google', 'google.edit', 'form.publish', 'frameio.post', 'portal.submit', 'computer.act', 'addon.call', 'chat.reply',
       'file.act',
       'msform.make',
       'msform.publish',
-      'msform.move'
+      'msform.move',
+      'meet.publish'
     ])
     expect(ACT_PILLAR['file.act']).toBe('files')
     expect(ACT_PILLAR['msform.publish']).toBe('msforms')
+    expect(ACT_PILLAR['meet.publish']).toBe('meet')
     expect(Object.keys(ACT_PILLAR).sort()).toEqual([...ACT_KINDS].sort())
     for (const pillar of Object.values(ACT_PILLAR)) expect(PILLAR_IDS).toContain(pillar)
     expect(ActKindSchema.safeParse('mail.send').success).toBe(true)

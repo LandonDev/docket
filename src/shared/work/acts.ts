@@ -26,7 +26,8 @@ export const ACT_KINDS = [
   'file.act',
   'msform.make',
   'msform.publish',
-  'msform.move'
+  'msform.move',
+  'meet.publish'
 ] as const
 export type ActKind = (typeof ACT_KINDS)[number]
 export const ActKindSchema = z.enum(ACT_KINDS)
@@ -51,7 +52,8 @@ export const ACT_PILLAR: Record<ActKind, PillarId> = {
   'file.act': 'files',
   'msform.make': 'msforms',
   'msform.publish': 'msforms',
-  'msform.move': 'msforms'
+  'msform.move': 'msforms',
+  'meet.publish': 'meet'
 }
 
 /** Where a held item's row lives: this host's `work_held_acts`, or LifeOS's own tables. */

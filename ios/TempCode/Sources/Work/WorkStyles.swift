@@ -87,7 +87,7 @@ enum WorkGlyph {
     static func of(_ kind: OutboxItem.Kind) -> String {
         switch kind {
         case .mailSend, .officeMailSend: "envelope"
-        case .calendarOp, .officeCalendarOp: "calendar"
+        case .calendarOp, .officeCalendarOp, .meetPublish: "calendar"
         case .teamsPost: "bubble.left.and.text.bubble.right"
         case .chatReply: "bubble.left"
         case .shareGuestLink: "link"
