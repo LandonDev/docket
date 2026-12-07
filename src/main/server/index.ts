@@ -324,6 +324,7 @@ import type { EtaBoardResult, ThreadEta } from '@shared/contract-eta'
 import { hostBatchTimeline } from './batchTimeline'
 import { gateQueue } from './gateQueue'
 import { STATUS_STALE_LINE } from './notesPrompts'
+import { StatusWake } from './statusWake'
 import { BoardWatch } from './boardWatch'
 import { LocalPublish, MacPublish, macPublishOffers } from './remote/macPublish'
 import { PeerDeploy } from './remote/peerDeploy'
@@ -2515,11 +2516,24 @@ export async function startServer(
   })
   mastersWatchRef = mastersWatch
   peers.onRemoved(() => mastersWatch.hostsMoved())
-  // A master whose status is older than its batch's last move hears so once, at its next wake (never a turn of its own).
+  // A settled master whose status has stood past STATUS_FRESH_MS while its batch has news it has not read is woken
+  // for a fresh one (statusWake.ts); any other master whose status is older than its batch's last move hears so
+  // once, at its next wake.
+  const statusWake = new StatusWake({
+    openMasters: () => batchRuns.openMasters(),
+    meta: (id) => registry.get(id),
+    statusAt: async (id) => (await boardDigests.lineOf(id))?.at ?? null,
+    lastTurnAt: (id) => registry.lastActivityAt(id),
+    startNews: (id) => batchTimeline.startNews(id),
+    unreadNews: (id) => batchTimeline.unreadNews(id) || registry.holdsNotice(id, (line) => line.startsWith('<eta-moved>')),
+    wake: (id, text, drop) => registry.wakeSettled(id, text, drop)
+  })
   const staleStatusTimer = setInterval(() => {
-    void boardDigests.tellStale(batchRuns.openMasters()).then((ids) => {
-      for (const id of ids) registry.whisper(id, STATUS_STALE_LINE)
-    })
+    void (async () => {
+      const woken = new Set(await statusWake.check())
+      const stale = await boardDigests.tellStale(batchRuns.openMasters())
+      for (const id of stale) if (!woken.has(id)) registry.whisper(id, STATUS_STALE_LINE)
+    })().catch((err: unknown) => console.warn('[status] the stale watch failed', err))
   }, STALL_CHECK_MS)
   staleStatusTimer.unref?.()
   // A thread of another host's batch lands by asking that host (remote/crossHostThreads.ts); a local one by the engine here.

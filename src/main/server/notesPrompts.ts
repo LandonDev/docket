@@ -96,10 +96,18 @@ export const NOTES_REMINDER_COMMIT = `<notes-reminder reason="commit">
 The turn that just ended committed or merged work but did not update the notes. Call ${UPDATE_NOTES_TOOL_NAME} now — State (keep its first line, your status, and write under it what is done and what remains; with no status yet, post one with ${POST_STATUS_TOOL_NAME} first), Pointers (branch, commit, files), Decisions if any — then stop. Do not start new work in this turn.
 </notes-reminder>`
 
-/** Whispered once to a master whose status went stale (boardDigest.ts tellStale): read at its next wake, never a turn of its own.
+/** Whispered once to a master whose status went stale (boardDigest.ts tellStale): read at its next wake. It starts no
+ *  turn; a master left settled with news past STATUS_FRESH_MS is woken with `statusFreshLine` in its place.
  *  It asks for a post only when there is something to say: a status is added as a thing happens, never rewritten to look fresh. */
 export const STATUS_STALE_LINE = `<notes-reminder reason="status">
 Your batch has moved since your last status. If something happened that the person would want to know (a part of the goal is done, something broke, something needs them), say it with ${POST_STATUS_TOOL_NAME} before this turn ends: one plain sentence. If nothing did, post nothing.
+</notes-reminder>`
+
+/** A watching master's wake for a fresh status (statusWake.ts): its status is older than STATUS_FRESH_MS (`minutes`;
+ *  null when it has posted none yet), and it has news it has not read, which goes ahead of this in the same message
+ *  (`<batch-news>`). The one wake the host starts for a status; it asks for a post only if the picture changed. */
+export const statusFreshLine = (minutes: number | null): string => `<notes-reminder reason="status">
+${minutes === null ? 'You have posted no status yet' : `Your status is ${minutes} min old`} and your threads have moved since: the news is above. If the picture has changed for the person, say where things stand now with ${POST_STATUS_TOOL_NAME}: one plain sentence. If it has not, post nothing. This wake is for that alone.
 </notes-reminder>`
 
 /** Held for every master with an open batch when Away turns off (sessions.ts awayChanged): read at its next wake, so the first status he reads is current. */

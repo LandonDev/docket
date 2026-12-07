@@ -8515,6 +8515,32 @@ export class SessionRegistry {
     this.saveParked(sessionId)
   }
 
+  /**
+   * Wake a watching thread with one line of the host's own (statusWake.ts: a master's fresh status), only when
+   * nothing else is about to start its turn: it watches its batch (a master he stopped idles and is left alone), it
+   * is not paused, held or failed, and no message of his is queued and no report parked (the turn that is coming
+   * reads the held lines anyway). The line is this send's own, after the news the wake reads: it is never held,
+   * parked or kept on disk, so a wake that does not start, or whose send fails, says nothing later, when it would no
+   * longer be true. `drop` names held lines the wake's own line stands in for. Answers whether the wake started.
+   */
+  wakeSettled(sessionId: string, text: string, drop: readonly string[] = []): boolean {
+    if (this.closed) return false
+    if (this.store.getSession(sessionId)?.status !== 'watching' || this.stopWatching.has(sessionId)) return false
+    if (this.folds.get(sessionId)?.failure) return false
+    if (this.awaitingReceipt.has(sessionId)) return false
+    // A report owed a turn of its own is about to wake it; a held one rides this wake.
+    if ((this.queues.get(sessionId)?.length ?? 0) > 0 || this.reportsDue(sessionId)) return false
+    if (!this.drainReports(sessionId, { line: text })) return false
+    // The drain reads the held lines after its first await: the stale line the wake stands in for goes before it does.
+    if (drop.length) this.dropNotices(sessionId, (held) => drop.includes(held))
+    return true
+  }
+
+  /** Whether a line is held for the thread's next wake (statusWake.ts: a moved finish the master has yet to read). */
+  holdsNotice(sessionId: string, is: (text: string) => boolean): boolean {
+    return (this.notices.get(sessionId) ?? []).some(is)
+  }
+
   /** A settled thread takes what waits for it as ONE turn: the person's
    *  next message when one is queued, carrying the held notices and every
    *  parked report ahead of it (drainQueue), else the reports alone. The
@@ -8604,12 +8630,12 @@ export class SessionRegistry {
    *  held notices ahead of them — several children settling behind a busy
    *  parent used to cost a wake turn apiece. Returns whether reports took
    *  this settle. */
-  private drainReports(sessionId: string, opts: { wake?: boolean } = {}): boolean {
+  private drainReports(sessionId: string, opts: { wake?: boolean; /** A line of this send's own, after the held lines and the reports: never held, parked or said later (wakeSettled). */ line?: string } = {}): boolean {
     if (this.closed) return false
     if (this.isTreePaused(sessionId)) return false
     if (this.capHolds.has(sessionId)) return false
     if (this.draining.has(sessionId)) return false
-    if (!this.reportsDue(sessionId) && !opts.wake) return false
+    if (!this.reportsDue(sessionId) && !opts.wake && !opts.line) return false
     // A thread the host is about to resume takes them in that one send; one whose night is spent, in the person's own message.
     if (this.resumer.holds(sessionId)) return false
     this.draining.add(sessionId)
@@ -8628,7 +8654,7 @@ export class SessionRegistry {
       // The notices may hold the text of reports claimed for a message of his: this send carries those too.
       taken = [...items, ...this.takeCarried(sessionId)]
       // A wake for Away with nothing held (a harness just spawned with the block in its prompt) still says it.
-      const body = `${notices ? `${notices}\n\n` : ''}${text}` || (opts.wake ? awayBlock(true, this.isMaster(sessionId)) : '')
+      const body = [notices, text, opts.line].filter(Boolean).join('\n\n') || (opts.wake ? awayBlock(true, this.isMaster(sessionId)) : '')
       try {
         await handle.send(body)
       } catch (err) {

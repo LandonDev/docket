@@ -837,7 +837,11 @@ this is the short one.
   `statusStale` and `STATUS_STALE_MS` (10 min) are the rule, and a stale
   master hears `STATUS_STALE_LINE` once at its next wake
   (`BoardDigests.tellStale`): post if something he should know happened,
-  else nothing. Each child's digest has `since` and `wait`
+  else nothing. A watching master whose status has stood `STATUS_FRESH_MS`
+  (15 min) over news it has not read is woken once for a fresh one, with
+  that news and `statusFreshLine` (statusWake.ts; never in a turn, held,
+  stopped by him, a sub-master, or with a message of his queued; nothing
+  new wakes nobody). Each child's digest has `since` and `wait`
   (`BoardWait`: gate queue behind N, sibling, slot, limit, host link;
   `waitWords`). `batch.timeline { masterId, before?, limit? }` pages the
   master's status rows and his messages with the `batch_timeline` facts

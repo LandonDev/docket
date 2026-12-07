@@ -324,7 +324,8 @@ export const STATUS_STALE_MS = 10 * 60_000
  * `status-update` row, events.ts) and when its batch last moved (a child's
  * status changed, a step began or ended). A client ticks `stale` itself
  * with `statusStale`; the host tells the master once (boardDigest.ts
- * `tellStale`), never starting a turn for it.
+ * `tellStale`), and wakes a settled one whose status has stood fifteen
+ * minutes over news it has not read (src/main/server/statusWake.ts).
  */
 export const MasterStatusSchema = z.object({
   line: z.string(),

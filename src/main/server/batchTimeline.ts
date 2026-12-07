@@ -254,6 +254,42 @@ export class BatchTimeline {
     ].join('\n')
   }
 
+  /**
+   * A master with an open batch and no mark yet (pinned in the turn that started its threads, never woken since)
+   * gets one at the start of its facts, so what its threads have said since the batch began is news it has not
+   * read. Called for every open batch each minute (statusWake.ts), so the mark stands before a thread's first post
+   * is a minute old; a master that already has a mark keeps it.
+   */
+  startNews(masterId: string): void {
+    const store = this.deps.store
+    if (!store.getSetting || !store.setSetting) return
+    const master = this.deps.meta(masterId)
+    if (!master?.isMaster || master.parentId) return
+    const key = NEWS_HEARD_PREFIX + masterId
+    if (store.getSetting(key) === null) store.setSetting(key, '0')
+  }
+
+  /**
+   * Whether the master has news it has not read (a thread's post or decision, a landing, a failure, a limit, a
+   * step's end), without reading it: the mark stays where it is, so the wake that follows tells it all (`news`). A
+   * moved finish is not counted here: it reaches the master by its own line (eta/host.ts). False with no mark.
+   */
+  unreadNews(masterId: string): boolean {
+    const store = this.deps.store
+    if (!store.getSetting || !store.batchFactsAfter) return false
+    const raw = store.getSetting(NEWS_HEARD_PREFIX + masterId)
+    if (raw === null) return false
+    const now = this.now()
+    for (const fact of store.batchFactsAfter(masterId, Number(raw) || 0, NEWS_FACTS_MAX)) {
+      try {
+        if (newsLine(JSON.parse(fact.payload) as TimelineEntry, now)) return true
+      } catch {
+        // A row that does not parse is no news.
+      }
+    }
+    return false
+  }
+
   onSeen(listener: (masterId: string, seen: FeedSeen) => void): () => void {
     this.seenListeners.add(listener)
     return () => this.seenListeners.delete(listener)

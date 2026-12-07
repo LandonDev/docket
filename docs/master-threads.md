@@ -1102,8 +1102,8 @@ row at the top of Needs you (docs/LAYOUT.md "Master").
   has not read the code, where things stand and what is left; no lane codes, shas, counts of threads, review
   rounds, "landed", "gate", "green", "rebase"; one good line and one bad
   one); MASTER_MECHANICS (orchestration.ts) tells a master it is his one
-  account of the batch and to post when something he should know happens,
-  not at every wake; the notes mechanics name the tool. `update_notes`
+  account of the batch and to post when the picture changes, not only at
+  milestones and not at every wake; the notes mechanics name the tool. `update_notes`
   still refuses a master's State whose first line is over the cap
   (`appUpdateNotes`), and a longer line from another edit (his panel, the
   file) is recorded cut at a word (`fitLine`, contract-batch.ts).
@@ -1205,10 +1205,52 @@ row at the top of Needs you (docs/LAYOUT.md "Master").
   Once a minute (`STALL_CHECK_MS`) the host looks at every open batch
   (`Batches.openMasters`, `BoardDigests.tellStale`) and whispers
   `STATUS_STALE_LINE` (notesPrompts.ts) to a stale master once per status:
-  read at its next wake, never a turn of its own. The line asks for a post
+  read at its next wake. The line asks for a post
   only if something happened that he would want to know, and for nothing
   otherwise; `STATUS_BACK_LINE`, held when Away turns off, asks the same
   way.
+- **A status kept fresh while the batch moves** (`statusWake.ts`).
+  Landon: "I also want it to update more frequently." A master posts when
+  it is woken, so a long stretch with no settle left its sentence
+  standing while its threads moved. The same minute's pass now wakes a
+  master that watches its batch when three things hold: its status is
+  older than `STATUS_FRESH_MS` (15 minutes, the one constant), it has had
+  no turn and no such wake for as long (`quietSince`: a master that had a
+  turn inside the time had its chance to speak), and its batch holds news
+  it has not read (`BatchTimeline.unreadNews`: a thread's post or
+  decision, a landing, a failure, a limit, a step's end; asking moves no
+  mark) or a moved finish is held for it (`<eta-moved>`,
+  `SessionRegistry.holdsNotice`). Every open batch's master with no news
+  mark yet (one pinned in the turn that started its threads) is given one
+  at the start of its facts on the same pass (`startNews`), so what its
+  threads say from the batch's start is news to it. The wake is one
+  message: the `<batch-news>` block it would read at any wake, then
+  `statusFreshLine` ("Your status is 18 min old and your threads have
+  moved since: the news is above…"), which asks for one plain sentence if
+  the picture changed and for nothing otherwise. It takes the held stale
+  line's place, so the master reads one ask. With nothing new it wakes
+  nobody. It wakes only a master that is `watching`: never one in a turn,
+  asking, paused, held at the cap, failed or stopped, nor one he stopped
+  (it idles until its next turn), nor a sub-master (its status is its
+  master's to pass on), nor one a message of his or a parked report is
+  about to wake (`SessionRegistry.wakeSettled`), and never twice inside
+  the interval. The line is the wake's own send's (`drainReports`'
+  `line`): never held, parked or kept on disk, so a wake that does not
+  start, or whose send fails, says nothing later, when it would no longer
+  be true. A master with no status yet is asked for its first ("You have
+  posted no status yet…"). The wake writes no row and marks nothing; the
+  status the master posts is its record, and marks and notifies as any
+  post of its does. Whether he is typing to the master is not known to
+  the host: a master is woken by its batch's settles at any moment
+  already, and a message sent into a live turn reaches it as a steer, so
+  a wake that lands while he types costs him nothing. Left as they are:
+  a status-only turn restarts the stall watch's 30 minutes for that
+  master; after a host restart a master's last turn is read from its
+  row's last change; a send the harness refuses after the held lines were
+  read loses that news, as for any wake; and a master whose turn he
+  stopped watches again and may be woken, as a settle wakes it. MASTER_MECHANICS tells a master to post when the
+  picture changes, not only at milestones and not at every wake. Proof:
+  statusWake.test.ts.
 - **Time in state and why a row waits.** Each child's `BoardDigest` carries
   `since` (when it took its status: the row that set it, among the rows the
   board's tail read reaches, else `busySince` while it works) and `wait`
