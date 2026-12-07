@@ -149,4 +149,7 @@ export type BookingFront = {
   next?: number[]
   cancelledBy?: 'visitor' | 'owner' | 'calendar'
   test?: true
+  /** the meeting already has a calendar event (its create finished), whatever a later change (a move) is doing: a
+   * `pending` calendar then means the invitation is being updated, not that none went */
+  onCalendar?: true
 }

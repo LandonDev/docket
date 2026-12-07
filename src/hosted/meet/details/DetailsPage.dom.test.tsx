@@ -8,6 +8,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { arrive } from '../nav'
 import type { BookingFront } from '../wire'
+import { detectZone, zoneLong } from '../zone'
 import { statusOf } from './DetailsPage'
 
 const ID = 'Bk3dEf6hIj9kLm0p'
@@ -71,6 +72,14 @@ describe('a booking’s words', () => {
     expect(statusOf(booking({ state: 'cancelled', cancelledBy: 'owner' }), 'Landon', false).title).toBe('Landon cancelled this meeting')
     expect(statusOf(booking(), 'Landon', true)).toMatchObject({ title: 'Booking your time', glyph: 'wait' })
   })
+
+  it('says an invitation that went is being updated, not that none was sent, while a change is written', () => {
+    const updating = booking({ calendar: 'pending', onCalendar: true })
+    expect(statusOf(updating, 'Landon', false).line).toBe('The invitation hasn’t been updated yet.')
+    expect(statusOf(updating, 'Landon', false, true).line).toBe('The invitation hasn’t been updated yet. The new time will follow in the calendar.')
+    // with no word of the calendar, today's words
+    expect(statusOf(booking({ calendar: 'pending' }), 'Landon', false, true).line).toBe('The calendar invitation hasn’t been sent yet.')
+  })
 })
 
 describe('a booking’s page', () => {
@@ -85,7 +94,7 @@ describe('a booking’s page', () => {
     expect(calls.every((c) => (c.init.headers as Record<string, string>).Authorization === `Bearer k:${KEY}`)).toBe(true)
   })
 
-  it('stops asking after its time and says the invitation will follow', async () => {
+  it('stops asking after its time and says no invitation has gone yet', async () => {
     route = () => ({ status: 200, body: booking({ state: 'booking', calendar: 'pending' }) })
     arrive({ id: ID, state: 'booking' })
     render(<DetailsPage id={ID} every={10} within={60} />)
@@ -184,7 +193,7 @@ describe('a booking’s page', () => {
     expect(screen.getByRole('heading', { name: 'You’re booked' })).toBeTruthy()
   }, 8_000)
 
-  it('keeps the dialog while a try is in flight, Keep it live only between tries, and then says what happened', async () => {
+  it('keeps the dialog while a try is in flight, Keep it live throughout, and then says what happened', async () => {
     let tries = 0
     let state: BookingFront['state'] = 'booked'
     let answer!: (r: Answer) => void
@@ -201,14 +210,98 @@ describe('a booking’s page', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel meeting' }))
     expect(await screen.findByText('Cancelling this meeting')).toBeTruthy()
     expect((screen.getByRole('button', { name: 'Keep it' }) as HTMLButtonElement).disabled).toBe(false)
-    // the second try goes out: nothing can stop it now, so Keep it waits for its answer
+    // the second try goes out: nothing can stop it now, so a Keep it pressed waits for its answer, which decides
     await act(() => new Promise((ok) => setTimeout(ok, 2_200)))
     expect(tries).toBe(2)
-    expect((screen.getByRole('button', { name: 'Keep it' }) as HTMLButtonElement).disabled).toBe(true)
+    const keep = screen.getByRole('button', { name: 'Keep it' }) as HTMLButtonElement
+    expect(keep.disabled).toBe(false)
+    await act(async () => fireEvent.click(keep))
+    expect(screen.getByRole('alertdialog')).toBeTruthy()
     state = 'cancelled'
     await act(async () => answer({ status: 200, body: { ok: true } }))
     expect(await screen.findByText('You cancelled this meeting')).toBeTruthy()
   }, 8_000)
+
+  it('keeps the meeting when Keep it was pressed during a try the calendar made wait', async () => {
+    let tries = 0
+    let answer!: (r: Answer) => void
+    route = (path) => {
+      if (path === `/m/booking/${ID}`) return { status: 200, body: booking() }
+      if (path === `/m/booking/${ID}/cancel`) return ++tries, new Promise<Answer>((ok) => (answer = ok))
+      return undefined
+    }
+    render(<DetailsPage id={ID} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+    await act(async () => fireEvent.click(await screen.findByRole('button', { name: 'Cancel meeting' })))
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Keep it' })))
+    await act(async () => answer({ status: 409, body: { ok: false, code: 'wait', message: 'The calendar is still writing this meeting.' } }))
+    await act(() => new Promise((ok) => setTimeout(ok, 2_300)))
+    expect(tries).toBe(1)
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(screen.getByRole('heading', { name: 'You’re booked' })).toBeTruthy()
+  }, 8_000)
+
+  it('keeps an open cancel through its request when the change deadline passes, and offers none after', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval'] })
+    try {
+      let answer!: (r: Answer) => void
+      route = (path) => {
+        if (path === `/m/booking/${ID}`) return { status: 200, body: booking({ change: { allowed: true, until: Date.now() + 300 } }) }
+        if (path === `/m/booking/${ID}/cancel`) return new Promise<Answer>((ok) => (answer = ok))
+        return undefined
+      }
+      render(<DetailsPage id={ID} />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+      await act(async () => fireEvent.click(await screen.findByRole('button', { name: 'Cancel meeting' })))
+      // the deadline passes while the request is out, and the page's clock reads it
+      await act(() => new Promise((ok) => setTimeout(ok, 400)))
+      await act(async () => vi.advanceTimersByTime(30_000))
+      expect(screen.getByRole('alertdialog')).toBeTruthy()
+      await act(async () => answer({ status: 409, body: { ok: false, code: 'too-late', message: 'This meeting can no longer be changed online.' } }))
+      // the answer is read where it was asked
+      expect(screen.getByText('This meeting can no longer be changed online.')).toBeTruthy()
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Keep it' })))
+      expect(screen.queryByRole('alertdialog')).toBeNull()
+      // a new attempt meets the rule
+      expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Reschedule' })).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  }, 8_000)
+
+  it('moves a meeting already in the calendar, says the invitation is not updated yet, and asks until it is', async () => {
+    const later = START + 86_400_000
+    let start = START
+    let calendar: BookingFront['calendar'] = 'written'
+    let reads = 0
+    route = (path, init) => {
+      if (path === `/m/booking/${ID}`) {
+        // the calendar's update is written on the third read after the move
+        if (calendar === 'pending' && ++reads >= 3) calendar = 'written'
+        return { status: 200, body: booking({ start, end: start + 1_800_000, calendar, onCalendar: true }) }
+      }
+      if (path.startsWith(`/m/booking/${ID}/slots`)) return { status: 200, body: { minutes: 30, slots: [later] } }
+      if (path === `/m/booking/${ID}/move`) return (start = JSON.parse(String(init.body)).start), (calendar = 'pending'), { status: 200, body: { ok: true } }
+      return undefined
+    }
+    render(<DetailsPage id={ID} every={10} within={2_000} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Reschedule' }))
+    fireEvent.click(await screen.findByRole('button', { name: /, \d{1,2}:\d{2}\s[AP]M$/ }))
+    await act(async () => fireEvent.click(await screen.findByRole('button', { name: 'Move here' })))
+    expect(await screen.findByText('The invitation hasn’t been updated yet. The new time will follow in the calendar.')).toBeTruthy()
+    // the notice names the zone the new time was picked in
+    const notice = await screen.findByText(/^Moved to /)
+    expect(notice.textContent!.endsWith(` ${zoneLong(detectZone(), later, 'en-US')}.`)).toBe(true)
+    expect(await screen.findByText('The invitation went to jwells@example.com.')).toBeTruthy()
+  })
+
+  it('says no join link yet, and where to get one, while the calendar is pending', async () => {
+    route = () => ({ status: 200, body: booking({ calendar: 'pending', join: undefined }) })
+    render(<DetailsPage id={ID} />)
+    expect(await screen.findByText('No join link yet. Check this page again, or ask Landon for the link.')).toBeTruthy()
+    expect(screen.queryByText(/will follow/)).toBeNull()
+  })
 
   it('drops a move’s notice once the meeting is cancelled', async () => {
     const later = START + 86_400_000
@@ -238,9 +331,15 @@ describe('a booking’s page', () => {
     render(<DetailsPage id={ID} />)
     expect(await screen.findByText('You call Landon; ask Landon for the number.')).toBeTruthy()
     cleanup()
+    // pending: a write that may fail or clash promises no invitation, so him
     route = () => ({ status: 200, body: booking({ place: phone, join: undefined, calendar: 'pending' }) })
     render(<DetailsPage id={ID} />)
-    expect(await screen.findByText('You call Landon; the number comes with the invitation.')).toBeTruthy()
+    expect(await screen.findByText('You call Landon; ask Landon for the number.')).toBeTruthy()
+    cleanup()
+    // a change being written to a meeting already in the calendar: its invitation went
+    route = () => ({ status: 200, body: booking({ place: phone, join: undefined, calendar: 'pending', onCalendar: true }) })
+    render(<DetailsPage id={ID} />)
+    expect(await screen.findByText('You call Landon; the number is in the invitation.')).toBeTruthy()
     cleanup()
     route = () => ({ status: 200, body: booking({ place: phone, join: undefined }) })
     render(<DetailsPage id={ID} />)

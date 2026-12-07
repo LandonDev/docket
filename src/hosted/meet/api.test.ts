@@ -209,6 +209,13 @@ describe('a wait while the calendar writes', () => {
     const kept = vi.fn(async () => wait)
     expect(await patiently(kept, { gap: 0, stopped: () => true })).toMatchObject({ code: 'wait' })
     expect(kept).toHaveBeenCalledTimes(1)
+    // stopped while a try was out: its wait is the answer, with no wait said and nothing more sent
+    let stop = false
+    const said: boolean[] = []
+    const late = vi.fn(async () => ((stop = true), wait))
+    expect(await patiently(late, { gap: 0, stopped: () => stop, onWait: (w) => said.push(w) })).toMatchObject({ code: 'wait' })
+    expect(late).toHaveBeenCalledTimes(1)
+    expect(said).toEqual([false])
     const gone = vi.fn(async (): Promise<Result<never>> => ({ ok: false, code: 'too-late', message: 'Too late.', status: 409 }))
     await patiently(gone, { gap: 0 })
     expect(gone).toHaveBeenCalledTimes(1)

@@ -5459,12 +5459,19 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   day shown in its place, so the strip's mark moving makes sense ("Nothing
   is open on Sunday, December 6. Showing Wednesday, December 9."), its first
   time said to a reader, and the list goes there; going back past an empty
-  week goes to the closest earlier day with a time, never forward again. More days load as the
+  week goes to the closest earlier day with a time, never forward again.
+  Past the loaded days the line says "Looking further." while more load,
+  then names the first open day found and goes there, or says how far it
+  looked ("Nothing is open that week, nor after it through Saturday,
+  February 13."); a load that failed says so on that line with Try again,
+  and the foot holds back its own. More days load as the
   list nears its end, or on Later times; the foot says how far they reach,
   the date kept whole, with Look further. With nothing open at all there is
   no strip: the page's one `Empty`, "Nothing is open in the next 31 days",
-  Look further its press, set at the column's start. `?t=` opens on that
-  time with its sheet raised, the time brought up clear of it on a phone
+  Look further its press, set at the column's start; a Look further that
+  failed says why in red there, its press Try again. `?t=` opens on that
+  time with its sheet raised, the time and its day's heading brought up
+  clear of it under the strip on a phone
   (the ranges up to it read, past a quiet month too, a year at the most), or
   names it over the list, 16px above the first day ("Monday, December 7 at
   10:30 AM is no longer open.", its year when it is more than 11 months off). A time the service calls
@@ -5499,7 +5506,12 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
 - **A booking's page** (`/d/<id>#k=<key>`, the key in the fragment alone):
   under his face a 40px glyph, then the state as the title (18/26 semibold)
   and one 14/22 muted line under it: "You’re booked" with a tick in a
-  `primary` disc, "Booking your time" with a spinner on `muted`, "Requested"
+  `primary` disc (while the calendar is pending, "The calendar invitation
+  hasn’t been sent yet.", or for a meeting already in the calendar whose
+  change is being written, `onCalendar`, "The invitation hasn’t been
+  updated yet.", after a move with "The new time will follow in the
+  calendar."; after a move the page asks again until the update is
+  written), "Booking your time" with a spinner on `muted`, "Requested"
   with an hourglass on `muted` ("Landon confirms or declines. You'll hear by
   mail at …, and on this page."); his Preview says "Preview: no calendar was
   written and no mail was sent."; a declined, lapsed, taken or cancelled one
@@ -5508,10 +5520,11 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   88px term column, What, When and Where (who it is with leads the page, so
   it is not said again): the meeting's name, the time in the visitor's clock
   with his under it ("for Landon, Central Time" kept whole), the meeting's
-  link as a real link once made ("The link will follow." before; a request's
-  "The link will appear here if Landon approves."; a Preview's none), who
-  calls whom on a phone (the number in the invitation once mailed, coming
-  with it while the calendar is written, else from him). A request that came
+  link as a real link once made ("No join link yet. Check this page again,
+  or ask Landon for the link." before, since a pending write may fail; a
+  request's "The link will appear here if Landon approves."; a Preview's
+  none), who calls whom on a phone (the number in the invitation once one
+  went, else from him). A request that came
   to nothing names its time
   "Asked for", a cancelled meeting "When". A taken one then lists "The next
   open times" under its own label. While the calendar is still written the
@@ -5533,9 +5546,12 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   asks once in the kit's alert dialog ("Landon will be told."); while the
   calendar is still writing the meeting it says "Cancelling this meeting"
   and "One moment: the calendar is still writing this meeting." and tries
-  again by itself, Keep it live between tries (it ends them); while a try is
-  in flight the dialog stays, so its answer is what the visitor reads. A
-  move's "Moved to …" stands only while the meeting is on. A booking whose
+  again by itself. Keep it stays live: between tries it ends them; pressed
+  while a try is in flight, that try's answer decides, so the answer is what
+  the visitor reads. An open dialog outlives the change rule passing under
+  it, its answer read there; the rule takes the presses from new attempts. A
+  move's "Moved to Monday, December 7 at 11:30 AM Central Time." names the
+  zone the time was picked in and stands only while the meeting is on. A booking whose
   link opens nothing says to open the whole link, then to ask the person
   booked with. Reschedule's list loads as the booking page's does, bones
   then the list, Retry on a failure.

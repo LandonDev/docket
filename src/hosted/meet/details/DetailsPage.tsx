@@ -18,7 +18,7 @@ import { arrivalOf, go, leaveArrival } from '../nav'
 import { CopyLink } from '../poll/Sent'
 import { ZonePicker } from '../poll/ZonePicker'
 import type { BookingFront, PageType } from '../wire'
-import { clockOf, dateWords, detectZone, firstName, hisZoneLine, knownZone, momentWords, pageLocale, timeWords, wallOf, type Clock } from '../zone'
+import { clockOf, dateWords, detectZone, firstName, hisZoneLine, knownZone, momentWords, pageLocale, timeWords, wallOf, zoneLong, type Clock } from '../zone'
 import { googleLink, outlookLink } from './links'
 
 /**
@@ -47,6 +47,9 @@ export function DetailsPage({ id, every = ARRIVAL_EVERY_MS, within = ARRIVAL_MS 
   const [waiting, setWaiting] = useState(!!arrival && arrival.state === 'booking')
   const [view, setView] = useState<'details' | 'move'>('details')
   const [said, setSaid] = useState<string | null>(null)
+  // after a move whose calendar update is still being written, the booking is asked again until it settles (a count,
+  // so a second move starts the asking over)
+  const [settling, setSettling] = useState(0)
   // Reads can cross (a slow first read, the arrival's asks): each is numbered, and an answer older than one shown is
   // dropped.
   const asked = useRef(0)
@@ -77,9 +80,9 @@ export function DetailsPage({ id, every = ARRIVAL_EVERY_MS, within = ARRIVAL_MS 
     void load()
   }, [load])
 
-  // Arrived from Book: asked again each second for up to 12 s while its calendar is being written.
+  // Arrived from Book, or just moved: asked again each second for up to 12 s while its calendar is being written.
   useEffect(() => {
-    if (!waiting || !api) return
+    if ((!waiting && !settling) || !api) return
     const end = Date.now() + within
     let timer: ReturnType<typeof setTimeout>
     let stop = false
@@ -87,7 +90,7 @@ export function DetailsPage({ id, every = ARRIVAL_EVERY_MS, within = ARRIVAL_MS 
       const r = await read()
       if (stop) return
       if (r?.ok) setStep({ at: 'shown', b: r.value })
-      if ((r?.ok && !unsettled(r.value)) || Date.now() >= end) return setWaiting(false)
+      if ((r?.ok && !unsettled(r.value)) || Date.now() >= end) return (setWaiting(false), setSettling(0))
       timer = setTimeout(ask, every)
     }
     timer = setTimeout(ask, every)
@@ -95,7 +98,7 @@ export function DetailsPage({ id, every = ARRIVAL_EVERY_MS, within = ARRIVAL_MS 
       stop = true
       clearTimeout(timer)
     }
-  }, [waiting, api, read, every, within])
+  }, [waiting, settling, api, read, every, within])
 
   if (step.at === 'loading') return <PageBones label="Loading your booking" />
   if (step.at === 'unreachable') return <Unreachable retrying={step.retrying} onRetry={() => void load(true)} />
@@ -110,10 +113,12 @@ export function DetailsPage({ id, every = ARRIVAL_EVERY_MS, within = ARRIVAL_MS 
         b={b}
         api={api}
         onBack={() => setView('details')}
-        onMoved={async (start) => {
+        onMoved={async (start, zone) => {
           setView('details')
-          await load()
-          setSaid(`Moved to ${momentWords(start, zoneOf(b), clockOf(lang()), pageLocale(lang()))}.`)
+          const moved = await load()
+          // named in the zone the new time was picked in
+          setSaid(`Moved to ${momentWords(start, zone, clockOf(lang()), pageLocale(lang()))} ${zoneLong(zone, start, pageLocale(lang()))}.`)
+          if (moved && unsettled(moved)) setSettling((n) => n + 1)
         }}
       />
     )
@@ -157,7 +162,8 @@ function Details({
   const t = timesOf(b.start, b.end, zone, b.zone, clock, locale, b.owner.name)
   const live = b.state === 'booked' || b.state === 'booking' || b.state === 'asked'
   const canChange = live && b.change.allowed && (b.change.until === undefined || now < b.change.until)
-  const words = statusOf(b, who, waiting)
+  const words = statusOf(b, who, waiting, !!said)
+  const [cancelling, setCancelling] = useState(false)
   const back = `/b/${b.slug}/${b.typeId}`
   const wide = useWide()
 
@@ -229,20 +235,19 @@ function Details({
         ) : null}
 
         {/* while the calendar is written there is nothing yet to add, move or cancel */}
-        {waiting || (live && b.state === 'asked' && !canChange) ? null : live ? (
+        {waiting || (live && b.state === 'asked' && !canChange && !cancelling) ? null : live ? (
           // On a phone the presses fill the column: Add to calendar across it, the two changes side by side under it.
           // A request has no Add to calendar: on a desktop its first press is a ghost, pulled in by its own padding so its
           // words keep the column's edge.
           <div data-rise="" className={cn('mt-6 w-full', wide ? 'flex flex-wrap gap-2' : 'grid grid-cols-2 gap-2', wide && b.state === 'asked' && '-ms-4')} style={{ ['--rise' as string]: 3 }}>
             {b.state === 'asked' ? null : <AddToCalendar b={b} api={api} full={!wide} />}
             {canChange ? (
-              <>
-                <Button variant={wide ? 'ghost' : 'outline'} className={cn(BIG, !wide && 'border-(--meet-edge)')} onClick={onMove}>
-                  Reschedule
-                </Button>
-                <CancelBooking b={b} who={who} api={api} onDone={onChanged} variant={wide ? 'ghost' : 'outline'} />
-              </>
+              <Button variant={wide ? 'ghost' : 'outline'} className={cn(BIG, !wide && 'border-(--meet-edge)')} onClick={onMove}>
+                Reschedule
+              </Button>
             ) : null}
+            {/* an open cancel outlives the deadline passing under it: its request is answered where it was asked */}
+            {canChange || cancelling ? <CancelBooking b={b} who={who} api={api} onDone={onChanged} variant={wide ? 'ghost' : 'outline'} start={canChange} onOpen={setCancelling} /> : null}
           </div>
         ) : (
           <div data-rise="" className="mt-6 flex w-full flex-wrap gap-2" style={{ ['--rise' as string]: 3 }}>
@@ -273,16 +278,15 @@ function Details({
   )
 }
 
-/** Where the visitor finds the number to call: the invitation once it was mailed, it once it comes, else him. */
-const callWords = (b: BookingFront, who: string) =>
-  b.test || !b.who.confirmed || !b.who.email
-    ? `You call ${who}; ask ${who} for the number.`
-    : b.calendar === 'written'
-      ? `You call ${who}; the number is in the invitation.`
-      : `You call ${who}; the number comes with the invitation.`
+/** An invitation reached the visitor: written, or already in the calendar while a change is written. A pending write
+ * may yet fail or clash, so until one went the page promises none. */
+const invited = (b: BookingFront) => !b.test && b.who.confirmed && !!b.who.email && (b.calendar === 'written' || !!b.onCalendar)
+
+/** Where the visitor finds the number to call: the invitation once one went, else him. */
+const callWords = (b: BookingFront, who: string) => (invited(b) ? `You call ${who}; the number is in the invitation.` : `You call ${who}; ask ${who} for the number.`)
 
 /** How to change a booking the page no longer can: the invitation's reply where one was mailed, else him directly. */
-const askWords = (b: BookingFront, who: string) => (b.who.confirmed && b.who.email && b.calendar === 'written' && !b.test ? 'To change it now, reply to the invitation.' : `To change it now, ask ${who} directly.`)
+const askWords = (b: BookingFront, who: string) => (invited(b) ? 'To change it now, reply to the invitation.' : `To change it now, ask ${who} directly.`)
 
 function Row({ term, children }: { term: string; children: ReactNode }) {
   return (
@@ -294,7 +298,7 @@ function Row({ term, children }: { term: string; children: ReactNode }) {
 }
 
 /** The status words: a title, one line, and the glyph over them. */
-export function statusOf(b: BookingFront, who: string, waiting: boolean): { title: string; line: string; glyph: 'tick' | 'wait' | 'asked' | null } {
+export function statusOf(b: BookingFront, who: string, waiting: boolean, moved = false): { title: string; line: string; glyph: 'tick' | 'wait' | 'asked' | null } {
   const unconfirmed = 'The invitation was not mailed, since your address was not confirmed. This page is your record.'
   if (waiting) return { title: 'Booking your time', line: '', glyph: 'wait' }
   switch (b.state) {
@@ -303,6 +307,8 @@ export function statusOf(b: BookingFront, who: string, waiting: boolean): { titl
       if (b.test) return { title: 'You’re booked', line: 'Preview: no calendar was written and no mail was sent.', glyph: 'tick' }
       if (!b.who.confirmed) return { title: 'You’re booked', line: unconfirmed, glyph: 'tick' }
       if (b.state === 'booked' && b.calendar === 'written') return { title: 'You’re booked', line: b.who.email ? `The invitation went to ${b.who.email}.` : 'The invitation is in the calendar.', glyph: 'tick' }
+      // a meeting already in the calendar whose change is being written: its invitation went, and is being updated
+      if (b.onCalendar) return { title: 'You’re booked', line: moved ? 'The invitation hasn’t been updated yet. The new time will follow in the calendar.' : 'The invitation hasn’t been updated yet.', glyph: 'tick' }
       // pending covers a write still on its way and one that failed or clashed: what is known is that none went yet
       return { title: 'You’re booked', line: 'The calendar invitation hasn’t been sent yet.', glyph: 'tick' }
     case 'asked':
@@ -341,7 +347,7 @@ function whereOf(b: BookingFront, who: string): ReactNode {
     ) : (
       <>
         <span className="block">{name}</span>
-        <small className="block text-[13px] leading-5 text-muted-foreground">{b.state === 'asked' ? `The link will appear here if ${who} approves.` : 'The link will follow.'}</small>
+        <small className="block text-[13px] leading-5 text-muted-foreground">{b.state === 'asked' ? `The link will appear here if ${who} approves.` : `No join link yet. Check this page again, or ask ${who} for the link.`}</small>
       </>
     )
   }
@@ -405,8 +411,29 @@ function AddToCalendar({ b, api, full }: { b: BookingFront; api: ReturnType<type
 }
 
 /** Cancel, asked once: he is told, and the time opens again. */
-function CancelBooking({ b, who, api, onDone, variant }: { b: BookingFront; who: string; api: ReturnType<typeof bookingApi>; onDone: () => void; variant: 'ghost' | 'outline' }) {
-  const [open, setOpen] = useState(false)
+function CancelBooking({
+  b,
+  who,
+  api,
+  onDone,
+  variant,
+  start = true,
+  onOpen
+}: {
+  b: BookingFront
+  who: string
+  api: ReturnType<typeof bookingApi>
+  onDone: () => void
+  variant: 'ghost' | 'outline'
+  /** whether a new cancel may start: past the deadline the press goes, an open dialog stays */
+  start?: boolean
+  onOpen?: (open: boolean) => void
+}) {
+  const [open, setOpenState] = useState(false)
+  const setOpen = (next: boolean) => {
+    setOpenState(next)
+    onOpen?.(next)
+  }
   const [busy, setBusy] = useState(false)
   const [waiting, setWaiting] = useState(false)
   // between two tries nothing is in flight: only then can Keep it still keep the meeting
@@ -423,22 +450,26 @@ function CancelBooking({ b, who, api, onDone, variant }: { b: BookingFront; who:
     setBusy(false)
     setWaiting(false)
     setBetween(false)
-    if (kept.current && !r.ok) return
+    if (kept.current && !r.ok) return setOpen(false)
     if (!r.ok) return setProblem(r.code === 'wait' ? 'The calendar is still writing this meeting. Try again in a minute.' : r.message)
     setOpen(false)
     onDone()
   }
+  // Keep it is live throughout: between tries it closes at once and ends them; while a try is out it waits for that
+  // try's answer, which then decides (a cancel that went through is what the page shows)
   const change = (next: boolean) => {
     if (next) return setOpen(true)
-    if (busy && !between) return
-    if (busy) kept.current = true
-    setOpen(false)
+    if (!busy) return setOpen(false)
+    kept.current = true
+    if (between) setOpen(false)
   }
   return (
     <>
-      <Button variant={variant} className={cn(BIG, variant === 'outline' && 'border-(--meet-edge)')} onClick={() => setOpen(true)}>
-        {b.state === 'asked' ? 'Withdraw' : 'Cancel'}
-      </Button>
+      {start ? (
+        <Button variant={variant} className={cn(BIG, variant === 'outline' && 'border-(--meet-edge)')} onClick={() => setOpen(true)}>
+          {b.state === 'asked' ? 'Withdraw' : 'Cancel'}
+        </Button>
+      ) : null}
       <AlertDialog open={open} onOpenChange={change}>
         <AlertDialogContent className="p-5">
           <AlertDialogHeader className="pe-0">
@@ -453,7 +484,7 @@ function CancelBooking({ b, who, api, onDone, variant }: { b: BookingFront; who:
             <Problem className="mt-3">{problem}</Problem>
           ) : null}
           <AlertDialogFooter className="mt-5">
-            <AlertDialogCancel className={BIG} disabled={busy && !between}>
+            <AlertDialogCancel className={BIG}>
               Keep it
             </AlertDialogCancel>
             <AlertDialogAction variant="destructive" className={BIG} disabled={busy} onClick={go}>
@@ -467,7 +498,7 @@ function CancelBooking({ b, who, api, onDone, variant }: { b: BookingFront; who:
 }
 
 /** Move: the open times with its own set aside, and the same sheet, which moves the booking on its press. */
-function Move({ id, b, api, onBack, onMoved }: { id: string; b: BookingFront; api: ReturnType<typeof bookingApi>; onBack: () => void; onMoved: (start: number) => void }) {
+function Move({ id, b, api, onBack, onMoved }: { id: string; b: BookingFront; api: ReturnType<typeof bookingApi>; onBack: () => void; onMoved: (start: number, zone: string) => void }) {
   const locale = pageLocale(lang())
   const clock: Clock = clockOf(lang())
   // the list's zone is named and can be changed, as on the booking page: whose 10:00 AM is never a guess
@@ -527,7 +558,7 @@ function Move({ id, b, api, onBack, onMoved }: { id: string; b: BookingFront; ap
         onPick={(s) => setPicked(s)}
         onMoved={(s) => {
           setPicked(null)
-          onMoved(s)
+          onMoved(s, zone)
         }}
         onRefused={() => setPicked(null)}
       />

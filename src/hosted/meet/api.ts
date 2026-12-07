@@ -194,7 +194,8 @@ export async function patiently<T>(
   o: { onWait?: (waiting: boolean) => void; onGap?: (between: boolean) => void; gap?: number; tries?: number; stopped?: () => boolean } = {}
 ): Promise<Result<T>> {
   let r = await run()
-  for (let k = 0; !r.ok && r.code === 'wait' && k < (o.tries ?? WAIT_TRIES); k++) {
+  // a change of mind stops the tries after an answer as well as between them
+  for (let k = 0; !r.ok && r.code === 'wait' && k < (o.tries ?? WAIT_TRIES) && !o.stopped?.(); k++) {
     o.onWait?.(true)
     // `onGap`: true while nothing is in flight, the one time a visitor's change of mind can still stop it
     o.onGap?.(true)

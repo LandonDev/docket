@@ -52,7 +52,9 @@ export function OpenTimes({
   const [current, setCurrent] = useState<string | null>(days[0]?.date ?? null)
   // what the strip says of a day with nothing: the words seen, and the next open time for a reader alone (the list
   // already shows it, that day lit in the strip)
-  const [said, setSaid] = useState<{ seen: string; heard?: string } | null>(null)
+  const [said, setSaid] = useState<{ seen: string; heard?: string; retry?: boolean } | null>(null)
+  // a day or a week with nothing, asked past the loaded range: the strip's line waits on the fetch, then says what it found
+  const [asking, setAsking] = useState<{ date: string; week: boolean } | null>(null)
   const open = useMemo(() => new Set(days.map((d) => d.date)), [days])
   const throughDate = wallOf(zone, more.through).date
   const tomorrow = weekOf(today)[1]
@@ -92,6 +94,8 @@ export function OpenTimes({
   }, [more.done, more.loading, more.failed, onMore, days.length])
 
   const reveal = (date: string) => {
+    // the visitor moved on: a further look still out no longer moves the list when it ends
+    setAsking(null)
     const section = list.current?.querySelector<HTMLElement>(`[data-day="${date}"]`)
     if (!section) return
     const top = section.getBoundingClientRect().top + window.scrollY - (strip.current?.offsetHeight ?? 0) - 8
@@ -105,6 +109,7 @@ export function OpenTimes({
 
   /** A day with nothing open: said, and the next day that has a time is shown. */
   const nothingOn = (date: string) => {
+    setAsking(null)
     const next = nextOpen(days, date)
     if (next) {
       // why the strip's mark moved, said where it is seen: the day asked for, and the day shown in its place
@@ -112,10 +117,12 @@ export function OpenTimes({
       reveal(next.date)
     } else if (!more.done) {
       setSaid({ seen: `Nothing is open on ${long(date)}. Looking further.` })
+      setAsking({ date, week: false })
       onMore()
     } else setSaid({ seen: `Nothing is open on ${long(date)}, nor after it through ${long(throughDate)}.` })
   }
   const toWeek = (start: string, back = false) => {
+    setAsking(null)
     setWeek(start)
     const first = weekOf(start).find((d) => open.has(d))
     if (first) {
@@ -140,8 +147,31 @@ export function OpenTimes({
       return
     }
     setSaid({ seen: more.done ? `Nothing is open that week, nor after it through ${long(throughDate)}.` : 'Nothing is open that week. Looking further.' })
-    if (!next && !more.done) onMore()
+    if (!more.done) {
+      setAsking({ date: start, week: true })
+      onMore()
+    }
   }
+
+  // The fetch a day or a week asked for has ended: the first open day it found is shown and named; an empty stretch is
+  // said as far as it was searched; a failure is said with Try again, where the visitor is looking.
+  useEffect(() => {
+    if (!asking) return
+    const what = asking.week ? 'that week' : `on ${long(asking.date)}`
+    // Try again pressed: the line looks further again
+    if (more.loading) return setSaid((s) => (s?.retry ? { seen: `Nothing is open ${what}. Looking further.` } : s))
+    const next = nextOpen(days, asking.date)
+    if (next) {
+      setAsking(null)
+      setSaid({ seen: `Nothing is open ${what}. Showing ${long(next.date)}.`, heard: `Its first open time is ${firstTime(next)}.` })
+      reveal(next.date)
+    } else if (more.failed) setSaid({ seen: `Nothing is open ${what}. Later times did not load.`, retry: true })
+    else {
+      setAsking(null)
+      setSaid({ seen: `Nothing is open ${what}, nor after it through ${long(throughDate)}.` })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asking, more.loading, more.failed, days])
   const firstWeek = weekStart(today, firstDay)
 
   // Nothing open at all: the page's one empty state, no strip of dead days over it.
@@ -152,9 +182,11 @@ export function OpenTimes({
         <Ending
           side
           title={throughDate <= addDays(today, 32) ? 'Nothing is open in the next 31 days' : `Nothing is open through ${long(throughDate)}`}
+          // a Look further that failed says so here, where it was pressed, and its press tries again
+          line={more.failed ? <span className="text-destructive">{more.failed}</span> : undefined}
           action={
             <Button variant="secondary" className={BIG} onClick={onMore}>
-              Look further
+              {more.failed ? 'Try again' : 'Look further'}
             </Button>
           }
         />
@@ -198,6 +230,12 @@ export function OpenTimes({
         <p aria-live="polite" className={cn('text-[13px] leading-5 text-pretty text-muted-foreground', said ? 'mt-2' : 'sr-only')}>
           {said?.seen}
           {said?.heard ? <span className="sr-only"> {said.heard}</span> : null}
+          {said?.retry ? (
+            <>
+              {' '}
+              <InlinePress onClick={onMore}>Try again</InlinePress>
+            </>
+          ) : null}
         </p>
       </div>
       {note ? <p className="mt-3 mb-4 text-sm leading-[22px] text-foreground">{note}</p> : null}
@@ -233,7 +271,8 @@ export function OpenTimes({
         })}
       </div>
       <div ref={end} className="mt-6 flex flex-col items-start gap-2">
-        {more.failed ? (
+        {/* a failure the strip's line says, with its Try again, is said there alone */}
+        {more.failed && said?.retry ? null : more.failed ? (
           <Quiet className="text-[13px] leading-5 text-destructive">
             {more.failed} <InlinePress onClick={onMore}>Try again</InlinePress>
           </Quiet>
@@ -262,13 +301,18 @@ export function OpenTimes({
  * it, so the time chosen stays in view; one high enough is left where it is. At once, since the sheet then holds the
  * page still.
  */
-export function clearOfSheet(start: number): void {
+export function clearOfSheet(start: number, o: { heading?: boolean } = {}): void {
   const el = document.querySelector<HTMLElement>(`[data-start="${start}"]`)
   if (!el) return
   const top = el.getBoundingClientRect().top
   const strip = document.querySelector<HTMLElement>('[data-meet-strip]')?.offsetHeight ?? 0
   if (top < window.innerHeight * 0.3) return
-  window.scrollTo({ top: window.scrollY + top - strip - 12, behavior: 'auto' })
+  // `heading`: a time opened from a link keeps its day's heading in view under the strip, not clipped behind it
+  // (when the time is in the day's first two rows; lower, the time itself goes under the strip, clear of the sheet)
+  const section = o.heading ? el.closest<HTMLElement>('[data-day]') : null
+  const head = section?.getBoundingClientRect().top
+  const at = head !== undefined && top - head < 120 ? head - 4 : top - 12
+  window.scrollTo({ top: window.scrollY + at - strip, behavior: 'auto' })
 }
 
 /** The open times while their first stretch loads (bones of the strip and two days), or when it failed (Retry). */

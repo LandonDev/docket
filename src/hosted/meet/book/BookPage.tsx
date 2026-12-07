@@ -265,7 +265,7 @@ function Times({ slug, front, type, auth, api, facts, other, onLost }: { slug: s
       asked.current = null
       // on a phone the time is brought up clear of the sheet before it rises, as a press's is
       if (wide) document.querySelector(`[data-start="${t}"]`)?.scrollIntoView({ block: 'center' })
-      else clearOfSheet(t)
+      else clearOfSheet(t, { heading: true })
       setPicked(t)
     } else if (t < more.through || t > now + YEAR_MS) {
       // more than a year out it is not looked for; within the year the ranges up to it are read (a quiet month on
