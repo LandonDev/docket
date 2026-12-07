@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AnswerRow, Cell, PollReport } from "@shared/work/meet";
-import { answerAt, csvOf, datesOfWeekday, fileNameOf, fitsWords, gridOf, namesLine, peopleOf, pickTicks, runWords, startsIn, tableOf, tsvOf } from "./report";
-import { AT, CELLS, POLL, RANKED, REPORT, ROWS } from "./samples";
+import { answerAt, cellWords, csvOf, datesOfWeekday, fileNameOf, fitsWords, gridOf, namesLine, peopleOf, pickTicks, runPassed, runWords, startsIn, tableOf, tsvOf } from "./report";
+import { AT, CELLS, POLL, RANKED, REPORT, ROWS, WEEKLY_REPORT } from "./samples";
 
 const answer = (id: string, name: string, cells: string, over: Partial<AnswerRow> = {}): AnswerRow => ({ _id: id, name, email: `${id}@example.com`, confirmed: true, must: false, cells, answers: {}, at: 0, updatedAt: 0, ...over });
 
@@ -13,6 +13,23 @@ describe("the grid", () => {
     expect(grid.rows[0]!.label).toBe("9:00 AM");
     expect(grid.rows.at(-1)!.label).toBe("4:30 PM");
     expect(grid.columns[1]!.cells[0]).toBe(ROWS);
+    // LifeOS labels every cell: its label is the row's words and a cell's time, never said twice.
+    expect(cellWords(CELLS[0]!, POLL)).toBe("Mon, Dec 14, 9:00 AM");
+  });
+
+  it("keeps a weekly poll's rows by minute alone, its label naming the weekday that is the column", () => {
+    const grid = gridOf(WEEKLY_REPORT.cells, WEEKLY_REPORT.poll);
+    expect(grid.rows.map((r) => r.label)).toEqual(["3:00 PM", "3:30 PM", "4:00 PM", "4:30 PM"]);
+    expect(grid.columns.map((c) => c.weekday)).toEqual(["Tue", "Thu"]);
+    expect(grid.columns.every((c) => c.cells.every((i) => i !== null))).toBe(true);
+  });
+
+  it("gives the repeated hour of a fall-back night two rows, each labelled with its zone", () => {
+    const night: Cell[] = [
+      { i: 0, start: Date.UTC(2026, 10, 1, 6), end: 0, date: "2026-11-01", minute: 60, label: "1:00 AM CDT" },
+      { i: 1, start: Date.UTC(2026, 10, 1, 7), end: 0, date: "2026-11-01", minute: 60, label: "1:00 AM CST" },
+    ];
+    expect(gridOf(night, POLL).rows.map((r) => r.label)).toEqual(["1:00 AM CDT", "1:00 AM CST"]);
   });
 
   it("lays a days poll as one row of days, and a weekly poll by weekday", () => {
@@ -51,6 +68,17 @@ describe("a best time in words", () => {
     expect(runWords({ cells: [0] }, days)).toEqual({ day: "Mon, Dec 14", span: "All day" });
     const weekly: PollReport = { ...REPORT, poll: { ...POLL, mode: "weekly" }, cells: [{ i: 0, weekday: 2, minute: 600 }, { i: 1, weekday: 2, minute: 630 }] };
     expect(runWords({ cells: [0, 1] }, weekly)).toEqual({ day: "Tues", span: "10:00 to 11:00 AM" });
+  });
+});
+
+describe("a time gone by", () => {
+  it("has passed once its first cell has begun, a days run once its date is behind", () => {
+    expect(runPassed(RANKED[0]!, REPORT, AT(1, 10, 59))).toBe(false);
+    expect(runPassed(RANKED[0]!, REPORT, AT(1, 11))).toBe(true);
+    const days: PollReport = { ...REPORT, poll: { ...POLL, mode: "days" }, cells: [{ i: 0, date: "2026-12-15" }] };
+    expect(runPassed({ cells: [0] }, days, AT(1, 23))).toBe(false);
+    expect(runPassed({ cells: [0] }, days, AT(2, 1))).toBe(true);
+    expect(runPassed({ cells: [0] }, WEEKLY_REPORT, AT(30, 0))).toBe(false);
   });
 });
 
@@ -117,6 +145,8 @@ describe("Copy as a table and Export CSV", () => {
   it("quote what needs quoting, and leave no formula for a sheet to run", () => {
     expect(csvOf([["Time", "Lee, Dana", 'Sam "SO" Ortiz', "=HYPERLINK(1)", "-2"]])).toBe('Time,"Lee, Dana","Sam ""SO"" Ortiz",\'=HYPERLINK(1),\'-2\r\n');
     expect(tsvOf([["a\tb", "c\nd"]])).toBe("a b\tc d");
+    // Copy as a table is as inert as the CSV: a name a visitor typed never runs in the sheet it is pasted into.
+    expect(tsvOf([["=HYPERLINK(1)", "@x", "\tlead"]])).toBe("'=HYPERLINK(1)\t'@x\t' lead");
     expect(fileNameOf('Spring: "LAN" call?')).toBe("Spring LAN call.csv");
   });
 });

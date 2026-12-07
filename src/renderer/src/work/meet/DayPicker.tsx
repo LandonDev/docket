@@ -51,7 +51,7 @@ function usePaint(isOn: (key: string) => boolean, set: (key: string, on: boolean
 }
 
 /** The month he drags across: `value` the dates picked, `today` the first that may be. */
-export function MonthPicker({ value, onChange, today, invalid }: { value: readonly string[]; onChange: (dates: string[]) => void; today: string; invalid?: boolean }) {
+export function MonthPicker({ value, onChange, today, invalid, describedBy }: { value: readonly string[]; onChange: (dates: string[]) => void; today: string; invalid?: boolean; describedBy?: string }) {
   const [month, setMonth] = useState(() => (value.length ? [...value].sort()[0]! : today).slice(0, 7));
   const [focus, setFocus] = useState<string>(() => [...value].sort().find((d) => d >= today) ?? today);
   const grid = useRef<HTMLDivElement>(null);
@@ -70,9 +70,10 @@ export function MonthPicker({ value, onChange, today, invalid }: { value: readon
   };
   const paint = usePaint((d) => latest.current.has(d), set);
   const weeks = monthWeeks(month);
-  const earliest = today.slice(0, 7);
+  // Back as far as today's month, or a past day still chosen (a copy of an old poll), so it can be cleared.
+  const earliest = [today, ...value].sort()[0]!.slice(0, 7);
   const moveTo = (date: string): void => {
-    if (date < today) return;
+    if (date < today && !latest.current.has(date)) return;
     setFocus(date);
     if (date.slice(0, 7) !== month) setMonth(date.slice(0, 7));
     requestAnimationFrame(() => grid.current?.querySelector<HTMLElement>(`[data-paint="${date}"]`)?.focus());
@@ -86,7 +87,7 @@ export function MonthPicker({ value, onChange, today, invalid }: { value: readon
   };
   // The tab stop: the focused day while it is in view, else the month's first day that may be picked.
   const inMonth = focus.slice(0, 7) === month && focus >= today;
-  const stop = inMonth ? focus : (weeks.flat().find((d): d is string => !!d && d >= today) ?? "");
+  const stop = inMonth ? focus : (weeks.flat().find((d): d is string => !!d && (d >= today || chosen.has(d))) ?? "");
   return (
     <div data-month-picker className="flex flex-col gap-2">
       <div className="flex h-6 items-center">
@@ -109,6 +110,7 @@ export function MonthPicker({ value, onChange, today, invalid }: { value: readon
         role="group"
         aria-label="Days offered"
         aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
         onKeyDown={keys}
         {...paint}
         className="grid touch-none grid-cols-7 justify-items-center gap-y-0.5"
@@ -127,7 +129,8 @@ export function MonthPicker({ value, onChange, today, invalid }: { value: readon
               aria-pressed={chosen.has(date)}
               aria-label={dayName(date)}
               aria-current={date === today ? "date" : undefined}
-              disabled={date < today}
+              // A day gone by is never offered, but one still chosen can be cleared.
+              disabled={date < today && !chosen.has(date)}
               tabIndex={date === stop ? 0 : -1}
               onFocus={() => setFocus(date)}
               // A pointer's press painted on its way down; a key's (or a reader's) press is a click with no pointer.
@@ -146,7 +149,7 @@ export function MonthPicker({ value, onChange, today, invalid }: { value: readon
 }
 
 /** The days of the week a weekly poll offers, painted the same way. */
-export function WeekdayPicker({ value, onChange, invalid }: { value: readonly number[]; onChange: (days: number[]) => void; invalid?: boolean }) {
+export function WeekdayPicker({ value, onChange, invalid, describedBy }: { value: readonly number[]; onChange: (days: number[]) => void; invalid?: boolean; describedBy?: string }) {
   const latest = useRef(new Set(value));
   useLayoutEffect(() => {
     latest.current = new Set(value);
@@ -160,7 +163,7 @@ export function WeekdayPicker({ value, onChange, invalid }: { value: readonly nu
   };
   const paint = usePaint((k) => latest.current.has(Number(k)), set);
   return (
-    <div role="group" aria-label="Days of the week offered" aria-invalid={invalid || undefined} {...paint} className="grid touch-none grid-cols-7 justify-items-center">
+    <div role="group" aria-label="Days of the week offered" aria-invalid={invalid || undefined} aria-describedby={describedBy} {...paint} className="grid touch-none grid-cols-7 justify-items-center">
       {LETTERS.map((letter, day) => (
         <button
           key={day}

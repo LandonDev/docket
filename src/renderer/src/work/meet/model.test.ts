@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { PollDoc } from "@shared/work/meet";
 import type { Calendar } from "./data";
-import { cellCount, checkForm, confirmOf, datesSummary, domainsOf, formOf, keptOf, makerDefaults, monthWeeks, nextWeekdays, pollInputOf, shapeLines, shiftMonth, targetKey, weekdaysSummary, type MakerForm } from "./model";
+import { cellCount, checkForm, confirmOf, datesSummary, domainsOf, formOf, keptOf, makerDefaults, monthWeeks, nextWeekdays, pollInputOf, shapeLines, shiftMonth, targetKey, weekdaysSummary, withoutPast, type MakerForm } from "./model";
 
 // Sun Dec 6 2026.
 const TODAY = "2026-12-06";
-const GOOGLE: Calendar = { id: "s1", label: "jordan@example.com", target: { account: "jordan@example.com", calendarId: "primary", route: "google" } };
+const GOOGLE: Calendar = { id: "s1", label: "jordan@example.com", target: { account: "jordan@example.com", calendarId: "primary", route: "google" }, main: true, video: ["meet"] };
+const OUTLOOK: Calendar = { id: "s2", label: "Purdue Outlook", target: { account: "jordan@example.edu", route: "local" }, video: [] };
 
 const fresh = (over: Partial<MakerForm> = {}): MakerForm => ({ ...makerDefaults(TODAY, {}, [GOOGLE]), title: "Spring planning call", ...over });
 
@@ -24,6 +25,14 @@ describe("a new poll's defaults", () => {
     expect(form.calendar).toBe(targetKey(GOOGLE.target));
     expect(form.where).toBe("meet");
     expect(form.gate).toEqual({ email: "required", domains: [], questions: [] });
+  });
+
+  it("starts on the main calendar, and offers a video link only where its carrier makes one", () => {
+    expect(makerDefaults(TODAY, {}, [OUTLOOK, GOOGLE]).calendar).toBe(targetKey(GOOGLE.target));
+    const outlook = makerDefaults(TODAY, { calendar: targetKey(OUTLOOK.target), where: "meet" }, [GOOGLE, OUTLOOK]);
+    expect(outlook.calendar).toBe(targetKey(OUTLOOK.target));
+    expect(outlook.where).toBe("later");
+    expect(pollInputOf({ ...outlook, title: "x" }, "UTC", [GOOGLE, OUTLOOK]).target).toEqual(OUTLOOK.target);
   });
 
   it("says I will say later where the job has no Google calendar", () => {
@@ -76,6 +85,19 @@ describe("the rules a field is held to", () => {
     expect(checkForm(fresh({ gate: { email: "required", domains: ["example"], questions: [] } }), TODAY, true)).toEqual({ domains: "example is not a domain, like example.com" });
     expect(checkForm(fresh({ closes: "2026-12-01" }), TODAY, true)).toEqual({ closes: "Pick today or a later day" });
     expect(checkForm(fresh(), TODAY, true)).toEqual({});
+  });
+
+  it("refuses a poll no one could answer as a person asked: the address is how the people asked are known", () => {
+    const off = { email: "off" as const, domains: [], questions: [] };
+    expect(checkForm(fresh({ gate: off, invitees: [{ name: "Sam Ortiz", email: "sam@example.com", must: true }] }), TODAY, true)).toEqual({ email: "Ask for their address: the people asked are known by it" });
+    expect(checkForm(fresh({ gate: off, anyone: false, invitees: [{ name: "Sam Ortiz", email: "sam@example.com", must: true }] }), TODAY, true).email).toBeTruthy();
+    // Anyone with the link and no one named: no address needed.
+    expect(checkForm(fresh({ gate: off }), TODAY, true)).toEqual({});
+  });
+
+  it("never publishes a day gone by, and drops those a draft or a copy still holds", () => {
+    expect(checkForm(fresh({ dates: ["2026-11-30", "2026-12-07"] }), TODAY, true)).toEqual({ days: "A day picked has passed" });
+    expect(withoutPast(fresh({ dates: ["2026-11-30", "2026-12-07"] }), TODAY).dates).toEqual(["2026-12-07"]);
   });
 
   it("holds a days poll to no hours at all, and every poll to LifeOS's size", () => {

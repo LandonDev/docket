@@ -44,14 +44,28 @@ export function HeatGrid({ report, grid, light, pressed, onPress }: { report: Po
   const { answers, poll, busy } = report;
   const total = answers.length;
   const pages = Math.max(1, Math.ceil(grid.columns.length / DAYS_A_PAGE));
-  const [page, setPage] = useState(() => {
-    // Open on the page that holds the time picked, if any.
-    const first = light?.kind === "run" ? light.cells[0] : undefined;
-    const at = first === undefined ? -1 : grid.columns.findIndex((c) => c.cells.includes(first));
+  // The page follows the time chosen: a best time on a later week turns to it, and a press of Earlier or Later days
+  // holds until another time is chosen.
+  const pageOf = (cell: number | undefined): number => {
+    const at = cell === undefined ? -1 : grid.columns.findIndex((c) => c.cells.includes(cell));
     return at < 0 ? 0 : Math.floor(at / DAYS_A_PAGE);
-  });
+  };
+  const follow = light?.kind === "run" ? light.cells[0] : undefined;
+  const [page, setPage] = useState(() => pageOf(follow));
+  const [followed, setFollowed] = useState(follow);
+  if (followed !== follow) {
+    setFollowed(follow);
+    if (follow !== undefined) setPage(pageOf(follow));
+  }
   const columns = grid.columns.slice(page * DAYS_A_PAGE, page * DAYS_A_PAGE + DAYS_A_PAGE);
   const [focus, setFocus] = useState<{ col: number; row: number }>({ col: 0, row: 0 });
+  // The one tab stop: the cell he was on where this page has it, else the page's first real cell.
+  const real = (col: number, row: number): boolean => columns[col]?.cells[row] != null;
+  const firstReal = (): { col: number; row: number } => {
+    for (let row = 0; row < grid.rows.length; row++) for (let col = 0; col < columns.length; col++) if (real(col, row)) return { col, row };
+    return { col: 0, row: 0 };
+  };
+  const stop = real(focus.col, focus.row) ? focus : firstReal();
   const body = useRef<HTMLDivElement>(null);
   const days = poll.mode === "days";
   const lit = new Set(light?.kind === "run" ? light.cells : []);
@@ -75,8 +89,13 @@ export function HeatGrid({ report, grid, light, pressed, onPress }: { report: Po
     const delta = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
     if (!delta) return;
     e.preventDefault();
-    const col = Math.max(0, Math.min(columns.length - 1, focus.col + delta[0]!));
-    const row = Math.max(0, Math.min(grid.rows.length - 1, focus.row + delta[1]!));
+    // Step over a gap (an hour a spring-forward skips) to the next real cell that way; at the edge, stay.
+    let { col, row } = stop;
+    do {
+      col += delta[0]!;
+      row += delta[1]!;
+    } while (col >= 0 && row >= 0 && col < columns.length && row < grid.rows.length && !real(col, row));
+    if (!real(col, row)) return;
     setFocus({ col, row });
     body.current?.querySelector<HTMLElement>(`[data-at="${col}:${row}"]`)?.focus();
   };
@@ -138,7 +157,7 @@ export function HeatGrid({ report, grid, light, pressed, onPress }: { report: Po
                     data-cell={i}
                     data-at={`${col}:${r}`}
                     data-busy={mine ? "" : undefined}
-                    tabIndex={focus.col === col && focus.row === r ? 0 : -1}
+                    tabIndex={stop.col === col && stop.row === r ? 0 : -1}
                     aria-label={label}
                     aria-pressed={pressed === i}
                     onFocus={() => setFocus({ col, row: r })}

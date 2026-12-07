@@ -60,6 +60,29 @@ describe("the best times", () => {
     expect(ringed()).toEqual(RANKED[2]!.cells);
   });
 
+  it("offers no time already begun, and says so when every one has", () => {
+    vi.setSystemTime(AT(1, 10, 15));
+    body();
+    // Tue 10:00 has begun; Tue 11:00, Thu 2:00 and the rest have not.
+    expect(best().map((r) => r.textContent!.slice(0, 22))).toEqual(["Tue, Dec 1511:00 AM to", "Thu, Dec 172:00 to 4:0", "Tue, Dec 1512:00 to 1:", "Fri, Dec 189:00 to 10:"]);
+    cleanup();
+    vi.setSystemTime(AT(5, 9));
+    body();
+    expect(screen.getByText("Every time it offered has passed")).toBeTruthy();
+  });
+
+  it("keeps the time he chose when a new answer ranks the list again", () => {
+    const { lifeos } = stand({ "meet:report": REPORT, "meet:poll": POLL });
+    const { rerender } = render(<ReportBody env="box" workspaceId="ws" lifeos={lifeos} report={REPORT} />);
+    const ringed = () => [...document.querySelectorAll("[data-cell].outline-accent")].map((c) => c.getAttribute("data-cell"));
+    fireEvent.click(within(best()[2]!).getByRole("button", { pressed: false }));
+    const chosen = ringed();
+    // The same answers ranked again with Thursday first: the ring and the chosen row stay on Thursday.
+    rerender(<ReportBody env="box" workspaceId="ws" lifeos={lifeos} report={{ ...REPORT, ranked: [RANKED[2]!, RANKED[0]!, RANKED[1]!, RANKED[3]!, RANKED[4]!] }} />);
+    expect(ringed()).toEqual(chosen);
+    expect(best()[0]!.querySelector('[aria-pressed="true"]')).not.toBeNull();
+  });
+
   it("says when nothing has been answered", () => {
     body({ ...REPORT, answers: [], ranked: [] });
     expect(screen.getByText("No answers yet")).toBeTruthy();
@@ -183,6 +206,24 @@ describe("Pick", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Send invites" }));
     await waitFor(() => expect(writesOf(convex, "meet:pick")).toHaveLength(1));
     expect(writesOf(convex, "meet:pick")[0]).toMatchObject({ start: instantIn("2026-12-15", 600, POLL.zone), end: instantIn("2026-12-15", 630, POLL.zone) });
+  });
+
+  it("refuses a time that has passed while the dialog was open", async () => {
+    body();
+    fireEvent.click(screen.getAllByRole("button", { name: /^Pick / })[0]!);
+    const dialog = await screen.findByRole("dialog");
+    act(() => void vi.setSystemTime(AT(1, 11, 5)));
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Tom Beck" }));
+    expect(within(dialog).getByText("That time has passed. Pick a later one.")).toBeTruthy();
+    expect((within(dialog).getByRole("button", { name: "Send invites" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("says Pick moves the meeting on a poll reopened after its meeting was made", async () => {
+    body({ ...REPORT, poll: { ...POLL, state: "open", picked: { start: AT(1, 11), end: AT(1, 11, 30), opId: "op1" } } });
+    fireEvent.click(screen.getAllByRole("button", { name: /^Pick / })[0]!);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Moves the meeting and tells everyone invited")).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "Move the meeting" })).toBeTruthy();
   });
 
   it("says a second pick moves the meeting", async () => {

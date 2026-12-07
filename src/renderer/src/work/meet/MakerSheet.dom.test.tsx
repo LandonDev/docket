@@ -97,6 +97,22 @@ describe("a new poll", () => {
     expect((day(5) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("takes the keys to the month's tab stop when the days are what is wrong, and ties the line to it", () => {
+    maker();
+    fireEvent.change(field("Title"), { target: { value: "Spring planning call" } });
+    for (const day of [...document.querySelectorAll<HTMLElement>('[aria-label="Days offered"] [aria-pressed="true"]')]) fireEvent.click(day);
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    const group = screen.getByRole("group", { name: "Days offered" });
+    expect(group.getAttribute("aria-describedby")).toBe("maker-days-error");
+    expect(document.getElementById("maker-days-error")!.textContent).toBe("Pick at least one day");
+    expect(group.contains(document.activeElement)).toBe(true);
+  });
+
+  it("drops a draft's days gone by, and lets a chosen past day be cleared", () => {
+    maker("poll_draft", { "meet:poll": { ...DRAFT, dates: ["2026-11-30", "2026-12-14"] } });
+    expect(pressedDays()).toEqual(["Monday, December 14"]);
+  });
+
   it("says what is wrong beside the field on Publish, and writes nothing", () => {
     const { convex } = maker();
     fireEvent.click(screen.getByRole("button", { name: "Publish" }));

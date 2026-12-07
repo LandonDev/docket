@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { makeFunctionReference } from "convex/server";
 import type { SectorKey } from "@shared/work";
 import type { MeetList, PollDoc, PollInput, PollReport, Target } from "@shared/work/meet";
@@ -28,21 +28,31 @@ export const usePoll = (lifeos: LifeosSession, id: string): LifeosQuery<PollDoc 
 export const useReport = (lifeos: LifeosSession, id: string): LifeosQuery<PollReport | null> => useLifeosQuery<PollReport | null>(lifeos, "meet:report", { id });
 export const usePeople = (lifeos: LifeosSession, sector: SectorKey): LifeosQuery<DirectoryPerson[]> => useLifeosQuery<DirectoryPerson[]>(lifeos, "people:directory", { sector });
 
-/** A calendar of the job's that takes new events, as New event lists them: a Google source of the sector. */
+/**
+ * A calendar a poll or page of the job may write to (`meet:targets`): the job's Google calendars whose grant writes,
+ * then its Outlook account on the `local` route; `main` marks the one to offer first, `video` the meeting links its
+ * carrier makes with the meeting.
+ */
 export interface Calendar {
   id: string;
   label: string;
   target: Target;
+  main?: true;
+  video: ("meet" | "teams")[];
 }
-type Source = { _id: string; kind: string; account: string; channel?: string; label?: string; sector?: string; enabled: boolean };
-export function calendarsOf(sources: readonly Source[], sector: SectorKey): Calendar[] {
-  return sources
-    .filter((s) => s.kind === "gcal" && s.enabled && s.sector === sector)
-    .map((s) => ({ id: s._id, label: s.label ?? s.channel ?? s.account, target: { account: s.account, ...(s.channel ? { calendarId: s.channel } : {}), route: "google" as const } }));
+type TargetRow = Target & { label: string; main?: true; video: ("meet" | "teams")[] };
+export function calendarsOf(rows: readonly TargetRow[]): Calendar[] {
+  return rows.map(({ label, main, video, ...target }) => ({ id: `${target.route}|${target.account}|${target.calendarId ?? ""}`, label, target, ...(main ? { main } : {}), video }));
 }
+/** The job's calendars, main first; null while they are read, none when the read fails. */
 export function useCalendars(lifeos: LifeosSession, sector: SectorKey): Calendar[] | null {
-  const read = useLifeosQuery<Source[]>(lifeos, "sources:list", {});
-  return read.status === "ready" ? calendarsOf(read.value, sector) : read.status === "failed" ? [] : null;
+  const read = useLifeosQuery<{ targets: TargetRow[] }>(lifeos, "meet:targets", { sector });
+  return useMemo(() => {
+    if (read.status === "failed") return [];
+    if (read.status !== "ready") return null;
+    const all = calendarsOf(read.value.targets);
+    return [...all.filter((c) => c.main), ...all.filter((c) => !c.main)];
+  }, [read]);
 }
 
 // ── writes, each his own press ─────────────────────────────────────────

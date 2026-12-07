@@ -298,7 +298,7 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
 |---|---|
 | Agenda's header | `meet:list` (the wait mark) |
 | Scheduling | `meet:list` |
-| The maker | `meet:poll`, `people:directory`, `sources:list`, `meet:savePoll`, `meet:publish`, `meet:duplicate`; the host's preview method once the contract has one |
+| The maker | `meet:poll`, `people:directory`, `meet:targets`, `meet:savePoll`, `meet:publish`, `meet:duplicate`; the host's preview method once the contract has one |
 | Share | `meet:poll`; host `work.meet.origin` |
 | The report | `meet:report`, `meet:poll`, `meet:linkAnswer`, `meet:closePoll`, `meet:reopenPoll`, `meet:duplicate`, `meet:removePoll`; host `work.meet.origin` (Nudge) |
 | Pick | `meet:pick`, then `calendarOps:get` (the toast follows the calendar op) |
@@ -324,7 +324,10 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
   the gate (`GateBuilder.tsx`); Answers (names shown, closes, keep). Defaults
   and his last choices for the job (kept as `meet-maker` in the workspace's
   record) are `model.ts` `makerDefaults`; the rules are `checkForm`, said beside
-  each field in his words. Publish saves, then calls `meet:publish` with a public
+  each field in his words (a day gone by is refused, and a draft drops its own;
+  with people asked, the address must be asked, since they are known by it).
+  The calendar is one of `meet:targets` (main first); a video link is offered
+  only where its carrier makes one. Publish saves, then calls `meet:publish` with a public
   id made here (`newPublicId`: 12 random bytes, base64url) and opens Share; Save
   draft saves. An open poll's days, hours, slot, meeting and gate read as words
   with Duplicate to change; its title, note, people asked, close day and the
@@ -353,12 +356,17 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
   confirmed reads "says they are …" with Link (`meet:linkAnswer`). Nudge drafts
   one mail to those asked who have not answered, with the link, in the job's
   Mail. The header says one fact (Closes Fri, Closed, Set for …) beside Share
-  and More: Edit…, Copy as a table (tab-separated), Export CSV (into Downloads;
-  a field that starts with = + - @ is made inert), Close the poll or Reopen
+  and More: Edit…, Copy as a table (tab-separated) and Export CSV (into
+  Downloads), both with every field that starts with = + - @, a tab or a return
+  made inert (`inert`), Close the poll or Reopen
   (a close day already gone runs a week more), Duplicate, Delete… (a confirm).
-- **The heat grid** (`HeatGrid.tsx`): a column a day, a row a slot (a days
+- **Times gone by.** A best time already begun is not offered (`runPassed`),
+  and Pick refuses a start that has passed. A poll that made its meeting moves
+  it on the next Pick, reopened or not.
+- **The heat grid** (`HeatGrid.tsx`): a column a day, a row a slot by LifeOS's
+  own cell labels (two rows for a fall-back night's repeated hour; a days
   poll one row, a weekly poll a column a weekday; more than seven days page by
-  week). The fill is the neutral series' ramp by how many are free; his own
+  week, turning to the time chosen). The fill is the neutral series' ramp by how many are free; his own
   busy time (`report.busy`) is hatched over it (`BUSY_HATCH`); a person pressed
   shows their own answer; a time chosen or a cell pressed is ringed. The legend
   numbers the steps and names the hatch, each cell names its count to a reader,

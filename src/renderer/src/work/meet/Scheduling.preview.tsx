@@ -13,7 +13,7 @@ import { keepPlace } from "../shell/place";
 import { JOB, OverFrame, standUpView, usePressNamed, ViewAt } from "../kit.preview";
 import { WORK_VIEWS } from "../views/registry";
 import { layersChunk, meetLayer, setPlace } from "./place";
-import { AT, DAYS_REPORT, DRAFT, FULL_LIST, PEOPLE, POLL, REPORT, SOURCES, WEEKLY_REPORT } from "./samples";
+import { AT, DAYS_REPORT, DRAFT, FULL_LIST, PEOPLE, POLL, REPORT, TARGETS, WEEKLY_REPORT } from "./samples";
 
 /** The page's clock: Monday Dec 14 2026, 10:00 AM Central, the poll's first morning. */
 export const previewClock = AT(0, 10);
@@ -47,7 +47,7 @@ export function SchedulingPreview({ state = "full" }: { state?: State }) {
         "meet:poll": (args: Record<string, unknown>) => (args.id === DRAFT._id ? DRAFT : onReport ? reportOf.poll : POLL),
         "meet:report": state === "report-loading" ? undefined : reportOf,
         "people:directory": PEOPLE,
-        "sources:list": SOURCES,
+        "meet:targets": TARGETS,
         "events:range": [],
       },
       (method) => (method === "work.meet.origin" ? { origin: state === "share-none" ? null : "https://meet.example.com" } : undefined),

@@ -22,7 +22,8 @@ import { draftMail, meetErrorWords, meetWrites, saveCsv, useMeetOrigin, usePoll,
 import { HeatGrid, type GridLight } from "./HeatGrid";
 import { PickDialog } from "./PickDialog";
 import { openMaker, openShare, setPlace } from "./place";
-import { answerAt, cellWords, csvOf, fileNameOf, firstName, fitsWords, gridOf, namesLine, peopleOf, PERSON_WORDS, runWords, tableOf, tsvOf, type Person } from "./report";
+import { answerAt, cellWords, csvOf, fileNameOf, firstName, fitsWords, gridOf, namesLine, peopleOf, PERSON_WORDS, runPassed, runWords, tableOf, tsvOf, type Person } from "./report";
+import { useMinute } from "../tasks/minute";
 
 /**
  * A poll's report (docs/agents/work-meet.md "The report"; prototype report.html, "Best times first"): the best times
@@ -36,7 +37,7 @@ const BEST_SHOWN = 5;
 
 /** What the header says of where the poll stands, one fact: when it closes, that it closed, or the time picked. */
 export function standWords(poll: Pick<PollDoc, "state" | "closesAt" | "picked" | "zone">, now: number): string | null {
-  if (poll.state === "picked" && poll.picked) return `Set for ${dayIn(poll.picked.start, poll.zone)}, ${clockIn(poll.picked.start, poll.zone)}`;
+  if (poll.state === "picked" && poll.picked) return `Set for ${dayIn(poll.picked.start, poll.zone)}, ${poll.picked.allDay ? "all day" : clockIn(poll.picked.start, poll.zone)}`;
   if (poll.state === "closed") return "Closed";
   if (poll.state === "open" && poll.closesAt) return `Closes ${closesWords(poll.closesAt, now, poll.zone)}`;
   return null;
@@ -75,8 +76,8 @@ export function ReportHead({ env, workspace, lifeos, id }: WorkViewProps & { id:
         failed("Couldn't save the table"),
       );
     if (row === "close") return void writes.closePoll(id).catch(failed("LifeOS did not close the poll"));
-    // A close day already gone would close it again at once: reopened, it runs a week more.
-    if (row === "reopen") return void writes.reopenPoll(id, !poll.closesAt || poll.closesAt <= Date.now() ? Date.now() + 7 * 86_400_000 : undefined).catch(failed("LifeOS did not reopen the poll"));
+    // A close day already gone would close it again at once: reopened, it runs a week more. One with none keeps none.
+    if (row === "reopen") return void writes.reopenPoll(id, poll.closesAt && poll.closesAt <= Date.now() ? Date.now() + 7 * 86_400_000 : undefined).catch(failed("LifeOS did not reopen the poll"));
     if (row === "duplicate") return void writes.duplicate(id).then((made) => openMaker(workspace.id, made.id), failed("LifeOS did not copy the poll"));
     if (row === "delete")
       void confirmAction({
@@ -159,14 +160,18 @@ const COLUMNS = "mx-auto grid w-full max-w-[880px] grid-cols-1 items-start gap-x
 
 export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; workspaceId: string; lifeos: WorkViewProps["lifeos"]; report: Report }) {
   const { poll, answers } = report;
-  const best = report.ranked.slice(0, BEST_SHOWN);
-  const [run, setRun] = useState(0);
+  const now = useMinute();
+  // A time already begun is no time to pick: it is not offered at all.
+  const open = report.ranked.filter((r) => !runPassed(r, report, now));
+  const best = open.slice(0, BEST_SHOWN);
+  // The time chosen is kept by its cells, so a new answer that ranks the list again never moves it under him.
+  const [runKey, setRunKey] = useState<string | null>(null);
   const [person, setPerson] = useState<string | null>(null);
   const [pressed, setPressed] = useState<number | null>(null);
   const [picking, setPicking] = useState<Ranked | null>(null);
   const grid = useMemo(() => gridOf(report.cells, poll), [report.cells, poll]);
   const people = useMemo(() => peopleOf(report), [report]);
-  const current = best[Math.min(run, best.length - 1)] ?? null;
+  const current = best.find((r) => r.cells.join(",") === runKey) ?? best[0] ?? null;
   const lit = person ? people.find((p) => p.key === person)?.answer : null;
   const light: GridLight = lit ? { kind: "person", answer: lit } : current && pressed === null ? { kind: "run", cells: current.cells } : null;
   const origin = useMeetOrigin(env);
@@ -192,11 +197,11 @@ export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; 
             {best.length ? (
               <div role="list" className="-mx-2 flex flex-col gap-0.5">
                 {best.map((r, k) => (
-                  <BestRow key={r.cells.join(",")} run={r} first={k === 0} report={report} current={!lit && pressed === null && k === run} onSelect={() => (setRun(k), setPerson(null), setPressed(null))} onPick={() => setPicking(r)} />
+                  <BestRow key={r.cells.join(",")} run={r} first={k === 0} report={report} current={!lit && pressed === null && r === current} onSelect={() => (setRunKey(r.cells.join(",")), setPerson(null), setPressed(null))} onPick={() => setPicking(r)} />
                 ))}
               </div>
             ) : (
-              <p className="text-[13px] leading-5 text-muted-foreground">{answers.length ? "No time fits the meeting yet" : "No answers yet"}</p>
+              <p className="text-[13px] leading-5 text-muted-foreground">{!answers.length ? "No answers yet" : report.ranked.length ? "Every time it offered has passed" : "No time fits the meeting yet"}</p>
             )}
           </section>
           {people.some((p) => p.asked) ? (

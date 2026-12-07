@@ -39,6 +39,7 @@ import {
   pollInputOf,
   shapeLines,
   SLOTS,
+  withoutPast,
   targetKey,
   type MakerErrors,
   type MakerForm,
@@ -183,6 +184,7 @@ async function submit(press: Press, a: { lifeos: LifeosSession; env: string; wor
 
 function whereWords(form: MakerForm): string {
   if (form.where === "meet") return "Google Meet";
+  if (form.where === "teams") return "Teams meeting";
   if (form.where === "place") return form.placeText || "In person";
   if (form.where === "phone") return form.calls === "me" ? "Phone call, you call them" : "Phone call, they call you";
   return "Place to follow";
@@ -190,7 +192,13 @@ function whereWords(form: MakerForm): string {
 
 function Form({ env, workspaceId, sector, lifeos, doc, calendars, pending, setPending, closeThen, onClose }: Inner & { doc: PollDoc | null; calendars: Calendar[] }) {
   const day = today();
-  const [form, setForm] = useState<MakerForm>(() => (doc ? formOf(doc) : makerDefaults(day, keptPlace<MakerKept>(workspaceId, KEPT_KEY, MAKER_KEPT_SHAPE), calendars)));
+  const [form, setForm] = useState<MakerForm>(() => {
+    if (!doc) return makerDefaults(day, keptPlace<MakerKept>(workspaceId, KEPT_KEY, MAKER_KEPT_SHAPE), calendars);
+    // An open poll's days are fixed as they are; a draft's past days fall away, and one with no calendar takes the main one.
+    if (doc.state !== "draft") return formOf(doc);
+    const made = withoutPast(formOf(doc), day);
+    return made.calendar ? made : { ...made, calendar: targetKey((calendars.find((c) => c.main) ?? calendars[0])?.target) };
+  });
   const [id, setId] = useState<string | null>(doc?._id ?? null);
   const [checked, setChecked] = useState<"draft" | "publish" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -202,12 +210,13 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, pending, setPe
   const errors: MakerErrors = checked ? checkForm(form, day, checked === "publish") : {};
   const down = downOf(lifeos);
   // The poll's own calendar stays offered even when the job no longer lists it.
-  const kept = doc?.target && !calendars.some((c) => targetKey(c.target) === targetKey(doc.target)) ? { id: "kept", label: doc.target.account, target: doc.target } : null;
+  const kept: Calendar | null = doc?.target && !calendars.some((c) => targetKey(c.target) === targetKey(doc.target)) ? { id: "kept", label: doc.target.account, target: doc.target, video: doc.place.kind === "video" ? [doc.place.video] : [] } : null;
   const choices = kept ? [...calendars, kept] : calendars;
   const chosen = choices.find((c) => targetKey(c.target) === form.calendar);
-  const google = chosen?.target.route === "google";
+  const video = chosen?.video ?? [];
   const where: { value: Where; label: string }[] = [
-    ...(google ? [{ value: "meet" as const, label: "Google Meet" }] : []),
+    ...(video.includes("meet") ? [{ value: "meet" as const, label: "Google Meet" }] : []),
+    ...(video.includes("teams") ? [{ value: "teams" as const, label: "Teams meeting" }] : []),
     { value: "place", label: "In person" },
     { value: "phone", label: "Phone call" },
     { value: "later", label: "I will say later" },
@@ -218,7 +227,9 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, pending, setPe
     if (!asked) return;
     const first = body.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
     first?.scrollIntoView?.({ block: "center" });
-    first?.focus({ preventScroll: true });
+    // A group of days is reached through its one tab stop.
+    const keys = first?.getAttribute("role") === "group" ? (first.querySelector<HTMLElement>('[tabindex="0"]') ?? first) : first;
+    keys?.focus({ preventScroll: true });
   }, [asked]);
 
   const run = async (press: Press): Promise<void> => {
@@ -300,26 +311,34 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, pending, setPe
                   <ChoiceToggle label="Days" wrap value={form.mode} options={MODES} onChange={(mode) => patch({ mode })} className="w-full *:flex-1" />
                   <div>
                     {form.mode === "weekly" ? (
-                      <WeekdayPicker value={form.weekdays} onChange={(weekdays) => patch({ weekdays })} invalid={!!errors.days} />
+                      <WeekdayPicker value={form.weekdays} onChange={(weekdays) => patch({ weekdays })} invalid={!!errors.days} describedBy={errors.days ? "maker-days-error" : undefined} />
                     ) : (
-                      <MonthPicker value={form.dates} today={day} onChange={(dates) => patch({ dates })} invalid={!!errors.days} />
+                      <MonthPicker value={form.dates} today={day} onChange={(dates) => patch({ dates })} invalid={!!errors.days} describedBy={errors.days ? "maker-days-error" : undefined} />
                     )}
-                    {errors.days ? <p className="mt-1 text-xs text-destructive">{errors.days}</p> : null}
+                    {errors.days ? (
+                      <p id="maker-days-error" className="mt-1 text-xs text-destructive">
+                        {errors.days}
+                      </p>
+                    ) : null}
                   </div>
                   {form.mode === "days" ? null : (
                     <>
                       <div className="grid grid-cols-3 gap-3">
                         <Field label="From">
-                          <TimeField required value={form.from} aria-invalid={errors.window ? true : undefined} onChange={(from) => patch({ from })} />
+                          <TimeField required value={form.from} aria-invalid={errors.window ? true : undefined} aria-describedby={errors.window ? "maker-window-error" : undefined} onChange={(from) => patch({ from })} />
                         </Field>
                         <Field label="To">
-                          <TimeField required value={form.to} aria-invalid={errors.window ? true : undefined} onChange={(to) => patch({ to })} />
+                          <TimeField required value={form.to} aria-invalid={errors.window ? true : undefined} aria-describedby={errors.window ? "maker-window-error" : undefined} onChange={(to) => patch({ to })} />
                         </Field>
                         <Field label="Each slot">
                           <ChoiceSelect label="Each slot" className="w-full" value={`${form.slot}` as `${MakerForm["slot"]}`} options={SLOTS} onChange={(slot) => patch({ slot: Number(slot) as MakerForm["slot"] })} />
                         </Field>
                       </div>
-                      {errors.window ? <p className="-mt-3 text-xs text-destructive">{errors.window}</p> : null}
+                      {errors.window ? (
+                        <p id="maker-window-error" className="-mt-3 text-xs text-destructive">
+                          {errors.window}
+                        </p>
+                      ) : null}
                       <FieldRow label="Only offer times I am free" description="Any job's calendar counts">
                         <Switch checked={form.onlyFree} onCheckedChange={(onlyFree) => patch({ onlyFree })} />
                       </FieldRow>
@@ -367,7 +386,7 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, pending, setPe
                       />
                     </FieldRow>
                   ) : null}
-                  {choices.length > 1 ? (
+                  {choices.length > 1 || (!chosen && choices.length > 0) ? (
                     <Field label="Calendar">
                       <ChoiceSelect
                         label="Calendar"
@@ -375,8 +394,8 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, pending, setPe
                         value={form.calendar}
                         options={choices.map((c) => ({ value: targetKey(c.target), label: c.label }))}
                         onChange={(calendar) => {
-                          const route = choices.find((c) => targetKey(c.target) === calendar)?.target.route;
-                          patch({ calendar, ...(form.where === "meet" && route !== "google" ? { where: "later" as const } : {}) });
+                          const makes = choices.find((c) => targetKey(c.target) === calendar)?.video ?? [];
+                          patch({ calendar, ...((form.where === "meet" || form.where === "teams") && !makes.includes(form.where) ? { where: "later" as const } : {}) });
                         }}
                       />
                     </Field>
@@ -394,7 +413,7 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, pending, setPe
             </Group>
 
             <Group title="Before they answer" id="gate">
-              <GateBuilder gate={form.gate} onChange={(gate) => patch({ gate })} confirm={confirm} onConfirm={(on) => patch({ confirm: on })} domainError={errors.domains} readOnly={open} />
+              <GateBuilder gate={form.gate} onChange={(gate) => patch({ gate })} confirm={confirm} onConfirm={(on) => patch({ confirm: on })} domainError={errors.domains} emailError={errors.email} readOnly={open} />
             </Group>
 
             <Group title="Answers" id="answers">

@@ -8,7 +8,7 @@ import type { Calendar } from "./data";
  * field is held to, and the words an open poll's fixed shape is shown in.
  */
 
-export type Where = "meet" | "place" | "phone" | "later";
+export type Where = "meet" | "teams" | "place" | "phone" | "later";
 
 export interface MakerForm {
   title: string;
@@ -121,9 +121,10 @@ const pickOf = <T extends string>(value: string | undefined, allowed: readonly T
  * the job laid over each of those.
  */
 export function makerDefaults(today: string, kept: MakerKept, calendars: readonly Calendar[]): MakerForm {
-  const calendar = calendars.some((c) => targetKey(c.target) === kept.calendar) ? kept.calendar! : targetKey(calendars[0]?.target);
-  const google = calendars.find((c) => targetKey(c.target) === calendar)?.target.route === "google";
-  const where = pickOf<Where>(kept.where, ["meet", "place", "phone", "later"], google ? "meet" : "later");
+  const main = calendars.find((c) => c.main) ?? calendars[0];
+  const calendar = calendars.some((c) => targetKey(c.target) === kept.calendar) ? kept.calendar! : targetKey(main?.target);
+  const video = calendars.find((c) => targetKey(c.target) === calendar)?.video ?? [];
+  const where = pickOf<Where>(kept.where, ["meet", "teams", "place", "phone", "later"], video.includes("meet") ? "meet" : video.includes("teams") ? "teams" : "later");
   return {
     title: "",
     note: "",
@@ -135,8 +136,8 @@ export function makerDefaults(today: string, kept: MakerKept, calendars: readonl
     slot: kept.slot === 15 || kept.slot === 60 ? kept.slot : 30,
     onlyFree: kept.onlyFree ?? true,
     length: kept.length && LENGTHS.includes(kept.length) ? kept.length : 30,
-    // A video link is made with the meeting only on Google.
-    where: where === "meet" && !google ? "later" : where,
+    // A video link is made with the meeting only where the calendar's carrier makes one.
+    where: (where === "meet" || where === "teams") && !video.includes(where) ? "later" : where,
     placeText: "",
     calls: kept.calls === "them" ? "them" : "me",
     calendar,
@@ -149,6 +150,9 @@ export function makerDefaults(today: string, kept: MakerKept, calendars: readonl
     keepDays: kept.keepDays && KEEP_DAYS.includes(kept.keepDays) ? kept.keepDays : 30,
   };
 }
+
+/** A draft's days that have passed fall away when he opens it again (a copy of an old poll's among them). */
+export const withoutPast = (form: MakerForm, today: string): MakerForm => ({ ...form, dates: form.dates.filter((d) => d >= today) });
 
 /** A poll he made, as the form shows it again. */
 export function formOf(doc: PollDoc): MakerForm {
@@ -164,7 +168,7 @@ export function formOf(doc: PollDoc): MakerForm {
     slot: doc.slot,
     onlyFree: doc.onlyFree,
     length: doc.length,
-    where: place.kind === "video" ? "meet" : place.kind,
+    where: place.kind === "video" ? place.video : place.kind,
     placeText: place.kind === "place" ? place.text : "",
     calls: place.kind === "phone" ? place.calls : "me",
     calendar: targetKey(doc.target),
@@ -195,7 +199,7 @@ export function pollInputOf(form: MakerForm, zone: string, calendars: readonly C
     slot: form.slot,
     length: form.length,
     zone,
-    place: form.where === "meet" ? { kind: "video", video: "meet" } : form.where === "place" ? { kind: "place", text: form.placeText.trim() } : form.where === "phone" ? { kind: "phone", calls: form.calls } : { kind: "later" },
+    place: form.where === "meet" || form.where === "teams" ? { kind: "video", video: form.where } : form.where === "place" ? { kind: "place", text: form.placeText.trim() } : form.where === "phone" ? { kind: "phone", calls: form.calls } : { kind: "later" },
     gate: { email: form.gate.email, domains: form.gate.email === "off" ? [] : form.gate.domains, questions: form.gate.questions },
     confirmEmail: confirm,
     onlyFree: form.mode === "days" ? false : form.onlyFree,
@@ -210,7 +214,7 @@ export function pollInputOf(form: MakerForm, zone: string, calendars: readonly C
 
 // ── the rules a field is held to ──────────────────────────────────────
 
-export type MakerField = "title" | "days" | "window" | "place" | "people" | "domains" | "closes";
+export type MakerField = "title" | "days" | "window" | "place" | "people" | "email" | "domains" | "closes";
 export type MakerErrors = Partial<Record<MakerField, string>>;
 
 const DOMAIN = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
@@ -237,6 +241,7 @@ export function checkForm(form: MakerForm, today: string, publish: boolean): Mak
   if (!publish) return errors;
   if (form.mode === "weekly" ? form.weekdays.length === 0 : form.dates.length === 0) errors.days = form.mode === "weekly" ? "Pick at least one day of the week" : "Pick at least one day";
   else if (form.mode !== "weekly" && form.dates.length > MAX_DATES) errors.days = `Pick ${MAX_DATES} days at most`;
+  else if (form.mode !== "weekly" && form.dates.some((d) => d < today)) errors.days = "A day picked has passed";
   if (form.mode !== "days") {
     const span = minutesOf(form.to) - minutesOf(form.from);
     if (span <= 0) errors.window = "End after it starts";
@@ -246,6 +251,9 @@ export function checkForm(form: MakerForm, today: string, publish: boolean): Mak
   if (!errors.days && !errors.window && cellCount(form) > MAX_CELLS) errors.days = "Offer fewer days or shorter hours";
   if (form.where === "place" && !form.placeText.trim()) errors.place = "Say where";
   if (!form.anyone && form.invitees.length === 0) errors.people = "Ask someone, or let anyone with the link answer";
+  // The people asked are known by their address: with none asked for, no answer is ever theirs, and with Anyone off no
+  // one at all may answer.
+  else if (form.gate.email === "off" && (form.invitees.length > 0 || !form.anyone)) errors.email = "Ask for their address: the people asked are known by it";
   const wrong = form.gate.email === "off" ? undefined : form.gate.domains.find((d) => !DOMAIN.test(d));
   if (wrong) errors.domains = `${wrong} is not a domain, like example.com`;
   if (form.closes && form.closes < today) errors.closes = "Pick today or a later day";

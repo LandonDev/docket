@@ -6,7 +6,7 @@ import { resetLifeos, type LifeosSession } from "../shell/lifeos";
 import { FakeConvex, fakeSession } from "../today/fakeLifeos";
 import type { WorkViewProps } from "../views/registry";
 import { closeLayer, setPlace } from "./place";
-import { PEOPLE, SOURCES } from "./samples";
+import { PEOPLE, TARGETS } from "./samples";
 
 export type HostAnswer = (method: string, params: Record<string, unknown>) => unknown;
 
@@ -37,7 +37,7 @@ export function stand(answers: Record<string, unknown | ((args: Record<string, u
   closeLayer();
   setPlace("ws", { poll: null });
   const convex = new FakeConvex();
-  convex.answer("people:directory", PEOPLE).answer("sources:list", SOURCES);
+  convex.answer("people:directory", PEOPLE).answer("meet:targets", TARGETS);
   for (const [name, value] of Object.entries(answers)) convex.answer(name, value);
   return { convex, lifeos: fakeSession("box", convex, "purdue") };
 }

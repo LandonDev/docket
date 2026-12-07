@@ -23,34 +23,40 @@ export interface Grid {
   rows: { key: string; label: string; minute: number | null }[];
 }
 
-/** Where each cell sits: its day's column and its time's row, in the poll's zone. */
-function placeOf(cell: Cell, poll: Pick<PollDoc, "mode" | "zone">): { column: string; weekday: string; date: string | null; row: string; minute: number | null } {
-  if (poll.mode === "days") return { column: cell.date ?? String(cell.i), weekday: cell.date ? WEEKDAY_SHORT[new Date(`${cell.date}T12:00:00Z`).getUTCDay()]! : "", date: cell.date ?? null, row: "day", minute: null };
-  if (poll.mode === "weekly") return { column: `w${cell.weekday ?? 0}`, weekday: WEEKDAY_SHORT[cell.weekday ?? 0]!, date: null, row: `${cell.minute ?? 0}${cell.label ?? ""}`, minute: cell.minute ?? 0 };
+/**
+ * Where each cell sits: its day's column and its time's row, in the poll's zone. LifeOS labels every cell ("9:00 AM";
+ * on the repeated hour of a fall-back night "1:00 AM CDT" and "1:00 AM CST", two rows): a times row is its minute and
+ * its label, a weekly row its minute alone (its label names the weekday, which is the column).
+ */
+function placeOf(cell: Cell, poll: Pick<PollDoc, "mode" | "zone">): { column: string; weekday: string; date: string | null; row: string; minute: number | null; label: string } {
+  if (poll.mode === "days") return { column: cell.date ?? String(cell.i), weekday: cell.date ? WEEKDAY_SHORT[new Date(`${cell.date}T12:00:00Z`).getUTCDay()]! : "", date: cell.date ?? null, row: "day", minute: null, label: "" };
+  if (poll.mode === "weekly") return { column: `w${cell.weekday ?? 0}`, weekday: WEEKDAY_SHORT[cell.weekday ?? 0]!, date: null, row: String(cell.minute ?? 0), minute: cell.minute ?? 0, label: minuteWords(cell.minute ?? 0) };
   const start = cell.start ?? 0;
-  const date = dateIn(start, poll.zone);
-  const minute = minuteIn(start, poll.zone);
-  return { column: date, weekday: WEEKDAY_SHORT[new Date(`${date}T12:00:00Z`).getUTCDay()]!, date, row: `${minute}${cell.label ?? ""}`, minute };
+  const date = cell.date ?? dateIn(start, poll.zone);
+  const minute = cell.minute ?? minuteIn(start, poll.zone);
+  const label = cell.label ?? minuteWords(minute);
+  return { column: date, weekday: WEEKDAY_SHORT[new Date(`${date}T12:00:00Z`).getUTCDay()]!, date, row: `${minute}|${label}`, minute, label };
 }
 
 export function gridOf(cells: readonly Cell[], poll: Pick<PollDoc, "mode" | "zone">): Grid {
   const columns = new Map<string, { weekday: string; date: string | null; at: Map<string, number> }>();
-  const rows = new Map<string, { minute: number | null; label?: string }>();
+  const rows = new Map<string, { minute: number | null; label: string; first: number }>();
   for (const cell of cells) {
     const place = placeOf(cell, poll);
     let column = columns.get(place.column);
     if (!column) columns.set(place.column, (column = { weekday: place.weekday, date: place.date, at: new Map() }));
     column.at.set(place.row, cell.i);
-    if (!rows.has(place.row)) rows.set(place.row, { minute: place.minute, ...(cell.label ? { label: cell.label } : {}) });
+    // A repeated hour's two rows keep the order their instants have.
+    if (!rows.has(place.row)) rows.set(place.row, { minute: place.minute, label: place.label, first: cell.start ?? cell.i });
   }
-  const rowKeys = [...rows.entries()].sort((a, b) => (a[1].minute ?? 0) - (b[1].minute ?? 0) || a[0].localeCompare(b[0]));
+  const rowKeys = [...rows.entries()].sort((a, b) => (a[1].minute ?? 0) - (b[1].minute ?? 0) || a[1].first - b[1].first);
   const columnKeys = [...columns.keys()].sort((a, b) => (poll.mode === "weekly" ? Number(a.slice(1)) - Number(b.slice(1)) : a.localeCompare(b)));
   return {
     columns: columnKeys.map((key) => {
       const column = columns.get(key)!;
       return { key, weekday: column.weekday, date: column.date, cells: rowKeys.map(([row]) => column.at.get(row) ?? null) };
     }),
-    rows: rowKeys.map(([key, row]) => ({ key, minute: row.minute, label: row.minute === null ? "" : `${minuteWords(row.minute)}${row.label ? ` ${row.label}` : ""}` })),
+    rows: rowKeys.map(([key, row]) => ({ key, minute: row.minute, label: row.label })),
   };
 }
 
@@ -58,7 +64,7 @@ export function gridOf(cells: readonly Cell[], poll: Pick<PollDoc, "mode" | "zon
 export function cellWords(cell: Cell, poll: Pick<PollDoc, "mode" | "zone">): string {
   if (poll.mode === "days") return cell.date ? dateWords(cell.date) : "";
   if (poll.mode === "weekly") return `${WEEKDAY_SHORT[cell.weekday ?? 0]}, ${minuteWords(cell.minute ?? 0)}`;
-  return `${dayIn(cell.start ?? 0, poll.zone)}, ${clockIn(cell.start ?? 0, poll.zone)}${cell.label ? ` ${cell.label}` : ""}`;
+  return `${dayIn(cell.start ?? 0, poll.zone)}, ${cell.label ?? clockIn(cell.start ?? 0, poll.zone)}`;
 }
 
 // ── a best time in words ───────────────────────────────────────────────
@@ -72,6 +78,18 @@ export function runWords(run: Pick<Ranked, "cells">, report: Pick<PollReport, "c
   if (poll.mode === "days") return { day: first.date ? dateWords(first.date) : "", span: first.date === last.date ? "All day" : `to ${last.date ? dateWords(last.date) : ""}` };
   if (poll.mode === "weekly") return { day: `${WEEKDAY_SHORT[first.weekday ?? 0]}s`, span: spanOf(minuteWords(first.minute ?? 0), minuteWords((last.minute ?? 0) + poll.slot)) };
   return { day: dayIn(first.start ?? 0, poll.zone), span: spanOf(clockIn(first.start ?? 0, poll.zone), clockIn(last.end ?? last.start ?? 0, poll.zone)) };
+}
+
+/**
+ * Whether a run has begun: a times run by its first cell's start, a days run by its date in the poll's zone. A
+ * weekly run is wall-clock times with no date, and never passes.
+ */
+export function runPassed(run: Pick<Ranked, "cells">, report: Pick<PollReport, "cells" | "poll">, now: number): boolean {
+  const first = report.cells[run.cells[0] ?? -1];
+  if (!first) return false;
+  if (report.poll.mode === "days") return !!first.date && first.date < dateIn(now, report.poll.zone);
+  if (report.poll.mode === "weekly") return false;
+  return (first.start ?? 0) <= now;
 }
 
 /** A person's first name for a line of names, the whole name when it is one word. */
@@ -180,13 +198,19 @@ export function tableOf(report: PollReport): string[][] {
   return [header, ...rows];
 }
 
-/** Tab-separated, as a sheet or a document takes a pasted table. */
-export const tsvOf = (rows: readonly string[][]): string => rows.map((row) => row.map((cell) => cell.replace(/[\t\r\n]+/g, " ")).join("\t")).join("\n");
+/**
+ * A cell a sheet would run as a formula made inert: a visitor types their own name, so a field that starts with
+ * = + - @, a tab or a carriage return takes a leading quote, in Copy and in the CSV alike.
+ */
+export const inert = (text: string): string => (/^[=+\-@\t\r]/.test(text) ? `'${text}` : text);
 
-/** RFC 4180: a field with a comma, a quote or a line break in quotes, its quotes doubled; a leading = + - @ made inert. */
+/** Tab-separated, as a sheet or a document takes a pasted table; every field inert. */
+export const tsvOf = (rows: readonly string[][]): string => rows.map((row) => row.map((cell) => inert(cell).replace(/[\t\r\n]+/g, " ")).join("\t")).join("\n");
+
+/** RFC 4180: a field with a comma, a quote or a line break in quotes, its quotes doubled; every field inert. */
 export function csvOf(rows: readonly string[][]): string {
   const field = (text: string): string => {
-    const safe = /^[=+\-@]/.test(text) ? `'${text}` : text;
+    const safe = inert(text);
     return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
   };
   return rows.map((row) => row.map(field).join(",")).join("\r\n") + "\r\n";

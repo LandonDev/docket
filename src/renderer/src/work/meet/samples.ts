@@ -69,17 +69,22 @@ export const POLL: PollDoc = {
 
 export const DRAFT: PollDoc = { ...POLL, _id: "poll_draft", state: "draft", title: "Venue walk-through", publicId: undefined, rev: 1, anyone: true, invitees: [] };
 
-/** The calendar the job writes to, as LifeOS lists its sources. */
-export const SOURCES = [{ _id: "src_g", kind: "gcal", account: "esports@example.com", channel: "primary", label: "Esports calendar", sector: "purdue", enabled: true }];
+/** The calendars the job writes to, as `meet:targets` lists them: its Google calendar, the main one. */
+export const TARGETS = { targets: [{ account: "esports@example.com", calendarId: "primary", route: "google" as const, label: "Esports calendar", main: true as const, video: ["meet" as const] }] };
 
 // ── a report: five days of 9 to 5, sixteen half hours a day ─────────────
 
 export const ROWS = 16;
+const DATES = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"];
+/** A clock's words as LifeOS labels a cell ("9:00 AM"). */
+const clock = (minute: number): string => `${Math.floor(minute / 60) % 12 || 12}:${String(minute % 60).padStart(2, "0")} ${minute >= 720 ? "PM" : "AM"}`;
+/** As LifeOS's `cellsOf` makes them: a start, an end, the date, the minute of his day and its label, on every cell. */
 export const CELLS: Cell[] = Array.from({ length: 5 * ROWS }, (_, i) => {
   const day = Math.floor(i / ROWS);
   const row = i % ROWS;
   const start = AT(day, 9) + row * 30 * 60_000;
-  return { i, start, end: start + 30 * 60_000 };
+  const minute = 540 + row * 30;
+  return { i, start, end: start + 30 * 60_000, date: DATES[day], minute, label: clock(minute) };
 });
 const cellOf = (day: number, row: number): number => day * ROWS + row;
 
@@ -111,7 +116,7 @@ export const INVITEE_STATES: InviteeState[] = [
 ];
 
 const run = (day: number, from: number, to: number, free: string[], ifNeeded: string[], cant: string[], lostMust: string[] = []): Ranked => ({
-  start: CELLS[cellOf(day, from)]!.start!,
+  start: cellOf(day, from),
   cells: Array.from({ length: to - from }, (_, k) => cellOf(day, from + k)),
   from: CELLS[cellOf(day, from)]!.start!,
   to: CELLS[cellOf(day, to - 1)]!.end!,
@@ -135,10 +140,10 @@ export const REPORT: PollReport = { poll: POLL, cells: CELLS, busy: BUSY, answer
 /** A days poll: five dates, no times; one answer a day each. */
 export const DAYS_REPORT: PollReport = (() => {
   const dates = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"];
-  const cells: Cell[] = dates.map((date, i) => ({ i, date }));
+  const cells: Cell[] = dates.map((date, i) => ({ i, date, label: new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).format(Date.parse(`${date}T12:00:00Z`)) }));
   const marks = ["01110", "11100", "01210", "00111"];
   const answers = ANSWERS.map((a, k) => ({ ...a, cells: marks[k]! }));
-  const run = (i: number, free: string[], ifNeeded: string[], cant: string[]): Ranked => ({ start: AT(i, 0), cells: [i], date: dates[i], free, ifNeeded, cant, lostMust: cant.filter((id) => id === "a_sam" || id === "a_dana"), mine: false });
+  const run = (i: number, free: string[], ifNeeded: string[], cant: string[]): Ranked => ({ start: i, cells: [i], date: dates[i], free, ifNeeded, cant, lostMust: cant.filter((id) => id === "a_sam" || id === "a_dana"), mine: false });
   return {
     poll: { ...POLL, _id: "poll_days", title: "Spring LAN load-in", mode: "days", dates, window: undefined, length: 120, onlyFree: false },
     cells,
@@ -151,10 +156,10 @@ export const DAYS_REPORT: PollReport = (() => {
 
 /** A weekly poll: Tuesdays and Thursdays, 3 to 5 PM. */
 export const WEEKLY_REPORT: PollReport = (() => {
-  const cells: Cell[] = [2, 4].flatMap((weekday, d) => Array.from({ length: 4 }, (_, r) => ({ i: d * 4 + r, weekday, minute: 900 + r * 30 })));
+  const cells: Cell[] = [2, 4].flatMap((weekday, d) => Array.from({ length: 4 }, (_, r) => ({ i: d * 4 + r, weekday, minute: 900 + r * 30, label: `${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][weekday]} ${clock(900 + r * 30)}` })));
   const marks = ["11110011", "01110111", "21100000", "11001111"];
   const answers = ANSWERS.map((a, k) => ({ ...a, cells: marks[k]! }));
-  const run = (from: number, to: number, free: string[], ifNeeded: string[], cant: string[]): Ranked => ({ start: AT(1, 15), cells: Array.from({ length: to - from }, (_, k) => from + k), free, ifNeeded, cant, lostMust: [], mine: false });
+  const run = (from: number, to: number, free: string[], ifNeeded: string[], cant: string[]): Ranked => ({ start: from, cells: Array.from({ length: to - from }, (_, k) => from + k), free, ifNeeded, cant, lostMust: [], mine: false });
   return {
     poll: { ...POLL, _id: "poll_weekly", title: "Weekly captains sync", mode: "weekly", dates: undefined, weekdays: [2, 4], window: { from: 900, to: 1020 }, length: 30 },
     cells,

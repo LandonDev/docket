@@ -162,7 +162,7 @@ export interface InviteeState extends Invitee {
 }
 /** A run of cells the meeting fits in; the ids are AnswerRow ids. */
 export interface Ranked {
-  /** the run's first instant (a days poll: its date's midnight in the poll's zone) */
+  /** the index of the run's first cell */
   start: number
   cells: number[]
   from?: number
@@ -240,7 +240,7 @@ export function minuteIn(ms: number, zone: string): number {
 /**
  * The instant a wall-clock time has in `zone`: `minute` minutes into `date` there (9:00 AM on Dec 14 in Chicago).
  * Read from the zone itself, never from today's offset, so a date across a change of clocks lands right. A time a
- * spring-forward skips takes the instant the clock jumps to.
+ * spring-forward skips moves on by the hour skipped (2:30 AM is 3:30 AM), as a clock does.
  */
 export function instantIn(date: string, minute: number, zone: string): number {
   const [y, m, d] = date.split('-').map(Number)
@@ -252,7 +252,9 @@ export function instantIn(date: string, minute: number, zone: string): number {
     return Date.UTC(part('year'), part('month') - 1, part('day'), part('hour') % 24, part('minute'), part('second')) - Math.floor(at / 1000) * 1000
   }
   const first = wall - offsetAt(wall)
-  return wall - offsetAt(first)
+  const second = wall - offsetAt(first)
+  // A wall time that never happened reads back another: take it at the offset before the jump, an hour on.
+  return minuteIn(second, zone) === ((minute % 1440) + 1440) % 1440 ? second : wall - offsetAt(second)
 }
 
 /** "9:00 AM": minutes of a day as his clock says them. */
@@ -327,7 +329,8 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 /** A poll's one line of state: what he would ask of it first. */
 export function pollLine(row: PollRow, now: number, zone: string): string {
   if (row.state === 'draft') return 'Draft, not shared yet'
-  if (row.state === 'picked' && row.picked) return `${dayIn(row.picked.start, zone)}, ${clockIn(row.picked.start, zone)}`
+  // A days poll picked all day says so, never a midnight clock.
+  if (row.state === 'picked' && row.picked) return `${dayIn(row.picked.start, zone)}, ${row.mode === 'days' && row.picked.end - row.picked.start >= 23 * 3_600_000 ? 'all day' : clockIn(row.picked.start, zone)}`
   const answers = row.asked > 0 ? `${row.answered} of ${row.asked} answered` : row.answers ? plural(row.answers, 'answer') : 'No answers yet'
   if (row.state === 'closed') return row.needsHim ? `Closed, ${answers}. Pick a time.` : `Closed, ${answers}`
   if (row.asked > 0 && row.answered >= row.asked) return 'Everyone has answered. Pick a time.'

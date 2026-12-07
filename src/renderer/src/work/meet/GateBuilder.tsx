@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { GATE_QUESTIONS_AT_MOST, type Gate, type GateEmail, type GateQuestion, type GateQuestionKind } from "@shared/work/meet";
 import { DialogFooter } from "../../chrome/ConfirmDialog";
 import { Field, FieldRow } from "../../chrome/DialogField";
@@ -43,7 +43,7 @@ const questionId = (taken: readonly GateQuestion[]): string => {
 };
 
 /** A row of the gate's list: what is asked, then how, then its presses. */
-function Row({ label, detail, children }: { label: string; detail?: string; children?: React.ReactNode }) {
+function Row({ label, detail, children }: { label: string; detail?: string; children?: ReactNode }) {
   return (
     <div data-gate-row className="flex min-h-9 min-w-0 items-center gap-2 py-1 ps-3 pe-1.5 text-[13px] leading-5">
       <span className="min-w-0 flex-1 truncate text-foreground">{label}</span>
@@ -59,6 +59,7 @@ export function GateBuilder({
   confirm,
   onConfirm,
   domainError,
+  emailError,
   readOnly,
 }: {
   gate: Gate;
@@ -67,6 +68,8 @@ export function GateBuilder({
   confirm: boolean;
   onConfirm: (on: boolean) => void;
   domainError?: string;
+  /** what is wrong with asking no address (the people asked are known by it) */
+  emailError?: string;
   /** an open poll's gate: shown, not changed (its answers were given against it) */
   readOnly?: boolean;
 }) {
@@ -83,7 +86,7 @@ export function GateBuilder({
       <div className="divide-y divide-border rounded-lg border border-border">
         <Row label="Name" detail="Always" />
         <Row label="Email" detail={readOnly ? EMAIL.find((e) => e.value === gate.email)?.label : undefined}>
-          {readOnly ? null : <ChoiceSelect label="Email" size="sm" value={gate.email} options={EMAIL} onChange={(email) => onChange({ ...gate, email })} />}
+          {readOnly ? null : <ChoiceSelect label="Email" size="sm" value={gate.email} options={EMAIL} onChange={(email) => onChange({ ...gate, email })} aria-invalid={emailError ? true : undefined} aria-describedby={emailError ? "gate-email-error" : undefined} />}
         </Row>
         {gate.questions.map((q) => (
           <Row key={q.id} label={q.label} detail={`${KIND_WORDS[q.type]}${q.required ? ", required" : ""}`}>
@@ -104,6 +107,11 @@ export function GateBuilder({
           </Row>
         ))}
       </div>
+      {emailError ? (
+        <p id="gate-email-error" className="-mt-2 text-xs text-destructive">
+          {emailError}
+        </p>
+      ) : null}
       {askedFor && !readOnly ? (
         <>
           <Field label="Only addresses at" error={domainError}>

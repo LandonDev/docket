@@ -27,7 +27,7 @@ export function PickDialog({ env, lifeos, report, people, run, onClose }: { env:
   // The title is the meeting's time, as the choices inside make it.
   const [title, setTitle] = useState("Pick a time");
   return (
-    <Modal onClose={onClose} busy={pending} title={title} description={report.poll.state === "picked" ? "Moves the meeting and tells everyone invited" : "Sends the invitation and closes the poll"} size="sm" data-meet-pick="">
+    <Modal onClose={onClose} busy={pending} title={title} description={report.poll.picked ? "Moves the meeting and tells everyone invited" : "Sends the invitation and closes the poll"} size="sm" data-meet-pick="">
       <Body env={env} lifeos={lifeos} report={report} people={people} run={run} onClose={onClose} pending={pending} setPending={setPending} onWhen={setTitle} />
     </Modal>
   );
@@ -44,7 +44,10 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
   // Where the meeting can start: a cell's start in a times poll; a weekly poll's minutes; a days poll's dates.
   const starts = poll.mode === "times" ? startsIn(run, report) : [];
   const minutes = poll.mode === "weekly" ? cells.map((c) => c.minute ?? 0).filter((m) => m + poll.length <= (cells.at(-1)?.minute ?? 0) + poll.slot) : [];
-  const dates = poll.mode === "days" ? cells.map((c) => c.date!).filter(Boolean) : poll.mode === "weekly" ? datesOfWeekday(cells[0]?.weekday ?? 1, today) : [];
+  // A weekly poll's first meeting: the next dates of its weekday, today only while its time is still ahead.
+  const firstMinute = cells[0]?.minute ?? 540;
+  const weekly = poll.mode === "weekly" ? datesOfWeekday(cells[0]?.weekday ?? 1, today, 9).filter((d) => instantIn(d, firstMinute, zone) > Date.now()).slice(0, 8) : [];
+  const dates = poll.mode === "days" ? cells.map((c) => c.date!).filter(Boolean) : weekly;
   const [start, setStart] = useState(String(starts[0] ?? cells[0]?.start ?? 0));
   const [minute, setMinute] = useState(String(minutes[0] ?? cells[0]?.minute ?? 540));
   const [date, setDate] = useState(dates[0] ?? "");
@@ -72,8 +75,10 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
   }
   const when = poll.mode === "days" && allDay ? `${dateWords(date)}, all day` : `${dayIn(from, zone)}, ${spanIn(from, to, zone)}`;
   const attendees = people.filter((p) => ticked.get(p.key) && p.email).map((p) => p.email!.toLowerCase());
-  const moving = poll.state === "picked";
+  // A poll that made its meeting moves it, reopened or not: LifeOS keeps the meeting it made.
+  const moving = !!poll.picked;
   const noCalendar = !poll.target;
+  const passed = from < Date.now();
   useLayoutEffect(() => onWhen(when), [when, onWhen]);
 
   const send = (): void => {
@@ -99,7 +104,7 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (!noCalendar) send();
+        if (!noCalendar && !passed) send();
       }}
     >
       <ModalBody>
@@ -161,9 +166,9 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
           </div>
         </section>
         <Invitation report={report} />
-        {noCalendar ? <ErrorLine error="This poll has no calendar to write to. Give it one in Edit." /> : <ErrorLine error={error} />}
+        {noCalendar ? <ErrorLine error="This poll has no calendar to write to. Give it one in Edit." /> : passed ? <ErrorLine error="That time has passed. Pick a later one." /> : <ErrorLine error={error} />}
       </ModalBody>
-      <DialogFooter onCancel={onClose} confirmLabel={moving ? "Move the meeting" : attendees.length ? "Send invites" : "Add to calendar"} pending={pending} disabled={noCalendar} />
+      <DialogFooter onCancel={onClose} confirmLabel={moving ? "Move the meeting" : attendees.length ? "Send invites" : "Add to calendar"} pending={pending} disabled={noCalendar || passed} />
     </form>
   );
 }

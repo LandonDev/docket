@@ -45,6 +45,11 @@ describe('times written for him', () => {
     expect(instantIn('2027-03-14', 540, ZONE)).toBe(Date.UTC(2027, 2, 14, 14))
     expect(instantIn('2026-11-01', 540, ZONE)).toBe(Date.UTC(2026, 10, 1, 15))
     expect(instantIn('2026-12-14', 0, 'UTC')).toBe(Date.UTC(2026, 11, 14))
+    // 2:30 AM never happens on the spring-forward night: it moves on by the hour skipped, to 3:30 AM.
+    expect(minuteIn(instantIn('2027-03-14', 150, ZONE), ZONE)).toBe(210)
+    expect(instantIn('2027-03-14', 150, ZONE)).toBe(Date.UTC(2027, 2, 14, 8, 30))
+    // The end of a day is the next day's midnight.
+    expect(instantIn('2026-12-14', 1440, ZONE)).toBe(Date.UTC(2026, 11, 15, 6))
   })
 
   it('say a span with one AM or PM when both ends share it', () => {
@@ -86,6 +91,8 @@ describe("a poll's row in Scheduling", () => {
     expect(pollLine(poll({ state: 'closed' }), MON_9, ZONE)).toBe('Closed, 4 of 6 answered')
     expect(pollLine(poll({ state: 'picked', picked: { start: MON_9 + 5 * 3_600_000, end: MON_9 + 6 * 3_600_000 } }), MON_9, ZONE)).toBe('Mon, Dec 14, 2:00 PM')
     expect(pollMark(poll({ state: 'picked' })).state).toBe('done')
+    // A days poll picked all day says so, never midnight.
+    expect(pollLine(poll({ state: 'picked', mode: 'days', picked: { start: Date.UTC(2026, 11, 16, 6), end: Date.UTC(2026, 11, 17, 6) } }), MON_9, ZONE)).toBe('Wed, Dec 16, all day')
   })
 })
 
