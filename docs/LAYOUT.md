@@ -2356,17 +2356,21 @@ switch in the head; the diagram below still shows that head.)
   small pictures 6px under the line ("Prototype — the looks"); Working,
   the thread's own
   status line first (the digest's `state`, the first line under its
-  notes' State, which a review's round and score ride), else an
-  implementation's task in hand (its `in_progress` todo), else what it
+  notes' State, which a review's round and score ride), else what it
   runs, the host's one line (`busyWith.line`: "Running the sign-in tests
   on a phone", "Waiting on 3 of 7 threads"; from an older host its
-  `statusDetail` behind "Waiting on", `olderWatchLine`), else its
-  activity. A thread busy without talking says its own status too, where
+  `statusDetail` behind "Waiting on", `olderWatchLine`), else an
+  implementation's task in hand (its `in_progress` todo, which the bar
+  shows too), else its activity. A thread busy without talking says its own status too, where
   it has posted one: the status is its account and what it runs is
   detail, one press away in the thread. No row says "Watching"; "Paused"
   stands before a paused thread's line. After the line comes one fact of
   whether the thread is alive, in the thread's own words for it
-  (`lineFact` through `rowFact`, `[data-line-fact]`). When what it runs
+  (`lineFact` through `rowFact`, `[data-line-fact]`). A comma parts it
+  from the line and it hugs the line's words ("…portrait is next, 55 min
+  late"), so it never reads as the end of the sentence; in a pane under
+  32rem, where the line takes two lines, the fact goes on a line of its
+  own under it with no comma (`quietMark`). When what it runs
   has printed nothing for longer than is normal the fact is amber, the
   row's one amber thing, "no output for 11m" (`[data-quiet]`), whichever
   line the row shows: the thread may be stuck. The quieter facts, the
@@ -2770,7 +2774,8 @@ switch in the head; the diagram below still shows that head.)
   away. The chat then takes the pane with no board header, and a strip
   above its composer stands in for the board (`StatusStrip` in
   `master/boardParts.tsx`, the chat's `topSlot`): the status whole on two
-  lines in 13px, then when the batch will be done in the head's own words
+  lines in 13px (three in a strip under 24rem, as the head's sentence is
+  whole in a narrow pane), then when the batch will be done in the head's own words
   ("Done about 9:40 AM", and how late it is; `FinishLine`; the sentence
   keeps 22rem, and with no room beside it the finish and the age go under
   it; the age never takes a line of its own, so where it has no room
