@@ -101,10 +101,11 @@ export function harnessDeniedOf(sessionId: string, modules: readonly WorkModule[
  * add-on or skill change, no desktop and no Mac: refused by server and name on Claude Code's fence, by method on the
  * app bridge.
  */
-export const NARROWED_APP_TOOLS: readonly string[] = ['update_notes', 'note_decision', 'cite_source']
+export const NARROWED_APP_TOOLS: readonly string[] = ['update_notes', 'post_status', 'note_decision', 'cite_source']
 export const NARROWED_SERVERS: readonly string[] = [WORK_TOOL_SERVER, 'lifeos']
 export const NARROWED_BRIDGE_METHODS: readonly string[] = [
   'app.updateNotes',
+  'app.postStatus',
   'app.noteDecision',
   'app.citeSource',
   'app.addonFind',

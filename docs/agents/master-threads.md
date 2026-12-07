@@ -782,14 +782,16 @@ this is the short one.
   suite or the build, and to land with `merge_branch`.
 - **The status, the timeline and Needs you** (docs/master-threads.md
   "The status, the timeline and what waits on him"). A thread's status is
-  its notes' State line; each change is a `status-update` row
-  (sessions.ts, `statusChange`). A master's is one sentence of at most 140
-  characters (`STATUS_MAX_CHARS`, refused by `update_notes`); a needs-you
+  its notes' State line, posted with `post_status` as a thing happens
+  (plain words, one sentence of at most 140 characters for every thread,
+  `STATUS_MAX_CHARS`; thread-notes.md); each change is a `status-update` row
+  (sessions.ts, `statusChange`). A needs-you
   title 60, its detail 80; a timeline fact one line. `batch.board` heads the board with
   `MasterStatus { line, at, movedAt, stale }` and pushes `board-status`;
   `statusStale` and `STATUS_STALE_MS` (10 min) are the rule, and a stale
   master hears `STATUS_STALE_LINE` once at its next wake
-  (`BoardDigests.tellStale`). Each child's digest has `since` and `wait`
+  (`BoardDigests.tellStale`): post if something he should know happened,
+  else nothing. Each child's digest has `since` and `wait`
   (`BoardWait`: gate queue behind N, sibling, slot, limit, host link;
   `waitWords`). `batch.timeline { masterId, before?, limit? }` pages the
   master's status rows and his messages with the `batch_timeline` facts
@@ -808,8 +810,9 @@ this is the short one.
   you. `batch.masters` answers a `MasterBrief` per unarchived master
   of the host, for the Mac's menu bar item ([menu-bar-masters.md](menu-bar-masters.md)). tc-local names its
   thread (`?thread=`), so a thread's relay is stamped the thread's.
-  `/council` and `/sol-loop` write a review's round and scores, then how it
-  ended, as the State line (docs/master-threads.md "Review round and scores").
+  `/council` and `/sol-loop` post where a review stands in plain words
+  ("In review: …"), then how it ended (docs/master-threads.md "A review in
+  the status").
 - **The view** (docs/LAYOUT.md "Master"): `MasterView` (surfaces/threads,
   routed when the session's `isMaster` flag is on, whatever its type;
   `isMasterThread(session)` and `useMasterIds()` in lib/masterThread.ts,

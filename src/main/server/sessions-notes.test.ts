@@ -367,13 +367,14 @@ describe('the notes streak', () => {
     expect(registry.notes.read(id).text).toBe(before)
   })
 
-  it('another tool call resets it; a note_decision or a host line does not; a send does', async () => {
+  it('another tool call resets it; a note_decision, a status post or a host line does not; a send does', async () => {
     const id = await startThread()
     running()
     for (let i = 1; i <= 5; i++) update(id, i)
     emit!({ type: 'tool-call', callId: 'b1', name: 'Bash', input: { command: 'ls' } })
     for (let i = 1; i <= 5; i++) expect(update(id, i)).toMatch(/^notes updated/)
     emit!({ type: 'tool-call', callId: 'd1', name: 'mcp__app__note_decision', input: {} })
+    emit!({ type: 'tool-call', callId: 'p1', name: 'mcp__app__post_status', input: {} })
     emit!({ type: 'tool-call', callId: 'u1', name: 'mcp__app__update_notes', input: {} })
     registry.whisper(id, 'a host line')
     await flush()

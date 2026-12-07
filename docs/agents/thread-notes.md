@@ -16,6 +16,23 @@
   the first-message preamble's app-tools note. A Work thread reads
   `WORK_NOTES_MECHANICS` instead (`notesMechanicsFor`): no branches,
   commits or merges.
+- **A status is posted, not rewritten** (lane S1, 2026-12-07). The first
+  line of State is the thread's status, and `post_status { status }` (an
+  app tool on every thread, Claude, Codex and Muse; `app.postStatus` on the
+  bridge; `appPostStatus`, apptools.ts) sets it as a thing happens: one
+  sentence of at most `STATUS_MAX_CHARS` (140) for a thread and a master
+  alike, longer refused with the limit, kept as one plain line
+  (`statusText`). It takes the old first line's place and leaves the rest
+  of State (`withStateLine`, src/shared/notes.ts), the notes' listener
+  writes the `status-update` row, and the line it already has posts
+  nothing. `update_notes` on State still moves the line. The tool's
+  description is where every harness reads how a status is worded: plain
+  words about the goal, the banned words (lane codes, shas, counts of
+  threads, review rounds, "landed", "gate", "green", "rebase"), one good
+  line and one bad one; the notes mechanics say "post_status sets it", and
+  the master's prompt asks for a post when something he should know
+  happens, not at every wake. A post counts as a note for the notes streak
+  and the commit reminder. Proof: postStatus.test.ts.
 - The app reminds the thread twice: a `<notes-reminder reason="context">`
   whispered into the live turn when the context meter passes 0.7 of the
   window, asking for an update only if the notes are behind; once per
@@ -42,7 +59,7 @@
   (`NOTES_STREAK_STOP`, src/shared/notes.ts, nothing written) after
   `NOTES_STREAK_LIMIT` (5) calls in a row with no other tool call or real
   input between (`notesStreak`; a send, a reports wake or a turn pass
-  resets it, a host line or `note_decision` does not).
+  resets it, a host line, `note_decision` or `post_status` does not).
 - After a compaction (`compaction` phase `done`) the thread's notes go to
   the harness as a `<thread-notes>` block, into the live turn or ahead of
   the next message; it asks for no write. Successors: a thread digest (`renderMirror`, so

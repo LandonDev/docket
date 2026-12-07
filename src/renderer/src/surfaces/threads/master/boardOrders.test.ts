@@ -6,6 +6,11 @@ describe("a thread in review", () => {
   it("is one whose State line says a review round, never one whose review ended", () => {
     expect(inReview("Review round 2 of 2: Opus 9, Sol 7.5; fixing Sol's two notes")).toBe(true);
     expect(inReview("  review round 1 of 2")).toBe(true);
+    // The skills' words since the status went plain (lane S1): "In review" while it runs, something else once it ended.
+    expect(inReview("In review: two reviewers are reading the change")).toBe(true);
+    expect(inReview("In review, second pass: fixing two things the reviewers found")).toBe(true);
+    expect(inReview("Reviewed and ready to merge")).toBe(false);
+    expect(inReview("Review ended with two things left, written in my final message")).toBe(false);
     expect(inReview("Review passed: Opus 9, Sol 8")).toBe(false);
     expect(inReview("Review stopped at round 2: Sol 7.5, two notes left")).toBe(false);
     expect(inReview("Writing the review rounds parser")).toBe(false);

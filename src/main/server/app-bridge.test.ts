@@ -10,7 +10,7 @@ import {
   HTML_TOOL_PARAMS
 } from '@shared/htmlRender'
 import { CITE_TOOL_DESCRIPTION, CITE_TOOL_PARAMS } from '@shared/research'
-import { NOTES_STREAK_STOP, UPDATE_NOTES_DESCRIPTION, UPDATE_NOTES_PARAMS, UPDATE_NOTES_TOOL_NAME } from '@shared/notes'
+import { NOTES_STREAK_STOP, POST_STATUS_DESCRIPTION, POST_STATUS_PARAMS, POST_STATUS_TOOL_NAME, UPDATE_NOTES_DESCRIPTION, UPDATE_NOTES_PARAMS, UPDATE_NOTES_TOOL_NAME } from '@shared/notes'
 import { ThreadTypeSchema } from '@shared/domain'
 import { NOTE_DECISION_DESCRIPTION, NOTE_DECISION_PARAMS, NOTE_DECISION_TOOL_NAME } from '@shared/away'
 import {
@@ -32,7 +32,7 @@ import {
   NEEDS_YOU_TOOL_DESCRIPTION,
   NEEDS_YOU_TOOL_NAME
 } from '@shared/gate'
-import { NOTE_DECISION_SHAPE, SKILL_REMOVE_SHAPE, SKILL_WRITE_SHAPE, ADOPT_THREAD_SHAPE, ARCHIVE_THREADS_SHAPE, NEEDS_YOU_SHAPE, BATCH_GATE_SHAPE, BATCH_RULES_SHAPE, CITE_SHAPE, HTML_PREVIEW_SHAPE, HTML_RENDER_SHAPE, MERGE_BRANCH_SHAPE, REPORT_FINDINGS_SHAPE } from './apptools'
+import { NOTE_DECISION_SHAPE, POST_STATUS_SHAPE, SKILL_REMOVE_SHAPE, SKILL_WRITE_SHAPE, ADOPT_THREAD_SHAPE, ARCHIVE_THREADS_SHAPE, NEEDS_YOU_SHAPE, BATCH_GATE_SHAPE, BATCH_RULES_SHAPE, CITE_SHAPE, HTML_PREVIEW_SHAPE, HTML_RENDER_SHAPE, MERGE_BRANCH_SHAPE, REPORT_FINDINGS_SHAPE } from './apptools'
 import * as addons from '@shared/addons'
 import { BUILD_LOOK_PARAMS, BUILD_LOOK_TOOL_DESCRIPTION, BUILD_LOOK_TOOL_NAME, PIN_LOOK_PARAMS, PIN_LOOK_TOOL_DESCRIPTION, PIN_LOOK_TOOL_NAME } from '@shared/looks'
 import { BUILD_LOOK_SHAPE, PIN_LOOK_SHAPE, bridgeMcpConfig, setAppAddons, setAppBridge } from './apptools'
@@ -412,6 +412,17 @@ describe('app-mcp-bridge update_notes', () => {
     expect(props.mode.enum).toEqual(['replace', 'append'])
     expect(props.content.description).toBe(UPDATE_NOTES_PARAMS.content)
     expect(tool.inputSchema.required).toEqual(['section', 'content'])
+  })
+})
+
+describe('app-mcp-bridge post_status', () => {
+  it('carries the shared description and parameter text', () => {
+    const tool = bridge.TOOLS.find((t) => t.name === POST_STATUS_TOOL_NAME)!
+    expect(tool.description).toBe(POST_STATUS_DESCRIPTION)
+    expect(Object.keys(tool.inputSchema.properties)).toEqual(Object.keys(POST_STATUS_SHAPE))
+    expect(tool.inputSchema.properties.status.description).toBe(POST_STATUS_PARAMS.status)
+    expect(tool.inputSchema.required).toEqual(['status'])
+    expect(bridge.METHOD_FOR.post_status).toBe('app.postStatus')
   })
 })
 

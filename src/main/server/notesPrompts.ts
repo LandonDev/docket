@@ -1,4 +1,4 @@
-import { NOTE_SECTIONS, UPDATE_NOTES_TOOL_NAME } from '@shared/notes'
+import { NOTE_SECTIONS, POST_STATUS_TOOL_NAME, UPDATE_NOTES_TOOL_NAME } from '@shared/notes'
 import { NOTE_DECISION_TOOL_NAME } from '@shared/away'
 import type { SessionMeta } from '@shared/events'
 import { sessionScopeOf } from '@shared/work/ids'
@@ -20,7 +20,7 @@ function notesMechanics(pointers: string, moments: string): string {
 This thread has a notes file the app keeps beside its attachments (notes.md) and shows live in the Notes panel. It is the ONE document that survives a context compaction (the app re-sends it after each one) and seeds any successor thread (a digest or a plan hand-off carries it ahead of the transcript). Keep it current with the ${UPDATE_NOTES_TOOL_NAME} tool, one section per call (replace, or append a paragraph), under these fixed headings:
 - ${NOTE_SECTIONS[0]} — what the thread is for, in two lines.
 - ${NOTE_SECTIONS[1]} — the choices made and why, newest last.
-- ${NOTE_SECTIONS[2]} — what is done, what is in flight, what is blocked. Its first line is the one-line status: the thread's row shows it while the thread waits on the person.
+- ${NOTE_SECTIONS[2]} — what is done, what is in flight, what is blocked. Its first line is your status: ${POST_STATUS_TOOL_NAME} sets it, so never rewrite State to say it.
 - ${NOTE_SECTIONS[3]} — ${pointers}
 - ${NOTE_SECTIONS[4]} — what is unresolved, and for whom.
 Update when something real changes: once the goal and plan are clear (Goal, Pointers), ${moments} One call per section that changed. A task of a few steps needs no notes. Never update them in place of doing the task, and never only because the app showed them to you. Notes are a brief, not a transcript: short lines, concrete names, no narration. The person may edit the file between your calls and ${UPDATE_NOTES_TOOL_NAME} reads it first, so never rewrite the whole thing from memory — update the section that changed.`
@@ -96,14 +96,15 @@ export const NOTES_REMINDER_COMMIT = `<notes-reminder reason="commit">
 The turn that just ended committed or merged work but did not update the notes. Call ${UPDATE_NOTES_TOOL_NAME} now — State (what landed, what remains), Pointers (branch, commit, files), Decisions if any — then stop. Do not start new work in this turn.
 </notes-reminder>`
 
-/** Whispered once to a master whose status went stale (boardDigest.ts tellStale): read at its next wake, never a turn of its own. */
+/** Whispered once to a master whose status went stale (boardDigest.ts tellStale): read at its next wake, never a turn of its own.
+ *  It asks for a post only when there is something to say: a status is added as a thing happens, never rewritten to look fresh. */
 export const STATUS_STALE_LINE = `<notes-reminder reason="status">
-Your batch has moved since you last wrote your status, and it is over ten minutes old. Before this turn ends, rewrite it with ${UPDATE_NOTES_TOOL_NAME}: the first line of State, one sentence of 140 characters at most.
+Your batch has moved since your last status. If something happened that the person would want to know (a part of the goal is done, something broke, something needs them), say it with ${POST_STATUS_TOOL_NAME} before this turn ends: one plain sentence. If nothing did, post nothing.
 </notes-reminder>`
 
 /** Held for every master with an open batch when Away turns off (sessions.ts awayChanged): read at its next wake, so the first status he reads is current. */
 export const STATUS_BACK_LINE = `<notes-reminder reason="back">
-The person is back. Before this turn ends, rewrite your status with ${UPDATE_NOTES_TOOL_NAME} as things stand now: the first line of State, one sentence of 140 characters at most. It is the first thing they read.
+The person is back, and your status is the first thing they read. If it no longer says where things stand, post one that does with ${POST_STATUS_TOOL_NAME} before this turn ends: one plain sentence. If it still does, post nothing.
 </notes-reminder>`
 
 /** The notes the next window reads first: the summary the harness wrote
@@ -152,6 +153,11 @@ export function isCommitCall(name: string, input: unknown): boolean {
 /** The harness called note_decision (claude's `mcp__app__note_decision`, the bridge's `note_decision`). */
 export function isNoteDecisionCall(name: string): boolean {
   return name === NOTE_DECISION_TOOL_NAME || name.endsWith(`__${NOTE_DECISION_TOOL_NAME}`) || name.endsWith(`.${NOTE_DECISION_TOOL_NAME}`)
+}
+
+/** The harness called post_status (claude's `mcp__app__post_status`, the bridge's `post_status`). */
+export function isPostStatusCall(name: string): boolean {
+  return name === POST_STATUS_TOOL_NAME || name.endsWith(`__${POST_STATUS_TOOL_NAME}`) || name.endsWith(`.${POST_STATUS_TOOL_NAME}`)
 }
 
 /** The harness called update_notes (claude's `mcp__app__update_notes`, the bridge's `update_notes`). */

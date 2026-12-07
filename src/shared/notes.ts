@@ -25,7 +25,7 @@ export const NOTES_FILE = 'notes.md'
 
 export const UPDATE_NOTES_TOOL_NAME = 'update_notes'
 export const UPDATE_NOTES_DESCRIPTION =
-  "Update this thread's working notes: the one document that survives a context compaction and seeds any successor thread. Replace or append ONE section (Goal, Decisions, State, Pointers, Open questions); the app writes notes.md beside the thread's attachments and shows it live in the Notes panel. Keep State current (what is done, in flight, blocked) and Pointers concrete (files, commands, ids). Update a section when it changes for real, not as a habit or in place of the task."
+  "Update this thread's working notes, the one document that survives a compaction and seeds a successor thread: replace or append ONE section (Goal, Decisions, State, Pointers, Open questions). Update a section when it changes for real, not as a habit or in place of the task."
 /** How many update_notes calls may follow one another with no other tool
  *  call between: five lets a thread rewrite every fixed section once. */
 export const NOTES_STREAK_LIMIT = 5
@@ -33,9 +33,21 @@ export const NOTES_STREAK_LIMIT = 5
 export const NOTES_STREAK_STOP =
   'refused: the notes were saved 5 times in a row with nothing else between; they are current. Do the task now, or end the turn if it is done. update_notes works again after your next other tool call.'
 export const UPDATE_NOTES_PARAMS = {
-  section: 'Which heading: Goal | Decisions | State | Pointers | Open questions (a new heading is allowed, after the fixed ones).',
+  section: 'The heading (a new one is allowed, after the fixed ones).',
   mode: 'replace (default) swaps the section body; append adds a paragraph under it.',
   content: 'Markdown for the section: short lines, concrete names, no transcript.'
+} as const
+
+/**
+ * post_status (apptools.ts, the bridge's copy in scripts/app-mcp-bridge.mjs): a thread says where it stands as a
+ * thing happens. The line becomes the first line of State and one `status-update` row, the thread's entry in its
+ * master's feed. The description is where every harness reads how a status is worded.
+ */
+export const POST_STATUS_TOOL_NAME = 'post_status'
+export const POST_STATUS_DESCRIPTION =
+  "Post your status when something happens toward the goal (a part is done, something broke, you need the person): one plain sentence that tells someone who has not read the code where things stand. No lane codes, shas, counts of threads, review rounds, 'landed', 'gate', 'green', 'rebase'. Good: 'Sign-in works on the phone; fixing the slow first load.' Bad: 'M4 landed 6d56832, gate green.'"
+export const POST_STATUS_PARAMS = {
+  status: 'One sentence, 140 characters at most.'
 } as const
 
 export interface NoteEdit {
@@ -131,6 +143,33 @@ export function sectionBody(text: string, section: string): string {
 export function statusChange(previous: string | null | undefined, next: string): string | null {
   const line = stateLine(next) ?? ''
   return line !== (stateLine(previous ?? '') ?? '') ? line : null
+}
+
+/** A posted status as it is kept: one line, with no list, quote or heading marker to lead it (a marker would be
+ *  stripped when the line is read back, or start a section). */
+export function statusText(text: string): string {
+  return text
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^(?:(?:[#>*+-]+|\d+[.)]|\[[ xX]\])\s+)+/, '')
+}
+
+/** The notes with `line` as the first line under State: it takes the old first line's place and the rest of State
+ *  stays, so a post never costs the thread what it wrote under its status. */
+export function withStateLine(text: string, line: string): string {
+  const parsed = parseNotes(text)
+  const state = parsed.sections.find((s) => s.heading === 'State')
+  if (!state) parsed.sections.push({ heading: 'State', body: line })
+  else {
+    const lines = state.body.split('\n')
+    const first = lines.findIndex((l) => l.trim())
+    if (first < 0) state.body = line
+    else {
+      lines[first] = line
+      state.body = lines.join('\n')
+    }
+  }
+  return renderNotes(parsed)
 }
 
 /** The first line under State, stripped of list and checkbox markers: what

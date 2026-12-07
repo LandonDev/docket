@@ -1031,25 +1031,39 @@ the status heads the board, the timeline is its second reading, a
 `wait` puts a row under Waiting with its cause, and a needs-you item is a
 row at the top of Needs you (docs/LAYOUT.md "Master").
 
-- **A status is a thread's own words.** The first line under its notes'
-  State (`stateLine`, src/shared/notes.ts) is its status, for every thread.
-  Each change of that line is kept as a `status-update { line }` row on the
+- **A status is a thread's own words, posted as a thing happens.** The
+  first line under its notes' State (`stateLine`, src/shared/notes.ts) is
+  its status, for every thread. `post_status { status }` (an app tool on
+  every thread and on the bridge; `appPostStatus`, apptools.ts) sets it:
+  one plain sentence of at most `STATUS_MAX_CHARS` (140), for a master and
+  a thread alike, longer refused with the limit in the answer, never cut;
+  it takes the old first line's place and leaves the rest of State. Each
+  change of the line is kept as a `status-update { line }` row on the
   thread (src/shared/events.ts): sessions.ts appends one from the notes'
-  change listener when `statusChange(previous, next)` says the line moved;
-  an edit that leaves the line alone writes none. The row is
+  change listener when `statusChange(previous, next)` says the line moved,
+  so a post, an `update_notes` on State, his panel edit and a file edit all
+  write it, and an edit that leaves the line alone writes none. The row is
   timed like every row, so a thread's status history is its
   `status-update` rows. Clients skip the type in a transcript (the fold's
   default; the phone keeps it as `.unknown`); a cleared line is a row with
-  `line: ''`, read as no status and left out of the timeline. No tool of its own: `update_notes` writes
-  the line.
-- **The master keeps it current, and short.** MASTER_MECHANICS
-  (orchestration.ts): at every wake, before it ends the turn, it rewrites
-  the line as one sentence of at most `STATUS_MAX_CHARS` (140): what is
-  happening now and the one thing it needs from him, if any; no thread
-  list, no recap, no counts. `update_notes` refuses a master's State whose
-  first line is longer, with the limit in the answer (apptools.ts
-  `appUpdateNotes`); a longer line from another edit (his panel, the file)
-  is recorded cut at a word (`fitLine`, contract-batch.ts).
+  `line: ''`, read as no status and left out of the timeline.
+- **Plain words, when something happens.** Landon, 2026-12-07: "'Code
+  lanes landed', 'landed', 'master's gates are green', these don't mean
+  anything to me. The master thread should just be adding the status
+  updates as things happen in real language." And: "the benefit of master
+  is it should know everything and be able to be the gatekeeper to me." So
+  the words a model reads about a status are these, and nothing else asks
+  for one: `POST_STATUS_DESCRIPTION` (src/shared/notes.ts, every harness's
+  tool list) says when to post (a part of the goal is done, something
+  broke, the person is needed) and how (one plain sentence for someone who
+  has not read the code; no lane codes, shas, counts of threads, review
+  rounds, "landed", "gate", "green", "rebase"; one good line and one bad
+  one); MASTER_MECHANICS (orchestration.ts) tells a master it is his one
+  account of the batch and to post when something he should know happens,
+  not at every wake; the notes mechanics name the tool. `update_notes`
+  still refuses a master's State whose first line is over the cap
+  (`appUpdateNotes`), and a longer line from another edit (his panel, the
+  file) is recorded cut at a word (`fitLine`, contract-batch.ts).
 - **Age and the stale rule.** `batch.board` answers `status: MasterStatus
   | null` (contract-batch.ts): `line`, `at` (its newest `status-update`
   row, read once per master off the loop; before it has one, its notes'
@@ -1062,7 +1076,10 @@ row at the top of Needs you (docs/LAYOUT.md "Master").
   Once a minute (`STALL_CHECK_MS`) the host looks at every open batch
   (`Batches.openMasters`, `BoardDigests.tellStale`) and whispers
   `STATUS_STALE_LINE` (notesPrompts.ts) to a stale master once per status:
-  read at its next wake, never a turn of its own.
+  read at its next wake, never a turn of its own. The line asks for a post
+  only if something happened that he would want to know, and for nothing
+  otherwise; `STATUS_BACK_LINE`, held when Away turns off, asks the same
+  way.
 - **Time in state and why a row waits.** Each child's `BoardDigest` carries
   `since` (when it took its status: the row that set it, among the rows the
   board's tail read reaches, else `busySince` while it works) and `wait`
@@ -1099,18 +1116,22 @@ row at the top of Needs you (docs/LAYOUT.md "Master").
   engine, each Away flip. A page is longer than `limit` only when one
   millisecond holds more; otherwise it never ends inside a millisecond a source
   may hold more of (`mergePage`). A deleted master takes its rows with it.
-- **Review round and scores.** The `council` and `sol-loop` skills (the
-  skills store, global) have a thread rewrite its State line at the start
-  and end of each round, "Review round 2 of 2: Opus 9, Sol 7.5; fixing
-  Sol's two notes", and at the end "Review passed: Opus 9, Sol 8" or
-  "Review stopped at round 2: Sol 7.5, two notes left". The pass scores
-  and round cap come from the first message's "Reviews (/council,
-  /sol-loop)" rule (lane E1) or a later `<master-rules>`, else the brief.
-  No code of its own: the line is the child's digest `state` and one
-  `status-update` row per change (proof: src/main/server/reviewStatus.test.ts).
-  The master's timeline holds the master's words and facts, not a child's
-  line; a working implementation row shows its task in hand, so the board
-  shows a review line only where it draws `state`.
+- **A review in the status.** The `council` and `sol-loop` skills (the
+  skills store, global) have a thread post where its review stands with
+  `post_status`, in plain words that start "In review" while it runs: "In
+  review: two reviewers are reading the change", "In review, second pass:
+  fixing two things the reviewers found"; when it ends, "Reviewed and ready
+  to merge" or "Review ended with two things left, written in my final
+  message". No scores, model names or round counts in the line (they are in
+  the thread's final reply): lane M6 wrote "Review round 2 of 2: Opus 9,
+  Sol 7.5" there until 2026-12-07, and he could not read it. The pass
+  scores and round cap still come from the first message's "Reviews
+  (/council, /sol-loop)" rule (lane E1) or a later `<master-rules>`, else
+  the brief. No code of its own: the line is the child's digest `state` and
+  one `status-update` row per post (proof:
+  src/main/server/reviewStatus.test.ts). The board's End review and land
+  order reads the line's start (`inReview`, master/boardOrders.ts: "In
+  review", and "Review round" for a thread that began before the change).
 - **Needs you.** `needs_you` (a master tool, Claude and the codex bridge's
   `app.needsYou`): `title` raises an item, `clear` clears one by id,
   neither lists the open ones. A title is at most `NEEDS_TITLE_MAX` (60)

@@ -296,7 +296,7 @@ export const BoardDigestSchema = z.object({
 })
 export type BoardDigest = z.infer<typeof BoardDigestSchema>
 
-/** A master's status: one sentence of at most this many characters (COMMON.md "keep the master view short"). */
+/** A status, a master's or a thread's: one sentence of at most this many characters (COMMON.md "keep the master view short"). */
 export const STATUS_MAX_CHARS = 140
 /** A needs-you item's title and detail, at most. */
 export const NEEDS_TITLE_MAX = 60

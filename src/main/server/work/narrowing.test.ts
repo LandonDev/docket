@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest'
 import { DENIED_UNCHECKED, harnessDeniedOf, narrowedToolRefusal } from './narrowing'
 
 /**
- * A narrowed thread (a mail chat) on Claude Code's fence: the Work tools, LifeOS and five app tools, nothing else of
+ * A narrowed thread (a mail chat) on Claude Code's fence: the Work tools, LifeOS and a few app tools, nothing else of
  * any MCP server; and a module whose check throws leaves the thread narrowed, never open.
  */
 describe('a narrowed thread', () => {
-  it('keeps the Work tools, LifeOS (on the app server, as Claude Code sees an add-on), three app tools and two built-ins', () => {
-    for (const tool of ['mcp__work__mail_offer', 'mcp__app__lifeos__read_mail_thread', 'mcp__app__lifeos__draft_mail', 'mcp__app__update_notes', 'mcp__app__note_decision', 'mcp__app__cite_source', 'ToolSearch', 'TodoWrite'])
+  it('keeps the Work tools, LifeOS (on the app server, as Claude Code sees an add-on), four app tools and two built-ins', () => {
+    for (const tool of ['mcp__work__mail_offer', 'mcp__app__lifeos__read_mail_thread', 'mcp__app__lifeos__draft_mail', 'mcp__app__update_notes', 'mcp__app__post_status', 'mcp__app__note_decision', 'mcp__app__cite_source', 'ToolSearch', 'TodoWrite'])
       expect(narrowedToolRefusal(tool), tool).toBeNull()
   })
 

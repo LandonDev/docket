@@ -44,6 +44,12 @@ thread could list, read, start, message, wait on, answer and interrupt
 another thread's agents, write its notes and decisions, merge as it and call
 its add-ons. It cannot now.
 
+`post_status` (lane S1) is on the bridge as on Claude: `app.postStatus
+{ status }`, the same body (`appPostStatus`), its description and
+parameter text a copy of src/shared/notes.ts that app-bridge.test.ts holds
+equal; a narrowed Work thread keeps it beside `update_notes`
+(work/narrowing.ts).
+
 `batch_rules` takes flat fields as a tool and sends them under `rules`, as
 `app.batchRules` takes them (`wireArgs`); before F1 the schema dropped them
 and a Codex master could not set its rules.

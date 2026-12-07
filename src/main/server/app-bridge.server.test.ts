@@ -130,6 +130,13 @@ describe('the app bridge token on a running host', () => {
     })
     const token = await call('app_list_threads', { appToken: bridgeEnv(b).TEMP_CODE_APP_TOKEN })
     expect(token.result.isError).toBe(true)
+    // a status it posts is its own thread's, through the bridge's own method
+    expect((await call('post_status', { status: 'The left road is paved; laying the right one.' })).result).toEqual({ content: [{ type: 'text', text: 'posted' }] })
+    const poster = await local()
+    const again = { status: 'The left road is paved; laying the right one.' }
+    expect(await poster.request('app.postStatus', { sessionId: a, appToken: bridgeEnv(a).TEMP_CODE_APP_TOKEN, ...again })).toMatchObject({ result: 'not posted: that is already your status.' })
+    expect(await poster.request('app.postStatus', { sessionId: b, appToken: bridgeEnv(b).TEMP_CODE_APP_TOKEN, ...again })).toMatchObject({ result: 'posted' })
+    poster.close()
     // its own call reaches the app as its own thread: the decision is A's, and B has none
     expect((await call('note_decision', { decision: 'chose the left road' })).result).toEqual({ content: [{ type: 'text', text: 'noted' }] })
     const me = await local()

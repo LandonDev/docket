@@ -22,10 +22,11 @@ const named = (t: OrderThread): string => `"${t.title.trim() || "Untitled"}" (${
 
 // ── end review and land ─────────────────────────────────────────────────
 
-/** A thread in a review round: /council and /sol-loop write "Review round 2 of 2: …" as its State line
- *  (docs/master-threads.md "Review round and scores"); "Review passed" and "Review stopped" are a review that ended. */
+/** A thread in a review: /council and /sol-loop post "In review: …" as its status while a review runs
+ *  (docs/master-threads.md "A review in the status"); a thread started before 2026-12-07 says "Review round 2 of 2: …".
+ *  A review that ended says something else. */
 export function inReview(state: string | null | undefined): boolean {
-  return /^\s*review round\b/i.test(state ?? "");
+  return /^\s*(?:in review|review round)\b/i.test(state ?? "");
 }
 
 /** "End review and land" for one thread or several: no more rounds, what is left said as the standing review rule
@@ -108,7 +109,7 @@ export type RowOrders = { endReview: boolean; another: boolean };
 
 /**
  * The orders a thread's row offers. End review and land: a thread whose
- * State line says a review round, wherever it sits (one that ended its
+ * status says it is in review, wherever it sits (one that ended its
  * turn mid-review has not landed). Start another like this: a row that
  * works or has landed, and no sub-master (its type in words is not "a
  * master", so the order could not say what to start).

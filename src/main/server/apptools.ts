@@ -61,7 +61,12 @@ import {
   stateLine,
   UPDATE_NOTES_DESCRIPTION,
   UPDATE_NOTES_PARAMS,
-  UPDATE_NOTES_TOOL_NAME
+  UPDATE_NOTES_TOOL_NAME,
+  POST_STATUS_DESCRIPTION,
+  POST_STATUS_PARAMS,
+  POST_STATUS_TOOL_NAME,
+  statusText,
+  withStateLine
 } from '@shared/notes'
 import {
   MERGE_BRANCH_PARAMS,
@@ -1036,13 +1041,34 @@ export function appUpdateNotes(reg: SessionRegistry, caller: SessionMeta, args: 
   // A master's status is the first line of its State: one sentence, held to the cap (COMMON.md "keep the master view short").
   if (section === 'State' && isMaster(caller)) {
     const line = stateLine(applyNoteEdit(reg.notes.read(caller.id).text || emptyNotes(), { section, mode, content: args.content })) ?? ''
-    if (line.length > STATUS_MAX_CHARS) return `refused: your status, the first line of State, is ${line.length} characters; make it one sentence of at most ${STATUS_MAX_CHARS}: what is happening now and the one thing you need from him.`
+    if (line.length > STATUS_MAX_CHARS) return `refused: your status, the first line of State, is ${line.length} characters; make it one sentence of at most ${STATUS_MAX_CHARS}, and post it with ${POST_STATUS_TOOL_NAME}.`
   }
   const doc = reg.notes.update(caller.id, { section, mode, content: args.content })
   const body = sectionBody(doc.text, section)
   const lines = body ? body.split('\n').filter((l) => l.trim()).length : 0
   const known = (NOTE_SECTIONS as readonly string[]).includes(section) ? '' : ' (a heading of your own, kept after the fixed ones)'
   return `notes updated: ${section} ${mode === 'append' ? 'appended' : 'replaced'}, now ${lines} line${lines === 1 ? '' : 's'}${known}.${doc.path ? ` File: ${doc.path}` : ''}`
+}
+
+/**
+ * post_status: the caller's status as a thing happens. One sentence of at most STATUS_MAX_CHARS for every thread
+ * (longer is refused with the limit, never cut); it takes the first line of State's place, and the notes' listener
+ * (sessions.ts) writes its `status-update` row, so the board, the feed and every reader of State follow. The line
+ * it already has posts nothing.
+ */
+export function appPostStatus(reg: Pick<SessionRegistry, 'notes'>, caller: SessionMeta, args: { status: string }): string {
+  const line = statusText(args.status)
+  if (!line) return 'refused: say where things stand in one sentence.'
+  if (line.length > STATUS_MAX_CHARS) return `refused: that is ${line.length} characters; a status is one sentence of at most ${STATUS_MAX_CHARS}.`
+  const current = reg.notes.read(caller.id).text
+  const next = withStateLine(current || emptyNotes(), line)
+  if (stateLine(next) === stateLine(current)) return 'not posted: that is already your status.'
+  reg.notes.write(caller.id, next, Date.now(), 'tool')
+  return 'posted'
+}
+
+export const POST_STATUS_SHAPE = {
+  status: z.string().min(1).describe(POST_STATUS_PARAMS.status)
 }
 
 /** note_decision: one away row on the caller (sessions.ts awayNotice), counted toward the return toast. */
@@ -1469,6 +1495,10 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
       tool(UPDATE_NOTES_TOOL_NAME, UPDATE_NOTES_DESCRIPTION, UPDATE_NOTES_SHAPE, async (args) =>
         text(registry ? appUpdateNotes(registry, session, args) : 'app registry not ready')
       ),
+      // post_status on every thread: its status added as a thing happens, in its master's feed.
+      tool(POST_STATUS_TOOL_NAME, POST_STATUS_DESCRIPTION, POST_STATUS_SHAPE, async (args) =>
+        text(registry ? appPostStatus(registry, session, args) : 'app registry not ready')
+      ),
       // The skill tools on every thread, deferred: found by tool search. A change to a person's skill raises a card on the call's own row.
       deferredTool(tool(SKILL_LIST_TOOL, SKILL_LIST_DESCRIPTION, {}, async () => text(skillTools ? await skillList(skillTools, liveCaller(session)) : SKILLS_NOT_READY))),
       deferredTool(
@@ -1706,6 +1736,7 @@ export const APP_TOOLS = [
   'mcp__app__app_read_thread',
   'mcp__app__app_start_thread',
   `mcp__app__${UPDATE_NOTES_TOOL_NAME}`,
+  `mcp__app__${POST_STATUS_TOOL_NAME}`,
   `mcp__app__${NOTE_DECISION_TOOL_NAME}`,
   `mcp__app__${HTML_PREVIEW_TOOL_NAME}`,
   `mcp__app__${HTML_RENDER_TOOL_NAME}`,

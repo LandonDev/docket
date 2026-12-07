@@ -234,7 +234,8 @@ Read the file a task touches before changing that subject.
   [docs/agents/one-project-across-hosts.md](docs/agents/one-project-across-hosts.md)
 - **Chats outside every workspace** — a thread with no project or workspace is
   the home's, whatever its cwd. [docs/agents/chats-outside-workspaces.md](docs/agents/chats-outside-workspaces.md)
-- **Thread notes** — `notes.md` per thread, `update_notes`, the reminders, host
+- **Thread notes** — `notes.md` per thread, `update_notes`, `post_status` (a status
+  posted in plain words as a thing happens), the reminders, host
   lines that never start a turn (src/main/server/threadNotes.ts,
   notesPrompts.ts). [docs/agents/thread-notes.md](docs/agents/thread-notes.md)
 - **Away from computer** — a Code and a Work switch per host, each thread by

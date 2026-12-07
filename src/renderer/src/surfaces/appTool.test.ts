@@ -130,6 +130,11 @@ describe("appView", () => {
       detail: "the notes",
       phrase: "updated the notes",
     });
+    expect(appView(call("mcp__app__post_status", { status: "The search page is built." }), titleOf)).toEqual({
+      label: "Posted",
+      detail: "a status",
+      phrase: "posted a status",
+    });
     expect(appView(call("app.batch_rules", { steps: [] }), titleOf)).toEqual({
       label: "Set",
       detail: "the batch steps",

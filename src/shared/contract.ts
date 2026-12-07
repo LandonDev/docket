@@ -1152,6 +1152,12 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
       content: z.string().max(NOTES_MAX_CHARS)
     })
   }),
+  // The codex bridge's post_status (scripts/app-mcp-bridge.mjs): the caller's status, posted as a thing happens.
+  z.object({
+    id: z.string(),
+    method: z.literal('app.postStatus'),
+    params: z.object({ sessionId: z.string(), status: z.string() })
+  }),
   // The codex bridge's note_decision (scripts/app-mcp-bridge.mjs): one away row on the caller.
   z.object({
     id: z.string(),

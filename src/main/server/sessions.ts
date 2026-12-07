@@ -14,6 +14,7 @@ import { isCompactCommand } from '@shared/compactCommand'
 import {
   isCommitCall,
   isNoteDecisionCall,
+  isPostStatusCall,
   isNotesCall,
   notesAfterCompaction,
   notesForPlanHandoff,
@@ -516,6 +517,7 @@ const TOOL_WORDS: Record<string, Activity> = {
   TaskGet: { text: 'Reading a task', kind: 'investigate' },
   TaskStop: { text: 'Stopping a task', kind: 'edit' },
   update_notes: { text: 'Updating notes', kind: 'edit' },
+  post_status: { text: 'Posting a status', kind: 'think' },
   note_decision: { text: 'Noting a decision', kind: 'think' },
   plan_complete: { text: 'Completing the plan', kind: 'think' },
   merge_branch: { text: 'Landing the branch', kind: 'edit' },
@@ -6485,8 +6487,8 @@ export class SessionRegistry {
     if (event.type === 'tool-call') {
       if (isNotesCall(event.name)) this.turnNoted.add(sessionId)
       else if (isCommitCall(event.name, event.input)) this.turnCommitted.add(sessionId)
-      // Any other work ends a notes streak (the call's duplicate rows are harmless here).
-      if (!isNotesCall(event.name) && !isNoteDecisionCall(event.name)) this.notesStreaks.delete(sessionId)
+      // Any other work ends a notes streak (the call's duplicate rows are harmless here); a status post is a note too.
+      if (!isNotesCall(event.name) && !isNoteDecisionCall(event.name) && !isPostStatusCall(event.name)) this.notesStreaks.delete(sessionId)
     }
     // The thread already has its "needs sign-in" row: the harness's own
     // report of the same 401 adds nothing.

@@ -274,6 +274,7 @@ import {
   appListThreads,
   appReadThread,
   appNoteDecision,
+  appPostStatus,
   appUpdateNotes,
   appStartThread,
   setAppBridge,
@@ -4394,6 +4395,12 @@ export async function startServer(
             const caller = registry.get(req.params.sessionId)
             if (!caller) throw new Error(`unknown session: ${req.params.sessionId}`)
             sendFrame({ id: req.id, ok: true, result: appNoteDecision(registry, caller, req.params) })
+            break
+          }
+          case 'app.postStatus': {
+            const caller = registry.get(req.params.sessionId)
+            if (!caller) throw new Error(`unknown session: ${req.params.sessionId}`)
+            sendFrame({ id: req.id, ok: true, result: appPostStatus(registry, caller, req.params) })
             break
           }
           case 'app.updateNotes': {

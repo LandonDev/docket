@@ -433,15 +433,11 @@ export const TOOLS = [
     // UPDATE_NOTES_PARAMS; app-bridge.test.ts keeps them equal.
     name: 'update_notes',
     description:
-      "Update this thread's working notes: the one document that survives a context compaction and seeds any successor thread. Replace or append ONE section (Goal, Decisions, State, Pointers, Open questions); the app writes notes.md beside the thread's attachments and shows it live in the Notes panel. Keep State current (what is done, in flight, blocked) and Pointers concrete (files, commands, ids). Update a section when it changes for real, not as a habit or in place of the task.",
+      "Update this thread's working notes, the one document that survives a compaction and seeds a successor thread: replace or append ONE section (Goal, Decisions, State, Pointers, Open questions). Update a section when it changes for real, not as a habit or in place of the task.",
     inputSchema: {
       type: 'object',
       properties: {
-        section: {
-          type: 'string',
-          description:
-            'Which heading: Goal | Decisions | State | Pointers | Open questions (a new heading is allowed, after the fixed ones).'
-        },
+        section: { type: 'string', description: 'The heading (a new one is allowed, after the fixed ones).' },
         mode: {
           type: 'string',
           enum: ['replace', 'append'],
@@ -450,6 +446,20 @@ export const TOOLS = [
         content: { type: 'string', description: 'Markdown for the section: short lines, concrete names, no transcript.' }
       },
       required: ['section', 'content']
+    }
+  },
+  {
+    // A copy of src/shared/notes.ts's POST_STATUS_DESCRIPTION and
+    // POST_STATUS_PARAMS; app-bridge.test.ts keeps them equal.
+    name: 'post_status',
+    description:
+      "Post your status when something happens toward the goal (a part is done, something broke, you need the person): one plain sentence that tells someone who has not read the code where things stand. No lane codes, shas, counts of threads, review rounds, 'landed', 'gate', 'green', 'rebase'. Good: 'Sign-in works on the phone; fixing the slow first load.' Bad: 'M4 landed 6d56832, gate green.'",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        status: { type: 'string', description: 'One sentence, 140 characters at most.' }
+      },
+      required: ['status']
     }
   },
   {
@@ -1160,6 +1170,7 @@ export const METHOD_FOR = {
   html_render: 'app.htmlRender',
   cite_source: 'app.citeSource',
   update_notes: 'app.updateNotes',
+  post_status: 'app.postStatus',
   note_decision: 'app.noteDecision',
   merge_branch: 'app.mergeBranch',
   report_findings: 'app.reportFindings',

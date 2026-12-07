@@ -13,7 +13,9 @@ import {
   sectionBody,
   stateLine,
   statusChange,
+  statusText,
   ThreadNotes,
+  withStateLine,
   type NotesRow,
   type NotesStore
 } from './threadNotes'
@@ -109,6 +111,29 @@ describe('note sections', () => {
     const pointers = notesAsBrief(applyNoteEdit('', { section: 'Pointers', content: 'src/a.ts' }), 'T')
     expect(pointers.endsWith('The Pointers name the files and commands that matter.')).toBe(true)
     expect(pointers).not.toContain('Start from')
+  })
+})
+
+describe('a posted status', () => {
+  it('takes the first line of State and leaves the rest of the notes', () => {
+    const text = applyNoteEdit(applyNoteEdit(emptyNotes(), { section: 'Goal', content: 'Ship search.' }), { section: 'State', content: '- Reading the code\n- Branch: search' })
+    const next = withStateLine(text, 'The search box filters as you type.')
+    expect(stateLine(next)).toBe('The search box filters as you type.')
+    expect(sectionBody(next, 'State')).toBe('The search box filters as you type.\n- Branch: search')
+    expect(sectionBody(next, 'Goal')).toBe('Ship search.')
+    expect(statusChange(text, next)).toBe('The search box filters as you type.')
+  })
+
+  it('starts State in notes that have none, and in a file with no headings', () => {
+    expect(sectionBody(withStateLine(emptyNotes(), 'Starting.'), 'State')).toBe('Starting.')
+    expect(stateLine(withStateLine('', 'Starting.'))).toBe('Starting.')
+  })
+
+  it('is one line with no marker to lead it', () => {
+    expect(statusText('  - The export\n  is fixed.  ')).toBe('The export is fixed.')
+    expect(statusText('## 1. [x] Done with the export')).toBe('Done with the export')
+    expect(statusText('> **Bold** stays')).toBe('**Bold** stays')
+    expect(statusText(' \n ')).toBe('')
   })
 })
 

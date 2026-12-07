@@ -1476,8 +1476,8 @@ write it with its own tools; `src/main/server/threadNotes.ts`, the text
 rules in `src/shared/notes.ts`), mirrored in the `session_notes` table for
 the renderer, search and archived threads whose directory is gone. Five
 fixed headings — Goal, Decisions, State (done, in flight, blocked; its
-first line is the one-line status), Pointers (files, commands, ids), Open
-questions. The file keeps every heading; a prompt or a digest embeds only
+first line is the thread's status, which `post_status` sets), Pointers
+(files, commands, ids), Open questions. The file keeps every heading; a prompt or a digest embeds only
 the filled ones.
 
 The harness writes it with the `update_notes` app tool (claude in-process,
