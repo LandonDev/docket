@@ -5216,8 +5216,11 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   it is more than 11 months off). His Preview (`#t=` in the address) draws one 32px
   `card` line over everything, 12px muted: "Preview: nothing you do here is
   real". A page that opens nothing, that ended or that did not load is the
-  page's one `Empty`: "There is no poll here", "This poll is closed.", "This
-  page cannot be reached right now" with Retry. A closed or picked poll opened
+  page's one `Empty`, its line at the measure it is given (no balancing
+  break): "There is no poll here", "This poll is closed.", "This page cannot
+  be reached right now" ("Check your connection, or try again in a minute.")
+  with Retry. A removed answer keeps the poll's face and title, "Your answer
+  is removed." and Answer again under them. A closed or picked poll opened
   by the visitor's own link keeps the grid's frame, its words at the side
   and their answer beside them, read only, so the bones that stood for it
   are its own shape.
@@ -5225,40 +5228,62 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   on touch (`pointer: coarse`) every control is 44px tall and every field's
   words 16px, so iOS never zooms (`FIELD` and `BIG` in meet/frame.tsx): the
   radios of a choice, the zone picker and its rows, the brush, the Mine and
-  Everyone switch, the week arrows, Done.
+  Everyone switch, the week arrows, Done. A link in a quiet line
+  (`InlinePress`) answers over 44px of height under a finger, its look
+  unchanged. A field's edge and a time's outline are `--meet-edge`, the
+  foreground over the page at 44% (3.3:1 in both themes), not the app's
+  quieter `input`: a stranger must see where to type and what to press.
+- **The stylesheet** is checked before the page draws (meet/styles.ts): the
+  entry reads its mark (`--meet-css` on :root) and, absent, asks for it once
+  more past any cache, waiting up to 8 s; still absent, the page is one line,
+  "This page did not load properly.", and a 44px Reload, in inline styles and
+  the system's colours, never a page with its styles half missing.
 - **The gate**, never called signing in: a label 14/20 medium 6px over its
   field, "Optional" 13px muted beside a label he did not require, never a
-  star on the ones he did. A gate held to one domain writes it in the field
-  ("@purdue.edu" after the typed words, which sit at the field's end), held
-  to several it says so under the field. A field's error is one 13/20 red
+  star on the ones he did. A gate held to one domain writes it in the field,
+  muted, right after the typed words, which start where every field's do and
+  never jump when an "@" or a whole address arrives; a reader hears the rule
+  ("An address at purdue.edu. The part before the @ is enough."). Held to
+  several, it says so under the field. A choice's first radio sits as close
+  to its label as a field does (pulled up 12px on touch). A field's error is one 13/20 red
   line under it, wired to it, and the focus lands on the first; a refusal
   that names no field is the same line over Continue. Continue is the
   primary press, the column's width; under it, 16px down, one 12/18 muted
   line on who sees the answers and how long they are kept.
-- **The code step**: one 56px field, its digits 24px tabular at 0.3em, that
-  takes a paste and the phone's offer; "No mail yet? Send it again, or use
-  another address." with a 30-second wait counted in its place; a wrong
-  code is one red line with the tries left; an expired or a locked one holds
-  the field, takes Continue away and puts the way on in its line ("Too many
-  wrong codes. Send a new one", the wait counted there until it opens). An
-  address that could not be confirmed is said once in the side, quietly,
-  with what it means: no invitation is mailed to it.
+- **The code step**: "The 6-digit code we sent to …" over one 56px field,
+  its digits 24px tabular at 0.3em, that takes a paste and the phone's
+  offer; "No mail yet? Send it again, or use another address." with a
+  30-second wait counted in its place; a wrong code is one red line with the
+  tries left; an expired or a locked one holds the field, takes Continue away
+  and puts both ways on in its line ("Too many wrong codes. Send a new one in
+  0:30, or use another address.", the countdown kept whole). A code that
+  cannot be sent says so ("We can't send a code to … right now.") over two
+  presses, Try again and Use another address. A slow code says what going on
+  costs before the press: "The code is taking a while. If you go on without
+  it, no invitation is mailed to you." over Go on without the code, a
+  secondary press the column's width. His Preview mails nothing: "Enter the
+  preview code: 418203", no word of a mail. An address that could not be
+  confirmed is said once in the side, quietly, with what it means: no
+  invitation is mailed to it.
 - **The grid** (paint the week): a column a day, a tile a slot, 24px under a
   mouse and 32px on touch, 4px between columns, 2px between tiles and 6px
   above an hour, labelled in a 36px gutter by 11px muted tabular hours. Seven
-  days fit a 390px phone at 42px a column; a longer poll pages by week with
-  two arrows round its range ("Dec 14 to 20") and never scrolls sideways; a
-  column is at most 6rem. The day row is sticky: the weekday 11px muted over
+  days fit a 390px phone at 42px a column; a column is at most 6rem. Over the
+  day row the days a page covers, 13/20 medium, where the columns start ("Dec
+  14 to 20", so the month is always named); a longer poll pages by week with
+  two arrows together at that line's end and never scrolls sideways. The
+  range rides with the day row, which is sticky: the weekday 11px muted over
   the date 14/20 medium. A tile is `muted` unpainted, `primary` free and
   `primary` at 40% over the page if needed; a time he does not offer is a
   hairline box with a quiet 135° hatch of `border`; the time he picked, on a
   visitor's own answer, is ringed inside the tile (2px of `accent`, a hair of
   the page between it and the fill) with a check in its middle. A weekly
   poll's weekdays, with no date under them, take the date's 14/20 medium. A
-  days poll is its weeks, a row a week, each day a 36px circle (44px on
-  touch) holding its number, the opening month in the gutter, a later
-  month's first day naming its month 11px over its number, the days not
-  offered a muted number with no fill. The brush is a radio group drawn as
+  days poll is its weeks across the pane's width, a row a week, each day a
+  36px circle (44px on touch) centred in its column holding its number, the
+  opening month in the gutter, a later month's first day naming its month
+  11px over its number, out of the number's line so it sits level with its
+  neighbours, the days not offered a muted number with no fill. The brush is a radio group drawn as
   one segmented row on `muted`, the chosen segment on `background` (the
   radios' dots kept for readers and keys, unseen), Free and If needed each
   its 16 by 12px swatch and its word; Mine and Everyone is the segmented
@@ -5274,8 +5299,9 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   foreground's ink on the first three and the page's on the last two, 4.5:1
   on each in both themes. A legend says "0" to "6 free" over the drawn
   shades; a press rings the tile inside, as the picked time is, and names
-  who is free there in one 13/20 line, the time in medium foreground, then
-  the names in muted (names only, "you" among them, a name never split);
+  who is free there in one 13/20 line, the time in medium foreground, a dot,
+  then the names in muted (names only, "you" among them, a name never
+  split); on a phone that line rides with the day row, two lines held for it;
   with names off there is no ramp, only "3 others have answered". A shade is
   never told by colour alone: each tile's name holds its count.
 - **The paint's motion.** Nothing transitions on a tile under the finger. A
@@ -5285,7 +5311,8 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   tile only under a fine pointer. Sent is the page's one authored moment, on
   arrival only: the tick's disc settles from 0.9 over `--dur-slow`, its mark
   draws over 320ms (`--dur-tick`), the words rise 6px behind it each
-  `--stagger-step` apart. Reduced motion keeps the fades and colour and drops
+  `--stagger-step` apart, on the page from the first frame (they move; they
+  never fade in). Reduced motion keeps the disc's fade and colour and drops
   the dip, the settle, the draw and the rise.
 - **The foot**, sticky on the page's bottom edge over a hairline: the
   answer's state, 13/20 muted ("Saving" with the spinner, "Saved" with a
@@ -5294,9 +5321,19 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   foot's start, on a desktop beside Done at its end, 12px before it.
 - **Time.** Every time is the visitor's, on their 12 or 24 hour habit, their
   zone found and changed in one picker under the facts, his named under it
-  in 13/20 muted ("Landon is on Central Time, an hour behind."); a day
-  heading is the visitor's own day; a wall time a fall-back night repeats
-  carries its zone's short name ("1 AM CDT").
+  in 13/20 muted ("Landon is on Central Time, an hour behind."); a weekly
+  poll whose two places change clocks on different days adds that its times
+  are the coming week's and move by an hour when only one of them does. A
+  zone the data names by its country is named by its city, as the others are
+  ("London Time"). A day heading is the visitor's own day; a wall time a
+  fall-back night repeats carries its zone's short name ("1 AM CDT"). A
+  picked time reads in a sentence's long form with its zone, the time in
+  medium ("Landon picked Tuesday, December 15, 11:00 to 11:30 AM Eastern
+  Time."), and a read-only answer names its fills beside its heading (the
+  brush's swatches, Free and If needed, for the kinds it holds).
+- **Sent** says what comes next: the invitation's address when it was
+  confirmed, else "this page shows it. To come back to it, keep its link.",
+  and then Copy the link is the first press, Change my times beside it.
 - **Loading** is the page drawn from a sample as bones (`PageBones`, and the
   grid's own drawing from `SAMPLE_GRID`), never a spinner in the middle.
 - **A booking page** (`/b/<slug>`) leads as a poll does: his face, the title,
@@ -5304,11 +5341,15 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   list under "Choose a length" (13/20 muted): one 56px row a length, its
   length 15/22 medium over its place 13/20 muted, a chevron at its end,
   hairlines between; a chosen length's address is `/b/<slug>/<length>` and
-  "Choose another length" goes back, both keeping `?t=`. A paused or ended
+  "‹ Choose another length" goes back, both keeping `?t=`: a step back is a
+  muted ghost `sm` press, chevron first, pulled in by its own padding so the
+  chevron keeps the column's edge, 44px on touch (Move's "‹ Your booking" is
+  the same press), never the loudest thing on the page. A paused or ended
   page keeps its title and says so in one line ("This booking page is
   paused."), as a closed poll does; an address that holds none is "There is
   no booking page here". A personal link (`#i=`) enters with no gate; a used
-  one shows the gate with one quiet line over it.
+  one shows the gate with one quiet line over it ("This personal link was
+  already used. Fill in the few lines below to book.").
 - **The next open times** are the page: the soonest days' times, each day
   under the visitor's own heading (14/20 semibold, "Tomorrow" 12px muted
   beside it), its times as 44px outline presses three a row on a phone and
@@ -5317,60 +5358,82 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   11px muted over the date 15/22, a 4px dot under a day that has a time
   (weight and colour are never the only sign), the day the list is on in
   `muted` (48px at most, so on a desktop it is a pill, not a slab). A day
-  with none says so in one 13/20 line under the strip ("Nothing is open on
-  Tuesday, December 15."), the next open time said to a screen reader alone
-  since the list goes there and lights it. More days load as the list nears
-  its end, or on Later times; the foot says how far they reach, with Look
-  further. With nothing open at all there is no strip: the page's one
-  `Empty`, "Nothing is open in the next 31 days", Look further its press,
-  set at the column's start on a desktop.
-  `?t=` opens on that time with its sheet raised (loading further when it
-  lies past the first 31 days), or says "That time is no longer open." over
-  the list. A time the service calls taken leaves the list at once.
+  with none, or a week, says so in one 13/20 line under the strip with the
+  day shown in its place, so the strip's mark moving makes sense ("Nothing
+  is open on Sunday, December 6. Showing Wednesday, December 9."), its first
+  time said to a reader, and the list goes there. More days load as the
+  list nears its end, or on Later times; the foot says how far they reach,
+  the date kept whole, with Look further. With nothing open at all there is
+  no strip: the page's one `Empty`, "Nothing is open in the next 31 days",
+  Look further its press, set at the column's start. `?t=` opens on that
+  time with its sheet raised (loading further when it lies past the first
+  31 days), or names it over the list, 16px above the first day ("Monday,
+  December 7 at 10:30 AM is no longer open."). A time the service calls
+  taken leaves the list at once. On a phone a time pressed low on the
+  screen is first brought up under the strip, so the sheet never covers it.
 - **The confirm sheet**: a press on a time fills it with `primary` and
   raises the sheet, which holds the time for five minutes. On a phone it is
   the kit's bottom sheet, seated 12px in from the edges; on a desktop the
   kit's dialog, `sm`, in the middle. Either takes the focus itself, so no
-  field raises a phone's keyboard over it or draws a ring away from Book. It reads top down: the day as its title
+  field raises a phone's keyboard over it or draws a ring away from Book.
+  It reads top down: the day as its title
   (18/26 semibold), the time 15/22 with the zone muted, his clock 13/20
   muted when it differs, the place (the span already says the length),
-  "Booking as" the visitor, the length's own questions, then one 13/20 line
-  on the hold ("Held for you until 3:05 PM.") or what became of it, and
+  "Booking as" the visitor, the length's own questions (no resize grip),
+  then one 13/20 line on the hold ("Held for you until 3:05 PM.", with the
+  zone's short name when the list is read in a zone not the phone's) or
+  what became of it, and
   Back with the primary press the rest of the row. The one way out is
   Back in every state. Book turns to its spinner and "Booking" in the same
   button at the same width. A time just taken is its title alone over the
   next three as 56px presses, the time over its day ("Mon Dec 7"), and Back;
   a hold that ran out says it may still be open and offers to hold it
-  again; too many held says "Too many times are held right now. Try again
-  in a few minutes." in red, with Back alone.
+  again; too many held, or a hold refused, leaves the time, its place and
+  the red line ("Too many times are held right now. Try again in a few
+  minutes."), no field to fill, and Back an outline press across the row.
   Closing lets the hold go; leaving while Book is in flight does not.
   Moving a booking uses the same sheet, "Move here", with no hold and its
   line, saying what it leaves instead ("Moving from Thu Dec 10, 12:30 PM").
+  Its list names its zone as the booking page's does: the zone picker and
+  his line under "Intro call is booked for Thursday, December 10, 12:30 to
+  1:00 PM."
 - **A booking's page** (`/d/<id>#k=<key>`, the key in the fragment alone):
   under his face a 40px glyph, then the state as the title (18/26 semibold)
   and one 14/22 muted line under it: "You’re booked" with a tick in a
   `primary` disc, "Booking your time" with a spinner on `muted`, "Requested"
-  with an hourglass on `muted`; a declined, lapsed, taken or cancelled one
-  has no glyph and no line, its title saying it all. Under a hairline an
+  with an hourglass on `muted` ("Landon confirms or declines. You'll hear by
+  mail at …, and on this page."); his Preview says "Preview: no calendar was
+  written and no mail was sent."; a declined, lapsed, taken or cancelled one
+  has no glyph and no line, its title saying it all, and a taken one, read
+  from a saved link, is "That time is no longer open". Under a hairline an
   88px term column, What, When and Where (who it is with leads the page, so
   it is not said again): the meeting's name, the time in the visitor's clock
   with his under it ("for Landon, Central Time" kept whole), the meeting's
-  link as a real link once made ("The link will follow." before), who calls
-  whom on a phone. While the calendar is still written the page shows these
-  alone; the presses come with the answer. Then the presses: on a desktop
+  link as a real link once made ("The link will follow." before; a request's
+  "The link will appear here if Landon approves."; a Preview's none), who
+  calls whom on a phone. A request that came to nothing names its time
+  "Asked for", a cancelled meeting "When". A taken one then lists "The next
+  open times" under its own label. While the calendar is still written the
+  page shows these alone; the presses come with the answer. Then the presses: on a desktop
   Add to calendar (a secondary
   press whose menu offers the .ics, Google and Outlook) with Reschedule and
-  Cancel as ghost presses beside it; on a phone Add to calendar across the
+  Cancel as ghost presses beside it (a request, with no Add to calendar,
+  pulls its first ghost in by its own padding); on a phone Add to calendar
+  across the
   column, its menu the press's width, and the two changes as outline presses
   side by side under it. Two 13/20 muted lines close it: his change rule in
   a sentence ("You can reschedule or cancel until Thursday, December 10 at
-  12:30 AM.", or past it "Changes were possible until …. To change it now,
-  write to Landon.") and "To come back to this page, keep its link." with
-  Copy the link inline. Cancel asks once in the kit's alert dialog ("Landon
-  will be told."); while the calendar is still writing the meeting it says
-  "One moment: the calendar is still writing this meeting." and tries again
-  by itself. Reschedule's list loads as the booking page's does, bones then
-  the list, Retry on a failure.
+  12:30 AM.", a month kept with its day and an hour with its AM; past it
+  "Changes were possible until …. To change it now, reply to the
+  invitation.", or "ask Landon directly." where none was mailed) and "To
+  come back to this page, keep its link." with Copy the link inline. Cancel
+  asks once in the kit's alert dialog ("Landon will be told."); while the
+  calendar is still writing the meeting it says "Cancelling this meeting"
+  and "One moment: the calendar is still writing this meeting." and tries
+  again by itself, Keep it still live (it ends the tries). A booking whose
+  link opens nothing says to open the whole link, then to ask the person
+  booked with. Reschedule's list loads as the booking page's does, bones
+  then the list, Retry on a failure.
 - **A day in words** takes two forms on these pages: "Mon Dec 14" in a
   press, a fact or a chip, and "Monday, December 14" in a heading or a
   sentence.
@@ -5380,9 +5443,11 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   the edge on `--ease-drawer` over `--dur-drawer`, and leaves the same way
   quicker on `--ease-exit`; the dialog keeps the kit's fade and scale. The
   booking: arriving from Book, the page asks each second for up to 12 s
-  while the calendar is written, then plays Sent's moment once, the tick's
+  while the calendar is written, then plays Sent's moment once for a booking
+  that went through (a request has its hourglass and no moment), the tick's
   disc settling, its mark drawing over `--dur-tick`, the words rising 6px
-  behind it; never on a reload. Reduced motion keeps the fades.
+  behind it, on the page from the first frame; never on a reload. Reduced
+  motion keeps the disc's fade.
 
 ## Scrolling
 
