@@ -589,3 +589,54 @@ describe('a press after the windows always stops', () => {
     expect(interrupts.get(id)).toBe(2)
   })
 })
+
+describe('Sol round 7', () => {
+  type Reg = {
+    handleFor: (id: string) => Promise<{ backgroundCall?: (c: string) => Promise<boolean> }>
+    callsInFlight: { open: Map<string, Map<string, { startedAt: number }>> }
+    receiptSteers: Map<string, number>
+    applyReceipt: (id: string, unread: unknown[], cancelled: string[]) => void
+  }
+  const reg = (): Reg => registry as unknown as Reg
+
+  it('a move request that never answers does not hold the Stop: it is carried out after all', async () => {
+    const id = await busy()
+    const handle = await reg().handleFor(id)
+    handle.backgroundCall = () => new Promise<boolean>(() => {})
+    emit(id, { type: 'tool-call', callId: 'c1', name: 'Bash', input: { command: 'make build' } })
+    reg().callsInFlight.open.get(id)!.get('c1')!.startedAt -= 4_700
+    registry.queueAdd(id, 'Status?', { steer: true, by: HIM })
+    await settle()
+    await registry.interrupt(id, PERSON)
+    expect(interrupts.get(id) ?? 0).toBe(0)
+    await new Promise((r) => setTimeout(r, 3_800))
+    expect(interrupts.get(id)).toBe(1)
+  }, 10_000)
+
+  it('a steer two Stops wait on stays unread until the last receipt lands', async () => {
+    const id = await busy()
+    registry.queueAdd(id, 'Status?', { steer: true, by: HIM })
+    await settle()
+    const sid = sends.get(id)![1].steerId!
+    reg().receiptSteers.set(sid, 2)
+    reg().applyReceipt(id, [{ id: sid, state: 'sent', text: 'Status?' }], [])
+    expect(reg().receiptSteers.get(sid)).toBe(1)
+  })
+
+  it('a released /compact leaves the parked reports for the message after it', async () => {
+    const id = await busy()
+    registry.queueAdd(id, '/compact', { by: HIM })
+    registry.queueAdd(id, 'then this', { by: HIM })
+    registry.deliverAgentReport(id, { text: '<subagent-report>R1</subagent-report>', agentId: 'c1', title: 'kid 1', status: 'idle' })
+    emit(id, { type: 'status', status: 'idle' })
+    await settle()
+    expect(sends.get(id)!.at(-1)!.text).toBe('/compact')
+    expect(registry.eventsAfter(id, 0).filter((r) => r.event.type === 'agent-report')).toHaveLength(0)
+    emit(id, { type: 'status', status: 'idle' })
+    await settle()
+    const last = sends.get(id)!.at(-1)!.text
+    expect(last).toContain('R1')
+    expect(last.endsWith('then this')).toBe(true)
+    expect(registry.eventsAfter(id, 0).filter((r) => r.event.type === 'agent-report')).toHaveLength(1)
+  })
+})

@@ -874,7 +874,7 @@ export class SessionRegistry {
   /** Threads whose last Stop let the model answer a steer it had read: the next press stops. */
   private readonly letAnswer = new Set<string>()
   /** Steers a Stop's receipt has yet to answer for, and those it sent again (once each, ever). */
-  private readonly receiptSteers = new Set<string>()
+  private readonly receiptSteers = new Map<string, number>()
   private readonly replayed = new Set<string>()
   /** A person's Stop waiting on the harness's cancel receipt: the queue holds still until it lands. */
   private readonly awaitingReceipt = new Set<string>()
@@ -4328,22 +4328,7 @@ export class SessionRegistry {
         this.drainIfSettled(sessionId, false)
         return
       }
-      // Until the receipt is applied, these steers wait on it: no other turn's first output stamps them read.
-      for (const s of unread) this.receiptSteers.add(s.id)
-      if (!answers || !handle.interruptHeld) {
-        handle.interrupt()
-        return
-      }
-      const receipt = handle.interruptHeld().catch((): string[] => [])
-      // The queue waits 5 s at most for a CLI slow to answer; a receipt that comes later is still applied.
-      const timeout = new Promise<null>((r) => setTimeout(() => r(null), RECEIPT_WAIT_MS))
-      const cancelled = await Promise.race([receipt, timeout])
-      this.awaitingReceipt.delete(sessionId)
-      if (cancelled) this.applyReceipt(sessionId, unread, cancelled)
-      else {
-        this.drainIfSettled(sessionId, false)
-        void receipt.then((late) => this.applyReceipt(sessionId, unread, late))
-      }
+      await this.stopHeld(sessionId, handle, unread)
       return
     }
     // The harness is still booting (an eager boot, a send's, a Continue's):
@@ -4396,13 +4381,41 @@ export class SessionRegistry {
           if (this.closed || this.handles.get(sessionId) !== handle) return
           const stillOpen = this.callsInFlight.openIds(sessionId).some((c) => calls.includes(c))
           const stillUnread = unread.some((s) => this.steers.get(sessionId)?.get(s.id)?.state === 'sent')
-          if (stillOpen && stillUnread) void this.interrupt(sessionId, { person: true }).catch(() => {})
+          if (!stillOpen || !stillUnread) return
+          // Carried out directly, never through another move request: one that never answers must not hold the Stop.
+          this.stopping.add(sessionId)
+          const left = unread.filter((s) => this.steers.get(sessionId)?.get(s.id)?.state === 'sent')
+          void this.stopHeld(sessionId, handle, left).catch(() => {})
         }, wait + MOVE_CHECK_MS)
         check.unref?.()
         return true
       }
     }
     return (await this.backgroundRunning(sessionId, { floorMs: 0, again: true })).length > 0
+  }
+
+  /** The Stop itself: with steers unread, the harness drops them with the
+   *  turn (interruptHeld) and the host sends them again once its receipt
+   *  lands; the queue waits 5 s at most for it, and a later one is still
+   *  applied. Otherwise a plain interrupt. */
+  private async stopHeld(sessionId: string, handle: DriverHandle, unread: HeldSteer[]): Promise<void> {
+    if (!unread.length || !handle.interruptHeld) {
+      this.awaitingReceipt.delete(sessionId)
+      handle.interrupt()
+      return
+    }
+    // Until its receipt is applied, a steer waits on it: no other turn's first output stamps it read.
+    for (const s of unread) this.receiptSteers.set(s.id, (this.receiptSteers.get(s.id) ?? 0) + 1)
+    this.awaitingReceipt.add(sessionId)
+    const receipt = handle.interruptHeld().catch((): string[] => [])
+    const timeout = new Promise<null>((r) => setTimeout(() => r(null), RECEIPT_WAIT_MS))
+    const cancelled = await Promise.race([receipt, timeout])
+    this.awaitingReceipt.delete(sessionId)
+    if (cancelled) this.applyReceipt(sessionId, unread, cancelled)
+    else {
+      this.drainIfSettled(sessionId, false)
+      void receipt.then((late) => this.applyReceipt(sessionId, unread, late))
+    }
   }
 
   /** A Stop's receipt landed: the cancelled steers go back (never onto an
@@ -4413,7 +4426,11 @@ export class SessionRegistry {
     // Each cancelled steer goes back once, whatever later receipts list again.
     const fresh = (id: string): boolean => !this.replayed.has(id) && (this.steers.get(sessionId)?.get(id)?.state ?? 'sent') === 'sent'
     const answered = meta && !meta.archived ? steersToAnswer(unread, cancelled).filter((s) => fresh(s.id)) : []
-    for (const s of unread) this.receiptSteers.delete(s.id)
+    for (const s of unread) {
+      const left = (this.receiptSteers.get(s.id) ?? 1) - 1
+      if (left > 0) this.receiptSteers.set(s.id, left)
+      else this.receiptSteers.delete(s.id)
+    }
     for (const s of answered) this.replayed.add(s.id)
     this.answerAfterStop(sessionId, answered)
     this.drainIfSettled(sessionId, answered.length > 0)
@@ -7968,8 +7985,10 @@ export class SessionRegistry {
     const item = q.shift()!
     this.notifyQueue(sessionId)
     this.draining.add(sessionId)
-    if (isCompactCommand(item.text)) this.commandTurns.add(sessionId)
-    const reports = this.takeReports(sessionId)
+    const command = isCompactCommand(item.text)
+    if (command) this.commandTurns.add(sessionId)
+    // A /compact goes alone: the parked reports stay parked for the message after it.
+    const reports = command ? { items: [], text: '' } : this.takeReports(sessionId)
     if (reports.text) {
       this.holdNotice(sessionId, reports.text)
       this.noticeReports.set(sessionId, [...(this.noticeReports.get(sessionId) ?? []), ...reports.items])
@@ -7987,7 +8006,6 @@ export class SessionRegistry {
       tally.done === tally.total &&
       // A question opens no pass: it is answered, and nothing is started.
       !asksQuestion(item.text, item.ask)
-    const command = isCompactCommand(item.text)
     void this.send(sessionId, item.text, newPass ? { ...item, newPass: true } : item)
       .catch((err: unknown) => {
         if (this.closed) return
