@@ -18,6 +18,7 @@ import { nativeImage } from 'electron'
 import type { Attachment, BackgroundTask, BackgroundTaskKind, PermissionPolicy } from '@shared/events'
 import { BACKGROUND_CHECK_WORDS } from '@shared/statusWords'
 import { STEER_MOVED_NOTE } from '../notesPrompts'
+import { QUESTION_HOOK_TIMEOUT_S } from '@shared/questions'
 import { limitField } from '../limitText'
 import { currentLag } from '../stalls'
 import type { DriverCtx, DriverHandle, HarnessDriver, SendOpts } from './types'
@@ -1941,7 +1942,10 @@ export const claudeDriver: HarnessDriver = {
       canUseTool,
       hooks: {
         PreToolUse: [
-          { matcher: 'AskUserQuestion', hooks: [askUserQuestionHook] },
+          // The CLI ends a hook after ten minutes unless the matcher says
+          // otherwise, and the question then closed with no answer: a
+          // question waits for its answer for as long as a timer can hold.
+          { matcher: 'AskUserQuestion', hooks: [askUserQuestionHook], timeout: QUESTION_HOOK_TIMEOUT_S },
           { matcher: EDIT_TOOLS.join('|'), hooks: [masterEditHook] },
           { matcher: 'Edit|Write|MultiEdit|NotebookEdit|Bash', hooks: [baselineHook] },
           ...(session.permission === 'auto' ? [{ matcher: 'Bash', hooks: [guardHook] }] : [])

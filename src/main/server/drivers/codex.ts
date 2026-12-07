@@ -1518,15 +1518,23 @@ export const codexDriver: HarnessDriver = {
         // exactly that turn, and refuses when it has ended ("no active turn
         // to steer") or the binary lacks the method; it then starts the next
         // turn. The id is noted first: the echo can beat the answer.
+        // The send returns once the app-server has said which: the registry
+        // answers a question card over a steer only when the steer is in the
+        // turn the card holds (sessions.ts pointOpenCards).
         if (steerId && currentTurnId) {
           steers.set(steerId, 'in-turn')
-          conn
-            .request('turn/steer', { threadId, expectedTurnId: currentTurnId, input, clientUserMessageId: steerId })
-            .catch(() => {
-              if (!disposed && !conn.exited && !fenceBroken) start()
-            })
+          try {
+            await conn.request('turn/steer', { threadId, expectedTurnId: currentTurnId, input, clientUserMessageId: steerId })
+          } catch {
+            // An app-server that died under the steer took nothing: the registry hears it and sends again (harness gone).
+            refuse()
+            opts?.notInTurn?.()
+            start()
+          }
           return
         }
+        // A steer with no turn to enter is a turn of its own.
+        if (steerId) opts?.notInTurn?.()
         start()
       },
       interrupt(): void {

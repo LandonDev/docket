@@ -90,6 +90,9 @@ export interface DriverCtx {
 export interface SendOpts {
   /** A person's steer: the id its `steer` rows name (events.ts). */
   steerId?: string
+  /** Called when a steer meant for the running turn could not enter it and goes as a turn of its own (the turn had
+   *  ended, the harness lacks the call). A driver that calls it returns from `send` only once it knows which. */
+  notInTurn?: () => void
 }
 
 export interface DriverHandle {

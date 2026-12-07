@@ -4,6 +4,7 @@ import { AnimatePresence, motion, MotionConfig, type Variants } from "motion/rea
 import { useReducedMotion } from "../../lib/motion";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "@renderer/lib/cn";
+import { allRecommended, recommendedOf } from "@shared/questions";
 import { Check } from "@renderer/chrome/icons";
 import { Button } from "./button";
 import { HeldTip } from "../heldTip";
@@ -26,6 +27,10 @@ const SUBMIT_CAPS = keyCaps("mod+enter");
  * glyph goes in `icon`, flat beside the title. Answers come back as one array
  * of labels per question (the typed text for a free-form pick). The free-form
  * row's field sits beside its toggle, never inside it, so typing never unpicks it.
+ * A set of several questions, each with an option the model marked "(Recommended)",
+ * starts its actions with Take all recommended: one press sends the set, each
+ * question he has not answered taking its recommended option (@shared/questions
+ * recommendedOf) and each he has keeping his own.
  */
 export type QuestionOption = { label: string; description?: string; freeform?: boolean };
 export type Question = { prompt: string; header?: string; options: Array<QuestionOption>; multiSelect?: boolean };
@@ -103,6 +108,13 @@ const BACK: Variants = {
   shown: { opacity: 1, transform: "translateX(0px)", transition: { duration: DUR.base, ease: EASE_OUT } },
 };
 
+/** What Take all recommended takes for each question, among the options a model wrote (never the free-form row); null for a
+ *  lone question, or a set in which some question marks none: nothing is taken that nobody recommended. */
+export function recommendedAnswers(questions: Array<Question>): Array<Array<string>> | null {
+  const written = questions.map((question) => ({ multiSelect: question.multiSelect, options: question.options.filter((option) => !option.freeform) }));
+  return written.length > 1 && allRecommended(written) ? written.map(recommendedOf) : null;
+}
+
 /** An option: a flat 36px row (8px above and below the 20px line), its fill
  *  the one selected cue with the key cap; a press steps the fill at once. */
 const OPTION = "flex min-h-9 w-full items-start gap-3 rounded-lg px-2 py-2 text-start active:bg-foreground/12";
@@ -151,6 +163,7 @@ export function QuestionCard({
   // Read only, Next just turns the page: it waits on no pick.
   const answered = hasAnswer(at) || (!!whoCan && at < questions.length - 1);
   const last = at === questions.length - 1;
+  const recommended = whoCan ? null : recommendedAnswers(questions);
 
   const go = (by: number) => setAt((index) => Math.min(questions.length - 1, Math.max(0, index + by)));
 
@@ -184,6 +197,10 @@ export function QuestionCard({
     else lists.current[at]?.querySelectorAll<HTMLElement>('[role="radio"]')[to]?.focus();
   };
 
+  /** A question's answer as it is sent: an option as its label, the free-form row as its typed words. */
+  const answerOf = (index: number) =>
+    (picked[index] ?? []).map((choice) => (questions[index]?.options[choice]?.freeform ? (typed[index] ?? "") : (questions[index]?.options[choice]?.label ?? "")));
+
   const submit = () => {
     if (!answered) return;
     if (!last) {
@@ -191,11 +208,13 @@ export function QuestionCard({
       return;
     }
     if (held || whoCan) return;
-    onSubmitAnswers?.(
-      questions.map((entry, index) =>
-        (picked[index] ?? []).map((choice) => (entry.options[choice]?.freeform ? (typed[index] ?? "") : (entry.options[choice]?.label ?? ""))),
-      ),
-    );
+    onSubmitAnswers?.(questions.map((_, index) => answerOf(index)));
+  };
+
+  /** Take all recommended: his own answers stay, every other question takes its recommended option. */
+  const takeRecommended = () => {
+    if (!recommended || held) return;
+    onSubmitAnswers?.(questions.map((_, index) => (hasAnswer(index) ? answerOf(index) : (recommended[index] ?? []))));
   };
 
   // Keys reach the card only from inside it: a letter picks, ⌘⏎ continues.
@@ -358,8 +377,18 @@ export function QuestionCard({
         </MorphFrame>
       </div>
 
-      <div data-slot="question-actions" className="mt-4 flex min-h-7 items-center justify-end gap-2">
+      <div data-slot="question-actions" className="mt-4 flex min-h-7 flex-wrap items-center justify-end gap-2">
         {whoCan ? <span data-slot="question-who-can" className="me-auto min-w-0 text-pretty text-[13px] leading-5 text-muted-foreground">{whoCan}</span> : null}
+        {/* The quiet verb at the row's start, its words on the card's inset: the fill reaches into the padding, as an option's does. */}
+        {recommended && onSubmitAnswers ? (
+          <HeldTip held={held} className="-ms-2.5 me-auto">
+            <Button variant="ghost" size="sm" disabled={!!held} onClick={takeRecommended} className={held ? undefined : "-ms-2.5 me-auto"}>
+              Take all recommended
+            </Button>
+          </HeldTip>
+        ) : null}
+        {/* One group: in a narrow column the steps wrap under the quiet verb together, never one by one. */}
+        <div data-slot="question-steps" className="flex items-center gap-2">
         <MotionConfig reducedMotion={motionRule}>
           <AnimatePresence initial={false}>
             {at > 0 ? (
@@ -397,6 +426,7 @@ export function QuestionCard({
         </Button>
         </HeldTip>
         )}
+        </div>
       </div>
     </div>
   );

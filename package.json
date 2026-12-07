@@ -151,6 +151,7 @@
     "script:e2e-plan-auto-implement": "bun --preload scripts/lib/electron-stub.ts scripts/e2e-plan-auto-implement.ts",
     "script:e2e-master-start": "bun --preload scripts/lib/electron-stub.ts scripts/e2e-master-start.ts",
     "script:e2e-away": "bun --preload scripts/lib/electron-stub.ts scripts/e2e-away.ts",
+    "script:e2e-question-waits": "bun --preload scripts/lib/electron-stub.ts scripts/e2e-question-waits.ts",
     "script:e2e-money": "bun --preload scripts/lib/electron-stub.ts scripts/e2e-money.ts",
     "script:e2e-steer-ack": "bun --preload scripts/lib/electron-stub.ts scripts/e2e-steer-ack.ts",
     "script:e2e-steer-move": "bun --preload scripts/lib/electron-stub.ts scripts/e2e-steer-move.ts",

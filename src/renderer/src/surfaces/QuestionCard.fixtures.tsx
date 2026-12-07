@@ -32,5 +32,6 @@ export default [
       submit.click();
     },
   },
+  { name: "Answered in a message", props: { question: { ...question, answers: [["Open it at the end, without focus"], ["Open it at the end, without focus"]], via: "message" } } },
   { name: "Dismissed", props: { question: { ...question, answers: null } } },
 ];

@@ -25,6 +25,12 @@ const three: Question[] = [
   { prompt: "Notify the box when it is live?", options: [{ label: "Yes" }, { label: "No" }] },
 ];
 
+const recommended: Question[] = [
+  { prompt: "Which branch should the release cut from?", header: "Branch", options: [{ label: "master (Recommended)", description: "What the box runs today" }, { label: "stable" }, { label: "Other", freeform: true }] },
+  { prompt: "Run the iOS tests too?", options: [{ label: "Yes (Recommended)" }, { label: "No" }] },
+  { prompt: "Notify the box when it is live?", options: [{ label: "No" }, { label: "Yes (Recommended)" }] },
+];
+
 const multi: Question[] = [
   {
     prompt: "Which checks should block the merge?",
@@ -38,6 +44,8 @@ const freeform: Question[] = [{ prompt: "What should the new command be called?"
 export default [
   { name: "One question with descriptions", props: { ...frame, title: "Parse errors", questions: described } },
   { name: "Three questions", props: { ...frame, title: "Release", questions: three } },
+  { name: "A set with recommended options", props: { ...frame, title: "Release", questions: recommended } },
+  { name: "A set with recommended options, the host away", props: { ...frame, title: "Release", questions: recommended, held: "The box is offline" } },
   { name: "Multi-select", props: { ...frame, title: "Merge checks", questions: multi } },
   { name: "A free-form option", props: { ...frame, title: "Naming", questions: freeform } },
   { name: "A key that may only read", props: { ...frame, title: "Parse errors", questions: described, whoCan: "Answer from a computer that manages the box" } },

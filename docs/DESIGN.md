@@ -6144,7 +6144,11 @@ its field holds the focus. Its
 actions end the card 16px under the options, right-aligned 8px apart, the
 raised buttons at `sm`: Back and Skip `secondary`, Next or Continue (with ⌘⏎)
 `default`, enabled only once the answer is ready (a checked free-form row needs its words, whatever else is
-checked); Back arrives at the group's start, so Skip and Next never move. Every action
+checked); Back arrives at the group's start, so Skip and Next never move. A set of several
+questions, each with an option marked "(Recommended)", starts the row with its quiet verb, Take all recommended:
+a `ghost` button at `sm`, its words on the card's 16px inset (the fill reaches 10px into the padding, as an
+option's does), held with Skip and Continue and absent for a key that may only read; in a column too narrow
+for both, the steps wrap under it as one group. Every action
 row ends in a caret: it turns on a row that opens a body and stays still on
 one that opens its file.
 

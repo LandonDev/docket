@@ -103,6 +103,8 @@ export type QuestionMeta = {
   questions: QuestionSpec[];
   /** Chosen labels per question once answered; null when dismissed. */
   answers?: string[][] | null;
+  /** He answered by sending a message into the thread: its words are every question's answer, and its own row follows. */
+  via?: "message";
 };
 
 export type AttachmentKind = "image" | "audio" | "file";

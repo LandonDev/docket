@@ -70,8 +70,9 @@
   timeline and what waits on him"). No summary page: the timeline is it.
   Proof: sessions-master-away.test.ts.
 - The host backs the prompt up (sessions.ts `interceptAway`,
-  `requestApproval`, in the emit path): while away, a question is answered
-  with `AWAY_QUESTION_REPLY` as each question's typed answer and every
+  `requestApproval`, in the emit path): while away, a question takes its
+  recommended option ("Questions" below; since 2026-12-06, before which
+  every question was answered with the typed `AWAY_QUESTION_REPLY`) and every
   approval is ALLOWED (since 2026-11-10; before, every one was denied):
   tool cards in safe and edits, the add-on and skill cards (`addon_add`
   too: the host stands in for the admin), every computer card and the
@@ -101,7 +102,9 @@
   `notice` of kind `away`
   (`away: { kind: decision | question | allowed | approval, text }`;
   `approval` is a denial, "Skipped while away", `allowed` "Allowed while
-  away", drawn with the open lock) that counts toward the tally. The
+  away", drawn with the open lock; `question` is "Decided without asking"
+  with the question and the option taken, one row a question) that counts
+  toward the tally. The
   window draws the host's lead ("Allowed while away") in medium weight and
   the ask as its muted detail, with no colon and no question mark
   (NoticeRow.tsx `awayParts`); a decision, or an older row with no `away`
@@ -132,7 +135,8 @@
   `{work}`); a host one release behind gets one switch that sets both
   (`{enabled}`). Its stretch runs while any kind is on.
 - Proof: `bun run script:e2e-away` (a haiku thread asks a question while
-  away and finishes without a card; a safe-mode haiku thread's Bash write
+  away and finishes without a card; `script:e2e-question-waits` is the
+  questions' own; a safe-mode haiku thread's Bash write
   is allowed with no card; a flip off reaches a running turn); unit tests
   away, awaySync, sessions-away, macBridge, macBridgeWrite, macJobs,
   macTools, peerCalls, macComputer, computer/bridge, approval, schedule,
@@ -158,3 +162,107 @@
   Work thread's command on its floor (`workFloor`: the always-ask list,
   save an `osascript` that drives only local apps) stays a prompt, under
   Away and at the flip (`workMustAsk`, `awayKeeps`).
+
+## Questions
+
+A question a thread asks (`question-request`, the question card) follows
+six rules. The shared ones are in src/shared/questions.ts; the host's are
+in sessions.ts.
+
+- **A question never expires.** The Claude CLI ends a hook after ten
+  minutes unless its matcher says otherwise, and our AskUserQuestion hook
+  (drivers/claude.ts) had no time of its own: a question he had not answered
+  closed "dismissed" at ten minutes, the model asked again, and a message
+  sent meanwhile waited behind it (13 master questions, one steer held 10.5
+  minutes; .temp-code/reports/sfFJrM3434xf.md §1.6, 0ZpYEARoPO6d.md §2.3).
+  The matcher now carries `QUESTION_HOOK_TIMEOUT_S` (2,000,000 s, about 23
+  days: the CLI turns it into a timer, which holds at most 2^31 ms). No
+  other driver times a question. Only an answer, Skip, Stop, Pause (it
+  interrupts the turn, as Stop does), a message or Away closes one. A
+  question that waits keeps its harness and its slot under the running cap
+  for as long as it waits: nothing puts a waiting harness down yet.
+- **It outlives a restart.** At boot a `waiting` row is stale, and an
+  approval's call died with the process, so that row resets to idle. A row
+  with an open question stays `waiting` (`resetStaleStatuses`): the rail and
+  its master's board still say it needs him. Open means asked since the
+  thread's last turn ended and not resolved since (`openQuestions`, read in
+  order from the newest rows), so a card an older build's restart left
+  unresolved, or an id a later harness used again, is never counted. With no
+  harness behind the card, an answer settles it and starts a turn on
+  "Answers to your earlier questions" (`answer`, `closeStaleWait`), Skip
+  dismisses it and idles the thread, and Stop does the same; an approval the
+  dead process left open holds nothing.
+- **Away takes the recommended option.** `recommendedOf`: the option whose
+  label ends "(Recommended)" (the harnesses' own question tools tell a model
+  to mark it so), every marked one where several may be picked, the first
+  where none is marked. The host answers with those labels
+  (`decideQuestions`) and writes one "Decided without asking" row a question
+  with the choice ("Port: 8080"), which counts toward the tally. A question
+  with no option to take is answered with `AWAY_QUESTION_REPLY`: the thread
+  decides and calls `note_decision`. The rows are written once the card is
+  settled (`takenFor`): a card that opens after all, or one on a thread that
+  may not run (`turnRefusalOf`: it keeps its card), carries none.
+  The flip to away answers the cards already waiting the same way, those
+  kept across a restart too, and a boot with Away already on answers the
+  ones it kept once its resume is done (`answerAwayWaiting`). While a card
+  of the thread's own wait still asks him, a driver's `running` is dropped
+  (`stillAsked`): a card answered beside another, or a message a harness
+  takes with a card open, leaves the thread waiting.
+- **His message answers the card.** A harness reads input only at its next
+  model request, which an open card holds back, so a message beside the
+  card could not be read until the card closed. A message the person sends
+  into a thread that waits on a question, queued or steered, from the window
+  or the phone (`queueAdd`, `send`), is the answer: every open question gets
+  his words as free text (`answerByMessage`), his message is the user row
+  (with a steer id, stamped received), and the card's resolved row carries
+  `via: 'message'`, so the card reads "Answered in your message" once. A
+  message with files cannot ride an answer: it goes into the turn as a
+  steer, and once the harness has it the card is answered with
+  `MESSAGE_QUESTION_REPLY`, a line saying his message follows
+  (`pointOpenCards`); a harness that takes no input mid-turn keeps the card
+  and the message queues. With no harness
+  behind the card the message is the next turn, ahead of the queue. From
+  him only: an agent's or the app's message queues as before; an Ask (a
+  question of his own, which changes nothing) waits behind the card as
+  before; a codex `/goal` and a send that switches model are never answers. The composer's
+  button still says Queue or Steer.
+- **A question asked over an unread message is not a card.** The steer the
+  study found held 10.5 minutes was sent while the model was still writing
+  its question: the harness had the message but would read it only after
+  the question's call returned. When a question arrives while a steer of
+  his own is unread (`hisSteerUnread`; an agent's steer and his own Ask do
+  not count), the
+  host answers it with the same line (`pointAtSteer`), writes the set as one
+  a message answered, and the thread never reads waiting; the model reads
+  the message next and asks again if it still must. A question that slips
+  in while the steer is still on its way is answered the same way when the
+  steer lands, if the harness took it into the running turn (codex says
+  when it could not, `SendOpts.notInTurn`), that turn is still the open one
+  (`steerEra`, which moves at a new turn, a Pause and a harness put down)
+  on the harness it was sent to: a message that opened its own turn,
+  landed late, was unread or on its way at a Pause, or was sent again to a
+  fresh harness settles no question (its steer takes its fallback). The driver's word that the
+  message was read ends it, and one message settles three questions at
+  most, by either path; a fourth asks him.
+- **A master's ask setting.** `SessionRegistry.askSettingOf` is the seam for
+  lane E1's rules (`masterRules.askOf`): where it answers `never` for a
+  thread under a master or a parent, the host answers that thread's
+  questions as Away does, with no card, he being here or not; a question
+  with no option gets `UNASKED_QUESTION_REPLY`. A thread of his own, the
+  master too, still asks. Until the server sets the seam every thread asks.
+
+The card (components/ui/question-card.tsx): a set of several questions,
+each with a marked option, starts its actions with **Take all
+recommended**: one press sends the set, each question he has not answered
+taking its marked option and each he has keeping his own
+(`recommendedAnswers`; never the free-form row, and never an option nobody
+recommended, so a set with one unmarked question has no such button). An
+answered line names an option without its mark. The phone's card does not
+have the button yet.
+
+Proof: `bun run script:e2e-question-waits` (about 13 minutes: a real
+thread's question open after eleven minutes, Away then answering it with the
+option marked recommended, a message answering a second thread's card, and
+a message sent while a third writes its question);
+unit tests questions, sessions-questions, sessions-away, drivers/claude,
+question-card.dom, QuestionCard.dom.

@@ -1051,7 +1051,7 @@ function foldRow(d: Draft, s: Scalars, row: EventRow, cwd: string): void {
         ...prev,
         streaming: false,
         tool: { ...prev.tool, status: e.answers ? "completed" : "cancelled" },
-        question: { ...prev.question!, answers: e.answers },
+        question: { ...prev.question!, answers: e.answers, ...(e.via ? { via: e.via } : {}) },
       });
       break;
     }

@@ -579,6 +579,13 @@ watch ends 5 s later. Not covered:
   2.1.311, said on the moved call's result); a foreground one already
   moves there at the Bash timeout.
 
+A question card is a call of another kind: it is his to end, and a message
+ends it. A message he sends into a thread that waits on a question answers
+the card with his words, so the model reads it at once, and a question
+asked while his message is still unread is answered by the host with a
+line that points at the message (docs/agents/away-from-computer.md
+"Questions").
+
 `registry.backgroundRunning(sessionId, { floorMs, again })` is the seam for
 Stop with a steer pending ("answer me now": move the call with no floor,
 then interrupt). Proof, 2026-12-06, `bun run script:e2e-steer-move`

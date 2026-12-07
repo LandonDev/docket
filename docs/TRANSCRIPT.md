@@ -279,8 +279,13 @@ foreground, the same words the group line uses); the components only draw it.
 - **A question** from the model is the one question card
   (`components/ui/question-card.tsx`, keys taken only inside the card)
   through `surfaces/QuestionCard.tsx`: an Other field unless the question
-  forbids free text, Skip dismisses the set; once answered, one line per
-  question says what was picked. It enters once (a fade and a 4px rise,
+  forbids free text, Skip dismisses the set; a set of several, each with an
+  option the model marked "(Recommended)", starts its actions with Take all
+  recommended, one press for every question he has not answered; once
+  answered, one line per question says what was picked (an option without
+  its mark), and a set he answered by sending a message
+  into the thread is the one line "Answered in your message"
+  (docs/agents/away-from-computer.md "Questions"). It enters once (a fade and a 4px rise,
   never again when the window remounts its row), Next cross-fades the
   questions in place while the card's height glides, and the answer folds
   the card closed on `.collapsible-auto` as its lines open, at the click:

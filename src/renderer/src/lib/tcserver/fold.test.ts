@@ -369,7 +369,14 @@ describe("foldEvent", () => {
     expect(s.busy).toBe(true);
     s = step(s, { type: "question-resolved", requestId: "q1", answers: [["A"]] });
     expect(s.blocks[0].question?.answers).toEqual([["A"]]);
+    expect(s.blocks[0].question?.via).toBeUndefined();
     expect(s.blocks[0].tool?.status).toBe("completed");
+  });
+
+  it("a question he answered by sending a message keeps the mark", () => {
+    const q: AgentEvent = { type: "question-request", requestId: "q1", questions: [{ question: "Which?", options: [{ label: "A" }] }] };
+    const s = foldAll(rows([q, { type: "question-resolved", requestId: "q1", answers: [["Neither"]], via: "message" }]), CWD);
+    expect(s.blocks[0].question).toMatchObject({ answers: [["Neither"]], via: "message" });
   });
 
   it("a question attaches to its own tool call and settles with its result", () => {

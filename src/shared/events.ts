@@ -457,11 +457,14 @@ export const AgentEventSchema = z.discriminatedUnion('type', [
     callId: z.string().optional()
   }),
   // answers[i] = chosen labels (or the typed text) for questions[i];
-  // null → dismissed without answering.
+  // null → dismissed without answering. `via: 'message'`: a message sent
+  // into the thread stood in for the answer; the message has a row of its
+  // own beside this one, so a card says so once and repeats no words.
   z.object({
     type: z.literal('question-resolved'),
     requestId: z.string(),
-    answers: z.array(z.array(z.string())).nullable()
+    answers: z.array(z.array(z.string())).nullable(),
+    via: z.literal('message').optional()
   }),
 
   // Context compaction lifecycle (claude): the harness squeezes the

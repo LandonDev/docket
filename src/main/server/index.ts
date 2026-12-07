@@ -4886,6 +4886,8 @@ export async function startServer(
   registry.scheduler.holdUntil(bootResume)
   // A batch's deploy that restarted this process: closed from the trigger's files, then `then` (batch.ts).
   void bootResume.then(() => batchRuns.resumeAfterBoot()).catch((err) => console.log(`[batch] resume: ${err instanceof Error ? err.message : String(err)}`))
+  // A question kept open across the restart, on a thread already away: answered now, as the flip would have.
+  void bootResume.then(() => registry.answerAwayWaiting()).catch((err) => console.log(`[away] waiting questions: ${err instanceof Error ? err.message : String(err)}`))
   // Empty placeholder threads an older New thread… made at the click are archived once, on a quiet loop.
   void bootResume
     .then(() => yieldUntilIdle())

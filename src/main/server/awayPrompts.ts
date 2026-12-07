@@ -24,8 +24,22 @@ export const AWAY_NIGHT = `You run a batch: get every thread of it done and land
 
 export const AWAY_OFF = `<away state="off">The person is back. Ask when you need to, as usual. If you made decisions while they were away and have not reported them, list them under "Decisions made while you were away" in your next report.</away>`
 
-/** The host's typed answer to each question a thread asks while the person is away. */
+/**
+ * The host's typed answer to a question a thread asks while the person is
+ * away, where the question has no option to take: with options the host
+ * answers with the recommended one (@shared/questions recommendedOf).
+ */
 export const AWAY_QUESTION_REPLY = `The person is away. Decide yourself from the scope you were given, call ${NOTE_DECISION_TOOL_NAME} with what you chose, and carry on.`
+
+/** The same for a thread whose master's rules say to ask nothing (sessions.ts askSettingOf), with the person here. */
+export const UNASKED_QUESTION_REPLY = `Your rules say to ask the person nothing. Decide yourself from the scope you were given, call ${NOTE_DECISION_TOOL_NAME} with what you chose, and carry on.`
+
+/**
+ * The host's answer to a question a message stands in for (sessions.ts
+ * answerByMessage with files, pointAtSteer): the message reaches the model
+ * with the question's result, or right after it.
+ */
+export const MESSAGE_QUESTION_REPLY = 'A message was sent into this thread instead of an answer to this question. It follows: read it and act on it first, and ask again only if you still need the answer.'
 
 /** The reason an approval is denied with while the person is away: only a computer act that spends money (@shared/away awayAllowsKind); every other card is allowed. */
 export const AWAY_APPROVAL_REPLY = 'Denied: the person is away and this spends money. Finish everything around it and name it in your report.'

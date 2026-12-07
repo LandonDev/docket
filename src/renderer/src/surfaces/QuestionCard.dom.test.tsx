@@ -89,6 +89,35 @@ describe("QuestionCard", () => {
     expect(dismissed.container.textContent).toBe("Dismissed");
   });
 
+  it("a set he answered in a message is one line, never his words once a question", () => {
+    const words = "Neither, use an .editorconfig";
+    const view = render(<QuestionCard question={{ ...meta([spec("Which?", ["A"], { header: "File" }), spec("How?", ["Fast"])], [[words], [words]]), via: "message" }} />);
+    const lines = view.container.querySelectorAll('[data-slot="notice-line"]');
+    expect(lines.length).toBe(1);
+    expect(lines[0].textContent).toBe("Answeredin your message");
+    expect(view.container.textContent).not.toContain(words);
+  });
+
+  it("Take all recommended sends each question's recommended option in one answer, and the card folds to its lines, the mark dropped", async () => {
+    const onAnswer = vi.fn();
+    const view = render(
+      <QuestionCard
+        question={meta([spec("Which file?", ["a.ts", "b.ts (Recommended)"], { header: "File" }), spec("How?", ["Fast (Recommended)", "Safe"])])}
+        onAnswer={onAnswer}
+      />,
+    );
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Take all recommended" })));
+    expect(onAnswer).toHaveBeenCalledWith("q1", [["b.ts (Recommended)"], ["Fast (Recommended)"]]);
+    const lines = [...view.container.querySelectorAll('[data-slot="notice-line"]')].map((line) => line.textContent);
+    expect(lines).toEqual(["AnsweredFile: b.ts", "AnsweredHow? Fast"]);
+  });
+
+  it("an answered option reads without its mark; words he typed read as typed", () => {
+    const view = render(<QuestionCard question={meta([spec("Which?", ["A (Recommended)", "B"], { header: "File" }), spec("Heading?", ["Drop it"])], [["A (Recommended)"], ["Keep the heading (Recommended)"]])} />);
+    const lines = [...view.container.querySelectorAll('[data-slot="notice-line"]')].map((line) => line.textContent);
+    expect(lines).toEqual(["AnsweredFile: A", "AnsweredHeading? Keep the heading (Recommended)"]);
+  });
+
   it("keys reach only the card they are typed in", () => {
     const view = render(
       <div>

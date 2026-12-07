@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { QuestionCard, type Question } from "./question-card";
+import { QuestionCard, recommendedAnswers, type Question } from "./question-card";
 
 afterEach(cleanup);
 
@@ -397,5 +397,86 @@ describe("QuestionCard", () => {
     cleanup();
     const asked = render(<QuestionCard questions={one} showProgress />);
     expect(asked.container.querySelector('[data-slot="question-progress"]')!.textContent).toBe("1 of 1");
+  });
+});
+
+describe("Take all recommended", () => {
+  const set: Question[] = [
+    { prompt: "Which branch?", options: [{ label: "master (Recommended)" }, { label: "stable" }, { label: "Other", freeform: true }] },
+    { prompt: "Which checks?", multiSelect: true, options: [{ label: "Types (Recommended)" }, { label: "Soak" }, { label: "Lint (Recommended)" }] },
+    { prompt: "Notify the box?", options: [{ label: "No" }, { label: "Yes (Recommended)" }] },
+  ];
+  const unmarked: Question = { prompt: "And the phone?", options: [{ label: "Yes" }, { label: "No" }] };
+  const take = () => screen.queryByRole("button", { name: "Take all recommended" });
+
+  it("one press answers every question with its marked option, every marked one of several, wherever it stands", () => {
+    const onSubmitAnswers = vi.fn();
+    render(<QuestionCard questions={set} onSubmitAnswers={onSubmitAnswers} onSkip={() => {}} />);
+    fireEvent.click(take()!);
+    expect(onSubmitAnswers).toHaveBeenCalledTimes(1);
+    expect(onSubmitAnswers).toHaveBeenCalledWith([["master (Recommended)"], ["Types (Recommended)", "Lint (Recommended)"], ["Yes (Recommended)"]]);
+  });
+
+  it("keeps the answers he already gave, typed words too, and fills only the rest", () => {
+    const onSubmitAnswers = vi.fn();
+    render(<QuestionCard questions={set} onSubmitAnswers={onSubmitAnswers} />);
+    fireEvent.click(screen.getByRole("radio", { name: "stable" }));
+    fireEvent.click(screen.getByRole("button", { name: /Next/ }));
+    fireEvent.click(take()!);
+    expect(onSubmitAnswers).toHaveBeenCalledWith([["stable"], ["Types (Recommended)", "Lint (Recommended)"], ["Yes (Recommended)"]]);
+    cleanup();
+    render(<QuestionCard questions={set} onSubmitAnswers={onSubmitAnswers} />);
+    fireEvent.click(screen.getByRole("radio", { name: "Other" }));
+    // A checked Other with no words is no answer: the recommended option is taken in its place.
+    fireEvent.click(take()!);
+    expect(onSubmitAnswers).toHaveBeenLastCalledWith([["master (Recommended)"], ["Types (Recommended)", "Lint (Recommended)"], ["Yes (Recommended)"]]);
+    cleanup();
+    render(<QuestionCard questions={set} onSubmitAnswers={onSubmitAnswers} />);
+    fireEvent.click(screen.getByRole("radio", { name: "Other" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Other" }), { target: { value: "release/12" } });
+    fireEvent.click(take()!);
+    expect(onSubmitAnswers).toHaveBeenLastCalledWith([["release/12"], ["Types (Recommended)", "Lint (Recommended)"], ["Yes (Recommended)"]]);
+  });
+
+  it("is the quiet verb at the row's start: ghost at sm, its words on the card's inset, the steps one group after it", () => {
+    const { container } = render(<QuestionCard questions={set} onSubmitAnswers={() => {}} onSkip={() => {}} />);
+    const button = take()!;
+    expect(button.dataset.variant).toBe("ghost");
+    expect(button.className.split(" ")).toEqual(expect.arrayContaining(["h-7", "-ms-2.5", "me-auto"]));
+    expect(button.className).not.toContain("t-raise");
+    const actions = container.querySelector<HTMLElement>('[data-slot="question-actions"]')!;
+    expect(actions.className.split(" ")).toContain("flex-wrap");
+    expect(actions.firstElementChild).toBe(button);
+    const steps = actions.querySelector<HTMLElement>('[data-slot="question-steps"]')!;
+    expect([...steps.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Skip", expect.stringContaining("Next")]);
+  });
+
+  it("is offered only for a set in which every question marks an option: never for one question, never where it would take an option nobody recommended", () => {
+    expect(recommendedAnswers([set[0]])).toBeNull();
+    expect(recommendedAnswers([set[0], unmarked])).toBeNull();
+    expect(recommendedAnswers([set[0], { prompt: "What name?", options: [{ label: "Other", freeform: true }] }])).toBeNull();
+    const { rerender } = render(<QuestionCard questions={[set[0]]} onSubmitAnswers={() => {}} />);
+    expect(take()).toBeNull();
+    rerender(<QuestionCard questions={[set[0], unmarked]} onSubmitAnswers={() => {}} />);
+    expect(take()).toBeNull();
+  });
+
+  it("never takes the free-form row, even when it stands first", () => {
+    expect(recommendedAnswers([{ prompt: "Name?", options: [{ label: "Other", freeform: true }, { label: "sync (Recommended)" }] }, set[0]])).toEqual([["sync (Recommended)"], ["master (Recommended)"]]);
+  });
+
+  it("is held with Skip and Continue while the host cannot take an answer, and gone for a key that may only read", () => {
+    const onSubmitAnswers = vi.fn();
+    const { rerender, container } = render(<QuestionCard questions={set} onSubmitAnswers={onSubmitAnswers} held="The box is offline" />);
+    const button = take() as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    // Held, the tooltip's wrapper takes the row's start in the button's place.
+    expect(button.parentElement!.hasAttribute("data-held")).toBe(true);
+    expect(button.parentElement!.className.split(" ")).toEqual(expect.arrayContaining(["-ms-2.5", "me-auto"]));
+    expect(container.querySelector('[data-slot="question-actions"]')!.firstElementChild).toBe(button.parentElement);
+    fireEvent.click(button);
+    expect(onSubmitAnswers).not.toHaveBeenCalled();
+    rerender(<QuestionCard questions={set} onSubmitAnswers={onSubmitAnswers} whoCan="Answer from a computer that manages the box" />);
+    expect(take()).toBeNull();
   });
 });

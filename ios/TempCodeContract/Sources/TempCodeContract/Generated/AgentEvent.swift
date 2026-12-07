@@ -526,20 +526,23 @@ public struct QuestionRequestEvent: Codable, Hashable, Sendable {
 public struct QuestionResolvedEvent: Codable, Hashable, Sendable {
     public let requestId: String
     public let answers: [[String]]?
+    public let via: String?
 
-    public init(requestId: String, answers: [[String]]?) {
+    public init(requestId: String, answers: [[String]]?, via: String? = nil) {
         self.requestId = requestId
         self.answers = answers
+        self.via = via
     }
 
     private enum CodingKeys: String, CodingKey {
-        case requestId, answers
+        case requestId, answers, via
     }
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(requestId, forKey: .requestId)
         try container.encode(answers, forKey: .answers)
+        try container.encodeIfPresent(via, forKey: .via)
     }
 }
 

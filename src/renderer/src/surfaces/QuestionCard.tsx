@@ -11,6 +11,7 @@ import { StatusMark } from "../components/ui/status";
 import { loadToast } from "../components/ui/toaster";
 import { NoticeLine } from "./transcript/NoticeLine";
 import { registerToastSeat } from "../lib/toastAnchor";
+import { plainLabel } from "@shared/questions";
 
 /** The transcript's card frame, the held review's: full width, the lg radius
  *  and a 12px inset. The type is the card's own. */
@@ -52,10 +53,13 @@ export function cardQuestions(question: QuestionMeta): Question[] {
  * (components/ui/question-card.tsx), one at a time, the whole set going
  * back in one answer after the last (an option as its bare label, typed text
  * as typed). Skip dismisses it. Once answered, one line per question says
- * what was picked. The answer lands on the click: the card folds closed on
+ * what was picked, an option without its "(Recommended)" mark. The answer lands on the click: the card folds closed on
  * `.collapsible-auto` and the lines open in its place before the host echoes
  * it; an answer the host never took opens the card again, picks kept, and
  * says so in a toast. A set answered before this mount is its lines alone.
+ * A set he answered by sending a message into the thread (the host's rule:
+ * a message into a thread that waits on a question answers it) is one line,
+ * "Answered in your message": the message's own row holds the words.
  */
 export function QuestionCard({
   question,
@@ -132,6 +136,8 @@ function labelOf(label: string): string {
 
 function AnsweredQuestions({ question, answers }: { question: QuestionMeta; answers: string[][] | null }) {
   if (answers === null) return <NoticeLine glyph={<StatusMark state="done" word={false} />} lead="Dismissed" />;
+  // His message is the answer and its own row follows: one line for the set, never his words once a question.
+  if (question.via === "message") return <NoticeLine glyph={<StatusMark state="done" word={false} />} lead="Answered" details={["in your message"]} />;
   return (
     <>
       {question.questions.map((q, i) => (
@@ -139,7 +145,8 @@ function AnsweredQuestions({ question, answers }: { question: QuestionMeta; answ
           key={i}
           glyph={<StatusMark state="done" word={false} />}
           lead="Answered"
-          details={[labelOf(q.header ?? q.question), answers[i]?.join(", ") || "No answer"]}
+          // An option reads without its mark; words he typed read as typed.
+          details={[labelOf(q.header ?? q.question), answers[i]?.map((answer) => (q.options.some((option) => option.label === answer) ? plainLabel(answer) : answer)).join(", ") || "No answer"]}
         />
       ))}
     </>

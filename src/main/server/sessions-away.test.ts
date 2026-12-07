@@ -253,9 +253,11 @@ const question = (requestId: string): AgentEvent => ({
   requestId,
   questions: [
     { question: 'Tabs or spaces?\nPick one.', options: [{ label: 'Tabs' }, { label: 'Spaces' }] },
-    { question: 'Which port?', options: [{ label: '3000' }] }
+    { question: 'Which port?', header: 'Port', options: [{ label: '3000' }, { label: '8080 (Recommended)' }] }
   ]
 })
+/** What the host takes for `question`'s two: the first where none is marked, the marked one. */
+const TAKEN = [['Tabs'], ['8080 (Recommended)']]
 const approval = (requestId: string): AgentEvent => ({
   type: 'approval-request',
   requestId,
@@ -264,7 +266,7 @@ const approval = (requestId: string): AgentEvent => ({
 })
 
 describe('the host answers for an away person', () => {
-  it('answers a question with the away line, writes one notice and never waits', async () => {
+  it('answers each question with its recommended option, the first where none is marked, writes one row a choice and never waits', async () => {
     const id = await startThread()
     running(id)
     const seen = statuses()
@@ -272,18 +274,46 @@ describe('the host answers for an away person', () => {
     ctx(id).emit(question('q1'))
     ctx(id).emit({ type: 'status', status: 'waiting', detail: 'awaiting answer' })
     await flush()
-    expect(answers).toEqual([{ sessionId: id, requestId: 'q1', answers: [[AWAY_QUESTION_REPLY], [AWAY_QUESTION_REPLY]] }])
-    ctx(id).emit({ type: 'question-resolved', requestId: 'q1', answers: [[AWAY_QUESTION_REPLY], [AWAY_QUESTION_REPLY]] })
+    expect(answers).toEqual([{ sessionId: id, requestId: 'q1', answers: TAKEN }])
+    ctx(id).emit({ type: 'question-resolved', requestId: 'q1', answers: TAKEN })
     ctx(id).emit({ type: 'status', status: 'running' })
     const written = rows(id)
     expect(written.some((e) => e.type === 'question-request' || e.type === 'question-resolved')).toBe(false)
     const notices = written.filter((e) => e.type === 'notice')
     expect(notices).toEqual([
-      { type: 'notice', kind: 'away', message: 'Decided without asking: Tabs or spaces?', away: { kind: 'question', text: 'Tabs or spaces?' } }
+      { type: 'notice', kind: 'away', message: 'Decided without asking: Tabs or spaces? Tabs', away: { kind: 'question', text: 'Tabs or spaces? Tabs' } },
+      { type: 'notice', kind: 'away', message: 'Decided without asking: Port: 8080', away: { kind: 'question', text: 'Port: 8080' } }
     ])
     expect(seen.get(id) ?? []).not.toContain('waiting')
     expect(store.getSession(id)!.status).toBe('running')
+    expect(away.count).toHaveBeenCalledTimes(2)
     expect(away.count).toHaveBeenCalledWith(id)
+  })
+
+  it('a question with no option to take is answered with the away line: the thread decides and notes it', async () => {
+    const id = await startThread()
+    running(id)
+    away.enabled = true
+    ctx(id).emit({ type: 'question-request', requestId: 'q1', questions: [{ question: 'What should the file be called?', options: [] }] })
+    await flush()
+    expect(answers).toEqual([{ sessionId: id, requestId: 'q1', answers: [[AWAY_QUESTION_REPLY]] }])
+    expect(rows(id).filter((e) => e.type === 'notice')).toEqual([
+      { type: 'notice', kind: 'away', message: 'Decided without asking: What should the file be called?', away: { kind: 'question', text: 'What should the file be called?' } }
+    ])
+  })
+
+  it('where several may be picked, takes every marked option', async () => {
+    const id = await startThread()
+    running(id)
+    away.enabled = true
+    ctx(id).emit({
+      type: 'question-request',
+      requestId: 'q1',
+      questions: [{ question: 'Which checks?', multiSelect: true, options: [{ label: 'Lint (Recommended)' }, { label: 'Soak' }, { label: 'Types (recommended)' }] }]
+    })
+    await flush()
+    expect(answers[0].answers).toEqual([['Lint (Recommended)', 'Types (recommended)']])
+    expect(rows(id).filter((e) => e.type === 'notice').map((e) => (e as { message: string }).message)).toEqual(['Decided without asking: Which checks? Lint, Types'])
   })
 
   for (const provider of ['claude', 'codex'] as const) {
@@ -385,9 +415,9 @@ describe('the host answers for an away person', () => {
     away.enabled = true
     registry.awayChanged(BOTH)
     await flush()
-    expect(answers).toEqual([{ sessionId: q, requestId: 'q1', answers: [[AWAY_QUESTION_REPLY], [AWAY_QUESTION_REPLY]] }])
+    expect(answers).toEqual([{ sessionId: q, requestId: 'q1', answers: TAKEN }])
     expect(approvals).toEqual([{ sessionId: a, requestId: 'a1', allow: true, reason: undefined }])
-    expect(rows(q).filter((e) => e.type === 'notice')).toHaveLength(1)
+    expect(rows(q).filter((e) => e.type === 'notice').map((e) => (e as { away?: { text: string } }).away?.text)).toEqual(['Tabs or spaces? Tabs', 'Port: 8080'])
     expect(rows(a).filter((e) => e.type === 'notice').map((e) => (e as { away?: { kind: string } }).away?.kind)).toEqual(['allowed'])
   })
 

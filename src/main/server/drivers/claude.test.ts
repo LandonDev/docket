@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { query, type SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { AgentEvent, SessionMeta } from '@shared/events'
 import { CATALOG } from '@shared/catalog'
+import { QUESTION_HOOK_TIMEOUT_S } from '@shared/questions'
 import type { SendPhase } from '../sendSpans'
 import type { DriverCtx, DriverHandle } from './types'
 
@@ -218,4 +219,36 @@ it('a question sends free text to Claude through updatedInput.answers', async ()
     }
   })
   expect(handle.answer!(request.requestId, [[text]])).toBe(false)
+})
+
+it("a question's hook is given longer than the CLI's ten minutes, and no longer than a timer holds", async () => {
+  const { options } = await startDriver()
+  const matcher = options.hooks!.PreToolUse!.find((entry) => entry.matcher === 'AskUserQuestion')!
+  expect(matcher.timeout).toBe(QUESTION_HOOK_TIMEOUT_S)
+  // The CLI multiplies by 1000 into a timer: past 2^31 - 1 ms a timer fires at once.
+  expect(matcher.timeout! * 1000).toBeLessThan(2 ** 31 - 1)
+  expect(matcher.timeout!).toBeGreaterThan(14 * 24 * 60 * 60)
+})
+
+it('a question nobody answers stays open: only an answer or the turn ending closes it', async () => {
+  vi.useFakeTimers()
+  try {
+    const { options } = await startDriver()
+    const hook = options.hooks!.PreToolUse!.find((entry) => entry.matcher === 'AskUserQuestion')!.hooks[0]
+    const abort = new AbortController()
+    const pending = hook({
+      hook_event_name: 'PreToolUse', session_id: 'native-1', transcript_path: '/fake/transcript', cwd: '/repo',
+      tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Which one?', options: [{ label: 'A' }] }] }, tool_use_id: 'call-q'
+    }, 'call-q', { signal: abort.signal })
+    let settled = false
+    void pending.then(() => { settled = true })
+    await vi.advanceTimersByTimeAsync(3 * 60 * 60 * 1000)
+    expect(settled).toBe(false)
+    expect(events.some((event) => event.type === 'question-resolved')).toBe(false)
+    abort.abort()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(settled).toBe(true)
+  } finally {
+    vi.useRealTimers()
+  }
 })

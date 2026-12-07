@@ -350,8 +350,11 @@ describe('a steer into a codex turn', () => {
   it('goes in with turn/steer on the running turn and is received at its echo, once', async () => {
     const requests: Frame[] = []
     const { handle, notify } = await boot(steering((proc, frame) => proc.reply(frame.id!, { turnId: 'turn-1' }), requests))
-    await handle.send('use the other table', [], { steerId: 's1' })
-    await vi.waitFor(() => expect(requests.some((r) => r.method === 'turn/steer')).toBe(true))
+    // The send returns once the app-server has taken the steer into the turn.
+    const notInTurn = vi.fn()
+    await handle.send('use the other table', [], { steerId: 's1', notInTurn })
+    expect(requests.some((r) => r.method === 'turn/steer')).toBe(true)
+    expect(notInTurn).not.toHaveBeenCalled()
     expect(requests.find((r) => r.method === 'turn/steer')?.params).toMatchObject({ threadId: 't1', expectedTurnId: 'turn-1', clientUserMessageId: 's1' })
     expect(requests.some((r) => r.method === 'turn/start')).toBe(false)
     notify('item/started', echo('s1'))
@@ -367,7 +370,10 @@ describe('a steer into a codex turn', () => {
       spawned.length = 0
       const requests: Frame[] = []
       const { handle, notify } = await boot(steering((proc, frame) => proc.fail(frame.id!, refusal), requests))
-      await handle.send('use the other table', [], { steerId: 's2' })
+      // The send returns knowing the steer missed its turn, and says so: the registry points no question card at it.
+      const notInTurn = vi.fn()
+      await handle.send('use the other table', [], { steerId: 's2', notInTurn })
+      expect(notInTurn).toHaveBeenCalledTimes(1)
       await vi.waitFor(() => expect(requests.some((r) => r.method === 'turn/start')).toBe(true))
       expect(requests.find((r) => r.method === 'turn/start')?.params).toMatchObject({ clientUserMessageId: 's2' })
       notify('item/started', echo('s2'))
@@ -375,6 +381,13 @@ describe('a steer into a codex turn', () => {
       await handle.dispose()
       spawned[0].emit('exit', 0)
     }
+  })
+
+  it('an app-server that dies under the steer took nothing: the send fails as a gone harness, so the registry sends again', async () => {
+    const requests: Frame[] = []
+    const { handle } = await boot(steering((proc) => proc.emit('exit', 1), requests))
+    await expect(handle.send('use the other table', [], { steerId: 's3' })).rejects.toThrow('harness gone')
+    expect(requests.some((r) => r.method === 'turn/start' && (r.params as { clientUserMessageId?: string }).clientUserMessageId === 's3')).toBe(false)
   })
 
   it('a host whisper goes into the running turn by turn/steer with no client id', async () => {

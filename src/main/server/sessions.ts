@@ -38,8 +38,9 @@ import { ThreadScheduler, type QueuedLine } from './scheduler'
 import { CallsInFlight, STEER_MOVE_FLOOR_MS } from './steerMove'
 import type { Admission } from './admission'
 import type { AwayService } from './away'
-import { askDeciderOf, awayKindOfSession, awayVerdict, decideAsk, type AskDecider, type AwayKind } from '@shared/away'
-import { AWAY_APPROVAL_REPLY, AWAY_MECHANICS, AWAY_QUESTION_REPLY, awayBlock } from './awayPrompts'
+import { AWAY_KINDS, askDeciderOf, awayKindOfSession, awayVerdict, decideAsk, type AskDecider, type AwayKind } from '@shared/away'
+import { AWAY_APPROVAL_REPLY, AWAY_MECHANICS, AWAY_QUESTION_REPLY, MESSAGE_QUESTION_REPLY, UNASKED_QUESTION_REPLY, awayBlock } from './awayPrompts'
+import { decidedLine, recommendedOf } from '@shared/questions'
 import { approvalLine } from '@shared/approvalLine'
 import { CATALOG, clampReasoning, modelInfo, resolveModel, supportsContext1m, visibleModels, type ProviderId } from '@shared/catalog'
 import type {
@@ -586,6 +587,10 @@ const EMPTY_THREAD_AGE_MS = 24 * 60 * 60 * 1000
 const APPROVAL_TIMEOUT_MS = 5 * 60 * 1000
 /** How far back the flip to away looks for cards still waiting (Store.unresolvedRequests). */
 const AWAY_SWEEP_ROWS = 400
+/** The statuses that end a turn, or start the next: a question asked before one is no longer waited on (openQuestions). */
+const TURN_OVER: ReadonlySet<SessionStatus> = new Set<SessionStatus>(['idle', 'watching', 'error', 'stopped', 'starting', 'queued'])
+/** How many questions one unread message of his may settle (pointAtSteer): the questions of one batch, and no endless run should a driver never say the message was read. */
+const POINTERS_PER_STEER = 3
 /** A request's mark outlives the host's answer at most this long (interceptAway). */
 const AWAY_DECIDE_GRACE_MS = 5_000
 
@@ -595,6 +600,24 @@ const AWAY_LEADS: Readonly<Record<AwayNotice['kind'], string>> = {
   question: 'Decided without asking: ',
   allowed: 'Allowed while away: ',
   approval: 'Skipped while away: '
+}
+
+/**
+ * The host's answers to a set of questions nobody is asked, and the words of
+ * the "Decided without asking" row each one gets: a question takes its
+ * recommended option, the first where none is marked (@shared/questions
+ * recommendedOf); one with no option to take is answered with `words`, and
+ * the thread decides for itself and notes it.
+ */
+function takenFor(questions: Extract<AgentEvent, { type: 'question-request' }>['questions'], words: string): { replies: string[][]; lines: string[] } {
+  const replies: string[][] = []
+  const lines: string[] = []
+  for (const q of questions) {
+    const taken = recommendedOf(q)
+    replies.push(taken.length ? taken : [words])
+    lines.push(taken.length ? decidedLine(q, taken) : questionLine([q]))
+  }
+  return { replies, lines }
 }
 
 /** A question as an away row names it: the first question's first line. */
@@ -819,7 +842,7 @@ export class SessionRegistry {
   /** Each thread's steers by id: the last state stamped, and whether the
    *  next turn's first output may stamp it received (a driver that does not
    *  confirm steers, or a steer still at sent when its turn settled). */
-  private readonly steers = new Map<string, Map<string, { state: SteerState; fallback: boolean }>>()
+  private readonly steers = new Map<string, Map<string, { state: SteerState; fallback: boolean; pointed?: number }>>()
   /** The shell and subagent calls open in each thread's turn, for a steer to move aside (steerMove.ts). */
   private readonly callsInFlight = new CallsInFlight()
   /** A steer sits unread behind a call still under the floor: the timer that moves the call when it gets there. */
@@ -858,6 +881,21 @@ export class SessionRegistry {
   private readonly deciding = new Map<string, Set<string>>()
   /** Threads with a card that still reaches him while others are decided (Full access: a question, a card Away denies): its `waiting` is written. */
   private readonly askingThrough = new Set<string>()
+  /**
+   * Whether a thread may ask the person, by its master's rules: `never`
+   * and the host answers its questions as Away does, with no card
+   * (interceptAway). Set by the server; null, or a null answer, asks as
+   * usual. The seam lane E1's rules fill (`masterRules.askOf`).
+   */
+  askSettingOf: ((session: SessionMeta) => 'never' | 'interview' | null) | null = null
+  /** Questions a message answered, per thread (answerByMessage), until the driver's resolved row comes: that row is
+   *  marked `via: 'message'`, and until then the question is taken, so nothing answers it twice. */
+  private readonly answeredInMessage = new Map<string, Set<string>>()
+  /** A count that moves whenever a message on its way into a thread's turn stops being that turn's: a new turn starts,
+   *  he pauses the thread, or its harness is put down. A steer that lands in a later era settles no question (pointOpenCards). */
+  private readonly steerEra = new Map<string, number>()
+  /** The steers the person wrote as messages (never an Ask), by steer id, until each is read or fails: a question asked over one is his message's to settle (pointAtSteer). */
+  private readonly hisSteers = new Set<string>()
   /** Boot-resume threads past the cap, queued with their nudge (the restart's time) until a slot frees. */
   private readonly queuedResumes = new Map<string, number>()
   /** Queued threads whose start is in flight: Start now and the scheduler never start one twice. */
@@ -1708,8 +1746,11 @@ export class SessionRegistry {
 
   /** At boot no harness handles exist, so a session persisted as waiting or
    *  watching is stale from a previous process — reset it, or the sidebar
-   *  shows a question nobody can answer and background work that died with
-   *  the process. The dead process also never wrote its closing status
+   *  shows an approval nobody can give and background work that died with
+   *  the process. A thread that waits on a question keeps waiting: the
+   *  question is still his to answer, and the answer starts a turn with no
+   *  harness behind the card (answer, answerByMessage, the flip to away;
+   *  Stop dismisses it). The dead process also never wrote its closing status
    *  event, so refolds would see a forever-open turn: append the synthetic
    *  idle directly (none of append()'s live-session side effects — queue
    *  drain, parent supervision — belong at boot). A running or starting row
@@ -1719,7 +1760,7 @@ export class SessionRegistry {
    *  and offers Resume, instead of a quiet idle. */
   resetStaleStatuses(): void {
     for (const s of this.store.listSessions()) {
-      if (s.status === 'waiting' || s.status === 'watching') {
+      if (s.status === 'watching' || (s.status === 'waiting' && !this.openQuestions(s.id).length)) {
         this.appendStatus(s.id, 'idle')
         this.store.updateSession(s.id, { status: 'idle', busySince: null })
       }
@@ -3621,6 +3662,17 @@ export class SessionRegistry {
     // A thread that may not run at all (a mail chat whose Mail did not load) refuses the message, nothing stored.
     const refused = this.turnRefusalOf?.(sessionId)
     if (refused) throw new Error(refused)
+    // His message into a thread that waits on a question answers the card (answerByMessage). With files it goes
+    // into the turn as a steer, and the card is answered with a pointer once the harness has it.
+    // The turn this message is sent into, read before anything is awaited: a steer that lands in a later one is that turn's own.
+    const enteredTurn = this.steerEra.get(sessionId)
+    // And the harness that turn runs on: a message a replacement takes is its own opening one.
+    const heldAtEntry = this.handles.get(sessionId)
+    if (!opts.echoed) {
+      const card = this.answerByMessage(sessionId, text, { by: opts.by, steerId: opts.steerId, files: !!opts.attachments?.length, ask: opts.ask, provider: opts.provider, model: opts.model })
+      if (card === 'answered') return
+      if (card === 'steer') opts = { ...opts, steer: true, steerId: opts.steerId ?? randomUUID() }
+    }
     // The queue item's insertion time follows the send when the scheduler releases it.
     this.spans.begin(sessionId, queuedAt)
     // A turn starts: a master the person stopped watching may watch again after it.
@@ -3942,14 +3994,22 @@ export class SessionRegistry {
             ? [shot, { path: a.textPath, name: `${a.name} (window text)`, kind: 'file' as const }]
             : [shot]
         })
-      const steer = steerId ? { steerId } : undefined
+      // A message into a live turn is in it only if the harness says so and the turn is still the one it was sent into.
+      const midTurn = status === 'running' || status === 'waiting'
+      let inTurn = midTurn && handle === heldAtEntry
+      const steer = steerId ? { steerId, notInTurn: () => (inTurn = false) } : undefined
       this.spans.handoff(sessionId, !!this.limits && (meta.provider === 'claude' || meta.provider === 'codex'))
       try {
         await handle.send(out, sendAttachments, steer)
         delivered = true
         if (this.closed) return
         this.spans.mark(sessionId, 'delivered')
-        if (steerId) this.stampSteer(sessionId, steerId, 'sent', { fallback: !handle.confirmsSteers })
+        inTurn = inTurn && this.steerEra.get(sessionId) === enteredTurn && !this.isTreePaused(sessionId)
+        // A steer that did not enter the live turn it was meant for (it opened a turn, missed one, he paused the
+        // thread, or its harness was replaced) is read at a turn's first output, and no question is its to settle.
+        if (steerId) this.stampSteer(sessionId, steerId, 'sent', { fallback: !handle.confirmsSteers || !inTurn })
+        // His message is in the open turn: a question card open over it would hold it unread.
+        if (steerId && inTurn && this.hisSteers.has(steerId)) this.pointOpenCards(sessionId, steerId)
         // A message into a live turn is a steer: a wait_for_agent in flight
         // there returns on it (orchestration.ts), whoever sent it.
         if (status === 'running' || status === 'starting' || status === 'waiting') this.resolveSteerWaiters(sessionId, text, opts?.ask)
@@ -3980,7 +4040,8 @@ export class SessionRegistry {
           delivered = true
           if (this.closed) return
           this.spans.mark(sessionId, 'delivered')
-          if (steerId) this.stampSteer(sessionId, steerId, 'sent', { fallback: !fresh.confirmsSteers })
+          // A fresh harness's own opening message: read at its first output, and no question is its to settle.
+          if (steerId) this.stampSteer(sessionId, steerId, 'sent', { fallback: true })
           return
         }
         this.spans.drop(sessionId)
@@ -4070,6 +4131,7 @@ export class SessionRegistry {
       ...(opts?.ask ? { ask: true } : {}),
       by: opts?.by ?? APP_WROTE
     })
+    if (opts?.steerId && !opts.ask && turnByOf(opts.by) === 'person') this.hisSteers.add(opts.steerId)
     if (stamp === undefined) return
     this.store.flushEvents()
     onStored?.()
@@ -4146,8 +4208,12 @@ export class SessionRegistry {
     }
     // No live harness (crashed, disposed, or the app restarted) — nothing is
     // actually running, whatever the persisted status says. Stop must still
-    // work: clear the stale status so the UI settles.
+    // work: clear the stale status so the UI settles. A question kept open
+    // across a restart is dismissed by it, as a live one is.
     if (meta && meta.status !== 'idle' && meta.status !== 'error') {
+      if (meta.status === 'waiting') {
+        for (const req of this.openQuestions(sessionId)) this.append(sessionId, { type: 'question-resolved', requestId: req.requestId, answers: null })
+      }
       this.append(sessionId, { type: 'status', status: 'idle' })
     }
   }
@@ -4218,6 +4284,10 @@ export class SessionRegistry {
         session.busySince === null ? (session.frozenActiveElapsed ?? 0) : now - session.busySince
       )
       this.appendStatus(session.id, 'paused')
+      // A message of his the paused turn had not read, or one still on its way, settles no question after this: it is
+      // read when the turn goes on (pointAtSteer, pointOpenCards).
+      this.steersSettled(session.id)
+      this.bumpSteerEra(session.id)
       const next = this.store.updateSession(session.id, {
         status: 'paused',
         busySince: null,
@@ -4474,7 +4544,7 @@ export class SessionRegistry {
         clearTimeout(timer)
         this.append(sessionId, { type: 'approval-resolved', requestId, allow, auto })
         // back to running only from this wait: a card withdrawn after the turn settled (a computer call left pending) leaves the thread idle
-        if (map.size === 0 && this.get(sessionId)?.status === 'waiting') this.append(sessionId, { type: 'status', status: 'running' })
+        if (map.size === 0 && this.get(sessionId)?.status === 'waiting' && !this.openCards(sessionId).length) this.append(sessionId, { type: 'status', status: 'running' })
         resolve(allow)
       }
       const timer = setTimeout(() => finish(false, true), APPROVAL_TIMEOUT_MS)
@@ -4511,19 +4581,188 @@ export class SessionRegistry {
     }
   }
 
-  async answer(sessionId: string, requestId: string, answers: string[][] | null): Promise<void> {
-    if (this.handles.get(sessionId)?.answer?.(requestId, answers)) return
+  /** True when the card was settled: a live harness took the answer, or the stale card was resolved here. */
+  async answer(sessionId: string, requestId: string, answers: string[][] | null): Promise<boolean> {
+    if (this.handles.get(sessionId)?.answer?.(requestId, answers)) return true
     // Stale request: settle the card, then deliver the answers as an
     // ordinary message so the model still receives the decisions.
-    const req = this.unresolvedRequest(sessionId, requestId, 'question')
-    if (!req || req.type !== 'question-request') return
+    // A message already took this card and the driver's resolved row is on its way: nothing settles it twice.
+    if (this.answeredInMessage.get(sessionId)?.has(requestId)) return false
+    // The question the thread waits on now first: a later harness may have used an id an older row resolved.
+    const req = this.openQuestions(sessionId).find((open) => open.requestId === requestId) ?? this.unresolvedRequest(sessionId, requestId, 'question')
+    if (!req || req.type !== 'question-request') return false
+    const answered = answers?.some((a) => a.length) ?? false
+    // A thread that may not run (send would refuse the answers) keeps its card: an answer is never settled and then lost.
+    const refused = answered ? this.turnRefusalOf?.(sessionId) : null
+    if (refused) throw new Error(refused)
     this.append(sessionId, { type: 'question-resolved', requestId, answers })
-    if (answers?.some((a) => a.length)) {
+    this.closeStaleWait(sessionId, answered)
+    if (answers && answered) {
       const lines = req.questions
         .map((q, i) => (answers[i]?.length ? `- ${q.question} → ${answers[i].join(', ')}` : null))
         .filter(Boolean)
       await this.send(sessionId, `Answers to your earlier questions:\n${lines.join('\n')}`)
     }
+    return true
+  }
+
+  /**
+   * The questions a thread waits on now: asked since its last turn ended,
+   * with no resolved row after them, and not already taken by a message.
+   * Read in order from its newest rows, so an old card a dead process left
+   * open (every restart before 2026-12-06 left one) is not counted, nor one
+   * whose id a later harness used again.
+   */
+  private openQuestions(sessionId: string): Extract<AgentEvent, { type: 'question-request' }>[] {
+    const taken = this.answeredInMessage.get(sessionId)
+    return this.openCards(sessionId).filter(
+      (req): req is Extract<AgentEvent, { type: 'question-request' }> => req.type === 'question-request' && !taken?.has(req.requestId)
+    )
+  }
+
+  /** The cards of a thread's own wait, questions and approvals: asked since its last turn ended, none resolved since, read in order. */
+  private openCards(sessionId: string): Extract<AgentEvent, { type: 'question-request' | 'approval-request' }>[] {
+    const open = new Map<string, Extract<AgentEvent, { type: 'question-request' | 'approval-request' }>>()
+    for (const { event } of this.store.lastEvents(sessionId, AWAY_SWEEP_ROWS)) {
+      if (event.type === 'question-request' || event.type === 'approval-request') open.set(event.requestId, event)
+      else if (event.type === 'question-resolved' || event.type === 'approval-resolved') open.delete(event.requestId)
+      else if (event.type === 'turn-complete' || (event.type === 'status' && TURN_OVER.has(event.status))) open.clear()
+    }
+    return [...open.values()]
+  }
+
+  /** Whether the thread reads waiting and a card of its own wait is still open: a question or an approval that reached him. */
+  private stillAsked(sessionId: string): boolean {
+    if (this.store.getSession(sessionId)?.status !== 'waiting') return false
+    return !!this.pendingApprovals.get(sessionId)?.size || this.openCards(sessionId).length > 0
+  }
+
+  /**
+   * The last question of a wait with no resolver behind it was settled (the
+   * host restarted under the card, resetStaleStatuses): the wait is over.
+   * An approval a dead process left open holds nothing: its call is gone.
+   * With a turn about to start on the answer the row goes idle quietly, so
+   * the queue does not drain ahead of it; a Skip is a real idle, and what
+   * waited behind the card goes on.
+   */
+  private closeStaleWait(sessionId: string, turnFollows: boolean): void {
+    if (this.store.getSession(sessionId)?.status !== 'waiting') return
+    if (this.openQuestions(sessionId).length || this.pendingApprovals.get(sessionId)?.size) return
+    const live = this.handles.has(sessionId) || this.starting.has(sessionId)
+    if (live && this.store.unresolvedRequests(sessionId, AWAY_SWEEP_ROWS).some((req) => req.type === 'approval-request')) return
+    if (!turnFollows) {
+      this.append(sessionId, { type: 'status', status: 'idle' })
+      return
+    }
+    this.appendStatus(sessionId, 'idle')
+    const next = this.store.updateSession(sessionId, { status: 'idle', busySince: null })
+    if (next) this.notifyMeta(next)
+  }
+
+  /** A driver's resolved row for a question a message answered says so (`via`). */
+  private markedAnswer(sessionId: string, event: AgentEvent): AgentEvent {
+    if (event.type !== 'question-resolved') return event
+    const marks = this.answeredInMessage.get(sessionId)
+    if (!marks?.delete(event.requestId)) return event
+    if (!marks.size) this.answeredInMessage.delete(sessionId)
+    return event.answers ? { ...event, via: 'message' } : event
+  }
+
+  /**
+   * A person's message into a thread that waits on a question answers the
+   * card: a harness reads input only at its next model request, which the
+   * open card holds back, so a message beside the card would wait for the
+   * answer it was sent in place of (once 10.5 minutes, until the question
+   * expired). The card's resolved row is marked `via: 'message'`. Answers:
+   *  - `answered`: a live harness took his words as each question's free
+   *    text, and they are the user row. The message is delivered.
+   *  - `steer`: the message has files, which an answer cannot carry. The
+   *    caller sends it into the turn as a steer, and the card is answered
+   *    once the harness has it (stampSteer → pointOpenCards). A harness
+   *    that takes no input mid-turn keeps the card, the message queued.
+   *  - `stale`: no harness was behind the card (a restart); it is settled
+   *    and the wait is over. The caller sends the message as the next turn.
+   *  - null: nothing waits on a question, or the message is not his words
+   *    for it (an agent's or the app's, an Ask, a codex `/goal`, a send
+   *    that switches model): the caller goes on as before.
+   */
+  private answerByMessage(
+    sessionId: string,
+    text: string,
+    opts: { by?: UserTextBy; steerId?: string; files?: boolean; ask?: boolean; provider?: string | null; model?: string | null }
+  ): 'answered' | 'steer' | 'stale' | null {
+    // An Ask is a question of his own, never an answer: it waits its turn behind the card, as before.
+    if (opts.ask || turnByOf(opts.by) !== 'person' || (!text.trim() && !opts.files)) return null
+    const meta = this.store.getSession(sessionId)
+    if (meta?.status !== 'waiting' || this.isTreePaused(sessionId)) return null
+    if (meta.provider === 'codex' && /^\/goal(\s|$)/.test(text.trim())) return null
+    if ((opts.provider && opts.provider !== meta.provider) || (opts.model && opts.model !== meta.model)) return null
+    if (!this.openQuestions(sessionId).length) return null
+    const handle = this.handles.get(sessionId)
+    if (opts.files && handle && handle.alive?.() !== false) return 'steer'
+    if (!this.answerOpenCards(sessionId, opts.files ? MESSAGE_QUESTION_REPLY : text)) {
+      this.closeStaleWait(sessionId, true)
+      return 'stale'
+    }
+    this.turnBy.set(sessionId, 'person')
+    this.readThrough.delete(sessionId)
+    this.lastActivity.set(sessionId, Date.now())
+    const steerId = opts.steerId ?? randomUUID()
+    this.askTurns.delete(sessionId)
+    this.append(sessionId, { type: 'user-text', text, steerId, by: opts.by })
+    // The harness has it as the question's result, which the model's next request carries: read, with no wait for a fold.
+    this.stampSteer(sessionId, steerId, 'received', { how: 'in-turn' })
+    this.resolveSteerWaiters(sessionId, text)
+    return 'answered'
+  }
+
+  /**
+   * Every question the thread waits on, answered with `words` as each one's
+   * free text and marked as answered by a message. True when a live harness
+   * took one; a card with no resolver behind it is settled where it stands.
+   */
+  private answerOpenCards(sessionId: string, words: string, open = this.openQuestions(sessionId)): boolean {
+    if (!open.length) return false
+    const handle = this.handles.get(sessionId)
+    // Every question is taken before any driver hears: one that resolves at once must find its mark.
+    const marks = this.answeredInMessage.get(sessionId) ?? new Set<string>()
+    this.answeredInMessage.set(sessionId, marks)
+    for (const req of open) marks.add(req.requestId)
+    let live = false
+    for (const req of open) {
+      const answers = req.questions.map(() => [words])
+      if (handle?.answer?.(req.requestId, answers)) {
+        live = true
+        continue
+      }
+      this.answeredInMessage.get(sessionId)?.delete(req.requestId)
+      this.append(sessionId, { type: 'question-resolved', requestId: req.requestId, answers, via: 'message' })
+    }
+    if (!this.answeredInMessage.get(sessionId)?.size) this.answeredInMessage.delete(sessionId)
+    return live
+  }
+
+  /**
+   * A message of his has just reached the harness, in the turn it was sent
+   * into, while the thread waits on a question: one with files, sent as a
+   * steer for that reason, or one whose question arrived while it was on
+   * its way. The card would hold it unread, so the card is answered with
+   * the line that points at it. Called only where a steer enters a live
+   * turn and that turn is still the open one (steerLive, send).
+   */
+  private pointOpenCards(sessionId: string, steerId: string): void {
+    // A thread he paused takes nothing: its cards are his when he comes back to it.
+    if (this.isTreePaused(sessionId) || this.store.getSession(sessionId)?.status === 'paused') return
+    const steer = this.steers.get(sessionId)?.get(steerId)
+    // The same allowance as a question that comes later (pointAtSteer): one message settles so many, and a card past it asks him.
+    const left = POINTERS_PER_STEER - (steer?.pointed ?? 0)
+    if (!steer || steer.state !== 'sent' || left <= 0) return
+    // By the cards themselves, never the row's status: a driver may say `running` as it takes the steer.
+    const open = this.openQuestions(sessionId).slice(0, left)
+    if (!open.length) return
+    steer.pointed = (steer.pointed ?? 0) + open.length
+    if (steer.pointed >= POINTERS_PER_STEER) steer.fallback = true
+    this.answerOpenCards(sessionId, MESSAGE_QUESTION_REPLY, open)
   }
 
   /** The still-unresolved question/approval request for an id, if any. */
@@ -5248,6 +5487,10 @@ export class SessionRegistry {
     const inflight = this.starting.get(sessionId)
     if (inflight) await inflight.catch(() => {})
     this.denyPendingApprovals(sessionId)
+    this.answeredInMessage.delete(sessionId)
+    // A steer the harness being put down had not read, or one on its way to it, is the next harness's own message.
+    this.steersSettled(sessionId)
+    this.bumpSteerEra(sessionId)
     const handle = this.handles.get(sessionId)
     this.handles.delete(sessionId)
     this.starting.delete(sessionId)
@@ -5420,7 +5663,7 @@ export class SessionRegistry {
           emit: (event) => {
             if (this.closed) return
             if (event.type === 'steer') this.stampSteer(sessionId, event.steerId, event.state, { how: event.how, reason: event.reason })
-            else if (!this.interceptAway(sessionId, event)) this.append(sessionId, event)
+            else if (!this.interceptAway(sessionId, event)) this.append(sessionId, this.markedAnswer(sessionId, event))
           },
           requestApproval: (req) => this.requestApproval(sessionId, req),
           awaitBaseline: () => this.awaitBaseline(sessionId),
@@ -5787,6 +6030,7 @@ export class SessionRegistry {
       // A turn starting takes the origin its send or resume left; a turn the
       // harness started itself (a wake, a report) is the app's.
       if ((event.status === 'starting' || event.status === 'running') && TURN_EDGE.has(cur?.status)) {
+        this.bumpSteerEra(sessionId)
         const by = this.nextTurnBy.get(sessionId) ?? 'app'
         this.nextTurnBy.delete(sessionId)
         this.turnBy.set(sessionId, by)
@@ -6217,21 +6461,30 @@ export class SessionRegistry {
     if (turnByOf(by) === 'person') {
       this.turnBy.set(sessionId, 'person')
       this.readThrough.delete(sessionId)
+      // An Ask is a question of his own: it settles none of the thread's (pointAtSteer).
+      if (!ask) this.hisSteers.add(steerId)
     }
     if (!ask) this.askTurns.delete(sessionId)
     this.append(sessionId, { type: 'user-text', text, steerId, ...(ask ? { ask: true } : {}), by })
     const again: QueuedSendOpts = { echoed: { first: false }, steerId, by, ...(ask ? { ask: true } : {}) }
+    const turn = this.steerEra.get(sessionId)
     const deliver = async (): Promise<void> => {
       if (handle.alive?.() === false) throw new Error('harness gone')
       this.lastActivity.set(sessionId, Date.now())
-      await handle.send(wrapSteer(text, ask), undefined, { steerId })
+      let inTurn = true
+      await handle.send(wrapSteer(text, ask), undefined, { steerId, notInTurn: () => (inTurn = false) })
       if (this.closed) return
-      this.stampSteer(sessionId, steerId, 'sent', { fallback: !handle.confirmsSteers })
+      // In the turn it was sent into, and that turn still the open one: else it is some later turn's own message, read
+      // at that turn's first output, and no question is its to settle.
+      inTurn = inTurn && this.steerEra.get(sessionId) === turn && !this.isTreePaused(sessionId)
+      this.stampSteer(sessionId, steerId, 'sent', { fallback: !handle.confirmsSteers || !inTurn })
       // The harness holds the steer: the call it waits behind moves aside (after the hand-over, so the
       // steer is there when the moved call's result sends the harness back to the model).
       const taken = this.steersTaken.get(handle) ?? new Set<string>()
       this.steersTaken.set(handle, taken.add(steerId))
       this.armSteerMove(sessionId)
+      // A question that came while the message was on its way would hold it unread.
+      if (inTurn && this.hisSteers.has(steerId)) this.pointOpenCards(sessionId, steerId)
     }
     void deliver()
       .catch(async (err: unknown) => {
@@ -6346,6 +6599,7 @@ export class SessionRegistry {
     const prev = byId.get(steerId)
     if (prev?.state === 'received') return
     if (prev?.state === state && state !== 'failed') return
+    if (state === 'received' || state === 'failed') this.hisSteers.delete(steerId)
     byId.set(steerId, { state, fallback: opts.fallback ?? false })
     this.append(sessionId, {
       type: 'steer',
@@ -6594,10 +6848,13 @@ export class SessionRegistry {
 
   /**
    * While the person is away, a question or an approval never becomes a
-   * card: the host answers each question with AWAY_QUESTION_REPLY and allows
-   * each approval (a driver's own card is never a money act, which only
-   * computer/run.ts raises, through requestApproval), one quiet away notice
-   * per request, and the turn goes on. The request's own row, the `waiting`
+   * card: the host answers each question with its recommended option
+   * (takenFor) and allows each approval (a driver's own card is
+   * never a money act, which only computer/run.ts raises, through
+   * requestApproval), one quiet away notice per question or approval, and
+   * the turn goes on. A thread whose master told it to ask nothing
+   * (asksNothing) has its questions answered the same way while he is
+   * here. The request's own row, the `waiting`
    * the driver emits after it and its resolved row are dropped, so the
    * thread never reads Needs you and the notifier never fires. A thread in
    * Full access with Away off has its approvals that Away allows taken the
@@ -6606,6 +6863,9 @@ export class SessionRegistry {
    * was taken here.
    */
   private interceptAway(sessionId: string, event: AgentEvent): boolean {
+    // A driver's `running` while a card still asks him (it says so as one card resolves beside another, or as it
+    // takes a message) leaves the thread waiting: the card's own answer is what moves it on.
+    if (event.type === 'status' && event.status === 'running' && this.stillAsked(sessionId)) return true
     const deciding = this.deciding.get(sessionId)
     if (deciding?.size) {
       if (event.type === 'status' && event.status === 'waiting') return !this.askingThrough.delete(sessionId)
@@ -6618,11 +6878,17 @@ export class SessionRegistry {
         return true
       }
     }
-    const decider = this.askDecider(sessionId)
-    if (!decider) return false
     if (event.type !== 'question-request' && event.type !== 'approval-request') return false
-    // Full access answers approvals alone, and only those Away allows: a question, or a card Away denies, still asks him.
-    if (decider === 'full' && (event.type === 'question-request' || !this.awayAllows(sessionId, event.toolName))) {
+    if (event.type === 'question-request' && !this.isTreePaused(sessionId) && this.hisSteerUnread(sessionId)) {
+      this.pointAtSteer(sessionId, event)
+      return true
+    }
+    const decider = this.askDecider(sessionId)
+    // Away answers every request. Full access answers approvals alone, and only those Away allows: a card Away denies
+    // still asks him. A question is answered for him only by Away, or by his own rule that the thread asks nothing.
+    const unasked = event.type !== 'question-request' ? null : decider === 'away' ? AWAY_QUESTION_REPLY : this.asksNothing(sessionId) ? UNASKED_QUESTION_REPLY : null
+    const taken = event.type === 'question-request' ? unasked !== null : decider === 'away' || (decider === 'full' && this.awayAllows(sessionId, event.toolName))
+    if (!taken) {
       if (deciding?.size) this.askingThrough.add(sessionId)
       return false
     }
@@ -6630,9 +6896,13 @@ export class SessionRegistry {
     marks.add(event.requestId)
     this.deciding.set(sessionId, marks)
     if (event.type === 'question-request') {
-      this.awayNotice(sessionId, 'question', questionLine(event.questions))
-      const replies = event.questions.map(() => [AWAY_QUESTION_REPLY])
-      this.decideAway(sessionId, event, (handle) => handle.answer?.(event.requestId, replies) ?? false)
+      const taken = takenFor(event.questions, unasked ?? AWAY_QUESTION_REPLY)
+      // The rows say what was decided only once the driver has the answers: a card that opens after all was never decided.
+      this.decideAway(sessionId, event, (handle) => {
+        if (!handle.answer?.(event.requestId, taken.replies)) return false
+        for (const line of taken.lines) this.awayNotice(sessionId, 'question', line)
+        return true
+      })
     } else if (decider === 'full') {
       this.decideAway(sessionId, event, (handle) => handle.approve?.(event.requestId, true) ?? false)
     } else {
@@ -6654,6 +6924,53 @@ export class SessionRegistry {
    */
   private awayAllows(sessionId: string, toolName: string): boolean {
     return awayVerdict({ what: 'tool', tool: toolName }, this.get(sessionId)?.scope) === 'allow'
+  }
+
+  /**
+   * A question asked while a message he sent into the turn is still unread
+   * (hisSteerUnread: the model wrote the question before it saw the message,
+   * and the harness reads the message only once the question's call
+   * returns). The card would hold the message for as long as nobody
+   * answers, so the host answers it with a line saying the message follows.
+   * The rows are written as a set a message answered, with no `waiting`
+   * between: the thread never reads Needs you for a question the message
+   * may have settled, and the model asks again if it still must. The
+   * driver's word that the message was read ends it; a message that never
+   * gets that word settles POINTERS_PER_STEER questions at most (one batch's)
+   * and then takes its fallback, so no turn can ask and be pointed for ever.
+   */
+  private pointAtSteer(sessionId: string, event: Extract<AgentEvent, { type: 'question-request' }>): void {
+    const marks = this.deciding.get(sessionId) ?? new Set<string>()
+    marks.add(event.requestId)
+    this.deciding.set(sessionId, marks)
+    for (const [steerId, s] of this.steers.get(sessionId) ?? []) {
+      if (s.state !== 'sent' || s.fallback || !this.hisSteers.has(steerId)) continue
+      s.pointed = (s.pointed ?? 0) + 1
+      if (s.pointed >= POINTERS_PER_STEER) s.fallback = true
+    }
+    const answers = event.questions.map(() => [MESSAGE_QUESTION_REPLY])
+    this.decideAway(sessionId, event, (handle) => {
+      if (!handle.answer?.(event.requestId, answers)) return false
+      this.append(sessionId, event)
+      this.append(sessionId, { type: 'question-resolved', requestId: event.requestId, answers, via: 'message' })
+      return true
+    })
+  }
+
+  private bumpSteerEra(sessionId: string): void {
+    this.steerEra.set(sessionId, (this.steerEra.get(sessionId) ?? 0) + 1)
+  }
+
+  /** A steer of his own in the thread's open turn that the model has not read (steerUnread, his alone: an agent's message settles no question of his). */
+  private hisSteerUnread(sessionId: string): boolean {
+    for (const [steerId, s] of this.steers.get(sessionId) ?? []) if (s.state === 'sent' && !s.fallback && this.hisSteers.has(steerId)) return true
+    return false
+  }
+
+  /** Whether a thread's master told its threads to ask him nothing (askSettingOf): a thread under a master or a parent, never a thread of his own. */
+  private asksNothing(sessionId: string): boolean {
+    const meta = this.get(sessionId)
+    return !!meta && !!(meta.masterId || meta.parentId) && this.askSettingOf?.(meta) === 'never'
   }
 
   /** The drivers register a request's resolver right after its emit: answer
@@ -6720,18 +7037,30 @@ export class SessionRegistry {
   }
 
   /** The flip to away for a kind: every card already waiting on a thread of
-   *  that kind is answered the same way (allowed, unless it is a money act
-   *  raised with awayDenies). Their rows were written, so they resolve where
-   *  they stand. A `run-skip` card allowed is Run now. A thread of the other
+   *  that kind is answered the same way (a question with its recommended
+   *  option; an approval allowed, unless it is a money act raised with
+   *  awayDenies). Their rows were written, so they resolve where they
+   *  stand. A `run-skip` card allowed is Run now. A thread of the other
    *  kind keeps its card. */
   private answerWaitingCards(kinds: readonly AwayKind[]): void {
-    for (const sessionId of this.handles.keys()) {
-      if (this.store.getSession(sessionId)?.status !== 'waiting') continue
+    const waiting = [...this.indexOf().byId.values()].filter((s) => s.status === 'waiting' && !s.archived).map((s) => s.id)
+    for (const sessionId of waiting) {
       if (!kinds.includes(this.awayKind(sessionId)) || !this.awayFor(sessionId)) continue
+      // A question kept open across a restart has no harness: its answer starts a turn (answer). An approval's call died with the process.
+      // Questions by the thread's own wait (openQuestions), so an old card a dead process left open is never answered here.
+      for (const req of this.openQuestions(sessionId)) {
+        const taken = takenFor(req.questions, AWAY_QUESTION_REPLY)
+        // The rows say what was decided only once the card is settled: one that could not be keeps asking, with no row.
+        const noted = (): void => {
+          for (const line of taken.lines) this.awayNotice(sessionId, 'question', line)
+        }
+        if (this.handles.get(sessionId)?.answer?.(req.requestId, taken.replies)) noted()
+        else void this.answer(sessionId, req.requestId, taken.replies).then((settled) => { if (settled && !this.closed) noted() }, () => {})
+      }
+      if (!this.handles.has(sessionId)) continue
       for (const req of this.store.unresolvedRequests(sessionId, AWAY_SWEEP_ROWS)) {
         if (req.type === 'question-request') {
-          this.awayNotice(sessionId, 'question', questionLine(req.questions))
-          void this.answer(sessionId, req.requestId, req.questions.map(() => [AWAY_QUESTION_REPLY]))
+          continue
         } else {
           const allow = !this.pendingAwayDenies.has(`${sessionId}\0${req.requestId}`) && this.awayAllows(sessionId, req.toolName)
           this.awayNotice(sessionId, allow ? 'allowed' : 'approval', approvalLine(req.toolName, req.input, req.title))
@@ -6739,6 +7068,13 @@ export class SessionRegistry {
         }
       }
     }
+  }
+
+  /** After a boot: a question kept open across the restart, on a thread whose kind is already away, is answered as the
+   *  flip would have answered it (the host died between his flip and the answer, or the flip came while it was down). */
+  answerAwayWaiting(): void {
+    if (this.closed) return
+    this.answerWaitingCards(AWAY_KINDS)
   }
 
   /** A thread's kind for Away, from its row's scope; a thread this host does not hold has none. */
@@ -6891,6 +7227,22 @@ export class SessionRegistry {
     const { steer, ask: marked, ...kept } = opts ?? {}
     const rest: QueuedSendOpts = asksQuestion(text, marked) ? { ...kept, ask: true } : kept
     const item: QueuedMessage = { id: nanoid(10), text, ts: Date.now(), ...rest }
+    // Queue or Steer, his message into a thread that waits on a question answers the card (answerByMessage). With
+    // files it goes into the turn the card held, as Send now does; with no harness behind the card it is the next
+    // turn, ahead of what was queued before it.
+    const card = front || rest.echoed ? null : this.answerByMessage(sessionId, text, { by: rest.by, files: !!rest.attachments?.length, ask: rest.ask, provider: rest.provider, model: rest.model })
+    if (card === 'answered') return { kind: 'steered', id: item.id }
+    if (card === 'steer') {
+      const steerId = randomUUID()
+      void this.send(sessionId, text, { ...rest, steer: true, steerId }).catch(() => {
+        if (this.closed) return
+        // Send's own failures re-queue themselves; one that got here before its row was written has no row to echo.
+        this.queueAdd(sessionId, text, { ...rest, steerId, ...(this.hisSteers.has(steerId) ? { echoed: { first: false } } : {}) }, true)
+        this.stampSteer(sessionId, steerId, 'queued')
+      })
+      return { kind: 'steered', id: item.id }
+    }
+    if (card === 'stale') front = true
     if (!front && !rest.attachments?.length && (steer || this.isMaster(sessionId)) && this.steerLive(sessionId, text, rest.by, rest.ask)) {
       return { kind: 'steered', id: item.id }
     }
