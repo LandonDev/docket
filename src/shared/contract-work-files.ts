@@ -213,8 +213,10 @@ export const FilesRequestSchemas = [
    * still searched and `parts` how many have answered, for a caller that sends `seen` (0 the first time); asked again
    * with the `parts` it saw, it answers once more have. Without `seen` the first page is the whole search.
    * `replaces`: the words of the search this one takes the place of in the same tab, whose walks stop now.
+   * `searcher`: the tab's own id, the same for each of its searches: the host counts a tab's share of a walk once,
+   * and its replacement releases that share alone, however often either is asked.
    */
-  request('work.files.search', z.object({ workspaceId: Workspace, query: z.string().max(200), filter: FileSearchFilterSchema.optional(), cursor: z.string().max(4000).optional(), seen: z.number().int().min(0).max(64).optional(), replaces: z.string().max(200).optional() })),
+  request('work.files.search', z.object({ workspaceId: Workspace, query: z.string().max(200), filter: FileSearchFilterSchema.optional(), cursor: z.string().max(4000).optional(), seen: z.number().int().min(0).max(64).optional(), replaces: z.string().max(200).optional(), searcher: z.string().min(1).max(100).optional() })),
   /** → { searches: SavedFileSearch[] } */
   request('work.files.searches', z.object({ workspaceId: Workspace })),
   /** → { threads: { sessionId, itemId, source }[] }: the workspace's threads whose open items show this file, newest first. */

@@ -995,7 +995,7 @@ export interface ListFrom {
   /** a team's own page: its channels, which no host is asked for */
   team?: readonly FileEntry[];
   /** a page of search results: every place of the host is searched for these words, under this filter, and the folders on his desktops by `desks` */
-  search?: { query: string; filter?: FileSearchFilter; desks?: DeskSearch; /** the words this tab searched before: their walks stop */ replaces?: string };
+  search?: { query: string; filter?: FileSearchFilter; desks?: DeskSearch; /** the words this tab searched before: their walks stop */ replaces?: string; /** this tab, among every window's (`searcherOf`) */ searcher?: string };
   /** the folders alone (Move to… and Copy to…, which pick a folder): the host leaves the files out of every page */
   foldersOnly?: boolean;
 }
@@ -1032,6 +1032,11 @@ function takePress(at: FolderRef, now = Date.now()): boolean {
 
 /** A seam for a preview page and tests, which have no host: set, it answers a folder's page in the host's place. */
 export const listingSeams: { fetch?: (from: ListFrom, at: FolderRef, sort: FileSort, cursor?: string, wake?: boolean, seen?: number) => Promise<FilesListing>; desk?: (link: string, query: string) => Promise<{ entries: TeamsEntry[]; more?: boolean }> } = {};
+
+/** This window, among every window that searches the host: a tab's id is unique only within its window. */
+const WINDOW_SEARCHER = crypto.randomUUID().slice(0, 8);
+/** The tab as its searches name it to the host, which counts its share of a shared walk once and releases it once. */
+export const searcherOf = (tabId: string): string => `${WINDOW_SEARCHER}:${tabId}`;
 
 /** Each tab's search words, and the ones before them: a search names the one it replaces, whose walks then stop. */
 const tabSearches = new Map<string, { query: string; before?: string }>();
@@ -1082,7 +1087,7 @@ const namedOnly = (...lists: (readonly string[] | undefined)[]): Partial<Listing
 async function fetchPage(from: ListFrom, at: FolderRef, sort: FileSort, cursor?: string, wake = false, seen?: number): Promise<FilesListing> {
   if (listingSeams.fetch) return listingSeams.fetch(from, at, sort, cursor, wake, from.search && !cursor ? (seen ?? 0) : seen);
   if (from.search) {
-    const parts = cursor ? {} : { seen: seen ?? 0, ...(!seen && from.search.replaces ? { replaces: from.search.replaces } : {}) };
+    const parts = cursor ? {} : { seen: seen ?? 0, ...(from.search.searcher ? { searcher: from.search.searcher } : {}), ...(!seen && from.search.replaces ? { replaces: from.search.replaces } : {}) };
     return ask<FilesListing>(from.copy.link, "work.files.search", { workspaceId: from.workspaceId, query: from.search.query, ...(from.search.filter ? { filter: from.search.filter } : {}), ...(cursor ? { cursor } : {}), ...parts }, { timeoutMs: 30_000 });
   }
   // A folder in the VM says whether he pressed for it: only then may its host wake the machine.

@@ -534,8 +534,11 @@ async function waitOn(live: Live, ready: () => boolean, ms: number, signal: Abor
 }
 
 /** Searches kept for the next page and the next part: 30 seconds, eight at most, the least used first. */
-/** `owners`: the searches that asked for this walk first (a tab, a window): a replacement stops it only with its last. */
-const kept = new WeakMap<object, Map<string, { at: number; live: Live; words: string; who: string; owners: number; released: Set<string> }>>()
+/**
+ * `owners`: the searches that asked for this walk first (a tab, a window) and named no searcher; `searchers`: those
+ * that did, once each, so a retried ask neither adds nor releases one twice. A replacement stops it only with its last.
+ */
+const kept = new WeakMap<object, Map<string, { at: number; live: Live; words: string; who: string; owners: number; released: Set<string>; searchers: Set<string> }>>()
 
 interface Cursor {
   /** the search it belongs to */
@@ -575,7 +578,7 @@ const HOST_ROWS: Caller = { kind: 'local', caps: [] }
 export async function searchFiles(
   ctx: WorkCtx,
   by: Caller,
-  p: { workspaceId: string; query: string; filter?: FileSearchFilter; cursor?: string; seen?: number; replaces?: string },
+  p: { workspaceId: string; query: string; filter?: FileSearchFilter; cursor?: string; seen?: number; replaces?: string; searcher?: string },
   marks: MarkStore,
   method: string,
   signal?: AbortSignal
@@ -610,14 +613,22 @@ export async function searchFiles(
     // Two tabs or windows searching the same words share one walk (Sol round 1, S11): it stops with its last owner.
     // Released is the walk of this search's own words and filters alone, and once for each search that replaces it,
     // so a retried replacement releases nothing more (Sol round 2, S11).
+    // A tab that names itself (`searcher`) releases its own share alone, once however often it asks: two windows
+    // typing the same next words release one share each (Sol R1-S15).
     const oldKey = keyOf(was)
     const v = was.join(' ') !== words ? cache.get(oldKey) : undefined
-    if (v && !v.live.done && !v.released.has(key)) {
-      v.released.add(key)
-      if (--v.owners <= 0) {
-        v.live.controller.abort()
-        cache.delete(oldKey)
+    let released = false
+    if (v && !v.live.done) {
+      if (p.searcher) released = v.searchers.delete(p.searcher)
+      else if (v.owners > 0 && !v.released.has(key)) {
+        v.released.add(key)
+        v.owners--
+        released = true
       }
+    }
+    if (v && released && v.owners + v.searchers.size <= 0) {
+      v.live.controller.abort()
+      cache.delete(oldKey)
     }
   }
   const now = Date.now()
@@ -629,7 +640,7 @@ export async function searchFiles(
   const sleptThrough = !!entry && firstAsk && by.kind === 'model' && entry.live.asleep.size > 0 && vmState()?.state === 'awake'
   if (!entry || entry.live.controller.signal.aborted || sleptThrough) {
     const live = start(s)
-    entry = { at: now, live, words, who, owners: 1, released: new Set() }
+    entry = { at: now, live, words, who, owners: p.searcher ? 0 : 1, released: new Set(), searchers: new Set(p.searcher ? [p.searcher] : []) }
     cache.set(key, entry)
     while (cache.size > CAPS.kept) cache.delete(cache.keys().next().value!)
     // What a walk found feeds the names table once, as a search's first page always has: names, never a new feed.
@@ -642,7 +653,10 @@ export async function searchFiles(
       })
   } else {
     // A Map keeps insertion order: a search used again goes to the end.
-    if (firstAsk) entry.owners++
+    if (firstAsk) {
+      if (p.searcher) entry.searchers.add(p.searcher)
+      else entry.owners++
+    }
     cache.delete(key)
     cache.set(key, entry)
   }

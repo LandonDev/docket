@@ -525,6 +525,28 @@ describe('a search in parts', () => {
     expect(calls[0]?.signal?.aborted).toBe(false)
   })
 
+  /** Sol R1-S15: two windows sharing a walk both type the same next words; each names its tab, so each releases its own share. */
+  it('stops a shared walk when two tabs that name themselves both replace it with the same words; a retry from one does not', async () => {
+    if (process.platform === 'win32') return
+    const tabA = parts('budget', 0, { searcher: 'win1:tab1' })
+    const tabB = parts('budget', 0, { searcher: 'win2:tab1' })
+    tabA.catch(() => undefined)
+    tabB.catch(() => undefined)
+    // A retries its first ask: still one share
+    void parts('budget', 0, { searcher: 'win1:tab1' }).catch(() => undefined)
+    // A types on, and its replacement is asked twice: B's share stands
+    void parts('budgets', 0, { replaces: 'budget', searcher: 'win1:tab1' }).catch(() => undefined)
+    await settle()
+    void parts('budgets', 0, { replaces: 'budget', searcher: 'win1:tab1' }).catch(() => undefined)
+    await settle()
+    expect(calls[0]?.signal?.aborted).toBe(false)
+    // B types the same words: the walk has no owner left, and stops
+    void parts('budgets', 0, { replaces: 'budget', searcher: 'win2:tab1' }).catch(() => undefined)
+    await settle()
+    expect(calls[0]?.signal?.aborted).toBe(true)
+    await expect(tabB).rejects.toThrow('cancelled')
+  })
+
   it('sends nothing to a sleeping VM: no door call, its places named as left out', async () => {
     if (process.platform === 'win32') return
     setVmState(() => ({ state: 'asleep', cannot: null }))

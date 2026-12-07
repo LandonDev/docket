@@ -53,7 +53,7 @@ import { exportEntry, fetchHere, fileOf, openEntry, openInApp, opensInApp, type 
 import { PageBar, PageBones, PageView, type NoteFixes, type PageActs, type PageCommands, type PageFind } from "./Page";
 import { formFolderOf, formKindsFor, twinOf } from "../msforms/newForm";
 import { useFormMaking } from "../msforms/useFormMaking";
-import { useSideOpen, hasClosed, openAtSide, closeSide, openFileTab, rememberClosed, takeClosed, dropSearch, saveSearch, useHome, useSavedSearches, useSearchFilter, closeTab, firstPage, goTo, historyOf, keepBothCopy, loadTabs, moveTabs, openPageTab, reloadCopy, selectTab, sendCopyBack, tabsNow, teamRows, useDock, useListing, usePageLook, reachAnswered, useReach, searchReplaces, useSidebarFolded, useTabs, type DeskSearch, type ListFrom, type Reach } from "./store";
+import { useSideOpen, hasClosed, openAtSide, closeSide, openFileTab, rememberClosed, takeClosed, dropSearch, saveSearch, useHome, useSavedSearches, useSearchFilter, closeTab, firstPage, goTo, historyOf, keepBothCopy, loadTabs, moveTabs, openPageTab, reloadCopy, selectTab, sendCopyBack, tabsNow, teamRows, useDock, useListing, usePageLook, reachAnswered, useReach, searchReplaces, searcherOf, useSidebarFolded, useTabs, type DeskSearch, type ListFrom, type Reach } from "./store";
 import { farName } from "./farLink";
 import { nameInLine } from "../../lib/hostWords";
 import { closeCopyTab } from "./copyClose";
@@ -1153,7 +1153,7 @@ function SearchTab({
   };
   // New words name the ones this tab searched before: the host and his desktops stop those walks.
   const replaces = searchReplaces(tab.id, query);
-  const from: ListFrom | null = host ? { workspaceId: workspace.id, copy: host, search: { query, filter, desks, ...(replaces !== undefined ? { replaces } : {}) } } : null;
+  const from: ListFrom | null = host ? { workspaceId: workspace.id, copy: host, search: { query, filter, desks, searcher: searcherOf(tab.id), ...(replaces !== undefined ? { replaces } : {}) } } : null;
   const listing = useListing(from, page.at, DEFAULT_SORT);
   return (
     <>

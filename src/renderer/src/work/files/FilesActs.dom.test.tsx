@@ -1300,6 +1300,8 @@ describe("Search", () => {
     fireEvent.keyDown(field, { key: "Enter" });
     await waitFor(() => expect(calls("work.files.search")).toHaveLength(1));
     expect(calls("work.files.search")[0]).toMatchObject({ workspaceId: "w1", query: "a" });
+    // the tab names itself, so the host counts its share of a shared walk once (Sol R1-S15)
+    expect((calls("work.files.search")[0] as { searcher?: string }).searcher).toMatch(/^[0-9a-f-]{8}:.+/);
     await waitFor(() => expect(rows()).toContain("Agenda.docx"));
     expect(screen.getByRole("columnheader", { name: "Where" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: /Results for “a”/ })).toBeTruthy();
