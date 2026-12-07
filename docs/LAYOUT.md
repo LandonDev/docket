@@ -1210,8 +1210,8 @@ gives way in one order, by container variants and never by script: the
 free space first, then the context meter's percent (under 400px; the ring
 stays), then the model button's effort word (under 368px), then the
 permission mode's label (under 320px, so its icon is left; its accessible
-name and tooltip still say "Permission mode: <mode>"), then Compact (under
-256px), then the model's
+name and tooltip still say "Permission mode: <mode>"), then Compact's word
+(under 256px, down to the thread menu's 14px Compact glyph), then the model's
 name, truncating and then gone under 144px so the harness icon is left.
 The row never wraps. In the box, `+` and Send never shrink and the field
 takes what is left; at a 220px box the row holds the model's icon and name,

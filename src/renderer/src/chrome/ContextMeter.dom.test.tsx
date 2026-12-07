@@ -288,7 +288,7 @@ describe("CompactNow", () => {
     const onCompact = vi.fn(async () => {});
     const view = render(
       <TooltipProvider>
-        <CompactNow usage={at(42)} onCompact={onCompact} onQueue={vi.fn()} />
+        <CompactNow usage={at(42)} onCompact={onCompact} onQueue={vi.fn(() => true)} />
       </TooltipProvider>,
     );
     expect(compactNow()!.dataset.compactNow).toBe("now");
@@ -323,7 +323,7 @@ describe("CompactNow", () => {
     await tooltipChunk.load();
     warmTooltips();
     const onCompact = vi.fn(async () => {});
-    const onQueue = vi.fn();
+    const onQueue = vi.fn(() => true);
     const view = render(
       <TooltipProvider>
         <CompactNow usage={at(60)} busy onCompact={onCompact} onQueue={onQueue} />
@@ -343,8 +343,14 @@ describe("CompactNow", () => {
     expect(compactNow()).toBeNull();
   });
 
+  it("offers it again when the queue refuses the /compact", async () => {
+    render(<CompactNow usage={at(50)} busy onQueue={() => false} />);
+    await act(async () => fireEvent.click(compactNow()!));
+    expect(compactNow()).toBeTruthy();
+  });
+
   it("is hidden while the harness compacts, where the meter shows its spinner", () => {
-    render(<CompactNow usage={at(80)} compacting onCompact={vi.fn(async () => {})} onQueue={vi.fn()} />);
+    render(<CompactNow usage={at(80)} compacting onCompact={vi.fn(async () => {})} onQueue={vi.fn(() => true)} />);
     expect(compactNow()).toBeNull();
   });
 

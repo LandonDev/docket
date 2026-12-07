@@ -1048,7 +1048,7 @@ export function Composer({
       compacting={compacting}
       queued={compactQueued}
       onCompact={compactable && asks.mayCompact && !blocked && COMPACTABLE_HARNESSES.has(harness) ? () => compactSession(sessionId) : undefined}
-      onQueue={canCompactFirst ? () => void onSubmit(COMPACT_COMMAND, [], 'queue', { command: true }) : undefined}
+      onQueue={canCompactFirst ? () => { const taken = onSubmit(COMPACT_COMMAND, [], 'queue', { command: true }); return taken !== false && typeof taken !== 'string' } : undefined}
     />
   ) : null
 

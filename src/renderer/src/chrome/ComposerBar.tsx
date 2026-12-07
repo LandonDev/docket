@@ -31,7 +31,7 @@ import { ArrowUp, AtSign, CornerDownRight, ListPlus, PanelLeft, Paperclip, Pause
  * in order: the free space, then the meter's percent (under 25rem, down to
  * its ring), then the model's effort word (under 23rem), then the mode's
  * label (under 20rem, down to its icon), then the model's name (under 9rem,
- * down to its harness icon), then Ask while it is off and Compact (under 16rem). Every
+ * down to its harness icon), then Ask while it is off and Compact's word, down to its glyph (under 16rem). Every
  * control fits a 220px box. The `+` menu
  * and Send sit in the box, on the field's bottom line. The Composer's one
  * TooltipProvider spans the box and this row.

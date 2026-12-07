@@ -27,14 +27,17 @@ export function ComposerRowPreview({
   busy = false,
   compacting = false,
   queued = false,
+  width = 560,
 }: {
   usage?: ContextUsage;
   busy?: boolean;
   compacting?: boolean;
   queued?: boolean;
+  /** The box's width: a narrow one shows Compact's glyph. */
+  width?: number;
 }) {
   return (
-    <div className="@container/composer w-[560px] p-4">
+    <div className="@container/composer p-4" style={{ width }}>
       <ComposerBar
         harness="claude"
         runtimeMode="supervised"
@@ -46,7 +49,7 @@ export function ComposerRowPreview({
             Opus 5.5 High
           </Button>
         }
-        compact={<CompactNow usage={usage} busy={busy} compacting={compacting} queued={queued} onCompact={async () => {}} onQueue={() => {}} />}
+        compact={<CompactNow usage={usage} busy={busy} compacting={compacting} queued={queued} onCompact={async () => {}} onQueue={() => true} />}
         context={<ContextMeter sessionId="s" usage={usage} busy={busy} compacting={compacting} compactable={!busy} onCompact={() => {}} />}
       />
     </div>

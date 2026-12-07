@@ -72,4 +72,5 @@ export const compactStates = [
   { name: "88%: amber with the meter", props: { usage: { used: 176_000, window: 200_000 } } },
   { name: "Compacting: the meter's spinner alone", props: { usage: { used: 150_000, window: 200_000 }, busy: true, compacting: true } },
   { name: "A /compact queued: none", props: { usage: { used: 150_000, window: 200_000 }, busy: true, queued: true } },
+  { name: "A 240px box: Compact's glyph", props: { usage: { used: 84_000, window: 200_000 }, width: 240 } },
 ];

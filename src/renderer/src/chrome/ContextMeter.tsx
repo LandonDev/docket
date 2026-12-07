@@ -6,6 +6,7 @@ import { useContextReading } from "../lib/contextCache";
 import { COMPACT_OFFER_PERCENT, contextPercent, contextRatio, contextTone, formatTokens, type ContextUsage } from "../lib/contextUsage";
 import { timeAgo } from "../lib/duration";
 import { SwapIcon } from "../motion/IconSwap";
+import { FoldVertical } from "./icons";
 import { menuChunk } from "../surfaces/chunks";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 import { ROW_CONTROL } from "./composerRow";
@@ -130,8 +131,8 @@ export function CompactNow({
   queued?: boolean;
   /** Idle: compact now; absent when the thread cannot (`canCompact`, the key, a held host). A rejection offers it again. */
   onCompact?: () => Promise<unknown>;
-  /** Mid-turn: queue /compact behind the turn; absent where the harness's compaction opens no turn. */
-  onQueue?: () => void;
+  /** Mid-turn: queue /compact behind the turn; absent where the harness's compaction opens no turn. False: refused. */
+  onQueue?: () => boolean;
 }) {
   // The level a press was made at: it holds the button away until the harness compacts or the level moves.
   const [pressedAt, setPressedAt] = useState<number | null>(null);
@@ -148,21 +149,25 @@ export function CompactNow({
           <Button
             variant="ghost"
             size="xs"
+            aria-label="Compact"
             data-compact-now={busy ? "queue" : "now"}
             onClick={() => {
               setPressedAt(usage.used);
-              if (busy) onQueue?.();
-              else onCompact?.().catch(() => setPressedAt(null));
+              if (busy) {
+                if (onQueue?.() === false) setPressedAt(null);
+              } else onCompact?.().catch(() => setPressedAt(null));
             }}
             className={cn(
               ROW_CONTROL,
-              "shrink-0 transition-[background-color,color,opacity] starting:opacity-0 @max-[16rem]/composer-bar:hidden",
+              "shrink-0 transition-[background-color,color,opacity] starting:opacity-0 @max-[16rem]/composer-bar:px-1.5",
               warn && "text-warning hover:text-warning",
             )}
           />
         }
       >
-        Compact
+        {/* Under 16rem the word gives way to the thread menu's Compact glyph, so the narrowest row keeps the press. */}
+        <span className="@max-[16rem]/composer-bar:hidden">Compact</span>
+        <FoldVertical className="size-3.5 @min-[16rem]/composer-bar:hidden" aria-hidden />
       </TooltipTrigger>
       <TooltipContent>{busy ? "Queues /compact after this turn" : "Compact the context now"}</TooltipContent>
     </Tooltip>
