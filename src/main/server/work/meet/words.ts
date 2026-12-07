@@ -1,4 +1,4 @@
-import { clockIn, datesSummary, dateWords, dayIn, KIND_WORDS, minuteWords, spanIn, spanOf, weekdaysSummary, zoneWords, type AnswerRow, type Gate, type Place, type PollInput, type PollReport, type Ranked } from '@shared/work/meet'
+import { clockIn, countWords, datesSummary, dateWords, dayIn, KIND_WORDS, minutesWords, minuteWords, spanIn, spanOf, weekdaysSummary, zoneWords, type AnswerRow, type Gate, type Place, type PollInput, type PollReport, type Ranked } from '@shared/work/meet'
 import type { BookingRow, PageDoc } from './reach'
 
 /**
@@ -61,15 +61,31 @@ export function gateWords(gate: Gate, confirm: boolean, before: 'answer' | 'book
  */
 export const mailsCode = (gate: Pick<Gate, 'email'>, confirm: boolean): boolean => gate.email !== 'off' && confirm
 
-/** A poll's days and hours, as the maker says them: "Dec 14 to 16, 9:00 AM to 5:00 PM, 30-minute slots". */
+/** A poll's days and hours, as the maker says them: "Dec 14 to 16, 9:00 AM to 5:00 PM, 30 min slots". */
 export function whenWords(poll: Pick<PollInput, 'mode' | 'dates' | 'weekdays' | 'window' | 'slot'>): string {
-  const hours = poll.window ? `${spanOf(minuteWords(poll.window.from), minuteWords(poll.window.to))}, ${poll.slot}-minute slots` : ''
+  const hours = poll.window ? `${spanOf(minuteWords(poll.window.from), minuteWords(poll.window.to))}, ${minutesWords(poll.slot)} slots` : ''
   if (poll.mode === 'days') return `${datesSummary(poll.dates ?? [])}, whole days`
   if (poll.mode === 'weekly') return `${weekdaysSummary(poll.weekdays ?? [])}, ${hours}`
   return `${datesSummary(poll.dates ?? [])}, ${hours}`
 }
 
-const hoursOrMinutes = (minutes: number): string => (minutes >= 60 ? `${Math.round(minutes / 60)} hours` : `${minutes} minutes`)
+/**
+ * The time kept free around a booking, said only where there is some: "15 min free before and after", "15 min free
+ * before and 5 min after", "10 min free after"; none at all is no clause.
+ */
+function bufferWords(before: number, after: number): string | null {
+  if (!before && !after) return null
+  if (before === after) return `${minutesWords(before)} free before and after`
+  if (!after) return `${minutesWords(before)} free before`
+  if (!before) return `${minutesWords(after)} free after`
+  return `${minutesWords(before)} free before and ${minutesWords(after)} after`
+}
+
+/** A page's rules as the maker sets them, every time in the maker's own words and a rule of none left out. */
+export function rulesWords(r: Pick<PageDoc['rules'], 'before' | 'after' | 'notice' | 'horizonDays' | 'perDay'>, zone: string): string {
+  const rules = [bufferWords(r.before, r.after), r.notice ? `at least ${minutesWords(r.notice)} ahead` : null, `up to ${countWords(r.horizonDays, 'day')} ahead`, r.perDay ? `at most ${r.perDay} a day` : null, zoneWords(zone)]
+  return rules.filter(Boolean).join(', ')
+}
 
 /** The address as Share draws it: its scheme left to Copy. */
 const addressWords = (address: string): string => `Address: ${address.replace(/^https?:\/\//, '')}`
@@ -79,11 +95,11 @@ export function pollWords(poll: PollInput, o: { address?: string } = {}): string
   return [
     ...(poll.note ? [`Note: ${poll.note}`] : []),
     `When: ${whenWords(poll)}${poll.mode === 'days' ? '' : `, ${zoneWords(poll.zone)}`}.`,
-    `Meeting: ${poll.length} minutes, ${placeWords(poll.place)}.`,
+    `Meeting: ${minutesWords(poll.length)}, ${placeWords(poll.place)}.`,
     poll.invitees.length ? `Asked: ${poll.invitees.map((p) => `${p.name} (${p.email}${p.must ? ', must attend' : ''})`).join(', ')}${poll.anyone ? '; anyone with the link may also answer.' : '; only they may answer.'}` : 'Asked: anyone with the link.',
     ...gateWords(poll.gate, poll.confirmEmail, 'answer'),
     `Offers: ${poll.onlyFree ? 'only times you are free' : 'every time in the window'}; ${poll.showNames ? "people see each other's names, never addresses" : 'people see only their own answer'}.`,
-    `Closes: ${poll.closesAt ? `${dayIn(poll.closesAt, poll.zone)}, ${clockIn(poll.closesAt, poll.zone)}` : 'when you close it'}; answers kept ${poll.keepDays} days after.`,
+    `Closes: ${poll.closesAt ? `${dayIn(poll.closesAt, poll.zone)}, ${clockIn(poll.closesAt, poll.zone)}` : 'when you close it'}; answers kept ${countWords(poll.keepDays, 'day')} after.`,
     // What it does by itself once public, and what it never does: no meeting is made until his press.
     `Once public: it takes answers and mails ${mailsCode(poll.gate, poll.confirmEmail) ? 'only a confirmation code' : 'nothing'}. You pick the time after people answer.`,
     ...(o.address ? [addressWords(o.address)] : [])
@@ -92,24 +108,24 @@ export function pollWords(poll: PollInput, o: { address?: string } = {}): string
 
 /** A booking page in words: what the held card shows him. Every line of words ends with a stop. */
 export function pageWords(page: Pick<PageDoc, 'title' | 'note' | 'slug' | 'types' | 'rules' | 'mode' | 'change' | 'remind' | 'gate' | 'confirmEmail' | 'limits' | 'zone'>, o: { address?: string } = {}): string[] {
-  const r = page.rules
-  const mails = [mailsCode(page.gate, page.confirmEmail) ? 'a confirmation code' : null, page.remind ? `a reminder ${page.remind} minutes before` : null].filter(Boolean)
+  const mails = [mailsCode(page.gate, page.confirmEmail) ? 'a confirmation code' : null, page.remind ? `a reminder ${minutesWords(page.remind)} before` : null].filter(Boolean)
   return [
     ...(page.note ? [`Note: ${page.note}`] : []),
     // A length a line, its own questions (asked of those who pick it) indented under it, as the gate's are.
-    ...page.types.flatMap((t) => [`Length: ${t.minutes} minutes, ${placeWords(t.place)}.`, ...questionLines(t.questions)]),
-    `Rules: ${r.before} minutes free before and ${r.after} after, at least ${hoursOrMinutes(r.notice)} ahead, up to ${r.horizonDays} days ahead${r.perDay ? `, at most ${r.perDay} a day` : ''}, ${zoneWords(page.zone)}.`,
+    ...page.types.flatMap((t) => [`Length: ${minutesWords(t.minutes)}, ${placeWords(t.place)}.`, ...questionLines(t.questions)]),
+    `Rules: ${rulesWords(page.rules, page.zone)}.`,
     ...gateWords(page.gate, page.confirmEmail, 'book'),
     // A calendar write can wait: the card promises the send, never a meeting already on the calendar.
     page.mode === 'instant' ? 'Booking: guests book right away. Docket sends the booking to your calendar.' : 'Booking: each one is a request you approve or decline.',
-    `Changes: ${page.change.allowed ? `they may move or cancel until ${hoursOrMinutes(page.change.untilMinutes)} before` : 'they may not move or cancel by themselves'}.`,
+    `Changes: ${page.change.allowed ? `they may move or cancel ${page.change.untilMinutes > 0 ? `until ${minutesWords(page.change.untilMinutes)} before` : 'until it starts'}` : 'they may not move or cancel by themselves'}.`,
     `Mail: ${mails.length ? mails.join(', and ') : 'none of its own'}. Your calendar sends invites, updates and cancellations.`,
-    ...(page.limits.endsAt || page.limits.maxBookings ? [`Ends: ${[page.limits.endsAt ? `on ${dayIn(page.limits.endsAt, page.zone)}` : '', page.limits.maxBookings ? `after ${page.limits.maxBookings} bookings` : ''].filter(Boolean).join(', ')}.`] : []),
+    // Whichever comes first ends it: a day, a number of bookings, or both.
+    ...(page.limits.endsAt || page.limits.maxBookings ? [`Ends: ${[page.limits.endsAt ? `on ${dayIn(page.limits.endsAt, page.zone)}` : '', page.limits.maxBookings ? `after ${countWords(page.limits.maxBookings, 'booking')}` : ''].filter(Boolean).join(' or ')}.`] : []),
     ...(o.address ? [addressWords(o.address)] : [])
   ]
 }
 
-const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`
+const count = countWords
 
 /** A ranked time's own words: the day and span of a times poll, the date of a days poll, a weekly cell's label. */
 function rankedWhen(r: Ranked, report: PollReport): string {

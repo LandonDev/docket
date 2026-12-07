@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addDate, bookingWords, calendarWords, clockIn, hoursWords, instantIn, newSecret, pageAddress, slugOf, closesWords, dateIn, dateWords, listNeedsHim, minuteIn, minuteWords, newPublicId, pageLine, pageMark, pollAddress, pollLine, pollMark, PUBLIC_ID, publicAddress, spanIn, spanOf, type PageRow, type PollRow } from './meet'
+import { addDate, bookingWords, countWords, minutesWords, calendarWords, clockIn, hoursWords, instantIn, newSecret, pageAddress, slugOf, closesWords, dateIn, dateWords, listNeedsHim, minuteIn, minuteWords, newPublicId, pageLine, pageMark, pollAddress, pollLine, pollMark, PUBLIC_ID, publicAddress, spanIn, spanOf, type PageRow, type PollRow } from './meet'
 
 const ZONE = 'America/Chicago'
 // Mon Dec 14 2026, 9:00 AM Central.
@@ -151,5 +151,41 @@ describe('a list LifeOS answered in a stray shape', () => {
     expect(listOf([])).toEqual({ polls: [], pages: [] })
     expect(listOf(null)).toEqual({ polls: [], pages: [] })
     expect(listNeedsHim([] as never)).toBe(false)
+  })
+})
+
+describe('a length of time and a count, in words', () => {
+  // Every value the makers offer, and the edges a tool may send: none, under an hour, a whole hour, one not round, days.
+  it.each([
+    [0, 'None'],
+    [5, '5 min'],
+    [45, '45 min'],
+    [59, '59 min'],
+    [60, '1 hour'],
+    [90, '1 h 30 min'],
+    [120, '2 hours'],
+    [125, '2 h 5 min'],
+    [480, '8 hours'],
+    [720, '12 hours'],
+    [1440, '1 day'],
+    [1500, '25 hours'],
+    [1530, '25 h 30 min'],
+    [2880, '2 days'],
+    [10080, '7 days'],
+  ])('%i minutes reads "%s"', (m, words) => {
+    expect(minutesWords(m)).toBe(words)
+  })
+
+  it.each([
+    [0, 'booking', '0 bookings'],
+    [1, 'booking', '1 booking'],
+    [2, 'booking', '2 bookings'],
+    [10_000, 'booking', '10,000 bookings'],
+    [1, 'day', '1 day'],
+    [365, 'day', '365 days'],
+    [1, 'person', '1 person'],
+    [3, 'person', '3 people'],
+  ])('%i of "%s" reads "%s"', (n, one, words) => {
+    expect(countWords(n, one, one === 'person' ? 'people' : undefined)).toBe(words)
   })
 })

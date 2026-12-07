@@ -232,7 +232,13 @@ when the gate asks for an address and confirms it (`mailsCode`), the rule the
 makers' Mails lines read, and a reminder only when the page sets one. Every
 line of words ends with a stop; the address is given without its scheme, as
 Share draws it, and a person asked as "Dana Lee (dana.lee@example.com, must
-attend)". A page gives each length a line ("Length: 30 minutes, …") with the
+attend)". Every length of time is said as the makers' choices say it
+(`minutesWords`, src/shared/work/meet.ts, the same function the maker and
+Share read: "30 min", "1 hour", "1 h 30 min", "1 day", "7 days"), every count
+with its noun one or many (`countWords`: "1 booking", "10,000 bookings"), and
+a rule of none is left out rather than said ("Rules: up to 30 days ahead,
+Central Time." for a page with no buffer and no notice; `rulesWords`). A page
+gives each length a line ("Length: 30 min, …") with the
 questions asked of those who pick it indented under it, as the gate's are
 (`questionLines`: words, kind, "required" or "optional", choices); the gate
 says the address is confirmed, and the code that confirms it is said once, on

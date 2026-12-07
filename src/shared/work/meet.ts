@@ -370,6 +370,22 @@ export function instantIn(date: string, minute: number, zone: string): number {
   return minuteIn(second, zone) === ((minute % 1440) + 1440) % 1440 ? second : wall - offsetAt(second)
 }
 
+/**
+ * A length of time as the makers' choices say it, and so everywhere it is said (Share's names, the report, the held
+ * card): "45 min", "1 hour", "2 hours", "1 h 30 min", "1 day", "7 days". Zero is "None", a choice's word; a sentence
+ * leaves out a clause whose value is none rather than say it.
+ */
+export function minutesWords(m: number): string {
+  if (m === 0) return 'None'
+  if (m < 60) return `${m} min`
+  if (m % 1440 === 0) return `${m / 1440} day${m === 1440 ? '' : 's'}`
+  if (m % 60 === 0) return `${m / 60} hour${m === 60 ? '' : 's'}`
+  return `${Math.floor(m / 60)} h ${m % 60} min`
+}
+
+/** "1 booking", "3 bookings", "10,000 bookings": a count with its noun, one or many, its thousands grouped. */
+export const countWords = (n: number, one: string, many = `${one}s`): string => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
+
 /** "9:00 AM": minutes of a day as his clock says them. */
 export function minuteWords(minute: number): string {
   const m = ((minute % 1440) + 1440) % 1440
