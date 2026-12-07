@@ -546,8 +546,13 @@ cancels and meet's checked writes"):
   one and says `video: 'refused'` ("A Teams meeting" in work-office.md).
 - **who carries it**: the box's Outlook on the web. The Mac and Windows
   leave a move, a cancel or a checked booking two minutes for the box,
-  then fail it in words he sees. While Outlook is signed out nothing is
-  taken, and LifeOS shows the booking's calendar as pending.
+  then fail it with `wait: 'unsupported'`; a sign-in that ended fails it
+  with `wait: 'signin'`. Either way LifeOS shows the booking's calendar as
+  pending, with the reason and Retry, and no alert. While Outlook is signed
+  out nothing is taken.
+- **the confirm code** of a Purdue page is a mail on the outbox's local
+  route: LifeOS's live query wakes the route, which sends it and marks it
+  `localSent` at once, within the 20 seconds its visitor waits.
 
 Proofs build `OutlookRoute` in process over `FakeOffice` (`down()`, `up()`,
 `addBusy`, and what it was asked in `log`, `updates` and `cancels`) and

@@ -720,7 +720,14 @@ connected and Outlook is installed (checked every 5 minutes):
   anything (`outlookProblem`: New Outlook on the Mac) reports no account, so
   LifeOS sees no fresh presence and offers "Open in Outlook", and
   `route.error` says why.
-- **pump**, every 20 seconds: `outbox:localDue {host}`, then for each row
+- **pump**, every 20 seconds, and at once when LifeOS's live query of what
+  is due changes (`watch` on `outbox:localDue {host}` and
+  `calendarOps:localDue {}`, with no clock of its own, since LifeOS reads
+  `sendAt` against its own; a wake during a pass runs one more pass right
+  after): so a mail he sends, and a Purdue page's confirm code, whose
+  visitor waits 20 seconds on the row's status, go in a moment and are
+  marked `localSent` as soon as Outlook takes them. Then
+  `outbox:localDue {host}`, and for each row
   `localClaim`, a journal row, `sendMail` from the row's account (HTML
   through `cleanMailHtml`; plain text as HTML when there is none), then
   `localSent` with Outlook's id, or `localFailed` with the reason. Then
@@ -795,6 +802,14 @@ calendar through this route. What the route carries for them:
   cancel a meeting yet …", "… cannot check the calendar before it books
   yet." A host that is signed out reports no account and takes nothing:
   the act waits, and LifeOS shows it as pending.
+- **`wait` on a failure.** `localFailed` says why an act may go later:
+  `wait: 'unsupported'` for what Outlook here does not carry yet (`propose`
+  anywhere; a move, a cancel or a checked create on the Mac or Windows; a
+  quiet meeting with people there, `NotYet`), `wait: 'signin'` when
+  Outlook's sign-in has ended (`needs-consent`: Outlook on the web wants a
+  sign-in; on the Mac, his Automation prompt). With `wait`, LifeOS keeps a
+  meet booking's calendar pending with the reason and Retry, and raises no
+  "didn't go" alert. Any other refusal is a plain `localFailed`.
 - **the journal.** Every calendar act is journaled before Outlook is asked,
   with what its ack will say (`facts`: `checked`, `video`). A create or an
   answer that ends unclear stays journaled and is acked done, as before: a
@@ -939,8 +954,11 @@ gone is done, a recurring or someone else's meeting refused).
 `route.test.ts` runs meet's acts on the route: the check free and taken, a
 move that passes by its own time, a cancel, quiet, the Teams link, the
 journal's replay of each, a carrier that is down, and the Mac's and
-Windows' words. `FakeOffice` is the proof seam: `down()` and `up()`,
-`addBusy`, and `updates` and `cancels` beside `calendar` and `log`.
+Windows' words, `wait` on each failure that may go later, and the wake
+(a change LifeOS pushes sends the mail at once; a wake during a pass runs
+one more). `FakeOffice` is the proof seam: `down()` (a sign-in ended, or
+`'not-running'`) and `up()`, `addBusy`, and `updates` and `cancels` beside
+`calendar` and `log`.
 
 Office as a renderer: `render.test.ts` runs the five converters over a drawing `FakeOffice` through the real
 job runner (the copy, the options, each refusal, the press, two runners whose link passes

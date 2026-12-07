@@ -75,7 +75,7 @@ export function hereOf(ctx: WorkCtx): Here | null {
     carrier,
     suggestions,
     excel: new ExcelHelper(carrier, ctx.db, suggestions),
-    route: new OutlookRoute({ db: ctx.db, lifeos: () => ctx.lifeos.owner(), carrier, host: ctx.host, log: ctx.log })
+    route: new OutlookRoute({ db: ctx.db, lifeos: () => ctx.lifeos.owner(), carrier, host: ctx.host, log: ctx.log, watch: (fn, args, on) => ctx.lifeos.subscribe(fn, args, on) })
   }
   made.set(ctx.db, here)
   return here

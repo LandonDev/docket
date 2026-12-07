@@ -149,8 +149,7 @@ export interface BusyItem {
 }
 
 /** What a carrier that cannot make a meeting without sending its invitations answers a quiet one, having made nothing. */
-export const QUIET_REFUSED = (): OfficeError =>
-  new OfficeError('Outlook on this computer cannot make a meeting without sending its invitations yet, so nothing was made.', 'refused')
+export const QUIET_REFUSED = (): OfficeError => new NotYet('Outlook on this computer cannot make a meeting without sending its invitations yet, so nothing was made.')
 
 export type EventAnswer = 'accept' | 'decline' | 'tentative'
 
@@ -299,6 +298,13 @@ export class OfficeError extends Error {
     readonly code: 'not-installed' | 'not-running' | 'not-allowed' | 'needs-consent' | 'not-found' | 'busy' | 'refused' | 'failed' = 'failed'
   ) {
     super(message)
+  }
+}
+
+/** A refusal of something this carrier does not do yet, nothing sent: the route tells LifeOS it may be carried later (`wait: 'unsupported'`). */
+export class NotYet extends OfficeError {
+  constructor(message: string) {
+    super(message, 'refused')
   }
 }
 

@@ -50,8 +50,8 @@ export class FakeOffice implements OfficeCarrier {
   readonly answers: { id: string; answer: string }[] = []
   readonly updates: { id: string; change: EventChange }[] = []
   readonly cancels: { id: string; quiet: boolean; told: boolean }[] = []
-  /** while set, Outlook is signed out: no account is reported and every Outlook call is refused with these words */
-  outlookDown: string | null = null
+  /** while set, Outlook is down: no account is reported and every Outlook call is refused with these words and code */
+  outlookDown: { words: string; code: 'needs-consent' | 'not-running' } | null = null
   readonly opened: { app: OfficeApp; ref: unknown }[] = []
   addresses: string[] = ['owner@example.com']
   /** a call to this verb throws, once */
@@ -59,7 +59,7 @@ export class FakeOffice implements OfficeCarrier {
 
   private seen(verb: string, ...args: unknown[]): void {
     this.log.push({ verb, args })
-    if (this.outlookDown !== null && OUTLOOK_VERBS.has(verb)) throw new OfficeError(this.outlookDown, 'not-running')
+    if (this.outlookDown !== null && OUTLOOK_VERBS.has(verb)) throw new OfficeError(this.outlookDown.words, this.outlookDown.code)
     if (this.failNext?.verb === verb) {
       const { error } = this.failNext
       this.failNext = null
@@ -228,9 +228,12 @@ export class FakeOffice implements OfficeCarrier {
     return this.outlookDown === null ? [...this.addresses] : []
   }
 
-  /** Outlook signed out: the route reports no account and every Outlook call is refused, until `up()`. */
-  down(words = 'Outlook on the web is signed out.'): void {
-    this.outlookDown = words
+  /**
+   * Outlook down until `up()`: no account at the next beat, and every Outlook call refused. By default its sign-in has
+   * ended (`needs-consent`, as Outlook on the web's page says it); `not-running` is a browser that cannot be reached.
+   */
+  down(words = 'Outlook on the web is not signed in.', code: 'needs-consent' | 'not-running' = 'needs-consent'): void {
+    this.outlookDown = { words, code }
   }
 
   up(): void {

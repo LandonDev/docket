@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { errorText } from '@shared/work/ids'
 import type { LifeosClient } from '../lifeos/ctx'
-import { OfficeError, type BusyItem, type EventAnswer, type EventChange, type OfficeCarrier } from './carrier'
+import { NotYet, OfficeError, type BusyItem, type EventAnswer, type EventChange, type OfficeCarrier } from './carrier'
 import { cleanMailHtml } from './held'
 
 /**
@@ -131,7 +131,15 @@ export interface RouteDeps {
   host: string
   log(line: string): void
   now?: () => number
+  /**
+   * LifeOS's live query, where there is one: a change to what is due wakes a pass at once rather than at the next
+   * `PUMP_MS` tick, so a mail he sends, and a Purdue page's confirm code its visitor waits 20 s on, goes in a moment.
+   */
+  watch?: <T>(fn: string, args: Record<string, unknown>, on: (value: T) => void) => () => void
 }
+
+/** Why a calendar act failed for now and may go later (LifeOS's `CARRY_WAITS`): meet keeps such a booking pending, with no alert. */
+type Wait = 'unsupported' | 'signin'
 
 export interface RouteState {
   accounts: string[]
@@ -144,6 +152,8 @@ const ANSWERS: Partial<Record<LocalOp['kind'], EventAnswer>> = { accept: 'accept
 export class OutlookRoute {
   readonly state: RouteState = { accounts: [], beatAt: null, error: null }
   private busy = false
+  /** a wake came while a pass ran: one more pass after it */
+  private again = false
 
   constructor(private readonly deps: RouteDeps) {}
 
@@ -176,7 +186,7 @@ export class OutlookRoute {
 
   /** One pass: replay the journal, then carry out what is due. One pass at a time. */
   async pump(): Promise<void> {
-    if (this.busy) return
+    if (this.busy) return void (this.again = true)
     this.busy = true
     try {
       await this.replay()
@@ -186,6 +196,11 @@ export class OutlookRoute {
       for (const op of await lifeos().query<LocalOp[]>('calendarOps:localDue', { accounts: this.state.accounts })) await this.carryOp(op)
     } finally {
       this.busy = false
+    }
+    // What came due while this pass ran is taken now, not at the next tick.
+    if (this.again) {
+      this.again = false
+      await this.pump()
     }
   }
 
@@ -266,8 +281,8 @@ export class OutlookRoute {
     const lacks = this.lacks(op)
     if (lacks && op.kind !== 'propose' && op.editedAt !== undefined && this.now - op.editedAt < LEAVE_MS) return
     if (!(await lifeos().mutation<boolean>('calendarOps:localClaim', { id, host }))) return
-    const fail = (error: string) => lifeos().mutation('calendarOps:localFailed', { id, host, error })
-    if (lacks) return void (await fail(lacks))
+    const fail = (error: string, wait?: Wait) => lifeos().mutation('calendarOps:localFailed', { id, host, error, ...(wait ? { wait } : {}) })
+    if (lacks) return void (await fail(lacks, 'unsupported'))
     const answer = ANSWERS[op.kind]
     const p = op.payload
     const meet = p.meet
@@ -322,7 +337,8 @@ export class OutlookRoute {
       const unclear = carried && !refused(err)
       if (unclear && op.kind !== 'update' && op.kind !== 'cancel') throw err
       this.unjournal('calendarOps', id)
-      return void (await fail(unclear ? unsureWords(host, op.kind as Unsure, errorText(err)) : `Outlook on ${host}: ${errorText(err)}`))
+      if (unclear) return void (await fail(unsureWords(host, op.kind as Unsure, errorText(err))))
+      return void (await fail(`Outlook on ${host}: ${errorText(err)}`, waitOf(err)))
     }
     // Taken: nothing was written, and LifeOS frees what it held for the act, with no alert.
     if (taken) return void (await lifeos().mutation('calendarOps:localConflicted', { id, host }))
@@ -342,7 +358,10 @@ export class OutlookRoute {
     return null
   }
 
-  /** Beats and pumps until the returned stop. A pass that fails waits for the next. */
+  /**
+   * Beats and pumps until the returned stop. A pass that fails waits for the next. With LifeOS's live query, a change
+   * to what is due (mail sent, a calendar act queued) wakes a pass at once; the tick stays for what the watch misses.
+   */
   start(): () => void {
     const tick = (fn: () => Promise<void>, what: string) => () => void fn().catch((err) => this.deps.log(`office route: ${what}: ${errorText(err)}`))
     const beat = tick(() => this.beat(), 'reporting accounts')
@@ -352,7 +371,13 @@ export class OutlookRoute {
       .catch((err) => this.deps.log(`office route: ${errorText(err)}`))
     const timers = [setInterval(beat, BEAT_MS), setInterval(pump, PUMP_MS)]
     for (const t of timers) t.unref?.()
-    return () => timers.forEach(clearInterval)
+    // No `now` in the watch: LifeOS reads its own clock each time the query runs again, so mail sent after the watch began is in it.
+    const { watch, host } = this.deps
+    const offs = watch ? [watch('outbox:localDue', { host }, pump), watch('calendarOps:localDue', {}, pump)] : []
+    return () => {
+      timers.forEach(clearInterval)
+      offs.forEach((off) => off())
+    }
   }
 }
 
@@ -392,6 +417,16 @@ function changeOf(op: LocalOp): EventChange {
     ...(p.uninvite?.length ? { uninvite: p.uninvite } : {}),
     ...(p.meet?.quiet ? { quiet: true } : {})
   }
+}
+
+/**
+ * Why a refused act may go later: Outlook here does not carry it yet (`unsupported`), or Outlook's sign-in has ended
+ * (`signin`: Outlook on the web wants a sign-in; on the Mac, his answer to the Automation prompt). Else a plain failure.
+ */
+function waitOf(err: unknown): Wait | undefined {
+  if (err instanceof NotYet) return 'unsupported'
+  if (err instanceof OfficeError && err.code === 'needs-consent') return 'signin'
+  return undefined
 }
 
 /** Outlook said no before anything went: not there, not allowed, no such account or mail. */

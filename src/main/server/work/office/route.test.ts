@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { LifeosClient } from '../lifeos/ctx'
-import { OfficeError, type OfficeCarrier } from './carrier'
+import { OfficeError, QUIET_REFUSED, type OfficeCarrier } from './carrier'
 import { FakeOffice } from './fake'
 import { ensureRouteTables, LEAVE_MS, OutlookRoute, type LocalOp } from './route'
 
@@ -174,7 +174,7 @@ describe("LifeOS's Outlook route", () => {
     expect(mutations().filter(([fn]) => !fn.endsWith('localClaim'))).toEqual([
       ['calendarOps:localDone', { id: 'c1', host: 'env_mac', providerEventId: 'uid:abc', response: 'accepted' }],
       ['calendarOps:localDone', { id: 'c2', host: 'env_mac', providerEventId: 'ev-2' }],
-      ['calendarOps:localFailed', { id: 'c3', host: 'env_mac', error: 'Outlook on env_mac does not carry "propose" yet: do it in Outlook.' }]
+      ['calendarOps:localFailed', { id: 'c3', host: 'env_mac', error: 'Outlook on env_mac does not carry "propose" yet: do it in Outlook.', wait: 'unsupported' }]
     ])
   })
 
@@ -486,11 +486,18 @@ describe("LifeOS's Outlook route: meet's acts", () => {
 
     office.up()
     await r.beat()
-    office.down('Outlook on the web could not be reached.')
+    // its sign-in ends between the beat and the pass: LifeOS keeps the booking pending, with no alert
+    office.down()
     calls = []
     ops = [create('d2')]
     await r.pump()
-    expect(settled()).toEqual([['calendarOps:localFailed', { id: 'd2', host: 'env_box', error: 'Outlook on env_box: Outlook on the web could not be reached.' }]])
+    expect(settled()).toEqual([['calendarOps:localFailed', { id: 'd2', host: 'env_box', error: 'Outlook on env_box: Outlook on the web is not signed in.', wait: 'signin' }]])
+    // a browser that cannot be reached is a plain failure
+    office.down('Outlook on the web could not be opened on the box.', 'not-running')
+    calls = []
+    ops = [create('d3')]
+    await r.pump()
+    expect(settled()).toEqual([['calendarOps:localFailed', { id: 'd3', host: 'env_box', error: 'Outlook on env_box: Outlook on the web could not be opened on the box.' }]])
     expect(office.log.filter((l) => l.verb === 'createEvent')).toHaveLength(0)
     expect(journal()).toEqual([])
 
@@ -515,10 +522,80 @@ describe("LifeOS's Outlook route: meet's acts", () => {
     ops = [update('l1', old), cancel('l2', old), { ...create('l3'), editedAt: old }, create('l4', { meet: meet({ check: false }) })]
     await r.pump()
     expect(settled()).toEqual([
-      ['calendarOps:localFailed', { id: 'l1', host: 'env_box', error: 'Outlook on this computer cannot move a meeting yet: move it in Outlook.' }],
-      ['calendarOps:localFailed', { id: 'l2', host: 'env_box', error: 'Outlook on this computer cannot cancel a meeting yet: cancel it in Outlook.' }],
-      ['calendarOps:localFailed', { id: 'l3', host: 'env_box', error: 'Outlook on this computer cannot check the calendar before it books yet.' }],
+      ['calendarOps:localFailed', { id: 'l1', host: 'env_box', error: 'Outlook on this computer cannot move a meeting yet: move it in Outlook.', wait: 'unsupported' }],
+      ['calendarOps:localFailed', { id: 'l2', host: 'env_box', error: 'Outlook on this computer cannot cancel a meeting yet: cancel it in Outlook.', wait: 'unsupported' }],
+      ['calendarOps:localFailed', { id: 'l3', host: 'env_box', error: 'Outlook on this computer cannot check the calendar before it books yet.', wait: 'unsupported' }],
       ['calendarOps:localDone', { id: 'l4', host: 'env_box', providerEventId: 'ev-1' }]
     ])
+  })
+
+  it("says a quiet meeting the Mac's or Windows' Outlook will not make is unsupported for now, and a plain refusal stays plain", async () => {
+    // as their carriers answer a quiet meeting with people (mac.ts, com/carrier.ts)
+    const desk = new Proxy(office, { get: (t, k) => (k === 'createEvent' ? async () => Promise.reject(QUIET_REFUSED()) : Reflect.get(t, k, t)) }) as OfficeCarrier
+    const r = await ready(desk)
+    ops = [create('n1', { meet: meet({ check: false, quiet: true }) })]
+    await r.pump()
+    expect(settled()).toEqual([
+      ['calendarOps:localFailed', { id: 'n1', host: 'env_box', error: 'Outlook on env_box: Outlook on this computer cannot make a meeting without sending its invitations yet, so nothing was made.', wait: 'unsupported' }]
+    ])
+    office.failNext = { verb: 'createEvent', error: new OfficeError('Outlook does not know pat, so nothing was sent.', 'not-found') }
+    const plain = await ready()
+    ops = [create('n2', { meet: meet({ check: false }) })]
+    await plain.pump()
+    expect(settled()).toEqual([
+      ['calendarOps:localFailed', { id: 'n2', host: 'env_box', error: 'Outlook on env_box: Outlook does not know pat, so nothing was sent.' }]
+    ])
+  })
+})
+
+/**
+ * The wake: with LifeOS's live query, what comes due is taken at once, not at the next 20 s tick. A Purdue page's
+ * confirm code rides the outbox's local route, and its visitor's page waits 20 s on the row's status.
+ */
+describe("LifeOS's Outlook route: woken by LifeOS", () => {
+  it('watches what is due, with no clock of its own, and a change wakes a pass that sends and marks the mail sent at once', async () => {
+    const watched: { fn: string; args: Record<string, unknown>; on: (v: unknown) => void; off: boolean }[] = []
+    const watch = <T,>(fn: string, args: Record<string, unknown>, on: (v: T) => void) => {
+      const w = { fn, args, on: on as (v: unknown) => void, off: false }
+      watched.push(w)
+      return () => void (w.off = true)
+    }
+    const r = new OutlookRoute({ db, lifeos: () => lifeos, carrier: office, host: 'env_box', log: () => {}, now: () => 5_000, watch })
+    const stop = r.start()
+    await expect.poll(() => r.state.accounts).toEqual(['owner@purdue.example'])
+    expect(watched.map((w) => [w.fn, w.args])).toEqual([
+      ['outbox:localDue', { host: 'env_box' }],
+      ['calendarOps:localDue', {}]
+    ])
+    calls = []
+    due = [mail('code1')]
+    watched[0]!.on([{}])
+    await expect.poll(() => mutations().map(([fn]) => fn)).toEqual(['outbox:localClaim', 'outbox:localSent'])
+    expect(office.sent.map((m) => m.subject)).toEqual(['Plan'])
+    stop()
+    expect(watched.every((w) => w.off)).toBe(true)
+  })
+
+  it('takes what came due while a pass ran in one more pass right after it', async () => {
+    let r: OutlookRoute
+    let reads = 0
+    // the code mail is queued, and LifeOS wakes the route, just after this pass read what was due
+    const late: LifeosClient = {
+      ...lifeos,
+      async query<T>(fn: string, args: Record<string, unknown> = {}) {
+        const got = await lifeos.query<T>(fn, args)
+        if (fn === 'outbox:localDue' && reads++ === 0) {
+          due = [mail('code2')]
+          void r.pump()
+        }
+        return got
+      }
+    }
+    r = new OutlookRoute({ db, lifeos: () => late, carrier: office, host: 'env_box', log: () => {}, now: () => 5_000 })
+    await r.beat()
+    due = [mail('m1')]
+    await r.pump()
+    expect(reads).toBe(2)
+    expect(mutations().filter(([fn]) => fn === 'outbox:localSent').map(([, a]) => a.id)).toEqual(['m1', 'code2'])
   })
 })
