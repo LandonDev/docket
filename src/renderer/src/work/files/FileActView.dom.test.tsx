@@ -58,4 +58,15 @@ describe("the file act's view", () => {
     expect(rows()[0]).toEqual(["Files", "Spring budget.xlsxPoster.png"]);
     expect(screen.getAllByRole("listitem")).toHaveLength(2);
   });
+
+  it("names two long files that differ only at the end in full, each wrapping whole and never cut", () => {
+    const long = "Esports Staff spring tournament budget and travel plan for every team";
+    show({ ...base, verb: "trash", into: undefined, things: [{ key: "a", name: `${long} v1.xlsx`, version: "" }, { key: "b", name: `${long} v2.xlsx`, version: "" }] });
+    const names = [...document.querySelectorAll('[data-slot="act-payload"] li span')];
+    expect(names.map((n) => n.textContent)).toEqual([`${long} v1.xlsx`, `${long} v2.xlsx`]);
+    for (const n of names) {
+      expect(n.className).toContain("break-words");
+      expect(n.className).not.toContain("truncate");
+    }
+  });
 });

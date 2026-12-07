@@ -21,9 +21,10 @@ export function View({ item }: ActViewProps) {
       files.length > 1 ? "Files" : "File",
       <ul key="files" className="flex min-w-0 flex-col gap-1">
         {files.map((name, i) => (
-          <li key={`${i}:${name}`} className="flex min-w-0 items-center gap-1.5">
-            <KindGlyph kind={kindOfEntry(name).kind} tinted={false} className="size-3.5 shrink-0" />
-            <span className="truncate font-medium">{name}</span>
+          <li key={`${i}:${name}`} className="flex min-w-0 items-start gap-1.5">
+            {/* On the first line's middle: a name wraps whole, never cut, since two may differ only at the end. */}
+            <KindGlyph kind={kindOfEntry(name).kind} tinted={false} className="mt-[3px] size-3.5 shrink-0" />
+            <span className="min-w-0 break-words font-medium">{name}</span>
           </li>
         ))}
       </ul>,

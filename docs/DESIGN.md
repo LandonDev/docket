@@ -6429,7 +6429,8 @@ wrapping whole: all of them up to twelve, else the first ten and a ghost
 "Show all 14" that opens the rest in place and leaves the focus on the list;
 a folder among files carries a muted 12px "folder". Every row that deletes
 wraps its act whole, so a name in it is never cut. Opened in place, the
-item's own view lists its files and the names under the row give way. The
+item's own view lists its files, each name wrapping whole beside its glyph
+(FileActView.tsx), and the names under the row give way. The
 head counts what the rows change and names it as the callout does (files,
 folders, or items when both: "Delete 14 items"); the press's "deleting N" is
 everything it takes away, in things (what it deletes and the originals its
