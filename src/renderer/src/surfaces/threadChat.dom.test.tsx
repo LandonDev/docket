@@ -17,10 +17,11 @@ const h = vi.hoisted(() => ({
   metas: {} as Record<string, { background: unknown }>,
   jump: null as ((state: string) => void) | null,
 }));
-vi.mock("../lib/rightPanel", async (importOriginal) => ({
-  watchSection: (await importOriginal<typeof import("../lib/rightPanel")>()).watchSection,
-  rightPanel: { open: (...args: unknown[]) => h.panelOpen.push(args) },
-}));
+vi.mock("../lib/rightPanel", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../lib/rightPanel")>();
+  // Since the busy thread's output view (950a63d0e) the line opens the panel only where one can show and has room: here it does.
+  return { watchSection: real.watchSection, usePanelReach: () => true, rightPanel: { open: (...args: unknown[]) => h.panelOpen.push(args), reaches: () => true, hasRoom: () => true } };
+});
 vi.mock("./threads/WorkingStrip", async (importOriginal) => {
   const real = await importOriginal<typeof import("./threads/WorkingStrip")>();
   return {
