@@ -179,7 +179,7 @@ export function HeatGrid({ report, grid, light, pressed, onPress }: { report: Po
           );
         })}
       </div>
-      <Legend total={total} person={person} />
+      <Legend total={total} person={person} hatched={busy.includes("1")} />
     </div>
   );
 }
@@ -188,7 +188,8 @@ const SHORT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric",
 const shortDate = (date: string): string => SHORT.format(Date.parse(`${date}T12:00:00Z`));
 
 /** What the fills mean: the ramp's steps numbered from none to all, or a person's three, and the hatch. */
-function Legend({ total, person }: { total: number; person: AnswerRow | null }) {
+/** The fill's key, and the hatch's only when a cell in the grid is hatched. */
+function Legend({ total, person, hatched }: { total: number; person: AnswerRow | null; hatched: boolean }) {
   const swatch = "inline-block h-2.5 w-4 rounded-[3px]";
   return (
     <div data-heat-legend className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground tabular-nums">
@@ -217,10 +218,12 @@ function Legend({ total, person }: { total: number; person: AnswerRow | null }) 
           <span className="ms-0.5">{total} free</span>
         </span>
       )}
-      <span className="inline-flex items-center gap-1.5">
-        <i aria-hidden className={cn(swatch, BUSY_HATCH, "ring-1 ring-border ring-inset")} />
-        You are busy, in any job
-      </span>
+      {hatched ? (
+        <span className="inline-flex items-center gap-1.5">
+          <i aria-hidden className={cn(swatch, BUSY_HATCH, "ring-1 ring-border ring-inset")} />
+          You are busy, in any job
+        </span>
+      ) : null}
     </div>
   );
 }

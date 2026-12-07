@@ -101,7 +101,7 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
       .then(
         (made) => {
           setPending(false);
-          followPick(lifeos, made.opId, poll.title);
+          followPick(lifeos, made.opId, poll.title, attendees.length);
           if (close) close(onClose);
           else onClose();
         },

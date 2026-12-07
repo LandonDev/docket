@@ -207,6 +207,39 @@ describe("sharing a booking page", () => {
     expect(document.querySelector("[data-meet-personal]")).toBeTruthy();
   });
 
+  it("keeps a long slug's length rows whole beside Copy and Copied: a part wider than the column wraps inside itself", async () => {
+    const write = vi.fn(async () => {});
+    Object.assign(navigator, { clipboard: { writeText: write } });
+    const { lifeos } = stand({ "meet:page": { ...PAGE, slug: "weekend-coaching-windows" } });
+    render(<SharePageDialog env="box" workspaceId="ws" sector="purdue" lifeos={lifeos} page="page_intro" onClose={() => {}} />);
+    await waitFor(() => expect(addresses()[1]).toBe("meet.example.com/b/weekend-coaching-windows/15-min"));
+    const row = document.querySelectorAll<HTMLElement>("[data-meet-address]")[1]!;
+    // The 24-character slug is one part, free to wrap inside itself when the row is narrower than it (never clipped
+    // or run under Copy: the address's column is min-w-0 and shrinks, Copy keeps its width).
+    const slug = [...row.querySelectorAll<HTMLElement>("[data-address-part]")].find((p) => p.textContent === "weekend-coaching-windows")!;
+    expect(slug.className).toContain("max-w-full");
+    expect(slug.className).toContain("[overflow-wrap:anywhere]");
+    expect(slug.className).not.toContain("whitespace-nowrap");
+    const words = row.querySelector<HTMLElement>("[data-address-words]")!;
+    expect(words.className).toContain("min-w-0 flex-1");
+    // A part that must wrap breaks after a dot first, never inside "example".
+    expect(row.querySelector("[data-address-part]")!.innerHTML).toBe("meet.<wbr>example.<wbr>com");
+    // In a narrow dialog the address goes under its label, the row's whole width, and Copy stays on the label's line.
+    expect(row.parentElement!.className).toContain("@container/share");
+    expect(row.className).toContain("@max-[20rem]/share:flex-wrap");
+    expect(words.className).toContain("@max-[20rem]/share:order-last @max-[20rem]/share:basis-full");
+    // Copy is as wide as Copied, so the press never moves the words: only its own word changes.
+    const press = within(row).getByRole("button", { name: "Copy the 15 min address" });
+    const word = press.querySelector("span[data-copy-word]")!;
+    expect(word.className).toContain("before:content-['Copied']");
+    expect(word.textContent).toBe("Copy");
+    fireEvent.click(press);
+    await waitFor(() => expect(word.textContent).toBe("Copied"));
+    expect(word.className).toContain("before:content-['Copied']");
+    expect(write).toHaveBeenCalledWith("https://meet.example.com/b/weekend-coaching-windows/15-min");
+    expect(row.querySelector("[data-address-words]")!.textContent).toBe("meet.example.com/b/weekend-coaching-windows/15-min");
+  });
+
   it("hides the one-person link while LifeOS does not make them", async () => {
     LIVE.personalLink = false;
     const { lifeos } = stand({ "meet:page": PAGE });

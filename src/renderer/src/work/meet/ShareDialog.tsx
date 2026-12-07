@@ -45,27 +45,39 @@ export function inviteMail(doc: Pick<PollDoc, "title" | "invitees" | "closesAt" 
   };
 }
 
-/** A part between slashes this long may be wider than a narrow row: it alone may break where it must. */
-const LONG_PART = 24;
-
 /**
  * An address as words that wrap whole in a narrow window: a break falls after a slash, never inside a part
- * ("intro-call" moves as one word), except a part too long for the row. Its scheme is left to Copy, which copies the
- * whole address.
+ * ("intro-call" moves to the next line as one word), unless the part is wider than the address's column (a long slug,
+ * a one-person link's secret): only then does it wrap inside itself. Each part is an inline block as wide as its words
+ * and no wider than the column, so the layout, not a count of characters, decides; a part that must wrap breaks after
+ * a dot or a hyphen first ("meet.example." over "com"). Its scheme is left to Copy, which copies the whole address.
  */
-function Breakable({ address }: { address: string }) {
+function Breakable({ address, className }: { address: string; className?: string }) {
   const parts = address.replace(/^https?:\/\//, "").split("/");
   return (
-    <span data-address-words className="min-w-0 flex-1 text-[13px] leading-5 tabular-nums select-all">
+    <span data-address-words className={cn("min-w-0 flex-1 text-[13px] leading-5 tabular-nums select-all", className)}>
       {parts.map((part, i) => (
         <Fragment key={i}>
           {i > 0 ? "/" : null}
           {i > 0 ? <wbr /> : null}
-          <span className={part.length > LONG_PART ? "[overflow-wrap:anywhere]" : "whitespace-nowrap"}>{part}</span>
+          <span data-address-part className="inline-block max-w-full align-top [overflow-wrap:anywhere]">
+            {part.split(".").map((piece, j) => (
+              <Fragment key={j}>
+                {j > 0 ? "." : null}
+                {j > 0 ? <wbr /> : null}
+                {piece}
+              </Fragment>
+            ))}
+          </span>
         </Fragment>
       ))}
     </span>
   );
+}
+
+/** Copy's word, always as wide as "Copied" (an unseen copy in the same cell), so a press never moves the address beside it. */
+function CopyWord({ copied }: { copied: boolean }) {
+  return <span data-copy-word className="grid text-start before:invisible before:h-0 before:overflow-hidden before:content-['Copied']">{copied ? "Copied" : "Copy"}</span>;
 }
 
 type OriginRead = ReturnType<typeof useMeetOriginRead>;
@@ -84,7 +96,7 @@ export function missingOf(origin: OriginRead, read: Read, what: "poll" | "page",
   if (origin.origin === null)
     return origin.unchecked
       ? { title: "The address could not be checked", line: "A computer did not answer.", retry: "hosts" }
-      : { title: "No address to share yet", line: "The public address for meeting pages is not set up on any computer." };
+      : { title: "No address to share yet", line: "No computer has a public address for meeting pages." };
   if (!needsRead) return null;
   if (read.status === "failed") return { title: "The link could not be read", line: meetErrorWords(read.error, "LifeOS did not answer"), retry: "read" };
   if (read.status === "ready" && read.value === null) return { title: what === "poll" ? "This poll is gone" : "This booking page is gone", line: "Its link no longer opens." };
@@ -139,7 +151,10 @@ function Body({ env, workspaceId, lifeos, poll, path, onClose, origin: originRea
   const address = origin ? (path ? publicAddress(origin, path) : pollAddress(origin, doc?.publicId)) : null;
   const waiting = origin === undefined || (!path && read.status === "loading");
   const missing = address ? null : missingOf(originRead, read, "poll", !path);
-  useLayoutEffect(() => onMissing(missing?.title ?? null), [missing?.title, onMissing]);
+  // While it is asked again (Retry) the title keeps the last answer; only what is found changes it.
+  useLayoutEffect(() => {
+    if (!waiting) onMissing(missing?.title ?? null);
+  }, [waiting, missing?.title, onMissing]);
   const [copied, setCopied] = useState(false);
   const [qr, setQr] = useState(false);
   useEffect(() => {
@@ -167,7 +182,7 @@ function Body({ env, workspaceId, lifeos, poll, path, onClose, origin: originRea
                 <Breakable address={address} />
                 <Button variant="ghost" size="xs" onClick={copy}>
                   <SwapIcon swapped={copied} from={<Copy />} to={<Check />} />
-                  {copied ? "Copied" : "Copy"}
+                  <CopyWord copied={copied} />
                 </Button>
                 <Tip label={qr ? "Hide the QR code" : "Show the QR code"}>
                   <Button variant="ghost" size="icon-xs" aria-label="QR code" aria-pressed={qr} className={cn(qr && "bg-muted")} onClick={() => setQr(!qr)}>
@@ -205,7 +220,10 @@ function Body({ env, workspaceId, lifeos, poll, path, onClose, origin: originRea
   );
 }
 
-/** One address as words to select, with Copy: a length's own under its page's. */
+/**
+ * One address as words to select, with Copy: a length's own under its page's. In a narrow dialog (the list's container
+ * under 20rem) a length's address goes under its label, the row's whole width, with Copy kept at the label's end.
+ */
 function AddressRow({ label, address }: { label?: string; address: string }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -214,9 +232,9 @@ function AddressRow({ label, address }: { label?: string; address: string }) {
     return () => clearTimeout(t);
   }, [copied]);
   return (
-    <div data-meet-address={label ?? ""} className="flex min-h-9 min-w-0 items-center gap-2 rounded-lg border border-input py-1 ps-3 pe-1">
-      {label ? <span className="w-12 shrink-0 text-xs text-muted-foreground tabular-nums">{label}</span> : null}
-      <Breakable address={address} />
+    <div data-meet-address={label ?? ""} className={cn("flex min-h-9 min-w-0 items-center gap-2 rounded-lg border border-input py-1 ps-3 pe-1", label && "@max-[20rem]/share:flex-wrap @max-[20rem]/share:gap-y-0 @max-[20rem]/share:pb-2.5")}>
+      {label ? <span className="w-12 shrink-0 text-xs text-muted-foreground tabular-nums @max-[20rem]/share:flex-1">{label}</span> : null}
+      <Breakable address={address} className={label ? "@max-[20rem]/share:order-last @max-[20rem]/share:basis-full" : undefined} />
       <Button
         variant="ghost"
         size="xs"
@@ -229,7 +247,7 @@ function AddressRow({ label, address }: { label?: string; address: string }) {
         }
       >
         <SwapIcon swapped={copied} from={<Copy />} to={<Check />} />
-        {copied ? "Copied" : "Copy"}
+        <CopyWord copied={copied} />
       </Button>
     </div>
   );
@@ -255,13 +273,15 @@ function PageBody({ env, lifeos, page, origin: originRead, onPersonal, onClose, 
   const doc = read.status === "ready" ? read.value : null;
   const waiting = origin === undefined || read.status === "loading";
   const missing = origin && doc ? null : missingOf(originRead, read, "page", true);
-  useLayoutEffect(() => onMissing(missing?.title ?? null), [missing?.title, onMissing]);
+  useLayoutEffect(() => {
+    if (!waiting) onMissing(missing?.title ?? null);
+  }, [waiting, missing?.title, onMissing]);
   return (
     <>
       <ModalBody>
         <Region loading={waiting} label="Reading the address" bones={<Bone className="h-8 w-full rounded-lg" />}>
           {origin && doc ? (
-            <div className="flex flex-col gap-2">
+            <div className="@container/share flex flex-col gap-2">
               <AddressRow address={pageAddress(origin, doc.slug)} />
               {doc.types.length > 1 ? (
                 <>

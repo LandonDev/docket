@@ -160,13 +160,14 @@ export function meetWrites(lifeos: LifeosSession) {
 export type MeetWrites = ReturnType<typeof meetWrites>;
 
 /**
- * After a pick: one toast that follows LifeOS's calendar change as New event's does ("Sending invites: …", then
- * "Invites sent: …" or the provider's reason). A pick with no change to follow (a test poll) says nothing.
+ * After a pick: one toast that follows LifeOS's calendar change as New event's does. It reads the same count of people
+ * invited as the dialog's line and button: with some, "Sending invites: …" then "Invites sent: …"; with none, "Adding
+ * …" then "Added …"; or the provider's reason. A pick with no change to follow (a test poll) says nothing.
  */
-export function followPick(lifeos: LifeosSession, opId: string | undefined, title: string): void {
+export function followPick(lifeos: LifeosSession, opId: string | undefined, title: string, invited: number, load: () => Promise<Parameters<typeof tellAdded>[1]> = loadToast): void {
   const client = lifeos.client as unknown as OpWatcher | null;
   if (!opId || !client) return;
-  void loadToast().then((toast) => tellAdded(client, toast, { id: opId, title, invites: true }));
+  void load().then((toast) => tellAdded(client, toast, { id: opId, title, invites: invited > 0 }));
 }
 
 // ── the host ───────────────────────────────────────────────────────────

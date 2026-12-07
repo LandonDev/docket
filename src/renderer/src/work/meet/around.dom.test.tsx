@@ -43,6 +43,16 @@ describe("the held publish", () => {
     expect(shown[0]!.querySelector(".text-muted-foreground")!.textContent).toBe("Length:");
     expect(shown[4]!.querySelector(".text-muted-foreground")!.textContent).toBe("Address:");
     expect(shown[2]!.className).toContain("ps-4");
+    // Each line wraps evenly, never one word alone on its last line.
+    for (const p of shown) expect(p.className).toContain("text-pretty");
+  });
+
+  it('draws a number\'s "-minute" with a non-breaking hyphen, and leaves the address as written', () => {
+    const content = ["When: Dec 14 to 16, 9:00 AM to 5:00 PM, 30-minute slots, Central Time.", "Address: meet.example.com/b/check-in-30-minute"];
+    const { container } = render(<View item={held({ kind: "poll", id: "poll_1", sector: "purdue", rev: 1, title: "Kickoff", content })} env="box" />);
+    const shown = [...container.querySelectorAll('[data-slot="act-payload"] p')].map((p) => p.textContent);
+    expect(shown[0]).toBe("When: Dec 14 to 16, 9:00 AM to 5:00 PM, 30\u2011minute slots, Central Time.");
+    expect(shown[1]).toBe("Address: meet.example.com/b/check-in-30-minute");
   });
 
   it("takes the generic view for a payload with no words", () => {

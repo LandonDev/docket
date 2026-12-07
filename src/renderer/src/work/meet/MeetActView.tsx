@@ -15,6 +15,10 @@ import { cn } from "../../lib/cn";
 /** "Length: 30 minutes, …" → its name and its words; a sentence has no name. */
 const NAMED = /^([A-Z][A-Za-z' ]{0,20}): (.+)$/;
 
+/** A number's "-minute" never breaks at its hyphen ("30‑minute slots"): drawn with a non-breaking one, the words
+ *  unchanged. Never in the address, a value he may select and copy. */
+const whole = (words: string): string => words.replace(/(\d)-minute\b/g, "$1\u2011minute");
+
 export function View(props: ActViewProps) {
   const lines = publishLines(props.item.payload);
   if (!lines.length) return <GenericActView {...props} />;
@@ -24,13 +28,13 @@ export function View(props: ActViewProps) {
         const under = /^\s/.test(line);
         const named = under ? null : NAMED.exec(line);
         return (
-          <p key={i} className={cn("min-w-0 [overflow-wrap:anywhere]", under && "-mt-1.5 ps-4")}>
+          <p key={i} className={cn("min-w-0 text-pretty [overflow-wrap:anywhere]", under && "-mt-1.5 ps-4")}>
             {named ? (
               <>
-                <span className="text-muted-foreground">{named[1]}:</span> {shown(named[2]!)}
+                <span className="text-muted-foreground">{named[1]}:</span> {named[1] === "Address" ? shown(named[2]!) : whole(shown(named[2]!))}
               </>
             ) : (
-              shown(line.trim())
+              whole(shown(line.trim()))
             )}
           </p>
         );

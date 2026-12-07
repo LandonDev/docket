@@ -424,7 +424,8 @@ function Said({ report, pressed, person }: { report: Report; pressed: number | n
     for (const a of report.answers) (a.cells[pressed] === "1" ? free : a.cells[pressed] === "2" ? maybe : cant).push(answerName(a));
     said = (
       <>
-        <span className="font-medium text-foreground">{cellWords(report.cells[pressed]!, report.poll)}</span>{" "}
+        {/* The time leads, its own name for the line, so the names after it read apart from it. */}
+        <span className="font-medium text-foreground">{cellWords(report.cells[pressed]!, report.poll)}:</span>{" "}
         {free.length ? `${namesLine(free)} free.` : "No one free."}
         {/* "if needed" stays with the names it belongs to: no break inside it. */}
         {maybe.length ? ` ${namesLine(maybe)}\u00a0if\u00a0needed.` : ""}

@@ -5236,13 +5236,19 @@ of each).
   13px and selectable, its scheme left to Copy, Copy, the QR toggle), the QR at
   160px on `image-outline` under it with Copy picture, then Mail the people
   asked with Draft mail ("Opens a draft in Mail"), then Done. An address
-  breaks only at a slash, each part between slashes whole (a part longer than
-  the row alone may break), so the end that tells links apart is never cut.
+  breaks only at a slash, each part between slashes whole, so the end that
+  tells links apart is never cut; a part wider than the address's column
+  wraps inside itself, after a dot or a hyphen first, and never runs under
+  Copy. Copy is always as wide as "Copied", so a press never moves the words.
+  A booking page's Share lists each length's address under its page's; in a
+  dialog under 20rem wide a length's address goes under its label, the row's
+  whole width, with Copy at the label's end.
   With no address, the title says why and one 13px muted line under it: no
   origin on any host that answered ("No address to share yet"), a host that
   did not answer ("The address could not be checked", Retry asking the hosts
   again), LifeOS refusing the read ("The link could not be read", its reason
-  beside Retry), or the poll or page gone ("This poll is gone"). The QR keeps
+  beside Retry), or the poll or page gone ("This poll is gone"); while Retry
+  asks again the title keeps the last answer. The QR keeps
   the standard four-module white border, as its copied picture does.
 - **The report** is two halves from 760px of the view, 32px apart in an 880px
   column: Best times at the left (300px) over the people, the grid down the
@@ -5278,9 +5284,10 @@ of each).
   1.5px line every 6px at 135 degrees). A person pressed shows theirs: `primary`
   free, `primary` at 35% if needed, a ring where not. A time chosen or a cell
   pressed is ringed in `accent`. The legend under it numbers the ramp from 0 to
-  all and names the hatch; the steps are never told apart by colour alone: each
-  cell names its count to a reader, and a press names the people in one 13px
-  line under the legend. One tab stop; the arrows move. More than seven days
+  all and names the hatch, the hatch only when a cell in the grid is hatched;
+  the steps are never told apart by colour alone: each cell names its count to
+  a reader, and a press names the people in one 13px line under the legend,
+  the time first with a colon ("Tue, Dec 15, 10:00 AM: Sam, Dana free."). One tab stop; the arrows move. More than seven days
   page by week.
 - **Pick** is the small dialog titled with the meeting's time, its one line
   saying what goes and its button saying the same, both from the people it
@@ -5367,9 +5374,10 @@ of each).
   heading and never promising a calendar write done, nor a mail that will not
   go: each line's own name muted before its words ("Length:", "Address:"),
   every line of words ending in a stop, a length a line, a question indented
-  16px under the gate's or the length's line that asks it, the address without
-  its scheme, as Share draws it,
-  wrapping anywhere. Nothing else.
+  16px under the gate's or the length's line that asks it and saying required
+  or optional, the address without its scheme, as Share draws it, each line
+  wrapping evenly (`text-pretty`) and anywhere when it must, a number's
+  "-minute" with a non-breaking hyphen. Nothing else.
 - **Today** gives Scheduling a section of its own while something waits:
   his page's or poll's title over one 12px line of what waits ("A request
   waits for you", "Everyone has answered", "Not on the calendar yet"), the

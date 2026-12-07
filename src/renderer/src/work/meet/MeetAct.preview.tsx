@@ -16,7 +16,7 @@ const at = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).getTime(
 const PAGE_WORDS = [
   "Note: Meet the esports staff and ask about the spring season.",
   "Length: 30 minutes, a Google Meet link made with the meeting.",
-  "  1. What would you like to talk about? (Long answer, required)",
+  "  1. What would you like to talk about? (Long answer, optional)",
   "Length: 60 minutes, in person at Room 204, Esports Center.",
   "Rules: 15 minutes free before and 15 after, at least 4 hours ahead, up to 30 days ahead, at most 4 a day, Central Time.",
   "Before they book: name, email required, address confirmed.",

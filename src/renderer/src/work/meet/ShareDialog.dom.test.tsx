@@ -44,11 +44,13 @@ describe("sharing a poll", () => {
     share("https://meet.example.com");
     expect(screen.getByRole("heading", { name: "The poll is open" })).toBeTruthy();
     await waitFor(() => expect(words()).toBe("meet.example.com/p/k3Vq8xTz2LmN4cRw"));
-    // It breaks only after a slash: each part between them is kept whole.
-    expect([...document.querySelectorAll("[data-address-words] > span")].map((p) => [p.textContent, p.className])).toEqual([
-      ["meet.example.com", "whitespace-nowrap"],
-      ["p", "whitespace-nowrap"],
-      ["k3Vq8xTz2LmN4cRw", "whitespace-nowrap"],
+    // It breaks at a slash: each part between them is an inline block, whole while it fits the column, wrapping
+    // inside itself only when it is wider (the layout decides, never a count of characters).
+    const PART = "inline-block max-w-full align-top [overflow-wrap:anywhere]";
+    expect([...document.querySelectorAll("[data-address-words] > [data-address-part]")].map((p) => [p.textContent, p.className])).toEqual([
+      ["meet.example.com", PART],
+      ["p", PART],
+      ["k3Vq8xTz2LmN4cRw", PART],
     ]);
     fireEvent.click(screen.getByRole("button", { name: "Copy" }));
     expect(write).toHaveBeenCalledWith("https://meet.example.com/p/k3Vq8xTz2LmN4cRw");
@@ -80,7 +82,7 @@ describe("sharing a poll", () => {
 
   it("offers no link, no QR and no mail while no host has a public origin", async () => {
     const { host } = share(null);
-    expect(await screen.findByText("The public address for meeting pages is not set up on any computer.")).toBeTruthy();
+    expect(await screen.findByText("No computer has a public address for meeting pages.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
     expect(screen.queryByRole("button", { name: "QR code" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Draft mail" })).toBeNull();
@@ -98,30 +100,35 @@ describe("sharing a poll", () => {
     expect(line.textContent).toBe("LifeOS is not answeringRetry");
     expect(within(line).getByRole("button", { name: "Retry" })).toBeTruthy();
     // Never the line for a host with no address: this one has one.
-    expect(screen.queryByText("The public address for meeting pages is not set up on any computer.")).toBeNull();
+    expect(screen.queryByText("No computer has a public address for meeting pages.")).toBeNull();
   });
 
   it("says a poll that is gone is gone", async () => {
     share("https://meet.example.com", null, null);
     expect(await screen.findByRole("heading", { name: "This poll is gone" })).toBeTruthy();
     expect(screen.getByText("Its link no longer opens.")).toBeTruthy();
-    expect(screen.queryByText("The public address for meeting pages is not set up on any computer.")).toBeNull();
+    expect(screen.queryByText("No computer has a public address for meeting pages.")).toBeNull();
   });
 
   it("says the address could not be checked when a host did not answer, and Retry asks the hosts again", async () => {
-    let answers = false;
+    let answer: Promise<{ origin: string }> | undefined;
+    let found = (_: { origin: string }) => {};
     const { lifeos } = stand({ "meet:poll": POLL });
-    const host = fakeHost((method) => (method === "work.meet.origin" && answers ? { origin: "https://meet.example.com" } : undefined));
+    const host = fakeHost((method) => (method === "work.meet.origin" ? answer : undefined));
     render(<ShareDialog env="box" workspaceId="ws" sector="purdue" lifeos={lifeos} poll="poll_spring" path={null} onClose={() => {}} />);
     expect(await screen.findByRole("heading", { name: "The address could not be checked" })).toBeTruthy();
     // Not the setup line: no host said it has none.
-    expect(screen.queryByText("The public address for meeting pages is not set up on any computer.")).toBeNull();
+    expect(screen.queryByText("No computer has a public address for meeting pages.")).toBeNull();
     const line = document.querySelector<HTMLElement>('[data-meet-missing="hosts"]')!;
     expect(line.textContent).toBe("A computer did not answer.Retry");
-    answers = true;
+    answer = new Promise((done) => (found = done));
     fireEvent.click(within(line).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(host.asked.filter((a) => a.method === "work.meet.origin")).toHaveLength(2));
+    // While the hosts are asked again the title keeps the last answer, never "Share" over the bones.
+    expect(screen.getByRole("heading", { name: "The address could not be checked" })).toBeTruthy();
+    found({ origin: "https://meet.example.com" });
     await waitFor(() => expect(words()).toBe("meet.example.com/p/k3Vq8xTz2LmN4cRw"));
-    expect(host.asked.filter((a) => a.method === "work.meet.origin")).toHaveLength(2);
+    expect(screen.getByRole("heading", { name: "Share" })).toBeTruthy();
   });
 
   it("writes the mail from his title and the address, never a visitor's words", () => {

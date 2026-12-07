@@ -14,6 +14,8 @@ import { fakeHost, stand, viewProps, writesOf } from "./stand.test-support";
 if (!Element.prototype.getAnimations) Element.prototype.getAnimations = () => [];
 const mail = vi.hoisted(() => ({ drafts: [] as unknown[] }));
 vi.mock("../mail/mailto", async (original) => ({ ...(await original<object>()), writeMail: (draft: unknown) => void mail.drafts.push(draft) }));
+const picked = vi.hoisted(() => ({ follows: [] as unknown[][] }));
+vi.mock("./data", async (original) => ({ ...(await original<object>()), followPick: (...args: unknown[]) => void picked.follows.push(args) }));
 
 const { ReportBody, ReportHead, standWords } = await import("./PollReport");
 const { pickWords } = await import("./PickDialog");
@@ -103,17 +105,21 @@ describe("the grid", () => {
     expect(cell(ROWS + 4).style.backgroundColor).toContain("color-mix");
   });
 
-  it("has a legend that numbers the steps and names the hatch", () => {
+  it("has a legend that numbers the steps and names the hatch, the hatch only when a cell is hatched", () => {
     body();
     const legend = document.querySelector<HTMLElement>("[data-heat-legend]")!;
     expect(legend.textContent).toBe("0" + "4 free" + "You are busy, in any job");
     expect(legend.querySelectorAll("i")).toHaveLength(1 + 4 + 1);
+    cleanup();
+    body({ ...REPORT, busy: "0".repeat(REPORT.busy.length) });
+    expect(document.querySelector("[data-heat-legend]")!.textContent).toBe("0" + "4 free");
+    expect(document.querySelectorAll("[data-heat-legend] i")).toHaveLength(1 + 4);
   });
 
   it("names a pressed time's people under the grid", () => {
     body();
     fireEvent.click(cell(ROWS + 2));
-    expect(document.querySelector("[data-said]")!.textContent).toBe("Tue, Dec 15, 10:00 AM Sam, Dana and Jordan (not confirmed) free. Priya\u00a0if\u00a0needed.");
+    expect(document.querySelector("[data-said]")!.textContent).toBe("Tue, Dec 15, 10:00 AM: Sam, Dana and Jordan (not confirmed) free. Priya\u00a0if\u00a0needed.");
     fireEvent.click(cell(0));
     expect(document.querySelector("[data-said]")!.textContent).toContain("No one free.");
     expect(document.querySelector("[data-said]")!.textContent).toContain("You are busy.");
@@ -170,7 +176,8 @@ describe("Pick", () => {
   const ticks = () => Object.fromEntries([...document.querySelectorAll<HTMLElement>("[data-invite]")].map((row) => [row.textContent, row.querySelector('[role="checkbox"]')!.getAttribute("aria-checked") === "true"]));
 
   it("says what the press does from the people it invites: with none ticked, no invitation is promised", async () => {
-    body();
+    const { convex } = body();
+    convex.onWrite("meet:pick", () => ({ opId: "op1", eventId: "ev1" }));
     fireEvent.click(screen.getAllByRole("button", { name: /^Pick / })[0]!);
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Sends the invitation and closes the poll")).toBeTruthy();
@@ -180,6 +187,11 @@ describe("Pick", () => {
     expect(within(dialog).getByText("Adds the meeting to your calendar and closes the poll")).toBeTruthy();
     expect(within(dialog).getByRole("button", { name: "Add to calendar" })).toBeTruthy();
     expect(within(dialog).queryByText("Sends the invitation and closes the poll")).toBeNull();
+    // The toast that follows reads the same count: none invited, so it says Adding and Added, never invites.
+    picked.follows = [];
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add to calendar" }));
+    await waitFor(() => expect(picked.follows).toHaveLength(1));
+    expect(picked.follows[0]![3]).toBe(0);
   });
 
   it("words the line and the press from one count", () => {
