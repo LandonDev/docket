@@ -121,8 +121,8 @@ async function pinnedMaster(): Promise<{ projectId: string; master: string }> {
   await settle()
   return { projectId: project.id, master: master.id }
 }
-async function child(masterId: string, title: string): Promise<string> {
-  const s = await registry.create({ cwd: root, provider: 'claude', masterId, title })
+async function child(masterId: string, title: string, threadType?: 'implementation'): Promise<string> {
+  const s = await registry.create({ cwd: root, provider: 'claude', masterId, title, ...(threadType ? { threadType } : {}) })
   await registry.send(s.id, `work ${title}`)
   await settle()
   return s.id
@@ -225,7 +225,8 @@ describe('the watching master', () => {
 
   it('P3 a gate running at a restart is failed, the master told, and the batch closes', async () => {
     const { master } = await pinnedMaster()
-    const a = await child(master, 'A')
+    // A batch whose threads land nothing skips its gate (batch.ts, cbf1762b1): A is a build, so the gate runs.
+    const a = await child(master, 'A', 'implementation')
     idle(master)
     await settle()
     hangGate.on = true
