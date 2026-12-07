@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import { allDayPick, clockIn, closesWords, dayIn, minutesWords, pollAddress, zoneWords, type AnswerRow, type PollDoc, type PollReport as Report, type Ranked } from "@shared/work/meet";
+import { allDayPick, clockIn, closesWords, dayIn, minutesWords, pollAddress, setPick, zoneWords, type AnswerRow, type PollDoc, type PollReport as Report, type Ranked } from "@shared/work/meet";
 import { confirmAction } from "../../chrome/ConfirmDialog";
 import { Copy, CopyPlus, MoreHorizontal, Pencil, Star, Trash2 } from "../../chrome/icons";
 import { RowsMenu, type MenuRow } from "../../chrome/menuRows";
@@ -18,7 +18,7 @@ import { Face } from "../mail/face";
 import { refreshLifeos } from "../shell/lifeos";
 import type { WorkViewProps } from "../views/registry";
 import { SECTION_HEADING } from "./bones";
-import { draftMail, meetErrorWords, meetWrites, saveCsv, useMeetOrigin, usePoll, useReport } from "./data";
+import { draftMail, meetErrorWords, meetWrites, saveCsv, useMeetOrigin, useOpStand, usePoll, useReport } from "./data";
 import { HeatGrid, type GridLight } from "./HeatGrid";
 import { PickDialog } from "./PickDialog";
 import { openMaker, openShare, setPlace } from "./place";
@@ -49,7 +49,10 @@ export function ReportHead({ env, workspace, lifeos, id }: WorkViewProps & { id:
   const report = useReport(lifeos, id);
   const poll = read.status === "ready" ? read.value : null;
   if (!poll) return null;
-  const fact = standWords(poll, Date.now());
+  // A set meeting's own row says when it is set, so the header does not say it again; it says it only where the
+  // report draws no such row (a meeting outside the poll's grid).
+  const setRow = report.status === "ready" && !!report.value && !!meetingRun(report.value);
+  const fact = poll.state === "picked" ? (report.status === "ready" && !setRow ? standWords(poll, Date.now()) : null) : standWords(poll, Date.now());
   const rows: MenuRow[] = [
     { kind: "item", id: "edit", label: "Edit…", icon: Pencil },
     { kind: "item", id: "copy", label: "Copy as a table", icon: Copy, disabled: report.status !== "ready" },
@@ -169,8 +172,16 @@ export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; 
   const { poll, answers } = report;
   const now = useMinute();
   // A time is offered as it stands now: what is left of it while the meeting still fits, and not at all once none does.
-  const open = report.ranked.map((r) => runAhead(r, report, now)).filter((r): r is Ranked => !!r);
+  // A row is known by LifeOS's own run, whatever is left of it, so the time he chose stays chosen as its start passes.
+  const open = report.ranked.flatMap((r) => {
+    const run = runAhead(r, report, now);
+    return run ? [{ key: r.cells.join(","), run }] : [];
+  });
   const best = open.slice(0, BEST_SHOWN);
+  // The pick that stands, and where its calendar write stands: waiting, or refused, it is on no calendar yet.
+  const saved = setPick(poll);
+  const op = useOpStand(lifeos, saved?.opId);
+  const setNote = op.status === "waiting" ? { words: "Waiting for the calendar", failed: false } : op.status === "failed" ? { words: `Not on the calendar: ${op.reason}`, failed: true } : null;
   // The time chosen is kept by its cells, so a new answer that ranks the list again never moves it under him.
   const [runKey, setRunKey] = useState<string | null>(null);
   const [person, setPerson] = useState<string | null>(null);
@@ -183,9 +194,9 @@ export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; 
   // start that day, another hour of a whole day, another week); one that offers only the saved span is not drawn.
   const meeting = useMemo(() => meetingRun(report), [report]);
   const setRun = meeting?.run ?? null;
-  const rows: { key: string; run: Ranked; set: boolean }[] = [...(setRun ? [{ key: "set", run: setRun, set: true }] : []), ...best.filter((r) => offersMove(r, report)).map((r) => ({ key: r.cells.join(","), run: r, set: false }))];
+  const rows: { key: string; run: Ranked; set: boolean }[] = [...(setRun ? [{ key: "set", run: setRun, set: true }] : []), ...best.filter((r) => offersMove(r.run, report)).map((r) => ({ ...r, set: false }))];
   // The time the grid rings and Asked speaks for until he chooses one: the meeting's own once it is set, else the best.
-  const current = rows.find((r) => r.key === runKey)?.run ?? setRun ?? best[0] ?? null;
+  const current = rows.find((r) => r.key === runKey)?.run ?? setRun ?? best[0]?.run ?? null;
   const lit = person ? people.find((p) => p.key === person)?.answer : null;
   const light: GridLight = lit ? { kind: "person", answer: lit } : current && pressed === null ? { kind: "run", cells: current.cells } : null;
   // What the people's states speak for: the cell ringed on the grid while one is, else the best time chosen.
@@ -193,7 +204,8 @@ export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; 
   const origin = useMeetOrigin(env);
   const address = origin ? pollAddress(origin, poll.publicId) : null;
   const waiting = people.filter((p) => p.asked && !p.answer);
-  const fact = standWords(poll, now);
+  // A set meeting's own row says when it is set: the fact is not said again above it.
+  const fact = meeting && poll.state === "picked" ? null : standWords(poll, now);
   const gridAt = useRef<HTMLElement>(null);
   // A person pressed lights the grid: in one column it stands above the people, so it is brought into view.
   const pressPerson = (key: string): void => {
@@ -214,16 +226,21 @@ export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; 
     <div className="@container/report w-full">
       <div className={COLUMNS}>
         <section aria-labelledby="best-times" className={AT_LEFT_TOP}>
-          {/* Under 32rem the header has no room for its one fact: it stands here, above what it is about. A set
-              meeting's own row says it just below, so it is not said twice. */}
-          {fact && !meeting ? <p data-report-fact className="mb-3 text-xs text-muted-foreground tabular-nums @[32rem]/report:hidden">{fact}</p> : null}
+          {/* Under 32rem the header has no room for its one fact: it stands here, above what it is about. */}
+          {fact ? <p data-report-fact className="mb-3 text-xs text-muted-foreground tabular-nums @[32rem]/report:hidden">{fact}</p> : null}
+          {/* The meeting left his calendar: LifeOS closed the poll again, and the next pick makes a new meeting. */}
+          {poll.picked && !saved ? (
+            <p data-report-gone className="mb-3 text-xs text-pretty text-warning">
+              The meeting is no longer on the calendar. Pick a time to make it again.
+            </p>
+          ) : null}
           <h2 id="best-times" className={SECTION_HEADING}>
             Best times
           </h2>
           {rows.length ? (
             <div role="list" className="-mx-2 flex flex-col gap-0.5">
               {rows.map((row, k) => (
-                <BestRow key={row.key} run={row.run} words={row.set ? meeting! : undefined} first={k === 0 && !poll.picked} set={row.set} moving={!!poll.picked} report={report} current={!lit && pressed === null && row.run === current} onSelect={() => (setRunKey(row.key), setPerson(null), setPressed(null))} onPick={() => setPicking(row.run)} />
+                <BestRow key={row.key} run={row.run} words={row.set ? meeting! : undefined} first={k === 0 && !saved} set={row.set} note={row.set ? setNote : null} moving={!!saved} report={report} current={!lit && pressed === null && row.run === current} onSelect={() => (setRunKey(row.key), setPerson(null), setPressed(null))} onPick={() => setPicking(row.run)} />
               ))}
             </div>
           ) : (
@@ -296,7 +313,7 @@ function gridWords(poll: Pick<PollDoc, "zone" | "slot">): string {
 }
 
 
-function BestRow({ run, words, first, set, moving, report, current, onSelect, onPick }: { run: Ranked; /** the set meeting's own day and span, from its saved start and end */ words?: { day: string; span: string }; first: boolean; set: boolean; moving: boolean; report: Report; current: boolean; onSelect: () => void; onPick: () => void }) {
+function BestRow({ run, words, first, set, note, moving, report, current, onSelect, onPick }: { run: Ranked; /** the set meeting's own day and span, from its saved start and end */ words?: { day: string; span: string }; /** where the set meeting's calendar write stands, while it is not written */ note?: { words: string; failed: boolean } | null; first: boolean; set: boolean; moving: boolean; report: Report; current: boolean; onSelect: () => void; onPick: () => void }) {
   const { day, span } = words ?? runWords(run, report);
   const { fits, lost, cant } = fitsWords(run, report.answers);
   return (
@@ -311,6 +328,7 @@ function BestRow({ run, words, first, set, moving, report, current, onSelect, on
         {/* Who it loses wraps whole, never cut: a must-attend name is the line's point, a line of its own over the rest. */}
         {lost ? <span className="text-xs text-pretty text-warning">{lost}</span> : null}
         {cant ? <span className="text-xs text-pretty text-muted-foreground">{cant}</span> : null}
+        {note ? <span data-best-note className={cn("text-xs text-pretty", note.failed ? "text-destructive" : "text-muted-foreground")}>{note.words}</span> : null}
       </span>
       {/* The first time's Pick is the page's one primary press; the others show on the row's hover or focus. Once a time
           is picked its row says Set, and every other row's press moves the meeting there. */}

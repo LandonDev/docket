@@ -171,6 +171,44 @@ export function followPick(lifeos: LifeosSession, opId: string | undefined, titl
   void load().then((toast) => tellAdded(client, toast, { id: opId, title, invites: false, words }));
 }
 
+/** Where a calendar change stands: not read yet (or none to read), waiting on the calendar, written, or refused with its reason. */
+export type OpStand = { status: "unread" | "waiting" | "done" } | { status: "failed"; reason: string };
+const UNREAD: OpStand = { status: "unread" };
+const opGet = makeFunctionReference<"query">("calendarOps:get");
+
+function standOf(row: { status?: string; error?: string } | null | undefined): OpStand {
+  if (!row) return UNREAD;
+  if (row.status === "done") return { status: "done" };
+  if (row.status === "failed") return { status: "failed", reason: row.error || "The calendar refused it." };
+  return { status: "waiting" };
+}
+
+/**
+ * The calendar change a pick made, as LifeOS's row says it stands now: a meeting still waiting on the calendar, or
+ * refused by it, is on no calendar yet, so the report says so and a move of it tells no one of a move. `unread` until
+ * LifeOS answers: nothing is said of the calendar before it does.
+ */
+export function useOpStand(lifeos: LifeosSession, opId: string | undefined): OpStand {
+  const client = lifeos.client as unknown as OpWatcher | null;
+  const [read, setRead] = useState<{ id: string; stand: OpStand } | null>(null);
+  useEffect(() => {
+    if (!opId || !client) return;
+    const watch = client.watchQuery(opGet, { id: opId });
+    const take = (): void => {
+      try {
+        const stand = standOf(watch.localQueryResult() as { status?: string; error?: string } | null | undefined);
+        setRead((was) => (was?.id === opId && was.stand.status === stand.status && (stand.status !== "failed" || stand.reason === (was.stand as { reason?: string }).reason) ? was : { id: opId, stand }));
+      } catch {
+        // LifeOS refused the read: the last answer stands.
+      }
+    };
+    const off = watch.onUpdate(take);
+    take();
+    return off;
+  }, [opId, client]);
+  return opId && read?.id === opId ? read.stand : UNREAD;
+}
+
 // ── the host ───────────────────────────────────────────────────────────
 
 /** Whether this build's hosts offer Preview (`work.meet.preview`): until one does, the maker draws no Preview. */

@@ -81,6 +81,20 @@ describe("the best times", () => {
     expect(screen.getByText("Every time it offered has passed")).toBeTruthy();
   });
 
+  it("keeps the time he chose as its first start passes and the row reads what is left of it", () => {
+    body();
+    // He chooses Tue 10:00 to 11:00 AM, the second best time.
+    fireEvent.click(within(best()[1]!).getByRole("button", { pressed: false }));
+    expect(ringedCells()).toEqual(RANKED[1]!.cells);
+    // 10:15: the row reads 10:30 to 11:00, and is still the one chosen (a person pressed and let go redraws the report).
+    act(() => void vi.setSystemTime(AT(1, 10, 15)));
+    fireEvent.click(document.querySelector<HTMLElement>('[aria-label^="Sam Ortiz,"]')!);
+    fireEvent.click(document.querySelector<HTMLElement>('[aria-label^="Sam Ortiz,"]')!);
+    expect(best()[1]!.textContent).toContain("Tue, Dec 1510:30 to 11:00 AM");
+    expect(within(best()[1]!).getByRole("button", { pressed: true })).toBeTruthy();
+    expect(ringedCells()).toEqual([RANKED[1]!.cells[1]]);
+  });
+
   it("keeps the time he chose when a new answer ranks the list again", () => {
     const { lifeos } = stand({ "meet:report": REPORT, "meet:poll": POLL });
     const { rerender } = render(<ReportBody env="box" workspaceId="ws" lifeos={lifeos} report={REPORT} />);
@@ -323,9 +337,14 @@ describe("Pick", () => {
     // A move says where the meeting is now, and who the calendar tells: those invited, and those taken off it.
     const from = "Tue, Dec 15, 11:00 to 11:30 AM";
     expect(moveWords(from, 2, 0)).toEqual({ line: `From ${from}`, told: "The calendar's update tells everyone invited.", press: "Move the meeting" });
-    expect(moveWords(from, 2, 1).told).toBe("The calendar's update tells everyone invited, and those taken off it.");
-    expect(moveWords(from, 0, 3).told).toBe("The calendar tells those taken off it.");
+    expect(moveWords(from, 2, 1).told).toBe("The calendar's update tells everyone invited, and the guest you removed.");
+    expect(moveWords(from, 0, 3).told).toBe("The calendar tells the 3 guests you removed.");
     expect(moveWords(from, 0, 0).told).toBe("No one is invited, so no one is told.");
+    // A meeting the calendar has not made yet is changed where its write waits: no one hears of a move.
+    expect(moveWords(from, 2, 1, { unwritten: true }).told).toBe("It is not on the calendar yet, so the invitation goes out with this time.");
+    expect(moveWords(from, 0, 3, { unwritten: true }).told).toBe("It is not on the calendar yet, so no one is told.");
+    // A move closes a poll that is open again, as a first pick does.
+    expect(moveWords(from, 2, 0, { closes: true }).told).toBe("The calendar's update tells everyone invited. The poll closes again.");
     // A poll already closed is not closed again.
     expect(pickWords(3, false)).toEqual({ line: "Sends the invitation", press: "Send invites" });
     expect(pickWords(0, false)).toEqual({ line: "Adds the meeting to your calendar", press: "Add to calendar" });
@@ -412,8 +431,65 @@ describe("Pick", () => {
     fireEvent.click(screen.getAllByRole("button", { name: /^Move the meeting to / })[0]!);
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("From Tue, Dec 15, 11:00 to 11:30 AM")).toBeTruthy();
-    expect(dialog.querySelector("[data-pick-told]")!.textContent).toBe("The calendar's update tells everyone invited.");
+    // The poll is open again, and a move closes it as a first pick does: the dialog says so before the press.
+    expect(dialog.querySelector("[data-pick-told]")!.textContent).toBe("The calendar's update tells everyone invited. The poll closes again.");
     expect(within(dialog).getByRole("button", { name: "Move the meeting" })).toBeTruthy();
+    // A move changes the time and the guests alone: it shows no invitation it does not send.
+    expect(dialog.querySelector("[data-invitation]")).toBeNull();
+    // Reopened, the poll's own fact still stands above Best times in a narrow report: only "Set for …" is left to the Set row.
+    expect(document.querySelector("[data-report-fact]")!.textContent).toMatch(/^Closes /);
+  });
+
+  it("says a meeting still waiting on the calendar, and that a move of it tells no one of a move", async () => {
+    // The first write still waits: LifeOS changes it where it waits, so the invitation goes out once, at the new time.
+    const { convex } = body({ ...REPORT, poll: { ...POLL, state: "picked", picked: { start: AT(1, 11), end: AT(1, 11, 30), opId: "op1", attendees: ["sam.ortiz@example.com", "dana.lee@example.com"] } } });
+    convex.answer("calendarOps:get", { status: "queued" });
+    convex.onWrite("meet:pick", () => ({ opId: "op1", eventId: "ev1" }));
+    await waitFor(() => expect(best()[0]!.querySelector("[data-best-note]")!.textContent).toBe("Waiting for the calendar"));
+    expect(best()[0]!.querySelector("[data-best-note]")!.className).toContain("text-muted-foreground");
+    fireEvent.click(within(best()[1]!).getByRole("button", { name: /^Move the meeting to / }));
+    const dialog = await screen.findByRole("dialog");
+    const told = () => dialog.querySelector("[data-pick-told]")!.textContent;
+    expect(told()).toBe("It is not on the calendar yet, so the invitation goes out with this time.");
+    for (const box of within(dialog).getAllByRole("checkbox")) if (box.getAttribute("aria-checked") === "true") fireEvent.click(box);
+    // No guest was ever told of it, so clearing every tick tells no one they are off it.
+    expect(told()).toBe("It is not on the calendar yet, so no one is told.");
+    picked.follows = [];
+    fireEvent.click(within(dialog).getByRole("button", { name: "Move the meeting" }));
+    await waitFor(() => expect(picked.follows).toHaveLength(1));
+    // The toast follows the write that will complete, a first one: Adding, never Moved.
+    expect(picked.follows[0]![3]).toEqual(pickTold(false, 0, "Spring planning call"));
+  });
+
+  it("says a meeting the calendar refused is on no calendar, with its reason", async () => {
+    const { convex } = body({ ...REPORT, poll: { ...POLL, state: "picked", picked: { start: AT(1, 11), end: AT(1, 11, 30), opId: "op1" } } });
+    convex.answer("calendarOps:get", { status: "failed", error: "The calendar needs a new sign-in." });
+    await waitFor(() => expect(best()[0]!.querySelector("[data-best-note]")!.textContent).toBe("Not on the calendar: The calendar needs a new sign-in."));
+    expect(best()[0]!.querySelector("[data-best-note]")!.className).toContain("text-destructive");
+    cleanup();
+    // Written, the row says nothing of the calendar.
+    const done = body({ ...REPORT, poll: { ...POLL, state: "picked", picked: { start: AT(1, 11), end: AT(1, 11, 30), opId: "op1" } } });
+    done.convex.answer("calendarOps:get", { status: "done" });
+    expect(best()[0]!.querySelector("[data-best-note]")).toBeNull();
+  });
+
+  it("offers Pick again once the meeting has left the calendar, the old start included", async () => {
+    // LifeOS closed the poll and kept the pick, noted gone: nothing is set, and the next pick makes a new meeting.
+    const { convex } = body({ ...REPORT, poll: { ...POLL, state: "closed", picked: { start: AT(1, 11), end: AT(1, 11, 30), opId: "op1", attendees: ["sam.ortiz@example.com"], goneAt: AT(0, 9) } } });
+    convex.onWrite("meet:pick", () => ({ opId: "op2", eventId: "ev2" }));
+    expect(document.querySelector("[data-report-gone]")!.textContent).toBe("The meeting is no longer on the calendar. Pick a time to make it again.");
+    expect(document.querySelector("[data-best-set]")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Move the meeting to / })).toBeNull();
+    fireEvent.click(screen.getAllByRole("button", { name: /^Pick / })[0]!);
+    const dialog = await screen.findByRole("dialog");
+    // The first best time, 11:00 AM to 12:00 PM, opens on 11:00: the old start is a start like any other.
+    expect(within(dialog).getAllByRole("heading")[0]!.textContent).toBe("Tue,\u00a0Dec\u00a015, 11:00\u00a0to\u00a011:30\u00a0AM");
+    expect(within(dialog).getByText("Sends the invitation")).toBeTruthy();
+    expect(dialog.querySelector("[data-pick-told]")).toBeNull();
+    expect(dialog.querySelector("[data-invitation]")).not.toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Send invites" }));
+    await waitFor(() => expect(writesOf(convex, "meet:pick")).toHaveLength(1));
+    expect(writesOf(convex, "meet:pick")[0]).toMatchObject({ start: AT(1, 11), end: AT(1, 11, 30) });
   });
 
   it("finds the set time on a weekly poll by its weekday and its minute, and says its own date", () => {
@@ -601,14 +677,14 @@ describe("Pick", () => {
     const told = () => dialog.querySelector("[data-pick-told]")!.textContent;
     expect(told()).toBe("The calendar's update tells everyone invited.");
     fireEvent.click(within(dialog).getByRole("checkbox", { name: "Priya Raman" }));
-    expect(told()).toBe("The calendar's update tells everyone invited, and those taken off it.");
+    expect(told()).toBe("The calendar's update tells everyone invited, and the guest you removed.");
     for (const box of within(dialog).getAllByRole("checkbox")) if (box.getAttribute("aria-checked") === "true") fireEvent.click(box);
-    expect(told()).toBe("The calendar tells those taken off it.");
+    expect(told()).toBe("The calendar tells the 3 guests you removed.");
     picked.follows = [];
     fireEvent.click(within(dialog).getByRole("button", { name: "Move the meeting" }));
     await waitFor(() => expect(picked.follows).toHaveLength(1));
     expect(writesOf(convex, "meet:pick")[0]).toMatchObject({ attendees: [] });
-    expect((picked.follows[0]![3] as { done: string }).done).toBe("Moved Spring planning call. Those taken off it are told.");
+    expect((picked.follows[0]![3] as { done: string }).done).toBe("Moved Spring planning call. The 3 guests you removed are told.");
   });
 
   it("keeps a best time whose first start has passed while a later one still fits, and moves to it", async () => {
@@ -648,6 +724,19 @@ describe("the report's header", () => {
     expect(standWords({ ...POLL, mode: "days", state: "picked", picked: { start: AT(1, 0), end: AT(2, 0) } }, AT(0, 10))).toBe("Set for Tue, Dec 15, all day");
     expect(standWords({ ...POLL, mode: "days", state: "picked", picked: { start: AT(1, 0), end: AT(2, 0), allDay: true } }, AT(0, 10))).toBe("Set for Tue, Dec 15, all day");
     expect(standWords({ ...POLL, mode: "days", state: "picked", picked: { start: AT(1, 9), end: AT(1, 11) } }, AT(0, 10))).toBe("Set for Tue, Dec 15, 9:00 AM");
+  });
+
+  it("leaves when it is set to the Set row, and says it only where the report draws none", () => {
+    const set = { ...POLL, state: "picked" as const, picked: { start: AT(1, 11), end: AT(1, 11, 30) } };
+    const { lifeos } = stand({ "meet:report": { ...REPORT, poll: set }, "meet:poll": set });
+    render(<ReportHead {...viewProps(lifeos)} id="poll_spring" />);
+    expect(screen.queryByText(/^Set for /)).toBeNull();
+    cleanup();
+    // A meeting outside the poll's grid has no row of its own: the header says when it is set.
+    const far = { ...set, picked: { start: AT(9, 11), end: AT(9, 11, 30) } };
+    const other = stand({ "meet:report": { ...REPORT, poll: far }, "meet:poll": far });
+    render(<ReportHead {...viewProps(other.lifeos)} id="poll_spring" />);
+    expect(screen.getByText("Set for Wed, Dec 23, 11:00 AM")).toBeTruthy();
   });
 
   it("copies the report as a table, and closes and reopens the poll", async () => {

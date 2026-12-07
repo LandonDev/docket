@@ -5284,15 +5284,24 @@ of each).
   the saved one the press is off, "The meeting is already at this time." A
   best time that has begun is offered as what is left of it while the meeting
   still fits (11:00 AM to 12:00 PM reads 11:30 AM to 12:00 PM at 11:05), and
-  not at all once it does not. Under 32rem the header's fact stands over Best
-  times, except "Set for …", which the Set row under it already says. Asked under it: the 32px
+  not at all once it does not; a row keeps his choice of it as its start
+  passes. Under 32rem the header's fact stands over Best times. A set
+  meeting's own row says when it is set, so "Set for …" is said by neither
+  the header nor that line while the row stands (a poll open again keeps
+  "Closes …"). While the meeting's calendar write waits its row says "Waiting
+  for the calendar" on a muted third line, and "Not on the calendar: …" with
+  the calendar's reason in `destructive` once it is refused. A meeting that
+  left his calendar is no longer set: one `warning` line over Best times,
+  "The meeting is no longer on the calendar. Pick a time to make it again.",
+  and every row's press is Pick again. Asked under it: the 32px
   rows of People's shape, each person where they stand at the time chosen, or
   at the cell ringed on the grid while one is (the best time again once it is
   cleared); a
   must-attend person carries a 12px star; an answer not confirmed is two
   lines, the name over "says they are …" muted and whole, with a ghost Link.
   Nudge is a ghost `xs` press on the heading's line while the poll is open.
-  The header holds one muted fact (Closes Fri, Closed, Set for …), Share and
+  The header holds one muted fact (Closes Fri, Closed; Set for … only where
+  the report draws no Set row), Share and
   More; under 32rem the fact stands as a 12px muted line above Best times.
   The grid's heading is "Answers by time" beside its zone and slots ("Answers
   by day", alone, for whole days);
@@ -5327,10 +5336,14 @@ of each).
   "Moving …" then "Moved …"). A second pick moves the meeting, in a booking's
   Move's shape: the line under the title says where it is now ("From Tue, Dec
   15, 11:00 to 11:30 AM"), the press is Move the meeting, and one 12px muted
-  line over the footer says who the calendar tells: everyone invited, those
-  a cleared tick takes off the meeting too, or "No one is invited, so no one
-  is told."; on the meeting's own time that line is the reason the press is
-  off, muted, never an error's red. The title's span never breaks inside a
+  line over the footer says who the calendar tells: everyone invited, "the 2
+  guests you removed" by a cleared tick too, or "No one is invited, so no one
+  is told."; a meeting not on the calendar yet tells no one of a move ("It is
+  not on the calendar yet, so the invitation goes out with this time."); a
+  poll open again adds "The poll closes again."; on the meeting's own time
+  that line is the reason the press is off, muted, never an error's red, and
+  the From line is left out. A move shows no invitation, since it changes the
+  time and the guests alone. The title's span never breaks inside a
   time: narrow, it breaks after the day. Starts where the
   run is longer than the meeting, a days poll's start (All day on Google), a
   weekly poll's Day (the one meeting's date); Invite, a 32px row a person with

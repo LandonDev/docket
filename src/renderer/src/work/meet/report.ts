@@ -1,5 +1,5 @@
 import type { AnswerRow, Cell, InviteeState, PollDoc, PollReport, Ranked } from "@shared/work/meet";
-import { addDate, allDayPick, clockIn, dateIn, dateWords, dayIn, minuteIn, minuteWords, spanIn, spanOf, weekdayOf, WEEKDAY_NAMES, WEEKDAY_SHORT } from "@shared/work/meet";
+import { addDate, allDayPick, clockIn, dateIn, dateWords, dayIn, minuteIn, minuteWords, setPick, spanIn, spanOf, weekdayOf, WEEKDAY_NAMES, WEEKDAY_SHORT } from "@shared/work/meet";
 
 /**
  * A poll's report as the screen reads it (docs/agents/work-meet.md "The report"), pure for its tests: the grid's
@@ -87,7 +87,7 @@ export function runWords(run: Pick<Ranked, "cells">, report: Pick<PollReport, "c
  */
 export function meetingCells(report: Pick<PollReport, "cells" | "poll">): number[] {
   const { poll, cells } = report;
-  const set = poll.picked;
+  const set = setPick(poll);
   if (!set) return [];
   if (poll.mode === "times") return cells.filter((c) => c.start !== undefined && set.start <= c.start && c.start < set.end).map((c) => c.i);
   if (poll.mode === "days") {
@@ -107,7 +107,7 @@ export function meetingCells(report: Pick<PollReport, "cells" | "poll">): number
  * LifeOS still ranks it. Null while nothing is set, or when it covers no cell of the grid.
  */
 export function meetingRun(report: Pick<PollReport, "cells" | "poll" | "answers" | "busy">): { run: Ranked; day: string; span: string } | null {
-  const set = report.poll.picked;
+  const set = setPick(report.poll);
   const cells = meetingCells(report);
   if (!set || !cells.length) return null;
   const at = (state: string) => report.answers.filter((a) => answerAt(a, cells) === state);
@@ -225,7 +225,7 @@ export function pickTicks(people: readonly Person[], cells: readonly number[]): 
  * offers the weeks ahead). Every run does while nothing is set.
  */
 export function offersMove(run: Pick<Ranked, "cells">, report: Pick<PollReport, "cells" | "poll">): boolean {
-  const set = report.poll.picked;
+  const set = setPick(report.poll);
   if (!set || report.poll.mode !== "times") return true;
   return startsIn(run, report).some((start) => start !== set.start || start + report.poll.length * 60_000 !== set.end);
 }

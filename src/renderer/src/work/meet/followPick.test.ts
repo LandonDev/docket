@@ -76,8 +76,11 @@ describe("the toast after a pick", () => {
       ["loading", "Sending invites: Spring planning call"],
       ["success", "Invites sent: Spring planning call", "The calendar made it without a meeting link."],
     ]);
-    expect(pickTold(true, 0, "Kickoff", 2).done).toBe("Moved Kickoff. Those taken off it are told.");
-    expect(pickTold(true, 3, "Kickoff", 2).done).toBe("Moved Kickoff. Everyone invited is told.");
+    expect(pickTold(true, 0, "Kickoff", 2).done).toBe("Moved Kickoff. The 2 guests you removed are told.");
+    expect(pickTold(true, 0, "Kickoff", 1).done).toBe("Moved Kickoff. The guest you removed is told.");
+    // A move that keeps some guests and removes others says both, as the dialog did.
+    expect(pickTold(true, 3, "Kickoff", 2).done).toBe("Moved Kickoff. Everyone invited and the 2 guests you removed are told.");
+    expect(pickTold(true, 3, "Kickoff").done).toBe("Moved Kickoff. Everyone invited is told.");
   });
 
   it("names no calendar it may not be when no answer comes", () => {

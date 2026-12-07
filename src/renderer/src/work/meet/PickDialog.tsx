@@ -1,5 +1,5 @@
 import { useLayoutEffect, useState } from "react";
-import { allDayPick, clockIn, dateIn, dateWords, dayIn, instantIn, spanIn, type PollReport, type Ranked } from "@shared/work/meet";
+import { allDayPick, clockIn, dateIn, dateWords, dayIn, instantIn, setPick, spanIn, type PollReport, type Ranked } from "@shared/work/meet";
 import { DialogFooter, ErrorLine } from "../../chrome/ConfirmDialog";
 import { Field, FieldRow } from "../../chrome/DialogField";
 import { Modal, ModalBody, useModalClose } from "../../chrome/Modal";
@@ -10,7 +10,7 @@ import { TimeField } from "../../components/ui/time-field";
 import { cn } from "../../lib/cn";
 import type { LifeosSession } from "../shell/lifeos";
 import { addedWords, type AddedWords } from "../agenda/added";
-import { followPick, meetErrorWords, meetWrites } from "./data";
+import { followPick, meetErrorWords, meetWrites, useOpStand } from "./data";
 import { minutesOf } from "./model";
 import { datesOfWeekday, PERSON_WORDS, pickTicks, startsIn, type Person } from "./report";
 
@@ -37,11 +37,27 @@ export function pickWords(invited: number, open = true): { line: string; press: 
  * What a move says, as a booking's Move does: where the meeting is now under the title, and who the calendar tells on
  * one line over the footer. It tells everyone the move invites, and everyone it takes off the meeting (`dropped`:
  * people the saved meeting invited whose tick he cleared), so a move that clears every tick is not a quiet one.
+ * `unwritten`: the calendar has not made the meeting yet (its write waits, or was refused), so LifeOS changes that
+ * write where it waits: no one hears of a move, and the first invitation goes out with the new time and guests.
+ * `closes`: the poll is open again, and a move closes it as a first pick does.
  */
-export function moveWords(from: string, invited: number, dropped: number): { line: string; told: string; press: string } {
-  const told = invited ? (dropped ? "The calendar's update tells everyone invited, and those taken off it." : "The calendar's update tells everyone invited.") : dropped ? "The calendar tells those taken off it." : "No one is invited, so no one is told.";
-  return { line: `From ${from}`, told, press: "Move the meeting" };
+export function moveWords(from: string, invited: number, dropped: number, at: { unwritten?: boolean; closes?: boolean } = {}): { line: string; told: string; press: string } {
+  const told = at.unwritten
+    ? invited
+      ? "It is not on the calendar yet, so the invitation goes out with this time."
+      : "It is not on the calendar yet, so no one is told."
+    : invited
+      ? dropped
+        ? `The calendar's update tells everyone invited, and ${removedWords(dropped)}.`
+        : "The calendar's update tells everyone invited."
+      : dropped
+        ? `The calendar tells ${removedWords(dropped)}.`
+        : "No one is invited, so no one is told.";
+  return { line: `From ${from}`, told: at.closes ? `${told} The poll closes again.` : told, press: "Move the meeting" };
 }
+
+/** "the guest you removed", "the 3 guests you removed". */
+const removedWords = (dropped: number): string => (dropped === 1 ? "the guest you removed" : `the ${dropped} guests you removed`);
 
 /**
  * The toast after the press, from the same move and counts as the dialog's words: a move says Moving and Moved, never
@@ -50,9 +66,11 @@ export function moveWords(from: string, invited: number, dropped: number): { lin
  */
 export function pickTold(moving: boolean, invited: number, title: string, dropped = 0): AddedWords {
   if (!moving) return { ...addedWords(title, invited > 0), queuedNote: "It shows on Agenda once the calendar has it.", refused: "The calendar refused it.", noLink: "The calendar made it without a meeting link." };
+  const removedAre = dropped === 1 ? "The guest you removed is" : `The ${dropped} guests you removed are`;
+  const done = invited ? (dropped ? `Moved ${title}. Everyone invited and ${removedWords(dropped)} are told.` : `Moved ${title}. Everyone invited is told.`) : dropped ? `Moved ${title}. ${removedAre} told.` : `Moved ${title}`;
   return {
     waiting: `Moving ${title}`,
-    done: invited ? `Moved ${title}. Everyone invited is told.` : dropped ? `Moved ${title}. Those taken off it are told.` : `Moved ${title}`,
+    done,
     failed: `${title} was not moved`,
     queued: `The move of ${title} is queued in LifeOS`,
     queuedNote: "It moves on Agenda once the calendar has it.",
@@ -92,7 +110,7 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
   const weekly = poll.mode === "weekly" ? datesOfWeekday(cells[0]?.weekday ?? 1, today, 9).filter((d) => minutesOn(d).length).slice(0, 8) : [];
   const dates = poll.mode === "days" ? cells.map((c) => c.date!).filter(Boolean) : weekly;
   // A move opens on the first time that is not the meeting's own: the saved span again would move nothing.
-  const saved = poll.picked;
+  const saved = setPick(poll);
   const isSaved = (from: number): boolean => !!saved && from === saved.start && from + poll.length * 60_000 === saved.end;
   const firstStart = starts.find((s) => !isSaved(s)) ?? starts[0];
   const firstDay = poll.mode === "weekly" ? (dates.flatMap((d) => minutesOn(d).map((m) => ({ d, m }))).find(({ d, m }) => !isSaved(instantIn(d, m, zone))) ?? { d: dates[0], m: minutes[0] }) : null;
@@ -138,24 +156,29 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
   // A tick he made stands; any other follows the same cells as the state beside the name, so a must-attend person free
   // at the start chosen starts ticked, and one who can't then starts unticked.
   // A poll that made its meeting moves it, reopened or not: LifeOS keeps the meeting it made.
-  const moving = !!poll.picked;
+  const moving = !!saved;
+  // A meeting the calendar has not made yet is changed where its write waits: no one hears of a move.
+  const op = useOpStand(lifeos, saved?.opId);
+  const unwritten = op.status === "waiting" || op.status === "failed";
   // A move keeps who the meeting already invites, as it was saved: no one is dropped or added because the new time
   // suits them less or more. The state beside each name still says how the new time suits them.
-  const invitedBefore = moving && poll.picked?.attendees ? new Set(poll.picked.attendees.map((a) => a.toLowerCase())) : null;
+  const invitedBefore = saved?.attendees ? new Set(saved.attendees.map((a) => a.toLowerCase())) : null;
   const byDefault = (p: Person): boolean => (invitedBefore ? !!p.email && invitedBefore.has(p.email.toLowerCase()) && !!states.get(p.key)?.proven : (states.get(p.key)?.ticked ?? false));
   const ticked = (p: Person): boolean => mine.get(p.key) ?? byDefault(p);
   const attendees = people.filter((p) => ticked(p) && p.email).map((p) => p.email!.toLowerCase());
   const noCalendar = !poll.target;
   const passed = from < Date.now();
-  // The time chosen is the meeting's own: a move there would move nothing, yet tell everyone invited.
-  const same = !!saved && from === saved.start && to === saved.end;
+  // The time chosen is the meeting's own: a move there would move nothing, yet tell everyone invited. One not on the
+  // calendar yet has no one to tell, and the same time again sends its write once more.
+  const same = !!saved && !unwritten && from === saved.start && to === saved.end;
   useLayoutEffect(() => onWhen(when), [when, onWhen]);
   // Who the saved meeting invites and this one does not: the calendar tells them they are off it.
   const dropped = (saved?.attendees ?? []).filter((a) => !attendees.includes(a.toLowerCase())).length;
-  const move = saved ? moveWords(allDayPick(poll.mode, saved) ? `${dateWords(dateIn(saved.start, zone))}, all day` : `${dayIn(saved.start, zone)}, ${spanIn(saved.start, saved.end, zone)}`, attendees.length, dropped) : null;
+  const move = saved ? moveWords(allDayPick(poll.mode, saved) ? `${dateWords(dateIn(saved.start, zone))}, all day` : `${dayIn(saved.start, zone)}, ${spanIn(saved.start, saved.end, zone)}`, attendees.length, dropped, { unwritten, closes: poll.state === "open" }) : null;
   const said = move ?? pickWords(attendees.length, poll.state === "open");
   // With no calendar nothing can be added or moved: the dialog says why, under the people, and its line says nothing.
-  const line = noCalendar ? "" : said.line;
+  // On the meeting's own time the title already says where it is: the line under it would say it again.
+  const line = noCalendar || same ? "" : said.line;
   useLayoutEffect(() => onLine(line), [line, onLine]);
 
   const send = (): void => {
@@ -166,7 +189,7 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
       .then(
         (made) => {
           setPending(false);
-          followPick(lifeos, made.opId, poll.title, pickTold(moving, attendees.length, poll.title, dropped));
+          followPick(lifeos, made.opId, poll.title, pickTold(moving && !unwritten, attendees.length, poll.title, dropped));
           if (close) close(onClose);
           else onClose();
         },
@@ -253,10 +276,11 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
             })}
           </div>
         </section>
-        <Invitation report={report} />
+        {/* The invitation as a first pick sends it. A move changes the meeting's time and guests alone, so it shows none. */}
+        {moving ? null : <Invitation report={report} />}
         {/* Who a move tells, as a booking's Move says it; on the meeting's own time, why the press is off: no fault of his, so no red. */}
         {move && !noCalendar && !passed ? (
-          <p data-pick-told className="text-xs text-muted-foreground">
+          <p data-pick-told className="text-xs text-pretty text-muted-foreground">
             {same ? "The meeting is already at this time." : move.told}
           </p>
         ) : null}

@@ -13,7 +13,9 @@
 // two kinds, `report-picked-days` and `report-picked-weekly`, and its Move: `pick-move` (Move… on the best time that
 // holds the meeting: it opens on the other start), `pick-move-same` (the meeting's own start chosen back: the press
 // off), `pick-move-days` (another hour of the meeting's day), `pick-move-weekly`, `pick-move-none` (a meeting that
-// invites no one), `pick-move-off` (every tick of a meeting that invites three cleared: they are told); `page-maker`, `page-maker-live`, `hours` (the job's hours dialog),
+// invites no one), `pick-move-off` (every tick of a meeting that invites three cleared: they are told), `pick-move-open`
+// (a poll open again: the move closes it), `report-picked-waiting` and `pick-move-waiting` (the meeting's calendar write
+// still waits: it is on no calendar yet), `report-gone` (the meeting left his calendar: Pick again); `page-maker`, `page-maker-live`, `hours` (the job's hours dialog),
 // `length` (Add a length), `mails` (Mails this page sends), `page` (a page's screen), `page-paused`, `page-draft`,
 // `share-page`, `share-page-long` (a 24-character slug, one length's Copy pressed), `share-page-alike` (three 30-minute
 // lengths, two of them alike, named apart), `share-page-90` (30, 60 and 90 minutes: "1 h 30 min" stacks every row), `personal-link`, and a booking's sheet: `booking`, `booking-asked`, `booking-unconfirmed`,
@@ -39,7 +41,7 @@ type State =
   | "maker" | "maker-weekly" | "maker-days" | "maker-errors" | "maker-people" | "maker-draft" | "maker-open" | "question"
   | "share" | "share-qr" | "share-none" | "share-unchecked" | "share-failed" | "share-gone"
   | "report" | "report-person" | "report-cell" | "report-picked" | "report-days" | "report-weekly" | "report-loading" | "pick" | "pick-days" | "pick-weekly" | "pick-teams" | "pick-none"
-  | "report-picked-days" | "report-picked-weekly" | "pick-move" | "pick-move-same" | "pick-move-days" | "pick-move-weekly" | "pick-move-none" | "pick-move-off"
+  | "report-picked-days" | "report-picked-weekly" | "pick-move" | "pick-move-same" | "pick-move-days" | "pick-move-weekly" | "pick-move-none" | "pick-move-off" | "pick-move-open" | "report-picked-waiting" | "pick-move-waiting" | "report-gone"
   | "page-maker" | "page-maker-live" | "hours" | "length" | "mails" | "page" | "page-paused" | "page-draft" | "share-page" | "share-page-long" | "share-page-alike" | "share-page-90" | "personal-link"
   | "booking" | "booking-asked" | "booking-unconfirmed" | "booking-pending" | "booking-failed" | "booking-clash" | "booking-cancelled"
   | "booking-cancel" | "booking-cancel-held" | "move" | "move-taken" | "move-wait" | "move-none" | "page-maker-outlook";
@@ -60,7 +62,9 @@ export function SchedulingPreview({ state = "full" }: { state?: State }) {
   const moving = state.startsWith("pick-move");
   const reportOf =
     moving || state.startsWith("report-picked")
-      ? { ...kind, poll: { ...kind.poll, state: "picked" as const, picked: { ...setAt, attendees: state === "pick-move-none" ? [] : INVITED } } }
+      ? { ...kind, poll: { ...kind.poll, state: state === "pick-move-open" ? ("open" as const) : ("picked" as const), picked: { ...setAt, opId: "op_pick", attendees: state === "pick-move-none" ? [] : INVITED } } }
+      : state === "report-gone"
+        ? { ...REPORT, poll: { ...POLL, state: "closed" as const, picked: { ...setAt, opId: "op_pick", attendees: INVITED, goneAt: AT(0, 9) } } }
       : state === "pick-teams"
         ? { ...REPORT, poll: { ...POLL, place: { kind: "video" as const, video: "teams" as const }, target: { account: OUTLOOK_TARGETS.targets[0]!.account, route: "local" as const } } }
         : kind;
@@ -101,6 +105,8 @@ export function SchedulingPreview({ state = "full" }: { state?: State }) {
         "meet:targets": state === "page-maker-outlook" ? OUTLOOK_TARGETS : TARGETS,
         "meet:slots": { minutes: 30, slots: state === "move-none" ? [] : [AT(1, 10), AT(1, 10, 30), AT(1, 11), AT(1, 14), AT(2, 9), AT(2, 9, 30), AT(3, 15)] },
         "events:range": [],
+        // The meeting's calendar write as LifeOS's row says it stands: still queued in the waiting states, else written.
+        "calendarOps:get": state.endsWith("-waiting") ? { status: "queued" } : { status: "done" },
       },
       // A host that does not answer the origin lookup: the preview's host refuses it.
       (method) => (method === "work.meet.origin" && state !== "share-unchecked" ? { origin: state === "share-none" ? null : "https://meet.example.com" } : undefined),

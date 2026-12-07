@@ -101,7 +101,8 @@ export interface PollDoc extends PollInput {
   sector: MeetSector
   state: PollState
   publicId?: string
-  picked?: { start: number; end: number; allDay?: boolean; opId?: string; eventId?: string; attendees?: string[] }
+  /** `goneAt`: the meeting left his calendar then; LifeOS closed the poll again, and the next pick makes a new one */
+  picked?: { start: number; end: number; allDay?: boolean; opId?: string; eventId?: string; attendees?: string[]; goneAt?: number }
   rev: number
   createdAt: number
   updatedAt: number
@@ -501,6 +502,9 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
  * Whether a set meeting is a whole day: a days poll's pick marked all day, or one a day long (a list's row carries no
  * mark). One rule for every line that says it: the list's row, the report's header and its row for the meeting.
  */
+/** The pick that stands: the meeting a poll made, unless it has left his calendar, when there is none to move. */
+export const setPick = (poll: Pick<PollDoc, 'picked'>): PollDoc['picked'] => (poll.picked && poll.picked.goneAt === undefined ? poll.picked : undefined)
+
 export const allDayPick = (mode: PollDoc['mode'], picked: { start: number; end: number; allDay?: boolean }): boolean => mode === 'days' && (picked.allDay === true || picked.end - picked.start >= 23 * 3_600_000)
 
 /** A poll's one line of state: what he would ask of it first. */

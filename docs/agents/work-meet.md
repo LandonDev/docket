@@ -441,14 +441,26 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
   (`meet:linkAnswer`). Nudge, while the poll is open, drafts one mail to those
   asked who have not answered, with the link, in the job's Mail. The header
   says one fact (Closes Fri, Closed, Set for …; under 32rem it stands above
-  Best times instead) beside Share
+  Best times instead; "Set for …" is left to the set meeting's own row at
+  every width, and said only where the report draws no such row) beside Share
   and More: Edit…, Copy as a table (tab-separated) and Export CSV (into
   Downloads), both with every field that starts with = + - @, a tab or a return
   made inert (`inert`), Close the poll or Reopen
   (a close day already gone runs a week more), Duplicate, Delete… (a confirm).
-- **Times gone by.** A best time already begun is not offered (`runPassed`),
-  and Pick refuses a start that has passed. A poll that made its meeting moves
-  it on the next Pick, reopened or not.
+- **Times gone by.** A best time already begun is offered as what is left of
+  it while the meeting still fits, and not at all once it does not
+  (`runAhead`); its row keeps LifeOS's own run as its key, so his choice of it
+  stays. Pick refuses a start that has passed. A poll that made its meeting
+  moves it on the next Pick, reopened or not (a move closes an open poll
+  again, and the dialog says so).
+- **The pick that stands** (`setPick`, shared/work/meet.ts): `picked` without
+  `goneAt`. A meeting that left his calendar (LifeOS closes the poll and
+  notes `goneAt`) is not set: the report says so over Best times, every press
+  is Pick, and the next pick makes a new meeting. Where the pick's calendar
+  write stands is `useOpStand` (data.ts, `calendarOps:get` by
+  `picked.opId`): waiting or refused, the Set row says it, and a move of it
+  is said as what LifeOS does, the write changed where it waits, so no one
+  hears of a move and the toast is a first pick's.
 - **The heat grid** (`HeatGrid.tsx`): a column a day, a row a slot by LifeOS's
   own cell labels (two rows for a fall-back night's repeated hour; a days
   poll one row, a weekly poll a column a weekday; more than seven days page by
@@ -471,11 +483,13 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
   invitation says a Google Meet link is made with the meeting and a Teams
   meeting is made without a link, since no Outlook carrier makes one; the
   dialog's line and its button from one count of the people invited,
-  `pickWords`). A picked poll's press moves the meeting (`moveWords`): the
-  line under the title is where it is now ("From …"), and one muted line over
-  the footer is who the calendar tells, those a cleared tick takes off the
-  meeting included (`dropped`: the saved `picked.attendees` not ticked now),
-  or why the press is off on the meeting's own time. A best time is offered
+  `pickWords`; LifeOS sends his note as the event's own). A picked poll's
+  press moves the meeting (`moveWords`): the line under the title is where it
+  is now ("From …"), and one muted line over the footer is who the calendar
+  tells, the guests a cleared tick removes included (`dropped`: the saved
+  `picked.attendees` not ticked now), or why the press is off on the
+  meeting's own time. A move shows no invitation: it sends times and guests
+  alone. A best time is offered
   as what is left of it (`runAhead`): a times run keeps the cells still ahead
   while the meeting fits, and a weekly poll's Day keeps today while a start
   of it is ahead, with only those starts. The toast follows the calendar op
