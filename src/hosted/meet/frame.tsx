@@ -5,7 +5,7 @@
  * that opens nothing or did not load; and the sizes a stranger's phone needs,
  * 44px controls and 16px fields on touch, so iOS never zooms.
  */
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Avatar } from '@renderer/components/ui/avatar'
 import { BusyLabel, Button } from '@renderer/components/ui/button'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from '@renderer/components/ui/empty'
@@ -16,6 +16,19 @@ import type { Owner } from './wire'
 export const FIELD = 'h-9 rounded-lg px-3 text-sm pointer-coarse:h-11 pointer-coarse:text-base'
 /** A big press: 36px under a mouse, 44px on touch. */
 export const BIG = 'h-9 px-4 text-sm pointer-coarse:h-11'
+
+/** A desktop's width (768px and up): the side-by-side frame, a centred dialog in place of a bottom sheet. */
+export function useWide(): boolean {
+  const [wide, setWide] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.('(min-width: 768px)').matches)
+  useEffect(() => {
+    const q = window.matchMedia?.('(min-width: 768px)')
+    if (!q) return
+    const on = () => setWide(q.matches)
+    q.addEventListener('change', on)
+    return () => q.removeEventListener('change', on)
+  }, [])
+  return wide
+}
 
 /** The page's column: a form's measure, or the grid's wider one. */
 export function Column({ wide, className, children }: { wide?: boolean; className?: string; children: ReactNode }) {

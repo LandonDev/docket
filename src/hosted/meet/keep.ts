@@ -49,6 +49,19 @@ export const sentTo = (id: string, s: Store | null = store()): string | null => 
 }
 export const keepSentTo = (id: string, email: string | null, s: Store | null = store()) => write(`tc-meet:e:${id}`, email, s)
 
+/** Who passed a booking page's gate in this tab, for the confirm sheet's "Booking as". */
+export const enteredAs = (id: string, s: Store | null = store()): { name: string; email?: string } | null => {
+  const v = read<{ name: string; email?: string }>(`tc-meet:who:${id}`, s)
+  return v && typeof v.name === 'string' ? v : null
+}
+export const keepEnteredAs = (id: string, who: { name: string; email?: string } | null, s: Store | null = store()) => write(`tc-meet:who:${id}`, who, s)
+
+/** `?t=<instant>` in a booking page's address: open on that time. */
+export function timeParamOf(search: string): number | null {
+  const raw = new URLSearchParams(search).get('t')
+  return raw && /^\d{10,16}$/.test(raw) ? Number(raw) : null
+}
+
 /** Cells painted and not yet saved, as an answer string. */
 export const unsavedCells = (id: string, s: Store | null = store()): string | null => {
   const v = read<string>(`tc-meet:cells:${id}`, s)
@@ -56,7 +69,7 @@ export const unsavedCells = (id: string, s: Store | null = store()): string | nu
 }
 export const keepCells = (id: string, cells: string | null, s: Store | null = store()) => write(`tc-meet:cells:${id}`, cells, s)
 
-/** The address fragment's keys: `r` a return key, `t` his Preview, `k` a booking's key, `i` a personal link. */
+/** The address fragment's keys: `r` a return key, `t` his Preview's ticket, `k` a booking's key, `i` a personal link. */
 export function fragmentOf(hash: string): { r?: string; t?: string; k?: string; i?: string } {
   const p = new URLSearchParams(hash.replace(/^#/, ''))
   const out: { r?: string; t?: string; k?: string; i?: string } = {}
@@ -82,7 +95,8 @@ export type Place = { kind: 'poll'; id: string } | { kind: 'page'; slug: string;
 export function placeOf(pathname: string): Place {
   let m = /^\/p\/([A-Za-z0-9_-]{16})\/?$/.exec(pathname)
   if (m) return { kind: 'poll', id: m[1]! }
-  m = /^\/b\/([A-Za-z0-9-]{1,64})(?:\/([A-Za-z0-9_-]{1,40}))?\/?$/.exec(pathname)
+  // a slug as the service holds it (MEET_SLUG): lower case, digits and inner hyphens, 40 at most
+  m = /^\/b\/([a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?)(?:\/([A-Za-z0-9_-]{1,40}))?\/?$/.exec(pathname)
   if (m) return m[2] ? { kind: 'page', slug: m[1]!, type: m[2] } : { kind: 'page', slug: m[1]! }
   m = /^\/d\/([A-Za-z0-9_-]{16})\/?$/.exec(pathname)
   if (m) return { kind: 'details', id: m[1]! }

@@ -1,0 +1,221 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { BusyLabel, Button } from '@renderer/components/ui/button'
+import { Spinner } from '@renderer/components/ui/spinner'
+import { cn } from '@renderer/lib/cn'
+import { reducedMotion } from '@renderer/lib/motion'
+import { BIG, InlinePress, Quiet } from '../frame'
+import { ChevronLeft, ChevronRight } from '../icons'
+import { dayWords, timeWords, wallOf, type Clock } from '../zone'
+import { addDays, nextOpen, weekOf, weekStart, type Day } from './times'
+
+/**
+ * Next open times (the plan's pick for a booking page, §2.2): the soonest days' times are the page, as 44px buttons
+ * under the visitor's own day headings, soonest first, more days loading as the list nears its end or on Later. A
+ * week strip over them jumps and shows which days have any; a day with none says so and leads to the next that does,
+ * never a dead end. A press on a time raises the confirm sheet (the caller's), the pressed time filling with `primary`.
+ */
+
+export type More = { loading: boolean; through: number; done: boolean; failed?: string | null }
+
+export function OpenTimes({
+  days,
+  zone,
+  clock,
+  locale,
+  firstDay,
+  today,
+  picked,
+  onPick,
+  more,
+  onMore,
+  note
+}: {
+  days: Day[]
+  zone: string
+  clock: Clock
+  locale: string
+  firstDay: number
+  /** the visitor's today, `YYYY-MM-DD` */
+  today: string
+  picked: number | null
+  onPick: (start: number) => void
+  /** how far the times are loaded, and whether more may be */
+  more: More
+  onMore: () => void
+  /** a line over the list ("That time is no longer open.") */
+  note?: string | null
+}) {
+  const list = useRef<HTMLDivElement>(null)
+  const strip = useRef<HTMLDivElement>(null)
+  const [week, setWeek] = useState(() => weekStart(days[0]?.date ?? today, firstDay))
+  const [current, setCurrent] = useState<string | null>(days[0]?.date ?? null)
+  const [said, setSaid] = useState('')
+  const open = useMemo(() => new Set(days.map((d) => d.date)), [days])
+  const throughDate = wallOf(zone, more.through).date
+  const tomorrow = weekOf(today)[1]
+
+  // The strip follows the list: the day at the top of the list is the day it marks.
+  useEffect(() => {
+    let frame = 0
+    const follow = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        const edge = (strip.current?.getBoundingClientRect().bottom ?? 0) + 8
+        const sections = list.current?.querySelectorAll<HTMLElement>('[data-day]') ?? []
+        for (const s of sections)
+          if (s.getBoundingClientRect().bottom > edge) {
+            const date = s.dataset.day!
+            setCurrent(date)
+            setWeek(weekStart(date, firstDay))
+            return
+          }
+      })
+    }
+    window.addEventListener('scroll', follow, { passive: true })
+    return () => {
+      window.removeEventListener('scroll', follow)
+      cancelAnimationFrame(frame)
+    }
+  }, [firstDay])
+
+  // More days load as the list nears its end, until a stretch comes back empty (then Look further asks).
+  const end = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = end.current
+    if (!el || more.done || more.loading || more.failed || typeof IntersectionObserver === 'undefined') return
+    const watch = new IntersectionObserver((seen) => seen.some((e) => e.isIntersecting) && onMore(), { rootMargin: '600px 0px' })
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [more.done, more.loading, more.failed, onMore, days.length])
+
+  const reveal = (date: string) => {
+    const section = list.current?.querySelector<HTMLElement>(`[data-day="${date}"]`)
+    if (!section) return
+    const top = section.getBoundingClientRect().top + window.scrollY - (strip.current?.offsetHeight ?? 0) - 8
+    window.scrollTo({ top, behavior: reducedMotion() ? 'auto' : 'smooth' })
+    setCurrent(date)
+    setWeek(weekStart(date, firstDay))
+    section.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true })
+  }
+  const long = (date: string) => dayWords(date, locale).long
+  const firstTime = (d: Day) => timeWords(d.slots[0]!, zone, clock, locale)
+
+  /** A day with nothing open: said, and the next day that has a time is shown. */
+  const nothingOn = (date: string) => {
+    const next = nextOpen(days, date)
+    if (next) {
+      setSaid(`Nothing is open on ${long(date)}. The next open time is ${long(next.date)}, ${firstTime(next)}.`)
+      reveal(next.date)
+    } else if (!more.done) {
+      setSaid(`Nothing is open on ${long(date)}. Looking further.`)
+      onMore()
+    } else setSaid(`Nothing is open on ${long(date)}, nor after it through ${long(throughDate)}.`)
+  }
+  const toWeek = (start: string) => {
+    setWeek(start)
+    const first = weekOf(start).find((d) => open.has(d))
+    if (first) {
+      setSaid('')
+      reveal(first)
+      return
+    }
+    const next = nextOpen(days, start)
+    setSaid(next ? `Nothing is open that week. The next open time is ${long(next.date)}, ${firstTime(next)}.` : more.done ? `Nothing is open that week, nor after it through ${long(throughDate)}.` : 'Nothing is open that week. Looking further.')
+    if (!next && !more.done) onMore()
+  }
+  const firstWeek = weekStart(today, firstDay)
+
+  return (
+    <div className="flex min-w-0 flex-col">
+      <div ref={strip} className="sticky top-0 z-10 -mx-1 bg-background px-1 pt-1 pb-2">
+        <div className="grid grid-cols-[2rem_repeat(7,minmax(0,1fr))_2rem] items-center gap-0.5 pointer-coarse:grid-cols-[2.75rem_repeat(7,minmax(0,1fr))_2.75rem]">
+          <Button variant="ghost" size="icon" className="size-8 pointer-coarse:size-11" aria-label="Earlier week" disabled={week <= firstWeek} onClick={() => toWeek(addDays(week, -7))}>
+            <ChevronLeft />
+          </Button>
+          {weekOf(week).map((date) => {
+            const has = open.has(date)
+            const past = date < today
+            const w = dayWords(date, locale)
+            return (
+              <Button
+                key={date}
+                variant="ghost"
+                disabled={past}
+                aria-current={current === date ? 'date' : undefined}
+                aria-label={`${w.long}${has ? '' : ', nothing open'}`}
+                onClick={() => (has ? reveal(date) : nothingOn(date))}
+                className="h-13 flex-col gap-0 px-0 text-[11px] leading-[14px] font-normal text-muted-foreground aria-[current=date]:bg-muted disabled:opacity-40 pointer-coarse:h-14"
+              >
+                <span aria-hidden>{w.weekday.slice(0, 1)}</span>
+                <span aria-hidden className={cn('text-[15px] leading-[22px] tabular-nums', has ? 'font-medium text-foreground' : 'text-muted-foreground')}>
+                  {w.day}
+                </span>
+                {/* a day with times wears a dot: weight and colour are not the only sign */}
+                <span aria-hidden className={cn('mt-0.5 size-1 rounded-full', has ? 'bg-foreground' : 'bg-transparent')} />
+              </Button>
+            )
+          })}
+          <Button variant="ghost" size="icon" className="size-8 pointer-coarse:size-11" aria-label="Later week" onClick={() => toWeek(addDays(week, 7))}>
+            <ChevronRight />
+          </Button>
+        </div>
+        <p aria-live="polite" className={cn('text-[13px] leading-5 text-pretty text-muted-foreground', said ? 'mt-2' : 'sr-only')}>
+          {said}
+        </p>
+      </div>
+      {note ? <p className="mt-3 text-sm leading-[22px] text-foreground">{note}</p> : null}
+      <div ref={list} className="flex flex-col">
+        {days.map((d) => {
+          const w = dayWords(d.date, locale)
+          return (
+            <section key={d.date} data-day={d.date} aria-labelledby={`day-${d.date}`} className="mt-5 scroll-mt-24 first:mt-3">
+              <h2 id={`day-${d.date}`} className="flex items-baseline gap-2 text-sm leading-5 font-semibold text-foreground">
+                {w.long}
+                {d.date === today ? <span className="text-xs font-normal text-muted-foreground">Today</span> : d.date === tomorrow ? <span className="text-xs font-normal text-muted-foreground">Tomorrow</span> : null}
+              </h2>
+              <div className="mt-2 grid grid-cols-3 gap-2 md:grid-cols-4">
+                {d.slots.map((s) => {
+                  const words = timeWords(s, zone, clock, locale)
+                  return (
+                    <Button
+                      key={s}
+                      variant="outline"
+                      aria-pressed={picked === s}
+                      aria-label={`${w.long}, ${words}`}
+                      data-start={s}
+                      onClick={() => onPick(s)}
+                      className="h-11 rounded-lg border-input text-[15px] font-normal tabular-nums transition-[background-color,border-color,color,scale] duration-(--dur-fast) active:scale-[0.97] aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:font-medium aria-pressed:text-primary-foreground motion-reduce:active:scale-100"
+                    >
+                      {words}
+                    </Button>
+                  )
+                })}
+              </div>
+            </section>
+          )
+        })}
+      </div>
+      <div ref={end} className="mt-6 flex flex-col items-start gap-2">
+        {more.failed ? (
+          <Quiet className="text-[13px] leading-5 text-destructive">
+            {more.failed} <InlinePress onClick={onMore}>Try again</InlinePress>
+          </Quiet>
+        ) : more.done ? (
+          <Quiet className="text-[13px] leading-5">
+            {days.length ? `Nothing more is open through ${long(throughDate)}.` : `Nothing is open in the next 31 days.`} <InlinePress onClick={onMore}>Look further</InlinePress>
+          </Quiet>
+        ) : more.loading ? (
+          <span className="inline-flex items-center gap-2 text-[13px] leading-5 text-muted-foreground">
+            <Spinner aria-hidden className="size-3.5" />
+            Finding later times
+          </span>
+        ) : (
+          <Button variant="outline" className={cn(BIG, 'w-full')} onClick={onMore}>
+            <BusyLabel busy={false} label="Later times" />
+          </Button>
+        )}
+      </div>
+    </div>
+  )
+}
+

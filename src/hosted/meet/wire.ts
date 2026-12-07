@@ -100,3 +100,53 @@ export type Confirm = 'none' | 'sent' | 'unavailable' | 'capped'
 export type Entered = { ok: true; token: string; confirm: Confirm; email?: string; testCode?: string }
 
 export type Saved = { ok: true; savedAt: number; key?: string }
+
+export type PageType = { id: string; minutes: number; place: Place; questions: GateQuestion[] }
+
+/** What a stranger with a booking page's address alone reads. */
+export type PageFront =
+  | {
+      kind: 'page'
+      state: 'live'
+      title: string
+      note?: string
+      owner: Owner
+      job: string
+      zone: string
+      types: PageType[]
+      gate: Gate
+      confirm: boolean
+      mode: 'instant' | 'ask'
+      change: { allowed: boolean; untilMinutes: number }
+      keepDays: number
+      nonce: string
+    }
+  | { kind: 'page'; state: 'paused' | 'ended'; title: string; owner: Owner; job: string; nonce: string }
+
+export type LiveFront = Extract<PageFront, { state: 'live' }>
+
+export type Slots = { minutes: number; slots: number[] }
+export type Hold = { ok: true; hold: string; until: number }
+export type Booked = { ok: true; id: string; key: string; state: 'booking' | 'asked' }
+
+/** A booking as its own page reads it (`/d/<id>#k=<key>`). */
+export type BookingFront = {
+  state: 'asked' | 'booking' | 'booked' | 'taken' | 'declined' | 'lapsed' | 'cancelled'
+  calendar: 'written' | 'pending' | 'none'
+  start: number
+  end: number
+  minutes: number
+  title: string
+  owner: Owner
+  job: string
+  zone: string
+  slug: string
+  typeId: string
+  place: Place
+  join?: string
+  who: { name: string; email?: string; confirmed: boolean }
+  change: { allowed: boolean; until?: number }
+  next?: number[]
+  cancelledBy?: 'visitor' | 'owner' | 'calendar'
+  test?: true
+}

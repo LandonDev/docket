@@ -5,7 +5,7 @@
  * The page's credentials ride `Authorization`: `s:` a session past the gate,
  * `r:` a respondent's return key, `k:` a booking's own key.
  */
-import type { EnterBody, Entered, PollFront, PollGrid, Saved } from './wire'
+import type { Booked, BookingFront, EnterBody, Entered, Hold, PageFront, PollFront, PollGrid, Saved, Slots } from './wire'
 
 export const DEADLINE_MS = 10_000
 
@@ -110,6 +110,74 @@ export function pollApi(id: string, f?: Fetch) {
 }
 
 export type PollApi = ReturnType<typeof pollApi>
+
+/** A booking page's routes, for one slug. */
+export function pageApi(slug: string, f?: Fetch) {
+  const at = `/m/page/${encodeURIComponent(slug)}`
+  return {
+    ...codeApi(f),
+    /** The first read; his Preview's ticket (`#t=`) rides it, so a draft reads as it will once published. */
+    front: (ticket?: string | null) => call<PageFront>('GET', at, { fetch: f, retry: true, auth: ticket ? { kind: 't', value: ticket } : null }),
+    enter: (body: EnterBody) => call<Entered>('POST', `${at}/enter`, { body, fetch: f }),
+    /** A length's open starts in [from, to): 31 days a call at most. */
+    slots: (auth: Auth, type: string, from: number, to: number) => call<Slots>('GET', `${at}/slots?type=${encodeURIComponent(type)}&from=${from}&to=${to}`, { auth, fetch: f, retry: true }),
+    hold: (auth: Auth, type: string, start: number) => call<Hold>('POST', `${at}/hold`, { auth, body: { type, start }, fetch: f }),
+    release: (auth: Auth, hold: string) => call<{ ok: true }>('POST', `${at}/release`, { auth, body: { hold }, fetch: f }),
+    /** `idem` is made once per confirm and sent again on a retry, so a repeat books once. */
+    book: (auth: Auth, hold: string, idem: string, answers?: Record<string, string>) =>
+      call<Booked>('POST', `${at}/book`, { auth, body: { hold, idem, ...(answers && Object.keys(answers).length ? { answers } : {}) }, fetch: f })
+  }
+}
+
+export type PageApi = ReturnType<typeof pageApi>
+
+/** A booking's own routes, with its key. */
+export function bookingApi(id: string, key: string, f?: Fetch) {
+  const at = `/m/booking/${encodeURIComponent(id)}`
+  const auth: Auth = { kind: 'k', value: key }
+  return {
+    read: () => call<BookingFront>('GET', at, { auth, fetch: f, retry: true }),
+    cancel: () => call<{ ok: true }>('POST', `${at}/cancel`, { auth, body: {}, fetch: f }),
+    /** open starts for a move, its own time set aside */
+    slots: (from: number, to: number) => call<Slots>('GET', `${at}/slots?from=${from}&to=${to}`, { auth, fetch: f, retry: true }),
+    move: (start: number) => call<{ ok: true }>('POST', `${at}/move`, { auth, body: { start }, fetch: f }),
+    /** the calendar file, as bytes and the name the service gave it */
+    ics: () => download(`${at}/ics`, auth, f)
+  }
+}
+
+export type BookingApi = ReturnType<typeof bookingApi>
+
+/** A file's name from `Content-Disposition`, else the one given. */
+export function fileNameOf(disposition: string | null, fallback: string): string {
+  const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition ?? '')
+  const name = m ? decodeURIComponent(m[1]!).replace(/[\\/]/g, '').trim() : ''
+  return name || fallback
+}
+
+/** A file the service serves to a credential: its bytes and its name, or a refusal. */
+export async function download(path: string, auth: Auth, f?: Fetch): Promise<Result<{ blob: Blob; name: string }>> {
+  const run = f ?? ((input: string, init: RequestInit) => fetch(input, init))
+  const abort = new AbortController()
+  const timer = setTimeout(() => abort.abort(), DEADLINE_MS)
+  try {
+    const res = await run(path, { method: 'GET', headers: { Authorization: `Bearer ${auth.kind}:${auth.value}` }, credentials: 'omit', cache: 'no-store', signal: abort.signal })
+    if (!res.ok) {
+      let body: unknown = null
+      try {
+        body = await res.json()
+      } catch {
+        body = null
+      }
+      return refusalOf(body, res.status) ?? { ok: false, code: res.status === 404 ? 'gone' : 'server', message: res.status === 404 ? WORDS.gone : WORDS.server, status: res.status }
+    }
+    return { ok: true, value: { blob: await res.blob(), name: fileNameOf(res.headers.get('Content-Disposition'), 'meeting.ics') } }
+  } catch {
+    return { ok: false, code: 'network', message: WORDS.network, status: 0 }
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 /** His face as the service serves it for a poll (`p`), a booking page (`b`, by its slug) or a booking (`d`). */
 export const faceUrl = (kind: 'p' | 'b' | 'd', id: string) => `/m/face/${kind}/${encodeURIComponent(id)}`

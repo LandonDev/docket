@@ -7,6 +7,7 @@ import CallIcon from '@hugeicons/core-free-icons/CallIcon'
 import Clock01Icon from '@hugeicons/core-free-icons/Clock01Icon'
 import Copy01Icon from '@hugeicons/core-free-icons/Copy01Icon'
 import GlobeIcon from '@hugeicons/core-free-icons/GlobeIcon'
+import HourglassIcon from '@hugeicons/core-free-icons/HourglassIcon'
 import Location01Icon from '@hugeicons/core-free-icons/Location01Icon'
 import Tick02Icon from '@hugeicons/core-free-icons/Tick02Icon'
 import Video01Icon from '@hugeicons/core-free-icons/Video01Icon'
@@ -20,6 +21,7 @@ export const ChevronRight = wrap(ArrowRight01Icon, 'ChevronRight')
 export const Clock = wrap(Clock01Icon, 'Clock')
 export const Copy = wrap(Copy01Icon, 'Copy')
 export const Globe = wrap(GlobeIcon, 'Globe')
+export const Hourglass = wrap(HourglassIcon, 'Hourglass')
 export const MapPin = wrap(Location01Icon, 'MapPin')
 export const Phone = wrap(CallIcon, 'Phone')
 export const Video = wrap(Video01Icon, 'Video')

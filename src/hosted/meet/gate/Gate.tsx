@@ -42,20 +42,23 @@ export function checkDraft(gate: GateShape, d: Draft): Record<string, string> {
     } else if (!ADDRESS.test(email)) out.email = 'Enter a whole address, like name@example.com.'
     else if (gate.domains.length && !gate.domains.some((dom) => email.toLowerCase().endsWith(`@${dom.toLowerCase()}`))) out.email = `Use an address at ${listOf(gate.domains, 'or')}.`
   }
-  for (const q of gate.questions) if (q.required && !(d.answers[q.id] ?? '').trim()) out[q.id] = q.type === 'choice' || q.type === 'dropdown' ? 'Pick one.' : 'Answer this question.'
-  return out
+  return { ...out, ...checkAnswers(gate.questions, d.answers) }
 }
 
 export const listOf = (items: string[], word: 'and' | 'or') => new Intl.ListFormat('en', { type: word === 'and' ? 'conjunction' : 'disjunction' }).format(items)
 
-/** The line under the gate: who sees what, how long it is kept, and that their own link removes it. */
-export function keptLine(o: { owner: string; email: boolean; questions: boolean; names?: boolean; keepDays: number; closes: string }): string {
-  const what = listOf(['your name', ...(o.email ? ['email'] : []), ...(o.questions ? ['answers'] : []), 'times'].slice(0, 4), 'and')
+/** The line under the gate: who sees what, how long it is kept, and how the visitor's own link ends it sooner. */
+export function keptLine(o: { owner: string; email: boolean; questions: boolean; names?: boolean; keepDays: number; closes: string; kind?: 'poll' | 'booking' }): string {
+  const booking = o.kind === 'booking'
+  const what = listOf(['your name', ...(o.email ? ['email'] : []), ...(o.questions ? ['answers'] : []), ...(booking ? [] : ['times'])], 'and')
   const others = o.names ? ' Others who answer see your name and times.' : ''
-  return `${o.owner} sees ${what}.${others} They are kept until ${o.keepDays} day${o.keepDays === 1 ? '' : 's'} after ${o.closes}, and your own link can remove them sooner.`
+  const days = `${o.keepDays} day${o.keepDays === 1 ? '' : 's'}`
+  return booking
+    ? `${o.owner} sees ${what}. Your answers are kept until ${days} after ${o.closes}, and the booking's own page can cancel it.`
+    : `${o.owner} sees ${what}.${others} They are kept until ${days} after ${o.closes}, and your own link can remove them sooner.`
 }
 
-function Labeled({ id, label, optional, hint, error, children }: { id: string; label: string; optional?: boolean; hint?: ReactNode; error?: string; children: ReactNode }) {
+export function Labeled({ id, label, optional, hint, error, children }: { id: string; label: string; optional?: boolean; hint?: ReactNode; error?: string; children: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       <label htmlFor={id} id={`${id}-label`} className="flex items-baseline gap-2 text-sm leading-5 font-medium text-foreground">
@@ -136,45 +139,6 @@ export function Gate({
     'aria-invalid': errors[key] ? true : undefined,
     'aria-describedby': errors[key] || extra ? `${idOf(key)}-line` : undefined
   })
-  const question = (q: GateQuestion) => {
-    const v = d.answers[q.id] ?? ''
-    const props = field(q.id)
-    if (q.type === 'long') return <Textarea {...props} value={v} rows={3} maxLength={2000} onChange={(e) => answer(q.id, e.target.value)} className="min-h-24 px-3 py-2 text-sm pointer-coarse:text-base" />
-    if (q.type === 'choice')
-      return (
-        <RadioGroup<string> data-key={q.id} data-meet-choice="" value={v} onValueChange={(next) => answer(q.id, next)} aria-labelledby={`${props.id}-label`} aria-describedby={props['aria-describedby']} aria-invalid={props['aria-invalid']} className="gap-0.5">
-          {(q.options ?? []).map((o) => (
-            <RadioChoice key={o} value={o} label={<span className="text-sm leading-5 pointer-coarse:text-[15px]">{o}</span>} className="min-h-8 items-center py-1.5 pointer-coarse:min-h-11" />
-          ))}
-        </RadioGroup>
-      )
-    if (q.type === 'dropdown')
-      return (
-        <Select<string> value={v || null} onValueChange={(next) => answer(q.id, next ?? '')}>
-          <SelectTrigger {...props} className={cn(FIELD, 'w-full ps-3 data-[size=default]:h-9 pointer-coarse:data-[size=default]:h-11')} aria-labelledby={`${props.id}-label`}>
-            <SelectValue placeholder="Choose" />
-          </SelectTrigger>
-          <SelectContent>
-            {(q.options ?? []).map((o) => (
-              <SelectItem key={o} value={o} className="pointer-coarse:min-h-11 pointer-coarse:text-[15px]">
-                {o}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      )
-    return (
-      <Input
-        {...props}
-        value={v}
-        maxLength={q.type === 'phone' ? 40 : 300}
-        onChange={(e) => answer(q.id, e.target.value)}
-        className={FIELD}
-        {...(q.type === 'phone' ? { type: 'tel', inputMode: 'tel' as const, autoComplete: 'tel' } : { autoComplete: 'off' })}
-      />
-    )
-  }
-
   return (
     <form ref={form} noValidate onSubmit={submit} className="flex flex-col">
       {notice ? <p className="mb-5 text-sm leading-[22px] text-foreground">{notice}</p> : null}
@@ -222,9 +186,7 @@ export function Gate({
           </Labeled>
         ) : null}
         {gate.questions.map((q) => (
-          <Labeled key={q.id} id={idOf(q.id)} label={q.label} optional={!q.required} error={errors[q.id]}>
-            {question(q)}
-          </Labeled>
+          <QuestionField key={q.id} q={q} id={idOf(q.id)} value={d.answers[q.id] ?? ''} error={errors[q.id]} onChange={(v) => answer(q.id, v)} />
         ))}
       </div>
       {/* For scripts alone: a person never sees it, a reader never reaches it. */}
@@ -241,4 +203,57 @@ export function Gate({
       <Quiet className="mt-4">{kept}</Quiet>
     </form>
   )
+}
+
+/** One of his questions, labelled, with its error wired to it: the gate's and a length's alike. */
+export function QuestionField({ q, id, value, error, onChange }: { q: GateQuestion; id: string; value: string; error?: string; onChange: (value: string) => void }) {
+  const props = { id, 'data-key': q.id, 'aria-invalid': error ? true : undefined, 'aria-describedby': error ? `${id}-line` : undefined }
+  let control
+  if (q.type === 'long') control = <Textarea {...props} value={value} rows={3} maxLength={2000} onChange={(e) => onChange(e.target.value)} className="min-h-24 px-3 py-2 text-sm pointer-coarse:text-base" />
+  else if (q.type === 'choice')
+    control = (
+      <RadioGroup<string> data-key={q.id} data-meet-choice="" value={value} onValueChange={(next) => onChange(next)} aria-labelledby={`${id}-label`} aria-describedby={props['aria-describedby']} aria-invalid={props['aria-invalid']} className="gap-0.5">
+        {(q.options ?? []).map((o) => (
+          <RadioChoice key={o} value={o} label={<span className="text-sm leading-5 pointer-coarse:text-[15px]">{o}</span>} className="min-h-8 items-center py-1.5 pointer-coarse:min-h-11" />
+        ))}
+      </RadioGroup>
+    )
+  else if (q.type === 'dropdown')
+    control = (
+      <Select<string> value={value || null} onValueChange={(next) => onChange(next ?? '')}>
+        <SelectTrigger {...props} className={cn(FIELD, 'w-full ps-3 data-[size=default]:h-9 pointer-coarse:data-[size=default]:h-11')} aria-labelledby={`${id}-label`}>
+          <SelectValue placeholder="Choose" />
+        </SelectTrigger>
+        <SelectContent>
+          {(q.options ?? []).map((o) => (
+            <SelectItem key={o} value={o} className="pointer-coarse:min-h-11 pointer-coarse:text-[15px]">
+              {o}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    )
+  else
+    control = (
+      <Input
+        {...props}
+        value={value}
+        maxLength={q.type === 'phone' ? 40 : 300}
+        onChange={(e) => onChange(e.target.value)}
+        className={FIELD}
+        {...(q.type === 'phone' ? { type: 'tel', inputMode: 'tel' as const, autoComplete: 'tel' } : { autoComplete: 'off' })}
+      />
+    )
+  return (
+    <Labeled id={id} label={q.label} optional={!q.required} error={error}>
+      {control}
+    </Labeled>
+  )
+}
+
+/** What the page says of his questions left empty before it asks the service. */
+export function checkAnswers(questions: GateQuestion[], answers: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const q of questions) if (q.required && !(answers[q.id] ?? '').trim()) out[q.id] = q.type === 'choice' || q.type === 'dropdown' ? 'Pick one.' : 'Answer this question.'
+  return out
 }

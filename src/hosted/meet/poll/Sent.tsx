@@ -37,7 +37,7 @@ export function givenWords(grid: PollGrid, shown: Shown, cells: string): string 
 const COPIED_MS = 2_000
 
 /** Copies the visitor's own link, saying so in place at the same width. */
-function CopyLink() {
+export function CopyLink({ label = 'Copy my link' }: { label?: string }) {
   const [copied, setCopied] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), [])
@@ -66,7 +66,7 @@ function CopyLink() {
       <span className="grid">
         <span className={cn('col-start-1 row-start-1 inline-flex items-center gap-2 transition-opacity duration-(--dur-fast) ease-(--ease-out)', copied && 'opacity-0')}>
           <Copy aria-hidden className="size-4" />
-          Copy my link
+          {label}
         </span>
         <span aria-hidden={!copied} className={cn('col-start-1 row-start-1 inline-flex items-center justify-center gap-2 transition-opacity duration-(--dur-fast) ease-(--ease-out)', !copied && 'opacity-0')}>
           <Check aria-hidden className="size-4" />

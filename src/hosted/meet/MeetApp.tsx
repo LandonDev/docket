@@ -1,7 +1,8 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { Bones } from '@renderer/components/bones'
 import { Column, FIELD, BIG, Head, Nothing, PreviewLine } from './frame'
 import { fragmentOf, placeOf } from './keep'
+import { here, onMove } from './nav'
 
 /**
  * The public meeting pages' one entry (docs/DESIGN.md "The public meeting
@@ -64,18 +65,21 @@ export function PageBones({ label = 'Loading' }: { label?: string }) {
 
 export function MeetApp() {
   useScheme()
-  const [place] = useState(() => placeOf(location.pathname))
+  // The tab's address, followed: a booking hands over to its own page without a reload, and Back returns.
+  useSyncExternalStore(onMove, here, here)
+  const place = placeOf(location.pathname)
+  // His Preview's ticket is read once, from the address the tab opened on.
   const [preview] = useState(() => fragmentOf(location.hash).t ?? null)
   return (
     <>
       {preview ? <PreviewLine /> : null}
       <Suspense fallback={<PageBones />}>
         {place.kind === 'poll' ? (
-          <PollPage id={place.id} preview={preview} />
+          <PollPage key={place.id} id={place.id} preview={preview} />
         ) : place.kind === 'page' ? (
-          <BookPage slug={place.slug} type={place.type} />
+          <BookPage key={place.slug} slug={place.slug} type={place.type} preview={preview} />
         ) : place.kind === 'details' ? (
-          <DetailsPage id={place.id} />
+          <DetailsPage key={place.id} id={place.id} />
         ) : (
           <Nothing title="There is nothing here" line="Check the address you were sent." />
         )}
