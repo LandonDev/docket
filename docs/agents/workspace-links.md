@@ -61,7 +61,10 @@ removes a link. Nothing reaches a workspace that is not linked. The plan was `.t
 
 `app_start_thread {workspaceId}` (apptools.ts `startAcrossLink`): a Work thread starts a code thread of any type in
 a linked code workspace, a code thread a Work thread (chat, research, plan or build) in a linked job. The new thread runs at his
-New threads access for its workspace, never the caller's grant. `spawn_agent` is unchanged: a Work thread's child is a
+New threads access for its workspace, never the caller's grant. A master's `after` holds here as on any start of
+its batch: the sibling it names must be a thread of that batch on this host, and the start queues behind it. No
+start to another host carries `after` (`thread.start` has no field for it), so one that names it is refused
+(`AFTER_HERE_ONLY`) rather than started at once. `spawn_agent` is unchanged: a Work thread's child is a
 Work thread. With `master: true` the new thread is a master: a marked code master, whose batch holds only marked
 threads, or a Work master (master-threads.md). `app_linked_workspaces` names the linked workspaces and the ids to pass, every copy of a code workspace kept on
 several hosts with its host, this host's own first (preferred: its folder is local, and a start there involves no
