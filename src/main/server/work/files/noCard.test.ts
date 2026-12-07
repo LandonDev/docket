@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { OutboxItem, WorkResult } from '@shared/contract-work-outbox'
@@ -169,6 +169,43 @@ describe('a tidy in a place others can open, in a thread he asked', () => {
     // The Undo's own acts make no Result of their own, and are decided by him.
     expect(journal()).toHaveLength(1)
     expect(outbox.store.list({ show: 'all' }).filter((r) => r.via === 'undo').every((r) => r.decidedBy === 'owner' && r.state === 'sent')).toBe(true)
+  })
+
+  it('his Undo of a folder rename never renames another folder put at that path since (a taken name is the test below)', async () => {
+    mkdirSync(general('Drafts'))
+    writeFileSync(general('Drafts', 'a.txt'), 'a')
+    await call('files_move', { place: GENERAL, paths: ['Drafts'], name: 'Archive' }, toolCtx(ctx))
+    // A teammate moves Archive away and puts a different folder at that path.
+    renameSync(general('Archive'), general('Elsewhere'))
+    mkdirSync(general('Archive'))
+    writeFileSync(general('Archive', 'theirs.txt'), 'theirs')
+    await expect(undoAsSeen(journal()[0]!.id)).rejects.toThrow('Archive is not as it was when this was held, so nothing was done.')
+    expect(readdirSync(general('Archive'))).toEqual(['theirs.txt'])
+    expect(existsSync(general('Drafts'))).toBe(false)
+    expect(readdirSync(general('Elsewhere'))).toEqual(['a.txt'])
+  })
+
+  it('his Undo moves a thing back only into the folder it left: one made again under that name since is another', async () => {
+    mkdirSync(general('Old'))
+    writeFileSync(general('Old', 'A.txt'), 'A')
+    await call('files_move', { place: GENERAL, paths: ['Old/A.txt'], to: { place: GENERAL, path: 'Budgets' } }, toolCtx(ctx))
+    renameSync(general('Old'), general('Old gone'))
+    mkdirSync(general('Old'))
+    await expect(undoAsSeen(journal()[0]!.id)).rejects.toThrow('Old is not as it was when this was held, so nothing was done.')
+    expect(existsSync(general('Budgets', 'A.txt'))).toBe(true)
+    expect(readdirSync(general('Old'))).toEqual([])
+  })
+
+  it('his Undo leaves a folder whose identity was never read, as it says', async () => {
+    mkdirSync(general('Drafts'))
+    await call('files_move', { place: GENERAL, paths: ['Drafts'], name: 'Archive' }, toolCtx(ctx))
+    // As a change from before identities were kept, or one in the Windows VM, left it.
+    const row = outbox.store.list({ show: 'all' }).find((r) => r.via === 'asked')!
+    const result = row.result as { summary: string; ref: { left: { id?: string; from?: string }[] } }
+    for (const l of result.ref.left) delete l.id
+    rig.db.prepare('UPDATE work_held_acts SET result = ? WHERE id = ?').run(JSON.stringify(result), row.id)
+    await expect(undoAsSeen(journal()[0]!.id)).rejects.toThrow('Archive cannot be checked as the folder that moved, so it was left as it is.')
+    expect(existsSync(general('Archive'))).toBe(true)
   })
 
   it('leaves a file that changed since as it is, and says so on the Result', async () => {

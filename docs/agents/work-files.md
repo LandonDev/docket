@@ -1708,11 +1708,20 @@ anything else. Then:
   press then goes as a plain `act`, which that build runs.
   The Undo is his alone:
   it reads what each act left from its row (`result.ref.left`: each thing's
-  key, name and version) and moves or renames it back through this same
-  door; it deletes nothing (a folder the batch made is left and said), a
-  thing that is no longer the one the change left is left as it is ("B.txt
-  changed since, so it was left as it is."), and a thread's own call for it
-  is refused.
+  key, name and version, and its identity on its disk with the folder it
+  left's, `id` and `from`, which the writer reads as it renames or moves on
+  a disk: `FileDone.ids`, verbs.ts `idOf`, `dev:ino`) and moves or renames
+  it back through this same door, the way back bound to that thing and that
+  folder by identity (the origin's `things[].id` and `intoId`, checked at the
+  write by `boundThing` and `boundInto`). It deletes nothing (a folder the
+  batch made is left and said), a thing that is no longer the one the change
+  left is left as it is ("B.txt changed since, so it was left as it is."), a
+  folder put at that path since, or one made again under the old folder's
+  name, is not the one ("Archive is not as it was when this was held, so
+  nothing was done."), a folder whose identity was never read (the Windows
+  VM's, a change from before) is left ("… cannot be checked as the folder
+  that moved"), and a thread's own call for it is refused. A file with no
+  identity read still goes back by its version.
   Not free, and held as below: a delete; a copy, wherever it lands (a new
   file that takes the rights of its new folder); a move off a drive with no
   bin or to another computer (it deletes the originals); a new file; a move

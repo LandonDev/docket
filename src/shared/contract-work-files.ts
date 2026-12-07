@@ -20,6 +20,8 @@ const Workspace = z.string().min(1).max(200)
 /** The id of one change: a retry after a lost answer names the same one, and the host answers what the first did. */
 const Op = z.string().min(8).max(100)
 const Name = z.string().min(1).max(500)
+/** A thing's identity on its disk, whatever its name (`dev:ino`, files/verbs.ts `idOf`): what an Undo finds again. */
+const FileId = z.string().max(200)
 
 export const FolderRefSchema = z.discriminatedUnion('at', [
   z.object({ at: z.literal('file'), host: z.string().max(200), path: z.string().min(1).max(4096) }),
@@ -62,17 +64,21 @@ export type FileSearchFilter = z.infer<typeof FileSearchFilterSchema>
 export const FileOriginSchema = z.discriminatedUnion('from', [
   z.object({
     from: z.literal('window'),
-    /** his Undo of a move: each thing as the move left it (its key and version, by the order of the refs); the host that moves it back finds each the same or leaves it */
-    things: z.array(z.object({ key: z.string().max(5000), version: z.string().max(200) })).max(100).optional()
+    /** his Undo of a move: each thing as the move left it (its key and version, by the order of the refs, and its identity on its disk where known); the host that moves it back finds each the same or leaves it */
+    things: z.array(z.object({ key: z.string().max(5000), version: z.string().max(200), id: FileId.optional() })).max(100).optional(),
+    /** the folder it goes back into, by its identity on its disk: one made again under that name since is another */
+    intoId: FileId.optional()
   }),
   z.object({
     from: z.literal('act'),
     id: z.string().min(1).max(200),
     digest: z.string().min(16).max(128),
     /** each thing the card named, by the order of the refs, as it was held (its key, version and, where the card said it, who could open it): the host that writes checks them as it acts */
-    things: z.array(z.object({ key: z.string().max(5000), version: z.string().max(200), shared: z.boolean().optional(), /** a folder's rename: its version is not held, only its key (a host before this checks `version`, which the press sends as it is now) */ unversioned: z.boolean().optional() })).max(100).optional(),
+    things: z.array(z.object({ key: z.string().max(5000), version: z.string().max(200), shared: z.boolean().optional(), /** a folder's rename: its version is not held, only its key (a host before this checks `version`, which the press sends as it is now) */ unversioned: z.boolean().optional(), /** it must still be this thing on its disk (`FileDone.ids`): his Undo's way back */ id: FileId.optional() })).max(100).optional(),
     /** the folder a move or copy was held to go to, by its key */
     into: z.string().max(5000).optional(),
+    /** that folder's identity on its disk: his Undo's way back goes only into the folder the things left */
+    intoId: FileId.optional(),
     /** who could open that folder as the card said it: a Drive move holds each thing's move to it */
     intoShared: z.boolean().optional(),
     /**
@@ -92,8 +98,9 @@ export const FileOriginSchema = z.discriminatedUnion('from', [
     from: z.literal('inPlace'),
     id: z.string().min(1).max(200),
     digest: z.string().min(16).max(128),
-    things: z.array(z.object({ key: z.string().max(5000), version: z.string().max(200), shared: z.boolean().optional(), unversioned: z.boolean().optional() })).max(100).optional(),
+    things: z.array(z.object({ key: z.string().max(5000), version: z.string().max(200), shared: z.boolean().optional(), unversioned: z.boolean().optional(), id: FileId.optional() })).max(100).optional(),
     into: z.string().max(5000).optional(),
+    intoId: FileId.optional(),
     intoShared: z.boolean().optional()
   })
 ])
@@ -152,7 +159,7 @@ const CarryTreeSchema = z.object({
   dirs: z.array(z.string().min(1).max(4096)).max(2000),
   more: z.literal(true).optional()
 })
-const FileActThing = z.object({ key: z.string().max(5000), name: Name, version: z.string().max(200), shared: z.boolean().optional(), folder: z.boolean().optional(), /** a folder going between two computers: its tree as held */ tree: CarryTreeSchema.optional() })
+const FileActThing = z.object({ key: z.string().max(5000), name: Name, version: z.string().max(200), shared: z.boolean().optional(), folder: z.boolean().optional(), /** a folder going between two computers: its tree as held */ tree: CarryTreeSchema.optional(), /** his Undo's way back: the thing must still be this one (`FileDone.ids`) */ id: FileId.optional() })
 /** Where a thing is or goes, in words: the place's id and name, and the folders inside it. */
 const FileActWhere = z.object({ place: z.string().max(200), name: z.string().max(500), trail: z.array(z.string().max(500)).max(64) })
 
@@ -185,7 +192,9 @@ export const FileActSchema = z.object({
     key: z.string().max(5000),
     shared: z.boolean().optional(),
     /** a Drive folder's: the keys of the folders above it, top first; a folder Drive moved keeps its id, not these */
-    parents: z.array(z.string().max(5000)).max(20).optional()
+    parents: z.array(z.string().max(5000)).max(20).optional(),
+    /** his Undo's way back: the folder must still be the one the things left (`FileDone.ids`) */
+    id: FileId.optional()
   }).optional(),
   /** who else can open the result: `audienceOf`'s sentence */
   audience: z.string().max(300),
@@ -699,6 +708,8 @@ export interface FileDone {
   gone?: { name: string; to: FileGoneTo }[]
   /** the same change again answers this, and does nothing twice */
   op: string
+  /** a rename or a move on a disk: by each thing's new key, its identity (`id`, `dev:ino`) and the folder it left's (`from`), so his Undo moves back only that thing into that folder */
+  ids?: Record<string, { id: string; from: string }>
 }
 
 /**

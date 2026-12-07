@@ -360,7 +360,8 @@ export const fileActKind: ActKindDef<FileAct, never> = {
     const inPlace = via === 'asked' || via === 'undo'
     const paramsOf = (op: string, things?: FileOrigin['things']) => {
       // The things the card named, as held, go with the press: the host that writes checks them as it acts (verbs.ts `boundThing`).
-      const origin = { from: 'act' as const, id: item.ref.id, digest: p.digest, things: things ?? p.things.map((t) => ({ key: t.key, version: t.version, ...(t.shared !== undefined ? { shared: t.shared } : {}) })), ...(p.into ? { into: p.into.key, ...(p.into.shared !== undefined ? { intoShared: p.into.shared } : {}) } : {}), ...(inPlace ? { inPlace: true } : {}) }
+      // His Undo's way back also names each thing, and the folder, by identity on the disk (`id`, `intoId`).
+      const origin = { from: 'act' as const, id: item.ref.id, digest: p.digest, things: things ?? p.things.map((t) => ({ key: t.key, version: t.version, ...(t.shared !== undefined ? { shared: t.shared } : {}), ...(t.id ? { id: t.id } : {}) })), ...(p.into ? { into: p.into.key, ...(p.into.shared !== undefined ? { intoShared: p.into.shared } : {}), ...(p.into.id ? { intoId: p.into.id } : {}) } : {}), ...(inPlace ? { inPlace: true } : {}) }
       return { workspaceId: p.workspaceId, ...(p.verb === 'rename' ? { ref: p.request.refs[0], name: p.request.name } : p.verb === 'make' ? { at: p.request.refs[0], kind: p.request.kind, ...(p.request.name ? { name: p.request.name } : {}) } : { refs: p.request.refs, to: p.request.to }), op, origin, asked: true }
     }
     // A press whose answer was lost, pressed again: the change ran under its own operation id, and its receipt here
@@ -397,7 +398,7 @@ export const fileActKind: ActKindDef<FileAct, never> = {
       // The sentence he read said who can open it: a thing whose sharing changed under the same key is not that act.
       if (thing.shared !== undefined && !!e.shared !== thing.shared) throw new ActStale(STALE.audience(thing.name))
       // A host before `unversioned` checks the version: the folder's as it is now.
-      bound.push({ key: thing.key, version: loose ? versionOfEntry(e) : thing.version, ...(thing.shared !== undefined ? { shared: thing.shared } : {}), ...(loose ? { unversioned: true } : {}) })
+      bound.push({ key: thing.key, version: loose ? versionOfEntry(e) : thing.version, ...(thing.shared !== undefined ? { shared: thing.shared } : {}), ...(loose ? { unversioned: true } : {}), ...(thing.id ? { id: thing.id } : {}) })
     })
     const params = paramsOf(pressOp(p.op, attempt), bound)
     if (p.request.to) {
@@ -738,7 +739,7 @@ function pressed(act: WorkCtx, p: FileAct, sessionId: string, done: FileDone): {
   const press = done.refused.filter((r) => r.text.includes(IN_PLACE_ONLY)).map((r) => r.name)
   // The rest it refused, each as data: an Undo reads them to say what it did not put back (`undoActs`).
   const refused = done.refused.filter((r) => !r.text.includes(IN_PLACE_ONLY)).map((r) => ({ name: r.name, text: r.text }))
-  return { summary: `${PAST_ACT[p.verb]}: ${went.map((e) => e.name).join(', ')}.${where}${left}`, ref: { keys: went.map((e) => e.key), asked: words.summary, ...(p.verb === 'trash' ? {} : { left: done.entries.map(leftOf) }), ...(press.length ? { needPress: press } : {}), ...(refused.length ? { refused } : {}) } }
+  return { summary: `${PAST_ACT[p.verb]}: ${went.map((e) => e.name).join(', ')}.${where}${left}`, ref: { keys: went.map((e) => e.key), asked: words.summary, ...(p.verb === 'trash' ? {} : { left: done.entries.map((e) => leftOf(e, done.ids)) }), ...(press.length ? { needPress: press } : {}), ...(refused.length ? { refused } : {}) } }
 }
 
 /** One thing a change left, as its Undo must find it again: its key, its name, and a file's version. */
@@ -747,8 +748,11 @@ interface Left {
   name: string
   version: string
   folder: boolean
+  /** its identity on its disk, and the folder it left's (`FileDone.ids`): absent where the writer could not read them */
+  id?: string
+  from?: string
 }
-const leftOf = (e: FileEntry): Left => ({ key: e.key, name: e.name, version: versionOfEntry(e), folder: e.kind === 'folder' })
+const leftOf = (e: FileEntry, ids?: FileDone['ids']): Left => ({ key: e.key, name: e.name, version: versionOfEntry(e), folder: e.kind === 'folder', ...(ids?.[e.key] ? { id: ids[e.key]!.id, from: ids[e.key]!.from } : {}) })
 
 // ── a change, run or held ─────────────────────────────────────────────
 
@@ -763,6 +767,9 @@ interface Asked {
   into?: { named: Named; entry: FileEntry; words: string }
   /** a folder going between two computers: its tree as walked on its computer at the hold, by the folder's key */
   trees?: Record<string, CarryTree>
+  /** his Undo's way back: each thing's identity on its disk (by the order of the refs) and the folder it goes into's; the write finds them so or leaves them */
+  ids?: (string | undefined)[]
+  intoId?: string
 }
 
 const PAST: Record<Asked['verb'], string> = { make: 'Made', rename: 'Renamed', move: 'Moved', copy: 'Copied', trash: 'Put in Trash' }
@@ -859,8 +866,10 @@ async function runHere(ctx: ToolCtx, me: Caller, workspaceId: string, a: Asked, 
     throw new Error('Nothing can be copied in a Google Drive from here.')
   }
   if (a.verb === 'make') return makeVerb(ctx, me, { workspaceId, op, at: r.refs[0] as FolderRef, kind: r.kind!, ...(r.name ? { name: r.name } : {}) }, method)
-  if (a.verb === 'rename') return renameVerb(ctx, me, { workspaceId, op, ref: r.refs[0]!, name: r.name! }, method)
-  if (a.verb === 'move') return moveVerb(ctx, me, { workspaceId, op, refs: [...r.refs], to: r.to! }, method)
+  // His Undo's way back, here where only he opens the place now, keeps its bound: each thing and the folder by identity.
+  const bound = a.ids || a.intoId ? { origin: { from: 'window' as const, ...(a.ids ? { things: (await statAll(ctx, a.named.host, workspaceId, r.refs, a.paths)).map((e, i) => ({ key: e.key, version: versionOfEntry(e), ...(a.ids![i] ? { id: a.ids![i] } : {}) })) } : {}), ...(a.intoId ? { intoId: a.intoId } : {}) } } : {}
+  if (a.verb === 'rename') return renameVerb(ctx, me, { workspaceId, op, ref: r.refs[0]!, name: r.name!, ...bound }, method)
+  if (a.verb === 'move') return moveVerb(ctx, me, { workspaceId, op, refs: [...r.refs], to: r.to!, ...bound }, method)
   if (a.verb === 'copy') return copyVerb(ctx, me, { workspaceId, op, refs: [...r.refs], to: r.to! }, method)
   return trashFiles(ctx, me, workspaceId, [...r.refs], op)
 }
@@ -888,9 +897,9 @@ async function hold(ctx: ToolCtx, workspaceId: string, a: Asked, things: FileEnt
     op: `act:${randomUUID()}`,
     request: { ...a.request, refs: [...a.request.refs] },
     digest: changeDigest({ workspaceId, verb, refs: a.request.refs, to: a.request.to, name: a.request.name, kind: a.request.kind }),
-    things: things.map((e) => ({ key: e.key, name: e.name, version: versionOfEntry(e), shared: !!e.shared, folder: e.kind === 'folder', ...(a.trees?.[e.key] ? { tree: a.trees[e.key] } : {}) })),
+    things: things.map((e, i) => ({ key: e.key, name: e.name, version: versionOfEntry(e), shared: !!e.shared, folder: e.kind === 'folder', ...(a.trees?.[e.key] ? { tree: a.trees[e.key] } : {}), ...(a.ids?.[i] ? { id: a.ids[i] } : {}) })),
     from: whereOf(place, verb === 'make' ? (a.paths[0] ?? '') : dirOfWords(a.paths[0] ?? '')),
-    ...(a.into ? { into: { ...whereOf(a.into.named.place, a.into.words), key: a.into.entry.key, shared: !!a.into.entry.shared, ...(parents ? { parents } : {}) } } : {}),
+    ...(a.into ? { into: { ...whereOf(a.into.named.place, a.into.words), key: a.into.entry.key, shared: !!a.into.entry.shared, ...(parents ? { parents } : {}), ...(a.intoId ? { id: a.intoId } : {}) } } : {}),
     audience: audienceOf(at, true),
     // From one shared place into another: both ends' audiences; out of a drive with no bin, that its delete is for good.
     ...(a.into && place.shared && at.shared && at.id !== place.id ? { fromAudience: audienceOf(place, true) } : {}),
@@ -1016,6 +1025,8 @@ function sealsOf(host: string, entries: readonly FileEntry[]): Record<string, st
 
 const UNDO_GONE = 'That change is not one this thread can undo: it is unknown here, or older than a week.'
 const UNDO_STALE = (name: string): string => `${name} changed since, so it was left as it is.`
+/** A folder whose identity on its disk was never read: nothing can tell it from another put at that path since. */
+const UNDO_UNCHECKED = (name: string): string => `${name} cannot be checked as the folder that moved, so it was left as it is.`
 /** The door answered `hold`: the place became one others can open since the change, so an Undo would change it for them. */
 const UNDO_SHARED = 'Others can open it now, so the owner changes it back himself.'
 /** A change made before its things were sealed, or one too big to seal: what it left cannot be proved the same. */
@@ -1550,20 +1561,22 @@ export const filesTools: WorkTool[] = [
 ]
 
 type MoveArgs = { place: string; paths: string[]; to?: { place: string; path: string; host?: string | undefined } | undefined; name?: string | undefined; host?: string | undefined }
+/** His Undo's bound on a way back (`Asked.ids`, `intoId`): never a thread's own argument. */
+type Bound = Pick<Asked, 'ids' | 'intoId'>
 
 /** `files_move`: a move into a folder, or a rename of one thing. */
-async function moveAsked(ctx: ToolCtx, workspaceId: string, a: MoveArgs): Promise<WorkToolResult> {
+async function moveAsked(ctx: ToolCtx, workspaceId: string, a: MoveArgs, bound: Bound = {}): Promise<WorkToolResult> {
   const named = await placeNamed(ctx, workspaceId, a.place, a.host)
   const refs = await Promise.all(a.paths.map((p) => refOf(ctx, workspaceId, named, p)))
   const paths = a.paths.map(wordsOf)
   if (a.name && !a.to) {
     if (refs.length !== 1) return fail('A rename names one thing.')
-    return change(ctx, workspaceId, { verb: 'rename', named, paths, request: { refs, name: a.name } })
+    return change(ctx, workspaceId, { verb: 'rename', named, paths, request: { refs, name: a.name }, ...bound })
   }
   if (!a.to) return fail('Say where they go (`to`), or give a `name` to rename one.')
   if (a.name) return fail('A move keeps each name; rename it before or after.')
   const into = await intoNamed(ctx, workspaceId, { place: a.to.place, path: a.to.path, ...(a.to.host ? { host: a.to.host } : {}) }, named)
-  return change(ctx, workspaceId, { verb: 'move', named, paths, request: { refs, to: into.ref }, into })
+  return change(ctx, workspaceId, { verb: 'move', named, paths, request: { refs, to: into.ref }, into, ...bound })
 }
 
 /** `files_trash`: a delete, to Trash in his own place, held for his press where others can open it. */
@@ -1665,22 +1678,32 @@ async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[
         const e = now.entries[i]
         return !!e && e.key === t.key && (t.folder || versionOfEntry(e) === t.version)
       })
+      // A folder has no version: only its identity on its disk tells it from another put at that path since, and a
+      // folder whose identity was never read (the Windows VM, a change from before) is not moved back by the Undo. A
+      // Drive's key is its own id. The way back names each thing, and the folder it left, by identity (`Bound`).
+      const unchecked = things.map((t, i) => same[i] && t.folder && !t.id && !t.key.startsWith('google:'))
+      things.forEach((t, i) => void (unchecked[i] ? left.push(UNDO_UNCHECKED(t.name)) : null))
+      unchecked.forEach((u, i) => void (u ? (same[i] = false) : null))
       // One an earlier Undo of this row already put back (it then said what it could not): back, and said no more.
       const was = await backAlready(ctx, workspaceId, p, things, same)
-      things.forEach((t, i) => void (same[i] || was[i] ? null : left.push(UNDO_STALE(t.name))))
+      things.forEach((t, i) => void (same[i] || was[i] || unchecked[i] ? null : left.push(UNDO_STALE(t.name))))
       const still = paths.filter((_, i) => same[i])
       if (!still.length) continue
+      const going = things.filter((_, i) => same[i])
+      const intoId = going.find((t) => t.from)?.from
+      const bound: Bound = { ...(going.some((t) => t.id) ? { ids: going.map((t) => t.id) } : {}), ...(p.verb === 'move' && intoId ? { intoId } : {}) }
       const answer =
         p.verb === 'move'
-          ? await moveAsked(ctx, workspaceId, { place: at.place, host, paths: still, to: { place: p.from.place, path: pathIn(p.from), host: p.host } })
-          : await moveAsked(ctx, workspaceId, { place: at.place, host, paths: still, name: p.things[0]!.name })
+          ? await moveAsked(ctx, workspaceId, { place: at.place, host, paths: still, to: { place: p.from.place, path: pathIn(p.from), host: p.host } }, bound)
+          : await moveAsked(ctx, workspaceId, { place: at.place, host, paths: still, name: p.things[0]!.name }, bound)
       const text = answer.content.map((c) => ('text' in c ? c.text : '')).join(' ').trim()
       // The way back no longer stays with him (who can open the place changed since): it waits for his press as any change does.
       const got = answer.structuredContent as { ran?: unknown; held?: unknown; heldNames?: string[]; notHeld?: { names: string[]; why: string }; refused?: { name: string; text: string }[] } | undefined
       if (got?.notHeld) left.push(`${names(got.notHeld.names)}: ${got.notHeld.why}`)
       // What the way back refused (a name taken since): not put back, and his Undo stays for it.
       for (const r of got?.refused ?? []) left.push(`${r.name}: ${r.text}`)
-      if (got?.refused?.length) again = true
+      // A name taken since may come free; a thing that is not the one the change moved never comes back.
+      if (got?.refused?.some((r) => !isHeldMoved(r.text))) again = true
       if (got?.held !== undefined) {
         // All of it, or the part this disk could not move back as one rename (`heldNames`).
         const waits = got.heldNames ?? still.map((path) => path.split('/').at(-1)!)

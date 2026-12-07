@@ -14383,19 +14383,30 @@ public struct FileDone: Codable, Hashable, Sendable {
             self.to = to
         }
     }
+    public struct Id: Codable, Hashable, Sendable {
+        public let id: String
+        public let from: String
+
+        public init(id: String, from: String) {
+            self.id = id
+            self.from = from
+        }
+    }
 
     public let entries: [FileEntry]
     public let refused: [Refused]
     public let trashed: [String]?
     public let gone: [Gone]?
     public let op: String
+    public let ids: [String: Id]?
 
-    public init(entries: [FileEntry], refused: [Refused], trashed: [String]? = nil, gone: [Gone]? = nil, op: String) {
+    public init(entries: [FileEntry], refused: [Refused], trashed: [String]? = nil, gone: [Gone]? = nil, op: String, ids: [String: Id]? = nil) {
         self.entries = entries
         self.refused = refused
         self.trashed = trashed
         self.gone = gone
         self.op = op
+        self.ids = ids
     }
 }
 

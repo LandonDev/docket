@@ -632,7 +632,7 @@ describe('a change with no card, written on another computer of his (docs/agents
   }
   const team = (...names: string[]) => readdirSync(join(rig.team, 'General')).filter((n) => names.includes(n))
   /** The box as a peer reaches it: the contract's own parse first, as `servePeerWork` makes it. */
-  const parsedBox = (verb: string, params: Record<string, unknown>) => farBox(verb, ClientRequestSchema.parse({ id: 'peer', method: `work.files.${verb}`, params }).params)
+  const parsedBox = (verb: string, params: Record<string, unknown>) => farBox(verb, (ClientRequestSchema.parse({ id: 'peer', method: `work.files.${verb}`, params }) as { params?: unknown }).params)
 
   it('an older writer refuses its shape and changes nothing, and it waits for his press, which that writer then runs', async () => {
     // A build from before the bound: its origin knows `window` and `act`, and would drop `inPlace` and copy and remove.
