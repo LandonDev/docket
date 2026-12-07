@@ -572,6 +572,46 @@ view's route does; a job the window does not list opens nothing. A poll opens it
 report; a page or a booking opens Scheduling's list until `openScheduling` takes
 them: the note in `routeOf` marks where their id goes.
 
+## A request on the phone
+
+A booking request (a page that asks first) is approved and declined on the
+desktop, in the page's screen (`meet:decide {id, approve, rev}`). It is not
+offered as a held act on the phone's Outbox, because the Outbox cannot carry it
+without changes to its own files. Three things a held `meet.request` would need,
+checked against the Outbox as it stands:
+
+- **Held for a job, with no thread.** Not possible. `ctx.held.create`
+  (`WorkCtx.held`, work/modules.ts) takes `{kind, sessionId, payload, account}`,
+  and `Outbox.hold` (work/outbox/outbox.ts) sets the row's `workspaceId` and
+  `sector` from `scopeOf(sessionId)` alone. A request no thread made would be a
+  row of no job and no sector: the job's Outbox, a remote key's sector fence
+  (`admit` reads `row.sector`) and "Approve everything automatically" per job
+  could not place it. It would need a `workspaceId` (or a sector) on `create`
+  and on `hold`.
+- **Released by Send as Approve, by Discard as Decline.** Possible. Send runs
+  the kind's `execute`, which would call `meet:decide {approve: true, rev}`, and
+  a stale `rev` throws `ActStale`, so the item goes out of date and never
+  approves. Discard fires `ctx.held.onDecided` with the item `discarded`, where
+  the pillar would call `meet:decide {approve: false, rev}`.
+- **Withdrawn when he decides on the desktop or the request lapses.** Not
+  possible. `WorkCtx.held` has `create` and `onDecided` and nothing that takes
+  a waiting row back. Taking one back is `Outbox.discard` (outbox.ts) behind
+  `work.outbox.discard`, which `mustBePerson(by, 'approve')`
+  (work/outbox/person.ts) keeps for his own press. A pillar calling it would
+  forge his press. A kind's `by(p)` deadline only unschedules a Send later and
+  times the digest's interrupt; it does not put a waiting row away. Without a
+  withdraw, a request answered on the desktop, or lapsed, would stay on the
+  phone until pressed, and then go out of date.
+
+So the Outbox's files stay as they are. Adding `meet.request` needs two small
+Outbox changes: a job on `held.create`, and a `held.withdraw(ref, reason)` that
+puts a waiting row of the caller's own kind away as out of date, with no press.
+Then `meet/requests.ts` can follow `meet:requests` and offer each request as
+words of his own (his page's title and the time), `neverAuto: true` and no
+matcher, with the tell `meet.booking.asked` opening `{held: ref}`. `HeldRef`, which
+the phone's contract mirrors, would not change: such a row is
+`{at: 'host', id}`.
+
 ## Tests
 
 `src/shared/work/meet.test.ts`, `src/renderer/src/work/meet/*.test.ts(x)` (the
