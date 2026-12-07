@@ -91,7 +91,7 @@ ${spawnableModels(rulesFor(session), policyRole(session))}`
  *  thread lands its branch through merge_branch and never by hand — the
  *  tool is where the review runs and where the verdict comes back. */
 export function mergeNote(session: SessionMeta): string {
-  const has = session.provider === 'claude' || (session.provider === 'codex' && hasAppBridge())
+  const has = session.provider === 'claude' || ((session.provider === 'codex' || session.provider === 'muse') && hasAppBridge())
   if (!has || !reviewsBeforeMerge(session)) return ''
   return `Merging: this project reviews every merge with a second model. When your gate is green, land your branch by calling the merge_branch app tool (it fast-forwards the project branch and pushes) — NEVER run git merge, git push or a fast-forward of the project branch yourself, in any form. The tool answers merged, or HELD with findings: address them, commit, and call merge_branch again. The user can merge past a hold from the review card; you cannot.
 `

@@ -173,7 +173,7 @@ this is the short one.
   report and not only the last reply.
 - **Routing reaches every spawner, once he saved it.** `mechanicsFor` prints
   Settings → Subagents' Routing table for every Claude thread that spawns
-  when a rules row is saved for its workspace or for all (`rulesSaved`); the
+  when a rules row is saved for its workspace or for all; the
   built-in rows name older models, so with nothing saved no thread reads them.
   Conduct stays the orchestrator prompt's alone; an old orchestration row
   reads Routing the same way (`savedRulesOf`, the workspace by the thread's

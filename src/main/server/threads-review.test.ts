@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { DEFAULT_REVIEW_SETTINGS } from '@shared/review'
 import { openDb, Store } from './db'
+import { setAppBridge } from './apptools'
 import { setOrchestrationRegistry } from './orchestration'
 import { SessionRegistry } from './sessions'
 import { threadPreamble } from './threads'
@@ -44,7 +45,14 @@ it('tells a thread of a reviewed project to merge through merge_branch, and says
   registry.setReviewSettings(other.id, null)
   expect(registry.effectiveReview(other.id).source).toBe('global')
 
-  // A chat thread never merges: no note, whatever the set says.
+  // A code chat may land a small fix, so it reads the note too; a Muse thread on the bridge as well.
   const chat = await registry.create({ projectId: project.id, threadType: 'chat', provider: 'claude' })
-  expect(threadPreamble(chat)).not.toContain('merge_branch')
+  expect(threadPreamble(chat)).toContain('land your branch by calling the merge_branch app tool')
+  const muse = await registry.create({ projectId: project.id, threadType: 'chat', provider: 'muse', model: 'muse-spark-1.3' })
+  setAppBridge({ port: 1, scriptPath: '/x.mjs', command: 'node', env: {} })
+  try {
+    expect(threadPreamble(muse)).toContain('land your branch by calling the merge_branch app tool')
+  } finally {
+    setAppBridge(null)
+  }
 })

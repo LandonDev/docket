@@ -23,7 +23,6 @@ import {
   X,
 } from "../chrome/icons";
 import { THREAD_LABELS, THREAD_MENU_ICONS, threadTypesFor } from "../surfaces/threads/threadTypes";
-
 import { masterMenuLabel } from "./masterThread";
 import type { SessionStatus, ThreadType } from "./tcserver/types";
 import type { CoreMethod } from "./linkMayCore";

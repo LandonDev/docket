@@ -1748,9 +1748,9 @@ export function rulesFor(session: SessionMeta): OrchestrationRules {
   return rulesFrom(savedRulesOf(session), session)
 }
 
-/** The rules saved in Settings → Subagents for this thread's workspace (by its project, else its own), else for all; null when none is saved. */
+/** The rules saved in Settings → Subagents for this thread's workspace (its project's, else its own), else for all; null when none is saved. */
 function savedRulesOf(session: SessionMeta): OrchestrationRules | null {
-  const workspaceId = session.projectId ? (registry?.getProject(session.projectId)?.workspaceId ?? null) : (session.workspaceId ?? null)
+  const workspaceId = (session.projectId ? registry?.getProject(session.projectId)?.workspaceId : null) ?? session.workspaceId ?? null
   return (workspaceId ? registry?.getOrchestrationRules(workspaceId) : null) ?? registry?.getOrchestrationRules(null) ?? null
 }
 
