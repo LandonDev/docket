@@ -549,6 +549,18 @@ regenerated and the phone rebuilt. Then a `MentionSource` beside `meetSearch`
 answers `{chip, insert: '<origin>/p/<publicId>' | '<origin>/b/<slug>'}` from
 `publicOrigin` (reach.ts), a draft poll with no address left out.
 
+## Routines
+
+`LIFEOS_TRIGGER_KINDS` (src/shared/contract-work-routines.ts) offers
+`meet.booking.made` ("A booking is made") and `meet.poll.complete` ("A poll is
+complete"); the routine form's When list reads the same table, and LifeOS's
+`lifeosEvents:since` takes both kinds. A run hears `meet.booking.made
+meetBookings/<id>`. Saving a routine on either in a Purdue job with no job of its
+own (so it would start a thread) is refused with `MEET_WITHHELD_ROUTINE`
+(meet/routine.ts `meetRoutineRefusal`, called by `work.routines.save` beside
+msforms' refusal): a routine's thread reads no Purdue answer, so it may not be
+started on one.
+
 ## Tests
 
 `src/shared/work/meet.test.ts`, `src/renderer/src/work/meet/*.test.ts(x)` (the

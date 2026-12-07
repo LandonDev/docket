@@ -222,6 +222,8 @@ switch makes one routine on it per workspace through `work.routines.save`
 as the owner ("Nudge mail with no reply", which drafts a held follow-up in
 each thread) and pauses or resumes it; it starts off and makes no grant.
 
+LifeOS's meet events start a routine too: `meet.booking.made` ("A booking is made") and `meet.poll.complete` ("A poll is complete"), each heard as `meetBookings/<id>` or `meetPolls/<id>`. A routine on them in a Purdue job is saved only with a job that starts no thread (meet/routine.ts `meetRoutineRefusal`, msforms' rule; work-meet.md "Routines").
+
 ## Who may make what
 
 A scheduled `routine_propose` saves the zone from `hisZone(ctx)`. When

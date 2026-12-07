@@ -235,7 +235,10 @@ export const LIFEOS_TRIGGER_KINDS = {
   'event.soon': 'An event is about to start',
   'doc.changed': 'A document changes',
   'sheet.changed': 'A sheet changes',
-  'mail.waiting': 'Sent mail gets no reply in time'
+  'mail.waiting': 'Sent mail gets no reply in time',
+  // meet's (LifeOS MEET_EVENT_KINDS): a booking made on a page of the job; everyone asked on a poll proved an answer
+  'meet.booking.made': 'A booking is made',
+  'meet.poll.complete': 'A poll is complete'
 } as const
 export type LifeosTriggerKind = keyof typeof LIFEOS_TRIGGER_KINDS
 

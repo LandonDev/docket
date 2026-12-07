@@ -476,6 +476,19 @@ describe('a watch', () => {
 })
 
 describe('LifeOS events', () => {
+  it("starts a routine on meet's own events, a booking made or a poll complete, saying which", async () => {
+    const booked = rig.add({ workspaceId: 'ws-cosmic', name: 'Welcome a booking', trigger: { on: 'lifeos', kinds: ['meet.booking.made'] } })
+    const complete = rig.add({ workspaceId: 'ws-cosmic', name: 'Pick a time', trigger: { on: 'lifeos', kinds: ['meet.poll.complete'] } })
+    await tickAt(at(16, '09:00'))
+    const sub = rig.subs.find((x) => !x.off && x.args.sector === 'cosmic')!
+    sub.on({ events: [{ sector: 'cosmic', kind: 'meet.booking.made', ref: { table: 'meetBookings', id: 'b1' }, at: at(16, '06:00') + 1 }], next: at(16, '06:00') + 1 })
+    await Promise.resolve()
+    expect(rig.started).toHaveLength(1)
+    expect(rig.started[0]!.text).toContain('Started by the routine “Welcome a booking”: A booking is made.\nWhat it heard: meet.booking.made meetBookings/b1')
+    expect(runs(booked)).toHaveLength(1)
+    expect(runs(complete)).toHaveLength(0)
+  })
+
   it('one subscription per workspace, in its own sector: a mail in Purdue starts the Purdue routine only', async () => {
     const purdue = rig.add({ name: 'Mail from events booking', trigger: { on: 'lifeos', kinds: ['mail.received'] } })
     const purdueTasks = rig.add({ name: 'Invoice tasks', trigger: { on: 'lifeos', kinds: ['task.created'] } })
