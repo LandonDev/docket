@@ -30,6 +30,7 @@ import {
   isCrossHostPeerMethod,
   type CrossHostCallParams,
   type CrossHostCaller,
+  type CrossHostLanded,
   type CrossHostLanding,
   type CrossHostStatus,
   type CrossHostLandingResult,
@@ -72,7 +73,7 @@ import { remapper, stripSlash, type HistoryMapping } from '../pathMap'
 import type { SessionRegistry } from '../sessions'
 import type { HostTransport } from './hostLinks'
 import { servePeerCall, type LinkRequest } from './peerCalls'
-import { checkLinked, scopeFactsOf, sideOf, WORK_OFF, workEnabled } from '../work/scope'
+import { checkLinked, linkedWorkspaceName, scopeFactsOf, sideOf, WORK_OFF, workEnabled } from '../work/scope'
 import { notItsProjectWords, notLinkedWords, unaskedWords } from '../work/links/rule'
 import { completedTurn } from '../masterNews'
 
@@ -186,7 +187,12 @@ export interface CrossHostThreadsDeps {
   ensureLinked?: (args: EnsureLinkedArgs) => Promise<EnsureLinkedResult>
   /** A thread's digest and project name for thread.read (mirror.ts cappedThreadDigest); absent: thread.read is refused. */
   digest?: (meta: SessionMeta) => { digest: string; projectName: string | null }
+  /** Where a thread's landing stands while merge_branch still runs for it, else null (mergeReview.ts `landing`): read only. */
+  landing?: (sessionId: string) => string | null
 }
+
+/** The last landing of a thread here that another host's batch counts (`keepLanded`), per thread. */
+const LANDED_PREFIX = 'crossHost.landed.'
 
 const isDir = (path: string): boolean => {
   try {
@@ -611,6 +617,9 @@ export class CrossHostThreads {
         const a = ThreadArchiveArgsSchema.parse(args)
         const meta = this.own(caller, a.sessionId)
         if (!this.deps.registry.setArchived) throw new Error('this host cannot archive threads over the link')
+        // The end's archive: one that started again since its owner read it (his message here) is his, and stays live.
+        if (a.atRest && ((meta.status !== 'idle' && meta.status !== 'done') || this.deps.landing?.(meta.id)))
+          throw new Error(`it is at work again on its host (${this.deps.landing?.(meta.id) ? 'landing' : meta.status}), so it was not archived`)
         // setArchived stops a live thread's tree first, as the fleet's archive does.
         await this.deps.registry.setArchived(meta.id, true)
         line(`archived ${a.sessionId}`)
@@ -1000,6 +1009,7 @@ export class CrossHostThreads {
   }
 
   private stateOf(m: SessionMeta): CrossHostThreadState {
+    const landed = this.landedOf(m.id)
     return {
       sessionId: m.id,
       title: m.title,
@@ -1010,7 +1020,28 @@ export class CrossHostThreads {
       status: m.status,
       cwd: m.cwd,
       idleForSeconds: Math.max(0, Math.round((Date.now() - this.deps.registry.lastActivityAt(m.id)) / 1000)),
-      parentSessionId: m.parentId
+      parentSessionId: m.parentId,
+      at: Date.now(),
+      ...(this.deps.landing?.(m.id) ? { landing: true as const } : {}),
+      ...(landed ? { landed } : {})
+    }
+  }
+
+  /**
+   * A thread of another host's batch landed here (mergeReview.ts onLanded): kept as its last landing, which every
+   * read of it carries (`stateOf`), so an owner whose `landed` report was lost on the way counts it from a read.
+   */
+  keepLanded(session: SessionMeta, landed: CrossHostLanded): void {
+    if (!this.remoteBatchOwner(session)) return
+    this.deps.store.setSetting(`${LANDED_PREFIX}${session.id}`, JSON.stringify({ sha: landed.sha, branch: landed.branch, target: landed.target, subjects: landed.subjects }))
+  }
+
+  private landedOf(sessionId: string): CrossHostLanded | null {
+    try {
+      const v = JSON.parse(this.deps.store.getSetting(`${LANDED_PREFIX}${sessionId}`) ?? 'null') as CrossHostLanded | null
+      return v && typeof v.sha === 'string' ? v : null
+    } catch {
+      return null
     }
   }
 
@@ -1140,6 +1171,8 @@ export class CrossHostThreads {
   }
 
   private async reportSettle(owner: string, meta: SessionMeta): Promise<void> {
+    // When the state it reports was read: the owner drops it if it holds a newer read.
+    const at = Date.now()
     const report = this.report(meta, true)
     // What its threads said goes first, so the settle never wakes a master ahead of the lines it should read with it.
     if (this.unsaid.get(owner)?.length) await this.flushSaid(owner)
@@ -1155,7 +1188,8 @@ export class CrossHostThreads {
         status: meta.status,
         reply: statusOnly ? '' : report.reply.slice(-600),
         pending: statusOnly && report.pending ? { kind: report.pending.kind, requestId: report.pending.requestId } : report.pending,
-        completedTurn: completedTurn(this.deps.registry, meta)
+        completedTurn: completedTurn(this.deps.registry, meta),
+        at
       })
     } catch (err) {
       // An older host has no crossHost.settled, or the link is down; a wait still sees the state.
@@ -1177,8 +1211,16 @@ export class CrossHostThreads {
    * all-at-once the answer is the HELD text the thread reads, else null
    * (merge now). A local thread answers null (the local engine decides).
    * An owner out of reach refuses the merge rather than landing blind.
+   *
+   * `signal` is the landing's cancel (his Stop). Stopped during the push,
+   * the owner is not asked. Stopped while it was asked, a hold it answered
+   * is let go of (`withdraw`), and null then means nothing is held: the
+   * landing reads its cancel and stops. A reply that is lost may be one
+   * the owner wrote a hold for, so the owner is asked once more: an ask is
+   * the same hold of the same commit there, and its answer says what the
+   * owner holds now, where a guess would refuse a commit its end merges.
    */
-  async landingHold(session: SessionMeta, landing: { cwd: string; branch: string; target: string; subjects: string[]; head?: string }): Promise<string | null> {
+  async landingHold(session: SessionMeta, landing: { cwd: string; branch: string; target: string; subjects: string[]; head?: string }, signal?: AbortSignal): Promise<string | null> {
     const owner = this.remoteBatchOwner(session)
     if (!owner) return null
     // A branch that IS the project branch has nothing to hold: pushing it to origin for the owner to merge later would
@@ -1186,6 +1228,7 @@ export class CrossHostThreads {
     if (landing.branch === landing.target) return null
     // A marked thread's landing is one checked commit (`head`): origin's branch takes that commit, and the owner is told which.
     await (this.deps.pushBranch ?? pushBranchToOrigin)(landing.cwd, landing.branch, landing.head)
+    if (signal?.aborted) return null
     const params: CrossHostLanding = {
       from: this.deps.environmentId,
       sessionId: session.id,
@@ -1196,15 +1239,47 @@ export class CrossHostThreads {
       subjects: landing.subjects,
       ...(landing.head ? { sha: landing.head } : {})
     }
+    const ownerName = this.deps.environments().find((e) => e.id === owner)?.name ?? owner
+    const ask = (): Promise<CrossHostLandingResult> => this.reportTo<CrossHostLandingResult>(owner, 'crossHost.landing', { ...params, ...(signal?.aborted ? { withdraw: true } : {}) })
     let verdict: CrossHostLandingResult
     try {
-      verdict = await this.reportTo<CrossHostLandingResult>(owner, 'crossHost.landing', params)
-    } catch (err) {
-      throw new Error(`the master's host (${this.deps.environments().find((e) => e.id === owner)?.name ?? owner}) could not be asked about this landing: ${err instanceof Error ? err.message : String(err)}`)
+      verdict = await ask()
+    } catch {
+      try {
+        verdict = await ask()
+      } catch (err) {
+        throw new Error(
+          `the master's host (${ownerName}) could not be asked about this landing: ${err instanceof Error ? err.message : String(err)}. It may have recorded the hold before its answer was lost; if it did, the batch's end merges ${landing.head ? landing.head.slice(0, 10) : landing.branch} from origin.`
+        )
+      }
     }
+    // His Stop came while the owner was asked, and it holds the branch: it is asked to let go of it.
+    if (verdict.hold && signal?.aborted) verdict = await ask().catch(() => verdict)
     if (!verdict.hold) return null
     this.log(`${owner}: ${landing.branch} of ${session.id} held for the batch's end (pushed to origin)`)
-    return `HELD: the batch lands all at once; the master (on ${this.deps.environments().find((e) => e.id === owner)?.name ?? owner}) will merge ${landing.branch} from origin when every thread is done. Your work is recorded; you are done with it.`
+    const held = `HELD: the batch lands all at once; the master (on ${ownerName}) will merge ${landing.branch} from origin when every thread is done.`
+    return signal?.aborted
+      ? `${held} The Stop came while the master's host was being asked, and it still holds the branch: the batch's end merges it unless the master leaves this thread out.`
+      : `${held} Your work is recorded; you are done with it.`
+  }
+
+  /**
+   * merge_branch's read of a marked thread's link (docs/agents/workspace-links.md "What a marked thread keeps"): null
+   * while the code workspace it runs in here is still linked to the job that started it, else the refusal. So his
+   * unlink stops a landing, and a thread in a workspace no link of its job names lands nothing. This host's rows
+   * first; a copy that says not linked is checked with the job's host once more, as a start is (`checkLinked`).
+   */
+  async landingLink(session: SessionMeta): Promise<string | null> {
+    const from = session.linkFrom
+    if (!from) return 'refused: this thread names no job that started it, so no link lets it land; nothing was merged'
+    const facts = { ...scopeFactsOf(this.linkFacts()), host: this.deps.environmentId }
+    const job = linkedWorkspaceName(facts, from, 'work')
+    const code = (this.deps.registry.listWorkspaces?.() ?? []).find((w) => w.id === session.workspaceId)
+    if (!code) return `refused: this thread is in no code workspace of this host, so no link of ${job} names it; nothing was merged`
+    const found = await checkLinked(facts, from, sideOf(facts, code), from.host, this.linkPull())
+    if (found === 'linked') return null
+    if (found === 'unasked') return `refused: ${this.hostName(from.host)} keeps the links of ${job} and could not be asked whether ${code.name} is still linked to it; nothing was merged. Call merge_branch again in a moment.`
+    return `${notLinkedWords(code.name, job)} Nothing was merged.`
   }
 
   /** merge_branch's landed hook for a thread of another host's batch: the owner's land step counts it and fetches origin. */

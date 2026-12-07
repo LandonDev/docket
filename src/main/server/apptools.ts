@@ -1312,7 +1312,8 @@ export const PLAN_COMPLETE_SHAPE = {
 
 export const MERGE_BRANCH_SHAPE = {
   branch: z.string().optional().describe(MERGE_BRANCH_PARAMS.branch),
-  push: z.boolean().optional().describe(MERGE_BRANCH_PARAMS.push)
+  push: z.boolean().optional().describe(MERGE_BRANCH_PARAMS.push),
+  cancel: z.boolean().optional().describe(MERGE_BRANCH_PARAMS.cancel)
 }
 
 export const BATCH_GATE_SHAPE = {

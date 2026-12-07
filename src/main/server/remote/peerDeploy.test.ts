@@ -139,4 +139,23 @@ describe('PeerDeploy', () => {
     await expect(peer.status()).resolves.toMatchObject({ phase: 'running' })
     expect(peer.onPeerPush('box', { push: 'host-log', job: 'deploy', status: status('running') })).toBe(true)
   })
+
+  it("sends the deploy's id with its request, and drops a log snapshot asked for before a deploy that came after it", async () => {
+    const calls: { method: string; params: unknown }[] = []
+    let answerLog: (v: unknown) => void = () => {}
+    const request = vi.fn((method: string, params?: unknown) => {
+      calls.push({ method, params })
+      if (method === 'host.log') return new Promise((r) => (answerLog = r))
+      return Promise.resolve(status('pending'))
+    })
+    const peer = new PeerDeploy({ links: () => [{ id: 'box', name: 'The box' }], link: () => request as never })
+    const heard: HostLogPush[] = []
+    // A watch subscribes first: its snapshot read is out when the deploy is asked for.
+    peer.subscribe(-8, (p) => heard.push(p))
+    await peer.deploy('master', 'deploy-9')
+    expect(calls.find((c) => c.method === 'host.deploy')?.params).toEqual({ ref: 'master', id: 'deploy-9' })
+    answerLog({ text: 'the run before\n', status: { ...status('done', 0), id: 'deploy-8' } })
+    await new Promise((r) => setTimeout(r, 5))
+    expect(heard).toEqual([])
+  })
 })

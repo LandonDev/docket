@@ -1368,7 +1368,9 @@ export async function startServer(
     digest: (meta) => ({
       digest: cappedThreadDigest(registry, meta),
       projectName: meta.projectId ? (registry.getProject(meta.projectId)?.name ?? null) : null
-    })
+    }),
+    // A thread whose landing still runs here is not done to the batch that asks (thread.list): a read, never a change.
+    landing: (id) => mergeReviews()?.landing(id) ?? null
   })
   // A batch's publish step, served on this Mac for the box (remote/macPublish.ts):
   // the box cut and pushed the release; the Mac pulls it and runs release:publish.
@@ -2336,9 +2338,10 @@ export async function startServer(
     remote: {
       children: (masterId) => crossHostAgents.batchChildren(masterId),
       refresh: (masterId) => crossHostAgents.refreshBatch(masterId),
-      act: (masterId, action, ids) => crossHostAgents.batchAction(masterId, action, ids),
+      act: (masterId, action, ids, opts) => crossHostAgents.batchAction(masterId, action, ids, opts),
       adopt: (master, ids) => crossHostAgents.adopt(master, ids),
-      hostName: hostNameOf
+      hostName: hostNameOf,
+      retry: () => crossHostAgents.retryArchives()
     }
   })
 
@@ -2549,13 +2552,17 @@ export async function startServer(
       onLanded: (l) => {
         // The turn it landed in, noted on the host that runs it, before anyone counts what it owes next.
         etasNow()?.landed(l.session.id, l.askedAt)
+        // Kept on this host before it is reported: a report lost on the way is read back by its owner (thread.list).
+        crossHostThreads.keepLanded(l.session, l)
         if (!crossHostThreads.landingDone(l.session, l)) batchRuns.landed(l)
       },
-      hold: (s, l) => (crossHostThreads.ownerOf(s.id) ? crossHostThreads.landingHold(s, l) : batchRuns.hold(s, l)),
+      hold: (s, l, signal) => (crossHostThreads.ownerOf(s.id) ? crossHostThreads.landingHold(s, l, signal) : batchRuns.hold(s, l)),
       // The batch counted the child as still landing (`landing` above): it looks again now.
       onFlightEnd: (s) => {
         if (s.masterId && !s.parentId) batchRuns.schedule(s.masterId)
       },
+      // A marked thread lands only while its code workspace is linked to the job that started it.
+      linked: (s) => crossHostThreads.landingLink(s),
       // landingHold pushes a batch thread's branch to origin before it asks the master's host.
       pushesFirst: (s) => !!s.masterId && !!crossHostThreads.ownerOf(s.id),
       // The gate's checkout of each repo and each review's: this instance's own.
@@ -5471,6 +5478,8 @@ export async function startServer(
       }
     },
     close: async () => {
+      // First: a landing stops before its next step and writes nothing once the batch engine and the registry close.
+      mergeReviews()?.dispose()
       await stopMirrors(registry)
       masterRelease.stop()
       keepAwake.stop()

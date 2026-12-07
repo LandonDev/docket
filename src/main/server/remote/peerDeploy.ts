@@ -11,7 +11,10 @@ import type { LinkRequest } from './peerCalls'
  * hostJobs.ts's DeployTrigger. The deploy restarts the box's process, so
  * the link drops mid-run: `linkUp` re-asks the log and feeds only what the
  * subscriber has not seen (the new process re-reads the whole file), and
- * the step closes on the status the fresh snapshot carries.
+ * the step closes on the status the fresh snapshot carries. A deploy's id
+ * rides its request (an older box drops it, and its statuses name none),
+ * and a snapshot asked for before a deploy that came after it is dropped:
+ * it speaks of the run before.
  */
 
 export interface PeerDeployDeps {
@@ -28,6 +31,8 @@ export class PeerDeploy {
   private readonly subs = new Map<number, (push: HostLogPush) => void>()
   private delivered = ''
   private last: DeployStatus | null = null
+  /** counts the deploys asked for here: a log snapshot asked for under an older count is the run before's */
+  private asked = 0
 
   constructor(private readonly deps: PeerDeployDeps) {}
 
@@ -39,13 +44,14 @@ export class PeerDeploy {
     throw new Error(`several hosts are linked (${links.map((l) => l.name).join(', ')}); a box deploy from the Mac needs exactly one`)
   }
 
-  async deploy(ref: string): Promise<DeployStatus> {
+  async deploy(ref: string, id?: string): Promise<DeployStatus> {
     const envId = this.resolveBox()
     const request = this.deps.link(envId)
     if (!request) throw new Error('the box is not connected')
     this.envId = envId
     this.delivered = ''
-    const status = (await request('host.deploy', { ref })) as DeployStatus
+    this.asked++
+    const status = (await request('host.deploy', { ref, ...(id ? { id } : {}) })) as DeployStatus
     this.last = status
     return status
   }
@@ -101,9 +107,11 @@ export class PeerDeploy {
     const box = this.box()
     const request = box ? this.deps.link(box) : null
     if (!request || !this.subs.size) return
+    const asked = this.asked
     try {
       const snapshot = (await request('host.log', { job: 'deploy' })) as Snapshot
-      if (!this.subs.size) return
+      // A deploy was asked for while this read was out: the answer is the run before, and that deploy's follow reads anew.
+      if (!this.subs.size || asked !== this.asked) return
       const text = snapshot.text
       // The new process on the box re-read the whole log: feed only what is new.
       const fresh = text.startsWith(this.delivered) ? text.slice(this.delivered.length) : text

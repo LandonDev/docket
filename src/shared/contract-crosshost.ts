@@ -304,8 +304,9 @@ export const ThreadWaitArgsSchema = z.object({
 export const ThreadInterruptArgsSchema = z.object({ sessionId: z.string().min(1).max(200) })
 /** thread.pause / thread.resume: a master's cascade reaching a batch thread on this host. */
 export const ThreadPauseArgsSchema = z.object({ sessionId: z.string().min(1).max(200) })
-/** thread.archive: the batch's archive reaching a thread here; a live one is stopped first. */
-export const ThreadArchiveArgsSchema = z.object({ sessionId: z.string().min(1).max(200) })
+/** thread.archive: the batch's archive reaching a thread here; a live one is stopped first. `atRest`: only while it is
+ *  idle or done with no landing in flight, else refused (the end's archive: it started again since its owner looked). */
+export const ThreadArchiveArgsSchema = z.object({ sessionId: z.string().min(1).max(200), atRest: z.boolean().optional() })
 /** thread.adopt: an unarchived root of this host, in no batch, joins the caller's batch (`batch.adopt` with a `<envId>:<sessionId>` id). */
 export const ThreadAdoptArgsSchema = z.object({
   sessionId: z.string().min(1).max(200),
@@ -404,6 +405,22 @@ export interface CrossHostThreadState {
   idleForSeconds: number
   /** The box thread it was started or spawned by. */
   parentSessionId: string | null
+  /** When this host read it, by this host's clock: the asker drops a state older than one it holds. Absent from a host older than 2026-12-07. */
+  at?: number
+  /** merge_branch still runs for it here (its call may have let go): it is not done. */
+  landing?: true
+  /** Stopped on a usage limit or a cut turn that this host resumes by itself (limitResume.ts): not done either. */
+  resumes?: true
+  /** Its last landing here, kept until another: an asker whose `landed` report was lost counts it from a read. */
+  landed?: CrossHostLanded
+}
+
+/** A landing a thread made on its own host (merge_branch merged and pushed). */
+export interface CrossHostLanded {
+  sha: string
+  branch: string
+  target: string
+  subjects: string[]
 }
 
 export interface ThreadStartResult {
@@ -512,7 +529,9 @@ export const CrossHostSettledSchema = z.object({
     })
     .nullable(),
   /** The settle ended a completed turn, by the running host's rule (masterNews.ts completedTurn). Absent from an older host. An owner older than 2026-12-07 marks the thread's master unread from it; a newer one marks nothing. */
-  completedTurn: z.boolean().optional()
+  completedTurn: z.boolean().optional(),
+  /** When the running host read the state it reports, by its own clock (CrossHostThreadState.at). */
+  at: z.number().optional()
 })
 export type CrossHostSettled = z.infer<typeof CrossHostSettledSchema>
 
@@ -551,7 +570,14 @@ export const CrossHostLandingSchema = z.object({
   target: z.string().min(1).max(300),
   subjects: z.array(z.string().max(500)).max(200),
   /** `landed`: the target's commit after the merge. `ask` from a marked code thread's host: the one commit it checked and pushed, which a hold merges. */
-  sha: z.string().max(64).optional()
+  sha: z.string().max(64).optional(),
+  /**
+   * With `ask`: the thread's Stop came while its landing asked, so the owner lets go of the hold this ask recorded,
+   * if its end has not begun to merge it, and records none. The answer is what holds now (`hold: false`: nothing).
+   * An owner that does not know the field answers it as the ask it also is (`hold: true` under all-at-once), and
+   * the hold stands.
+   */
+  withdraw: z.boolean().optional()
 })
 export type CrossHostLanding = z.infer<typeof CrossHostLandingSchema>
 export interface CrossHostLandingResult {

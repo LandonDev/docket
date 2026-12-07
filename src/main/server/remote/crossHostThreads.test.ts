@@ -3,6 +3,8 @@ import { NO_MERGE_PREFIX, landsNothing } from '../landsNothing'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import type { CrossHostCaller } from '@shared/contract-crosshost'
 import { CrossHostThreads, OWNER_PREFIX, macPathFor, trimEvent } from './crossHostThreads'
+import type { WorkspaceLink } from '@shared/contract-work-links'
+import { setLinkSource } from '../work/scope'
 
 const MAC = `env_${'m'.repeat(22)}`
 const BOX = `env_${'b'.repeat(22)}`
@@ -168,6 +170,7 @@ function service(
     admit?: (envId: string) => { ok: boolean; reason?: string }
     ensureLinked?: ConstructorParameters<typeof CrossHostThreads>[0]['ensureLinked']
     digest?: (m: SessionMeta) => { digest: string; projectName: string | null }
+    landing?: (sessionId: string) => string | null
   } = {}
 ) {
   const settings = new Map<string, string>()
@@ -178,6 +181,7 @@ function service(
     ...(opts.admit ? { admit: opts.admit } : {}),
     ...(opts.ensureLinked ? { ensureLinked: opts.ensureLinked } : {}),
     ...(opts.digest ? { digest: opts.digest } : {}),
+    ...(opts.landing ? { landing: opts.landing } : {}),
     environmentId: MAC,
     store: { getSetting: (k) => settings.get(k) ?? null, setSetting: (k, v) => (v === null ? settings.delete(k) : settings.set(k, v)) },
     registry: registry as never,
@@ -634,6 +638,58 @@ describe('CrossHostThreads: a batch thread here landing', () => {
     expect(svc.landingDone(registry.get(plain.sessionId)!, { branch: 'x', target: 'master', sha: 'a', subjects: [] })).toBe(false)
     expect(pushed).toHaveLength(2)
   })
+  it('Stop while the branch goes to origin: the owner is not asked and nothing is held', async () => {
+    const stop = new AbortController()
+    const { svc, registry, requests } = service({ link: async () => ({ hold: true }) })
+    const { sessionId } = (await svc.handle('thread.start', { caller, args: { ...startArgs, masterId: 'box-master' } }, ctx)) as { sessionId: string }
+    const deps = (svc as unknown as { deps: { pushBranch: (cwd: string, branch: string) => Promise<void> } }).deps
+    const push = deps.pushBranch
+    deps.pushBranch = async (cwd, branch) => {
+      await push(cwd, branch)
+      stop.abort()
+    }
+    expect(await svc.landingHold(registry.get(sessionId)!, { cwd: '/wt', branch: 'b', target: 'master', subjects: [] }, stop.signal)).toBeNull()
+    expect(requests.filter((r) => r.method === 'crossHost.landing')).toEqual([])
+  })
+
+  it('Stop while the owner is asked: a hold it answered is let go of; an owner that keeps it says so in the HELD text', async () => {
+    for (const keeps of [false, true]) {
+      const stop = new AbortController()
+      const asks: { withdraw?: boolean }[] = []
+      const { svc, registry } = service({
+        link: async (method, params) => {
+          if (method !== 'crossHost.landing') return { ok: true }
+          const p = params as { withdraw?: boolean }
+          asks.push(p)
+          // His Stop lands while the first ask is out; an owner that knows `withdraw` lets go, an older one answers the ask again.
+          if (!p.withdraw) stop.abort()
+          return { hold: !p.withdraw || keeps }
+        }
+      })
+      const { sessionId } = (await svc.handle('thread.start', { caller, args: { ...startArgs, masterId: 'box-master' } }, ctx)) as { sessionId: string }
+      const held = await svc.landingHold(registry.get(sessionId)!, { cwd: '/wt', branch: 'b', target: 'master', subjects: [], head: 'abc' }, stop.signal)
+      expect(asks.map((a) => !!a.withdraw)).toEqual([false, true])
+      expect(asks[1]).toMatchObject({ phase: 'ask', sha: 'abc', withdraw: true })
+      if (keeps) expect(held).toMatch(/^HELD: .*The Stop came while the master's host was being asked, and it still holds the branch/)
+      else expect(held).toBeNull()
+    }
+  })
+
+  it("a lost answer is read again from the owner, never guessed: the second ask says what it holds", async () => {
+    let n = 0
+    const { svc, registry } = service({
+      link: async (method) => {
+        if (method !== 'crossHost.landing') return { ok: true }
+        // The owner wrote the hold, and its answer was lost on the way back.
+        if (++n === 1) throw new Error('timed out')
+        return { hold: true }
+      }
+    })
+    const { sessionId } = (await svc.handle('thread.start', { caller, args: { ...startArgs, masterId: 'box-master' } }, ctx)) as { sessionId: string }
+    expect(await svc.landingHold(registry.get(sessionId)!, { cwd: '/wt', branch: 'b', target: 'master', subjects: [] })).toMatch(/^HELD: the batch lands all at once/)
+    expect(n).toBe(2)
+  })
+
   it('an owner that cannot be asked refuses the merge rather than landing blind', async () => {
     const { svc, registry } = service({
       link: async (method) => {
@@ -642,7 +698,66 @@ describe('CrossHostThreads: a batch thread here landing', () => {
       }
     })
     const { sessionId } = (await svc.handle('thread.start', { caller, args: { ...startArgs, masterId: 'box-master' } }, ctx)) as { sessionId: string }
-    await expect(svc.landingHold(registry.get(sessionId)!, { cwd: '/wt', branch: 'b', target: 'master', subjects: [] })).rejects.toThrow("the master's host (box) could not be asked")
+    await expect(svc.landingHold(registry.get(sessionId)!, { cwd: '/wt', branch: 'b', target: 'master', subjects: [] })).rejects.toThrow(/the master's host \(box\) could not be asked.*It may have recorded the hold before its answer was lost; if it did, the batch's end merges b from origin\./)
+  })
+})
+
+describe("CrossHostThreads: a marked thread's landing reads its link", () => {
+  afterEach(() => setLinkSource({ host: '', rows: () => [] }))
+  const link = (codeWorkspaceId: string): WorkspaceLink => ({ id: `l-${codeWorkspaceId}`, workHost: MAC, workWorkspaceId: 'job', workName: 'Purdue', workSector: null, codeHost: MAC, codeWorkspaceId, codeLinkId: null, codeName: 'Site', madeAt: 1 })
+
+  it('null while its code workspace is linked to the job that started it; refused once he unlinks, and for a workspace no link of the job names', async () => {
+    const rows: WorkspaceLink[] = [link('w-site')]
+    setLinkSource({ host: MAC, rows: () => rows })
+    const { svc, registry } = service()
+    Object.assign(registry, { listWorkspaces: () => [{ id: 'w-site', name: 'Site' }, { id: 'w-other', name: 'Other' }] })
+    const from = { host: MAC, workspaceId: 'job', by: 'thread' as const }
+    const site = { id: 'm1', workspaceId: 'w-site', linkFrom: from } as SessionMeta
+    expect(await svc.landingLink(site)).toBeNull()
+    rows.length = 0
+    expect(await svc.landingLink(site)).toBe("refused: Site is not linked to a job; he links them in the job's settings. Nothing was merged.")
+    rows.push(link('w-site'))
+    expect(await svc.landingLink({ ...site, workspaceId: 'w-other' } as SessionMeta)).toMatch(/^refused: Other is not linked to Purdue;.*Nothing was merged\.$/)
+    expect(await svc.landingLink({ ...site, workspaceId: 'gone' } as SessionMeta)).toMatch(/^refused: this thread is in no code workspace of this host/)
+  })
+})
+
+describe("CrossHostThreads: what a read says of a batch thread's landing (R1-O4, R1-O10), and the end's archive (R1-O5)", () => {
+  it('a read names when it was read, a landing still in flight, and the last landing kept for the batch', async () => {
+    const landing = new Set<string>()
+    const { svc, registry } = service({ landing: (id) => (landing.has(id) ? 'Landing, behind 1 in the queue' : null) })
+    const { sessionId } = (await svc.handle('thread.start', { caller, args: { ...startArgs, masterId: 'box-master' } }, ctx)) as { sessionId: string }
+    const before = Date.now()
+    const read = async () => ((await svc.handle('thread.list', { caller, args: { sessionIds: [sessionId] } }, ctx)) as { at?: number; landing?: true; landed?: unknown }[])[0]
+    const first = await read()
+    expect(first.at).toBeGreaterThanOrEqual(before)
+    expect(first.landing).toBeUndefined()
+    expect(first.landed).toBeUndefined()
+    landing.add(sessionId)
+    expect((await read()).landing).toBe(true)
+    landing.delete(sessionId)
+    svc.keepLanded(registry.get(sessionId)!, { sha: 'abc123', branch: 'feat', target: 'master', subjects: ['one'] })
+    expect((await read()).landed).toEqual({ sha: 'abc123', branch: 'feat', target: 'master', subjects: ['one'] })
+    // A thread of no other host's batch keeps nothing.
+    const plain = (await svc.handle('thread.start', { caller, args: startArgs }, ctx)) as { sessionId: string }
+    svc.keepLanded(registry.get(plain.sessionId)!, { sha: 'x', branch: 'b', target: 'master', subjects: [] })
+    expect(((await svc.handle('thread.list', { caller, args: { sessionIds: [plain.sessionId] } }, ctx)) as { landed?: unknown }[])[0].landed).toBeUndefined()
+  })
+
+  it('an archive asked only while at rest refuses a thread at work again or still landing, and archives one at rest', async () => {
+    const landing = new Set<string>()
+    const { svc, registry } = service({ landing: (id) => (landing.has(id) ? 'Landing' : null) })
+    const archived: string[] = []
+    Object.assign(registry, { setArchived: async (id: string) => void archived.push(id) })
+    const { sessionId } = (await svc.handle('thread.start', { caller, args: { ...startArgs, masterId: 'box-master' } }, ctx)) as { sessionId: string }
+    registry.setStatus(sessionId, 'running')
+    await expect(svc.handle('thread.archive', { caller, args: { sessionId, atRest: true } }, ctx)).rejects.toThrow('at work again on its host (running)')
+    registry.setStatus(sessionId, 'idle')
+    landing.add(sessionId)
+    await expect(svc.handle('thread.archive', { caller, args: { sessionId, atRest: true } }, ctx)).rejects.toThrow('(landing)')
+    landing.delete(sessionId)
+    expect(await svc.handle('thread.archive', { caller, args: { sessionId, atRest: true } }, ctx)).toEqual({ ok: true })
+    expect(archived).toEqual([sessionId])
   })
 })
 

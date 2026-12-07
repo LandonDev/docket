@@ -41,11 +41,16 @@ function fakeDeploy() {
   return {
     requested,
     refuse: (why: string | null) => (refuse = why),
-    deploy: async (ref: string) => {
+    deploy: async (ref: string, id?: string) => {
       if (refuse) throw new Error(refuse)
       requested.push(ref)
-      status = { ...status, phase: 'pending', target: ref, startedAt: 1, exit: null }
+      status = { ...status, phase: 'pending', target: ref, startedAt: 1, exit: null, ...(id ? { id } : {}) }
       return status
+    },
+    /** a push of any status (another deploy's, an older one's) */
+    emit: (s: Partial<DeployStatus>) => {
+      status = { ...status, ...s }
+      emit({ push: 'host-log', job: 'deploy', status })
     },
     status: () => status,
     subscribe: (connection: number, send: (push: HostLogPush) => void) => {
@@ -1622,8 +1627,9 @@ describe('Batches: publish and deploy', () => {
     await b2.resumeAfterBoot()
     await until(() => b2.get('m').children?.[1].linkDown === true)
     expect(b2.get('m').blocked?.why).toBe('unreachable')
+    // Once the boot's read of the host is in, the watch asks again.
+    await until(() => b2.checkHosts().includes('m'))
     expect(w2.runs).toHaveLength(0)
-    expect(b2.checkHosts()).toEqual(['m'])
   })
 
   it('a step lost to a restart is told even when a deploy is followed on', async () => {
@@ -2120,7 +2126,7 @@ describe('Batches: batch_gate', () => {
     b.landed(w.landed('a', 'feat-a', ['a: one', 'a: two']))
     const out = await gateAndReport(w, b)
     expect(out.answer).toBe('Started: Gate starting, then the release. You are told how it ends by a <batch-report>; end your turn now, do not wait or poll.')
-    expect(out).toMatchObject({ to: 'm', status: 'done', text: 'passed in 1m 12s, release-277 tagged' })
+    expect(out).toMatchObject({ to: 'm', status: 'done', text: 'passed on c0ffee0000 in 1m 12s, release-277 tagged' })
     expect(w.runs.map((r) => [r.step, r.cwd, r.branch, r.push ?? false, r.notes])).toEqual([
       ['gate', '/repo', 'master', false, undefined],
       ['release', '/repo', 'master', true, 'T m; a: one; a: two']
@@ -2138,13 +2144,13 @@ describe('Batches: batch_gate', () => {
     const red = await gateAndReport(w, b)
     expect(red.answer).toMatch(/^Started: Gate starting/)
     expect(red.status).toBe('failed')
-    expect(red.text).toMatch(/^FAILED at vitest in 1m 12s; nothing was tagged\.\n\n.*FAIL x\.test\.ts\n\nFix it on a child branch/s)
+    expect(red.text).toMatch(/^FAILED on c0ffee0000 at vitest in 1m 12s; nothing was tagged\.\n\n.*FAIL x\.test\.ts\n\nFix it on a child branch/s)
     expect(steps(b.get('m')).gate).toEqual(['failed', 'vitest: x.test.ts'])
     expect(w.runs.map((r) => r.step)).toEqual(['gate'])
     w.setOutcome(() => ({}))
     const alone = await gateAndReport(w, b, { release: false })
     expect(alone.answer).toBe('Started: Gate starting. You are told how it ends by a <batch-report>; end your turn now, do not wait or poll.')
-    expect(alone).toMatchObject({ status: 'done', text: 'passed in 1m 12s. Release left for later (release: false).' })
+    expect(alone).toMatchObject({ status: 'done', text: 'passed on c0ffee0000 in 1m 12s. Release left for later (release: false).' })
     expect(steps(b.get('m')).release).toEqual(['pending', ''])
     const slow = world()
     // A gate held open until released: the master's turn is long over by then.
@@ -2169,7 +2175,7 @@ describe('Batches: batch_gate', () => {
     finish()
     for (let i = 0; i < 50 && slow.reports.length === 0; i++) await new Promise((r) => setImmediate(r))
     expect(started).toEqual(['gate', 'release'])
-    expect(slow.reports).toEqual([{ to: 'm', status: 'done', text: '<batch-report>\nbatch_gate: passed in 1s, release-1 tagged\n</batch-report>' }])
+    expect(slow.reports).toEqual([{ to: 'm', status: 'done', text: '<batch-report>\nbatch_gate: passed on c0ffee0000 in 1s, release-1 tagged\n</batch-report>' }])
   })
 
   it('a child that settles while batch_gate holds the batch: the end runs once the gate is done', async () => {
@@ -2193,7 +2199,7 @@ describe('Batches: batch_gate', () => {
     finish()
     await until(() => w.reports.some((r) => r.text.includes('The batch is done')))
     expect(started).toEqual(['gate', 'release', 'gate', 'release'])
-    expect(w.reports.map((r) => r.text.split('\n')[1].slice(0, 20))).toEqual(['batch_gate: passed i', 'The batch is done: 1'])
+    expect(w.reports.map((r) => r.text.split('\n')[1].slice(0, 20))).toEqual(['batch_gate: passed o', 'The batch is done: 1'])
   })
 
   it('a landing run inside batch_gate does not release it: a second call still answers the first one', async () => {
@@ -2577,7 +2583,7 @@ const far = (sessionId: string, patch: Partial<RemoteChildRecord> = {}): RemoteC
 
 /** A fake of the batch's reach to other hosts (crossHostAgents.ts): records set by hand, actions logged. */
 function fakeRemote(records: RemoteChildRecord[]) {
-  const acts: { action: string; ids?: readonly string[] }[] = []
+  const acts: { action: string; ids?: readonly string[]; opts?: { atRest?: boolean } }[] = []
   const adopts: string[][] = []
   let unreachable: string[] = []
   const remote = {
@@ -2586,12 +2592,19 @@ function fakeRemote(records: RemoteChildRecord[]) {
     adopts,
     down: (hosts: string[]) => (unreachable = hosts),
     children: (masterId: string) => records.filter((r) => r.masterId === masterId),
-    refresh: async (masterId: string) => ({ children: records.filter((r) => r.masterId === masterId), unreachable }),
-    act: async (_masterId: string, action: string, ids?: readonly string[]) => {
-      acts.push({ action, ...(ids ? { ids } : {}) })
+    /** what a host read finds: a test moves a record here, as its host would have */
+    onRefresh: null as null | (() => void),
+    refresh: async (masterId: string) => {
+      remote.onRefresh?.()
+      return { children: records.filter((r) => r.masterId === masterId), unreachable }
+    },
+    act: async (_masterId: string, action: string, ids?: readonly string[], opts?: { atRest?: boolean }) => {
+      acts.push({ action, ...(ids ? { ids } : {}), ...(opts ? { opts } : {}) })
       const hit = records.filter((r) => !ids || ids.includes(`${r.environmentId}:${r.sessionId}`))
       if (action === 'archive') for (const r of hit) delete r.masterId
-      return { succeeded: hit.map((r) => `${r.environmentId}:${r.sessionId}`), failed: [] }
+      // An archive on a host out of reach takes the thread out of the batch all the same (crossHostAgents.ts `away`).
+      const away = action === 'archive' ? hit.filter((r) => unreachable.includes(r.environmentId)) : []
+      return { succeeded: hit.filter((r) => !away.includes(r)).map((r) => `${r.environmentId}:${r.sessionId}`), failed: [], away: away.map((r) => `${r.environmentId}:${r.sessionId}`) }
     },
     adopt: async (_master: SessionMeta, ids: readonly string[]) => {
       adopts.push([...ids])
@@ -2954,7 +2967,7 @@ describe('Batches: children on other hosts', () => {
     b2.setRules('m', { then: 'archive-children' })
     b2.landed(w2.landed('a'))
     await b2.review('m')
-    expect(remote2.acts).toEqual([{ action: 'archive', ids: [`${MACID}:y1`] }])
+    expect(remote2.acts).toEqual([{ action: 'archive', ids: [`${MACID}:y1`], opts: { atRest: true } }])
   })
   it('adoptAll sends <env>:<id> ids to their hosts and merges the refusals with the local ones; without the reach they are refused as such', async () => {
     const w = world({ children: [meta('m'), meta('loose')] })
@@ -3469,7 +3482,7 @@ describe('Batches: a release with nothing new', () => {
     const b = w.make()
     w.setOutcome((o) => (o.step === 'release' ? { log: none } : {}))
     b.landed(w.landed('a'))
-    expect((await gateAndReport(w, b)).text).toBe('passed in 1m 12s, nothing to release since release-276')
+    expect((await gateAndReport(w, b)).text).toBe('passed on c0ffee0000 in 1m 12s, nothing to release since release-276')
     expect(releaseOutcome(none)).toEqual({ tag: 'release-276', fresh: false })
     expect(releaseOutcome('released v277 (tag release-277, package.json 1.0.277)')).toEqual({ tag: 'release-277', fresh: true })
     expect(releaseOutcome('stub: release passed on master')).toBeNull()
@@ -3687,5 +3700,532 @@ describe('Batches: a batch that came from a job', () => {
     const b = w.make()
     expect(b.rulesTool(w.sessions.get('m')!)).toBe('Rules: land as they finish · Gate · Release · then notify.')
     expect(b.rulesTool(w.sessions.get('m')!, { steps: [S.land, { id: 'smoke', name: 'Smoke', kind: 'shell', run: 'true' }] })).toMatch(/^Rules set/)
+  })
+})
+
+describe('Batches: a landing while the end runs (R1-O1)', () => {
+  /** m with a and b, both done; the rules given; a's landing opens the batch. */
+  const twoDone = (then: 'notify' | 'archive-children') => {
+    const w = world({ children: [meta('m'), meta('a', { masterId: 'm', createdAt: 2 }), meta('b', { masterId: 'm', createdAt: 3 })] })
+    return { w, then }
+  }
+  const doneReports = (w: ReturnType<typeof world>) => w.reports.filter((r) => r.text.includes('The batch is done'))
+
+  for (const then of ['notify', 'archive-children'] as const) {
+    it(`${then}: a landing queued behind the end's gate merges before the release's turn: the release gives way, and the next cycle gates and releases the head that has it`, async () => {
+      const { w } = twoDone(then)
+      const queue = new GateQueue()
+      let open = (): void => {}
+      const gateWait = new Promise<void>((r) => (open = r))
+      const order: string[] = []
+      const b = w.make({
+        queue,
+        runGate: async (o) => {
+          order.push(o.step)
+          if (o.step === 'gate' && order.length === 1) await gateWait
+          return { ok: true, log: o.step === 'gate' ? '✓ ok' : 'released v277 (tag release-277, package.json 1.0.277)', ms: 1, exitCode: 0 }
+        }
+      })
+      b.attach()
+      b.setRules('m', { then, steps: [S.land, S.gate, S.release] })
+      b.landed(w.landed('a'))
+      await until(() => order.length === 1)
+      // b lands as they finish: its landing waits its turn behind the gate, as merge_branch's does.
+      const landing = queue.run('land br-b', async () => {
+        order.push('land b')
+        b.landed(w.landed('b'))
+      })
+      await flush()
+      open()
+      await landing
+      await until(() => doneReports(w).length > 0)
+      await flush()
+      expect(order).toEqual(['gate', 'land b', 'gate', 'release'])
+      expect(doneReports(w)).toHaveLength(1)
+      expect(doneReports(w)[0].text).toContain('2 of 2 landed')
+      expect(doneReports(w)[0].text).not.toContain('left out')
+      expect(b.open('m')).toBe(false)
+      if (then === 'archive-children') expect(['a', 'b'].map((id) => w.sessions.get(id)?.archived)).toEqual([true, true])
+    })
+
+    it(`${then}: a landing while the publish runs: the batch is not called done on the old head; the next cycle gates, releases and publishes again`, async () => {
+      const { w } = twoDone(then)
+      const b = w.make()
+      b.attach()
+      b.setRules('m', { then, steps: [S.land, S.gate, S.release, S.publish] })
+      b.landed(w.landed('a'))
+      await until(() => w.publish.calls.length === 1)
+      b.landed(w.landed('b'))
+      w.publish.finish({ ok: true, exit: 0, version: '1.0.277', text: '' })
+      await until(() => w.publish.calls.length === 2)
+      expect(doneReports(w)).toHaveLength(0)
+      if (then === 'archive-children') expect(w.sessions.get('a')?.archived).toBe(false)
+      w.publish.finish({ ok: true, exit: 0, version: '1.0.277', text: '' })
+      await until(() => doneReports(w).length > 0)
+      expect(w.runs.map((r) => r.step)).toEqual(['gate', 'release', 'gate', 'release'])
+      expect(doneReports(w)).toHaveLength(1)
+      expect(doneReports(w)[0].text).toContain('2 of 2 landed')
+    })
+
+    it(`${then}: a landing while the deploy runs: its exit does not end the batch; the cycle the landing armed starts at once, with no other nudge`, async () => {
+      const { w } = twoDone(then)
+      const b = w.make()
+      b.attach()
+      b.setRules('m', { then, steps: [S.land, S.gate, S.release, S.deploy] })
+      b.landed(w.landed('a'))
+      await until(() => w.deploy.requested.length === 1)
+      b.landed(w.landed('b'))
+      // The review that landing asked for has looked and found the deploy holding the batch.
+      await flush()
+      w.deploy.exit(0)
+      await until(() => w.deploy.requested.length === 2)
+      expect(doneReports(w)).toHaveLength(0)
+      if (then === 'archive-children') expect(w.sessions.get('a')?.archived).toBe(false)
+      w.deploy.exit(0)
+      await until(() => doneReports(w).length > 0)
+      expect(w.runs.map((r) => r.step)).toEqual(['gate', 'release', 'gate', 'release'])
+      expect(doneReports(w)).toHaveLength(1)
+      if (then === 'archive-children') expect(['a', 'b'].map((id) => w.sessions.get(id)?.archived)).toEqual([true, true])
+    })
+  }
+
+  it('a landing while the deploy runs, and the deploy fails: the cycle the landing armed starts at once', async () => {
+    const { w } = twoDone('notify')
+    const b = w.make()
+    b.attach()
+    b.setRules('m', { steps: [S.land, S.gate, S.release, S.deploy] })
+    b.landed(w.landed('a'))
+    await until(() => w.deploy.requested.length === 1)
+    b.landed(w.landed('b'))
+    await flush()
+    w.deploy.exit(1)
+    await until(() => w.deploy.requested.length === 2)
+    expect(w.runs.map((r) => r.step)).toEqual(['gate', 'release', 'gate', 'release'])
+  })
+})
+
+describe('Batches: batch_gate and the head it judged (R1-O1, R1-O2, R1-O11)', () => {
+  it('a branch that lands between the gate and the release: nothing is tagged, and the report says to call batch_gate again', async () => {
+    const w = world()
+    const heads = ['h1aaaaaaaaaa', 'h2bbbbbbbbbb']
+    const b = w.make({ revParse: async () => heads.shift() ?? 'h2bbbbbbbbbb' })
+    b.landed(w.landed('a'))
+    const out = await gateAndReport(w, b)
+    expect(out.status).toBe('failed')
+    expect(out.text).toBe('passed on h1aaaaaaaa in 1m 12s, but master moved after it (now h2bbbbbbbb): a branch landed that the gate did not judge, so nothing was tagged. Call batch_gate again.')
+    expect(w.runs.map((r) => r.step)).toEqual(['gate'])
+    expect(steps(b.get('m')).release).toEqual(['pending', ''])
+  })
+
+  it("a thread on another host landed: batch_gate takes origin's head first and names the head it gated; a fetch that fails runs nothing", async () => {
+    const w = world({ children: [meta('m'), meta('a', { masterId: 'm' })] })
+    const remote = fakeRemote([far('x1', { status: 'running' })])
+    const order: string[] = []
+    const b = w.make({
+      remote,
+      fetchFastForward: async (cwd, target) => (order.push(`fetch ${cwd}@${target}`), { sha: 'feedface00000000', merged: true, pushed: false }),
+      runGate: async (o) => (order.push(o.step), { ok: true, log: o.step === 'gate' ? '✓ ok' : 'released v277 (tag release-277, package.json 1.0.277)', ms: 1000, exitCode: 0 })
+    })
+    b.remoteLanding({ masterId: 'm', environmentId: MACID, sessionId: 'x1', phase: 'landed', branch: 'far', target: 'master', subjects: ['x1: far'], sha: 'feedface' })
+    const out = await gateAndReport(w, b)
+    expect(order).toEqual(['fetch /repo@master', 'gate', 'release'])
+    expect(out.text).toBe('passed on c0ffee0000 in 1s, release-277 tagged')
+    const w2 = world({ children: [meta('m'), meta('a', { masterId: 'm' })] })
+    const ran: string[] = []
+    const b2 = w2.make({
+      remote: fakeRemote([far('x1', { status: 'running' })]),
+      fetchFastForward: async () => {
+        throw new Error('not a fast-forward')
+      },
+      runGate: async (o) => (ran.push(o.step), { ok: true, log: '', ms: 1, exitCode: 0 })
+    })
+    b2.remoteLanding({ masterId: 'm', environmentId: MACID, sessionId: 'x1', phase: 'landed', branch: 'far', target: 'master', subjects: ['x1: far'], sha: 'feedface' })
+    const red = await gateAndReport(w2, b2)
+    expect(ran).toEqual([])
+    expect(red.status).toBe('failed')
+    expect(red.text).toBe('nothing ran: /repo could not be brought up to origin/master, which holds what a thread on another host landed: not a fast-forward. Fix the checkout, then call batch_gate again.')
+  })
+
+  it('a batch_gate run lost to a restart is told to call batch_gate again, not to set the rules', async () => {
+    const w = world()
+    let hang = (): void => {}
+    const b = w.make({ runGate: () => new Promise((r) => (hang = () => r({ ok: true, log: '', ms: 1, exitCode: 0 }))) })
+    b.landed(w.landed('a'))
+    await b.gate(w.sessions.get('m')!)
+    await until(() => steps(b.get('m')).gate[1] === 'running')
+    b.dispose()
+    hang()
+    const b2 = w.make()
+    await b2.resumeAfterBoot()
+    const told = w.reports.at(-1)!
+    expect(told.status).toBe('failed')
+    expect(told.text).toContain('It was your batch_gate run: call batch_gate again.')
+    expect(told.text).not.toContain('batch_rules')
+  })
+})
+
+describe('Batches: what a restart leaves owed (R1-O8, R1-S10)', () => {
+  it('the deploy passed and the restart came before the steps after it were done: the new process runs what is left, once, and tells the end once', async () => {
+    // The project names no branch, so the steps after the deploy read the checkout's first: the restart lands there.
+    const run = async (cut: 'before-smoke' | 'during-archive') => {
+      const w = world()
+      const registry = { ...w.registry, getProject: (id: string) => ({ ...w.registry.getProject(id)!, branch: null }) }
+      let hang = false
+      const archiving = { ...registry, setArchived: (id: string, a: boolean) => (hang ? new Promise<void>(() => {}) : w.registry.setArchived!(id, a)) }
+      const smokes: string[] = []
+      const shellRun: BatchesDeps['shell'] = (cmd, cwd, onLine) => (smokes.push(cmd), sh(cmd, cwd, onLine))
+      const b = w.make({ shell: shellRun, registry: archiving })
+      b.setRules('m', { steps: [S.land, S.gate, S.release, S.deploy, shell('smoke', 'echo smoke ok')], then: 'archive-children' })
+      w.set('b', { status: 'idle' })
+      b.landed(w.landed('a'))
+      await until(() => w.deploy.requested.length === 1)
+      if (cut === 'during-archive') hang = true
+      w.deploy.exit(0)
+      if (cut === 'before-smoke') b.dispose()
+      else await until(() => steps(b.get('m')).smoke[0] === 'passed')
+      await flush()
+      b.dispose()
+      hang = false
+      const b2 = w.make({ shell: shellRun, registry })
+      await b2.resumeAfterBoot()
+      await until(() => w.reports.some((r) => r.text.includes('The batch is done')))
+      expect(steps(b2.get('m')).smoke[0]).toBe('passed')
+      expect(smokes).toHaveLength(1)
+      expect(w.sessions.get('a')?.archived).toBe(true)
+      // A third boot owes nothing: no second run, no second report.
+      const b3 = w.make({ shell: shellRun, registry })
+      await b3.resumeAfterBoot()
+      await flush()
+      expect(w.reports.filter((r) => r.text.includes('The batch is done'))).toHaveLength(1)
+      expect(smokes).toHaveLength(1)
+    }
+    await run('before-smoke')
+    await run('during-archive')
+  })
+
+  it('a stored outage holds through a restart that follows a deploy: a review while the deploy runs keeps the block, and the deploy exit reads the host at once', async () => {
+    const w = world({ children: [meta('m'), meta('a', { masterId: 'm' })] })
+    w.store.setSetting(
+      'batch:m',
+      JSON.stringify({
+        masterId: 'm',
+        rules: { land: 'as-they-finish', steps: [S.land, S.gate, S.release, S.deploy], then: 'notify' },
+        steps: [
+          { id: 'land', status: 'passed', detail: '1 of 2 landed', at: 1, log: [] },
+          { id: 'gate', status: 'passed', detail: '', at: 1, log: [] },
+          { id: 'release', status: 'passed', detail: '', at: 1, log: [] },
+          { id: 'deploy', status: 'running', detail: 'master requested', at: 1, log: [] }
+        ],
+        landed: ['a'],
+        armed: false,
+        ranChildren: ['a', `${MACID}:x1`],
+        deployRef: 'master',
+        blocked: { sessionId: `${MACID}:x1`, why: 'unreachable', environmentId: MACID }
+      })
+    )
+    w.deploy.set({ phase: 'running', target: 'master' })
+    const remote = fakeRemote([far('x1', { status: 'idle' })])
+    const b = w.make({ remote })
+    await b.resumeAfterBoot()
+    expect(b.checkHosts()).toEqual(['m'])
+    await flush()
+    await b.review('m')
+    expect(b.get('m').blocked?.why).toBe('unreachable')
+    w.deploy.exit(0)
+    await until(() => b.get('m').blocked === null)
+  })
+})
+
+describe('Batches: the end archives what is at rest now (R1-O5) and lands far holds first (R1-O9)', () => {
+  it('a thread that starts again while an earlier one is archived is read afresh and kept; the report counts what was archived', async () => {
+    const w = world({ children: [meta('m'), meta('a', { masterId: 'm', createdAt: 2 }), meta('b', { masterId: 'm', createdAt: 3 })] })
+    const registry = { ...w.registry }
+    const b = w.make({
+      registry: {
+        ...registry,
+        setArchived: async (id, archived) => {
+          await registry.setArchived!(id, archived)
+          // His message reaches b while a is archived.
+          if (id === 'a') w.sessions.set('b', { ...w.sessions.get('b')!, status: 'running' })
+        }
+      }
+    })
+    b.setRules('m', { then: 'archive-children' })
+    b.landed(w.landed('a'))
+    await b.review('m')
+    expect(w.sessions.get('a')?.archived).toBe(true)
+    expect(w.sessions.get('b')?.archived).toBe(false)
+    expect(w.reports.at(-1)?.text).toContain('The one done thread is archived.')
+  })
+
+  it('far threads: their hosts are read right before the archive; one the read finds working stays, each is archived alone and only while still at rest', async () => {
+    const w = world({ children: [meta('m'), meta('a', { masterId: 'm' })] })
+    const remote = fakeRemote([far('y1', { status: 'done' }), far('y2', { status: 'idle' })])
+    const b = w.make({ remote, fetchFastForward: async () => ({ sha: 'x', merged: false, pushed: false }) })
+    b.setRules('m', { then: 'archive-children' })
+    b.landed(w.landed('a'))
+    let reads = 0
+    remote.onRefresh = () => {
+      // The second read is the archive's: y2 started again during the end.
+      if (++reads === 2) remote.records[1].status = 'running'
+    }
+    await b.review('m')
+    expect(reads).toBe(2)
+    expect(remote.acts).toEqual([{ action: 'archive', ids: [`${MACID}:y1`], opts: { atRest: true } }])
+    expect(w.reports.at(-1)?.text).toContain('The 2 done threads are archived.')
+  })
+
+  it('all at once: a branch another host pushed lands first, while the target is where it was checked; this host\'s own follow', async () => {
+    const w = world({ children: [meta('m'), meta('a', { masterId: 'm' })] })
+    const order: string[] = []
+    const b = w.make({
+      remote: fakeRemote([far('x1', { status: 'idle' })]),
+      mergeFromOrigin: async (_cwd, branch) => (order.push(`origin ${branch}`), { sha: 'beef000000000000', merged: true, pushed: true }),
+      merge: async (_cwd, branch) => (order.push(`here ${branch}`), { sha: 'abcd000000000000', merged: true, pushed: true }),
+      fetchFastForward: async () => ({ sha: 'x', merged: false, pushed: false })
+    })
+    b.setRules('m', { land: 'all-at-once' })
+    b.hold(w.sessions.get('a')!, { cwd: '/wt-a', branch: 'near', target: 'master', push: true, subjects: ['a: near'], head: 'c0ffee0000000000000000000000000000000000' })
+    b.remoteLanding({ masterId: 'm', environmentId: MACID, sessionId: 'x1', phase: 'ask', branch: 'far-branch', target: 'master', subjects: ['x1: far'], sha: 'beef000000000000000000000000000000000000' })
+    await b.review('m')
+    expect(order).toEqual(['origin far-branch', 'here near'])
+  })
+})
+
+describe('Batches: a deploy is followed by its own id (R1-S4)', () => {
+  const deployRow = (extra: Record<string, unknown> = {}) =>
+    JSON.stringify({
+      masterId: 'm',
+      rules: { land: 'as-they-finish', steps: [S.land, S.gate, S.release, S.deploy], then: 'notify' },
+      steps: [
+        { id: 'land', status: 'passed', detail: '1 of 1 landed', at: 1, log: [] },
+        { id: 'gate', status: 'passed', detail: '', at: 1, log: [] },
+        { id: 'release', status: 'passed', detail: '', at: 1, log: [] },
+        { id: 'deploy', status: 'running', detail: 'master requested', at: 1, log: [] }
+      ],
+      landed: ['a'],
+      armed: false,
+      ranChildren: ['a', 'b'],
+      deployRef: 'master',
+      deployId: 'mine',
+      ...extra
+    })
+
+  it('the deploy carries its id; a status of another deploy of the same ref never passes it: the step says its outcome is not known', async () => {
+    const w = world()
+    const ids: (string | undefined)[] = []
+    const b = w.make({ deploy: { ...w.deploy, deploy: (ref: string, id?: string) => (ids.push(id), w.deploy.deploy(ref, id)) } })
+    b.setRules('m', { steps: [S.land, S.gate, S.release, S.deploy] })
+    w.set('b', { status: 'idle' })
+    b.landed(w.landed('a'))
+    await until(() => w.deploy.requested.length === 1)
+    await flush()
+    expect(ids[0]).toMatch(/^[0-9a-f-]{36}$/)
+    // An earlier deploy of master, done green: not this one.
+    w.deploy.emit({ phase: 'done', exit: 0, target: 'master', id: 'an-earlier-one' })
+    await flush()
+    expect(steps(b.get('m')).deploy).toEqual(['failed', 'its outcome is not known here'])
+    expect(w.reports.at(-1)?.text).toContain('The box deploy of master cannot be followed: the box reports another deploy since (master, ended with exit 0)')
+    expect(w.reports.some((r) => r.text.includes('The batch is done'))).toBe(false)
+  })
+
+  it("a restart between the row's write and the trigger: the box shows an older deploy done, and the step is not passed on it", async () => {
+    const w = world()
+    w.store.setSetting('batch:m', deployRow())
+    w.deploy.set({ phase: 'done', exit: 0, target: 'master', id: 'older' })
+    const b = w.make()
+    await b.resumeAfterBoot()
+    await flush()
+    expect(steps(b.get('m')).deploy).toEqual(['failed', 'its outcome is not known here'])
+    expect(b.get('m').finishedAt).toBeNull()
+  })
+
+  it("its own end closes it, and a failure's last line comes from the box when the stream was missed", async () => {
+    const w = world()
+    w.store.setSetting('batch:m', deployRow())
+    w.deploy.set({ phase: 'done', exit: 3, target: 'master', id: 'mine', last: 'ERROR: build failed at bundle' } as Partial<DeployStatus>)
+    const b = w.make()
+    await b.resumeAfterBoot()
+    await flush()
+    expect(steps(b.get('m')).deploy).toEqual(['failed', 'exit 3'])
+    expect(w.reports.at(-1)?.text).toContain('The box deploy of master FAILED (exit 3): ERROR: build failed at bundle')
+  })
+
+  it('a host that names no id (older) is followed as before: its exit closes the step', async () => {
+    const w = world()
+    w.store.setSetting('batch:m', deployRow())
+    w.deploy.set({ phase: 'done', exit: 0, target: 'master' })
+    const b = w.make()
+    await b.resumeAfterBoot()
+    await flush()
+    expect(steps(b.get('m')).deploy[0]).toBe('passed')
+  })
+
+  it('deploy_watch: a watch whose deploy ended unseen is not told the outcome of the one after it', async () => {
+    const w = world()
+    w.deploy.set({ phase: 'running', target: 'v1.0.300', id: 'A' })
+    const b = w.make()
+    await b.deployWatchTool(w.sessions.get('m')!)
+    // A ended while this host could not see it; B ran and passed.
+    w.deploy.emit({ phase: 'done', exit: 0, target: 'v1.0.301', id: 'B' })
+    await flush()
+    const told = w.reports.at(-1)!
+    expect(told.status).toBe('failed')
+    expect(told.text).toContain('The box deploy of v1.0.300 cannot be followed: the box reports another deploy since (v1.0.301, ended)')
+    expect(told.text).not.toContain('passed')
+  })
+
+  it("deploy_watch: the report is parked before the row's watch is cleared, so a restart between cannot lose it", async () => {
+    const w = world()
+    w.deploy.set({ phase: 'running', target: 'master', id: 'A' })
+    const order: string[] = []
+    const store = {
+      ...w.store,
+      setSetting: (k: string, v: string | null) => {
+        if (k === 'batch:m' && v && JSON.parse(v).deployWatch === null && order.at(-1) !== 'cleared') order.push(w.reports.length ? 'cleared after the report' : 'cleared before the report')
+        w.store.setSetting(k, v)
+      }
+    }
+    const b = w.make({ store })
+    await b.deployWatchTool(w.sessions.get('m')!)
+    w.deploy.exit(0)
+    await flush()
+    expect(w.reports.at(-1)?.text).toContain('The box deploy of master passed')
+    expect(order[0]).toBe('cleared after the report')
+  })
+})
+
+describe('Batches: a far thread still landing (R1-O4), and a host gone for good (R1-O6)', () => {
+  it('a far thread idle on its host with its landing still running there is not done: the end waits, the minute watch reads it again, and the end runs once it has landed', async () => {
+    const w = world({ children: [meta('m'), meta('a', { masterId: 'm' })] })
+    const remote = fakeRemote([far('x1', { status: 'idle', landing: true })])
+    const b = w.make({ remote, fetchFastForward: async () => ({ sha: 'x', merged: false, pushed: false }) })
+    b.landed(w.landed('a'))
+    await b.review('m')
+    expect(w.runs).toEqual([])
+    expect(b.get('m').done).toEqual(['a'])
+    expect(b.checkHosts()).toEqual(['m'])
+    remote.records[0].landing = false
+    await until(() => w.runs.length === 2)
+    expect(w.runs.map((r) => r.step)).toEqual(['gate', 'release'])
+  })
+
+  it("a far thread whose host is out of reach for good: the block's words name the way out, and archive_threads takes it out of the batch, so the end runs", async () => {
+    const w = world({ children: [meta('m'), meta('a', { masterId: 'm' })] })
+    const remote = fakeRemote([far('x1', { status: 'idle' })])
+    remote.down([MACID])
+    const b = w.make({ remote })
+    b.landed(w.landed('a'))
+    await b.review('m')
+    expect(b.get('m').blocked?.why).toBe('unreachable')
+    expect(w.reports.at(-1)?.text).toContain('If that host is gone for good, take the thread out with archive_threads: it leaves the batch here, and is archived on its host once that host answers.')
+    const said = await b.archiveTool(w.sessions.get('m')!, { threadIds: [`${MACID}:x1`] })
+    expect(said).toBe('Out of your batch, its host out of reach: "Far x1". It stays on that host, and is archived there once it answers.')
+    await until(() => w.runs.length === 2)
+    expect(b.get('m').blocked).toBeNull()
+  })
+})
+
+describe('Batches: the landing half\'s seams (R1-S3 withdraw, R1-S9 close, R1-O12 rebased) and a far thread that resumes itself', () => {
+  const SHA = 'beef000000000000000000000000000000000000'
+  const ask = (extra: Record<string, unknown> = {}) => ({ masterId: 'm', environmentId: MACID, sessionId: 'x1', phase: 'ask' as const, branch: 'far-branch', target: 'master', subjects: ['x1: far'], sha: SHA, ...extra })
+
+  it('a withdraw of a hold the end has not begun to merge drops it, records nothing, and answers not held', async () => {
+    const w = world({ children: [meta('m'), meta('a', { masterId: 'm' })] })
+    const b = w.make({ remote: fakeRemote([far('x1', { status: 'running' })]) })
+    b.setRules('m', { land: 'all-at-once' })
+    expect(b.remoteLanding(ask())).toEqual({ hold: true })
+    // Another commit's withdraw is not this hold's.
+    expect(b.remoteLanding(ask({ withdraw: true, sha: 'other' }))).toEqual({ hold: true })
+    expect(b.remoteLanding(ask({ withdraw: true }))).toEqual({ hold: false })
+    expect(b.get('m').held).toEqual([])
+    expect(b.get('m').landed).toEqual([])
+    expect(b.get('m').steps[0].log.at(-1)).toContain('far-branch let go of: its thread on Landon Mac was stopped')
+  })
+
+  it('a withdraw that comes once the end has begun to merge the hold is too late: the hold stands', async () => {
+    const w = world({ children: [meta('m'), meta('a', { masterId: 'm' })] })
+    let merge = (): void => {}
+    const b = w.make({
+      remote: fakeRemote([far('x1', { status: 'idle' })]),
+      fetchFastForward: async () => ({ sha: 'x', merged: false, pushed: false }),
+      mergeFromOrigin: () => new Promise((r) => (merge = () => r({ sha: SHA, merged: true, pushed: true })))
+    })
+    b.setRules('m', { land: 'all-at-once' })
+    b.remoteLanding(ask())
+    b.landed(w.landed('a'))
+    const end = b.review('m')
+    await until(() => b.get('m').steps[0].progress?.label === 'far-branch')
+    expect(b.remoteLanding(ask({ withdraw: true }))).toEqual({ hold: true })
+    merge()
+    await end
+    expect(b.get('m').landed).toContain(`${MACID}:x1`)
+  })
+
+  it("the far merge carries the engine's close signal, and a close while origin is fetched starts no gate", async () => {
+    const w = world({ children: [meta('m'), meta('a', { masterId: 'm' })] })
+    let signal: AbortSignal | undefined
+    const b = w.make({
+      remote: fakeRemote([far('x1', { status: 'idle' })]),
+      fetchFastForward: async () => ({ sha: 'x', merged: false, pushed: false }),
+      mergeFromOrigin: async (_c, _b, _t, push, _e, s) => ((signal = s), { sha: SHA, merged: true, pushed: push })
+    })
+    b.setRules('m', { land: 'all-at-once' })
+    b.remoteLanding(ask())
+    await b.review('m')
+    expect(signal).toBeInstanceOf(AbortSignal)
+    expect(signal!.aborted).toBe(false)
+    b.dispose()
+    expect(signal!.aborted).toBe(true)
+    // As-they-finish with a far landing: the close comes while origin is fetched.
+    const w2 = world({ children: [meta('m'), meta('a', { masterId: 'm' })] })
+    let fetched: (() => void) | null = null
+    const b2 = w2.make({
+      remote: fakeRemote([far('x1', { status: 'idle' })]),
+      fetchFastForward: () => new Promise((r) => (fetched = () => r({ sha: 'x', merged: false, pushed: false })))
+    })
+    b2.remoteLanding({ ...ask(), phase: 'landed' })
+    const end = b2.review('m')
+    await until(() => fetched !== null)
+    b2.dispose()
+    fetched!()
+    await end
+    expect(w2.runs).toEqual([])
+  })
+
+  it('a held branch the end rebased, cut short by a restart before its step passed: the hold keeps the rebased commit, and the next pass is given it', async () => {
+    const w = world()
+    const given: (string | undefined)[] = []
+    const b = w.make({
+      landHeld: (_thread, hold, opts) => {
+        given.push(hold.rebased)
+        opts.rebased('feed000000000000000000000000000000000000')
+        return new Promise(() => {})
+      }
+    })
+    b.setRules('m', { land: 'all-at-once' })
+    w.set('b', { status: 'idle' })
+    b.hold(w.sessions.get('a')!, { cwd: '/wt-a', branch: 'near', target: 'master', push: true, subjects: ['a: near'], head: 'c0ffee0000000000000000000000000000000000' })
+    void b.review('m')
+    await until(() => given.length === 1)
+    b.dispose()
+    const b2 = w.make({
+      landHeld: async (_thread, hold) => (given.push(hold.rebased), { sha: hold.rebased!, merged: true, pushed: true, rebased: true })
+    })
+    await b2.resumeAfterBoot()
+    await until(() => given.length === 2)
+    expect(given).toEqual([undefined, 'feed000000000000000000000000000000000000'])
+  })
+
+  it("a far thread idle on a usage limit its host resumes by itself (`resumes`) is not done: the end waits", async () => {
+    const w = world({ children: [meta('m'), meta('a', { masterId: 'm' })] })
+    const remote = fakeRemote([far('x1', { status: 'idle', resumes: true })])
+    const b = w.make({ remote, fetchFastForward: async () => ({ sha: 'x', merged: false, pushed: false }) })
+    b.landed(w.landed('a'))
+    await b.review('m')
+    expect(w.runs).toEqual([])
+    remote.records[0].resumes = false
+    await b.review('m')
+    expect(w.runs.map((r) => r.step)).toEqual(['gate', 'release'])
   })
 })

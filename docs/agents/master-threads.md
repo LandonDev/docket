@@ -199,12 +199,18 @@ this is the short one.
   `<envId>:<sessionId>`, `batch.get` lists every child with its host
   (`children`), its state comes from the settle pushes and one
   `thread.list` per host when the local children are done (a far child is
-  done when its host says `done` or `idle`), its settle report's
+  done when its host says `done` or `idle` and no landing of it still runs
+  there: `CrossHostThreadState.landing`; a read or settle its host made
+  before the one kept is dropped, by the host's own `at`; a read names the
+  thread's last landing, so a lost `landed` report is counted once from
+  it), its settle report's
   `completedTurn` marks the master unread as a near child's turn does
   (docs/agents/read-and-unread.md "A master's batch"), a host out of reach blocks the
   end as `unreachable` naming the host, whatever its thread last said (one
   seen done may have started again; `checkHosts` reads the host again each
-  minute and the row says "Waiting on the link"), Pause and Resume cascade to it
+  minute and the row says "Waiting on the link"; archiving it while its host
+  is out of reach takes it out of the batch here, and its host archives it
+  once it answers, only if still at rest), Pause and Resume cascade to it
   (`thread.pause/resume`), `batch.archive` archives it there
   (`thread.archive`, listed in `succeeded`), `batch.adopt` takes a
   `<envId>:<sessionId>` root (`thread.adopt`), and it lands through its own
@@ -427,10 +433,14 @@ this is the short one.
   the land step (refused when the list names no gate). It never holds the
   master's turn: it answers at once with the run's place ("Started: Gate
   queued, 2nd in line behind …"), runs on (`gateRun`), and tells the
-  outcome as a `<batch-report>` ("batch_gate: passed in 4m 12s,
-  release-N tagged" or "FAILED at …" with the log tail) once the gating is
+  outcome as a `<batch-report>` ("batch_gate: passed on <head> in 4m 12s,
+  release-N tagged" or "FAILED on <head> at …" with the log tail) once the gating is
   released; a call while the batch's steps run answers where they stand
-  (`runWords`) and starts nothing. `deploy_watch` (master only, code
+  (`runWords`) and starts nothing. It fetches origin first when a far
+  thread landed, and tags only the head its gate judged (a branch landed
+  between: nothing tagged, call it again). A landing while the end runs
+  makes the end give way to the cycle it armed (`landedLate`,
+  `deferForLanding`), as a hold does. `deploy_watch` (master only, code
   scope) does the same for a box deploy the master started outside the
   steps (`tc-local host.deploy`): it answers where the deploy stands and,
   while one is pending or running, keeps `deployWatch` on the row and one
@@ -439,7 +449,10 @@ this is the short one.
   log's last line), across the restart through `resumeAfterBoot`. The deploy restarts
   the box's own process: the row is persisted before the trigger fires and
   `Batches.resumeAfterBoot` (after the BootResumer) closes the step from
-  the trigger's exit file, runs the steps after it and `then`; a gate, a
+  the trigger's exit file, runs the steps after it and `then` (owed on the
+  row with the pass, `afterDeploy`, so they run once). Both followers close
+  on their own deploy's id alone (`deployId`, `HostJobStatus.id`); another
+  deploy's status is an outcome not known here, never theirs; a gate, a
   release or a shell step still running at a restart is failed as such and
   the master told what runs it again (`afterLost`); the land step, open
   from the first landing to the end, lost nothing and stays open. `batch.stopStep

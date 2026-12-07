@@ -408,11 +408,11 @@ describe('CrossHostAgents: a master\'s batch across hosts', () => {
     const failed = await agents.batchAction('master-1', 'pause')
     expect(failed.failed[0].error).toContain('the link to The box is down')
     linked[BOX2] = box.request
-    expect(await agents.batchAction('master-1', 'pause')).toEqual({ succeeded: [encodeAgentId(BOX2, 'box1')], failed: [] })
+    expect(await agents.batchAction('master-1', 'pause')).toEqual({ succeeded: [encodeAgentId(BOX2, 'box1')], failed: [], away: [] })
     expect(box.seen.at(-1)).toMatchObject({ method: 'thread.pause', params: { caller: { sessionId: 'master-1' }, args: { sessionId: 'box1' } } })
     await agents.batchAction('master-1', 'resume')
     expect(box.seen.at(-1)?.method).toBe('thread.resume')
-    expect(await agents.batchAction('master-1', 'archive')).toEqual({ succeeded: [encodeAgentId(BOX2, 'box1')], failed: [] })
+    expect(await agents.batchAction('master-1', 'archive')).toEqual({ succeeded: [encodeAgentId(BOX2, 'box1')], failed: [], away: [] })
     expect(agents.batchChildren('master-1')).toEqual([])
     expect(agents.children('master-1')[0]).toMatchObject({ sessionId: 'box1', status: 'done' })
     expect(agents.children('master-1')[0].masterId).toBeUndefined()
@@ -672,5 +672,120 @@ describe("CrossHostAgents: a Work thread's calls to another host (the rule is in
     const { agents, seen } = setup({ parent: work })
     await expect(agents.spawn({ ...work, scope: undefined } as SessionMeta, MAC, [spec])).rejects.toThrow(/subagents run here/)
     expect(seen).toEqual([])
+  })
+})
+
+describe('CrossHostAgents: reads and settles in order, a landing in flight, a lost landed report, a host gone for good', () => {
+  /** A batch thread on the box, its host's answers set by hand. */
+  const batchThread = async (opts: { landing?: (l: RemoteLanding) => { hold: boolean } } = {}) => {
+    const box = linkedBox()
+    const linked: Record<string, LinkRequest | null> = { [BOX2]: box.request }
+    const landings: RemoteLanding[] = []
+    const s = setup({ linked, parent: master, landing: opts.landing ?? ((l) => (landings.push(l), { hold: false })) })
+    await s.agents.startThread(master, 'box', { threadType: 'implementation', provider: 'claude', firstMessage: 'go', cwd: '/x' })
+    const say = (patch: Record<string, unknown>) => box.states.set('box1', { ...box.states.get('box1')!, ...patch } as { status: string; title: string })
+    const settle = (status: string, at: number) =>
+      s.agents.settled(BOX2, { from: BOX2, sessionId: 'box1', parentSessionId: 'master-1', title: 'Started', status, reply: '', pending: null, at })
+    return { ...s, box, linked, landings, say, settle, rec: () => s.agents.batchChildren('master-1')[0] }
+  }
+
+  it('a settle its host made before the read kept here is dropped, whichever arrives first', async () => {
+    const a = await batchThread()
+    a.say({ status: 'running', at: 200 })
+    await a.agents.refreshBatch('master-1')
+    a.settle('idle', 150)
+    expect(a.rec().status).toBe('running')
+    const b = await batchThread()
+    b.settle('idle', 150)
+    b.say({ status: 'running', at: 200 })
+    await b.agents.refreshBatch('master-1')
+    expect(b.rec().status).toBe('running')
+    // A newer settle still lands.
+    b.settle('idle', 250)
+    expect(b.rec().status).toBe('idle')
+  })
+
+  it('a read says a landing still runs; a host that says nothing of it (older) leaves the record as it was', async () => {
+    const a = await batchThread()
+    a.say({ status: 'idle', at: 1, landing: true })
+    await a.agents.refreshBatch('master-1')
+    expect(a.rec().landing).toBe(true)
+    a.say({ status: 'idle', at: 2, landing: undefined })
+    await a.agents.refreshBatch('master-1')
+    expect(a.rec().landing).toBe(false)
+    const old = await batchThread()
+    old.say({ status: 'idle' })
+    await old.agents.refreshBatch('master-1')
+    expect(old.rec().landing).toBeUndefined()
+  })
+
+  it("a landing whose report was lost is counted from the read that names it, once; the report arriving late counts nothing more", async () => {
+    const a = await batchThread()
+    const landed = { sha: 'abc1234567', branch: 'feat', target: 'master', subjects: ['one'] }
+    a.say({ status: 'idle', at: 1, landed })
+    await a.agents.refreshBatch('master-1')
+    await a.agents.refreshBatch('master-1')
+    expect(a.landings).toEqual([expect.objectContaining({ masterId: 'master-1', environmentId: BOX2, sessionId: 'box1', phase: 'landed', sha: 'abc1234567', branch: 'feat', subjects: ['one'] })])
+    a.agents.landing(BOX2, { from: BOX2, sessionId: 'box1', masterId: 'master-1', phase: 'landed', ...landed })
+    expect(a.landings).toHaveLength(1)
+    // The report first: the read after it counts nothing more.
+    const b = await batchThread()
+    b.agents.landing(BOX2, { from: BOX2, sessionId: 'box1', masterId: 'master-1', phase: 'landed', ...landed })
+    b.say({ status: 'idle', at: 1, landed })
+    await b.agents.refreshBatch('master-1')
+    expect(b.landings).toHaveLength(1)
+  })
+
+  it('a receipt the engine refuses (it is closing) is not marked counted: the next read counts it', async () => {
+    let closed = true
+    const counted: string[] = []
+    const a = await batchThread({
+      landing: (l) => {
+        if (closed) throw new Error('this host is shutting down')
+        counted.push(l.sha!)
+        return { hold: false }
+      }
+    })
+    a.say({ status: 'idle', at: 1, landed: { sha: 'abc', branch: 'feat', target: 'master', subjects: [] } })
+    await a.agents.refreshBatch('master-1')
+    expect(a.rec().landedSha).toBeNull()
+    closed = false
+    a.say({ status: 'idle', at: 2 })
+    await a.agents.refreshBatch('master-1')
+    expect(counted).toEqual(['abc'])
+  })
+
+  it("a withdraw on a hold's ask reaches the engine with the field", async () => {
+    const a = await batchThread()
+    a.agents.landing(BOX2, { from: BOX2, sessionId: 'box1', masterId: 'master-1', phase: 'ask', branch: 'feat', target: 'master', subjects: [], sha: 'abc', withdraw: true })
+    expect(a.landings).toEqual([expect.objectContaining({ phase: 'ask', sha: 'abc', withdraw: true })])
+  })
+
+  it('a record from before receipts takes the first one it reads as what was counted', async () => {
+    const a = await batchThread()
+    const key = `${CHILDREN_PREFIX}master-1`
+    const list = JSON.parse(a.settings.get(key)!) as Record<string, unknown>[]
+    delete list[0].landedSha
+    a.settings.set(key, JSON.stringify(list))
+    a.say({ status: 'idle', at: 1, landed: { sha: 'old', branch: 'feat', target: 'master', subjects: [] } })
+    await a.agents.refreshBatch('master-1')
+    expect(a.landings).toEqual([])
+    expect(a.rec().landedSha).toBe('old')
+  })
+
+  it("an archive whose host is out of reach takes the thread out of the batch; it is archived there, only if still at rest, once the host answers", async () => {
+    const a = await batchThread()
+    a.linked[BOX2] = null
+    const r = await a.agents.batchAction('master-1', 'archive')
+    expect(r).toEqual({ succeeded: [], failed: [], away: [encodeAgentId(BOX2, 'box1')] })
+    expect(a.agents.batchChildren('master-1')).toEqual([])
+    await a.agents.retryArchives()
+    expect(a.box.seen.some((c) => c.method === 'thread.archive')).toBe(false)
+    a.linked[BOX2] = a.box.request
+    await a.agents.retryArchives()
+    expect(a.box.seen.filter((c) => c.method === 'thread.archive').map((c) => c.params.args)).toEqual([{ sessionId: 'box1', atRest: true }])
+    // Owed once: made, it is not asked again.
+    await a.agents.retryArchives()
+    expect(a.box.seen.filter((c) => c.method === 'thread.archive')).toHaveLength(1)
   })
 })

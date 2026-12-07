@@ -4883,11 +4883,17 @@ What the stage puts in place, all idempotent:
   temp-code-deploy.service` and the journal have the same output.
 
 The app's side (src/main/server/hostJobs.ts `DeployTrigger`,
-src/shared/contract-host.ts): `host.deploy {ref}` (admin, the Mac calls it
+src/shared/contract-host.ts): `host.deploy {ref, id?}` (admin, the Mac calls it
 over the box's link) validates the ref, refuses when the directory is not
 writable ("Deploy from the app is not installed on this host; run `bash
 scripts/box/apply.sh --from 87 --through 87` from the Mac checkout once") or
-a deploy is pending or running, and drops the request; `host.deployStatus`
+a deploy is pending or running, writes the deploy's id (the asker's, else
+one it makes) with the ref to `run`, its own file there that the runner
+leaves alone, and then drops the request. Every status names the run the
+files show by that id (`id`: the last request's while it waits or once
+`ref` was rewritten since, else null), across the restart, so a follower
+never takes another run's exit for its own; a done status carries the
+log's last line (`last`); `host.deployStatus`
 reads the phase from the files alone (`request` pending, `log` without `exit`
 running, `exit` done, nothing since boot idle), so it is right again after
 the host restarts into the new build mid-deploy; `host.log {job: 'deploy'}`

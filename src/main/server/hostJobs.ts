@@ -1,4 +1,5 @@
 import { execFile, type ChildProcess } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import {
   accessSync,
   closeSync,
@@ -50,7 +51,10 @@ import { trackChild } from './spawnBudget'
  *    done, and nothing (the directory is tmpfs) is idle since boot. A
  *    request nobody picks up within PICKUP_MS means the path unit is not
  *    watching: the trigger is not installed, and the refusal names the one
- *    command to run.
+ *    command to run. Each request has an id (the asker's, else one made
+ *    here), kept in `run` beside the request, which the runner leaves alone:
+ *    the status names it while the run it asked for is the one the files
+ *    show, so a follower never takes another run's exit for its own.
  *  - Publisher, the Mac's side of the Mac release row's Publish…: `bun
  *    scripts/release.ts --notes-file <tmp>` then `bun run release:publish` through
  *    the login shell in the checkout `release.checkout` names, in a process
@@ -153,6 +157,22 @@ const mtimeMs = (path: string): number | null => {
     return null
   }
 }
+/** The file's time as the filesystem keeps it, unrounded: two writes of `ref` never read the same. */
+const rawMtime = (path: string): number | null => {
+  try {
+    return statSync(path).mtimeMs
+  } catch {
+    return null
+  }
+}
+
+/** The last request this host made (`<dir>/run`): its id, its ref, and the time `ref` had then (null: none), so a
+ *  run the runner started since (it rewrites `ref` as it takes a request) is known to be this one. */
+interface RunRecord {
+  id: string
+  ref: string
+  after: number | null
+}
 
 export class DeployTrigger {
   readonly log = new HostLog('deploy', false)
@@ -165,6 +185,8 @@ export class DeployTrigger {
   private offset = 0
   /** The ref this process dropped, until the runner's `ref` file says it. */
   private requested: { ref: string; at: number } | null = null
+  /** the last request made here, as `run` keeps it across a restart */
+  private run: RunRecord | null = null
 
   constructor(opts: DeployTriggerOptions) {
     this.dir = opts.dir ?? process.env.TEMP_CODE_DEPLOY_DIR ?? DEPLOY_DIR_DEFAULT
@@ -173,11 +195,30 @@ export class DeployTrigger {
     this.pickupMs = opts.pickupMs ?? PICKUP_MS
     this.now = opts.now ?? Date.now
     this.version = opts.version
+    this.run = this.readRun()
     this.sync()
   }
 
+  private readRun(): RunRecord | null {
+    try {
+      const v = JSON.parse(readFileSync(join(this.dir, 'run'), 'utf8')) as Partial<RunRecord>
+      return typeof v.id === 'string' && typeof v.ref === 'string' ? { id: v.id, ref: v.ref, after: typeof v.after === 'number' ? v.after : null } : null
+    } catch {
+      return null
+    }
+  }
+
+  /** The id of the run the files show: the last request's while it waits or once the runner took it, else null (a run
+   *  from before any request here, or the files of an earlier run when that request never reached the runner). */
+  private idNow(requestWaits: boolean): string | null {
+    if (!this.run) return null
+    if (requestWaits) return this.run.id
+    const ref = rawMtime(this.file('ref'))
+    return ref !== null && ref !== this.run.after ? this.run.id : null
+  }
+
   private readonly version: string
-  private file(name: 'request' | 'log' | 'exit' | 'ref'): string {
+  private file(name: 'request' | 'log' | 'exit' | 'ref' | 'run'): string {
     return join(this.dir, name)
   }
 
@@ -193,10 +234,11 @@ export class DeployTrigger {
   /** The job's status as the files say it, after a read of what the runner left. */
   status(): DeployStatus {
     this.sync()
-    return { ...this.log.status, job: 'deploy', installed: this.installed(), installHint: this.installHint, version: this.version }
+    const last = this.log.status.phase === 'done' ? this.log.snapshot().text.split('\n').filter((l) => l.trim()).at(-1)?.trim() : undefined
+    return { ...this.log.status, job: 'deploy', installed: this.installed(), installHint: this.installHint, version: this.version, ...(last ? { last } : {}) }
   }
 
-  async deploy(ref: string): Promise<DeployStatus> {
+  async deploy(ref: string, id: string = randomUUID()): Promise<DeployStatus> {
     if (!DEPLOY_REF.test(ref)) throw new Error(`refused ref '${ref}': master or a v1.0.N tag only`)
     if (!this.installed()) throw new Error(DEPLOY_NOT_INSTALLED)
     this.sync()
@@ -204,12 +246,17 @@ export class DeployTrigger {
     if (phase === 'pending' || phase === 'running')
       throw new Error(`a deploy of ${this.log.status.target ?? 'the box'} is in progress; wait for it to finish`)
     const at = this.now()
+    // The id first, then the request: a restart between the two leaves an id that no run's files match.
+    this.run = { id, ref, after: rawMtime(this.file('ref')) }
+    const runTmp = join(this.dir, `.run.${process.pid}.tmp`)
+    writeFileSync(runTmp, JSON.stringify(this.run), { mode: 0o644 })
+    renameSync(runTmp, this.file('run'))
     const tmp = join(this.dir, `.request.${process.pid}.tmp`)
     writeFileSync(tmp, `${ref}\n`, { mode: 0o644 })
     renameSync(tmp, this.file('request'))
     this.requested = { ref, at }
     this.offset = 0
-    this.log.reset({ job: 'deploy', phase: 'pending', target: ref, startedAt: at, finishedAt: null, exit: null, stoppable: false })
+    this.log.reset({ job: 'deploy', phase: 'pending', target: ref, startedAt: at, finishedAt: null, exit: null, stoppable: false, id })
     this.log.append(`== deploy ${ref} requested; waiting for the trigger\n`)
     this.watch()
     return this.status()
@@ -259,8 +306,9 @@ export class DeployTrigger {
         this.unwatch()
         return
       }
-      if (prev.phase !== 'pending' || prev.target !== ref)
-        this.log.setStatus({ job: 'deploy', phase: 'pending', target: ref, startedAt: at, finishedAt: null, exit: null, stoppable: false })
+      const id = this.idNow(true)
+      if (prev.phase !== 'pending' || prev.target !== ref || prev.id !== id)
+        this.log.setStatus({ job: 'deploy', phase: 'pending', target: ref, startedAt: at, finishedAt: null, exit: null, stoppable: false, id })
       return
     }
     const logPath = this.file('log')
@@ -279,7 +327,7 @@ export class DeployTrigger {
       if (size < this.offset || (prev.phase !== 'running' && prev.phase !== 'pending' && this.offset === 0 && this.log.snapshot().text)) {
         // The runner started over (a run this process did not request).
         this.offset = 0
-        this.log.reset({ ...prev, phase: 'running', finishedAt: null, exit: null })
+        this.log.reset({ ...prev, phase: 'running', finishedAt: null, exit: null, id: this.idNow(false) })
       }
       if (size > this.offset) {
         const buf = Buffer.alloc(size - this.offset)
@@ -309,16 +357,17 @@ export class DeployTrigger {
     } catch {
       finished = false
     }
+    const id = this.idNow(false)
     if (finished) {
       const finishedAt = mtimeMs(exitPath) ?? this.now()
-      if (prev.phase !== 'done' || prev.exit !== exit)
-        this.log.setStatus({ job: 'deploy', phase: 'done', target, startedAt, finishedAt, exit, stoppable: false })
+      if (prev.phase !== 'done' || prev.exit !== exit || prev.id !== id)
+        this.log.setStatus({ job: 'deploy', phase: 'done', target, startedAt, finishedAt, exit, stoppable: false, id })
       this.requested = null
       this.unwatch()
       return
     }
-    if (prev.phase !== 'running' || prev.target !== target)
-      this.log.setStatus({ job: 'deploy', phase: 'running', target, startedAt, finishedAt: null, exit: null, stoppable: false })
+    if (prev.phase !== 'running' || prev.target !== target || prev.id !== id)
+      this.log.setStatus({ job: 'deploy', phase: 'running', target, startedAt, finishedAt: null, exit: null, stoppable: false, id })
     if (this.log.subscriberCount > 0 || this.requested) this.watch()
   }
 }
@@ -681,7 +730,7 @@ export async function handleHost(req: ClientRequest, jobs: HostJobs, caller: Hos
     case 'host.deployStatus':
       return done(jobs.deploy.status())
     case 'host.deploy':
-      return done(await jobs.deploy.deploy(req.params.ref))
+      return done(await jobs.deploy.deploy(req.params.ref, req.params.id))
     case 'host.publishStatus':
       return done(await jobs.publish.status())
     case 'host.publish':

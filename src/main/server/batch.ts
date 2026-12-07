@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { createInterface } from 'node:readline'
 import type { ClientRequest, SessionBatchResult } from '@shared/contract'
 import {
@@ -164,6 +165,8 @@ export interface HeldLanding {
   host?: string
   /** The commit the landing checked (reviewed and typechecked): the end merges it and no other, whatever the branch has become since. A hold without one (made before every hold recorded it, 2026-12-06, or sent by an older host) is not merged at the end: its thread lands again. */
   head?: string
+  /** A commit an earlier pass of the end rebased `head` to and moved the branch to, cut short before its step passed (`landHeld`'s `rebased`): the next pass gates that commit instead of refusing the branch as moved. */
+  rebased?: string
 }
 
 /** One thread of the batch, on this host or another: what the engine reads of it. */
@@ -183,10 +186,19 @@ export interface RemoteBatchLike {
   children(masterId: string): RemoteChildRecord[]
   /** their state as their hosts see it now; a host out of reach is named */
   refresh(masterId: string): Promise<{ children: RemoteChildRecord[]; unreachable: string[] }>
-  act(masterId: string, action: RemoteBatchAction, ids?: readonly string[]): Promise<{ succeeded: string[]; failed: { sessionId: string; error: string }[] }>
+  /** `atRest`: an archive its host makes only while the thread is still at rest there. `away`: an archive whose host is
+   *  out of reach; the thread left the batch here, and its host archives it once it answers */
+  act(
+    masterId: string,
+    action: RemoteBatchAction,
+    ids?: readonly string[],
+    opts?: { atRest?: boolean }
+  ): Promise<{ succeeded: string[]; failed: { sessionId: string; error: string }[]; away?: string[] }>
   /** roots of other hosts, as `<envId>:<sessionId>`, into the batch */
   adopt(master: SessionMeta, ids: readonly string[]): Promise<{ adopted: string[]; refused: { sessionId: string; why: string }[] }>
   hostName?(id: string): string | null
+  /** the archives owed to hosts that were out of reach, made on those that answer now (the minute watch) */
+  retry?(): void | Promise<void>
 }
 
 /** What the row keeps beyond the wire shape: each landed child's branch and subjects (the notes), the held landings, the deploy in flight. */
@@ -212,8 +224,10 @@ export interface StoredBatch {
   version: string | null
   /** the ref the deploy trigger was fired with, until the step closes */
   deployRef: string | null
-  /** deploy_watch: the box deploy this master hears the end of, until it ends (kept across the restart the deploy makes) */
-  deployWatch: { target: string | null; at: number } | null
+  /** the id that deploy was asked for under, written with deployRef before the trigger fires: its follower closes on that deploy's statuses alone */
+  deployId?: string | null
+  /** deploy_watch: the box deploy this master hears the end of, until it ends (kept across the restart the deploy makes); `id` the deploy's own, when its host names one */
+  deployWatch: { target: string | null; at: number; id?: string | null } | null
   /** the land step's left-out count at the end, for the done line after a restart */
   leftOut: number
   /** when the master was last told the batch had stalled (checkStalls); movement after it re-arms the watch */
@@ -226,6 +240,12 @@ export interface StoredBatch {
   stated: boolean
   /** what the batches under this one landed (a sub-master's, and those under it): the landing thread's id to its subjects. The row keeps them, so they outlast an archived sub-master. */
   below: Record<string, string[]>
+  /** a branch landed while the end (or batch_gate) held the batch: it is not in what the end's next step would run on, so the end gives way (deferForLanding); cleared when an end starts */
+  landedLate?: true
+  /** batch_gate's run is out: one lost to a restart is told to call batch_gate again, not to set the rules */
+  gateCall?: true
+  /** the deploy step that passed and whose later steps (and `then`) are still owed: written with the pass, cleared with what ends them, so a restart between runs them once */
+  afterDeploy?: string
 }
 
 /** A sub-master's rules until it or its master writes others: land only.
@@ -278,7 +298,8 @@ export interface PublishLike {
 
 /** What the engine needs of the deploy: hostJobs.ts's DeployTrigger on the box, remote/peerDeploy.ts on the Mac. */
 export interface DeployLike {
-  deploy(ref: string): Promise<unknown>
+  /** `id`: the deploy's own, which its statuses name (HostJobStatus.id) */
+  deploy(ref: string, id?: string): Promise<unknown>
   status(): DeployStatus | Promise<DeployStatus>
   subscribe(connection: number, send: (push: HostLogPush) => void): () => void
 }
@@ -337,7 +358,11 @@ export interface BatchesDeps {
   /** a held branch of this host landed at the end as a landing is (mergeReview.ts `landHeld`): fast-forward while
    *  the target still leads to the held commit, else rebased, gated again and merged; `checked` hears the rebased
    *  commit once its step passed and before it merges; `signal` is the engine closing. Absent, `merge` alone */
-  landHeld?: (thread: SessionMeta, hold: HeldLanding & { head: string }, opts: { checked: (head: string) => void; signal: AbortSignal }) => Promise<MergeResult & { rebased: boolean }>
+  landHeld?: (
+    thread: SessionMeta,
+    hold: HeldLanding & { head: string },
+    opts: { checked: (head: string) => void; rebased: (head: string) => void; signal: AbortSignal }
+  ) => Promise<MergeResult & { rebased: boolean }>
   /** the fast-forward of a held branch another host pushed to origin (mergeBranch.ts) */
   mergeFromOrigin?: typeof fastForwardFromOrigin
   /** the project checkout brought up to origin after a child on another host landed there (mergeBranch.ts) */
@@ -395,7 +420,8 @@ function blockOf(
   if (m.local && m.local.status === 'idle' && noTurn?.(m)) return interrupted?.(m) ? 'interrupted' : 'no-turn'
   return null
 }
-/** A thread on another host is done when its host said so, or when it went idle (its host reports a settle only after a turn). */
+/** A thread on another host is done when its host said so, or when it went idle (its host reports a settle only after a
+ *  turn), and its host does not say a landing still runs for it. */
 const REMOTE_DONE = new Set<SessionMeta['status']>(['done', 'idle'])
 /** The connection number the engine subscribes to the deploy log with (never a socket's). */
 const DEPLOY_LOG_CONNECTION = -7
@@ -557,8 +583,12 @@ export class Batches {
         if (master) this.tell(master, 'failed', `The batch's publish was running on the Mac when this host restarted; check the Mac's publish log, then call batch_rules to run the end of the batch again.`)
         continue
       }
-      // It waited on a host out of reach, and the watch that read the host again was the old process's.
-      if (row.blocked?.why === 'unreachable') this.hostChecks.add(row.masterId)
+      // It waited on a host out of reach, and the watch that read the host again was the old process's: the new one
+      // reads it, and until it has, the host counts as out of reach (a review that reads no host keeps the block).
+      if (row.blocked?.why === 'unreachable') {
+        this.hostChecks.add(row.masterId)
+        if (row.blocked.environmentId) this.unreachable.set(row.masterId, new Set([row.blocked.environmentId]))
+      }
       if (row.steps.some((s) => s.kind === 'land' && s.status === 'running')) {
         // Open with the end not armed: the end itself was merging what it held. A merge is safe to make twice, so the end runs again.
         if (!row.armed) {
@@ -580,6 +610,18 @@ export class Batches {
         if (master) this.tell(master, 'failed', `The batch's step "${lost.name}" was running when this host restarted, and that run is lost. ${this.afterLost(row, lost)}`)
       }
       const deploy = this.byKind(row, 'deploy')
+      if (row.afterDeploy) {
+        // The deploy passed and the restart came before what follows it was done: it runs now, once. Unless a step
+        // after it was running (lost above, which ended it) or a landing armed a new cycle, which runs it all again.
+        if (deploy && deploy.id === row.afterDeploy && !row.armed && this.step(row, deploy.id).status === 'passed') {
+          this.gating.add(row.masterId)
+          this.logLine(row, deploy.id, '== host restarted; the steps after the deploy run now')
+          void this.stepsAfterDeploy(row, deploy, true)
+          continue
+        }
+        delete row.afterDeploy
+        this.save(row)
+      }
       if (!deploy || this.step(row, deploy.id).status !== 'running' || !row.deployRef) continue
       this.gating.add(row.masterId)
       this.logLine(row, deploy.id, `== host restarted; following the deploy of ${row.deployRef}`)
@@ -604,6 +646,7 @@ export class Batches {
    *  armed end runs by itself; otherwise only a rules call runs it again. */
   private afterLost(row: StoredBatch, lost: BatchStep): string {
     if (this.specs(row).find((s) => s.id === lost.id)?.when === 'each-landing') return 'It runs again after the next landing.'
+    if (row.gateCall) return `It was your ${BATCH_GATE_TOOL_NAME} run: call ${BATCH_GATE_TOOL_NAME} again.`
     if (row.armed) return "The batch's end runs again once every thread is done."
     return `Set the rules again with ${BATCH_RULES_TOOL_NAME} (the same steps will do) to run the batch's end again.`
   }
@@ -912,6 +955,12 @@ export class Batches {
    *  stopped first; through the fleet's own batch action, four at a time,
    *  with its resource cleanup when asked. The master stays. */
   async archive(masterId: string, which: 'done' | 'all', removeResources = false): Promise<SessionBatchResult> {
+    // One whose host is out of reach left the batch here, which is what the board asked; its host archives it once it answers.
+    const { result, away } = await this.archiveAll(masterId, which, removeResources)
+    return { ...result, succeeded: [...result.succeeded, ...away] }
+  }
+
+  private async archiveAll(masterId: string, which: 'done' | 'all', removeResources = false): Promise<{ result: SessionBatchResult; away: string[] }> {
     const children = batchChildren(this.deps.registry, masterId)
     const targets = (which === 'all' ? children : children.filter((s) => this.archivable(this.asMember(s)))).map((s) => s.id)
     let result: SessionBatchResult = { attempted: [], succeeded: [], failed: [] }
@@ -929,12 +978,14 @@ export class Batches {
     }
     // The children on other hosts: each archived on its host (a live one stopped there first).
     const remote = this.members(masterId).filter((m) => m.remote && (which === 'all' || this.archivable(m)))
+    let away: string[] = []
     if (remote.length && this.deps.remote) {
       const r = await this.deps.remote.act(masterId, 'archive', remote.map((m) => m.id))
+      away = r.away ?? []
       result = { attempted: [...result.attempted, ...remote.map((m) => m.id)], succeeded: [...result.succeeded, ...r.succeeded], failed: [...result.failed, ...r.failed] }
     }
     this.schedule(masterId)
-    return result
+    return { result, away }
   }
 
   /** The `archive_threads` tool: the batch's done or all (`archive`), or
@@ -950,7 +1001,9 @@ export class Batches {
     const titleOf = (id: string): string => `"${members.find((m) => m.id === id || m.sessionId === id)?.title || id}"`
     const refused: string[] = []
     let result: SessionBatchResult = { attempted: [], succeeded: [], failed: [] }
-    if (args.which) result = await this.archive(master.id, args.which)
+    /** far threads whose host was out of reach: out of the batch here, archived on their host once it answers */
+    let away: string[] = []
+    if (args.which) ({ result, away } = await this.archiveAll(master.id, args.which))
     else {
       const local: string[] = []
       const far: string[] = []
@@ -962,13 +1015,15 @@ export class Batches {
       if (local.length && this.deps.registry.batch) result = await this.deps.registry.batch('archive', local)
       if (far.length && this.deps.remote) {
         const r = await this.deps.remote.act(master.id, 'archive', far)
+        away = r.away ?? []
         result = { attempted: [...result.attempted, ...far], succeeded: [...result.succeeded, ...r.succeeded], failed: [...result.failed, ...r.failed] }
       }
       this.schedule(master.id)
     }
     const lines: string[] = []
     if (result.succeeded.length) lines.push(`Archived ${result.succeeded.length}: ${result.succeeded.map(titleOf).join(', ')}.`)
-    else if (!refused.length && !result.failed.length) lines.push(args.which === 'done' ? 'Nothing to archive: no thread of your batch is done.' : 'Nothing to archive: your batch has no threads.')
+    if (away.length) lines.push(`Out of your batch, its host out of reach: ${away.map(titleOf).join(', ')}. ${away.length === 1 ? 'It stays' : 'They stay'} on that host, and ${away.length === 1 ? 'is' : 'are'} archived there once it answers.`)
+    if (!result.succeeded.length && !away.length && !refused.length && !result.failed.length) lines.push(args.which === 'done' ? 'Nothing to archive: no thread of your batch is done.' : 'Nothing to archive: your batch has no threads.')
     if (result.failed.length) lines.push(`Failed: ${result.failed.map((f) => `${titleOf(f.sessionId)} (${f.error})`).join(', ')}.`)
     if (refused.length) lines.push(`Refused: ${refused.join(', ')}.`)
     return lines.join(' ')
@@ -1142,6 +1197,8 @@ export class Batches {
 
   private end(row: StoredBatch, id: string, status: 'passed' | 'failed' | 'skipped', detail: string): void {
     if (this.disposed) return
+    // A red step ends the run: nothing after the deploy is owed any more.
+    if (status === 'failed') delete row.afterDeploy
     const step = this.step(row, id)
     step.status = status
     step.detail = detail
@@ -1227,6 +1284,8 @@ export class Batches {
     row.branches[sessionId] = branch
     row.subjects[sessionId] = subjects
     if (arm) row.armed = true
+    // Landed while the end holds the batch: what the end's next step runs on would lack it, or hold it unchecked.
+    if (arm && this.gating.has(masterId)) row.landedLate = true
     if (this.step(row, land).status !== 'running') this.begin(row, land, '')
     this.logLine(row, land, `${branch} landed${isRemoteAgentId(sessionId) ? ` on ${this.hostName(sessionId)}` : ''}`)
     this.progress(row, land, { done: row.landed.length, total: Math.max(members.length, row.landed.length) })
@@ -1242,6 +1301,7 @@ export class Batches {
       row.finishedAt = null
       row.version = null
       row.deployRef = null
+      row.deployId = null
     }
   }
 
@@ -1261,6 +1321,7 @@ export class Batches {
     this.reopen(above)
     above.below[sessionId] = subjects
     above.armed = true
+    if (this.gating.has(top.id)) above.landedLate = true
     this.save(above)
     this.schedule(top.id)
     this.landedBelow(top.id, sessionId, subjects, seen)
@@ -1286,6 +1347,20 @@ export class Batches {
     const row = this.row(l.masterId)
     const id = encodeAgentId(l.environmentId, l.sessionId)
     const land = this.landId(row)
+    if (l.phase === 'ask' && l.withdraw) {
+      // His Stop came while that host asked: the hold its ask recorded is let go of, unless the end has begun to merge
+      // it or it names another commit. Nothing is recorded; the answer is what holds now.
+      const h = row.holds[id]
+      if (!h) return { hold: false }
+      if ((h.head ?? null) !== (l.sha ?? null) || this.merging.has(`${l.masterId}\0${id}`)) return { hold: true }
+      delete row.holds[id]
+      row.held = row.held.filter((x) => x !== id)
+      this.logLine(row, land, `${l.branch} let go of: its thread on ${this.hostName(id)} was stopped while it landed`)
+      this.detail(row, land, row.held.length ? `${row.held.length} held for the end${row.landed.length ? `, ${row.landed.length} landed` : ''}` : this.landDetail(row))
+      this.save(row)
+      this.schedule(l.masterId)
+      return { hold: false }
+    }
     if (l.phase === 'ask') {
       if (row.rules.land !== 'all-at-once') return { hold: false }
       if (!row.held.includes(id)) row.held.push(id)
@@ -1420,7 +1495,9 @@ export class Batches {
 
   private memberDone(m: BatchMember): boolean {
     if (m.local) return this.done(m.local)
-    return isPrototype(m) ? !looksAtWork(m) : REMOTE_DONE.has(m.status)
+    // Its landing still runs on its host (merge_branch let its call go and the turn ended): the branch is not in yet.
+    // Nor one stopped on a usage limit that its host resumes by itself (`resumes`): it is not finished, only paused there.
+    return isPrototype(m) ? !looksAtWork(m) : REMOTE_DONE.has(m.status) && !m.remote?.landing && !m.remote?.resumes
   }
 
   /** Done, and nothing of his still waits in it: what Archive done and
@@ -1444,6 +1521,8 @@ export class Batches {
     return members.every((m) => this.memberDone(m))
   }
 
+  /** the holds the end has begun to merge (`<master>\0<thread>`): a withdraw comes too late for one of them */
+  private readonly merging = new Set<string>()
   /** hosts whose children could not be reached at the last read of them, per master */
   private readonly unreachable = new Map<string, Set<string>>()
   /** masters whose next review reads the far hosts again, whatever else holds: one was out of reach (checkHosts) */
@@ -1500,8 +1579,11 @@ export class Batches {
    *  was done sends nothing to say the host is back; not while a read of
    *  its hosts is still out. Answers the masters it looked at. */
   checkHosts(): string[] {
+    // A far thread whose landing ran at the last read sends nothing when it ends (a landing that does not land reports
+    // nothing): its host is read again too.
+    const landing = [...this.rows.keys()].filter((id) => (this.deps.remote?.children(id) ?? []).some((r) => r.landing))
     // A read still out or waiting is this look already: a new ask each minute would outrun a slow host and no answer would ever be the last asked.
-    const ids = [...this.unreachable.keys()].filter((id) => {
+    const ids = [...new Set([...this.unreachable.keys(), ...landing])].filter((id) => {
       const line = this.hostReading.get(id)
       return !line?.out && !line?.waiting
     })
@@ -1550,9 +1632,13 @@ export class Batches {
     // (checkHosts). A host out of reach blocks. Every end is behind this
     // read: with a far child, what lets the end run below lets this run.
     const remote = members.filter((m) => m.remote)
-    const again = this.hostChecks.delete(masterId)
-    if (!remote.length) this.setUnreachable(row, [])
-    else if (this.deps.remote && !this.gating.has(masterId) && (again || (row.armed && members.filter((m) => m.local).every((m) => this.memberDone(m))))) {
+    // Due until a read of the hosts begins: a review that reads none (the end holds the batch) leaves it due.
+    const again = this.hostChecks.has(masterId)
+    if (!remote.length) {
+      this.hostChecks.delete(masterId)
+      this.setUnreachable(row, [])
+    } else if (this.deps.remote && !this.gating.has(masterId) && (again || (row.armed && members.filter((m) => m.local).every((m) => this.memberDone(m))))) {
+      this.hostChecks.delete(masterId)
       const read = await this.readHosts(masterId)
       if (this.disposed) return
       // Another ask came while this read was out: that review decides, on a read begun after this one.
@@ -1594,9 +1680,11 @@ export class Batches {
           master,
           'blocked',
           blocked.why === 'unreachable'
-            ? this.memberDone(who)
-              ? `The batch's end waits: batch thread "${who.title}" (${who.id})${where} was last seen done, but its host is out of reach (the link is down) and it may have started again unseen. The batch's steps run once the host answers and every thread is done.`
-              : `The batch cannot finish yet: batch thread "${who.title}" (${who.id})${where} is out of reach (the link to its host is down). It stays in the batch; the batch's steps run once the host is back and every thread is done.`
+            ? `${
+                this.memberDone(who)
+                  ? `The batch's end waits: batch thread "${who.title}" (${who.id})${where} was last seen done, but its host is out of reach (the link is down) and it may have started again unseen. The batch's steps run once the host answers and every thread is done.`
+                  : `The batch cannot finish yet: batch thread "${who.title}" (${who.id})${where} is out of reach (the link to its host is down). It stays in the batch; the batch's steps run once the host is back and every thread is done.`
+              } If that host is gone for good, take the thread out with ${ARCHIVE_THREADS_TOOL_NAME}: it leaves the batch here, and is archived on its host once that host answers.`
             : `The batch cannot finish: batch thread "${who.title}" (${who.id})${where} ${
                 blocked.why === 'failed'
                   ? `failed: ${who.local?.failure?.summary ?? 'its last turn ended in an error'}`
@@ -1621,15 +1709,17 @@ export class Batches {
     await this.finish(master, row, members)
   }
 
-  /** A branch held and not yet landed: the end's pass over the holds takes
-   *  them all, so one found after it was made while the end ran (a thread
-   *  that held again, or first, in that time). The end gives way to it: no
-   *  step still to start runs, nothing is archived, and the pass the hold
-   *  armed lands it and runs the steps on the head that has it. True when
-   *  the end defers. */
-  private deferForHold(row: StoredBatch): boolean {
-    if (!row.held.some((id) => row.holds[id])) return false
+  /** A branch held and not yet landed (the end's pass over the holds takes
+   *  them all, so one found after it was made while the end ran), or one
+   *  that landed while the end ran (`landedLate`: a landing waiting its turn
+   *  behind the gate merges before the release's turn). The end gives way
+   *  to it: no step still to start runs, nothing is archived, the batch is
+   *  not called done, and the cycle it armed lands it and runs the steps on
+   *  the head that has it. True when the end defers. */
+  private deferForLanding(row: StoredBatch): boolean {
+    if (!row.landedLate && !row.held.some((id) => row.holds[id])) return false
     row.armed = true
+    delete row.afterDeploy
     this.save(row)
     return true
   }
@@ -1645,6 +1735,8 @@ export class Batches {
     row.armed = false
     row.ranChildren = members.map((m) => m.id)
     row.finishedAt = null
+    // This end runs on every landing so far: only one after this moment makes it give way.
+    delete row.landedLate
     this.gating.add(master.id)
     let handedOff = false
     try {
@@ -1655,7 +1747,9 @@ export class Batches {
       // land: merge what was held, in landing order; a branch held on
       // another host comes from origin, into the project checkout here.
       if (this.step(row, land).status !== 'running') this.begin(row, land, this.landDetail(row))
-      const toMerge = [...row.held]
+      // A branch another host pushed lands only by fast-forward (merged from origin as it was held), so those go
+      // first, while the target is where they were checked; this host's own, which can rebase, follow.
+      const toMerge = [...row.held.filter((id) => row.holds[id]?.host), ...row.held.filter((id) => !row.holds[id]?.host)]
       /** the held branches this pass did not land, each with why: they stay held, and the master is told every one */
       const out: { branch: string; why: string }[] = []
       /** the branch whose merge may have moved the target, where the pass stopped, and the branches after it, never tried */
@@ -1682,15 +1776,28 @@ export class Batches {
           // merge (a restart, a push refused) lands that commit and no other at the next one.
           const checked = (head: string): void => {
             if (this.disposed || row.holds[id] !== h) return
-            h = { ...h, head }
+            const { rebased: _was, ...rest } = h
+            h = { ...rest, head }
             row.holds[id] = h
             this.save(row)
           }
-          result = h.host
-            ? await this.mergeFromOrigin(project.cwd, h.branch, h.target, h.push, h.head)
-            : this.deps.landHeld && thread
-              ? await this.deps.landHeld(thread, { ...h, head: h.head }, { checked, signal: this.closing.signal })
-              : await this.merge(h.cwd, h.branch, h.target, h.push, h.head)
+          // Moved to a rebased commit before its step: kept on the hold, so a pass cut short there gates that commit next.
+          const rebased = (head: string): void => {
+            if (this.disposed || row.holds[id] !== h) return
+            h = { ...h, rebased: head }
+            row.holds[id] = h
+            this.save(row)
+          }
+          this.merging.add(`${master.id}\0${id}`)
+          try {
+            result = h.host
+              ? await this.mergeFromOrigin(project.cwd, h.branch, h.target, h.push, h.head, this.closing.signal)
+              : this.deps.landHeld && thread
+                ? await this.deps.landHeld(thread, { ...h, head: h.head }, { checked, rebased, signal: this.closing.signal })
+                : await this.merge(h.cwd, h.branch, h.target, h.push, h.head)
+          } finally {
+            this.merging.delete(`${master.id}\0${id}`)
+          }
         } catch (err) {
           if (this.disposed) return
           const why = err instanceof Error ? err.message : String(err)
@@ -1758,7 +1865,7 @@ export class Batches {
       // A hold made while this pass ran (a thread that held its branch again as its earlier hold landed, or one
       // that held its first after the pass began) is not in yet: the land step stays open and no later step runs
       // (a gate, a release, the archive of its thread) until the pass it armed has landed it. The end's exit looks again.
-      if (this.deferForHold(row)) return
+      if (this.deferForLanding(row)) return
       row.leftOut = this.leftOut(row, members)
       this.progress(row, land, { done: row.landed.length, total: Math.max(this.landers(row, members).length, row.landed.length) })
       this.end(row, land, 'passed', this.landDetail(row, row.leftOut))
@@ -1845,7 +1952,7 @@ export class Batches {
       if (spec.kind === 'land' || spec.when === 'each-landing') continue
       // A branch held since the land step closed is not in what this step would run on. A step already running
       // when the hold came runs to its end; the next one does not start.
-      if (this.deferForHold(row)) return 'deferred'
+      if (this.deferForLanding(row)) return 'deferred'
       switch (spec.kind) {
         case 'gate': {
           if (!target || (await this.branchOf(project.cwd)) !== target) {
@@ -1897,7 +2004,7 @@ export class Batches {
           const sha = await this.revParse(project.cwd, target!)
           if (this.disposed) return 'failed'
           // Held while the head was read: the publish would ship a commit that lacks the branch.
-          if (this.deferForHold(row)) return 'deferred'
+          if (this.deferForLanding(row)) return 'deferred'
           this.begin(row, spec.id, `v${row.version} on ${mac === 'this Mac' ? 'this Mac' : 'the Mac'}`)
           const phases = new PhaseTracker(PUBLISH_PHASES)
           this.progress(row, spec.id, { done: 0, total: PUBLISH_PHASES.length, label: 'pulling' })
@@ -1959,15 +2066,19 @@ export class Batches {
           const publish = this.byKind(row, 'publish')
           const ref = publish && this.step(row, publish.id).status === 'passed' && row.version ? `v${row.version}` : target!
           row.deployRef = ref
+          // Its own id, kept with the ref before the trigger fires: the follower closes on this deploy's end and no other's.
+          const id = randomUUID()
+          row.deployId = id
           this.begin(row, spec.id, `${ref} requested`)
           this.logLine(row, spec.id, `== deploy ${ref} requested`)
           // Persisted before the trigger fires: the deploy restarts this process.
           this.save(row)
           this.flush()
           try {
-            await this.deps.deploy.deploy(ref)
+            await this.deps.deploy.deploy(ref, id)
           } catch (err) {
             row.deployRef = null
+            row.deployId = null
             this.fail(master, row, spec.id, `The box deploy was refused: ${err instanceof Error ? err.message : String(err)}`)
             return 'failed'
           }
@@ -2011,14 +2122,6 @@ export class Batches {
         this.progress(row, spec.id, deployProgress(this.step(row, spec.id).log))
       }
     }
-    const after = async (): Promise<void> => {
-      const project = master.projectId ? this.deps.registry.getProject(master.projectId) : null
-      if (!project) return
-      const target = project.branch ?? (await this.branchOf(project.cwd))
-      const i = this.specs(row).findIndex((s) => s.id === spec.id)
-      const outcome = await this.runSteps(master, row, project, target, i + 1)
-      if (outcome === 'done') await this.thenPhase(master, row)
-    }
     let closed = false
     const close = (status: DeployStatus): void => {
       // The log's snapshot and the status read can both see the exit: close once. A closed engine closes nothing: the next boot follows the deploy.
@@ -2026,31 +2129,55 @@ export class Batches {
       closed = true
       this.following.get(row.masterId)?.()
       this.following.delete(row.masterId)
-      const ref = status.target ?? row.deployRef ?? ''
+      const ours = row.deployRef ?? ''
+      const ref = status.target ?? ours
       row.deployRef = null
+      if (!sameDeploy(row.deployId, status)) {
+        // The box speaks of another deploy: ours ended where this host could not see it (a second ran since), or
+        // never reached the trigger (a restart between the row's write and the request). Its outcome is not known.
+        row.deployId = null
+        this.end(row, spec.id, 'failed', 'its outcome is not known here')
+        this.save(row)
+        this.tell(
+          master,
+          'failed',
+          `The box deploy of ${ours} cannot be followed: the box reports another deploy since (${status.target ?? 'none'}, ${status.phase === 'done' ? `ended${status.exit === null ? '' : ` with exit ${status.exit}`}` : status.phase}), so whether ours ran and how it ended is not known here. Check the box (host.deployStatus), then call ${BATCH_RULES_TOOL_NAME} to run the batch's end again.`
+        )
+        this.gating.delete(row.masterId)
+        this.schedule(row.masterId)
+        return
+      }
+      row.deployId = null
       if (status.exit === 0) {
         const step = this.step(row, spec.id)
         const took = formatDuration(this.now() - (step.startedAt ?? this.now()))
         this.logLine(row, spec.id, `== ${ref} deployed in ${took}`)
         this.progress(row, spec.id, { done: deployProgress(step.log).total, total: deployProgress(step.log).total })
         this.end(row, spec.id, 'passed', `${ref} deployed in ${took}`.trim())
+        // Owed with the pass, in the same write: a restart before the steps after it are done runs them at boot.
+        row.afterDeploy = spec.id
         this.save(row)
         if (/^v\d+\.\d+\.\d+$/.test(ref)) this.deps.announce?.(ref.slice(1))
-        void after().finally(() => {
-          this.gating.delete(row.masterId)
-          // The steps after the deploy gave way to a branch held meanwhile: the pass that lands it starts now.
-          if (row.held.some((id) => row.holds[id])) this.schedule(row.masterId)
-        })
+        void this.stepsAfterDeploy(row, spec)
       } else {
         this.end(row, spec.id, 'failed', status.exit === null ? 'the deploy did not run' : `exit ${status.exit}`)
         this.save(row)
-        this.tell(master, 'failed', `The box deploy of ${status.target ?? row.deployRef ?? ''} FAILED${status.exit === null ? '' : ` (exit ${status.exit})`}: ${lastLine(this.step(row, spec.id).log.join('\n'))}`)
+        this.tell(master, 'failed', `The box deploy of ${ref} FAILED${status.exit === null ? '' : ` (exit ${status.exit})`}: ${status.last ?? lastLine(this.step(row, spec.id).log.join('\n'))}`)
         this.gating.delete(row.masterId)
+        // A landing (or a hold) that came while the deploy ran armed the batch: its cycle starts now, not at some later nudge.
+        this.schedule(row.masterId)
       }
+    }
+    /** A status settles the step once it is that deploy's end, or names another deploy (a pending or running one
+     *  that is not ours means ours is over). */
+    const heard = (status: DeployStatus): void => {
+      if (status.phase === 'done') close(status)
+      else if (status.phase === 'idle') close({ ...status, exit: null })
+      else if (!sameDeploy(row.deployId, status)) close(status)
     }
     const off = deploy.subscribe(DEPLOY_LOG_CONNECTION, (push) => {
       if (push.append) feed(push.append)
-      if (push.status.phase === 'done') close(push.status as DeployStatus)
+      heard(push.status as DeployStatus)
     })
     this.following.set(row.masterId, off)
     let now: DeployStatus
@@ -2061,16 +2188,41 @@ export class Batches {
       this.logLine(row, spec.id, `== waiting for the box: ${err instanceof Error ? err.message : String(err)}`)
       return
     }
-    if (now.phase === 'done') close(now)
-    else if (now.phase === 'idle') close({ ...now, exit: null })
+    heard(now)
+  }
+
+  /** The steps after a deploy that passed, then `then`; the gating the deploy held is let go at the end, and the
+   *  batch looked at again: a landing while they ran (or the deploy did) armed a cycle that starts now. `resumed`:
+   *  at boot, a step that ended after the deploy did is not run again. */
+  private async stepsAfterDeploy(row: StoredBatch, spec: BatchStepSpec, resumed = false): Promise<void> {
+    try {
+      const master = this.disposed ? null : this.deps.registry.get(row.masterId)
+      const project = master?.projectId ? this.deps.registry.getProject(master.projectId) : null
+      if (!master || !project) {
+        if (!this.disposed && row.afterDeploy) {
+          delete row.afterDeploy
+          this.save(row)
+        }
+        return
+      }
+      const target = project.branch ?? (await this.branchOf(project.cwd))
+      const specs = this.specs(row)
+      let from = specs.findIndex((s) => s.id === spec.id) + 1
+      const deployed = this.step(row, spec.id).endedAt ?? 0
+      while (resumed && from < specs.length && ['passed', 'skipped'].includes(this.step(row, specs[from].id).status) && (this.step(row, specs[from].id).endedAt ?? 0) >= deployed) from++
+      const outcome = await this.runSteps(master, row, project, target, from)
+      if (outcome === 'done') await this.thenPhase(master, row)
+    } finally {
+      this.gating.delete(row.masterId)
+      this.schedule(row.masterId)
+    }
   }
 
   /** `then`: the done row and the wake, the children archived when asked. */
   private async thenPhase(master: SessionMeta, row: StoredBatch): Promise<void> {
     if (this.disposed) return
     // A branch held while the last step ran: the batch is not done, and its thread is not archived with its hold out.
-    if (this.deferForHold(row)) return
-    const children = batchChildren(this.deps.registry, row.masterId)
+    if (this.deferForLanding(row)) return
     const outcome = (s: BatchStep): string | null => {
       if (s.status === 'skipped' && s.kind === 'release') return s.detail
       if (s.status !== 'passed') return null
@@ -2082,24 +2234,40 @@ export class Batches {
     const line = [...new Set([this.landDetail(row, row.leftOut), ...row.steps.filter((s) => s.kind !== 'land').map(outcome)].filter(Boolean))].join(', ')
     // The archive comes before the batch is called done: each one is a wait in which a thread can hold a branch
     // again, and from the last of them to the report below nothing waits.
+    /** what this end archived, as the report counts it */
+    let archived = 0
     if (row.rules.then === 'archive-children') {
-      for (const s of children) {
-        if (this.disposed || this.deferForHold(row)) return
-        if (this.archivable(this.asMember(s))) await this.deps.registry.setArchived?.(s.id, true)
+      for (const id of batchChildren(this.deps.registry, row.masterId).map((s) => s.id)) {
+        if (this.disposed || this.deferForLanding(row)) return
+        // Read again at its turn: one that started again while an earlier one was archived is no longer done.
+        const s = this.deps.registry.get(id)
+        if (!s || s.archived || s.masterId !== row.masterId || !this.archivable(this.asMember(s)) || !this.deps.registry.setArchived) continue
+        await this.deps.registry.setArchived(s.id, true)
+        archived++
       }
-      if (this.disposed || this.deferForHold(row)) return
-      const remote = this.members(row.masterId).filter((m) => m.remote && this.archivable(m))
-      if (remote.length) await this.deps.remote?.act(row.masterId, 'archive', remote.map((m) => m.id))
-      if (this.disposed || this.deferForHold(row)) return
+      if (this.disposed || this.deferForLanding(row)) return
+      if (this.deps.remote && this.members(row.masterId).some((m) => m.remote)) {
+        // The far hosts read now: the end can take half an hour, and no far thread says when it starts again. Each
+        // one the read finds done is archived alone, and only if it is still at rest when its host takes the call.
+        const { unreachable } = await this.readHosts(row.masterId)
+        for (const m of this.members(row.masterId)) {
+          if (this.disposed || this.deferForLanding(row)) return
+          if (!m.remote || unreachable.includes(m.remote.environmentId) || !this.archivable(m)) continue
+          const r = await this.deps.remote.act(row.masterId, 'archive', [m.id], { atRest: true })
+          archived += r.succeeded.length
+        }
+        if (this.disposed || this.deferForLanding(row)) return
+      }
     }
     row.finishedAt = this.now()
+    delete row.afterDeploy
     this.save(row)
     this.timesMoved(row.masterId)
     this.deps.registry.append(master.id, { type: 'notice', kind: 'batch', message: `Batch done: ${line}` })
     this.tell(
       master,
       'done',
-      `The batch is done: ${line}.${row.rules.then === 'archive-children' ? ` The ${children.length} done thread${children.length === 1 ? '' : 's'} are archived.` : ''} Tell the person what landed and what is left, then end your turn.`
+      `The batch is done: ${line}.${row.rules.then === 'archive-children' ? ` ${archived === 1 ? 'The one done thread is' : `The ${archived} done threads are`} archived.` : ''} Tell the person what landed and what is left, then end your turn.`
     )
   }
 
@@ -2278,6 +2446,8 @@ export class Batches {
       return `refused: ${err instanceof Error ? err.message : String(err)}`
     }
     this.gateCalls.add(master.id)
+    row.gateCall = true
+    this.save(row)
     // Runs on to its first wait (the queue's place is set by then); its end is a report.
     void this.gateRun(master, row, gateSpec, releaseSpec, { cwd: project.cwd, branch: target }, args)
     const release = releaseSpec && args.release !== false ? ', then the release' : ''
@@ -2323,6 +2493,9 @@ export class Batches {
     // The engine closed while the run was out: nothing is read or told. The step is still running in the store,
     // and the next boot tells the master it was lost (resumeAfterBoot).
     if (this.disposed) return
+    // Cleared with the report, in one synchronous stretch: a restart lands before both or after both.
+    delete row.gateCall
+    this.save(row)
     const live = this.deps.registry.get(master.id)
     if (live && !live.archived) this.tell(live, out.ok ? 'done' : 'failed', `${BATCH_GATE_TOOL_NAME}: ${out.text}`)
   }
@@ -2338,22 +2511,45 @@ export class Batches {
     // Children still unlanded are left out: the land step says so.
     const left = this.leftOut(row)
     row.leftOut = left
-    this.end(row, this.landId(row), 'passed', this.landDetail(row, left))
-    const gate = await this.runStep(master, row, gateSpec, at)
+    const land = this.landId(row)
+    this.end(row, land, 'passed', this.landDetail(row, left))
+    // A thread on another host landed there and pushed: this checkout takes origin's head first, as the end does,
+    // or the gate judges a head without it and the release's push is refused.
+    if ([...row.landed, ...Object.keys(row.below)].some((id) => isRemoteAgentId(id))) {
+      try {
+        const r = await this.fetchFastForward(at.cwd, at.branch)
+        this.logLine(row, land, `fetched origin: ${at.branch} at ${r.sha.slice(0, 10)}${r.merged ? '' : ' (already there)'}`)
+      } catch (err) {
+        const why = err instanceof Error ? err.message : String(err)
+        this.logLine(row, land, `✗ fetch: ${why}`)
+        this.save(row)
+        return { ok: false, text: `nothing ran: ${at.cwd} could not be brought up to origin/${at.branch}, which holds what a thread on another host landed: ${why}. Fix the checkout, then call ${BATCH_GATE_TOOL_NAME} again.` }
+      }
+      if (this.disposed) return { ok: false, text: CLOSED }
+    }
+    const gate = await this.runStep(master, row, gateSpec, { ...at, head: true })
+    const on = gate.head ? ` on ${gate.head.slice(0, 10)}` : ''
     if (!gate.ok) {
       return {
         ok: false,
-        text: `FAILED at ${failedAt(gate.log)} in ${fmtMs(gate.ms)}${gate.waited}; nothing was tagged.\n\n${logTail(gate.log, GATE_TEXT_TAIL)}\n\nFix it on a child branch, land it with merge_branch, and call ${BATCH_GATE_TOOL_NAME} again.`
+        text: `FAILED${on} at ${failedAt(gate.log)} in ${fmtMs(gate.ms)}${gate.waited}; nothing was tagged.\n\n${logTail(gate.log, GATE_TEXT_TAIL)}\n\nFix it on a child branch, land it with merge_branch, and call ${BATCH_GATE_TOOL_NAME} again.`
       }
     }
-    const passed = `passed in ${fmtMs(gate.ms)}${gate.waited}`
+    const passed = `passed${on} in ${fmtMs(gate.ms)}${gate.waited}`
     if (args.release === false || !releaseSpec) {
       if (releaseSpec) this.reset(row, releaseSpec.id)
       this.save(row)
       return { ok: true, text: `${passed}. ${releaseSpec ? 'Release left for later (release: false).' : "The batch's steps name no release."}` }
     }
     const notes = args.notes?.trim() ? boundNotes(args.notes, []) : this.notes(master, row)
-    const release = await this.runStep(master, row, releaseSpec, { ...at, notes })
+    // The release tags the head the gate judged, or nothing: a branch that landed between the two would ride the tag unchecked.
+    const release = await this.runStep(master, row, releaseSpec, { ...at, notes, expect: gate.head ?? '' })
+    if (release.moved !== undefined) {
+      return {
+        ok: false,
+        text: `${passed}, but ${at.branch} moved after it (${release.moved ? `now ${release.moved.slice(0, 10)}` : 'its head could not be read'}): a branch landed that the gate did not judge, so nothing was tagged. Call ${BATCH_GATE_TOOL_NAME} again.`
+      }
+    }
     if (!release.ok) return { ok: false, text: `${passed}, but the release FAILED: ${lastLine(release.log)}\n\n${logTail(release.log, GATE_TEXT_TAIL)}` }
     const out = releaseOutcome(release.log)
     row.version = out ? versionOf(out.tag) : null
@@ -2368,8 +2564,18 @@ export class Batches {
     master: SessionMeta,
     row: StoredBatch,
     spec: BatchStepSpec,
-    opts: { cwd: string; branch: string; notes?: string; /** the batch's end: a branch held while the step waited its turn takes its place (deferForHold) */ defer?: boolean }
-  ): Promise<{ ok: boolean; log: string; ms: number; waited: string; deferred?: true }> {
+    opts: {
+      cwd: string
+      branch: string
+      notes?: string
+      /** the batch's end: a branch held, or landed, while the step waited its turn takes its place (deferForLanding) */
+      defer?: boolean
+      /** read the branch's head as the step's turn begins: what it runs on (`head` in the answer) */
+      head?: boolean
+      /** run only if the branch's head is this when the turn begins, else nothing runs (`moved`: the head now, '' when unread) */
+      expect?: string
+    }
+  ): Promise<{ ok: boolean; log: string; ms: number; waited: string; deferred?: true; head?: string; moved?: string }> {
     const id = spec.id
     const kind = spec.kind as 'gate' | 'release'
     const started = this.now()
@@ -2383,15 +2589,26 @@ export class Batches {
     let total = 0
     let done = 0
     let deferred = false
+    let head: string | undefined
+    let moved: string | undefined
     const result = await this.queue.run(
       `${spec.name} ${master.title}`,
       async () => {
         if (this.disposed) return closed
         this.waits.delete(master.id)
         // Its turn has come, and a branch was held while it waited: it does not run on a head that lacks it.
-        if (opts.defer && this.deferForHold(row)) {
+        if (opts.defer && this.deferForLanding(row)) {
           deferred = true
           return closed
+        }
+        if (opts.head || opts.expect !== undefined) {
+          const now = await this.revParse(opts.cwd, opts.branch).catch(() => '')
+          if (this.disposed) return closed
+          if (opts.expect !== undefined && (!opts.expect || now !== opts.expect)) {
+            moved = now
+            return closed
+          }
+          if (now) head = now
         }
         this.detail(row, id, kind === 'gate' ? 'running' : 'tagging')
         this.save(row)
@@ -2426,10 +2643,10 @@ export class Batches {
       stepRunKey(master.id, id)
     )
     if (this.disposed) return closed
-    if (deferred) {
+    if (deferred || moved !== undefined) {
       this.reset(row, id)
       this.save(row)
-      return { ...closed, deferred: true }
+      return deferred ? { ...closed, deferred: true } : { ...closed, moved: moved! }
     }
     const waited = wait ? ` after ${fmtMs(this.now() - started - result.ms)} in the gate queue behind ${(wait as GateWait).ahead.length}` : ''
     // A release with nothing new since the last tag cut nothing: the step
@@ -2454,7 +2671,7 @@ export class Batches {
           : failure!
     this.end(row, id, result.ok ? 'passed' : 'failed', detail)
     this.save(row)
-    return { ...result, waited }
+    return { ...result, waited, ...(head ? { head } : {}) }
   }
 
   /** A shell step on the queue: `run` through the login shell in its cwd
@@ -2476,7 +2693,7 @@ export class Batches {
       async () => {
         if (this.disposed) return { code: null, signal: null, stopped: false }
         // As for a gate step: a branch held while it waited its turn takes its place (the batch's end only).
-        if (defer && this.deferForHold(row)) {
+        if (defer && this.deferForLanding(row)) {
           deferred = true
           return { code: null, signal: null, stopped: false }
         }
@@ -2548,7 +2765,7 @@ export class Batches {
     const row = this.row(master.id)
     const again = row.deployWatch !== null
     if (!again) {
-      row.deployWatch = { target: now.target, at: this.now() }
+      row.deployWatch = { target: now.target, at: this.now(), ...(now.id !== undefined ? { id: now.id } : {}) }
       this.save(row)
     }
     this.followWatch()
@@ -2557,34 +2774,52 @@ export class Batches {
     return `${again ? 'Already watching: t' : 'T'}he deploy of ${target} is ${now.phase}${since}. You are told how it ends by a <batch-report>; end your turn, do not poll host.deployStatus.`
   }
 
-  /** deploy_watch's one follower: on the deploy's end every watching master
-   *  is told, with the log's last line on a failure. */
+  /** deploy_watch's one follower: each watching master is told once the
+   *  deploy it watches has ended, with the log's last line on a failure, or
+   *  that it cannot be followed when the box speaks of another deploy (ours
+   *  ended unseen, and one ran since). The follower stays while any master
+   *  still watches. */
   private followWatch(): void {
     const deploy = this.deps.deploy
     if (!deploy || this.deployWatcher || this.disposed) return
-    const close = (status: HostJobStatus): void => {
+    const settle = (status: HostJobStatus & { last?: string }): void => {
       if (this.deployWatcher !== watcher || this.disposed) return
-      const last = this.deployWatcher?.last ?? ''
-      this.deployWatcher?.off()
-      this.deployWatcher = null
+      const last = status.last ?? watcher.last
       const took = status.startedAt && status.finishedAt ? ` in ${formatDuration(status.finishedAt - status.startedAt)}` : ''
       for (const row of this.rows.values()) {
         const watch = row.deployWatch
         if (!watch) continue
+        const same = sameDeploy(watch.id, status)
+        // Its deploy still runs: this master waits on.
+        if (same && status.phase !== 'done' && status.phase !== 'idle') continue
+        const master = this.deps.registry.get(row.masterId)
+        if (master && !master.archived) {
+          const ref = (same ? status.target : null) ?? watch.target ?? 'the box'
+          if (!same)
+            this.tell(
+              master,
+              'failed',
+              `The box deploy of ${watch.target ?? 'the box'} cannot be followed: the box reports another deploy since (${status.target ?? 'none'}, ${status.phase === 'done' ? 'ended' : status.phase}), so how yours ended is not known here. host.deployStatus says where the box stands.`
+            )
+          else if (status.exit === 0) this.tell(master, 'done', `The box deploy of ${ref} passed${took}.`)
+          else this.tell(master, 'failed', `The box deploy of ${ref} FAILED${status.exit === null ? ': it did not run' : ` (exit ${status.exit})`}${took}${last ? `: ${last}` : ''}.`)
+        }
+        // Cleared once the report is parked (deliverAgentReport writes it before it returns), in the same synchronous
+        // stretch: a restart lands before both, and the next boot follows the deploy again, or after both.
         row.deployWatch = null
         this.save(row)
-        const master = this.deps.registry.get(row.masterId)
-        if (!master || master.archived) continue
-        const ref = status.target ?? watch.target ?? 'the box'
-        if (status.exit === 0) this.tell(master, 'done', `The box deploy of ${ref} passed${took}.`)
-        else this.tell(master, 'failed', `The box deploy of ${ref} FAILED${status.exit === null ? ': it did not run' : ` (exit ${status.exit})`}${took}${last ? `: ${last}` : ''}.`)
+      }
+      if (![...this.rows.values()].some((r) => r.deployWatch)) {
+        watcher.off()
+        this.deployWatcher = null
       }
     }
     const watcher = {
       last: '',
       off: deploy.subscribe(DEPLOY_WATCH_CONNECTION, (push) => {
+        if (push.reset) watcher.last = ''
         for (const line of push.append?.split('\n') ?? []) if (line.trim()) watcher.last = line.trim()
-        if (push.status.phase === 'done') close(push.status)
+        settle(push.status)
       })
     }
     this.deployWatcher = watcher
@@ -2593,9 +2828,7 @@ export class Batches {
       .then(() => (this.disposed ? null : deploy.status()))
       .then(
         (now) => {
-          if (!now) return
-          if (now.phase === 'done') close(now)
-          else if (now.phase === 'idle') close({ ...now, exit: null })
+          if (now) settle(now)
         },
         () => {
           // The box is out of reach (its deploy restarts it): the pushes close the watch when it is back.
@@ -2620,6 +2853,7 @@ export class Batches {
     this.stallTimer = setInterval(() => {
       this.checkStalls()
       this.checkHosts()
+      void this.deps.remote?.retry?.()
     }, everyMs)
     this.stallTimer.unref?.()
   }
@@ -2758,6 +2992,7 @@ function parseRow(raw: string | null | undefined): StoredBatch | null {
       holds: v.holds ?? {},
       version: v.version ?? null,
       deployRef: v.deployRef ?? null,
+      ...(typeof v.deployId === 'string' ? { deployId: v.deployId } : {}),
       deployWatch: v.deployWatch ?? null,
       leftOut: v.leftOut ?? 0,
       stallToldAt: typeof v.stallToldAt === 'number' ? v.stallToldAt : null,
@@ -2765,11 +3000,20 @@ function parseRow(raw: string | null | undefined): StoredBatch | null {
       stated: v.stated ?? true,
       below: v.below ?? {},
       ...(v.landedAt && typeof v.landedAt === 'object' ? { landedAt: v.landedAt } : {}),
-      ...(v.jobRules === true ? { jobRules: true as const } : {})
+      ...(v.jobRules === true ? { jobRules: true as const } : {}),
+      ...(v.landedLate === true ? { landedLate: true as const } : {}),
+      ...(v.gateCall === true ? { gateCall: true as const } : {}),
+      ...(typeof v.afterDeploy === 'string' ? { afterDeploy: v.afterDeploy } : {})
     }
   } catch {
     return null
   }
+}
+
+/** Whether a deploy status speaks of the deploy a follower waits on: by its id, unless the follower has none (a row
+ *  or a watch from before ids) or the host names none (a host older than ids), where any deploy is it, as before. */
+function sameDeploy(want: string | null | undefined, status: Pick<HostJobStatus, 'id'>): boolean {
+  return !want || status.id === undefined || status.id === want
 }
 
 function lastLine(log: string): string {

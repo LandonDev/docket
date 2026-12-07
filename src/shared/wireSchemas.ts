@@ -738,13 +738,15 @@ export const HostJobStatusSchema = z.object({
   startedAt: z.number().int().nullable(),
   finishedAt: z.number().int().nullable(),
   exit: z.number().int().nullable(),
-  stoppable: z.boolean()
+  stoppable: z.boolean(),
+  id: z.string().nullable().optional()
 })
 export const DeployStatusSchema = HostJobStatusSchema.extend({
   job: z.literal('deploy'),
   installed: z.boolean(),
   installHint: z.string(),
-  version: z.string()
+  version: z.string(),
+  last: z.string().optional()
 })
 export const HostLogSnapshotSchema = z.object({ text: z.string(), status: HostJobStatusSchema })
 

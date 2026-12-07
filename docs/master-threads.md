@@ -584,7 +584,7 @@ app's work. `BatchRulesSchema` (src/shared/contract-batch.ts):
 | --- | --- | --- | --- |
 | `land` | `as-they-finish` \| `all-at-once` | as-they-finish | merge_branch fast-forwards each branch as its thread lands; or answers "HELD: the batch lands all at once; the master will merge <branch> when every thread is done", records the branch, and the engine merges the held branches in landing order at the end |
 | `steps` | `BatchStepSpec[]`, at most 32 | land, gate, release | the steps in the order written, each by its kind (below) |
-| `then` | `notify` \| `archive-children` | notify | a `batch` notice row on the master and a wake; or the same, and every done child archived |
+| `then` | `notify` \| `archive-children` | notify | a `batch` notice row on the master and a wake; or the same, and every done child archived (each read afresh at its turn; a far one's host read right before and asked to archive it only while it is still at rest there; the report counts what was archived) |
 | `summary` | one line | — | the rules in the master's words, e.g. "Land all seven, gate once, release, then tell me" |
 
 A step is `{ id, name, kind, run?, cwd?, when? }`: an id unique in the
@@ -676,9 +676,32 @@ an older answer that says all is well starts no end past a newer one.
 The watch asks for no new read while one is still out, so a host slower
 than the timer is not outrun. The host back with every thread done runs the end; back
 with its thread working, the end waits for the thread as for any other.
-A thread that leaves the batch no longer holds it. After a restart a row
-stored blocked as `unreachable` is read again at once (the watch is the
-process's own).
+A thread that leaves the batch no longer holds it, and a host gone for
+good need not hold it for ever: `archive_threads` of its thread takes it
+out of the batch here (`away`), the answer says it stays on its host, and
+the archive is made there once the host answers, only if the thread is
+still at rest (`retryArchives`, on the same minute timer). The block's
+words name that way out. After a restart a row stored blocked as
+`unreachable` counts its host out of reach until a read of it begins (a
+review while the end holds the batch, a deploy followed on, keeps the
+block), and the watch reads it at once.
+
+**What a far host says, and in what order.** Every read of a far thread
+(`thread.list`, `thread.check`, `thread.adopt`) and every settle carries
+its host's time of reading (`CrossHostThreadState.at`): the owner keeps
+it on the record (`hostAt`) and drops a state its host read before the
+one it holds, so a settle and a read crossing on the way never put an old
+state back, whichever arrives first. A read also says when merge_branch
+still runs for the thread there (`landing`: a steer let the call go and
+the turn ended idle): such a thread is not done, and the minute watch
+reads its host again, since a landing that does not land reports nothing.
+A read that says `resumes` (stopped on a usage limit its host resumes by
+itself) is not done either.
+And a read names the thread's last landing, kept on its host as it lands
+(`keepLanded`): an owner whose `landed` report was lost on the way counts
+it from the read (`landedSha` on the record), once; the late report then
+counts nothing more. A host older than 2026-12-07 sends none of these, and
+its threads are followed as before.
 
 **The held branches at the end (all-at-once).** Every branch of a batch
 that lands all at once was reviewed and typechecked on the same target: a
@@ -719,16 +742,34 @@ nothing left to push). No
 commit is ever taken from where a branch stands now: a rebase that found
 nothing to rebase lands the held commit or refuses. A hold made
 while the end runs (a thread holding again as its earlier hold landed, or
-holding its first after the pass began) is kept and the end gives way to
-it (`deferForHold`): made during the pass, the land step stays open; made
-after it, a step still waiting its turn in the gate queue does not run, a
-step already running finishes and the next does not start, and nothing is
-called done or archived. The pass the hold armed lands it and runs the
-steps on the head that has it. `batch_gate` and the each-landing steps
-never give way: holds are what they run beside.
+holding its first after the pass began), and a branch that lands while it
+runs (`landedLate`: a landing waiting its turn behind the end's gate
+merges before the release's turn; one during the publish or a handed-off
+deploy), are kept and the end gives way to them (`deferForLanding`): made
+during the pass, the land step stays open; made after it, a step still
+waiting its turn in the gate queue does not run, a step already running
+finishes and the next does not start, and nothing is called done or
+archived. The cycle it armed lands it and runs the steps on the head that
+has it; both exits of a handed-off deploy look at the batch again, so that
+cycle starts at once. The each-landing steps never give way, and
+`batch_gate` ties its release to its gate's head instead (below).
 The engine closing stops a landing in flight before its next step.
 A branch another host pushed is merged from origin as it was held or not
 at all: its rebase is its own host's, and the land step says so by name.
+So the far holds go first in the pass, while the target is where they
+were checked, and this host's own, which can rebase, follow. The far merge
+carries the engine's close signal (`fastForwardFromOrigin`), and the end
+reads its own close between bringing the checkout up to origin and the
+gate. A far thread stopped while its host asked about its hold asks again
+with `withdraw`: the hold is let go of, and nothing recorded, when it
+names the same commit and the end has not begun to merge it (answer: not
+held); else it stands. A held branch of this host the end rebased and
+moved, cut short before its step passed, keeps that commit on the hold
+(`HeldLanding.rebased`, on the row), and the next pass hands it back to
+`landHeld`, which gates it instead of refusing the branch as moved. A second far
+hold after the first is no fast-forward: it is reported and stays held,
+and its thread lands again. Rebasing it here would need its host's
+checkout and dependencies, and its host's word on what was checked.
 
 Then, on the host's
 `GateQueue`: the held branches (all-at-once) under the land step, and the
@@ -755,9 +796,16 @@ children still out left out of the land step ("4 of 7 landed · 3 left
 out"), and is refused when the list names no gate. It answers at once
 with where the run stands ("Started: Gate queued, 2nd in line behind …,
 then the release") and the master ends its turn; the outcome comes as a
-`<batch-report>` ("batch_gate: passed in 4m 12s, release-N tagged", or
-"FAILED at <step>" with the log tail), so a steer never waits behind the
-queue, the gate and the release (it once held one 31 minutes). A second
+`<batch-report>` ("batch_gate: passed on 3f2a9c01d4 in 4m 12s, release-N
+tagged", or "FAILED on … at <step>" with the log tail), so a steer never
+waits behind the queue, the gate and the release (it once held one 31
+minutes). With a thread on another host landed, it first brings the
+checkout up to origin, as the end does; a fetch that fails is the report
+and nothing runs. It reads the head as the gate's turn begins and again as
+the release's does: a branch that landed between them is not tagged
+unchecked; nothing is tagged, and the report says to call `batch_gate`
+again. A `batch_gate` run lost to a restart is told to call it again
+(`gateCall` on the row). A second
 call while the batch's steps run answers their state and starts nothing. The steps after land
 run whenever the batch ends: they run on the project checkout at the
 project branch's head, which does not depend on how the branches got
@@ -892,7 +940,20 @@ kills the master's harness and this engine mid-step, so the row
 trigger fires, and after the BootResumer `Batches.resumeAfterBoot` reads
 the trigger's status: a `done` with its exit closes the step, runs the
 steps after it (a smoke test the master wrote) and `then`, a `running` is
-followed on, no files (the deploy did not run) fail it.
+followed on, no files (the deploy did not run) fail it. Each deploy has
+its own id, made by the step and kept on the row (`deployId`) before the
+trigger fires; the trigger keeps it beside the request (`<dir>/run`, a
+file the runner leaves alone) and every status names the run the files
+show (`HostJobStatus.id`, null for a run it did not ask for). The step
+closes on its own deploy's end and no other's: a status of another deploy
+(an earlier one of the same ref, one that ran after ours ended unseen, or
+the run before when a restart came between the row's write and the
+request) fails it as "its outcome is not known here", in words that say
+so. A done status carries the log's last line (`DeployStatus.last`), so a
+failure's words survive a missed stream. A deploy that passed writes what
+it still owes with the pass (`afterDeploy`): a restart before the steps
+after it are done runs what is left at boot, once, and the report comes
+once. A host older than the id names none, and is followed as before.
 
 **What a restart finds running** (`resumeAfterBoot`). A deploy is
 followed, as above. A publish is closed by the version this host now
@@ -936,7 +997,10 @@ answers where the deploy stands; while one is pending or running the row
 keeps `deployWatch` and one follower on the deploy log serves every
 watching master. When the deploy ends each is told by a `<batch-report>`:
 passed with its time, or FAILED with the exit and the log's last line.
-The watch survives the restart the deploy makes: `resumeAfterBoot`
+The watch keeps the deploy's id: a master whose deploy ended unseen is
+told it cannot be followed, never the outcome of the one after it. The
+report is parked before the row's watch is cleared, in one synchronous
+stretch. The watch survives the restart the deploy makes: `resumeAfterBoot`
 follows the trigger again, and its exit file closes it.
 
 ## The master stays live, and the person reaches it

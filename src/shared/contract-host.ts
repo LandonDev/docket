@@ -45,6 +45,9 @@ export interface HostJobStatus {
   exit: number | null
   /** The deploy job cannot be stopped once the trigger has it; the publish job can. */
   stoppable: boolean
+  /** The deploy's own id, given with its request: a follower closes only on its own. Null for a run this host cannot
+   *  name (none it requested); absent from a host older than 2026-12-07, whose followers match any. */
+  id?: string | null
 }
 
 /** → `host.deployStatus`: the box's side of the button. */
@@ -56,6 +59,8 @@ export interface DeployStatus extends HostJobStatus {
   installHint: string
   /** The version this host runs now (its package.json). */
   version: string
+  /** Once done: the log's last line, which a follower that missed the stream (a restart, a dropped link) still reads. */
+  last?: string
 }
 
 /** → `host.publishStatus`: the Mac's side of the button. */
@@ -99,7 +104,7 @@ export const HostRequestSchemas = [
   /** → DeployStatus. Admin: the box's, read over its link. */
   request('host.deployStatus', z.object({}).optional()),
   /** → DeployStatus once the request is dropped. Refuses a run in progress or a missing trigger. */
-  request('host.deploy', z.object({ ref: DeployRefSchema })),
+  request('host.deploy', z.object({ ref: DeployRefSchema, /** the deploy's own id (HostJobStatus.id); the host makes one when absent */ id: z.string().min(1).max(64).optional() })),
   /** → PublishStatus. Local only. */
   request('host.publishStatus', z.object({}).optional()),
   /** → PublishStatus once the scripts are running. Refuses a dirty tree, a branch other than master, a published version, or a run in progress. */

@@ -804,7 +804,8 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
     params: z.object({
       sessionId: z.string(),
       branch: z.string().optional(),
-      push: z.boolean().optional()
+      push: z.boolean().optional(),
+      cancel: z.boolean().optional()
     })
   }),
   z.object({

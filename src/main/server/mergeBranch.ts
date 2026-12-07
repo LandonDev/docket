@@ -202,13 +202,14 @@ export type { MergeResult }
  * the target only pushes.
  *
  * One commit lands, and it is read before anything moves: the one named
- * (`at`), else the branch's head as it stands. After the merge the target
- * is read back and must hold that commit (the checkout can leave the
- * target between the check above and the merge, and git would then merge
- * into whatever it is on), and the push names the commit, not the branch,
- * so a commit made on the target since is not carried to origin unchecked.
- * `sha` is that commit; `merged` and `pushed` say what this call moved (a
- * target, or an origin, that already held the commit was not moved by it).
+ * (`at`), else the branch's head as it stands. The target's own ref moves,
+ * never the checkout's HEAD (`moveTarget`): a checkout switched to another
+ * branch after the checks above moves no other branch. After the move the
+ * target is read back and must hold that commit, and the push names the
+ * commit, not the branch, so a commit made on the target since is not
+ * carried to origin unchecked. `sha` is that commit; `merged` and `pushed`
+ * say what this call moved (a target, or an origin, that already held the
+ * commit was not moved by it).
  */
 export async function fastForwardMerge(
   cwd: string,
@@ -216,7 +217,9 @@ export async function fastForwardMerge(
   target: string,
   push: boolean,
   /** the commit to land when the branch may have moved since it was checked (mergeReview.ts): the branch's head otherwise */
-  at?: string
+  at?: string,
+  /** tests: what happens in the instant after the last check and before the target moves */
+  beforeMove?: () => Promise<void>
 ): Promise<MergeResult> {
   const current = await branchOf(cwd)
   if (current !== target) {
@@ -241,20 +244,23 @@ export async function fastForwardMerge(
       throw new MergeRefusal(`could not read ${target} in ${cwd} (${stderrOf(err)}); nothing was merged`)
     }
     if (!already) {
+      await beforeMove?.()
       try {
-        await git(cwd, ['merge', '--ff-only', commit])
+        await moveTarget(cwd, commit, target)
       } catch (err) {
-        // A merge command that fails may have moved the target first (a post-merge hook that fails or runs out of
-        // time): the target says which, and a target that cannot be read is neither.
+        // A move that fails may have moved the target first (the process cut short after the ref was written): the
+        // target says which, and a target that cannot be read is neither.
         const moved = await holds(cwd, commit, `refs/heads/${target}`).catch(() => null)
-        if (moved === false) throw new MergeRefusal(`git merge --ff-only ${branch} failed: ${stderrOf(err) || 'not a fast-forward'}. Rebase ${branch} onto ${target} and merge again.`)
+        const why = rejectedWhy(err)
+        if (moved === false) throw new MergeRefusal(`the fast-forward of ${target} to ${branch} failed: ${why}.${/non-fast-forward/.test(why) ? ` Rebase ${branch} onto ${target} and merge again.` : ''}`)
         if (moved === null) {
-          const refusal = new MergeRefusal(`git merge --ff-only ${branch} failed (${stderrOf(err)}) and ${target} could not be read after it, so it is not known whether ${target} holds ${commit.slice(0, 10)}. Nothing was pushed. Read ${target} in ${cwd} (git log) before saying anything landed.`)
+          const refusal = new MergeRefusal(`the fast-forward of ${target} to ${branch} failed (${why}) and ${target} could not be read after it, so it is not known whether ${target} holds ${commit.slice(0, 10)}. Nothing was pushed. Read ${target} in ${cwd} (git log) before saying anything landed.`)
           refusal.unknown = true
           throw refusal
         }
       }
       merged = true
+      await postMerge(cwd, target)
     }
   }
   let held: boolean
@@ -291,6 +297,54 @@ export async function fastForwardMerge(
     }
   }
   return { sha: commit, merged, pushed }
+}
+
+/**
+ * Fast-forward `refs/heads/<target>` to `commit`, bound to that ref. `git merge` would move whatever branch the
+ * checkout is on at that instant, and another thread can switch the project checkout at any moment. A push of the
+ * repo into itself is a fast-forward of the named ref alone (a non-fast-forward is refused), and with
+ * `updateInstead` the worktree where the target is checked out is brought along (refused when it has changes); one
+ * that has left the target keeps its branch and its files. No hook of the repo's runs on either side of the push
+ * (no pre-push, no receive hook); the repo's post-merge hook runs after it, as `git merge` ran it (`postMerge`).
+ */
+async function moveTarget(cwd: string, commit: string, target: string): Promise<void> {
+  await git(cwd, [
+    '-c',
+    'core.hooksPath=/dev/null',
+    'push',
+    '--porcelain',
+    '--no-follow-tags',
+    // The receiving side runs as a process of its own, and a `-c` here does not reach it.
+    '--receive-pack=git -c receive.denyCurrentBranch=updateInstead -c core.hooksPath=/dev/null receive-pack',
+    '.',
+    `${commit}:refs/heads/${target}`
+  ])
+}
+
+/** How long a repo's post-merge hook may run after a landing's move (an install of dependencies is the usual one). */
+const POST_MERGE_MS = 5 * 60_000
+
+/**
+ * The repo's own post-merge hook, run as `git merge` ran it, once the target has moved: a repo whose hook installs
+ * dependencies after a pull keeps that at a landing. Only when the target is the branch the checkout is on, so its
+ * files were brought along; a checkout that has left the target got no merge. The hook is found where git finds it
+ * (the repo's own hooksPath), and runs with a time limit. It cannot change the outcome: the target has moved
+ * already, so a hook that fails or runs out of time is logged and the landing goes on.
+ */
+async function postMerge(cwd: string, target: string): Promise<void> {
+  if ((await branchOf(cwd)) !== target) return
+  try {
+    await execFileBudgeted('git', ['-C', cwd, 'hook', 'run', '--ignore-missing', 'post-merge', '--', '0'], { maxBuffer: 16 * 1024 * 1024, timeout: POST_MERGE_MS })
+  } catch (err) {
+    console.error(`[landing] ${cwd}: the post-merge hook failed after ${target} moved (the landing goes on): ${stderrOf(err).slice(0, 500)}`)
+  }
+}
+
+/** Why a push was refused: its porcelain line's reason ("[rejected] (non-fast-forward)"), else git's own words. */
+function rejectedWhy(err: unknown): string {
+  const out = String((err as { stdout?: unknown }).stdout ?? '')
+  const line = out.split('\n').find((l) => l.startsWith('!\t'))
+  return line?.split('\t')[2]?.trim() || stderrOf(err) || 'not a fast-forward'
 }
 
 /** Has `target` moved since `branch` forked from it? Then no fast-forward
@@ -691,15 +745,17 @@ export async function fetchFastForward(cwd: string, target: string): Promise<Mer
  * Merge a branch another host pushed to origin: `git fetch origin <branch>`
  * then the same fast-forward as a local branch, from `origin/<branch>`.
  * The end of a batch that lands all at once merges its held remote
- * branches this way.
+ * branches this way. `signal` is read after the fetch, before anything moves.
  */
-export async function fastForwardFromOrigin(cwd: string, branch: string, target: string, push: boolean, expect?: string): Promise<MergeResult> {
+export async function fastForwardFromOrigin(cwd: string, branch: string, target: string, push: boolean, expect?: string, signal?: AbortSignal): Promise<MergeResult> {
   try {
     await git(cwd, ['fetch', 'origin', branch])
   } catch (err) {
     const text = err instanceof Error && 'stderr' in err ? String((err as { stderr: unknown }).stderr) : String(err)
     throw new MergeRefusal(`git fetch origin ${branch} failed: ${text.trim()}`)
   }
+  // The caller closing (the batch engine as the app shuts down) while the fetch ran: no merge or push begins after it.
+  if (signal?.aborted) throw new MergeRefusal(`this host is shutting down, so ${branch} was fetched and not merged`)
   // A held landing that was checked as one commit merges that commit, or nothing: origin's branch may have moved since.
   if (expect) {
     const now = await revParse(cwd, `origin/${branch}`)

@@ -10,6 +10,7 @@ import {
   buildMergeBundle,
   defaultBranchOf,
   dropTree,
+  fastForwardFromOrigin,
   fastForwardMerge,
   originHolds,
   rebaseOnto,
@@ -201,14 +202,63 @@ describe('the fast-forward', () => {
     expect(inOrigin('tag', '--list')).toBe('')
   })
 
-  it('a merge command that fails after it moved the target is a merge: the target is read, not the exit code', async () => {
-    const hooks = join(repo, '.git', 'hooks')
+  it("no pre-push or receive hook runs at the fast-forward; the repo's post-merge hook runs once when the checkout is on the target, and not when it has left it", async () => {
+    // The repo's own hooks folder, as its config names it: the post-merge hook is found where git finds it.
+    const hooks = join(root, 'repo-hooks')
     mkdirSync(hooks, { recursive: true })
-    // The hook runs after the fast-forward and takes git down with it (a hook that runs out of time does the same).
-    await writeFile(join(hooks, 'post-merge'), '#!/bin/sh\nkill -9 $PPID\n', { mode: 0o755 })
-    const r = await fastForwardMerge(repo, 'feature', 'master', true)
-    expect(r).toMatchObject({ merged: true, pushed: true, sha: git(repo, 'rev-parse', 'feature') })
-    expect(inOrigin('rev-parse', 'master')).toBe(r.sha)
+    git(repo, 'config', 'core.hooksPath', hooks)
+    const log = join(root, 'hooks.log')
+    for (const hook of ['post-merge', 'pre-push', 'pre-receive', 'update', 'post-receive', 'post-update', 'push-to-checkout'])
+      // Every hook fails: a post-merge hook that fails changes nothing about the landing.
+      await writeFile(join(hooks, hook), `#!/bin/sh\necho "${hook} $*" >> "${log}"\nexit 1\n`, { mode: 0o755 })
+    const before = git(repo, 'rev-parse', 'master')
+    const r = await fastForwardMerge(repo, 'feature', 'master', false)
+    expect(r).toMatchObject({ merged: true, sha: git(repo, 'rev-parse', 'feature') })
+    expect(readFileSync(log, 'utf8')).toBe('post-merge 0\n')
+    // The checkout on the target is brought along: its files are the commit's, with nothing left staged.
+    expect(readFileSync(join(repo, 'b.txt'), 'utf8')).toBe('new\n')
+    expect(git(repo, 'status', '--porcelain')).toBe('')
+
+    // Again, with the checkout switched away in the instant before the move: no merge reached it, so no post-merge.
+    await rm(log)
+    git(repo, 'branch', '-f', 'other', before)
+    git(repo, 'reset', '--hard', before)
+    const again = await fastForwardMerge(repo, 'feature', 'master', false, undefined, async () => {
+      git(repo, 'checkout', 'other')
+    })
+    expect(again).toMatchObject({ merged: true })
+    expect(existsSync(log)).toBe(false)
+  })
+
+  it('a checkout switched to another branch after the last check moves no other branch: the target alone takes the commit', async () => {
+    const before = git(repo, 'rev-parse', 'master')
+    git(repo, 'branch', 'other', before)
+    const r = await fastForwardMerge(repo, 'feature', 'master', true, undefined, async () => {
+      // Another thread switches the project checkout in the instant after the checks.
+      git(repo, 'checkout', 'other')
+    })
+    const feature = git(repo, 'rev-parse', 'feature')
+    expect(r).toEqual({ sha: feature, merged: true, pushed: true })
+    expect(git(repo, 'rev-parse', 'master')).toBe(feature)
+    expect(inOrigin('rev-parse', 'master')).toBe(feature)
+    // The branch the checkout is on now, and its files, are as that thread left them.
+    expect(git(repo, 'rev-parse', 'other')).toBe(before)
+    expect(git(repo, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('other')
+    expect(existsSync(join(repo, 'b.txt'))).toBe(false)
+    expect(git(repo, 'status', '--porcelain')).toBe('')
+  })
+
+  it('a target that moved off the fast-forward after the last check is refused, and nothing moves', async () => {
+    const before = git(repo, 'rev-parse', 'master')
+    const failed = await fastForwardMerge(repo, 'feature', 'master', true, undefined, async () => {
+      await writeFile(join(repo, 'c.txt'), 'diverge\n')
+      git(repo, 'add', '.')
+      git(repo, 'commit', '-m', 'master moved')
+    }).catch((err: unknown) => err as MergeRefusal)
+    expect(failed).toBeInstanceOf(MergeRefusal)
+    expect((failed as MergeRefusal).message).toMatch(/non-fast-forward.*Rebase feature onto master/)
+    expect(git(repo, 'rev-parse', 'master^')).toBe(before)
+    expect(inOrigin('rev-parse', 'master')).toBe(before)
   })
 
   it('a push that fails after the merge is the one refusal marked merged: the commit is in the target here', async () => {
@@ -239,6 +289,17 @@ describe('the fast-forward', () => {
     git(repo, 'commit', '-m', 'master moved')
     await expect(fastForwardMerge(repo, 'feature', 'master', false)).rejects.toThrow(/Rebase feature onto master/)
     expect(git(repo, 'rev-parse', 'master')).not.toBe(git(repo, 'rev-parse', 'feature'))
+  })
+
+  it('a branch from origin whose caller closed while it was fetched is fetched and not merged', async () => {
+    git(repo, 'push', 'origin', 'feature')
+    const before = git(repo, 'rev-parse', 'master')
+    const closing = new AbortController()
+    closing.abort()
+    await expect(fastForwardFromOrigin(repo, 'feature', 'master', true, undefined, closing.signal)).rejects.toThrow(/shutting down, so feature was fetched and not merged/)
+    expect(git(repo, 'rev-parse', 'master')).toBe(before)
+    expect(inOrigin('rev-parse', 'master')).toBe(before)
+    expect((await fastForwardFromOrigin(repo, 'feature', 'master', true)).merged).toBe(true)
   })
 
   it('reads the checkout branch and the default branch', async () => {

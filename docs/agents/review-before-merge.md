@@ -115,8 +115,34 @@ the call are two things (`Flight` in mergeReview.ts):
   Stop, ten seconds at most): a turn he begins before a slow push ends
   reads the outcome as it runs. One of two calls ending stops nothing while
   the other waits. A landing that no call
-  waits on is not the stopped turn's: it finishes and reports, as a child
-  does.
+  waits on is not the stopped turn's: his Stop does not reach it (it is no
+  child of the thread), and it finishes and reports.
+- **The thread can cancel it.** A steer frees the call and the landing
+  goes on, so "don't land that" needs a way for the thread to obey:
+  `merge_branch { cancel: true }` (`cancelLanding`) stops the thread's
+  landing the way a Stop does, waits for it to stop, and answers
+  "CANCELLED before the merge: merge_branch was called with cancel …";
+  with no report, row or line after it, since the call answered. Once the
+  merge has begun it answers that it cannot be cancelled, and the
+  landing's report says how it ended; with no landing running there is
+  nothing to cancel (a branch HELD for the batch's end is the batch's).
+  `letGo`'s words name the call. The field was paid for by trimming the
+  tool's description, so the Codex and Muse tool list did not grow.
+- **Stop while another host's batch is asked.** A thread of another
+  host's batch pushes its branch, then asks the master's host whether to
+  hold (remote/crossHostThreads.ts `landingHold`), and the landing's
+  cancel goes with it. Stopped during the push, that host is not asked.
+  Stopped while it was asked, a hold it answered is let go of: the ask
+  goes again with `withdraw` (contract-crosshost.ts), and with nothing
+  held the landing is cancelled. A master's host that keeps the hold (one
+  that does not know `withdraw` answers it as a plain ask, or its end has
+  begun to merge it) answers HELD, and the thread hears that the hold
+  stands. A lost answer is asked again once: an ask is the same hold of
+  the same commit there, so the second answer says what that host holds;
+  two lost answers refuse the landing, saying the hold may stand. The
+  master's host letting go of a hold is the batch engine's half
+  (batch.ts `remoteLanding`); until it is built every withdraw reads as
+  a hold that stands.
 - **A stopped reviewer is no failed review.** The thread's Stop and Pause
   reach its children, the reviewer among them. A reviewer that ended
   without reporting because a person stopped or paused it
@@ -145,8 +171,27 @@ the call are two things (`Flight` in mergeReview.ts):
   still runs reads idle. The batch asks `MergeReviews.landing(id)`
   (`BatchesDeps.landing`, batch.ts `done`): such a child is not done, so
   the batch's end does not run without its branch, and the landing's end
-  has the batch look again (`onFlightEnd`). Children on another host are
-  not asked.
+  has the batch look again (`onFlightEnd`). A child on another host is
+  asked through its host's read: `thread.list` says `landing` while that
+  host's `MergeReviews.landing(id)` is set (crossHostThreads.ts `stateOf`,
+  a read only), and the batch counts it not done; the read also names its
+  last landing, kept as it lands (`keepLanded`), so a `landed` report lost
+  on the way is counted from the read, once.
+- **The app closing.** `MergeReviews.dispose()` is the first thing
+  index.ts's close does, before the batch engine and the registry close.
+  Every landing that has not begun to merge is cancelled ("the app is
+  shutting down"): it leaves the gate queue, its step is stopped and lands
+  no row, its reviewer is left to the registry's own stop. A landing
+  already merging finishes in git, and its report owed
+  (`landing:promised:`) is written then, while the store is open. From
+  there nothing of a landing is written or told (no row, report, line,
+  `onLanded`, run record), a new `merge_branch` or Merge anyway is
+  refused, and the boot report timer is cleared; the next boot tells each
+  thread whose landing was cut off to read git (`reportLost`). A held
+  landing at the batch's end stops at its next step on either close
+  (`landHeld`), and `fastForwardFromOrigin` takes the engine's signal and
+  reads it between the fetch and the merge; batch.ts passes it, and reads
+  its own close between `fetchFastForward` and the gate.
 - **No deadline on the bridge.** A Codex or Muse thread's `merge_branch`
   had the bridge's two-minute client deadline, shorter than a review; the
   call now waits as `wait_for_agent` does (`clientTimeoutMs`).
@@ -157,18 +202,22 @@ the call are two things (`Flight` in mergeReview.ts):
   the app does not know how far the landing got (merged, pushed or
   neither) and to read the project branch and origin before calling again.
   A landing begun since has written the key anew (another id) and answers
-  for itself. A landing that ended needs none of this: its report goes to
-  the registry, which keeps a parked report on disk until the send that
-  carries it is out (sessions.ts `saveParked`, since 2026-12-07), and the
-  key goes only once the registry says it has the report
-  (`deliverAgentReport` answers false when it has closed and kept nothing:
-  a landing that ends as the app closes stays owed, and so does a boot
-  report the registry could not take). A Stop's line is not kept: it
-  is a `whisper`, and the thread's next `merge_branch` reads git either
-  way.
+  for itself. A landing that ended writes its report into the key first,
+  then gives it to the registry, which keeps a parked report on disk until
+  the send that carries it is out (sessions.ts `saveParked`, since
+  2026-12-07), and the key goes only once the registry says it has the
+  report (`deliverAgentReport` answers false when it has closed and kept
+  nothing). A boot that finds a report in the key gives that report, not
+  the vaguer one. Every landing report is a settle of the landing's own id
+  (`landingReport`: `landing:<id>`), and the registry keeps one settle an
+  id parked, so a restart between the two writes gives the thread one
+  report, not two. A Stop's line is on record the same way until it is
+  placed: into a turn that runs (`whisper`), or, with none running, as a
+  held report the registry keeps on disk and the next turn reads, which
+  wakes nothing.
 
 Tests: mergeReview.test.ts ("a landing gives way to a message", "Stop
-under a landing", "what a freed thread cannot slip past its landing", "a
+under a landing", "the thread cancels its own landing", "what a freed thread cannot slip past its landing", "a
 promised report across a restart", "what the review of the change
 added"), gateRun.test.ts (the signal and the group), gateQueue.test.ts (leaving
 the line), mergeBranch.test.ts
@@ -217,7 +266,8 @@ a sandbox or a second user would stop that, and neither is built.
   these steps (`core.hooksPath` is pointed at nothing). A checkout that
   will not come round is made again from nothing, once. After the step the
   checkout is read once more (`treeMoved`: its commit, its tracked files,
-  the index flags): a run on anything else is no pass. No such checkout,
+  the index flags), before its row is written: a run on anything else is
+  no pass and lands no gate row, and the refusal says why. No such checkout,
   no gate: the landing is refused and nothing merges. A red step's answer
   says it ran on the commit in a clean checkout, so a model that left a
   file out of its commit knows why its own run passed.
@@ -311,12 +361,26 @@ a sandbox or a second user would stop that, and neither is built.
 - **The bundle names the commit.** `buildMergeBundle` reads the head once
   and takes the merge-base, diff, log and file list by that commit, never
   by the branch's name.
+- **The target's own ref moves.** `git merge` moves whatever branch the
+  project checkout is on at that instant, and another thread can switch
+  it at any moment. So the fast-forward is a push of the repo into itself
+  (`moveTarget`: `git push . <sha>:refs/heads/<target>`, the receiving
+  side with `receive.denyCurrentBranch=updateInstead`): it moves that one
+  ref, fast-forward only, and brings along the worktree where the target
+  is checked out (refused when that worktree has changes). A checkout
+  switched away after the last check keeps its branch and its files. No
+  pre-push or receive hook runs in the push. After the move, when the
+  target is the branch the checkout is on, the repo's own `post-merge`
+  hook runs as `git merge` ran it (`postMerge`: `git hook run
+  --ignore-missing post-merge -- 0`, the repo's hooksPath, five minutes
+  at most), so a repo whose hook installs dependencies keeps that; its
+  failure is logged and changes nothing, since the target has moved.
 - **Landed is read, not assumed.** `fastForwardMerge` resolves the one
-  commit first, merges it, then reads the target back: a target that does
-  not hold the commit is refused with nothing pushed. The push names the
-  commit (`<sha>:refs/heads/<target>`), and `sha` in the answer is that
-  commit. A merge command that fails is read back too, since git may have
-  moved the target before a hook failed. A read that fails is not a "no":
+  commit first, moves the target to it, then reads the target back: a
+  target that does not hold the commit is refused with nothing pushed.
+  The push names the commit (`<sha>:refs/heads/<target>`), and `sha` in
+  the answer is that commit. A move that fails is read back too, since
+  git may have written the ref before it was cut short. A read that fails is not a "no":
   it is reported as not known (`MergeRefusal.unknown`), and a push that
   fails after the merge as merged and not pushed (`MergeRefusal.merged`),
   each under neither LANDED nor NOT LANDED. `merged` and `pushed` say what
@@ -355,9 +419,18 @@ a sandbox or a second user would stop that, and neither is built.
   rule: the rebased tree is the one a plain merge of the checked commit
   gives), runs the landing's gate step on the rebased commit in a clean
   checkout of it, and merges that commit; what merges is still a commit
-  that was reviewed and typechecked. One that conflicts, fails its step or
+  that was reviewed and typechecked. The batch is told the rebased commit
+  the moment the branch moves to it (`landHeld`'s `rebased`), and told it
+  again as checked once its step passes (`checked`): a pass cut short
+  between the two finds the branch at a commit the app made, and with the
+  hold naming it (`rebased` on the hold) the next pass gates that commit,
+  or rebases from it if the target moved again, instead of refusing the
+  branch as moved. The batch keeps that commit on the hold
+  (`HeldLanding.rebased`, on the row) and passes it back. One that conflicts, fails its step or
   has left its held commit is refused with why and stays held
-  (docs/master-threads.md "The held branches at the end"). A far thread landing the project branch
+  (docs/master-threads.md "The held branches at the end"). A branch held
+  on another host lands only by fast-forward from origin, so the far holds
+  go first in the pass. A far thread landing the project branch
   itself is never held (`landingHold`): the push the hold needs would be
   the landing.
 - **A landing's own row.** A landing that ends short of landed, with no
@@ -422,9 +495,6 @@ What is left open:
   the gate's checkout that is undone before the step ends is not seen.
 - The branch moves between the last head check and the merge: nothing
   unchecked lands, since the merge names the commit.
-- The project checkout leaves the target between its check and the merge:
-  the target is read back, the landing is refused, nothing is pushed. The
-  branch that checkout was on has taken the commit.
 - The thread commits in the instant between its files being brought along
   and its branch being moved: that commit holds the target's new commits
   as its own change. The landing is refused, and the next rebase of the
@@ -432,18 +502,15 @@ What is left open:
 - A merge that went in here while its push failed tells the batch nothing
   and leaves no review row; the thread is told to call `merge_branch` for
   the project branch, and that call pushes it and tells the batch.
-- A batch thread on another host whose hold was recorded by the master's
-  host while the reply was lost is told NOT LANDED; the batch's end still
-  merges the commit it was sent.
+- A batch thread on another host whose ask lost its answer twice is told
+  NOT LANDED and that the hold may stand: if the master's host wrote it,
+  the batch's end merges the commit it was sent.
 - The thread changes branch in the instant after its files were brought
   along: the switch carries the target's new commits along staged, unless
   that branch has them. The landing is refused and says so; nothing
   unchecked lands, and `git status` there shows what to drop.
-- A restart in the instant after the registry has a landing's report and
-  before its key is cleared (two writes, one after the other): the thread
-  gets the report and, at boot, the vaguer "does not know how far it got"
-  one too. A landing that ends as the app closes is told only the vaguer
-  one.
+- A Stop's line whispered into a running turn that then refuses it is
+  held in memory for the next turn, and a restart before that loses it.
 - Whether a parked report has reached the model when its send returns is
   the registry's rule (sessions.ts), not the landing's.
 - Merge anyway is his press: it takes the branch as it stands, runs no
@@ -453,11 +520,17 @@ Tests: mergeBranch.test.ts ("the app's own checkout of a commit", "the
 rebase under the landing lock": the late commit, the hook, uncommitted
 work kept and in the way, a flattened merge, a branch left or committed
 to mid-way; the commit a branch that is the target pushes, a target that
-does not hold the commit, one it already holds, a merge command that
-fails after moving it),
+does not hold the commit, one it already holds, the hooks at the
+fast-forward, a checkout switched away and a target moved off the
+fast-forward after the last check),
 mergeReview.test.ts ("what is judged is the commit that lands", "a
-landing's own row", "a landing's report and a restart", "the
-review checkouts a dead process left"), batch.test.ts (the end merges the
+landing's own row", "a landing's report and a restart", "a landing's
+report across a restart, by the landing's own id", "the app closing
+under a landing (dispose)", "Stop while another host's batch is asked
+whether to hold", "a held branch the batch's end rebased, cut short
+before its step passed", "the review checkouts a dead process left"),
+remote/crossHostThreads.test.ts (Stop during the push and during the
+ask, a lost answer), batch.test.ts (the end merges the
 commit each hold recorded, a hold with none), gateRun.test.ts (the time
 limit), scripts/gate.test.ts (`endGroups`),
 sessions-workspaces.test.ts (who may name a project thread's folder),

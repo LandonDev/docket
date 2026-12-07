@@ -1978,9 +1978,11 @@ public enum Methods {
 
         public struct Params: Codable, Hashable, Sendable {
             public let ref: String
+            public let id: String?
 
-            public init(ref: String) {
+            public init(ref: String, id: String? = nil) {
                 self.ref = ref
+                self.id = id
             }
         }
 

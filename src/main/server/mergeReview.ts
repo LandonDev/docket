@@ -154,8 +154,13 @@ export interface MergeReviewDeps {
   /** a merge landed: the batch records it (batch.ts) */
   onLanded?: (landed: Landed) => void
   /** before a batch child's fast-forward: the batch may hold it (all-at-once) and answer the text instead (batch.ts;
-   *  for a thread of another host's batch, remote/crossHostThreads.ts asks that host, so it may take a moment or refuse) */
-  hold?: (session: SessionMeta, landing: { cwd: string; branch: string; target: string; push: boolean; subjects: string[]; head?: string }) => string | null | Promise<string | null>
+   *  for a thread of another host's batch, remote/crossHostThreads.ts asks that host, so it may take a moment or refuse).
+   *  `signal` is the landing's cancel: with it aborted, null means nothing is held (that host was not asked, or let
+   *  go of the hold), and the landing stops. */
+  hold?: (session: SessionMeta, landing: { cwd: string; branch: string; target: string; push: boolean; subjects: string[]; head?: string }, signal?: AbortSignal) => string | null | Promise<string | null>
+  /** A marked thread's link, read when it is asked: null while its code workspace is still linked to the job that
+   *  started it, else the refusal (remote/crossHostThreads.ts `landingLink`). Absent: no link is read (tests). */
+  linked?: (session: SessionMeta) => Promise<string | null>
   /** Whether `hold` pushes this thread's branch before it asks, whatever `push` says: a thread of another host's batch (remote/crossHostThreads.ts `landingHold`). */
   pushesFirst?: (session: SessionMeta) => boolean
   /** a thread's landing is over, however it ended: `landing(id)` now answers null (the batch looks at the child again) */
@@ -173,6 +178,8 @@ interface GateVerdict {
   line: string
   ms: number
   log: string
+  /** the step passed, but its checkout did not stay the commit while it ran (`treeMoved`): no pass, and no row */
+  off?: string
 }
 
 /** What one run under the landing lock came to. */
@@ -222,8 +229,10 @@ interface Flight {
   waiters: number
   /** a call let go and said a report would come (kept in settings until it does) */
   promised: boolean
-  /** the waiting turn ended: stop before the merge (land() reads it at each step) */
+  /** stop before the merge (land() reads it at each step) */
   cancel: AbortController
+  /** who stopped it: the turn that waited ending, the thread's own `cancel` call, or the app closing */
+  cancelledBy: 'turn' | 'call' | 'close' | null
   /** the thread heard the outcome at its turn's end (once, however many calls waited) */
   told: boolean
   /** the turn a Stop ended is over (or the grace ran out): set at the Stop, so a later turn is never mistaken for it */
@@ -286,12 +295,16 @@ export function subjectsOf(commits: string): string[] {
 const RUN_PREFIX = 'review:run:'
 /** A report a call promised when it let go of its landing, by thread: what a restart must still answer. */
 const PROMISE_PREFIX = 'landing:promised:'
-/** What that key holds while a landing whose call let go still runs. */
+/** What that key holds while a landing whose call let go still runs, and while its outcome is on its way. */
 interface Owed {
   /** the landing it is owed for: two landings of one branch never read as one record */
   id: string
   branch: string | null
   target: string | null
+  /** the landing has ended and this is its report, written before it is handed over: a restart from there delivers
+   *  it, by the landing's id (`landingReport`), so the registry keeps one copy whichever way it got there.
+   *  `held`: a Stop's line, for the next turn and never a wake. */
+  report?: { text: string; status: 'done' | 'failed'; held?: true }
 }
 const LOST_REPORT_DELAY_MS = 5000
 /** How long the line for a stopped thread waits for its turn to end before it is held anyway. */
@@ -352,6 +365,9 @@ export class MergeReviews {
   private readonly treesRoot: string
   /** the last of each repo's tree jobs (`oneAtATime`), by the repo's folder of trees */
   private readonly treeJobs = new Map<string, Promise<unknown>>()
+  /** aborted by `dispose`: the app is closing, and nothing of a landing starts or is written after it */
+  private readonly closing = new AbortController()
+  private lostTimer: ReturnType<typeof setTimeout> | null = null
 
   constructor(private readonly deps: MergeReviewDeps) {
     this.git = { ...defaultGit, ...(deps.git ?? {}) }
@@ -364,6 +380,31 @@ export class MergeReviews {
     this.restore()
     this.reportLost()
     suppressSettleReports((child) => this.reviewerIds.has(child.id) || this.isReviewTitle(child))
+  }
+
+  /**
+   * The app is closing (index.ts calls this first in its close, before the batch engine and the registry): every
+   * landing that has not begun to merge stops before its next step, a new call is refused, and nothing is written
+   * from here on, since the registry and the store close next. A landing already merging runs to its end in git,
+   * and its thread is told at the next boot to read git (`reportLost`): its record of a report owed is written now,
+   * while the store is open, and never cleared after.
+   */
+  dispose(): void {
+    if (this.closing.signal.aborted) return
+    for (const flight of this.flights.values()) {
+      if (flight.stage.at === 'merge') this.promise(flight)
+      else {
+        flight.cancelledBy ??= 'close'
+        flight.cancel.abort()
+      }
+    }
+    this.closing.abort()
+    if (this.lostTimer) clearTimeout(this.lostTimer)
+  }
+
+  /** Nothing is written once the app has begun to close: the registry and the store close behind `dispose`. */
+  private get closed(): boolean {
+    return this.closing.signal.aborted
   }
 
   /** A reviewer from before a restart: its run row is gone, its title stays. */
@@ -401,7 +442,8 @@ export class MergeReviews {
   private reportLost(): void {
     const lost = [...(this.deps.store.settingsWithPrefix?.(PROMISE_PREFIX) ?? new Map<string, string>())]
     if (!lost.length) return
-    const timer = setTimeout(() => {
+    const timer = (this.lostTimer = setTimeout(() => {
+      if (this.closed) return
       for (const [key, raw] of lost) {
         // A landing begun since boot has written the key anew (a call let go of it): it answers for itself.
         if (this.deps.store.getSetting(key) !== raw) continue
@@ -424,17 +466,16 @@ export class MergeReviews {
           continue
         }
         // The key goes only once the registry has the report (it keeps a parked report on disk): one it could not
-        // take (it is closing) is still owed at the next boot.
-        const kept = this.deps.registry.deliverAgentReport(sessionId, {
-          agentId: sessionId,
-          title: `Landing ${this.what(owed)}`,
-          status: 'failed',
-          quiet: true,
+        // take (it is closing) is still owed at the next boot. A landing that ended left its report on record: that
+        // report goes, by the landing's id, so a copy the registry already held before the restart stays one.
+        const report = owed.report ?? {
+          status: 'failed' as const,
           text: `<merge-report>\nThe app restarted while the landing ${MERGE_BRANCH_TOOL_NAME} began (${this.what(owed)}) was running. The app does not know how far it got: it may have merged, merged and pushed, or neither. Read the project branch and origin (git log, git status -sb in the project checkout) before you say anything landed. If the branch is not in, call ${MERGE_BRANCH_TOOL_NAME} for it again; if it is in but ${owed.target ?? 'the project branch'} is ahead of origin, call ${MERGE_BRANCH_TOOL_NAME} with branch ${owed.target ?? 'set to the project branch'} to push it.\n</merge-report>`
-        })
+        }
+        const kept = this.deps.registry.deliverAgentReport(sessionId, this.landingReport(owed, report), report.held ? { hold: true } : undefined)
         if (kept) this.deps.store.setSetting(key, null)
       }
-    }, this.deps.lostReportDelayMs ?? LOST_REPORT_DELAY_MS)
+    }, this.deps.lostReportDelayMs ?? LOST_REPORT_DELAY_MS))
     timer.unref?.()
   }
 
@@ -464,13 +505,13 @@ export class MergeReviews {
       this.byReviewer.set(run.reviewerId, run.runId)
       this.reviewerIds.add(run.reviewerId)
     }
-    this.deps.store.setSetting(`${RUN_PREFIX}${run.runId}`, JSON.stringify(run))
+    if (!this.closed) this.deps.store.setSetting(`${RUN_PREFIX}${run.runId}`, JSON.stringify(run))
   }
 
   private forget(run: ReviewRun): void {
     this.runs.delete(run.runId)
     if (run.reviewerId) this.byReviewer.delete(run.reviewerId)
-    this.deps.store.setSetting(`${RUN_PREFIX}${run.runId}`, null)
+    if (!this.closed) this.deps.store.setSetting(`${RUN_PREFIX}${run.runId}`, null)
   }
 
   /** The run a reviewer session reports into, if it is one. */
@@ -513,15 +554,36 @@ export class MergeReviews {
    *  stands) while the landing runs on to a `<merge-report>`; `signal`
    *  aborting, or the turn ending any other way, cancels the landing
    *  before its merge. A call while a landing is in flight joins it. */
-  mergeBranch(session: SessionMeta, args: { branch?: string; push?: boolean }, signal?: AbortSignal): Promise<string> {
+  mergeBranch(session: SessionMeta, args: { branch?: string; push?: boolean; cancel?: boolean }, signal?: AbortSignal): Promise<string> {
     // A prototype shows looks and never lands, nor does a subagent under it, here or spawned here from another host (landsNothing.ts).
     if (landsNothing(session, { get: (id) => this.deps.registry.get(id), getSetting: (key) => this.deps.store.getSetting(key) })) return Promise.resolve(PROTOTYPE_NO_MERGE)
     const flying = this.flights.get(session.id)
+    if (args.cancel) return this.cancelLanding(flying)
+    if (this.closed) return Promise.resolve(`refused: the app is shutting down, so no landing starts now. Call ${MERGE_BRANCH_TOOL_NAME} again once it is back.`)
     if (!flying) return this.attend(session, this.begin(session, args), signal, false)
     const asked = args.branch?.trim() || undefined
     // Another branch than the one landing is refused before it counts as a call on that landing.
     if (asked && flying.branch && asked !== flying.branch) return Promise.resolve(this.otherBranch(flying, asked))
     return this.attend(session, flying, signal, true, asked)
+  }
+
+  /** `cancel: true`: the thread stops its own landing before the merge. A steer frees the call and the landing goes on,
+   *  so this is how a thread obeys "don't land that" (a commit on the branch refuses it too, but not a branch that is
+   *  the target). The call waits for the landing to stop, which is quick at every stage, and answers its outcome;
+   *  once the merge has begun it runs to its end and its report says how. */
+  private async cancelLanding(flight: Flight | undefined): Promise<string> {
+    if (!flight) return `nothing to cancel: this thread has no landing running. A branch HELD for the batch's end is the batch's to merge.`
+    // `stage` turns to merge with no await after the last check of the cancel: before it, the abort below is read.
+    if (flight.stage.at === 'merge') return `refused: the landing of ${this.what(flight)} is already merging and pushing, so it cannot be cancelled. The <merge-report> says how it ended.`
+    flight.cancelledBy ??= 'call'
+    flight.cancel.abort()
+    // A call waits on it: its end owes no report, row or line, since this call answers it.
+    flight.waiters++
+    try {
+      return (await flight.done).text
+    } finally {
+      flight.waiters--
+    }
   }
 
   private otherBranch(flight: Flight, asked: string): string {
@@ -551,6 +613,7 @@ export class MergeReviews {
       waiters: 0,
       promised: false,
       cancel: new AbortController(),
+      cancelledBy: null,
       told: false,
       turnEnded: null,
       outcome: null,
@@ -565,8 +628,10 @@ export class MergeReviews {
         // it answers it, and with none left the thread is told another way.
         flight.outcome = outcome
         this.flights.delete(session.id)
-        this.sayLanding(session.id, null)
         named()
+        // Closed: nothing is written, nobody is told now. A report owed stays on record for the next boot.
+        if (this.closed) return outcome
+        this.sayLanding(session.id, null)
         const tree = flight.reviewTree
         if (tree) void this.oneAtATime(tree.trees, () => this.git.dropTree(tree.cwd, tree.dir)).catch(() => {})
         this.deps.onFlightEnd?.(this.deps.registry.get(session.id) ?? session)
@@ -577,10 +642,8 @@ export class MergeReviews {
         }
         this.landingRow(flight, outcome)
         // A person's Stop ended it (the waiting turn's, or the reviewer's): no wake.
-        if (outcome.stopped || flight.cancel.signal.aborted) {
-          this.unpromise(flight)
-          this.tellAfterTurn(flight, outcome)
-        } else this.report(flight, outcome)
+        if (outcome.stopped || flight.cancel.signal.aborted) this.tellAfterTurn(flight, outcome)
+        else this.report(flight, outcome)
         return outcome
       })
     return flight
@@ -609,7 +672,10 @@ export class MergeReviews {
       if (flight.waiters === 0) {
         flight.turnEnded ??= this.turnEnd(session.id)
         if (flight.outcome) this.tellAfterTurn(flight, flight.outcome)
-        else flight.cancel.abort()
+        else {
+          flight.cancelledBy ??= 'turn'
+          flight.cancel.abort()
+        }
       }
       stopped(STOPPED)
     }
@@ -666,13 +732,25 @@ export class MergeReviews {
   /** A call let go: the report it promised is owed even across a restart. */
   private promise(flight: Flight): void {
     if (flight.promised) return
+    this.owe(flight)
+  }
+
+  /** The record of what this landing still owes its thread (`Owed`), with its report once it has one. */
+  private owe(flight: Flight, report?: Owed['report']): void {
+    if (this.closed) return
     flight.promised = true
-    this.deps.store.setSetting(`${PROMISE_PREFIX}${flight.sessionId}`, JSON.stringify({ id: flight.id, branch: flight.branch, target: flight.target } satisfies Owed))
+    this.deps.store.setSetting(`${PROMISE_PREFIX}${flight.sessionId}`, JSON.stringify({ id: flight.id, branch: flight.branch, target: flight.target, ...(report ? { report } : {}) } satisfies Owed))
+  }
+
+  /** A landing's report as the registry takes it: a settle of the landing's own id, of which the registry keeps the
+   *  newest it holds parked, so the same report given again after a restart is not read twice. */
+  private landingReport(owed: Pick<Owed, 'id' | 'branch' | 'target'>, report: NonNullable<Owed['report']>): Parameters<MergeReviewDeps['registry']['deliverAgentReport']>[1] {
+    return { agentId: `landing:${owed.id}`, title: `Landing ${this.what(owed)}`, status: report.status, quiet: true, settle: true, text: report.text }
   }
 
   /** Nothing is owed for this landing any more (a call answered it, or a Stop's line took its place). */
   private unpromise(flight: Flight): void {
-    if (flight.promised) this.deps.store.setSetting(`${PROMISE_PREFIX}${flight.sessionId}`, null)
+    if (flight.promised && !this.closed) this.deps.store.setSetting(`${PROMISE_PREFIX}${flight.sessionId}`, null)
   }
 
   /** The row of a landing that ended with nothing merged and no call left to answer it (`LandingNotice`). A
@@ -698,6 +776,7 @@ export class MergeReviews {
 
   /** Tell the thread's line; a fault there is logged and never the landing's (the queue and the end go on). */
   private sayLanding(sessionId: string, line: string | null, since?: number): void {
+    if (this.closed) return
     try {
       this.deps.registry.setLanding?.(sessionId, line, since)
     } catch (err) {
@@ -733,7 +812,7 @@ export class MergeReviews {
   private letGo(flight: Flight, message: string, ask = false): string {
     // A question (the composer's Ask) is answered, never acted on: the same words as its wrap (notesPrompts.ts).
     const now = ask ? 'Answer that question now; change nothing and start nothing because of it.' : 'Act on that message now (a plain question: answer it and change nothing).'
-    return `NOT LANDED YET. The landing of ${this.what(flight)} is still running: ${this.where(flight)}. This call let go of it because a message came into your turn${message ? `:\n\n${message}\n\n` : '. '}${now} The landing goes on without you, and nothing is merged until a <merge-report> in this thread says LANDED; it may say HELD or refused instead, with what to fix. After the message, end your turn and the report wakes you, or call ${MERGE_BRANCH_TOOL_NAME} again to wait here for this same landing (that starts no second one). What is checked is the commit, in a checkout of the landing's own: an edit to a file in your worktree changes nothing about it. A commit you add to the branch meanwhile is not part of this landing: it refuses a branch that moved, and you land again after the report. Do not merge or push by hand, and do not report this branch as landed.`
+    return `NOT LANDED YET. The landing of ${this.what(flight)} is still running: ${this.where(flight)}. This call let go of it because a message came into your turn${message ? `:\n\n${message}\n\n` : '. '}${now} The landing goes on without you, and nothing is merged until a <merge-report> in this thread says LANDED; it may say HELD or refused instead, with what to fix. After the message, end your turn and the report wakes you, or call ${MERGE_BRANCH_TOOL_NAME} again to wait here for this same landing (that starts no second one), or with cancel: true to stop it before its merge. What is checked is the commit, in a checkout of the landing's own: an edit to a file in your worktree changes nothing about it. A commit you add to the branch meanwhile is not part of this landing: it refuses a branch that moved, and you land again after the report. Do not merge or push by hand, and do not report this branch as landed.`
   }
 
   private joinedLine(flight: Flight): string {
@@ -750,16 +829,14 @@ export class MergeReviews {
       this.unpromise(flight)
       return
     }
-    const kept = this.deps.registry.deliverAgentReport(flight.sessionId, {
-      agentId: flight.sessionId,
-      title: `Landing ${this.what(flight)}`,
-      status: outcome.head === 'NOT LANDED' ? 'failed' : 'done',
-      quiet: true,
-      text: `${this.reportText(flight, outcome)}\nGo on from it; do not reply to this notification itself.\n</merge-report>`
-    })
+    const report = { text: `${this.reportText(flight, outcome)}\nGo on from it; do not reply to this notification itself.\n</merge-report>`, status: outcome.head === 'NOT LANDED' ? ('failed' as const) : ('done' as const) }
+    // On record first: a restart before the registry has it delivers it from there, and one after it gives the same
+    // report by the same id, which the registry keeps once.
+    this.owe(flight, report)
+    const kept = this.deps.registry.deliverAgentReport(flight.sessionId, this.landingReport(flight, report))
     // Handed over: the registry keeps a parked report on disk until the send that carries it is out, so a restart
-    // from here delivers the outcome itself. The promise goes only then. A registry that took nothing (the app is
-    // closing under a landing that just ended) leaves it: the next boot says a landing ran and to read git.
+    // from here delivers the outcome itself. The record goes only then. A registry that took nothing (the app is
+    // closing under a landing that just ended) leaves it for the next boot.
     if (kept) this.unpromise(flight)
   }
 
@@ -788,22 +865,42 @@ export class MergeReviews {
   /** The outcome for a thread a Stop reached under its landing: a line
    *  for its next turn and never a turn of its own (a wake would undo the
    *  Stop). It goes once the stopped turn is over; a turn he has begun
-   *  since then reads it as it runs (`whisper`). */
+   *  since then reads it as it runs (`whisper`). With no turn running it
+   *  waits for the next one on disk (a held report), and until it is placed
+   *  it is on record: a restart on the way loses no line. */
   private tellAfterTurn(flight: Flight, outcome: Outcome): void {
     if (flight.told) return
     flight.told = true
-    const text = `${this.reportText(flight, outcome)}\n</merge-report>`
+    const report = { text: `${this.reportText(flight, outcome)}\n</merge-report>`, status: outcome.head === 'LANDED' ? ('done' as const) : ('failed' as const), held: true as const }
+    this.owe(flight, report)
     // No Stop of a waiting call fixed the boundary (his Stop took the reviewer of a landing no call was on): the turn live now is the one ending.
-    void (flight.turnEnded ?? this.turnEnd(flight.sessionId)).then(() => this.deps.registry.whisper(flight.sessionId, text))
+    void (flight.turnEnded ?? this.turnEnd(flight.sessionId)).then(() => {
+      if (this.closed) return
+      const session = this.deps.registry.get(flight.sessionId)
+      if (!session || session.archived) return this.unpromise(flight)
+      if (session.status === 'running' || session.status === 'starting') {
+        // Read as the turn runs: a line in a turn that is going is the turn's, and a copy at the next boot would be a second.
+        this.unpromise(flight)
+        this.deps.registry.whisper(flight.sessionId, report.text)
+        return
+      }
+      if (this.deps.registry.deliverAgentReport(flight.sessionId, this.landingReport(flight, report), { hold: true })) this.unpromise(flight)
+    })
   }
 
-  /** The landing a stopped turn cancelled before its merge. */
+  /** The landing a stopped turn, the thread's own cancel or the app closing cancelled before its merge. */
   private cancelled(flight: Flight, run: Pick<ReviewRun, 'branch'>): Outcome {
+    const where = this.where(flight)
+    const why = {
+      turn: { said: 'the turn that waited on this landing ended (Stop, Pause or a lost harness)', row: 'The turn that waited on it ended' },
+      call: { said: `${MERGE_BRANCH_TOOL_NAME} was called with cancel`, row: 'Its thread cancelled it' },
+      close: { said: 'the app is shutting down', row: 'The app shut down' }
+    }[flight.cancelledBy ?? 'turn']
     return {
       ...notLanded(
-        `CANCELLED before the merge: the turn that waited on this landing ended (Stop, Pause or a lost harness) while it was ${this.where(flight)}. Nothing was merged${flight.target ? ` into ${flight.target}` : ''}. Call ${MERGE_BRANCH_TOOL_NAME} again to land ${run.branch} when you are asked to go on.`
+        `CANCELLED before the merge: ${why.said} while it was ${where}. Nothing was merged${flight.target ? ` into ${flight.target}` : ''}. Call ${MERGE_BRANCH_TOOL_NAME} again to land ${run.branch} when you are asked to go on.`
       ),
-      ended: { outcome: 'cancelled', detail: `The turn that waited on it ended while it was ${this.where(flight)}` }
+      ended: { outcome: 'cancelled', detail: `${why.row} while it was ${where}` }
     }
   }
 
@@ -820,7 +917,8 @@ export class MergeReviews {
       for (let up = 0; root.parentId && up < 32; up++) root = this.deps.registry.get(root.parentId) ?? { ...root, parentId: null }
       const [assigned, own, asked] = [linkBranch(root.id), await this.git.branchOf(session.cwd), args.branch?.trim()]
       if (own !== assigned || (asked && asked !== assigned)) return notLanded(markedLandsOwnBranch(assigned, own, asked))
-      if (session.permission !== 'auto') return notLanded(MARKED_LANDS_AT_FULL_ACCESS)
+      const barred = await this.markedBar(session)
+      if (barred) return notLanded(barred)
     }
     const branch = args.branch?.trim() || (await this.git.branchOf(session.cwd))
     if (!branch) return notLanded(`refused: ${session.cwd} is not on a branch; pass \`branch\``)
@@ -1034,8 +1132,8 @@ export class MergeReviews {
     this.reports.delete(runId)
     if (outcome.kind === 'cancelled') {
       // The waiting turn ended under the review: the reviewer stops, and
-      // the head is reviewed afresh by the next call.
-      void this.deps.registry.interrupt(reviewer.id).catch(() => {})
+      // the head is reviewed afresh by the next call. Closing, the registry stops it with the rest.
+      if (!this.closed) void this.deps.registry.interrupt(reviewer.id).catch(() => {})
       this.forget(run)
       return this.cancelled(flight, run)
     }
@@ -1163,7 +1261,14 @@ ${bundle.diff}
    * merged. `checked` is told the rebased commit once its step has passed
    * and before it merges: the hold names it from then on, so whatever cuts
    * the merge short, the next try lands that exact commit and no other.
-   * `rebased` says which happened. A MergeRefusal says why it did not
+   * `rebased` says which happened. The batch is told the rebased commit
+   * (`opts.rebased`) the moment the branch moves to it, before its step:
+   * a pass cut short there (a restart, a red step) finds the branch at a
+   * commit the app made, not one its thread did, and with `hold.rebased`
+   * naming it the next pass takes that commit as where the branch should
+   * be (rebased again from it if the target moved since, else gated as it
+   * is) instead of refusing the branch as moved.
+   * A MergeRefusal says why it did not
    * land: conflicts, a branch that has left the held commit, a red step.
    * Nothing is merged then, and the hold stands. `signal` (the batch
    * engine closing) stops it before its next step: no notice is written
@@ -1171,13 +1276,15 @@ ${bundle.diff}
    */
   async landHeld(
     session: SessionMeta,
-    hold: { cwd: string; branch: string; target: string; push: boolean; head: string },
-    opts: { checked?: (head: string) => void; signal?: AbortSignal } = {}
+    hold: { cwd: string; branch: string; target: string; push: boolean; head: string; /** a commit an earlier pass rebased `head` to, moved the branch to, and never checked */ rebased?: string },
+    opts: { checked?: (head: string) => void; rebased?: (head: string) => void; signal?: AbortSignal } = {}
   ): Promise<MergeResult & { rebased: boolean }> {
-    const stop = opts.signal
+    // The batch engine closing, or this: either stops it before its next step.
+    const stop = opts.signal ? AbortSignal.any([opts.signal, this.closing.signal]) : this.closing.signal
     const open = (): void => {
-      if (stop?.aborted) throw new MergeRefusal(`this host is shutting down, so the landing of ${hold.branch} stopped where it stood`)
+      if (stop.aborted) throw new MergeRefusal(`this host is shutting down, so the landing of ${hold.branch} stopped where it stood`)
     }
+    open()
     return this.queue.run(
       `land ${hold.branch}`,
       async () => {
@@ -1185,6 +1292,10 @@ ${bundle.diff}
         // Does `a` hold `b`? (`targetMoved(branch, target)` is "the target has a commit the branch lacks".)
         const has = async (a: string, b: string): Promise<boolean> => !(await this.git.targetMoved(hold.cwd, a, b))
         const asHeld = async (): Promise<MergeResult & { rebased: boolean }> => {
+          open()
+          // A marked thread's hold merges with no call of its own: its access and link are read now, as its call would.
+          const barred = marked(session) ? await this.markedBar(session) : null
+          if (barred) throw new MergeRefusal(`${barred.replace(/^refused: /, '')} ${hold.branch} stays held. Its thread calls ${MERGE_BRANCH_TOOL_NAME} again once it may land.`)
           open()
           return { ...(await this.git.fastForwardMerge(hold.cwd, hold.branch, hold.target, hold.push, hold.head)), rebased: false }
         }
@@ -1202,18 +1313,25 @@ ${bundle.diff}
         if (!worktree) throw new MergeRefusal(`${hold.target} has moved since ${hold.branch} was held, and ${hold.branch} is not checked out in any worktree of ${hold.cwd}, so it cannot be rebased here. ${again}`)
         const trees = await this.git.treesDirOf(this.treesRoot, hold.cwd)
         const tree = join(trees, 'gate')
+        // Where the branch should be: the held commit, or the commit an earlier pass of this end rebased it to and was
+        // cut short before checking. Either is the app's own doing; anything else is the thread's.
+        const unchecked = hold.rebased && hold.rebased !== hold.head ? hold.rebased : null
+        const from = unchecked ?? hold.head
         // Read again when its turn at the checkout comes: closed while it waited there, it moves no branch.
         const moved = await this.oneAtATime(trees, () => {
           open()
-          return this.git.rebaseOnto(worktree, hold.branch, hold.target, { tree, from: hold.head })
+          return this.git.rebaseOnto(worktree, hold.branch, hold.target, { tree, from })
         })
-        // Only a rebase that began from the held commit made a commit this landing may take. One that found nothing to
-        // rebase answers the branch as it stands now, which is the held commit or work nobody checked.
+        // Only a rebase that began from that commit made a commit this landing may take. One that found nothing to
+        // rebase answers the branch as it stands now, which is that commit or work nobody checked.
         if (!moved.rebased) {
-          if (moved.head !== hold.head) throw new MergeRefusal(`${hold.branch} is no longer at ${hold.head.slice(0, 10)}, the commit it was held at (${moved.head.slice(0, 10)} now), so the newer commits were not reviewed or checked. Nothing was merged. ${again}`)
-          return asHeld()
+          if (moved.head !== from) throw new MergeRefusal(`${hold.branch} is no longer at ${from.slice(0, 10)}, the commit it was held at (${moved.head.slice(0, 10)} now), so the newer commits were not reviewed or checked. Nothing was merged. ${again}`)
+          if (!unchecked) return asHeld()
+        } else {
+          if (moved.from !== from) throw new MergeRefusal(`the rebase of ${hold.branch} did not begin from ${from.slice(0, 10)}, the commit it was held at. Nothing was merged. ${again}`)
+          // The branch is at this commit now: the hold learns it before anything else can cut the pass short.
+          opts.rebased?.(moved.head)
         }
-        if (moved.from !== hold.head) throw new MergeRefusal(`the rebase of ${hold.branch} did not begin from ${hold.head.slice(0, 10)}, the commit it was held at. Nothing was merged. ${again}`)
         const { head, base } = moved
         open()
         // The rebased commit is one nobody has run a step on: the landing's own gate step judges it, in a clean checkout.
@@ -1224,12 +1342,11 @@ ${bundle.diff}
           return this.git.treeAt(hold.cwd, tree, head, worktree)
         })
         open()
-        const gate = await this.gate(session, { branch: hold.branch, base }, step, tree, stop)
+        const gate = await this.gate(session, { branch: hold.branch, base }, step, tree, head, stop)
         open()
         const rebasedWords = `${hold.branch} is rebased onto ${hold.target} (${head.slice(0, 10)}), and nothing was merged.`
+        if (gate?.off) throw new MergeRefusal(`the checkout the ${stepName} ran in did not stay the commit while it ran (${gate.off}), so the run did not check what would land. ${rebasedWords} ${again}`)
         if (!gate?.ok) throw new MergeRefusal(`the ${stepName} failed on ${hold.branch} once it was rebased onto ${hold.target}: ${gate?.line ?? 'it did not run'}. ${rebasedWords} Fix it on the branch and commit. ${again}`)
-        const off = await this.git.treeMoved(tree, head)
-        if (off) throw new MergeRefusal(`the checkout the ${stepName} ran in did not stay the commit while it ran (${off}), so the run did not check what would land. ${rebasedWords} ${again}`)
         open()
         // Named before it merges: a merge cut short (a restart, a push refused) is tried again with this commit.
         opts.checked?.(head)
@@ -1246,6 +1363,7 @@ ${bundle.diff}
   /** The person merges past a held review: no gate, but the same landing
    *  lock and the rebase onto a target that moved. */
   async override(sessionId: string, runId: string): Promise<MergeResult> {
+    if (this.closed) throw new Error('the app is shutting down; merge anyway once it is back')
     const run = this.heldRun(sessionId, runId)
     if (!run) throw new Error('no held review to merge past')
     const session = this.deps.registry.get(sessionId)
@@ -1264,7 +1382,7 @@ ${bundle.diff}
     run.state = 'done'
     this.forget(run)
     this.row(sessionId, run, 'merged-anyway', true, result.pushed)
-    this.deps.onLanded?.({ session, branch: run.branch, target: run.target, sha: result.sha, subjects: run.subjects ?? [], askedAt: run.askedAt ?? run.startedAt })
+    if (!this.closed) this.deps.onLanded?.({ session, branch: run.branch, target: run.target, sha: result.sha, subjects: run.subjects ?? [], askedAt: run.askedAt ?? run.startedAt })
     return result
   }
 
@@ -1356,7 +1474,8 @@ ${bundle.diff}
       return { head: null, text: `nothing to merge: ${why}; this landing moved nothing. ${gateText}` }
     }
     const notice = this.row(session.id, run, outcome, true, result.pushed, reason)
-    this.deps.onLanded?.({ session, branch: run.branch, target: run.target, sha: result.sha, subjects: run.subjects ?? [], askedAt: flight.startedAt })
+    // Closed: the batch engine is gone too; the thread reads git at the next boot (its report owed is on record).
+    if (!this.closed) this.deps.onLanded?.({ session, branch: run.branch, target: run.target, sha: result.sha, subjects: run.subjects ?? [], askedAt: flight.startedAt })
     const minor = run.minor.length ? this.findingsText('Minor findings (not blocking)', run.minor) : ''
     // A branch that IS the target lands the commit that was checked and no later one: what it holds past that is said.
     const now = run.branch === run.target ? await this.git.headOf(run.cwd, run.target).catch(() => result.sha) : result.sha
@@ -1374,10 +1493,12 @@ ${bundle.diff}
     if (stop.aborted) return { kind: 'cancelled' }
     this.stage(flight, { at: 'gate', step, since: this.now() })
     const isMarked = marked(session)
-    // A marked thread's access is read now, under the lock and before any git of the landing runs (a rebase runs the
-    // checkout's hooks): he may have lowered it while the call waited.
-    if (isMarked && (this.deps.registry.get(session.id) ?? session).permission !== 'auto')
-      return { kind: 'refused', why: MARKED_LANDS_AT_FULL_ACCESS.replace(/^refused: /, ''), gate: null, rebased: false }
+    // A marked thread's access and link are read again under the lock, before any git of the landing runs, and before
+    // each step after that runs something as the app or moves something: he may lower the access or unlink at any
+    // moment, and a landing must not go on under what he took away.
+    const bar = async (): Promise<string | null> => (isMarked ? ((await this.markedBar(session))?.replace(/^refused: /, '') ?? null) : null)
+    let barred = await bar()
+    if (barred) return { kind: 'refused', why: barred, gate: null, rebased: false }
     let moved = await this.movedSince(run)
     if (moved) return { kind: 'refused', why: moved, gate: null, rebased: false }
     if (stop.aborted) return { kind: 'cancelled' }
@@ -1411,15 +1532,15 @@ ${bundle.diff}
       return { kind: 'refused', why: `${err instanceof Error ? err.message : String(err)}. The ${stepName} runs only on a clean checkout of the commit, so it did not run and nothing was merged. Call ${MERGE_BRANCH_TOOL_NAME} again.`, gate: null, rebased }
     }
     if (stop.aborted) return { kind: 'cancelled' }
-    const gate = await this.gate(session, run, step, tree, stop)
+    // The checkout took a while: the step runs the branch's own scripts as the app.
+    barred = await bar()
+    if (barred) return { kind: 'refused', why: barred, gate: null, rebased }
+    const gate = await this.gate(session, run, step, tree, run.head, stop)
     if (!gate) return { kind: 'cancelled' }
-    if (!gate.ok) return { kind: 'gate', gate, rebased }
-    // The checkout is the app's own and the lock is held, so nothing should have touched it while the step ran; it
-    // is read once more all the same (its commit, its tracked files), and a pass on anything else is no pass.
-    const off = await this.git.treeMoved(tree, run.head)
-    if (off) {
-      return { kind: 'refused', why: `the checkout the ${stepName} ran in did not stay the commit while it ran (${off}), so the run did not check what would land. Nothing was merged. Call ${MERGE_BRANCH_TOOL_NAME} again.`, gate, rebased }
+    if (gate.off) {
+      return { kind: 'refused', why: `the checkout the ${stepName} ran in did not stay the commit while it ran (${gate.off}), so the run did not check what would land. Nothing was merged. Call ${MERGE_BRANCH_TOOL_NAME} again.`, gate, rebased }
     }
+    if (!gate.ok) return { kind: 'gate', gate, rebased }
     moved = await this.movedSince(run)
     if (moved) return { kind: 'refused', why: moved, gate, rebased }
     // A marked thread's landing is the one commit the landing holds (`run.head`): its paths are read once more
@@ -1433,18 +1554,26 @@ ${bundle.diff}
       }
     }
     if (stop.aborted) return { kind: 'cancelled' }
+    // Before the batch is asked: a hold it accepts is merged at the end with no call of the thread's.
+    barred = await bar()
+    if (barred) return { kind: 'refused', why: barred, gate, rebased }
     this.stage(flight, { at: 'batch' })
     let held: string | null
     try {
       // A hold records the commit that was checked: the batch's end merges that one, never whatever the branch has become.
-      held = (await this.deps.hold?.(session, { cwd: run.cwd, branch: run.branch, target: run.target, push: run.push, subjects: run.subjects ?? [], head: run.head })) ?? null
+      held = (await this.deps.hold?.(session, { cwd: run.cwd, branch: run.branch, target: run.target, push: run.push, subjects: run.subjects ?? [], head: run.head }, stop)) ?? null
     } catch (err) {
       // The batch could not be asked (the master's host out of reach, the push refused): the review stands, the merge does not.
       return { kind: 'refused', why: err instanceof Error ? err.message : String(err), gate, rebased }
     }
+    // Stopped while the batch was asked, with nothing held (another host's batch was not asked, or let go of it).
+    if (stop.aborted && !held) return { kind: 'cancelled' }
+    // A hold that stands is the outcome, Stop or not: its text says what the batch's end does with it.
     if (held) return { kind: 'held', text: held, gate, rebased }
-    // The last place a stopped turn cancels (asking the batch may have
-    // taken a while): nothing below is left half done.
+    // Asking the batch may have taken a while.
+    barred = await bar()
+    if (barred) return { kind: 'refused', why: barred, gate, rebased }
+    // The last place a stopped turn cancels: nothing below is left half done.
     if (stop.aborted) return { kind: 'cancelled' }
     this.stage(flight, { at: 'merge' })
     try {
@@ -1464,6 +1593,19 @@ ${bundle.diff}
    */
   private async harnessFiles(cwd: string, target: string, head: string): Promise<string[]> {
     return harnessConfigFiles(await this.git.changedPaths(cwd, target, head))
+  }
+
+  /** Why a marked code thread may not land now, read live (docs/agents/workspace-links.md "What a marked thread
+   *  keeps"): below full access the landing would run its branch's scripts and push past his approvals, and once its
+   *  code workspace is no longer linked to the job that started it (or never was) nothing of it lands. Null when it
+   *  may. The access is the registry's as it stands now, and the meta the call was made with must be full too. */
+  private async markedBar(session: SessionMeta): Promise<string | null> {
+    const below = (): boolean => session.permission !== 'auto' || (this.deps.registry.get(session.id) ?? session).permission !== 'auto'
+    if (below()) return MARKED_LANDS_AT_FULL_ACCESS
+    const unlinked = (await this.deps.linked?.(this.deps.registry.get(session.id) ?? session)) ?? null
+    if (unlinked) return unlinked
+    // The link read can wait on the job's host: the access is read again after it.
+    return below() ? MARKED_LANDS_AT_FULL_ACCESS : null
   }
 
   /** A landing merges the head it reviewed and gated, and no other. The
@@ -1528,13 +1670,18 @@ ${bundle.diff}
     return this.git.worktreeOf(run.cwd, run.branch)
   }
 
-  /** Runs the branch's gate step in `cwd`, the app's own checkout of the
-   *  commit (the caller holds the landing lock), and lands its row; the caller words the text from the verdict. `stop`
-   *  aborting ends the run: a run cut short is no verdict and lands no row
-   *  (null). */
-  private async gate(session: SessionMeta, run: Pick<ReviewRun, 'branch' | 'base'>, step: GateStep, cwd: string, stop?: AbortSignal): Promise<GateVerdict | null> {
-    const result = await this.runGate({ cwd, step, branch: run.branch, since: step === 'gate' ? run.base : undefined, signal: stop })
-    if (stop?.aborted) return null
+  /** Runs the branch's gate step in `cwd`, the app's own checkout of `sha`
+   *  (the caller holds the landing lock), and lands its row once the checkout is read to still be that commit; the
+   *  caller words the text from the verdict. `stop` aborting ends the run: a run cut short is no verdict and lands no
+   *  row (null). */
+  private async gate(session: SessionMeta, run: Pick<ReviewRun, 'branch' | 'base'>, step: GateStep, cwd: string, sha: string, stop?: AbortSignal): Promise<GateVerdict | null> {
+    const result = await this.runGate({ cwd, step, branch: run.branch, since: step === 'gate' ? run.base : undefined, signal: stop ? AbortSignal.any([stop, this.closing.signal]) : this.closing.signal })
+    if (stop?.aborted || this.closed) return null
+    // The checkout is the app's own and the lock is held, so nothing should have touched it while the step ran; it
+    // is read once more all the same (its commit, its tracked files) before a pass is published. A pass on anything
+    // else judged nothing: it lands no row, and the landing's refusal says why.
+    const off = result.ok ? await this.git.treeMoved(cwd, sha) : null
+    if (off) return { ok: false, off, line: '', ms: result.ms, log: result.log }
     const notice: GateNotice = {
       step,
       branch: run.branch,
@@ -1543,7 +1690,7 @@ ${bundle.diff}
       at: this.now(),
       ...(result.ok ? {} : { detail: gateFailureDetail(step, result.log, result.firstError) })
     }
-    this.deps.registry.append(session.id, { type: 'notice', kind: 'gate', message: gateLine(notice), gate: notice })
+    if (!this.closed) this.deps.registry.append(session.id, { type: 'notice', kind: 'gate', message: gateLine(notice), gate: notice })
     return { ok: result.ok, line: gateLine(notice), ms: result.ms, log: result.log }
   }
 
@@ -1577,7 +1724,7 @@ ${bundle.diff}
 
   private row(sessionId: string, run: ReviewRun, outcome: ReviewNotice['outcome'], merged: boolean, pushed = false, reason?: string): ReviewNotice {
     const notice = this.notice(run, outcome, merged, pushed, reason)
-    this.deps.registry.append(sessionId, {
+    if (!this.closed) this.deps.registry.append(sessionId, {
       type: 'notice',
       kind: 'review',
       message: reviewLine(notice, label(run.provider, run.model)),

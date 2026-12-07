@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -160,6 +160,47 @@ describe('DeployTrigger', () => {
     rmSync(join(dir, 'ref'))
     expect(new DeployTrigger({ dir, version: '1.0.273' }).status().phase).toBe('idle')
     idle.dispose()
+  })
+
+  it("names each deploy by its id through pending, running and done, across a restart; the files of a run it did not ask for name none; done carries the log's last line", async () => {
+    const dir = triggerDir()
+    // An earlier run's files: no id this host gave.
+    writeFileSync(join(dir, 'ref'), 'master\n')
+    writeFileSync(join(dir, 'log'), 'old run\n')
+    writeFileSync(join(dir, 'exit'), '0\n')
+    const trigger = new DeployTrigger({ dir, version: '1.0.270', pollMs: 5 })
+    expect(trigger.status().id).toBeNull()
+    const pending = await trigger.deploy('master', 'deploy-1')
+    expect(pending.id).toBe('deploy-1')
+    await new Promise((r) => setTimeout(r, 5))
+    runnerStart(dir)
+    runnerLog(dir, 'building\n')
+    await new Promise((r) => setTimeout(r, 30))
+    expect(trigger.status()).toMatchObject({ phase: 'running', id: 'deploy-1' })
+    trigger.dispose()
+    // The service restarts into the new build: the id comes back from `run`.
+    runnerLog(dir, 'ERROR: bundle failed\n')
+    runnerExit(dir, 4)
+    const after = new DeployTrigger({ dir, version: '1.0.271' })
+    expect(after.status()).toMatchObject({ phase: 'done', exit: 4, id: 'deploy-1', last: 'ERROR: bundle failed' })
+    after.dispose()
+    // A request whose id was kept but which never reached the runner (the process died between the two): the files
+    // still show deploy-1's run, which keeps its own id; a run with no request of this host's behind it names none.
+    const crashed = new DeployTrigger({ dir, version: '1.0.271' })
+    writeFileSync(join(dir, 'run'), JSON.stringify({ id: 'deploy-2', ref: 'master', after: statSync(join(dir, 'ref')).mtimeMs }))
+    const fresh = new DeployTrigger({ dir, version: '1.0.271' })
+    expect(fresh.status()).toMatchObject({ phase: 'done', id: null })
+    crashed.dispose()
+    fresh.dispose()
+  })
+
+  it('host.deploy takes the asker\'s id', async () => {
+    const dir = triggerDir()
+    const trigger = new DeployTrigger({ dir, version: '1.0.270', pollMs: 5 })
+    const req = ClientRequestSchema.parse({ id: 'r1', method: 'host.deploy', params: { ref: 'master', id: 'from-the-mac' } })
+    const out = (await handleHost(req, { deploy: trigger } as never, {} as never, 'linux')) as { handled: true; result: { id?: string } }
+    expect(out.result.id).toBe('from-the-mac')
+    trigger.dispose()
   })
 
   it('withdraws a request nobody picks up and says the trigger is not installed', async () => {

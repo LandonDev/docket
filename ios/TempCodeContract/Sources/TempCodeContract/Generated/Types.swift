@@ -3909,8 +3909,9 @@ public struct HostJobStatus: Codable, Hashable, Sendable {
     public let finishedAt: Int?
     public let exit: Int?
     public let stoppable: Bool
+    public let id: String?
 
-    public init(job: HostJob, phase: HostJobPhase, target: String?, startedAt: Int?, finishedAt: Int?, exit: Int?, stoppable: Bool) {
+    public init(job: HostJob, phase: HostJobPhase, target: String?, startedAt: Int?, finishedAt: Int?, exit: Int?, stoppable: Bool, id: String? = nil) {
         self.job = job
         self.phase = phase
         self.target = target
@@ -3918,10 +3919,11 @@ public struct HostJobStatus: Codable, Hashable, Sendable {
         self.finishedAt = finishedAt
         self.exit = exit
         self.stoppable = stoppable
+        self.id = id
     }
 
     private enum CodingKeys: String, CodingKey {
-        case job, phase, target, startedAt, finishedAt, exit, stoppable
+        case job, phase, target, startedAt, finishedAt, exit, stoppable, id
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -3933,6 +3935,7 @@ public struct HostJobStatus: Codable, Hashable, Sendable {
         try container.encode(finishedAt, forKey: .finishedAt)
         try container.encode(exit, forKey: .exit)
         try container.encode(stoppable, forKey: .stoppable)
+        try container.encodeIfPresent(id, forKey: .id)
     }
 }
 
@@ -3944,11 +3947,13 @@ public struct DeployStatus: Codable, Hashable, Sendable {
     public let finishedAt: Int?
     public let exit: Int?
     public let stoppable: Bool
+    public let id: String?
     public let installed: Bool
     public let installHint: String
     public let version: String
+    public let last: String?
 
-    public init(job: String, phase: HostJobPhase, target: String?, startedAt: Int?, finishedAt: Int?, exit: Int?, stoppable: Bool, installed: Bool, installHint: String, version: String) {
+    public init(job: String, phase: HostJobPhase, target: String?, startedAt: Int?, finishedAt: Int?, exit: Int?, stoppable: Bool, id: String? = nil, installed: Bool, installHint: String, version: String, last: String? = nil) {
         self.job = job
         self.phase = phase
         self.target = target
@@ -3956,13 +3961,15 @@ public struct DeployStatus: Codable, Hashable, Sendable {
         self.finishedAt = finishedAt
         self.exit = exit
         self.stoppable = stoppable
+        self.id = id
         self.installed = installed
         self.installHint = installHint
         self.version = version
+        self.last = last
     }
 
     private enum CodingKeys: String, CodingKey {
-        case job, phase, target, startedAt, finishedAt, exit, stoppable, installed, installHint, version
+        case job, phase, target, startedAt, finishedAt, exit, stoppable, id, installed, installHint, version, last
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -3974,9 +3981,11 @@ public struct DeployStatus: Codable, Hashable, Sendable {
         try container.encode(finishedAt, forKey: .finishedAt)
         try container.encode(exit, forKey: .exit)
         try container.encode(stoppable, forKey: .stoppable)
+        try container.encodeIfPresent(id, forKey: .id)
         try container.encode(installed, forKey: .installed)
         try container.encode(installHint, forKey: .installHint)
         try container.encode(version, forKey: .version)
+        try container.encodeIfPresent(last, forKey: .last)
     }
 }
 

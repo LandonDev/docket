@@ -114,8 +114,8 @@ his Work master could start code work but not run it as he runs code (.temp-code
   of his.
 - As a master, `batch_rules` ("A batch that came from a job" below). Never `batch_gate` or `deploy_watch`.
 
-`merge_branch` from a marked thread holds four rules of its own (mergeReview.ts `mergeBranchNow`, `markedLanding`,
-`land`, `override`; the words are links/rule.ts):
+`merge_branch` from a marked thread holds five rules of its own (mergeReview.ts `mergeBranchNow`, `markedBar`,
+`land`, `landHeld`, `override`; the words are links/rule.ts):
 
 - **Its own branch alone.** It lands `tc/link-<id>`, the branch its root's worktree was made on (`linkBranch`), and
   only while its folder is on that branch. A `branch` argument naming another is refused, so is a thread with no
@@ -125,7 +125,15 @@ his Work master could start code work but not run it as he runs code (.temp-code
   app: no approval is asked and no harness sandbox holds them. At full access (his New threads access today) the
   thread's own shell is as free. Below it the landing would be a way round its approvals (a Codex thread below full
   access has no network), so it is refused (`MARKED_LANDS_AT_FULL_ACCESS`) and he lands the branch. The access is
-  read at the call and again under the landing lock, before the rebase.
+  read live (`markedBar`: the registry's, and the call's must be full too) at the call, and under the landing lock
+  before the rebase, before the gate step, before the batch is asked whether to hold, before the merge, and before
+  a held merge at the batch's end (`landHeld`): lowering it at any point stops the landing, and a branch held for
+  the end stays held.
+- **Only while linked.** The thread's code workspace must still be linked to the job that started it (`linkFrom`),
+  read at the same points (remote/crossHostThreads.ts `landingLink`: this host's rows, then the job's host once
+  when they say not linked, as a start checks). So his unlink stops a landing under way and a held merge, and a
+  marked thread in a code workspace no link of its job names (a project of another workspace it was started in)
+  lands nothing. A job's host that cannot be asked refuses the landing too; the thread calls again later.
 - **Its own commits alone.** A project branch that holds commits origin does not have (`unpushedOn`, by the
   checkout's own record of origin; a branch origin has never had counts whole) is his to push: the landing is
   refused until he has (`markedUnpushedWords`), since its push would carry them. It is asked of a landing that
@@ -251,8 +259,9 @@ LifeOS writes through the draft-only sector key. Since it lands:
 - **The push itself.** `merge_branch` pushes the project branch to origin. What a job's thread passed in its brief
   (a mail's words, a client list) can be written into a file or a commit message by the code thread and goes with
   it; where origin is public, that is a publication with no press of his. The shell could already push, against
-  the rule; this is now the path the thread is told to take. The link is his grant for it. To stop it: unlink, or
-  turn review before merge on for the project. A switch on the link ("its code threads land but do not push") is
+  the rule; this is now the path the thread is told to take. The link is his grant for it. To stop it: unlink (a
+  landing under way stops at its next step, and a held branch is not merged), or turn review before merge on for
+  the project. A switch on the link ("its code threads land but do not push") is
   not built; `mergeBranchNow`'s `push` is where it would go.
 - **The code.** What it lands runs where his code runs (a dev server, CI, a staging deploy, a `package.json`
   script, a file a `CLAUDE.md` imports with `@`), with what that has. Review before merge is the control, and it is
@@ -297,8 +306,10 @@ it wrote; a Work master holds and steers none of his own code threads.
 ## Proofs
 
 work/links/*.test.ts (rows, starts, the fence, supervision, read reach; landing.test.ts: the tools kept, the batch,
-a real landing in a scratch checkout, the four rules of a marked landing with each bypass the reviewers proved, the
-material line), batch.test.ts "a batch that came from a job", work/hosts.test.ts "threads across a workspace link, on two hosts" and "the one check before a not-linked
+a real landing in a scratch checkout, the rules of a marked landing with each bypass the reviewers proved, the
+material line), mergeReview.test.ts "a marked thread lands only while it may" (access lowered while the checkout is
+made, while the batch is asked and after HELD; unlinked after the start and after HELD; a workspace never linked),
+remote/crossHostThreads.test.ts "a marked thread's landing reads its link", batch.test.ts "a batch that came from a job", work/hosts.test.ts "threads across a workspace link, on two hosts" and "the one check before a not-linked
 refusal", crossHostAgents.test.ts (the batch id and the material line across hosts), lifeos.test.ts (the sector
 union), renderer work/links/model.test.ts and lib/linkedThreads.test.ts, and the journey J76 on two isolated
 instances (`bun run journeys --only J76`): the link arrives by itself, the start answers in seconds, the code
