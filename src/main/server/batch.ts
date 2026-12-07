@@ -27,6 +27,7 @@ import {
   type MasterBriefs,
   type NeedsYou
 } from '@shared/contract-batch'
+import { looksAtWork } from '@shared/looks'
 import type { DeployStatus, HostJobStatus, HostLogPush } from '@shared/contract-host'
 import { StandingPatchSchema } from '@shared/rules'
 import { RULE_ROLES, hasStandingPatch, standingLine, type EffectiveRules, type RolePick, type StandingPatch } from '@shared/standingRules'
@@ -133,11 +134,16 @@ export function batchChildren(registry: Pick<SessionRegistry, 'batchChildren'>, 
 
 /** Whether a thread of this type lands a branch of its own: the land step
  *  counts these; a planning thread has no branch, a chat or research
- *  thread counts only once it landed or holds one, and a Work build
- *  never lands (its work is the job's files, not a branch). */
+ *  thread counts only once it landed or holds one, a Work build never
+ *  lands (its work is the job's files, not a branch), and a prototype
+ *  never lands (merge_branch refuses it). */
 export function canLand(s: Pick<SessionMeta, 'threadType' | 'scope'>): boolean {
   return (s.threadType === 'implementation' || s.threadType === 'orchestration') && s.scope !== 'work'
 }
+
+/** A prototype thread of the batch, here or on another host (docs/agents/prototype-threads.md). */
+const isPrototype = (m: { local?: Pick<SessionMeta, 'threadType'> | null; remote?: { threadType?: string | null } | null }): boolean =>
+  (m.local?.threadType ?? m.remote?.threadType) === 'prototype'
 
 /** A branch merge_branch held under all-at-once: what the engine merges at the end. */
 export interface HeldLanding {
@@ -331,6 +337,8 @@ export interface BatchesDeps {
   publish?: PublishLike
   /** the box's deploy trigger (hostJobs.ts `host.deploy`); absent where there is none */
   deploy?: DeployLike
+  /** whether a prototype thread is showing looks he has not picked from (looks.ts `showingCount`): Archive done leaves it */
+  showsLooks?: (session: SessionMeta) => boolean
   /** the master raised a thing only he can do (needs_you): one notice to his phone (remote/notifier.ts needsYou) */
   needsYou?: (masterId: string, item: NeedsYou) => void
   /** the master's timeline (batchTimeline.ts): each landing, and each step that began or ended */
@@ -350,19 +358,22 @@ const ROW_PREFIX = 'batch:'
 const DONE = new Set<SessionMeta['status']>(['done'])
 const BLOCKS: Partial<Record<SessionMeta['status'], 'errored' | 'stopped' | 'paused'>> = { error: 'errored', stopped: 'stopped', paused: 'paused' }
 type BlockWhy = 'errored' | 'stopped' | 'failed' | 'paused' | 'no-turn' | 'interrupted'
-type MemberLike = { id: string; local?: SessionMeta | null }
+type MemberLike = { id: string; local?: SessionMeta | null; remote?: { threadType?: string | null } | null }
 /** What blocks the end on one child: errored, stopped, paused, or idle on a
  *  turn that ended in a failure (a usage limit, a refused route: the row's
  *  `failure`). An idle child after a capped turn did no work; counting it
  *  done once ended a batch with nothing new, every time the child retried.
  *  `noTurn` says whether an idle child has a user turn but no completed one:
  *  it blocks too, as `interrupted` ("was stopped") when `interrupted` says a
- *  person's Stop ended that turn, else as `no-turn`. */
+ *  person's Stop ended that turn, else as `no-turn`. A prototype never
+ *  blocks: it shows looks and lands nothing, so the batch's end does not
+ *  wait on a press for it. */
 function blockOf(
   m: MemberLike & { status: SessionMeta['status'] },
   noTurn?: (m: MemberLike) => boolean,
   interrupted?: (m: MemberLike) => boolean
 ): BlockWhy | null {
+  if (isPrototype(m)) return null
   if (m.local && m.local.status === 'idle' && m.local.failure) return 'failed'
   const base = BLOCKS[m.status]
   if (base) return base
@@ -594,7 +605,7 @@ export class Batches {
       pending: ids.filter((id) => !row.landed.includes(id)),
       held: row.held.filter(known),
       blocked: row.blocked,
-      done: members.filter((m) => this.memberDone(m)).map((m) => m.id),
+      done: members.filter((m) => this.archivable(m)).map((m) => m.id),
       finishedAt: row.finishedAt,
       needs: this.openNeeds(row),
       children: members.map((m) => ({
@@ -805,7 +816,7 @@ export class Batches {
    *  with its resource cleanup when asked. The master stays. */
   async archive(masterId: string, which: 'done' | 'all', removeResources = false): Promise<SessionBatchResult> {
     const children = batchChildren(this.deps.registry, masterId)
-    const targets = (which === 'all' ? children : children.filter((s) => this.done(s))).map((s) => s.id)
+    const targets = (which === 'all' ? children : children.filter((s) => this.archivable(this.asMember(s)))).map((s) => s.id)
     let result: SessionBatchResult = { attempted: [], succeeded: [], failed: [] }
     if (targets.length && this.deps.registry.batch) {
       if (which === 'all') {
@@ -820,7 +831,7 @@ export class Batches {
       result = { attempted: [...result.attempted, ...rest.attempted], succeeded: [...result.succeeded, ...rest.succeeded], failed: [...result.failed, ...rest.failed] }
     }
     // The children on other hosts: each archived on its host (a live one stopped there first).
-    const remote = this.members(masterId).filter((m) => m.remote && (which === 'all' || this.memberDone(m)))
+    const remote = this.members(masterId).filter((m) => m.remote && (which === 'all' || this.archivable(m)))
     if (remote.length && this.deps.remote) {
       const r = await this.deps.remote.act(masterId, 'archive', remote.map((m) => m.id))
       result = { attempted: [...result.attempted, ...remote.map((m) => m.id)], succeeded: [...result.succeeded, ...r.succeeded], failed: [...result.failed, ...r.failed] }
@@ -1249,6 +1260,9 @@ export class Batches {
    *  them, not done: the board files it with the work, and Archive done
    *  must not archive it and kill them, V3-C F02). */
   private done(s: SessionMeta): boolean {
+    // A prototype holds the batch open only while it works: once it has stopped (showing looks, waiting on his
+    // pick, failed, paused) it is no unfinished work of the batch, whatever he does with the looks.
+    if (s.threadType === 'prototype') return !looksAtWork(s.status)
     if (s.threadType === 'planning' && s.planCompletedAt && !s.implementationId) return false
     // A landing still in flight (a steer took its call away and the turn ended): the branch is not in yet.
     if (this.deps.landing?.(s.id)) return false
@@ -1279,7 +1293,23 @@ export class Batches {
   private readonly asking = new Set<string>()
 
   private memberDone(m: BatchMember): boolean {
-    return m.local ? this.done(m.local) : REMOTE_DONE.has(m.status)
+    if (m.local) return this.done(m.local)
+    return isPrototype(m) ? !looksAtWork(m.status) : REMOTE_DONE.has(m.status)
+  }
+
+  /** Done, and nothing of his still waits in it: what Archive done and
+   *  `archive-children` take. A prototype that is showing looks stays
+   *  until he has picked one (looks.ts): archiving it would take the looks
+   *  off his board. One on another host stays, its looks being that host's
+   *  to know. */
+  private archivable(m: BatchMember): boolean {
+    if (!this.memberDone(m)) return false
+    if (!isPrototype(m)) return true
+    return !!m.local && !(this.deps.showsLooks?.(m.local) ?? false)
+  }
+
+  private asMember(s: SessionMeta): BatchMember {
+    return { id: s.id, sessionId: s.id, environmentId: null, title: s.title, status: s.status, local: s, remote: null }
   }
 
   private allDone(members: BatchMember[]): boolean {
@@ -1815,8 +1845,8 @@ export class Batches {
     const line = [...new Set([this.landDetail(row, row.leftOut), ...row.steps.filter((s) => s.kind !== 'land').map(outcome)].filter(Boolean))].join(', ')
     this.deps.registry.append(master.id, { type: 'notice', kind: 'batch', message: `Batch done: ${line}` })
     if (row.rules.then === 'archive-children') {
-      for (const s of children) if (this.done(s)) await this.deps.registry.setArchived?.(s.id, true)
-      const remote = this.members(row.masterId).filter((m) => m.remote && this.memberDone(m))
+      for (const s of children) if (this.archivable(this.asMember(s))) await this.deps.registry.setArchived?.(s.id, true)
+      const remote = this.members(row.masterId).filter((m) => m.remote && this.archivable(m))
       if (remote.length) await this.deps.remote?.act(row.masterId, 'archive', remote.map((m) => m.id))
     }
     this.tell(
@@ -2352,6 +2382,7 @@ export class Batches {
       case 'done':
         return 'done'
       default:
+        if (isPrototype(m)) return this.archivable(m) ? 'done' : 'showing looks (waiting on his pick)'
         return this.memberDone(m) ? 'done' : 'idle (no turn completed)'
     }
   }

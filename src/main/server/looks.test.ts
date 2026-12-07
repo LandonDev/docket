@@ -6,6 +6,7 @@ import type { CreateSessionInput } from '@shared/contract'
 import type { Attachment, SessionMeta, UserTextBy } from '@shared/events'
 import { LOOK_NOTE_MAX, LOOK_TITLE_MAX, LOOKS_PER_ROUND_MAX, digestLooks, letterOf, lookLetter, roundsOf, showingCount, showingWords, type ThreadLooks } from '@shared/looks'
 import { buildAnswer, buildBrief, Looks, type LooksDeps } from './looks'
+import { prototypeLooksLines } from './orchestration'
 
 let root: string
 beforeEach(async () => {
@@ -78,7 +79,7 @@ describe('pin_look', () => {
     const proto = w.add({})
     const shot = await w.picture('a.png', 'the picture')
     const said = await w.looks.pin(proto, { title: ' Head  ', note: 'Status   leads the board', picture: shot, branch: 'proto/menu' })
-    expect(said).toMatch(/^Pinned look A: "Head" \(\w+\)\. He sees 1 look, at the top of this thread and on its master's board\.$/)
+    expect(said).toMatch(/^Pinned look A: "Head" \([\w-]+\)\. He sees 1 look, at the top of this thread and on its master's board\.$/)
     const [look] = w.looks.get('proto').looks
     expect(look).toMatchObject({ round: 1, title: 'Head', note: 'Status leads the board', branch: 'proto/menu' })
     // Its own copy under the thread's attachments: the scratch worktree may go.
@@ -369,5 +370,30 @@ describe('the pictures on disk', () => {
     expect(second.endsWith('.webp')).toBe(true)
     expect(await stat(first).catch(() => null)).toBeNull()
     expect((await stat(second)).isFile()).toBe(true)
+  })
+})
+
+describe("a prototype's settle report (orchestration.ts prototypeLooksLines)", () => {
+  const doc: ThreadLooks = {
+    sessionId: 'proto',
+    pick: null,
+    looks: [
+      { id: 'a', round: 1, title: 'Head', note: 'Status leads', picture: '/att/looks/a.png', thumb: '/att/looks/a.thumb.png', url: 'http://localhost:5199/a', at: 1 },
+      { id: 'b', round: 1, title: 'Feed', note: 'One list by time', picture: '/att/looks/b.png', thumb: '/att/looks/b.png', at: 2 }
+    ]
+  }
+
+  it('names each look it is showing with its picture and live address, so a master can show them on', () => {
+    expect(prototypeLooksLines(meta({ status: 'idle' }), doc)).toBe(
+      '\nIt is showing him 2 looks; he picks one on its row or in the thread, and the pick starts its build. Never pick for him.\nA "Head": Status leads Picture: /att/looks/a.png Live: http://localhost:5199/a\nB "Feed": One list by time Picture: /att/looks/b.png'
+    )
+  })
+
+  it('says nothing while the thread still works, once he has picked, for a subagent, or for another type', () => {
+    expect(prototypeLooksLines(meta({ status: 'running' }), doc)).toBe('')
+    expect(prototypeLooksLines(meta({ status: 'idle' }), { ...doc, pick: { lookId: 'b', threadId: 't', at: 3 } })).toBe('')
+    expect(prototypeLooksLines(meta({ status: 'idle', parentId: 'x' }), doc)).toBe('')
+    expect(prototypeLooksLines(meta({ status: 'idle', threadType: 'implementation' }), doc)).toBe('')
+    expect(prototypeLooksLines(meta({ status: 'idle' }), { looks: [], pick: null })).toBe('')
   })
 })

@@ -306,6 +306,7 @@ import { ProjectPlans, handleProjectPlan } from './projectPlan'
 import { Batches, STALL_CHECK_MS, batchChildren, handleBatch, setBatches } from './batch'
 import { successorPlan } from './masterSuccessor'
 import { Looks, buildAnswer, electronScale, setLooks } from './looks'
+import { showingCount } from '@shared/looks'
 import { markMasterNews, watchMasterNews } from './masterNews'
 import { hostBoardDigests } from './boardDigest'
 import { mastersBrief } from './mastersBrief'
@@ -2293,6 +2294,8 @@ export async function startServer(
     version: build.version,
     // A child whose landing still runs (a steer took its merge_branch call away) is not done: the batch waits for the branch.
     landing: (id) => mergeReviews()?.landing(id) ?? null,
+    // A prototype showing looks he has not picked from is left by Archive done (looks.ts).
+    showsLooks: (session) => showingCount(session.status, threadLooks.get(session.id)) > 0,
     // The batch's children on other hosts (crossHostAgents.ts): counted, paused, archived over their links.
     remote: {
       children: (masterId) => crossHostAgents.batchChildren(masterId),

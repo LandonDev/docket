@@ -41,6 +41,8 @@ import {
 } from '@shared/rules'
 import type { RolePick } from '@shared/standingRules'
 import type { EventRow, SessionMeta } from '@shared/events'
+import { lookLetter, looksOfRound, newestRound, showingCount, type ThreadLooks } from '@shared/looks'
+import { looks } from './looks'
 import { awayKindOfSession } from '@shared/away'
 import { plainStatus } from '@shared/statusWords'
 import { watchPhrase } from '@shared/watch'
@@ -455,6 +457,21 @@ function researchReportLines(child: SessionMeta): string {
   return `\nReport: ${child.planPath}${tldr ? `\nTL;DR:\n${tldr}` : ''}`
 }
 
+/**
+ * What a prototype's settle carries to its master or starter (looks.ts): the
+ * looks it is showing, each with its picture's path and live address, so the
+ * master can show them on ("send the pictures here") without opening the
+ * thread. Nothing once he has picked, or before a look is pinned.
+ */
+export function prototypeLooksLines(child: SessionMeta, doc: Pick<ThreadLooks, 'looks' | 'pick'> | null | undefined = looks()?.get(child.id)): string {
+  if (child.threadType !== 'prototype' || child.parentId || !doc) return ''
+  const count = showingCount(child.status, doc)
+  if (!count) return ''
+  const shown = looksOfRound(doc.looks, newestRound(doc.looks))
+  const lines = shown.map((look, i) => `${lookLetter(i)} "${look.title}": ${look.note}${look.picture ? ` Picture: ${look.picture}` : ''}${look.url ? ` Live: ${look.url}` : ''}`)
+  return `\nIt is showing him ${count} look${count === 1 ? '' : 's'}; he picks one on its row or in the thread, and the pick starts its build. Never pick for him.\n${lines.join('\n')}`
+}
+
 /** Called by the registry when a child transitions out of running. Queues
  *  an automatic report to the parent (or the master, for a batch thread),
  *  and to the thread that started it, unless a wait already covers it. */
@@ -484,7 +501,7 @@ export function notifyParentOfSettle(reg: SessionRegistry, child: SessionMeta): 
         ? `Its harness died; Resume it or start another.\n${reply}`
         : child.status === 'watching'
           ? `Its turn ended; it is watching ${watchPhrase(reg.get(child.id)?.background ?? child.background)}. Its reply is complete.\n${reply}`
-          : `${reply}${researchReportLines(child)}`
+          : `${reply}${researchReportLines(child)}${prototypeLooksLines(child)}`
   for (const targetId of targets) {
     const parent = reg.get(targetId)
     if (!parent || parent.archived) continue
