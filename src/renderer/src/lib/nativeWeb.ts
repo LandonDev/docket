@@ -11,7 +11,7 @@
  * workspace snapshot and never overwrites the desktop layout.
  */
 import { logoAssetUrl } from "@server/shared/assets";
-import { confirmAction, type ConfirmRequest } from "../chrome/ConfirmDialog";
+import { confirmAction, type ConfirmRequest } from "../chrome/confirmQueue";
 
 type Api = typeof window.api;
 

@@ -6,7 +6,7 @@ const ui = vi.hoisted(() => ({
   asked: [] as { request: unknown; answer: (ok: boolean) => void }[],
   toast: Object.assign(vi.fn(), { error: vi.fn() }),
 }));
-vi.mock("../chrome/ConfirmDialog", () => ({
+vi.mock("../chrome/confirmQueue", () => ({
   confirmAction: (request: unknown) => new Promise<boolean>((answer) => ui.asked.push({ request, answer })),
 }));
 vi.mock("sonner", () => ({ toast: ui.toast }));

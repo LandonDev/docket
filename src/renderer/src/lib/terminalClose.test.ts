@@ -9,7 +9,7 @@ vi.mock("./pty", () => ({
   getPtyStatus: (...args: unknown[]) => getPtyStatus(...args),
 }));
 
-vi.mock("../chrome/ConfirmDialog", () => ({
+vi.mock("../chrome/confirmQueue", () => ({
   confirmAction: (...args: unknown[]) => confirmAction(...args),
 }));
 

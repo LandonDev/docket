@@ -3,9 +3,12 @@
  * barrel behind `dialogsChunk` (surfaces/chunks.ts): each mounts through
  * `dialogsChunk.surface` only while it is open, so none of their bodies (or
  * the sheet and select they use) is in the first paint.
- * ConfirmDialog and Modal stay there: dialog.tsx is the one primitive the
- * first paint keeps.
+ * The confirm's dialog is here too, so Modal and Base UI's dialog are in no
+ * first paint: its queue stays (chrome/confirmQueue.ts), and
+ * chrome/ConfirmGate.tsx mounts the host once a request waits.
  */
+// The confirm every irreversible step asks (chrome/confirmQueue.ts), and the host that draws the head of its queue.
+export { ConfirmDialog, ConfirmHost } from "./ConfirmDialog";
 export { ThreadBatchDialog } from "./ThreadBatchDialog";
 export { WhatsNewDialog } from "./WhatsNewDialog";
 export { NewProjectDialog, NewWorkspaceDialog, ProjectSettingsDialog, ProjectTeardownDialog } from "./ProjectDialogs";

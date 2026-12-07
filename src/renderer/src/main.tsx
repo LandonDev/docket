@@ -5,7 +5,7 @@ import { installEditorKeys } from "./lib/editorKeys";
 import { installHeldKeys } from "./lib/heldKeys";
 import { installScrollActivity } from "./lib/scrollActivity";
 import App from "./App";
-import { ConfirmHost } from "./chrome/ConfirmDialog";
+import { ConfirmGate } from "./chrome/ConfirmGate";
 /* The toast stack rides its own chunk: sonner is not part of the first paint. */
 const Toaster = lazy(() => import("./components/ui/toaster").then((m) => ({ default: m.Toaster })));
 import { initAppearance } from "./lib/appearance";
@@ -119,7 +119,7 @@ function Root() {
   const tree = (
     <BootGate>
       <App />
-      <ConfirmHost />
+      <ConfirmGate />
       <Suspense fallback={null}>
         <Toaster />
       </Suspense>

@@ -34,7 +34,7 @@ import { entryChunk, loadBundleMap, staticClosure, type BundleMap } from './bund
  *  alone is 0.3 MiB, CodeMirror 0.8, recharts 0.9. */
 // 16 KiB of headroom over 5 MiB (2026-10-23): the empty-transcript fix landed at 5120.7 kB; move a surface out of the entry to win it back.
 // 2026-10-27: the UI standard's Base UI primitives stay out of the first paint
-// except the dialog every Modal rides: the tooltip loads its primitive on the
+// (the dialog every Modal rides too since 2026-12-07, with the confirm): the tooltip loads its primitive on the
 // first hover or in the idle slot (components/ui/tooltip.tsx), the menus ride
 // menuChunk, every select selectChunk (components/lazy-select.tsx), sonner the
 // toaster's, the right panel its own. Measured 5,643.9 kB with everything in the entry.
@@ -135,6 +135,11 @@ export const NEVER_IN_ENTRY = [
   'src/renderer/src/chrome/ThreadTune.tsx',
   // A code draft's type switch rides draftTypeChunk (2026-12-06: it took the closure 3.0 kB over).
   'src/renderer/src/chrome/DraftType.tsx',
+  // The confirm's dialog rides dialogsChunk and its queue stays (chrome/confirmQueue.ts): it was the last first-paint
+  // holder of Base UI's dialog, so Modal and components/ui/dialog.tsx left with it (2026-12-07, 5,126.2 to 4,971.6 kB).
+  'src/renderer/src/chrome/ConfirmDialog.tsx',
+  'src/renderer/src/chrome/Modal.tsx',
+  'src/renderer/src/components/ui/dialog.tsx',
   // The thread banners ride threadBannersChunk (paused, failed, stale watches: rare, and a beat late is fine).
   'src/renderer/src/chrome/ThreadBanners.tsx',
   // The setup link rides setupHostChunk (the Allow notice, the first screen) and setupChunk (the dialog).

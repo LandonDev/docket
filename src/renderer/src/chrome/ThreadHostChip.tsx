@@ -16,7 +16,7 @@ import {
   useMoving,
   type MoveTarget,
 } from "../lib/threadMove";
-import { ConfirmDialog } from "./ConfirmDialog";
+import { dialogsChunk } from "../surfaces/chunks";
 import { Facts } from "../surfaces/settings/hosts/Facts";
 import { retargetDraft, retargetLooseDraft } from "./DraftHostPicker";
 import { useToastSync } from "./toastSync";
@@ -24,6 +24,9 @@ import { Server } from "./icons";
 import { nameInLine } from "../lib/hostWords";
 import type { MenuRow } from "./menuRows";
 import { useWorkSessionId } from "../lib/workRow";
+
+/** The move's confirm rides the dialogs chunk, drawn only once Move is pressed (chrome/dialogs.ts). */
+const ConfirmDialog = dialogsChunk.surface("ConfirmDialog");
 
 /**
  * The active thread's host for the thread menu (chrome/ThreadMenu.tsx):

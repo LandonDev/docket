@@ -29,7 +29,7 @@ import {
   useState,
 } from "react";
 import { Sidebar } from "./chrome/Sidebar";
-import { confirmAction } from "./chrome/ConfirmDialog";
+import { confirmAction } from "./chrome/confirmQueue";
 import { deleteThreadWords } from "./chrome/deleteThreadWords";
 import { actionFailed } from "./lib/threadActionToast";
 import { bringThreadForward, openWorkChild } from "./lib/openWorkChild";

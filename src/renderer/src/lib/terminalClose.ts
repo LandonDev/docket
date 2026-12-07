@@ -1,4 +1,4 @@
-import { confirmAction, type ConfirmRequest } from "../chrome/ConfirmDialog";
+import { confirmAction, type ConfirmRequest } from "../chrome/confirmQueue";
 import type { FilePaneTab } from "./layout";
 import { getPtyStatus } from "./pty";
 import { terminalTabLabel } from "./terminalTab";
