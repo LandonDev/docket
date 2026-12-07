@@ -27,7 +27,7 @@ import { MasterRowView, type SelectedAs } from "./MasterRow";
 import { SelectionBar } from "./SelectionBar";
 import { rowOrders } from "./boardOrders";
 import { RowBoundary } from "./RowBoundary";
-import { quietFact, rowClock } from "./rowBody";
+import { rowClock } from "./rowBody";
 import { liveSteps } from "./steps";
 
 /**
@@ -170,7 +170,7 @@ export function BoardPreview({
               rowKey={item.row.id}
               selected={selectedAs(shownItems, index)}
               clock={rowClock(row.meta, row.digest, item.row.group, now)}
-              silent={item.row.group === "working" ? quietFact(row.meta, now) : null}
+              now={now}
               tasksOpen={row.tasksOpen}
               onTasksOpen={noop}
             />

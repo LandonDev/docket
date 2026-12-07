@@ -6,63 +6,97 @@ import { MasterRowView } from "./MasterRow";
 import FIXTURES from "./MasterRow.fixtures";
 
 /**
- * A Working row whose thread has run quiet too long ends its line in one
- * amber fact (`silent`, rowBody.ts `quietFact`), and a thread busy without
+ * A Working row says one fact of what its thread runs after its line
+ * (rowBody.ts `rowFact`, `[data-line-fact]`): amber when it has gone quiet
+ * too long (`data-quiet`), whichever line the row shows; a count or the last
+ * output, muted, only when the line is the busy line. A thread busy without
  * talking says its whole line with no "Watching" before it.
  */
 const base = FIXTURES[0].props as Parameters<typeof MasterRowView>[0];
+const NOW = new Date(2026, 11, 7, 7, 12).getTime();
+const MIN = 60_000;
 const todos: BoardDigest["todos"] = [
   { content: "Write the rows", status: "completed" },
   { content: "Wire the board", status: "in_progress" },
   { content: "Prove it", status: "pending" },
 ];
 type Over = Partial<Parameters<typeof MasterRowView>[0]>;
-const row = (over: Over = {}) => render(<MasterRowView {...base} agents={null} {...over} />).container;
+type Busy = NonNullable<typeof base.meta.busyWith>;
+const row = (over: Over = {}) => render(<MasterRowView {...base} agents={null} now={NOW} {...over} />).container;
 const classes = (el: Element | null) => (el?.getAttribute("class") ?? "").split(/\s+/);
-const busyWith = (line: string) => ({ line, since: 0, item: "t1" }) as NonNullable<typeof base.meta.busyWith>;
-const SILENT = "no output for 11m";
+const busyWith = (line: string, over: Partial<Busy> = {}) => ({ line, since: NOW - 30 * MIN, item: "t1", ...over }) as Busy;
+const QUIET = { quietSince: NOW - 11 * MIN, lastOutputAt: NOW - 11 * MIN };
+const COUNTING = { lastOutputAt: NOW - 20_000, count: { done: 14, total: 40 } };
+const chat = (busy: Busy) => ({ ...base.meta, threadType: "chat" as const, statusDetail: undefined, busyWith: busy });
+const fact = (c: HTMLElement) => c.querySelector<HTMLElement>("[data-line-fact]");
 
 afterEach(cleanup);
 
-describe("the quiet fact", () => {
-  it("ends the plain status line in amber", () => {
-    const c = row({ silent: SILENT, meta: { ...base.meta, threadType: "chat", statusDetail: "Editing Rail.tsx" }, digest: { since: 0 } });
-    const quiet = c.querySelector("[data-quiet]")!;
-    expect(quiet.textContent).toBe(SILENT);
-    expect(classes(quiet)).toContain("text-warning");
+describe("the row's fact", () => {
+  it("a row whose line is the busy line shows the muted count after its words, the line's end kept free", () => {
+    const c = row({ meta: chat(busyWith("Running the sign-in tests", COUNTING)), digest: { since: 0 } });
+    const f = fact(c)!;
+    expect(f.textContent).toBe("14 of 40");
+    expect(f.hasAttribute("data-quiet")).toBe(false);
+    expect(classes(f)).toContain("text-muted-foreground");
+    // The fact follows the line's words, which no longer stretch; a spacer takes the rest of the line.
     const line = c.querySelector("[data-row-status]")!;
-    expect(line.lastElementChild).toBe(quiet);
+    const mark = line.querySelector("[data-slot=status-mark]")!.closest("[aria-label]")!;
+    expect(classes(mark)).not.toContain("flex-1");
+    expect(classes(f.nextElementSibling)).toContain("flex-1");
+  });
+
+  it("a row with its own status and a fresh count shows no fact", () => {
+    const c = row({ meta: chat(busyWith("Running the sign-in tests", COUNTING)), digest: { since: 0, state: "Two tests are left" } });
+    expect(c.querySelector('[data-slot="status-detail"]')?.textContent).toBe("Two tests are left");
+    expect(fact(c)).toBeNull();
+  });
+
+  it("a quiet row shows the amber fact with its own status or with the busy line", () => {
+    for (const digest of [{ since: 0, state: "Large files stall" }, { since: 0 }] as BoardDigest[]) {
+      const c = row({ meta: chat(busyWith("Running the upload test", QUIET)), digest });
+      const f = fact(c)!;
+      expect(f.textContent).toBe("no output for 11m");
+      expect(f.getAttribute("data-quiet")).toBe("true");
+      expect(classes(f)).toContain("text-warning");
+      cleanup();
+    }
   });
 
   it("ends the line under the task bar too", () => {
-    const c = row({ silent: SILENT, meta: { ...base.meta, threadType: "implementation", statusDetail: undefined }, digest: { since: 0, todos, state: "Wiring the board" } });
+    const c = row({ meta: { ...base.meta, threadType: "implementation", statusDetail: undefined, busyWith: busyWith("Running the upload test", QUIET) }, digest: { since: 0, todos, state: "Wiring the board" } });
     expect(c.querySelector("[data-task-bar]")).not.toBeNull();
-    const quiet = c.querySelector("[data-quiet]")!;
-    expect(quiet.closest("[data-row-status]")).not.toBeNull();
-    expect(quiet.closest("[data-row-status]")!.lastElementChild).toBe(quiet);
-    expect(classes(quiet)).toContain("text-warning");
-  });
-
-  it("is drawn on no dense row, and not at all when it is null", () => {
-    const dense = row({ silent: SILENT, group: "waiting", dense: true, meta: { ...base.meta, status: "queued", threadType: "chat", activity: "Queued for a free slot" }, digest: { since: 0 } });
-    expect(dense.querySelector("[data-quiet]")).toBeNull();
-    cleanup();
-    const quiet = row({ silent: null, meta: { ...base.meta, threadType: "chat", statusDetail: "Editing Rail.tsx" }, digest: { since: 0 } });
-    expect(quiet.querySelector("[data-quiet]")).toBeNull();
+    const f = fact(c)!;
+    expect(f.closest("[data-row-status]")!.lastElementChild).toBe(f);
+    expect(f.hasAttribute("data-quiet")).toBe(true);
   });
 
   it("is said to a screen reader after the row's status", () => {
-    const plain = row({ silent: SILENT, meta: { ...base.meta, threadType: "chat", statusDetail: "Editing Rail.tsx" }, digest: { since: 0 } });
-    expect(plain.querySelector(`[aria-label$=", ${SILENT}"]`)?.getAttribute("aria-label")).toMatch(/Editing Rail\.tsx, no output for 11m$/);
+    const plain = row({ meta: chat(busyWith("Running the sign-in tests", COUNTING)), digest: { since: 0 } });
+    expect(plain.querySelector('[aria-label$=", 14 of 40"]')?.getAttribute("aria-label")).toMatch(/Running the sign-in tests, 14 of 40$/);
     cleanup();
-    const bar = row({ silent: SILENT, meta: { ...base.meta, threadType: "implementation", statusDetail: undefined }, digest: { since: 0, todos, state: "Wiring the board" } });
-    expect(bar.querySelector(`[aria-label$=", ${SILENT}"]`)?.getAttribute("aria-label")).toMatch(/Wiring the board, no output for 11m$/);
+    const bar = row({ meta: { ...base.meta, threadType: "implementation", statusDetail: undefined, busyWith: busyWith("Running the upload test", QUIET) }, digest: { since: 0, todos, state: "Wiring the board" } });
+    expect(bar.querySelector('[aria-label$=", no output for 11m"]')?.getAttribute("aria-label")).toMatch(/Wiring the board, no output for 11m$/);
+  });
+
+  it("is drawn on no dense row, no Waiting or Landed row, and not without a clock", () => {
+    const meta = chat(busyWith("Running the upload test", QUIET));
+    for (const over of [
+      { group: "waiting", dense: true, meta: { ...meta, status: "queued", activity: "Queued for a free slot" } },
+      { group: "landed", dense: true, meta: { ...meta, status: "idle" } },
+      { group: "waiting", meta: { ...meta, status: "queued" } },
+      { now: 0, meta },
+    ] as Over[]) {
+      const c = row({ digest: { since: 0 }, ...over });
+      expect(fact(c)).toBeNull();
+      cleanup();
+    }
   });
 });
 
 describe("a row busy without talking", () => {
   it("reads the line it runs with no Watching before it, and its status's name is that line", () => {
-    const c = row({ meta: { ...base.meta, status: "watching", busySince: null, threadType: "chat", busyWith: busyWith("Running the whole suite") }, digest: { since: 0 } });
+    const c = row({ now: 0, meta: { ...base.meta, status: "watching", busySince: null, threadType: "chat", busyWith: busyWith("Running the whole suite") }, digest: { since: 0 } });
     const status = c.querySelector("[data-row-status]")!;
     expect(status.querySelector("[data-slot=status-word]")).toBeNull();
     expect(status.textContent).toBe("Running the whole suite");

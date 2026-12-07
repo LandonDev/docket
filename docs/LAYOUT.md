@@ -2351,12 +2351,16 @@ switch in the head; the diagram below still shows that head.)
   activity. A thread busy without talking says its own status too, where
   it has posted one: the status is its account and what it runs is
   detail, one press away in the thread. No row says "Watching"; "Paused"
-  stands before a paused thread's line. When what the thread runs has
-  printed nothing for longer than is normal for it (`busyWith.quietSince`)
-  the line ends in the row's one amber fact, "no output for 11m"
-  (`quietFact`, `[data-quiet]`, the thread's own words for it), whichever
-  line the row shows: the thread may be stuck. The row has one press, its
-  thread; the output is the thread's to open.
+  stands before a paused thread's line. After the line comes one fact of
+  whether the thread is alive, in the thread's own words for it
+  (`lineFact` through `rowFact`, `[data-line-fact]`). When what it runs
+  has printed nothing for longer than is normal the fact is amber, the
+  row's one amber thing, "no output for 11m" (`[data-quiet]`), whichever
+  line the row shows: the thread may be stuck. The quieter facts, the
+  count its tool printed ("14 of 40") or "last output 4m ago", are muted
+  and are said only when the row's line is what the thread runs: a thread
+  that posted a status has said where it stands. The row has one press,
+  its thread; the output opens from the thread's own line.
   A detail is written as the host says it (a sentence with its capital, a
   name or a count as it is) and ends without a full stop. The row's
   accessible name carries the colon form ("Working: Write the view",

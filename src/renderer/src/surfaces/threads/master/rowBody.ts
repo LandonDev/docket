@@ -6,7 +6,7 @@ import { leadStripped } from "../../../lib/threads/agents";
 import { settledWithAgents } from "../../../lib/threadStripModel";
 import { detailText, sentenceStart } from "@shared/statusWords";
 import { showingWords } from "@shared/looks";
-import { olderWatchLine, quietWords } from "@shared/runWords";
+import { lineFact, olderWatchLine, type LineFact } from "@shared/runWords";
 import { watchPhrase } from "@shared/watch";
 import { clockTime } from "../../../lib/duration";
 import { causeWords, clockOf, landedWhen, type BoardGroupId } from "./boardModel";
@@ -184,14 +184,15 @@ export function boardLine(
 }
 
 /**
- * Whether what a Working thread runs has gone quiet past what is normal for it, in the thread's own words: "no
- * output for 11m" ("no output in 31m" when it never printed); null while it is not. The one amber fact of a Working
- * row, drawn after its line whichever line that is: the thread may be stuck.
+ * The one fact a Working row adds to its line about what its thread runs (`lineFact`, the thread's own words for
+ * it): whether it is alive. Gone quiet past what is normal ("no output for 11m", `warn`: the row's one amber thing,
+ * since the thread may be stuck) is said whichever line the row shows. The quieter facts ("428 of 1471", "last
+ * output 4m ago") belong to the line of what it runs, so they are said only when that is the row's line (`busy`): a
+ * thread that posted a status of its own has said where it stands.
  */
-export function quietFact(meta: Partial<Pick<SessionMeta, "busyWith">>, now: number): string | null {
-  const busy = meta.busyWith;
-  if (!busy || busy.quietSince === undefined) return null;
-  return quietWords({ quietSince: busy.quietSince, ...(busy.neverPrinted ? {} : { lastOutputAt: busy.quietSince }) }, now);
+export function rowFact(meta: Partial<Pick<SessionMeta, "busyWith">>, now: number, busy: boolean): LineFact | null {
+  const fact = lineFact(meta.busyWith, now);
+  return fact && (fact.warn || busy) ? fact : null;
 }
 
 /** A bar row's shape, one rule for the row and for the list's first guess at

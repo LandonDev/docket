@@ -915,6 +915,20 @@ describe("the master view", () => {
     expect(rowOf("c-queued").querySelector("[data-quiet]")).toBeNull();
     expect(rowOf("c-done").getAttribute("data-group")).toBe("landed");
     expect(rowOf("c-done").querySelector("[data-quiet]")).toBeNull();
+    expect(rowOf("c-done").querySelector("[data-line-fact]")).toBeNull();
+  });
+
+  it("a Working child with no status, whose run printed a moment ago with a count, ends its line in the muted count", async () => {
+    settleSteps();
+    const counting = { line: "Running the sign-in tests on a phone", since: Date.now() - 10 * 60_000, item: "t1", lastOutputAt: Date.now() - 20_000, count: { done: 14, total: 40 } };
+    seed([meta({ id: "c-run", title: "Sign-in", status: "running", threadType: "chat", busyWith: counting, createdAt: 1 } as Partial<SessionMeta>)]);
+    renderView();
+    await flush();
+    const row = document.querySelector<HTMLElement>("[data-menu-id='c-run']")!;
+    const fact = row.querySelector<HTMLElement>("[data-line-fact]")!;
+    expect(fact.textContent).toBe("14 of 40");
+    expect(fact.hasAttribute("data-quiet")).toBe(false);
+    expect(fact.className).toContain("text-muted-foreground");
   });
 
   it("a settled child whose subagents still work sits under Working and says what it waits on, then moves to Landed once they settle", async () => {
@@ -2357,7 +2371,9 @@ describe("the board's static preview", () => {
     const signin = document.querySelector<HTMLElement>("[data-menu-id='signin']")!;
     expect(signin.getAttribute("data-group")).toBe("working");
     expect(signin.querySelector("[data-row-status] [data-slot=status-detail]")?.textContent).toBe("Running the sign-in tests on a phone");
+    // Its line is the busy line: the count it printed a moment ago follows it, muted.
     expect(signin.querySelector("[data-quiet]")).toBeNull();
+    expect(signin.querySelector("[data-line-fact]")?.textContent).toBe("14 of 40");
     const files = document.querySelector<HTMLElement>("[data-menu-id='files']")!;
     // Its own status stays its line; the quiet fact follows it.
     expect(files.querySelector("[data-bar-aside]")?.textContent).toBe("Large files stall on cellular; trying smaller pieces");

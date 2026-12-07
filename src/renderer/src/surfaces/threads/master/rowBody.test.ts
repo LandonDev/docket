@@ -3,7 +3,7 @@ import type { TodoItem } from "../../../lib/tcserver/todos";
 import type { BoardDigest } from "@server/shared/contract-batch";
 import type { SessionMeta } from "../../../lib/tcserver/types";
 import { clockTime } from "../../../lib/duration";
-import { barShape, boardLine, passLine, quietFact, rowClock, rowStatus, summaryLine, taskInHand, taskProgress, taskTally } from "./rowBody";
+import { barShape, boardLine, passLine, rowClock, rowFact, rowStatus, summaryLine, taskInHand, taskProgress, taskTally } from "./rowBody";
 
 const todos: TodoItem[] = [
   { content: "Read the brief", status: "completed" },
@@ -155,12 +155,23 @@ describe("rowStatus", () => {
     expect(rowStatus(m({ status: "watching" }), {}, false).detail).toBe("Waiting on background work");
   });
 
-  it("the quiet fact: none without a quiet start, for how long with one, and in how long when it never printed", () => {
+  it("the row's fact: quiet is said whatever the line; a count or the last output only when the line is the busy one", () => {
     const busy = (over: Partial<NonNullable<SessionMeta["busyWith"]>>) => ({ busyWith: { line: "Running tests", since: at - 3_600_000, item: "t1", ...over } as SessionMeta["busyWith"] });
-    expect(quietFact({}, at)).toBeNull();
-    expect(quietFact(busy({}), at)).toBeNull();
-    expect(quietFact(busy({ quietSince: at - 11 * 60_000 }), at)).toBe("no output for 11m");
-    expect(quietFact(busy({ quietSince: at - 31 * 60_000, neverPrinted: true }), at)).toBe("no output in 31m");
+    // Quiet: amber, the row's own status shown or not.
+    expect(rowFact(busy({ quietSince: at - 11 * 60_000, lastOutputAt: at - 11 * 60_000 }), at, false)).toEqual({ text: "no output for 11m", warn: true });
+    expect(rowFact(busy({ quietSince: at - 11 * 60_000, lastOutputAt: at - 11 * 60_000 }), at, true)).toEqual({ text: "no output for 11m", warn: true });
+    expect(rowFact(busy({ quietSince: at - 31 * 60_000, neverPrinted: true }), at, false)).toEqual({ text: "no output in 31m", warn: true });
+    // Fresh output with a count: only on the busy line.
+    const counting = busy({ lastOutputAt: at - 20_000, count: { done: 14, total: 40 } });
+    expect(rowFact(counting, at, true)).toEqual({ text: "14 of 40", warn: false });
+    expect(rowFact(counting, at, false)).toBeNull();
+    // Older output: when it last printed, on the busy line only.
+    expect(rowFact(busy({ lastOutputAt: at - 4 * 60_000 }), at, true)).toEqual({ text: "last output 4m ago", warn: false });
+    expect(rowFact(busy({ lastOutputAt: at - 4 * 60_000 }), at, false)).toBeNull();
+    // Not started, nothing running, or no clock: none.
+    expect(rowFact(busy({ notStarted: true, quietSince: at - 11 * 60_000 }), at, true)).toBeNull();
+    expect(rowFact({}, at, true)).toBeNull();
+    expect(rowFact(counting, 0, true)).toBeNull();
   });
 
   it("a detail keeps its capital and loses its full stop", () => {

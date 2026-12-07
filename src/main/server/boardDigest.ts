@@ -527,7 +527,7 @@ export class BoardDigests {
  *  wires them (the proof scripts use the same). Call `attach()` to follow. */
 export function hostBoardDigests(
   registry: Pick<SessionRegistry, 'batchChildren' | 'get' | 'masterOf' | 'todoListOf' | 'onEvent' | 'onMeta' | 'notes' | 'scheduler'>,
-  store: Pick<Store, 'getSessionNotes' | 'readRows' | 'lastSeq'>,
+  store: Pick<Store, 'getSessionNotes' | 'readRows' | 'lastSeq'> & Partial<Pick<Store, 'settleStatusTimes'>>,
   watched: (masterId: string) => boolean,
   steps?: (masterId: string) => readonly BatchStep[],
   gateAhead?: (sessionId: string) => number | null,
@@ -548,7 +548,7 @@ export function hostBoardDigests(
       }),
     readLastStatus: async (sessionId) => {
       // Its time names the post: statuses stored with one time get times of their own first (once).
-      store.settleStatusTimes(sessionId)
+      store.settleStatusTimes?.(sessionId)
       return (await store.readRows(sessionId, { afterSeq: 0, limit: 1, newest: true, whereSql: `json_extract(payload, '$.type') = 'status-update'` }))[0] ?? null
     },
     notesAt: (sessionId) => store.getSessionNotes(sessionId)?.updatedAt ?? null,

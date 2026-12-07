@@ -29,7 +29,7 @@ import { tasksOf } from "../implementationBoard";
 import { LookStrip } from "../prototype/LookStrip";
 import { TypeGlyph } from "../TypeGlyph";
 import { agentTail, useRowAgents, type AgentLine, type RowAgents } from "./agentSummary";
-import { barShape, boardLine, quietFact, rowClock, taskList, taskTally } from "./rowBody";
+import { barShape, boardLine, rowClock, rowFact, taskList, taskTally } from "./rowBody";
 import { useTaskFold } from "./taskFold";
 import { waitOf, type BoardGroupId } from "./boardModel";
 import type { PickHow } from "./boardSelection";
@@ -200,7 +200,7 @@ export const MasterRow = memo(function MasterRow({
       selected={selected}
       onSelect={onSelect}
       clock={rowClock(meta, digest, rowRef.group, now || Date.now())}
-      silent={rowRef.group === "working" ? quietFact(meta, now || Date.now()) : null}
+      now={now || Date.now()}
       tasksOpen={tasksOpen === true}
       onTasksOpen={setTasksOpen}
     />
@@ -283,7 +283,7 @@ export function MasterRowView({
   selected = false,
   onSelect,
   clock = "",
-  silent = null,
+  now = 0,
   tasksOpen = false,
   onTasksOpen,
 }: {
@@ -313,8 +313,8 @@ export function MasterRowView({
   onSelect?: (key: string, how: PickHow) => void;
   /** The row's clock, as text (rowBody.ts `rowClock`). */
   clock?: string;
-  /** What the thread runs has gone quiet too long, in words ("no output for 11m", rowBody.ts `quietFact`): the row's one amber fact, after its line. */
-  silent?: string | null;
+  /** The row's clock, for the one fact a Working row says of what its thread runs (rowBody.ts `rowFact`); 0 says none. */
+  now?: number;
   /** He opened the task list under the bar. */
   tasksOpen?: boolean;
   /** Records his choice; undefined folds it back. */
@@ -337,10 +337,12 @@ export function MasterRowView({
   // The word the glyph stands for and the detail, as one name for readers.
   // A busy thread's line is whole, with no state word before it.
   const lineSaid = line.word === false && state === "watching" ? statusText(state, detail) : plainStatus(line.word || STATUS_WORD[state], detail);
-  const statusLabel = silent ? `${lineSaid}, ${silent}` : lineSaid;
-  const quietMark = silent ? (
-    <span className="shrink-0 text-xs leading-4 text-warning tabular-nums" data-quiet>
-      {silent}
+  // Whether the thread is alive, in one fact after the line: amber when what it runs has gone quiet too long.
+  const fact = group === "working" && !dense ? rowFact(meta, now, !!detail && detail === meta.busyWith?.line.trim()) : null;
+  const statusLabel = fact ? `${lineSaid}, ${fact.text}` : lineSaid;
+  const quietMark = fact ? (
+    <span className={cn("shrink-0 text-xs leading-4 tabular-nums", fact.warn ? "text-warning" : "text-muted-foreground")} data-line-fact data-quiet={fact.warn || undefined}>
+      {fact.text}
     </span>
   ) : null;
   const tally = dense || progress || group === "landed" ? null : taskTally(tasks);
@@ -528,9 +530,11 @@ export function MasterRowView({
       ) : (
         <span className="flex min-h-4 min-w-0 items-center gap-2 @max-[32rem]:items-start" data-row-status>
           <CutTip text={detail}>
-            <StatusMark state={state} glyph={false} word={line.word} detail={detail || undefined} aria-label={statusLabel} className={cn("min-w-0 flex-1", toned && TONED, fresher && NEW_LINE, WHOLE_LINE)} />
+            <StatusMark state={state} glyph={false} word={line.word} detail={detail || undefined} aria-label={statusLabel} className={cn("min-w-0", !fact && "flex-1", toned && TONED, fresher && NEW_LINE, WHOLE_LINE)} />
           </CutTip>
+          {/* The fact follows the line's words; what ends the line (the tally, a fix) stays at its end. */}
           {quietMark}
+          {fact ? <span className="flex-1" /> : null}
           {tally ? (
             <span className="shrink-0 text-xs text-muted-foreground tabular-nums" data-tally>
               {tally}
