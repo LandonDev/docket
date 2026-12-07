@@ -81,9 +81,39 @@ export const FileOriginSchema = z.discriminatedUnion('from', [
      * nothing, and the act then waits for his press.
      */
     inPlace: z.boolean().optional()
+  }),
+  /**
+   * The same act, with no card, as it goes to another host of his to write (`wireOrigin`): `act` with `inPlace`. A
+   * host that knows the bound reads it so (files/handle.ts `filesHandle`); a host from before it refuses the shape and
+   * changes nothing, so the act keeps his press there, where `inPlace` alone would be dropped and the move made by a
+   * copy and a removal.
+   */
+  z.object({
+    from: z.literal('inPlace'),
+    id: z.string().min(1).max(200),
+    digest: z.string().min(16).max(128),
+    things: z.array(z.object({ key: z.string().max(5000), version: z.string().max(200), shared: z.boolean().optional(), unversioned: z.boolean().optional() })).max(100).optional(),
+    into: z.string().max(5000).optional(),
+    intoShared: z.boolean().optional()
   })
 ])
 export type FileOrigin = z.infer<typeof FileOriginSchema>
+/** What every verb reads: an `inPlace` origin as the `act` it stands for. */
+export type ReadOrigin = Exclude<FileOrigin, { from: 'inPlace' }>
+
+/** An origin as the verbs read it: `inPlace` is `act` with `inPlace: true`. */
+export function readOrigin(origin: FileOrigin | undefined): ReadOrigin | undefined {
+  if (origin?.from !== 'inPlace') return origin
+  const { from: _, ...act } = origin
+  return { ...act, from: 'act', inPlace: true }
+}
+
+/** An origin as it goes to another host to write: an `act` bound to one rename (a rename or a move) goes as `inPlace`, which only a host that knows the bound takes. */
+export function wireOrigin(origin: FileOrigin): FileOrigin {
+  if (origin.from !== 'act' || origin.inPlace !== true) return origin
+  const { from: _, inPlace: __, ...act } = origin
+  return { ...act, from: 'inPlace' }
+}
 
 /**
  * `asked` on a change: his window asked its one question for it (`questionFor`, src/shared/work/files.ts) and

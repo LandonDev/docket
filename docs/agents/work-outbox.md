@@ -81,8 +81,8 @@ takes its new folder's rights. A file with rights of its own keeps them (a
 move inside one place is a rename of the file itself); another channel, a
 private one included, is another place and is held; a copy always waits.
 The Undo moves it back. A computer of his that runs a build from before
-`origin.inPlace` does not know the bound, and moves as it always did; his
-computers take one build together. A held computer step made again after a restart is
+`origin.inPlace` refuses the shape a change with no card goes in, so there
+it waits for his press (work-files.md "Older builds"). A held computer step made again after a restart is
 found by the title its window bore when it was read, which exactly one
 window of the app must bear (it then acts in that window by its id), and by
 the whole of what the window showed

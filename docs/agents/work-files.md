@@ -1698,10 +1698,14 @@ anything else. Then:
   he asked for a tidy inside his own libraries with no card. The Result says
   it once, where something moved ("…; each moved thing takes its new
   folder's permissions", `MOVED_TAKES`), and Undo moves it back.
-  **Older builds.** A computer of his that still runs a build from before
-  `origin.inPlace` does not know the bound above: asked by a newer host to
-  move a thing with no card, it moves as it always did, by a copy and a
-  removal where its disk needs one.
+  **Older builds.** A rename or a move with no card goes to another
+  computer of his with its origin as `from: 'inPlace'` (`wireOrigin`,
+  contract-work-files.ts), which a host that knows the bound reads as `act`
+  with `inPlace` (`readOrigin`, at the top of `filesHandle`). A build from
+  before it refuses that shape ("the arguments do not fit work.files.move")
+  and changes nothing, so the act waits for his press (`OLDER_IN_PLACE`,
+  with `PRESS_AFTER_ALL`), never moved there by a copy and a removal; his
+  press then goes as a plain `act`, which that build runs.
   The Undo is his alone:
   it reads what each act left from its row (`result.ref.left`: each thing's
   key, name and version) and moves or renames it back through this same

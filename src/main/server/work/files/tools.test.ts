@@ -1,13 +1,14 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { ClientRequest } from '@shared/contract'
-import type { FileAct } from '@shared/contract-work-files'
+import { z } from 'zod'
+import { ClientRequestSchema, type ClientRequest } from '@shared/contract'
+import { readOrigin, wireOrigin, type FileAct } from '@shared/contract-work-files'
 import type { OutboxItem } from '@shared/contract-work-outbox'
 import type { WorkToolResult } from '@shared/work'
 import type { ActKindDef, Caller, ToolCtx, WorkCtx } from '../modules'
 import { earnedOf } from '../outbox/earned'
-import { ActKinds } from '../outbox/kinds'
+import { ActKinds, PRESS_AFTER_ALL } from '../outbox/kinds'
 import { NOT_EDITABLE, Outbox } from '../outbox/outbox'
 import { ensureOutboxTables, HeldStore } from '../outbox/store'
 import { filesHandle } from './handle'
@@ -16,8 +17,8 @@ import { forgetLibraries } from './places/libraries'
 import { setRoots } from '../office/files/library'
 import { makeRig, peer, WS, type Rig } from './testkit'
 import { goneWords, setSystemBin } from './trash'
-import { writeSeams } from './write'
-import { fileActKind, fileActWords, filesPreamble, filesTools, notSent, NO_PLACE_IN_CHAT, pressOp, searchWalk } from './tools'
+import { IN_PLACE_ONLY, writeSeams } from './write'
+import { fileActKind, fileActWords, filesPreamble, filesTools, notSent, NO_PLACE_IN_CHAT, OLDER_IN_PLACE, pressOp, searchWalk } from './tools'
 import { setSearchWake } from './search'
 import { setVmState } from '../office/vm/office'
 
@@ -616,6 +617,61 @@ describe('in a place others can open a change is held as a file.act', () => {
     expect(await macOutbox.send({ at: 'host', id: row!.id })).toMatchObject({ state: 'sent' })
     expect(existsSync(join(rig.team, 'General', 'Budgets', 'Spring budget.xlsx'))).toBe(true)
     expect(existsSync(join(rig.team, 'General', 'Spring budget.xlsx'))).toBe(false)
+  })
+})
+
+describe('a change with no card, written on another computer of his (docs/agents/work-files.md "Older builds")', () => {
+  /** A rename held on his Mac of a file on the box, then run as the hold runs one with no card (`via: 'asked'`) or his press. */
+  async function heldOnTheMac(far: (verb: string, params: Record<string, unknown>) => Promise<unknown>) {
+    rig.settings.set(WS, { mayUseDesktop: [rig.ctx.host] })
+    const mac = workCtx({ host: 'env_mac', far: (verb, params) => far(verb, params as Record<string, unknown>) })
+    await call('files_move', { place: TEAM_GENERAL, host: rig.ctx.host, paths: ['Plan.docx'], name: 'Plan v2.docx' }, toolCtx(mac))
+    const row = outbox.store.list({})[0]!
+    const run = (via: string) => fileActKind.execute(fileActKind.payload.parse(row.payload), { ...mac, item: { sessionId: 't1', workspaceId: WS, ref: { at: 'host', id: row.id }, via } } as never)
+    return { run }
+  }
+  const team = (...names: string[]) => readdirSync(join(rig.team, 'General')).filter((n) => names.includes(n))
+  /** The box as a peer reaches it: the contract's own parse first, as `servePeerWork` makes it. */
+  const parsedBox = (verb: string, params: Record<string, unknown>) => farBox(verb, ClientRequestSchema.parse({ id: 'peer', method: `work.files.${verb}`, params }).params)
+
+  it('an older writer refuses its shape and changes nothing, and it waits for his press, which that writer then runs', async () => {
+    // A build from before the bound: its origin knows `window` and `act`, and would drop `inPlace` and copy and remove.
+    const OLD = z.discriminatedUnion('from', [z.object({ from: z.literal('window') }), z.object({ from: z.literal('act'), id: z.string(), digest: z.string() })])
+    const sent: unknown[] = []
+    const older = async (verb: string, params: Record<string, unknown>) => {
+      if (['stat', 'places', 'list'].includes(verb)) return farBox(verb, params)
+      sent.push(params.origin)
+      const origin = OLD.safeParse(params.origin)
+      if (!origin.success) throw new Error(`the arguments do not fit work.files.${verb}: ${origin.error.issues[0]?.message ?? 'invalid'}`)
+      return farBox(verb, { ...params, origin: origin.data })
+    }
+    const { run } = await heldOnTheMac(older)
+    await expect(run('asked')).rejects.toThrow(`${PRESS_AFTER_ALL}${OLDER_IN_PLACE}`)
+    expect(sent).toEqual([expect.objectContaining({ from: 'inPlace' })])
+    expect(team('Plan.docx', 'Plan v2.docx')).toEqual(['Plan.docx'])
+    // His own press carries no bound, and that writer runs it as it always did.
+    expect(await run('outbox')).toMatchObject({ summary: 'Renamed: Plan v2.docx.' })
+    expect(team('Plan.docx', 'Plan v2.docx')).toEqual(['Plan v2.docx'])
+  })
+
+  it('a writer that knows the bound reads the shape as one rename: where that would need a copy and a removal it changes nothing', async () => {
+    const { run } = await heldOnTheMac(parsedBox)
+    writeSeams.across = true
+    try {
+      await expect(run('asked')).rejects.toThrow(IN_PLACE_ONLY)
+      expect(team('Plan.docx', 'Plan v2.docx')).toEqual(['Plan.docx'])
+    } finally {
+      writeSeams.across = false
+    }
+  })
+
+  it('the shape reads back as the act it stands for, and only a rename or a move of an act with no card takes it', () => {
+    const act = { from: 'act' as const, id: 'h1', digest: 'd'.repeat(64), things: [{ key: 'k', version: '1:2:' }], into: 'f', inPlace: true }
+    expect(wireOrigin(act)).toEqual({ from: 'inPlace', id: 'h1', digest: 'd'.repeat(64), things: [{ key: 'k', version: '1:2:' }], into: 'f' })
+    expect(readOrigin(wireOrigin(act))).toEqual(act)
+    const pressed = { ...act, inPlace: undefined }
+    expect(wireOrigin(pressed)).toBe(pressed)
+    expect(wireOrigin({ from: 'window' })).toEqual({ from: 'window' })
   })
 })
 

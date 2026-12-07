@@ -6,7 +6,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { ClientRequest } from '@shared/contract'
 import { capabilityRefusal, type Capability } from '@shared/capabilities'
 import { isFileForm } from '@shared/work/fileForms'
-import type { FileBytes, FileCrumb, FileDone, FileOrigin, FilePage, FileRef, FileSaved, FilesListing, FilesOpened, FilesPlaces, FilesTabs, FileTab } from '@shared/contract-work-files'
+import { readOrigin, type FileBytes, type FileCrumb, type FileDone, type FileOrigin, type FilePage, type FileRef, type FileSaved, type FilesListing, type FilesOpened, type FilesPlaces, type FilesTabs, type FileTab } from '@shared/contract-work-files'
 import { teamsCanvasOf, teamsKindOf } from '@shared/contract-work-office'
 import { canvasSourcePath, filesPaneOf, handled, NOT_HANDLED, type CanvasItem, type CanvasKind, type CanvasSource, type Handled } from '@shared/work'
 import { copiesOut, copySavesBack, DEFAULT_SORT, extOf, freeName, kindOfEntry, openingTag, PLACE, refKey, refusal, seatOf, splitName, threadCanvasOf, type FileEntry, type FilePlace, type FileSort, type FileVerb, type FolderRef } from '@shared/work/files'
@@ -1191,6 +1191,8 @@ export async function filesHandle(req: ClientRequest, ctx: WorkCtx, by: Caller, 
   const m = req.method
   if (!m.startsWith('work.files.')) return NOT_HANDLED
   const p = ((req as { params?: unknown }).params ?? {}) as Record<string, unknown> & { workspaceId: string }
+  // A change with no card as another host sends it (`inPlace`): every verb reads it as the `act` it is, bound to one rename.
+  if ((p.origin as FileOrigin | undefined)?.from === 'inPlace') p.origin = readOrigin(p.origin as FileOrigin)
   if (by.kind === 'model' && CHANGES.has(m)) {
     // The fence's own sentence first: a thread of another workspace is told that.
     admitCaller(ctx, by, p.workspaceId)

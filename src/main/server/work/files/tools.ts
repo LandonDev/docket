@@ -6,7 +6,7 @@ import { BATCH_MOST } from '../outbox/results'
 import { basename, dirname, join } from 'node:path'
 import { z } from 'zod'
 import type { ClientRequest } from '@shared/contract'
-import { FILE_MAKE_KINDS, FileActSchema, type FileAct, type FileActVerb, type FileDone, type FileOrigin, type FileRef, type FileMakeKind, type FilesListing, type FilesPlaces } from '@shared/contract-work-files'
+import { FILE_MAKE_KINDS, FileActSchema, type FileAct, type FileActVerb, type FileDone, type FileOrigin, type FileRef, type FileMakeKind, type FilesListing, type FilesPlaces, wireOrigin } from '@shared/contract-work-files'
 import { canvasSourcePath, filesPaneOf, workText, type CanvasSource, type WorkScope, type WorkToolResult } from '@shared/work'
 import { fileActStays } from '@shared/work/leaves'
 import type { UndoSpec } from '@shared/work'
@@ -456,9 +456,14 @@ export const fileActKind: ActKindDef<FileAct, never> = {
         if (!answer.handled) throw new ActNotSent(`work.files.${p.verb} is not answered on this host`)
         done = answer.result as FileDone
       } else {
-        done = (await act.peer.call(toolCtx, p.host).call('files', p.verb, params)) as FileDone
+        // Bound to one rename, it goes in a shape only a host that knows the bound takes (`wireOrigin`): one from before
+        // it refuses and changes nothing, and the act then waits for his press (`OLDER_WRITER`, below).
+        const bounded = inPlace && (p.verb === 'rename' || p.verb === 'move')
+        done = (await act.peer.call(toolCtx, p.host).call('files', p.verb, bounded ? { ...params, origin: wireOrigin(params.origin) } : params)) as FileDone
       }
     } catch (err) {
+      // A computer of his on a build from before the bound refused its shape: nothing ran there, and it needs his press.
+      if (inPlace && p.host !== act.host && OLDER_WRITER.test(errorText(err))) throw new ActNotSent(`${PRESS_AFTER_ALL}${OLDER_IN_PLACE}`)
       // The name it showed was taken, or a thing it names changed, between the check and the write: nothing was done.
       if (err instanceof Error && (isNameTaken(err.message) || isHeldMoved(err.message))) throw new ActStale(err.message)
       if (err instanceof ActNotSent || err instanceof ActStale) throw err
@@ -707,6 +712,9 @@ export async function seenAfter(ctx: ToolCtx, p: FileAct): Promise<{ as: 'was' }
 }
 
 /** A change that went with no card and that its disk could do only as a copy and a removal: it waits for his press (`PRESS_AFTER_ALL`), nothing changed. */
+/** A host from before `inPlace` origins refuses one's shape, in these words (work/peer.ts `contractRequest`). */
+const OLDER_WRITER = /the arguments do not fit work\.files\.(rename|move)\b/
+export const OLDER_IN_PLACE = "That computer runs an older build that cannot hold this to one rename, so it needs the owner's press. Nothing changed."
 const needsPress = (text: string): string | null => (text.includes(IN_PLACE_ONLY) ? `${PRESS_AFTER_ALL}${IN_PLACE_ONLY} Nothing changed.` : null)
 
 /** What a press did, as the Outbox records it: what went, and what was refused. */
