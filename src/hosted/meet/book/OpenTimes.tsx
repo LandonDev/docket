@@ -115,12 +115,21 @@ export function OpenTimes({
       onMore()
     } else setSaid({ seen: `Nothing is open on ${long(date)}, nor after it through ${long(throughDate)}.` })
   }
-  const toWeek = (start: string) => {
+  const toWeek = (start: string, back = false) => {
     setWeek(start)
     const first = weekOf(start).find((d) => open.has(d))
     if (first) {
       setSaid(null)
       reveal(first)
+      return
+    }
+    // going back past an empty week goes to the closest earlier day with a time, never forward to the week just left
+    if (back) {
+      const before = days.filter((d) => d.date < start).at(-1)
+      if (before) {
+        setSaid({ seen: `Nothing is open that week. Showing ${long(before.date)}.`, heard: `Its first open time is ${firstTime(before)}.` })
+        reveal(before.date)
+      } else setSaid({ seen: 'Nothing is open that week.' })
       return
     }
     const next = nextOpen(days, start)
@@ -156,7 +165,7 @@ export function OpenTimes({
     <div className="flex min-w-0 flex-col">
       <div ref={strip} data-meet-strip="" className="sticky top-0 z-10 -mx-1 bg-background px-1 pt-1 pb-2">
         <div className="grid grid-cols-[2rem_repeat(7,minmax(0,1fr))_2rem] items-center gap-0.5 pointer-coarse:grid-cols-[2.75rem_repeat(7,minmax(0,1fr))_2.75rem]">
-          <Button variant="ghost" size="icon" className="size-8 pointer-coarse:size-11" aria-label="Earlier week" disabled={week <= firstWeek} onClick={() => toWeek(addDays(week, -7))}>
+          <Button variant="ghost" size="icon" className="size-8 pointer-coarse:size-11" aria-label="Earlier week" disabled={week <= firstWeek} onClick={() => toWeek(addDays(week, -7), true)}>
             <ChevronLeft />
           </Button>
           {weekOf(week).map((date) => {

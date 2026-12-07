@@ -190,8 +190,9 @@ export function CodeStep({
             Enter the preview code: <span className="tabular-nums">{testCode}</span>
           </>
         ) : (
+          // true whether or not the mail has left yet (a slow code may still be on its way)
           <>
-            The 6-digit code we sent to {email ? <span className="break-all">{email}</span> : 'your address'}
+            Enter the 6-digit code for {email ? <span className="break-all">{email}</span> : 'your address'}
           </>
         )}
       </label>

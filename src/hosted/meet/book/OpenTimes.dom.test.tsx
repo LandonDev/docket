@@ -70,4 +70,14 @@ describe('the open times', () => {
     // no strip of dead days over an empty month
     expect(screen.queryByRole('button', { name: 'Later week' })).toBeNull()
   })
+
+  it('goes back past an empty week to the closest earlier day, never forward to the week just left', async () => {
+    // Monday the 14th, then nothing until Wednesday, January 6
+    draw({ slots: [SLOTS[0]!, Date.parse('2027-01-06T19:00:00Z')] })
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Later week' })))
+    expect(screen.getByText('Nothing is open that week. Showing Wednesday, January 6.')).toBeTruthy()
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Earlier week' })))
+    expect(screen.getByText('Nothing is open that week. Showing Monday, December 14.')).toBeTruthy()
+  })
 })
+

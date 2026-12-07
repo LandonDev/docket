@@ -32,16 +32,19 @@ const booking = (over: Partial<BookingFront> = {}): BookingFront => ({
   ...over
 })
 
-type Route = (path: string, init: RequestInit) => { status: number; body: unknown } | undefined
+type Answer = { status: number; body: unknown }
+type Route = (path: string, init: RequestInit) => Answer | Promise<Answer> | undefined
 let route: Route = () => undefined
 const calls: { path: string; init: RequestInit }[] = []
 
 beforeEach(() => {
   calls.length = 0
+  vi.stubGlobal('scrollTo', vi.fn())
+  Element.prototype.scrollIntoView = vi.fn()
   history.replaceState(null, '', `/d/${ID}#k=${KEY}`)
   vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
     calls.push({ path, init })
-    const r = route(path, init)
+    const r = await route(path, init)
     if (!r) throw new TypeError('Failed to fetch')
     return { ok: r.status < 400, status: r.status, json: async () => r.body } as Response
   })
@@ -56,7 +59,7 @@ const { DetailsPage } = await import('./DetailsPage')
 describe('a booking’s words', () => {
   it('says each state once, in plain words', () => {
     expect(statusOf(booking(), 'Landon', false)).toMatchObject({ title: 'You’re booked', line: 'The invitation went to jwells@example.com.', glyph: 'tick' })
-    expect(statusOf(booking({ calendar: 'pending' }), 'Landon', false).line).toBe('The calendar invitation will follow.')
+    expect(statusOf(booking({ calendar: 'pending' }), 'Landon', false).line).toBe('The calendar invitation hasn’t been sent yet.')
     expect(statusOf(booking({ who: { name: 'Jordan Wells', confirmed: false } }), 'Landon', false).line).toBe('The invitation was not mailed, since your address was not confirmed. This page is your record.')
     expect(statusOf(booking({ test: true }), 'Landon', false).line).toMatch(/Preview/)
     expect(statusOf(booking({ state: 'asked', calendar: 'none' }), 'Landon', false)).toMatchObject({ title: 'Requested', line: 'Landon confirms or declines. You’ll hear by mail at jwells@example.com, and on this page.', glyph: 'asked' })
@@ -86,7 +89,7 @@ describe('a booking’s page', () => {
     route = () => ({ status: 200, body: booking({ state: 'booking', calendar: 'pending' }) })
     arrive({ id: ID, state: 'booking' })
     render(<DetailsPage id={ID} every={10} within={60} />)
-    expect(await screen.findByText('The calendar invitation will follow.')).toBeTruthy()
+    expect(await screen.findByText('The calendar invitation hasn’t been sent yet.')).toBeTruthy()
     const asked = calls.length
     await act(() => new Promise((ok) => setTimeout(ok, 80)))
     expect(calls.length).toBe(asked)
@@ -180,5 +183,76 @@ describe('a booking’s page', () => {
     expect(tries).toBe(1)
     expect(screen.getByRole('heading', { name: 'You’re booked' })).toBeTruthy()
   }, 8_000)
+
+  it('keeps the dialog while a try is in flight, Keep it live only between tries, and then says what happened', async () => {
+    let tries = 0
+    let state: BookingFront['state'] = 'booked'
+    let answer!: (r: Answer) => void
+    route = (path) => {
+      if (path === `/m/booking/${ID}`) return { status: 200, body: booking({ state, ...(state === 'cancelled' ? { cancelledBy: 'visitor' as const } : {}) }) }
+      if (path === `/m/booking/${ID}/cancel`) {
+        if (++tries === 1) return { status: 409, body: { ok: false, code: 'wait', message: 'The calendar is still writing this meeting.' } }
+        return new Promise<Answer>((ok) => (answer = ok))
+      }
+      return undefined
+    }
+    render(<DetailsPage id={ID} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel meeting' }))
+    expect(await screen.findByText('Cancelling this meeting')).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Keep it' }) as HTMLButtonElement).disabled).toBe(false)
+    // the second try goes out: nothing can stop it now, so Keep it waits for its answer
+    await act(() => new Promise((ok) => setTimeout(ok, 2_200)))
+    expect(tries).toBe(2)
+    expect((screen.getByRole('button', { name: 'Keep it' }) as HTMLButtonElement).disabled).toBe(true)
+    state = 'cancelled'
+    await act(async () => answer({ status: 200, body: { ok: true } }))
+    expect(await screen.findByText('You cancelled this meeting')).toBeTruthy()
+  }, 8_000)
+
+  it('drops a move’s notice once the meeting is cancelled', async () => {
+    const later = START + 86_400_000
+    let start = START
+    let state: BookingFront['state'] = 'booked'
+    route = (path, init) => {
+      if (path === `/m/booking/${ID}`) return { status: 200, body: booking({ start, end: start + 1_800_000, state, ...(state === 'cancelled' ? { cancelledBy: 'visitor' as const } : {}) }) }
+      if (path.startsWith(`/m/booking/${ID}/slots`)) return { status: 200, body: { minutes: 30, slots: [later] } }
+      if (path === `/m/booking/${ID}/move`) return (start = JSON.parse(String(init.body)).start), { status: 200, body: { ok: true } }
+      if (path === `/m/booking/${ID}/cancel`) return (state = 'cancelled'), { status: 200, body: { ok: true } }
+      return undefined
+    }
+    render(<DetailsPage id={ID} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Reschedule' }))
+    fireEvent.click(await screen.findByRole('button', { name: /, \d{1,2}:\d{2}\s[AP]M$/ }))
+    await act(async () => fireEvent.click(await screen.findByRole('button', { name: 'Move here' })))
+    expect(await screen.findByText(/^Moved to /)).toBeTruthy()
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+    await act(async () => fireEvent.click(await screen.findByRole('button', { name: 'Cancel meeting' })))
+    expect(await screen.findByText('You cancelled this meeting')).toBeTruthy()
+    expect(screen.queryByText(/^Moved to /)).toBeNull()
+  })
+
+  it('tells a phone call’s caller where the number is, true to the invitation', async () => {
+    const phone = { kind: 'phone', calls: 'them' } as const
+    route = () => ({ status: 200, body: booking({ place: phone, join: undefined, who: { name: 'Jordan Wells', confirmed: false } }) })
+    render(<DetailsPage id={ID} />)
+    expect(await screen.findByText('You call Landon; ask Landon for the number.')).toBeTruthy()
+    cleanup()
+    route = () => ({ status: 200, body: booking({ place: phone, join: undefined, calendar: 'pending' }) })
+    render(<DetailsPage id={ID} />)
+    expect(await screen.findByText('You call Landon; the number comes with the invitation.')).toBeTruthy()
+    cleanup()
+    route = () => ({ status: 200, body: booking({ place: phone, join: undefined }) })
+    render(<DetailsPage id={ID} />)
+    expect(await screen.findByText('You call Landon; the number is in the invitation.')).toBeTruthy()
+  })
+
+  it('never says changes were possible until a time before a booking just made', async () => {
+    route = () => ({ status: 200, body: booking({ change: { allowed: true, until: Date.now() - 3_600_000 } }) })
+    arrive({ id: ID, state: 'booking' })
+    render(<DetailsPage id={ID} every={10} within={200} />)
+    expect(await screen.findByText(/^This booking can no longer be changed here\. /)).toBeTruthy()
+    expect(screen.queryByText(/^Changes were possible/)).toBeNull()
+  })
 })
 

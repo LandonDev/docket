@@ -5326,7 +5326,8 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   that names no field is the same line over Continue. Continue is the
   primary press, the column's width; under it, 16px down, one 12/18 muted
   line on who sees the answers and how long they are kept.
-- **The code step**: "The 6-digit code we sent to …" over one 56px field,
+- **The code step**: "Enter the 6-digit code for …" (true before its mail
+  has left as after) over one 56px field,
   its digits 24px tabular at 0.3em, that takes a paste and the phone's
   offer; "No mail yet? Send it again, or use another address." with a
   30-second wait counted in its place; a wrong code is one red line with the
@@ -5405,7 +5406,7 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   fall-back night repeats carries its zone's short name ("1 AM CDT"). A
   picked time reads in a sentence's long form with its zone, the time in
   medium ("Landon picked Tuesday, December 15, 11:00 to 11:30 AM Eastern
-  Time."), and a read-only answer names its fills beside its heading (the
+  Time."), and a read-only answer names its fills 16px after its heading, on its line (the
   brush's swatches, Free and If needed, for the kinds it holds).
 - **Sent** says what comes next: the invitation's address when it was
   confirmed, else "this page shows it. To come back to it, keep its link.",
@@ -5437,14 +5438,16 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   with none, or a week, says so in one 13/20 line under the strip with the
   day shown in its place, so the strip's mark moving makes sense ("Nothing
   is open on Sunday, December 6. Showing Wednesday, December 9."), its first
-  time said to a reader, and the list goes there. More days load as the
+  time said to a reader, and the list goes there; going back past an empty
+  week goes to the closest earlier day with a time, never forward again. More days load as the
   list nears its end, or on Later times; the foot says how far they reach,
   the date kept whole, with Look further. With nothing open at all there is
   no strip: the page's one `Empty`, "Nothing is open in the next 31 days",
   Look further its press, set at the column's start. `?t=` opens on that
-  time with its sheet raised (loading further when it lies past the first
-  31 days), or names it over the list, 16px above the first day ("Monday,
-  December 7 at 10:30 AM is no longer open."). A time the service calls
+  time with its sheet raised, the time brought up clear of it on a phone
+  (the ranges up to it read, past a quiet month too, a year at the most), or
+  names it over the list, 16px above the first day ("Monday, December 7 at
+  10:30 AM is no longer open.", its year when it is more than 11 months off). A time the service calls
   taken leaves the list at once. On a phone a time pressed low on the
   screen is first brought up under the strip, so the sheet never covers it.
 - **The confirm sheet**: a press on a time fills it with `primary` and
@@ -5487,7 +5490,9 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   with his under it ("for Landon, Central Time" kept whole), the meeting's
   link as a real link once made ("The link will follow." before; a request's
   "The link will appear here if Landon approves."; a Preview's none), who
-  calls whom on a phone. A request that came to nothing names its time
+  calls whom on a phone (the number in the invitation once mailed, coming
+  with it while the calendar is written, else from him). A request that came
+  to nothing names its time
   "Asked for", a cancelled meeting "When". A taken one then lists "The next
   open times" under its own label. While the calendar is still written the
   page shows these alone; the presses come with the answer. Then the presses: on a desktop
@@ -5501,12 +5506,16 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   a sentence ("You can reschedule or cancel until Thursday, December 10 at
   12:30 AM.", a month kept with its day and an hour with its AM; past it
   "Changes were possible until …. To change it now, reply to the
-  invitation.", or "ask Landon directly." where none was mailed) and "To
+  invitation.", or "ask Landon directly." where none was mailed; a booking
+  just made past its rule says "This booking can no longer be changed
+  here." instead) and "To
   come back to this page, keep its link." with Copy the link inline. Cancel
   asks once in the kit's alert dialog ("Landon will be told."); while the
   calendar is still writing the meeting it says "Cancelling this meeting"
   and "One moment: the calendar is still writing this meeting." and tries
-  again by itself, Keep it still live (it ends the tries). A booking whose
+  again by itself, Keep it live between tries (it ends them); while a try is
+  in flight the dialog stays, so its answer is what the visitor reads. A
+  move's "Moved to …" stands only while the meeting is on. A booking whose
   link opens nothing says to open the whole link, then to ask the person
   booked with. Reschedule's list loads as the booking page's does, bones
   then the list, Retry on a failure.

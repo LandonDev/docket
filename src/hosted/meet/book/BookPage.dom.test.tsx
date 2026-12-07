@@ -141,4 +141,25 @@ describe('a booking page', () => {
     expect(await screen.findByText('This personal link was already used. Fill in the few lines below to book.', undefined, { timeout: 4000 })).toBeTruthy()
     expect(screen.getByLabelText('Name')).toBeTruthy()
   })
+
+  it('looks past a quiet month for the time `?t=` names, rather than calling it gone', async () => {
+    keepToken('b:intro', 'S'.repeat(43), Date.now())
+    const far = day(45, 15)
+    at(`/b/intro/call30?t=${far}`)
+    route = (path) => {
+      if (path === '/m/page/intro') return { status: 200, body: LIVE }
+      if (path.startsWith('/m/page/intro/slots')) {
+        const from = Number(/from=(\d+)/.exec(path)![1])
+        const to = Number(/to=(\d+)/.exec(path)![1])
+        return { status: 200, body: { minutes: 30, slots: [far].filter((s) => s >= from && s < to) } }
+      }
+      if (path === '/m/page/intro/hold') return { status: 200, body: { ok: true, hold: 'h1', until: Date.now() + 300_000 } }
+      return undefined
+    }
+    render(<BookPage slug="intro" type="call30" />)
+    expect(await screen.findByText(/Held for you until/, undefined, { timeout: 4000 })).toBeTruthy()
+    expect(screen.queryByText(/ is no longer open\.$/)).toBeNull()
+    expect(calls.filter((c) => c.path.startsWith('/m/page/intro/slots')).length).toBe(2)
+  })
 })
+

@@ -286,7 +286,7 @@ export function GridView({
               <span className="text-muted-foreground">Your answer as it was saved is below.</span>
             </p>
           ) : unconfirmed ? (
-            <Quiet className="mt-4 text-[13px] leading-5">We could not confirm your address, so no invitation will be mailed to it.</Quiet>
+            <Quiet className="mt-4 text-[13px] leading-5">We could not confirm your address, so no invitation will be mailed to you.</Quiet>
           ) : null}
           {/* The zone and the switch to everyone's answers (or how many gave one) share a row on a phone, his zone under
               them; in a desktop's narrow side the switch goes under his zone, so the zone's name is never cut. */}

@@ -16,7 +16,7 @@ const sent = async () => ({ ok: true as const, value: { ok: true as const, confi
 function draw(o: { check?: (code: string) => Promise<Refused | null>; again?: typeof sent; now?: () => number; testCode?: string; capped?: boolean; onBack?: () => void; onUnavailable?: () => void } = {}) {
   return render(<CodeStep email="jwells@example.com" check={o.check ?? (async () => null)} again={o.again ?? sent} onBack={o.onBack ?? (() => {})} onUnavailable={o.onUnavailable ?? (() => {})} now={o.now} testCode={o.testCode} capped={o.capped} />)
 }
-const field = () => screen.getByLabelText(/The 6-digit code we sent to/) as HTMLInputElement
+const field = () => screen.getByLabelText(/Enter the 6-digit code for/) as HTMLInputElement
 const type = async (value: string) => act(async () => void fireEvent.change(field(), { target: { value } }))
 
 describe('the code step', () => {

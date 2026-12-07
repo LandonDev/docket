@@ -117,7 +117,7 @@ export function DetailsPage({ id, every = ARRIVAL_EVERY_MS, within = ARRIVAL_MS 
         }}
       />
     )
-  return <Details id={id} b={b} api={api} waiting={waiting} arrived={!!arrival && !waiting && (b.state === 'booked' || b.state === 'booking')} said={said} onMove={() => (setSaid(null), setView('move'))} onChanged={() => void load()} />
+  return <Details id={id} b={b} api={api} waiting={waiting} arrived={!!arrival && !waiting && (b.state === 'booked' || b.state === 'booking')} said={said} fresh={!!arrival} onMove={() => (setSaid(null), setView('move'))} onChanged={() => (setSaid(null), void load())} />
 }
 
 const zoneOf = (b: BookingFront) => (knownZone(detectZone()) ? detectZone() : b.zone)
@@ -130,7 +130,8 @@ function Details({
   arrived,
   said,
   onMove,
-  onChanged
+  onChanged,
+  fresh
 }: {
   id: string
   b: BookingFront
@@ -140,6 +141,8 @@ function Details({
   said: string | null
   onMove: () => void
   onChanged: () => void
+  /** just made from Book: past its rule it was never changeable, so "were possible until" would not be true */
+  fresh?: boolean
 }) {
   const locale = pageLocale(lang())
   const clock = clockOf(lang())
@@ -185,7 +188,8 @@ function Details({
             {words.line}
           </p>
         ) : null}
-        {said ? (
+        {/* a move's notice belongs to a meeting still on: never under a cancelled one */}
+        {said && live ? (
           <p role="status" className="mt-2 text-sm leading-[22px] text-foreground">
             {said}
           </p>
@@ -253,7 +257,9 @@ function Details({
             {b.change.until !== undefined ? (
               <Quiet className="text-[13px] leading-5">{canChange
                   ? `You can reschedule or ${b.state === 'asked' ? 'withdraw' : 'cancel'} until ${momentWords(b.change.until, zone, clock, locale)}.`
-                  : `Changes were possible until ${momentWords(b.change.until, zone, clock, locale)}. ${askWords(b, who)}`}</Quiet>
+                  : fresh && b.state !== 'asked'
+                    ? `This booking can no longer be changed here. ${askWords(b, who)}`
+                    : `Changes were possible until ${momentWords(b.change.until, zone, clock, locale)}. ${askWords(b, who)}`}</Quiet>
             ) : !b.change.allowed ? (
               <Quiet className="text-[13px] leading-5">{`${who} takes no changes online. ${askWords(b, who)}`}</Quiet>
             ) : null}
@@ -266,6 +272,14 @@ function Details({
     </Column>
   )
 }
+
+/** Where the visitor finds the number to call: the invitation once it was mailed, it once it comes, else him. */
+const callWords = (b: BookingFront, who: string) =>
+  b.test || !b.who.confirmed || !b.who.email
+    ? `You call ${who}; ask ${who} for the number.`
+    : b.calendar === 'written'
+      ? `You call ${who}; the number is in the invitation.`
+      : `You call ${who}; the number comes with the invitation.`
 
 /** How to change a booking the page no longer can: the invitation's reply where one was mailed, else him directly. */
 const askWords = (b: BookingFront, who: string) => (b.who.confirmed && b.who.email && b.calendar === 'written' && !b.test ? 'To change it now, reply to the invitation.' : `To change it now, ask ${who} directly.`)
@@ -289,7 +303,8 @@ export function statusOf(b: BookingFront, who: string, waiting: boolean): { titl
       if (b.test) return { title: 'You’re booked', line: 'Preview: no calendar was written and no mail was sent.', glyph: 'tick' }
       if (!b.who.confirmed) return { title: 'You’re booked', line: unconfirmed, glyph: 'tick' }
       if (b.state === 'booked' && b.calendar === 'written') return { title: 'You’re booked', line: b.who.email ? `The invitation went to ${b.who.email}.` : 'The invitation is in the calendar.', glyph: 'tick' }
-      return { title: 'You’re booked', line: 'The calendar invitation will follow.', glyph: 'tick' }
+      // pending covers a write still on its way and one that failed or clashed: what is known is that none went yet
+      return { title: 'You’re booked', line: 'The calendar invitation hasn’t been sent yet.', glyph: 'tick' }
     case 'asked':
       return { title: 'Requested', line: b.who.confirmed && b.who.email ? `${who} confirms or declines. You’ll hear by mail at ${b.who.email}, and on this page.` : `${who} confirms or declines. The answer shows on this page.`, glyph: 'asked' }
     case 'declined':
@@ -340,7 +355,7 @@ function whereOf(b: BookingFront, who: string): ReactNode {
     ) : (
       <>
         <span className="block">Phone call</span>
-        <small className="block text-[13px] leading-5 text-muted-foreground">You call {who}; the number is in the invitation.</small>
+        <small className="block text-[13px] leading-5 text-muted-foreground">{callWords(b, who)}</small>
       </>
     )
   return <span className="block">{who} will say where.</span>
@@ -394,16 +409,20 @@ function CancelBooking({ b, who, api, onDone, variant }: { b: BookingFront; who:
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [waiting, setWaiting] = useState(false)
+  // between two tries nothing is in flight: only then can Keep it still keep the meeting
+  const [between, setBetween] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
-  // Keep it stays live while the calendar is still writing: pressed, it ends the tries and keeps the meeting
+  // Keep it stays live between the calendar's tries: pressed, it ends them and keeps the meeting. While a try is in
+  // flight the dialog stays, so its answer is what the visitor reads.
   const kept = useRef(false)
   const go = async () => {
     kept.current = false
     setBusy(true)
     setProblem(null)
-    const r = await patiently(() => api.cancel(), { onWait: setWaiting, stopped: () => kept.current })
+    const r = await patiently(() => api.cancel(), { onWait: setWaiting, onGap: setBetween, stopped: () => kept.current })
     setBusy(false)
     setWaiting(false)
+    setBetween(false)
     if (kept.current && !r.ok) return
     if (!r.ok) return setProblem(r.code === 'wait' ? 'The calendar is still writing this meeting. Try again in a minute.' : r.message)
     setOpen(false)
@@ -411,7 +430,7 @@ function CancelBooking({ b, who, api, onDone, variant }: { b: BookingFront; who:
   }
   const change = (next: boolean) => {
     if (next) return setOpen(true)
-    if (busy && !waiting) return
+    if (busy && !between) return
     if (busy) kept.current = true
     setOpen(false)
   }
@@ -434,7 +453,7 @@ function CancelBooking({ b, who, api, onDone, variant }: { b: BookingFront; who:
             <Problem className="mt-3">{problem}</Problem>
           ) : null}
           <AlertDialogFooter className="mt-5">
-            <AlertDialogCancel className={BIG} disabled={busy && !waiting}>
+            <AlertDialogCancel className={BIG} disabled={busy && !between}>
               Keep it
             </AlertDialogCancel>
             <AlertDialogAction variant="destructive" className={BIG} disabled={busy} onClick={go}>

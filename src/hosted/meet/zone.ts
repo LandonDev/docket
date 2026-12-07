@@ -189,7 +189,11 @@ export function dateWords(at: number, zone: string, locale: string, now: number)
 /** A moment in a sentence: "Thursday, December 10 at 12:30 AM". */
 export function momentWords(at: number, zone: string, clock: Clock, locale: string): string {
   // a month keeps its day, and an hour its AM or PM, on one line
-  const day = format(locale, { timeZone: zone, weekday: 'long', month: 'long', day: 'numeric' }).format(at).replace(/ (?=\d)|(?<=\d) /g, '\u00a0')
+  // its year only when it is more than 11 months off, as a day in a press
+  const far = Math.abs(at - Date.now()) >= 335 * 86_400_000
+  const day = format(locale, { timeZone: zone, weekday: 'long', month: 'long', day: 'numeric', ...(far ? { year: 'numeric' } : {}) })
+    .format(at)
+    .replace(/ (?=\d)|(?<=\d) /g, '\u00a0')
   return `${day} at ${timeWords(at, zone, clock, locale).replace(/ /g, '\u00a0')}`
 }
 

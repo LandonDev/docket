@@ -263,14 +263,17 @@ function Times({ slug, front, type, auth, api, facts, other, onLost }: { slug: s
     if (t === null || slots === null) return
     if (slots.includes(t)) {
       asked.current = null
+      // on a phone the time is brought up clear of the sheet before it rises, as a press's is
+      if (wide) document.querySelector(`[data-start="${t}"]`)?.scrollIntoView({ block: 'center' })
+      else clearOfSheet(t)
       setPicked(t)
-      requestAnimationFrame(() => document.querySelector(`[data-start="${t}"]`)?.scrollIntoView({ block: 'center' }))
-    } else if (t < more.through || more.done || t > now + YEAR_MS) {
-      // past an empty stretch, or more than a year out, it is not walked to: one range at a time is all a visit asks
+    } else if (t < more.through || t > now + YEAR_MS) {
+      // more than a year out it is not looked for; within the year the ranges up to it are read (a quiet month on
+      // the way says nothing about it), twelve at the most
       asked.current = null
       setGone(t)
     } else if (!more.loading && !more.failed) void loadMore()
-  }, [slots, more.through, more.done, more.loading, more.failed, loadMore, now])
+  }, [slots, more.through, more.loading, more.failed, loadMore, now, wide])
 
   // on a phone a press under the sheet's rise is brought up clear of it first: the time chosen stays in view
   const pick = (start: number) => {

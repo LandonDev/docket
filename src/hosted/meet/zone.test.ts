@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { daysBoard, firstDayOf, timesBoard, weeklyBoard } from './board'
-import { clockOf, dateWords, dayShort, foldOf, gapShifts, hisZoneLine, hourWords, lengthWords, offsetAt, pageLocale, spanWords, timeWords, wallOf, zoneChoices, zoneLong } from './zone'
+import { clockOf, dateWords, dayShort, foldOf, gapShifts, hisZoneLine, hourWords, lengthWords, momentWords, offsetAt, pageLocale, spanWords, timeWords, wallOf, zoneChoices, zoneLong } from './zone'
 import type { Cell } from './wire'
 
 const HIS = 'America/Chicago'
@@ -210,4 +210,10 @@ describe('the other boards', () => {
     expect(gapShifts('America/Chicago', 'America/Phoenix', at)).toBe(true)
     expect(gapShifts('Asia/Tokyo', 'Asia/Kolkata', at)).toBe(false)
   })
+
+  it('names a moment’s year when it is more than 11 months off', () => {
+    expect(momentWords(Date.parse('2023-11-14T22:13:00Z'), 'America/New_York', 'h12', 'en-US')).toMatch(/^Tuesday, November\u00a014,\u00a02023 at 5:13/)
+    expect(momentWords(Date.now() + 86_400_000, 'America/New_York', 'h12', 'en-US')).not.toMatch(/\d{4} at/)
+  })
 })
+

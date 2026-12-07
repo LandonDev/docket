@@ -189,11 +189,17 @@ export const WAIT_TRIES = 5
  * A change (a cancel, a move) asked again by itself while the calendar is writing its meeting: two seconds apart,
  * five times more at most; `onWait` hears when it is waiting. The last answer is handed back, a `wait` among them.
  */
-export async function patiently<T>(run: () => Promise<Result<T>>, o: { onWait?: (waiting: boolean) => void; gap?: number; tries?: number; stopped?: () => boolean } = {}): Promise<Result<T>> {
+export async function patiently<T>(
+  run: () => Promise<Result<T>>,
+  o: { onWait?: (waiting: boolean) => void; onGap?: (between: boolean) => void; gap?: number; tries?: number; stopped?: () => boolean } = {}
+): Promise<Result<T>> {
   let r = await run()
   for (let k = 0; !r.ok && r.code === 'wait' && k < (o.tries ?? WAIT_TRIES); k++) {
     o.onWait?.(true)
+    // `onGap`: true while nothing is in flight, the one time a visitor's change of mind can still stop it
+    o.onGap?.(true)
     await new Promise((ok) => setTimeout(ok, o.gap ?? WAIT_GAP_MS))
+    o.onGap?.(false)
     // the visitor changed their mind while it waited: nothing more is sent
     if (o.stopped?.()) break
     r = await run()
