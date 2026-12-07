@@ -6,7 +6,7 @@ import { WORK_PROVIDERS } from "@server/shared/work/providers";
 import { DialogFooter, ErrorLine } from "../../../chrome/ConfirmDialog";
 import { Field, FieldRow } from "../../../chrome/DialogField";
 import { ModelPicker } from "../../../chrome/ModelPicker";
-import { Tip } from "../../../components/tip";
+import { Tip, TruncateTip } from "../../../components/tip";
 import { ChevronDown, ChevronUp, X } from "../../../chrome/icons";
 import { Modal, useModalClose } from "../../../chrome/Modal";
 import { Region } from "../../../components/bones";
@@ -410,9 +410,9 @@ function RolePicker({
     return (
       <span role="group" aria-label={label} className={cn("flex min-h-7 min-w-0 items-center gap-1", clear ? "-me-1.5" : null)} data-role-model="named">
         {/* The picker's own words: the name in ink, the effort and the window muted after it. A long id is cut, never the Clear. */}
-        <span className="max-w-56 truncate text-[13px] text-foreground" title={named}>
-          {named}
-        </span>
+        <TruncateTip text={named}>
+          <span className="max-w-56 truncate text-[13px] text-foreground">{named}</span>
+        </TruncateTip>
         {rest ? <span className="shrink-0 text-[13px] text-muted-foreground">{rest}</span> : null}
         {clear}
       </span>

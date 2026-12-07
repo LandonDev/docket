@@ -90,7 +90,7 @@ describe('the agents\' side (F5)', () => {
   it('mounts the files_* tools, the file.act kind and a preamble line, and its start lets a thread change files', () => {
     expect(files.tools!({ workspaceId: 'w1' } as never).map((t) => t.name)).toEqual(['files_places', 'files_list', 'files_search', 'files_open', 'files_make', 'files_move', 'files_copy', 'files_trash', 'files_undo'])
     expect(files.acts).toEqual([fileActKind])
-    expect(files.preamble!({ workspaceId: 'w1' } as never)).toContain('held for the owner\'s press')
+    expect(files.preamble!({ workspaceId: 'w1' } as never)).toContain('held for his press')
     const own: DoorPlace = { id: 'folder', kind: 'folder', name: 'Dummy Esports', host: '', env: 'env_box', shared: false, can: ['rename'], state: { state: 'ok' } }
     const thread = { kind: 'model', caps: [], sessionId: 't1' } as const
     setThreadsMayWrite(false)
