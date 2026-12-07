@@ -33,16 +33,23 @@ describe('the request bodies', () => {
     expect(body(ews.createEvent({ ...e, attendees: [] })).Body.SendMeetingInvitations).toBe('SendToNone')
   })
 
-  it('asks the calendar view for how each item shows, and reads each status', () => {
+  it('asks the calendar view under Paging for how each item shows, and reads each status by either name', () => {
     const view = ews.calendarView('2026-12-08T14:45:00.000Z', '2026-12-08T15:45:00.000Z')
     expect(view.action).toBe('FindItem')
-    const b = body(view).Body as { ItemShape: { AdditionalProperties: { __type: string; FieldURI: string }[] }; CalendarView: unknown }
-    expect(b.CalendarView).toEqual({ __type: T('CalendarPageView'), StartDate: '2026-12-08T14:45:00.000Z', EndDate: '2026-12-08T15:45:00.000Z', MaxEntriesReturned: 500 })
+    const b = body(view).Body as { ItemShape: { AdditionalProperties: { __type: string; FieldURI: string }[] }; CalendarView?: unknown; Paging: unknown }
+    // live, a view under CalendarView answered items of any date; under Paging, only the window's
+    expect(b.CalendarView).toBeUndefined()
+    expect(b.Paging).toEqual({ __type: T('CalendarPageView'), StartDate: '2026-12-08T14:45:00.000Z', EndDate: '2026-12-08T15:45:00.000Z', MaxEntriesReturned: 500 })
     expect(b.ItemShape.AdditionalProperties).toContainEqual({ __type: T('PropertyUri'), FieldURI: 'calendar:LegacyFreeBusyStatus' })
     const item = (id: string, status?: string) => ({ __type: T('CalendarItem'), ItemId: { Id: id }, UID: `u-${id}`, Start: '2026-12-08T15:00:00-05:00', End: '2026-12-08T16:00:00-05:00', ...(status ? { LegacyFreeBusyStatus: status } : {}) })
     const answer = ok([], { RootFolder: { Items: ['Free', 'Tentative', 'Busy', 'OOF', 'WorkingElsewhere', 'NoData', undefined].map((s, i) => item(`e${i}`, s)) } })
     expect(ews.busyList(answer).map((i) => i.status)).toEqual(['free', 'tentative', 'busy', 'oof', 'elsewhere', 'unknown', 'unknown'])
     expect(ews.busyList(answer)[2]).toEqual({ id: 'e2', uid: 'u-e2', start: '2026-12-08T15:00:00-05:00', end: '2026-12-08T16:00:00-05:00', status: 'busy' })
+    // the names Outlook on the web's JSON answers live: FreeBusyType, and ResponseType for his part
+    const live = ok([], { RootFolder: { Items: [{ __type: T('CalendarItem'), ItemId: { Id: 'l1' }, UID: 'u-l1', Start: '2026-12-08T15:00:00Z', End: '2026-12-08T16:00:00Z', FreeBusyType: 'Tentative', ResponseType: 'NoResponseReceived' }] } })
+    expect(ews.busyList(live)[0]!.status).toBe('tentative')
+    expect(ews.eventList(live)[0]!.response).toBe('none')
+    expect(ews.eventOrGone(ok([{ __type: T('CalendarItem'), ItemId: { Id: 'l1' }, ResponseType: 'Organizer' }]))?.response).toBe('Organizer')
   })
 
   it('reads an event before changing it: its change key, kind, organiser, his part and its people; gone is null', () => {
@@ -216,7 +223,7 @@ describe('the carrier, against a recorded page', () => {
     const p = recordedPage()
     p.answer('FindItem', ok([], { RootFolder: { Items: [{ __type: T('CalendarItem'), ItemId: { Id: 'x1' }, UID: 'U1', Start: '2026-12-08T15:00:00Z', End: '2026-12-08T16:00:00Z', LegacyFreeBusyStatus: 'Tentative' }] } }))
     expect(await p.carrier.busyIn('2026-12-08T14:45:00.000Z', '2026-12-08T15:45:00.000Z')).toEqual([{ id: 'x1', uid: 'U1', start: '2026-12-08T15:00:00Z', end: '2026-12-08T16:00:00Z', status: 'tentative' }])
-    expect((p.sent[0]!.body.CalendarView as { StartDate: string }).StartDate).toBe('2026-12-08T14:45:00.000Z')
+    expect((p.sent[0]!.body.Paging as { StartDate: string }).StartDate).toBe('2026-12-08T14:45:00.000Z')
     const none = new OwaCarrier({ page: () => null, marker: () => null, running: () => false, hasSignIn: () => false })
     await expect(none.busyIn('2026-12-08T14:45:00.000Z', '2026-12-08T15:45:00.000Z')).rejects.toMatchObject({ code: 'not-installed' })
   })

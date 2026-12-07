@@ -88,6 +88,105 @@ export function createEvent(e: EventOut): { action: string; body: unknown } {
 
 const attendee = (a: string) => ({ __type: T('AttendeeType'), Mailbox: mailbox(a) })
 
+/** A Teams meeting as Outlook on the web's gateway made it (`createOnlineMeeting`): its links, read off `providerProperties`. */
+export interface TeamsMeeting {
+  joinUrl: string
+  /** `links.shortJoinUrl`: `teams.microsoft.com/meet/<id>?p=<passcode>`, the link Teams itself shows */
+  shortUrl?: string
+  /** `links.update`: Teams' scheduler's address for the meeting, which the event keeps so Exchange can tell it of changes */
+  update?: string
+  /** `links.options`: the meeting's options page */
+  options?: string
+  details: string
+}
+
+/** The calendar folder's own id: Teams' meeting is made for it (`createOnlineMeeting`'s `calendarId`). */
+export function calendarFolder(): { action: string; body: unknown } {
+  return { action: 'GetFolder', body: request('GetFolder', { FolderShape: { __type: T('FolderResponseShape'), BaseShape: 'IdOnly' }, FolderIds: [folder('calendar')] }) }
+}
+
+export function folderIdOf(answer: unknown): string {
+  const id = (messageOf(answer) as { Folders?: { FolderId?: { Id?: string } }[] }).Folders?.[0]?.FolderId?.Id
+  if (!id) throw new EwsError('Outlook on the web did not say which folder is the calendar', 'NoAnswer')
+  return id
+}
+
+const CREATE_ONLINE_MEETING =
+  'mutation createOnlineMeeting($mailboxId: String!, $calendarId: String!, $providerType: OnlineMeetingProviderType!, $providerAdditionalProperties: [ProviderAdditionalPropertiesEntry]) { createOnlineMeeting(request: {mailboxId: $mailboxId, calendarId: $calendarId, providerType: $providerType, providerAdditionalProperties: $providerAdditionalProperties}) { onlineMeeting { joinUrl meetingDetails providerType providerProperties { key value } } } }'
+
+/**
+ * A scheduled Teams meeting, asked of Outlook on the web's own GraphQL gateway (`/outlookgatewayb2/graphql`) as its
+ * compose form does when its Teams switch goes on (the trial of 2026-12-07, .temp-code/plans/meet/teams-trial.md). It
+ * has no time and no people: the event that carries it does.
+ */
+export function onlineMeeting(account: string, calendarId: string): unknown {
+  return [
+    {
+      operationName: 'createOnlineMeeting',
+      variables: { mailboxId: account, calendarId, providerType: 'TeamsForBusiness', providerAdditionalProperties: [{ key: 'meetingType', value: 'Scheduled' }] },
+      query: CREATE_ONLINE_MEETING
+    }
+  ]
+}
+
+/** The meeting the gateway made; its errors, or an answer with no join link, throw their words. */
+export function meetingOf(answer: unknown): TeamsMeeting {
+  const one = (Array.isArray(answer) ? answer[0] : answer) as {
+    data?: { createOnlineMeeting?: { onlineMeeting?: { joinUrl?: string; meetingDetails?: string; providerProperties?: { key: string; value: string }[] } } }
+    errors?: { message?: string }[]
+  }
+  const m = one?.data?.createOnlineMeeting?.onlineMeeting
+  if (!m?.joinUrl || !/^https:\/\//.test(m.joinUrl)) throw new EwsError(one?.errors?.[0]?.message || 'Outlook on the web made no Teams meeting', 'NoMeeting')
+  const prop = (key: string) => m.providerProperties?.find((p) => p.key === key)?.value || undefined
+  const shortUrl = prop('links.shortJoinUrl')
+  const update = prop('links.update')
+  const options = prop('links.options')
+  return { joinUrl: m.joinUrl, details: m.meetingDetails ?? '', ...(shortUrl ? { shortUrl } : {}), ...(update ? { update } : {}), ...(options ? { options } : {}) }
+}
+
+const MEETING_PROPS = '00020329-0000-0000-C000-000000000046'
+const extended = (name: string, value: string) => ({
+  __type: T('ExtendedPropertyType'),
+  ExtendedFieldURI: { __type: T('ExtendedPropertyUri'), PropertySetId: MEETING_PROPS, PropertyName: name, PropertyType: 'String' },
+  Value: value
+})
+const html = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\r?\n/g, '<br>')
+
+/**
+ * An event that carries a Teams meeting the gateway made, saved as Outlook on the web saves one
+ * (`service.svc?action=CreateCalendarEvent` at `V2018_01_08`): the meeting, its provider, and the scheduler's two
+ * addresses as the extended properties the page sets. Exchange writes the join block into the body itself, so the body
+ * goes as HTML, his notes alone.
+ */
+export function createTeamsEvent(e: EventOut, m: TeamsMeeting): { action: string; body: unknown } {
+  const links = [...(m.update ? [{ key: 'links.update', value: m.update }] : []), ...(m.options ? [{ key: 'links.options', value: m.options }] : [])]
+  return {
+    action: 'CreateCalendarEvent',
+    body: {
+      ...request('CreateItem', {
+        Items: [
+          {
+            __type: T('CalendarItem'),
+            Subject: e.subject,
+            Body: { __type: T('BodyContentType'), BodyType: 'HTML', Value: e.body ? html(e.body) : '' },
+            Start: e.start,
+            End: e.end,
+            ...(e.location ? { Location: e.location } : {}),
+            RequiredAttendees: e.attendees.map(attendee),
+            IsOnlineMeeting: true,
+            OnlineMeetingProvider: 'TeamsForBusiness',
+            OnlineMeeting: { joinUrl: m.joinUrl, meetingDetails: m.details, providerProperties: links, providerType: 'TeamsForBusiness' },
+            ExtendedProperty: [...(m.update ? [extended('SchedulingServiceUpdateUrl', m.update)] : []), ...(m.options ? [extended('SchedulingServiceMeetingOptionsUrl', m.options)] : [])]
+          }
+        ],
+        SendMeetingInvitations: e.attendees.length && !e.quiet ? 'SendToAllAndSaveCopy' : 'SendToNone',
+        SavedItemFolderId: { __type: T('TargetFolderId'), BaseFolderId: folder('calendar') }
+      }),
+      Header: { ...HEADER, RequestServerVersion: 'V2018_01_08' }
+    }
+  }
+}
+
 /** What a change or a cancel reads of an event first: its change key, UID, kind, organiser, his part and its people. */
 export function getEvent(id: string): { action: string; body: unknown } {
   const props = ['calendar:UID', 'calendar:CalendarItemType', 'calendar:Organizer', 'calendar:MyResponseType', 'calendar:RequiredAttendees', 'calendar:OptionalAttendees']
@@ -189,7 +288,9 @@ export function calendarView(from: string, to: string): { action: string; body: 
       },
       ParentFolderIds: [folder('calendar')],
       Traversal: 'Shallow',
-      CalendarView: { __type: T('CalendarPageView'), StartDate: from, EndDate: to, MaxEntriesReturned: 500 }
+      // `Paging`, as Outlook on the web's JSON takes it: under `CalendarView` the window was ignored live (2026-12-07),
+      // and 24 items of any dates came back.
+      Paging: { __type: T('CalendarPageView'), StartDate: from, EndDate: to, MaxEntriesReturned: 500 }
     })
   }
 }
@@ -234,8 +335,12 @@ export interface Item {
   Location?: string | { DisplayName?: string }
   Organizer?: { Mailbox?: Mailbox }
   MyResponseType?: string
+  /** `MyResponseType` as Outlook on the web's JSON answers it (live, 2026-12-07) */
+  ResponseType?: string
   UID?: string
   LegacyFreeBusyStatus?: string
+  /** `LegacyFreeBusyStatus` as Outlook on the web's JSON answers it (live, 2026-12-07) */
+  FreeBusyType?: string
   CalendarItemType?: string
   RequiredAttendees?: { Mailbox?: Mailbox }[]
   OptionalAttendees?: { Mailbox?: Mailbox }[]
@@ -302,7 +407,7 @@ export function eventList(answer: unknown): (CalendarEvent & { uid: string })[] 
     location: typeof i.Location === 'string' ? i.Location : (i.Location?.DisplayName ?? ''),
     organizer: address(i.Organizer?.Mailbox),
     attendees: [],
-    response: RESPONSE[i.MyResponseType ?? ''] ?? '',
+    response: RESPONSE[i.ResponseType ?? i.MyResponseType ?? ''] ?? '',
     uid: i.UID ?? ''
   }))
 }
@@ -316,7 +421,7 @@ export function busyList(answer: unknown): BusyItem[] {
     uid: i.UID ?? '',
     start: i.Start ?? '',
     end: i.End ?? '',
-    status: SHOWS[i.LegacyFreeBusyStatus ?? ''] ?? 'unknown'
+    status: SHOWS[i.FreeBusyType ?? i.LegacyFreeBusyStatus ?? ''] ?? 'unknown'
   }))
 }
 
@@ -351,7 +456,7 @@ export function eventOrGone(answer: unknown): HeldEvent | null {
     uid: i.UID ?? '',
     type: i.CalendarItemType ?? '',
     organizer: address(i.Organizer?.Mailbox).toLowerCase(),
-    response: i.MyResponseType ?? '',
+    response: i.ResponseType ?? i.MyResponseType ?? '',
     required: people(i.RequiredAttendees),
     optional: people(i.OptionalAttendees)
   }

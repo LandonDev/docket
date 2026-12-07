@@ -1,5 +1,5 @@
 import type { OfficeApp, OfficeAppState, OfficeCell } from '@shared/contract-work-office'
-import { OfficeError, refusedOr, type OfficeCarrier, type OfficeFile, type RangeGrid, type SlideText, type WorkbookInfo } from '../carrier'
+import { OfficeError, refusedOr, type EventChange, type EventOut, type OfficeCarrier, type OfficeFile, type RangeGrid, type SlideText, type WorkbookInfo } from '../carrier'
 import type { AddinApp, AddinHub } from './hub'
 import { openOfficeWeb } from './web'
 
@@ -106,6 +106,11 @@ export function withAddin(desktop: OfficeCarrier | null, hub: () => AddinHub | n
     createEvent: async (e) => noDesktop('outlook').createEvent(e),
     answerEvent: async (id, answer, comment) => noDesktop('outlook').answerEvent(id, answer, comment),
     eventByUid: async (uid) => noDesktop('outlook').eventByUid(uid),
+    // The route's meeting acts are the desktop carrier's own (the box's Outlook on the web): absent there, absent here, so the route leaves them for a host whose can.
+    ...(desktop?.updateEvent ? { updateEvent: (id: string, change: EventChange) => desktop.updateEvent!(id, change) } : {}),
+    ...(desktop?.cancelEvent ? { cancelEvent: (id: string, opts: { account?: string; quiet?: boolean }) => desktop.cancelEvent!(id, opts) } : {}),
+    ...(desktop?.busyIn ? { busyIn: (from: string, to: string) => desktop.busyIn!(from, to) } : {}),
+    ...(desktop?.createTeamsEvent ? { createTeamsEvent: (e: EventOut) => desktop.createTeamsEvent!(e) } : {}),
 
     async open(app, ref) {
       const installed = desktop ? (await desktop.apps().catch(() => [])).find((a) => a.app === app)?.installed : false

@@ -5399,10 +5399,9 @@ of each).
   the whole best time, each tick by default from that same time (a tick he
   changed stays his whatever start he chooses; a move keeps the people the
   meeting already invites) (`warning` for a must-attend person who can't); an address not confirmed is muted and off, its name over
-  "says they are …" whole; the invitation as it will go (a Google Meet link
-  named as made with the meeting; a Teams meeting as made without a link,
-  since no carrier makes one yet, and the toast says so of any meeting the
-  calendar made without the link asked for) on
+  "says they are …" whole; the invitation as it will go (a Google Meet or a
+  Teams link named as made with the meeting, and the toast says so of any
+  meeting the calendar made without the link asked for) on
   the `card` fill (his title, his whole note with its line breaks, where, the
   calendar); with no calendar the line under the title says nothing it cannot
   do and the press stays off beside its reason; Send invites.

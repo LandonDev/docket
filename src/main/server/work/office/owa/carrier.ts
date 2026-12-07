@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { OfficeAppState } from '@shared/contract-work-office'
-import { OfficeError, recipientsOff, type BusyItem, type EventAnswer, type EventChange, type EventOut, type MailFull, type MailOut, type OfficeCarrier } from '../carrier'
+import { OfficeError, recipientsOff, type BusyItem, type EventAnswer, type EventChange, type EventOut, type MailFull, type MailOut, type OfficeCarrier, type TeamsEventMade } from '../carrier'
 import * as ews from './ews'
 import type { CallOptions, OwaTransport } from './page'
 
@@ -75,11 +75,23 @@ export class OwaCarrier implements OfficeCarrier {
   }
 
   /** One request, its answer read by `read`; Outlook's refusals come out as the tools' own errors. */
-  private async call<R>(req: { action: string; body: unknown }, read: (answer: unknown) => R, opts?: CallOptions): Promise<R> {
+  private call<R>(req: { action: string; body: unknown }, read: (answer: unknown) => R, opts?: CallOptions): Promise<R> {
+    return this.ask((page) => page.call(req.action, req.body, opts), read)
+  }
+
+  /** One request to the page's GraphQL gateway, read and refused as `call`'s are. */
+  private graph<R>(body: unknown, read: (answer: unknown) => R, opts?: CallOptions): Promise<R> {
+    return this.ask((page) => {
+      if (!page.graph) throw new OfficeError("Outlook on the web here does not reach Teams' gateway.", 'not-installed')
+      return page.graph(body, opts)
+    }, read)
+  }
+
+  private async ask<R>(send: (page: OwaTransport) => Promise<unknown>, read: (answer: unknown) => R): Promise<R> {
     const page = this.d.page()
     if (!page) throw new OfficeError('The box has no browser for Outlook on the web.', 'not-installed')
     try {
-      return read(await page.call(req.action, req.body, opts))
+      return read(await send(page))
     } catch (err) {
       if (err instanceof OfficeError && err.code === 'needs-consent') this.remember(null)
       // Exchange answered with an error: nothing went, so the route fails the row. An answer it could not read may have sent: `failed`, kept as maybe sent.
@@ -244,6 +256,38 @@ export class OwaCarrier implements OfficeCarrier {
     const id = await this.send(ews.createEvent(e), ews.createdId, e.account)
     if (!id) throw new OfficeError('Outlook on the web made the event but gave no id', 'failed')
     return id
+  }
+
+  /**
+   * A meeting with a Teams link, made as Outlook on the web's compose form makes one (the trial of 2026-12-07,
+   * .temp-code/plans/meet/teams-trial.md): Teams' meeting from the page's own gateway for his calendar, then the event
+   * carrying it, its invitations sent as `createEvent`'s are. Exchange writes the join block into the body. The link
+   * reported is the short one Teams shows, else the long one.
+   *
+   * The Teams part failing (the gateway refused, or Exchange refused the event with the meeting, nothing made) leaves
+   * the meeting to be made without it, saying why: a booking is never lost over a link. A sign-in that ended stops both,
+   * and an unclear end of the event's own create is thrown as it is (it may have been made).
+   */
+  async createTeamsEvent(e: EventOut): Promise<TeamsEventMade> {
+    const { account, again } = await this.as(e.account)
+    let meeting: ews.TeamsMeeting
+    try {
+      const calendar = await this.call(ews.calendarFolder(), ews.folderIdOf, again)
+      meeting = await this.graph(ews.onlineMeeting(account, calendar), ews.meetingOf, again)
+    } catch (err) {
+      // Nothing is on his calendar yet: any refusal but a sign-in that ended makes the meeting without its link.
+      if (err instanceof OfficeError && err.code !== 'needs-consent') return { id: await this.createEvent(e), refused: err.message }
+      throw err
+    }
+    try {
+      const id = await this.call(ews.createTeamsEvent(e, meeting), ews.createdId, again)
+      if (!id) throw new OfficeError('Outlook on the web made the event but gave no id', 'failed')
+      return { id, joinUrl: meeting.shortUrl ?? meeting.joinUrl }
+    } catch (err) {
+      // Exchange named its refusal, so nothing was made; any other end may have made the meeting, and is thrown.
+      if (err instanceof OfficeError && (err.code === 'not-allowed' || err.code === 'not-found')) return { id: await this.createEvent(e), refused: err.message }
+      throw err
+    }
   }
 
   /**

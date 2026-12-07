@@ -493,8 +493,7 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
   have not answered; never anyone who can't, nor an unconfirmed answer (shown,
   off). The invitation as it will go (his title, note, where, the calendar),
   then Send invites (`meet:pick`, the place's video kind with it; the
-  invitation says a Google Meet link is made with the meeting and a Teams
-  meeting is made without a link, since no Outlook carrier makes one; the
+  invitation says a Google Meet or a Teams link is made with the meeting; the
   dialog's line and its button from one count of the people invited,
   `pickWords`; LifeOS sends his note as the event's own). A picked poll's
   press moves the meeting (`moveWords`): the line under the title is where it
@@ -761,10 +760,17 @@ cancels and meet's checked writes"):
   Outlook id the create reported. A move is checked as a create is,
   passing by its own old time.
 - **quiet** (a proof's act) mails no one.
-- **Teams**: not made. An act that asks for a Teams link is made without
-  one and says `video: 'refused'` ("A Teams meeting" in work-office.md).
+- **Teams**: LifeOS offers it on an Outlook calendar (`ROUTE_VIDEO.local`),
+  so the maker and a page's lengths offer "Teams meeting" there. The box's
+  Outlook on the web makes the Teams meeting with the event and `localDone`
+  says its join link (`joinUrl`, the short `teams.microsoft.com/meet/…` one),
+  which the booking keeps as `join`: the booking sheet's Join, the public
+  page's link and the .ics read it as they read a Meet link. If the Teams part
+  fails the meeting is still made, without it, and says `video: 'refused'`
+  ("the link will follow"). A move and a cancel keep or take the link with the
+  event ("A Teams meeting" in work-office.md).
 - **who carries it**: the box's Outlook on the web. The Mac and Windows
-  leave a move, a cancel or a checked booking two minutes for the box,
+  leave a move, a cancel, a checked booking or a Teams meeting two minutes for the box,
   then fail it with `wait: 'unsupported'`; a sign-in that ended fails it
   with `wait: 'signin'`. Either way LifeOS shows the booking's calendar as
   pending, with the reason and Retry, and no alert. While Outlook is signed
@@ -775,8 +781,10 @@ cancels and meet's checked writes"):
 
 Proofs build `OutlookRoute` in process over `FakeOffice` (`down()`, `up()`,
 `addBusy`, and what it was asked in `log`, `updates` and `cancels`) and
-LifeOS's stand-in. **Not proven live**: no Outlook write of meet's has run
-against his account; the build never writes his real calendar.
+LifeOS's stand-in. **Proven live on dummies** (2026-12-07, no people): a
+Teams meeting made, moved and cancelled through the carrier in his account
+(.temp-code/plans/landed/F-meet-teams.md). Not proven: a booking by a real
+visitor, and an invitation sent to anyone.
 
 ## Proofs
 
@@ -817,14 +825,16 @@ page, a bot key cannot approve, his Approve books it without inviting an
 unconfirmed address, Decline frees the time, one he leaves lapses on the
 scratch clock); paused; deleted. Pictures in `proofs/book/`.
 
-`-- --outlook` is a page on his Outlook calendar, fourteen steps, carried by
+`-- --outlook` is a page on his Outlook calendar, sixteen steps, carried by
 the real `OutlookRoute` (office/route.ts) over `FakeOffice`, with LifeOS's
-stand-in as its LifeOS: the job's Outlook calendar is a target with no video
-link it cannot make, and a Teams place is refused; the confirm code leaves
+stand-in as its LifeOS: the job's Outlook calendar is a target that makes a
+Teams link and no Meet link, and its page's length is a Teams meeting; the
+booking's act asks for Teams; the confirm code leaves
 through the carrier to the visitor alone; with no computer present for a
 minute the booking stays booked and reads pending with its reason, and the
 visitor is told the invitation will follow; a computer comes and the route
-checks the calendar live (`busyIn`) and writes the meeting; a code that has
+checks the calendar live (`busyIn`) and writes the meeting with its Teams link,
+which the booking keeps and the visitor's page shows; a code that has
 not left in 20 seconds may be passed by, and that address is not invited;
 a time Outlook's own calendar holds is taken back with nothing written; a
 sign-in that ended keeps the booking pending with no alarm, and his Retry

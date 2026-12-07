@@ -661,13 +661,13 @@ async function outlookLeg(lifeos: Standin, service: RunningService, debug: numbe
 
   const rules = { before: 0, after: 0, startEvery: 30, notice: 240, horizonDays: 30, tentativeBusy: true, allDayBusy: false, travel: true, busySectors: [] }
   const slug = 'tempcode-proof-outlook'
-  const page = { slug, title: 'TempCode proof office hours', types: [{ id: 'talk', minutes: 30, place: { kind: 'later' }, questions: [] }], hours: 'saved', rules, mode: 'instant', change: { allowed: true, untilMinutes: 120 }, gate: { email: 'required', domains: [], questions: [] }, confirmEmail: true, limits: {}, target, zone: seed.zone }
+  const page = { slug, title: 'TempCode proof office hours', types: [{ id: 'talk', minutes: 30, place: { kind: 'video', video: 'teams' }, questions: [] }], hours: 'saved', rules, mode: 'instant', change: { allowed: true, untilMinutes: 120 }, gate: { email: 'required', domains: [], questions: [] }, confirmEmail: true, limits: {}, target, zone: seed.zone }
 
   const targets = await lifeos.call<{ targets: { route: string; account: string; video: string[] }[] }>('query', 'meet:targets', { sector: P }, P)
   const local = targets.targets.find((t) => t.route === 'local')
-  p.step("the job's Outlook calendar is a target, with no video link it cannot make", local?.account === account && local.video.length === 0)
-  const teams = await lifeos.call<{ ok?: boolean }>('mutation', 'meet:savePage', { sector: P, page: { ...page, types: [{ ...page.types[0]!, place: { kind: 'video', video: 'teams' } }] } }, P).catch(() => ({ ok: false }))
-  p.step('a page on Outlook may not promise a Teams link', teams.ok === false)
+  p.step("the job's Outlook calendar is a target that makes a Teams link, and no Meet link", local?.account === account && JSON.stringify(local.video) === '["teams"]')
+  const meetLink = await lifeos.call<{ ok?: boolean }>('mutation', 'meet:savePage', { sector: P, page: { ...page, types: [{ ...page.types[0]!, place: { kind: 'video', video: 'meet' } }] } }, P).catch(() => ({ ok: false }))
+  p.step('a page on Outlook may not promise a Google Meet link', meetLink.ok === false)
   const made = await lifeos.call<{ id: string; rev: number }>('mutation', 'meet:savePage', { sector: P, page }, P)
   await lifeos.call('mutation', 'meet:publish', { kind: 'page', id: made.id, rev: made.rev }, P)
 
@@ -691,7 +691,7 @@ async function outlookLeg(lifeos: Standin, service: RunningService, debug: numbe
   await onDetails(v1)
   let b1 = await row('office-1@example.com')
   const act = (await lifeos.own<{ rows: Op[] }>('table', { table: 'calendarOps', order: 'desc', limit: 1 })).rows[0]
-  p.step("Book queues one checked create on Outlook's route", act?.kind === 'create' && act.route === 'local' && act.status === 'queued' && act.payload.meet?.check === true && b1?.state === 'booking')
+  p.step("Book queues one checked create on Outlook's route, asking for a Teams meeting", act?.kind === 'create' && act.route === 'local' && act.status === 'queued' && act.payload.meet?.check === true && act.payload.meet.video === 'teams' && b1?.state === 'booking')
   // A minute on LifeOS's clock with no carrier.
   await lifeos.own('tick', { ms: 61_000 })
   b1 = await row('office-1@example.com')
@@ -707,8 +707,10 @@ async function outlookLeg(lifeos: Standin, service: RunningService, debug: numbe
   b1 = await row('office-1@example.com')
   const meeting = office.calendar.find((e) => e.subject !== 'Busy')
   p.step('when Outlook comes back the route checks the calendar live and writes the meeting, inviting the confirmed address', b1?.calendar === 'written' && b1.checked === 'live' && meetings() === 1 && JSON.stringify(meeting?.attendees ?? []).includes('office-1@example.com') && office.log.some((l) => l.verb === 'busyIn'))
+  p.step('the meeting is made with its Teams link, which the booking keeps', !!meeting?.joinUrl && b1?.join === meeting.joinUrl && office.log.some((l) => l.verb === 'createTeamsEvent') && !said.some((l) => /without its Teams link/.test(l)))
   await v1.send('Page.reload', { ignoreCache: true })
   await v1.until('invited', `/invitation went to/.test(document.body.innerText)`)
+  p.step("the visitor's page shows the Teams link to join", (await text(v1)).includes(meeting!.joinUrl!.replace(/^https?:\/\//, '')))
   await v1.shot(join(OUT, '02-written-1280.png'))
 
   // ── the code does not leave: after 20 seconds the visitor may go on without it ──

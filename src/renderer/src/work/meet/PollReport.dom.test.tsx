@@ -351,12 +351,12 @@ describe("Pick", () => {
     expect(pickWords(0, false)).toEqual({ line: "Adds the meeting to your calendar", press: "Add to calendar" });
   });
 
-  it("promises no Teams link, which no Outlook carrier makes: a Teams meeting on an Outlook poll is made without one", async () => {
+  it("promises a Teams link on an Outlook poll, made with the meeting as a Meet link is on Google", async () => {
     const { convex } = body({ ...REPORT, poll: { ...POLL, place: { kind: "video", video: "teams" }, target: { account: "esports@example.com", route: "local" } } });
     convex.onWrite("meet:pick", () => ({ opId: "op1", eventId: "ev1" }));
     fireEvent.click(screen.getAllByRole("button", { name: /^Pick / })[0]!);
     const dialog = await screen.findByRole("dialog");
-    expect(dialog.querySelector("[data-invitation]")!.textContent).toContain("A Teams meeting, made without a link, on esports@example.com");
+    expect(dialog.querySelector("[data-invitation]")!.textContent).toContain("A Teams link, made with the meeting, on esports@example.com");
     fireEvent.click(within(dialog).getByRole("button", { name: "Send invites" }));
     await waitFor(() => expect(writesOf(convex, "meet:pick")[0]).toMatchObject({ video: "teams" }));
   });

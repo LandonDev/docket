@@ -1,6 +1,6 @@
 import type { OfficeApp, OfficeCell } from '@shared/contract-work-office'
 import { parseA1 } from '../sheets/a1'
-import { OfficeError, type BusyItem, type CalendarEvent, type EventChange, type EventOut, type FreeBusy, type MailFull, type MailOut, type OfficeCarrier } from './carrier'
+import { OfficeError, type BusyItem, type CalendarEvent, type EventChange, type EventOut, type FreeBusy, type MailFull, type MailOut, type OfficeCarrier, type TeamsEventMade } from './carrier'
 
 /**
  * An Office in memory, as the recorded carrier for the box's tests
@@ -11,15 +11,16 @@ import { OfficeError, type BusyItem, type CalendarEvent, type EventChange, type 
  * Its Outlook is the route's proof seam too (docs/agents/work-meet.md
  * "Outlook"): `down()` signs it out (no account, every Outlook call refused)
  * until `up()`; `addBusy` puts time on its calendar that the live check sees;
- * it makes, moves and calls off meetings as Outlook on the web does, and keeps
- * each in `calendar`, `updates` and `cancels`.
+ * it makes, moves and calls off meetings as Outlook on the web does, a Teams
+ * meeting with its join link unless `teamsRefuses`, and keeps each in
+ * `calendar`, `updates` and `cancels`.
  */
 
 /** An event on the fake's calendar: how it shows (busy unless said), and its UID when it has one. */
-export type FakeEvent = CalendarEvent & { status?: FreeBusy; uid?: string; quiet?: boolean }
+export type FakeEvent = CalendarEvent & { status?: FreeBusy; uid?: string; quiet?: boolean; joinUrl?: string }
 
 /** The verbs that reach Outlook: refused while the fake's Outlook is down. */
-const OUTLOOK_VERBS = new Set(['listMail', 'readMail', 'draftMail', 'sendMail', 'events', 'createEvent', 'answerEvent', 'eventByUid', 'updateEvent', 'cancelEvent', 'busyIn'])
+const OUTLOOK_VERBS = new Set(['listMail', 'readMail', 'draftMail', 'sendMail', 'events', 'createEvent', 'createTeamsEvent', 'answerEvent', 'eventByUid', 'updateEvent', 'cancelEvent', 'busyIn'])
 
 interface FakeCell {
   v: OfficeCell
@@ -56,6 +57,8 @@ export class FakeOffice implements OfficeCarrier {
   addresses: string[] = ['owner@example.com']
   /** a call to this verb throws, once */
   failNext: { verb: string; error: OfficeError } | null = null
+  /** while set, Teams' part of a Teams meeting is refused with these words, and the meeting is made without its link */
+  teamsRefuses: string | null = null
 
   private seen(verb: string, ...args: unknown[]): void {
     this.log.push({ verb, args })
@@ -287,6 +290,14 @@ export class FakeOffice implements OfficeCarrier {
     const id = this.nextId()
     this.calendar.push({ id, subject: e.subject, start: e.start, end: e.end, location: e.location ?? '', organizer: this.addresses[0], attendees: e.attendees, response: '', ...(e.quiet ? { quiet: true } : {}) })
     return id
+  }
+
+  async createTeamsEvent(e: EventOut): Promise<TeamsEventMade> {
+    this.seen('createTeamsEvent', e)
+    const id = this.nextId()
+    const joinUrl = this.teamsRefuses ? undefined : `https://teams.microsoft.com/meet/${id.replace(/\D/g, '').padStart(16, '4')}?p=TempCodeProof`
+    this.calendar.push({ id, subject: e.subject, start: e.start, end: e.end, location: e.location ?? '', organizer: this.addresses[0], attendees: e.attendees, response: '', ...(e.quiet ? { quiet: true } : {}), ...(joinUrl ? { joinUrl } : {}) })
+    return joinUrl ? { id, joinUrl } : { id, refused: this.teamsRefuses! }
   }
 
   async updateEvent(id: string, change: EventChange) {

@@ -223,7 +223,8 @@ describe("LifeOS's Outlook route", () => {
 /**
  * Meet's acts on the local route (docs/agents/work-meet.md "Outlook"): the live check before a create or a move, a
  * conflict reported as `localConflicted` with nothing written, a move and a cancel by the id the create reported,
- * quiet, the Teams link no carrier makes, the journal's replay of each, and a carrier that cannot carry them.
+ * quiet, a Teams meeting made with its link or without it, the journal's replay of each, and a carrier that cannot
+ * carry them.
  */
 describe("LifeOS's Outlook route: meet's acts", () => {
   const at = (h: number, m = 0) => Date.UTC(2026, 11, 8, h, m)
@@ -362,16 +363,34 @@ describe("LifeOS's Outlook route: meet's acts", () => {
     expect(office.cancels).toEqual([{ id: made.id, quiet: true, told: false }])
   })
 
-  it('makes a meeting that asked for a Teams link without one, and says so', async () => {
+  it('makes a Teams meeting with the event and says its join link', async () => {
     const r = await ready()
     ops = [create('t1', { meet: meet({ video: 'teams' }) })]
     await r.pump()
-    expect(settled()).toEqual([['calendarOps:localDone', { id: 't1', host: 'env_box', providerEventId: 'ev-1', checked: 'live', video: 'refused' }]])
+    expect(office.log.filter((l) => l.verb === 'createEvent')).toEqual([])
+    expect(office.log.find((l) => l.verb === 'createTeamsEvent')?.args[0]).toMatchObject({ account: 'owner@purdue.example', subject: 'Intro call, 30 min: pat@example.com', attendees: ['pat@example.com'] })
+    const joinUrl = office.calendar.at(-1)!.joinUrl
+    expect(joinUrl).toMatch(/^https:\/\/teams\.microsoft\.com\/meet\//)
+    expect(settled()).toEqual([['calendarOps:localDone', { id: 't1', host: 'env_box', providerEventId: 'ev-1', checked: 'live', joinUrl }]])
+    expect(journal()).toEqual([])
+  })
+
+  it("makes the meeting without its link when Teams' part is refused, and says so: a booking is never lost over a link", async () => {
+    office.teamsRefuses = 'Outlook on the web: the gateway refused'
+    const logged: string[] = []
+    const r = new OutlookRoute({ db, lifeos: () => lifeos, carrier: office, host: 'env_box', log: (l) => logged.push(l), now: () => at(12) })
+    await r.beat()
+    calls = []
+    ops = [create('t2', { meet: meet({ video: 'teams' }) })]
+    await r.pump()
+    expect(office.calendar.at(-1)).toMatchObject({ id: 'ev-1', subject: 'Intro call, 30 min: pat@example.com' })
+    expect(settled()).toEqual([['calendarOps:localDone', { id: 't2', host: 'env_box', providerEventId: 'ev-1', checked: 'live', video: 'refused' }]])
+    expect(logged).toEqual(['office route: t2: the meeting was made without its Teams link: Outlook on the web: the gateway refused'])
   })
 
   it('replays a create that ended unclear as done, with what its ack says, and never makes it twice', async () => {
     const r = await ready()
-    office.failNext = { verb: 'createEvent', error: new OfficeError('Outlook has not said whether it sent this') }
+    office.failNext = { verb: 'createTeamsEvent', error: new OfficeError('Outlook has not said whether it sent this') }
     ops = [create('r1', { meet: meet({ video: 'teams' }) })]
     await expect(r.pump()).rejects.toThrow('has not said')
     expect(journal()).toEqual([{ tbl: 'calendarOps', id: 'r1', provider_id: null, facts: '{"checked":"live","video":"refused"}' }])
@@ -379,7 +398,7 @@ describe("LifeOS's Outlook route: meet's acts", () => {
     calls = []
     await r.pump()
     expect(settled()).toEqual([['calendarOps:localDone', { id: 'r1', host: 'env_box', checked: 'live', video: 'refused' }]])
-    expect(office.log.filter((l) => l.verb === 'createEvent')).toHaveLength(1)
+    expect(office.log.filter((l) => l.verb === 'createTeamsEvent')).toHaveLength(1)
     expect(journal()).toEqual([])
   })
 
@@ -509,24 +528,27 @@ describe("LifeOS's Outlook route: meet's acts", () => {
   })
 
   it("leaves what Outlook here cannot carry for a host whose can, then fails it in words LifeOS shows", async () => {
-    // the Mac's and Windows' carriers: no move, no cancel, no calendar read for the check
-    const lacking = new Proxy(office, { get: (t, k) => (k === 'updateEvent' || k === 'cancelEvent' || k === 'busyIn' ? undefined : Reflect.get(t, k, t)) }) as OfficeCarrier
+    // the Mac's and Windows' carriers: no move, no cancel, no calendar read for the check, no Teams meeting
+    const lacking = new Proxy(office, { get: (t, k) => (k === 'updateEvent' || k === 'cancelEvent' || k === 'busyIn' || k === 'createTeamsEvent' ? undefined : Reflect.get(t, k, t)) }) as OfficeCarrier
     const r = await ready(lacking)
     const fresh = at(12) - LEAVE_MS + 1
     const old = at(12) - LEAVE_MS
     const update = (id: string, editedAt: number): LocalOp => ({ _id: id, kind: 'update', account: 'owner@purdue.example', providerEventId: 'ev-1', editedAt, payload: { startsAt: at(16), endsAt: at(16, 30) } })
     const cancel = (id: string, editedAt: number): LocalOp => ({ _id: id, kind: 'cancel', account: 'owner@purdue.example', providerEventId: 'ev-1', editedAt, payload: {} })
-    ops = [update('l1', fresh), cancel('l2', fresh), { ...create('l3'), editedAt: fresh }]
+    const teams = (editedAt: number): LocalOp => ({ ...create('l5', { meet: meet({ check: false, video: 'teams' }) }), editedAt })
+    ops = [update('l1', fresh), cancel('l2', fresh), { ...create('l3'), editedAt: fresh }, teams(fresh)]
     await r.pump()
     expect(mutations()).toEqual([])
-    ops = [update('l1', old), cancel('l2', old), { ...create('l3'), editedAt: old }, create('l4', { meet: meet({ check: false }) })]
+    ops = [update('l1', old), cancel('l2', old), { ...create('l3'), editedAt: old }, create('l4', { meet: meet({ check: false }) }), teams(old)]
     await r.pump()
     expect(settled()).toEqual([
       ['calendarOps:localFailed', { id: 'l1', host: 'env_box', error: 'Outlook on this computer cannot move a meeting yet: move it in Outlook.', wait: 'unsupported' }],
       ['calendarOps:localFailed', { id: 'l2', host: 'env_box', error: 'Outlook on this computer cannot cancel a meeting yet: cancel it in Outlook.', wait: 'unsupported' }],
       ['calendarOps:localFailed', { id: 'l3', host: 'env_box', error: 'Outlook on this computer cannot check the calendar before it books yet.', wait: 'unsupported' }],
-      ['calendarOps:localDone', { id: 'l4', host: 'env_box', providerEventId: 'ev-1' }]
+      ['calendarOps:localDone', { id: 'l4', host: 'env_box', providerEventId: 'ev-1' }],
+      ['calendarOps:localFailed', { id: 'l5', host: 'env_box', error: 'Outlook on this computer cannot make a Teams meeting yet.', wait: 'unsupported' }]
     ])
+    expect(office.log.filter((l) => l.verb === 'createTeamsEvent')).toEqual([])
   })
 
   it("says a quiet meeting the Mac's or Windows' Outlook will not make is unsupported for now, and a plain refusal stays plain", async () => {

@@ -24,7 +24,8 @@ import { cleanMailHtml } from './held'
  *
  * Meet's acts (docs/agents/work-meet.md "Outlook"): a create or a move whose
  * `payload.meet.check` asks reads the calendar first and, on any time shown
- * as taken, writes nothing and says `localConflicted`; `quiet` mails no one.
+ * as taken, writes nothing and says `localConflicted`; `quiet` mails no one;
+ * `video: 'teams'` makes the Teams meeting with the event and says its link.
  */
 
 export const BEAT_MS = 60_000
@@ -33,7 +34,7 @@ const TAKEN = /another machine took that mail/
 export const PUMP_MS = 20_000
 /**
  * How long a calendar act this host's Outlook cannot carry (a move or a cancel on the Mac or Windows, a checked
- * booking where nothing can read the calendar) is left queued for a host whose can (the box's Outlook on the web)
+ * booking where nothing can read the calendar, a Teams meeting) is left queued for a host whose can (the box's Outlook on the web)
  * before this one takes it and says why in words.
  */
 export const LEAVE_MS = 120_000
@@ -47,7 +48,7 @@ export function ensureRouteTables(db: DatabaseSync): void {
     facts TEXT,
     PRIMARY KEY (tbl, id)
   )`)
-  // A journal made before meet's acts: `facts` keeps what a calendar act's ack says beside its id (checked live, no Teams link).
+  // A journal made before meet's acts: `facts` keeps what a calendar act's ack says beside its id (checked live, the Teams link or none).
   const columns = (db.prepare("SELECT name FROM pragma_table_info('work_office_journal')").all() as { name: string }[]).map((c) => c.name)
   if (!columns.includes('facts')) db.exec('ALTER TABLE work_office_journal ADD COLUMN facts TEXT')
   db.exec('CREATE TABLE IF NOT EXISTS work_office_sources (account TEXT PRIMARY KEY, source_id TEXT NOT NULL)')
@@ -74,7 +75,7 @@ export interface OpMeet {
   id: string
   /** read the calendar first, and write nothing over time shown as taken */
   check: boolean
-  /** `teams` asks for a Teams link, which no Outlook carrier makes yet (docs/agents/work-office.md "A Teams meeting") */
+  /** `teams` asks for a Teams meeting made with the event: the box's Outlook on the web alone makes one (docs/agents/work-office.md "A Teams meeting") */
   video?: string
   /** the span the check reads, buffers and all; else the event's own start and end */
   span?: { start: number; end: number }
@@ -107,9 +108,10 @@ export interface LocalOp {
   }
 }
 
-/** What a calendar act's ack says beside its id: the live check read the calendar; the Teams link asked for was not made. */
+/** What a calendar act's ack says beside its id: the live check read the calendar; the Teams meeting's join link, or that it was not made. */
 interface OpFacts {
   checked?: 'live'
+  joinUrl?: string
   video?: 'refused'
 }
 
@@ -312,24 +314,32 @@ export class OutlookRoute {
         if (!taken) facts.checked = 'live'
       }
       if (!taken) {
-        // No Outlook carrier makes a Teams link yet: the meeting is made without one, and LifeOS says the link will follow.
-        if (op.kind === 'create' && meet?.video === 'teams') facts.video = 'refused'
+        // A Teams meeting is journaled as made without its link, until the carrier says the link it made: an unclear end is acked so.
+        const teams = op.kind === 'create' && meet?.video === 'teams'
+        if (teams) facts.video = 'refused'
         this.journal('calendarOps', id, eventId, facts, op.kind === 'update' || op.kind === 'cancel' ? op.kind : undefined)
         carried = true
+        const event = () => ({
+          account: op.account,
+          subject: p.title ?? '',
+          start: new Date(p.startsAt!).toISOString(),
+          end: new Date(p.endsAt!).toISOString(),
+          location: p.location,
+          body: p.notes,
+          attendees: (p.attendees ?? []).map((a) => a.address),
+          ...(quiet ? { quiet } : {})
+        })
         if (answer) await carrier.answerEvent(eventId!, answer, p.comment)
         else if (op.kind === 'update') await carrier.updateEvent!(eventId!, changeOf(op))
         else if (op.kind === 'cancel') await carrier.cancelEvent!(eventId!, { account: op.account, quiet })
-        else
-          eventId = await carrier.createEvent({
-            account: op.account,
-            subject: p.title ?? '',
-            start: new Date(p.startsAt!).toISOString(),
-            end: new Date(p.endsAt!).toISOString(),
-            location: p.location,
-            body: p.notes,
-            attendees: (p.attendees ?? []).map((a) => a.address),
-            ...(quiet ? { quiet } : {})
-          })
+        else if (teams) {
+          const made = await carrier.createTeamsEvent!(event())
+          eventId = made.id
+          if (made.joinUrl) {
+            delete facts.video
+            facts.joinUrl = made.joinUrl
+          } else this.deps.log(`office route: ${id}: the meeting was made without its Teams link: ${made.refused ?? 'no link came back'}`)
+        } else eventId = await carrier.createEvent(event())
       }
     } catch (err) {
       // As for mail: once Outlook was asked to send, only a plain refusal fails the op; an unclear end stays journaled and is acked as done.
@@ -355,6 +365,7 @@ export class OutlookRoute {
     if (op.kind === 'update' && !carrier.updateEvent) return 'Outlook on this computer cannot move a meeting yet: move it in Outlook.'
     if (op.kind === 'cancel' && !carrier.cancelEvent) return 'Outlook on this computer cannot cancel a meeting yet: cancel it in Outlook.'
     if (checkSpan(op) && !carrier.busyIn) return 'Outlook on this computer cannot check the calendar before it books yet.'
+    if (op.kind === 'create' && op.payload.meet?.video === 'teams' && !carrier.createTeamsEvent) return 'Outlook on this computer cannot make a Teams meeting yet.'
     return null
   }
 

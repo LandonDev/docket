@@ -8,7 +8,7 @@
 // host), `share-unchecked` (no host found an address and one did not answer), `share-failed` (the poll's read refused,
 // with Retry), `share-gone` (the poll deleted), `report` (a poll's report: best times, the people asked, the grid), `report-person` (a person pressed),
 // `report-cell` (a time pressed), `report-picked`, `report-days`, `report-weekly`, `report-loading`, `pick`, `pick-days`
-// and `pick-weekly` (the Pick dialog of each kind), `pick-teams` (a poll on an Outlook calendar: a Teams meeting, made without a link),
+// and `pick-weekly` (the Pick dialog of each kind), `pick-teams` (a poll on an Outlook calendar: a Teams link, made with the meeting),
 // `pick-none` (every Invite check cleared: the meeting goes to his calendar alone); a set meeting's report of the other
 // two kinds, `report-picked-days` and `report-picked-weekly`, and its Move: `pick-move` (Move… on the best time that
 // holds the meeting: it opens on the other start), `pick-move-same` (the meeting's own start chosen back: the press

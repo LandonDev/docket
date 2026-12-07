@@ -302,9 +302,9 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
 function Invitation({ report }: { report: PollReport }) {
   const { poll } = report;
   const place = poll.place;
-  // The link the pick makes: Google Meet on a Google calendar. No Outlook carrier makes a Teams link yet (docs/agents/
-  // work-office.md "A Teams meeting"), so a Teams meeting is made without one and the invitation promises none.
-  const where = place.kind === "video" ? (place.video === "teams" ? "A Teams meeting, made without a link" : "A Google Meet link, made with the meeting") : place.kind === "place" ? place.text : place.kind === "phone" ? (place.calls === "me" ? "A phone call: you call them" : "A phone call: they call you") : "Where to follow";
+  // The link the pick makes: Google Meet on a Google calendar, Teams on an Outlook one (the box's Outlook on the web makes
+  // it, docs/agents/work-office.md "A Teams meeting").
+  const where = place.kind === "video" ? `A ${place.video === "teams" ? "Teams" : "Google Meet"} link, made with the meeting` : place.kind === "place" ? place.text : place.kind === "phone" ? (place.calls === "me" ? "A phone call: you call them" : "A phone call: they call you") : "Where to follow";
   return (
     <div data-invitation className="rounded-lg bg-card px-3 py-2.5 text-[13px] leading-5">
       <p className="font-medium text-foreground">{poll.title}</p>

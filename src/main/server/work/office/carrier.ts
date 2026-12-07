@@ -140,6 +140,13 @@ export interface EventChange {
 export type FreeBusy = 'free' | 'tentative' | 'busy' | 'oof' | 'elsewhere' | 'unknown'
 
 /** An item on his calendar as busy time, for the live check before a meeting is booked. */
+/** What `createTeamsEvent` made: the event's id, and its join link, or why it has none. */
+export interface TeamsEventMade {
+  id: string
+  joinUrl?: string
+  refused?: string
+}
+
 export interface BusyItem {
   id: string
   uid: string
@@ -255,6 +262,11 @@ export interface OfficeCarrier {
   cancelEvent?(id: string, opts: { account?: string; quiet?: boolean }): Promise<void>
   /** his calendar's items that touch `from`..`to`, with how each shows: the live check */
   busyIn?(from: string, to: string): Promise<BusyItem[]>
+  /**
+   * A meeting made with a Teams meeting and its join link (Outlook on the web alone). When the Teams part fails and the
+   * meeting can still be made, it is made without one and `refused` says why: a booking is never lost over a link.
+   */
+  createTeamsEvent?(e: EventOut): Promise<TeamsEventMade>
 
   /** brings the app forward with the file (the switch) */
   open(app: OfficeApp, ref: { kind: 'path'; path: string } | { kind: 'url'; url: string }): Promise<void>

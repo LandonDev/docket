@@ -38,6 +38,8 @@ export interface OwaGot {
 
 export interface OwaTransport {
   call<T>(action: string, body: unknown, opts?: CallOptions): Promise<T>
+  /** a POST to the page's own GraphQL gateway (`/outlookgatewayb2/graphql`), signed as `call` is: how the page makes a Teams meeting */
+  graph?<T>(body: unknown, opts?: CallOptions): Promise<T>
   /** a GET of a path on the landed origin, signed as `call` is; `fit` shrinks a picture to fit that many pixels a side, in the page */
   get?(path: string, opts?: { fit?: number }): Promise<OwaGot>
   close(): void
@@ -80,15 +82,24 @@ export class OwaPage implements OwaTransport {
     }
   }
 
-  async call<T>(action: string, body: unknown, opts?: CallOptions): Promise<T> {
+  call<T>(action: string, body: unknown, opts?: CallOptions): Promise<T> {
+    return this.post(`/owa/service.svc?action=${encodeURIComponent(action)}&app=Mail`, { action }, action, body, opts)
+  }
+
+  /** The gateway took the same kept headers as `service.svc` in the trial (2026-12-07), its own token not needed. */
+  graph<T>(body: unknown, opts?: CallOptions): Promise<T> {
+    return this.post('/outlookgatewayb2/graphql', {}, 'the Teams gateway', body, opts)
+  }
+
+  private async post<T>(path: string, extra: Record<string, string>, what: string, body: unknown, opts?: CallOptions): Promise<T> {
     const done = this.o.use?.()
     try {
-      const r = await this.attempt(() => this.fetch(action, body), opts)
-      if (r.status < 200 || r.status >= 300) throw new OfficeError(`Outlook on the web answered ${r.status} to ${action}`, 'failed')
+      const r = await this.attempt(() => this.fetch(path, extra, body), opts)
+      if (r.status < 200 || r.status >= 300) throw new OfficeError(`Outlook on the web answered ${r.status} to ${what}`, 'failed')
       try {
         return JSON.parse(r.text) as T
       } catch {
-        throw new OfficeError(`Outlook on the web answered ${action} with something that is not JSON`, 'failed')
+        throw new OfficeError(`Outlook on the web answered ${what} with something that is not JSON`, 'failed')
       }
     } finally {
       done?.()
@@ -221,9 +232,8 @@ export class OwaPage implements OwaTransport {
    * host and nothing is sent, so his mail and its signing headers never go
    * to another host.
    */
-  private fetch(action: string, body: unknown): Promise<{ status: number; text: string }> {
-    const headers = { ...this.headers, action, 'content-type': 'application/json; charset=utf-8' }
-    const path = `/owa/service.svc?action=${encodeURIComponent(action)}&app=Mail`
+  private fetch(path: string, extra: Record<string, string>, body: unknown): Promise<{ status: number; text: string }> {
+    const headers = { ...this.headers, ...extra, 'content-type': 'application/json; charset=utf-8' }
     const call = `(async () => { if (!${JSON.stringify(this.origins)}.includes(location.origin)) return { status: -1, text: location.hostname }; const r = await fetch(location.origin + ${JSON.stringify(path)}, { method: 'POST', credentials: 'include', headers: ${JSON.stringify(headers)}, body: ${JSON.stringify(JSON.stringify(body))} }); return { status: r.status, text: await r.text() } })()`
     return this.eval<{ status: number; text: string }>(call)
   }

@@ -789,7 +789,8 @@ calendar through this route. What the route carries for them:
   Gone already, at the read or at the cancel, is done.
 - **the live check.** A create, or an update that moves, whose
   `payload.meet.check` is set first reads the calendar (`busyIn`:
-  `FindItem` with a `CalendarView` and `calendar:LegacyFreeBusyStatus`)
+  `FindItem` with a `CalendarPageView` under `Paging`, asking
+  `calendar:LegacyFreeBusyStatus`, which comes back as `FreeBusyType`)
   over `payload.meet.span`, else the act's own start and end. An item that
   overlaps (touching does not) and shows as busy, tentative, out of office,
   working elsewhere, or does not say, takes the time; one shown as free
@@ -804,16 +805,21 @@ calendar through this route. What the route carries for them:
   `SendToNone` for the cancel. The Mac and Windows carriers cannot make a
   meeting without sending its invitations and refuse a quiet one with people
   (`QUIET_REFUSED`), having made nothing.
-- **a Teams link.** No carrier makes one ("A Teams meeting" below): an act
-  with `meet.video: 'teams'` is made without it and `localDone` says
-  `video: 'refused'`, which LifeOS shows as "the link will follow".
+- **a Teams link.** A create with `meet.video: 'teams'` goes to the
+  carrier's `createTeamsEvent` (the box's Outlook on the web alone; "A Teams
+  meeting" below), and `localDone` says the join link as `joinUrl`, which
+  LifeOS keeps as the booking's `join`. When the Teams part fails and the
+  meeting can still be made, it is made without the link, the route logs why,
+  and `localDone` says `video: 'refused'` ("the link will follow"): a booking
+  is never lost over a link. A move and a cancel need nothing more: Exchange
+  keeps the join block in the body, which neither touches.
 - **the Mac and Windows.** Their carriers have no `updateEvent`,
   `cancelEvent` or `busyIn`. A move, a cancel or a checked create is left
   queued `LEAVE_MS` (two minutes) for a host whose Outlook can (the box),
   then taken and failed in words LifeOS shows him: "Outlook on this
   computer cannot move a meeting yet: move it in Outlook.", "… cannot
   cancel a meeting yet …", "… cannot check the calendar before it books
-  yet." A host that is signed out reports no account and takes nothing:
+  yet.", "… cannot make a Teams meeting yet." A host that is signed out reports no account and takes nothing:
   the act waits, and LifeOS shows it as pending.
 - **`wait` on a failure.** `localFailed` says why an act may go later:
   `wait: 'unsupported'` for what Outlook here does not carry yet (`propose`
@@ -836,45 +842,47 @@ calendar through this route. What the route carries for them:
 
 ## A Teams meeting
 
-The reading spike of meeting pickers' milestone 3 (plan §8): could the
-carrier ask Outlook on the web for a Teams meeting in `CreateItem`? It was
-answered from Microsoft's public documents alone. Nothing was composed,
-toggled or saved in his account to learn the shape.
+The box's Outlook on the web makes a Teams meeting with the event, as its own
+compose form does when its Teams switch goes on. Found in his real account on
+2026-12-07 with three dummies, each deleted and then removed from Deleted Items
+(`.temp-code/plans/meet/teams-trial.md`, the request shapes with every token cut).
+The Mac's and Windows' carriers have no `createTeamsEvent`: the route leaves
+such a create for the box (`LEAVE_MS`), then fails it with `wait: 'unsupported'`.
 
-**Outcome: not certain, so nothing was added.** No Outlook carrier asks
-for a Teams link. An act that asks (`meet.video: 'teams'`) is made without
-one and says `video: 'refused'`; the place setting offers no Teams choice
-on Outlook. What the documents say:
+`OwaCarrier.createTeamsEvent` (owa/carrier.ts), from the live account:
 
-- Microsoft documents a Teams meeting on an event through Microsoft Graph
-  alone: `isOnlineMeeting: true` and `onlineMeetingProvider:
-  'teamsForBusiness'`, the join link coming back in `onlineMeeting`
-  ([Graph: online meetings](https://learn.microsoft.com/en-us/graph/outlook-calendar-online-meetings)).
-  The carrier speaks EWS through his Outlook on the web session and holds
-  no Graph token.
-- EWS has no Teams field. Its `CalendarItem` reference lists
-  `IsOnlineMeeting` as read-only
-  ([CalendarItem](https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/calendaritem));
-  the element's own page says the organiser may set it
-  ([IsOnlineMeeting](https://learn.microsoft.com/en-us/previous-versions/office/developer/exchange-server-2010/aa565195(v=exchg.140))).
-  It came with Exchange 2007 SP1, years before Teams, and no EWS document
-  names a provider. The EWS Managed API marks it settable
-  ([AppointmentSchema.cs](https://github.com/OfficeDev/ews-managed-api/blob/master/Core/ServiceObjects/Schemas/AppointmentSchema.cs));
-  exchangelib marks it read-only
-  ([exchangelib](https://ecederstrand.github.io/exchangelib/exchangelib/items/calendar_item.html)).
-- A developer making events through EWS found these could not be set there
-  and patched each event through Graph afterwards
-  ([Microsoft Tech Community](https://techcommunity.microsoft.com/t5/microsoft-graph/updating-isonlinemeeting-in-m365-event-via-ms-graph/td-p/3298055)).
-- Outlook on the web makes its own Teams link through calls no public
-  document describes, and the plan warns that turning Teams on there can
-  make the meeting at Microsoft before a save.
+1. `GetFolder` of the distinguished `calendar`: its folder id (`ews.calendarFolder`).
+2. `POST <landed origin>/outlookgatewayb2/graphql`, the page's own GraphQL
+   gateway (`OwaPage.graph`), one operation `createOnlineMeeting {mailboxId,
+   calendarId, providerType: 'TeamsForBusiness', providerAdditionalProperties:
+   [{meetingType: 'Scheduled'}]}` (`ews.onlineMeeting`). It answers the join
+   link and three `providerProperties`: `links.shortJoinUrl`
+   (`teams.microsoft.com/meet/<id>?p=<passcode>`), `links.update` (Teams'
+   scheduler) and `links.options` (`ews.meetingOf`). The meeting has no time
+   and no people. The gateway took the carrier's own kept `service.svc`
+   headers; the page itself signs it with a token of another audience, which
+   is not needed.
+3. `service.svc?action=CreateCalendarEvent` at `V2018_01_08`
+   (`ews.createTeamsEvent`): the `CalendarItem` with `IsOnlineMeeting`,
+   `OnlineMeetingProvider: 'TeamsForBusiness'`, `OnlineMeeting` (the join link,
+   `links.update`, `links.options`) and the two extended properties the page
+   sets (`SchedulingServiceUpdateUrl`, `SchedulingServiceMeetingOptionsUrl`,
+   property set `00020329-…`), the body his notes as HTML, invitations sent as
+   `createEvent`'s are. Exchange writes the join block (the links, dial-in,
+   Meeting options) into the body itself.
 
-What would prove it live: on a test Microsoft 365 account that is not his,
-turn on "Teams meeting" in Outlook on the web, save one meeting and read
-the requests it sends; then send the carrier's own `CreateItem` with those
-fields against that same test account and see a join link in the item and
-in the invitation. Only then add `video: 'teams'` behind a request-shape
-test.
+The link reported is the short one, else the long one. A failed gateway call,
+or Exchange's named refusal of the event with the meeting, makes the meeting
+without it (`createEvent`) and answers `refused` with the words; a sign-in that
+ended stops both; an unclear end of `CreateCalendarEvent` is thrown, never made
+twice. A move (`UpdateItem` of start and end) kept the join block and
+`IsOnlineMeeting` on the trial's dummy; a delete took the event off. Deleting
+the event leaves the Teams meeting at Microsoft, with no one invited to it.
+
+`withAddin` (addin/carrier.ts) passes the route the desktop carrier's own
+`updateEvent`, `cancelEvent`, `busyIn` and `createTeamsEvent`. Before this it
+passed none of them, so on the box every move, cancel and checked booking
+would have waited two minutes and failed as unsupported.
 
 ## Excel behind the grid
 
@@ -965,13 +973,16 @@ the view's free/busy field, a quiet create) in EWS's documented shapes, and
 the carrier's choices between them against a recorded page (who is told,
 gone is done, a recurring or someone else's meeting refused).
 `route.test.ts` runs meet's acts on the route: the check free and taken, a
-move that passes by its own time, a cancel, quiet, the Teams link, the
-journal's replay of each, a carrier that is down, and the Mac's and
+move that passes by its own time, a cancel, quiet, a Teams meeting made
+with its link or without it, the journal's replay of each, a carrier that is down, and the Mac's and
 Windows' words, `wait` on each failure that may go later, and the wake
 (a change LifeOS pushes sends the mail at once; a wake during a pass runs
 one more). `FakeOffice` is the proof seam: `down()` (a sign-in ended, or
-`'not-running'`) and `up()`, `addBusy`, and `updates` and `cancels` beside
-`calendar` and `log`.
+`'not-running'`) and `up()`, `addBusy`, `teamsRefuses`, and `updates` and
+`cancels` beside `calendar` and `log`. `owa/teams.test.ts` holds the Teams
+requests in the shapes the trial recorded and the carrier's way through each
+failure, and `withAddin` passing the meeting acts on; `owa.test.ts` makes a
+Teams meeting through a real page against the stand-in's gateway.
 
 Office as a renderer: `render.test.ts` runs the five converters over a drawing `FakeOffice` through the real
 job runner (the copy, the options, each refusal, the press, two runners whose link passes
@@ -1080,25 +1091,31 @@ event, an answer to an invitation, and whether `FindItem` returns
 `calendar:UID` for `eventByUid`.
 
 **Meet's acts on Outlook on the web** (moves, cancels, the live check,
-quiet): built from EWS's documents and held by request-shape tests and the
-stand-in, never run against his account. Not proven live: `UpdateItem`,
-`CancelCalendarItem` and `DeleteItem` on a calendar item; `GetItem` with
-`calendar:CalendarItemType`, `RequiredAttendees` and `OptionalAttendees`;
-`calendar:LegacyFreeBusyStatus` in the view (were it never to come back,
-every item would read as taking its time, and every checked booking would
-be refused as taken); that the item id `FindItem` answers is the one
-`CreateItem` gave (EWS keeps an item's id while it stays in its folder),
-which the check relies on to pass by a move's own meeting; and the JSON
-names that may differ from EWS's XML: `SetItemField`'s `Path`, and the
-update's send mode, sent as both `SendMeetingInvitationsOrCancellations`
-and `SendCalendarInvitationsOrCancellations`. A name Exchange refuses fails
+quiet): run live on 2026-12-07 on dummies with no people
+(.temp-code/plans/landed/F-meet-teams.md): `UpdateItem` of start and end
+(`SetItemField`'s `Path` as sent, `SendToNone`), `DeleteItem` into Deleted
+Items, `GetItem` with the kind, organiser and people, a checked create and a
+checked move through the route, and the view's id of an item equal to the id
+its create gave. That run found three JSON names that differ from EWS's XML,
+now read: the view goes under `Paging` (under `CalendarView` the window was
+ignored and 24 items of any dates came back, so the live check read the wrong
+items), free/busy comes back as `FreeBusyType` and his part as `ResponseType`
+(`LegacyFreeBusyStatus` and `MyResponseType` are still read where given). Not
+proven live: `CancelCalendarItem` (a meeting with people), an update that
+tells people, the update's send mode under its two names, and a recurring
+meeting. A name Exchange refuses fails
 the act in words with nothing written. Sources: Microsoft's
 [UpdateItem](https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/updateitem),
 [Update appointments and meetings by using EWS](https://learn.microsoft.com/en-us/exchange/client-developer/exchange-web-services/how-to-update-appointments-and-meetings-by-using-ews-in-exchange),
 [Delete appointments and cancel meetings by using EWS](https://learn.microsoft.com/en-us/exchange/client-developer/exchange-web-services/how-to-delete-appointments-and-cancel-meetings-by-using-ews-in-exchange),
 [CancelCalendarItem](https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/cancelcalendaritem),
 [LegacyFreeBusyStatus](https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/legacyfreebusystatus).
-A Teams link: not built ("A Teams meeting").
+**A Teams meeting**: the trial made, moved and deleted dummies with no people
+(`.temp-code/plans/meet/teams-trial.md`). Not proven: an invitation to real
+people (by rule none was sent), so whether they get the join block is
+Exchange's word, not seen; whether Exchange tells Teams' scheduler of a move;
+a tenant or user with Teams meetings turned off (the carrier makes the meeting
+without its link then, from the gateway's error).
 
 None of this has run against real Excel or Outlook. The add-in has not run
 in any real Office host: its live test, with the sideload steps, is in the

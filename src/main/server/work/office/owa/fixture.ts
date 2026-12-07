@@ -34,8 +34,10 @@ export interface StoredEvent {
   attendees: string[]
   response: string
   invitations: boolean
-  /** how it shows (`LegacyFreeBusyStatus`): Busy unless set */
+  /** how it shows (`FreeBusyType`, as the live JSON names `LegacyFreeBusyStatus`): Busy unless set */
   status?: string
+  /** the Teams meeting it carries (`CreateCalendarEvent` with an `OnlineMeeting` the gateway made) */
+  joinUrl?: string
 }
 
 /** A change Exchange was asked to make to an event: a move (`UpdateItem`), a cancel or a delete, with how its people were told. */
@@ -62,6 +64,9 @@ export interface OwaFixture {
   photos: Map<string, Buffer | 401>
   /** the addresses `GetPersonaPhoto` was asked for, in order, and whether each ask was signed */
   photoAsks: { email: string; signed: boolean }[]
+  /** every Teams meeting the gateway made, and whether each ask was signed; `teamsDown` makes it answer GraphQL errors */
+  meetings: { joinUrl: string; mailboxId: string; signed: boolean }[]
+  teamsDown: boolean
   expire(): void
   close(): Promise<void>
 }
@@ -79,6 +84,9 @@ const need = (v: unknown, type: string, where: string) => {
   if ((v as { __type?: string } | undefined)?.__type !== T(type)) throw new Shape(`${where} is not ${T(type)}`)
 }
 
+/** The stand-in's calendar folder id, as `GetFolder` answers it */
+export const CALENDAR_FOLDER = 'AQMkCalendarFolder'
+
 export function serveOwaFixture(account = 'Dana.Lee@contoso.com'): Promise<OwaFixture> {
   let token = `tok-${randomUUID()}`
   const canary = `canary-${randomUUID()}`
@@ -90,6 +98,8 @@ export function serveOwaFixture(account = 'Dana.Lee@contoso.com'): Promise<OwaFi
   const state = { moved: false }
   const photos = new Map<string, Buffer | 401>()
   const photoAsks: OwaFixture['photoAsks'] = []
+  const meetings: OwaFixture['meetings'] = []
+  const teams = { down: false }
 
   const page = () => `<!doctype html><html><head><title>Mail - Dana Lee - Outlook</title></head><body><div role="main">Inbox</div><script>
     const canary = (document.cookie.match(/(?:^|; )X-OWA-CANARY=([^;]+)/) || [])[1];
@@ -104,7 +114,12 @@ export function serveOwaFixture(account = 'Dana.Lee@contoso.com'): Promise<OwaFi
   const handle = (action: string, body: Record<string, unknown>): unknown => {
     if (action === 'GetOwaUserConfiguration') return { SessionSettings: { UserEmailAddress: account, UserDisplayName: 'Dana Lee' } }
     const b = body.Body as Record<string, unknown>
-    if (action === 'CreateItem') {
+    if (action === 'GetFolder') {
+      need(body, 'GetFolderJsonRequest', 'the request')
+      need((b.FolderIds as unknown[])[0], 'DistinguishedFolderId', 'the folder')
+      return { Body: { ResponseMessages: { Items: [{ __type: T('FolderInfoResponseMessage'), ResponseClass: 'Success', ResponseCode: 'NoError', Folders: [{ __type: T('CalendarFolder'), FolderId: { __type: T('FolderId'), Id: CALENDAR_FOLDER } }] }] } } }
+    }
+    if (action === 'CreateItem' || action === 'CreateCalendarEvent') {
       need(body, 'CreateItemJsonRequest', 'the request')
       need(b, 'CreateItemRequest', 'its Body')
       const item = (b.Items as Record<string, unknown>[])[0]!
@@ -131,6 +146,13 @@ export function serveOwaFixture(account = 'Dana.Lee@contoso.com'): Promise<OwaFi
         return ok(send ? [] : [{ __type: T('Message'), ItemId: { __type: T('ItemId'), Id: m.id, ChangeKey: 'CQ' } }])
       }
       if (type === T('CalendarItem')) {
+        // Outlook on the web's own save of a Teams meeting: the newer version, and a meeting its gateway made
+        const online = item.OnlineMeeting as { joinUrl?: string; providerType?: string } | undefined
+        if (action === 'CreateCalendarEvent') {
+          if ((body.Header as { RequestServerVersion?: string }).RequestServerVersion !== 'V2018_01_08') throw new Shape('CreateCalendarEvent is V2018_01_08')
+          if (item.IsOnlineMeeting !== true || item.OnlineMeetingProvider !== 'TeamsForBusiness' || online?.providerType !== 'TeamsForBusiness') throw new Shape('a Teams meeting')
+          if (!meetings.some((m) => m.joinUrl === online.joinUrl)) return refused('ErrorInvalidRequest', 'The online meeting is not known.')
+        } else if (online) throw new Shape('a Teams meeting is saved with CreateCalendarEvent')
         const e: StoredEvent = {
           id: `AAMkCal-${randomUUID()}`,
           uid: `040000008200E00074C5B7101A82E008${randomUUID().replace(/-/g, '')}`,
@@ -141,7 +163,8 @@ export function serveOwaFixture(account = 'Dana.Lee@contoso.com'): Promise<OwaFi
           organizer: account,
           attendees: addresses(item.RequiredAttendees),
           response: 'Organizer',
-          invitations: b.SendMeetingInvitations === 'SendToAllAndSaveCopy'
+          invitations: b.SendMeetingInvitations === 'SendToAllAndSaveCopy',
+          ...(online?.joinUrl ? { joinUrl: online.joinUrl } : {})
         }
         events.push(e)
         return ok([{ __type: T('CalendarItem'), ItemId: { __type: T('ItemId'), Id: e.id, ChangeKey: 'DQ' } }])
@@ -170,12 +193,13 @@ export function serveOwaFixture(account = 'Dana.Lee@contoso.com'): Promise<OwaFi
       need(b, 'FindItemRequest', 'its Body')
       const parent = (b.ParentFolderIds as { __type: string; Id: string }[])[0]!
       need(parent, 'DistinguishedFolderId', 'the folder')
-      if (b.CalendarView) {
-        const v = b.CalendarView as { StartDate: string; EndDate: string }
+      if (b.CalendarView) throw new Shape('a calendar view goes under Paging: Outlook on the web ignores CalendarView')
+      if ((b.Paging as { __type?: string } | undefined)?.__type === T('CalendarPageView')) {
+        const v = b.Paging as { StartDate: string; EndDate: string }
         need(v, 'CalendarPageView', 'the view')
         const items = events
           .filter((e) => e.end > v.StartDate && e.start < v.EndDate)
-          .map((e) => ({ __type: T('CalendarItem'), ItemId: { Id: e.id }, Subject: e.subject, Start: e.start, End: e.end, Location: e.location, Organizer: { Mailbox: { EmailAddress: e.organizer } }, MyResponseType: e.response, UID: e.uid, LegacyFreeBusyStatus: e.status ?? 'Busy' }))
+          .map((e) => ({ __type: T('CalendarItem'), ItemId: { Id: e.id }, Subject: e.subject, Start: e.start, End: e.end, Location: e.location, Organizer: { Mailbox: { EmailAddress: e.organizer } }, ResponseType: e.response, UID: e.uid, FreeBusyType: e.status ?? 'Busy' }))
         return ok([], { RootFolder: { TotalItemsInView: items.length, IncludesLastItemInRange: true, Items: items } })
       }
       const view = b.Paging as { MaxEntriesReturned: number }
@@ -195,7 +219,7 @@ export function serveOwaFixture(account = 'Dana.Lee@contoso.com'): Promise<OwaFi
       if (e) {
         for (const p of (b.ItemShape as { AdditionalProperties?: unknown[] }).AdditionalProperties ?? []) need(p, 'PropertyUri', 'a property asked for')
         const at = (a: string) => ({ __type: T('AttendeeType'), Mailbox: { Name: a, EmailAddress: a } })
-        return ok([{ __type: T('CalendarItem'), ItemId: { Id: e.id, ChangeKey: 'DQ' }, UID: e.uid, CalendarItemType: 'Single', Organizer: { Mailbox: { EmailAddress: e.organizer } }, MyResponseType: e.response, RequiredAttendees: e.attendees.map(at) }])
+        return ok([{ __type: T('CalendarItem'), ItemId: { Id: e.id, ChangeKey: 'DQ' }, UID: e.uid, CalendarItemType: 'Single', Organizer: { Mailbox: { EmailAddress: e.organizer } }, ResponseType: e.response, RequiredAttendees: e.attendees.map(at) }])
       }
       const m = mail.find((x) => x.id === id)
       if (!m) return refused('ErrorItemNotFound', 'The specified object was not found in the store.')
@@ -291,6 +315,29 @@ export function serveOwaFixture(account = 'Dana.Lee@contoso.com'): Promise<OwaFi
       res.writeHead(200, { 'content-type': 'image/jpeg', etag: '"p1"', expires: new Date(Date.now() + 3 * day).toUTCString() })
       return void res.end(photo)
     }
+    // The page's GraphQL gateway, signed as service.svc is; it makes a Teams meeting for his calendar folder
+    if (url.pathname === '/outlookgatewayb2/graphql' && req.method === 'POST') {
+      let raw = ''
+      req.on('data', (c) => (raw += c))
+      req.on('end', () => {
+        const isSigned = signed(req)
+        const op = (JSON.parse(raw || '[]') as { operationName?: string; variables?: { mailboxId?: string; calendarId?: string; providerType?: string } }[])[0]
+        if (!isSigned) return void (res.writeHead(401), res.end())
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+        if (teams.down || op?.operationName !== 'createOnlineMeeting' || op.variables?.calendarId !== CALENDAR_FOLDER || op.variables?.providerType !== 'TeamsForBusiness')
+          return void res.end(JSON.stringify([{ errors: [{ message: 'The online meeting could not be created.' }], data: { createOnlineMeeting: null } }]))
+        const n = String(meetings.length + 1).padStart(16, '7')
+        const joinUrl = `https://teams.microsoft.com/l/meetup-join/19%3ameeting_${n}%40thread.v2/0`
+        meetings.push({ joinUrl, mailboxId: op.variables.mailboxId ?? '', signed: isSigned })
+        const props = [
+          { key: 'links.options', value: `https://teams.microsoft.com/meetingOptions/?threadId=19_meeting_${n}@thread.v2` },
+          { key: 'links.update', value: `https://api.scheduler.teams.microsoft.com/teams/t/o/19_meeting_${n}@thread.v2/0` },
+          { key: 'links.shortJoinUrl', value: `https://teams.microsoft.com/meet/${n}?p=StandIn` }
+        ]
+        res.end(JSON.stringify([{ data: { createOnlineMeeting: { onlineMeeting: { joinUrl, meetingDetails: '', providerType: 'TeamsForBusiness', providerProperties: props } } } }]))
+      })
+      return
+    }
     if (url.pathname !== '/owa/service.svc' || req.method !== 'POST') return void (res.writeHead(404), res.end())
     let raw = ''
     req.on('data', (c) => (raw += c))
@@ -323,6 +370,13 @@ export function serveOwaFixture(account = 'Dana.Lee@contoso.com'): Promise<OwaFi
         served,
         photos,
         photoAsks,
+        meetings,
+        get teamsDown() {
+          return teams.down
+        },
+        set teamsDown(on: boolean) {
+          teams.down = on
+        },
         get moved() {
           return state.moved
         },

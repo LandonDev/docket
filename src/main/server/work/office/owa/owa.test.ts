@@ -244,6 +244,27 @@ d('the Outlook on the web carrier, against a page in Outlook\'s shapes', () => {
     owa.events.splice(owa.events.findIndex((e) => e.id === 'free-1'), 1)
   }, 30_000)
 
+  it("makes a Teams meeting through the page: the gateway signed as service.svc is, then the event carrying it; a refused gateway makes it without", async () => {
+    const hour = 3_600_000
+    const at = (ms: number) => new Date(Math.floor(Date.now() / hour) * hour + 4 * 86_400_000 + ms).toISOString()
+    const e = { account: 'dana.lee@contoso.com', subject: 'TempCode proof teams', start: at(0), end: at(hour / 2), body: 'Details & changes: <a link>', attendees: [] }
+    const made = await carrier.createTeamsEvent(e)
+    const meeting = owa.meetings.at(-1)!
+    expect(meeting).toMatchObject({ mailboxId: 'dana.lee@contoso.com', signed: true })
+    expect(made).toEqual({ id: expect.any(String), joinUrl: expect.stringMatching(/^https:\/\/teams\.microsoft\.com\/meet\/\d{16}\?p=StandIn$/) })
+    expect(owa.events.find((x) => x.id === made.id)).toMatchObject({ subject: 'TempCode proof teams', joinUrl: meeting.joinUrl, invitations: false })
+    expect(owa.calls.filter((c) => ['GetFolder', 'CreateCalendarEvent'].includes(c.action))).toEqual([
+      { action: 'GetFolder', signed: true },
+      { action: 'CreateCalendarEvent', signed: true }
+    ])
+    owa.teamsDown = true
+    const plain = await carrier.createTeamsEvent(e)
+    owa.teamsDown = false
+    expect(plain).toEqual({ id: expect.any(String), refused: 'Outlook on the web: The online meeting could not be created.' })
+    expect(owa.events.find((x) => x.id === plain.id)?.joinUrl).toBeUndefined()
+    for (const id of [made.id, plain.id]) owa.events.splice(owa.events.findIndex((x) => x.id === id), 1)
+  }, 30_000)
+
   it("carries a meet booking through the route and the page: a taken time writes nothing, a free one is made and checked live", async () => {
     const calls: [string, Record<string, unknown>][] = []
     const hour = 3_600_000

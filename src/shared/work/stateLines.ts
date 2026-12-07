@@ -368,6 +368,8 @@ export const STATE_LINES: Readonly<Record<string, readonly Line[]>> = {
   [`${H}/office/held.ts`]: [
     ["Sent", "answer"],
   ],
+  // Teams' meeting type on the gateway's wire (createOnlineMeeting), never shown to him
+  [`${H}/office/owa/ews.ts`]: [["Scheduled", "answer"]],
   [`${H}/office/live/health.ts`]: [
     ["Signed in", "stored token"],
   ],
