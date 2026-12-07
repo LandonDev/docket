@@ -4,6 +4,7 @@ import { meetPublishKind } from './acts'
 import { byPerson, preview } from './host'
 import { watchNews } from './news'
 import { meetOrigin, setMeetOrigin } from './origin'
+import { meetSearch } from './search'
 import { ensureTold, MEET_TELLS, watchAttention } from './tells'
 import { meetTools } from './tools'
 
@@ -25,6 +26,7 @@ export const meet: WorkModule = {
   tools: () => meetTools,
   acts: [meetPublishKind as unknown as ActKindDef],
   tells: MEET_TELLS,
+  search: [meetSearch],
   start(ctx) {
     const offNews = watchNews(ctx)
     const offAttention = watchAttention(ctx)

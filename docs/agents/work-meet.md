@@ -522,6 +522,33 @@ prep/tools.ts), and then a line says they are withheld. A failed read leaves the
 part out without naming a problem: `PrepProblem` is mirrored by the renderer's
 labels and the phone, and a new value there is a change for both.
 
+## Search
+
+`meetSearch` (work/meet/search.ts, on the module's `search`): kind `meet`,
+"Polls and booking pages", read from LifeOS (`lifeos: true`, network tier).
+For each sector in reach, one `meet:list {sector}`, which LifeOS answers for that
+sector alone; a thread is narrowed to its own job first, as Microsoft forms'
+source is. A row is kept when every word asked is in its title (a page's slug
+too). A hit's detail is "Poll, open" or "Booking page, live"; it opens
+`{to: 'view', view: 'scheduling', with: {at: 'poll:<id>' | 'page:<id>'}}`. Today
+that opens Scheduling's list: `at` rides the open view (`OpenWorkView`) for
+Scheduling to read when the renderer takes it.
+
+**No `@` yet.** The plan's `@` inserts the plain public address as text. A
+`MentionHit` is a `ContextChip` (src/shared/work/mentions.ts), the composer
+inserts a chip and never text, and a chip's kind must be one of `CHIP_KINDS`
+(src/shared/work/canvas.ts), which the phone's generated contract mirrors
+(ios/TempCodeContract Generated/Types.swift and Methods.swift, by `bun run
+gen:swift`) and whose answers the phone's composer decodes
+(ios/TempCodeClient Work/Mentions/Mentions.swift). A meet mention needs: (1) a
+way for a hit to insert text, say `MentionHit.insert?: string`, read by the
+desktop's `@` (src/renderer/src/work/canvas/mentions.ts and its pickers) and by
+the phone's Mentions.swift; and (2) a chip kind for the row, `meet` in
+`CHIP_KINDS` with `ref {at: 'work', pillar: 'meet', id}`, the contract
+regenerated and the phone rebuilt. Then a `MentionSource` beside `meetSearch`
+answers `{chip, insert: '<origin>/p/<publicId>' | '<origin>/b/<slug>'}` from
+`publicOrigin` (reach.ts), a draft poll with no address left out.
+
 ## Tests
 
 `src/shared/work/meet.test.ts`, `src/renderer/src/work/meet/*.test.ts(x)` (the

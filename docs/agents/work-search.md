@@ -188,6 +188,8 @@ for a search; a thread is narrowed to its job first and a Work Chat gets titles 
 read yet" is its quiet line. A Purdue routine's thread gets no answer hit. `@` offers forms by title as `msform` chips
 (work-msforms.md "Answers as data in Work").
 
+The meet pillar registers `meetSearch` (kind `meet`, "Polls and booking pages", work/meet/search.ts): his titles from `meet:list {sector}`, a hit opening Scheduling (`{to: 'view', view: 'scheduling', with: {at: 'poll:<id>'}}`). It brings no `@` source: work-meet.md "Search" says what one needs.
+
 ## The sources this pillar brings
 
 `search/sources/`, each small, each on what exists. `OWN_SOURCES`
