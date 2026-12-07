@@ -68,6 +68,8 @@ describe("Money shown again", () => {
     await answerAll();
     expect(document.querySelector("[data-money-figures]")!.textContent).toContain("Owed to you");
     first.unmount();
+    // Leaving puts the view back on this month: the return is to the same period.
+    setMoneyPeriod({ span: "month", year: 2026, month: 11 });
     const asked = host.asked;
     render(<Framed />);
     // The first commit: the kept figures, the region busy, the live read asked and not answered.

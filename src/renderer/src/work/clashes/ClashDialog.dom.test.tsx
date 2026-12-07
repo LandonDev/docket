@@ -90,7 +90,11 @@ beforeEach(() => {
   mail.drafts.length = 0;
   mail.to.length = 0;
   mail.entered.length = 0;
-  workEnterPort.set((path) => void mail.entered.push(path));
+  // The window's entry runs the page's own view after it, in its commit (today/open.ts `goTo`).
+  workEnterPort.set((path, after) => {
+    mail.entered.push(path);
+    after?.();
+  });
   lifeos.attendees = [];
   lifeos.gone = false;
   lifeos.connecting = false;

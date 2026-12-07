@@ -115,12 +115,14 @@ function open(start: FormView) {
     </CanvasSeat>,
   );
 }
+// A lazy chunk's first import is cold in vitest: 3 to 5 s alone on the box, past waitFor's 1 s.
+const COLD_CHUNK = { timeout: 15_000 };
 const found = (selector: string): Promise<HTMLElement> =>
   waitFor(() => {
     const el = document.querySelector<HTMLElement>(selector);
     expect(el).not.toBeNull();
     return el!;
-  });
+  }, COLD_CHUNK);
 
 beforeEach(async () => {
   host.toasts = [];

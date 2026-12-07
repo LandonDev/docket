@@ -37,7 +37,8 @@ it("holds Send and its menu on a lost host link and restores both when it opens"
   );
   const send = () => screen.getByRole<HTMLButtonElement>("button", { name: "Send", exact: true });
   const menu = () => screen.getByRole<HTMLButtonElement>("button", { name: "More ways to send" });
-  await screen.findByRole("button", { name: "Send", exact: true });
+  // The composer's first import is cold in vitest, past findByRole's 1 s on a loaded box.
+  await screen.findByRole("button", { name: "Send", exact: true }, { timeout: 15_000 });
   expect(send().disabled).toBe(false);
   expect(menu().disabled).toBe(false);
   act(() => {

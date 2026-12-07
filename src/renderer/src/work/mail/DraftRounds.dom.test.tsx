@@ -38,7 +38,9 @@ vi.mock("work-kit/mail", async (original) => ({ ...(await original<object>()), u
 const { DraftRounds } = await import("./DraftRounds");
 
 const dana = { name: "Dana Lee", address: "dana@x.test" };
-const round = (n: number, text: string, extra: Partial<Round> = {}): Round => ({ n, by: "agent:box:t1", at: Date.now() - (4 - n) * 60_000, kind: "write", subject: "Re: tables", to: [dana], cc: [], text, ...extra });
+// Today at noon, so no round falls on yesterday (a weekday before its time) when the suite runs just after midnight.
+const NOON = new Date().setHours(12, 0, 0, 0);
+const round = (n: number, text: string, extra: Partial<Round> = {}): Round => ({ n, by: "agent:box:t1", at: NOON - (4 - n) * 60_000, kind: "write", subject: "Re: tables", to: [dana], cc: [], text, ...extra });
 const live = (text: string) => ({ subject: "Re: tables", to: [dana], cc: [], text });
 
 afterEach(() => {

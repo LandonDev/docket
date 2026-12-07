@@ -34,6 +34,8 @@ function failsThenWaits(method: string) {
 
 async function pressAndHold(): Promise<void> {
   const retry = await screen.findByRole("button", { name: "Retry" });
+  // The bones leave over the failed line for up to 1.5 s (BONES.leaveCapMs): the line is read once they are gone.
+  await waitFor(() => expect(document.querySelector('[data-bones="leaving"], [data-bones="copy"]')).toBeNull(), { timeout: 3_000 });
   const line = document.body.textContent;
   await act(async () => fireEvent.click(retry));
   const held = screen.getByRole("button", { name: "Retry" }) as HTMLButtonElement;
