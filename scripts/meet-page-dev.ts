@@ -772,8 +772,8 @@ const SCENES: Scene[] = [
     }
   },
   { name: 'closed', path: '/p/closed0000000001', run: (t) => t.until('closed', `/closed/.test(document.body.innerText)`) },
-  { name: 'closed-mine', path: `/p/closed0000000001#r=${RETURN('closedkey')}`, run: (t) => t.until('closed answer', `!!document.querySelector('[role="grid"]')`) },
-  { name: 'picked-mine', path: `/p/picked0000000001#r=${RETURN('pickedkey')}`, run: (t) => t.until('picked answer', `!!document.querySelector('[role="grid"]')`) },
+  { name: 'closed-mine', path: `/p/closed0000000001#r=${RETURN('closedkey')}`, run: (t) => t.until('closed answer', `!!document.querySelector('[role="grid"]') && !document.querySelector('[aria-busy="true"]')`) },
+  { name: 'picked-mine', path: `/p/picked0000000001#r=${RETURN('pickedkey')}`, run: (t) => t.until('picked answer', `!!document.querySelector('[role="grid"]') && !document.querySelector('[aria-busy="true"]')`) },
   { name: 'book-stub', path: '/b/intro', run: (t) => t.until('stub', `/not built yet/.test(document.body.innerText)`) }
 ]
 
@@ -910,6 +910,9 @@ async function check(port: number): Promise<void> {
       const s1 = await t.eval<number>('scrollY')
       prove('a plain swipe scrolls the page', s1 > s0 + 50, `${s0} → ${s1}`)
       prove('a plain swipe paints nothing', (await painted(t)).length === count)
+      // on touch the switch to everyone's answers is the zone picker's 44px, the brush's too (a kit height once beat the page's)
+      const heights = await t.eval<number[]>(`['[data-slot="tabs-list"]', '[data-slot="combobox-trigger"]', '[role="radiogroup"][aria-label="Paint as"]'].map((s) => Math.round(document.querySelector(s)?.getBoundingClientRect().height ?? 0))`)
+      prove('on touch the switch, the zone and the brush are 44px', heights.every((h) => h === 44), heights.join(', '))
       // a second finger is ignored
       const a = await t.box(tile(5, 2))
       const b = await t.eval<{ x: number; y: number }>(`(() => { const r = document.querySelector('${tile(6, 4)}').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`)

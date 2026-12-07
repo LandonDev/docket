@@ -9,7 +9,7 @@ import { Check, Copy } from '../icons'
 import { keepCells } from '../keep'
 import { countOf } from '../paint'
 import type { PollGrid } from '../wire'
-import { dateWords, firstName, lengthWords } from '../zone'
+import { firstName, lengthWords } from '../zone'
 
 /**
  * Sent (docs/DESIGN.md "The public meeting pages"): the answer is in, what
@@ -84,8 +84,6 @@ export function Sent({
   id,
   api,
   auth,
-  zone,
-  locale,
   returnKey,
   arrived,
   closed,
@@ -98,8 +96,6 @@ export function Sent({
   id: string
   api: PollApi
   auth: Auth
-  zone: string
-  locale: string
   returnKey: string | null
   arrived: boolean
   closed: boolean
@@ -113,7 +109,6 @@ export function Sent({
   const given = givenWords(grid, shown, cells)
   const email = grid.me.email
   const next = email && grid.me.confirmed ? `When ${who} picks a time, the invitation goes to ${email}.` : returnKey ? `When ${who} picks a time, your link shows it.` : `${who} picks a time and lets everyone know.`
-  const until = grid.closesAt ? `until the poll closes on ${dateWords(grid.closesAt, zone, locale, Date.now())}` : 'while the poll is open'
 
   const forget = async () => {
     setRemoving(true)
@@ -152,7 +147,7 @@ export function Sent({
         {closed ? null : (
           <Quiet className="mt-4 text-[13px] leading-5" >
             <span data-rise="" style={{ ['--rise' as string]: 3 }} className="block">
-              You can change your times {until}, or <InlinePress onClick={() => setAsking(true)}>remove your answer</InlinePress>.
+              You can also <InlinePress onClick={() => setAsking(true)}>remove your answer</InlinePress>.
             </span>
           </Quiet>
         )}

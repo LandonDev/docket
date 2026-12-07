@@ -145,7 +145,7 @@ export function PollPage({ id, preview }: { id: string; preview: string | null }
   if (step.at === 'loading')
     return returnKey ? (
       <Bones label="Loading your times" className="flex-1">
-        <GridView id={ID_SAMPLE} api={SAMPLE_API} auth={{ kind: 's', value: '' }} grid={SAMPLE_GRID} returnKey={null} onKey={noop} onLost={noop} onConfirm={noop} onForgotten={noop} />
+        <GridView id={ID_SAMPLE} api={SAMPLE_API} auth={{ kind: 's', value: '' }} grid={SAMPLE_GRID} returnKey={null} onKey={noop} onLost={noop} onConfirm={noop} onForgotten={noop} bones />
       </Bones>
     ) : (
       <PageBones label="Loading the poll" />
@@ -264,8 +264,8 @@ function Ended({ front, grid, id }: { front: Exclude<PollFront, OpenFront>; grid
     if (!grid || !p) return new Set<number>()
     return new Set(grid.cells.filter((c) => ('date' in p ? c.date === p.date : c.start !== undefined && c.start >= p.start && c.start < p.end)).map((c) => c.i))
   }, [grid])
-  return (
-    <Column wide={!!grid}>
+  const said = (
+    <>
       <Head
         owner={front.owner}
         job={front.job}
@@ -275,19 +275,23 @@ function Ended({ front, grid, id }: { front: Exclude<PollFront, OpenFront>; grid
         facts={front.state === 'picked' && grid ? <MeetingFacts length={grid.length} place={grid.place} owner={grid.owner.name} /> : undefined}
       />
       <p className="mt-5 text-sm leading-[22px] text-foreground">{front.state === 'picked' ? line : 'This poll is closed.'}</p>
-      {grid && shown ? (
-        <section aria-label="Your answer" className="mt-8 flex flex-col">
-          <h2 className="mb-3 text-[13px] leading-5 text-muted-foreground">
-            <span className="font-medium text-foreground">Your answer</span>
-            {grid.mode === 'days' ? null : <>, in {zoneLong(zone, Date.now(), pageLocale(lang()))}</>}
-          </h2>
-          <div className="mg-frame flex flex-col" style={{ ['--cols' as string]: String(Math.min(7, shown.cols)) }}>
-            {pagesOf(shown) > 1 ? <Pager page={page} pages={pagesOf(shown)} words={rangeWords(shown, page, pageLocale(lang()))} onPage={setPage} /> : null}
-            <PaintGrid shown={shown} cells={grid.me.cells} off={(i) => off.has(i)} brush="1" readOnly page={page} onPage={setPage} onPaint={() => {}} marked={marked} span={pagesOf(shown) > 1 ? 7 : undefined} label="Your times" />
-          </div>
-        </section>
-      ) : null}
+    </>
+  )
+  if (!grid || !shown) return <Column>{said}</Column>
+  // The visitor's own answer, read only, in the open grid's frame: the words at the side, the grid beside them.
+  return (
+    <Column wide className="md:grid md:grid-cols-[18.5rem_minmax(0,1fr)] md:items-start md:gap-x-12 md:pt-10">
+      <aside className="flex min-w-0 flex-col md:sticky md:top-10">{said}</aside>
+      <section aria-label="Your answer" className="mt-8 flex min-w-0 flex-col md:mt-0">
+        <h2 className="mb-3 text-[13px] leading-5 text-muted-foreground">
+          <span className="font-medium text-foreground">Your answer</span>
+          {grid.mode === 'days' ? null : <>, in {zoneLong(zone, Date.now(), pageLocale(lang()))}</>}
+        </h2>
+        <div className="mg-frame flex flex-col" style={{ ['--cols' as string]: String(Math.min(7, shown.cols)) }}>
+          {pagesOf(shown) > 1 ? <Pager page={page} pages={pagesOf(shown)} words={rangeWords(shown, page, pageLocale(lang()))} onPage={setPage} /> : null}
+          <PaintGrid shown={shown} cells={grid.me.cells} off={(i) => off.has(i)} brush="1" readOnly page={page} onPage={setPage} onPaint={() => {}} marked={marked} span={pagesOf(shown) > 1 ? 7 : undefined} label="Your times" />
+        </div>
+      </section>
     </Column>
   )
 }
-

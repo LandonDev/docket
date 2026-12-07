@@ -5149,7 +5149,10 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   `card` line over everything, 12px muted: "Preview: nothing you do here is
   real". A page that opens nothing, that ended or that did not load is the
   page's one `Empty`: "There is no poll here", "This poll is closed.", "This
-  page cannot be reached right now" with Retry.
+  page cannot be reached right now" with Retry. A closed or picked poll opened
+  by the visitor's own link keeps the grid's frame, its words at the side
+  and their answer beside them, read only, so the bones that stood for it
+  are its own shape.
 - **Sizes.** Under a mouse a field is 36px with 14px words and a press 36px;
   on touch (`pointer: coarse`) every control is 44px tall and every field's
   words 16px, so iOS never zooms (`FIELD` and `BIG` in meet/frame.tsx): the

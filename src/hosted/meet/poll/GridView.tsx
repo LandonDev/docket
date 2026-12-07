@@ -91,7 +91,8 @@ export function GridView({
   onKey,
   onLost,
   onConfirm,
-  onForgotten
+  onForgotten,
+  bones = false
 }: {
   id: string
   api: PollApi
@@ -107,6 +108,8 @@ export function GridView({
   /** the session must confirm its address first */
   onConfirm: () => void
   onForgotten: () => void
+  /** drawn as bones before the poll is known: no foot, since a closed poll has none */
+  bones?: boolean
 }) {
   const lang = language()
   const locale = pageLocale(lang)
@@ -229,8 +232,6 @@ export function GridView({
         id={id}
         api={api}
         auth={auth}
-        zone={zone}
-        locale={locale}
         returnKey={returnKey}
         arrived={arrived}
         closed={closed}
@@ -270,12 +271,13 @@ export function GridView({
             ) : null}
             {people ? (
               <Tabs value={view} onValueChange={(v) => (setView(v as 'mine' | 'all'), setPicked(null))} className="md:order-last md:mt-3">
-                <TabsList className={cn('relative pointer-coarse:h-11', grid.mode === 'days' && 'w-full md:w-fit')}>
+                {/* the brush's size beside it: 36px and 14px words, 44px and 15px on touch (the kit's own height is a variant, so it is named as one) */}
+                <TabsList className={cn('relative group-data-[orientation=horizontal]/tabs:h-9 pointer-coarse:group-data-[orientation=horizontal]/tabs:h-11', grid.mode === 'days' && 'w-full md:w-fit')}>
                   <TabsIndicator />
-                  <TabsTrigger value="mine" className={cn(TABS_PILL_TRIGGER, 'px-3')}>
+                  <TabsTrigger value="mine" className={cn(TABS_PILL_TRIGGER, 'px-3 text-sm pointer-coarse:text-[15px]')}>
                     Mine
                   </TabsTrigger>
-                  <TabsTrigger value="all" className={cn(TABS_PILL_TRIGGER, 'px-3')}>
+                  <TabsTrigger value="all" className={cn(TABS_PILL_TRIGGER, 'px-3 text-sm pointer-coarse:text-[15px]')}>
                     Everyone
                   </TabsTrigger>
                 </TabsList>
@@ -329,7 +331,7 @@ export function GridView({
           />
         </section>
       </Column>
-      {closed ? null : (
+      {closed || bones ? null : (
         <footer className="mp-foot sticky bottom-0 z-10 border-t border-border bg-background px-4 pt-3">
           <div className="mx-auto flex w-full max-w-5xl items-center gap-3 md:justify-end md:px-8">
             {/* the answer's state beside the press it is about */}
