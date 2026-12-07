@@ -2,7 +2,7 @@ import { ConvexProvider } from "convex/react";
 import { memo, useEffect, useLayoutEffect, useMemo, type KeyboardEvent } from "react";
 import { useKeptRows, WindowedRows, type RowPlace } from "../windowed";
 import type { ContextChip } from "@shared/work";
-import { AgendaMonth, AgendaWeek, type ViewsKit, ViewsKitProvider } from "work-kit/views";
+import { AgendaMonth, AgendaWeek, type EventMeeting, joinLabel, type ViewsKit, ViewsKitProvider } from "work-kit/views";
 import { addDays, endOf, formatPeriod, groupByDay, leaveAt, localeWeekStart, shiftPeriod, startOfDay, viewRange } from "work-kit/views/lib/agenda";
 import { formatDayHeading, formatTime } from "work-kit/views/lib/format";
 import { CalendarCheck, ChevronDown, ChevronLeft, ChevronRight, Plus, Users } from "../../chrome/icons";
@@ -36,7 +36,8 @@ import { prepEndOf } from "@shared/contract-work-prep";
 import { NewEventDialog } from "./NewEventDialog";
 import { playRunner } from "../routines/plays/runOn";
 import { openWorkView, useWorkView, workViewNow } from "../../lib/workSwitch";
-import { sessionWaits, useLifeosQuery } from "../shell/lifeos";
+import { sessionWaits, useLifeosQuery, type LifeosSession } from "../shell/lifeos";
+import { openUrl } from "../../lib/native";
 import { downOf, useKeptOpen } from "../shell/lifeosDown";
 import { knownAttendees, type DirectoryPerson } from "../people/model";
 import { clashTime, type Clash } from "@shared/work/clashes";
@@ -296,7 +297,7 @@ export function View({ env, workspace, sector, lifeos }: WorkViewProps) {
     <ConvexProvider client={lifeos.client}>
       {event ? <OpenEvent workspaceId={workspace.id} id={event} lifeos={lifeos} /> : null}
       {/* While the event is read, its bones: today's list never paints before the event's week. */}
-      {event ? <AgendaSkeleton view="week" /> : <Agenda client={agenda} people={people} workspaceId={workspace.id} environmentId={env} />}
+      {event ? <AgendaSkeleton view="week" /> : <Agenda client={agenda} people={people} workspaceId={workspace.id} environmentId={env} lifeos={lifeos} sector={sector} />}
     </ConvexProvider>
   );
 }
@@ -311,12 +312,26 @@ const kit: ViewsKit = {
 const NO_PEOPLE: DirectoryPerson[] = [];
 const idOfEvent = (event: AgendaEvent): string => event._id;
 const NO_CLASHES: readonly Clash[] = [];
+const NO_MEETINGS: ReadonlyMap<string, EventMeeting> = new Map();
+/** A span no event starts in: the Week and the Month name no one, so they read no meetings. */
+const NO_SPAN = { from: 0, to: 0 };
 
-function Agenda({ client, people = NO_PEOPLE, workspaceId, environmentId }: { client: AgendaClient; people?: readonly DirectoryPerson[]; workspaceId?: string; environmentId: string }) {
+/**
+ * The meetings a booking or a poll's pick made among the list's events (LifeOS `meet:ofEvents`), by event id: the row
+ * names who booked, or whom the pick invited, and offers the link. Extra to the row: while it reads, the row is as it was.
+ */
+function useMeetings(lifeos: LifeosSession, sector: string, span: { from: number; to: number }): ReadonlyMap<string, EventMeeting> {
+  const read = useLifeosQuery<EventMeeting[]>(lifeos, "meet:ofEvents", { ...span, sector });
+  const rows = read.status === "ready" ? read.value : null;
+  return useMemo(() => (rows ? new Map(rows.map((m) => [m.eventId, m])) : NO_MEETINGS), [rows]);
+}
+
+function Agenda({ client, people = NO_PEOPLE, workspaceId, environmentId, lifeos, sector }: { client: AgendaClient; people?: readonly DirectoryPerson[]; workspaceId?: string; environmentId: string; lifeos: LifeosSession; sector: string }) {
   const { view, day } = useShared(state);
   const now = useMinute();
   const range = view === "list" ? { from: day, to: addDays(day, DAYS) } : viewRange(view, day, weekStart);
   const { from, to } = range;
+  const meetings = useMeetings(lifeos, sector, view === "list" ? range : NO_SPAN);
   // A push answers every event again: each that holds what it held stays the same object, so its memoised row does not
   // draw (the perf pass's M12).
   // (The week and month of work-kit take a plain array; nothing here changes it.)
@@ -338,7 +353,7 @@ function Agenda({ client, people = NO_PEOPLE, workspaceId, environmentId }: { cl
   // The events are one read: its region's bones are the view he kept, drawn from a sample, and the events come in over them.
   return (
     <Region loading={!events} label="Loading Agenda" className={calendarRoom(view)} bones={() => <AgendaDrawing view={view} />}>
-      {events ? <Shown events={events} days={days} view={view} day={day} now={now} marked={marked} clashesOf={clashesOf} leaveOf={leaveOf} prepare={prepare} people={people} workspaceId={workspaceId} environmentId={environmentId} /> : null}
+      {events ? <Shown events={events} days={days} view={view} day={day} now={now} marked={marked} clashesOf={clashesOf} leaveOf={leaveOf} prepare={prepare} people={people} workspaceId={workspaceId} environmentId={environmentId} meetings={meetings} /> : null}
     </Region>
   );
 }
@@ -357,6 +372,7 @@ function Shown({
   people,
   workspaceId,
   environmentId,
+  meetings,
 }: {
   events: AgendaEvent[];
   days: { day: number; events: AgendaEvent[] }[] | null;
@@ -370,6 +386,7 @@ function Shown({
   people: readonly DirectoryPerson[];
   workspaceId: string | undefined;
   environmentId: string;
+  meetings: ReadonlyMap<string, EventMeeting>;
 }) {
   // An event or a day picked in the week or month opens that day's list, where Prepare is.
   const toDay = (ms: number) => go({ view: "list", day: startOfDay(ms) });
@@ -413,6 +430,7 @@ function Shown({
                   people={people}
                   workspaceId={workspaceId}
                   environmentId={environmentId}
+                  meeting={meetings.get(event._id)}
                   place={place}
                 />
               );
@@ -447,6 +465,7 @@ export const EventRow = memo(function EventRow({
   people,
   workspaceId,
   environmentId,
+  meeting,
   place,
 }: {
   event: AgendaEvent;
@@ -461,6 +480,8 @@ export const EventRow = memo(function EventRow({
   people: readonly DirectoryPerson[];
   workspaceId: string | undefined;
   environmentId: string;
+  /** the booking or poll's pick that made it: who is named first on its With line, and its link joined from the time */
+  meeting?: EventMeeting | undefined;
   /** Its place in a windowed day, for a screen reader. */
   place?: RowPlace;
 }) {
@@ -468,7 +489,7 @@ export const EventRow = memo(function EventRow({
   // The list hands a row only the clashes still his to settle: both sides' ends are the clash's own.
   const clash = clashes;
   // LifeOS's event carries its attendees; the shared type does not name them.
-  const met = knownAttendees((event as AgendaEvent & { attendees?: { address: string }[] }).attendees, people);
+  const met = withNames(meeting, knownAttendees((event as AgendaEvent & { attendees?: { address: string }[] }).attendees, people));
   const verb = done ? "Follow up" : "Prepare";
   // A title or place the column cuts is said whole on the row's hover and focus, only while one is cut (Today's rule).
   const { ref: cutRef, cut } = useTruncated(`${event.title}\n${event.location ?? ""}`);
@@ -483,10 +504,11 @@ export const EventRow = memo(function EventRow({
             {event.location ? <span className="block">{event.location}</span> : null}
           </TooltipContent>
         </Tooltip>
-        <span className={cn("flex flex-col text-xs leading-5 text-muted-foreground tabular-nums", ROW_SHOWS)}>
+        <span className={cn("flex flex-col text-xs leading-5 text-muted-foreground tabular-nums [&_button]:pointer-events-auto", ROW_SHOWS)}>
           <span>{event.allDay ? "All day" : formatTime(event.startsAt)}</span>
           {/* A time keeps its AM or PM on its own line: the column is as wide as "Leave 12:45 PM". */}
           {leave !== undefined && !past ? <span className="font-medium whitespace-nowrap text-foreground">Leave {clockTime(leave)}</span> : null}
+          {meeting?.join && !past ? <JoinPress url={meeting.join} label={joinLabel(meeting.joinKind)} /> : null}
         </span>
         {/* What the row shows takes no pointer, so a press on it is the row's; its buttons (a clash line, a name) take their own. */}
         <span ref={cutRef} className={cn("flex min-w-0 flex-col [&_button]:pointer-events-auto", ROW_SHOWS)}>
@@ -564,8 +586,29 @@ function EventMenu({
   );
 }
 
-/** Who of the sector's people is at an event, as one comma sentence of names; a name opens their page. */
-function With({ people, workspaceId }: { people: readonly DirectoryPerson[]; workspaceId: string }) {
+/** Someone the With line names: a person of the sector opens their page; a booker no contact matched is the name alone. */
+type Named = { key: string; name: string; personId?: string | undefined };
+
+/** The booker, or the people a pick invited, first; then the sector's people at the event, each once. */
+export function withNames(meeting: EventMeeting | undefined, met: readonly DirectoryPerson[]): Named[] {
+  const made = meeting ? (meeting.who ? [meeting.who] : (meeting.people ?? [])) : [];
+  const first: Named[] = made.filter((w) => w.name || w.email).map((w) => ({ key: w.personId ?? w.email ?? w.name, name: w.name || w.email!, personId: w.personId }));
+  const taken = new Set(first.map((n) => n.personId).filter(Boolean));
+  return [...first, ...met.filter((p) => !taken.has(p._id)).map((p) => ({ key: p._id, name: p.name, personId: p._id }))];
+}
+
+/** The meeting's link, under the start: link-styled as the booking sheet's Join, named in full for a reader. */
+function JoinPress({ url, label }: { url: string; label: string }) {
+  return (
+    // On the time's 20px line; its 24px press reaches 2px past it each way, as a name's does.
+    <Button variant="link" size="xs" aria-label={label} className="relative h-5 self-start px-0 text-xs text-link after:absolute after:-inset-y-0.5 after:inset-x-0 after:content-['']" onClick={() => void openUrl(url)}>
+      Join
+    </Button>
+  );
+}
+
+/** Who is at an event, as one comma sentence of names; a name of the sector's people opens their page. */
+function With({ people, workspaceId }: { people: readonly Named[]; workspaceId: string }) {
   const shown = people.slice(0, 3);
   const more = people.length - shown.length;
   return (
@@ -574,14 +617,18 @@ function With({ people, workspaceId }: { people: readonly DirectoryPerson[]; wor
     <span className="-my-1 truncate py-1 text-xs text-muted-foreground">
       With{" "}
       {shown.map((p, i) => (
-        <span key={p._id}>
-          <button
-            type="button"
-            className="relative cursor-pointer rounded-sm after:absolute after:-inset-y-1.5 after:inset-x-0 after:content-[''] hover:text-foreground hover:underline hover:underline-offset-2"
-            onClick={() => openWorkView({ workspaceId, view: "people", person: p._id })}
-          >
-            {p.name}
-          </button>
+        <span key={p.key}>
+          {p.personId ? (
+            <button
+              type="button"
+              className="relative cursor-pointer rounded-sm after:absolute after:-inset-y-1.5 after:inset-x-0 after:content-[''] hover:text-foreground hover:underline hover:underline-offset-2"
+              onClick={() => openWorkView({ workspaceId, view: "people", person: p.personId! })}
+            >
+              {p.name}
+            </button>
+          ) : (
+            p.name
+          )}
           {i < shown.length - 1 ? ", " : more ? `, and ${more} more` : null}
         </span>
       ))}

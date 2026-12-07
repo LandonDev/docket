@@ -389,6 +389,7 @@
 @source "../../../node_modules/work-kit/src/views/agenda/agenda-month.tsx";
 @source "../../../node_modules/work-kit/src/views/agenda/agenda-week.tsx";
 @source "../../../node_modules/work-kit/src/views/agenda/client.tsx";
+@source "../../../node_modules/work-kit/src/views/agenda/meeting.ts";
 @source "../../../node_modules/work-kit/src/views/index.ts";
 @source "../../../node_modules/work-kit/src/views/kit.tsx";
 @source "../../../node_modules/work-kit/src/views/lib/agenda.ts";

@@ -111,6 +111,8 @@ vi.mock("../../lib/tcserver/store", async (original) => ({
   ...(await original<object>()),
   useSessionMetaValue: (id: string | null | undefined, read: (meta: { status: string }) => unknown) => (id && threads.status[id] ? read({ status: threads.status[id]! }) : undefined),
 }));
+const native = vi.hoisted(() => ({ opened: [] as string[] }));
+vi.mock("../../lib/native", async (original) => ({ ...(await original<object>()), openUrl: (url: string) => (native.opened.push(url), Promise.resolve()) }));
 vi.mock("../shell/lifeos", async (original) => ({
   ...(await original<object>()),
   useLifeosQuery: (_session: unknown, name: string, args: Record<string, unknown>) => {
@@ -645,6 +647,36 @@ describe("the body alone", () => {
     expect(workViewNow()).toEqual({ workspaceId: "ws", view: "scheduling" });
     const { placeOf } = await import("../meet/place");
     expect(placeOf("ws")).toEqual({ poll: null, page: null, booking: "b_1" });
+  });
+
+  it("names who booked and joins the call named for its kind, with Copy link; an unproven address reads as what they say", async () => {
+    const page = { ...facts(), meet: { kind: "booking", id: "b_1", title: "Intro call", answers: [] } } as PrepPage;
+    const join = "https://teams.microsoft.com/l/meetup-join/stand-in";
+    const meeting = { eventId: "e1", kind: "booking", id: "b_1", title: "Intro call", who: { name: "Riley Moss", email: "riley@x.test", confirmed: false, personId: "p9" }, answers: [], place: { kind: "video", video: "teams" }, join, joinKind: "teams", written: true, stands: true } as const;
+    const { rerender } = render(<PrepPageBody page={page} faces={new Map()} now={NOW} onRetry={() => {}} onAddPeople={() => {}} meeting={meeting} />);
+    const section = within(screen.getByRole("region", { name: "From Intro call" }));
+    expect(section.getAllByRole("listitem")[0]?.textContent).toBe("Booked by Riley Mosssays they are riley@x.test");
+    await act(async () => fireEvent.click(section.getByRole("button", { name: /Booked by Riley Moss/ })));
+    expect(workViewNow()).toEqual({ workspaceId: "ws", view: "people", person: "p9" });
+    fireEvent.click(screen.getByRole("button", { name: "Join Teams meeting" }));
+    expect(native.opened).toEqual([join]);
+    expect(screen.getByRole("button", { name: "Copy link" })).toBeTruthy();
+    // No link yet: the booking sheet's words, and no Join.
+    rerender(<PrepPageBody page={page} faces={new Map()} now={NOW} onRetry={() => {}} onAddPeople={() => {}} meeting={{ ...meeting, join: undefined, joinKind: undefined }} />);
+    expect(screen.queryByRole("button", { name: "Join Teams meeting" })).toBeNull();
+    expect(document.querySelector("[data-prep-join]")?.textContent).toBe("The link will follow");
+  });
+
+  it("reads who booked only for a meeting a booking or a pick made", async () => {
+    host.page = { ...facts(), meet: { kind: "booking", id: "b_1", title: "Intro call", answers: [] } };
+    await mount();
+    expect(lifeos.asked.filter((a) => a.name === "meet:ofEvent")).toEqual([{ name: "meet:ofEvent", args: { eventId: "ev1" } }]);
+    cleanup();
+    resetPrep();
+    lifeos.asked.length = 0;
+    host.page = facts();
+    await mount();
+    expect(lifeos.asked.some((a) => a.name === "meet:ofEvent")).toBe(false);
   });
 
   it("draws nothing of meeting pickers on a page with no poll or booking behind it", () => {

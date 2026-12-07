@@ -753,11 +753,29 @@ the phone's contract mirrors, would not change: such a row is
   lists those. Requests lead, by the meeting each asks for; a press opens
   Scheduling in the job's workspace (`goTo`).
 - **Agenda's List**: an event LifeOS marks `meet: {kind, id}` (`eventMeetOf`)
-  has Open booking or Open poll in its row menu, after Show clash.
+  has Open booking or Open poll in its row menu, after Show clash. The list
+  reads `meet:ofEvents {from, to, sector}` on the view's session (LifeOS's
+  answer for his own screens: who booked or whom a pick invited, the answers,
+  the place, the join link and its kind, `written`, `stands`; a bot's key gets
+  nothing, and the MCP's and the bot's meet reads still never name who). The
+  booker, or the pick's people, lead the row's With line, a matched contact
+  opening their page; a link is a link-styled Join under the start, named in
+  full for a reader ("Join Teams meeting"), until the meeting is over. Week
+  and Month read none. See [work-agenda.md](work-agenda.md).
 - **A meeting's prep page** (`work/prep/PrepView.tsx`): `PrepPage.meet`
-  (`prepMeetOf`) is a section "From <title>" after last time's: each gate
-  answer a 12px label over its text, plain and selectable; its heading goes
-  back to the booking or the poll. A page without it draws nothing.
+  (`prepMeetOf`) is a section "From <title>" after last time's: a first row
+  "Booked by <name>" over their address, or "says they are …" until it is
+  proven (`addressWords`), which opens their page in People when a contact
+  matched; then each gate answer a 12px label over its text, plain and
+  selectable; its heading goes back to the booking or the poll. A page
+  without it draws nothing. For such a page the window reads `meet:ofEvent`
+  (`prep/meeting.tsx`, `MeetingRead`): under the time line, Join named for
+  the link's kind (secondary `sm`) with a ghost Copy link that answers with a
+  check, or where the call is in the booking sheet's words ("The link will
+  follow", "A phone call: you call them, 555-…"). A poll's invited people are
+  the People section's already. The words (`placeWords`, `addressWords`,
+  `joinLabel`) are work-kit's (`work-kit/views`, `agenda/meeting.ts`), and the
+  booking sheet says its Where and Who through them too.
 - **People** (work-people.md): "Meetings set up", the person's bookings and
   the polls they answered in the job (`work.meet.byPerson` through
   `readMeetings`, rows by `meetingRows`), each opening Scheduling; "Added

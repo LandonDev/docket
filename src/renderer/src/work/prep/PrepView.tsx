@@ -36,6 +36,8 @@ import { registry } from "../../lib/connection";
 import { useMsformsOffered } from "../msforms/offer";
 import { ViewStateLine } from "../views/ViewStateLine";
 import { prepMeetOf } from "@shared/work/meet";
+import { addressWords, type EventMeeting } from "work-kit/views";
+import { MeetingJoin, MeetingRead } from "./meeting";
 import { openScheduling } from "../meet/place";
 import { briefPrep, decidePrepTasks, followUpPrep, heldNotes, loadPrep, openNotesDoc, setPrepAhead, usePrep, usePrepHeld } from "./data";
 import {
@@ -417,8 +419,7 @@ export function View(props: WorkViewProps) {
       <PrepSkeleton />
     );
   const close = closeDialog;
-  return (
-    <>
+  const body = (meeting: EventMeeting | undefined) => (
       <PrepPageBody
         // A new meeting's page keeps nothing of the last one's ticks.
         key={page.event.id}
@@ -454,7 +455,19 @@ export function View(props: WorkViewProps) {
         onDismissOffer={() => settleOffer(workspaceId)}
         hostHeld={hostHeld}
         refreshError={hostHeld ? null : error}
+        meeting={meeting}
       />
+  );
+  return (
+    <>
+      {/* The booking or pick that made the meeting is read only for a meeting meet made. */}
+      {prepMeetOf(page) ? (
+        <MeetingRead lifeos={props.lifeos} eventId={page.event.id}>
+          {body}
+        </MeetingRead>
+      ) : (
+        body(undefined)
+      )}
       {dialog === "notes" ? <NotesDialog key={`notes:${eventId}`} env={props.env} page={page} onClose={close} /> : null}
     </>
   );
@@ -494,10 +507,12 @@ export interface PrepBodyProps {
   /** for the preview: a filing that already failed, and the tasks ticked */
   failedAtFirst?: { id: string; error: string }[];
   tickedAtFirst?: readonly string[];
+  /** the booking or poll's pick that made the meeting (`meet:ofEvent`): who booked and the link to join */
+  meeting?: EventMeeting | undefined;
 }
 
 /** The page over a `PrepPage`, holding no query: the preview and the tests draw it as the app does. */
-export function PrepPageBody({ page, faces, now = Date.now(), verb = null, briefWorking, offer = false, hostHeld = false, onRetry, onAddPeople, onDecide, onOpenDraft, onOpenNotesFile, host, onSetUp, onAhead, onDismissOffer, refreshError = null, failedAtFirst, tickedAtFirst }: PrepBodyProps) {
+export function PrepPageBody({ page, faces, now = Date.now(), verb = null, briefWorking, offer = false, hostHeld = false, onRetry, onAddPeople, onDecide, onOpenDraft, onOpenNotesFile, host, onSetUp, onAhead, onDismissOffer, refreshError = null, failedAtFirst, tickedAtFirst, meeting }: PrepBodyProps) {
   const { event, workspaceId, doc } = page;
   const go = (view: string, target: Record<string, unknown>) => openWorkView({ workspaceId, view, ...target });
   const meet = prepMeetOf(page);
@@ -559,6 +574,7 @@ export function PrepPageBody({ page, faces, now = Date.now(), verb = null, brief
         <header className="flex flex-col gap-0.5">
           <h1 className="text-base leading-6 font-semibold tracking-[-0.01em] text-pretty wrap-anywhere text-foreground select-text">{event.title || "Untitled meeting"}</h1>
           <p className="text-xs text-muted-foreground select-text">{whenLine(event, now)}</p>
+          {meeting ? <MeetingJoin meeting={meeting} /> : null}
         </header>
 
         {after?.summary.length ? (
@@ -658,6 +674,8 @@ export function PrepPageBody({ page, faces, now = Date.now(), verb = null, brief
             onOpenLabel={() => openScheduling(workspaceId, meet.kind === "poll" ? { poll: meet.id } : { booking: meet.id })}
             foot={meet.answers.length ? null : <p className="py-1.5 text-[13px] leading-5 text-muted-foreground">No questions answered</p>}
           >
+            {/* Who booked leads what they answered: their address, or what they say it is until it is proven. */}
+            {meeting?.who ? <LineRow text={`Booked by ${meeting.who.name || meeting.who.email}`} line={addressWords(meeting.who)} wrap onOpen={meeting.who.personId ? () => go("people", { person: meeting.who!.personId }) : undefined} /> : null}
             {meet.answers.map((a, i) => (
               <div key={`${i}:${a.label}`} role="listitem" data-prep-answer className="flex min-w-0 flex-col py-1.5">
                 <span className="text-xs text-muted-foreground">{a.label}</span>

@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { addressWords, placeWords as meetingPlaceWords } from "work-kit/views";
 import { bookingStands, calendarWords, bookingWords, clockIn, dayIn, sheetWords, spanIn, type BookingRow, type PageDoc } from "@shared/work/meet";
 import { confirmAction, DialogFooter, ErrorLine } from "../../chrome/ConfirmDialog";
 import { useClosingDialog } from "../../chrome/Modal";
@@ -24,14 +25,9 @@ type Press = "approve" | "decline" | "invite" | "link" | "join" | "retry" | "kee
 const FIELD_WORDS: Record<string, string> = { name: "Name", phone: "Phone", organisation: "Organization", role: "Role" };
 const ATTENDEE_WORDS: Record<NonNullable<BookingRow["attendee"]>, string> = { accepted: "They accepted the invitation", declined: "They declined the invitation", tentative: "They said maybe to the invitation", needsAction: "They have not answered the invitation" };
 
+/** Where the meeting is, the link's wait among it: work-kit's words, which the Agenda's event says too. */
 export function placeWords(b: Pick<BookingRow, "place" | "join" | "calendar" | "state">): string {
-  const p = b.place;
-  const name = p.kind === "video" && p.video === "meet" ? "Google Meet" : "Teams meeting";
-  // A meeting that no longer stands has no link to wait for: its place alone.
-  if (p.kind === "video") return b.join || !bookingStands(b) ? name : b.calendar === "written" ? "The link will follow" : `A ${p.video === "meet" ? "Google Meet" : "Teams"} link, made with the meeting`;
-  if (p.kind === "place") return p.text;
-  if (p.kind === "phone") return p.calls === "me" ? "A phone call: you call them" : "A phone call: they call you";
-  return "Where to follow";
+  return meetingPlaceWords({ place: b.place, join: b.join, written: b.calendar === "written", stands: bookingStands(b) });
 }
 
 /** Who a cancel tells: an invited guest gets the calendar's own cancellation; an address never confirmed hears nothing. */
@@ -145,7 +141,7 @@ function Body({ booking: b, page, workspaceId, lifeos, pending, setPending, clos
           <Part title="Who">
             <p className="text-[13px] leading-5 text-foreground">
               {b.who.name}
-              {b.who.email ? <span className="ms-1.5 text-muted-foreground">{b.who.confirmed ? b.who.email : `says they are ${b.who.email}`}</span> : null}
+              {b.who.email ? <span className="ms-1.5 text-muted-foreground">{addressWords(b.who)}</span> : null}
             </p>
             {!b.who.confirmed && b.who.email ? (
               <div className="flex flex-wrap items-center gap-2">

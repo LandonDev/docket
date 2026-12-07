@@ -3010,7 +3010,10 @@ Around the canvas:
   heading: rows of the list's 32px shape, a title, a 12px muted second
   line, a time at the end. A section with nothing is not drawn, and no
   row repeats what its heading says. An Agenda row names the people at
-  an event as one muted comma line ("With …"), each name a link on hover.
+  an event as one muted comma line ("With …"), each name a link on hover;
+  for a meeting a booking or a poll made, who booked (or whom the pick
+  invited) leads the line, a name no contact matched plain, and its call's
+  link is a link-styled Join under the start time.
 - **Agenda and Tasks** (work/agenda/, work/tasks/). An Agenda row opens
   the meeting's page on a press anywhere on it; its verb (Prepare, or
   Follow up once the event is over) is a pointer's shortcut out of the Tab
@@ -5510,8 +5513,12 @@ of each).
   each verb's ("Approve", described "Dec 8, 10:00 AM"), never the column's
   date alone. No glyph leads.
 - **A meeting's prep page** shows "From <title>" in the page's section
-  grammar after last time's: each answer a 12px muted label over its 13px
-  text, the heading the way back to the booking or poll.
+  grammar after last time's: "Booked by <name>" first, over their address
+  (or "says they are …") as its 12px muted line, then each answer a 12px
+  muted label over its 13px text, the heading the way back to the booking
+  or poll. Under the time line, 12px down, the call's Join (secondary
+  `sm`, named for its kind) with a ghost icon Copy link; with no link yet,
+  one 12px muted line in the booking sheet's words.
 - **A person's page** in People ends with "Meetings set up" in its row
   grammar (the title over where it stands, the time at the end), and a
   contact meet made says "Added from <title>, <date>" as one 12px muted line
