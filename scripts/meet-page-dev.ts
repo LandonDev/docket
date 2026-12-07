@@ -270,6 +270,11 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string): Pro
       const made = Number(/^n\.(\d+)$/.exec(String(b.nonce ?? ''))?.[1] ?? 0)
       if (!made || Date.now() - made < 1200) return refuse(res, 409, 'nonce', 'Something went wrong. Try again.')
       if (typeof b.website === 'string' && b.website) return json(res, 200, { ok: true, token: randomBytes(24).toString('base64url'), confirm: 'none' })
+      if (b.link === LINK.good) {
+        const token = randomBytes(32).toString('base64url')
+        sessions.set(token, { poll: `page:${slug}`, name: 'Jordan Wells', email: 'jwells@example.com', confirmed: true, cells: '', sent: false, wrong: 0, test: false })
+        return json(res, 200, { ok: true, token, confirm: 'none', email: 'jwells@example.com' })
+      }
       if (typeof b.name !== 'string' || !b.name.trim()) return refuse(res, 400, 'gate', 'Enter your name.', { field: 'name' })
       const email = typeof b.email === 'string' ? b.email : undefined
       if (email?.startsWith('refuse@')) return refuse(res, 400, 'gate', 'That address cannot answer this poll.', { field: 'email' })
@@ -415,7 +420,7 @@ const firstDay = (fx: PageFx, minutes: number) => {
   return all.filter((s) => new Date(s - CST).toISOString().slice(0, 10) === date)
 }
 
-type BookingFx = { key: string; front: Record<string, unknown>; reads: number; page?: string }
+type BookingFx = { key: string; front: Record<string, unknown>; reads: number; page?: string; waits?: number }
 const bookings = new Map<string, BookingFx>()
 const holds = new Map<string, { slug: string; start: number; type: string; until: number }>()
 /** What the checks read back: holds made and let go. */
@@ -469,7 +474,12 @@ function seedBookings(): void {
   seed('doutside', bookingFront({ start: Date.now() + 5 * HOUR, state: 'booked', join: 'https://meet.google.com/qfd-wkzn-hty', until: Date.now() - HOUR }))
   seed('dtest', bookingFront({ start: at, state: 'booked', calendar: 'none', test: true }))
   seed('dmove', bookingFront({ start: at, state: 'booked', join: 'https://meet.google.com/qfd-wkzn-hty' }))
+  // the calendar still writing it: every cancel or move answers `wait`
+  seed('dwait', bookingFront({ start: at, state: 'booked', join: 'https://meet.google.com/qfd-wkzn-hty' }))
+  bookings.get(ID('dwait'))!.waits = Infinity
 }
+/** A personal link's secrets: one that enters, one already used. */
+const LINK = { good: 'i'.repeat(43), used: 'u'.repeat(43) }
 seedBookings()
 export const BOOKING = (name: string) => `/d/${ID(name)}#k=${KEYS(name)}`
 
@@ -487,6 +497,11 @@ async function pagesApi(req: IncomingMessage, res: ServerResponse, path: string)
       const b = await body(req)
       const made = Number(/^n\.(\d+)$/.exec(String(b.nonce ?? ''))?.[1] ?? 0)
       if (!made || Date.now() - made < 1200) return refuse(res, 409, 'nonce', 'This page is out of date. Try once more.')
+      if (b.link === LINK.good) {
+        const token = randomBytes(32).toString('base64url')
+        sessions.set(token, { poll: `page:${slug}`, name: 'Jordan Wells', email: 'jwells@example.com', confirmed: true, cells: '', sent: false, wrong: 0, test: false })
+        return json(res, 200, { ok: true, token, confirm: 'none', email: 'jwells@example.com' })
+      }
       if (typeof b.name !== 'string' || !b.name.trim()) return refuse(res, 400, 'gate', 'Enter your name.', { field: 'name' })
       const email = typeof b.email === 'string' ? b.email : undefined
       const token = randomBytes(32).toString('base64url')
@@ -560,6 +575,10 @@ async function pagesApi(req: IncomingMessage, res: ServerResponse, path: string)
         if (!PAGES[bk.page]!.slowCalendar && (bk.front.place as { kind: string }).kind === 'video') (bk.front as Record<string, unknown>).join = 'https://meet.google.com/qfd-wkzn-hty'
       }
       return json(res, 200, bk.front)
+    }
+    if ((verb === '/cancel' || verb === '/move') && req.method === 'POST' && bk.waits) {
+      bk.waits--
+      return refuse(res, 409, 'wait', 'The calendar is still writing this meeting.')
     }
     if (verb === '/cancel' && req.method === 'POST') {
       f.state = 'cancelled'
@@ -1195,6 +1214,22 @@ const SCENES: Scene[] = [
       await sleep(400)
     }
   },
+  {
+    name: 'd-cancel-wait',
+    path: 'BOOKING:dwait',
+    run: async (t, phone) => {
+      await t.until('booked', `/You’re booked/.test(document.body.innerText)`)
+      await t.eval(`[...document.querySelectorAll('button')].find((b) => b.textContent === 'Cancel').setAttribute('data-cancel', '')`)
+      await t.press('[data-cancel]', phone)
+      await t.until('dialog', `!!document.querySelector('[role="alertdialog"]')`)
+      await t.eval(`[...document.querySelectorAll('[role="alertdialog"] button')].find((b) => /Cancel meeting/.test(b.textContent))?.setAttribute('data-go', '')`)
+      await t.press('[data-go]', phone)
+      await t.until('waiting', `/still writing this meeting/.test(document.body.innerText)`)
+      await sleep(300)
+    }
+  },
+  { name: 'b-link', path: `/b/intro/call30#i=${'i'.repeat(43)}`, run: (t) => t.until('times', `!!document.querySelector('[data-start]')`) },
+  { name: 'b-link-used', path: `/b/intro/call30#i=${'u'.repeat(43)}`, run: (t) => t.until('used', `/already used/.test(document.body.innerText)`) },
   { name: 'd-nothing', path: `/d/${'z'.repeat(16)}#k=${'z'.repeat(43)}`, run: (t) => t.until('404', `/no booking here/.test(document.body.innerText)`) }
 ]
 
@@ -1232,6 +1267,8 @@ async function shots(port: number, dir: string): Promise<void> {
           const name = `${scene.name}-${width}-${scheme}`
           try {
             await t.size(width, scheme, scene.zone)
+            // every shot starts as a first visit: no session or answer kept by an earlier one
+            await t.send('Storage.clearDataForOrigin', { origin: `http://127.0.0.1:${port}`, storageTypes: 'local_storage,session_storage' })
             await t.go(`http://127.0.0.1:${port}${pathOf(scene.path)}`)
             await scene.run?.(t, width < 600)
             await sleep(250)

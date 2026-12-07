@@ -3,7 +3,7 @@ import { BusyLabel, Button } from '@renderer/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@renderer/components/ui/dialog'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@renderer/components/ui/sheet'
 import { cn } from '@renderer/lib/cn'
-import type { Refused, Result } from '../api'
+import { WAIT_WORDS, type Refused, type Result } from '../api'
 import { BIG, Problem, Quiet } from '../frame'
 import { checkAnswers, QuestionField } from '../gate/Gate'
 import { MeetingFacts } from '../poll/facts'
@@ -31,7 +31,7 @@ type Phase =
 
 export type SheetDo =
   | { kind: 'book'; hold: (start: number) => Promise<Result<Hold>>; release: (hold: string) => void; book: (hold: string, idem: string, answers: Record<string, string>) => Promise<Result<Booked>>; ask: boolean }
-  | { kind: 'move'; move: (start: number) => Promise<Result<{ ok: true }>> }
+  | { kind: 'move'; move: (start: number, onWait: (waiting: boolean) => void) => Promise<Result<{ ok: true }>> }
 
 export function ConfirmSheet({
   start,
@@ -72,6 +72,7 @@ export function ConfirmSheet({
 }) {
   const [phase, setPhase] = useState<Phase>({ at: run.kind === 'book' ? 'holding' : 'ready' })
   const [busy, setBusy] = useState(false)
+  const [waiting, setWaiting] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const [answers, setAnswers] = useState<Record<string, string>>({})
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -130,11 +131,11 @@ export function ConfirmSheet({
     setBusy(true)
     setProblem(null)
     if (run.kind === 'move') {
-      const r = await run.move(at)
+      const r = await run.move(at, setWaiting)
       setBusy(false)
       if (r.ok) return onMoved?.(at)
       if (r.code === 'taken') return setPhase({ at: 'taken', next: (r.next ?? []).slice(0, 3) })
-      return setProblem(r.message)
+      return setProblem(r.code === 'wait' ? 'The calendar is still writing this meeting. Try again in a minute.' : r.message)
     }
     if (phase.at !== 'held') return setBusy(false)
     const r = await run.book(phase.hold, idem.current, answers)
@@ -213,6 +214,10 @@ export function ConfirmSheet({
             </p>
           ) : phase.at === 'many' || phase.at === 'failed' ? (
             <Problem>{phase.message}</Problem>
+          ) : waiting ? (
+            <p role="status" className="text-[13px] leading-5 text-muted-foreground">
+              {WAIT_WORDS}
+            </p>
           ) : null}
           {problem ? <Problem className="mt-2">{problem}</Problem> : null}
         </div>

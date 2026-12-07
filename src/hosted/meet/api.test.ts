@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { call, pollApi, type Fetch } from './api'
+import { call, patiently, pollApi, type Fetch, type Result } from './api'
 import { fragmentOf, keepCells, keepSentTo, keepToken, placeOf, sentTo, tokenFor, unsavedCells, withReturn } from './keep'
 import { Saver, type SaveState } from './save'
 
@@ -179,5 +179,34 @@ describe('the saver', () => {
     t.fire()
     await tick()
     expect(post).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a wait while the calendar writes', () => {
+  const wait: Result<never> = { ok: false, code: 'wait', message: 'Writing.', status: 409 }
+  it('tries again by itself, every two seconds, up to five times', async () => {
+    vi.useFakeTimers()
+    try {
+      const run = vi.fn(async (): Promise<Result<{ ok: true }>> => (run.mock.calls.length < 3 ? wait : { ok: true, value: { ok: true } }))
+      const said: boolean[] = []
+      const done = patiently(run, { onWait: (w) => said.push(w) })
+      await vi.advanceTimersByTimeAsync(1_999)
+      expect(run).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(2_001)
+      expect(await done).toEqual({ ok: true, value: { ok: true } })
+      expect(run).toHaveBeenCalledTimes(3)
+      expect(said.at(-1)).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('gives the wait back after five tries, and leaves other refusals alone', async () => {
+    const run = vi.fn(async () => wait)
+    expect(await patiently(run, { gap: 0 })).toMatchObject({ code: 'wait' })
+    expect(run).toHaveBeenCalledTimes(6)
+    const gone = vi.fn(async (): Promise<Result<never>> => ({ ok: false, code: 'too-late', message: 'Too late.', status: 409 }))
+    await patiently(gone, { gap: 0 })
+    expect(gone).toHaveBeenCalledTimes(1)
   })
 })

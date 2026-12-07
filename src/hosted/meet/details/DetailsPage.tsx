@@ -4,7 +4,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@renderer/components/ui/dropdown-menu'
 import { Spinner } from '@renderer/components/ui/spinner'
 import { cn } from '@renderer/lib/cn'
-import { bookingApi, faceUrl } from '../api'
+import { bookingApi, faceUrl, patiently, WAIT_WORDS } from '../api'
 import { firstDayOf } from '../board'
 import { ConfirmSheet, timesOf } from '../book/ConfirmSheet'
 import { OpenTimes } from '../book/OpenTimes'
@@ -359,13 +359,14 @@ function AddToCalendar({ b, api }: { b: BookingFront; api: ReturnType<typeof boo
 function CancelBooking({ b, who, api, onDone }: { b: BookingFront; who: string; api: ReturnType<typeof bookingApi>; onDone: () => void }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [waiting, setWaiting] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const go = async () => {
     setBusy(true)
     setProblem(null)
-    const r = await api.cancel()
+    const r = await patiently(() => api.cancel(), { onWait: setWaiting })
     setBusy(false)
-    if (!r.ok) return setProblem(r.message)
+    if (!r.ok) return setProblem(r.code === 'wait' ? 'The calendar is still writing this meeting. Try again in a minute.' : r.message)
     setOpen(false)
     onDone()
   }
@@ -380,7 +381,13 @@ function CancelBooking({ b, who, api, onDone }: { b: BookingFront; who: string; 
             <AlertDialogTitle>{b.state === 'asked' ? 'Withdraw this request?' : 'Cancel this meeting?'}</AlertDialogTitle>
             <AlertDialogDescription>{`${who} is told, and the time opens to others again.`}</AlertDialogDescription>
           </AlertDialogHeader>
-          {problem ? <Problem className="mt-3">{problem}</Problem> : null}
+          {waiting ? (
+            <p role="status" className="mt-3 text-[13px] leading-5 text-muted-foreground">
+              {WAIT_WORDS}
+            </p>
+          ) : problem ? (
+            <Problem className="mt-3">{problem}</Problem>
+          ) : null}
           <AlertDialogFooter className="mt-5">
             <AlertDialogCancel className={BIG} disabled={busy}>
               Keep it
@@ -449,7 +456,7 @@ function Move({ id, b, api, onBack, onMoved }: { id: string; b: BookingFront; ap
         locale={locale}
         who={{ name: b.who.name, email: b.who.email }}
         wide={wide}
-        run={{ kind: 'move', move: (start) => api.move(start) }}
+        run={{ kind: 'move', move: (start, onWait) => patiently(() => api.move(start), { onWait }) }}
         onClose={() => setPicked(null)}
         onPick={(s) => setPicked(s)}
         onMoved={(s) => {

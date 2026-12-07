@@ -179,5 +179,26 @@ export async function download(path: string, auth: Auth, f?: Fetch): Promise<Res
   }
 }
 
+/** The calendar is writing the meeting this moment (`wait`): the words a change says while it waits. */
+export const WAIT_WORDS = 'One moment: the calendar is still writing this meeting.'
+/** How long between tries while the calendar writes, and how many tries more. */
+export const WAIT_GAP_MS = 2_000
+export const WAIT_TRIES = 5
+
+/**
+ * A change (a cancel, a move) asked again by itself while the calendar is writing its meeting: two seconds apart,
+ * five times more at most; `onWait` hears when it is waiting. The last answer is handed back, a `wait` among them.
+ */
+export async function patiently<T>(run: () => Promise<Result<T>>, o: { onWait?: (waiting: boolean) => void; gap?: number; tries?: number } = {}): Promise<Result<T>> {
+  let r = await run()
+  for (let k = 0; !r.ok && r.code === 'wait' && k < (o.tries ?? WAIT_TRIES); k++) {
+    o.onWait?.(true)
+    await new Promise((ok) => setTimeout(ok, o.gap ?? WAIT_GAP_MS))
+    r = await run()
+  }
+  o.onWait?.(false)
+  return r
+}
+
 /** His face as the service serves it for a poll (`p`), a booking page (`b`, by its slug) or a booking (`d`). */
 export const faceUrl = (kind: 'p' | 'b' | 'd', id: string) => `/m/face/${kind}/${encodeURIComponent(id)}`

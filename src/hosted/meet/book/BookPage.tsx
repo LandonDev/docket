@@ -67,7 +67,9 @@ export function BookPage({ slug, type: typeId, preview }: { slug: string; type?:
         await aged(nonce.current.at)
         const r = await api.enter({ name: '', link, nonce: nonce.current.value })
         if (r.ok) return afterEnter(front, emptyDraft(), r.value)
-        return setStep({ at: 'gate', front, draft: emptyDraft(), notice: 'That personal link no longer opens this page. Fill in the few lines below instead.' })
+        if (r.code === 'network' || r.code === 'down' || r.code === 'server') return setStep({ at: 'unreachable', retrying: false })
+        // A used, lapsed or unknown link reads as the plain gate.
+        return setStep({ at: 'gate', front, draft: emptyDraft(), notice: 'This link was already used.' })
       }
       setStep({ at: 'gate', front, draft: emptyDraft() })
     },
