@@ -176,7 +176,7 @@ export function reviewLine(n: ReviewNotice, modelLabel = n.model): string {
 
 export const MERGE_BRANCH_TOOL_NAME = 'merge_branch'
 export const MERGE_BRANCH_TOOL_DESCRIPTION =
-  "Land this thread's branch on the project branch: a fast-forward merge in the project checkout, then a push when the repo has an origin. When the project reviews before merge, a second model reviews the branch's diff first and this call answers with the verdict: merged, or HELD with the findings to address before calling again (a head that already passed is not reviewed twice). Call it when your gate is green instead of running git merge or git push yourself; a refusal names what to fix (not a fast-forward: rebase onto the target and call again)."
+  "Land this thread's branch on the project branch: a fast-forward merge in the project checkout, then a push when the repo has an origin. When the project reviews before merge, a second model reviews the branch's diff first and this call answers with the verdict: merged, or HELD with the findings to address before calling again (a head that already passed is not reviewed twice). Call it when your gate is green instead of running git merge or git push yourself; a refusal names what to fix (not a fast-forward: rebase onto the target and call again). A message into your turn while it runs makes the call answer NOT LANDED YET; the landing goes on and its outcome comes as a <merge-report>."
 export const MERGE_BRANCH_PARAMS = {
   branch: "The branch to merge. Defaults to the branch this thread's directory is on.",
   push: 'Push the project branch to origin after the merge. Defaults to true when the repo has an origin.'

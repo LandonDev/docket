@@ -21,6 +21,9 @@ interface Entry {
   owner?: string
 }
 
+/** A run that left the line before its turn: its signal aborted while it waited, and it ran nothing. */
+export class LeftQueue extends Error {}
+
 export class GateQueue {
   private running: Entry | null = null
   private readonly waiting: Entry[] = []
@@ -50,15 +53,22 @@ export class GateQueue {
 
   /** Runs `fn` when every earlier run has finished. `onWait` hears the
    *  position at enqueue when the queue is busy and again each time a run
-   *  ahead finishes; `owner` names the thread it runs for (`aheadOf`). */
-  run<T>(label: string, fn: () => Promise<T>, onWait?: (w: GateWait) => void, owner?: string): Promise<T> {
+   *  ahead finishes; `owner` names the thread it runs for (`aheadOf`).
+   *  `signal` aborting while the run still waits takes it out of the line
+   *  at once: it rejects with LeftQueue, those behind move up, and its turn
+   *  runs nothing. A run that has started is not touched. */
+  run<T>(label: string, fn: () => Promise<T>, onWait?: (w: GateWait) => void, owner?: string, signal?: AbortSignal): Promise<T> {
     const entry: Entry = { label, onWait, ...(owner ? { owner } : {}) }
     this.waiting.push(entry)
     this.report(entry)
     this.changed(entry)
+    let leave: (() => void) | null = null
     const turn = this.tail.then(async () => {
       const i = this.waiting.indexOf(entry)
-      if (i >= 0) this.waiting.splice(i, 1)
+      // It left the line while it waited: nothing to run.
+      if (i < 0) return undefined as T
+      if (leave) signal?.removeEventListener('abort', leave)
+      this.waiting.splice(i, 1)
       this.running = entry
       this.changed(entry)
       try {
@@ -73,7 +83,20 @@ export class GateQueue {
       () => undefined,
       () => undefined
     )
-    return turn
+    if (!signal) return turn
+    return new Promise<T>((resolve, reject) => {
+      leave = () => {
+        const i = this.waiting.indexOf(entry)
+        if (i < 0) return
+        this.waiting.splice(i, 1)
+        for (const w of this.waiting) this.report(w)
+        this.changed(entry)
+        reject(new LeftQueue(label))
+      }
+      if (signal.aborted) leave()
+      else signal.addEventListener('abort', leave, { once: true })
+      turn.then(resolve, reject)
+    })
   }
 
   private changed(moved: Entry): void {

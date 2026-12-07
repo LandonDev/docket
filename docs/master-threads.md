@@ -322,7 +322,11 @@ worktree; a thread outside any batch runs `bun scripts/gate.ts --tier
 commit --since <merge-base>` there, the commit tier its preamble used to
 make it run itself. Both run on one `GateQueue` per host
 (src/main/server/gateQueue.ts: FIFO, one run at a time, a waiter told its
-position), so two runs never share the box's cores.
+position), so two runs never share the box's cores. The call does not
+hold the child's turn through all that: a message from the master (or
+from him) makes it answer "NOT LANDED YET" at once, the landing runs on,
+and its outcome reaches the child as a `<merge-report>`
+(docs/agents/review-before-merge.md).
 
 Why typecheck per land and the commit tier once? A typecheck break is
 named to the thread that made it, which is the one that can fix it. The

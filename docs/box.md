@@ -500,7 +500,11 @@ Received, or the turn settling, ends it). A Bash call is named by its first
 command past a `cd`, an `export` or a `NAME=value` (`commandLead`). The
 CLI still reads its input only between calls, so the host moves the call
 aside (next paragraph); what a steer still waits behind is a call no
-harness can move. Proof: `bun run script:e2e-steer-ack` reads the row in
+harness can move. Two of the app's own tools give way by themselves:
+`wait_for_agent`, and since 2026-12-06 `merge_branch`, which answers "NOT
+LANDED YET" at once while its landing runs on and reports
+(docs/agents/review-before-merge.md "A landing never holds a turn against
+a message"). Proof: `bun run script:e2e-steer-ack` reads the row in
 the call's first seconds ("Running sleep, then your message", no `running`
 row from the steer, "Running echo" once read); unit:
 sessions-phases.test.ts and claude-steer.test.ts.

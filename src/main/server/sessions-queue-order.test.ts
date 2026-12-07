@@ -128,6 +128,24 @@ describe('the order of what waits for a settling thread', () => {
     expect(types(id).filter((t) => t === 'agent-report')).toHaveLength(1)
   })
 
+  it('a quiet report wakes the thread with its text and lands no row of its own (a landing\'s gate and review rows are its record)', async () => {
+    const id = await live()
+    emit(id, { type: 'turn-complete' })
+    emit(id, { type: 'status', status: 'idle' })
+    registry.deliverAgentReport(id, { text: '<merge-report>LANDED.</merge-report>', agentId: id, title: 'Landing feature into master', status: 'done', quiet: true })
+    await settle()
+    expect(sends.get(id)!.at(-1)).toBe('<merge-report>LANDED.</merge-report>')
+    expect(types(id).filter((t) => t === 'agent-report')).toEqual([])
+    // Parked behind a running turn, it rides the next settle beside a report that does have a row.
+    registry.deliverAgentReport(id, { text: '<merge-report>NOT LANDED.</merge-report>', agentId: id, title: 'Landing feature into master', status: 'failed', quiet: true })
+    registry.deliverAgentReport(id, report(4))
+    emit(id, { type: 'turn-complete' })
+    emit(id, { type: 'status', status: 'idle' })
+    await settle()
+    expect(sends.get(id)!.at(-1)).toBe('<merge-report>NOT LANDED.</merge-report>\n\n<subagent-report>R4</subagent-report>')
+    expect(types(id).filter((t) => t === 'agent-report')).toHaveLength(1)
+  })
+
   it('a notes reminder due with a queued message rides as a notice, never as its own turn', async () => {
     const id = await live()
     // A commit this turn without a notes update: the reminder is owed at the settle.

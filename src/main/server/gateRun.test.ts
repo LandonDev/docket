@@ -1,9 +1,9 @@
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { failedGateStep, gateFailureDetail, gateLine, gateReason, isErrorLine, typecheckErrorCount } from '@shared/gate'
-import { bunBinary, gateCommand, gateEnv, nodeBinary, parseGateStub, runGateStep, tailOf } from './gateRun'
+import { STOP_GRACE_MS, bunBinary, gateCommand, gateEnv, nodeBinary, parseGateStub, runGateStep, tailOf } from './gateRun'
 
 describe('gateRun', () => {
   it('names each step\'s command', () => {
@@ -68,6 +68,38 @@ describe('gateRun', () => {
     expect(child.ok).toBe(false)
     expect(child.log).not.toContain(early)
     expect(child.firstError).toBe(early)
+  })
+
+  it('an aborted signal ends the run: the child is killed and the run answers red with a cancelled line', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'tc-gate-stop-'))
+    const bin = join(home, '.bun', 'bin')
+    mkdirSync(bin, { recursive: true })
+    // The step starts work of its own, as `bun run typecheck` starts its compilers.
+    const pidFile = join(home, 'worker.pid')
+    writeFileSync(join(bin, 'bun'), `#!/bin/sh\nsleep 30 &\necho $! > ${pidFile}\necho started\nwait\n`)
+    chmodSync(join(bin, 'bun'), 0o755)
+    const stop = new AbortController()
+    const started = Date.now()
+    const run = runGateStep({
+      cwd: home,
+      step: 'typecheck',
+      branch: 'b',
+      env: { ...process.env, HOME: home, BUN_INSTALL: join(home, '.bun') },
+      signal: stop.signal,
+      onLine: () => stop.abort()
+    })
+    const result = await run
+    expect(result.ok).toBe(false)
+    expect(result.log).toContain('typecheck cancelled')
+    expect(Date.now() - started).toBeLessThan(STOP_GRACE_MS)
+    // The whole group went, not the wrapper alone.
+    const worker = Number(readFileSync(pidFile, 'utf8'))
+    await new Promise((r) => setTimeout(r, 100))
+    expect(() => process.kill(worker, 0)).toThrow()
+    // A signal already aborted never lets the step run on.
+    const again = await runGateStep({ cwd: home, step: 'typecheck', branch: 'b', env: { ...process.env, HOME: home, BUN_INSTALL: join(home, '.bun') }, signal: stop.signal })
+    expect(again.ok).toBe(false)
+    expect(again.log).toContain('typecheck cancelled')
   })
 
   it('a bad stub is ignored', () => {

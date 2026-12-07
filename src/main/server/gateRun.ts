@@ -5,6 +5,7 @@ import { spawnLowered } from './childPriority'
 import { pathOf } from './loginShell'
 import { GATE_LOG_TAIL, isErrorLine, type GateStep } from '@shared/gate'
 import { trackChild } from './spawnBudget'
+import { killTree } from './procTree'
 
 /**
  * One gate step as a child process (shared/gate.ts says where each runs):
@@ -39,6 +40,8 @@ export interface GateRunOptions {
   env?: NodeJS.ProcessEnv
   stub?: string | null
   timeoutMs?: number
+  /** aborting ends the run: the step's whole process group is told to stop (SIGTERM, SIGKILL after STOP_GRACE_MS) and the run answers red with a "cancelled" line (a stopped landing, mergeReview.ts) */
+  signal?: AbortSignal
 }
 
 export interface GateRunResult {
@@ -60,6 +63,8 @@ export interface GateStubRule {
 }
 
 export const DEFAULT_GATE_TIMEOUT_MS = 60 * 60_000
+/** How long a stopped step has to end by itself (gate.ts ends its own steps on SIGTERM) before it is killed. */
+export const STOP_GRACE_MS = 5000
 
 /** bun as the app finds it: BUN_INSTALL, the user's ~/.bun, Homebrew, else PATH. */
 export function bunBinary(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
@@ -170,7 +175,8 @@ export function runGateStep(opts: GateRunOptions): Promise<GateRunResult> {
     try {
       if (opts.step === 'release') notes = writeNotesFile(opts.notes)
       // The gate, typecheck and release run below the server (childPriority.ts).
-      child = trackChild(spawnLowered('job')(bunBinary(env), gateCommand({ ...opts, notesFile: notes?.path }), { cwd: opts.cwd, env, stdio: ['ignore', 'pipe', 'pipe'] }))
+      // A group of its own (POSIX), so a stop reaches what the step started: `bun run typecheck` runs its compilers as children.
+      child = trackChild(spawnLowered('job')(bunBinary(env), gateCommand({ ...opts, notesFile: notes?.path }), { cwd: opts.cwd, env, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' }))
     } catch (err) {
       notes?.remove()
       const msg = err instanceof Error ? err.message : String(err)
@@ -183,11 +189,22 @@ export function runGateStep(opts: GateRunOptions): Promise<GateRunResult> {
       lines.push(`${opts.step} timed out after ${Math.round((opts.timeoutMs ?? DEFAULT_GATE_TIMEOUT_MS) / 60_000)} min`)
       child.kill('SIGKILL')
     }, opts.timeoutMs ?? DEFAULT_GATE_TIMEOUT_MS)
+    let kill: ReturnType<typeof setTimeout> | null = null
+    const onAbort = (): void => {
+      lines.push(`${opts.step} cancelled`)
+      if (!child.pid) return
+      killTree(child.pid, 'SIGTERM')
+      kill = setTimeout(() => child.pid && killTree(child.pid, 'SIGKILL'), STOP_GRACE_MS)
+    }
+    if (opts.signal?.aborted) onAbort()
+    else opts.signal?.addEventListener('abort', onAbort, { once: true })
     child.on('error', (err) => {
       lines.push(`could not start ${opts.step}: ${err.message}`)
     })
     child.on('close', (code) => {
       clearTimeout(timer)
+      if (kill) clearTimeout(kill)
+      opts.signal?.removeEventListener('abort', onAbort)
       notes?.remove()
       if (partial.trim()) feed(Buffer.from('\n'))
       resolve({ ok: code === 0, log: tailOf(lines.join('\n')), ms: Date.now() - started, exitCode: code, firstError })

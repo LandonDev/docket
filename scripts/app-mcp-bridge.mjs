@@ -515,7 +515,7 @@ export const TOOLS = [
   {
     name: 'merge_branch',
     description:
-      "Land this thread's branch on the project branch: a fast-forward merge in the project checkout, then a push when the repo has an origin. When the project reviews before merge, a second model reviews the branch's diff first and this call answers with the verdict: merged, or HELD with the findings to address before calling again (a head that already passed is not reviewed twice). Call it when your gate is green instead of running git merge or git push yourself; a refusal names what to fix (not a fast-forward: rebase onto the target and call again).",
+      "Land this thread's branch on the project branch: a fast-forward merge in the project checkout, then a push when the repo has an origin. When the project reviews before merge, a second model reviews the branch's diff first and this call answers with the verdict: merged, or HELD with the findings to address before calling again (a head that already passed is not reviewed twice). Call it when your gate is green instead of running git merge or git push yourself; a refusal names what to fix (not a fast-forward: rebase onto the target and call again). A message into your turn while it runs makes the call answer NOT LANDED YET; the landing goes on and its outcome comes as a <merge-report>.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -1162,6 +1162,8 @@ export function toolContent(name, result) {
 /** The client deadline of one tool call: 0 is none. */
 export function clientTimeoutMs(name, args) {
   if (name === 'wait_for_agent') return args?.timeoutSeconds ? (args.timeoutSeconds + 30) * 1000 : 0
+  // A landing's review, queue and gate outlast any client deadline: the app holds them and answers (mergeReview.ts).
+  if (name === 'merge_branch') return 0
   return WAITS_ON_A_CARD.has(name) ? 0 : 120_000
 }
 

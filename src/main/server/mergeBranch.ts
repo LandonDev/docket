@@ -148,7 +148,9 @@ export async function fastForwardMerge(
   cwd: string,
   branch: string,
   target: string,
-  push: boolean
+  push: boolean,
+  /** the commit to merge when the branch may have moved since it was checked (mergeReview.ts): the branch's head otherwise */
+  at?: string
 ): Promise<MergeResult> {
   const current = await branchOf(cwd)
   if (current !== target) {
@@ -160,7 +162,7 @@ export async function fastForwardMerge(
   let merged = false
   if (branch !== target) {
     try {
-      await git(cwd, ['merge', '--ff-only', branch])
+      await git(cwd, ['merge', '--ff-only', at ?? branch])
     } catch (err) {
       const text = err instanceof Error && 'stderr' in err ? String((err as { stderr: unknown }).stderr) : String(err)
       throw new MergeRefusal(`git merge --ff-only ${branch} failed: ${text.trim() || 'not a fast-forward'}. Rebase ${branch} onto ${target} and merge again.`)
@@ -198,7 +200,7 @@ export async function targetMoved(cwd: string, branch: string, target: string): 
  * names the files. Answers the branch's new head and the base it now sits
  * on; `rebased` false when the target had not moved.
  */
-export async function rebaseOnto(worktree: string, branch: string, target: string): Promise<{ head: string; base: string; rebased: boolean }> {
+export async function rebaseOnto(worktree: string, branch: string, target: string): Promise<{ head: string; base: string; rebased: boolean; from?: string }> {
   const current = await branchOf(worktree)
   if (current !== branch) {
     throw new MergeRefusal(`${worktree} is on ${current ?? 'a detached HEAD'}, not ${branch}; the rebase onto ${target} needs its tree`)
@@ -226,7 +228,9 @@ export async function rebaseOnto(worktree: string, branch: string, target: strin
       `rebasing ${branch} onto ${target} (${targetHead.slice(0, 10)}) hit conflicts${conflicts.length ? ` in ${conflicts.join(', ')}` : ''}; the branch is as it was. Rebase it by hand, resolve them, and merge again.`
     )
   }
-  return { head: (await git(worktree, ['rev-parse', branch])).trim(), base: targetHead, rebased: true }
+  // ORIG_HEAD is the head the rebase itself began from, whatever was read before it.
+  const from = (await git(worktree, ['rev-parse', '--verify', '--quiet', 'ORIG_HEAD']).catch(() => '')).trim() || undefined
+  return { head: (await git(worktree, ['rev-parse', branch])).trim(), base: targetHead, rebased: true, from }
 }
 
 // ── across hosts (docs/box.md "Threads across hosts") ─────────────────

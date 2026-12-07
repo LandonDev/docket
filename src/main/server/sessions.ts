@@ -282,6 +282,8 @@ interface AgentReport {
   agentId: string
   title: string
   status: string
+  /** No `agent-report` row: the sender's own rows are the transcript's record (a landing's gate and review rows, mergeReview.ts). */
+  quiet?: boolean
 }
 
 /** Dispose idle harness handles after this long; resume restores them. */
@@ -6791,6 +6793,7 @@ export class SessionRegistry {
     const items = list.splice(0)
     this.pendingReports.delete(sessionId)
     for (const item of items) {
+      if (item.quiet) continue
       this.append(sessionId, {
         type: 'agent-report',
         agentId: item.agentId,

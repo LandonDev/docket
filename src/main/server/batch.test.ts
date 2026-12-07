@@ -989,6 +989,26 @@ describe('Batches: publish and deploy', () => {
     expect(b.get('m').done).toEqual(['b'])
   })
 
+  it('an idle child whose landing still runs is not done: the batch waits for its branch, and ends once the landing has', async () => {
+    const w = world({
+      children: [meta('m'), meta('a', { masterId: 'm', createdAt: 2, status: 'idle' }), meta('b', { masterId: 'm', createdAt: 3, status: 'idle' })]
+    })
+    w.registry.hasCompletedTurn = () => true
+    // A steer took b's merge_branch call away and its turn ended; the landing waits in the gate queue.
+    let landing: string | null = 'in the gate queue behind 1 (land other), 4s so far'
+    const b = w.make({ landing: (id) => (id === 'b' ? landing : null) })
+    b.landed(w.landed('a'))
+    await b.review('m')
+    expect(b.get('m').done).toEqual(['a'])
+    expect(b.open('m')).toBe(true)
+    expect(w.runs).toEqual([])
+    // The landing lands: the batch hears it and runs its steps with both branches in.
+    landing = null
+    b.landed(w.landed('b'))
+    await until(() => w.runs.length > 0)
+    expect(b.get('m').landed).toHaveLength(2)
+  })
+
   it('lists the children it counts done: done, or idle on a completed turn with no failure; never paused or idle without a completed turn', async () => {
     const w = world({
       children: [

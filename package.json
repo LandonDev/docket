@@ -76,6 +76,7 @@
     "script:e2e-port-forward": "bun scripts/e2e-port-forward.ts",
     "script:e2e-box-video": "bun scripts/e2e-box-video.ts",
     "script:e2e-merge-review": "bun scripts/e2e-merge-review.ts",
+    "script:e2e-merge-steer": "bun --preload scripts/lib/electron-stub.ts scripts/e2e-merge-steer.ts",
     "script:e2e-launch-mirror": "bun scripts/e2e-launch-mirror.ts",
     "script:e2e-loading-states": "bun scripts/e2e-loading-states.ts",
     "script:e2e-session-move": "bun scripts/e2e-session-move.ts",

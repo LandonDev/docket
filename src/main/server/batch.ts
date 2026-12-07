@@ -286,6 +286,8 @@ export interface BatchesDeps {
   fetchFastForward?: typeof fetchFastForward
   /** the batch's children on other hosts; absent where there are none */
   remote?: RemoteBatchLike
+  /** where a thread's landing stands while merge_branch still runs for it, else null (mergeReview.ts `landing`): such a child is not done */
+  landing?: (sessionId: string) => string | null
   /** the Mac's publish job over the peer link; absent where there is no peer link */
   publish?: PublishLike
   /** the box's deploy trigger (hostJobs.ts `host.deploy`); absent where there is none */
@@ -1084,6 +1086,8 @@ export class Batches {
    *  must not archive it and kill them, V3-C F02). */
   private done(s: SessionMeta): boolean {
     if (s.threadType === 'planning' && s.planCompletedAt && !s.implementationId) return false
+    // A landing still in flight (a steer took its call away and the turn ended): the branch is not in yet.
+    if (this.deps.landing?.(s.id)) return false
     if (DONE.has(s.status)) return true
     if (s.status !== 'idle' || s.failure) return false
     if ((s.background?.agents.length ?? 0) > 0) return false

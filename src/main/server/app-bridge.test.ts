@@ -458,6 +458,11 @@ describe('app-mcp-bridge html tools', () => {
 })
 
 describe('app-mcp-bridge merge_branch and report_findings', () => {
+  it('a landing has no client deadline: the app holds its review, queue and gate and answers', () => {
+    expect(bridge.clientTimeoutMs('merge_branch', { branch: 'feature' })).toBe(0)
+    expect(bridge.clientTimeoutMs('report_findings')).toBe(120_000)
+  })
+
   it("the bridge's merge_branch matches the shared description and params", () => {
     const t = bridge.TOOLS.find((x) => x.name === 'merge_branch')!
     expect(t.description).toBe(MERGE_BRANCH_TOOL_DESCRIPTION)

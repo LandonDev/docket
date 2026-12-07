@@ -22,12 +22,13 @@ import {
   fastForwardMerge,
   hasOrigin,
   rebaseOnto,
+  revParse,
   targetMoved,
   worktreeOf,
   type MergeBundle,
   type MergeResult
 } from './mergeBranch'
-import { gateQueue, type GateQueue, type GateWait } from './gateQueue'
+import { LeftQueue, gateQueue, type GateQueue, type GateWait } from './gateQueue'
 import { runGateStep } from './gateRun'
 import { suppressSettleReports, waitForSettled } from './orchestration'
 import type { SessionRegistry } from './sessions'
@@ -60,6 +61,15 @@ import type { SessionRegistry } from './sessions'
  * end runs the whole commit tier once; a thread outside any batch runs the
  * commit tier itself, as its preamble used to tell it to, serialized the
  * same way. A red run holds the merge and lands a `gate` row.
+ *
+ * A landing never holds a turn against a message. One call begins one
+ * landing per thread (a `Flight`) and waits on it; a steer into the turn
+ * makes the call let go at once with "NOT LANDED YET" and where the landing
+ * stands, the landing runs on, and its outcome comes to the thread as a
+ * `<merge-report>` (the path agent reports take). A second call joins the
+ * landing in flight; it never starts another. The turn that waits ending
+ * (Stop, Pause, a lost harness) cancels the landing while it has not begun
+ * to merge; from the merge on it finishes. Either way the thread is told.
  */
 
 export interface MergeReviewGit {
@@ -73,12 +83,22 @@ export interface MergeReviewGit {
   targetMoved: typeof targetMoved
   /** The rebase a landing runs in the branch's worktree when the target moved. */
   rebaseOnto: typeof rebaseOnto
+  /** The branch's head now: a landing merges only the head it reviewed and gated. */
+  headOf(cwd: string, branch: string): Promise<string>
 }
 
 export interface MergeReviewDeps {
   registry: Pick<
     SessionRegistry,
     'create' | 'send' | 'get' | 'eventsAfter' | 'subscribe' | 'append' | 'interrupt' | 'getProject' | 'effectiveReview'
+    // What a landing that lets go of its call needs: the next steer into
+    // the turn, the turn's end, the report's way in, the line for a
+    // stopped thread's next turn, and whether a reviewer was stopped.
+    | 'nextSteer'
+    | 'onMeta'
+    | 'deliverAgentReport'
+    | 'whisper'
+    | 'lastTurnStopped'
   >
   store: {
     getSetting(key: string): string | null
@@ -97,6 +117,10 @@ export interface MergeReviewDeps {
   /** before a batch child's fast-forward: the batch may hold it (all-at-once) and answer the text instead (batch.ts;
    *  for a thread of another host's batch, remote/crossHostThreads.ts asks that host, so it may take a moment or refuse) */
   hold?: (session: SessionMeta, landing: { cwd: string; branch: string; target: string; push: boolean; subjects: string[] }) => string | null | Promise<string | null>
+  /** a thread's landing is over, however it ended: `landing(id)` now answers null (the batch looks at the child again) */
+  onFlightEnd?: (session: SessionMeta) => void
+  /** how long after boot the landings a restart cut off are reported (LOST_REPORT_DELAY_MS) */
+  lostReportDelayMs?: number
 }
 
 /** The gate step's verdict, as the landing's text reads it. */
@@ -109,10 +133,54 @@ interface GateVerdict {
 
 /** What one run under the landing lock came to. */
 type Landing =
-  | { kind: 'refused'; why: string; gate: GateVerdict | null; rebased: boolean }
+  | { kind: 'cancelled' }
+  | { kind: 'refused'; why: string; gate: GateVerdict | null; rebased: boolean; merging?: true }
   | { kind: 'gate'; gate: GateVerdict; rebased: boolean }
   | { kind: 'held'; text: string; gate: GateVerdict; rebased: boolean }
   | { kind: 'landed'; result: MergeResult; gate: GateVerdict; rebased: boolean }
+
+/** Where a landing stands, for the call that lets go of it and the call that joins it. */
+type Stage =
+  | { at: 'start' }
+  | { at: 'review'; by: string; since: number; maxMinutes: number }
+  | { at: 'queue'; since: number; ahead: string[] }
+  | { at: 'gate'; step: GateStep; since: number }
+  | { at: 'batch' }
+  | { at: 'merge' }
+
+/** How a landing ended. `head` is the word its report opens with; null
+ *  where the text alone says it (nothing to merge). */
+interface Outcome {
+  head: 'LANDED' | 'NOT LANDED' | null
+  text: string
+  /** a person's Stop or Pause ended it: the thread hears at its next turn, never by a wake */
+  stopped?: true
+}
+const landedAs = (text: string): Outcome => ({ head: 'LANDED', text })
+const notLanded = (text: string): Outcome => ({ head: 'NOT LANDED', text })
+
+/** One landing of one thread, from the call that began it to its outcome. */
+interface Flight {
+  sessionId: string
+  startedAt: number
+  branch: string | null
+  target: string | null
+  /** settles once `branch` is the landing's own (read from the thread's directory), or the landing is over */
+  named: Promise<void>
+  stage: Stage
+  /** calls waiting on it now; at none, its outcome goes out as a report */
+  waiters: number
+  /** a call let go and said a report would come (kept in settings until it does) */
+  promised: boolean
+  /** the waiting turn ended: stop before the merge (land() reads it at each step) */
+  cancel: AbortController
+  /** the thread heard the outcome at its turn's end (once, however many calls waited) */
+  told: boolean
+  /** the turn a Stop ended is over (or the grace ran out): set at the Stop, so a later turn is never mistaken for it */
+  turnEnded: Promise<void> | null
+  outcome: Outcome | null
+  done: Promise<Outcome>
+}
 
 /** What a landed merge tells the batch. */
 export interface Landed {
@@ -160,6 +228,14 @@ export function subjectsOf(commits: string): string[] {
 }
 
 const RUN_PREFIX = 'review:run:'
+/** A report a call promised when it let go of its landing, by thread: what a restart must still answer. */
+const PROMISE_PREFIX = 'landing:promised:'
+const LOST_REPORT_DELAY_MS = 5000
+/** How long the line for a stopped thread waits for its turn to end before it is held anyway. */
+const TURN_END_GRACE_MS = 10_000
+const STOPPED = Symbol('stopped')
+const NAMED = Symbol('named')
+const liveTurn = (status: string | undefined): boolean => status === 'running' || status === 'starting' || status === 'waiting'
 const BRIEF_CAP = 6000
 
 const defaultGit: MergeReviewGit = {
@@ -170,7 +246,8 @@ const defaultGit: MergeReviewGit = {
   worktreeOf,
   hasOrigin,
   targetMoved,
-  rebaseOnto
+  rebaseOnto,
+  headOf: revParse
 }
 
 const label = (provider: string, model: string): string => {
@@ -188,8 +265,8 @@ export class MergeReviews {
   private readonly runs = new Map<string, ReviewRun>()
   private readonly byReviewer = new Map<string, string>()
   private readonly reports = new Map<string, (r: ReportFindings) => void>()
-  /** one merge_branch at a time per thread: a second call waits on the first */
-  private readonly inFlight = new Map<string, Promise<string>>()
+  /** the landing each thread has in flight: one at a time, a second call joins it */
+  private readonly flights = new Map<string, Flight>()
   /** Every reviewer this host started, for the life of the process: its
    *  settle must never wake the implementation thread with a subagent
    *  report (the verdict already came back through merge_branch), even
@@ -205,6 +282,7 @@ export class MergeReviews {
     this.runGate = deps.runGate ?? runGateStep
     this.queue = deps.queue ?? gateQueue()
     this.restore()
+    this.reportLost()
     suppressSettleReports((child) => this.reviewerIds.has(child.id) || this.isReviewTitle(child))
   }
 
@@ -232,6 +310,41 @@ export class MergeReviews {
         this.deps.store.setSetting(key, null)
       }
     }
+  }
+
+  /** Landings a restart cut off after a call had let go of them: the
+   *  thread was told a report would come, so one does, a little after boot.
+   *  The host cannot know how far the landing got; the report says so. */
+  private reportLost(): void {
+    const lost = [...(this.deps.store.settingsWithPrefix?.(PROMISE_PREFIX) ?? new Map<string, string>())]
+    if (!lost.length) return
+    const timer = setTimeout(() => {
+      for (const [key, raw] of lost) {
+        // Kept until now: a second restart inside the wait still owes it.
+        // A landing begun since owns the key once a call lets go of it.
+        const sessionId = key.slice(PROMISE_PREFIX.length)
+        const since = this.flights.get(sessionId)
+        if (!since?.promised) this.deps.store.setSetting(key, null)
+        const session = this.deps.registry.get(sessionId)
+        if (!session || session.archived) continue
+        let flight: Pick<Flight, 'branch' | 'target'> = { branch: null, target: null }
+        try {
+          flight = JSON.parse(raw) as Pick<Flight, 'branch' | 'target'>
+        } catch {
+          /* the names are a courtesy */
+        }
+        // The thread is landing that branch again: the new landing answers for it.
+        if (since && since.branch === flight.branch && since.target === flight.target) continue
+        this.deps.registry.deliverAgentReport(sessionId, {
+          agentId: sessionId,
+          title: `Landing ${this.what(flight)}`,
+          status: 'failed',
+          quiet: true,
+          text: `<merge-report>\nThe app restarted while the landing ${MERGE_BRANCH_TOOL_NAME} began (${this.what(flight)}) was running. The app does not know how far it got: it may have merged, merged and pushed, or neither. Read the project branch and origin (git log, git status -sb in the project checkout) before you say anything landed. If the branch is not in, call ${MERGE_BRANCH_TOOL_NAME} for it again; if it is in but ${flight.target ?? 'the project branch'} is ahead of origin, call ${MERGE_BRANCH_TOOL_NAME} with branch ${flight.target ?? 'set to the project branch'} to push it.\n</merge-report>`
+        })
+      }
+    }, this.deps.lostReportDelayMs ?? LOST_REPORT_DELAY_MS)
+    timer.unref?.()
   }
 
   private allRuns(): [string, string][] {
@@ -285,36 +398,283 @@ export class MergeReviews {
 
   /** The tool: resolves the branch and target, reviews when the project
    *  says so, merges, and answers the model. Never throws: every outcome
-   *  is text the model reads. */
-  mergeBranch(session: SessionMeta, args: { branch?: string; push?: boolean }): Promise<string> {
-    const waiting = this.inFlight.get(session.id)
-    const run = (waiting ?? Promise.resolve('')).then(() => this.mergeBranchNow(session, args))
-    this.inFlight.set(session.id, run.catch(() => ''))
-    return run
+   *  is text the model reads.
+   *
+   *  The call waits on the thread's landing and answers its outcome, as it
+   *  always did, unless the turn has something else to do: a steer makes
+   *  it let go at once (`letGo`: NOT LANDED YET, and where the landing
+   *  stands) while the landing runs on to a `<merge-report>`; `signal`
+   *  aborting, or the turn ending any other way, cancels the landing
+   *  before its merge. A call while a landing is in flight joins it. */
+  mergeBranch(session: SessionMeta, args: { branch?: string; push?: boolean }, signal?: AbortSignal): Promise<string> {
+    const flying = this.flights.get(session.id)
+    if (!flying) return this.attend(session, this.begin(session, args), signal, false)
+    const asked = args.branch?.trim() || undefined
+    // Another branch than the one landing is refused before it counts as a call on that landing.
+    if (asked && flying.branch && asked !== flying.branch) return Promise.resolve(this.otherBranch(flying, asked))
+    return this.attend(session, flying, signal, true, asked)
   }
 
-  private async mergeBranchNow(session: SessionMeta, args: { branch?: string; push?: boolean }): Promise<string> {
+  private otherBranch(flight: Flight, asked: string): string {
+    return `refused: this thread's landing of ${this.what(flight)} is still running (${this.where(flight)}), and a thread lands one branch at a time. Nothing was started for ${asked}. Wait for the <merge-report>, then call ${MERGE_BRANCH_TOOL_NAME} for ${asked}.`
+  }
+
+  /** Where the thread's landing stands, in words; null with none in
+   *  flight. A batch reads it: a child whose landing still runs is not done
+   *  (batch.ts), however idle its row. */
+  landing(sessionId: string): string | null {
+    const flight = this.flights.get(sessionId)
+    return flight ? this.where(flight) : null
+  }
+
+  /** Starts the thread's landing. It runs to its outcome whoever waits:
+   *  with no call on it at the end, the outcome goes out as a report. */
+  private begin(session: SessionMeta, args: { branch?: string; push?: boolean }): Flight {
+    let named!: () => void
+    const flight: Flight = {
+      sessionId: session.id,
+      startedAt: this.now(),
+      branch: null,
+      target: null,
+      named: new Promise<void>((r) => (named = r)),
+      stage: { at: 'start' },
+      waiters: 0,
+      promised: false,
+      cancel: new AbortController(),
+      told: false,
+      turnEnded: null,
+      outcome: null,
+      done: Promise.resolve(notLanded(''))
+    }
+    this.flights.set(session.id, flight)
+    flight.done = this.mergeBranchNow(session, args, flight, named)
+      .catch((err): Outcome => notLanded(`refused: ${err instanceof Error ? err.message : String(err)}`))
+      .then((outcome) => {
+        // Runs before any waiting call reads the outcome: a call that reads
+        // it answers it, and with none left the thread is told another way.
+        flight.outcome = outcome
+        this.flights.delete(session.id)
+        named()
+        this.deps.onFlightEnd?.(this.deps.registry.get(session.id) ?? session)
+        if (flight.promised) this.deps.store.setSetting(`${PROMISE_PREFIX}${session.id}`, null)
+        if (flight.waiters === 0) {
+          // A person's Stop ended it (the waiting turn's, or the reviewer's): no wake.
+          if (outcome.stopped || flight.cancel.signal.aborted) this.tellAfterTurn(flight, outcome)
+          else this.report(flight, outcome)
+        }
+        return outcome
+      })
+    return flight
+  }
+
+  /** One call's wait on a landing: its outcome, or the first thing that
+   *  takes the turn elsewhere. */
+  private async attend(session: SessionMeta, flight: Flight, signal: AbortSignal | undefined, joined: boolean, asked?: string): Promise<string> {
+    flight.waiters++
+    let here = true
+    const leave = (): void => {
+      if (!here) return
+      here = false
+      flight.waiters--
+    }
+    const steer = this.deps.registry.nextSteer(session.id)
+    let stopped!: (v: typeof STOPPED) => void
+    const stop = new Promise<typeof STOPPED>((r) => (stopped = r))
+    // Stop, Pause or a lost harness ended the turn that waits here: no one
+    // reads this call's answer. With no other call on it the landing is told
+    // in the same breath, so one about to merge reads the cancel before it
+    // does; it stops before its merge or finishes one already begun, and
+    // the thread hears which at its next turn (the flight's end tells it).
+    const onStop = (): void => {
+      leave()
+      if (flight.waiters === 0) {
+        flight.turnEnded ??= this.turnEnd(session.id)
+        if (flight.outcome) this.tellAfterTurn(flight, flight.outcome)
+        else flight.cancel.abort()
+      }
+      stopped(STOPPED)
+    }
+    const offTurn = this.onTurnOver(session.id, onStop)
+    if (signal?.aborted) onStop()
+    else signal?.addEventListener('abort', onStop, { once: true })
+    try {
+      const ends = [flight.done.then(() => null), steer.promise.then((message) => ({ message })), stop]
+      // A call that names a branch joins only a landing of that branch. One
+      // begun with no branch named reads its own first; the call waits for
+      // that under the same watch (a steer, the turn's end) as for the rest.
+      let first = asked ? await Promise.race([...ends, flight.named.then((): typeof NAMED => NAMED)]) : await Promise.race(ends)
+      if (first === NAMED) {
+        if (asked && !flight.outcome && asked !== flight.branch) return this.otherBranch(flight, asked)
+        first = await Promise.race(ends)
+      }
+      if (first === STOPPED) {
+        // This call is dead. Another that still waits answers the landing; else its end tells the thread.
+        return flight.waiters > 0 ? 'aborted' : (await flight.done).text
+      }
+      // Ended, even in the instant a steer came: the call answers it.
+      if (flight.outcome) {
+        // Never a landing of its own from here: the turn may be over by now.
+        if (asked && asked !== flight.branch) {
+          return `refused: the landing this call joined was not of ${asked} and has ended (${flight.outcome.text}) Nothing was started for ${asked}: call ${MERGE_BRANCH_TOOL_NAME} for it again.`
+        }
+        return joined ? `${this.joinedLine(flight)} ${flight.outcome.text}` : flight.outcome.text
+      }
+      this.promise(flight)
+      return this.letGo(flight, first?.message ?? '')
+    } finally {
+      leave()
+      steer.cancel()
+      offTurn()
+      signal?.removeEventListener('abort', onStop)
+    }
+  }
+
+  /** Calls `fn` when the caller's turn ends while its call waits (Stop,
+   *  Pause, the harness gone), on any harness: its row leaves the live
+   *  statuses. A bridge call carries no abort signal, and this is the end
+   *  the app itself sees. Never for a caller that was not in a turn; `fn`
+   *  may be called more than once. Answers the way to stop listening. */
+  private onTurnOver(sessionId: string, fn: () => void): () => void {
+    const registry = this.deps.registry
+    if (!liveTurn(registry.get(sessionId)?.status)) return () => {}
+    const off = registry.onMeta((m) => {
+      // The row as it stands now decides: a push may carry an older copy.
+      if (m.id === sessionId && !liveTurn(m.status) && !liveTurn(registry.get(sessionId)?.status)) fn()
+    })
+    return () => void off()
+  }
+
+  /** A call let go: the report it promised is owed even across a restart. */
+  private promise(flight: Flight): void {
+    if (flight.promised) return
+    flight.promised = true
+    this.deps.store.setSetting(`${PROMISE_PREFIX}${flight.sessionId}`, JSON.stringify({ branch: flight.branch, target: flight.target }))
+  }
+
+  /** "feature into master", once the landing knows them. */
+  private what(flight: Pick<Flight, 'branch' | 'target'>): string {
+    return `${flight.branch ?? "this thread's branch"}${flight.target ? ` into ${flight.target}` : ''}`
+  }
+
+  /** Where the landing stands, in words. */
+  private where(flight: Flight): string {
+    const s = flight.stage
+    const so = (since: number): string => `${fmtMs(this.now() - since)} so far`
+    switch (s.at) {
+      case 'start':
+        return 'starting'
+      case 'review':
+        return `in review by ${s.by}, ${so(s.since)} of at most ${s.maxMinutes} min`
+      case 'queue': {
+        if (!s.ahead.length) return 'taking its turn in the gate queue'
+        const named = s.ahead.slice(0, 3).join(', ')
+        return `in the gate queue behind ${s.ahead.length} (${named}${s.ahead.length > 3 ? ', …' : ''}), ${so(s.since)}`
+      }
+      case 'gate':
+        return `running ${s.step === 'typecheck' ? 'typecheck' : 'the commit gate'}, ${so(s.since)}`
+      case 'batch':
+        return "waiting for the batch's word on when it merges"
+      case 'merge':
+        return 'merging and pushing'
+    }
+  }
+
+  /** What a call answers when a steer takes it off its landing. Nothing
+   *  here may read as "landed": it opens with the verdict so far. */
+  private letGo(flight: Flight, message: string): string {
+    return `NOT LANDED YET. The landing of ${this.what(flight)} is still running: ${this.where(flight)}. This call let go of it because a message came into your turn${message ? `:\n\n${message}\n\n` : '. '}Act on that message now. The landing goes on without you, and nothing is merged until a <merge-report> in this thread says LANDED; it may say HELD or refused instead, with what to fix. After the message, end your turn and the report wakes you, or call ${MERGE_BRANCH_TOOL_NAME} again to wait here for this same landing (that starts no second one). A commit you add to the branch meanwhile is not part of this landing: it refuses a branch that moved, and you land again after the report. Do not merge or push by hand, and do not report this branch as landed.`
+  }
+
+  private joinedLine(flight: Flight): string {
+    return `This is the landing already under way (begun ${fmtMs(this.now() - flight.startedAt)} ago); no second one was started.`
+  }
+
+  /** The outcome of a landing no call waits on, into the thread the way
+   *  an agent's report goes: at once when it idles, at its turn's end
+   *  otherwise. No row of its own: the landing's gate and review rows are
+   *  the transcript's record. */
+  private report(flight: Flight, outcome: Outcome): void {
+    const session = this.deps.registry.get(flight.sessionId)
+    if (!session || session.archived) return
+    this.deps.registry.deliverAgentReport(flight.sessionId, {
+      agentId: flight.sessionId,
+      title: `Landing ${this.what(flight)}`,
+      status: outcome.head === 'NOT LANDED' ? 'failed' : 'done',
+      quiet: true,
+      text: `${this.reportText(flight, outcome)}\nGo on from it; do not reply to this notification itself.\n</merge-report>`
+    })
+  }
+
+  /** The report's opening and outcome, the same by either way in. */
+  private reportText(flight: Flight, outcome: Outcome): string {
+    return `<merge-report>\nThe landing ${MERGE_BRANCH_TOOL_NAME} began (${this.what(flight)}) has ended, and no call was left waiting on it: this is its whole outcome. ${outcome.head ? `${outcome.head}. ` : ''}${outcome.text}`
+  }
+
+  /** The stopped turn's end: its row leaving the live statuses, or the
+   *  grace running out. A line whispered into a turn that is ending can be
+   *  lost, so the outcome waits for this. */
+  private turnEnd(sessionId: string): Promise<void> {
+    if (!liveTurn(this.deps.registry.get(sessionId)?.status)) return Promise.resolve()
+    return new Promise((resolve) => {
+      const done = (): void => {
+        clearTimeout(timer)
+        off()
+        resolve()
+      }
+      const timer = setTimeout(done, TURN_END_GRACE_MS)
+      timer.unref?.()
+      const off = this.onTurnOver(sessionId, done)
+    })
+  }
+
+  /** The outcome for a thread a Stop reached under its landing: a line
+   *  for its next turn and never a turn of its own (a wake would undo the
+   *  Stop). It goes once the stopped turn is over; a turn he has begun
+   *  since then reads it as it runs (`whisper`). */
+  private tellAfterTurn(flight: Flight, outcome: Outcome): void {
+    if (flight.told) return
+    flight.told = true
+    const text = `${this.reportText(flight, outcome)}\n</merge-report>`
+    // No Stop of a waiting call fixed the boundary (his Stop took the reviewer of a landing no call was on): the turn live now is the one ending.
+    void (flight.turnEnded ?? this.turnEnd(flight.sessionId)).then(() => this.deps.registry.whisper(flight.sessionId, text))
+  }
+
+  /** The landing a stopped turn cancelled before its merge. */
+  private cancelled(flight: Flight, run: Pick<ReviewRun, 'branch'>): Outcome {
+    return notLanded(
+      `CANCELLED before the merge: the turn that waited on this landing ended (Stop, Pause or a lost harness) while it was ${this.where(flight)}. Nothing was merged${flight.target ? ` into ${flight.target}` : ''}. Call ${MERGE_BRANCH_TOOL_NAME} again to land ${run.branch} when you are asked to go on.`
+    )
+  }
+
+  private async mergeBranchNow(session: SessionMeta, args: { branch?: string; push?: boolean }, flight: Flight, named: () => void): Promise<Outcome> {
     const project = session.projectId ? this.deps.registry.getProject(session.projectId) : null
     const repoCwd = project?.cwd ?? session.cwd
     const target = project?.branch ?? (await this.git.defaultBranchOf(repoCwd))
-    if (!target) return `refused: ${repoCwd} has no project branch and no master or main to merge into`
+    if (!target) return notLanded(`refused: ${repoCwd} has no project branch and no master or main to merge into`)
     const branch = args.branch?.trim() || (await this.git.branchOf(session.cwd))
-    if (!branch) return `refused: ${session.cwd} is not on a branch; pass \`branch\``
+    if (!branch) return notLanded(`refused: ${session.cwd} is not on a branch; pass \`branch\``)
+    flight.branch = branch
+    flight.target = target
+    named()
     const push = args.push ?? (await this.git.hasOrigin(repoCwd))
     let bundle: MergeBundle
     try {
       bundle = await this.git.buildMergeBundle(repoCwd, branch, target)
     } catch (err) {
-      return `refused: ${err instanceof Error ? err.message : String(err)}`
+      return notLanded(`refused: ${err instanceof Error ? err.message : String(err)}`)
     }
     if (bundle.empty) {
-      return branch === target
-        ? `nothing to do: ${target} has nothing unpushed. If your work is on another branch (a worktree of your own), pass \`branch\`.`
-        : `nothing to merge: ${branch} is already in ${target}`
+      return {
+        head: null,
+        text:
+          branch === target
+            ? `nothing to do: ${target} has nothing unpushed. If your work is on another branch (a worktree of your own), pass \`branch\`.`
+            : `nothing to merge: ${branch} is already in ${target}`
+      }
     }
     const { settings } = this.deps.registry.effectiveReview(session.projectId)
     if (!settings.beforeMerge) {
-      return this.mergeAndRow(session, {
+      return this.mergeAndRow(session, flight, {
         runId: nanoid(10),
         sessionId: session.id,
         reviewerId: null,
@@ -341,12 +701,12 @@ export class MergeReviews {
     )
     if (passed) {
       passed.push = push
-      return this.mergeAndRow(session, passed, 'pass', 'already reviewed')
+      return this.mergeAndRow(session, flight, passed, 'pass', 'already reviewed')
     }
-    return this.review(session, bundle, settings, push)
+    return this.review(session, flight, bundle, settings, push)
   }
 
-  private async review(session: SessionMeta, bundle: MergeBundle, settings: ReviewSettings, push: boolean): Promise<string> {
+  private async review(session: SessionMeta, flight: Flight, bundle: MergeBundle, settings: ReviewSettings, push: boolean): Promise<Outcome> {
     const runId = nanoid(10)
     const { provider, model } = resolveModel(settings.provider, settings.model)
     const run: ReviewRun = {
@@ -377,6 +737,9 @@ export class MergeReviews {
         ? session.cwd
         : ((await this.git.worktreeOf(bundle.cwd, bundle.branch)) ?? bundle.cwd)
     const live = this.deps.registry.get(session.id) ?? session
+    const stop = flight.cancel.signal
+    if (stop.aborted) return this.cancelled(flight, run)
+    flight.stage = { at: 'review', by: label(provider, model), since: this.now(), maxMinutes: settings.maxMinutes }
     let reviewer: SessionMeta
     try {
       reviewer = await this.deps.registry.create({
@@ -392,7 +755,7 @@ export class MergeReviews {
       })
     } catch (err) {
       run.state = 'done'
-      return this.mergeAndRow(session, run, 'failed', `could not start the reviewer: ${err instanceof Error ? err.message : String(err)}`)
+      return this.mergeAndRow(session, flight, run, 'failed', `could not start the reviewer: ${err instanceof Error ? err.message : String(err)}`)
     }
     run.reviewerId = reviewer.id
     // Registered BEFORE the first send: the harness boots on it, and the
@@ -405,20 +768,44 @@ export class MergeReviews {
       this.reports.delete(runId)
       this.forget(run)
       run.state = 'done'
-      return this.mergeAndRow(session, run, 'failed', `could not brief the reviewer: ${err instanceof Error ? err.message : String(err)}`)
+      return this.mergeAndRow(session, flight, run, 'failed', `could not brief the reviewer: ${err instanceof Error ? err.message : String(err)}`)
     }
     const timeoutMs = settings.maxMinutes * 60_000
+    let timer: ReturnType<typeof setTimeout> | null = null
+    let onStop: (() => void) | null = null
+    let offMeta = (): void => {}
     const outcome = await Promise.race<
-      { kind: 'report'; report: ReportFindings } | { kind: 'settled'; status: string } | { kind: 'timeout' }
+      { kind: 'report'; report: ReportFindings } | { kind: 'settled'; status: string } | { kind: 'timeout' } | { kind: 'cancelled' }
     >([
       report.then((r) => ({ kind: 'report' as const, report: r })),
       waitForSettled(this.deps.registry as SessionRegistry, reviewer.id, 0).then((m) => ({
         kind: 'settled' as const,
         status: m?.status ?? 'gone'
       })),
-      new Promise((resolve) => setTimeout(() => resolve({ kind: 'timeout' as const }), timeoutMs))
+      new Promise((resolve) => (timer = setTimeout(() => resolve({ kind: 'timeout' as const }), timeoutMs))),
+      // A reviewer still queued when his Stop reaches it is archived with no settle to wait for.
+      new Promise((resolve) => {
+        offMeta = this.deps.registry.onMeta((m) => {
+          if (m.id === reviewer.id && m.archived) resolve({ kind: 'settled' as const, status: m.status })
+        })
+      }),
+      new Promise((resolve) => {
+        onStop = () => resolve({ kind: 'cancelled' as const })
+        if (stop.aborted) onStop()
+        else stop.addEventListener('abort', onStop, { once: true })
+      })
     ])
+    if (timer) clearTimeout(timer)
+    if (onStop) stop.removeEventListener('abort', onStop)
+    offMeta()
     this.reports.delete(runId)
+    if (outcome.kind === 'cancelled') {
+      // The waiting turn ended under the review: the reviewer stops, and
+      // the head is reviewed afresh by the next call.
+      void this.deps.registry.interrupt(reviewer.id).catch(() => {})
+      this.forget(run)
+      return this.cancelled(flight, run)
+    }
     if (outcome.kind === 'report') {
       const { blocking, minor } = splitFindings(outcome.report.findings, settings.blockOn)
       run.blocking = blocking
@@ -427,21 +814,34 @@ export class MergeReviews {
         run.state = 'held'
         this.save(run)
         this.row(session.id, run, 'held', false)
-        return this.heldText(run)
+        return notLanded(this.heldText(run))
       }
       run.state = 'passed'
       this.save(run)
-      return this.mergeAndRow(session, run, 'pass')
+      return this.mergeAndRow(session, flight, run, 'pass')
+    }
+    // No report because a person stopped or paused the reviewer, or took
+    // it out of the queue before it began (the thread's Stop reaches every
+    // child): that is no failed or timed-out review to merge past. The
+    // landing is over, whoever waits on it.
+    const now = this.deps.registry.get(reviewer.id)
+    const status = outcome.kind === 'settled' ? outcome.status : now?.status
+    if (status === 'paused' || now?.archived || this.deps.registry.lastTurnStopped(reviewer.id)) {
+      this.forget(run)
+      return {
+        ...notLanded(`CANCELLED before the merge: the review of ${run.branch} was stopped (Stop or Pause on this thread) before it reported. Nothing was merged into ${run.target}. Call ${MERGE_BRANCH_TOOL_NAME} again to land ${run.branch} when you are asked to go on.`),
+        stopped: true
+      }
     }
     if (outcome.kind === 'timeout') {
       void this.deps.registry.interrupt(reviewer.id).catch(() => {})
       run.state = 'done'
-      return this.mergeAndRow(session, run, 'timeout')
+      return this.mergeAndRow(session, flight, run, 'timeout')
     }
     // Settled without a report: the review failed to run (its own status
     // says why; an errored reviewer shows as failed in the list).
     run.state = 'done'
-    return this.mergeAndRow(session, run, 'failed', `the reviewer ended ${outcome.status} without reporting`)
+    return this.mergeAndRow(session, flight, run, 'failed', `the reviewer ended ${outcome.status} without reporting`)
   }
 
   /** The reviewer's first message. */
@@ -533,30 +933,56 @@ ${bundle.diff}
    */
   private async mergeAndRow(
     session: SessionMeta,
+    flight: Flight,
     run: ReviewRun,
     outcome: ReviewNotice['outcome'],
     reason?: string
-  ): Promise<string> {
+  ): Promise<Outcome> {
     const step = MergeReviews.stepFor(session)
     const cwd = await this.gateCwd(session, run)
     if (!cwd) {
       if (run.state === 'done') this.forget(run)
-      return `refused: ${run.branch} is not checked out in any worktree of ${run.cwd}; the ${step === 'typecheck' ? 'typecheck' : 'gate'} needs its tree. Check it out (git worktree add) and call ${MERGE_BRANCH_TOOL_NAME} again.`
+      return notLanded(`refused: ${run.branch} is not checked out in any worktree of ${run.cwd}; the ${step === 'typecheck' ? 'typecheck' : 'gate'} needs its tree. Check it out (git worktree add) and call ${MERGE_BRANCH_TOOL_NAME} again.`)
+    }
+    const stop = flight.cancel.signal
+    if (stop.aborted) {
+      if (run.state === 'done') this.forget(run)
+      return this.cancelled(flight, run)
     }
     const started = this.now()
     let wait: GateWait | null = null
-    const landing = await this.queue.run(
-      `land ${run.branch}`,
-      () => this.land(session, run, step, cwd),
-      (w) => (wait = w),
-      session.id
-    )
+    flight.stage = { at: 'queue', since: started, ahead: [] }
+    // A landing cancelled while it still waits its turn leaves the line at
+    // once (LeftQueue: those behind move up, and the board stops saying it
+    // waits). One that holds the lock ends by its own steps.
+    let landing: Landing
+    try {
+      landing = await this.queue.run(
+        `land ${run.branch}`,
+        () => this.land(session, flight, run, step, cwd),
+        (w) => {
+          wait = w
+          if (flight.stage.at === 'queue') flight.stage = { at: 'queue', since: started, ahead: w.ahead }
+        },
+        session.id,
+        stop
+      )
+    } catch (err) {
+      if (!(err instanceof LeftQueue)) throw err
+      landing = { kind: 'cancelled' }
+    }
+    if (landing.kind === 'cancelled') {
+      // A passed review stands for the next call; nothing else is kept.
+      if (run.state === 'done') this.forget(run)
+      return this.cancelled(flight, run)
+    }
     const waited = wait ? ` after ${fmtMs(this.now() - started - (landing.gate?.ms ?? 0))} in the gate queue behind ${(wait as GateWait).ahead.length}` : ''
     if (landing.kind === 'refused') {
       // The review stands (a passed head stays passed); the merge did not.
       if (run.state === 'done') this.forget(run)
       const verdict = outcome === 'pass' ? `Review passed${run.minor.length ? ` (${run.minor.length} minor)` : ''}, but ` : outcome === 'timeout' || outcome === 'failed' ? `${reviewLine(this.notice(run, outcome, false, false, reason), label(run.provider, run.model)).replace(/ — merged without it$/, '')}; ` : ''
-      return `refused: ${verdict}${landing.why}`
+      // A refusal out of the merge step may have merged and failed the push: its own words say which.
+      return { head: landing.merging ? null : 'NOT LANDED', text: `refused: ${verdict}${landing.why}` }
     }
     const gate = landing.gate
     const gateText = gate.ok
@@ -564,32 +990,49 @@ ${bundle.diff}
       : `HELD: ${gate.line.toLowerCase()} in ${fmtMs(gate.ms)}${waited}; the merge did not run.\n\n${logTail(gate.log, GATE_TEXT_TAIL)}\n\nFix it on ${run.branch}, commit, and call ${MERGE_BRANCH_TOOL_NAME} again.`
     if (landing.kind === 'gate') {
       if (run.state === 'done') this.forget(run)
-      return gateText
+      return notLanded(gateText)
     }
     if (landing.kind === 'held') {
       // A batch that lands all at once: the branch is recorded, the merge waits for the end.
       this.forget(run)
       this.row(session.id, run, outcome, false, false, reason)
-      return `${landing.text} ${gateText}`
+      return notLanded(`${landing.text} ${gateText}`)
     }
     const result = landing.result
     this.forget(run)
     const notice = this.row(session.id, run, outcome, result.merged || run.branch === run.target, result.pushed, reason)
     this.deps.onLanded?.({ session, branch: run.branch, target: run.target, sha: result.sha, subjects: run.subjects ?? [] })
     const minor = run.minor.length ? this.findingsText('Minor findings (not blocking)', run.minor) : ''
-    return `${reviewLine(notice, label(run.provider, run.model))}. ${run.target} is at ${result.sha.slice(0, 10)}${result.pushed ? ', pushed to origin' : ''}${landing.rebased ? ` (rebased onto ${run.target} first)` : ''}. ${gateText}${minor}`
+    return landedAs(`${reviewLine(notice, label(run.provider, run.model))}. ${run.target} is at ${result.sha.slice(0, 10)}${result.pushed ? ', pushed to origin' : ''}${landing.rebased ? ` (rebased onto ${run.target} first)` : ''}. ${gateText}${minor}`)
   }
 
-  /** What happened under the lock: the gate step's verdict, then the batch's hold or the merge, or a refusal on the way. */
-  private async land(session: SessionMeta, run: ReviewRun, step: GateStep, cwd: string): Promise<Landing> {
+  /** What happened under the lock: the gate step's verdict, then the batch's hold or the merge, or a refusal on the way.
+   *  A landing whose waiting turn ended stops at the next step, until the merge: from there it runs to its end. */
+  private async land(session: SessionMeta, flight: Flight, run: ReviewRun, step: GateStep, cwd: string): Promise<Landing> {
+    const stop = flight.cancel.signal
+    if (stop.aborted) return { kind: 'cancelled' }
+    flight.stage = { at: 'gate', step, since: this.now() }
+    let moved = await this.movedSince(run)
+    if (moved) return { kind: 'refused', why: moved, gate: null, rebased: false }
+    if (stop.aborted) return { kind: 'cancelled' }
     let rebased = false
     try {
-      rebased = await this.rebaseIfMoved(run, cwd)
+      rebased = await this.rebaseIfMoved(run, cwd, true)
     } catch (err) {
       return { kind: 'refused', why: err instanceof Error ? err.message : String(err), gate: null, rebased: false }
     }
-    const gate = await this.gate(session, run, step, cwd)
+    if (stop.aborted) return { kind: 'cancelled' }
+    const gate = await this.gate(session, run, step, cwd, stop)
+    if (!gate) return { kind: 'cancelled' }
     if (!gate.ok) return { kind: 'gate', gate, rebased }
+    // What the gate read is what lands: the tree still on the branch, the branch still at the head.
+    if ((await this.git.branchOf(cwd)) !== run.branch) {
+      return { kind: 'refused', why: `${cwd} left ${run.branch} while its ${step === 'typecheck' ? 'typecheck' : 'gate'} ran, so the run did not check what would land. Nothing was merged. Check ${run.branch} out there and call ${MERGE_BRANCH_TOOL_NAME} again.`, gate, rebased }
+    }
+    moved = await this.movedSince(run)
+    if (moved) return { kind: 'refused', why: moved, gate, rebased }
+    if (stop.aborted) return { kind: 'cancelled' }
+    flight.stage = { at: 'batch' }
     let held: string | null
     try {
       held = (await this.deps.hold?.(session, { cwd: run.cwd, branch: run.branch, target: run.target, push: run.push, subjects: run.subjects ?? [] })) ?? null
@@ -598,22 +1041,53 @@ ${bundle.diff}
       return { kind: 'refused', why: err instanceof Error ? err.message : String(err), gate, rebased }
     }
     if (held) return { kind: 'held', text: held, gate, rebased }
+    // The last place a stopped turn cancels (asking the batch may have
+    // taken a while): nothing below is left half done.
+    if (stop.aborted) return { kind: 'cancelled' }
+    flight.stage = { at: 'merge' }
     try {
-      const result = await this.git.fastForwardMerge(run.cwd, run.branch, run.target, run.push)
+      // By the commit, not the name: a commit made on the branch since the last check stays out.
+      const result = await this.git.fastForwardMerge(run.cwd, run.branch, run.target, run.push, run.branch === run.target ? undefined : run.head)
       return { kind: 'landed', result, gate, rebased }
     } catch (err) {
-      return { kind: 'refused', why: err instanceof Error ? err.message : String(err), gate, rebased }
+      return { kind: 'refused', why: err instanceof Error ? err.message : String(err), gate, rebased, merging: true }
     }
+  }
+
+  /** A landing merges the head it reviewed and gated, and no other. The
+   *  thread is free while its landing runs (a steer takes the call away),
+   *  so it can commit to the branch meanwhile; those commits would land
+   *  unseen. Null when the branch is where the landing left it, else why
+   *  not. A branch that IS the target has no head of its own to hold. */
+  private async movedSince(run: ReviewRun): Promise<string | null> {
+    if (run.branch === run.target) return null
+    let head: string
+    try {
+      head = await this.git.headOf(run.cwd, run.branch)
+    } catch (err) {
+      return `could not read ${run.branch}'s head before the merge (${err instanceof Error ? err.message : String(err)}); nothing was merged`
+    }
+    if (head === run.head) return null
+    return `${run.branch} moved while it was landing (${run.head.slice(0, 10)} when the landing read it, ${head.slice(0, 10)} now), so the newer commits were not reviewed or gated. Nothing was merged. Call ${MERGE_BRANCH_TOOL_NAME} again to land the new head.`
   }
 
   /** The target moved since the branch forked: rebase the branch in its
    *  worktree (under the lock, so it cannot move again) and move the run's
    *  head and base with it. A branch that IS the target has nothing to
-   *  rebase. True when a rebase ran. */
-  private async rebaseIfMoved(run: ReviewRun, cwd: string): Promise<boolean> {
+   *  rebase. True when a rebase ran. `checked`: the landing's own call,
+   *  which lands only the head it reviewed and gated; Merge anyway takes
+   *  the branch as it stands. */
+  private async rebaseIfMoved(run: ReviewRun, cwd: string, checked = false): Promise<boolean> {
     if (run.branch === run.target) return false
     if (!(await this.git.targetMoved(run.cwd, run.branch, run.target))) return false
-    const { head, base, rebased } = await this.git.rebaseOnto(cwd, run.branch, run.target)
+    const { head, base, rebased, from } = await this.git.rebaseOnto(cwd, run.branch, run.target)
+    // The rebase took whatever the branch held when it began (a commit
+    // added since the head check went with it); with nothing to rebase, the
+    // head it read is the branch as the thread itself left it.
+    const began = rebased ? from : head
+    if (checked && began && began !== run.head) {
+      throw new MergeRefusal(`${run.branch} moved while it was landing (${run.head.slice(0, 10)} when the landing read it, ${began.slice(0, 10)} when the rebase began), so the newer commits were not reviewed or gated. ${rebased ? `It is rebased onto ${run.target}; nothing` : 'Nothing'} was merged. Call ${MERGE_BRANCH_TOOL_NAME} again to land the new head.`)
+    }
     run.head = head
     run.base = base
     if (run.state !== 'done') this.save(run)
@@ -637,9 +1111,12 @@ ${bundle.diff}
   }
 
   /** Runs the branch's gate step (the caller holds the landing lock) and
-   *  lands its row; the caller words the text from the verdict. */
-  private async gate(session: SessionMeta, run: ReviewRun, step: GateStep, cwd: string): Promise<GateVerdict> {
-    const result = await this.runGate({ cwd, step, branch: run.branch, since: step === 'gate' ? run.base : undefined })
+   *  lands its row; the caller words the text from the verdict. `stop`
+   *  aborting ends the run: a run cut short is no verdict and lands no row
+   *  (null). */
+  private async gate(session: SessionMeta, run: ReviewRun, step: GateStep, cwd: string, stop?: AbortSignal): Promise<GateVerdict | null> {
+    const result = await this.runGate({ cwd, step, branch: run.branch, since: step === 'gate' ? run.base : undefined, signal: stop })
+    if (stop?.aborted) return null
     const notice: GateNotice = {
       step,
       branch: run.branch,

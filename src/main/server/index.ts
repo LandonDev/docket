@@ -2254,6 +2254,8 @@ export async function startServer(
     publish: onMac ? localPublish : peerPublish,
     announce: (version) => releaseAnnouncer.announce(version),
     version: build.version,
+    // A child whose landing still runs (a steer took its merge_branch call away) is not done: the batch waits for the branch.
+    landing: (id) => mergeReviews()?.landing(id) ?? null,
     // The batch's children on other hosts (crossHostAgents.ts): counted, paused, archived over their links.
     remote: {
       children: (masterId) => crossHostAgents.batchChildren(masterId),
@@ -2298,7 +2300,11 @@ export async function startServer(
       onLanded: (l) => {
         if (!crossHostThreads.landingDone(l.session, l)) batchRuns.landed(l)
       },
-      hold: (s, l) => (crossHostThreads.ownerOf(s.id) ? crossHostThreads.landingHold(s, l) : batchRuns.hold(s, l))
+      hold: (s, l) => (crossHostThreads.ownerOf(s.id) ? crossHostThreads.landingHold(s, l) : batchRuns.hold(s, l)),
+      // The batch counted the child as still landing (`landing` above): it looks again now.
+      onFlightEnd: (s) => {
+        if (s.masterId && !s.parentId) batchRuns.schedule(s.masterId)
+      }
     })
   )
   // A thread that ends here (archived, deleted, moved away) takes its interactive jobs on the Mac with it.

@@ -96,6 +96,19 @@ describe('the fast-forward', () => {
     expect(git(origin, 'rev-parse', 'master')).toBe(r.sha)
   })
 
+  it('merges the commit it is given, not the branch, when the branch has moved on since', async () => {
+    const checked = git(repo, 'rev-parse', 'feature')
+    git(repo, 'checkout', 'feature')
+    await writeFile(join(repo, 'late.txt'), 'added after the check\n')
+    git(repo, 'add', '.')
+    git(repo, 'commit', '-m', 'feature: a late commit')
+    git(repo, 'checkout', 'master')
+    const r = await fastForwardMerge(repo, 'feature', 'master', true, checked)
+    expect(r.sha).toBe(checked)
+    expect(git(repo, 'rev-parse', 'origin/master')).toBe(checked)
+    expect(git(repo, 'rev-parse', 'feature')).not.toBe(checked)
+  })
+
   it('only pushes when the branch is the target', async () => {
     git(repo, 'merge', '--ff-only', 'feature')
     const r = await fastForwardMerge(repo, 'master', 'master', true)
@@ -152,6 +165,8 @@ describe('the rebase under the landing lock', () => {
     expect(r.base).toBe(git(repo, 'rev-parse', 'master'))
     expect(r.head).toBe(git(repo, 'rev-parse', 'feature'))
     expect(r.head).not.toBe(before)
+    // The head the rebase itself began from: a landing compares it with the head it checked.
+    expect(r.from).toBe(before)
     expect(await targetMoved(repo, 'feature', 'master')).toBe(false)
     const landed = await fastForwardMerge(repo, 'feature', 'master', true)
     expect(landed.merged).toBe(true)

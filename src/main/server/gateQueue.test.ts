@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { GateQueue, type GateWait } from './gateQueue'
+import { GateQueue, LeftQueue, type GateWait } from './gateQueue'
 
 const deferred = <T>() => {
   let resolve!: (v: T) => void
@@ -95,5 +95,44 @@ describe('GateQueue', () => {
     // Queued A, queued B, A started, A ended, B started, B ended: each told with the owners on the queue.
     expect(moves.slice(0, 2)).toEqual([['A'], ['B', 'A']])
     expect(moves.at(-1)).toEqual(['B'])
+  })
+
+  it('a run whose signal aborts while it waits leaves the line at once: those behind move up and its turn runs nothing', async () => {
+    const q = new GateQueue()
+    const moves: string[][] = []
+    q.onChange((owners) => moves.push(owners))
+    const a = deferred<void>()
+    const ran: string[] = []
+    const heard: number[] = []
+    const stop = new AbortController()
+    const ra = q.run('land a', () => a.promise, undefined, 'A')
+    const rb = q.run('land b', async () => void ran.push('b'), undefined, 'B', stop.signal)
+    const rc = q.run('land c', async () => void ran.push('c'), (w) => heard.push(w.position), 'C')
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(q.aheadOf('C')).toBe(2)
+    stop.abort()
+    await expect(rb).rejects.toBeInstanceOf(LeftQueue)
+    expect(q.labels).toEqual(['land a', 'land c'])
+    expect(q.aheadOf('B')).toBeNull()
+    expect(q.aheadOf('C')).toBe(1)
+    expect(heard).toEqual([2, 1])
+    expect(moves.at(-1)).toEqual(['B', 'A', 'C'])
+    a.resolve()
+    await ra
+    await rc
+    expect(ran).toEqual(['c'])
+    expect(q.busy).toBe(false)
+    // A signal already aborted never joins the line; one that aborts after the run began changes nothing.
+    await expect(q.run('land d', async () => void ran.push('d'), undefined, 'D', stop.signal)).rejects.toBeInstanceOf(LeftQueue)
+    const late = new AbortController()
+    const e = deferred<void>()
+    const re = q.run('land e', () => e.promise.then(() => 'E'), undefined, 'E', late.signal)
+    await Promise.resolve()
+    await Promise.resolve()
+    late.abort()
+    e.resolve()
+    expect(await re).toBe('E')
+    expect(ran).toEqual(['c'])
   })
 })

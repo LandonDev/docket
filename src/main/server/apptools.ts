@@ -1305,10 +1305,12 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
       ...(work
         ? []
         : [
-            tool(MERGE_BRANCH_TOOL_NAME, MERGE_BRANCH_TOOL_DESCRIPTION, MERGE_BRANCH_SHAPE, async (args) => {
+            // The call's own abort signal goes with it: Stop ends the landing before its merge, not only the model's wait.
+            tool(MERGE_BRANCH_TOOL_NAME, MERGE_BRANCH_TOOL_DESCRIPTION, MERGE_BRANCH_SHAPE, async (args, x) => {
               const reviews = mergeReviews()
               const live = registry?.get(session.id) ?? session
-              return text(reviews ? await reviews.mergeBranch(live, args) : 'refused: merge reviews are not available here')
+              const signal = (x as { signal?: AbortSignal } | undefined)?.signal
+              return text(reviews ? await reviews.mergeBranch(live, args, signal) : 'refused: merge reviews are not available here')
             })
           ]),
       // batch_rules, batch_gate, deploy_watch, adopt_thread, archive_threads and needs_you
