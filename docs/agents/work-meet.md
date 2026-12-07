@@ -833,6 +833,19 @@ the Mac: `.temp-code/plans/meet/proofs/phone/report.md`. A tap, a swipe
 that scrolls, the 16 px fields, the sheet and the .ics passed in Safari;
 the hold-then-drag sweep is proven only in Chromium's touch emulation.
 
+## The council
+
+Two outside seats (Opus 5.5 and GPT-6.2 Sol, both xhigh) scored the 24
+surfaces over eight rounds, with fixes between rounds; the briefs, every
+review and every round's fixes are in `.temp-code/plans/meet/council/`,
+and the table of scores is in `.temp-code/plans/landed/F-meet.md`.
+Twenty-three surfaces ended at 9 or more from both. The report and Pick
+ended round 8 at 8 from both; its two open findings were bugs, fixed and
+tested after the round and not scored again. The pictures the seats read
+are `.temp-code/plans/meet/shots/hosted/` (the public pages' own harness,
+`scripts/meet-page-dev.ts`) and `shots/renderer/` (`ui:preview` states,
+listed in its `index.md`).
+
 ## Tests
 
 `src/shared/work/meet.test.ts`, `src/renderer/src/work/meet/*.test.ts(x)` (the
