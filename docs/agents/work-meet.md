@@ -227,7 +227,12 @@ each line led by its name ("When:", "Before they book:", "Address:"), the zone
 by its name (`zoneWords`), dates as runs (`datesSummary`), a question's kind
 as the builder names it (`KIND_WORDS`), and never the title again; a page
 that books at once says "Guests book right away. Docket sends the booking to
-your calendar.", never that the meeting is made.
+your calendar.", never that the meeting is made. A code mail is promised only
+when the gate asks for an address and confirms it (`mailsCode`), the rule the
+makers' Mails lines read, and a reminder only when the page sets one. Every
+line of words ends with a stop; the address is given without its scheme, as
+Share draws it, and a person asked as "Dana Lee (dana.lee@example.com, must
+attend)".
 
 - **Only his press.** No matcher, so no grant fits it; `neverAuto`, so a
   job's "Approve everything automatically" passes it by on its three paths
@@ -378,7 +383,8 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
   and Draft mail: a draft to the people asked in the job's own Mail
   (`draftMail`: Mail's composer, as Running late opens it), sent only by his Send
   there. With no origin on any host it says the address is not set up and
-  offers no link, its title "No address to share yet".
+  offers no link, its title "No address to share yet"; a poll or page that is
+  gone, or a read LifeOS refused, says so instead, the refusal with Retry.
 
 - **The report** (`PollReport.tsx`, `report.ts`). Best times at the left, in
   LifeOS's rank (`meet:report`'s `ranked`, five shown): the day and span, who it
@@ -409,7 +415,9 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
   poll one row, a weekly poll a column a weekday; more than seven days page by
   week, turning to the time chosen). The fill is the neutral series' ramp by how many are free; his own
   busy time (`report.busy`) is hatched over it (`BUSY_HATCH`); a person pressed
-  shows their own answer; a time chosen or a cell pressed is ringed. The legend
+  shows their own answer, the grid's heading naming them (and an address not
+  confirmed under it; "Answers by day" heads a whole-days poll's); a time chosen
+  or a cell pressed is ringed. The legend
   numbers the steps and names the hatch, each cell names its count to a reader,
   and a press names its people under the grid; a person's gate answers are shown
   there as text only.
@@ -420,7 +428,8 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
   `pickTicks`: free and if needed with a confirmed address, and those asked who
   have not answered; never anyone who can't, nor an unconfirmed answer (shown,
   off). The invitation as it will go (his title, note, where, the calendar),
-  then Send invites (`meet:pick`, the place's video kind with it); a picked poll
+  then Send invites (`meet:pick`, the place's video kind with it, the
+  invitation naming that kind: Google Meet or a Teams meeting); a picked poll
   says the press moves the meeting. The toast follows the calendar op as New
   event's does (`followPick`, agenda/added.ts `tellAdded`). A wall-clock time is
   turned into its instant in the poll's zone by `instantIn`, never by today's
@@ -468,9 +477,12 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
   then Keep it for a clash (`meet:settleClash`; the footer's Cancel booking is
   the one cancel); What happened. A request's footer is Decline and Approve; a booking that holds a
   time has Cancel booking at the footer's start, then Move… and Done.
-- **Cancel booking** asks first, saying who is told (`cancelTold`): an invited
-  guest gets the calendar's own cancellation; an address never confirmed, or a
-  guest not on the invitation, is not told. Then `meet:cancelBooking`, inside
+- **Cancel booking** asks first, saying what goes and who is told
+  (`cancelWords`, `cancelTold`): a meeting on the calendar comes off it, an
+  invited guest getting the calendar's own cancellation, an address never
+  confirmed or a guest not on the invitation not told; a booking whose write
+  waited or was refused is a held time released (LifeOS drops the waiting
+  write), which the calendar tells no one. Then `meet:cancelBooking`, inside
   the confirm, so a refusal is its red line.
 - **Move** (`MoveDialog.tsx`), Pick's shape: Day and Starts over four weeks of
   the page's open starts for the booking's length (`meet:slots` with

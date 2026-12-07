@@ -3,7 +3,7 @@
  * After Publish: the poll's address with Copy and its QR code, and a mail to the people asked as a draft in the job's
  * Mail, sent by nothing here. With no public origin on any host there is no link at all.
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { workViewNow, workSwitch } from "../../lib/workSwitch";
 import { POLL } from "./samples";
@@ -26,13 +26,16 @@ afterEach(() => {
   workSwitch.reset();
 });
 
-function share(origin: string | null, path: string | null = "/p/k3Vq8xTz2LmN4cRw") {
-  const { lifeos } = stand({ "meet:poll": POLL });
+function share(origin: string | null, path: string | null = "/p/k3Vq8xTz2LmN4cRw", poll: unknown = POLL) {
+  const { lifeos } = stand({ "meet:poll": poll });
   const host = fakeHost((method) => (method === "work.meet.origin" ? { origin } : undefined));
   const onClose = vi.fn();
   render(<ShareDialog env="box" workspaceId="ws" sector="purdue" lifeos={lifeos} poll="poll_spring" path={path} onClose={onClose} />);
   return { host, onClose };
 }
+
+/** The address as drawn: its parts between slashes, each kept whole. */
+const words = (): string | undefined => document.querySelector("[data-address-words]")?.textContent ?? undefined;
 
 describe("sharing a poll", () => {
   it("gives the address on the public origin, with Copy and the QR code", async () => {
@@ -40,7 +43,13 @@ describe("sharing a poll", () => {
     Object.assign(navigator, { clipboard: { writeText: write } });
     share("https://meet.example.com");
     expect(screen.getByRole("heading", { name: "The poll is open" })).toBeTruthy();
-    expect(await screen.findByText("meet.example.com/p/k3Vq8xTz2LmN4cRw")).toBeTruthy();
+    await waitFor(() => expect(words()).toBe("meet.example.com/p/k3Vq8xTz2LmN4cRw"));
+    // It breaks only after a slash: each part between them is kept whole.
+    expect([...document.querySelectorAll("[data-address-words] > span")].map((p) => [p.textContent, p.className])).toEqual([
+      ["meet.example.com", "whitespace-nowrap"],
+      ["p", "whitespace-nowrap"],
+      ["k3Vq8xTz2LmN4cRw", "whitespace-nowrap"],
+    ]);
     fireEvent.click(screen.getByRole("button", { name: "Copy" }));
     expect(write).toHaveBeenCalledWith("https://meet.example.com/p/k3Vq8xTz2LmN4cRw");
     expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
@@ -66,7 +75,7 @@ describe("sharing a poll", () => {
   it("reads the address from the poll itself when Share is pressed on its report", async () => {
     share("https://meet.example.com", null);
     expect(screen.getByRole("heading", { name: "Share" })).toBeTruthy();
-    expect(await screen.findByText("meet.example.com/p/k3Vq8xTz2LmN4cRw")).toBeTruthy();
+    await waitFor(() => expect(words()).toBe("meet.example.com/p/k3Vq8xTz2LmN4cRw"));
   });
 
   it("offers no link, no QR and no mail while no host has a public origin", async () => {
@@ -76,6 +85,25 @@ describe("sharing a poll", () => {
     expect(screen.queryByRole("button", { name: "QR code" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Draft mail" })).toBeNull();
     expect(host.asked.map((a) => a.method)).toEqual(["work.meet.origin"]);
+  });
+
+  it("says the link could not be read, with Retry, when the host has an address but LifeOS did not answer", async () => {
+    share("https://meet.example.com", null, () => {
+      throw new Error("LifeOS is not answering");
+    });
+    await waitFor(() => expect(document.querySelector("[data-meet-read-failed]")).not.toBeNull(), { timeout: 3000 });
+    const line = document.querySelector<HTMLElement>("[data-meet-read-failed]")!;
+    expect(line.textContent).toContain("The link could not be read");
+    expect(within(line).getByRole("button", { name: "Retry" })).toBeTruthy();
+    // Never the line for a host with no address: this one has one.
+    expect(screen.queryByText("The public address for meeting pages is not set up on any computer.")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Share" })).toBeTruthy();
+  });
+
+  it("says a poll that is gone is gone", async () => {
+    share("https://meet.example.com", null, null);
+    expect(await screen.findByText("This poll is gone. Its link no longer opens.")).toBeTruthy();
+    expect(screen.queryByText("The public address for meeting pages is not set up on any computer.")).toBeNull();
   });
 
   it("writes the mail from his title and the address, never a visitor's words", () => {

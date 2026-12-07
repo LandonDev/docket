@@ -5123,7 +5123,10 @@ of each).
   meeting on Outlook), and changing the calendar swaps the link for the one it
   makes. An open poll's fixed part reads
   as words, its first line 13px `foreground`, the rest 12px muted, with a ghost
-  Duplicate to change; Keep answers reads as words there too. Mails this poll
+  Duplicate to change, its words on the column's text edge; Keep answers reads
+  as words there too, and a live page's address. A person asked is a 32px row
+  of face, name and address with the star and Remove at its end; under 26rem
+  of the sheet the address goes under the name, whole, wrapping. Mails this poll
   sends offers Read only when a mail goes; else its line says none goes and
   why. A field's fault is the red line under it, in his words,
   and the press that found it takes the keys there. The footer is the dialog
@@ -5139,9 +5142,11 @@ of each).
   13px and selectable, its scheme left to Copy, Copy, the QR toggle), the QR at
   160px on `image-outline` under it with Copy picture, then Mail the people
   asked with Draft mail ("Opens a draft in Mail"), then Done. An address
-  breaks only at a slash, so the end that tells links apart is never cut. No
-  origin on any host: the title says "No address to share yet" over one muted
-  line, and no link.
+  breaks only at a slash, each part between slashes whole (a part longer than
+  the row alone may break), so the end that tells links apart is never cut.
+  With no address, one 13px muted line says why: no origin on any host (the
+  title then "No address to share yet"), the poll or page gone, or LifeOS not
+  answering, with a secondary Retry.
 - **The report** is two halves from 760px of the view, 32px apart in an 880px
   column: Best times at the left (300px) over the people, the grid down the
   right. Under 760px it is one column in the order of the argument: Best
@@ -5160,6 +5165,10 @@ of each).
   Nudge is a ghost `xs` press on the heading's line while the poll is open.
   The header holds one muted fact (Closes Fri, Closed, Set for …), Share and
   More; under 32rem the fact stands as a 12px muted line above Best times.
+  The grid's heading is "Answers by time" ("Answers by day" for whole days);
+  with a person pressed it names them, in `foreground` ("Sam Ortiz's
+  answer"), an address not confirmed on a 12px muted line under it, and their
+  gate's answers stay under the legend.
 - **The heat grid** is the evidence at the right: a column a day (weekday over
   the date; a weekly column its weekday alone, with no empty line over it), a
   row a slot at 20px (40px for whole days), 2px apart and 4px more
@@ -5181,7 +5190,8 @@ of each).
   weekly poll's Day (the one meeting's date); Invite, a 32px row a person with
   a checkbox and where they stand at the end (`warning` for a must-attend
   person who can't); an address not confirmed is muted and off, its name over
-  "says they are …" whole; the invitation as it will go on
+  "says they are …" whole; the invitation as it will go (the link named by the
+  poll's own kind, Google Meet or a Teams meeting) on
   the `card` fill (his title, his note, where, the calendar); Send invites.
 - **The page maker** is the poll maker's sheet and grammar: what (Title,
   Address as an input group whose prefix is the host and `/b/`, Note),
@@ -5225,11 +5235,15 @@ of each).
   Calendar (its words, `warning` when it waits, was refused or clashes, with
   Retry, or on a clash the attendee's answer and then Keep it alone: the
   footer's Cancel booking is the one cancel), What happened (a 112px column,
-  the day, or the time where the day repeats, then the event). A request's footer is Decline at its
+  the day, or the time where the day repeats, then the event). A line with its
+  press (Add to this job, Open) keeps its words whole: where both do not fit,
+  the press goes under them, at the end. A request's footer is Decline at its
   start and Approve; a booking that holds a time has a destructive ghost Cancel
   booking at its start, then a secondary Move… and Done. Cancel booking asks
   in the house confirm: the title names whose booking, the body what goes and
-  who is told, and its dismiss reads Keep booking, never a second "Cancel".
+  who is told (a meeting on the calendar comes off it; one that never reached
+  it is a held time released, which the calendar tells no one), and its
+  dismiss reads Keep booking, never a second "Cancel".
 - **Move** is Pick's small dialog: the new time as its title, "From" and the
   old time under it, Day and Starts as two selects in a row, one 12px muted
   line of who the move tells, then Cancel and Move. A taken time is the red
@@ -5249,9 +5263,11 @@ of each).
 - **The held card** (`meet.publish` in the Outbox) is the host's words in
   14px on 22px lines, a fact a line 6px apart, in the host's order, speaking
   to him ("only times you are free"), never naming the thing again under its
-  heading and never promising a calendar write done: each line's own name
-  muted before its words ("Lengths:", "Address:"), a gate's question indented
-  16px under the gate's line, the address wrapping anywhere. Nothing else.
+  heading and never promising a calendar write done, nor a mail that will not
+  go: each line's own name muted before its words ("Lengths:", "Address:"),
+  every line of words ending in a stop, a gate's question indented 16px under
+  the gate's line, the address without its scheme, as Share draws it,
+  wrapping anywhere. Nothing else.
 - **Today** gives Scheduling a section of its own while something waits:
   his page's or poll's title over one 12px line of what waits ("A request
   waits for you", "Everyone has answered", "Not on the calendar yet"), the

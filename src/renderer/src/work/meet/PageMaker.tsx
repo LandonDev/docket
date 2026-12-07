@@ -249,10 +249,15 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, saved, pending
               <Field label="Title" error={errors.title}>
                 <Input value={form.title} maxLength={120} autoComplete="off" onChange={(e) => setForm((f) => withTitle(f, e.target.value))} />
               </Field>
+              {published ? (
+                // Fixed once the page is out: words under its label, as an open poll's fixed parts read, never a field.
+                <div className="flex min-w-0 flex-col gap-1.5">
+                  <span className="text-xs text-muted-foreground">Address</span>
+                  <span data-address-fixed className="text-[13px] leading-5 text-foreground [overflow-wrap:anywhere]">{`${host ?? ""}/b/${form.slug}`}</span>
+                </div>
+              ) : (
               <Field label="Address" error={slugError}>
-                {published ? (
-                  <Input readOnly value={`${host ?? ""}/b/${form.slug}`} />
-                ) : (
+                {(
                   // The host and /b/ are the address's fixed start, set off by a hairline so an empty slug never reads as a placeholder.
                   <InputGroup leading={<span className="border-e border-border pe-2 text-[13px] text-muted-foreground">{host ? `${host}/b/` : "/b/"}</span>}>
                     <GroupInput
@@ -267,6 +272,7 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, saved, pending
                   </InputGroup>
                 )}
               </Field>
+              )}
               <Field label="Note">
                 <Textarea rows={2} value={form.note} maxLength={2000} onChange={(e) => patch({ note: e.target.value })} />
               </Field>

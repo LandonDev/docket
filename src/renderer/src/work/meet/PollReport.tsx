@@ -224,12 +224,23 @@ export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; 
             )}
           </section>
           <section aria-labelledby="by-time" className={AT_RIGHT} ref={gridAt}>
-            <div className="mb-1 flex h-6 items-baseline gap-2">
-              <h2 id="by-time" className="text-xs font-medium text-muted-foreground">
-                Answers by time
+            {/* The grid's heading says whose answer it shows once a person is pressed: in one column the people stand
+                below the grid, so the name must stand above it, with an address not confirmed under it. */}
+            <div className="mb-1 flex min-h-6 flex-wrap items-baseline gap-x-2">
+              <h2 id="by-time" data-grid-heading className="text-xs font-medium text-muted-foreground">
+                {lit ? (
+                  <>
+                    <span className="text-foreground">{lit.name}</span>'s answer
+                  </>
+                ) : poll.mode === "days" ? (
+                  "Answers by day"
+                ) : (
+                  "Answers by time"
+                )}
               </h2>
               <span className="text-xs text-muted-foreground">{gridWords(poll)}</span>
             </div>
+            {lit && lit.email && !lit.confirmed ? <p data-grid-claim className="-mt-1 mb-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">says they are {lit.email}</p> : null}
             <HeatGrid report={report} grid={grid} light={light} pressed={pressed} onPress={(i) => (setPressed(pressed === i ? null : i), setPerson(null))} />
             <Said report={report} pressed={pressed} person={lit ?? null} />
           </section>
@@ -394,11 +405,10 @@ function PersonRow({ person: p, current, pressed, onPress, lifeos, env }: { pers
 function Said({ report, pressed, person }: { report: Report; pressed: number | null; person: AnswerRow | null }) {
   let said: ReactNode = null;
   if (person) {
+    // Who it is stands over the grid; under it, what they answered to his questions.
     const questions = report.poll.gate.questions.filter((q) => person.answers[q.id]);
     said = (
       <>
-        <span className="font-medium text-foreground">{person.name}</span>
-        {person.email ? <span className="ms-1.5">{person.confirmed ? person.email : `says they are ${person.email}`}</span> : null}
         {questions.map((q) => (
           <span key={q.id} className="block whitespace-pre-wrap">
             {q.label} <span className="text-foreground">{person.answers[q.id]}</span>

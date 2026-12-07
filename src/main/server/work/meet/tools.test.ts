@@ -7,7 +7,7 @@ import { meetPublishKind, MeetPublishSchema } from './acts'
 import type { BookingRow, PageDoc } from './reach'
 import { meetTools } from './tools'
 import { MEET_WITHHELD_WORDS } from './withhold'
-import { TYPED_HEAD, typed } from './words'
+import { pageWords, pollWords, TYPED_HEAD, typed } from './words'
 
 /*
  * The meet pillar's tools and its held kind (docs/agents/work-meet.md "Agents", "The hold"): a thread reaches its
@@ -354,15 +354,15 @@ describe('making one is a draft and a held publish', () => {
     // The card speaks to him, a named line a fact, in his words: no title again (the card's heading has it), the
     // zone by its name, the dates as a run, a question's kind as the builder names it, and no meeting promised.
     expect(payload.content).toEqual([
-      'When: Jan 12 to 13, 9:00 AM to 12:30 PM, 30-minute slots, Central Time',
-      'Meeting: 30 minutes, a Google Meet link made with the meeting',
-      'Asked: Dana Lee <dana@example.com> (must attend); anyone with the link may also answer',
-      'Before they answer: name, email required, only @example.com, confirmed by a code sent to that address',
+      'When: Jan 12 to 13, 9:00 AM to 12:30 PM, 30-minute slots, Central Time.',
+      'Meeting: 30 minutes, a Google Meet link made with the meeting.',
+      'Asked: Dana Lee (dana@example.com, must attend); anyone with the link may also answer.',
+      'Before they answer: name, email required, only @example.com, confirmed by a code sent to that address.',
       '  1. Your team (Dropdown: Red / Blue)',
-      "Offers: only times you are free; people see each other's names, never addresses",
-      'Closes: Sun, Jan 10, 11:59 PM; answers kept 30 days after',
+      "Offers: only times you are free; people see each other's names, never addresses.",
+      'Closes: Sun, Jan 10, 11:59 PM; answers kept 30 days after.',
       'Once public: it takes answers and mails only a confirmation code. You pick the time after people answer.',
-      `Address: https://meet.landonhale.com/p/${payload.publicId}`
+      `Address: meet.landonhale.com/p/${payload.publicId}`
     ])
     expect(payload.content.join('\n')).not.toMatch(/\b(he|his|him)\b/)
     // The thread is told it is held, not failed, and the address it will have.
@@ -399,12 +399,32 @@ describe('making one is a draft and a held publish', () => {
     // A page books at once: the card promises the send to his calendar, never a meeting already on it.
     expect(page.content).toContain('Booking: guests book right away. Docket sends the booking to your calendar.')
     expect(page.content.find((l) => l.startsWith('Before they book: '))).toBeTruthy()
-    expect(page.content.find((l) => l.startsWith('Rules: '))).toMatch(/, Central Time$/)
+    expect(page.content.find((l) => l.startsWith('Rules: '))).toMatch(/, Central Time\.$/)
     expect(page.content.join('\n')).not.toMatch(/\b(he|his|him)\b|Booking page: /)
     expect(out.text).toContain('its address is https://meet.landonhale.com/b/intro-call')
     r.on('meet:savePage', { ok: false, code: 'slug-taken' })
     expect((await r.call('meet_page_create', { title: 'Intro call', slug: 'intro-call', lengths: [{ minutes: 30 }] })).text).toBe('The address "intro-call" is taken. Choose another slug.')
     expect(r.held).toHaveLength(1)
+  })
+})
+
+describe('the held card in words', () => {
+  it('promises a code mail only when the gate asks for an address and confirms it, and a reminder only when set', () => {
+    const once = (p: PollDoc) => pollWords(p).find((l) => l.startsWith('Once public: '))
+    expect(once(poll())).toBe('Once public: it takes answers and mails only a confirmation code. You pick the time after people answer.')
+    expect(once(poll({ confirmEmail: false }))).toBe('Once public: it takes answers and mails nothing. You pick the time after people answer.')
+    expect(once(poll({ gate: { ...gate, email: 'off' } }))).toBe('Once public: it takes answers and mails nothing. You pick the time after people answer.')
+    const mail = (over: Partial<PageDoc>) => pageWords(page(over)).find((l) => l.startsWith('Mail: '))
+    expect(mail({})).toBe('Mail: a confirmation code. Your calendar sends invites, updates and cancellations.')
+    expect(mail({ confirmEmail: false })).toBe('Mail: none of its own. Your calendar sends invites, updates and cancellations.')
+    expect(mail({ confirmEmail: false, remind: 60 })).toBe('Mail: a reminder 60 minutes before. Your calendar sends invites, updates and cancellations.')
+    expect(mail({ remind: 60 })).toBe('Mail: a confirmation code, and a reminder 60 minutes before. Your calendar sends invites, updates and cancellations.')
+  })
+
+  it('ends every line of words with one stop, and leaves the address and his questions as values', () => {
+    const lines = pageWords(page(), { address: 'https://meet.example.com/b/intro-call' })
+    expect(lines.at(-1)).toBe('Address: meet.example.com/b/intro-call')
+    for (const line of lines.slice(0, -1)) expect(line).toMatch(/[^.]\.$/)
   })
 })
 

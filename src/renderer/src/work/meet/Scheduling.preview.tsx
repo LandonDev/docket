@@ -5,13 +5,13 @@
 // `maker-days`, `maker-errors` (Publish pressed on an empty title and no days), `maker-people` (people asked and a
 // question), `maker-draft` (a draft to finish), `maker-open` (an open poll: its shape fixed), `question` (the gate's
 // Add question dialog over the maker), `share` (after Publish), `share-qr`, `share-none` (no public origin on any
-// host), `report` (a poll's report: best times, the people asked, the grid), `report-person` (a person pressed),
+// host), `share-failed` (the poll's read refused, with Retry), `share-gone` (the poll deleted), `report` (a poll's report: best times, the people asked, the grid), `report-person` (a person pressed),
 // `report-cell` (a time pressed), `report-picked`, `report-days`, `report-weekly`, `report-loading`, `pick`, `pick-days`
-// and `pick-weekly` (the Pick dialog of each kind); `page-maker`, `page-maker-live`, `hours` (the job's hours dialog),
+// and `pick-weekly` (the Pick dialog of each kind), `pick-teams` (a poll on an Outlook calendar, a Teams meeting); `page-maker`, `page-maker-live`, `hours` (the job's hours dialog),
 // `length` (Add a length), `mails` (Mails this page sends), `page` (a page's screen), `page-paused`, `page-draft`,
 // `share-page`, `personal-link`, and a booking's sheet: `booking`, `booking-asked`, `booking-unconfirmed`,
 // `booking-pending`, `booking-failed`, `booking-clash`, `booking-cancelled`; `booking-cancel` (Cancel booking's
-// confirm), `move` (Move over the page's open times), `move-taken` and `move-wait` (its two refusals), `move-none`
+// confirm), `booking-cancel-held` (its confirm for a booking that never reached the calendar), `move` (Move over the page's open times), `move-taken` and `move-wait` (its two refusals), `move-none`
 // (nothing open), and `page-maker-outlook` (a job whose calendar is Outlook's: Teams links alone). Rendered by
 // nothing in the app.
 import { useEffect } from "react";
@@ -29,11 +29,11 @@ export const previewClock = AT(0, 10);
 type State =
   | "full" | "empty" | "loading" | "agenda" | "menu"
   | "maker" | "maker-weekly" | "maker-days" | "maker-errors" | "maker-people" | "maker-draft" | "maker-open" | "question"
-  | "share" | "share-qr" | "share-none"
-  | "report" | "report-person" | "report-cell" | "report-picked" | "report-days" | "report-weekly" | "report-loading" | "pick" | "pick-days" | "pick-weekly"
+  | "share" | "share-qr" | "share-none" | "share-failed" | "share-gone"
+  | "report" | "report-person" | "report-cell" | "report-picked" | "report-days" | "report-weekly" | "report-loading" | "pick" | "pick-days" | "pick-weekly" | "pick-teams"
   | "page-maker" | "page-maker-live" | "hours" | "length" | "mails" | "page" | "page-paused" | "page-draft" | "share-page" | "personal-link"
   | "booking" | "booking-asked" | "booking-unconfirmed" | "booking-pending" | "booking-failed" | "booking-clash" | "booking-cancelled"
-  | "booking-cancel" | "move" | "move-taken" | "move-wait" | "move-none" | "page-maker-outlook";
+  | "booking-cancel" | "booking-cancel-held" | "move" | "move-taken" | "move-wait" | "move-none" | "page-maker-outlook";
 
 let ready = false;
 
@@ -41,9 +41,18 @@ const MAKER: Partial<Record<State, string | null>> = { maker: null, "maker-weekl
 
 export function SchedulingPreview({ state = "full" }: { state?: State }) {
   const agenda = state === "agenda" || state === "menu";
-  const reportOf = state === "report-days" || state === "pick-days" ? DAYS_REPORT : state === "report-weekly" || state === "pick-weekly" ? WEEKLY_REPORT : state === "report-picked" ? { ...REPORT, poll: { ...POLL, state: "picked" as const, picked: { start: AT(1, 11), end: AT(1, 11, 30) } } } : REPORT;
+  const reportOf =
+    state === "report-days" || state === "pick-days"
+      ? DAYS_REPORT
+      : state === "report-weekly" || state === "pick-weekly"
+        ? WEEKLY_REPORT
+        : state === "report-picked"
+          ? { ...REPORT, poll: { ...POLL, state: "picked" as const, picked: { start: AT(1, 11), end: AT(1, 11, 30) } } }
+          : state === "pick-teams"
+            ? { ...REPORT, poll: { ...POLL, place: { kind: "video" as const, video: "teams" as const }, target: { ...POLL.target!, route: "outlook" as const } } }
+            : REPORT;
   const onReport = state.startsWith("report") || state.startsWith("pick");
-  const bookingOf: Partial<Record<State, string>> = { "booking-cancel": "b_booked", move: "b_booked", "move-taken": "b_booked", "move-wait": "b_booked", "move-none": "b_booked", booking: "b_booked", "booking-asked": "b_asked", "booking-unconfirmed": "b_unconfirmed", "booking-pending": "b_pending", "booking-failed": "b_failed", "booking-clash": "b_clash", "booking-cancelled": "b_cancelled" };
+  const bookingOf: Partial<Record<State, string>> = { "booking-cancel": "b_booked", "booking-cancel-held": "b_pending", move: "b_booked", "move-taken": "b_booked", "move-wait": "b_booked", "move-none": "b_booked", booking: "b_booked", "booking-asked": "b_asked", "booking-unconfirmed": "b_unconfirmed", "booking-pending": "b_pending", "booking-failed": "b_failed", "booking-clash": "b_clash", "booking-cancelled": "b_cancelled" };
   const onPage = state.startsWith("page") && state !== "page-maker" && state !== "page-maker-outlook" ? true : state.startsWith("booking") || state.startsWith("move") || state === "share-page" || state === "personal-link";
   const pageDoc = state === "page-paused" ? { ...PAGE, state: "paused" as const } : state === "page-draft" ? { ...PAGE, state: "draft" as const } : PAGE;
   if (!ready) {
@@ -59,7 +68,11 @@ export function SchedulingPreview({ state = "full" }: { state?: State }) {
       agenda ? "agenda" : "scheduling",
       {
         "meet:list": state === "loading" ? undefined : state === "empty" ? { polls: [], pages: [] } : FULL_LIST,
-        "meet:poll": (args: Record<string, unknown>) => (args.id === DRAFT._id ? DRAFT : onReport ? reportOf.poll : POLL),
+        "meet:poll": (args: Record<string, unknown>) => {
+          if (state === "share-failed") throw new Error("LifeOS is not answering");
+          if (state === "share-gone") return null;
+          return args.id === DRAFT._id ? DRAFT : onReport ? reportOf.poll : POLL;
+        },
         "meet:report": state === "report-loading" ? undefined : reportOf,
         "meet:page": pageDoc,
         "meet:bookings": state === "page-draft" ? [] : BOOKINGS,
@@ -81,6 +94,8 @@ export function SchedulingPreview({ state = "full" }: { state?: State }) {
     const t = setTimeout(() => {
       if (state in MAKER) meetLayer.set({ workspaceId: JOB.id, kind: "maker", ...(MAKER[state] ? { poll: MAKER[state]! } : {}) });
       if (state === "share" || state === "share-qr" || state === "share-none") meetLayer.set({ workspaceId: JOB.id, kind: "share", poll: POLL._id, path: `/p/${POLL.publicId!}` });
+      // Share pressed on a report: the address read from the poll itself, which here refuses or is gone.
+      if (state === "share-failed" || state === "share-gone") meetLayer.set({ workspaceId: JOB.id, kind: "share", poll: POLL._id });
       if (state === "page-maker" || state === "page-maker-outlook" || state === "hours" || state === "length" || state === "mails") meetLayer.set({ workspaceId: JOB.id, kind: "page-maker" });
       if (state === "page-maker-live") meetLayer.set({ workspaceId: JOB.id, kind: "page-maker", page: PAGE._id });
       if (state === "share-page" || state === "personal-link") meetLayer.set({ workspaceId: JOB.id, kind: "share-page", page: PAGE._id });
@@ -88,7 +103,7 @@ export function SchedulingPreview({ state = "full" }: { state?: State }) {
     return () => clearTimeout(t);
   }, [state]);
   useSteps(state === "maker-errors" ? ERRORS : state === "maker-people" ? PEOPLE_ASKED : state === "question" ? [...PEOPLE_ASKED, press("Add question")] : state === "share-qr" ? QR_SHOWN : null, state);
-  usePressDrawn(state === "hours" ? ["Edit"] : state === "length" ? ["Add a length"] : state === "mails" ? ["Read"] : state === "personal-link" ? ["Make…"] : state === "booking-cancel" ? ["Cancel booking"] : state === "move" || state === "move-none" ? ["Move…"] : state === "move-taken" || state === "move-wait" ? ["Move…", "Move"] : null);
+  usePressDrawn(state === "hours" ? ["Edit"] : state === "length" ? ["Add a length"] : state === "mails" ? ["Read"] : state === "personal-link" ? ["Make…"] : state === "booking-cancel" || state === "booking-cancel-held" ? ["Cancel booking"] : state === "move" || state === "move-none" ? ["Move…"] : state === "move-taken" || state === "move-wait" ? ["Move…", "Move"] : null);
   useMenu(state === "menu");
   useClick(state === "report-person" ? '[aria-label^="Sam Ortiz,"]' : state === "report-cell" ? `[data-cell="${16 + 2}"]` : state.startsWith("pick") ? 'button[aria-label^="Pick "]' : null);
   const height = state.startsWith("maker") || state === "question" || state.startsWith("page-maker") || state === "hours" || state === "length" || state === "mails" ? 1700 : onReport ? 900 : onPage ? 760 : 560;
@@ -97,7 +112,7 @@ export function SchedulingPreview({ state = "full" }: { state?: State }) {
   return (
     <>
       <ViewAt view={agenda ? "agenda" : "scheduling"} height={height} />
-      {state === "booking-cancel" ? <ConfirmHost /> : null}
+      {state === "booking-cancel" || state === "booking-cancel-held" ? <ConfirmHost /> : null}
     </>
   );
 }

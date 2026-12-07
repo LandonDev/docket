@@ -42,11 +42,21 @@ export function cancelTold(b: Pick<BookingRow, "who">): string {
   return `${name} is not told: they are not on the invitation.`;
 }
 
+/**
+ * What Cancel booking takes away and who hears of it. A meeting on his calendar comes off it, and an invited guest gets
+ * the calendar's cancellation; one that never reached the calendar is a held time let go (LifeOS drops the write that
+ * waited), so the calendar tells no one.
+ */
+export function cancelWords(b: Pick<BookingRow, "who" | "calendar">): string {
+  if (b.calendar === "written" || b.calendar === "clash") return `The meeting comes off your calendar. ${cancelTold(b)}`;
+  return `The held time is released. ${b.who.name || b.who.email || "They"} is not told by the calendar: the meeting never reached it.`;
+}
+
 /** Cancel booking's confirm: what goes and who is told, then LifeOS's cancel inside it (a refusal is its red line). */
 function confirmCancel(b: BookingRow, cancel: () => Promise<unknown>): Promise<boolean> {
   return confirmAction({
     title: b.who.name ? `Cancel ${b.who.name}'s booking?` : "Cancel this booking?",
-    body: `The meeting comes off your calendar. ${cancelTold(b)}`,
+    body: cancelWords(b),
     action: "Cancel booking",
     // Beside Cancel booking, a plain Cancel would read as the same step.
     keep: "Keep booking",
@@ -150,17 +160,19 @@ function Body({ booking: b, page, workspaceId, lifeos, pending, setPending, clos
                 ) : null}
               </div>
             ) : null}
+            {/* The line keeps its words whole; where the row is too narrow for both, the press goes under it, at the end,
+                as the page's rows put theirs. */}
             {b.who.otherJob ? (
-              <div className="flex min-w-0 items-center gap-2">
-                <p className="min-w-0 flex-1 text-xs text-muted-foreground">Matches a contact in another job</p>
-                <Button variant="ghost" size="xs" disabled={busy} onClick={() => run("join", () => writes.addToJob({ bookingId: b._id }), "LifeOS did not add them")}>
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                <p className="min-w-0 grow text-xs text-muted-foreground">Matches a contact in another job</p>
+                <Button variant="ghost" size="xs" className="ms-auto" disabled={busy} onClick={() => run("join", () => writes.addToJob({ bookingId: b._id }), "LifeOS did not add them")}>
                   <BusyLabel busy={pending === "join"} label="Add to this job" />
                 </Button>
               </div>
             ) : b.who.personId ? (
-              <div className="flex min-w-0 items-center gap-2">
-                <p className="min-w-0 flex-1 text-xs text-muted-foreground">A contact in this job</p>
-                <Button variant="ghost" size="xs" onClick={() => openWorkView({ workspaceId, view: "people", person: b.who.personId! })}>
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                <p className="min-w-0 grow text-xs text-muted-foreground">A contact in this job</p>
+                <Button variant="ghost" size="xs" className="ms-auto" onClick={() => openWorkView({ workspaceId, view: "people", person: b.who.personId! })}>
                   Open
                 </Button>
               </div>

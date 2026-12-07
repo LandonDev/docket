@@ -15,25 +15,25 @@ const at = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).getTime(
 
 const PAGE_WORDS = [
   "Note: Meet the esports staff and ask about the spring season.",
-  "Lengths: 30 minutes, a Google Meet link made with the meeting (1 question); 60 minutes, in person at Room 204, Esports Center",
-  "Rules: 15 minutes free before and 15 after, at least 4 hours ahead, up to 30 days ahead, at most 4 a day, Central Time",
-  "Before they book: name, email required, confirmed by a code sent to that address",
+  "Lengths: 30 minutes, a Google Meet link made with the meeting (1 question); 60 minutes, in person at Room 204, Esports Center.",
+  "Rules: 15 minutes free before and 15 after, at least 4 hours ahead, up to 30 days ahead, at most 4 a day, Central Time.",
+  "Before they book: name, email required, confirmed by a code sent to that address.",
   "  1. Which team are you with? (Short answer, required)",
   "Booking: guests book right away. Docket sends the booking to your calendar.",
-  "Changes: they may move or cancel until 12 hours before",
+  "Changes: they may move or cancel until 12 hours before.",
   "Mail: a confirmation code. Your calendar sends invites, updates and cancellations.",
-  "Address: https://meet.example.com/b/intro-call",
+  "Address: meet.example.com/b/intro-call",
 ];
 const POLL_WORDS = [
-  "When: Dec 14 to 16, 9:00 AM to 5:00 PM, 30-minute slots, Central Time",
-  "Meeting: 30 minutes, a Google Meet link made with the meeting",
-  "Asked: Dana Lee <dana.lee@example.com> (must attend), Sam Ortiz <sam.ortiz@example.com>; only they may answer",
-  "Before they answer: name, email required, confirmed by a code sent to that address",
+  "When: Dec 14 to 16, 9:00 AM to 5:00 PM, 30-minute slots, Central Time.",
+  "Meeting: 30 minutes, a Google Meet link made with the meeting.",
+  "Asked: Dana Lee (dana.lee@example.com, must attend), Sam Ortiz (sam.ortiz@example.com); only they may answer.",
+  "Before they answer: name, email required, confirmed by a code sent to that address.",
   "  1. Which team are you with? (Short answer, required)",
-  "Offers: only times you are free; people see each other's names, never addresses",
-  "Closes: Fri, Dec 18, 5:00 PM; answers kept 30 days after",
+  "Offers: only times you are free; people see each other's names, never addresses.",
+  "Closes: Fri, Dec 18, 5:00 PM; answers kept 30 days after.",
   "Once public: it takes answers and mails only a confirmation code. You pick the time after people answer.",
-  "Address: https://meet.example.com/p/Xq3vT9bLmA2kR7sQ",
+  "Address: meet.example.com/p/Xq3vT9bLmA2kR7sQ",
 ];
 
 const item = (kind: "page" | "poll"): OutboxItem => ({

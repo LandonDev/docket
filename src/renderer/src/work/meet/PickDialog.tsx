@@ -188,7 +188,8 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
 function Invitation({ report }: { report: PollReport }) {
   const { poll } = report;
   const place = poll.place;
-  const where = place.kind === "video" ? "A Google Meet link, made with the meeting" : place.kind === "place" ? place.text : place.kind === "phone" ? (place.calls === "me" ? "A phone call: you call them" : "A phone call: they call you") : "Where to follow";
+  // The link the pick makes is the poll's own kind: a Teams meeting on an Outlook calendar, Google Meet on Google.
+  const where = place.kind === "video" ? (place.video === "teams" ? "A Teams meeting, made with the meeting" : "A Google Meet link, made with the meeting") : place.kind === "place" ? place.text : place.kind === "phone" ? (place.calls === "me" ? "A phone call: you call them" : "A phone call: they call you") : "Where to follow";
   return (
     <div data-invitation className="rounded-lg bg-card px-3 py-2.5 text-[13px] leading-5">
       <p className="font-medium text-foreground">{poll.title}</p>

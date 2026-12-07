@@ -45,8 +45,14 @@ export function placeWords(place: Place): string {
 /** The gate, named by what it stands before ("Before they answer", "Before they book"), then its questions. */
 export function gateWords(gate: Gate, confirm: boolean, before: 'answer' | 'book'): string[] {
   const email = gate.email === 'off' ? 'no email asked' : `email ${gate.email}${gate.domains.length ? `, only @${gate.domains.join(', @')}` : ''}${confirm ? ', confirmed by a code sent to that address' : ', not confirmed'}`
-  return [`Before they ${before}: name, ${email}`, ...gate.questions.map((q, i) => `  ${i + 1}. ${q.label} (${KIND_WORDS[q.type]}${q.required ? ', required' : ''}${q.options?.length ? `: ${q.options.join(' / ')}` : ''})`)]
+  return [`Before they ${before}: name, ${email}.`, ...gate.questions.map((q, i) => `  ${i + 1}. ${q.label} (${KIND_WORDS[q.type]}${q.required ? ', required' : ''}${q.options?.length ? `: ${q.options.join(' / ')}` : ''})`)]
 }
+
+/**
+ * Whether publishing mails a code: only when the gate asks for an address and confirms it. The makers' Mails lines
+ * read the same two settings (a reminder is a page's own), so the card never promises a mail that will not go.
+ */
+export const mailsCode = (gate: Pick<Gate, 'email'>, confirm: boolean): boolean => gate.email !== 'off' && confirm
 
 /** A poll's days and hours, as the maker says them: "Dec 14 to 16, 9:00 AM to 5:00 PM, 30-minute slots". */
 export function whenWords(poll: Pick<PollInput, 'mode' | 'dates' | 'weekdays' | 'window' | 'slot'>): string {
@@ -58,36 +64,40 @@ export function whenWords(poll: Pick<PollInput, 'mode' | 'dates' | 'weekdays' | 
 
 const hoursOrMinutes = (minutes: number): string => (minutes >= 60 ? `${Math.round(minutes / 60)} hours` : `${minutes} minutes`)
 
-/** A poll in words: what the held card shows him. */
+/** The address as Share draws it: its scheme left to Copy. */
+const addressWords = (address: string): string => `Address: ${address.replace(/^https?:\/\//, '')}`
+
+/** A poll in words: what the held card shows him. Every line of words ends with a stop; the address and his questions are values. */
 export function pollWords(poll: PollInput, o: { address?: string } = {}): string[] {
   return [
     ...(poll.note ? [`Note: ${poll.note}`] : []),
-    `When: ${whenWords(poll)}${poll.mode === 'days' ? '' : `, ${zoneWords(poll.zone)}`}`,
-    `Meeting: ${poll.length} minutes, ${placeWords(poll.place)}`,
-    poll.invitees.length ? `Asked: ${poll.invitees.map((p) => `${p.name} <${p.email}>${p.must ? ' (must attend)' : ''}`).join(', ')}${poll.anyone ? '; anyone with the link may also answer' : '; only they may answer'}` : 'Asked: anyone with the link',
+    `When: ${whenWords(poll)}${poll.mode === 'days' ? '' : `, ${zoneWords(poll.zone)}`}.`,
+    `Meeting: ${poll.length} minutes, ${placeWords(poll.place)}.`,
+    poll.invitees.length ? `Asked: ${poll.invitees.map((p) => `${p.name} (${p.email}${p.must ? ', must attend' : ''})`).join(', ')}${poll.anyone ? '; anyone with the link may also answer.' : '; only they may answer.'}` : 'Asked: anyone with the link.',
     ...gateWords(poll.gate, poll.confirmEmail, 'answer'),
-    `Offers: ${poll.onlyFree ? 'only times you are free' : 'every time in the window'}; ${poll.showNames ? "people see each other's names, never addresses" : 'people see only their own answer'}`,
-    `Closes: ${poll.closesAt ? `${dayIn(poll.closesAt, poll.zone)}, ${clockIn(poll.closesAt, poll.zone)}` : 'when you close it'}; answers kept ${poll.keepDays} days after`,
+    `Offers: ${poll.onlyFree ? 'only times you are free' : 'every time in the window'}; ${poll.showNames ? "people see each other's names, never addresses" : 'people see only their own answer'}.`,
+    `Closes: ${poll.closesAt ? `${dayIn(poll.closesAt, poll.zone)}, ${clockIn(poll.closesAt, poll.zone)}` : 'when you close it'}; answers kept ${poll.keepDays} days after.`,
     // What it does by itself once public, and what it never does: no meeting is made until his press.
-    'Once public: it takes answers and mails only a confirmation code. You pick the time after people answer.',
-    ...(o.address ? [`Address: ${o.address}`] : [])
+    `Once public: it takes answers and mails ${mailsCode(poll.gate, poll.confirmEmail) ? 'only a confirmation code' : 'nothing'}. You pick the time after people answer.`,
+    ...(o.address ? [addressWords(o.address)] : [])
   ]
 }
 
-/** A booking page in words: what the held card shows him. */
+/** A booking page in words: what the held card shows him. Every line of words ends with a stop. */
 export function pageWords(page: Pick<PageDoc, 'title' | 'note' | 'slug' | 'types' | 'rules' | 'mode' | 'change' | 'remind' | 'gate' | 'confirmEmail' | 'limits' | 'zone'>, o: { address?: string } = {}): string[] {
   const r = page.rules
+  const mails = [mailsCode(page.gate, page.confirmEmail) ? 'a confirmation code' : null, page.remind ? `a reminder ${page.remind} minutes before` : null].filter(Boolean)
   return [
     ...(page.note ? [`Note: ${page.note}`] : []),
-    `Lengths: ${page.types.map((t) => `${t.minutes} minutes, ${placeWords(t.place)}${t.questions.length ? ` (${t.questions.length} question${t.questions.length === 1 ? '' : 's'})` : ''}`).join('; ')}`,
-    `Rules: ${r.before} minutes free before and ${r.after} after, at least ${hoursOrMinutes(r.notice)} ahead, up to ${r.horizonDays} days ahead${r.perDay ? `, at most ${r.perDay} a day` : ''}, ${zoneWords(page.zone)}`,
+    `Lengths: ${page.types.map((t) => `${t.minutes} minutes, ${placeWords(t.place)}${t.questions.length ? ` (${t.questions.length} question${t.questions.length === 1 ? '' : 's'})` : ''}`).join('; ')}.`,
+    `Rules: ${r.before} minutes free before and ${r.after} after, at least ${hoursOrMinutes(r.notice)} ahead, up to ${r.horizonDays} days ahead${r.perDay ? `, at most ${r.perDay} a day` : ''}, ${zoneWords(page.zone)}.`,
     ...gateWords(page.gate, page.confirmEmail, 'book'),
     // A calendar write can wait: the card promises the send, never a meeting already on the calendar.
     page.mode === 'instant' ? 'Booking: guests book right away. Docket sends the booking to your calendar.' : 'Booking: each one is a request you approve or decline.',
-    `Changes: ${page.change.allowed ? `they may move or cancel until ${hoursOrMinutes(page.change.untilMinutes)} before` : 'they may not move or cancel by themselves'}`,
-    `Mail: a confirmation code${page.remind ? `, and a reminder ${page.remind} minutes before` : ''}. Your calendar sends invites, updates and cancellations.`,
-    ...(page.limits.endsAt || page.limits.maxBookings ? [`Ends: ${[page.limits.endsAt ? `on ${dayIn(page.limits.endsAt, page.zone)}` : '', page.limits.maxBookings ? `after ${page.limits.maxBookings} bookings` : ''].filter(Boolean).join(', ')}`] : []),
-    ...(o.address ? [`Address: ${o.address}`] : [])
+    `Changes: ${page.change.allowed ? `they may move or cancel until ${hoursOrMinutes(page.change.untilMinutes)} before` : 'they may not move or cancel by themselves'}.`,
+    `Mail: ${mails.length ? mails.join(', and ') : 'none of its own'}. Your calendar sends invites, updates and cancellations.`,
+    ...(page.limits.endsAt || page.limits.maxBookings ? [`Ends: ${[page.limits.endsAt ? `on ${dayIn(page.limits.endsAt, page.zone)}` : '', page.limits.maxBookings ? `after ${page.limits.maxBookings} bookings` : ''].filter(Boolean).join(', ')}.`] : []),
+    ...(o.address ? [addressWords(o.address)] : [])
   ]
 }
 

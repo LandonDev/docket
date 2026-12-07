@@ -140,6 +140,14 @@ describe("a booking's sheet", () => {
     expect(confirms.asked[0]!.body).toBe("The meeting comes off your calendar. Jordan Wells is not told: their address is not confirmed.");
   });
 
+  it("says a booking that never reached the calendar is a held time let go, which the calendar tells no one", async () => {
+    screenOf();
+    const sheet = await open("b_pending");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Cancel booking" }));
+    await waitFor(() => expect(confirms.asked).toHaveLength(1));
+    expect(confirms.asked[0]!.body).toBe("The held time is released. Dana Lee is not told by the calendar: the meeting never reached it.");
+  });
+
   it("says an unconfirmed address as \"says they are\", with Link and Invite, his presses", async () => {
     const { convex } = screenOf();
     const sheet = await open("b_unconfirmed");
@@ -183,13 +191,14 @@ describe("a booking's sheet", () => {
   });
 });
 
+/** Every address the dialog draws, as its words read: each part between slashes is its own span, kept whole. */
+const addresses = (): string[] => [...document.querySelectorAll("[data-address-words]")].map((a) => a.textContent ?? "");
+
 describe("sharing a booking page", () => {
   it("gives the page's address, each length's, and a link for one person", async () => {
     const { lifeos } = stand({ "meet:page": PAGE });
     render(<SharePageDialog env="box" workspaceId="ws" sector="purdue" lifeos={lifeos} page="page_intro" onClose={() => {}} />);
-    expect(await screen.findByText("meet.example.com/b/intro-call")).toBeTruthy();
-    expect(screen.getByText("meet.example.com/b/intro-call/30-min")).toBeTruthy();
-    expect(screen.getByText("meet.example.com/b/intro-call/60-min")).toBeTruthy();
+    await waitFor(() => expect(addresses()).toEqual(["meet.example.com/b/intro-call", "meet.example.com/b/intro-call/15-min", "meet.example.com/b/intro-call/30-min", "meet.example.com/b/intro-call/60-min"]));
     expect(document.querySelector("[data-meet-personal]")).toBeTruthy();
   });
 
@@ -197,7 +206,7 @@ describe("sharing a booking page", () => {
     LIVE.personalLink = false;
     const { lifeos } = stand({ "meet:page": PAGE });
     render(<SharePageDialog env="box" workspaceId="ws" sector="purdue" lifeos={lifeos} page="page_intro" onClose={() => {}} />);
-    expect(await screen.findByText("meet.example.com/b/intro-call")).toBeTruthy();
+    await waitFor(() => expect(addresses()[0]).toBe("meet.example.com/b/intro-call"));
     expect(document.querySelector("[data-meet-personal]")).toBeNull();
   });
 
@@ -221,7 +230,7 @@ describe("sharing a booking page", () => {
     const asked = writesOf(convex, "meet:personalLink")[0] as { pageId: string; personId: string; secret: string };
     expect(asked).toMatchObject({ pageId: "page_intro", personId: "p_dana" });
     expect(asked.secret).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(await screen.findByText(`meet.example.com/b/intro-call#i=${asked.secret}`)).toBeTruthy();
+    await waitFor(() => expect(addresses()).toEqual([`meet.example.com/b/intro-call#i=${asked.secret}`]));
     expect(screen.getByText(/Shown this once/)).toBeTruthy();
   });
 });

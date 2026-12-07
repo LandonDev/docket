@@ -8,12 +8,12 @@ import { Field } from "../../chrome/DialogField";
 import { Check, Copy } from "../../chrome/icons";
 import { Bone, Region } from "../../components/bones";
 import { Tip } from "../../components/tip";
-import { Button } from "../../components/ui/button";
+import { BusyLabel, Button } from "../../components/ui/button";
 import { cn } from "../../lib/cn";
 import { SwapIcon } from "../../motion/IconSwap";
 import { sayError } from "../canvas/frame";
 import { QrCode } from "../icons";
-import type { LifeosSession } from "../shell/lifeos";
+import { refreshLifeos, type LifeosSession } from "../shell/lifeos";
 import { ChoiceCombobox } from "../../components/choice-combobox";
 import { draftMail, LIVE, meetErrorWords, meetWrites, useMeetOrigin, usePage, usePeople, usePoll } from "./data";
 import { minutesWords } from "./pageModel";
@@ -45,36 +45,82 @@ export function inviteMail(doc: Pick<PollDoc, "title" | "invitees" | "closesAt" 
   };
 }
 
+/** A part between slashes this long may be wider than a narrow row: it alone may break where it must. */
+const LONG_PART = 24;
+
 /**
- * An address as words that wrap whole in a narrow window: a break falls after a slash first, and inside the long id
- * only when it must. Its scheme is left to Copy, which copies the whole address.
+ * An address as words that wrap whole in a narrow window: a break falls after a slash, never inside a part
+ * ("intro-call" moves as one word), except a part too long for the row. Its scheme is left to Copy, which copies the
+ * whole address.
  */
 function Breakable({ address }: { address: string }) {
   const parts = address.replace(/^https?:\/\//, "").split("/");
   return (
-    <span className="min-w-0 flex-1 text-[13px] leading-5 tabular-nums select-all [overflow-wrap:anywhere]">
+    <span data-address-words className="min-w-0 flex-1 text-[13px] leading-5 tabular-nums select-all">
       {parts.map((part, i) => (
         <Fragment key={i}>
           {i > 0 ? "/" : null}
           {i > 0 ? <wbr /> : null}
-          {part}
+          <span className={part.length > LONG_PART ? "[overflow-wrap:anywhere]" : "whitespace-nowrap"}>{part}</span>
         </Fragment>
       ))}
     </span>
   );
 }
 
+/**
+ * Why there is no address to show, each case in its own words: no public address on any computer, LifeOS not
+ * answering (with Retry), the poll or page gone, or one never published.
+ */
+function NoAddress({ origin, read, what, env, again }: { origin: string | null | undefined; read: { status: "loading" } | { status: "ready"; value: unknown } | { status: "failed"; error: string }; what: "poll" | "page"; env: string; again: () => void }) {
+  const [retrying, setRetrying] = useState(false);
+  if (origin === null)
+    return (
+      <p data-meet-no-origin className="text-[13px] leading-5 text-pretty text-muted-foreground">
+        The public address for meeting pages is not set up on any computer.
+      </p>
+    );
+  if (read.status === "failed")
+    return (
+      <div data-meet-read-failed className="flex min-w-0 items-center gap-3">
+        <p className="min-w-0 flex-1 text-[13px] leading-5 text-pretty text-muted-foreground">The link could not be read: {meetErrorWords(read.error, "LifeOS did not answer")}</p>
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={retrying}
+          onClick={() => {
+            setRetrying(true);
+            void refreshLifeos(env)
+              .catch(() => undefined)
+              .finally(again);
+          }}
+        >
+          <BusyLabel busy={retrying} label="Retry" />
+        </Button>
+      </div>
+    );
+  if (read.status === "ready" && read.value === null)
+    return (
+      <p data-meet-gone className="text-[13px] leading-5 text-muted-foreground">
+        {what === "poll" ? "This poll is gone. Its link no longer opens." : "This booking page is gone. Its link no longer opens."}
+      </p>
+    );
+  return <p className="text-[13px] leading-5 text-muted-foreground">Not shared yet</p>;
+}
+
 export function ShareDialog(props: ShareDialogProps) {
   // No public address on any host: nothing to share, and the title says so rather than a success it cannot keep.
   const origin = useMeetOrigin(props.env);
+  // A failed read is asked again from scratch: Retry wakes the session, then the body reads anew.
+  const [round, setRound] = useState(0);
   return (
     <Modal onClose={props.onClose} title={origin === null ? "No address to share yet" : props.path ? "The poll is open" : "Share"} size="sm" data-meet-share="">
-      <Body {...props} origin={origin} />
+      <Body key={round} {...props} origin={origin} again={() => setRound((n) => n + 1)} />
     </Modal>
   );
 }
 
-function Body({ workspaceId, lifeos, poll, path, onClose, origin }: ShareDialogProps & { origin: string | null | undefined }) {
+function Body({ env, workspaceId, lifeos, poll, path, onClose, origin, again }: ShareDialogProps & { origin: string | null | undefined; again: () => void }) {
   const close = useModalClose();
   const read = usePoll(lifeos, poll);
   const doc = read.status === "ready" ? read.value : null;
@@ -118,9 +164,7 @@ function Body({ workspaceId, lifeos, poll, path, onClose, origin }: ShareDialogP
               {qr ? <Qr link={address} /> : null}
             </div>
           ) : (
-            <p data-meet-no-origin className="text-[13px] leading-5 text-muted-foreground">
-              The public address for meeting pages is not set up on any computer.
-            </p>
+            <NoAddress origin={origin} read={read} what="poll" env={env} again={again} />
           )}
         </Region>
         {address && doc && people > 0 ? (
@@ -180,14 +224,15 @@ function AddressRow({ label, address }: { label?: string; address: string }) {
 /** A booking page's addresses (docs/agents/work-meet.md "Sharing"): the page's, each length's straight to it, and a link for one person once that is live. */
 export function SharePageDialog({ env, sector, lifeos, page, onClose }: { env: string; workspaceId: string; sector: ShareDialogProps["sector"]; lifeos: LifeosSession; page: string; onClose: () => void }) {
   const [making, setMaking] = useState(false);
+  const [round, setRound] = useState(0);
   return (
     <Modal onClose={onClose} title={making ? "A link for one person" : "Share"} size="sm" data-meet-share-page="">
-      {making ? <PersonalLink env={env} lifeos={lifeos} sector={sector} page={page} onBack={() => setMaking(false)} /> : <PageBody env={env} lifeos={lifeos} page={page} onPersonal={() => setMaking(true)} onClose={onClose} />}
+      {making ? <PersonalLink env={env} lifeos={lifeos} sector={sector} page={page} onBack={() => setMaking(false)} /> : <PageBody key={round} env={env} lifeos={lifeos} page={page} onPersonal={() => setMaking(true)} onClose={onClose} again={() => setRound((n) => n + 1)} />}
     </Modal>
   );
 }
 
-function PageBody({ env, lifeos, page, onPersonal, onClose }: { env: string; lifeos: LifeosSession; page: string; onPersonal: () => void; onClose: () => void }) {
+function PageBody({ env, lifeos, page, onPersonal, onClose, again }: { env: string; lifeos: LifeosSession; page: string; onPersonal: () => void; onClose: () => void; again: () => void }) {
   const close = useModalClose();
   const origin = useMeetOrigin(env);
   const read = usePage(lifeos, page);
@@ -210,9 +255,7 @@ function PageBody({ env, lifeos, page, onPersonal, onClose }: { env: string; lif
               ) : null}
             </div>
           ) : (
-            <p data-meet-no-origin className="text-[13px] leading-5 text-muted-foreground">
-              The public address for meeting pages is not set up on any computer.
-            </p>
+            <NoAddress origin={origin} read={read} what="page" env={env} again={again} />
           )}
         </Region>
         {origin && doc && LIVE.personalLink ? (

@@ -161,7 +161,9 @@ describe("a new booking page", () => {
   it("keeps a live page's address fixed, and saves its change with Save", async () => {
     const { convex, onClose } = maker("page_intro", { "meet:page": PAGE });
     expect(screen.getByRole("heading", { name: "Edit booking page" })).toBeTruthy();
-    expect((screen.getByLabelText("Address") as HTMLInputElement).readOnly).toBe(true);
+    // Fixed once out: the address reads as words, never a field he might take for one.
+    expect(screen.queryByLabelText("Address")).toBeNull();
+    expect(document.querySelector("[data-address-fixed]")!.textContent).toMatch(/\/b\/intro-call$/);
     expect([...document.querySelectorAll("[data-length]")].map((r) => r.textContent!.split("Edit")[0])).toEqual(["15 min, Google Meet", "30 min, Google Meet1 question", "1 hour, Room 204, Esports Center"]);
     convex.onWrite("meet:savePage", () => ({ id: "page_intro", rev: 3 }));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));

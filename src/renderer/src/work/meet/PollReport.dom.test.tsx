@@ -8,7 +8,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { instantIn, type PollReport } from "@shared/work/meet";
 import { workSwitch } from "../../lib/workSwitch";
-import { AT, POLL, RANKED, REPORT, ROWS, WEEKLY_REPORT } from "./samples";
+import { AT, DAYS_REPORT, POLL, RANKED, REPORT, ROWS, WEEKLY_REPORT } from "./samples";
 import { fakeHost, stand, viewProps, writesOf } from "./stand.test-support";
 
 if (!Element.prototype.getAnimations) Element.prototype.getAnimations = () => [];
@@ -125,7 +125,20 @@ describe("the grid", () => {
     expect(cell(0).className).not.toContain("bg-primary");
     expect(cell(ROWS * 2).className).toContain("bg-primary/35");
     expect(document.querySelector("[data-heat-legend]")!.textContent).toBe("FreeIf neededNot freeYou are busy, in any job");
-    expect(document.querySelector("[data-said]")!.textContent).toBe("Sam Ortizsam.ortiz@example.comWhich side are you on? Staff");
+    // Whose answer the grid shows stands above it; their gate's answers under it.
+    expect(document.querySelector("[data-grid-heading]")!.textContent).toBe("Sam Ortiz's answer");
+    expect(document.querySelector("[data-grid-claim]")).toBeNull();
+    expect(document.querySelector("[data-said]")!.textContent).toBe("Which side are you on? Staff");
+  });
+
+  it("puts an unconfirmed person's claim above the grid, and heads a days poll's grid by day", () => {
+    body();
+    fireEvent.click(screen.getByRole("button", { name: /^Jordan Wells, says they are/ }));
+    expect(document.querySelector("[data-grid-heading]")!.textContent).toBe("Jordan Wells's answer");
+    expect(document.querySelector("[data-grid-claim]")!.textContent).toBe("says they are jordan.wells@example.com");
+    cleanup();
+    body(DAYS_REPORT);
+    expect(document.querySelector("[data-grid-heading]")!.textContent).toBe("Answers by day");
   });
 });
 
@@ -152,6 +165,16 @@ describe("the people asked", () => {
 
 describe("Pick", () => {
   const ticks = () => Object.fromEntries([...document.querySelectorAll<HTMLElement>("[data-invite]")].map((row) => [row.textContent, row.querySelector('[role="checkbox"]')!.getAttribute("aria-checked") === "true"]));
+
+  it("names the poll's own video kind in the invitation: a Teams meeting on an Outlook poll", async () => {
+    const { convex } = body({ ...REPORT, poll: { ...POLL, place: { kind: "video", video: "teams" }, target: { account: "esports@example.com", calendarId: "primary", route: "outlook" } } });
+    convex.onWrite("meet:pick", () => ({ opId: "op1", eventId: "ev1" }));
+    fireEvent.click(screen.getAllByRole("button", { name: /^Pick / })[0]!);
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.querySelector("[data-invitation]")!.textContent).toContain("A Teams meeting, made with the meeting, on esports@example.com");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Send invites" }));
+    await waitFor(() => expect(writesOf(convex, "meet:pick")[0]).toMatchObject({ video: "teams" }));
+  });
 
   it("shows the invitation as it will go and ticks by the rule: free and if needed with a proven address, and those not yet answered", async () => {
     const { convex } = body();

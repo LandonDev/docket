@@ -176,7 +176,7 @@ describe("a poll he made", () => {
     expect(screen.getByRole("region", { name: "The meeting" }).textContent).toContain("30 min, Google Meet");
     // The gate reads as words; Add question is not offered.
     expect(screen.queryByRole("button", { name: "Add question" })).toBeNull();
-    expect(screen.getByRole("region", { name: "Before they answer" }).textContent).toContain("Only addresses at example.com. Confirmed by a code");
+    expect(screen.getByRole("region", { name: "Before they answer" }).textContent).toContain("Only addresses at example.com, confirmed by a code");
     // What stays his.
     expect((field("Title") as HTMLInputElement).readOnly).toBe(false);
     expect(screen.getByRole("list", { name: "People asked" })).toBeTruthy();

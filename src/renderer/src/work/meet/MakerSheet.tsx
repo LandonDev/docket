@@ -332,8 +332,9 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, pending, setPe
               {open ? (
                 <Fixed lines={[shape.days, shape.hours, form.mode === "days" ? "" : form.onlyFree ? "Only times you are free" : "Every time, free or not"].filter(Boolean)}>
                   <div className="mt-1.5">
-                    <Button variant="ghost" size="xs" className="-ms-2.5" onClick={duplicate}>
-                      <BusyLabel busy={pending === "duplicate"} label="Duplicate to change" />
+                    {/* The words start on the column's text edge: the press's own 8px padding taken back, the label set at its start. */}
+                    <Button variant="ghost" size="xs" className="-ms-2" onClick={duplicate}>
+                      <BusyLabel busy={pending === "duplicate"} label="Duplicate to change" align="start" />
                     </Button>
                   </div>
                 </Fixed>
@@ -471,7 +472,7 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, pending, setPe
               <div className="flex min-w-0 items-center gap-3">
                 <div className="min-w-0 flex-1">
                   <p className="text-[13px] leading-5 text-foreground">Mails this poll sends</p>
-                  <p className="text-xs text-muted-foreground">{confirm ? "The code" : "None: a picked time goes as your calendar's invitation"}</p>
+                  <p className="text-xs text-pretty text-muted-foreground">{confirm ? "The code" : "None: a picked time goes as your calendar's invitation"}</p>
                 </div>
                 {/* Read only when there is a mail to read. */}
                 {confirm ? (
