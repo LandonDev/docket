@@ -175,6 +175,24 @@ export function boardLine(
   return { state: status.state, word: plain ? false : STATUS_WORD[status.state], detail: own || status.detail, toned: false };
 }
 
+/** A bar row's shape, one rule for the row and for the list's first guess at
+ *  its height. `bar`: a Working row at its plain work (its line has no word)
+ *  with a task list; null on every other row. `status`: whether the line
+ *  under the bar is drawn: always while the list is folded, so the row keeps
+ *  one height with or without words; with the list open only when it has
+ *  something the list's running row does not already say. */
+export function barShape(
+  meta: Parameters<typeof taskProgress>[0],
+  digest: Parameters<typeof taskProgress>[1],
+  line: Pick<BoardLine, "word" | "detail">,
+  group: BoardGroupId,
+  open: boolean,
+): { bar: { done: number; total: number } | null; said: boolean; status: boolean } {
+  const bar = group === "working" && line.word === false ? taskProgress(meta, digest) : null;
+  const said = bar !== null && open && line.detail === taskInHand(taskList(digest));
+  return { bar, said, status: bar !== null && (!open || (!said && line.detail !== "")) };
+}
+
 /** A row's clock: its time in its state ("41m"); for a Landed row when it
  *  settled ("9:31 PM" today, "Dec 4" before). "" before the host says. */
 export function rowClock(

@@ -3,7 +3,7 @@ import type { TodoItem } from "../../../lib/tcserver/todos";
 import type { BoardDigest } from "@server/shared/contract-batch";
 import type { SessionMeta } from "../../../lib/tcserver/types";
 import { clockTime } from "../../../lib/duration";
-import { boardLine, passLine, rowClock, rowStatus, summaryLine, taskInHand, taskProgress, taskTally } from "./rowBody";
+import { barShape, boardLine, passLine, rowClock, rowStatus, summaryLine, taskInHand, taskProgress, taskTally } from "./rowBody";
 
 const todos: TodoItem[] = [
   { content: "Read the brief", status: "completed" },
@@ -51,6 +51,32 @@ describe("the task bar's share", () => {
     for (const threadType of ["planning", "chat", "research", "project-plan"] as const) {
       expect(taskProgress(m({ status: "running", threadType }), { todos: seven(3) })).toBeNull();
     }
+  });
+});
+
+describe("a bar row's shape, the one rule the row draws by and the list sizes it by", () => {
+  const at = { group: "working" as const, landed: false, blocked: null, wait: null, model: "" };
+  const shapeOf = (meta: SessionMeta, digest: BoardDigest, open: boolean) => barShape(meta, digest, boardLine(meta, digest, at), "working", open);
+  const impl = (over: Partial<SessionMeta> = {}) => m({ status: "running", threadType: "implementation", activity: "Editing", ...over });
+
+  it("a working row with a task list has its bar, and its status line whether or not it has words while the list is folded", () => {
+    expect(shapeOf(impl(), { todos, state: "Review round 2" }, false)).toEqual({ bar: { done: 1, total: 3 }, said: false, status: true });
+    // No task in hand, no activity, no line of its own: the line keeps its room.
+    const quiet = todos.map((t) => (t.status === "in_progress" ? { ...t, status: "pending" as const } : t));
+    expect(shapeOf(impl({ activity: null }), { todos: quiet }, false)).toEqual({ bar: { done: 1, total: 3 }, said: false, status: true });
+  });
+
+  it("with the list open, a line that only repeats the task in hand is said by the list and gives way; a line of its own stays", () => {
+    expect(shapeOf(impl(), { todos }, true)).toEqual({ bar: { done: 1, total: 3 }, said: true, status: false });
+    expect(shapeOf(impl(), { todos, state: "Rebasing onto master" }, true)).toEqual({ bar: { done: 1, total: 3 }, said: false, status: true });
+  });
+
+  it("a paused row under Working says its word and draws no bar, list open or not; nor does a row of another group or type", () => {
+    expect(shapeOf(impl({ status: "paused" }), { todos }, false)).toEqual({ bar: null, said: false, status: false });
+    expect(shapeOf(impl({ status: "paused" }), { todos }, true)).toEqual({ bar: null, said: false, status: false });
+    expect(shapeOf(impl({ threadType: "chat" }), { todos }, false).bar).toBeNull();
+    const line = boardLine(impl(), { todos }, { ...at, group: "needs" });
+    expect(barShape(impl(), { todos }, line, "needs", false).bar).toBeNull();
   });
 });
 

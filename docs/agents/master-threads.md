@@ -860,7 +860,9 @@ this is the short one.
   in amber; under Working the thread's own status line, else the task in
   hand or the activity. A Working implementation or orchestration row
   that works plainly seats its task bar on line two (35% of the pane,
-  160px at least), the tally, the chevron, then its line; the list folded
+  160px at least) with the tally and the chevron, and its line on a third
+  line under the bar, kept at 16px with or without words so every bar row
+  is 64px; the list folded
   until he opens it, his choice kept per `<master>:<row key>`
   (master/taskFold.ts). A Waiting or Landed row is one 32px line in
   columns: the title, its cause (`causeWords`) or a landed summary, the

@@ -52,7 +52,7 @@ import { addMenuItems, adoptCandidates, batchThreadId, boardMenuItems, doneRows,
 import { ChildPane } from "./master/ChildPane";
 import { MasterRow, type RowMenu, type SelectedAs } from "./master/MasterRow";
 import { RowBoundary } from "./master/RowBoundary";
-import { taskProgress } from "./master/rowBody";
+import { barShape, boardLine } from "./master/rowBody";
 import { liveSteps } from "./master/steps";
 import { NewPassDialog } from "./master/NewPassDialog";
 import { AgentSummaryContext } from "./master/agentSummary";
@@ -269,13 +269,16 @@ const EndReviews = memo(function EndReviews({ layout, digests, held, onPress }: 
 });
 
 /** A group heading is 32px, its words on the last 16px with 4px under them;
- *  the first one 28px. A live row is 48px (MasterRow), a Waiting or Landed
- *  row 32px, and 20px a task more with its list open (the compact
+ *  the first one 28px. A live row is 48px (MasterRow), 64px with a task
+ *  bar (its status line sits under the bar), a Waiting or Landed row 32px, and 20px a task more with its list open (the compact
  *  TaskRows, 2px above and under); a running step's row holds its console
  *  under it; rows sit flush. */
 const HEADER_PX = 32;
 const FIRST_HEADER_PX = 28;
 const ROW_PX = 48;
+/** A row with a task bar: the bar's line, then its status line under it. */
+const BAR_ROW_PX = 64;
+const STATUS_LINE_PX = 16;
 const DENSE_ROW_PX = 32;
 const FOLD_PX = 28;
 const TASK_ROW_PX = 20;
@@ -906,8 +909,8 @@ function MasterBoardView(props: ThreadViewProps) {
     [blocked, hostInLine],
   );
 
-  // A live row is two lines and a list he opened a row a task; a Waiting or
-  // Landed row is one line; a running step holds its console. The measure
+  // A live row is two lines, three with a task bar, and a list he opened a
+  // row a task; a Waiting or Landed row is one line; a running step holds its console. The measure
   // follows whatever a row really takes.
   const estimateSize = useCallback(
     (i: number) => {
@@ -919,9 +922,14 @@ function MasterBoardView(props: ThreadViewProps) {
       if (item.kind === "need") return needsById.get(item.id)?.detail ? ROW_PX : DENSE_ROW_PX;
       if (item.kind === "limit") return ROW_PX;
       if (item.dense) return DENSE_ROW_PX;
+      // The row's own rule for its bar and the line under it (rowBody.ts `barShape`), so the guess is the row it will draw.
       const meta = sessionStore.metaOf(item.row.id) ?? item.row.fallback;
-      const progress = meta && item.row.group === "working" ? taskProgress(meta, digests.get(item.row.id)) : null;
-      return ROW_PX + (progress && taskFoldOpen(taskFoldKey(session.id, item.row.key)) ? progress.total * TASK_ROW_PX + TASK_FOLD_PAD_PX : 0);
+      if (!meta || item.row.group !== "working") return ROW_PX;
+      const digest = digests.get(item.row.id);
+      const open = taskFoldOpen(taskFoldKey(session.id, item.row.key));
+      const shape = barShape(meta, digest, boardLine(meta, digest, { group: "working", landed: false, blocked: null, wait: null, model: "" }), "working", open);
+      if (!shape.bar) return ROW_PX;
+      return BAR_ROW_PX - (shape.status ? 0 : STATUS_LINE_PX) + (open ? shape.bar.total * TASK_ROW_PX + TASK_FOLD_PAD_PX : 0);
     },
     [items, digests, session.id, needsById],
   );

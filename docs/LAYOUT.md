@@ -2125,7 +2125,9 @@ more shows both side by side.
   each line read after the layout that sized it, nothing measured as a row
   mounts). Nothing is separated by a dot or a run of spaces.
   **A live row** (Needs you, Working) is two lines, 48px (`py-1.5`, a
-  20px line and a 16px line, rows flush). Line one: the type's glyph
+  20px line and a 16px line, rows flush); a row with a task bar is the one
+  row with three, 64px, its status on a line of its own under the bar
+  ("The task bar" below). Line one: the type's glyph
   (`TypeGlyph`, its type's tint; its word in a tooltip and as its
   accessible name, never printed beside the title), the 13px medium title,
   the host's glyph, then two columns that read down the board: the
@@ -2168,8 +2170,17 @@ more shows both side by side.
   seats its bar on line two, after the status glyph: the 4px `Progress`
   bar, then 8px on the tally (`3/7`, 12px muted, said here and nowhere
   else on the row) and a 12px chevron, one button ("Tasks: 3 of 7 done",
-  `aria-expanded`), then the row's line, 4px on, 12px muted, giving its
-  width up first. Every bar on the board is one width, 35% of the board
+  `aria-expanded`), and nothing else on that line. The row's own line
+  goes on a third line under the bar (his word: beside the bar it read
+  squeezed): 16px, 12px muted, starting on the bar's left edge with no
+  mark before it, the row's full text width, one line cut with an
+  ellipsis and whole on hover (`[data-row-status]` in `TaskBar`). That
+  line keeps its 16px with nothing to say, so every bar row is 64px at
+  rest and the list does not move as a status comes or goes
+  (`BAR_ROW_PX` in MasterView.tsx is the virtualizer's estimate). The
+  bar's press stops at its own line's foot, so a press on the status line
+  opens the thread. This is
+  the one place a row at rest takes a third line. Every bar on the board is one width, 35% of the board
   pane, never under 160px (`TASK_BAR_CLASS`). The pane is the board's row
   list (MasterView's `data-board-pane`, the width of the scroller's
   content box), a size container, so the bar's `w-[max(160px,35cqw)]`
@@ -2179,17 +2190,20 @@ more shows both side by side.
   the row's state is working and muted in every other; it moves only when
   a task ticks, on Progress's own `--dur-slow` `--ease-out` slide. The
   list is folded until he opens it: the button folds `TaskRows` open under
-  the line at its compact size (20px rows, 12px labels and marks, each one
+  both lines at its compact size (20px rows, 12px labels and marks, each one
   line cut at the column's edge with the whole text on hover; done ticks
   and strikes, the running task is foreground with the cursor, pending
   muted; no card, header, times or steps), on the standard Fold row
   (DESIGN.md); its click and keys stay off the row. While the list is open
-  its running row names the task in hand, so line two drops a detail
-  equal to it. A watching row whose subagents show as lines drops its
+  its running row names the task in hand, so the status line drops a
+  detail equal to it, and with nothing left to say the line gives way
+  while the list is open (the list sits right under the bar). A watching row whose subagents show as lines drops its
   detail too: the lines say what it watches. The open list keeps the
   title column's width and shows every task, so nothing scrolls inside
   it; the board's rows follow its height through the virtualizer's
-  ResizeObserver (its estimate counts an open list at 20px a task). His
+  ResizeObserver (its estimate reads the row's own rule, `barShape` in
+  master/rowBody.ts: a bar row at 64px, less the status line's 16px where
+  the open list has taken its place, and an open list at 20px a task). His
   choice is remembered for the window's life by `<master>:<row key>`
   (master/taskFold.ts; a plan's row key is the plan's id, so it survives
   the build starting), through the virtualizer unmounting the row, the

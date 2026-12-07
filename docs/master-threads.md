@@ -1165,7 +1165,9 @@ head, rows and timeline, the dialogs and the add sheet are the UI thread's
   toolbar at rest: a press is in a row's menu, on a heading's hover, in
   the + menu, or in the bar that shows only while rows are selected.
 - **Two shapes of row.** A live row is two lines: the title, the model
-  and the row's time in its state, then its own status line. A row that
+  and the row's time in its state, then its own status line; a row with a
+  task bar gives the bar line two and its status the line under it, three
+  lines at one fixed height. A row that
   waits or landed is one line read down as columns. Nothing wraps; a cut
   line is whole on hover.
 - **The batch's own work as rows, only when it needs eyes.** A step is a
@@ -1213,7 +1215,7 @@ head, rows and timeline, the dialogs and the add sheet are the UI thread's
 - **Left out on purpose.** No cost column, no counts (none in the title
   bar), no badges on the title. A task bar is on a Working implementation
   or orchestration row that works plainly, seated on line two with `3/7`
-  and the chevron right after it, every bar on the board one width (35%
+  and the chevron right after it, the row's status on the line under it, every bar on the board one width (35%
   of the board pane, 160px at least), its task list folded until he opens
   it (docs/LAYOUT.md "Master"); every other live row with tasks ends its
   line in `3/7`, and a one-line row has neither. The phone's MasterBoard

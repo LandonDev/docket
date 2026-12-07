@@ -63,12 +63,45 @@ describe("the task bar", () => {
     const glyph = container.querySelector("[data-row-glyph]")!;
     expect(glyph.nextElementSibling?.matches("[data-task-bar]")).toBe(true);
     expect(glyph.querySelector("[data-slot=status-mark]")?.getAttribute("aria-label")).toBe("Working: Task 4");
-    // Folded, the task in hand rides after the chevron, said once.
+    // Folded, the task in hand is the line under the bar, said once.
     expect(container.querySelector("[data-bar-aside]")?.textContent).toBe("Task 4");
     expect(row(container).textContent?.match(/Task 4/g)).toHaveLength(1);
   });
 
-  it("says the thread's own status line after the bar when it has one: a review's round and score", () => {
+  // His word: the status read badly squeezed beside the bar, so it has the line under it.
+  it("keeps the bar and its tally a line of their own, and puts the row's line under the bar: its left edge, the full width, the muted ink", () => {
+    const { container } = view(meta(), { todos: seven(3), state: "Review round 2, Opus 8 and Sol 7" });
+    const bar = container.querySelector("[data-task-bar]")!;
+    const [barLine, statusLine] = [...bar.children];
+    // Line two: the bar's button alone, nothing beside it.
+    expect(barLine!.hasAttribute("data-bar-line")).toBe(true);
+    expect([...barLine!.children]).toEqual([trigger(container)]);
+    expect(barLine!.querySelector("[data-bar-aside]")).toBeNull();
+    // Line three: the status, 16px, starting where the bar starts (no inset, no chevron or mark before it).
+    expect(statusLine!.hasAttribute("data-row-status")).toBe(true);
+    expect(statusLine!.className.split(/\s+/)).toEqual(expect.arrayContaining(["h-4", "min-w-0"]));
+    const aside = statusLine!.firstElementChild!;
+    expect(statusLine!.children).toHaveLength(1);
+    expect(aside.textContent).toBe("Review round 2, Opus 8 and Sol 7");
+    const classes = aside.className.split(/\s+/);
+    expect(classes).toEqual(expect.arrayContaining(["truncate", "text-xs", "text-muted-foreground"]));
+    expect(classes.some((c) => /^(ms|ml|ps|pl|mx|px)-/.test(c))).toBe(false);
+    expect(statusLine!.querySelector("svg")).toBeNull();
+  });
+
+  it("keeps the status line's room with nothing to say, so every bar row is one height at rest", () => {
+    const said = view(meta(), { todos: seven(3), state: "Rebasing onto master" });
+    const heights = (c: HTMLElement) => [...c.querySelector("[data-task-bar]")!.children].filter((el) => !el.hasAttribute("data-task-fold")).map((el) => el.className.split(/\s+/).includes("h-4"));
+    expect(heights(said.container)).toEqual([true, true]);
+    said.unmount();
+    // No task in hand, no activity and no line of its own: nothing to say, and the line is still there.
+    const quiet = view(meta({ activity: "" }), { todos: seven(3, false) });
+    expect(quiet.container.querySelector("[data-bar-aside]")).toBeNull();
+    expect(heights(quiet.container)).toEqual([true, true]);
+    expect(quiet.container.querySelector("[data-task-bar] [data-row-status]")?.textContent).toBe("");
+  });
+
+  it("says the thread's own status line under the bar when it has one: a review's round and score", () => {
     const line = "Review round 2 of 2: Opus 9, Sol 7.5; fixing Sol's two notes";
     const { container } = view(meta(), { todos: seven(3), state: line });
     const aside = container.querySelector("[data-bar-aside]")!;
@@ -82,9 +115,13 @@ describe("the task bar", () => {
     const repeat = view(meta(), { todos: seven(3) }, { tasksOpen: true });
     expect(repeat.container.querySelector("[data-bar-aside]")).toBeNull();
     expect(row(repeat.container).textContent?.match(/Task 4/g)).toHaveLength(1);
+    // Open with nothing to say, the line gives way: the list's running row says the task, right under the bar.
+    expect([...repeat.container.querySelector("[data-task-bar]")!.children].map((el) => (el.hasAttribute("data-bar-line") ? "bar" : el.hasAttribute("data-row-status") ? "status" : "list"))).toEqual(["bar", "list"]);
     repeat.unmount();
+    // The open list sits under both lines.
     const own = view(meta(), { todos: seven(3), state: "Rebasing onto master" }, { tasksOpen: true });
     expect(own.container.querySelector("[data-bar-aside]")?.textContent).toBe("Rebasing onto master");
+    expect([...own.container.querySelector("[data-task-bar]")!.children].map((el) => (el.hasAttribute("data-bar-line") ? "bar" : el.hasAttribute("data-row-status") ? "status" : "list"))).toEqual(["bar", "status", "list"]);
   });
 
   it("names its button by the tasks and says it is folded until he opens it", () => {
@@ -292,6 +329,16 @@ describe("press and hover", () => {
     const cls = row(container).className;
     for (const c of ["hover:bg-foreground/5", "duration-(--dur-hover)", "active:bg-foreground/12", "active:transition-none", "[&:has(button:active)]:bg-foreground/5"])
       expect(cls).toContain(c);
+  });
+
+  it("the bar's press reaches up into the title's line and stops at its own line's foot, so a press on the status line under it opens the thread", () => {
+    const onOpen = vi.fn();
+    const { container } = view(meta(), { todos: seven(3), state: "Rebasing onto master" }, { onOpen });
+    const classes = trigger(container)!.className.split(/\s+/);
+    expect(classes).toEqual(expect.arrayContaining(["after:-top-1", "after:bottom-0"]));
+    expect(classes).not.toContain("after:-inset-y-1");
+    fireEvent.click(container.querySelector("[data-bar-aside]")!);
+    expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
   it("the task bar presses as a row too, and its chevron is the one disclosure", () => {

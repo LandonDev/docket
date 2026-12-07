@@ -29,7 +29,7 @@ import { tasksOf } from "../implementationBoard";
 import { LookStrip } from "../prototype/LookStrip";
 import { TypeGlyph } from "../TypeGlyph";
 import { agentTail, useRowAgents, type AgentLine, type RowAgents } from "./agentSummary";
-import { boardLine, rowClock, taskInHand, taskList, taskProgress, taskTally } from "./rowBody";
+import { barShape, boardLine, rowClock, taskList, taskTally } from "./rowBody";
 import { useTaskFold } from "./taskFold";
 import { waitOf, type BoardGroupId } from "./boardModel";
 import type { PickHow } from "./boardSelection";
@@ -50,9 +50,13 @@ import { CutTip } from "../../../components/cutTip";
  * question or an approval in amber, a failure in red after its word, a
  * working thread's own status. A row with a one-press fix shows it at rest,
  * at the line's end (Resume on a stopped thread). An implementation row
- * with a task list that works plainly seats its bar on line two: the bar,
- * "4/7", a chevron, then its line; the list is folded until he opens it
- * (taskFold.ts). Any other live row with tasks ends line two in the tally.
+ * with a task list that works plainly is three lines, 64px: its bar, "4/7"
+ * and a chevron keep line two, and its own line goes under the bar at the
+ * row's full text width (his word: the status reads badly squeezed beside
+ * the bar). That third line keeps its 16px with nothing to say, so every
+ * bar row is one height and the list never moves as a status comes or
+ * goes. The task list is folded until he opens it (taskFold.ts), under
+ * both lines. Any other live row with tasks ends line two in the tally.
  * Under the lines its live subagents, one still line each (AgentLines), and
  * for a prototype showing looks the newest round as small pictures
  * (prototype/LookStrip.tsx): they take no press of their own, so the row's
@@ -63,7 +67,8 @@ import { CutTip } from "../../../components/cutTip";
  * the model, the clock (a landed row's is when it landed). A landed row he
  * has seen is muted by its title; one new to him is not (`fresh`).
  *
- * Nothing here wraps: a row is never taller than its lines at rest. A row
+ * Nothing here wraps: a row is never taller than its lines at rest (two,
+ * or a bar row's three). A row
  * of a host out of reach is muted by its title and keeps Message alone. A
  * click opens the thread's full view in the board's place; on hover the
  * model and the clock give way to Message, the one verb the state calls for
@@ -297,11 +302,12 @@ export function MasterRowView({
   const line = boardLine(meta, digest, { group, landed, blocked, wait, model: modelMarkName(meta.provider, meta.model), hostName: host?.name });
   const { state, toned } = line;
   const tasks = taskList(digest);
-  // The bar is a working row's: seated on line two, with the row's line after it.
-  const progress = !dense && group === "working" && line.word === false ? taskProgress(meta, digest) : null;
+  // The bar is a working row's: it keeps line two, and the row's line goes under it.
+  const shape = barShape(meta, digest, line, group, tasksOpen);
+  const progress = dense ? null : shape.bar;
   // Said once: the open list names the task in hand on its own row, and a
   // watching row's agent lines name what it watches.
-  const said = (progress !== null && tasksOpen && line.detail === taskInHand(tasks)) || (state === "watching" && (agents?.lines.length ?? 0) > 0);
+  const said = (progress !== null && shape.said) || (state === "watching" && (agents?.lines.length ?? 0) > 0);
   const detail = said ? "" : line.detail;
   // The word the glyph stands for and the detail, as one name for readers.
   const statusLabel = plainStatus(line.word || STATUS_WORD[state], detail);
@@ -533,12 +539,17 @@ export function MasterRowView({
 export const TASK_BAR_CLASS = "min-w-0 shrink w-[max(160px,35cqw)]";
 export const TASK_FOLD_CLASS = "py-0.5";
 
-/** The bar line and the task list it folds open: the 4px bar (foreground
- *  while the thread works, muted in every other state), the tally and a
- *  chevron, one button, then the row's own line after it. The list is
- *  folded until he opens it, on the standard Fold row (DESIGN.md); the
- *  bar's fill is Progress's own and moves only when a task ticks. Its click
- *  and keys stay off the row, which would open the thread. */
+/** A bar row's two lines under its title and the task list they fold open.
+ *  The bar line: the 4px bar (foreground while the thread works, muted in
+ *  every other state), the tally and a chevron, one button. Under it, on
+ *  the bar's left edge and at the row's full text width, the row's own line
+ *  in the muted ink, one line cut with an ellipsis and whole on hover. That
+ *  line keeps its 16px with nothing to say, so a bar row at rest is always
+ *  64px; with the list open and nothing to say it gives way, the list's
+ *  running row saying the task. The list is folded until he opens it, on
+ *  the standard Fold row (DESIGN.md), under both lines; the bar's fill is
+ *  Progress's own and moves only when a task ticks. Its click and keys stay
+ *  off the row, which would open the thread. */
 function TaskBar({
   bar,
   working,
@@ -548,7 +559,7 @@ function TaskBar({
   aside,
 }: {
   bar: { done: number; total: number };
-  /** The row's line, after the chevron. */
+  /** The row's line, under the bar. */
   aside?: string;
   working: boolean;
   todos: ReturnType<typeof taskList>;
@@ -557,12 +568,13 @@ function TaskBar({
 }) {
   return (
     <Collapsible open={open} onOpenChange={(next) => onOpenChange?.(next)} className="min-w-0" data-task-bar>
-      <div className="flex h-4 min-w-0 items-center" data-row-status>
+      <div className="flex h-4 min-w-0 items-center" data-bar-line>
+        {/* Its hit area reaches 4px up into the title's line and stops at the bar line's foot: the status line under it is the row's press. */}
         <CollapsibleTrigger
           aria-label={`Tasks: ${String(bar.done)} of ${String(bar.total)} done`}
           onClick={stop}
           onKeyDown={stop}
-          className={cn("relative -mx-1 flex h-4 w-fit max-w-[calc(100%+8px)] items-center gap-2 rounded-sm px-1 after:absolute after:inset-x-0 after:-inset-y-1 after:content-['']", ROW_PRESS)}
+          className={cn("relative -mx-1 flex h-4 w-fit max-w-[calc(100%+8px)] items-center gap-2 rounded-sm px-1 after:absolute after:inset-x-0 after:-top-1 after:bottom-0 after:content-['']", ROW_PRESS)}
         >
           <Progress value={bar.done} max={bar.total} fill={working ? "foreground" : "muted"} aria-hidden data-bar className={TASK_BAR_CLASS} />
           <span className="shrink-0 text-xs text-muted-foreground tabular-nums" dir="ltr" data-bar-tally>
@@ -570,14 +582,18 @@ function TaskBar({
           </span>
           <ChevronRight aria-hidden className={cn("size-3 shrink-0 text-muted-foreground", DISCLOSURE_CHEVRON, open && "rotate-90")} />
         </CollapsibleTrigger>
-        {aside ? (
-          <CutTip text={aside}>
-            <span className="ms-1 min-w-0 shrink-[1000] truncate text-xs text-muted-foreground" data-bar-aside>
-              {aside}
-            </span>
-          </CutTip>
-        ) : null}
       </div>
+      {aside || !open ? (
+        <div className="flex h-4 min-w-0 items-center" data-row-status>
+          {aside ? (
+            <CutTip text={aside}>
+              <span className="min-w-0 truncate text-xs leading-4 text-muted-foreground" data-bar-aside>
+                {aside}
+              </span>
+            </CutTip>
+          ) : null}
+        </div>
+      ) : null}
       <CollapsibleContent data-task-fold>
         <TaskRows size="compact" tasks={tasksOf(todos, 0, working)} className={TASK_FOLD_CLASS} />
       </CollapsibleContent>

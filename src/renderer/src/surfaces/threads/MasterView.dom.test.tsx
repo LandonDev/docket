@@ -787,7 +787,7 @@ describe("the master view", () => {
     expect(headers().map((h) => h.getAttribute("data-group-header"))).toEqual(["working"]);
   });
 
-  it("an implementation row seats its task bar on line two, 1/3 then its line; the list stays folded until a press opens it, naming the task in hand once", async () => {
+  it("an implementation row seats its task bar on line two with 1/3, its line under the bar; the list stays folded until a press opens it, naming the task in hand once", async () => {
     seed([
       meta({ id: "c-impl", title: "Home screen", status: "running", activity: "Running bun" }),
       meta({ id: "c-chat", title: "A question", status: "running", threadType: "chat", activity: "Reading" }),
@@ -802,10 +802,12 @@ describe("the master view", () => {
     await flush();
     await flush();
     const impl = () => screen.getByRole("button", { name: /Home screen/ });
-    // The bar sits on line two, right after the status glyph, and the row's line follows it: the task in hand.
+    // The bar sits on line two, right after the status glyph, and the row's line is under it: the task in hand.
     expect(impl().querySelector("[data-row-glyph]")?.nextElementSibling?.hasAttribute("data-task-bar")).toBe(true);
     expect(impl().querySelector("[data-bar-tally]")?.textContent).toBe("1/3");
     expect(impl().querySelector("[data-bar-aside]")?.textContent).toBe("Write the view");
+    expect(impl().querySelector("[data-bar-line] [data-bar-aside]")).toBeNull();
+    expect(impl().querySelector("[data-bar-line]")?.nextElementSibling?.querySelector("[data-bar-aside]")).toBeTruthy();
     expect(impl().querySelector("[data-tally]")).toBeNull();
     // Folded at rest: no list, the task in hand said once, by the line.
     const toggle = within(impl()).getByRole("button", { name: "Tasks: 1 of 3 done" });
