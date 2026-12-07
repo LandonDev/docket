@@ -5328,8 +5328,8 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   button at the same width. A time just taken is its title alone over the
   next three as 56px presses, the time over its day ("Mon Dec 7"), and Back;
   a hold that ran out says it may still be open and offers to hold it
-  again; too many held says "Another tab is holding a time. Close it, or
-  try again in a few minutes." in red, with Back alone.
+  again; too many held says "Too many times are held right now. Try again
+  in a few minutes." in red, with Back alone.
   Closing lets the hold go; leaving while Book is in flight does not.
   Moving a booking uses the same sheet, "Move here", with no hold and its
   line, saying what it leaves instead ("Moving from Thu Dec 10, 12:30 PM").

@@ -223,7 +223,7 @@ export function OpenTimes({
           </Quiet>
         ) : more.done ? (
           <Quiet className="text-[13px] leading-5">
-            {`Nothing more is open through ${long(throughDate)}.`} <InlinePress onClick={onMore}>Look further</InlinePress>
+            Nothing more is open through <span className="whitespace-nowrap">{long(throughDate)}.</span> <InlinePress onClick={onMore}>Look further</InlinePress>
           </Quiet>
         ) : more.loading ? (
           <span className="inline-flex items-center gap-2 text-[13px] leading-5 text-muted-foreground">

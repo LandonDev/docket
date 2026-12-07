@@ -223,4 +223,23 @@ describe('the booking flow against the service', () => {
     expect(await screen.findByText('This time is booked, but its page could not be opened here.')).toBeTruthy()
     expect(onTaken).toHaveBeenCalledWith(SLOTS[0])
   })
+
+  it('says a hold ran out under a Book that then fails, never a hold already past', async () => {
+    let done!: (r: Result<Booked>) => void
+    const run: Extract<SheetDo, { kind: 'book' }> = {
+      kind: 'book',
+      ask: false,
+      hold: vi.fn(async () => ({ ok: true as const, value: { ok: true as const, hold: 'h1', until: Date.now() + 120 } })),
+      release: vi.fn(),
+      book: vi.fn(() => new Promise<Result<Booked>>((ok) => (done = ok)))
+    }
+    const props = { type: CALL30, owner: OWNER, hisZone: 'America/Chicago', zone: 'America/Chicago', clock: 'h12' as const, locale: 'en-US', wide: true, run, onClose: vi.fn(), onPick: vi.fn(), onRefused: vi.fn() }
+    render(<ConfirmSheet {...props} start={SLOTS[0]!} />)
+    await screen.findByText(/Held for you until/)
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Book' })))
+    await act(() => new Promise((ok) => setTimeout(ok, 200)))
+    await act(async () => done({ ok: false, code: 'server', message: 'Something went wrong on our side. Try again in a moment.', status: 500 }))
+    expect(screen.getByText('Your hold on this time ran out. It may still be open.')).toBeTruthy()
+    expect(screen.queryByText(/Held for you until/)).toBeNull()
+  })
 })

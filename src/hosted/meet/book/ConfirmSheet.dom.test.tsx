@@ -84,7 +84,7 @@ describe('the confirm sheet', () => {
   it('says too many held in words the visitor can act on, and offers only Back', async () => {
     const run = booking({ hold: vi.fn(async (): Promise<Result<Hold>> => ({ ok: false, code: 'held', message: 'You are holding other times already.', status: 429 })) })
     draw(run)
-    expect(await screen.findByText('Another tab is holding a time. Close it, or try again in a few minutes.')).toBeTruthy()
+    expect(await screen.findByText('Too many times are held right now. Try again in a few minutes.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Book' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy()
   })

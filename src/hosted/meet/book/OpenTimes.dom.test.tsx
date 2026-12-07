@@ -62,7 +62,8 @@ describe('the open times', () => {
 
   it('says how far the list reaches, and an empty month is the page’s one empty state', () => {
     draw()
-    expect(screen.getByText(/Nothing more is open through Wednesday, January 13\./)).toBeTruthy()
+    expect(screen.getByText((_, el) => el?.tagName === 'P' && el.textContent === 'Nothing more is open through Wednesday, January 13. Look further')).toBeTruthy()
+    expect(screen.getByText('Wednesday, January 13.').className).toContain('whitespace-nowrap')
     cleanup()
     draw({ slots: [] })
     expect(screen.getByText('Nothing is open in the next 31 days')).toBeTruthy()

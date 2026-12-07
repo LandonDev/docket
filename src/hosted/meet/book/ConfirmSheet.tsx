@@ -85,6 +85,8 @@ export function ConfirmSheet({
   const held = useRef<string | null>(null)
   // While Book is in flight its hold is the booking's: leaving must not let it go under the book.
   const booking = useRef(false)
+  // the hold ran out while Book was in flight: said once Book answers, if it fails
+  const ranOut = useRef(false)
   const alive = useRef(true)
   useEffect(() => {
     alive.current = true
@@ -99,6 +101,7 @@ export function ConfirmSheet({
     if (start === null) return
     setProblem(null)
     setBusy(false)
+    ranOut.current = false
     idem.current = newIdem()
     if (run.kind === 'move') return setPhase({ at: 'ready' })
     let gone = false
@@ -113,7 +116,7 @@ export function ConfirmSheet({
         return setPhase({ at: 'held', hold: r.value.hold, until: r.value.until })
       }
       if (r.code === 'taken') return onTaken?.(start), setPhase({ at: 'taken', next: (r.next ?? []).slice(0, 3) })
-      if (r.code === 'held') return setPhase({ at: 'many', message: 'Another tab is holding a time. Close it, or try again in a few minutes.' })
+      if (r.code === 'held') return setPhase({ at: 'many', message: 'Too many times are held right now. Try again in a few minutes.' })
       if (r.code === 'session' || r.code === 'confirm' || r.code === 'paused' || r.code === 'ended') return onRefused(r)
       setPhase({ at: 'failed', message: r.message })
     })
@@ -131,7 +134,7 @@ export function ConfirmSheet({
   useEffect(() => {
     if (phase.at !== 'held') return
     const left = phase.until - Date.now()
-    const t = setTimeout(() => !booking.current && setPhase({ at: 'lapsed' }), left > 0 && left <= HOLD_MS + 60_000 ? left : HOLD_MS)
+    const t = setTimeout(() => (booking.current ? (ranOut.current = true) : setPhase({ at: 'lapsed' })), left > 0 && left <= HOLD_MS + 60_000 ? left : HOLD_MS)
     return () => clearTimeout(t)
   }, [phase])
 
@@ -171,6 +174,7 @@ export function ConfirmSheet({
       return setPhase({ at: 'taken', next: (r.next ?? []).slice(0, 3) })
     }
     if (r.code === 'session' || r.code === 'confirm' || r.code === 'paused' || r.code === 'ended') return onRefused(r)
+    if (ranOut.current) setPhase({ at: 'lapsed' })
     setProblem(r.message)
   }
 
