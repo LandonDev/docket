@@ -402,6 +402,20 @@ export function BoardRowStatus({ at = "half" }: { at?: "half" | "narrow" | "wide
   );
 }
 
+/** The head leading the board: the master's sentence at the title's size, semibold while he has not seen it and
+ *  medium once he has (`seen`), its finish and age on the quiet line under it. `at` as `BoardRowStatus`. */
+export function BoardHead({ seen = false, at = "half" }: { seen?: boolean; at?: "half" | "narrow" | "wide" }) {
+  const board = seen ? { ...AGE_BOARD, seen: NIGHT_SEEN_BOARD.seen } : AGE_BOARD;
+  const column = <BoardColumn board={board} wide={at === "wide"} />;
+  if (at === "wide") return <Frame collapsed height={560} title="Offline mode for the phone app" column={column} />;
+  if (at === "half") return <Frame crop={HALF} height={620} column={column} />;
+  return (
+    <div data-board-shot className="flex h-[620px] w-full max-w-[400px] flex-col border-r border-border bg-background">
+      {column}
+    </div>
+  );
+}
+
 /** He has looked: nothing reads new, no rule, the history behind one line. */
 export function BoardNightSeen() {
   return <Frame crop={HALF} height={860} column={<BoardColumn board={NIGHT_SEEN_BOARD} />} />;

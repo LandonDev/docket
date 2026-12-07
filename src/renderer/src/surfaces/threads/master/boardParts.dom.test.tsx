@@ -68,7 +68,7 @@ function cutWords(cut: boolean) {
 describe("the board's head", () => {
   it("clamps the master's words to two lines, and to three in a narrow head", () => {
     draw(<StatusHead status={fresh()} now={NOW} />);
-    expect(classes(words())).toEqual(expect.arrayContaining(["line-clamp-2", "@max-[32rem]/head:line-clamp-3"]));
+    expect(classes(words())).toEqual(expect.arrayContaining(["line-clamp-2", "@max-[32rem]/head:line-clamp-3", "@max-[22rem]/head:line-clamp-4"]));
     // The narrow rule is a container query on the head itself, so the head must be that container.
     expect(classes(head())).toContain("@container/head");
   });
@@ -152,17 +152,36 @@ describe("the board's head", () => {
     expect(words()?.textContent).toBe("Four of nine have landed and the gate runs on the merged tree.");
   });
 
-  it("reads the update in medium weight while he has not seen it, and in the regular weight once he has", () => {
+  it("reads the update in the title's semibold while he has not seen it, and in medium weight once he has: it leads either way", () => {
     const { rerender } = draw(<StatusHead status={fresh()} now={NOW} unseen />);
     expect(words()?.getAttribute("data-unseen")).toBe("true");
-    expect(classes(words())).toContain("font-medium");
+    expect(classes(words())).toContain("font-semibold");
+    expect(classes(words())).not.toContain("font-medium");
     rerender(
       <TooltipProvider>
         <StatusHead status={fresh()} now={NOW} />
       </TooltipProvider>,
     );
     expect(words()?.hasAttribute("data-unseen")).toBe(false);
-    expect(classes(words())).not.toContain("font-medium");
+    expect(classes(words())).toContain("font-medium");
+    expect(classes(words())).not.toContain("font-semibold");
+  });
+
+  it("sets the sentence at the title's size, the board's largest text, with room over and under it", () => {
+    draw(<StatusHead status={fresh()} now={NOW} />);
+    // 16px on 24px at the title's tracking (DESIGN.md "Type scale"), one step over the rows' 13px.
+    expect(classes(words())).toEqual(expect.arrayContaining(["text-base", "leading-6", "tracking-[-0.01em]", "text-foreground"]));
+    // A long identifier in a status breaks where it must: a sentence inside the cap is never cut by one word.
+    expect(classes(words())).toContain("[overflow-wrap:anywhere]");
+    const head = document.querySelector("[data-status-head]")!;
+    expect(classes(head)).toEqual(expect.arrayContaining(["px-3", "pt-3", "pb-2.5"]));
+    // The line under it (the finish, the age) is the quiet 12px, 6px below.
+    expect(classes(age()!.parentElement)).toEqual(expect.arrayContaining(["mt-1.5", "h-5"]));
+    expect(classes(age())).toEqual(expect.arrayContaining(["text-xs", "text-muted-foreground"]));
+    cleanup();
+    // With no status the words are there in the same size, muted and regular: nothing leads yet.
+    draw(<StatusHead status={null} now={NOW} />);
+    expect(classes(words())).toEqual(expect.arrayContaining(["text-base", "font-normal", "text-muted-foreground"]));
   });
 
   it("says when the batch will be done ahead of the age, on the age's line", () => {
@@ -240,7 +259,7 @@ describe("the board's head", () => {
     cleanup();
     // Nor a second line with neither.
     draw(<StatusHead status={null} now={NOW} />);
-    expect(document.querySelector("[data-status-head] .mt-1")).toBeNull();
+    expect(document.querySelector("[data-status-head] .mt-1\\.5")).toBeNull();
   });
 
   it("hides the word Updated in a head under 22rem, keeping the age", () => {

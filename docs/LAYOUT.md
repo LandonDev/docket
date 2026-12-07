@@ -2260,14 +2260,22 @@ switch in the head; the diagram below still shows that head.)
   space alone read as one, and the update's age is in Updates) ("Updated 2 min ago", 12px muted,
   `ageWords`; the word "Updated" gives way under 22rem, and beside a finish
   the age is what yields), then Ask when the status is stale. The
-  sentence is the board's largest text, 14px on 22px, and is whole at
-  every width: two lines, three in a board under 32rem (a container
-  query), so a status of the cap's hundred characters is never cut. A cut
+  sentence leads the board (Landon: the status line did "not look very
+  good or commanding"): it is the board's largest text, the title's 16px
+  on 24px at -0.01em (`StatusWords` `lead`), one step over the 13px rows
+  and the 14px header title over it, in medium weight, with 12px over it,
+  6px to the quiet line under it and 10px under that. It is whole at
+  every width: two lines, three in a board under 32rem and four under
+  22rem (container queries), a long word broken where it must be, so a
+  status of the cap's hundred characters is never cut. A cut
   sentence can say the opposite of the whole one ("you need to do…"), and
   a phone has no hover, which is why the cap came down from 140; an older,
   longer one is whole in its tooltip (`CutTip`). While he has not seen it
   (`at` past the mark the board draws from, feedSeen.ts) it reads in
-  medium weight. A stale status (`statusStale` in
+  the title's semibold; once seen, in medium: size and medium weight make
+  it the first thing read on every return, and the one step between the
+  two says what is new (picked by the council from three takes; the built
+  head scored 9 and 8). A stale status (`statusStale` in
   src/shared/contract-batch.ts: the batch moved after it, and it is over
   10 minutes old; the client ticks it from `at` and `movedAt`) keeps its
   words and its age's muted tone (a status is posted when something

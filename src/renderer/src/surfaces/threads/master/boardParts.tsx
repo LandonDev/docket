@@ -34,12 +34,23 @@ export function StatusAge({ status, now, className }: { status: Pick<MasterStatu
   );
 }
 
-/** The master's own words, the board's largest text: the transcript's 14px on 22px (`line`: a row's 13px, for the strip
- *  above the composer). `unseen`: medium weight, as a row of its own says unread. */
-export function StatusWords({ text, size = "prose", unseen = false, className, ref, ...props }: { text: string; size?: "line" | "prose"; unseen?: boolean; className?: string; ref?: Ref<HTMLSpanElement> } & Omit<ComponentProps<"span">, "children">) {
+/** The sentence's sizes: the head's, the board's largest text, at the title's 16px on 24px with its tracking (`lead`);
+ *  a row's 13px for the strip above the composer (`line`); the transcript's 14px on 22px (`prose`). */
+const WORDS_SIZE = {
+  line: "text-[13px] leading-5",
+  prose: "text-sm leading-[22px] text-pretty",
+  // A long word (an identifier in a status) breaks where it must, so a sentence inside the cap is never cut by one.
+  lead: "text-base leading-6 tracking-[-0.01em] text-pretty [overflow-wrap:anywhere]",
+} as const;
+
+/** The master's own words. `unseen`: a step heavier, as a row of its own says unread. The head's sentence (`lead`)
+ *  leads the board by its size and by medium weight once he has seen it, so it is the first thing read on every
+ *  return; while he has not, it is the title's semibold. */
+export function StatusWords({ text, size = "prose", unseen = false, className, ref, ...props }: { text: string; size?: keyof typeof WORDS_SIZE; unseen?: boolean; className?: string; ref?: Ref<HTMLSpanElement> } & Omit<ComponentProps<"span">, "children">) {
+  const weight = size === "lead" ? (unseen ? "font-semibold" : "font-medium") : unseen ? "font-medium" : undefined;
   return (
     // The rest are a tooltip trigger's (CutTip), where the words themselves are the trigger.
-    <span ref={ref} {...props} className={cn("block min-w-0 text-foreground", size === "line" ? "text-[13px] leading-5" : "text-sm leading-[22px] text-pretty", unseen && "font-medium", className)} data-status-words data-unseen={unseen || undefined}>
+    <span ref={ref} {...props} className={cn("block min-w-0 text-foreground", WORDS_SIZE[size], weight, className)} data-status-words data-unseen={unseen || undefined}>
       {text}
     </span>
   );
@@ -51,12 +62,16 @@ const SAMPLE_STATUS = "Four of nine parts are done and the tests are running. No
  * The board's head: the master's newest update, then one line: when the
  * whole batch will be done, when the host can say it (`finish`, the ETA
  * lane's: one short span in the foreground, never cut), then the update's
- * age, muted. The update is
- * whole at every width: two lines, three in a board under 32rem, so a
+ * age, muted. The sentence is the first thing he reads and looks it (his
+ * word: the status line did "not look very good or commanding"): the
+ * title's 16px on 24px, the board's one step up from its 13px rows, in
+ * medium weight, with 12px over it and 6px to the line under it. The update is
+ * whole at every width: two lines, three in a board under 32rem and four
+ * under 22rem, so a
  * sentence of the cap's hundred characters is never cut (a cut one can say
  * the opposite of the whole one, and a phone has no hover); an older,
  * longer one is whole in its tooltip. While he has not seen it, it reads in
- * medium weight (`unseen`) and its row is watched (`watch`): on screen long
+ * the title's semibold (`unseen`) and its row is watched (`watch`): on screen long
  * enough, it is seen. A stale status keeps its words and its tone,
  * and Ask sends the master for a new one. Before the first answer
  * the sentence is bones; a board no read answered for says so, with Retry.
@@ -107,27 +122,29 @@ export function StatusHead({
       .catch(() => undefined)
       .finally(() => setAsking(false));
   };
-  const CLAMP = "line-clamp-2 @max-[32rem]/head:line-clamp-3";
+  // At the title's size a sentence of the cap's hundred characters is two lines, three in a board under 32rem and
+  // four in the narrowest, so it is never cut.
+  const CLAMP = "line-clamp-2 @max-[32rem]/head:line-clamp-3 @max-[22rem]/head:line-clamp-4";
   const at = status?.at;
   const seenWhenShown = useCallback((el: HTMLDivElement | null) => (el && unseen && watch && at !== undefined ? watch(el, at) : undefined), [watch, unseen, at]);
   return (
-    <div ref={seenWhenShown} className="@container/head shrink-0 border-b border-border px-3 py-2" data-status-head data-stale={stale || undefined}>
+    <div ref={seenWhenShown} className="@container/head shrink-0 border-b border-border px-3 pt-3 pb-2.5" data-status-head data-stale={stale || undefined}>
       {loaded && failed ? (
         <BoardReadFailed onRetry={onRetry} />
       ) : (
         <>
-          <Region loading={!loaded} label="Loading the status" className="min-w-0" bones={() => <StatusWords text={SAMPLE_STATUS} className={CLAMP} />}>
+          <Region loading={!loaded} label="Loading the status" className="min-w-0" bones={() => <StatusWords text={SAMPLE_STATUS} size="lead" className={CLAMP} />}>
             {!loaded ? null : status?.line ? (
               <CutTip text={status.line}>
-                <StatusWords text={status.line} unseen={unseen} className={cn(CLAMP, "max-w-[768px]")} />
+                <StatusWords text={status.line} size="lead" unseen={unseen} className={cn(CLAMP, "max-w-[768px]")} />
               </CutTip>
             ) : (
-              <StatusWords text="No status yet" className="text-muted-foreground" />
+              <StatusWords text="No status yet" size="lead" className="font-normal text-muted-foreground" />
             )}
           </Region>
           {/* The second line stands for a master with no status too, while it holds the way to what he has not seen or the batch's finish. */}
           {loaded && (status?.line || onShowUnseen || finish) ? (
-            <div className="mt-1 flex h-5 min-w-0 items-center gap-3">
+            <div className="mt-1.5 flex h-5 min-w-0 items-center gap-3">
               {unseen ? <span className="sr-only">Not seen yet</span> : null}
               {finish}
               {/* Beside a finish the age gives way first: the finish is never cut. After a finish that ends in muted
