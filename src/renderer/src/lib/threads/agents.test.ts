@@ -137,11 +137,17 @@ describe("agentStatus", () => {
     expect(agentStatus({ status: "starting", activity: null })).toEqual({ state: "working", detail: "Starting", phrase: true });
   });
 
-  it("watching and queued drop the lead their word already says", () => {
+  it("a watching agent says its whole line in the word's place; queued drops the lead its word already says", () => {
+    expect(agentStatus({ status: "watching", activity: "Waiting on 2 commands", statusDetail: "2 commands", busyWith: { line: "Running the commit-tier gate and 1 more", since: 5 } })).toEqual({
+      state: "watching",
+      detail: "Running the commit-tier gate and 1 more",
+      phrase: true,
+    });
+    // An older host: its legacy line as it is.
     expect(agentStatus({ status: "watching", activity: "Waiting on bun test" })).toEqual({
       state: "watching",
-      detail: "Bun test",
-      phrase: false,
+      detail: "Waiting on bun test",
+      phrase: true,
     });
     expect(agentStatus({ status: "queued", activity: "Queued · 120 of 120 running" })).toEqual({
       state: "queued",
@@ -152,13 +158,13 @@ describe("agentStatus", () => {
 
   it("a detail keeps the host's capital; an old host's lower-case lead is read with one", () => {
     expect(agentStatus({ status: "watching", activity: "Waiting on Sleep 90 seconds in the alpha workspace" }).detail).toBe(
-      "Sleep 90 seconds in the alpha workspace",
+      "Waiting on Sleep 90 seconds in the alpha workspace",
     );
-    expect(agentStatus({ status: "watching", activity: "Waiting on README check" }).detail).toBe("README check");
+    expect(agentStatus({ status: "watching", activity: "Waiting on README check" }).detail).toBe("Waiting on README check");
     expect(agentStatus({ status: "queued", activity: "Queued · Waiting for Sibling" }).detail).toBe("Waiting for Sibling");
     const capped: SessionMeta["failure"] = { kind: "quota", account: null, summary: "Usage cap", cause: "" };
     expect(agentStatus({ status: "error", failure: capped }).detail).toBe("Usage cap");
-    expect(agentStatus({ status: "watching", activity: "Waiting on sleep 45 seconds", statusDetail: "sleep 45 seconds" }).detail).toBe("sleep 45 seconds");
+    expect(agentStatus({ status: "watching", activity: "Waiting on sleep 45 seconds", statusDetail: "sleep 45 seconds" }).detail).toBe("Waiting on sleep 45 seconds");
     expect(agentStatus({ status: "running", activity: "Thinking", statusDetail: "Waiting for the provider, 25 s" }).detail).toBe("Waiting for the provider, 25 s");
     expect(agentStatus({ status: "running", activity: "Editing HomeView.swift" }).detail).toBe("Editing HomeView.swift");
   });
@@ -204,7 +210,8 @@ describe("the vocabulary is the one map", () => {
   it("counts are said in StatusMark's words and tones, and a line's tone is the state's", () => {
     const parts = fleetSentence({ working: 1, watching: 1, waiting: 1, failed: 1, done: 1 });
     expect(parts.map((p) => p.text)).toEqual(
-      (["working", "watching", "waiting", "failed", "done"] as const).map((s) => `1 ${STATUS_WORD[s].toLowerCase()}`),
+      // An agent busy with its turn settled is counted as waiting; the rest say StatusMark's word.
+      (["working", "watching", "waiting", "failed", "done"] as const).map((s) => `1 ${s === "watching" ? "waiting" : STATUS_WORD[s].toLowerCase()}`),
     );
     expect(parts[2].tone).toBe(statusToneClass("waiting"));
     expect(parts[3].tone).toBe(statusToneClass("failed"));
@@ -232,7 +239,7 @@ describe("fleetSentence", () => {
       { text: "3 done", tone: undefined },
     ]);
     expect(fleetSentence({ working: 0, watching: 1, waiting: 0, failed: 0, done: 1 })).toEqual([
-      { text: "1 watching", tone: undefined },
+      { text: "1 waiting", tone: undefined },
       { text: "1 done", tone: undefined },
     ]);
     expect(fleetSentence({ working: 0, watching: 0, waiting: 0, failed: 1, done: 0 })).toEqual([

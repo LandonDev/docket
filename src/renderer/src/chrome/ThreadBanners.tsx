@@ -1,5 +1,6 @@
 import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { isStaleWatch } from "@shared/watch";
+import { quietWords } from "@shared/runWords";
 import { limitOnlyRoots } from "@shared/limitStrip";
 import { stopAll } from "../lib/activity";
 import { heldSuffix, useMacHeldTotal } from "../lib/macBridge";
@@ -98,9 +99,10 @@ export function bannerThreads(
 }
 
 /**
- * Roots in `projectId` (null: every root) watching for over 30 minutes
- * without waking (isStaleWatch), oldest first; the thread on screen is left
- * out, its own strip says it.
+ * Roots in `projectId` (null: every root) whose wait may be stuck: what they
+ * run has gone quiet past what is normal for it, or never started
+ * (isStaleWatch), the longest quiet first; the thread on screen is left out,
+ * its own line says it.
  */
 export function staleWatchers(
   metas: readonly SessionMeta[],
@@ -110,18 +112,23 @@ export function staleWatchers(
 ): SessionMeta[] {
   return metas
     .filter((m) => ROOT(m, projectId) && m.id !== activeSessionId && isStaleWatch(m, now))
-    .sort((a, b) => (a.background?.watchingSince ?? 0) - (b.background?.watchingSince ?? 0));
+    .sort((a, b) => quietFrom(a) - quietFrom(b));
 }
 
 /** A banner's subject and what it says about it. */
 export type BannerLine = { subject: string; detail: string | null };
 
-/** The stale-watching banner's line: the thread and how long it has watched in whole
- *  minutes (amber; the banner reads the half-minute clock), or the count. */
-export function staleText(stale: readonly Pick<SessionMeta, "title" | "background">[], now: number): BannerLine {
-  if (stale.length !== 1) return { subject: `${stale.length} threads`, detail: "for over 30 min" };
-  const since = stale[0].background?.watchingSince ?? now;
-  return { subject: stale[0].title, detail: minuteAge(now - since) };
+/** Since when a thread has been quiet (an older host: since it began to watch). */
+const quietFrom = (m: Pick<SessionMeta, "background" | "busyWith">): number => m.busyWith?.quietSince ?? m.busyWith?.since ?? m.background?.watchingSince ?? 0;
+
+/** The quiet banner's line: the thread and its quiet fact in whole minutes ("no output for 11m", amber; the banner
+ *  reads the half-minute clock), or the count. An older host's thread says how long it has watched. */
+export function staleText(stale: readonly Pick<SessionMeta, "title" | "background" | "busyWith">[], now: number): BannerLine {
+  if (stale.length !== 1) return { subject: `${stale.length} threads`, detail: stale.some((m) => !m.busyWith) ? "for over 30 min" : "no output for a while" };
+  const { title, busyWith: busy, background } = stale[0];
+  if (busy?.notStarted) return { subject: title, detail: "its command has not started" };
+  const quiet = busy?.quietSince === undefined ? null : quietWords({ quietSince: busy.quietSince, ...(busy.neverPrinted ? {} : { lastOutputAt: busy.quietSince }) }, now);
+  return { subject: title, detail: quiet ?? minuteAge(now - (background?.watchingSince ?? now)) };
 }
 
 /** The paused banner's line: the thread (or the count), the batch threads paused with their master, and the Mac jobs waiting with it when any. */
@@ -237,6 +244,8 @@ export function ThreadBanners({ projectId, activeSessionId: activeTab, onOpen }:
         <Banner
           kind="watching"
           line={staleText(stale, now)}
+          // An older host knows only how long a thread has watched: its banner keeps the state's name.
+          word={stale.every((m) => m.busyWith) ? "Quiet" : undefined}
           amber={stale.length === 1}
           failed={failed.watching}
           disabled={busy !== null}
@@ -370,6 +379,7 @@ const BANNER_STATE: Record<Kind, ThreadState> = {
 function Banner({
   kind,
   line,
+  word,
   amber = false,
   failed = 0,
   disabled = false,
@@ -379,6 +389,8 @@ function Banner({
 }: {
   kind: Kind;
   line: BannerLine;
+  /** The word in the state's place: a watch gone quiet says "Quiet" (the thread's own line says what it runs). */
+  word?: string;
   /** The detail is the person's problem (a watch gone stale). */
   amber?: boolean;
   failed?: number;
@@ -393,7 +405,7 @@ function Banner({
       role={kind === "paused" || kind === "watching" ? "status" : "alert"}
       className="flex h-8 items-center gap-1 border-b border-border px-3 text-xs"
     >
-      <StatusMark state={BANNER_STATE[kind]} className="shrink-0" />
+      <StatusMark state={BANNER_STATE[kind]} word={word ?? true} className="shrink-0" />
       <span className="min-w-0 truncate font-medium text-foreground">{line.subject}</span>
       {line.detail ? (
         <span className={cn("min-w-0 truncate", amber ? "text-warning tabular-nums" : "text-muted-foreground")}>{line.detail}</span>

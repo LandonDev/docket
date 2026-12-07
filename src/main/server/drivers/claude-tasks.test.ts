@@ -604,17 +604,17 @@ it("the Stop hook's command loses the process guard's marks, and a task without 
     ] as never[])
   )
   expect(itemLists().at(-1)).toEqual([
-    { id: 't1', label: 'sleep 600', kind: 'shell', startedAt: 2_000, command: 'sleep 600' },
+    { id: 't1', label: 'Waiting 10m', kind: 'shell', startedAt: 2_000, command: 'sleep 600' },
     { id: 't2', label: 'poll the deploy', kind: 'shell', startedAt: 2_000, command: 'sleep 600' },
-    { id: 't3', label: 'while true; do curl -s http://localhost:5173/health && break', kind: 'shell', startedAt: 2_000, command: 'while true; do curl -s http://localhost:5173/health && break; sleep 5; done\necho up' }
+    { id: 't3', label: 'Waiting for localhost:5173', kind: 'shell', startedAt: 2_000, command: 'while true; do curl -s http://localhost:5173/health && break; sleep 5; done\necho up' }
   ])
-  expect(itemLists().at(-1)![2].label).toHaveLength(60)
 })
 
-it('taskLabel: the description as written, else the first line of the command cut to 60, else the generic words', () => {
+it('taskLabel: the description as written, else a name from the command, else the generic words', () => {
   expect(taskLabel('serve the app', 'bun run dev')).toBe('serve the app')
-  expect(taskLabel('  ', 'bun run dev\nsleep 1')).toBe('bun run dev')
+  expect(taskLabel('  ', 'bun run dev\nsleep 1')).toBe('Running bun run dev')
   expect(taskLabel(undefined, undefined)).toBe('background task')
   expect(taskLabel('background task', undefined)).toBe('background task')
-  expect(taskLabel(undefined, 'x'.repeat(80))).toBe('x'.repeat(60))
+  // The CLI gives a command with no description its own line as the label, the guard's marks in front.
+  expect(taskLabel("export TEMP_CODE_THREAD='t' TEMP_CODE_CALL='c'; until grep -q '^exit' /tmp/x/test.log; do sleep 5; done", undefined)).toBe('Waiting for test.log')
 })

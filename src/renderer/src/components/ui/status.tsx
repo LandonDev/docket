@@ -7,6 +7,7 @@ import { cn } from "@renderer/lib/cn";
 import { clockTime } from "@renderer/lib/duration";
 import { DUR } from "@renderer/lib/ease";
 import { plainStatus } from "@shared/statusWords";
+import { leadOf } from "@shared/runWords";
 import { Spinner } from "./spinner";
 
 /**
@@ -26,6 +27,8 @@ export const STATUS_WORD: Record<ThreadState, string> = {
   failed: "Failed",
   queued: "Queued",
   stopped: "Stopped",
+  // The state's name, drawn only where no line is at hand: a watching thread says what it runs or waits on as its
+  // whole line ("Running the commit-tier gate", "Waiting on Review the perf pass"), with no word before it.
   watching: "Watching",
   "plan-ready": "Plan ready",
   done: "Done",
@@ -53,6 +56,16 @@ const TONE_CLASS: Record<StatusTone, string> = {
   attention: "text-warning",
   danger: "text-destructive",
 };
+
+/**
+ * A state and what it is about as one string, for a tooltip or an accessible
+ * name: "Queued: Waiting for memory". A watching thread's detail is its whole
+ * line and is said alone ("Running the commit-tier gate and 2 more").
+ */
+export function statusText(state: ThreadState, detail?: string | null): string {
+  const said = detail?.trim();
+  return state === "watching" && said ? said : plainStatus(STATUS_WORD[state], detail);
+}
 
 /** The text colour the vocabulary gives a state, for a word set beside a mark (a count, a line). */
 export function statusToneClass(state: ThreadState): string {
@@ -279,13 +292,17 @@ export function StatusMark({
   /** The word wraps, never cut: a state line whose word is the whole fact (a long computer's name) and has no tip. */
   wrap?: boolean;
 }) {
-  const text = word === true ? STATUS_WORD[state] : word === false ? null : word;
-  const hasDetail = detail != null && detail !== "";
+  // A watching thread's detail is its whole line, its lead in the word's place: "Running" then "the commit-tier
+  // gate". A line with no lead of ours (a master's "Blocked, A errored") is said with no word before it.
+  const line = state === "watching" && word === true && typeof detail === "string" && detail ? leadOf(detail) : null;
+  const about = line ? line.about : detail;
+  const text = line ? line.lead : word === true ? STATUS_WORD[state] : word === false ? null : word;
+  const hasDetail = about != null && about !== "";
   return (
     <span
       data-slot="status-mark"
       data-state={state}
-      aria-label={text === null ? plainStatus(STATUS_WORD[state], typeof detail === "string" ? detail : null) : undefined}
+      aria-label={text === null && !line ? statusText(state, typeof detail === "string" ? detail : null) : undefined}
       // Its baseline is its word's (the glyph's box centres itself), so a
       // mark after a title on one line shares the title's baseline.
       className={cn("inline-flex min-w-0 items-baseline gap-2 text-xs", TONE_CLASS[STATUS_TONE[state]], className)}
@@ -302,7 +319,7 @@ export function StatusMark({
         // 4px after the word; a detail with no word before it keeps the
         // glyph's 8px, or starts at the row's own edge with neither.
         <span data-slot="status-detail" className={cn("min-w-0 truncate font-normal text-muted-foreground tabular-nums", text !== null && "-ms-1")}>
-          {detail}
+          {about}
         </span>
       ) : null}
     </span>

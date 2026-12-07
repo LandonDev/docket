@@ -4,6 +4,7 @@ import { vault } from 'aliax-core'
 import { configureMuseDirs, configureMuseSkills, migrateMuseDirs, removeGivenMuseDirs } from './museConfigDirs'
 import { hubFromEnv, type HubClient } from './hub'
 import { existsSync, readFileSync } from 'node:fs'
+import { stat } from 'node:fs/promises'
 import { dirname, join, resolve, basename } from 'node:path'
 import { handleM3a } from './m3a'
 import { withinRoots } from './fspaths'
@@ -156,8 +157,11 @@ import { DEFAULT_CALL_CAP_BYTES, MEMORY_CAP_SETTING, ProcessGuard, guardInstance
 import { notDevServer } from '@shared/devServerRules'
 import { PortSweep } from './portSweep'
 import { readTaskLog, type TaskLogDeps } from './taskLog'
+import { RunWatch } from './runWatch'
+import { RunOutputs } from './runOutput'
+import { claudeTaskDirs, keepPath, keptCall } from './runFiles'
 import { DevRuns } from './devRuns'
-import { PortLogs } from './portLog'
+import { PortLogs, readTail } from './portLog'
 import { PortForwardHost } from './remote/portForward'
 import { MacPortForwards, forwardSettingKey } from './remote/macPorts'
 import { forwardKey, lookPortsSource, setLookPorts, withdrawLookEndpoint } from './lookPorts'
@@ -189,7 +193,7 @@ import { ActivityFeed, PushRegistry } from './remote/push'
 import { deliverWebhooks, webhookPayload } from './remote/webhooks'
 import { createUiHandler } from './remote/ui'
 import { pairingOrigin, readRemoteSettings } from './remote/handlers'
-import type { SessionMeta } from '@shared/events'
+import type { BackgroundTask, SessionMeta } from '@shared/events'
 import { writtenByOwner } from '@shared/events'
 import { openDb, Store } from './db'
 import { migrateHousePreamble, seedHousePreamble } from './projectPreamble'
@@ -1573,9 +1577,72 @@ export async function startServer(
       return output
     }
   })
-  // A background task's output for the Activity section (taskLog.ts).
+  // What each thread runs and whether it is alive (runWatch.ts): the files whose growth says so, looked at on one slow tick.
+  const runOutputs = new RunOutputs()
+  registry.runOutput = (sessionId, callId, text) => runOutputs.append(sessionId, callId, text, Date.now())
+  /** The harness's own output for an item: the file Claude's CLI writes its task to, else the keep of what the call streams. */
+  const ownRunFile = (sessionId: string, task: Pick<BackgroundTask, 'id' | 'callId' | 'foreground' | 'kind'>): string | null => {
+    if (task.callId && runOutputs.has(task.callId)) return keepPath(task.callId)
+    const taskId = task.foreground ? (task.callId ? registry.taskOfCall(sessionId, task.callId) : null) : task.id
+    if (!taskId || taskId.startsWith('cron:') || task.kind === 'agent' || task.kind === 'workflow') return null
+    const noted = portSweep.fileOfTask(taskId)
+    if (noted) return noted
+    const meta = registry.get(sessionId)
+    for (const dir of meta ? claudeTaskDirs(meta.cwd, meta.nativeId) : []) {
+      const path = join(dir, `${taskId}.output`)
+      if (existsSync(path)) return path
+    }
+    return null
+  }
+  const runWatch = new RunWatch({
+    items: () => registry.liveRuns(),
+    ownFile: (item) => ownRunFile(item.sessionId, item),
+    cwdOf: (sessionId) => registry.get(sessionId)?.cwd ?? null,
+    started: (item) => (item.callId && registry.namesCallTasks(item.sessionId) ? registry.taskOfCall(item.sessionId, item.callId) !== null : undefined),
+    stat: async (path) => {
+      const kept = keptCall(path)
+      if (kept) return runOutputs.stat(kept)
+      const st = await stat(path).catch(() => null)
+      return st?.isFile() ? { size: st.size, mtimeMs: st.mtimeMs } : null
+    },
+    tail: async (path, bytes) => {
+      const kept = keptCall(path)
+      if (kept) return runOutputs.tail(kept, bytes)
+      const size = (await stat(path).catch(() => null))?.size ?? 0
+      return (await readTail(path, Math.max(0, size - bytes))).data
+    },
+    // A shell that opened a listed dev server is silent by nature.
+    serves: (item) => !!item.callId && resources.list(item.sessionId).some((r) => r.kind === 'port' && r.callId === item.callId),
+    onChange: (ids) => registry.runsChanged(ids),
+    onTick: (now) => registry.runTick(now)
+  })
+  registry.runsMoved = () => runWatch.poke()
+  registry.runLifeOf = (sessionId, task) => {
+    if (task.kind !== 'shell' && task.kind !== 'monitor' && task.kind !== 'other') return null
+    const item = { ...task, sessionId }
+    return { life: runWatch.lifeOf(item), sources: [...runWatch.sourcesOf(item).map((src) => src.name), 'Output'] }
+  }
+  registry.onEvent((row) => {
+    if (row.event.type === 'tool-result') runOutputs.drop(row.event.callId)
+  })
+  registry.onRemoved((ids) => {
+    for (const id of ids) runOutputs.forget(id)
+  })
+  // A running item's output for the Activity section (taskLog.ts).
   const taskLogDeps: TaskLogDeps = {
-    task: (sessionId, taskId) => registry.get(sessionId)?.background?.tasks.find((t) => t.id === taskId) ?? null,
+    task: (sessionId, taskId) => {
+      const bg = registry.get(sessionId)?.background
+      return bg?.tasks.find((t) => t.id === taskId) ?? bg?.ended?.find((t) => t.id === taskId) ?? null
+    },
+    logs: (sessionId, task) => runWatch.sourcesOf({ ...task, sessionId }).map((src) => src.path),
+    ownFile: (sessionId, task) => {
+      const own = ownRunFile(sessionId, task)
+      return own && !keptCall(own) ? own : null
+    },
+    keep: (callId, from) => {
+      const read = runOutputs.read(callId, from)
+      return read ? { ...read, lastAt: runOutputs.stat(callId)?.mtimeMs ?? Date.now() } : null
+    },
     fileOfCall: (callId) => portSweep.fileOfCall(callId),
     fileOfTask: (taskId) => portSweep.fileOfTask(taskId),
     callOutput: (sessionId, callId) => {
@@ -1625,7 +1692,8 @@ export async function startServer(
     ...hostGuardDeps(),
     instance: guardInstance,
     ledgerPids: () => new Set(resources.listAll({ kind: 'port', environmentId }).flatMap((r) => (r.pid ? [r.pid] : []))),
-    backgroundCalls: (id) => new Set((registry.get(id)?.background?.tasks ?? []).flatMap((t) => (t.callId ? [t.callId] : []))),
+    // A command the open turn still waits on is listed too (`foreground`), and is no background call: its processes end with it.
+    backgroundCalls: (id) => new Set((registry.get(id)?.background?.tasks ?? []).flatMap((t) => (t.callId && !t.foreground ? [t.callId] : []))),
     harnessPids: () => new Set(registry.harnessPids()),
     threadOfHarness: (pid) => [...registry.liveIds()].find((id) => registry.harnessPid(id) === pid) ?? null,
     capBytes: () => {
@@ -4618,7 +4686,7 @@ export async function startServer(
             sendFrame({
               id: req.id,
               ok: true,
-              result: await readTaskLog(taskLogDeps, req.params.sessionId, req.params.taskId, req.params.from)
+              result: await readTaskLog(taskLogDeps, req.params.sessionId, req.params.taskId, req.params.from, req.params.source)
             })
             break
           case 'queue.list':

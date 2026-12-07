@@ -9,6 +9,7 @@ import { asHarness, pickerModelId, sessionStore } from "../tcserver/store";
 import { tallyOf } from "../tcserver/todos";
 import type { SessionMeta, SessionStatus } from "../tcserver/types";
 import { detailText, legacyDetail, plainStatus } from "@shared/statusWords";
+import { olderWatchLine } from "@shared/runWords";
 import { GROUP_LABEL, GROUP_ORDER, groupOf, type MasterGroupId } from "../threadGroups";
 
 /**
@@ -125,7 +126,9 @@ function countOf(state: ThreadState): keyof FleetCounts {
 /** A count said in the vocabulary's word for its state ("2 needs you"), in
  *  its tone where the tone means something (needs you, failed). */
 function countPart(k: keyof FleetCounts, n: number): { text: string; tone?: string } {
-  return { text: `${n} ${STATUS_WORD[k].toLowerCase()}`, tone: statusNeedsYou(k) ? statusToneClass(k) : undefined };
+  // An agent busy with its turn settled runs or waits on something: counted, it is waiting ("1 waiting").
+  const word = k === "watching" ? "waiting" : STATUS_WORD[k].toLowerCase();
+  return { text: `${n} ${word}`, tone: statusNeedsYou(k) ? statusToneClass(k) : undefined };
 }
 
 /** The fleet's counts as one sentence, nonzero parts in order working,
@@ -258,7 +261,7 @@ export type AgentStatus = {
  * `loadsTranscript` fetched it). A subagent's idle is done.
  */
 export function agentStatus(
-  meta: Pick<SessionMeta, "status" | "activity" | "statusDetail" | "failure">,
+  meta: Pick<SessionMeta, "status" | "activity" | "statusDetail" | "failure"> & Partial<Pick<SessionMeta, "busyWith">>,
   blocks: Block[] = [],
 ): AgentStatus {
   const state = threadStateOf(meta.status, { settled: true });
@@ -271,6 +274,13 @@ export function agentStatus(
         phrase: true,
       };
     case "watching":
+      // What it runs or waits on, as its whole line ("Running the commit-tier gate"): it stands in for the word.
+      // An older host sends only what it waits on: its legacy line already reads "Waiting on …".
+      return {
+        state,
+        detail: detailText(meta.busyWith?.line) || (activity.startsWith("Waiting on ") ? detailText(activity)! : olderWatchLine(detailText(meta.statusDetail) || activity)),
+        phrase: true,
+      };
     case "queued":
       return { state, detail: leadStripped(activity, state, meta.statusDetail), phrase: false };
     case "waiting":

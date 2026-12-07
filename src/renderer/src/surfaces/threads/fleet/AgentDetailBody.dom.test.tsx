@@ -174,9 +174,9 @@ describe("AgentDetailBody", () => {
     expect(h.transcript?.liveState).toBeUndefined();
   });
 
-  it("a watching agent's sheet ends in the Watching row: its transcript gets the session's background", async () => {
+  it("a watching agent's sheet ends in the line of what it runs: its transcript gets the session's background", async () => {
     const user = { id: "u", role: "user", text: "go" };
-    const background = { tasks: [{ id: "b1", label: "sleep 90 seconds", kind: "shell", startedAt: 1 }], agents: [], batch: null, watchingSince: Date.now() - 120_000 };
+    const background = { tasks: [{ id: "b1", label: "sleep 90 seconds", kind: "shell", startedAt: Date.now() - 120_000 }], agents: [], batch: null, watchingSince: Date.now() - 120_000 };
     h.metas.set("w", fixtureMeta("w", { status: "watching" }));
     h.session = { status: "watching", blocks: [user], background };
     render(<AgentDetailBody agentId="w" parentCwd="/repo" />);
@@ -191,7 +191,7 @@ describe("AgentDetailBody", () => {
         turnState={turn}
       />,
     );
-    expect(container.querySelector('[role="status"]')?.textContent).toMatch(/^Watchingsleep 90 seconds2m( \d+s)?$/);
+    expect(container.querySelector('[role="status"]')?.textContent).toMatch(/^Runningsleep 90 seconds2m( \d+s)?$/);
   });
 
   it("names a far child's host", () => {

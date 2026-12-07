@@ -128,7 +128,7 @@ describe("ActivitySection", () => {
 
   it("a row that opens is a container with its open control laid over it, Stop beside it, pressing to /12", () => {
     mount();
-    for (const kind of ["shell", "dev"]) {
+    for (const kind of ["shell", "monitor", "dev"]) {
       const row = rowOf(kind);
       const open = openOf(kind);
       // A native button over the whole row: Enter and Space open it, and no button holds a button.
@@ -146,8 +146,6 @@ describe("ActivitySection", () => {
       expect(row.querySelector('[data-slot="item-content"]')!.className).toContain("pointer-events-none");
     }
     expect(openOf("shell").getAttribute("aria-label")).toBe("Serve the app");
-    // A row with nothing to open is a plain line.
-    expect(openOf("monitor")).toBeNull();
     fireEvent.click(rowOf("dev").querySelector('[aria-label="Stop"]')!);
     expect(openOf("shell").getAttribute("aria-expanded")).toBe("false");
   });
@@ -161,8 +159,6 @@ describe("ActivitySection", () => {
       const stop = row.querySelector('[aria-label="Stop"]')!;
       expect(stop.className.split(/\s+/)).toContain("pointer-events-auto");
     }
-    // A plain line has no open control, so its actions keep their own pointer.
-    expect(rowOf("monitor").querySelector('[data-slot="item-actions"]')!.className).not.toContain("pointer-events-none");
   });
 
   it("a shell row whose command is its label opens on the output alone", async () => {

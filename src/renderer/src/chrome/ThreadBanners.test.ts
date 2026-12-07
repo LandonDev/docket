@@ -158,7 +158,7 @@ describe("staleWatchers", () => {
       ...over,
     });
 
-  it("lists roots watching past 30 minutes, oldest first, leaving out fresh ones and the thread on screen", () => {
+  it("against an older host, lists roots watching past 30 minutes, oldest first, leaving out fresh ones and the thread on screen", () => {
     const old = watching("old", now - 3 * STALE_WATCH_MS);
     const older = watching("older", now - 5 * STALE_WATCH_MS);
     const fresh = watching("fresh", now - 60_000);
@@ -173,6 +173,19 @@ describe("staleWatchers", () => {
     const one = watching("Deploy watch", now - (2 * 3_600_000 + 14 * 60_000));
     expect(staleText([one], now)).toEqual({ subject: "Deploy watch", detail: "2h 14m" });
     expect(staleText([one, one], now)).toEqual({ subject: "2 threads", detail: "for over 30 min" });
+  });
+
+  it("lists a thread whose work has gone quiet or never started, the longest quiet first, never one for being old", () => {
+    const busy = (id: string, busyWith: SessionMeta["busyWith"]): SessionMeta => watching(id, now - 5 * STALE_WATCH_MS, { busyWith });
+    const working = busy("working", { line: "Running the whole suite", since: now - 5 * STALE_WATCH_MS });
+    const quiet = busy("quiet", { line: "Running the build", since: 0, quietSince: now - 11 * 60_000 });
+    const quieter = busy("quieter", { line: "Waiting for test.log", since: 0, quietSince: now - 40 * 60_000 });
+    const unstarted = busy("unstarted", { line: "Not started Read the reply", since: now - 60_000, notStarted: true });
+    expect(staleWatchers([working, quiet, quieter, unstarted], "a", undefined, now).map((m) => m.id)).toEqual(["quieter", "quiet", "unstarted"]);
+    expect(staleText([quiet], now)).toEqual({ subject: "quiet", detail: "no output for 11m" });
+    expect(staleText([unstarted], now)).toEqual({ subject: "unstarted", detail: "its command has not started" });
+    expect(staleText([busy("silent", { line: "Running x", since: 0, quietSince: now - 31 * 60_000, neverPrinted: true })], now).detail).toBe("no output in 31m");
+    expect(staleText([quiet, quieter], now)).toEqual({ subject: "2 threads", detail: "no output for a while" });
   });
 
   it("says the age in whole minutes, so the half-minute clock never jumps a second hand", () => {

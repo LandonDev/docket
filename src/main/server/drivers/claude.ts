@@ -18,6 +18,7 @@ import { join } from 'node:path'
 import { nativeImage } from 'electron'
 import type { Attachment, BackgroundTask, BackgroundTaskKind, PermissionPolicy } from '@shared/events'
 import { BACKGROUND_CHECK_WORDS } from '@shared/statusWords'
+import { runLabel } from '@shared/runWords'
 import { STEER_MOVED_NOTE } from '../notesPrompts'
 import { QUESTION_HOOK_TIMEOUT_S } from '@shared/questions'
 import { limitField } from '../limitText'
@@ -866,14 +867,12 @@ interface TaskReport {
   command?: string
 }
 
-const GENERIC_TASK = 'background task'
-/** The label of a task: the model's description as written; without one,
- *  the command's first line cut to 60 characters; else the generic words. */
+/** The label of a task: the model's description as written; a command it
+ *  described by nothing (the CLI then gives the command line itself, the
+ *  guard's marks in front) is named by its shape, "Waiting for test.log"
+ *  (shared/runWords.ts `runLabel`); else the generic words. */
 export function taskLabel(description: string | undefined, command: string | undefined): string {
-  const given = description?.trim()
-  if (given && given !== GENERIC_TASK) return given
-  const line = command?.trim().split('\n')[0]?.trim()
-  return line ? line.slice(0, 60) : GENERIC_TASK
+  return runLabel(description, command)
 }
 
 /** Merge a report into what was known of the task. The command is the one
@@ -1132,6 +1131,8 @@ export function handleMessage(ctx: DriverCtx, state: StreamState, msg: SDKMessag
         if (msg.ambient) state.ambient.add(msg.task_id)
         else {
           if (msg.is_backgrounded === false && !(msg.tool_use_id && state.moved.has(msg.tool_use_id))) state.foreground.add(msg.task_id)
+          // The call's task: its output file is `…/tasks/<task id>.output` from its first line, foreground or not (runWatch.ts).
+          if (msg.tool_use_id) ctx.observeRun?.({ callId: msg.tool_use_id, taskId: msg.task_id })
           const before = liveKey(state)
           const info = learn(state, {
             id: msg.task_id,

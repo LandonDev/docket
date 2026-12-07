@@ -14,7 +14,9 @@ tight: 14px prose on 22px lines in a 768px column, the person's words in a
 soft bubble on the right, the model's as plain text on the left, its actions
 clumped into one muted 28px line per paragraph whose rows open under it in
 one hairline table, 32px a row, with rules between them. Colour means something or is absent: amber when the
-person is needed (and on the context meter as a compaction nears), red when
+person is needed (and on the context meter as a compaction nears, and on
+the one fact that what a thread runs has gone quiet past what is normal for
+it or never started), red when
 something failed, green for lines added, the one
 blue accent for links and focus, and a thread's type on its glyph alone.
 Motion is short, physical and interruptible;
@@ -760,7 +762,7 @@ exactly this:
 | failed | a ring with a bang | Failed | red |
 | queued | a dashed ring | Queued | muted |
 | stopped | a square | Stopped | muted |
-| watching | a ring | Watching | muted |
+| watching | a ring | its own line ("Running the commit-tier gate"); "Watching" only where no line is at hand | muted |
 | plan-ready | a page | Plan ready | muted |
 | done | a check | Done | muted |
 | idle | a faint ring | Idle | muted |
@@ -779,22 +781,37 @@ that hung.
 
 The word may be followed by what the state is about, drawn as a second
 span in regular weight and muted, 4px after the word: Working then
-"Editing Rail.tsx", Needs you then "Approve Bash", Watching then "3
-subagents", Failed then "Usage cap". The host sends the detail on its own
+"Editing Rail.tsx", Needs you then "Approve Bash", Failed then "Usage
+cap". The host sends the detail on its own
 (`SessionMeta.statusDetail`); `activity` keeps a legacy two-space string
-for old readers and is read only when the detail is absent. A watching
-thread always says what it watches; a row that cannot say is a bug. A
-thread idle or done whose subagents still work is watching them (Watching
-then the one subagent's title, "Review the perf pass", or "3 subagents") in the transcript's closing line,
-the tab, the chip and the rail alike, and the fleet header counts watching on its own. `threadStatus` (lib/threadStripModel.ts) is the one
+for old readers and is read only when the detail is absent.
+
+A watching thread never says "Watching". It says what it runs or waits on
+as one line, the host's (`SessionMeta.busyWith.line`, src/shared/watch.ts
+`busyLine`, the words in src/shared/runWords.ts): "Running the commit-tier
+gate and 2 more", "Waiting for test.log", "Waiting on Review the perf pass
+and 1 more", "Waiting on 3 of 7 threads". The line's lead ("Running",
+"Waiting on", "Landing", "Not started") is drawn where the state's word
+was, in its weight and tone, and the rest as the detail (`StatusMark`
+splits a watching state's detail with `leadOf`; a line with no lead of
+ours, a master's "Blocked, A errored", is said with no word before it); as
+one string it is the line alone (`statusText`). A row that cannot say what
+it waits on is a bug. A thread idle or done whose subagents still work is
+watching them ("Waiting on" then the first one's title and a count of the
+rest, or "3 subagents") in the transcript's closing line,
+the tab, the chip and the rail alike, and the fleet header counts it on its own as waiting ("2 working, 1 waiting"). A working thread held by one
+thing says the same kind of line as its detail: Working then "Landing,
+behind 2 in the queue", "Waiting on Review the perf pass and 1 more",
+"Running the whole suite on the key-code fix". Amber on such a line means
+one thing: what it names has gone quiet past what is normal for it (the
+fact after the age, ", no output for 11m") or never started (the lead "Not
+started"). Its age alone is never amber. `threadStatus` (lib/threadStripModel.ts) is the one
 place that decides a thread's state and its detail, the tree's overrides
 included, and `ThreadStatusMark` (chrome/TabIndicator.tsx) draws it with the
-round's tally 4px after the detail. A watching thread on one task names it
-in the model's words (Watching then "sleep 45 seconds"); more than one is
-counted (`watchPhrase`, src/shared/watch.ts). A turn a wait_for_agent holds
+round's tally 4px after the detail. A turn a wait_for_agent holds
 says what it waits on by title, Working then "Waiting on Review the perf
-pass" or "Waiting on 2 subagents" (`waitLine`), on the transcript's working
-line and in the host's detail alike.
+pass" or "Waiting on Review the perf pass and 1 more" (`waitSubject`), on
+the transcript's working line and in the host's detail alike.
 
 The slot above the composer (surfaces/threads/WorkingStrip.tsx, reserved
 at 28px so nothing moves when a turn starts or ends, inset 6px as the
@@ -825,8 +842,8 @@ hairline and no number (the heading's "Queued 2" is the one count), so the
 composer's card stays the one line there; Send's glyph while it queues is a
 list with a plus (`ListPlus`). What the thread does is the transcript's
 working line, a pending approval or question is its card, and a watching
-thread's state is the transcript's closing line (Watching then its age,
-ticking every second, amber past 30 minutes, opening the Activity section; an
+thread's state is the transcript's closing line (its line then its age,
+ticking every second, then in amber only that it has gone quiet, opening the Activity section; an
 age a half-minute clock refreshes, a banner's or an Activity row's, is whole
 minutes, `minuteAge`); nothing above the composer
 repeats the working line, and no banner repeats the slot. A person's Stop
@@ -6322,7 +6339,7 @@ in the flow; the closing line says what the turn took and nothing else. A
 live turn's time is the slot above the composer's: the transcript draws
 the closing line once the turn is over, and a paused turn is not over (only
 a surface with no slot, the fleet's agent detail, draws the live state as
-its last row, working on the still dot under the working line's moving mark). A thread still watching ends in "Watching" with the watch's
+its last row, working on the still dot under the working line's moving mark). A thread still watching ends in its line (what it runs or waits on) with its
 age under its last closing line, on every surface; in a pane it opens the
 Activity section.
 An approval card carries the amber glyph and its two buttons, not the

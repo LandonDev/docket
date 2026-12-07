@@ -1,0 +1,42 @@
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+/**
+ * Where a running item's own output is, for the run watch and the log
+ * reader (runWatch.ts, taskLog.ts).
+ *
+ * Claude's CLI writes every shell command's output, foreground or
+ * background, and a monitor's events, to
+ * `<tmp>/claude-<uid>/<cwd slug>/<session id>/tasks/<task id>.output` from
+ * its first line; the slug is the folder with every character that is not a
+ * letter or a digit turned into a dash. A background task's result names
+ * the file (portSweep.ts notes it); a foreground call's names nothing, so
+ * the host builds the path from the session and the task id the harness
+ * gave the call (DriverCtx.observeRun). The file of a foreground call is
+ * deleted when the call ends, and its whole output is in the tool result
+ * then.
+ *
+ * A harness that streams a call's output and writes no file (codex, muse)
+ * is kept in memory (runOutput.ts) and goes by a path of its own form here,
+ * so the watch stats it like a file.
+ */
+
+/** The folders Claude's CLI may keep a session's task files in, likeliest first. */
+export function claudeTaskDirs(cwd: string, sessionId: string | null, uid: number | null = process.getuid?.() ?? null): string[] {
+  if (!sessionId || uid === null) return []
+  const slug = cwd.replace(/[^a-zA-Z0-9]/g, '-')
+  const roots = [process.env.CLAUDE_CODE_TMPDIR, '/tmp', tmpdir(), '/private/tmp'].filter((r): r is string => !!r)
+  return [...new Set(roots)].map((root) => join(root, `claude-${uid}`, slug, sessionId, 'tasks'))
+}
+
+const KEEP = 'keep:'
+
+/** The path a kept call's output goes by in the watch. */
+export function keepPath(callId: string): string {
+  return `${KEEP}${callId}`
+}
+
+/** The call a keep path names, null for a real file's path. */
+export function keptCall(path: string): string | null {
+  return path.startsWith(KEEP) ? path.slice(KEEP.length) : null
+}

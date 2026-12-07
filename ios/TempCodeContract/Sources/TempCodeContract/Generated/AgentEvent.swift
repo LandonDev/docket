@@ -290,6 +290,31 @@ public struct BackgroundTasksEvent: Codable, Hashable, Sendable {
                 }
             }
         }
+        public struct Life: Codable, Hashable, Sendable {
+            public struct Count: Codable, Hashable, Sendable {
+                public let done: Int
+                public let total: Int
+
+                public init(done: Int, total: Int) {
+                    self.done = done
+                    self.total = total
+                }
+            }
+
+            public let lastOutputAt: Int?
+            public let quietSince: Int?
+            public let notStarted: Bool?
+            public let count: Count?
+            public let watches: String?
+
+            public init(lastOutputAt: Int? = nil, quietSince: Int? = nil, notStarted: Bool? = nil, count: Count? = nil, watches: String? = nil) {
+                self.lastOutputAt = lastOutputAt
+                self.quietSince = quietSince
+                self.notStarted = notStarted
+                self.count = count
+                self.watches = watches
+            }
+        }
 
         public let id: String
         public let label: String
@@ -297,14 +322,20 @@ public struct BackgroundTasksEvent: Codable, Hashable, Sendable {
         public let startedAt: Int
         public let command: String?
         public let callId: String?
+        public let foreground: Bool?
+        public let sources: [String]?
+        public let life: Life?
 
-        public init(id: String, label: String, kind: Kind, startedAt: Int, command: String? = nil, callId: String? = nil) {
+        public init(id: String, label: String, kind: Kind, startedAt: Int, command: String? = nil, callId: String? = nil, foreground: Bool? = nil, sources: [String]? = nil, life: Life? = nil) {
             self.id = id
             self.label = label
             self.kind = kind
             self.startedAt = startedAt
             self.command = command
             self.callId = callId
+            self.foreground = foreground
+            self.sources = sources
+            self.life = life
         }
     }
 

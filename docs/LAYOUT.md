@@ -559,7 +559,7 @@ drawer's map, the orchestrator log's state, the classic diff pane) are gone.
   Debug memory are the shown thread's, so a child opens on its own last
   section and Back returns the master's. Every write names a pane or a
   thread a pane shows and lands on the right one (`paneOf`: a thread that is
-  a tab on screen keeps its own panel), so the child's Watching line opens
+  a tab on screen keeps its own panel), so the child's closing line of what it runs opens
   the pane's panel. ThreadView's `PaneRightPanel` hands RightPanel the
   shown thread's session, read on its own host (another host's thread of
   that id holds the panel's skeleton), and the child's own view is `bare`:
@@ -593,9 +593,14 @@ drawer's map, the orchestrator log's state, the classic diff pane) are gone.
   when the read comes back empty);
   the section the person
   picks is remembered per thread, and a remembered section that no longer
-  exists falls back to the default. The transcript's Watching line opens
+  exists falls back to the default. The transcript's closing line of a
+  thread still busy ("Running the commit-tier gate, 22m") opens
   Agents when the thread waits on subagents, else Activity (`watchSection`).
   There is no Watching section: a wait on subagents is the Agents rows.
+  Activity also lists a shell command the open turn has waited on for 10
+  seconds; such a row, and one that just ended, never makes Activity the
+  default (`activityHeld`), so the panel does not change section for the
+  length of a command.
 - **Frame.** A docked column, 320px by default, 260 to 480 by the sash on
   its left edge, and it yields to the thread: the thread column never goes
   under 360px (`THREAD_MIN`), so in a narrow row the panel is drawn
@@ -2067,7 +2072,8 @@ prototypes", with Retry.
   Under the transcript sit the timer slot and the composer, as on any
   thread: the elapsed time and Stop mid-turn, Paused with Stop and
   Continue; while it waits on its agents the slot is empty and the
-  transcript's closing line says "Watching" with the wait's age.
+  transcript's closing line says what it waits on ("Waiting on Review the
+  perf pass and 1 more") with the wait's age.
 - **The agents are rows in the right panel's Agents section** (`FleetList`,
   fleet/AgentRow.tsx), on every thread that has subagents, in the board's
   sections with a 12px muted heading only where two meet; the glyph column

@@ -38,6 +38,8 @@ function fakeRegistry() {
   /** what a landing no call waits on delivers (deliverAgentReport), and the lines held for a next turn (whisper) */
   const reports: { id: string; text: string; quiet?: boolean; status: string }[] = []
   const whispers: { id: string; text: string }[] = []
+  /** What each thread's line was told of its landing, in order; null when it ended. */
+  const landings: { id: string; line: string | null }[] = []
   const steerWaiters = new Map<string, Set<(heard: { text: string; ask: boolean }) => void>>()
   const metaListeners = new Set<(m: SessionMeta, producer: string) => void>()
   /** threads whose last turn a person's Stop ended (the tree stop reaches a reviewer) */
@@ -134,7 +136,10 @@ function fakeRegistry() {
     whisper: (id, text) => {
       whispers.push({ id, text })
     },
-    lastTurnStopped: (id) => stoppedByHim.has(id)
+    lastTurnStopped: (id) => stoppedByHim.has(id),
+    setLanding: (id, line) => {
+      landings.push({ id, line })
+    }
   }
   const settle = (id: string, status: SessionMeta['status']): void => {
     const m = sessions.get(id)
@@ -168,6 +173,7 @@ function fakeRegistry() {
     close: (): void => void (closed = true),
     open: (): void => void (closed = false),
     whispers,
+    landings,
     steer,
     /** Stop reaching a thread still queued: archived, its status untouched, the meta pushed. */
     archive: (id: string): void => {
@@ -923,6 +929,12 @@ describe('a landing gives way to a message', () => {
     expect(calls).toEqual(['merge feature->master@/repo push'])
     expect(reg.reports).toHaveLength(1)
     expect(reg.reports[0].text).toContain('this is its whole outcome. LANDED. Merged feature into master.')
+    // The thread's own line said each stage in plain words, and nothing once it ended.
+    const said = reg.landings.filter((l) => l.id === impl.id).map((l) => l.line)
+    expect(said).toContain('Landing, behind 1 in the queue')
+    expect(said).toContain('Landing, running the checks')
+    expect(said).toContain('Landing, merging')
+    expect(said.at(-1)).toBeNull()
   })
 
   it('steered during the gate: says the step that runs; a red gate reports NOT LANDED with the tail', async () => {

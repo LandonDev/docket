@@ -7,7 +7,7 @@ import {
   type ReactNode,
   type WheelEvent as ReactWheelEvent,
 } from "react";
-import type { BackgroundWork } from "@server/shared/events";
+import type { BackgroundWork, Busy } from "@server/shared/events";
 import type { ThreadRules } from "@server/shared/rules";
 import { Tip, TruncateTip } from "../components/tip";
 import { Button } from "../components/ui/button";
@@ -77,6 +77,7 @@ export type ChipThread = StripThread & {
   threadRules?: ThreadRules | null;
   failure?: { summary: string } | null;
   background?: BackgroundWork | null;
+  busyWith?: Busy | null;
   /** The host the thread lives on: the glyph after the title, the offline tint. */
   environmentId?: string;
 };
@@ -363,6 +364,7 @@ export function chipStatus(chip: StripChip, planReady: ReadyMap): ThreadStatus {
     waitingOn: session ? (pendingApprovalForSession(session)?.tool ?? null) : null,
     asking: session ? hasPendingQuestion(session.blocks) : false,
     background: t.background ?? null,
+    busyWith: t.busyWith ?? null,
   });
 }
 

@@ -3,6 +3,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { landingWords } from '@shared/runWords'
 import { modelInfo, resolveModel } from '@shared/catalog'
 import type { SessionMeta } from '@shared/events'
 import { GATE_TEXT_TAIL, gateLine, logTail, type GateNotice, type GateStep, gateFailureDetail } from '@shared/gate'
@@ -135,7 +136,9 @@ export interface MergeReviewDeps {
     | 'deliverAgentReport'
     | 'whisper'
     | 'lastTurnStopped'
-  >
+  > &
+    // The thread's line says where its landing stands (absent in tests that give a bare registry).
+    Partial<Pick<SessionRegistry, 'setLanding'>>
   store: {
     getSetting(key: string): string | null
     setSetting(key: string, value: string | null): void
@@ -558,6 +561,7 @@ export class MergeReviews {
         // it answers it, and with none left the thread is told another way.
         flight.outcome = outcome
         this.flights.delete(session.id)
+        this.deps.registry.setLanding?.(session.id, null)
         named()
         const tree = flight.reviewTree
         if (tree) void this.oneAtATime(tree.trees, () => this.git.dropTree(tree.cwd, tree.dir)).catch(() => {})
@@ -679,6 +683,13 @@ export class MergeReviews {
   /** "feature into master", once the landing knows them. */
   private what(flight: Pick<Flight, 'branch' | 'target'>): string {
     return `${flight.branch ?? "this thread's branch"}${flight.target ? ` into ${flight.target}` : ''}`
+  }
+
+  /** The landing moved to a stage: the thread's line says it ("Landing, behind 2 in the queue", sessions.ts `setLanding`). */
+  private stage(flight: Flight, stage: Stage): void {
+    flight.stage = stage
+    const since = 'since' in stage ? stage.since : this.now()
+    this.deps.registry.setLanding?.(flight.sessionId, landingWords({ name: stage.at, ...(stage.at === 'queue' ? { ahead: stage.ahead.length } : {}) }), since)
   }
 
   /** Where the landing stands, in words. */
@@ -906,7 +917,7 @@ export class MergeReviews {
     const live = this.deps.registry.get(session.id) ?? session
     const stop = flight.cancel.signal
     if (stop.aborted) return this.cancelled(flight, run)
-    flight.stage = { at: 'review', by: label(provider, model), since: this.now(), maxMinutes: settings.maxMinutes }
+    this.stage(flight, { at: 'review', by: label(provider, model), since: this.now(), maxMinutes: settings.maxMinutes })
     // The reviewer reads the commit, never the thread's own worktree: a
     // checkout of the head made for this review and dropped when the
     // landing ends. The thread is free while it is reviewed (a steer takes
@@ -1271,7 +1282,7 @@ ${bundle.diff}
     }
     const started = this.now()
     let wait: GateWait | null = null
-    flight.stage = { at: 'queue', since: started, ahead: [] }
+    this.stage(flight, { at: 'queue', since: started, ahead: [] })
     // A landing cancelled while it still waits its turn leaves the line at
     // once (LeftQueue: those behind move up, and the board stops saying it
     // waits). One that holds the lock ends by its own steps.
@@ -1282,7 +1293,7 @@ ${bundle.diff}
         () => this.land(session, flight, run, step, cwd),
         (w) => {
           wait = w
-          if (flight.stage.at === 'queue') flight.stage = { at: 'queue', since: started, ahead: w.ahead }
+          if (flight.stage.at === 'queue') this.stage(flight, { at: 'queue', since: started, ahead: w.ahead })
         },
         session.id,
         stop
@@ -1344,7 +1355,7 @@ ${bundle.diff}
   private async land(session: SessionMeta, flight: Flight, run: ReviewRun, step: GateStep, cwd: string): Promise<Landing> {
     const stop = flight.cancel.signal
     if (stop.aborted) return { kind: 'cancelled' }
-    flight.stage = { at: 'gate', step, since: this.now() }
+    this.stage(flight, { at: 'gate', step, since: this.now() })
     const isMarked = marked(session)
     // A marked thread's access is read now, under the lock and before any git of the landing runs (a rebase runs the
     // checkout's hooks): he may have lowered it while the call waited.
@@ -1405,7 +1416,7 @@ ${bundle.diff}
       }
     }
     if (stop.aborted) return { kind: 'cancelled' }
-    flight.stage = { at: 'batch' }
+    this.stage(flight, { at: 'batch' })
     let held: string | null
     try {
       // A hold records the commit that was checked: the batch's end merges that one, never whatever the branch has become.
@@ -1418,7 +1429,7 @@ ${bundle.diff}
     // The last place a stopped turn cancels (asking the batch may have
     // taken a while): nothing below is left half done.
     if (stop.aborted) return { kind: 'cancelled' }
-    flight.stage = { at: 'merge' }
+    this.stage(flight, { at: 'merge' })
     try {
       // By the commit, not the name: a commit made since the last check stays out, on the branch and on a branch
       // that IS the target alike (there the push names the commit that was reviewed and gated).

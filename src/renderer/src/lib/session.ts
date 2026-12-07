@@ -14,7 +14,7 @@ import {
 import type { ThreadRules } from "@server/shared/rules";
 import type { SuccessorPick } from "@server/shared/contract";
 import type { AgentType, PermissionPolicy, SessionStatus, ThreadType } from "./tcserver/types";
-import type { BackgroundWork, Failure } from "@server/shared/events";
+import type { BackgroundWork, Busy, Failure } from "@server/shared/events";
 import type { ThreadState } from "./tcserver/todos";
 import { modeForPolicy, policyForMode } from "./tcserver/access";
 import { DEFAULT_THREAD_DEFAULTS } from "@server/shared/defaults";
@@ -460,6 +460,8 @@ export type Session = {
   activityKind?: ActivityKind | null;
   /** What the thread waits on in the background (tasks, live subagents, a master's batch, the watching stretch). */
   background?: BackgroundWork | null;
+  /** The host's one line and its times while the thread is busy without talking (SessionMeta.busyWith). */
+  busyWith?: Busy | null;
   /** Server-side status; `busy` is derived from it. */
   status?: SessionStatus;
   busySince?: number | null;

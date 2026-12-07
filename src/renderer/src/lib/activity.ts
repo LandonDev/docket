@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { unwrapBashCommand } from "@server/shared/bashMarks";
-import type { BackgroundTaskKind } from "@server/shared/events";
+import type { BackgroundTaskKind, EndedTask, RunLife } from "@server/shared/events";
 import type { MacBridgeRequest } from "@server/shared/contract-macbridge";
 import { STALE_WATCH_MS, isStaleWatch } from "@server/shared/watch";
 import { COMPUTER_TIER_WORDS } from "@server/shared/statusWords";
@@ -49,10 +49,20 @@ export interface ActivityRow {
   devKey?: string;
   /** `computer` rows: the session, for its lines and its Stop. */
   computer?: ComputerEntry;
+  /** A command or a monitor: what the host has seen of its life (when it last printed, a quiet, a count). */
+  life?: RunLife;
+  /** `log` rows: where the output is read from, by name, the first the one to open ("suite10.log", "Output"). */
+  sources?: string[];
+  /** A command the open turn waits on: it has no Stop of its own (the turn's Stop ends it). */
+  foreground?: boolean;
+  /** The call that started it: a command keeps its row when it moves to the background. */
+  callId?: string;
+  /** It ended a short while ago: when, and how. */
+  ended?: { at: number; outcome: EndedTask["outcome"] };
 }
 
 export interface ActivitySources {
-  meta: Pick<SessionMeta, "id" | "status" | "background">;
+  meta: Pick<SessionMeta, "id" | "status" | "background"> & Partial<Pick<SessionMeta, "busyWith">>;
   /** Dev servers the thread or one of its subagents opened. */
   devServers: LiveServer[];
   /** The thread's Mac calls in flight. */
@@ -61,8 +71,8 @@ export interface ActivitySources {
   computer?: ComputerEntry[];
 }
 
-/** Only a background shell writes an output file the host can tail; a monitor's events go to the model alone. */
-const LOG_KINDS: ReadonlySet<ActivityKind> = new Set(["shell"]);
+/** A shell command writes an output file the host can tail, and so does a monitor (its events, as the CLI reads them). */
+const LOG_KINDS: ReadonlySet<ActivityKind> = new Set(["shell", "monitor"]);
 const upperFirst = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** The rows, the batch first, then oldest first. */
@@ -93,8 +103,13 @@ export function activityRows(src: ActivitySources): ActivityRow[] {
       label: cron ? upperFirst(t.label) : t.label,
       ...(command && command !== t.label ? { detail: command } : {}),
       since: t.startedAt,
-      ...(cron ? {} : { stop: { type: "task" as const, sessionId: src.meta.id, taskId: t.id } }),
+      // A command the open turn waits on ends with the turn's Stop, never one of its own.
+      ...(cron || t.foreground ? {} : { stop: { type: "task" as const, sessionId: src.meta.id, taskId: t.id } }),
       ...(LOG_KINDS.has(t.kind) ? { open: "log" as const, taskId: t.id } : {}),
+      ...(t.life ? { life: t.life } : {}),
+      ...(t.sources ? { sources: t.sources } : {}),
+      ...(t.foreground ? { foreground: true } : {}),
+      ...(t.callId ? { callId: t.callId } : {}),
     });
   }
   for (const server of src.devServers) {
@@ -124,7 +139,28 @@ export function activityRows(src: ActivitySources): ActivityRow[] {
   // an idle page (the box's, after its last act) is nothing running
   for (const entry of src.computer ?? []) if (!entry.previewable && !entry.row.idle) rest.push(computerRow(entry));
   rest.sort((a, b) => a.since - b.since);
-  return [...head, ...rest];
+  // What just ended, last and newest first: its row says how it ended and still opens its output.
+  const ended: ActivityRow[] = (bg?.ended ?? []).map((t) => {
+    const command = t.command ? unwrapBashCommand(t.command) : undefined;
+    return {
+      key: `ended:${t.id}`,
+      kind: t.kind,
+      label: t.label,
+      ...(command && command !== t.label ? { detail: command } : {}),
+      since: t.startedAt,
+      ...(LOG_KINDS.has(t.kind) ? { open: "log" as const, taskId: t.id } : {}),
+      ...(t.sources ? { sources: t.sources } : {}),
+      ...(t.callId ? { callId: t.callId } : {}),
+      ended: { at: t.endedAt, outcome: t.outcome },
+    };
+  });
+  return [...head, ...rest, ...ended];
+}
+
+/** The row a thread's line names (`busyWith.item`), else the oldest live row that opens onto output, else none. */
+export function leadRow(rows: readonly ActivityRow[], item: string | null | undefined): ActivityRow | null {
+  const named = item ? rows.find((r) => r.taskId === item && !r.ended) : undefined;
+  return named ?? rows.find((r) => r.open === "log" && !r.ended) ?? null;
 }
 
 /** "Untitled in TextEdit" for the app the session used last (the one its preview shows); the app alone when its window has no title; "Computer use" before any app. */
@@ -155,9 +191,12 @@ function opened(server: LiveServer, callId: string | undefined, command: string 
   return !!command && command === server.command;
 }
 
-/** A row's age turns amber once its thread watches stale and the row is that old: tasks, crons and the batch only (the rest have their own liveness). */
-export function rowStale(row: ActivityRow, meta: Pick<SessionMeta, "status" | "background">, now: number): boolean {
+/** A row whose work may be stuck: it has gone quiet past what is normal for it, or never started (the host's `life`).
+ *  Against an older host, which sends none: a task, a cron or the batch as old as its thread's stale watch. */
+export function rowStale(row: ActivityRow, meta: Pick<SessionMeta, "status" | "background" | "busyWith">, now: number): boolean {
   if (row.kind === "dev" || row.kind === "mac" || row.kind === "computer") return false;
+  if (row.life) return row.life.quietSince !== undefined || !!row.life.notStarted;
+  if (meta.busyWith) return false;
   return isStaleWatch(meta, now) && now - row.since > STALE_WATCH_MS;
 }
 

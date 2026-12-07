@@ -51,6 +51,15 @@ describe("sectionsFor", () => {
     }
   });
 
+  it("lists Activity for a command the open turn waits on or one that just ended, and never opens on it for those alone", () => {
+    const repo: PanelFacts = { ...quiet, checkout: true };
+    // One row, and it does not outlast the turn: the section is there to press, the panel stays on Changes.
+    expect(sectionsFor({ ...repo, activity: 1, activityHeld: 0 })).toEqual({ sections: ["activity", "changes", "notes", "files"], defaultSection: "changes" });
+    expect(sectionsFor({ ...repo, activity: 2, activityHeld: 1 }).defaultSection).toBe("activity");
+    // A caller that says nothing of it counts every row, as before.
+    expect(sectionsFor({ ...repo, activity: 1 }).defaultSection).toBe("activity");
+  });
+
   it("a Work thread with Results lists them after Computer, and opens on them only when he asks: its head says what it made", () => {
     expect(sectionsFor({ ...quiet, work: true, results: 2 })).toEqual({ sections: ["results", "notes"], defaultSection: "notes" });
     expect(shownSection("results", sectionsFor({ ...quiet, work: true, results: 2 }))).toBe("results");

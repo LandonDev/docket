@@ -16,6 +16,9 @@ afterEach(async () => {
 const task: BackgroundTask = { id: 't1', label: 'serve', kind: 'shell', startedAt: 0, callId: 'c1' }
 const deps = (over: Partial<TaskLogDeps> = {}): TaskLogDeps => ({
   task: () => task,
+  logs: () => [],
+  ownFile: () => null,
+  keep: () => null,
   fileOfCall: () => null,
   fileOfTask: () => null,
   callOutput: () => null,
@@ -28,17 +31,18 @@ it('reads the file its call named, then from the offset', async () => {
   await writeFile(file, 'one\n')
   const d = deps({ fileOfCall: (id) => (id === 'c1' ? file : null) })
   const first = await readTaskLog(d, 's1', 't1', undefined)
-  expect(first).toEqual({ source: 'file', data: 'one\n', next: 4 })
+  expect(first).toMatchObject({ source: 'file', data: 'one\n', next: 4 })
+  expect(first.lastAt).toBeGreaterThan(0)
   await appendFile(file, 'two\n')
-  expect(await readTaskLog(d, 's1', 't1', first.next)).toEqual({ source: 'file', data: 'two\n', next: 8 })
-  expect(await readTaskLog(d, 's1', 't1', 8)).toEqual({ source: 'file', data: '', next: 8 })
+  expect(await readTaskLog(d, 's1', 't1', first.next)).toMatchObject({ source: 'file', data: 'two\n', next: 8 })
+  expect(await readTaskLog(d, 's1', 't1', 8)).toMatchObject({ source: 'file', data: '', next: 8 })
 })
 
 it('finds the file by task id when the task left the list', async () => {
   const file = join(dir, 't9.output')
   await writeFile(file, 'done\n')
   const d = deps({ task: () => null, fileOfTask: (id) => (id === 't9' ? file : null) })
-  expect(await readTaskLog(d, 's1', 't9', undefined)).toEqual({ source: 'file', data: 'done\n', next: 5 })
+  expect(await readTaskLog(d, 's1', 't9', undefined)).toMatchObject({ source: 'file', data: 'done\n', next: 5 })
 })
 
 it("falls back to the call's output in the transcript, then to none", async () => {
@@ -47,4 +51,27 @@ it("falls back to the call's output in the transcript, then to none", async () =
   expect(await readTaskLog(d, 's1', 't1', 7)).toEqual({ source: 'transcript', data: '', next: 7 })
   expect(await readTaskLog(deps(), 's1', 't1', undefined)).toEqual({ source: 'none', data: '', next: 0 })
   expect(await readTaskLog(deps({ task: () => null }), 's1', 't1', undefined)).toEqual({ source: 'none', data: '', next: 0 })
+})
+
+it('reads a log its command names by its place in the sources, and its own output without one', async () => {
+  const log = join(dir, 'suite.log')
+  const own = join(dir, 't1.output')
+  await writeFile(log, 'ok a.test.ts\n')
+  await writeFile(own, 'EXIT 0\n')
+  const d = deps({ logs: () => [log], ownFile: () => own })
+  expect(await readTaskLog(d, 's1', 't1', undefined, 0)).toMatchObject({ source: 'file', data: 'ok a.test.ts\n' })
+  // Past the logs (the wire's last source, "Output") and with no source named: its own output.
+  expect(await readTaskLog(d, 's1', 't1', undefined, 1)).toMatchObject({ source: 'file', data: 'EXIT 0\n' })
+  expect(await readTaskLog(d, 's1', 't1', undefined)).toMatchObject({ source: 'file', data: 'EXIT 0\n' })
+})
+
+it('says none for a named log that is not there yet, never another file', async () => {
+  const d = deps({ logs: () => [join(dir, 'later.log')], ownFile: () => join(dir, 'missing.output'), callOutput: () => 'started' })
+  expect(await readTaskLog(d, 's1', 't1', undefined, 0)).toEqual({ source: 'none', data: '', next: 0 })
+})
+
+it("reads the host's keep of a running call that writes no file", async () => {
+  const d = deps({ keep: (id, from) => (id === 'c1' ? { data: from ? '' : 'line 1\n', next: 7, lastAt: 42 } : null), callOutput: () => 'whole' })
+  expect(await readTaskLog(d, 's1', 't1', undefined)).toEqual({ source: 'live', data: 'line 1\n', next: 7, lastAt: 42 })
+  expect(await readTaskLog(d, 's1', 't1', 7)).toEqual({ source: 'live', data: '', next: 7, lastAt: 42 })
 })

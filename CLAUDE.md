@@ -267,8 +267,8 @@ Read the file a task touches before changing that subject.
   (lib/video: guest size, raw input, local hardware cursor, ping and draw times), Computers page
   (surfaces/ComputersView.tsx); the phone's viewer (ios/TempCodeClient Video/, `LivePicture`). [docs/agents/live-video.md](docs/agents/live-video.md)
 - **Keep awake** — the Mac's display held awake while threads work (server/keepAwake.ts); a passwordless screen saver is not a lock (shared/screenState.ts). [docs/box.md](docs/box.md) "Keep awake"
-- **Background work and watching** — background tasks, Watching, Activity
-  (watch.ts, lib/activity.ts); a steer backgrounds the command
+- **Background work and watching** — what a thread runs, in one line
+  (`busyWith`, runWords.ts); a steer backgrounds the command
   (steerMove.ts); his Stop with a steer waiting answers it once, a press is
   one press, `/compact` queues as the command, ⌥⏎ compacts then sends
   (stopSteer.ts; docs/box.md "Stop with a steer waiting, and /compact").

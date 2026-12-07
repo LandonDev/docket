@@ -80,6 +80,7 @@ export const WorkingStrip = memo(function WorkingStrip({
     statusDetail: session.statusDetail,
     tasks: session.tasks,
     background: session.background,
+    busyWith: session.busyWith,
   });
   const { state } = shownStatus;
   const slot = composerSlotOf(state);

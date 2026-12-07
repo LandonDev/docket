@@ -1,7 +1,8 @@
-import type { BackgroundWork } from "@shared/events";
+import type { BackgroundWork, Busy } from "@shared/events";
 import { watchesPreview } from "@shared/looks";
 import { detailText, leadDetail, legacyDetail } from "@shared/statusWords";
-import { watchPhrase } from "@shared/watch";
+import { busyLine } from "@shared/watch";
+import { olderWatchLine } from "@shared/runWords";
 import { threadStateOf, type ThreadState } from "../components/ui/status";
 import type { Catalog } from "./projectContext";
 import { workspaceIdOf } from "./tcserver/workspaces";
@@ -280,10 +281,19 @@ export type ThreadStatusInput = {
   /** An undecided question in the transcript. */
   asking?: boolean;
   background?: BackgroundWork | null;
+  /** The host's line and times while the thread is busy without talking (`SessionMeta.busyWith`). */
+  busyWith?: Busy | null;
 };
 
-/** A thread's state in the one vocabulary, what it is about, and its round's tally. */
-export type ThreadStatus = { state: ThreadState; detail: string | null; tally: string | null };
+/** A thread's state in the one vocabulary, what it is about, and its round's tally. A watching thread's detail is
+ *  its whole line ("Running the commit-tier gate and 2 more"), drawn with no state word before it. */
+export type ThreadStatus = {
+  state: ThreadState;
+  detail: string | null;
+  tally: string | null;
+  /** The times behind a busy line: when what it names began, and since when it has been quiet or that it never started. */
+  busyWith?: Omit<Busy, "line">;
+};
 
 /**
  * The one decision of what a thread's status row says (docs/DESIGN.md
@@ -317,23 +327,26 @@ export function threadStatus(input: ThreadStatusInput): ThreadStatus {
     case "working": {
       const detail = host ?? detailText(input.activity) ?? (status === "starting" ? "Starting" : null);
       const tally = input.tasks ? `${input.tasks.done}/${input.tasks.total}` : null;
-      return { state, detail, tally };
+      return { state, detail, tally, ...timesOf(input.busyWith) };
     }
     case "waiting":
       if (input.waitingOn) return { state, detail: `Approve ${input.waitingOn}`, tally: null };
       return { state, detail: input.asking ? "Answer a question" : null, tally: null };
     case "watching": {
-      // A master whose batch cannot end says why first (the host's
-      // `decorate`: "Blocked, A errored"), ahead of what it watches.
+      // The host's line whole ("Running the whole suite", "Waiting on Review the perf pass"). A settled parent whose
+      // subagents still work has none (its row is idle on the host), and an older host sends only what it waits on.
+      const line = detailText(input.busyWith?.line);
+      if (line && own === "watching") return { state, detail: line, tally: null, ...timesOf(input.busyWith) };
+      if (own !== "watching") return { state, detail: busyLine(input.background).line, tally: null };
+      // An older host: a master whose batch cannot end says why first ("Blocked, A errored"), a step that runs says
+      // so; else the same words made here from what it waits on; else its legacy line.
       const blocked = detailText(leadDetail(input.activity, "Blocked:"));
+      const bg = input.background;
+      const has = !!bg && (bg.tasks.length > 0 || bg.agents.length > 0 || !!bg.batch);
+      const sentence = blocked ? `Blocked, ${blocked}` : host && olderWatchLine(host) === host ? host : null;
       return {
         state,
-        detail:
-          host ||
-          (blocked ? `Blocked, ${blocked}` : null) ||
-          detailText(watchPhrase(input.background)) ||
-          legacyDetail(input.activity, "Waiting on") ||
-          "Background work",
+        detail: sentence ?? (has ? busyLine(bg).line : olderWatchLine(host || legacyDetail(input.activity, "Waiting on"))),
         tally: null,
       };
     }
@@ -346,6 +359,13 @@ export function threadStatus(input: ThreadStatusInput): ThreadStatus {
     default:
       return none;
   }
+}
+
+/** The times of a host's busy line, for a row that says an age or a quiet fact. */
+function timesOf(busyWith: Busy | null | undefined): Pick<ThreadStatus, "busyWith"> {
+  if (!busyWith) return {};
+  const { line: _line, ...times } = busyWith;
+  return Object.keys(times).length ? { busyWith: times } : {};
 }
 
 /** Idle or done (never paused, failed or plan-ready) with live subagents under it. */

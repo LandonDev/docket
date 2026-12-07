@@ -5,7 +5,7 @@ import type { OutcomeSession } from "../lib/turnOutcome";
 
 /** The session slice the transcript needs for timers, error rows and the
  *  watching line of a stripless surface. */
-export type TurnSession = ClockSession & OutcomeSession & Partial<Pick<Session, "background" | "activity">>;
+export type TurnSession = ClockSession & OutcomeSession & Partial<Pick<Session, "background" | "activity" | "busyWith">>;
 
 export const TurnStateContext = createContext<TurnSession | null>(null);
 

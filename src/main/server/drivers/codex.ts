@@ -967,6 +967,10 @@ export const codexDriver: HarnessDriver = {
             blockIndex: 0
           })
           break
+        case 'item/commandExecution/outputDelta':
+          // A running command's output as it prints: no transcript row, the host keeps the end of it for a reader (runOutput.ts).
+          if (typeof params.itemId === 'string' && typeof params.delta === 'string' && params.delta) ctx.observeRun?.({ callId: params.itemId, output: params.delta })
+          break
         case 'item/reasoning/textDelta':
         case 'item/reasoning/summaryTextDelta':
           emit({

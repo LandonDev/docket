@@ -39,6 +39,7 @@ import type { SessionBatchResult } from '@shared/contract'
 import { batchChildIds, runSessionBatch, type SessionBatchAction } from './sessionBatch'
 import { ThreadScheduler, type QueuedLine } from './scheduler'
 import { CallsInFlight, STEER_MOVE_FLOOR_MS } from './steerMove'
+import { EndedRuns, RunsInFlight } from './runItems'
 import type { Admission } from './admission'
 import type { AwayService } from './away'
 import { AWAY_KINDS, askDeciderOf, awayKindOfSession, awayVerdict, decideAsk, type AskDecider, type AwayKind } from '@shared/away'
@@ -57,7 +58,8 @@ import type {
   SessionStatus,
   SteerState
 } from '@shared/events'
-import { type AgentTitleOf, waitLine, watchSubject } from '@shared/watch'
+import { type AgentTitleOf, BUSY_LINE_MAX, busyLine, cutAtWord, itemTimes, waitingOnLine, watchSubject } from '@shared/watch'
+import { headItem, runPhrase } from '@shared/runWords'
 import type { ThreadOutcome } from '@shared/work/threadRecord'
 import type { WorkingOn } from '@shared/work/working'
 import { blockedDetail, blockedWords } from '@shared/batchWords'
@@ -77,7 +79,7 @@ import {
 } from '@shared/session-lifecycle'
 import { isAccountProvider, pickedProviderOf, routedProviderOf, type AccountPins, type AccountProvider, type AccountRoute } from '@shared/accounts'
 import { resolvePin, type ResolvedPin, type RouteOptions } from './accountRouting'
-import type { AwayNotice, LimitWindow, LinkFrom, PreambleStamp, UserTextBy } from '@shared/events'
+import type { AwayNotice, LimitWindow, LinkFrom, PreambleStamp, RunLife, UserTextBy } from '@shared/events'
 import { writtenByOwner } from '@shared/events'
 import type { UsageWindow } from 'aliax-core'
 import { foldEvent, foldLog, newFoldState, reviveTodo, serializeTodo, toFoldRow } from './folds'
@@ -124,7 +126,7 @@ import {
 import { BUILT_IN_DRIVERS } from './drivers'
 import { touchWarm } from './drivers/warm'
 import { generateTitle } from './drivers/title'
-import type { ApprovalRequest, DriverHandle } from './drivers/types'
+import type { ApprovalRequest, DriverHandle, RunSignal } from './drivers/types'
 import type { Store } from './db'
 import { foldWorkspaces, stripWorkspaceTrailingSlashes, workspacePathKey } from './workspaceFold'
 import { checkpointCwd } from './checkpoint'
@@ -916,6 +918,20 @@ export class SessionRegistry {
   private readonly awaiting = new Map<string, Map<string, number>>()
   /** A tool call held before it runs, per thread (computer/schedule.ts: "Waiting for the Mac to be free"); setToolHold. */
   private readonly toolHolds = new Map<string, string>()
+  /** The shell commands each thread's open turn waits on, as rows of what it runs (runItems.ts). */
+  private readonly runsInFlight = new RunsInFlight()
+  /** The tasks of each thread that ended a short while ago (runItems.ts). */
+  private readonly endedRuns = new EndedRuns()
+  /** The task a harness started for a call, per thread: its id names the call's output file (DriverCtx.observeRun). */
+  private readonly callTasks = new Map<string, Map<string, string>>()
+  /** Where each thread's landing stands, as its line says it, and since when (mergeReview.ts; setLanding). */
+  private readonly landings = new Map<string, { line: string; since: number }>()
+  /** When each thread's wait on its agents began, kept across a wait_for_agent that timed out and was called again. */
+  private readonly awaitSince = new Map<string, { since: number; endedAt: number | null }>()
+  /** One running item's life and the names of its logs, from the watch of its files (runWatch.ts); set by the host. */
+  runLifeOf: ((sessionId: string, task: BackgroundTask) => { life?: RunLife; sources?: string[] } | null) | null = null
+  /** A thread has something new to watch: the host keeps the watch's clock running (runWatch.ts `poke`). */
+  runsMoved: (() => void) | null = null
   /** The thread scheduler: `after` and the running cap (CLAUDE.md "Master threads"). */
   readonly scheduler: ThreadScheduler
   /** One phase line per send in stalls.log (sendSpans.ts): where a slow send spent its time. */
@@ -6162,6 +6178,8 @@ export class SessionRegistry {
     this.starting.delete(sessionId)
     // The process takes its calls with it: nothing of them is left to move for a steer.
     this.callsInFlight.forget(sessionId)
+    this.runsInFlight.forget(sessionId)
+    this.callTasks.delete(sessionId)
     this.disarmSteerMove(sessionId)
     this.pinMoved.delete(sessionId)
     if (handle) await handle.dispose().catch(() => {})
@@ -6351,6 +6369,7 @@ export class SessionRegistry {
             if (phase === 'first-content') this.steerFallback(sessionId)
           },
           mcpTiming: (timing) => this.spans.mcp(sessionId, timing),
+          observeRun: (signal) => this.observeRun(sessionId, signal),
           toolResultTail: (callId, output) => this.toolResultTail?.(sessionId, callId, output) ?? Promise.resolve(null),
           returnWhispers: (texts) => {
             if (this.closed) return
@@ -6622,6 +6641,16 @@ export class SessionRegistry {
     if (event.type === 'turn-complete' || (event.type === 'status' && (event.status === 'idle' || event.status === 'error'))) this.steersSettled(sessionId)
     // The calls a steer may move aside; one the model starts with a steer still unread is timed from here.
     this.callsInFlight.observe(sessionId, event, row.ts)
+    // The commands the open turn waits on, as rows of what it runs; a task that settled, kept a while with how it ended.
+    if (this.runsInFlight.observe(sessionId, event, row.ts)) this.runsMoved?.()
+    if (event.type === 'background-task') {
+      const task = this.watching.get(sessionId)?.find((t) => t.id === event.taskId)
+      if (task) this.endedRuns.note(sessionId, task, event.status, row.ts)
+    } else if (event.type === 'background-tasks') this.runsMoved?.()
+    if (event.type === 'status' && event.status !== 'running' && event.status !== 'waiting' && event.status !== 'starting') {
+      this.landings.delete(sessionId)
+      this.awaitSince.delete(sessionId)
+    }
     // A turn running again after an approval too: its command starts now (the row's status is written below).
     if (event.type === 'tool-call' && !event.parentCallId) this.armSteerMove(sessionId)
     else if (event.type === 'status' && event.status === 'running') this.armSteerMove(sessionId, 'running')
@@ -7482,7 +7511,90 @@ export class SessionRegistry {
       }
       if (set.size === 0) this.awaiting.delete(parentId)
     }
+    // One age for one wait: a wait_for_agent that timed out and is called again within a minute is the same wait.
+    const now = Date.now()
+    const kept = this.awaitSince.get(parentId)
+    if (this.awaiting.has(parentId)) {
+      if (!kept || (kept.endedAt !== null && now - kept.endedAt > 60_000)) this.awaitSince.set(parentId, { since: now, endedAt: null })
+      else kept.endedAt = null
+    } else if (kept && kept.endedAt === null) kept.endedAt = now
     const meta = this.row(parentId)
+    if (meta) this.notifyMeta(meta)
+  }
+
+  /** A harness's word on a running call (DriverCtx.observeRun): the task it started for it. A piece of live output
+   *  goes to the host's keep (`runOutput`), which the registry does not hold. */
+  private observeRun(sessionId: string, signal: RunSignal): void {
+    if ('taskId' in signal) {
+      let calls = this.callTasks.get(sessionId)
+      if (!calls) this.callTasks.set(sessionId, (calls = new Map()))
+      calls.set(signal.callId, signal.taskId)
+      this.callTasksSeen = true
+      if (calls.size > 64) calls.delete(calls.keys().next().value as string)
+    } else this.runOutput?.(sessionId, signal.callId, signal.output)
+  }
+
+  /** A piece of a running call's live output, for the host's keep; set by the host (runOutput.ts). */
+  runOutput: ((sessionId: string, callId: string, text: string) => void) | null = null
+
+  /** The task a harness started for a call of the thread, when it said so. */
+  taskOfCall(sessionId: string, callId: string): string | null {
+    return this.callTasks.get(sessionId)?.get(callId) ?? null
+  }
+
+  /** Whether the thread's harness says which task it started for a call (claude): only then is a call with none "not started". */
+  namesCallTasks(sessionId: string): boolean {
+    return this.callTasksSeen && this.row(sessionId)?.provider === 'claude'
+  }
+
+  /** A claude harness on this host has named a task for a call: its CLI does, so a call with none has not started. */
+  private callTasksSeen = false
+
+  /** Every item a thread runs right now, of every thread: its background tasks and its open turn's commands,
+   *  the commands from their first second (runWatch.ts looks at their files before they are rows). */
+  liveRuns(): (BackgroundTask & { sessionId: string })[] {
+    const now = Date.now()
+    const out: (BackgroundTask & { sessionId: string })[] = []
+    for (const [sessionId, tasks] of this.watching) for (const t of tasks) out.push({ ...t, sessionId })
+    for (const sessionId of this.runsInFlight.threads()) {
+      const listed = new Set((this.watching.get(sessionId) ?? []).map((t) => t.callId))
+      for (const t of this.runsInFlight.items(sessionId, now, 0)) if (!listed.has(t.callId)) out.push({ ...t, sessionId })
+    }
+    return out
+  }
+
+  /** What rides the run watch's clock besides files: a command that crossed its floor is a row now, an ended task's
+   *  keep ran out. The threads to say again, and whether the clock is still needed. */
+  runTick(now: number): { changed: string[]; more: boolean } {
+    const changed = new Set<string>(this.endedRuns.expired(now))
+    for (const sessionId of this.runsInFlight.threads()) {
+      const rows = this.runsInFlight.items(sessionId, now).length
+      if (rows !== (this.runRows.get(sessionId) ?? 0)) changed.add(sessionId)
+      this.runRows.set(sessionId, rows)
+    }
+    for (const id of [...this.runRows.keys()]) if (!this.runsInFlight.threads().includes(id)) this.runRows.delete(id)
+    for (const id of changed) this.endedRuns.list(id, now)
+    return { changed: [...changed], more: this.runsInFlight.threads().length > 0 || this.endedRuns.threads().length > 0 }
+  }
+
+  /** How many of each thread's open commands were rows at the last tick. */
+  private readonly runRows = new Map<string, number>()
+
+  /** Says these threads' metas again: a fact of what they run changed (runWatch.ts). Unknown ids are skipped. */
+  runsChanged(ids: Iterable<string>): void {
+    for (const id of ids) {
+      const meta = this.row(id)
+      if (meta) this.notifyMeta(meta, 'runs')
+    }
+  }
+
+  /** Where the thread's landing stands, in its line's words ("Landing, behind 2 in the queue"), until null, a settle
+   *  or the thread's removal (mergeReview.ts says each stage). */
+  setLanding(sessionId: string, line: string | null, since = Date.now()): void {
+    const had = this.landings.get(sessionId)
+    if (line === null ? !this.landings.delete(sessionId) : had?.line === line) return
+    if (line !== null) this.landings.set(sessionId, { line, since: had ? had.since : since })
+    const meta = this.row(sessionId)
     if (meta) this.notifyMeta(meta)
   }
 
@@ -8482,7 +8594,20 @@ export class SessionRegistry {
    *  subagents, a pinned master's local batch, the watching stretch. Null
    *  when there is nothing and the thread is not watching. */
   private backgroundOf(session: SessionMeta, index: SessionIndex): BackgroundWork | null {
-    const tasks = this.watching.get(session.id) ?? []
+    const now = Date.now()
+    const listed = this.watching.get(session.id) ?? []
+    // The open turn's commands old enough to be rows, unless the harness already lists the call as a task (a steer moved it).
+    const live = session.status === 'running' || session.status === 'starting'
+    const calls = live ? this.runsInFlight.items(session.id, now).filter((c) => !listed.some((t) => t.callId === c.callId)) : []
+    const tasks = [...listed, ...calls].map((t) => {
+      // A task that was this call a moment ago began when the call did: one item, one age, across the move.
+      const begun = t.foreground || !t.callId ? t.startedAt : Math.min(t.startedAt, this.callStarts.get(t.callId) ?? t.startedAt)
+      const seen = this.runLifeOf?.(session.id, t) ?? null
+      return { ...t, startedAt: begun, ...(seen?.sources?.length ? { sources: seen.sources } : {}), ...(seen?.life ? { life: seen.life } : {}) }
+    })
+    for (const c of calls) if (c.callId) this.callStarts.set(c.callId, c.startedAt)
+    if (this.callStarts.size > 256) this.callStarts.delete(this.callStarts.keys().next().value as string)
+    const ended = this.endedRuns.list(session.id, now)
     const agents = (index.byParent.get(session.id) ?? [])
       .filter((c) => !c.archived && LIVE_STATUSES.has(c.status))
       .map((c) => c.id)
@@ -8495,9 +8620,12 @@ export class SessionRegistry {
       }
     }
     const watching = session.status === 'watching'
-    if (!watching && !tasks.length && !agents.length && !batch) return null
-    return { tasks, agents, batch, watchingSince: watching ? (this.watchingSince.get(session.id) ?? null) : null }
+    if (!watching && !tasks.length && !agents.length && !batch && !ended.length) return null
+    return { tasks, agents, batch, watchingSince: watching ? (this.watchingSince.get(session.id) ?? null) : null, ...(ended.length ? { ended } : {}) }
   }
+
+  /** When each open command began, by call id: a task the harness lists for the same call later keeps that start. */
+  private readonly callStarts = new Map<string, number>()
 
   /** Everything the tab strip needs that isn't in the stored row: what the
    *  thread is doing, and how far through its task list it is. */
@@ -8590,11 +8718,14 @@ export class SessionRegistry {
     act: string | null,
     awaiting?: Map<string, number>,
     titleOf?: AgentTitleOf
-  ): Pick<SessionMeta, 'activity' | 'statusDetail'> {
+  ): Pick<SessionMeta, 'activity' | 'statusDetail' | 'busyWith'> {
     if (session.status === 'watching') {
       const reason = this.batchReason(session)
-      if (reason) return { activity: reason.line, statusDetail: reason.detail }
-      return { activity: watchLine(background, titleOf), statusDetail: watchSubject(background, titleOf) }
+      if (reason) return { activity: reason.line, statusDetail: reason.detail, busyWith: { line: reason.detail } }
+      // What it runs or waits on, as one line with its lead ("Running the whole suite", "Waiting on Review the
+      // payment flow"): a current reader draws it with no state word before it; `statusDetail` and `activity`
+      // keep the subject alone for a reader that still says "Watching" in front.
+      return { activity: watchLine(background, titleOf), statusDetail: watchSubject(background, titleOf), busyWith: busyLine(background, titleOf) }
     }
     if (session.status === 'queued') {
       const line = this.queuedLines.get(session.id)
@@ -8612,10 +8743,27 @@ export class SessionRegistry {
       const said = held ? thenYourMessage(hold) : hold
       return { activity: said, statusDetail: said }
     }
+    // A landing in flight says its stage; a wait on agents names the first; each with when it began.
+    const landing = live ? this.landings.get(session.id) : undefined
+    if (landing) {
+      const said = held ? thenYourMessage(landing.line) : landing.line
+      return { activity: said, statusDetail: said, busyWith: { line: said, since: landing.since } }
+    }
     if (live && awaiting?.size) {
-      const line = waitLine([...awaiting.keys()], titleOf)
+      const line = waitingOnLine([...awaiting.keys()], titleOf)
       const said = held ? thenYourMessage(line) : line
-      return { activity: said, statusDetail: said }
+      const since = this.awaitSince.get(session.id)?.since
+      return { activity: said, statusDetail: said, busyWith: { line: said, ...(since ? { since } : {}) } }
+    }
+    // A command the open turn has waited on past its floor: the line it already has, and when the command began;
+    // one that never started says so in place of what it would run.
+    const run = live ? headItem((background?.tasks ?? []).filter((t) => t.foreground).map((t) => ({ ...t, quietSince: t.life?.quietSince, notStarted: t.life?.notStarted }))) : null
+    if (run) {
+      const life = background?.tasks.find((t) => t.id === run.id)?.life
+      const { lead, about } = runPhrase(run.label)
+      const line = life?.notStarted ? `Not started ${cutAtWord(run.label, BUSY_LINE_MAX - 12)}` : `${lead} ${cutAtWord(about, BUSY_LINE_MAX - lead.length - 1)}`
+      const said = held ? thenYourMessage(line) : line
+      return { activity: said, statusDetail: said, busyWith: { line: said, ...itemTimes(run, life) } }
     }
     const text = live && (!act || act === 'Thinking' || act === WAITING_PROVIDER_LINE) ? (this.providerWaitLine(session.id) ?? act) : act
     const said = held && text ? thenYourMessage(text) : text

@@ -429,6 +429,7 @@ export function applyThreadMeta(
   if (changed("activityKind")) set({ activityKind: meta.activityKind ?? null });
   if (!prev || JSON.stringify(prev.background ?? null) !== JSON.stringify(meta.background ?? null))
     set({ background: meta.background ?? null });
+  if (!prev || JSON.stringify(prev.busyWith ?? null) !== JSON.stringify(meta.busyWith ?? null)) set({ busyWith: meta.busyWith ?? null });
   if (!prev || !sameTasks(prev.tasks, meta.tasks)) set({ tasks: meta.tasks ?? null });
   if (!prev || !sameGoal(prev.goal, meta.goal)) set({ goal: meta.goal ?? null });
   return next;

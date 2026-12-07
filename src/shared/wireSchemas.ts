@@ -141,6 +141,7 @@ import {
 import {
   AgentEventSchema,
   BackgroundWorkSchema,
+  BusySchema,
   FailureSchema,
   AttachmentSchema,
   NoticeKindSchema,
@@ -431,6 +432,7 @@ export const SessionMetaSchema = z.object({
   statusDetail: z.string().nullable().optional(),
   activityKind: z.enum(['think', 'investigate', 'edit']).nullable().optional(),
   background: BackgroundWorkSchema.nullable().optional(),
+  busyWith: BusySchema.nullable().optional(),
   awaiting: z.array(z.string()).optional(),
   lastEventAt: z.number().int().nullable().optional(),
   tasks: z

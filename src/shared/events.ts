@@ -20,11 +20,26 @@ import type { WorkingOn } from './work/working'
 export const BackgroundTaskKindSchema = z.enum(['shell', 'monitor', 'agent', 'workflow', 'cron', 'other'])
 export type BackgroundTaskKind = z.infer<typeof BackgroundTaskKindSchema>
 
-/** One live background task a thread waits on. */
+/** What the host has seen of one running item's life (runWatch.ts), moved only when a fact changes: never a tick. */
+export const RunLifeSchema = z.object({
+  /** When its output, or the file a waiter watches, last grew; absent while none was seen to grow. */
+  lastOutputAt: z.number().int().optional(),
+  /** Since when it has been quiet past what is normal for it (shared/runWords.ts `quietSince`); absent while it is not. */
+  quietSince: z.number().int().optional(),
+  /** A command of the open turn with no process a minute after its call. */
+  notStarted: z.boolean().optional(),
+  /** The count its tool printed last ("[79 / 94]"); never an estimate. */
+  count: z.object({ done: z.number().int(), total: z.number().int() }).optional(),
+  /** The file a waiter watches, by name ("gate.log"). */
+  watches: z.string().optional()
+})
+export type RunLife = z.infer<typeof RunLifeSchema>
+
+/** One live background task a thread waits on, or a command of its open turn (`foreground`). */
 export const BackgroundTaskSchema = z.object({
-  /** The CLI's task id; `cron:<id>` for a session cron. */
+  /** The CLI's task id; `cron:<id>` for a session cron; `call:<callId>` for a command of the open turn. */
   id: z.string(),
-  /** The model's own description, as it wrote it. */
+  /** The model's own description as it wrote it; a command it gave none is named by its shape ("Waiting for test.log", runWords.ts `runLabel`). */
   label: z.string(),
   kind: BackgroundTaskKindSchema,
   /** When the driver first saw it. */
@@ -32,9 +47,40 @@ export const BackgroundTaskSchema = z.object({
   /** Shell tasks: the command line (from the Stop hook). */
   command: z.string().optional(),
   /** The tool call that started it (task_started.tool_use_id). */
-  callId: z.string().optional()
+  callId: z.string().optional(),
+  /** A command the open turn waits on: it holds nothing once the turn ends, and its Stop is the turn's. */
+  foreground: z.boolean().optional(),
+  /** Where its output is read from, by name, the one a reader opens first: the log its command names, then its own output ("Output"); `session.taskLog`'s `source` is an index here. */
+  sources: z.array(z.string()).optional(),
+  life: RunLifeSchema.optional()
 })
 export type BackgroundTask = z.infer<typeof BackgroundTaskSchema>
+
+/** A task that ended a short while ago, kept so the list says how it ended. */
+export const EndedTaskSchema = BackgroundTaskSchema.omit({ life: true, foreground: true }).extend({
+  endedAt: z.number().int(),
+  outcome: z.enum(['finished', 'failed', 'stopped'])
+})
+export type EndedTask = z.infer<typeof EndedTaskSchema>
+
+/** A thread busy without talking (a command, a wait, a landing), as one line and the times behind it. A reader that
+ *  has it draws the line in place of the state's word ("Running the commit-tier gate and 2 more", never "Watching");
+ *  `statusDetail` keeps the older shape for a reader that does not. */
+export const BusySchema = z.object({
+  /** The whole line, its lead first: "Running …", "Waiting on …", "Waiting for …", "Landing, …", "Not started …". */
+  line: z.string(),
+  /** When what the line names began: the item's start, the wait's, the landing's; absent when not known. */
+  since: z.number().int().optional(),
+  /** The item the line names (`background.tasks[].id`), which a press opens. */
+  item: z.string().optional(),
+  /** That item went quiet past what is normal for it, since then. */
+  quietSince: z.number().int().optional(),
+  /** `quietSince` with no output ever seen: the fact reads "no output in 31m". */
+  neverPrinted: z.boolean().optional(),
+  /** That item never started. */
+  notStarted: z.boolean().optional()
+})
+export type Busy = z.infer<typeof BusySchema>
 
 /** Everything a thread waits on, as SessionMeta.background carries it
  *  (transient, like `activity`): its own tasks, its live subagents and,
@@ -46,7 +92,9 @@ export const BackgroundWorkSchema = z.object({
   /** A master's local batch: children still out of the unarchived total. */
   batch: z.object({ out: z.number().int(), total: z.number().int() }).nullable(),
   /** When the current watching stretch began; null while not watching. */
-  watchingSince: z.number().int().nullable()
+  watchingSince: z.number().int().nullable(),
+  /** Tasks that ended in the last few minutes, newest first; absent with none. */
+  ended: z.array(EndedTaskSchema).optional()
 })
 export type BackgroundWork = z.infer<typeof BackgroundWorkSchema>
 
@@ -692,6 +740,10 @@ export interface SessionMeta {
    *  master's batch, the watching stretch) — transient like `activity`;
    *  absent or null when there is nothing and the thread is not watching. */
   background?: BackgroundWork | null
+  /** The times behind the thread's one line while it is busy without
+   *  talking (a command, a wait, a landing): transient like `activity`,
+   *  absent otherwise. A row draws the age and the quiet fact from it. */
+  busyWith?: Busy | null
   /** The agent ids a live wait_for_agent of this thread covers
    *  (orchestration.ts); absent when none. A queued message waits for
    *  the wait, or steers into it. */

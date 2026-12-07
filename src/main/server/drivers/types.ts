@@ -80,11 +80,19 @@ export interface DriverCtx {
   /** The provider refused the thread's account until `resetsAt` (Muse's
    *  quota stop): routing keeps the account out until then. */
   observeLimit?: (window: LimitWindow, resetsAt: number) => void
+  /** What the harness says of a running call that is no transcript row
+   *  (runWatch.ts, runOutput.ts): the task it started for the call, whose id
+   *  names its output file (claude), or a piece of the call's live output
+   *  (codex and muse stream it; the host keeps the end of it for a reader). */
+  observeRun?: (signal: RunSignal) => void
   /** Host lines the driver took through `whisper` that never reached the
    *  model (the turn's result came first, the stream ended, the handle was
    *  put down): the registry holds them for the next real message. */
   returnWhispers?: (texts: string[]) => void
 }
+
+/** A harness's word on a running call (DriverCtx.observeRun). */
+export type RunSignal = { callId: string; taskId: string } | { callId: string; output: string }
 
 /** What a send carries besides its text. */
 export interface SendOpts {

@@ -29,7 +29,8 @@ import { ComputerLines } from "./ComputerLines";
  * card, no separators. A row carries its kind's glyph, the work in the
  * model's words, its age, and Stop. A shell row opens under it onto its
  * command and its live output (session.taskLog, every 1.5 s while open and
- * on screen; a read that fails says so and keeps what it had); a dev server
+ * on screen; a read that fails says so and keeps what it had), and so does a
+ * monitor, whose events the host reads the same way; a dev server
  * opens the dev servers pane; a computer session this desktop cannot draw
  * says its window and app and the tier of its last action, and opens in
  * place, with no height animation, onto what it waits on (ComputerLines: a
@@ -68,7 +69,9 @@ export function ActivitySection({ threadId }: { threadId: string }) {
   const mayStop = useLinkMay(host ?? "", "session.stopTask");
   // Round 2: one read of the host's link for the section, handed to each row's Stop (no subscription per row).
   const held = useHostHeld(host);
-  const shown = useMemo(() => (mayStop ? rows : rows.map((row) => (row.stop ? { ...row, stop: undefined } : row))), [rows, mayStop]);
+  // What just ended is not drawn yet: a row here says only what runs.
+  const live = useMemo(() => rows.filter((row) => !row.ended), [rows]);
+  const shown = useMemo(() => (mayStop ? live : live.map((row) => (row.stop ? { ...row, stop: undefined } : row))), [live, mayStop]);
   if (!meta) return null;
   return <ActivityRows threadId={threadId} rows={shown} meta={meta} held={held} />;
 }
@@ -86,7 +89,7 @@ export const ActivityRows = memo(function ActivityRows({
   rows: ActivityRow[];
   /** The thread's host away (D5): every Stop is held, this its tooltip. */
   held?: string | null;
-  meta: Pick<SessionMeta, "status" | "background">;
+  meta: Pick<SessionMeta, "status" | "background"> & Partial<Pick<SessionMeta, "busyWith">>;
   /** The row shown open at mount (a fixture's open fold). */
   initialOpen?: string | null;
   readLog?: typeof taskLog;

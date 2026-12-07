@@ -1345,12 +1345,19 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
     method: z.literal('session.stopTask'),
     params: z.object({ sessionId: z.string(), taskId: z.string() })
   }),
-  // → TaskLog: one background task's output from `from` on (taskLog.ts):
-  // the file the CLI writes it to, else the call's output in the transcript.
+  // → TaskLog: one running item's output from `from` on (taskLog.ts): a log
+  // its command names (`source`), else the file the CLI writes it to, the
+  // host's keep of what the call streams, or the call's output in the transcript.
   z.object({
     id: z.string(),
     method: z.literal('session.taskLog'),
-    params: z.object({ sessionId: z.string(), taskId: z.string(), from: z.number().int().min(0).optional() })
+    params: z.object({
+      sessionId: z.string(),
+      taskId: z.string(),
+      from: z.number().int().min(0).optional(),
+      /** Which of the item's sources to read (an index into `BackgroundTask.sources`); absent reads its own output. */
+      source: z.number().int().min(0).optional()
+    })
   }),
   // Live context-window usage breakdown (claude: the /context data);
   // null when the provider has no live handle or no accounting.
@@ -1556,12 +1563,15 @@ export interface InFlightRequest {
   ageMs: number
 }
 
-/** session.taskLog: one background task's output from `from` on, and the offset to ask from next. */
+/** session.taskLog: one running item's output from `from` on, and the offset to ask from next. */
 export interface TaskLog {
-  /** file: the file the CLI writes the task to; transcript: the starting call's output; none: nothing yet. */
-  source: 'file' | 'transcript' | 'none'
+  /** file: a file on the host (a log its command names, or the one the CLI writes the task to); live: the host's keep of
+   *  what a running call streams; transcript: the starting call's output; none: nothing yet. */
+  source: 'file' | 'live' | 'transcript' | 'none'
   data: string
   next: number
+  /** When that source last grew (epoch ms): a file's last write, the keep's last piece. Absent for the transcript and none. */
+  lastAt?: number
 }
 
 export interface DoctorProfileResult {

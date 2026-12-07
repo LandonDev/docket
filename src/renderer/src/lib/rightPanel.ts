@@ -92,6 +92,10 @@ export type PanelFacts = {
   agents: number;
   /** The Activity section's rows (lib/activity.ts): background tasks, a master's batch, the thread's dev servers, its Mac calls. */
   activity: number;
+  /** Those of them that outlast the open turn: never a command the turn itself waits on, nor one that just ended.
+   *  Only these make Activity the section shown first, so a panel does not change section for the length of a
+   *  command. Absent, every row counts. */
+  activityHeld?: number;
   /** The Computer section exists (lib/computerSection.ts): a live session this desktop can draw, or kept steps. */
   computer: boolean;
   /** A session this desktop can draw is live in the thread's tree. */
@@ -132,7 +136,7 @@ export function sectionsFor(facts: PanelFacts): PanelSections {
     ? "agents"
     : facts.computer && facts.computerLive
       ? "computer"
-      : activity
+      : (facts.activityHeld ?? facts.activity) > 0
         ? "activity"
         : checkout
           ? "changes"

@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Button } from "../components/ui/button";
-import { STATUS_ON_TIP, STATUS_WORD, StatusMark } from "../components/ui/status";
-import { plainStatus } from "@shared/statusWords";
+import { STATUS_ON_TIP, STATUS_WORD, StatusMark, statusText } from "../components/ui/status";
 import { useLockOverscroll } from "../hooks/useLockOverscroll";
 import { cn } from "../lib/cn";
 import { duration } from "../lib/duration";
@@ -33,6 +32,7 @@ export function workingTip(row: WorkingRow, now: number): { detail: string | nul
     tasks: m.tasks,
     failure: m.failure?.summary ?? null,
     background: m.background,
+    busyWith: m.busyWith,
   });
   const detail = status.state === row.state ? status.detail : null;
   const since = m.busySince;
@@ -43,7 +43,7 @@ export function workingTip(row: WorkingRow, now: number): { detail: string | nul
 /** The hover line as one string, for a reader: "Working: Running bun test, 2m 5s". */
 export function workingTipLine(row: WorkingRow, now: number): string {
   const { detail, elapsed } = workingTip(row, now);
-  return plainStatus(STATUS_WORD[row.state], [detail, elapsed].filter(Boolean).join(", "));
+  return statusText(row.state, [detail, elapsed].filter(Boolean).join(", "));
 }
 
 /** The tooltip: the whole title while the row cuts it, then the word, its

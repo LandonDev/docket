@@ -313,6 +313,8 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
     }
     if (params.field === 'output' || params.field === undefined) {
       toolOutput.set(params.itemId, (toolOutput.get(params.itemId) ?? '') + params.delta)
+      // The same piece for a reader of the running call (runOutput.ts): the row gets the whole of it with the result.
+      if (params.delta) ctx.observeRun?.({ callId: params.itemId, output: params.delta })
     }
   }
 

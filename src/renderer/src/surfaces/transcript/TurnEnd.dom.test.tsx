@@ -245,35 +245,38 @@ describe("TurnEnd of a watching thread", () => {
     },
   } as unknown as TurnSession;
 
-  it("draws Worked for, then Watching with its age, as a live status row", () => {
+  it("draws Worked for, then what it runs with its age, as a live status row: never the word Watching", () => {
     const { container } = end(watching);
     expect(container.textContent).toMatch(/^Worked for 2s/);
     const row = container.querySelector('[role="status"]')!;
-    expect(row.getAttribute("aria-label")).toBe("Watching: sleep 90 seconds");
+    expect(row.getAttribute("aria-label")).toBe("Running sleep 90 seconds");
     expect(row.querySelector('[data-state="watching"]')).not.toBeNull();
+    // The line's lead stands where the state's word did, in its weight.
+    expect(row.querySelector('[data-slot="status-word"]')?.textContent).toBe("Running");
     expect(row.querySelector('[data-slot="status-detail"]')?.textContent).toBe("sleep 90 seconds");
-    expect(row.textContent).toMatch(/^Watchingsleep 90 seconds5m( \d+s)?$/);
-    expect(container.textContent?.indexOf("Worked for")).toBeLessThan(container.textContent!.indexOf("Watching"));
+    expect(row.textContent).toMatch(/^Runningsleep 90 seconds5m( \d+s)?$/);
+    expect(container.textContent).not.toContain("Watching");
+    expect(container.textContent?.indexOf("Worked for")).toBeLessThan(container.textContent!.indexOf("Running"));
   });
 
   it("reads an idle parent with a live subagent as watching, with no age", () => {
     const parent = { status: "idle", busy: false, blocks: [user, reply], background: { tasks: [], agents: ["c1"], watchingSince: null } } as unknown as TurnSession;
     const row = end(parent).container.querySelector('[role="status"]')!;
-    expect(row.textContent).toBe("Watchinga subagent");
+    expect(row.textContent).toBe("Waiting ona subagent");
   });
 
-  it("names the one subagent it watches by title, several counted", () => {
+  it("names the one subagent it waits on by title, several by the first and a count", () => {
     sessionStore.injectPush({ push: "session", session: agentMeta("c1", "Review the perf pass") }, "local");
     const one = { status: "idle", busy: false, blocks: [user, reply], background: { tasks: [], agents: ["c1"], watchingSince: null } } as unknown as TurnSession;
-    expect(end(one).container.querySelector('[role="status"]')!.getAttribute("aria-label")).toBe("Watching: Review the perf pass");
+    expect(end(one).container.querySelector('[role="status"]')!.getAttribute("aria-label")).toBe("Waiting on Review the perf pass");
     const three = { ...one, background: { tasks: [], agents: ["c1", "c2", "c3"], watchingSince: null } } as unknown as TurnSession;
-    expect(end(three).container.querySelector('[role="status"]')!.textContent).toBe("Watching3 subagents");
+    expect(end(three).container.querySelector('[role="status"]')!.textContent).toBe("Waiting onReview the perf pass and 2 more");
     sessionStore.reset();
   });
 
   it("draws the watching line on a pane too, whose timer slot above the composer stays empty", () => {
     const row = end(watching, false).container.querySelector('[role="status"]')!;
-    expect(row.textContent).toMatch(/^Watchingsleep 90 seconds5m( \d+s)?$/);
+    expect(row.textContent).toMatch(/^Runningsleep 90 seconds5m( \d+s)?$/);
     expect(row.querySelector("button")).toBeNull();
   });
 
@@ -281,8 +284,8 @@ describe("TurnEnd of a watching thread", () => {
     const open = vi.fn();
     const row = end(watching, false, open).container.querySelector('[role="status"]')!;
     const button = row.querySelector("button")!;
-    expect(button.textContent).toMatch(/^Watchingsleep 90 seconds5m( \d+s)?$/);
-    expect(button.getAttribute("aria-label")).toBe("Watching: sleep 90 seconds, open Activity");
+    expect(button.textContent).toMatch(/^Runningsleep 90 seconds5m( \d+s)?$/);
+    expect(button.getAttribute("aria-label")).toBe("Running sleep 90 seconds, open Activity");
     // A long subject truncates inside the button instead of pushing the age off the line.
     expect(button.className.split(" ")).toEqual(expect.arrayContaining(["min-w-0", "shrink"]));
     expect(button.className.split(" ")).not.toContain("shrink-0");
@@ -290,19 +293,36 @@ describe("TurnEnd of a watching thread", () => {
     expect(open).toHaveBeenCalledTimes(1);
   });
 
-  it("turns the age amber past STALE_WATCH_MS, its own tasks alone", () => {
-    const since = Date.now() - 45 * 60_000;
-    const stale = { ...watching, background: { ...watching.background!, watchingSince: since } } as TurnSession;
-    const age = end(stale, false).container.querySelector(".text-warning");
-    expect(age?.textContent).toBe("45m");
-    const fresh = end(watching, false).container.querySelectorAll(".text-warning");
-    expect(fresh).toHaveLength(0);
+  it("says the host's line, and in amber only that what it runs has gone quiet", () => {
+    const quiet = {
+      ...watching,
+      busyWith: { line: "Running the phone build and 1 more", since: now - 45 * 60_000, item: "b1", quietSince: now - 11 * 60_000 },
+    } as TurnSession;
+    const row = end(quiet, false).container.querySelector('[role="status"]')!;
+    expect(row.getAttribute("aria-label")).toBe("Running the phone build and 1 more, no output for 11m");
+    const amber = row.querySelectorAll(".text-warning");
+    expect(amber).toHaveLength(1);
+    expect(amber[0].textContent).toBe(", no output for 11m");
+    expect(row.textContent).toMatch(/^Runningthe phone build and 1 more45m( \d+s)?, no output for 11m$/);
   });
 
-  it("keeps an old wait on live subagents quiet", () => {
-    const since = Date.now() - 45 * 60_000;
-    const withAgents = { ...watching, background: { ...watching.background!, agents: ["c1"], watchingSince: since } } as TurnSession;
-    expect(end(withAgents, false).container.querySelector(".text-warning")).toBeNull();
+  it("is never amber for being old: a run of 45 minutes that still prints is working", () => {
+    const old = { ...watching, busyWith: { line: "Running the whole suite", since: now - 45 * 60_000, item: "b1" } } as TurnSession;
+    expect(end(old, false).container.querySelector(".text-warning")).toBeNull();
+  });
+
+  it("says a command that never started with its lead in amber", () => {
+    const unstarted = { ...watching, busyWith: { line: "Not started Read the run's final reply", since: now - 23 * 60_000, item: "b1", notStarted: true } } as TurnSession;
+    const row = end(unstarted, false).container.querySelector('[role="status"]')!;
+    const word = row.querySelector('[data-slot="status-word"]')!;
+    expect(word.textContent).toBe("Not started");
+    expect(word.className).toContain("text-warning");
+    expect(row.querySelector('[data-slot="status-detail"]')?.textContent).toBe("Read the run's final reply");
+  });
+
+  it("says a never-printed item's quiet with in, not for", () => {
+    const silent = { ...watching, busyWith: { line: "Running the build", since: now - 31 * 60_000, item: "b1", quietSince: now - 31 * 60_000, neverPrinted: true } } as TurnSession;
+    expect(end(silent, false).container.querySelector('[data-slot="quiet-fact"]')?.textContent).toBe(", no output in 31m");
   });
 
   it("draws none for an idle settled turn", () => {
@@ -326,7 +346,7 @@ describe("the Watching line's age", () => {
   const age = (c: HTMLElement) => c.querySelector('[role="status"] [aria-hidden="true"]:not([data-slot])')?.textContent;
 
   it("ticks every second, never a half minute at a time", () => {
-    const { container } = render(<WatchingLine since={t - (5 * 60_000 + 15_000)} subject="3 subagents" />);
+    const { container } = render(<WatchingLine since={t - (5 * 60_000 + 15_000)} line="Waiting on 3 subagents" />);
     expect(age(container)).toBe("5m 15s");
     act(() => vi.advanceTimersByTime(1_000));
     expect(age(container)).toBe("5m 16s");
@@ -334,19 +354,19 @@ describe("the Watching line's age", () => {
     expect(age(container)).toBe("5m 45s");
   });
 
-  it("parts the subject from the age with a comma; the word alone takes none", () => {
-    const { container, unmount } = render(<WatchingLine since={t - 60_000} subject="Review the perf pass" />);
+  it("parts the line from the age with a comma; with no age it takes none", () => {
+    const { container, unmount } = render(<WatchingLine since={t - 60_000} line="Waiting on Review the perf pass" />);
     const mark = container.querySelector<HTMLElement>('[data-slot="status-mark"]')!;
     expect(mark.className).toContain("[&_[data-slot=status-detail]]:after:content-[',']");
     unmount();
-    const bare = render(<WatchingLine since={t - 60_000} />);
+    const bare = render(<WatchingLine since={null} line="Waiting on a subagent" />);
     expect(bare.container.querySelector<HTMLElement>('[data-slot="status-mark"]')!.className).not.toContain("content-[',']");
   });
 
   it("holds still in a hidden pane", () => {
     const { container } = render(
       <PaneVisibilityContext.Provider value={false}>
-        <WatchingLine since={t - 60_000} />
+        <WatchingLine since={t - 60_000} line="Waiting on a subagent" />
       </PaneVisibilityContext.Provider>,
     );
     const before = container.textContent;

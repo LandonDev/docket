@@ -19,7 +19,7 @@ vi.mock("./tcserver/store", () => ({ useSessionMeta: () => null, useSessionMetas
 const { stopComputer } = vi.hoisted(() => ({ stopComputer: vi.fn(() => Promise.resolve()) }));
 vi.mock("./computerSessions", () => ({ stopComputer, useComputerEntries: () => [] }));
 
-const { activityRows, hasActivity, rowStale, stopActivity, stopAll, threadServers } = await import("./activity");
+const { activityRows, hasActivity, leadRow, rowStale, stopActivity, stopAll, threadServers } = await import("./activity");
 
 const bg = (over: Partial<BackgroundWork>): BackgroundWork => ({ tasks: [], agents: [], batch: null, watchingSince: null, ...over });
 const server: LiveServer = {
@@ -74,8 +74,80 @@ describe("activityRows", () => {
     expect(byKind.batch.stop).toBeUndefined();
     expect(byKind.dev).toMatchObject({ open: "dev", devKey: "env/r1", stop: { type: "dev" } });
     expect(byKind.monitor.detail).toBeUndefined();
-    // A monitor has no output file to tail, so it opens nothing.
-    expect(byKind.monitor.open).toBeUndefined();
+    // A monitor's events are written to a file the host can tail, as a command's output is.
+    expect(byKind.monitor).toMatchObject({ open: "log", taskId: "t2" });
+  });
+
+  it("carries a row's life and where its output is read, and gives a command of the open turn no Stop of its own", () => {
+    const rows = activityRows({
+      meta: {
+        id: "s1",
+        status: "running",
+        background: bg({
+          tasks: [
+            { id: "call:c9", label: "Run the whole suite", kind: "shell", startedAt: 100, command: "bunx vitest run > /tmp/suite.log", callId: "c9", foreground: true, sources: ["suite.log", "Output"], life: { lastOutputAt: 150, count: { done: 212, total: 800 } } },
+          ],
+        }),
+      },
+      devServers: [],
+      macCalls: [],
+    });
+    expect(rows).toEqual([
+      {
+        key: "task:call:c9",
+        kind: "shell",
+        label: "Run the whole suite",
+        detail: "bunx vitest run > /tmp/suite.log",
+        since: 100,
+        open: "log",
+        taskId: "call:c9",
+        life: { lastOutputAt: 150, count: { done: 212, total: 800 } },
+        sources: ["suite.log", "Output"],
+        foreground: true,
+        callId: "c9",
+      },
+    ]);
+  });
+
+  it("lists what just ended last, saying how, still opening its output", () => {
+    const rows = activityRows({
+      meta: {
+        id: "s1",
+        status: "watching",
+        background: bg({
+          tasks: [{ id: "t1", label: "Run the gate", kind: "shell", startedAt: 100 }],
+          ended: [{ id: "t0", label: "Build the Linux package", kind: "shell", startedAt: 50, command: "bun run package", endedAt: 900, outcome: "failed" }],
+        }),
+      },
+      devServers: [],
+      macCalls: [],
+    });
+    expect(rows.map((r) => r.key)).toEqual(["task:t1", "ended:t0"]);
+    expect(rows[1]).toMatchObject({ label: "Build the Linux package", open: "log", taskId: "t0", ended: { at: 900, outcome: "failed" } });
+    expect(rows[1].stop).toBeUndefined();
+  });
+
+  it("leads with the row the thread's line names, else the oldest live row with output", () => {
+    const rows = activityRows({
+      meta: {
+        id: "s1",
+        status: "watching",
+        background: bg({
+          tasks: [
+            { id: "cron:0", label: "wake", kind: "cron", startedAt: 1 },
+            { id: "t1", label: "Wait for the gate", kind: "shell", startedAt: 100 },
+            { id: "t2", label: "Run the gate", kind: "shell", startedAt: 200 },
+          ],
+          ended: [{ id: "t0", label: "old", kind: "shell", startedAt: 5, endedAt: 9, outcome: "finished" }],
+        }),
+      },
+      devServers: [],
+      macCalls: [],
+    });
+    expect(leadRow(rows, "t2")?.taskId).toBe("t2");
+    expect(leadRow(rows, undefined)?.taskId).toBe("t1");
+    expect(leadRow(rows, "gone")?.taskId).toBe("t1");
+    expect(leadRow([], "t2")).toBeNull();
   });
 
   it("shows a guarded shell's command as written: the host's marks never reach the row", () => {
@@ -159,7 +231,17 @@ describe("rowStale", () => {
   const now = 10 * STALE_WATCH_MS;
   const stale = { status: "watching" as const, background: bg({ watchingSince: now - STALE_WATCH_MS - 1 }) };
   const old = now - STALE_WATCH_MS - 5;
-  it("marks old tasks, crons and the batch of a stale watcher, never dev servers or Mac calls", () => {
+  it("marks a row that has gone quiet or never started, whatever its age, and no row for being old", () => {
+    const meta = { status: "watching" as const, background: bg({ watchingSince: 0 }), busyWith: { line: "Running the build" } };
+    const row = (life?: object) => ({ key: "k", kind: "shell", label: "x", since: 0, ...(life ? { life } : {}) }) as never;
+    expect(rowStale(row({ lastOutputAt: 5, quietSince: 5 }), meta, now)).toBe(true);
+    expect(rowStale(row({ notStarted: true }), meta, now)).toBe(true);
+    expect(rowStale(row({ lastOutputAt: now - 1_000 }), meta, now)).toBe(false);
+    // Ten half-hours old and not known to be quiet: working, as far as anyone can tell.
+    expect(rowStale(row(), meta, now)).toBe(false);
+  });
+
+  it("against an older host, marks old tasks, crons and the batch of a stale watcher, never dev servers or Mac calls", () => {
     const row = (kind: string, since = old) => ({ key: kind, kind, label: kind, since }) as never;
     expect(rowStale(row("monitor"), stale, now)).toBe(true);
     expect(rowStale(row("cron"), stale, now)).toBe(true);

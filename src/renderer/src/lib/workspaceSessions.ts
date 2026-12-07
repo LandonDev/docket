@@ -39,6 +39,8 @@ export type ThreadRow = {
   treeHasLiveWork?: boolean;
   /** What the thread waits on: a settled parent with live subagents reads watching. */
   background?: SessionMeta["background"];
+  /** The host's one line while the thread is busy without talking. */
+  busyWith?: SessionMeta["busyWith"];
   treeHasPaused?: boolean;
   treeCanContinue?: boolean;
   treeFrozenActiveElapsed?: number | null;
@@ -225,6 +227,7 @@ export function threadRow(
     activityKind: meta.activityKind,
     treeHasLiveWork: meta.treeHasLiveWork,
     background: meta.background,
+    busyWith: meta.busyWith,
     treeHasPaused: meta.treeHasPaused,
     treeCanContinue: meta.treeCanContinue,
     treeFrozenActiveElapsed: meta.treeFrozenActiveElapsed,

@@ -6,7 +6,7 @@ import { Button } from "../../../components/ui/button";
 import { Item, ItemButton } from "../../../components/ui/item";
 import { ROW_HOLDS, ROW_OPEN, ROW_SHOWS } from "../../../components/ui/press";
 import { reveal, yields } from "../../../components/ui/reveal";
-import { STATUS_WORD, StatusMark, type ThreadState } from "../../../components/ui/status";
+import { STATUS_WORD, StatusMark, statusText as statusLine, type ThreadState } from "../../../components/ui/status";
 import { actionFailed } from "../../../lib/threadActionToast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../../components/ui/tooltip";
 import { cn } from "../../../lib/cn";
@@ -15,7 +15,6 @@ import * as commands from "../../../lib/tcserver/commands";
 import type { SessionMeta } from "../../../lib/tcserver/types";
 import { hasRunningTurn } from "../../../lib/threadBatch";
 import { agentTime, type AgentStatus } from "../../../lib/threads/agents";
-import { plainStatus } from "@shared/statusWords";
 import { ModelLine, modelContextWord, modelMarkTip, storeHostGlyph, type HostGlyphOf } from "../ModelMark";
 import { AGENT_WORDS } from "../threadTypes";
 import { useAgentStatus } from "./useFleetModel";
@@ -120,7 +119,7 @@ export function AgentRowView({
   // the heading does not, or when there is nothing else to say.
   const ownWord = !status.phrase && (heading !== STATUS_WORD[state] || !detail);
   const toned = state === "waiting" || state === "failed";
-  const statusText = plainStatus(STATUS_WORD[state], detail || null);
+  const statusText = statusLine(state, detail || null);
   const time = agentTime(meta, Date.now());
   const name = [title, statusText, tally?.spoken, time ? duration(time.ms) : null, modelMarkTip(meta, role, modelContextWord(meta))].filter(Boolean).join(", ");
   const stoppable = !!onStop && hasRunningTurn(meta);

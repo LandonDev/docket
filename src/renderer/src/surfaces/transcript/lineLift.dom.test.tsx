@@ -92,7 +92,7 @@ describe("a transcript line lifts at once", () => {
   });
 
   it("WatchingLine: no fill, its mark, detail and age lift at once on hover and focus", () => {
-    render(<WatchingLine since={Date.now() - 60_000} subject="3 subagents" onOpen={() => {}} />);
+    render(<WatchingLine since={Date.now() - 60_000} line="Waiting on 3 subagents" onOpen={() => {}} />);
     const button = screen.getByRole("button");
     const cls = button.className.split(" ");
     for (const c of ["transition-none", "hover:bg-transparent", "active:bg-transparent", "hover:text-foreground", "focus-visible:text-foreground"])

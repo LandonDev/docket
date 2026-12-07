@@ -12,11 +12,11 @@ import { COPIED_MS, copyText } from "../../lib/clipboard";
 import { playCue } from "../../lib/sounds";
 import { type TurnInfo } from "../transcriptRows";
 import { type Block, type HarnessId } from "../../lib/session";
-import { bareAgentId, isStaleWatch, waitSubject, watchSubject } from "@server/shared/watch";
-import { plainStatus } from "@shared/statusWords";
+import { bareAgentId, busyLine, waitSubject } from "@server/shared/watch";
+import { quietWords } from "@shared/runWords";
 import { Button } from "../../components/ui/button";
 import { TooltipProvider } from "../../components/ui/tooltip";
-import { isTurnHeld, isTurnPaused, turnElapsed, useClock, useSlowClock } from "../../lib/turnClock";
+import { isTurnHeld, isTurnPaused, turnElapsed, useClock } from "../../lib/turnClock";
 import { duration } from "../../lib/duration";
 import { threadStatus } from "../../lib/threadStripModel";
 import { useTurnState, type TurnSession } from "../turnState";
@@ -197,59 +197,69 @@ function KeptFold({ open, children }: { open: boolean; children: ReactNode }) {
   );
 }
 
-/** The watching line for a thread, naming what it watches (one subagent by
- *  title), amber once its own watch passes `STALE_WATCH_MS`. */
+/** The line of a thread busy with its turn settled: the host's line (`busyWith`); for a settled parent whose
+ *  subagents still work, and against an older host, the same words made here with the titles this window knows. */
 function WatchingTail({ session, active, onOpen }: { session: TurnSession; active: boolean; onOpen?: () => void }) {
-  const since = active ? (session.background?.watchingSince ?? null) : null;
-  const shown = usePaneVisible();
-  const now = useSlowClock(since != null && shown);
-  const stale = now > 0 && isStaleWatch({ status: session.status ?? "idle", background: session.background }, now);
   const titleOf = useTitlesOf(session.background?.agents ?? NO_AGENTS);
-  return <WatchingLine since={since} stale={stale} onOpen={onOpen} subject={watchSubject(session.background, titleOf)} />;
+  const busy = (session.status === "watching" ? session.busyWith : null) ?? busyLine(session.background, titleOf);
+  const since = active ? (busy.since ?? session.background?.watchingSince ?? null) : null;
+  return <WatchingLine line={busy.line} since={since} quietSince={active ? busy.quietSince : undefined} neverPrinted={busy.neverPrinted} notStarted={active && busy.notStarted} onOpen={onOpen} />;
 }
 
 const NO_AGENTS: string[] = [];
 
 /**
- * A settled turn's thread still watching its background work or its
- * subagents: the word, what it watches ("Review the perf pass", "3
- * subagents") and the stretch's age, ticking every second like the closing
- * line's timer (one element per transcript, gated on the pane being shown),
- * the age amber when `stale`. The Activity section has the whole list, which the line
- * opens when given `onOpen`.
+ * A settled turn's thread still busy with its background work or its
+ * subagents: what it runs or waits on as one line, its lead in the word's
+ * place ("Running" then "the commit-tier gate and 2 more", never
+ * "Watching"), and how long, ticking every second like the closing line's
+ * timer (one element per transcript, gated on the pane being shown). Amber
+ * only when something may be wrong: the fact that it has gone quiet past
+ * what is normal for it (", no output for 11m", whole minutes), or the lead
+ * itself when its command never started. The Activity section has the list
+ * and the output, which the line opens when given `onOpen`.
  */
 export function WatchingLine({
+  line,
   since,
-  stale = false,
+  quietSince,
+  neverPrinted = false,
+  notStarted = false,
   onOpen,
-  subject,
 }: {
+  /** What the thread runs or waits on, lead first (shared/watch.ts `busyLine`). */
+  line: string;
   since: number | null;
-  stale?: boolean;
+  /** Since when what the line names has been quiet past what is normal for it. */
+  quietSince?: number;
+  /** It never printed at all: the fact reads "no output in 31m". */
+  neverPrinted?: boolean;
+  notStarted?: boolean;
   onOpen?: () => void;
-  /** What the thread watches, in the watch words (shared/watch.ts `watchSubject`). */
-  subject?: string;
 }) {
   const shown = usePaneVisible();
   const now = useClock(since != null && shown);
-  const said = plainStatus(STATUS_WORD.watching, subject ?? null);
   const aged = since != null && now > 0;
+  const quiet = aged && quietSince !== undefined ? quietWords({ quietSince, ...(neverPrinted ? {} : { lastOutputAt: quietSince }) }, now) : null;
   const body = (
     <>
-      {/* The subject and the age are two facts of one style: a comma parts them, as Facts does
-          ("Watching Review the perf pass, 3m"); the word alone needs none, its weight parts it. */}
+      {/* The line and the age are two facts of one style: a comma parts them, as Facts does
+          ("Running the commit-tier gate, 22m"). */}
       <StatusMark
         state="watching"
-        detail={subject}
-        className={cn("min-w-0 text-[13px]", onOpen && WATCH_LIFT, subject && aged && "[&_[data-slot=status-detail]]:after:content-[',']")}
+        detail={line}
+        wordClassName={notStarted ? "text-warning" : undefined}
+        className={cn("min-w-0 text-[13px]", onOpen && WATCH_LIFT, aged && "[&_[data-slot=status-detail]]:after:content-[',']")}
       />
       {aged ? (
-        <span aria-hidden className={cn(stale && "text-warning")}>
+        <span aria-hidden className="shrink-0">
           {duration(Math.max(0, now - since))}
+          {quiet ? <span data-slot="quiet-fact" className="text-warning">, {quiet}</span> : null}
         </span>
       ) : null}
     </>
   );
+  const said = quiet ? `${line}, ${quiet}` : line;
   return (
     <div role="status" aria-label={said} className={LINE}>
       {onOpen ? (

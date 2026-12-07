@@ -54,13 +54,13 @@ describe("a line's words sit 4px apart, its glyph and chevron 8px", () => {
     expect(space(text("Working"), text("Editing Rail.tsx"))).toBe(4);
   });
 
-  it("the Watching line: its subject 4px after the word, the age 4px after the subject", () => {
+  it("the line of a busy, settled thread: what it is about 4px after its lead, the age 4px after the subject", () => {
     // A whole second, so the clock's first tick lands a second in.
     vi.useFakeTimers({ now: 1_700_000_000_000 });
-    render(<WatchingLine since={Date.now() - 5 * 60_000} subject="3 subagents" onOpen={() => {}} />);
+    render(<WatchingLine since={Date.now() - 5 * 60_000} line="Waiting on 3 subagents" onOpen={() => {}} />);
     act(() => vi.advanceTimersByTime(1_000));
     const age = text("5m 1s");
-    expect(space(text("Watching"), text("3 subagents"))).toBe(4);
+    expect(space(text("Waiting on"), text("3 subagents"))).toBe(4);
     expect(space(text("3 subagents"), age)).toBe(4);
   });
 

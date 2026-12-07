@@ -36,8 +36,7 @@ import {
 import { agentSummaryParts, leadStripped, modelLabel, type AgentSummary } from "../lib/threads/agents";
 import { AGENT_GLYPHS, THREAD_MENU_ICONS } from "../surfaces/threads/threadTypes";
 import { TypeGlyph } from "../surfaces/threads/TypeGlyph";
-import { STATUS_ON_TIP, STATUS_WORD, StatusMark, UnreadMark, type ThreadState } from "../components/ui/status";
-import { plainStatus } from "@shared/statusWords";
+import { STATUS_ON_TIP, STATUS_WORD, StatusMark, UnreadMark, statusText, type ThreadState } from "../components/ui/status";
 import { reveal, yields } from "../components/ui/reveal";
 import { Button } from "../components/ui/button";
 import { ItemButton } from "../components/ui/item";
@@ -404,10 +403,11 @@ export function rowMark(row: ThreadRow, planReady = false): { state: ThreadState
     tasks: row.tasks,
     failure: row.failure,
     background: row.background,
+    busyWith: row.busyWith,
   });
   const same = status.state === state;
   const detail = same ? [status.detail, status.tally].filter(Boolean).join(", ") || null : null;
-  return { state, detail, label: plainStatus(STATUS_WORD[state], detail) };
+  return { state, detail, label: statusText(state, detail) };
 }
 
 /** The mark at a row's end: the glyph alone, its word and detail as its

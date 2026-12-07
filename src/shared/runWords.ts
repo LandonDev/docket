@@ -1,0 +1,431 @@
+import { unwrapBashCommand } from './bashMarks'
+
+/**
+ * What a thread is running, in words a person reads at a glance
+ * (docs/agents/background-work-and-watching.md "The words"). A busy thread
+ * says what runs ("Running the whole suite"), what it waits on ("Waiting
+ * for test.log", "Waiting on Review the payment flow") or where its
+ * landing stands ("Landing, behind 2 in the queue"): never "Watching", and
+ * never the loop a model wrote to wait when the thing it waits for can be
+ * named. Pure: the host composes with these, every client draws the result.
+ */
+
+/** A shell command by its shape: what kind of work it is and which files it writes or reads. */
+export interface CommandShape {
+  /** It waits for something else: a loop that sleeps, or a bare sleep. */
+  waiter: boolean
+  /** It follows a file as it grows (`tail -f`). */
+  follower: boolean
+  /** Files it sends its output to (redirects, `tee`), as written. */
+  writes: string[]
+  /** Files it reads to decide or to show (a waiter's `grep`, a follower's `tail`), as written. */
+  watches: string[]
+  /** A bare `sleep`: its seconds. */
+  sleeps?: number
+  /** The program it runs, cut at its first option: "bunx vitest run". */
+  program?: string
+}
+
+const PATH_WORD = `(?:"[^"\\n]+"|'[^'\\n]+'|[^\\s;&|<>()"'\`]+)`
+const REDIRECT = new RegExp(`(?:^|[\\s;&|(])(?:[12]?>>?|&>>?)\\s*(${PATH_WORD})`, 'g')
+const TEE = new RegExp(`\\btee\\s+(?:-a\\s+)?(${PATH_WORD})`, 'g')
+/** A word that reads as a file a wait could watch: a path, or a name with a log-like ending. */
+const FILE_WORD = /^(?:~|\.{1,2})?(?:\/[\w.@%+$-]+)+$|^[\w.@%+$/-]+\.(?:log|txt|out|err|md|json|jsonl|status|done|lock|pid|output)$/
+const LOOP = /\b(?:until|while|for)\b[\s\S]*?\bdo\b[\s\S]*\bsleep\b/
+const BARE_SLEEP = /^\s*sleep\s+(\d+(?:\.\d+)?)([smh]?)\s*$/
+const FOLLOW = /\btail\b[^|;&\n]*\s-[A-Za-z0-9]*[fF]\b/
+/** Words in front of a program that are not the program: a queue, a clock, a priority, an environment. */
+const WRAPPER = /^(?:time|nohup|exec|env|nice|ionice|command|sudo)$|\/heavy$|^heavy$/
+/** Wrappers that take a value of their own before the program: `timeout 900`, `flock /tmp/x.lock`. */
+const WRAPPER_WITH_VALUE = /^(?:timeout|flock)$/
+/** Wrappers whose values ride on their options: `taskset -c 0-5`. */
+const WRAPPER_WITH_OPTIONS = /^(?:taskset)$/
+
+/** The command as the model wrote it: the guard's marks cut, and a `bash -lc '…'` a harness wraps it in opened. */
+export function plainCommand(raw: string): string {
+  const command = unwrapBashCommand(raw).trim()
+  const wrapped = /^(?:\/(?:usr\/)?bin\/)?(?:ba|z|da)?sh\s+-l?c\s+(['"])([\s\S]*)\1$/.exec(command)
+  return wrapped ? wrapped[2].trim() : command
+}
+
+function bare(word: string): string {
+  return word.replace(/^(["'])(.*)\1$/, '$2')
+}
+
+/** Whether a redirect target is a file a person could read: not a device, not a descriptor copy. */
+function isFileTarget(path: string): boolean {
+  return !!path && !path.startsWith('/dev/') && !path.startsWith('&') && !/^\d+$/.test(path)
+}
+
+function unique(list: string[]): string[] {
+  return [...new Set(list)]
+}
+
+/** The program a command runs, cut at its first option, redirect or joiner: "bunx vitest run"; undefined when it has none to name. */
+function programOf(command: string): string | undefined {
+  // The last simple command of a leading `cd x && …` chain is the work; the first of anything else.
+  let line = command.split('\n').find((l) => l.trim() && !l.trim().startsWith('#'))?.trim() ?? ''
+  for (let m = /^(?:cd|export|set|source|\.)\s[^;&|]*(?:&&|;)\s*/.exec(line); m; m = /^(?:cd|export|set|source|\.)\s[^;&|]*(?:&&|;)\s*/.exec(line)) line = line.slice(m[0].length)
+  const words = line.replace(/^[({]\s*/, '').split(/\s+/)
+  const out: string[] = []
+  for (let i = 0; i < words.length && out.length < 3; i++) {
+    const w = words[i]
+    if (!out.length) {
+      if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w) || WRAPPER.test(w)) continue
+      if (WRAPPER_WITH_VALUE.test(w) || WRAPPER_WITH_OPTIONS.test(w)) {
+        // Skip the wrapper, its options (a short one takes the word after it) and, for `timeout` and `flock`, its one value.
+        while (i + 1 < words.length && words[i + 1].startsWith('-')) i += words[i + 1].length === 2 ? 2 : 1
+        if (WRAPPER_WITH_VALUE.test(w)) i++
+        continue
+      }
+      if (w.startsWith('-')) continue
+    }
+    if (!w || /^[-|&;<>(){}]/.test(w) || /^\d?>/.test(w) || w.includes('$(') || w.startsWith('"') || w.startsWith("'")) break
+    out.push(out.length ? w : (w.split('/').pop() ?? w))
+  }
+  return out.length ? out.join(' ') : undefined
+}
+
+/** Read a command's shape. A heuristic: it never fails, and what it cannot read is plain work with no files. */
+export function commandShape(raw: string): CommandShape {
+  const command = plainCommand(raw)
+  const sleep = BARE_SLEEP.exec(command)
+  if (sleep) {
+    const unit = sleep[2] === 'h' ? 3600 : sleep[2] === 'm' ? 60 : 1
+    return { waiter: true, follower: false, writes: [], watches: [], sleeps: Number(sleep[1]) * unit }
+  }
+  const writes = unique(
+    [...command.matchAll(REDIRECT), ...command.matchAll(TEE)].map((m) => bare(m[1])).filter(isFileTarget)
+  )
+  const follower = FOLLOW.test(command)
+  const waiter = !follower && LOOP.test(command)
+  const watches =
+    waiter || follower
+      ? unique(
+          command
+            .split(/[\s;|&<>()]+/)
+            .map(bare)
+            .filter((w) => FILE_WORD.test(w) && !writes.includes(w) && !/^(?:\/usr|\/bin|\/opt|\/dev)\//.test(w) && !/\/(?:bin|sbin)\/[^/]+$/.test(w))
+        )
+      : []
+  const program = waiter || follower ? undefined : programOf(command)
+  return { waiter, follower, writes, watches, ...(program ? { program } : {}) }
+}
+
+/** A file's name as a row says it: the last part of its path. */
+export function fileName(path: string): string {
+  return path.split('/').pop() || path
+}
+
+/** Seconds as a short wait: "45s", "5m", "2h". */
+function shortSpan(seconds: number): string {
+  if (seconds < 60) return `${Math.round(seconds)}s`
+  if (seconds < 3600) return `${Math.round(seconds / 60)}m`
+  return `${Math.round(seconds / 3600)}h`
+}
+
+/** The longest name a command gets from its own text. */
+const COMMAND_NAME_MAX = 48
+
+function cut(text: string, max: number): string {
+  const t = text.replace(/\s+/g, ' ').trim()
+  if (t.length <= max) return t
+  const head = t.slice(0, max)
+  const space = head.lastIndexOf(' ')
+  return `${(space > max / 2 ? head.slice(0, space) : head.slice(0, max - 1)).trimEnd()}…`
+}
+
+/**
+ * A name for a command the model gave no label: the thing it waits for or
+ * the program it runs, never the loop ("Waiting for test.log", "Following
+ * local.log", "Waiting 45s", "Running bunx vitest run (suite10.log)").
+ */
+export function commandName(raw: string): string {
+  const shape = commandShape(raw)
+  if (shape.sleeps !== undefined) return `Waiting ${shortSpan(shape.sleeps)}`
+  if (shape.follower) return shape.watches[0] ? `Following ${fileName(shape.watches[0])}` : 'Following a log'
+  if (shape.waiter) {
+    if (shape.watches[0]) return `Waiting for ${fileName(shape.watches[0])}`
+    // A loop that asks an address until it answers waits for that address.
+    const host = /\bhttps?:\/\/([A-Za-z0-9.-]+(?::\d+)?)/.exec(plainCommand(raw))?.[1]
+    return host ? `Waiting for ${host}` : 'Waiting in a loop'
+  }
+  const log = shape.writes[0] ? ` (${fileName(shape.writes[0])})` : ''
+  if (shape.program) return `Running ${shape.program}${log}`
+  const line = plainCommand(raw).split('\n')[0] ?? ''
+  return line ? `Running ${cut(line, COMMAND_NAME_MAX)}` : 'Running a command'
+}
+
+/** Whether a label is a command the CLI used for want of a description: wrapped by the guard, or the command itself. */
+export function isCommandLabel(label: string, command?: string): boolean {
+  const l = label.trim()
+  if (!l) return true
+  if (unwrapBashCommand(l) !== l) return true
+  const c = command ? unwrapBashCommand(command).trim() : ''
+  if (!c) return false
+  const first = c.split('\n')[0]?.trim() ?? ''
+  return l === c || l === first || (l.length >= 20 && c.startsWith(l.replace(/…$/, '')))
+}
+
+/** A label says in passing that it runs in the background: the row is already that. */
+const BACKGROUND_NOTE = /\s*(?:\((?:tracked )?background\)|,?\s+in (?:the )?background)\s*$/i
+
+/** A task's label as a row reads it: the model's description, else a name from its command. */
+export function runLabel(description: string | undefined, command: string | undefined): string {
+  const given = description?.trim() ?? ''
+  if (given && given !== 'background task' && !isCommandLabel(given, command)) return given.replace(BACKGROUND_NOTE, '') || given
+  const text = command?.trim() || given
+  return text && text !== 'background task' ? commandName(text) : 'background task'
+}
+
+/** An imperative first word and the form it takes in a status line. */
+const TURNED: Record<string, string> = {
+  run: 'Running',
+  rerun: 'Running',
+  start: 'Running',
+  restart: 'Running',
+  launch: 'Running',
+  execute: 'Running',
+  wait: 'Waiting',
+  watch: 'Watching',
+  build: 'Building',
+  rebuild: 'Rebuilding',
+  serve: 'Serving',
+  poll: 'Polling',
+  follow: 'Following',
+  tail: 'Following',
+  monitor: 'Monitoring',
+  install: 'Installing',
+  test: 'Testing',
+  check: 'Checking',
+  deploy: 'Deploying',
+  push: 'Pushing',
+  queue: 'Queueing',
+  keep: 'Keeping',
+  read: 'Reading',
+  find: 'Finding'
+}
+
+/** First words that mean the item waits for something else and does no work of its own. */
+const WAITING_LEADS = new Set(['Waiting', 'Watching', 'Polling', 'Following', 'Monitoring'])
+
+/** A status line in two parts: the lead word, and what it is about. */
+export interface RunPhrase {
+  lead: string
+  about: string
+}
+
+/** A lead that already reads as one of ours: "Waiting for test.log", "Running bunx vitest run". */
+const SAID = /^(Running|Waiting|Following|Serving|Monitoring|Landing)\s+(.+)$/
+
+/**
+ * A label as a status line: its first verb turned ("Run the commit-tier
+ * gate" reads "Running" then "the commit-tier gate"; "Wait for M0's passed
+ * line" reads "Waiting" then "for M0's passed line"), any other label kept
+ * whole after "Running", its first letter lowered when it is a plain word.
+ */
+export function runPhrase(label: string): RunPhrase {
+  const text = label.replace(BACKGROUND_NOTE, '').replace(/\s+/g, ' ').trim()
+  if (!text) return { lead: 'Running', about: 'a command' }
+  const said = SAID.exec(text)
+  if (said) return { lead: said[1], about: said[2] }
+  const space = text.indexOf(' ')
+  const first = space < 0 ? text : text.slice(0, space)
+  const rest = space < 0 ? '' : text.slice(space + 1)
+  const turned = TURNED[first.toLowerCase()]
+  // "Build 6 server" names a build, it does not ask for one: a verb takes words after it, never a number.
+  if (turned && rest && !/^[\d#]/.test(rest)) return { lead: turned, about: rest }
+  const plain = /^[A-Z][a-z]+$/.test(first)
+  return { lead: 'Running', about: plain ? text[0].toLowerCase() + text.slice(1) : text }
+}
+
+/** Whether an item waits for something else: by its command's shape, else by its label's first verb. */
+export function isWaiter(item: { label: string; command?: string }): boolean {
+  if (item.command) {
+    const shape = commandShape(item.command)
+    if (shape.waiter || shape.follower) return true
+  }
+  return WAITING_LEADS.has(runPhrase(item.label).lead)
+}
+
+/** Whether an item serves: it prints as it starts and then sits silent for as long as it is up. */
+export function isServer(item: { label: string; command?: string }): boolean {
+  if (runPhrase(item.label).lead === 'Serving' || /\b(?:dev[- ]?server|server|preview|watcher|bridge)\b/i.test(item.label)) return true
+  const command = item.command ? plainCommand(item.command) : ''
+  return /\b(?:next|vite|astro|nuxt|remix)\s+(?:dev|start|preview)\b|\b(?:run|bun|npm|pnpm|yarn)\s+(?:run\s+)?(?:dev|serve|start|preview)\b|\bhttp\.server\b|\bserve\s+-/.test(command)
+}
+
+// ── alive or stuck ──────────────────────────────────────────────────────
+
+/** The shortest silence that can be called quiet: builds, type checks and queues sit this long as a matter of course. */
+export const QUIET_FLOOR_MS = 10 * 60_000
+/** An item that never printed is quiet only past this. */
+export const QUIET_NEVER_MS = 30 * 60_000
+/** A command with no process this long after its call has not started. */
+export const NOT_STARTED_MS = 60_000
+/** How many of its own longest gap an item may sit silent before it is quiet. */
+export const QUIET_GAP_FACTOR = 3
+/** However long its gaps have been, an item silent this long is quiet: one long early gap never hides a later stop. */
+export const QUIET_CEILING_MS = QUIET_NEVER_MS
+
+/** What the host has seen of one item's output files. */
+export interface RunSeen {
+  startedAt: number
+  /** It has a file whose growth says it is alive: its own output, or the file a waiter watches. */
+  hasFile: boolean
+  /** It waits for something else and has no file to watch: silence is its normal. */
+  waiterAlone: boolean
+  /** When its file last grew; absent when it never has. */
+  lastGrowthAt?: number
+  /** The longest silence between two growths so far. */
+  longestGapMs: number
+}
+
+/**
+ * Since when an item has been quiet past what is normal for it, or null:
+ * its file has not grown for the longer of ten minutes and three times its
+ * longest gap so far, thirty minutes at most (and thirty if it never
+ * printed); a waiter with no file to watch is never quiet, only old.
+ */
+export function quietSince(seen: RunSeen, now: number): number | null {
+  if (seen.waiterAlone || !seen.hasFile) return null
+  if (seen.lastGrowthAt === undefined) return now - seen.startedAt >= QUIET_NEVER_MS ? seen.startedAt : null
+  const allowed = Math.min(QUIET_CEILING_MS, Math.max(QUIET_FLOOR_MS, QUIET_GAP_FACTOR * seen.longestGapMs))
+  return now - seen.lastGrowthAt >= allowed ? seen.lastGrowthAt : null
+}
+
+/** Whole minutes, as an Activity row counts ("<1m", "4m", "2h 5m"). */
+function minutes(ms: number): string {
+  const m = Math.floor(Math.max(0, ms) / 60_000)
+  if (m < 1) return '<1m'
+  if (m < 60) return `${m}m`
+  const h = Math.floor(m / 60)
+  return m % 60 ? `${h}h ${m % 60}m` : `${h}h`
+}
+
+/** What an item's life is, as the wire carries it (events.ts `RunLife`). */
+export interface LifeFacts {
+  lastOutputAt?: number
+  quietSince?: number
+  notStarted?: boolean
+  /** The file a waiter watches, by name. */
+  watches?: string
+}
+
+/**
+ * One fact about an item's life, for the line under its name: "Not
+ * started", "No output for 11m" (quiet), "Last output just now", "Last
+ * output 4m ago", "Watches gate.log" (a waiter whose file has not grown
+ * yet), "No output yet"; null when there is nothing true to say (the host
+ * sees no file of its output: it sends no life at all).
+ */
+export function lifeWords(life: LifeFacts | undefined, now: number): string | null {
+  if (!life) return null
+  if (life?.notStarted) return 'Not started'
+  if (life?.quietSince !== undefined) return life.lastOutputAt === undefined ? `No output in ${minutes(now - life.quietSince)}` : `No output for ${minutes(now - life.quietSince)}`
+  if (life?.lastOutputAt !== undefined) {
+    const ago = now - life.lastOutputAt
+    return ago < 60_000 ? 'Last output just now' : `Last output ${minutes(ago)} ago`
+  }
+  if (life?.watches) return `Watches ${life.watches}`
+  return 'No output yet'
+}
+
+/** The quiet fact as the status line adds it after the age, in amber: "no output for 11m"; null while not quiet. */
+export function quietWords(life: LifeFacts | undefined, now: number): string | null {
+  if (life?.quietSince === undefined) return null
+  return life.lastOutputAt === undefined ? `no output in ${minutes(now - life.quietSince)}` : `no output for ${minutes(now - life.quietSince)}`
+}
+
+/** How an item ended, for its row: "Finished 3m ago", "Failed 3m ago", "Stopped 3m ago". */
+export function endedWords(outcome: 'finished' | 'failed' | 'stopped', endedAt: number, now: number): string {
+  const word = outcome === 'failed' ? 'Failed' : outcome === 'stopped' ? 'Stopped' : 'Finished'
+  const ago = now - endedAt
+  return ago < 60_000 ? `${word} just now` : `${word} ${minutes(ago)} ago`
+}
+
+// eslint-disable-next-line no-control-regex
+const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]/g
+const COUNT = /(?:^|[\s[(])(\d{1,6})\s*(?:\/|of)\s*(\d{1,6})(?=$|[\s\]),.:;])/g
+
+/**
+ * The count a tool printed last ("[79 / 94]", "212 of 800"), read from the
+ * end of its output: the last such pair on the last line that has one,
+ * within the last few lines. Never a date, a path or a fraction: both
+ * numbers whole, the total 2 or more, done no more than the total, and
+ * nothing joined to them by a slash or a dot. Null when the tool printed none.
+ */
+export function countOf(tail: string): { done: number; total: number } | null {
+  const lines = tail.replace(ANSI, '').split(/\r?\n|\r/).filter((l) => l.trim())
+  for (const line of lines.slice(-6).reverse()) {
+    let found: { done: number; total: number } | null = null
+    for (const m of line.matchAll(COUNT)) {
+      const at = (m.index ?? 0) + m[0].length
+      const before = line[(m.index ?? 0) + m[0].indexOf(m[1]) - 1] ?? ''
+      // 12/07/2026, src/3/4, 1.5/2: part of something longer.
+      if (line[at] === '/' || before === '/' || before === '.' || before === ':') continue
+      const done = Number(m[1])
+      const total = Number(m[2])
+      if (total >= 2 && done <= total) found = { done, total }
+    }
+    if (found) return found
+  }
+  return null
+}
+
+// ── the thread's one line ────────────────────────────────────────────────
+
+/** One live item as the head line reads it. */
+export interface HeadItem {
+  id: string
+  label: string
+  command?: string
+  startedAt: number
+  quietSince?: number
+  notStarted?: boolean
+}
+
+/** The item the thread's line names: a not-started or quiet one first (the news), else the oldest doing work, else the oldest. */
+export function headItem<T extends HeadItem>(items: readonly T[]): T | null {
+  if (!items.length) return null
+  const oldest = (list: readonly T[]): T => list.reduce((a, b) => (b.startedAt < a.startedAt ? b : a))
+  const alarmed = items.filter((i) => i.notStarted || i.quietSince !== undefined)
+  if (alarmed.length) return oldest(alarmed)
+  const working = items.filter((i) => !isWaiter(i))
+  return oldest(working.length ? working : items)
+}
+
+/** A landing's stage as the thread's line says it, after "Landing": "in review", "behind 2 in the queue", "running the checks", "merging". */
+export function landingWords(stage: { name: 'start' | 'review' | 'queue' | 'gate' | 'batch' | 'merge'; ahead?: number }): string {
+  switch (stage.name) {
+    case 'review':
+      return 'Landing, in review'
+    case 'queue':
+      return stage.ahead && stage.ahead > 0 ? `Landing, behind ${stage.ahead} in the queue` : 'Landing, next in the queue'
+    case 'gate':
+      return 'Landing, running the checks'
+    case 'batch':
+      return 'Landing, waiting for its batch'
+    case 'merge':
+      return 'Landing, merging'
+    default:
+      return 'Landing'
+  }
+}
+
+/** A busy line's lead and the rest ("Landing, behind 2 in the queue" gives "Landing" and "behind 2 in the queue": the
+ *  lead's weight parts it, so its comma goes); a line with no lead of ours ("Blocked, A errored") has none. */
+export function leadOf(line: string | null | undefined): { lead: string | null; about: string } {
+  const text = line?.trim() ?? ''
+  const lead = /^(Not started|[A-Z][a-z]+ing(?: on)?)(?=,?\s|$)/.exec(text)
+  if (!lead) return { lead: null, about: text }
+  return { lead: lead[1], about: text.slice(lead[1].length).replace(/^,?\s+/, '') }
+}
+
+/** A watching thread's line from a host that sends only what it waits on ("3 subagents", a label): "Waiting on" in
+ *  front, unless it is a sentence of its own (a master's "Blocked, A errored", "Gate running since 14:02"). */
+export function olderWatchLine(subject: string | null | undefined): string {
+  const text = subject?.trim() ?? ''
+  if (!text) return 'Waiting on background work'
+  return /^Blocked\b|\brunning\b/.test(text) || leadOf(text).lead ? text : `Waiting on ${text}`
+}

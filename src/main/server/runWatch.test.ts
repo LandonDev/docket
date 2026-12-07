@@ -1,0 +1,203 @@
+import { describe, expect, it } from 'vitest'
+import { COUNT_REFRESH_MS, LAST_OUTPUT_REFRESH_MS, RunWatch, readableLog, resolveLogPath, type RunWatchDeps, type WatchedItem } from './runWatch'
+
+const MIN = 60_000
+
+/** A watch over fake files and a clock the test moves. */
+function rig(items: WatchedItem[], over: Partial<RunWatchDeps> = {}) {
+  const files = new Map<string, { size: number; mtimeMs: number; text?: string }>()
+  const changes: string[][] = []
+  const clock = { now: 0 }
+  const watch = new RunWatch({
+    items: () => items,
+    ownFile: (item) => `/tmp/claude/tasks/${item.id}.output`,
+    cwdOf: () => '/repo',
+    started: () => undefined,
+    stat: async (path) => files.get(path) ?? null,
+    tail: async (path) => files.get(path)?.text ?? '',
+    onChange: (ids) => changes.push(ids),
+    now: () => clock.now,
+    tempRoots: ['/tmp'],
+    ...over
+  })
+  const write = (path: string, text = 'x'): void => {
+    const prev = files.get(path)
+    files.set(path, { size: (prev?.size ?? 0) + text.length, mtimeMs: clock.now, text })
+  }
+  const at = async (now: number): Promise<void> => {
+    clock.now = now
+    await watch.tick()
+  }
+  return { watch, files, changes, clock, write, at }
+}
+
+const shell = (over: Partial<WatchedItem> = {}): WatchedItem => ({ sessionId: 's', id: 't1', label: 'Run the suite', kind: 'shell', startedAt: 0, ...over })
+const OWN = '/tmp/claude/tasks/t1.output'
+
+describe('RunWatch', () => {
+  it('says an item it can see has not printed yet, and its first output at once', async () => {
+    const item = shell()
+    const r = rig([item])
+    await r.at(5_000)
+    expect(r.changes).toEqual([['s']])
+    expect(r.watch.lifeOf(item)).toEqual({})
+    r.clock.now = 8_000
+    r.write(OWN)
+    await r.at(10_000)
+    expect(r.changes).toEqual([['s'], ['s']])
+    expect(r.watch.lifeOf(item)).toEqual({ lastOutputAt: 8_000 })
+  })
+
+  it('pushes a command that prints all the time once a minute, never once a line', async () => {
+    const item = shell()
+    const r = rig([item])
+    for (let t = 5_000; t <= 5_000 + 2 * LAST_OUTPUT_REFRESH_MS; t += 5_000) {
+      r.clock.now = t - 1_000
+      r.write(OWN)
+      await r.at(t)
+    }
+    // The first output, then one refresh a minute.
+    expect(r.changes.length).toBe(3)
+  })
+
+  it('calls an item quiet after ten minutes of silence, and working again when it prints', async () => {
+    const item = shell()
+    const r = rig([item])
+    r.clock.now = 1_000
+    r.write(OWN)
+    await r.at(5_000)
+    await r.at(1_000 + 10 * MIN - 1)
+    expect(r.watch.lifeOf(item)?.quietSince).toBeUndefined()
+    await r.at(1_000 + 10 * MIN)
+    expect(r.watch.lifeOf(item)).toEqual({ lastOutputAt: 1_000, quietSince: 1_000 })
+    r.clock.now = 12 * MIN
+    r.write(OWN)
+    await r.at(12 * MIN + 5_000)
+    expect(r.watch.lifeOf(item)).toEqual({ lastOutputAt: 12 * MIN })
+  })
+
+  it('reads the log a command sends its output to, by name, and counts its growth as life', async () => {
+    const item = shell({ command: 'bunx vitest run > /tmp/psugg/suite10.log 2>&1' })
+    const r = rig([item])
+    expect(r.watch.sourcesOf(item)).toEqual([{ name: 'suite10.log', path: '/tmp/psugg/suite10.log' }])
+    r.clock.now = 2_000
+    r.write('/tmp/psugg/suite10.log')
+    await r.at(5_000)
+    expect(r.watch.lifeOf(item)).toEqual({ lastOutputAt: 2_000 })
+  })
+
+  it("judges a wait loop by the file it watches, never by its own output", async () => {
+    const item = shell({ label: 'Waiting for test.log', command: "until grep -q '^exit' /tmp/s7r4/test.log; do sleep 5; done" })
+    const r = rig([item])
+    r.clock.now = 1_000
+    r.write(OWN)
+    await r.at(5_000)
+    expect(r.watch.lifeOf(item)).toEqual({ watches: 'test.log' })
+    r.clock.now = 5 * MIN
+    r.write('/tmp/s7r4/test.log', '[79 / 94] TempCodeClientTests-product\n')
+    await r.at(5 * MIN + 5_000)
+    expect(r.watch.lifeOf(item)).toEqual({ lastOutputAt: 5 * MIN, count: { done: 79, total: 94 }, watches: 'test.log' })
+    await r.at(16 * MIN)
+    expect(r.watch.lifeOf(item)?.quietSince).toBe(5 * MIN)
+  })
+
+  it('never calls a wait loop with no file quiet, nor a monitor, nor a server', async () => {
+    const loop = shell({ id: 'a', label: 'Wait for the sessions build', command: 'until git fetch -q origin; do sleep 120; done' })
+    const monitor = shell({ id: 'b', kind: 'monitor', label: 'count monitor' })
+    const server = shell({ id: 'c', label: 'Serve the marked build on :3066', command: 'bun run preview' })
+    const r = rig([loop, monitor, server])
+    r.clock.now = 1_000
+    r.write('/tmp/claude/tasks/c.output')
+    r.write('/tmp/claude/tasks/b.output')
+    await r.at(5_000)
+    await r.at(3 * 60 * MIN)
+    for (const item of [loop, monitor, server]) expect(r.watch.lifeOf(item)?.quietSince).toBeUndefined()
+  })
+
+  it('asks the host whether a silent item serves before calling it quiet', async () => {
+    const item = shell({ label: 'Tracker fixtures on 3137', callId: 'c9' })
+    const r = rig([item], { serves: (i) => i.callId === 'c9', ownFile: () => OWN })
+    r.clock.now = 1_000
+    r.write(OWN)
+    await r.at(5_000)
+    await r.at(40 * MIN)
+    expect(r.watch.lifeOf(item)?.quietSince).toBeUndefined()
+  })
+
+  it("says a command of the open turn has not started when the harness names no task for it in a minute", async () => {
+    const item = shell({ id: 'call:c1', callId: 'c1', foreground: true })
+    const r = rig([item], { started: () => false, ownFile: () => null })
+    await r.at(59_000)
+    expect(r.watch.lifeOf(item)).toBeUndefined()
+    await r.at(60_000)
+    expect(r.watch.lifeOf(item)).toEqual({ notStarted: true })
+    expect(r.changes).toEqual([['s']])
+  })
+
+  it('never says so for a harness that cannot tell, and nothing at all of an item whose output it cannot see', async () => {
+    const item = shell({ id: 'call:c1', callId: 'c1', foreground: true })
+    const r = rig([item], { started: () => undefined, ownFile: () => null })
+    await r.at(5 * MIN)
+    expect(r.watch.lifeOf(item)).toBeUndefined()
+    expect(r.changes).toEqual([])
+  })
+
+  it('keeps one life for a command that moves to the background', async () => {
+    const before = shell({ id: 'call:c1', callId: 'c1', foreground: true })
+    const items = [before]
+    const r = rig(items, { ownFile: () => OWN })
+    r.clock.now = 1_000
+    r.write(OWN)
+    await r.at(5_000)
+    // The harness lists it as a task now: another id, the same call.
+    const after = shell({ id: 'bwttibj2c', callId: 'c1' })
+    items[0] = after
+    await r.at(10_000)
+    expect(r.watch.lifeOf(after)).toEqual({ lastOutputAt: 1_000 })
+  })
+
+  it('moves a count on the wire at most every fifteen seconds', async () => {
+    const item = shell()
+    const r = rig([item])
+    r.clock.now = 1_000
+    r.write(OWN, 'test 1 of 800\n')
+    await r.at(5_000)
+    expect(r.watch.lifeOf(item)?.count).toEqual({ done: 1, total: 800 })
+    r.clock.now = 9_000
+    r.write(OWN, 'test 40 of 800\n')
+    await r.at(10_000)
+    expect(r.watch.lifeOf(item)?.count).toEqual({ done: 1, total: 800 })
+    r.clock.now = 5_000 + COUNT_REFRESH_MS
+    r.write(OWN, 'test 90 of 800\n')
+    await r.at(5_000 + COUNT_REFRESH_MS)
+    expect(r.watch.lifeOf(item)?.count).toEqual({ done: 90, total: 800 })
+  })
+
+  it('forgets an item that is gone, and says the threads its clock rider names', async () => {
+    const items = [shell()]
+    const r = rig(items, { onTick: () => ({ changed: ['other'], more: false }) })
+    await r.at(5_000)
+    expect(r.changes).toEqual([['other', 's']])
+    items.length = 0
+    await r.at(10_000)
+    expect(r.watch.lifeOf(shell())).toBeUndefined()
+  })
+})
+
+describe('a log a command names', () => {
+  it('resolves against the folder, and is left alone when it cannot be known', () => {
+    expect(resolveLogPath('/tmp/a.log', '/repo')).toBe('/tmp/a.log')
+    expect(resolveLogPath('out/run.log', '/repo')).toBe('/repo/out/run.log')
+    expect(resolveLogPath('out/run.log', null)).toBeNull()
+    expect(resolveLogPath('$W/test.log', '/repo')).toBeNull()
+    expect(resolveLogPath('~/x.log', '/repo')).toBeNull()
+  })
+
+  it("is read only under the thread's folder or a temp folder", () => {
+    expect(readableLog('/repo/out/run.log', '/repo', ['/tmp'])).toBe(true)
+    expect(readableLog('/tmp/p11-8/gate.log', '/repo', ['/tmp'])).toBe(true)
+    expect(readableLog('/etc/passwd', '/repo', ['/tmp'])).toBe(false)
+    expect(readableLog('/repo-other/x.log', '/repo', ['/tmp'])).toBe(false)
+    expect(readableLog('/home/me/.ssh/id_ed25519', '/repo', ['/tmp'])).toBe(false)
+  })
+})

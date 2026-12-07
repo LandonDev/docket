@@ -527,3 +527,127 @@ it("a first message never waits past its bound for Work's word, nor fails on it"
     registry.setFirstNotice(null)
   }
 })
+
+// ── what a thread runs, as one line and as rows (lane W1) ────────────────
+
+it('a watching thread says what it runs as one line, and keeps the older detail for an older reader', async () => {
+  const id = await live()
+  const items: BackgroundTask[] = [
+    { id: 't1', label: 'Wait for the gate to finish', kind: 'shell', startedAt: 5, command: 'until grep -q "^EXIT" /tmp/p/gate.log; do sleep 20; done' },
+    { id: 't2', label: 'Run the commit-tier gate', kind: 'shell', startedAt: 9, command: 'bun run gate > /tmp/p/gate.log 2>&1' }
+  ]
+  emit(id, { type: 'background-tasks', tasks: items.map((t) => t.label), items })
+  emit(id, { type: 'status', status: 'watching' })
+  const meta = registry.get(id)!
+  // The oldest item doing work is named, the waiter counted.
+  expect(meta.busyWith).toEqual({ line: 'Running the commit-tier gate and 1 more', since: 9, item: 't2' })
+  expect(meta.statusDetail).toBe('2 commands')
+  expect(meta.activity).toBe('Waiting on 2 commands')
+})
+
+it("a command the open turn waits on is a row once it is ten seconds old, named by its label, and leaves at its result", async () => {
+  const id = await live()
+  vi.useFakeTimers()
+  emit(id, { type: 'status', status: 'running' })
+  emit(id, { type: 'tool-call', callId: 'c1', name: 'Bash', input: { command: 'NODE_ENV=test bunx vitest run', description: 'Run the whole suite on the key-code fix' } })
+  expect(registry.get(id)?.background ?? null).toBeNull()
+  const started = Date.now()
+  await vi.advanceTimersByTimeAsync(10_000)
+  const meta = registry.get(id)!
+  expect(meta.background?.tasks).toEqual([
+    { id: 'call:c1', label: 'Run the whole suite on the key-code fix', kind: 'shell', startedAt: started, command: 'NODE_ENV=test bunx vitest run', callId: 'c1', foreground: true }
+  ])
+  expect(meta.statusDetail).toBe('Running the whole suite on the key-code fix')
+  expect(meta.busyWith).toEqual({ line: 'Running the whole suite on the key-code fix', since: started, item: 'call:c1' })
+  // The watch looks at it from its first second, and says the row is one more at the next tick.
+  expect(registry.liveRuns().map((r) => r.id)).toEqual(['call:c1'])
+  expect(registry.runTick(Date.now())).toEqual({ changed: [id], more: true })
+  emit(id, { type: 'tool-result', callId: 'c1', output: 'ok', isError: false })
+  expect(registry.get(id)?.background ?? null).toBeNull()
+  expect(registry.get(id)?.busyWith ?? null).toBeNull()
+  vi.useRealTimers()
+})
+
+it('a command the harness moves to the background keeps its start, and is never listed twice', async () => {
+  const id = await live()
+  vi.useFakeTimers()
+  emit(id, { type: 'status', status: 'running' })
+  emit(id, { type: 'tool-call', callId: 'c1', name: 'Bash', input: { command: 'bun run build', description: 'Build the app' } })
+  const started = Date.now()
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(registry.get(id)?.background?.tasks.map((t) => t.id)).toEqual(['call:c1'])
+  // A steer moved it: the harness lists the call as a task, first seen now.
+  emit(id, { type: 'background-tasks', tasks: ['Build the app'], items: [{ id: 'bw1', label: 'Build the app', kind: 'shell', startedAt: Date.now(), callId: 'c1' }] })
+  const tasks = registry.get(id)!.background!.tasks
+  expect(tasks.map((t) => t.id)).toEqual(['bw1'])
+  expect(tasks[0].startedAt).toBe(started)
+  vi.useRealTimers()
+})
+
+it('a task that settles stays a while, saying how it ended', async () => {
+  const id = await live()
+  const items: BackgroundTask[] = [{ id: 't1', label: 'Build the Linux package', kind: 'shell', startedAt: 5, command: 'bun run package' }]
+  emit(id, { type: 'background-tasks', tasks: ['Build the Linux package'], items })
+  emit(id, { type: 'status', status: 'watching' })
+  emit(id, { type: 'background-task', taskId: 't1', description: 'Build the Linux package', status: 'failed' })
+  emit(id, { type: 'background-tasks', tasks: [], items: [] })
+  const ended = registry.get(id)?.background?.ended
+  expect(ended).toHaveLength(1)
+  expect(ended![0]).toMatchObject({ id: 't1', label: 'Build the Linux package', outcome: 'failed', command: 'bun run package' })
+  // Its keep runs out at the watch's tick.
+  expect(registry.runTick(Date.now() + 11 * 60_000).changed).toEqual([id])
+})
+
+it("a landing says its stage on its thread's line until it ends", async () => {
+  const id = await live()
+  emit(id, { type: 'status', status: 'running' })
+  registry.setLanding(id, 'Landing, in review', 100)
+  expect(registry.get(id)).toMatchObject({ statusDetail: 'Landing, in review', busyWith: { line: 'Landing, in review', since: 100 } })
+  // A later stage keeps the landing's start.
+  registry.setLanding(id, 'Landing, behind 2 in the queue', 900)
+  expect(registry.get(id)).toMatchObject({ statusDetail: 'Landing, behind 2 in the queue', busyWith: { line: 'Landing, behind 2 in the queue', since: 100 } })
+  registry.setLanding(id, null)
+  expect(registry.get(id)?.busyWith ?? null).toBeNull()
+  // A settle drops it whatever the landing last said.
+  registry.setLanding(id, 'Landing, merging', 1)
+  emit(id, { type: 'status', status: 'idle' })
+  emit(id, { type: 'status', status: 'running' })
+  expect(registry.get(id)?.busyWith ?? null).toBeNull()
+})
+
+it('a wait on agents keeps one start across a wait that timed out and was called again', async () => {
+  const parent = await live()
+  const child = await live(parent)
+  emit(parent, { type: 'status', status: 'running' })
+  vi.useFakeTimers()
+  registry.setAwaiting(parent, [child], true)
+  const since = registry.get(parent)!.busyWith!.since
+  expect(since).toBe(Date.now())
+  await vi.advanceTimersByTimeAsync(10 * 60_000)
+  registry.setAwaiting(parent, [child], false)
+  await vi.advanceTimersByTimeAsync(2_000)
+  registry.setAwaiting(parent, [child], true)
+  expect(registry.get(parent)!.busyWith!.since).toBe(since)
+  // A wait begun a long while after the last one is a new wait.
+  registry.setAwaiting(parent, [child], false)
+  await vi.advanceTimersByTimeAsync(5 * 60_000)
+  registry.setAwaiting(parent, [child], true)
+  expect(registry.get(parent)!.busyWith!.since).toBe(Date.now())
+  vi.useRealTimers()
+})
+
+it("the watch's life and log names ride on each row, and a quiet item leads the line", async () => {
+  const id = await live()
+  const items: BackgroundTask[] = [
+    { id: 't1', label: 'Run the gate', kind: 'shell', startedAt: 5 },
+    { id: 't2', label: 'Build the phone app', kind: 'shell', startedAt: 9 }
+  ]
+  registry.runLifeOf = (_s, task) => (task.id === 't2' ? { life: { lastOutputAt: 60, quietSince: 60 }, sources: ['build.log', 'Output'] } : {})
+  emit(id, { type: 'background-tasks', tasks: items.map((t) => t.label), items })
+  emit(id, { type: 'status', status: 'watching' })
+  const meta = registry.get(id)!
+  expect(meta.background?.tasks[1]).toMatchObject({ id: 't2', sources: ['build.log', 'Output'], life: { lastOutputAt: 60, quietSince: 60 } })
+  expect(meta.background?.tasks[0]).not.toHaveProperty('life')
+  expect(meta.busyWith).toEqual({ line: 'Building the phone app and 1 more', since: 9, item: 't2', quietSince: 60 })
+  registry.runLifeOf = null
+})

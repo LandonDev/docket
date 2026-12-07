@@ -1,0 +1,277 @@
+import { tmpdir } from 'node:os'
+import { isAbsolute, resolve, sep } from 'node:path'
+import type { BackgroundTask, RunLife } from '@shared/events'
+import { NOT_STARTED_MS, commandShape, countOf, fileName, isServer, quietSince, type RunSeen } from '@shared/runWords'
+
+/**
+ * Whether what a thread runs is alive (docs/agents/background-work-and-watching.md
+ * "Alive or stuck"). For each live item the host knows the files whose growth
+ * says so: the item's own output (the file Claude's CLI writes every shell
+ * command to, foreground or background), the logs its command sends its
+ * output to, and for a wait loop or a follower the file it watches. One slow
+ * tick stats them (a stat of 50 files is a quarter of a millisecond) and
+ * keeps, per item, when its files last grew and its longest gap so far; the
+ * rule that calls an item quiet is shared/runWords.ts `quietSince`. A
+ * server and a monitor are silent by nature and never quiet.
+ *
+ * What goes on the wire moves only when a fact changes: a first output, a
+ * quiet that starts or ends, a count the tool printed, an item that never
+ * started, and at most once a minute the time of the last output. A command
+ * that prints every second costs its thread one push a minute, never one a
+ * line.
+ */
+
+/** How often the files are looked at. */
+export const WATCH_TICK_MS = 5_000
+/** The last-output time on the wire is refreshed no more often than this while output keeps coming. */
+export const LAST_OUTPUT_REFRESH_MS = 60_000
+/** A count on the wire is refreshed no more often than this. */
+export const COUNT_REFRESH_MS = 15_000
+/** The end of a file read for a count. */
+const COUNT_TAIL_BYTES = 2_048
+
+export interface WatchedItem extends BackgroundTask {
+  sessionId: string
+}
+
+/** One readable place an item's output is: a name for the tab, and the file. */
+export interface RunSource {
+  name: string
+  path: string
+}
+
+export interface RunWatchDeps {
+  /** Every live item right now, of every thread. */
+  items: () => WatchedItem[]
+  /** The file the harness writes the item's own output to, when the host can tell. */
+  ownFile: (item: WatchedItem) => string | null
+  /** The folder the item's command ran in: relative paths resolve against it. */
+  cwdOf: (sessionId: string) => string | null
+  /** Whether the harness started a process for an open turn's command: undefined when this harness cannot say. */
+  started: (item: WatchedItem) => boolean | undefined
+  /** The item serves (a dev server the thread opened): silent by nature, never quiet. Asked only when it would turn quiet. */
+  serves?: (item: WatchedItem) => boolean
+  stat: (path: string) => Promise<{ size: number; mtimeMs: number } | null>
+  /** The last `bytes` of a file as text. */
+  tail: (path: string, bytes: number) => Promise<string>
+  /** These threads' rows changed: say their metas again. */
+  onChange: (sessionIds: string[]) => void
+  /** Called each tick, for whatever else rides the same clock (rows crossing their floor, ended rows expiring): the threads
+   *  whose rows changed, and whether it still needs the clock. */
+  onTick?: (now: number) => { changed: string[]; more: boolean }
+  now?: () => number
+  /** Folders a log may be read from besides the thread's own: the temp folders. */
+  tempRoots?: string[]
+}
+
+interface FileSeen {
+  size: number
+  mtimeMs: number
+}
+
+interface Watched {
+  item: WatchedItem
+  /** Files whose growth is the item's life. */
+  life: string[]
+  /** The file a waiter watches, when its own output is not its life. */
+  watches: string | null
+  /** The harness's own output file for the item, once known. */
+  own: string | null
+  sources: RunSource[]
+  waiterAlone: boolean
+  seenFiles: Map<string, FileSeen>
+  lastGrowthAt?: number
+  longestGapMs: number
+  /** The file that grew last, for the count. */
+  lastGrown: string | null
+  count: RunLife['count']
+  /** When the wire's count last moved. */
+  countAt: number
+  /** What the wire last heard. */
+  told: RunLife | undefined
+  toldKey: string
+}
+
+/** One item across the harness's seams: a command of the open turn and the task it becomes when it moves to the background share their call. */
+const key = (item: Pick<WatchedItem, 'sessionId' | 'id' | 'callId'>): string => `${item.sessionId}\n${item.callId ? `call:${item.callId}` : item.id}`
+
+/** A path a command wrote, resolved: absolute as it is, relative against the folder; null when it cannot be known (a variable, a home, a glob). */
+export function resolveLogPath(written: string, cwd: string | null): string | null {
+  if (!written || /[$~*?`]/.test(written)) return null
+  if (isAbsolute(written)) return resolve(written)
+  return cwd ? resolve(cwd, written) : null
+}
+
+/** Whether a log may be read for a reader: under the thread's folder or a temp folder, never anywhere else a command happened to name. */
+export function readableLog(path: string, cwd: string | null, tempRoots: readonly string[]): boolean {
+  const under = (root: string): boolean => path === root || path.startsWith(root.endsWith(sep) ? root : root + sep)
+  return (!!cwd && under(resolve(cwd))) || tempRoots.some((root) => under(resolve(root)))
+}
+
+/** The temp folders of this machine: the system's, and the two the harnesses use on Linux and macOS. */
+export function defaultTempRoots(): string[] {
+  return [...new Set([tmpdir(), '/tmp', '/private/tmp', '/var/tmp'])]
+}
+
+export class RunWatch {
+  private readonly watched = new Map<string, Watched>()
+  private timer: ReturnType<typeof setInterval> | null = null
+  private ticking = false
+  private readonly now: () => number
+  private readonly tempRoots: string[]
+
+  constructor(private readonly deps: RunWatchDeps) {
+    this.now = deps.now ?? Date.now
+    this.tempRoots = deps.tempRoots ?? defaultTempRoots()
+  }
+
+  /** Something may have started: keep the clock running while there is anything to look at. */
+  poke(): void {
+    if (this.timer) return
+    this.timer = setInterval(() => void this.tick(), WATCH_TICK_MS)
+    this.timer.unref?.()
+  }
+
+  dispose(): void {
+    if (this.timer) clearInterval(this.timer)
+    this.timer = null
+    this.watched.clear()
+  }
+
+  /** What the wire carries of one item's life: undefined before the first look, and for an item with no file the
+   *  host can see (nothing true can be said of its output) unless it never started. */
+  lifeOf(item: Pick<WatchedItem, 'sessionId' | 'id' | 'callId'>): RunLife | undefined {
+    const w = this.watched.get(key(item))
+    return w && (w.life.length > 0 || w.told?.notStarted) ? w.told : undefined
+  }
+
+  /** The files one item's output can be read from besides its own, the first the one to open: the logs its command names, then the file a waiter watches. */
+  sourcesOf(item: WatchedItem): RunSource[] {
+    return (this.watched.get(key(item)) ?? this.adopt(item)).sources
+  }
+
+  private adopt(item: WatchedItem): Watched {
+    const cwd = this.deps.cwdOf(item.sessionId)
+    const shape = item.command ? commandShape(item.command) : null
+    const readable = (written: string): string | null => {
+      const path = resolveLogPath(written, cwd)
+      return path && readableLog(path, cwd, this.tempRoots) ? path : null
+    }
+    const writes = (shape?.writes ?? []).map(readable).filter((p): p is string => !!p)
+    const watches = shape?.waiter || shape?.follower ? (shape.watches.map(readable).filter((p): p is string => !!p)[0] ?? null) : null
+    const own = this.deps.ownFile(item)
+    const sources: RunSource[] = []
+    for (const path of [...writes, ...(watches ? [watches] : [])]) if (!sources.some((s) => s.path === path)) sources.push({ name: fileName(path), path })
+    // A waiter's own output says nothing of the work it waits for: its life is the file it watches.
+    const waiter = !!shape && (shape.waiter || shape.follower)
+    const life = waiter ? (watches ? [watches] : []) : [...writes, ...(own ? [own] : [])]
+    const entry: Watched = {
+      item,
+      life,
+      watches,
+      own,
+      sources,
+      // A monitor's events come when they come: its silence is no sign.
+      waiterAlone: (waiter && !watches) || item.kind === 'monitor',
+      seenFiles: new Map(),
+      longestGapMs: 0,
+      lastGrown: null,
+      count: undefined,
+      countAt: -Infinity,
+      told: undefined,
+      toldKey: ''
+    }
+    return entry
+  }
+
+  /** One look at every live item's files. Public for tests; the timer calls it. */
+  async tick(): Promise<void> {
+    if (this.ticking) return
+    this.ticking = true
+    try {
+      const now = this.now()
+      const live = this.deps.items()
+      const rode = this.deps.onTick?.(now)
+      const changed = new Set<string>(rode?.changed ?? [])
+      const liveKeys = new Set<string>()
+      for (const item of live) {
+        const k = key(item)
+        liveKeys.add(k)
+        let w = this.watched.get(k)
+        // The own file is known a few seconds into a call: adopt again until the item has one.
+        if (!w || (!w.own && this.deps.ownFile(item))) {
+          const fresh = this.adopt(item)
+          if (w) Object.assign(fresh, { seenFiles: w.seenFiles, lastGrowthAt: w.lastGrowthAt, longestGapMs: w.longestGapMs, lastGrown: w.lastGrown, count: w.count, countAt: w.countAt, told: w.told, toldKey: w.toldKey })
+          this.watched.set(k, (w = fresh))
+        }
+        w.item = item
+        if (await this.look(w, now)) changed.add(item.sessionId)
+      }
+      for (const k of [...this.watched.keys()]) if (!liveKeys.has(k)) this.watched.delete(k)
+      if (!live.length && !rode?.more && this.timer) {
+        clearInterval(this.timer)
+        this.timer = null
+      }
+      if (changed.size) this.deps.onChange([...changed])
+    } finally {
+      this.ticking = false
+    }
+  }
+
+  /** Stat one item's files, fold what moved, and say whether the wire's facts changed. */
+  private async look(w: Watched, now: number): Promise<boolean> {
+    let grewAt: number | undefined
+    for (const path of w.life) {
+      const st = await this.deps.stat(path)
+      if (!st) continue
+      const prev = w.seenFiles.get(path)
+      w.seenFiles.set(path, { size: st.size, mtimeMs: st.mtimeMs })
+      // Growth is a file that got longer or was written again since the last look; on the first look, one written since the item began.
+      const grew = prev ? st.size !== prev.size || st.mtimeMs > prev.mtimeMs : st.size > 0 && st.mtimeMs >= w.item.startedAt
+      if (!grew) continue
+      const at = Math.min(now, Math.max(st.mtimeMs, w.item.startedAt))
+      if (grewAt === undefined || at > grewAt) {
+        grewAt = at
+        w.lastGrown = path
+      }
+    }
+    if (grewAt !== undefined) {
+      if (w.lastGrowthAt !== undefined) w.longestGapMs = Math.max(w.longestGapMs, grewAt - w.lastGrowthAt)
+      w.lastGrowthAt = Math.max(w.lastGrowthAt ?? 0, grewAt)
+      if (w.lastGrown) {
+        const text = await this.deps.tail(w.lastGrown, COUNT_TAIL_BYTES).catch(() => '')
+        w.count = countOf(text) ?? undefined
+      }
+    }
+    const seen: RunSeen = { startedAt: w.item.startedAt, hasFile: w.life.length > 0, waiterAlone: w.waiterAlone, lastGrowthAt: w.lastGrowthAt, longestGapMs: w.longestGapMs }
+    const silent = quietSince(seen, now)
+    const quiet = silent !== null && (isServer(w.item) || this.deps.serves?.(w.item)) ? null : silent
+    const notStarted = !!w.item.foreground && this.deps.started(w.item) === false && now - w.item.startedAt >= NOT_STARTED_MS
+    // The wire's last-output time holds while output keeps coming, refreshed once a minute; a quiet's start or end, a first output and a count move it at once.
+    const toldAt = w.told?.lastOutputAt
+    const lastOutputAt =
+      w.lastGrowthAt === undefined
+        ? undefined
+        : toldAt === undefined || quiet !== null || (w.told?.quietSince !== undefined && quiet === null) || w.lastGrowthAt - toldAt >= LAST_OUTPUT_REFRESH_MS
+          ? w.lastGrowthAt
+          : toldAt
+    // A count moves the wire at most every COUNT_REFRESH_MS; its last value goes out with the item's quiet or end.
+    const sameCount = w.told?.count?.done === w.count?.done && w.told?.count?.total === w.count?.total
+    const count = sameCount || now - w.countAt >= COUNT_REFRESH_MS || quiet !== null ? w.count : w.told?.count
+    if (!sameCount && count === w.count) w.countAt = now
+    const life: RunLife = {
+      ...(lastOutputAt !== undefined ? { lastOutputAt } : {}),
+      ...(quiet !== null ? { quietSince: quiet } : {}),
+      ...(notStarted ? { notStarted: true } : {}),
+      ...(count ? { count } : {}),
+      ...(w.watches ? { watches: fileName(w.watches) } : {})
+    }
+    const lifeKey = JSON.stringify(life)
+    const had = w.told !== undefined
+    if (lifeKey === w.toldKey && had) return false
+    w.told = life
+    w.toldKey = lifeKey
+    // The first look at an item whose output the host cannot see changes no row.
+    return had || lifeKey !== '{}' || w.life.length > 0
+  }
+}

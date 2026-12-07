@@ -462,7 +462,8 @@ it('a turn held by a wait says the agents it waits on, by title, until the wait 
   expect(registry.get(parent)?.activity).toBe('Waiting on Review the payment flow')
 
   registry.setAwaiting(parent, [b], true)
-  expect(registry.get(parent)?.statusDetail).toBe('Waiting on 2 subagents')
+  expect(registry.get(parent)?.statusDetail).toBe('Waiting on Review the payment flow and 1 more')
+  expect(registry.get(parent)?.busyWith?.line).toBe('Waiting on Review the payment flow and 1 more')
 
   registry.setAwaiting(parent, [a, b], false)
   expect(registry.get(parent)?.statusDetail ?? '').not.toMatch(/^Waiting on/)

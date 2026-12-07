@@ -192,12 +192,34 @@ describe("threadStatus", () => {
     expect(threadStatus({ status: "running", planReady: true }).state).toBe("working");
   });
 
-  it("says what a watching thread watches: the background, else the host's line, else background work", () => {
-    expect(threadStatus({ status: "watching", background: bg({ agents: ["a", "b", "c"] }) }).detail).toBe("3 subagents");
-    expect(threadStatus({ status: "watching", activity: "Waiting on 2 monitors" }).detail).toBe("2 monitors");
-    expect(threadStatus({ status: "watching" })).toEqual({ state: "watching", detail: "Background work", tally: null });
+  it("says what a watching thread runs or waits on as its whole line: the host's, with its times", () => {
+    const busyWith = { line: "Running the commit-tier gate and 2 more", since: 500, item: "t2", quietSince: 900 };
+    expect(threadStatus({ status: "watching", statusDetail: "3 commands", busyWith })).toEqual({
+      state: "watching",
+      detail: "Running the commit-tier gate and 2 more",
+      tally: null,
+      busyWith: { since: 500, item: "t2", quietSince: 900 },
+    });
+    // A master's reason is a sentence of its own, said whole.
+    expect(threadStatus({ status: "watching", busyWith: { line: "Blocked, A errored" } })).toEqual({ state: "watching", detail: "Blocked, A errored", tally: null });
+  });
+
+  it("makes the same words itself against an older host, which sends only what the thread waits on", () => {
+    expect(threadStatus({ status: "watching", background: bg({ agents: ["a", "b", "c"] }) }).detail).toBe("Waiting on 3 subagents");
+    expect(threadStatus({ status: "watching", activity: "Waiting on 2 monitors" }).detail).toBe("Waiting on 2 monitors");
+    expect(threadStatus({ status: "watching" })).toEqual({ state: "watching", detail: "Waiting on background work", tally: null });
     const lone = bg({ tasks: [{ id: "t", label: "Sleep 45 seconds in the background", kind: "shell", startedAt: 0 }] });
-    expect(threadStatus({ status: "watching", background: lone }).detail).toBe("Sleep 45 seconds in the background");
+    expect(threadStatus({ status: "watching", background: lone }).detail).toBe("Running sleep 45 seconds");
+  });
+
+  it("carries a working thread's times when the host says it is busy with one thing", () => {
+    const busyWith = { line: "Landing, behind 2 in the queue", since: 100 };
+    expect(threadStatus({ status: "running", statusDetail: "Landing, behind 2 in the queue", busyWith })).toEqual({
+      state: "working",
+      detail: "Landing, behind 2 in the queue",
+      tally: null,
+      busyWith: { since: 100 },
+    });
   });
 
   it("a watching master whose batch is blocked says why ahead of what it watches", () => {
@@ -210,16 +232,16 @@ describe("threadStatus", () => {
     expect(threadStatus({ status: "watching", background: batch, activity: "Blocked: Inbox ended its turn without completing." }).detail).toBe(
       "Blocked, Inbox ended its turn without completing",
     );
-    expect(threadStatus({ status: "watching", background: batch, activity: "Waiting on a batch thread" }).detail).toBe("a batch thread");
+    expect(threadStatus({ status: "watching", background: batch, activity: "Waiting on a batch thread" }).detail).toBe("Waiting on 1 of 3 threads");
   });
 
   it("reads a settled parent with live subagents as watching them", () => {
     expect(threadStatus({ status: "idle", background: bg({ agents: ["a"] }) })).toEqual({
       state: "watching",
-      detail: "a subagent",
+      detail: "Waiting on a subagent",
       tally: null,
     });
-    expect(threadStatus({ status: "done", background: bg({ agents: ["a", "b"] }) }).detail).toBe("2 subagents");
+    expect(threadStatus({ status: "done", background: bg({ agents: ["a", "b"] }) }).detail).toBe("Waiting on 2 subagents");
     // The tree's overrides and a ready plan still win; no subagents, still idle.
     expect(threadStatus({ status: "idle", treeHasPaused: true, background: bg({ agents: ["a"] }) }).state).toBe("paused");
     expect(threadStatus({ status: "idle", treeCanContinue: true, background: bg({ agents: ["a"] }) }).state).toBe("failed");
@@ -232,7 +254,7 @@ describe("threadStatus", () => {
       "Waiting for memory",
     );
     expect(threadStatus({ status: "watching", statusDetail: "sleep 45 seconds", activity: "Waiting on sleep 45 seconds" }).detail).toBe(
-      "sleep 45 seconds",
+      "Waiting on sleep 45 seconds",
     );
     expect(threadStatus({ status: "watching", statusDetail: "Blocked, A errored", activity: "Blocked: A errored" }).detail).toBe(
       "Blocked, A errored",

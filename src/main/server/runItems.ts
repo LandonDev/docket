@@ -1,0 +1,138 @@
+import type { AgentEvent, BackgroundTask, EndedTask } from '@shared/events'
+import { runLabel } from '@shared/runWords'
+import { movesOnSteer } from './steerMove'
+
+/**
+ * What a thread runs besides its background tasks: the shell commands its
+ * open turn waits on, kept from the live event stream (never from the log:
+ * a call whose harness restarted has no result and is not running), and
+ * the tasks that ended a short while ago, so the list says how they ended.
+ * The registry folds both into `SessionMeta.background` (sessions.ts
+ * `backgroundOf`); runWatch.ts reads the open calls for their life.
+ */
+
+/** A command younger than this is no row: most end by themselves, and a row that comes and goes pulls the eye. */
+export const RUN_ROW_FLOOR_MS = 10_000
+/** How long an ended task stays in the list. */
+export const ENDED_KEEP_MS = 10 * 60_000
+/** The most ended tasks kept per thread. */
+export const ENDED_KEEP = 3
+
+const SHELL_TOOL = /^(?:Bash|bash|shell|Shell|exec_command|run_terminal_cmd)$/
+
+/** A shell call's command and description, read from its input whatever the harness calls them. */
+export function shellInput(input: unknown): { command: string; description?: string } | null {
+  if (!input || typeof input !== 'object') return null
+  const o = input as Record<string, unknown>
+  const raw = o.command ?? o.cmd ?? o.script
+  const command = typeof raw === 'string' ? raw : Array.isArray(raw) ? raw.filter((p) => typeof p === 'string').join(' ') : ''
+  if (!command.trim()) return null
+  const description = typeof o.description === 'string' && o.description.trim() ? o.description.trim() : undefined
+  return { command, ...(description ? { description } : {}) }
+}
+
+/** The id an open turn's command goes by in the list: never a task's. */
+export const callItemId = (callId: string): string => `call:${callId}`
+
+interface OpenRun {
+  callId: string
+  label: string
+  command: string
+  startedAt: number
+}
+
+/** The open turn's shell commands, per thread. */
+export class RunsInFlight {
+  private readonly open = new Map<string, Map<string, OpenRun>>()
+  /** Threads whose turn waits on the person: their commands have not started. */
+  private readonly held = new Set<string>()
+
+  /** A thread's event: a top-level shell call opens once its input is whole, its result closes it, a settle closes all.
+   *  A call that waited on an approval starts its clock when the turn runs again. Returns whether the set changed. */
+  observe(threadId: string, event: AgentEvent, now: number): boolean {
+    if (event.type === 'status' && event.status === 'waiting') this.held.add(threadId)
+    else if (event.type === 'status' && this.held.delete(threadId) && event.status === 'running') {
+      for (const run of this.open.get(threadId)?.values() ?? []) run.startedAt = now
+    }
+    if (event.type === 'tool-call') {
+      if (event.partial || event.parentCallId || !SHELL_TOOL.test(event.name) || !movesOnSteer(event.name, event.input)) return false
+      const shell = shellInput(event.input)
+      if (!shell) return false
+      let runs = this.open.get(threadId)
+      if (!runs) this.open.set(threadId, (runs = new Map()))
+      if (runs.has(event.callId)) return false
+      runs.set(event.callId, { callId: event.callId, label: runLabel(shell.description, shell.command), command: shell.command, startedAt: now })
+      return true
+    }
+    if (event.type === 'tool-result') return this.open.get(threadId)?.delete(event.callId) ?? false
+    if (event.type === 'status' && event.status !== 'running' && event.status !== 'waiting' && event.status !== 'starting') return this.open.delete(threadId)
+    return false
+  }
+
+  /** The thread's open commands old enough to be rows, oldest first; `floorMs` 0 gives every one. */
+  items(threadId: string, now: number, floorMs = RUN_ROW_FLOOR_MS): BackgroundTask[] {
+    if (this.held.has(threadId)) return []
+    const out: BackgroundTask[] = []
+    for (const run of this.open.get(threadId)?.values() ?? []) {
+      if (now - run.startedAt < floorMs) continue
+      out.push({ id: callItemId(run.callId), label: run.label, kind: 'shell', startedAt: run.startedAt, command: run.command, callId: run.callId, foreground: true })
+    }
+    return out.sort((a, b) => a.startedAt - b.startedAt)
+  }
+
+  /** Every thread with an open command. */
+  threads(): string[] {
+    return [...this.open].filter(([, runs]) => runs.size > 0).map(([id]) => id)
+  }
+
+  forget(threadId: string): void {
+    this.open.delete(threadId)
+    this.held.delete(threadId)
+  }
+}
+
+/** A task's settle status as the list says it ended. */
+export function outcomeOf(status: string): EndedTask['outcome'] {
+  if (status === 'failed') return 'failed'
+  if (status === 'stopped' || status === 'killed') return 'stopped'
+  return 'finished'
+}
+
+/** The tasks that ended a short while ago, per thread, newest first. */
+export class EndedRuns {
+  private readonly ended = new Map<string, EndedTask[]>()
+
+  /** A task of the thread settled: keep what was known of it and how it ended. */
+  note(threadId: string, task: BackgroundTask, status: string, now: number): void {
+    const { life: _life, foreground: _foreground, ...rest } = task
+    const list = [{ ...rest, endedAt: now, outcome: outcomeOf(status) }, ...(this.ended.get(threadId) ?? []).filter((t) => t.id !== task.id)]
+    this.ended.set(threadId, list.slice(0, ENDED_KEEP))
+  }
+
+  /** The thread's ended tasks still worth showing. */
+  list(threadId: string, now: number): EndedTask[] {
+    const list = this.ended.get(threadId)
+    if (!list) return []
+    const kept = list.filter((t) => now - t.endedAt < ENDED_KEEP_MS)
+    if (kept.length !== list.length) {
+      if (kept.length) this.ended.set(threadId, kept)
+      else this.ended.delete(threadId)
+    }
+    return kept
+  }
+
+  /** Threads with a task whose keep ran out since it was last read: their rows should go. */
+  expired(now: number): string[] {
+    const out: string[] = []
+    for (const [id, list] of this.ended) if (list.some((t) => now - t.endedAt >= ENDED_KEEP_MS)) out.push(id)
+    return out
+  }
+
+  threads(): string[] {
+    return [...this.ended.keys()]
+  }
+
+  forget(threadId: string): void {
+    this.ended.delete(threadId)
+  }
+}
