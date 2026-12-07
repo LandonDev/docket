@@ -25,6 +25,11 @@
  *            code is shown on the page and mailed to no one, an answer and a booking are test rows (no calendar act,
  *            no mail, no contact, nothing on his agenda), and the draft stays closed without the ticket. The steps
  *            scripts/e2e-meet-public.ts drives through the real subdomain
+ *   --phone  not a proof by itself: it serves one dummy poll and one dummy booking page at a Cloudflare quick tunnel
+ *            (the service told that origin is its meeting host) so a real phone, or a simulator on the Mac, can open
+ *            them (TC_PHONE_TUNNEL=0 TC_PHONE_PORT=<port>: no tunnel, the loopback port alone, reached from the Mac
+ *            by `ssh -L <port>:127.0.0.1:<port> box`); it plays the calendar's worker while it waits, and ends when TC_PHONE_STOP's file appears or after
+ *            25 minutes, writing what the visitors left as counts. The two addresses go to TC_PHONE_OUT's file
  *
  * Nothing real is touched: no LifeOS deployment, no calendar, no mail, no installed app. Every person is "TempCode
  * proof …" at example.com. The Work service runs in this process on a loopback port of its own (an isolated
@@ -39,9 +44,10 @@
  *   TC_PROOF_OUT=<dir>  pictures and report.md (default: the main checkout's .temp-code/plans/meet/proofs/<leg>)
  *   TC_PROOF_KEEP=1     keep the scratch folder
  */
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -54,9 +60,9 @@ import { startWorkService, type RunningService } from '../src/main/server/work/s
 import { proof, sleep, startChromium, startStandin, Tab, type Standin } from './lib/meetProof'
 
 const FLAGS = process.argv.slice(2)
-const LEG = (['poll', 'book', 'outlook', 'change', 'preview'] as const).find((l) => FLAGS.includes(`--${l}`)) ?? null
+const LEG = (['poll', 'book', 'outlook', 'change', 'preview', 'phone'] as const).find((l) => FLAGS.includes(`--${l}`)) ?? null
 if (!LEG) {
-  console.error('Which leg? --poll, --book, --outlook, --change or --preview')
+  console.error('Which leg? --poll, --book, --outlook, --change, --preview or --phone')
   process.exit(2)
 }
 const ROOT = resolve(import.meta.dirname, '..')
@@ -983,27 +989,105 @@ async function previewLeg(lifeos: Standin, service: RunningService, debug: numbe
   for (const t of all) t.close()
 }
 
+// ── a phone's visit, through a quick tunnel ──────────────────────────────
+const freePort = (): Promise<number> =>
+  new Promise((ok, fail) => {
+    const s = createServer()
+    s.once('error', fail)
+    s.listen(0, '127.0.0.1', () => {
+      const { port } = s.address() as { port: number }
+      s.close(() => ok(port))
+    })
+  })
+
+/** A Cloudflare quick tunnel to a loopback port: its https origin once Cloudflare names it. Ended by its own child. */
+async function quickTunnel(port: number): Promise<{ origin: string; child: ChildProcess }> {
+  const child = spawn('/usr/local/bin/cloudflared', ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${port}`], { stdio: ['ignore', 'pipe', 'pipe'] })
+  let out = ''
+  const origin = await new Promise<string>((ok, fail) => {
+    const timer = setTimeout(() => fail(new Error(`no quick tunnel in 40 s: ${out.slice(-300)}`)), 40_000)
+    const on = (b: Buffer): void => {
+      out = (out + b.toString()).slice(-6000)
+      const m = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(out)
+      if (m) {
+        clearTimeout(timer)
+        ok(m[0])
+      }
+    }
+    child.stdout!.on('data', on)
+    child.stderr!.on('data', on)
+    child.once('exit', () => fail(new Error(`cloudflared ended: ${out.slice(-300)}`)))
+  })
+  return { origin, child }
+}
+
+async function phoneLeg(lifeos: Standin, origin: string): Promise<void> {
+  const seed = await lifeos.own<Seed>('seed')
+  const S = seed.sector
+  const account = seed.calendar.account
+  const target = { account, calendarId: seed.calendar.calendarId, route: 'google' as const }
+  const monday = nextMonday(Date.now())
+  const gateOf = { email: 'optional', domains: [], questions: [{ id: 'about', label: 'What is it about?', type: 'short', required: false }] }
+  const poll = { title: 'TempCode proof phone poll', note: 'A proof poll. Nothing here is real.', mode: 'times', dates: [0, 1, 2, 3, 4, 5, 6].map((d) => addDays(monday, d)), window: { from: 8 * 60, to: 18 * 60 }, slot: 30, length: 60, zone: seed.zone, place: { kind: 'video', video: 'meet' }, gate: gateOf, confirmEmail: false, onlyFree: true, showNames: true, anyone: true, invitees: [], target, closesAt: Date.now() + 6 * DAY, keepDays: 30 }
+  const madePoll = await lifeos.call<{ id: string; rev: number }>('mutation', 'meet:savePoll', { sector: S, poll }, S)
+  await lifeos.call('mutation', 'meet:publish', { kind: 'poll', id: madePoll.id, rev: madePoll.rev, publicId: publicId(7) }, S)
+  const hours = await lifeos.call<{ rules: Record<string, unknown> }>('query', 'meet:hours', { sector: S }, S)
+  const page = { slug: 'tempcode-proof-phone', title: 'TempCode proof phone page', note: 'A proof page. Nothing here is real.', types: [{ id: '30', minutes: 30, place: { kind: 'video', video: 'meet' }, questions: [] }, { id: '60', minutes: 60, place: { kind: 'phone', calls: 'them' }, questions: [] }], hours: 'saved', rules: hours.rules, mode: 'instant', change: { allowed: true, untilMinutes: 0 }, gate: gateOf, confirmEmail: false, limits: {}, target, zone: seed.zone }
+  const madePage = await lifeos.call<{ id: string; rev: number }>('mutation', 'meet:savePage', { sector: S, page }, S)
+  await lifeos.call('mutation', 'meet:publish', { kind: 'page', id: madePage.id, rev: madePage.rev }, S)
+  const pollAt = `${origin}/p/${publicId(7)}`
+  const pageAt = `${origin}/b/${page.slug}`
+  // The tunnel's name takes a moment to answer everywhere.
+  let up = false
+  for (let i = 0; i < 40 && !up; i++) {
+    up = (await fetch(`${origin}/m/poll/${publicId(7)}`, { signal: AbortSignal.timeout(8000) }).then((r) => r.status === 200, () => false))
+    if (!up) await sleep(1500)
+  }
+  p.step('the poll answers through the tunnel', up)
+  const outFile = process.env.TC_PHONE_OUT ?? join(OUT, 'addresses.txt')
+  writeFileSync(outFile, `${pollAt}\n${pageAt}\n`)
+  console.log(`serving: ${pollAt} and ${pageAt}`)
+  const stop = process.env.TC_PHONE_STOP ?? join(OUT, 'stop')
+  const end = Date.now() + 25 * 60_000
+  let carried = 0
+  while (Date.now() < end && !existsSync(stop)) {
+    carried += (await carry(lifeos, account, 'done').catch(() => [])).length
+    await sleep(2000)
+  }
+  const answers = (await lifeos.own<{ rows: { pollId: string; cells: string }[] }>('table', { table: 'meetAnswers', limit: 50 })).rows.filter((r) => r.pollId === madePoll.id)
+  const made = (await bookings(lifeos)).filter((b) => b.pageId === madePage.id)
+  p.step('a visitor on the phone saved an answer to the poll', answers.some((a) => /[12]/.test(a.cells)), `${answers.length} answers`)
+  p.step('a visitor on the phone booked a time, and the calendar act was carried', made.some((b) => b.state === 'booked' && b.calendar === 'written'), `${made.length} bookings, ${carried} acts carried`)
+}
+
 // ── run ──────────────────────────────────────────────────────────────────
 let lifeos: Standin | null = null
 let service: RunningService | null = null
 let chrome: { debug: number; stop: () => Promise<void> } | null = null
+let tunnel: { origin: string; child: ChildProcess } | null = null
 let failed = 1
 try {
   mkdirSync(OUT, { recursive: true })
   const hosted = hostedDir()
   lifeos = await startStandin(LIFEOS, scratch)
   mkdirSync(join(scratch, 'data'), { recursive: true })
+  // A phone's visit comes through a quick tunnel, and the service is told that origin is its meeting host.
+  const port = LEG === 'phone' ? Number(process.env.TC_PHONE_PORT) || (await freePort()) : 0
+  // TC_PHONE_TUNNEL=0: no tunnel. The pages are served on this loopback port, for a simulator that reaches it by an
+  // ssh forward of the same port (a loopback host is served the meeting routes by an instance with no origin of its own).
+  if (LEG === 'phone' && process.env.TC_PHONE_TUNNEL !== '0') tunnel = await quickTunnel(port)
   service = await startWorkService(
-    { port: 0, socketPath: servicePaths(join(scratch, 'data')).socketPath, secret: 's'.repeat(43), dataDir: join(scratch, 'data', 'work-service'), hostedDir: hosted, host: 'env_proof', lifeos: { here: true, url: lifeos.url }, trusted: [], links: [] },
+    { port, socketPath: servicePaths(join(scratch, 'data')).socketPath, secret: 's'.repeat(43), dataDir: join(scratch, 'data', 'work-service'), hostedDir: hosted, host: 'env_proof', lifeos: { here: true, url: lifeos.url }, trusted: [], links: [], ...(tunnel ? { origins: { allowed: [], guest: null, loopback: true, meet: tunnel.origin } } : {}) },
     { jwt: async () => 'proof-jwt', log: () => {} }
   )
-  chrome = await startChromium()
+  if (LEG !== 'phone') chrome = await startChromium()
   for (const w of Object.values(MEET_LIMITS)) w.clear()
-  if (LEG === 'poll') await pollLeg(lifeos, service, chrome.debug)
-  else if (LEG === 'book') await bookLeg(lifeos, service, chrome.debug)
-  else if (LEG === 'outlook') await outlookLeg(lifeos, service, chrome.debug)
-  else if (LEG === 'change') await changeLeg(lifeos, service, chrome.debug)
-  else await previewLeg(lifeos, service, chrome.debug)
+  if (LEG === 'poll') await pollLeg(lifeos, service, chrome!.debug)
+  else if (LEG === 'book') await bookLeg(lifeos, service, chrome!.debug)
+  else if (LEG === 'outlook') await outlookLeg(lifeos, service, chrome!.debug)
+  else if (LEG === 'change') await changeLeg(lifeos, service, chrome!.debug)
+  else if (LEG === 'preview') await previewLeg(lifeos, service, chrome!.debug)
+  else await phoneLeg(lifeos, tunnel?.origin ?? `http://127.0.0.1:${service.port}`)
   failed = p.failed()
 } catch (err) {
   p.step('the proof ran to its end', false, (err as Error).message.slice(0, 400))
@@ -1015,6 +1099,7 @@ try {
 } finally {
   p.write(OUT, `Meeting pickers, end to end: --${LEG}`, ['Dummy people at example.com only. LifeOS was its stand-in on a scratch database; nothing was mailed and no calendar was called.'])
   await chrome?.stop().catch(() => {})
+  tunnel?.child.kill('SIGTERM')
   await service?.stop().catch(() => {})
   await lifeos?.stop().catch(() => {})
   if (!process.env.TC_PROOF_KEEP) rmSync(scratch, { recursive: true, force: true })
