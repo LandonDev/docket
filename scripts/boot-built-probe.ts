@@ -27,7 +27,7 @@ if (!existsSync(join(REPO, 'out', 'main', 'index.js'))) {
   process.exit(1)
 }
 const root = mkdtempSync(join(tmpdir(), 'tc-boot-built-'))
-const dirs = { data: join(root, 'data'), home: join(root, 'home'), tmp: join(root, 'tmp'), vm: join(root, 'no-vm') }
+const dirs = { data: join(root, 'data'), home: join(root, 'home'), tmp: join(root, 'tmp'), vm: join(root, 'no-vm'), work: join(root, 'work') }
 for (const d of Object.values(dirs)) mkdirSync(d, { recursive: true })
 const logFile = join(root, 'instance.log')
 
@@ -38,6 +38,11 @@ function launch(): ChildProcess {
     TMPDIR: dirs.tmp,
     WINVM_DIR: dirs.vm,
     TEMP_CODE_USER_DATA: dirs.data,
+    // His Aliax vault stays his: the probe's own, under the scratch root (COMMON.md, 2026-12-07).
+    TEMP_CODE_ALIAX_DATA_DIR: join(root, 'aliax'),
+    // and the box's own folders stay its: the probe's Work root and deploy trigger are scratch too.
+    TEMP_CODE_WORK_ROOT: dirs.work,
+    TEMP_CODE_DEPLOY_DIR: join(root, 'deploy'),
     TEMP_CODE_HEADLESS: '1',
     TEMP_CODE_REMOTE_PORT: '0',
     TEMP_CODE_CLAIM_SHIM: '0',
@@ -48,6 +53,9 @@ function launch(): ChildProcess {
   }
   delete env.ELECTRON_RUN_AS_NODE
   delete env.TEMP_CODE_DEBUG_PORT
+  // Nothing of the thread or host that runs the gate rides in: no hub or APNs key to reach his phone with, no
+  // thread, instance or call to act as.
+  for (const key of Object.keys(env)) if (/^TEMP_CODE_(HUB|APNS)_/.test(key) || ['TEMP_CODE_THREAD', 'TEMP_CODE_INSTANCE', 'TEMP_CODE_CALL'].includes(key)) delete env[key]
   const electron = join(REPO, 'node_modules', '.bin', 'electron')
   const argv =
     process.platform === 'linux'
