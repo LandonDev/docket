@@ -506,7 +506,12 @@ device kind the host reads from the caller's key (`desktop`, `phone`, `web`,
   without operate sends nothing (client package Work/Shell/ScreenUse.swift, `KeyMay.useOpened`).
 - The Digest's day is seen only when he opens it. Closing its toast hides the
   toast in every window (a localStorage mark, `CLOSED_DAYS_KEY` in DigestHost.tsx;
-  `digestToast` in notice.ts) and leaves the day unseen on the host.
+  `digestToast` in notice.ts) and leaves the day unseen on the host. Opened, a
+  day is seen once a list he looks at has drawn it: the sheet marks its days
+  only when every host has answered, never while some host's part is still its
+  bones, and the toast's Open goes to Today only then (until every host has
+  answered it opens the list), so a sheet opened and closed while loading
+  leaves the day unseen.
 - Tests: work/screenUse.test.ts, lib/workScreenUse.dom.test.ts,
   digest/DigestHost.dom.test.tsx.
 

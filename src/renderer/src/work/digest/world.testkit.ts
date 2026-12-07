@@ -19,6 +19,8 @@ export interface World {
   openers: Map<string, Set<() => void>>;
   /** a write waits for this before it answers */
   slow?: Promise<void> | null;
+  /** a host's ledger waits for this before it answers: a host that answers late */
+  late?: Map<string, Promise<void>>;
 }
 
 export const makeWorld = (): World => ({ calls: [], rows: new Map(), days: new Map(), settings: new Map(), down: new Set(), refuses: new Set(), pushers: new Map(), openers: new Map() });
@@ -33,6 +35,7 @@ export function resetWorld(world: World): void {
   world.down.clear();
   world.refuses.clear();
   world.slow = null;
+  world.late?.clear();
 }
 
 export function linkOf(world: World, env: string) {
@@ -57,6 +60,8 @@ export function linkOf(world: World, env: string) {
       if (world.down.has(env)) throw new Error(NO_ANSWER);
       switch (method) {
         case "work.digest.list":
+          // only a late host waits: an await of nothing would still cost every answer a turn
+          if (world.late?.has(env)) await world.late.get(env);
           return { days: world.days.get(env) ?? [], rows: world.rows.get(env) ?? [], waiting: 0, groups: [] };
         case "work.digest.get":
           return world.settings.get(env) ?? SETTINGS;

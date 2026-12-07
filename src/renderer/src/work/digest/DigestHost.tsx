@@ -205,17 +205,19 @@ export function DigestHost() {
       return next;
     });
   }, []);
+  // A day is seen once a list he looks at has drawn it: never while some host's part is still its bones (the sheet
+  // marks its own, below). Until every host has answered, the days are not all known, so the press opens the list.
   const openDigest = useCallback(() => {
-    if (digest) markSeen(digest.days);
     const now = Date.now();
-    const onToday = !!digest && onlyToday(digest.days, now) && todayShowsAll(digest.rows, digest.days[0]!.day);
+    const onToday = view.loaded && !!digest && onlyToday(digest.days, now) && todayShowsAll(digest.rows, digest.days[0]!.day);
     const today = onToday ? digestOpens() : null;
     if (today) {
+      markSeen(digest!.days);
       // The digest opened on Today: counted as the Digest, and Today as the place it opened on.
       screenOpened("digest", "digest");
       today();
     } else openDigestSheet(true);
-  }, [digest]);
+  }, [digest, view.loaded]);
   // Today's own rows of the digest open through the same routes (today.ts).
   useEffect(() => {
     setTellOpener(openRow);
@@ -339,10 +341,10 @@ export function DigestHost() {
     };
   }, []);
 
-  // The list is on screen: the days in it are seen.
+  // The list is on screen and drawn, every host answered: the days in it are seen. While it is bones, none is.
   useEffect(() => {
-    if (sheetOpen && digest) markSeen(digest.days);
-  }, [sheetOpen, digest]);
+    if (sheetOpen && view.loaded && digest) markSeen(digest.days);
+  }, [sheetOpen, view.loaded, digest]);
 
   // Mounted only once opened, so the sheet's parts stay out of a window that never opens it.
   const [everOpen, setEverOpen] = useState(false);

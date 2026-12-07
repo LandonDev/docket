@@ -49,7 +49,7 @@ import { shell, shellStore } from "../../stores/shell";
 import { WORK_PLACE_ROWS } from "../../lib/workPlaces";
 import { useWorkPlaceAt } from "../../lib/workPlaceAt";
 import { DigestHost, digestOpens, digestOpensPort, filesDoor, resetDismissed } from "./DigestHost";
-import { loadDigest, resetDigestStore } from "./store";
+import { loadDigest, openDigestSheet, resetDigestStore } from "./store";
 import { push, reopen, resetWorld, tell, type World } from "./world.testkit";
 
 const w = (): World => world.current as World;
@@ -152,6 +152,32 @@ describe("the digest's toast", () => {
     // seen: the toast and its system notification are gone
     await waitFor(() => expect(shown()).toEqual([]));
     expect(bridge.close).toHaveBeenCalledWith("digest:2026-11-24");
+  });
+
+  it("marks no day seen while the list is still its bones: a second host answering after the sheet closed leaves the day unseen (Sol R1-S12)", async () => {
+    let answer!: () => void;
+    w().late = new Map([["mac", new Promise<void>((r) => (answer = r))]]);
+    // read afresh: the Mac's ledger is the late one
+    resetDigestStore();
+    void loadDigest();
+    render(<DigestHost />);
+    await settle();
+    await settle();
+    // the box has answered: its day's toast stands, the Mac's part is still loading
+    await waitFor(() => expect(shown().map((t) => t.id)).toEqual(["work-digest"]));
+    await act(async () => shown()[0]!.action());
+    expect(await screen.findByRole("heading", { name: "Digest" })).toBeTruthy();
+    await settle();
+    expect(w().calls.filter((c) => c.method === "work.digest.seen")).toEqual([]);
+    // he closes it while it is bones; the Mac answers after
+    await act(async () => openDigestSheet(false));
+    await act(async () => answer());
+    await settle();
+    expect(w().calls.filter((c) => c.method === "work.digest.seen")).toEqual([]);
+    expect(shown().map((t) => t.id)).toEqual(["work-digest"]);
+    // opened again, now drawn whole: both hosts hear the day was seen
+    await act(async () => shown()[0]!.action());
+    await waitFor(() => expect(w().calls.filter((c) => c.method === "work.digest.seen").map((c) => c.env).sort()).toEqual(["box", "mac"]));
   });
 
   it("opens Today once its row is on the rail, though nobody registered a page, and the list until then", async () => {
