@@ -7,7 +7,7 @@
  * the plain type select.
  */
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ComponentProps } from "react";
 
 vi.mock("./CwdPicker", () => ({ CwdPicker: () => null }));
@@ -16,6 +16,7 @@ vi.mock("./BranchPicker", () => ({ BranchPicker: () => null }));
 vi.mock("./ModelPicker", () => ({ ModelPicker: () => null }));
 
 import { Composer } from "./Composer";
+import { draftTypeChunk } from "../surfaces/chunks";
 import { resetSelects } from "../components/lazy-select";
 
 const noop = () => {};
@@ -52,6 +53,9 @@ afterEach(() => {
   cleanup();
   resetSelects();
 });
+
+// The draft row's type switch is its own chunk (surfaces/chunks.ts): loaded first, it mounts with the row.
+beforeAll(() => draftTypeChunk.load());
 
 describe("the type choice on a new thread's draft row", () => {
   it("offers Chat and Master on an unsent chat draft, Chat chosen, and the other types behind one control", () => {

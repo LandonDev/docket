@@ -87,7 +87,7 @@ import {
 } from './ComposerInput'
 import { saveComposerDraft, takeComposerDraft, takeComposerFiles } from '../lib/composerDrafts'
 import { projectDrafts, type DraftPlace } from '../lib/projectDrafts'
-import { commandMenuChunk, lightboxChunk, talkChunk, workCanvasChunk, workComposerChunk } from '../surfaces/chunks'
+import { commandMenuChunk, draftTypeChunk, lightboxChunk, talkChunk, workCanvasChunk, workComposerChunk } from '../surfaces/chunks'
 import { preloadWhenIdle } from '../lib/lazyChunk'
 import { chipPort } from '../lib/contextChips'
 
@@ -100,6 +100,8 @@ const CommandPopover = commandMenuChunk.surface('CommandPopover')
 const ComposerChips = workCanvasChunk.surface('ComposerChips')
 // A Work row's controls under the box (work/composer): until the chunk lands, the row's 24px alone, so nothing moves.
 const WorkComposerRow = workComposerChunk.surface('WorkComposerRow', <div data-composer-bar className="mt-1 h-6" />)
+const DraftType = draftTypeChunk.surface('DraftType')
+const DraftOptions = draftTypeChunk.surface('DraftOptions')
 import {
   loadNotes,
   peekNotes,
@@ -109,7 +111,6 @@ import {
   type NoteComposerCard
 } from '../lib/notes'
 import { ThreadTypeChip } from './ThreadTypeChip'
-import { DraftOptions, DraftType } from './DraftType'
 import { DraftTitleField } from './DraftTitleField'
 import { useSlashCommands } from '../lib/tcserver/slashCommands'
 import { readCopiedMessage } from '../lib/copyMessage'

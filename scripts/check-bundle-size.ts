@@ -125,6 +125,8 @@ export const NEVER_IN_ENTRY = [
   // A thread's options ride threadTuneChunk (the chooser's tune view, the thread menu's Options… dialog).
   'src/renderer/src/components/page.tsx',
   'src/renderer/src/chrome/ThreadTune.tsx',
+  // A code draft's type switch rides draftTypeChunk (2026-12-06: it took the closure 3.0 kB over).
+  'src/renderer/src/chrome/DraftType.tsx',
   // The thread banners ride threadBannersChunk (paused, failed, stale watches: rare, and a beat late is fine).
   'src/renderer/src/chrome/ThreadBanners.tsx',
   // The setup link rides setupHostChunk (the Allow notice, the first screen) and setupChunk (the dialog).

@@ -67,6 +67,10 @@ export const accountsChunk = defineChunk("accounts", () => import("../chrome/Acc
  *  dialog, and a research draft's own (chrome/DraftType.tsx), warmed as the pointer reaches its glyph. */
 export const threadTuneChunk = defineChunk("threadTune", () => import("../chrome/ThreadTune"));
 
+/** A code draft's type switch and its options, in the composer's draft row (chrome/DraftType.tsx): a draft is
+ *  seldom the first paint, so it waits for the idle warm-up like the rest. */
+export const draftTypeChunk = defineChunk("draftType", () => import("../chrome/DraftType"));
+
 /** A workspace's threads beside the rail, opened from its row's mark (chrome/WorkspaceThreadsPopover.tsx). */
 export const workspaceThreadsChunk = defineChunk("workspaceThreads", () => import("../chrome/WorkspaceThreadsPopover"));
 
@@ -206,5 +210,6 @@ export const allChunks = {
   popOutChunk,
   messageQueueChunk,
   talkChunk,
+  draftTypeChunk,
   sessionReviewChunk,
 };

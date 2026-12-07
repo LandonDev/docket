@@ -119,7 +119,11 @@
   steer's one word, the Tell and Ask switch and the report fold's rule
   (2026-12-06: the entry stood at 5,134.0 kB of 5,136.0 before M5, whose
   first-paint parts are about 7 kB by a per-module minify; no build was
-  run in the lane, so the batch's gate holds the measured number); and
+  run in the lane, so the batch's gate holds the measured number); a code
+  draft's type switch and its options (chrome/DraftType.tsx) are
+  `draftTypeChunk`, warmed at idle with the first thread (2026-12-06: with
+  them in, the entry measured 5,139.0 kB; out, 5,132.6 kB). A draft opened
+  before the warm-up draws its row a beat before the switch; and
   `scripts/check-bundle-size.ts` (`bun run check:bundle`, in `bun run
   build` and the release gate) fails when the index chunk's static closure
   passes 5 MiB + 16 KiB or holds one of the lazy modules (the Base UI primitives

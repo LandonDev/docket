@@ -8,7 +8,7 @@
  * its row, and the toast anchor holds the row.
  */
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ComponentProps } from "react";
 
 const draftRow = vi.hoisted(() => ({ value: true }));
@@ -19,6 +19,7 @@ vi.mock("./ComposerBar", async (importOriginal) => ({
 vi.mock("../lib/contextCache", () => ({ useContextReading: () => null }));
 
 import { Composer, clearComposerHandoff, recordComposerHandoff } from "./Composer";
+import { draftTypeChunk } from "../surfaces/chunks";
 import { ChatFooter } from "../surfaces/threads/chatSlots";
 import { EmptySession } from "../surfaces/EmptySession";
 import { toastAnchor } from "../lib/toastAnchor";
@@ -67,6 +68,9 @@ function hiddenAt(bar: HTMLElement, px: number): { el: HTMLElement; rem: number;
     return { el, rem, hidden: px < rem * 16 };
   });
 }
+
+// The draft row's type switch is its own chunk (surfaces/chunks.ts): loaded first, it mounts with the row.
+beforeAll(() => draftTypeChunk.load());
 
 describe("the box: one row", () => {
   it("holds `+`, the field and Send in that order, on the bottom line, 6px from the sides and 8px from the top and bottom", () => {
