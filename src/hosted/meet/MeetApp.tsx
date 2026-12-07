@@ -1,6 +1,6 @@
-import { lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore, type ComponentType } from 'react'
 import { Bones } from '@renderer/components/bones'
-import { Column, FIELD, BIG, Head, Nothing, PreviewLine } from './frame'
+import { Column, FIELD, BIG, Head, Nothing, PreviewLine, Unreachable } from './frame'
 import { fragmentOf, placeOf } from './keep'
 import { here, onMove } from './nav'
 
@@ -12,9 +12,30 @@ import { here, onMove } from './nav'
  * draws one slim line over the page.
  */
 
-const PollPage = lazy(() => import('./poll/PollPage').then((m) => ({ default: m.PollPage })))
-const BookPage = lazy(() => import('./book/BookPage').then((m) => ({ default: m.BookPage })))
-const DetailsPage = lazy(() => import('./details/DetailsPage').then((m) => ({ default: m.DetailsPage })))
+/**
+ * A part that will not load: a deploy between the page's first load and a later part (Book opening a booking's page)
+ * leaves the old chunk's address empty. The page loads itself again once a minute at most, which fetches the new
+ * build; failing that, it says the page cannot be reached, with Retry.
+ */
+function part<P extends object>(load: () => Promise<ComponentType<P>>) {
+  const failed: ComponentType<P> = () => <Unreachable retrying={false} onRetry={() => location.reload()} />
+  return lazy<ComponentType<P>>(async () => {
+    try {
+      return { default: await load() }
+    } catch {
+      const last = Number(sessionStorage.getItem('tc-meet:reloaded') ?? 0)
+      if (Date.now() - last > 60_000) {
+        sessionStorage.setItem('tc-meet:reloaded', String(Date.now()))
+        location.reload()
+        return new Promise<never>(() => {})
+      }
+      return { default: failed }
+    }
+  })
+}
+const PollPage = part(() => import('./poll/PollPage').then((m) => m.PollPage))
+const BookPage = part(() => import('./book/BookPage').then((m) => m.BookPage))
+const DetailsPage = part(() => import('./details/DetailsPage').then((m) => m.DetailsPage))
 
 /** The visitor's system theme, followed while the page is open (public/scheme.js set it before the first paint). */
 export function useScheme(): 'light' | 'dark' {

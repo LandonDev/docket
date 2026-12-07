@@ -78,17 +78,18 @@ describe('the confirm sheet', () => {
     expect(props.onPick).toHaveBeenCalledWith(next[1])
   })
 
-  it('says too many held, and Book stays off', async () => {
+  it('says too many held, and offers only Back', async () => {
     const run = booking({ hold: vi.fn(async (): Promise<Result<Hold>> => ({ ok: false, code: 'held', message: 'You are holding other times already.', status: 429 })) })
     draw(run)
     expect(await screen.findByText('You are holding other times already.')).toBeTruthy()
-    expect((screen.getByRole('button', { name: 'Book' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.queryByRole('button', { name: 'Book' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy()
   })
 
-  it('says a hold that lapsed and holds the time again on its press', async () => {
+  it('says a hold that ran out and holds the time again on its press', async () => {
     const run = booking({ hold: vi.fn(async () => held(Date.now() + 30)) })
     const { props } = draw(run)
-    expect(await screen.findByText('Your hold on this time lapsed. It may still be open.')).toBeTruthy()
+    expect(await screen.findByText('Your hold on this time ran out. It may still be open.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Hold it again' }))
     expect(props.onPick).toHaveBeenCalledWith(START)
   })
@@ -120,8 +121,9 @@ describe('the confirm sheet', () => {
     let done!: (r: Result<{ ok: true }>) => void
     let said!: (waiting: boolean) => void
     const move = vi.fn((_start: number, onWait: (w: boolean) => void) => ((said = onWait), new Promise<Result<{ ok: true }>>((ok) => (done = ok))))
-    const { props } = draw({ kind: 'move', move })
+    const { props } = draw({ kind: 'move', from: START - 86_400_000, move })
     expect(screen.queryByText(/Held for you/)).toBeNull()
+    expect(screen.getByText(/^Moving from Sun Dec 13, 11:00 AM/)).toBeTruthy()
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Move here' })))
     await act(async () => said(true))
     expect(screen.getByText('One moment: the calendar is still writing this meeting.')).toBeTruthy()

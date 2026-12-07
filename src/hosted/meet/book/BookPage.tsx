@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Bones } from '@renderer/components/bones'
 import { Button } from '@renderer/components/ui/button'
 import { faceUrl, pageApi, type Auth, type Refused } from '../api'
-import { Column, Ending, Head, InlinePress, Nothing, Quiet, Unreachable, useWide } from '../frame'
+import { Column, Head, InlinePress, Nothing, Quiet, Unreachable, useWide } from '../frame'
 import { CodeStep } from '../gate/CodeStep'
 import { addressOf, emptyDraft, Gate, keptLine, type Draft } from '../gate/Gate'
 import { ChevronRight } from '../icons'
@@ -16,7 +15,7 @@ import type { Entered, LiveFront, PageFront, PageType } from '../wire'
 import { clockOf, detectZone, firstName, hisZoneLine, knownZone, lengthWords, pageLocale, wallOf } from '../zone'
 import { durationOf } from '@shared/work/duration'
 import { ConfirmSheet } from './ConfirmSheet'
-import { OpenTimes } from './OpenTimes'
+import { OpenTimes, TimesPending } from './OpenTimes'
 import { daysOf } from './times'
 import { useOpenTimes } from './useOpenTimes'
 
@@ -64,12 +63,21 @@ export function BookPage({ slug, type: typeId, preview }: { slug: string; type?:
       const link = fragmentOf(location.hash).i
       if (link) {
         // A personal link: no gate, a session already matched.
-        await aged(nonce.current.at)
-        const r = await api.enter({ name: '', link, nonce: nonce.current.value })
+        const send = async () => (await aged(nonce.current.at), api.enter({ name: '', link, nonce: nonce.current.value }))
+        let r = await send()
+        // a stale nonce: the front read again, the link sent once more
+        if (!r.ok && r.code === 'nonce') {
+          const again = await api.front(preview)
+          if (again.ok && again.value.state === 'live') {
+            nonce.current = { value: again.value.nonce, at: Date.now() }
+            r = await send()
+          }
+        }
         if (r.ok) return afterEnter(front, emptyDraft(), r.value)
         if (r.code === 'network' || r.code === 'down' || r.code === 'server') return setStep({ at: 'unreachable', retrying: false })
-        // A used, lapsed or unknown link reads as the plain gate.
-        return setStep({ at: 'gate', front, draft: emptyDraft(), notice: 'This link was already used.' })
+        if (r.code === 'paused' || r.code === 'ended' || r.code === 'closed') return void load()
+        // a used or lapsed link is the gate's own refusal: the plain gate with one quiet line; anything else in its words
+        return setStep({ at: 'gate', front, draft: emptyDraft(), notice: r.code === 'gate' ? 'This link was already used.' : r.message })
       }
       setStep({ at: 'gate', front, draft: emptyDraft() })
     },
@@ -127,7 +135,7 @@ export function BookPage({ slug, type: typeId, preview }: { slug: string; type?:
     return (
       <Column>
         <Head owner={step.front.owner} job={step.front.job} face={face} title={step.front.title} />
-        <p className="mt-5 text-sm leading-[22px] text-foreground">{step.front.state === 'paused' ? 'This booking page is paused. It takes no bookings for now.' : 'This booking page has ended. It takes no more bookings.'}</p>
+        <p className="mt-5 text-sm leading-[22px] text-foreground">{step.front.state === 'paused' ? 'This booking page is paused.' : 'This booking page has ended.'}</p>
       </Column>
     )
 
@@ -146,7 +154,7 @@ export function BookPage({ slug, type: typeId, preview }: { slug: string; type?:
   const other =
     front.types.length > 1 ? (
       <Quiet className="mt-2 text-[13px] leading-5">
-        <InlinePress onClick={() => go(`/b/${slug}${location.hash}`)}>Choose another length</InlinePress>
+        <InlinePress onClick={() => go(`/b/${slug}${location.search}${location.hash}`)}>Choose another length</InlinePress>
       </Quiet>
     ) : null
 
@@ -200,7 +208,8 @@ export function BookPage({ slug, type: typeId, preview }: { slug: string; type?:
       facts={facts}
       other={other}
       onLost={(r) => {
-        keepToken(key, null, 0)
+        // `confirm` keeps the session: it only wants the code
+        if (r.code !== 'confirm') keepToken(key, null, 0)
         if (r.code === 'confirm') return setStep({ at: 'code', front, draft: emptyDraft(), auth: step.auth, email: sentTo(key) ?? '', capped: false })
         if (r.code === 'session') return setStep({ at: 'gate', front, draft: emptyDraft(), notice: 'Your visit timed out. Fill in the few lines below again to book.' })
         void load()
@@ -217,7 +226,7 @@ function Lengths({ front, slug }: { front: LiveFront; slug: string }) {
       <ul className="flex flex-col divide-y divide-border border-y border-border">
         {front.types.map((t) => (
           <li key={t.id}>
-            <Button variant="ghost" onClick={() => go(`/b/${slug}/${t.id}${location.hash}`)} className="h-auto min-h-14 w-full justify-between gap-3 rounded-none px-1 py-2.5 text-start font-normal">
+            <Button variant="ghost" onClick={() => go(`/b/${slug}/${t.id}${location.search}${location.hash}`)} className="h-auto min-h-14 w-full justify-between gap-3 rounded-none px-0 py-2.5 text-start font-normal">
               <span className="flex min-w-0 flex-col">
                 <span className="text-[15px] leading-[22px] font-medium text-foreground">{durationOf(t.minutes)}</span>
                 <span className="truncate text-[13px] leading-5 text-muted-foreground">{placeWords(t.place, front.owner.name)}</span>
@@ -242,7 +251,7 @@ function Times({ slug, front, type, auth, api, facts, other, onLost }: { slug: s
   const [picked, setPicked] = useState<number | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const read = useCallback((from: number, to: number) => api.slots(auth, type.id, from, to), [api, auth, type.id])
-  const { slots, more, loadMore } = useOpenTimes(read, now, onLost)
+  const { slots, more, loadMore, forget } = useOpenTimes(read, now, onLost)
   // `?t=` in the address: that time, its sheet raised, if it is still open; else a word that it is not.
   const asked = useRef(timeParamOf(location.search))
   useEffect(() => {
@@ -252,11 +261,12 @@ function Times({ slug, front, type, auth, api, facts, other, onLost }: { slug: s
       asked.current = null
       setPicked(t)
       requestAnimationFrame(() => document.querySelector(`[data-start="${t}"]`)?.scrollIntoView({ block: 'center' }))
-    } else if (t < more.through || more.done) {
+    } else if (t < more.through) {
       asked.current = null
-      setNote('That time is no longer open. These are the times that are.')
-    }
-  }, [slots, more.through, more.done])
+      setNote('That time is no longer open.')
+    } else if (!more.loading && !more.failed) void loadMore()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slots, more.through, more.loading])
 
   const days = useMemo(() => daysOf(slots ?? [], zone), [slots, zone])
   const today = wallOf(zone, now).date
@@ -279,11 +289,7 @@ function Times({ slug, front, type, auth, api, facts, other, onLost }: { slug: s
         </aside>
         <section aria-label={`Open times, ${lengthWords(type.minutes)}`} className="mt-6 flex min-w-0 flex-col md:mt-0">
           {slots === null ? (
-            more.failed ? (
-              <Ending title="The open times did not load" line={more.failed} action={<Button variant="secondary" onClick={() => void loadMore()}>Retry</Button>} />
-            ) : (
-              <TimesBones />
-            )
+            <TimesPending failed={more.failed} onRetry={() => void loadMore()} />
           ) : (
             <OpenTimes days={days} zone={zone} clock={clock} locale={locale} firstDay={firstDay} today={today} picked={picked} onPick={setPicked} more={more} onMore={() => void loadMore()} note={note} />
           )}
@@ -307,6 +313,7 @@ function Times({ slug, front, type, auth, api, facts, other, onLost }: { slug: s
           book: (hold, idem, answers) => api.book(auth, hold, idem, answers)
         }}
         onClose={() => setPicked(null)}
+        onTaken={forget}
         onPick={(start) => {
           setPicked(null)
           requestAnimationFrame(() => setPicked(start))
@@ -321,34 +328,5 @@ function Times({ slug, front, type, auth, api, facts, other, onLost }: { slug: s
         }}
       />
     </div>
-  )
-}
-
-/** The open times' bones: the strip and two days of times, drawn from sample words. */
-function TimesBones() {
-  return (
-    <Bones label="Loading open times">
-      <div className="flex flex-col">
-        <div className="grid grid-cols-[2rem_repeat(7,minmax(0,1fr))_2rem] gap-0.5 pb-2">
-          <span />
-          {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, k) => (
-            <span key={k} className="flex h-13 flex-col items-center justify-center text-[11px] leading-[14px]">
-              {d}
-              <span className="text-[15px] leading-[22px]">{14 + k}</span>
-            </span>
-          ))}
-        </div>
-        {['Monday, December 14', 'Tuesday, December 15'].map((d) => (
-          <div key={d} className="mt-5 flex flex-col">
-            <span className="text-sm leading-5 font-semibold">{d}</span>
-            <div className="mt-2 grid grid-cols-3 gap-2 md:grid-cols-4">
-              {['10:00 AM', '10:30 AM', '2:00 PM', '3:30 PM'].map((t) => (
-                <span key={t} className="h-11 rounded-lg border border-input" />
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
-    </Bones>
   )
 }

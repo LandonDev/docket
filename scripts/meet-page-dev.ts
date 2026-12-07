@@ -1094,7 +1094,7 @@ const SCENES: Scene[] = [
   { name: 'b-sheet', path: '/b/intro/call30', run: async (t, phone) => (await bookGate(t, phone), await pressSlot(t, phone, 0), await t.until('held', `/Held for you until/.test(document.body.innerText)`)) },
   { name: 'b-sheet-taken', path: '/b/intro/call30', run: async (t, phone) => (await bookGate(t, phone), await pressSlot(t, phone, 1), await t.until('taken', `/That time was just taken/.test(document.body.innerText)`)) },
   { name: 'b-sheet-held', path: '/b/intro/call30', run: async (t, phone) => (await bookGate(t, phone), await pressSlot(t, phone, 2), await t.until('held', `/holding other times/.test(document.body.innerText)`)) },
-  { name: 'b-sheet-lapsed', path: '/b/intro/call30', run: async (t, phone) => (await bookGate(t, phone), await pressSlot(t, phone, 3), await t.until('lapsed', `/hold on this time lapsed/.test(document.body.innerText)`, 8000)) },
+  { name: 'b-sheet-lapsed', path: '/b/intro/call30', run: async (t, phone) => (await bookGate(t, phone), await pressSlot(t, phone, 3), await t.until('lapsed', `/hold on this time ran out/.test(document.body.innerText)`, 8000)) },
   {
     name: 'b-booking',
     path: '/b/intro/call30',
@@ -1163,7 +1163,7 @@ const SCENES: Scene[] = [
   { name: 'd-unconfirmed', path: 'BOOKING:dunconfirmed', run: (t) => t.until('unconfirmed', `/not confirmed/.test(document.body.innerText)`) },
   { name: 'd-asked', path: 'BOOKING:dasked', run: (t) => t.until('asked', `/Requested/.test(document.body.innerText)`) },
   { name: 'd-declined', path: 'BOOKING:ddeclined', run: (t) => t.until('declined', `/declined/.test(document.body.innerText)`) },
-  { name: 'd-lapsed', path: 'BOOKING:dlapsed', run: (t) => t.until('lapsed', `/lapsed/.test(document.body.innerText)`) },
+  { name: 'd-lapsed', path: 'BOOKING:dlapsed', run: (t) => t.until('lapsed', `/did not answer in time/.test(document.body.innerText)`) },
   { name: 'd-taken', path: 'BOOKING:dtaken', run: (t) => t.until('taken', `/just taken/.test(document.body.innerText)`) },
   { name: 'd-cancelled-visitor', path: 'BOOKING:dcancelvisitor', run: (t) => t.until('cancelled', `/You cancelled/.test(document.body.innerText)`) },
   { name: 'd-cancelled-owner', path: 'BOOKING:dcancelowner', run: (t) => t.until('cancelled', `/cancelled this meeting/.test(document.body.innerText)`) },

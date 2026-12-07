@@ -54,7 +54,7 @@ export function keptLine(o: { owner: string; email: boolean; questions: boolean;
   const others = o.names ? ' Others who answer see your name and times.' : ''
   const days = `${o.keepDays} day${o.keepDays === 1 ? '' : 's'}`
   return booking
-    ? `${o.owner} sees ${what}. Your answers are kept until ${days} after ${o.closes}, and the booking's own page can cancel it.`
+    ? `${o.owner} sees ${what}. They are kept until ${days} after ${o.closes}.`
     : `${o.owner} sees ${what}.${others} They are kept until ${days} after ${o.closes}, and your own link can remove them sooner.`
 }
 

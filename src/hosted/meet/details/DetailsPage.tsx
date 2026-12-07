@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { BusyLabel, Button } from '@renderer/components/ui/button'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@renderer/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@renderer/components/ui/dropdown-menu'
@@ -7,10 +7,10 @@ import { cn } from '@renderer/lib/cn'
 import { bookingApi, faceUrl, patiently, WAIT_WORDS } from '../api'
 import { firstDayOf } from '../board'
 import { ConfirmSheet, timesOf } from '../book/ConfirmSheet'
-import { OpenTimes } from '../book/OpenTimes'
+import { OpenTimes, TimesPending } from '../book/OpenTimes'
 import { daysOf } from '../book/times'
 import { useOpenTimes } from '../book/useOpenTimes'
-import { BIG, Column, Host, InlinePress, Nothing, Problem, Quiet, Unreachable, useWide } from '../frame'
+import { BIG, Column, Host, Nothing, Problem, Quiet, Unreachable, useWide } from '../frame'
 import { Calendar, ChevronDown, ChevronLeft, Hourglass } from '../icons'
 import { fragmentOf } from '../keep'
 import { PageBones } from '../MeetApp'
@@ -46,18 +46,30 @@ export function DetailsPage({ id, every = ARRIVAL_EVERY_MS, within = ARRIVAL_MS 
   const [waiting, setWaiting] = useState(!!arrival && arrival.state === 'booking')
   const [view, setView] = useState<'details' | 'move'>('details')
   const [said, setSaid] = useState<string | null>(null)
+  // Reads can cross (a slow first read, the arrival's asks): each is numbered, and an answer older than one shown is
+  // dropped.
+  const asked = useRef(0)
+  const shown = useRef(0)
+  const read = useCallback(async () => {
+    const n = ++asked.current
+    const r = await api!.read()
+    if (n < shown.current) return null
+    if (r.ok) shown.current = n
+    return r
+  }, [api])
 
   const load = useCallback(
     async (retrying = false) => {
       if (!api) return
       if (retrying) setStep({ at: 'unreachable', retrying: true })
-      const r = await api.read()
+      const r = await read()
+      if (!r) return
       if (!r.ok) return setStep(r.code === 'gone' || r.code === 'session' ? { at: 'gone' } : { at: 'unreachable', retrying: false })
       document.title = r.value.title
       setStep({ at: 'shown', b: r.value })
       return r.value
     },
-    [api]
+    [api, read]
   )
 
   useEffect(() => {
@@ -71,10 +83,10 @@ export function DetailsPage({ id, every = ARRIVAL_EVERY_MS, within = ARRIVAL_MS 
     let timer: ReturnType<typeof setTimeout>
     let stop = false
     const ask = async () => {
-      const r = await api.read()
+      const r = await read()
       if (stop) return
-      if (r.ok) setStep({ at: 'shown', b: r.value })
-      if ((r.ok && !unsettled(r.value)) || Date.now() >= end) return setWaiting(false)
+      if (r?.ok) setStep({ at: 'shown', b: r.value })
+      if ((r?.ok && !unsettled(r.value)) || Date.now() >= end) return setWaiting(false)
       timer = setTimeout(ask, every)
     }
     timer = setTimeout(ask, every)
@@ -82,7 +94,7 @@ export function DetailsPage({ id, every = ARRIVAL_EVERY_MS, within = ARRIVAL_MS 
       stop = true
       clearTimeout(timer)
     }
-  }, [waiting, api, every, within])
+  }, [waiting, api, read, every, within])
 
   if (step.at === 'loading') return <PageBones label="Loading your booking" />
   if (step.at === 'unreachable') return <Unreachable retrying={step.retrying} onRetry={() => void load(true)} />
@@ -131,7 +143,12 @@ function Details({
   const clock = clockOf(lang())
   const zone = zoneOf(b)
   const who = firstName(b.owner.name)
-  const [now] = useState(() => Date.now())
+  // the change rule is read against a clock that moves: a page left open past `until` loses its presses
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const tick = setInterval(() => setNow(Date.now()), 30_000)
+    return () => clearInterval(tick)
+  }, [])
   const t = timesOf(b.start, b.end, zone, b.zone, clock, locale, b.owner.name)
   const live = b.state === 'booked' || b.state === 'booking' || b.state === 'asked'
   const canChange = live && b.change.allowed && (b.change.until === undefined || now < b.change.until)
@@ -173,7 +190,7 @@ function Details({
         ) : null}
 
         {b.state === 'taken' && b.next?.length ? (
-          <div data-rise="" className="mt-5 grid w-full grid-cols-3 gap-2" style={{ ['--rise' as string]: 2 }}>
+          <div data-rise="" role="group" aria-label="The next open times" className="mt-5 grid w-full grid-cols-3 gap-2" style={{ ['--rise' as string]: 2 }}>
             {b.next.slice(0, 3).map((s) => (
               <Button key={s} variant="outline" onClick={() => go(`${back}?t=${s}`)} className="h-14 flex-col gap-0 rounded-lg border-input font-normal tabular-nums transition-[background-color,scale] duration-(--dur-fast) active:scale-[0.97] motion-reduce:active:scale-100">
                 <span className="text-sm leading-5">{timeWords(s, zone, clock, locale)}</span>
@@ -184,24 +201,23 @@ function Details({
         ) : null}
 
         <dl data-rise="" className="mt-6 grid w-full grid-cols-[5.5rem_minmax(0,1fr)] gap-x-3 gap-y-4 border-t border-border pt-5" style={{ ['--rise' as string]: 2 }}>
+          {/* who it is with leads the page; the meeting's own name is here */}
+          <Row term="What">{b.title}</Row>
           <Row term={live ? 'When' : b.state === 'taken' ? 'Asked for' : 'Was'}>
             <span className="block">{t.day}</span>
             <span className="block tabular-nums">
               {t.mine} <span className="text-muted-foreground">{t.mineZone}</span>
             </span>
-            {t.his ? <small className="block text-[13px] leading-5 text-muted-foreground tabular-nums">{t.his}</small> : null}
+            {t.his ? <small className="block text-[13px] leading-5 text-balance text-muted-foreground tabular-nums">{t.his}</small> : null}
           </Row>
           {live ? <Row term="Where">{whereOf(b, who)}</Row> : null}
-          <Row term="With">
-            <span className="block">{b.owner.name}</span>
-            <small className="block text-[13px] leading-5 text-muted-foreground">{b.job}</small>
-          </Row>
         </dl>
 
-        {live ? (
+        {/* while the calendar is written there is nothing yet to add, move or cancel */}
+        {waiting ? null : live ? (
           // On a phone the presses fill the column: Add to calendar across it, the two changes side by side under it.
           <div data-rise="" className={cn('mt-6 w-full', wide ? 'flex flex-wrap gap-2' : 'grid grid-cols-2 gap-2')} style={{ ['--rise' as string]: 3 }}>
-            {b.state === 'asked' ? null : <AddToCalendar b={b} api={api} className={wide ? undefined : 'col-span-2'} />}
+            {b.state === 'asked' ? null : <AddToCalendar b={b} api={api} full={!wide} />}
             {canChange ? (
               <>
                 <Button variant={wide ? 'ghost' : 'outline'} className={cn(BIG, !wide && 'border-input')} onClick={onMove}>
@@ -219,10 +235,12 @@ function Details({
           </div>
         )}
 
-        {live ? (
+        {live && !waiting ? (
           <div data-rise="" className="mt-4 flex flex-col gap-1" style={{ ['--rise' as string]: 4 }}>
             {b.change.until !== undefined ? (
-              <Quiet className="text-[13px] leading-5">{`${canChange ? `You can reschedule or ${b.state === 'asked' ? 'withdraw' : 'cancel'} until` : 'Changes were possible until'} ${momentWords(b.change.until, zone, clock, locale)}.`}</Quiet>
+              <Quiet className="text-[13px] leading-5">{canChange
+                  ? `You can reschedule or ${b.state === 'asked' ? 'withdraw' : 'cancel'} until ${momentWords(b.change.until, zone, clock, locale)}.`
+                  : `Changes were possible until ${momentWords(b.change.until, zone, clock, locale)}. To change it now, write to ${who}.`}</Quiet>
             ) : !b.change.allowed ? (
               <Quiet className="text-[13px] leading-5">{`${who} takes no changes online. To change it, write to ${who}.`}</Quiet>
             ) : null}
@@ -255,19 +273,19 @@ export function statusOf(b: BookingFront, who: string, waiting: boolean): { titl
       if (b.test) return { title: 'You’re booked', line: 'This is a Preview: nothing was written to a calendar.', glyph: 'tick' }
       if (!b.who.confirmed) return { title: 'You’re booked', line: unconfirmed, glyph: 'tick' }
       if (b.state === 'booked' && b.calendar === 'written') return { title: 'You’re booked', line: b.who.email ? `The invitation went to ${b.who.email}.` : 'The invitation is in the calendar.', glyph: 'tick' }
-      return { title: 'You’re booked', line: 'Your time is saved. The calendar invitation will follow.', glyph: 'tick' }
+      return { title: 'You’re booked', line: 'The calendar invitation will follow.', glyph: 'tick' }
     case 'asked':
       return { title: 'Requested', line: `${who} confirms or declines. The answer shows on this page${b.who.confirmed && b.who.email ? ` and comes to ${b.who.email}` : ''}.`, glyph: 'asked' }
     case 'declined':
-      return { title: `${who} declined this request`, line: 'The time is open to others again. You can ask for another.', glyph: null }
+      return { title: `${who} declined this request`, line: '', glyph: null }
     case 'lapsed':
-      return { title: 'This request lapsed', line: `${who} did not answer before it was due. You can ask for another time.`, glyph: null }
+      return { title: `${who} did not answer in time`, line: '', glyph: null }
     case 'taken':
-      return { title: 'That time was just taken', line: b.next?.length ? 'Someone booked it a moment before you. These are the next open times.' : 'Someone booked it a moment before you.', glyph: null }
+      return { title: 'That time was just taken', line: '', glyph: null }
     case 'cancelled':
       return {
         title: b.cancelledBy === 'visitor' ? 'You cancelled this meeting' : b.cancelledBy === 'owner' ? `${who} cancelled this meeting` : 'This meeting was cancelled',
-        line: 'The time is open to others again.',
+        line: '',
         glyph: null
       }
   }
@@ -309,7 +327,8 @@ function whereOf(b: BookingFront, who: string): ReactNode {
 }
 
 /** Add to calendar: the service's .ics, or Google Calendar's and Outlook's own pages, filled in. */
-function AddToCalendar({ b, api, className }: { b: BookingFront; api: ReturnType<typeof bookingApi>; className?: string }) {
+/** Add to calendar; `full` on a phone, where it spans the column and its menu takes the press's width. */
+function AddToCalendar({ b, api, full }: { b: BookingFront; api: ReturnType<typeof bookingApi>; full?: boolean }) {
   const [problem, setProblem] = useState<string | null>(null)
   const details = location.href
   const ics = async () => {
@@ -326,14 +345,14 @@ function AddToCalendar({ b, api, className }: { b: BookingFront; api: ReturnType
     setTimeout(() => URL.revokeObjectURL(url), 1_000)
   }
   return (
-    <div className={cn('flex flex-col', className)}>
+    <div className={cn('flex flex-col', full && 'col-span-2')}>
       <DropdownMenu>
         <DropdownMenuTrigger render={<Button variant="secondary" className={cn(BIG, 'gap-2')} />}>
           <Calendar aria-hidden className="size-4" />
           Add to calendar
           <ChevronDown aria-hidden className="size-3.5 text-muted-foreground" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="min-w-56">
+        <DropdownMenuContent align="start" className={cn('min-w-56', full && 'w-(--anchor-width)')}>
           <DropdownMenuItem onClick={() => void ics()} className="pointer-coarse:min-h-11">
             Apple Calendar and others (.ics)
           </DropdownMenuItem>
@@ -374,7 +393,7 @@ function CancelBooking({ b, who, api, onDone, variant }: { b: BookingFront; who:
         <AlertDialogContent className="p-5">
           <AlertDialogHeader className="pe-0">
             <AlertDialogTitle>{b.state === 'asked' ? 'Withdraw this request?' : 'Cancel this meeting?'}</AlertDialogTitle>
-            <AlertDialogDescription>{`${who} is told, and the time opens to others again.`}</AlertDialogDescription>
+            <AlertDialogDescription>{`${who} will be told.`}</AlertDialogDescription>
           </AlertDialogHeader>
           {waiting ? (
             <p role="status" className="mt-3 text-[13px] leading-5 text-muted-foreground">
@@ -406,7 +425,7 @@ function Move({ id, b, api, onBack, onMoved }: { id: string; b: BookingFront; ap
   const [now] = useState(() => Date.now())
   const [picked, setPicked] = useState<number | null>(null)
   const read = useCallback((from: number, to: number) => api.slots(from, to), [api])
-  const { slots, more, loadMore } = useOpenTimes(read, now)
+  const { slots, more, loadMore, forget } = useOpenTimes(read, now)
   const days = useMemo(() => daysOf(slots ?? [], zone), [slots, zone])
   const type: PageType = { id: b.typeId, minutes: b.minutes, place: b.place, questions: [] }
   const t = timesOf(b.start, b.end, zone, b.zone, clock, locale, b.owner.name)
@@ -415,7 +434,7 @@ function Move({ id, b, api, onBack, onMoved }: { id: string; b: BookingFront; ap
       <Column wide className="md:grid md:grid-cols-[18.5rem_minmax(0,1fr)] md:items-start md:gap-x-12 md:pt-10">
         <aside className="flex min-w-0 flex-col md:sticky md:top-10">
           <Host owner={b.owner} job={b.job} face={faceUrl('d', id)} />
-          <Button variant="ghost" size="sm" className="mt-5 -ms-2 w-fit gap-1 text-muted-foreground" onClick={onBack}>
+          <Button variant="ghost" size="sm" className="mt-5 -ms-3 w-fit gap-1 text-muted-foreground" onClick={onBack}>
             <ChevronLeft aria-hidden className="size-3.5" />
             Your booking
           </Button>
@@ -426,16 +445,7 @@ function Move({ id, b, api, onBack, onMoved }: { id: string; b: BookingFront; ap
         </aside>
         <section aria-label="Open times" className="mt-6 flex min-w-0 flex-col md:mt-0">
           {slots === null ? (
-            more.failed ? (
-              <Quiet className="text-[13px] leading-5 text-destructive">
-                {more.failed} <InlinePress onClick={() => void loadMore()}>Try again</InlinePress>
-              </Quiet>
-            ) : (
-              <span className="inline-flex items-center gap-2 text-[13px] leading-5 text-muted-foreground">
-                <Spinner aria-hidden className="size-3.5" />
-                Finding open times
-              </span>
-            )
+            <TimesPending failed={more.failed} onRetry={() => void loadMore()} />
           ) : (
             <OpenTimes days={days} zone={zone} clock={clock} locale={locale} firstDay={firstDayOf(lang())} today={wallOf(zone, now).date} picked={picked} onPick={setPicked} more={more} onMore={() => void loadMore()} />
           )}
@@ -451,8 +461,9 @@ function Move({ id, b, api, onBack, onMoved }: { id: string; b: BookingFront; ap
         locale={locale}
         who={{ name: b.who.name, email: b.who.email }}
         wide={wide}
-        run={{ kind: 'move', move: (start, onWait) => patiently(() => api.move(start), { onWait }) }}
+        run={{ kind: 'move', from: b.start, move: (start, onWait) => patiently(() => api.move(start), { onWait }) }}
         onClose={() => setPicked(null)}
+        onTaken={forget}
         onPick={(s) => setPicked(s)}
         onMoved={(s) => {
           setPicked(null)

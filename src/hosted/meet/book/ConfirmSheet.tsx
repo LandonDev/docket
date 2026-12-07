@@ -8,7 +8,7 @@ import { BIG, Problem, Quiet } from '../frame'
 import { checkAnswers, QuestionField } from '../gate/Gate'
 import { MeetingFacts } from '../poll/facts'
 import type { Booked, Hold, Owner, PageType } from '../wire'
-import { dayWords, firstName, offsetAt, spanWords, timeWords, wallOf, zoneLong, type Clock } from '../zone'
+import { dateWords, dayWords, firstName, offsetAt, spanWords, timeWords, wallOf, zoneLong, type Clock } from '../zone'
 import { newIdem } from './times'
 
 /**
@@ -28,10 +28,12 @@ type Phase =
   | { at: 'taken'; next: number[] }
   | { at: 'many'; message: string }
   | { at: 'failed'; message: string }
+  /** booked, but the service gave no key (a repeated idempotency key): the page cannot be opened */
+  | { at: 'orphan' }
 
 export type SheetDo =
   | { kind: 'book'; hold: (start: number) => Promise<Result<Hold>>; release: (hold: string) => void; book: (hold: string, idem: string, answers: Record<string, string>) => Promise<Result<Booked>>; ask: boolean }
-  | { kind: 'move'; move: (start: number, onWait: (waiting: boolean) => void) => Promise<Result<{ ok: true }>> }
+  | { kind: 'move'; from: number; move: (start: number, onWait: (waiting: boolean) => void) => Promise<Result<{ ok: true }>> }
 
 export function ConfirmSheet({
   start,
@@ -48,6 +50,7 @@ export function ConfirmSheet({
   onBooked,
   onMoved,
   onPick,
+  onTaken,
   onRefused
 }: {
   /** the time pressed; null while the sheet is shut */
@@ -67,6 +70,8 @@ export function ConfirmSheet({
   onMoved?: (start: number) => void
   /** another time pressed among the next three */
   onPick: (start: number) => void
+  /** a time the service says is taken: the list drops it */
+  onTaken?: (start: number) => void
   /** a refusal the page acts on: the session lapsed, the address must be confirmed, the page stopped taking times */
   onRefused: (r: Refused) => void
 }) {
@@ -78,6 +83,13 @@ export function ConfirmSheet({
   const [errors, setErrors] = useState<Record<string, string>>({})
   const idem = useRef(newIdem())
   const held = useRef<string | null>(null)
+  // While Book is in flight its hold is the booking's: leaving must not let it go under the book.
+  const booking = useRef(false)
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => void (alive.current = false)
+  }, [])
   const shown = useRef<number | null>(start)
   if (start !== null) shown.current = start
   const at = shown.current
@@ -100,26 +112,26 @@ export function ConfirmSheet({
         held.current = r.value.hold
         return setPhase({ at: 'held', hold: r.value.hold, until: r.value.until })
       }
-      if (r.code === 'taken') return setPhase({ at: 'taken', next: (r.next ?? []).slice(0, 3) })
+      if (r.code === 'taken') return onTaken?.(start), setPhase({ at: 'taken', next: (r.next ?? []).slice(0, 3) })
       if (r.code === 'held') return setPhase({ at: 'many', message: r.message })
       if (r.code === 'session' || r.code === 'confirm' || r.code === 'paused' || r.code === 'ended') return onRefused(r)
       setPhase({ at: 'failed', message: r.message })
     })
     return () => {
       gone = true
-      if (held.current && run.kind === 'book') run.release(held.current)
-      held.current = null
+      if (held.current && run.kind === 'book' && !booking.current) run.release(held.current)
+      if (!booking.current) held.current = null
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [start])
 
-  // A hold lasts five minutes: past `until` it has lapsed and the time may be gone.
+  // A hold lasts five minutes: past `until` it has run out and the time may be gone. The id is kept, so closing still
+  // lets it go should the service's clock be behind ours. A visitor's clock far off the service's (the hold just made
+  // reads as already gone, or as longer than a hold lasts) counts five minutes from now instead.
   useEffect(() => {
     if (phase.at !== 'held') return
-    const t = setTimeout(() => {
-      held.current = null
-      setPhase({ at: 'lapsed' })
-    }, Math.max(0, phase.until - Date.now()))
+    const left = phase.until - Date.now()
+    const t = setTimeout(() => setPhase({ at: 'lapsed' }), left > 0 && left <= HOLD_MS + 60_000 ? left : HOLD_MS)
     return () => clearTimeout(t)
   }, [phase])
 
@@ -134,18 +146,30 @@ export function ConfirmSheet({
       const r = await run.move(at, setWaiting)
       setBusy(false)
       if (r.ok) return onMoved?.(at)
-      if (r.code === 'taken') return setPhase({ at: 'taken', next: (r.next ?? []).slice(0, 3) })
+      if (r.code === 'taken') return onTaken?.(at), setPhase({ at: 'taken', next: (r.next ?? []).slice(0, 3) })
       return setProblem(r.code === 'wait' ? 'The calendar is still writing this meeting. Try again in a minute.' : r.message)
     }
     if (phase.at !== 'held') return setBusy(false)
-    const r = await run.book(phase.hold, idem.current, answers)
+    const hold = phase.hold
+    booking.current = true
+    const r = await run.book(hold, idem.current, answers)
+    booking.current = false
     if (r.ok) {
       // the hold became the booking: nothing to let go
       held.current = null
+      // a repeated idempotency key is answered with no key: the booking is made, its page cannot be opened
+      if (!r.value.key) return alive.current && (setBusy(false), setPhase({ at: 'orphan' }))
       return onBooked?.(r.value)
     }
+    if (!alive.current) return run.release(hold)
     setBusy(false)
-    if (r.code === 'taken') return (held.current = null), setPhase({ at: 'taken', next: (r.next ?? []).slice(0, 3) })
+    if (r.code === 'taken') {
+      // the service keeps a refused booking's hold until it runs out: let it go, so it never counts against the next
+      run.release(hold)
+      held.current = null
+      onTaken?.(at)
+      return setPhase({ at: 'taken', next: (r.next ?? []).slice(0, 3) })
+    }
     if (r.code === 'session' || r.code === 'confirm' || r.code === 'paused' || r.code === 'ended') return onRefused(r)
     setProblem(r.message)
   }
@@ -158,17 +182,16 @@ export function ConfirmSheet({
   let line: ReactNode = null
   if (phase.at === 'taken') {
     title = 'That time was just taken'
-    line = phase.next.length ? 'Someone booked it a moment ago. These are the next open times.' : 'Someone booked it a moment ago.'
-    body = (
-      <div className="mt-4 grid grid-cols-3 gap-2">
+    body = phase.next.length ? (
+      <div role="group" aria-label="The next open times" className="mt-4 grid grid-cols-3 gap-2">
         {phase.next.map((s) => (
           <Button key={s} variant="outline" onClick={() => onPick(s)} className="h-14 flex-col gap-0 rounded-lg border-input font-normal tabular-nums transition-[background-color,scale] duration-(--dur-fast) active:scale-[0.97] motion-reduce:active:scale-100">
             <span className="text-sm leading-5">{timeWords(s, zone, clock, locale)}</span>
-            <span className="text-[11px] leading-[14px] text-muted-foreground">{dayWords(wallOf(zone, s).date, locale).weekday}, {shortDay(s, zone, locale)}</span>
+            <span className="text-[11px] leading-[14px] text-muted-foreground">{dateWords(s, zone, locale, s)}</span>
           </Button>
         ))}
       </div>
-    )
+    ) : null
   } else {
     title = words?.day
     body = (
@@ -176,13 +199,17 @@ export function ConfirmSheet({
         <div className="mt-1 text-[15px] leading-[22px] text-foreground tabular-nums">
           {words?.mine} <span className="text-muted-foreground">{words?.mineZone}</span>
         </div>
-        {words?.his ? <p className="text-[13px] leading-5 text-muted-foreground tabular-nums">{words.his}</p> : null}
+        {words?.his ? <p className="text-[13px] leading-5 text-balance text-muted-foreground tabular-nums">{words.his}</p> : null}
         <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[13px] leading-5 text-foreground [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-muted-foreground">
-          <MeetingFacts length={type.minutes} place={type.place} owner={owner.name} />
+          <MeetingFacts place={type.place} owner={owner.name} />
         </div>
-        {who ? (
+        {run.kind === 'move' ? (
           <p className="mt-3 text-[13px] leading-5 text-muted-foreground">
-            {run.kind === 'move' ? 'Moving' : 'Booking'} as <span className="text-foreground">{who.name}</span>
+            Moving from {dateWords(run.from, zone, locale, run.from)}, {timeWords(run.from, zone, clock, locale)}
+          </p>
+        ) : who ? (
+          <p className="mt-3 text-[13px] leading-5 text-muted-foreground">
+            Booking as <span className="text-foreground">{who.name}</span>
             {who.email ? `, ${who.email}` : ''}
           </p>
         ) : null}
@@ -203,14 +230,18 @@ export function ConfirmSheet({
             ))}
           </div>
         ) : null}
-        <div className="mt-4 min-h-5">
-          {phase.at === 'held' ? (
+        <div className={cn(run.kind === 'book' ? 'mt-4 min-h-5' : (waiting || problem) && 'mt-4')}>
+          {phase.at === 'orphan' ? (
+            <p role="status" className="text-[13px] leading-5 text-foreground">
+              This time is booked, but its page could not be opened here.
+            </p>
+          ) : phase.at === 'held' ? (
             <Quiet className="text-[13px] leading-5">Held for you until {timeWords(phase.until, zone, clock, locale)}.</Quiet>
           ) : phase.at === 'holding' ? (
             <Quiet className="text-[13px] leading-5">Holding this time for you.</Quiet>
           ) : phase.at === 'lapsed' ? (
             <p role="status" className="text-[13px] leading-5 text-foreground">
-              Your hold on this time lapsed. It may still be open.
+              Your hold on this time ran out. It may still be open.
             </p>
           ) : phase.at === 'many' || phase.at === 'failed' ? (
             <Problem>{phase.message}</Problem>
@@ -225,25 +256,25 @@ export function ConfirmSheet({
     )
   }
 
+  const back = (
+    <Button variant="ghost" className={BIG} onClick={onClose} disabled={busy}>
+      Back
+    </Button>
+  )
+  // one way out, named Back in every state; Book only where it can do something
   const actions =
-    phase.at === 'taken' ? (
-      <Button variant="ghost" className={cn(BIG, 'flex-1')} onClick={onClose}>
-        See all times
-      </Button>
+    phase.at === 'taken' || phase.at === 'many' || phase.at === 'orphan' ? (
+      back
     ) : phase.at === 'lapsed' ? (
       <>
-        <Button variant="ghost" className={BIG} onClick={onClose}>
-          See open times
-        </Button>
+        {back}
         <Button className={cn(BIG, 'flex-1')} onClick={() => at !== null && onPick(at)}>
           Hold it again
         </Button>
       </>
     ) : (
       <>
-        <Button variant="ghost" className={BIG} onClick={onClose} disabled={busy}>
-          Back
-        </Button>
+        {back}
         <Button className={cn(BIG, 'flex-1')} disabled={busy || (run.kind === 'book' && phase.at !== 'held')} onClick={confirm}>
           <BusyLabel busy={busy} label={verb.label} busyLabel={verb.busy} />
         </Button>
@@ -279,10 +310,8 @@ export function ConfirmSheet({
   )
 }
 
-const shortDay = (s: number, zone: string, locale: string) => {
-  const w = dayWords(wallOf(zone, s).date, locale)
-  return `${w.month} ${w.day}`
-}
+/** How long the service holds a time (the contract's five minutes). */
+const HOLD_MS = 5 * 60_000
 
 /** A time in the visitor's words, and in his when his clock reads it otherwise. */
 export function timesOf(start: number, end: number, zone: string, his: string, clock: Clock, locale: string, owner: string) {

@@ -40,12 +40,8 @@ export function useOpenTimes(read: (from: number, to: number) => Promise<Result<
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  /** Drops what is loaded and reads it again from now: after a move, a lapsed hold, a time just taken. */
-  const reload = useCallback(() => {
-    through.current = now
-    setSlots(null)
-    void loadMore()
-  }, [now, loadMore])
+  /** A time just taken leaves the list at once, so it is never offered again. */
+  const forget = useCallback((start: number) => setSlots((s) => (s ? s.filter((x) => x !== start) : s)), [])
 
-  return { slots, more, loadMore, reload, through: through.current }
+  return { slots, more, loadMore, forget }
 }

@@ -3,7 +3,8 @@ import { BusyLabel, Button } from '@renderer/components/ui/button'
 import { Spinner } from '@renderer/components/ui/spinner'
 import { cn } from '@renderer/lib/cn'
 import { reducedMotion } from '@renderer/lib/motion'
-import { BIG, InlinePress, Quiet } from '../frame'
+import { Bones } from '@renderer/components/bones'
+import { BIG, Ending, InlinePress, Quiet } from '../frame'
 import { ChevronLeft, ChevronRight } from '../icons'
 import { dayWords, timeWords, wallOf, type Clock } from '../zone'
 import { addDays, nextOpen, weekOf, weekStart, type Day } from './times'
@@ -49,7 +50,9 @@ export function OpenTimes({
   const strip = useRef<HTMLDivElement>(null)
   const [week, setWeek] = useState(() => weekStart(days[0]?.date ?? today, firstDay))
   const [current, setCurrent] = useState<string | null>(days[0]?.date ?? null)
-  const [said, setSaid] = useState('')
+  // what the strip says of a day with nothing: the words seen, and the next open time for a reader alone (the list
+  // already shows it, that day lit in the strip)
+  const [said, setSaid] = useState<{ seen: string; heard?: string } | null>(null)
   const open = useMemo(() => new Set(days.map((d) => d.date)), [days])
   const throughDate = wallOf(zone, more.through).date
   const tomorrow = weekOf(today)[1]
@@ -104,26 +107,42 @@ export function OpenTimes({
   const nothingOn = (date: string) => {
     const next = nextOpen(days, date)
     if (next) {
-      setSaid(`Nothing is open on ${long(date)}. The next open time is ${long(next.date)}, ${firstTime(next)}.`)
+      setSaid({ seen: `Nothing is open on ${long(date)}.`, heard: `The next open time is ${long(next.date)}, ${firstTime(next)}.` })
       reveal(next.date)
     } else if (!more.done) {
-      setSaid(`Nothing is open on ${long(date)}. Looking further.`)
+      setSaid({ seen: `Nothing is open on ${long(date)}. Looking further.` })
       onMore()
-    } else setSaid(`Nothing is open on ${long(date)}, nor after it through ${long(throughDate)}.`)
+    } else setSaid({ seen: `Nothing is open on ${long(date)}, nor after it through ${long(throughDate)}.` })
   }
   const toWeek = (start: string) => {
     setWeek(start)
     const first = weekOf(start).find((d) => open.has(d))
     if (first) {
-      setSaid('')
+      setSaid(null)
       reveal(first)
       return
     }
     const next = nextOpen(days, start)
-    setSaid(next ? `Nothing is open that week. The next open time is ${long(next.date)}, ${firstTime(next)}.` : more.done ? `Nothing is open that week, nor after it through ${long(throughDate)}.` : 'Nothing is open that week. Looking further.')
+    setSaid(next ? { seen: 'Nothing is open that week.', heard: `The next open time is ${long(next.date)}, ${firstTime(next)}.` } : { seen: more.done ? `Nothing is open that week, nor after it through ${long(throughDate)}.` : 'Nothing is open that week. Looking further.' })
     if (!next && !more.done) onMore()
   }
   const firstWeek = weekStart(today, firstDay)
+
+  // Nothing open at all: the page's one empty state, no strip of dead days over it.
+  if (!days.length && more.done && !more.loading)
+    return (
+      <div className="flex min-w-0 flex-col">
+        {note ? <p className="text-sm leading-[22px] text-foreground">{note}</p> : null}
+        <Ending
+          title={throughDate <= addDays(today, 32) ? 'Nothing is open in the next 31 days' : `Nothing is open through ${long(throughDate)}`}
+          action={
+            <Button variant="secondary" className={BIG} onClick={onMore}>
+              Look further
+            </Button>
+          }
+        />
+      </div>
+    )
 
   return (
     <div className="flex min-w-0 flex-col">
@@ -144,7 +163,7 @@ export function OpenTimes({
                 aria-current={current === date ? 'date' : undefined}
                 aria-label={`${w.long}${has ? '' : ', nothing open'}`}
                 onClick={() => (has ? reveal(date) : nothingOn(date))}
-                className="h-13 flex-col gap-0 px-0 text-[11px] leading-[14px] font-normal text-muted-foreground aria-[current=date]:bg-muted disabled:opacity-40 pointer-coarse:h-14"
+                className="h-13 w-full max-w-12 flex-col gap-0 justify-self-center px-0 text-[11px] leading-[14px] font-normal text-muted-foreground aria-[current=date]:bg-muted disabled:opacity-40 pointer-coarse:h-14"
               >
                 <span aria-hidden>{w.weekday.slice(0, 1)}</span>
                 <span aria-hidden className={cn('text-[15px] leading-[22px] tabular-nums', has ? 'font-medium text-foreground' : 'text-muted-foreground')}>
@@ -160,7 +179,8 @@ export function OpenTimes({
           </Button>
         </div>
         <p aria-live="polite" className={cn('text-[13px] leading-5 text-pretty text-muted-foreground', said ? 'mt-2' : 'sr-only')}>
-          {said}
+          {said?.seen}
+          {said?.heard ? <span className="sr-only"> {said.heard}</span> : null}
         </p>
       </div>
       {note ? <p className="mt-3 text-sm leading-[22px] text-foreground">{note}</p> : null}
@@ -202,7 +222,7 @@ export function OpenTimes({
           </Quiet>
         ) : more.done ? (
           <Quiet className="text-[13px] leading-5">
-            {days.length ? `Nothing more is open through ${long(throughDate)}.` : `Nothing is open in the next 31 days.`} <InlinePress onClick={onMore}>Look further</InlinePress>
+            {`Nothing more is open through ${long(throughDate)}.`} <InlinePress onClick={onMore}>Look further</InlinePress>
           </Quiet>
         ) : more.loading ? (
           <span className="inline-flex items-center gap-2 text-[13px] leading-5 text-muted-foreground">
@@ -219,3 +239,44 @@ export function OpenTimes({
   )
 }
 
+
+/** The open times while their first stretch loads (bones of the strip and two days), or when it failed (Retry). */
+export function TimesPending({ failed, onRetry }: { failed?: string | null; onRetry: () => void }) {
+  if (failed)
+    return (
+      <Ending
+        title="The open times did not load"
+        line={failed}
+        action={
+          <Button variant="secondary" className={BIG} onClick={onRetry}>
+            Retry
+          </Button>
+        }
+      />
+    )
+  return (
+    <Bones label="Loading open times">
+      <div className="flex flex-col">
+        <div className="grid grid-cols-[2rem_repeat(7,minmax(0,1fr))_2rem] gap-0.5 pb-2">
+          <span />
+          {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, k) => (
+            <span key={k} className="flex h-13 flex-col items-center justify-center text-[11px] leading-[14px]">
+              {d}
+              <span className="text-[15px] leading-[22px]">{14 + k}</span>
+            </span>
+          ))}
+        </div>
+        {['Monday, December 14', 'Tuesday, December 15'].map((d) => (
+          <div key={d} className="mt-5 flex flex-col">
+            <span className="text-sm leading-5 font-semibold">{d}</span>
+            <div className="mt-2 grid grid-cols-3 gap-2 md:grid-cols-4">
+              {['10:00 AM', '10:30 AM', '2:00 PM', '3:30 PM'].map((t) => (
+                <span key={t} className="h-11 rounded-lg border border-input" />
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </Bones>
+  )
+}

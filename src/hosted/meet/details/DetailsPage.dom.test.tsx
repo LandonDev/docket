@@ -56,11 +56,12 @@ const { DetailsPage } = await import('./DetailsPage')
 describe('a booking’s words', () => {
   it('says each state once, in plain words', () => {
     expect(statusOf(booking(), 'Landon', false)).toMatchObject({ title: 'You’re booked', line: 'The invitation went to jwells@example.com.', glyph: 'tick' })
-    expect(statusOf(booking({ calendar: 'pending' }), 'Landon', false).line).toBe('Your time is saved. The calendar invitation will follow.')
+    expect(statusOf(booking({ calendar: 'pending' }), 'Landon', false).line).toBe('The calendar invitation will follow.')
     expect(statusOf(booking({ who: { name: 'Jordan Wells', confirmed: false } }), 'Landon', false).line).toBe('The invitation was not mailed, since your address was not confirmed. This page is your record.')
     expect(statusOf(booking({ test: true }), 'Landon', false).line).toMatch(/Preview/)
     expect(statusOf(booking({ state: 'asked', calendar: 'none' }), 'Landon', false)).toMatchObject({ title: 'Requested', glyph: 'asked' })
-    expect(statusOf(booking({ state: 'declined' }), 'Landon', false).title).toBe('Landon declined this request')
+    expect(statusOf(booking({ state: 'declined' }), 'Landon', false)).toMatchObject({ title: 'Landon declined this request', line: '' })
+    expect(statusOf(booking({ state: 'lapsed' }), 'Landon', false).title).toBe('Landon did not answer in time')
     expect(statusOf(booking({ state: 'cancelled', cancelledBy: 'owner' }), 'Landon', false).title).toBe('Landon cancelled this meeting')
     expect(statusOf(booking(), 'Landon', true)).toMatchObject({ title: 'Booking your time', glyph: 'wait' })
   })
@@ -82,7 +83,7 @@ describe('a booking’s page', () => {
     route = () => ({ status: 200, body: booking({ state: 'booking', calendar: 'pending' }) })
     arrive({ id: ID, state: 'booking' })
     render(<DetailsPage id={ID} every={10} within={60} />)
-    expect(await screen.findByText('Your time is saved. The calendar invitation will follow.')).toBeTruthy()
+    expect(await screen.findByText('The calendar invitation will follow.')).toBeTruthy()
     const asked = calls.length
     await act(() => new Promise((ok) => setTimeout(ok, 80)))
     expect(calls.length).toBe(asked)
@@ -101,7 +102,7 @@ describe('a booking’s page', () => {
   it('offers no change past his rule, and says until when it could', async () => {
     route = () => ({ status: 200, body: booking({ change: { allowed: true, until: Date.now() - 3_600_000 } }) })
     render(<DetailsPage id={ID} />)
-    expect(await screen.findByText(/^Changes were possible until /)).toBeTruthy()
+    expect(await screen.findByText(/^Changes were possible until .+\. To change it now, write to Landon\.$/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Reschedule' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull()
   })

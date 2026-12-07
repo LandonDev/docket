@@ -46,7 +46,10 @@ describe('the open times', () => {
     draw()
     const tuesday = screen.getByRole('button', { name: 'Tuesday, December 15, nothing open' })
     await act(async () => fireEvent.click(tuesday))
-    expect(screen.getByText('Nothing is open on Tuesday, December 15. The next open time is Wednesday, December 16, 2:00 PM.')).toBeTruthy()
+    // seen: the day alone (the list shows the next); heard: the next open time too
+    const line = screen.getByText('Nothing is open on Tuesday, December 15.')
+    expect(line.textContent).toBe('Nothing is open on Tuesday, December 15. The next open time is Wednesday, December 16, 2:00 PM.')
+    expect(line.querySelector('.sr-only')?.textContent).toBe(' The next open time is Wednesday, December 16, 2:00 PM.')
     expect(screen.getByRole('button', { name: 'Monday, December 14' }).getAttribute('aria-current')).toBeNull()
   })
 
@@ -57,12 +60,14 @@ describe('the open times', () => {
     expect(onMore).toHaveBeenCalled()
   })
 
-  it('says how far the list reaches, and an empty month says so', () => {
+  it('says how far the list reaches, and an empty month is the page’s one empty state', () => {
     draw()
     expect(screen.getByText(/Nothing more is open through Wednesday, January 13\./)).toBeTruthy()
     cleanup()
     draw({ slots: [] })
-    expect(screen.getByText(/Nothing is open in the next 31 days\./)).toBeTruthy()
+    expect(screen.getByText('Nothing is open in the next 31 days')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Look further' })).toBeTruthy()
+    // no strip of dead days over an empty month
+    expect(screen.queryByRole('button', { name: 'Later week' })).toBeNull()
   })
 })

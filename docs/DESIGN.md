@@ -5199,8 +5199,8 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   muted under it; then the title 18/26 semibold at -0.01em, 20px down, his
   note 14/22 muted at 60ch, and the facts as one 13/20 line of 14px muted
   glyphs 6px from their words, 16px apart ("30 min", "Google Meet",
-  "Closes Fri Dec 11"; a day is written one way on these pages, "Mon Dec
-  14", its year only when it is more than 11 months off). His Preview (`#t=` in the address) draws one 32px
+  "Closes Fri Dec 11"; a day in a fact is "Mon Dec 14", its year only when
+  it is more than 11 months off). His Preview (`#t=` in the address) draws one 32px
   `card` line over everything, 12px muted: "Preview: nothing you do here is
   real". A page that opens nothing, that ended or that did not load is the
   page's one `Empty`: "There is no poll here", "This poll is closed.", "This
@@ -5291,9 +5291,10 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   list under "Choose a length" (13/20 muted): one 56px row a length, its
   length 15/22 medium over its place 13/20 muted, a chevron at its end,
   hairlines between; a chosen length's address is `/b/<slug>/<length>` and
-  "Choose another length" goes back. A paused or ended page keeps its title
-  and says so in one line; an address that holds none is "There is no
-  booking page here". A personal link (`#i=`) enters with no gate; a used
+  "Choose another length" goes back, both keeping `?t=`. A paused or ended
+  page keeps its title and says so in one line ("This booking page is
+  paused."), as a closed poll does; an address that holds none is "There is
+  no booking page here". A personal link (`#i=`) enters with no gate; a used
   one shows the gate with one quiet line over it.
 - **The next open times** are the page: the soonest days' times, each day
   under the visitor's own heading (14/20 semibold, "Tomorrow" 12px muted
@@ -5302,44 +5303,62 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   a sticky week strip: two arrows and seven days, each the weekday's letter
   11px muted over the date 15/22, a 4px dot under a day that has a time
   (weight and colour are never the only sign), the day the list is on in
-  `muted`. A day with none is said to a screen reader and in one 13/20 line
-  under the strip, with the next open time, and the list goes there. More
-  days load as the list nears its end, or on Later times; the foot says how
-  far they reach, or "Nothing is open in the next 31 days." with Look
-  further. `?t=` opens on that time with its sheet raised, or says "That
-  time is no longer open." over the list.
+  `muted` (48px at most, so on a desktop it is a pill, not a slab). A day
+  with none says so in one 13/20 line under the strip ("Nothing is open on
+  Tuesday, December 15."), the next open time said to a screen reader alone
+  since the list goes there and lights it. More days load as the list nears
+  its end, or on Later times; the foot says how far they reach, with Look
+  further. With nothing open at all there is no strip: the page's one
+  `Empty`, "Nothing is open in the next 31 days", Look further its press.
+  `?t=` opens on that time with its sheet raised (loading further when it
+  lies past the first 31 days), or says "That time is no longer open." over
+  the list. A time the service calls taken leaves the list at once.
 - **The confirm sheet**: a press on a time fills it with `primary` and
   raises the sheet, which holds the time for five minutes. On a phone it is
   the kit's bottom sheet, seated 12px in from the edges, that takes the
   focus itself so no field raises the keyboard over it; on a desktop the
   kit's dialog, `sm`, in the middle. It reads top down: the day as its title
   (18/26 semibold), the time 15/22 with the zone muted, his clock 13/20
-  muted when it differs, the facts, "Booking as" the visitor, the length's
-  own questions, then one 13/20 line on the hold ("Held for you until 3:05
-  PM.") or what became of it, and Back with the primary press the rest of
-  the row. Book turns to its spinner and "Booking" in the same button at
-  the same width. A time just taken says so with the next three as 56px
-  presses, the time over its day; a lapsed hold says it may still be open
-  and offers to hold it again. Closing lets the hold go. Moving a booking
-  uses the same sheet, "Move here", with no hold.
+  muted when it differs, the place (the span already says the length),
+  "Booking as" the visitor, the length's own questions, then one 13/20 line
+  on the hold ("Held for you until 3:05 PM.") or what became of it, and
+  Back with the primary press the rest of the row. The one way out is
+  Back in every state. Book turns to its spinner and "Booking" in the same
+  button at the same width. A time just taken is its title alone over the
+  next three as 56px presses, the time over its day ("Mon Dec 7"), and Back;
+  a hold that ran out says it may still be open and offers to hold it
+  again; too many held is the service's words in red and Back alone.
+  Closing lets the hold go; leaving while Book is in flight does not.
+  Moving a booking uses the same sheet, "Move here", with no hold and its
+  line, saying what it leaves instead ("Moving from Thu Dec 10, 12:30 PM").
 - **A booking's page** (`/d/<id>#k=<key>`, the key in the fragment alone):
   under his face a 40px glyph, then the state as the title (18/26 semibold)
   and one 14/22 muted line under it: "You’re booked" with a tick in a
   `primary` disc, "Booking your time" with a spinner on `muted`, "Requested"
   with an hourglass on `muted`; a declined, lapsed, taken or cancelled one
-  has no glyph. Under a hairline an 88px term column, When, Where and With:
-  the time in the visitor's clock with his under it, the meeting's link as
-  a real link once made ("The link will follow." before), who calls whom
-  on a phone. Then the presses: on a desktop Add to calendar (a secondary
+  has no glyph and no line, its title saying it all. Under a hairline an
+  88px term column, What, When and Where (who it is with leads the page, so
+  it is not said again): the meeting's name, the time in the visitor's clock
+  with his under it (balanced, so his zone never wraps alone), the meeting's
+  link as a real link once made ("The link will follow." before), who calls
+  whom on a phone. While the calendar is still written the page shows these
+  alone; the presses come with the answer. Then the presses: on a desktop
+  Add to calendar (a secondary
   press whose menu offers the .ics, Google and Outlook) with Reschedule and
   Cancel as ghost presses beside it; on a phone Add to calendar across the
-  column and the two changes as outline presses side by side under it. Two
-  13/20 muted lines close it: his change rule in a sentence ("You can
-  reschedule or cancel until Thursday, December 10 at 12:30 AM.") and "To
-  come back to this page, keep its link." with Copy the link inline. Cancel
-  asks once in the kit's alert dialog; while the calendar is still writing
-  the meeting it says "One moment: the calendar is still writing this
-  meeting." and tries again by itself.
+  column, its menu the press's width, and the two changes as outline presses
+  side by side under it. Two 13/20 muted lines close it: his change rule in
+  a sentence ("You can reschedule or cancel until Thursday, December 10 at
+  12:30 AM.", or past it "Changes were possible until …. To change it now,
+  write to Landon.") and "To come back to this page, keep its link." with
+  Copy the link inline. Cancel asks once in the kit's alert dialog ("Landon
+  will be told."); while the calendar is still writing the meeting it says
+  "One moment: the calendar is still writing this meeting." and tries again
+  by itself. Reschedule's list loads as the booking page's does, bones then
+  the list, Retry on a failure.
+- **A day in words** takes two forms on these pages: "Mon Dec 14" in a
+  press, a fact or a chip, and "Monday, December 14" in a heading or a
+  sentence.
 - **The booking's three moments.** The press: a time scales to 0.97 on
   `:active` over `--dur-fast`, its fill changing with it (none under
   reduced motion). The sheet: it rises its own height and 12px from below
