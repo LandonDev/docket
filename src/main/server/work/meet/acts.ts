@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { PUBLIC_ID } from '@shared/work/meet'
+import { PUBLIC_ID, publishEffect } from '@shared/work/meet'
 import type { ActCtx, ActKindDef } from '../modules'
 import { ActStale } from '../outbox/kinds'
 import { CARD_LINE, CARD_LINES, MEET_LIMITS } from './limits'
@@ -61,10 +61,8 @@ export const meetPublishKind: ActKindDef<MeetPublish, never> = {
   payload: MeetPublishSchema,
   // No matcher: no grant publishes a poll or a page.
   words: (p) => ({ summary: `Publish ${p.kind === 'poll' ? 'the poll' : 'the booking page'} ${p.title}`, verb: 'Publish' }),
-  effect: (p) =>
-    p.kind === 'poll'
-      ? 'Opens the poll at its public address: anyone with the link may answer, and it mails confirmation codes by itself.'
-      : 'Opens the booking page at its public address: a person who picks a time is booked into his calendar inside its rules, with no further press.',
+  // Only what the press does; the card's own lines say who may answer, what mail goes and whether a booking waits.
+  effect: (p) => publishEffect(p.kind),
   execute: (p, act) => carryPublish(act, p),
   // A published page is closed or paused in Scheduling; the press itself has no way back.
   wayBack: () => null,

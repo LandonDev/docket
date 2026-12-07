@@ -196,6 +196,8 @@ const meetPollCreate: WorkTool = {
       const timed = a.mode !== 'days'
       if (timed && (!a.from || !a.to)) return fail('Give the hours offered: from and to, as "HH:MM".')
       if (a.mode === 'weekly' ? !a.weekdays?.length : !a.dates?.length) return fail(a.mode === 'weekly' ? 'Give the days of the week.' : 'Give the days, as "YYYY-MM-DD".')
+      // A poll only the people asked may answer, with no one asked, could take no answer at all.
+      if (!a.anyone && !a.invitees.length) return fail('Only the people asked may answer, and no one is asked: give the people, or let anyone with the link answer.')
       const target = await mainTarget(ctx, s)
       const gate = gateOf(a.gate)
       const closes = a.closes ?? new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10)
@@ -254,7 +256,7 @@ const PageCreateInput = z.object({
 const meetPageCreate: WorkTool = {
   name: 'meet_page_create',
   description:
-    "Drafts a booking page and holds its publishing for the owner: people pick one of his open times, worked out from his calendars and the job's saved hours and rules. Nothing is public until he presses Publish on the held item (once published, a pick books into his calendar with no further press, so this press is always his); the answer says it is held (not failed) and gives the address it will have.",
+    "Drafts a booking page and holds its publishing for the owner: people pick one of his open times, worked out from his calendars and the job's saved hours and rules. Nothing is public until he presses Publish on the held item (once published, a page that books at once books a pick into his calendar with no further press, and one in 'ask' mode holds each pick for his approval, so this press is always his); the answer says it is held (not failed) and gives the address it will have.",
   input: PageCreateInput,
   readOnly: false,
   run: (args, ctx) =>

@@ -97,7 +97,8 @@ const page = (over: Partial<PageDoc> = {}): PageDoc => ({
 interface Rig {
   ctx: ToolCtx
   calls: { kind: string; fn: string; args: Record<string, unknown> }[]
-  held: { kind: string; sessionId: string | null; payload: unknown }[]
+  /** each act held; with `outbox`, the item as the Outbox draws it too, its `effect` sentence included */
+  held: { kind: string; sessionId: string | null; payload: unknown; item?: { effect?: string; payload: unknown } }[]
   on(fn: string, answer: unknown | ((args: Record<string, unknown>) => unknown)): void
   call(tool: string, args: unknown): Promise<{ text: string; isError: boolean }>
 }
@@ -134,7 +135,7 @@ function rig(o: { sector?: string | null; workspaceId?: string | null; routineRu
       create: (act: { kind: string; sessionId: string | null; payload: unknown }) => {
         if (outbox) {
           const item = outbox.wire(outbox.hold({ kind: act.kind as never, sessionId: act.sessionId, payload: act.payload }).row)
-          held.push({ ...act, payload: outbox.store.get(item.ref.id)!.payload })
+          held.push({ ...act, payload: outbox.store.get(item.ref.id)!.payload, item })
           return item
         }
         held.push(act)
@@ -491,6 +492,27 @@ describe('every poll and page the tools take can be held', () => {
     expect(poll.content.filter((l) => /^ {2}\d+\. Question/.test(l))).toHaveLength(L.questions)
   })
 
+  it("draws only what Publish does above the words; the words say who may answer, what mail goes and whether a booking waits", async () => {
+    const r = rig({ outbox: true })
+    r.on('meet:targets', targets)
+    r.on('meet:savePoll', { id: 'pollOnly', rev: 1 })
+    r.on('meet:hours', { hours: [], rules: { before: 15, after: 15, startEvery: 30, notice: 240, horizonDays: 30, perDay: 4, tentativeBusy: true, allDayBusy: false, travel: true, busySectors: [] } })
+    r.on('meet:savePage', { id: 'pageAsk', rev: 1 })
+    // A poll only the people asked may answer, with no code; a page whose every booking waits for his approval.
+    await r.call('meet_poll_create', { title: 'Captains check-in', dates: ['2027-01-13'], from: '09:00', to: '10:00', invitees: [{ name: 'Dana Lee', email: 'dana@example.com' }], anyone: false, confirmEmail: false })
+    await r.call('meet_page_create', { title: 'Intro call', slug: 'intro-call', lengths: [{ minutes: 30 }], mode: 'ask' })
+    const [poll, page] = r.held.map((h) => h.item!)
+    expect(poll!.effect).toBe("Opens the poll's link to visitors.")
+    expect(page!.effect).toBe("Opens the booking page's link to visitors.")
+    // The sentence claims nothing the words decide, so it can never say otherwise.
+    for (const item of [poll!, page!]) expect(item.effect).not.toMatch(/anyone|answer|mail|code|booked|approve|further press|calendar/i)
+    const pollLines = MeetPublishSchema.parse(poll!.payload).content
+    expect(pollLines).toContain('Asked: Dana Lee (dana@example.com); only they may answer.')
+    expect(pollLines).toContain('Once public: it takes answers and mails nothing. You pick the time after people answer.')
+    const pageLines = MeetPublishSchema.parse(page!.payload).content
+    expect(pageLines).toContain('Booking: each one is a request you approve or decline.')
+  })
+
   it('a payload past the bounds is refused by the kind, so the bounds are what the hold checks', () => {
     const base = { kind: 'page' as const, id: 'p', sector: 'unify', rev: 1, title: 'x' }
     expect(MeetPublishSchema.safeParse({ ...base, content: Array.from({ length: CARD_LINES }, () => 'x'.repeat(CARD_LINE)) }).success).toBe(true)
@@ -500,6 +522,21 @@ describe('every poll and page the tools take can be held', () => {
 })
 
 describe('the held card in words', () => {
+  it('says When in each mode: dated hours with the zone, whole days, and a weekday\'s standing time with the zone', () => {
+    const when = (over: Partial<PollDoc>) => pollWords(poll(over)).find((l) => l.startsWith('When: '))
+    expect(when({})).toBe('When: Jan 12, 10:00 to 11:00 AM, 30-minute slots, Central Time.')
+    expect(when({ mode: 'days', dates: ['2027-01-12', '2027-01-13', '2027-01-15'], window: undefined })).toBe('When: Jan 12 to 13, Jan 15, whole days.')
+    expect(when({ mode: 'weekly', dates: undefined, weekdays: [2, 4], window: { from: 900, to: 1020 } })).toBe('When: Tuesdays and Thursdays, 3:00 to 5:00 PM, 30-minute slots, Central Time.')
+  })
+
+  it('refuses a poll only the people asked may answer when no one is asked, before LifeOS is asked', async () => {
+    const r = rig()
+    r.on('meet:targets', { targets: [] })
+    expect((await r.call('meet_poll_create', { title: 'x', dates: ['2027-01-12'], from: '09:00', to: '10:00', anyone: false })).text).toBe('Only the people asked may answer, and no one is asked: give the people, or let anyone with the link answer.')
+    expect(r.calls).toEqual([])
+    expect(r.held).toEqual([])
+  })
+
   it('promises a code mail only when the gate asks for an address and confirms it, and a reminder only when set', () => {
     const once = (p: PollDoc) => pollWords(p).find((l) => l.startsWith('Once public: '))
     expect(once(poll())).toBe('Once public: it takes answers and mails only a confirmation code. You pick the time after people answer.')

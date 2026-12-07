@@ -253,8 +253,18 @@ schema.
   job's "Approve everything automatically" passes it by on its three paths
   ([work-outbox.md](work-outbox.md) "Kinds no switch releases"); Away
   releases none. Once published, a poll takes answers and a booking page
-  books into his calendar with no further press, so the press that opens
-  that door is never one he did not make.
+  that books at once books into his calendar with no further press, so the
+  press that opens that door is never one he did not make.
+- **The effect** (the Outbox's one sentence above the card) says only what
+  Publish does: "Opens the poll's link to visitors." or "Opens the booking
+  page's link to visitors." (`publishEffect`, src/shared/work/meet.ts, which
+  the kind and the preview both read). Who may answer, what mail goes and
+  whether a booking waits for his approval are the card's own lines, so the
+  sentence can never contradict them. `tools.test.ts` holds a poll only its
+  asked people may answer and a page in `ask` mode through a real
+  `Outbox.hold` and reads the wired item's `effect` beside its words.
+- **`meet_poll_create`** refuses a poll only the people asked may answer
+  when no one is asked, before LifeOS is asked: it could take no answer.
 - **`execute`** reads the row again (`meet:poll` / `meet:page`) and refuses
   one that went, is another job's, or whose `rev` moved (out of date,
   nothing published); else `meet:publish` as the owner. LifeOS's own

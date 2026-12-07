@@ -647,6 +647,15 @@ export interface MeetPublishPayload {
   publicId?: string
 }
 
+/**
+ * What his Publish does, the sentence the Outbox draws above a held publish's words: its link opens, and no more. Who
+ * may answer, what mail goes and whether a booking waits for him are the words' own lines (the host's `pollWords`,
+ * `pageWords`), so the sentence can never say otherwise.
+ */
+export function publishEffect(kind: 'poll' | 'page'): string {
+  return kind === 'poll' ? "Opens the poll's link to visitors." : "Opens the booking page's link to visitors."
+}
+
 /** The lines of a held publish's words; a payload with none (an older host, a stray shape) has none. */
 export function publishLines(payload: unknown): string[] {
   const content = (payload as { content?: unknown } | null)?.content
