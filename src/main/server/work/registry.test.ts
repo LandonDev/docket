@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent, SessionMeta } from '@shared/events'
 import { WORK_HOME, WORK_SETTING_KEY } from '@shared/work'
 import { configureAddonScope, visibleAddons, workspaceIdOf } from '../addons/scope'
-import { appListThreads, appReadThread, appStartThread, setAppSkillTools, setAppToolsRegistry, WORK_SKILL_REFUSAL, workSkillRefusal } from '../apptools'
+import { appListThreads, appReadThread, appStartThread, setAppCrossHost, setAppSkillTools, setAppToolsRegistry, WORK_PLAN_STAYS, WORK_SKILL_REFUSAL, workSkillRefusal } from '../apptools'
 import { skillWrite } from '../skills/tools'
 import { openDb, Store } from '../db'
 import type { DriverCtx, DriverHandle } from '../drivers/types'
@@ -73,6 +73,7 @@ beforeEach(() => {
 })
 afterEach(async () => {
   setCrossHostAgents(null)
+  setAppCrossHost(null)
   configureAddonScope(null)
   cancelMirrors()
   await registry.close()
@@ -210,19 +211,38 @@ describe('with the Work switch on', () => {
     expect(looseBuild).toMatchObject({ scope: 'work', threadType: 'implementation', workspaceId: null, projectId: null, cwd: join(root, 'Work', WORK_CHATS_FOLDER) })
   })
 
-  it("a build binds only to a planner of its own side: a Work build naming his code plan's file links nothing, nor the other way", async () => {
+  it("a Work build takes no plan from code, another job or Work Chats: refused before it is stored or seeded; planless builds stay", async () => {
     const purdue = await workWorkspace('purdue')
+    const hypixel = await workWorkspace('hypixel')
     const { projectId } = await codeWorkspace()
     const codePlan = await registry.create({ threadType: 'planning', projectId })
     mkdirSync(dirname(codePlan.planPath!), { recursive: true })
     writeFileSync(codePlan.planPath!, '# His plan\n\n## Tasks\n- [ ] x\n')
+    const otherJob = await registry.create({ scope: 'work', threadType: 'planning', workspaceId: hypixel.id })
     const parent = await registry.startWith({ threadType: 'chat', workspaceId: purdue.id }, 'go')
-    const started = (await appStartThread(registry, registry.get(parent.id)!, { threadType: 'implementation', provider: 'claude', firstMessage: 'do it', planPath: codePlan.planPath } as never)) as { threadId: string }
-    const workBuild = registry.get(started.threadId)!
-    expect(workBuild).toMatchObject({ scope: 'work', planPath: codePlan.planPath })
-    expect(workBuild.planThreadId ?? null).toBeNull()
-    expect(registry.get(codePlan.id)).toMatchObject({ archived: false })
+    const before = registry.list().length
+    for (const planPath of [codePlan.planPath!, otherJob.planPath!, join(root, 'anywhere.md')]) {
+      const refused = await appStartThread(registry, registry.get(parent.id)!, { threadType: 'implementation', provider: 'claude', firstMessage: 'do it', planPath } as never)
+      expect(refused).toBe(`refused: a Work build works only from a plan of its own workspace (purdue); ${planPath} is not one. Leave planPath out, or name the plan one of its planning threads wrote.`)
+    }
+    expect(registry.list()).toHaveLength(before)
     expect(registry.get(codePlan.id)?.implementationId ?? null).toBeNull()
+    // his own create from a window is held to the same rule
+    await expect(registry.create({ scope: 'work', threadType: 'implementation', workspaceId: purdue.id, planPath: codePlan.planPath })).rejects.toThrow(/works only from a plan of its own workspace/)
+    const planless = (await appStartThread(registry, registry.get(parent.id)!, { threadType: 'implementation', provider: 'claude', firstMessage: 'do it' } as never)) as { threadId: string }
+    expect(registry.get(planless.threadId)).toMatchObject({ scope: 'work', planPath: null })
+  })
+
+  it('a Work build from a plan is refused on another host in plain words, since its plan file is on this one', async () => {
+    const purdue = await workWorkspace('purdue')
+    const plan = await registry.startWith({ threadType: 'planning', workspaceId: purdue.id }, 'plan it')
+    const far = vi.fn(async () => ({ threadId: 'far', title: 'far' }))
+    setAppCrossHost({ startThread: far } as never)
+    const ask = (over: Record<string, unknown>) => appStartThread(registry, registry.get(plan.id)!, { threadType: 'implementation', provider: 'claude', firstMessage: 'do it', environmentId: 'mac', ...over } as never)
+    expect(await ask({ planPath: plan.planPath })).toBe(WORK_PLAN_STAYS)
+    // the planner's own plan, named or not
+    expect(await ask({})).toBe(WORK_PLAN_STAYS)
+    expect(far).not.toHaveBeenCalled()
   })
 
   it("a Work plan binds a build in one of its job's projects; a Work research thread's report is no plan for a build", async () => {

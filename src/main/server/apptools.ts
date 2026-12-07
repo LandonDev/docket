@@ -631,6 +631,9 @@ export const MASTER_PARAM_DESCRIPTION = 'Start it as a master thread, one that s
 /** app_start_thread's `from`, here and in the bridge (scripts/app-mcp-bridge.mjs). */
 export const FROM_PARAM_DESCRIPTION = "With master: the master this one follows, taking its rules, steps, notes and next folder."
 
+/** Why a Work build from a plan starts on the plan's host: its plan file is in this host's Work folder. */
+export const WORK_PLAN_STAYS = "refused: the plan file is on this host, and a Work build on another host cannot read it; start the build here (leave environmentId out). Nothing was started."
+
 /** Why a master stays on this host: thread.start to another host carries no pin. */
 export const MASTER_HERE_ONLY = 'refused: a master starts on this host only; leave environmentId out, or start a plain thread there.'
 
@@ -763,6 +766,8 @@ async function startThread(
   if (args.environmentId?.trim()) {
     if (!crossHost) return 'refused: threads on other hosts are not available here'
     if (args.seedThreadIds?.length) return 'refused: seedThreadIds cannot ride to another host; put what the thread needs into firstMessage.'
+    // A Work plan is a file of this host's Work folder, which no other host reads: the build would start with no plan, and say nothing of it.
+    if (work && args.threadType === 'implementation' && (args.planPath || (caller.threadType === 'planning' && caller.planPath))) return WORK_PLAN_STAYS
     // A code chat that starts a thread is a master from that start (sessions.ts selfPin), told once the far host took it.
     const pin = reg.selfPin(caller.id)
     const callerNow = reg.get(caller.id) ?? caller

@@ -212,7 +212,7 @@ import { removePages } from './htmlRender'
 import { composePreambled, decidePreamble, normalizePreamble } from './projectPreamble'
 import { MasterRules } from './masterRules'
 import { fencedSession, sessionScopeOf, workspaceKindOf, type ContextChip } from '@shared/work'
-import { batchMayHold, hostOf, linkedWorkspaceName, marked, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workProviderRefusal, WorkRefused, type ScopeFacts } from './work/scope'
+import { batchMayHold, hostOf, linkedWorkspaceName, marked, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, type ScopeFacts } from './work/scope'
 import { composeWorkPreambled, linkPreambleHead, WORK_OWNER_NAME_SETTING, workPreamble } from './work/preamble'
 import {
   newProjectLinkId,
@@ -3619,6 +3619,11 @@ export class SessionRegistry {
       enabled: workEnabled(this.store)
     })
     const stamp = stamped?.scope === 'work' ? stamped : null
+    // A Work build's plan is one its own Work home wrote, or it has none (work/scope.ts `workPlanRefusal`).
+    if (stamp && params.planPath && !params.parentId && !['planning', 'project-plan', 'research'].includes(params.threadType ?? '')) {
+      const refused = workPlanRefusal(this.scopeFacts(), this.store.listSessions(), stamp.workspace, params.planPath)
+      if (refused) throw new WorkRefused(refused)
+    }
     // The other side of a workspace link the thread came across, stamped once (docs/agents/workspace-links.md).
     const linkFrom = stamped?.linkFrom ?? internal.linkFrom
     // A Work thread with no project carries its workspace on its own row, its parent's when one made it.

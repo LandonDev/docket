@@ -464,6 +464,22 @@ export function stampScope(facts: ScopeFacts, input: StampInput): Stamp | CodeSt
   return { scope: 'work', workspace, from, ...(linkFrom ? { linkFrom } : {}) }
 }
 
+/**
+ * A Work build's plan (docs/agents/work-scope.md "Types"): the file a planning Work thread of its own home wrote,
+ * read before the plan is stored or seeded. Null when it is; else the refusal. A plan of code, of another job or of
+ * Work Chats for a job's build (and the other way) never enters the build: its first message would tell it to
+ * work from another scope's words.
+ */
+export function workPlanRefusal(facts: ScopeFacts, sessions: readonly SessionMeta[], home: WorkspaceMeta | null, planPath: string): string | null {
+  const ours = (s: SessionMeta): boolean => {
+    const its = workHomeOfSession(facts, s)
+    return its === 'chat' ? !home : typeof its !== 'string' && its.id === home?.id
+  }
+  if (sessions.some((s) => s.threadType === 'planning' && s.planPath === planPath && sessionScopeOf(s) === 'work' && ours(s))) return null
+  const where = home ? `its own workspace (${home.name})` : 'Work Chats'
+  return `refused: a Work build works only from a plan of ${where}; ${planPath} is not one. Leave planPath out, or name the plan one of its planning threads wrote.`
+}
+
 /** Refuses, in the named sentence, a code workspace the job (here or on its own host) is not linked to. */
 function refuseUnlinked(facts: ScopeFacts, job: Pick<LinkFrom, 'host' | 'workspaceId'>, code: WorkspaceMeta): void {
   const jobRow = job.host === hostOf(facts) ? facts.workspaces().find((w) => w.id === job.workspaceId) : null

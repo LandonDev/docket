@@ -70,8 +70,11 @@ off; nothing new of Work is made. A code create gets `null` from
   Work build lands no branch: a master's land step does not count it
   (`canLand`, batch.ts; a far child by its record's `work`). A build binds
   only to a planner on its own side, his code, a marked thread or one Work
-  workspace, by its project or its row (`plannerOf`, planFlow.ts), so a plan path named across the fence
-  links, archives and hands notes to nothing; a Work plan tells a thread of
+  workspace, by its project or its row (`plannerOf`, planFlow.ts). A Work build's `planPath` must be the file of a
+  planning Work thread of its own home before it is stored or seeded (`workPlanRefusal`, run by `create` on every
+  start path): a plan of code, of another job or of Work Chats is refused in words, and a build with no plan stays.
+  A Work build from a plan starts on the plan's host: `app_start_thread` refuses it with `environmentId`, since
+  the far host cannot read the file (`WORK_PLAN_STAYS`). A Work plan tells a thread of
   his that started it its status alone (`statusOnlyReport`); a Work
   planner another host's master started builds as it was let in. Only the type rule moved: the stamp, the fence,
   Away and the rail read the scope as before. Work's pickers still offer
