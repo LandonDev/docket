@@ -64,7 +64,7 @@ describe('project-plan threads', () => {
       expect(text).toContain(section)
     }
     expect(text).toContain('call plan_complete once')
-    expect(text).toContain('never start an implementation, planning or orchestration thread from here')
+    expect(text).toContain('never start an implementation or planning thread from here')
     expect(text).not.toContain('The plan for this work is in')
   })
 

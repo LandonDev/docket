@@ -293,7 +293,7 @@ describe('a steer says where it stands', () => {
     const steerId = lastUser(id).steerId!
     expect(steerId).toMatch(/^[0-9a-f-]{36}$/)
     expect(sends.get(id)?.at(-1)).toBe(wrapSteer('use the other table'))
-    expect(sendOpts.get(id)?.at(-1)).toEqual({ steerId })
+    expect(sendOpts.get(id)?.at(-1)).toEqual({ steerId, notInTurn: expect.any(Function) })
     expect(steerRows(id)).toEqual([{ state: 'sent', how: undefined, reason: undefined }])
     emit(id, { type: 'steer', steerId, state: 'received', how: 'in-turn' })
     emit(id, { type: 'steer', steerId, state: 'received', how: 'in-turn' })
@@ -319,7 +319,7 @@ describe('a steer says where it stands', () => {
     const steerId = lastUser(id).steerId!
     expect(spawns.get(id)).toBe(2)
     expect(sends.get(id)?.at(-1)).toBe('and this')
-    expect(sendOpts.get(id)?.at(-1)).toEqual({ steerId })
+    expect(sendOpts.get(id)?.at(-1)).toEqual({ steerId, notInTurn: expect.any(Function) })
     expect(registry.eventsAfter(id, 0).filter((r) => r.event.type === 'user-text')).toHaveLength(2)
     emit(id, { type: 'steer', steerId, state: 'received', how: 'next-turn' })
     expect(steerRows(id).map((r) => `${r.state}${r.how ? ` ${r.how}` : ''}`)).toEqual(['sent', 'received next-turn'])
@@ -340,7 +340,7 @@ describe('a steer says where it stands', () => {
     await registry.disposeAll()
     finish(id)
     await settle(60)
-    expect(sendOpts.get(id)?.at(-1)).toEqual({ steerId })
+    expect(sendOpts.get(id)?.at(-1)).toEqual({ steerId, notInTurn: expect.any(Function) })
     expect(steerRows(id).map((r) => r.state)).toEqual(['queued', 'sent'])
     marks.get(id)!('first-content')
     expect(steerRows(id).map((r) => `${r.state}${r.how ? ` ${r.how}` : ''}`)).toEqual(['queued', 'sent', 'received next-turn'])
@@ -383,7 +383,7 @@ describe('a steer says where it stands', () => {
     expect(row).toMatchObject({ text: 'see this', attachments: [{ path: '/x.png' }] })
     expect(row.steerId).toBeTruthy()
     expect(sends.get(id)?.at(-1)).toBe(wrapSteer('see this'))
-    expect(sendOpts.get(id)?.at(-1)).toEqual({ steerId: row.steerId })
+    expect(sendOpts.get(id)?.at(-1)).toEqual({ steerId: row.steerId, notInTurn: expect.any(Function) })
     expect(steerRows(id).map((r) => r.state)).toEqual(['sent'])
   })
 

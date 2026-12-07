@@ -133,7 +133,8 @@ export function noticeRows(reviewerId = 'ios-notices-reviewer'): AgentEvent[] {
       kind: 'away',
       message: 'Decided without you: kept the old column width',
       away: { kind: 'decision', text: 'Kept the old column width' }
-    }
+    },
+    { type: 'notice', kind: 'limit', message: 'Resumed after a usage limit, 1 of 3 in 12 hours' }
   ]
 }
 

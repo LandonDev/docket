@@ -234,7 +234,7 @@ describe('devices, deploy, the bridge, accounts', () => {
 
 describe('the notice kinds', () => {
   it('are the literals the server appends', () => {
-    expect(NoticeKindSchema.options).toEqual(['review', 'gate', 'batch', 'account-gone', 'plan-build', 'away'])
+    expect(NoticeKindSchema.options).toEqual(['review', 'gate', 'batch', 'account-gone', 'plan-build', 'away', 'limit'])
     const kinds: AgentEvent[] = [
       { type: 'notice', kind: 'review', message: 'Reviewed' },
       { type: 'notice', kind: 'gate', message: 'Gate passed' },
@@ -242,7 +242,8 @@ describe('the notice kinds', () => {
       { type: 'notice', kind: 'account-gone', message: 'Account gone', account: 'ws@example.com' },
       { type: 'notice', kind: 'plan-build', message: 'The build did not start: refused' },
       { type: 'notice', kind: 'away', message: 'Decided without you', away: { kind: 'decision', text: 'Kept the old width' } },
-      { type: 'notice', kind: 'away', message: 'Allowed while away: Run bun test?', away: { kind: 'allowed', text: 'Run bun test?' } }
+      { type: 'notice', kind: 'away', message: 'Allowed while away: Run bun test?', away: { kind: 'allowed', text: 'Run bun test?' } },
+      { type: 'notice', kind: 'limit', message: 'Resumed after a usage limit, 1 of 3 in 12 hours' }
     ]
     for (const row of kinds) expect(W.WireAgentEventSchema.parse(row)).toEqual(row)
     expect(() => W.WireAgentEventSchema.parse({ type: 'notice', kind: 'weather', message: 'Rain' })).toThrow()

@@ -338,24 +338,24 @@ it('disposeAll keeps the limit-continue and provider-wait timers until close can
   registry.providerRequest(id, 1, Date.now())
   await settle()
   const timers = registry as unknown as {
-    limitContinues: Map<string, { timer: ReturnType<typeof setTimeout> }>
+    resumer: { soon: { timer: ReturnType<typeof setTimeout> } | null }
     providerTicker: ReturnType<typeof setInterval> | null
   }
-  expect(timers.limitContinues.size).toBe(1)
+  expect(timers.resumer.soon).not.toBeNull()
   expect(timers.providerTicker).not.toBeNull()
-  const timeout = [...timers.limitContinues.values()][0].timer
+  const timeout = timers.resumer.soon!.timer
   const interval = timers.providerTicker!
   const clearTimer = vi.spyOn(globalThis, 'clearTimeout')
   const clearTicker = vi.spyOn(globalThis, 'clearInterval')
   await registry.disposeAll()
   expect(clearTimer).not.toHaveBeenCalledWith(timeout)
   expect(clearTicker).not.toHaveBeenCalledWith(interval)
-  expect(timers.limitContinues.size).toBe(1)
+  expect(timers.resumer.soon?.timer).toBe(timeout)
   expect(timers.providerTicker).toBe(interval)
   await registry.close()
   expect(clearTimer).toHaveBeenCalledWith(timeout)
   expect(clearTicker).toHaveBeenCalledWith(interval)
-  expect(timers.limitContinues.size).toBe(0)
+  expect(timers.resumer.soon).toBeNull()
   expect(timers.providerTicker).toBeNull()
 })
 
