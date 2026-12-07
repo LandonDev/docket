@@ -1,0 +1,159 @@
+import { useEffect, useMemo, useState } from "react";
+import { isAccountProvider, routedProviderOf, type AccountProvider } from "@server/shared/accounts";
+import { limitLinesOf, limitPressLabel, type LimitLine, type LimitPress } from "@server/shared/limitStrip";
+import { HeldTip } from "../components/heldTip";
+import { Tip } from "../components/tip";
+import { BusyLabel, Button } from "../components/ui/button";
+import { cn } from "../lib/cn";
+import { useEnvironmentStatuses } from "../lib/connection";
+import { degradedNow, useGraceEnd } from "../lib/connection/degraded";
+import { registry } from "../lib/connection/registry";
+import { limitHostOf, runLimitPress } from "../lib/limitPress";
+import { limitHeld, setLimitShown, useStripSeat } from "../lib/limitShown";
+import { useLinksMay } from "../lib/linkMayCore";
+import { resetClock } from "../lib/resetClock";
+import { useSessionMetasWhere } from "../lib/tcserver/metaSelect";
+import type { SessionMeta } from "../lib/tcserver/types";
+import { useSlowClock } from "../lib/turnClock";
+import { hostsHeld } from "./hostOffline";
+
+/**
+ * The limits strip (docs/agents/provider-traffic.md "The limits strip"):
+ * under a provider's usage row in the rail's foot, one block per limit that
+ * has stopped threads on any host. What is out and until when, how many
+ * threads stopped, and the presses that fix it now: Resume all while the
+ * model has room, Resume as Opus for the Fable threads it has none for.
+ * Nothing is drawn while no thread is stopped. The words and the rule are
+ * src/shared/limitStrip.ts, shared with a master's board.
+ */
+
+const PRESSES: readonly LimitPress[] = ["resume", "fallback"];
+
+/** A clock time that wraps whole: "Thu 3:10 PM" never leaves "Thu" on the line above. */
+export const unbroken = (words: string): string => words.replace(/\s/g, " ");
+
+/** The provider whose usage row a stopped thread sits under: the one its account comes from. */
+const placeOf = (m: SessionMeta): AccountProvider => routedProviderOf(m.provider, m.model) ?? (isAccountProvider(m.provider) ? m.provider : "claude");
+
+export function LimitStrip({ provider }: { provider: AccountProvider }) {
+  useStripSeat();
+  const held = useSessionMetasWhere(limitHeld);
+  const now = useSlowClock(held.length > 0) || Date.now();
+  const lines = useMemo(
+    () => limitLinesOf(held.filter((m) => placeOf(m) === provider), (at) => unbroken(resetClock(at, now)), now),
+    [held, provider, now],
+  );
+  const resets = useMemo(() => (lines.length === 0 ? null : lines.flatMap((line) => (line.resetsAt === null ? [] : [line.resetsAt]))), [lines]);
+  useEffect(() => {
+    setLimitShown(provider, resets);
+    return () => setLimitShown(provider, null);
+  }, [provider, resets]);
+  if (lines.length === 0) return null;
+  // Two limits of one provider are two groups: 16px between them, a block's own 12px and this 4px.
+  return (
+    <div className="flex flex-col gap-1">
+      {lines.map((line) => (
+        <LiveLine key={line.key} line={line} />
+      ))}
+    </div>
+  );
+}
+
+/** A press as the view draws it: how many threads it reaches from here, and why it is held when no host of theirs answers. */
+export type OfferedPress = { press: LimitPress; ids: readonly string[]; held: string | null };
+
+function LiveLine({ line }: { line: LimitLine }) {
+  const may = useLinksMay();
+  // A link that opens, drops or leaves its grace draws the presses again: the reads below are of the registry, so the
+  // memo names what moves them.
+  const statuses = useEnvironmentStatuses();
+  const graceEnded = useGraceEnd(useMemo(() => [...new Set(line.ids.map(limitHostOf))], [line.ids]));
+  const offered = useMemo(() => {
+    // Read again when a dropped link's 1.5 s grace runs out, which no status says.
+    void graceEnded;
+    return PRESSES.flatMap((press): OfferedPress[] => {
+      // A press reaches only the hosts this window's key may operate; the others' threads are left to a computer that can.
+      const allowed = line.presses[press].filter((id) => may(limitHostOf(id), "session.batch"));
+      if (allowed.length === 0) return [];
+      // And only the hosts that answer now. With none of them up the press is held, and says whose link it waits for.
+      const away = (host: string): boolean => !!registry.environment(host) && !!degradedNow(host, statuses.get(host));
+      const up = allowed.filter((id) => !away(limitHostOf(id)));
+      return [up.length > 0 ? { press, ids: up, held: null } : { press, ids: allowed, held: hostsHeld([...new Set(allowed.map(limitHostOf))]) }];
+    });
+  }, [line, may, statuses, graceEnded]);
+  const [busy, setBusy] = useState<LimitPress | null>(null);
+  const press = (which: LimitPress): void => {
+    const ids = offered.find((o) => o.press === which)?.ids;
+    if (busy || !ids) return;
+    setBusy(which);
+    // The batch answers every thread and never throws: its toast says what failed.
+    void runLimitPress(which, ids).then(
+      () => setBusy(null),
+      () => setBusy(null),
+    );
+  };
+  return <LimitLineView line={line} presses={offered} busy={busy} onPress={press} />;
+}
+
+/** "On a@x.com", "On a@x.com and b@x.com", "On a@x.com, b@x.com and 3 more". */
+export function accountsWords(accounts: readonly string[]): string {
+  if (accounts.length <= 2) return `On ${accounts.join(" and ")}`;
+  return `On ${accounts.slice(0, 2).join(", ")} and ${accounts.length - 2} more`;
+}
+
+/**
+ * One limit's block: the title on Item's title line (it may wrap, never
+ * cut: it breaks before "until", and the time stays whole), the count
+ * under it, amber only while a thread waits for him and a press here would
+ * move it, then the presses one under the other at the block's width,
+ * whatever the rail's. The first press offered is the raised one. A press
+ * that reaches fewer threads than the count says how many. Hovering the
+ * words names the accounts.
+ */
+export function LimitLineView({
+  line,
+  presses,
+  busy = null,
+  onPress,
+}: {
+  line: Pick<LimitLine, "key" | "title" | "detail" | "needsHim" | "accounts" | "ids">;
+  /** The presses drawn, in order; none is a block of words alone. */
+  presses: readonly OfferedPress[];
+  busy?: LimitPress | null;
+  onPress: (press: LimitPress) => void;
+}) {
+  return (
+    <div role="group" aria-label={line.title} aria-live="polite" data-limit={line.key} className="flex flex-col px-3 pt-1 pb-2">
+      <Tip label={accountsWords(line.accounts)} side="right" disabled={line.accounts.length === 0}>
+        <div className="flex flex-col">
+          <span className="text-[13px] leading-5 font-medium text-pretty text-foreground" data-limit-title>
+            {line.title}
+          </span>
+          <span className={cn("text-xs leading-4", line.needsHim && presses.length > 0 ? "text-warning" : "text-muted-foreground")} data-limit-detail>
+            {line.detail}
+          </span>
+        </div>
+      </Tip>
+      {presses.length > 0 ? (
+        <div className="mt-2 flex flex-col gap-1">
+          {presses.map(({ press, ids, held }, index) => (
+            <HeldTip key={press} held={held} className="flex-col">
+              <Button
+                variant={index === 0 ? "secondary" : "ghost"}
+                size="xs"
+                // The second press is a ghost on the chrome: the rail rows' own hover step, as the usage row above it.
+                className={index === 0 ? undefined : "hover:bg-chrome-hover-ghost"}
+                disabled={busy !== null || !!held}
+                aria-busy={busy === press || undefined}
+                onClick={() => onPress(press)}
+                data-press={press}
+              >
+                <BusyLabel busy={busy === press} label={limitPressLabel(press, ids.length, line.ids.length)} />
+              </Button>
+            </HeldTip>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}

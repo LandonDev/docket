@@ -161,7 +161,7 @@ Read the file a task touches before changing that subject.
   gateway (gateway.ts, gatewayCore.ts, a utility process). A sync push
   adding a profile rebuilds routing and the gateway before the reply.
   The guide covers routing by
-  headroom, usage resets, threads resuming by themselves (limitResume.ts), Meta keys, failure kinds (failureKind.ts),
+  headroom, usage resets, threads resuming by themselves (limitResume.ts), the limits strip (limitStrip.ts), Meta keys, failure kinds (failureKind.ts),
   compaction (compaction.ts), wait words, warm harnesses, GPT-6.2 Sol and Astra
   (defaults unchanged), the request shape trace and the codex
   model-metadata wait. [docs/agents/provider-traffic.md](docs/agents/provider-traffic.md)

@@ -212,8 +212,22 @@ export const FailureSchema = z.object({
   /** A usage cap's stop: the window that is spent (absent when the provider
    *  named none), and when the thread's model has room again on some account
    *  by the host's picture, null when it cannot say. With `account` this is
-   *  "Fable is out until 3:10 PM" (src/shared/limitResume.ts `limitStopsOf`). */
-  limit: z.object({ window: LimitWindowSchema.optional(), resetsAt: z.number().nullable() }).optional(),
+   *  "Fable is out until 3:10 PM" (src/shared/limitResume.ts `limitStopsOf`).
+   *  The limits strip's presses read the rest (src/shared/limitStrip.ts), kept
+   *  in step with the host's picture while the stop shows: `asOf`, when the
+   *  host last read the usage behind `resetsAt` from the provider (null with
+   *  no dated read: a reader then says "about"); `room`, whether the model
+   *  has room now on the thread's account or another (null when the host
+   *  cannot say); `fallback`, a Fable thread while Opus 5.5 has room. */
+  limit: z
+    .object({
+      window: LimitWindowSchema.optional(),
+      resetsAt: z.number().nullable(),
+      asOf: z.number().nullable().optional(),
+      room: z.boolean().nullable().optional(),
+      fallback: z.boolean().optional()
+    })
+    .optional(),
   /** The host's own resumes of this stop (limitResume.ts): how many the
    *  thread's tree has had in the last twelve hours, and whether another is owed (`owed`) or
    *  it now waits for the person (`spent`). Absent where the host resumes nothing. */

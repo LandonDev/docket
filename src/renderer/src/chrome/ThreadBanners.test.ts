@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SessionMeta } from "../lib/tcserver/types";
 import { STALE_WATCH_MS } from "@shared/watch";
+import { limitOnlyRoots } from "@shared/limitStrip";
 import { bannerThreads, pausedText, staleText, staleWatchers } from "./ThreadBanners";
 
 function meta(id: string, over: Partial<SessionMeta> = {}): SessionMeta {
@@ -36,6 +37,21 @@ function meta(id: string, over: Partial<SessionMeta> = {}): SessionMeta {
 }
 
 describe("bannerThreads", () => {
+  it("leaves a root to the limits strip when every failed thread under it is stopped on a usage limit", () => {
+    const limit = { kind: "rate_limited", account: "a@x.com", summary: "s", cause: "c.", limit: { window: "5h", resetsAt: null } } as SessionMeta["failure"];
+    const onLimit = meta("l1", { treeCanContinue: true, canContinue: true, failure: limit });
+    const kidOnLimit = meta("k1", { parentId: "m1", canContinue: true, failure: limit });
+    const master = meta("m1", { treeCanContinue: true });
+    const mixed = meta("x1", { treeCanContinue: true, canContinue: true, failure: limit });
+    const broken = meta("x2", { parentId: "x1", canContinue: true, failure: { kind: "network", account: null, summary: "s", cause: "c." } as SessionMeta["failure"] });
+    const metas = [onLimit, master, kidOnLimit, mixed, broken];
+    const limited = limitOnlyRoots(metas);
+    expect([...limited].sort()).toEqual(["l1", "m1"]);
+    expect(bannerThreads(metas, null, undefined, new Map(), limited).recovery).toEqual([mixed]);
+    // With no strip to speak for them, every one is the banner's.
+    expect(bannerThreads(metas, null, undefined).recovery).toEqual([onLimit, master, mixed]);
+  });
+
   it("collects paused and recovery across every project, not just one", () => {
     const paused = meta("p1", { treeHasPaused: true, projectId: "a" });
     const recovering = meta("r1", { treeCanContinue: true, projectId: "b" });

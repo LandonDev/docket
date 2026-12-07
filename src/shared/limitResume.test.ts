@@ -159,6 +159,6 @@ describe('threads stopped on a limit, as a board reads them', () => {
     const [fable, five] = limitStopsOf([stopped('1', { model: 'Fable' }, 900), stopped('2', { model: 'Fable' }, 500), stopped('3', { model: 'Fable' }, 700), stopped('4', '5h', null)])
     expect(limitStopWords(fable, clock, 400)).toBe('Fable is out until 3:10 PM, 3 threads stopped on it')
     expect(limitStopWords(fable, clock, 600)).toBe('Fable is out, 3 threads stopped on it')
-    expect(limitStopWords(five, clock, 400)).toBe('The 5-hour limit is out, 1 thread stopped on it')
+    expect(limitStopWords(five, clock, 400)).toBe('5-hour usage is out, 1 thread stopped on it')
   })
 })

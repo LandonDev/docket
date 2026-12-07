@@ -195,6 +195,14 @@ export const DOCKET_ASKS: readonly DocketAsk[] = [
     linkDown: ["chrome/HostRows.dom.test.tsx", "holds a host's submenu while the host is away, its state the reason, once the link's grace from the drop ends"],
   },
   {
+    method: "session.batch",
+    need: "operate",
+    control: "the limits strip's Resume all and Resume as Opus",
+    file: "chrome/LimitStrip.tsx",
+    readKey: ["chrome/LimitStrip.dom.test.tsx", "draws no press for a key that may only read, and still says what is out"],
+    linkDown: ["chrome/LimitStrip.dom.test.tsx", "holds the presses while the host is away, the link's words their tooltip"],
+  },
+  {
     method: "session.pauseAllRunning",
     need: "operate",
     control: "the title bar's thread menu's Pause all",

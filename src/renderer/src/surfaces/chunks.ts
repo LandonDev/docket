@@ -57,6 +57,8 @@ export const selectChunk = defineChunk("select", () => import("../components/sel
 export const setupChunk = defineChunk("setup", () => import("./setup/UseSetupLink"));
 /** The paused, failed and stale-watch banners above the threads (chrome/ThreadBanners.tsx): a rare state, a beat after the first paint. */
 export const threadBannersChunk = defineChunk("threadBanners", () => import("../chrome/ThreadBanners"));
+/** The limits strip under the rail's usage rows (chrome/LimitStrip.tsx): mounted only while a thread is stopped on a usage limit. */
+export const limitStripChunk = defineChunk("limitStrip", () => import("../chrome/LimitStrip"));
 /** The setup link's window-long parts: the giver's Allow notice and the computer's first screen (setup/SetupHost.tsx). */
 export const setupHostChunk = defineChunk("setupHost", () => import("./setup/SetupHost"));
 

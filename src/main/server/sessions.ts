@@ -61,8 +61,9 @@ import type { ThreadOutcome } from '@shared/work/threadRecord'
 import type { WorkingOn } from '@shared/work/working'
 import { blockedDetail, blockedWords } from '@shared/batchWords'
 import { classifyFailure, type GatewayRefusal, NO_META_KEY_MESSAGE } from './failureKind'
-import { LimitResumer, type ResumerHost } from './limitResume'
-import { FABLE_FALLBACK_MODEL, gaveUpWords, isFableModel, resumedWords, stopWhyOf } from '@shared/limitResume'
+import { LimitResumer, RESUME_TICK_MS, type ResumerHost } from './limitResume'
+import { FABLE_FALLBACK_MODEL, gaveUpWords, isFableModel, resumedWords, resumeReason, stopWhyOf } from '@shared/limitResume'
+import { RESUMED_ON_OPUS_WORDS } from '@shared/limitStrip'
 import { DEFAULT_LIMIT_SETTINGS, type LimitSettings } from '@shared/contract-limits'
 import {
   LIVE_STATUSES,
@@ -671,9 +672,14 @@ export interface AccountRouter {
   capLiftsAt?(provider: AccountProvider, model: string | null, account: string | null): number | null
   /** When the model has room again on some account, while every one is out; null when one has room or no end is known. */
   opensAt?(provider: AccountProvider, model: string | null): number | null
+  /** `opensAt`, with when the host last read the usage behind it from the provider (null with no dated read). */
+  opensRead?(provider: AccountProvider, model: string | null): { at: number; asOf: number | null } | null
 }
 /** @deprecated use AccountRouter */
 export type LimitFailover = AccountRouter
+/** Whether two reads of a stop's limit say the same thing. */
+const sameLimit = (a: NonNullable<Failure['limit']>, b: NonNullable<Failure['limit']>): boolean =>
+  a.resetsAt === b.resetsAt && (a.asOf ?? null) === (b.asOf ?? null) && (a.room ?? null) === (b.room ?? null) && !!a.fallback === !!b.fallback && JSON.stringify(a.window) === JSON.stringify(b.window)
 /** How long after the limited session settles before its tree continues: siblings that hit the same limit settle in this window. */
 export const LIMIT_CONTINUE_DELAY_MS = 250
 /** The settings rows behind `limits.settings` (src/shared/contract-limits.ts). */
@@ -1107,6 +1113,8 @@ export class SessionRegistry {
   private accountsGone = new Map<string, string>()
   /** What the host did about a thread's limit before its resume (a switch of account), for the nudge's reason. */
   private limitReasons = new Map<string, string>()
+  /** The clock of `restampLimits`. */
+  private limitStamps: ReturnType<typeof setInterval> | null = null
   private readonly resumeEnded = new Set<(sessionId: string) => void>()
   /** How many failures each thread has had this run: a continue settles the one it was sent for. */
   private failureGen = new Map<string, number>()
@@ -2300,9 +2308,9 @@ export class SessionRegistry {
     let failureMoved = false
     if (failure && (failure.kind === 'rate_limited' || failure.kind === 'quota')) {
       const room = this.limits?.roomElsewhere?.(routed, meta.model ?? null, failure.account) ?? null
-      // When the model is back moves with the picture too (a fresh poll, another account's reset). The last known time stays once room is back.
-      const resetsAt = failure.limit ? (this.limits?.opensAt?.(routed, meta.model ?? null) ?? null) : null
-      const limit = failure.limit && resetsAt !== null && resetsAt !== failure.limit.resetsAt ? { limit: { ...failure.limit, resetsAt } } : null
+      // When the model is back moves with the picture too (a fresh poll, another account's reset), and so does what the limits strip reads.
+      const read = failure.limit ? this.limitNow(meta, failure.limit) : null
+      const limit = read && !sameLimit(read, failure.limit!) ? { limit: read } : null
       if ((room !== null && room !== failure.roomElsewhere) || limit) {
         this.putFold({ ...fold!, failure: { ...failure, ...(room !== null ? { roomElsewhere: room } : {}), ...limit } })
         failureMoved = true
@@ -2488,11 +2496,68 @@ export class SessionRegistry {
   startLimitResumer(everyMs?: number): void {
     this.resumer.start(everyMs)
     this.resumer.kick(0)
+    this.limitStamps ??= setInterval(() => this.restampLimits(), everyMs ?? RESUME_TICK_MS)
+    this.limitStamps.unref?.()
     // A thread the boot resumer is about to bring back is its to wake: the reports go in when that turn settles.
     const booting = new Set(this.store.listResumeAfterBoot().map((row) => row.sessionId))
     for (const id of [...this.pendingReports.keys()]) {
       if (booting.has(id) || this.storedContinuableError(id) || this.store.lastTurnStopped(id)) continue
       this.resumerHost().released(id)
+    }
+  }
+
+  /** Whether the thread's model has room now, on its own account or another; null when the host cannot say. */
+  private roomNow(meta: SessionMeta): boolean | null {
+    const routed = pickedProviderOf(meta.provider, meta.model)
+    if (!routed) return null
+    const model = meta.model ?? null
+    const account = meta.account ?? null
+    if (this.limits?.hasRoom?.(routed, model, account) === true) return true
+    // Muse has no gateway to move a pinned thread's request: its own account's room is the whole answer.
+    return meta.provider === 'muse' ? false : (this.limits?.roomElsewhere?.(routed, model, account) ?? null)
+  }
+
+  /** A Fable thread while Opus 5.5 has room: it could go on as Opus now. */
+  private canFallBack(meta: SessionMeta): boolean {
+    return isFableModel(meta.provider, meta.model) && this.limits?.roomElsewhere?.('claude', FABLE_FALLBACK_MODEL, null) === true
+  }
+
+  /** A stop's limit as the limits strip reads it (src/shared/limitStrip.ts), by the host's picture now: when the
+   *  model is back and how old that read is, whether it has room, and whether the thread could go on as Opus 5.5.
+   *  The last known time stays once room is back; while the model is still out and the picture names no time, none is kept. */
+  private limitNow(meta: SessionMeta, limit: NonNullable<Failure['limit']>): NonNullable<Failure['limit']> {
+    const routed = pickedProviderOf(meta.provider, meta.model)
+    const model = meta.model ?? null
+    const at = routed && !this.limits?.opensRead ? (this.limits?.opensAt?.(routed, model) ?? null) : null
+    const opens = routed ? (this.limits?.opensRead?.(routed, model) ?? (at === null ? null : { at, asOf: null })) : null
+    const room = this.roomNow(meta)
+    const kept = room === true ? { resetsAt: limit.resetsAt, asOf: limit.asOf ?? null } : { resetsAt: null, asOf: null }
+    return {
+      ...(limit.window !== undefined ? { window: limit.window } : {}),
+      ...(opens ? { resetsAt: opens.at, asOf: opens.asOf } : kept),
+      room,
+      ...(this.canFallBack(meta) ? { fallback: true } : {})
+    }
+  }
+
+  /** Between account pushes the picture still moves by the clock: a cooldown lifts, and no push says so. Every
+   *  stop the strip shows is read again (startLimitResumer's clock), and a thread whose limit moved is pushed. */
+  restampLimits(): void {
+    if (this.closed) return
+    for (const [id, stale] of this.folds) {
+      if (!stale.failure?.limit) continue
+      const meta = this.store.getSession(id)
+      if (!meta || meta.archived) continue
+      // "Owed" is the resumer's word of now: a stop it no longer owes (its switch is off and Fable has room again, so
+      // the fallback that owed it is moot) must not read as on its way, which would hide the strip's press.
+      if (stale.failure.resume?.state === 'owed' && !this.resumer.owes(id)) this.markResume(id, null)
+      const fold = this.folds.get(id) ?? stale
+      const failure = fold.failure
+      if (!failure?.limit) continue
+      const limit = this.limitNow(meta, failure.limit)
+      if (sameLimit(limit, failure.limit)) continue
+      this.putFold({ ...fold, failure: { ...failure, limit } })
+      this.notifyMeta(this.store.getSession(id) ?? meta, 'accounts')
     }
   }
 
@@ -2520,9 +2585,6 @@ export class SessionRegistry {
         const routed = pickedProviderOf(meta.provider, meta.model)
         const model = meta.model ?? null
         const account = meta.account ?? null
-        const own = routed ? this.limits?.hasRoom?.(routed, model, account) === true : false
-        // Muse has no gateway to move a pinned thread's request: its own account's room is the whole answer.
-        const elsewhere = !routed ? null : meta.provider === 'muse' ? false : (this.limits?.roomElsewhere?.(routed, model, account) ?? null)
         return {
           failed: this.storedContinuableError(id),
           // Settled on the failure, nothing queued or booting; a switch of account in flight lands first.
@@ -2537,8 +2599,8 @@ export class SessionRegistry {
           archived: meta.archived === true,
           paused: this.isTreePaused(id),
           // Where the picture cannot say, a switch of account that landed for this stop is room, by the forced poll that made it.
-          room: own ? true : (elsewhere ?? (this.limitReasons.has(id) ? true : null)),
-          fallback: isFableModel(meta.provider, meta.model) && this.limitSettings().fableFallback && this.limits?.roomElsewhere?.('claude', FABLE_FALLBACK_MODEL, null) === true,
+          room: this.roomNow(meta) ?? (this.limitReasons.has(id) ? true : null),
+          fallback: this.limitSettings().fableFallback && this.canFallBack(meta),
           liftsAt: routed ? (this.limits?.capLiftsAt?.(routed, model, this.folds.get(id)?.failure?.account ?? account) ?? null) : null
         }
       },
@@ -4238,7 +4300,8 @@ export class SessionRegistry {
    *  outright. */
   async interrupt(sessionId: string, opts: { person?: boolean } = {}): Promise<void> {
     if (this.closed) return
-    // Stopped by hand: the host resumes it no more.
+    // Stopped by hand: the host resumes it no more, and a continue of it that is booting or queued sends nothing.
+    this.noteHalt([sessionId])
     this.resumer.halted([sessionId])
     const meta = this.store.getSession(sessionId)
     // Queued: it holds no turn, so a Stop takes it out of the queue, the
@@ -4508,6 +4571,7 @@ export class SessionRegistry {
     )
     for (const session of tree) if (session.id !== rootId && session.status !== 'queued') this.quietSettles.add(session.id)
     // A stopped tree stays stopped: the host resumes none of it.
+    this.noteHalt(this.sessionTree(rootId).map((session) => session.id))
     this.resumer.halted(this.sessionTree(rootId).map((session) => session.id))
     // His Stop answers a steer on the thread he pressed it on; the rest of the tree stops outright.
     await Promise.allSettled(tree.map((session) => this.interrupt(session.id, session.id === pressed ? opts : {})))
@@ -4524,6 +4588,7 @@ export class SessionRegistry {
   private async pauseTree(rootId: string): Promise<void> {
     const tree = this.sessionTree(rootId)
     // A pause is his word on the whole tree, a member at rest on a failure too (a watching master the host was going to resume).
+    this.noteHalt(tree.map((session) => session.id))
     this.resumer.halted(tree.map((session) => session.id))
     const live = tree.filter(
       (session) =>
@@ -5512,11 +5577,25 @@ export class SessionRegistry {
     sessionId: string,
     reason?: string,
     run?: RunSettings,
-    /** `still`: asked of each target before its harness boots and again before its nudge; false leaves that thread as it is. */
-    opts?: { compactFirst?: boolean; only?: ReadonlySet<string>; still?: (sessionId: string) => boolean }
+    /** `still`: asked of each target before its harness boots and again before its nudge; false leaves that thread as it is.
+     *  `failed`: told of each target whose continue threw, with its error, for a caller that answers per thread (the
+     *  throw at the end names none). `holding`: the caller already holds these threads' place in the continue queue
+     *  (`holdingNudge`), so their continue does not wait on it again. `asked`: each thread's count of his stops and
+     *  pauses when the continue was asked for, from a caller that was asked before it got here (a batch); else it is
+     *  read now, for the whole tree at once. */
+    opts?: {
+      compactFirst?: boolean
+      only?: ReadonlySet<string>
+      still?: (sessionId: string) => boolean
+      failed?: (sessionId: string, error: unknown) => void
+      holding?: ReadonlySet<string>
+      asked?: ReadonlyMap<string, number>
+    }
   ): Promise<string[]> {
     const tree = this.sessionTree(sessionId)
     if (tree.length === 0) return []
+    // Read before anything is awaited: a Stop of a later target while an earlier one boots must still end that target's continue.
+    const asked = new Map(tree.map((session) => [session.id, opts?.asked?.get(session.id) ?? this.haltsOf(session.id)]))
     const only = opts?.only
     // An explicit Continue, whoever pressed it, takes these threads off the host's hands: a host resume in flight sends nothing after it.
     if (!only) this.resumer.halted(tree.map((session) => session.id))
@@ -5553,15 +5632,19 @@ export class SessionRegistry {
           reason,
           run,
           target.id === sessionId && opts?.compactFirst === true,
-          opts?.still
+          opts?.still,
+          opts?.holding?.has(target.id) === true,
+          asked.get(target.id)
         )
         if (sent) nudged.push(target.id)
       } catch (error) {
         failures.push(error)
+        opts?.failed?.(target.id, error)
       }
     }
     if (failures.length > 0) {
-      throw new AggregateError(failures, `failed to continue ${failures.length} session(s)`)
+      // The threads nudged before the throw ride on the error, for the caller that answers per thread.
+      throw Object.assign(new AggregateError(failures, `failed to continue ${failures.length} session(s)`), { nudged })
     }
     return nudged
   }
@@ -5601,8 +5684,9 @@ export class SessionRegistry {
   async batch(
     action: SessionBatchAction,
     ids: readonly string[],
-    options: { cleanup?: boolean } = {}
+    options: { cleanup?: boolean; owner?: boolean } = {}
   ): Promise<SessionBatchResult> {
+    if (action === 'continueLimit' || action === 'continueAsFallback') return this.batchStops(ids, action === 'continueAsFallback', { owner: options.owner ?? true })
     return runSessionBatch(action, ids, {
       rootOf: (id) => this.rootSessionOf(id),
       run: (what, rootId) => {
@@ -5616,10 +5700,157 @@ export class SessionRegistry {
             return this.stopRun(rootId)
           case 'archive':
             return this.setArchived(rootId, true)
+          default:
+            return Promise.resolve()
         }
       },
       cleanup: this.resourceCleanup ?? undefined
     }, options)
+  }
+
+  /** The limits strip's two presses over many threads: each tree once, four at a time, and an answer for every
+   *  thread given, not for its root: three stopped siblings of one master are "Resumed 3", and the one that could
+   *  not go on is named itself. */
+  private async batchStops(ids: readonly string[], fallback: boolean, by: { owner: boolean }): Promise<SessionBatchResult> {
+    const attempted = [...new Set(ids)]
+    // His stops and pauses of each thread as the press arrives, before the batch waits on anything: a Stop that lands
+    // while another tree goes first, or in the tick before this one is judged, still ends its press.
+    const asked = new Map(attempted.map((id) => [id, this.haltsOf(id)]))
+    const outcomes = new Map<string, string | null>()
+    await runSessionBatch(fallback ? 'continueAsFallback' : 'continueLimit', attempted, {
+      rootOf: (id) => this.rootSessionOf(id),
+      run: async (_what, rootId, given) => {
+        for (const [id, refusal] of await this.continueStops(rootId, given, fallback, by, asked)) outcomes.set(id, refusal)
+      }
+    })
+    const failed = attempted.flatMap((id) => {
+      const refusal = outcomes.get(id)
+      return refusal === null ? [] : [{ sessionId: id, error: refusal ?? 'unknown thread' }]
+    })
+    return { attempted, succeeded: attempted.filter((id) => outcomes.get(id) === null), failed }
+  }
+
+  /** The limits strip's two presses on one tree (src/shared/limitStrip.ts): of the threads given, those stopped on
+   *  a usage limit go on, as they are or, the Fable ones, as Opus 5.5 at the effort and context they had. Answers
+   *  each thread given: null when its harness accepted the nudge, else why not.
+   *  The host judges again what the strip showed, since a press can be stale. Resume all takes a thread only while
+   *  its model has room the host can vouch for; Resume as Opus only a Fable thread, while Fable has none and
+   *  Opus 5.5 has some. Both are asked again before the model is changed, before the harness boots and before the
+   *  nudge. The threads are judged and claimed in one step, before anything is awaited, and the claim is the
+   *  continue queue itself (`holdingNudge`), held through the move, the nudge and the undoing: no other continue
+   *  of a thread, his own Continue or another press, runs between them, and a tree the host is resuming itself is
+   *  left to it. A press is a Continue for the threads it takes, and for no other: those stops are his now and off
+   *  the resumer's hands (a sibling or a child he did not pick keeps the resume the host owes it), and his own
+   *  press starts the night's count over.
+   *  His Stop or Pause during the press ends it: nothing more is changed or sent (`haltsOf`), and so does a change
+   *  of the thread's model from elsewhere. A thread moved to Opus 5.5 whose nudge did not go out is moved back to
+   *  the model it had and shows the limit it was stopped on again, even where a failed boot left an error of its
+   *  own; that stop stays his, as any stop his Continue took, so the host never resumes it behind a Stop.
+   *  "Resumed on Opus 5.5" is written only for a nudge that went. */
+  private async continueStops(
+    rootId: string,
+    given: readonly string[],
+    fallback: boolean,
+    by: { owner: boolean },
+    /** His stops and pauses of each thread when the press arrived (`batchStops`). */
+    asked: ReadonlyMap<string, number>
+  ): Promise<Map<string, string | null>> {
+    const out = new Map<string, string | null>()
+    const askedOf = (id: string): number => asked.get(id) ?? this.haltsOf(id)
+    const hostResuming = this.resumer.resuming(rootId)
+    /** Whether the thread may go on this way now; asked of the model it is on, or was on before the move. */
+    const roomRefusal = (meta: SessionMeta, model: string | null | undefined): string | null => {
+      const asWas = { ...meta, model: model ?? meta.model }
+      const room = this.roomNow(asWas)
+      if (!fallback) return room === true ? null : 'its model has no room yet'
+      if (!isFableModel(asWas.provider, asWas.model)) return 'not a Fable thread'
+      if (room === true) return 'Fable has room again'
+      return this.canFallBack(asWas) ? null : 'Opus 5.5 has no room now'
+    }
+    const refusalOf = (id: string): string | null => {
+      const meta = this.row(id)
+      if (!meta || meta.archived || !this.canContinueError(meta) || stopWhyOf(this.folds.get(id)?.failure) !== 'limit') return 'not stopped on a usage limit'
+      if (hostResuming || this.nudging.has(id)) return 'already resuming'
+      if (this.haltsOf(id) !== askedOf(id)) return 'stopped since the press'
+      return roomRefusal(meta, meta.model)
+    }
+    for (const id of given) out.set(id, refusalOf(id))
+    const picked = given.filter((id) => out.get(id) === null)
+    if (picked.length === 0) return out
+    // Judged and claimed with nothing awaited between: from here to the end no other continue of these threads runs.
+    await this.holdingNudge(picked, async () => {
+      if (by.owner) this.resumer.heard(rootId)
+      this.resumer.halted(picked)
+      // The stop each continue is for, and the thread as it stood: a newer failure is a new stop, and nothing more of
+      // this press touches it.
+      const before = new Map(
+        picked.map((id) => [id, { gen: this.failureGen.get(id) ?? 0, halts: askedOf(id), model: this.row(id)?.model ?? null, failure: this.folds.get(id)?.failure ?? null }])
+      )
+      /** No newer failure owns the thread. */
+      const sameStop = (id: string): boolean => (this.failureGen.get(id) ?? 0) === before.get(id)?.gen
+      /** The stop is the one pressed and he has not stopped or paused the thread since. */
+      const same = (id: string): boolean => !this.closed && sameStop(id) && this.haltsOf(id) === before.get(id)?.halts
+      const moved = new Set<string>()
+      /** `same`, the thread is here on the model this press expects, and the way on is still open, by the model it had. */
+      const open = (id: string): boolean => {
+        const meta = this.row(id)
+        if (!same(id) || !meta || meta.archived) return false
+        // A model changed from elsewhere is no thread this press judged: it goes no further.
+        if (meta.model !== (moved.has(id) ? FABLE_FALLBACK_MODEL : before.get(id)?.model)) return false
+        return roomRefusal(meta, before.get(id)?.model) === null
+      }
+      const words = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+      // A thread whose move to Opus 5.5 itself failed is answered so, and is no part of the continue.
+      const going: string[] = []
+      for (const id of picked) {
+        // `tune` asks once, right before it changes the row: a yes there is this press's own move, and nothing else is.
+        let committed = false
+        const move = fallback ? this.tune(id, { model: FABLE_FALLBACK_MODEL }, { hold: true, still: () => (committed = open(id)) }) : Promise.resolve()
+        await move.then(
+          () => {
+            if (committed) moved.add(id)
+            going.push(id)
+          },
+          (error: unknown) => out.set(id, words(error))
+        )
+      }
+      const threw = new Map<string, string>()
+      // The threads whose harness accepted the nudge: `continueRun`'s answer, or what rides on its throw.
+      const sent = new Set(
+        await this.continueRun(rootId, fallback ? resumeReason('fallback', null) : undefined, undefined, {
+          only: new Set(going),
+          holding: new Set(going),
+          asked,
+          // Once moved, the thread must also have room where it now is.
+          still: (id) => open(id) && (!fallback || this.roomNow(this.row(id) ?? ({} as SessionMeta)) === true),
+          failed: (id, error) => threw.set(id, words(error))
+        }).catch((error: unknown) => (error as { nudged?: string[] }).nudged ?? [])
+      )
+      for (const id of going) {
+        const meta = this.row(id)
+        // On Opus 5.5 by this press's own move: a model he chose himself meanwhile is his, and is left alone.
+        const onOpus = moved.has(id) && meta?.model === FABLE_FALLBACK_MODEL
+        if (sent.has(id)) {
+          if (onOpus) this.append(id, { type: 'notice', kind: 'limit', message: RESUMED_ON_OPUS_WORDS })
+          continue
+        }
+        out.set(id, threw.get(id) ?? 'the thread moved on before it could resume')
+        // A turn of the thread's own started meanwhile (his message): it is working where it is, and is left there.
+        if (!onOpus || !meta || (LIVE_STATUSES.has(meta.status) && meta.status !== 'watching')) continue
+        // No nudge went: the move is undone. Where a failed boot left an error of its own in the limit's place, the
+        // thread is on Fable again and Fable is still out, so its row says the limit once more. That stop is his, as
+        // the one his press took: the host resumes it no more, least of all behind a Stop that came meanwhile.
+        // Asked again once the Opus harness is down, right before the row is written: a model he picked meanwhile stands.
+        const was = before.get(id)
+        if (was?.model) await this.tune(id, { model: was.model }, { hold: true, still: () => this.row(id)?.model === FABLE_FALLBACK_MODEL }).catch(() => {})
+        if (!sameStop(id) && was?.failure && !meta.archived) {
+          const { resume: _resume, ...failure } = was.failure
+          this.append(id, { type: 'error', message: failure.summary, failure })
+          this.resumer.halted([id])
+        }
+      }
+    })
+    return out
   }
 
   /** Releases what an archived thread held (worktree, simulator, …); set
@@ -5697,7 +5928,63 @@ export class SessionRegistry {
     reason = 'a harness error (a session limit or similar) that the user has since fixed',
     run?: RunSettings,
     compactFirst = false,
-    still?: (sessionId: string) => boolean
+    still?: (sessionId: string) => boolean,
+    /** The caller holds the thread's place in the queue already. */
+    holding = false,
+    /** His stops and pauses of the thread when the continue was asked for; read now when the caller gives none. */
+    asked = this.haltsOf(sessionId)
+  ): Promise<boolean> {
+    // A Stop or a Pause that lands after this continue was asked for ends it, whether it is booting or still waiting
+    // its turn: nothing is sent against his word.
+    const live = (id: string): boolean => this.haltsOf(sessionId) === asked && (still?.(id) ?? true)
+    if (holding) return this.continueErroredOnce(sessionId, restartedDescendants, reason, run, compactFirst, live)
+    // One continue of a thread at a time, whoever asks: the Continue button, a fleet press, the limits strip, the
+    // host's own resume. A second one waits for the first, then goes only if the failure still shows: where the
+    // first nudged the thread, a second nudge would be a second turn; where the first stood down (a host resume
+    // his Continue took over), the second is the one that goes.
+    return this.holdingNudge([sessionId], (waited) => {
+      if (waited && !this.storedContinuableError(sessionId)) return Promise.resolve(false)
+      return this.continueErroredOnce(sessionId, restartedDescendants, reason, run, compactFirst, live)
+    })
+  }
+
+  /** How many times he has stopped or paused each thread (`interrupt`, `stopTree`, `pauseTree`): a continue reads
+   *  it when it is asked for and again before it boots and before it nudges. */
+  private readonly halts = new Map<string, number>()
+  private haltsOf(sessionId: string): number {
+    return this.halts.get(sessionId) ?? 0
+  }
+  private noteHalt(sessionIds: readonly string[]): void {
+    for (const id of sessionIds) this.halts.set(id, this.haltsOf(id) + 1)
+  }
+
+  /** The work each thread's continue is doing now: booting, nudging, and for the limits strip's press the move to
+   *  another model and its undoing (`continueErroredSession`, `continueStops`). */
+  private readonly nudging = new Map<string, Promise<void>>()
+
+  /** Hold these threads' place in the continue queue while `run` works on them: whatever was ahead of them ends
+   *  first (`waited` says something was), and no other continue of one starts until `run` is done. */
+  private async holdingNudge<T>(ids: readonly string[], run: (waited: boolean) => Promise<T>): Promise<T> {
+    const ahead = ids.flatMap((id) => this.nudging.get(id) ?? [])
+    let release = (): void => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    for (const id of ids) this.nudging.set(id, held)
+    try {
+      await Promise.all(ahead)
+      return await run(ahead.length > 0)
+    } finally {
+      for (const id of ids) if (this.nudging.get(id) === held) this.nudging.delete(id)
+      release()
+    }
+  }
+
+  private async continueErroredOnce(
+    sessionId: string,
+    restartedDescendants: boolean,
+    reason: string,
+    run: RunSettings | undefined,
+    compactFirst: boolean,
+    still: ((sessionId: string) => boolean) | undefined
   ): Promise<boolean> {
     if (this.closed || (still && !still(sessionId))) return false
     const meta = this.store.getSession(sessionId)
@@ -5727,7 +6014,11 @@ export class SessionRegistry {
       // The cut turn goes on as the turn it was.
       this.nextTurnBy.set(sessionId, this.turnStartedBy(sessionId))
       // The compaction runs as a turn of its own; the continue queues behind it.
-      if (compactFirst && handle.compact) await handle.compact()
+      if (compactFirst && handle.compact) {
+        await handle.compact()
+        // Stopped while it compacted: the harness stays up, idle, and nothing is sent.
+        if (still && !still(sessionId)) return false
+      }
       // What parked while the thread was stopped rides in the same send: it wakes once, with all of it.
       const parked = this.takeReports(sessionId)
       try {
@@ -6145,9 +6436,11 @@ export class SessionRegistry {
     // driver that already classified keeps its own. A "turn ended:" row
     // the person did not stop is the CLI's own limit or error (turn_ended).
     if (event.type === 'error' && !event.stopped) {
-      const failure = event.failure ?? this.classify(sessionId, event)
-      // A failure the host can resume by itself is a stop on its books, and the row says what it is owed (limitResume.ts).
       const owner = this.row(sessionId)
+      const classified = event.failure ?? this.classify(sessionId, event)
+      // A usage cap's stop says what the limits strip's presses read, by the picture now (limitNow).
+      const failure = classified.limit && owner ? { ...classified, limit: this.limitNow(owner, classified.limit) } : classified
+      // A failure the host can resume by itself is a stop on its books, and the row says what it is owed (limitResume.ts).
       this.limitReasons.delete(sessionId)
       this.failureGen.set(sessionId, (this.failureGen.get(sessionId) ?? 0) + 1)
       const resume = this.resumer.stopped(sessionId, failure, { limitKnown: !!this.limits && !!owner && pickedProviderOf(owner.provider, owner.model) !== null })
@@ -8252,6 +8545,8 @@ export class SessionRegistry {
     this.closed = true
     this.pendingTitles.clear()
     this.resumer.close()
+    if (this.limitStamps) clearInterval(this.limitStamps)
+    this.limitStamps = null
     this.limited.clear()
     if (this.providerTicker) clearInterval(this.providerTicker)
     this.providerTicker = null

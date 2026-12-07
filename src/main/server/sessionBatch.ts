@@ -1,10 +1,13 @@
 import type { SessionBatchResult } from '@shared/contract'
 import type { SessionMeta } from '@shared/events'
 
-/** What `session.batch` does to each thread, in the registry's own words. */
-export type SessionBatchAction = 'pause' | 'resume' | 'stop' | 'archive'
+/** What `session.batch` does to each thread, in the registry's own words.
+ *  `continueLimit` and `continueAsFallback` are the limits strip's presses
+ *  (src/shared/limitStrip.ts): the given threads stopped on a usage limit
+ *  go on, as they are or as Opus 5.5. */
+export type SessionBatchAction = 'pause' | 'resume' | 'stop' | 'archive' | 'continueLimit' | 'continueAsFallback'
 
-export const SESSION_BATCH_ACTIONS: readonly SessionBatchAction[] = ['pause', 'resume', 'stop', 'archive']
+export const SESSION_BATCH_ACTIONS: readonly SessionBatchAction[] = ['pause', 'resume', 'stop', 'archive', 'continueLimit', 'continueAsFallback']
 
 /** How many per-session calls run at once. */
 export const SESSION_BATCH_WIDTH = 4
@@ -25,8 +28,10 @@ export function batchChildIds(
 export type SessionBatchDeps = {
   /** The visible root of a thread: a subagent follows its parent. */
   rootOf: (sessionId: string) => string
-  /** The per-session call for each action; the registry's own methods. */
-  run: (action: SessionBatchAction, rootId: string) => Promise<void>
+  /** The per-session call for each action; the registry's own methods.
+   *  `given` are the ids asked for under this root, for an action that
+   *  acts on those threads alone. */
+  run: (action: SessionBatchAction, rootId: string, given: readonly string[]) => Promise<void>
   /** Optional: release a thread's worktree, simulator and the like after
    *  an archive. Called only when the caller asked (`cleanup`). */
   cleanup?: (rootId: string) => Promise<void>
@@ -35,12 +40,11 @@ export type SessionBatchDeps = {
 
 /**
  * The ids as the batch attempts them: each mapped to its root, in the
- * order given, each root once. Fifteen subagents of one thread are one
- * pause, not fifteen.
+ * order given, each root once, with the ids given under it. Fifteen
+ * subagents of one thread are one pause, not fifteen.
  */
-export function batchRoots(ids: readonly string[], rootOf: (id: string) => string): string[] {
-  const out: string[] = []
-  const seen = new Set<string>()
+export function batchByRoot(ids: readonly string[], rootOf: (id: string) => string): Map<string, string[]> {
+  const out = new Map<string, string[]>()
   for (const id of ids) {
     let root: string
     try {
@@ -48,9 +52,9 @@ export function batchRoots(ids: readonly string[], rootOf: (id: string) => strin
     } catch {
       root = id
     }
-    if (seen.has(root)) continue
-    seen.add(root)
-    out.push(root)
+    const given = out.get(root)
+    if (!given) out.set(root, [id])
+    else if (!given.includes(id)) given.push(id)
   }
   return out
 }
@@ -66,7 +70,8 @@ export async function runSessionBatch(
   deps: SessionBatchDeps,
   options: { cleanup?: boolean } = {}
 ): Promise<SessionBatchResult> {
-  const attempted = batchRoots(ids, deps.rootOf)
+  const given = batchByRoot(ids, deps.rootOf)
+  const attempted = [...given.keys()]
   const width = Math.max(1, deps.width ?? SESSION_BATCH_WIDTH)
   const succeeded: string[] = []
   const failed: SessionBatchResult['failed'] = []
@@ -76,7 +81,7 @@ export async function runSessionBatch(
     while (next < attempted.length) {
       const id = attempted[next++]
       try {
-        await deps.run(action, id)
+        await deps.run(action, id, given.get(id) ?? [id])
         if (action === 'archive' && options.cleanup && deps.cleanup) await deps.cleanup(id)
         outcomes.set(id, null)
       } catch (error) {

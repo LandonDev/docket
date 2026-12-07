@@ -134,7 +134,7 @@ export interface LimitStopGroup {
   sessionIds: string[]
 }
 
-type StoppedMeta = Pick<SessionMeta, 'id' | 'provider' | 'archived'> & { failure?: Failure | null }
+export type StoppedMeta = Pick<SessionMeta, 'id' | 'provider'> & { archived?: boolean; failure?: Failure | null }
 
 /** Every thread stopped on a usage limit, grouped by what is out, most threads first.
  *  The board, the limits strip and the timeline read stops through this. */
@@ -155,11 +155,19 @@ export function limitStopsOf(sessions: readonly StoppedMeta[]): LimitStopGroup[]
   return [...groups.values()].sort((a, b) => b.sessionIds.length - a.sessionIds.length || a.name.localeCompare(b.name))
 }
 
+/** What is out, as a sentence's subject: a model's cap goes by the model's name ("Fable"), a window by its usage
+ *  ("5-hour usage", "Weekly usage"): it is the usage that runs out, and "Fable is out" means out of Fable. */
+export function limitSubject(name: string): string {
+  if (name === 'usage') return 'Usage'
+  if (name === 'credits') return 'Credits'
+  return /^(5-hour|weekly|per-minute)$/.test(name) ? `${name.charAt(0).toUpperCase()}${name.slice(1)} usage` : name
+}
+
+/** "Fable is out", "Credits are out". */
+export const limitOutWords = (name: string): string => `${limitSubject(name)} ${name === 'credits' ? 'are' : 'is'} out`
+
 /** "Fable is out until 3:10 PM, 3 threads stopped on it"; `clock` prints the time in the reader's zone, and a reset already past is left out. */
 export function limitStopWords(group: LimitStopGroup, clock: (at: number) => string, now = Date.now()): string {
   const n = group.sessionIds.length
-  // A model's cap goes by the model's name; a window is "the weekly limit".
-  const subject = /^(5-hour|weekly|usage|per-minute)$/.test(group.name) ? `The ${group.name} limit` : group.name
-  const out = group.name === 'credits' ? 'Credits are out' : `${subject} is out`
-  return `${out}${group.resetsAt !== null && group.resetsAt > now ? ` until ${clock(group.resetsAt)}` : ''}, ${n} ${n === 1 ? 'thread' : 'threads'} stopped on it`
+  return `${limitOutWords(group.name)}${group.resetsAt !== null && group.resetsAt > now ? ` until ${clock(group.resetsAt)}` : ''}, ${n} ${n === 1 ? 'thread' : 'threads'} stopped on it`
 }

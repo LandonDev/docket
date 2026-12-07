@@ -325,7 +325,8 @@ it("a cap failure says whether another account had room, asked of the account th
   const { id, emit } = await running({ model: 'claude-fable-5-1' })
   registry.noteRefusal(id, { status: 429, code: null, account: 'refused@x.com' })
   emit({ type: 'error', message: "You've reached your Fable limit", limit: { window: { model: 'Fable' } } })
-  expect(asked).toEqual([['claude', 'claude-fable-5-1', 'refused@x.com']])
+  // The failure's own ask comes first; the limits strip's stamps (the thread's account, Opus 5.5 for a Fable thread) ask after it.
+  expect(asked[0]).toEqual(['claude', 'claude-fable-5-1', 'refused@x.com'])
   expect(registry.get(id)?.failure).toMatchObject({ kind: 'rate_limited', account: 'refused@x.com', roomElsewhere: false })
 })
 

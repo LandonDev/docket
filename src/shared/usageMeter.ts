@@ -184,6 +184,9 @@ function windowsOf(reports: UsageReport[], labels: string[], now: number): Meter
   })
 }
 
+/** Two times that name one reset: the limits strip under a row says it (src/shared/limitStrip.ts), so the row does not say it again. */
+export const sameReset = (a: number | null, b: number | null): boolean => a !== null && b !== null && Math.abs(a - b) < 60_000
+
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR

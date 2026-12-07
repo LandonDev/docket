@@ -40,6 +40,7 @@ import { chooseAccount, eligible, type ResolvedPin, type RouteOptions } from './
 import type { HeadroomStore } from './headroom'
 import type { UsageWindow } from 'aliax-core'
 import { whenLoopIdle } from './stalls'
+import { observingLimit } from './usageSamples'
 import { noteWatchFailure } from './watchGuard'
 
 export interface AccountsDeps {
@@ -69,7 +70,7 @@ export interface AccountsDeps {
   /** The account-sync links to other hosts, by environment id. */
   peers: () => Record<string, PeerState>
   /** What the gateways of every host have seen of each account's rate limits (headroom.ts); null routes the older way. */
-  headroom: () => Pick<HeadroomStore, 'summary'> & Partial<Pick<HeadroomStore, 'observeUsage' | 'observeAnswer' | 'reconcileUsage'>> | null
+  headroom: () => Pick<HeadroomStore, 'summary'> & Partial<Pick<HeadroomStore, 'observeUsage' | 'observeAnswer' | 'reconcileUsage' | 'readAt'>> | null
   dataDir: () => string
   pollMs: number
   now: () => number
@@ -574,9 +575,10 @@ export class AccountsService {
     void this.rebuild(true, provider)
   }
 
-  /** A real provider sample, including regular polls; cached fallbacks never reach this path. */
-  observeFreshWindow(service: ServiceId, account: string, window: UsageWindow): void {
-    this.deps.headroom()?.observeUsage?.(service, account, window)
+  /** A real provider sample, including regular polls; cached fallbacks never reach this path. `resetUnread`: the
+   *  sample says the window is full now and nothing new about its reset (usageSamples.ts `observingLimit`). */
+  observeFreshWindow(service: ServiceId, account: string, window: UsageWindow, opts: { resetUnread?: boolean } = {}): void {
+    this.deps.headroom()?.observeUsage?.(service, account, window, opts)
     this.nudge()
   }
 
@@ -598,7 +600,8 @@ export class AccountsService {
 
   /** The provider refused the account until `resetsAt` (Muse's quota stop): charge the window so the picks leave it out. */
   observeQuota(provider: AccountProvider, account: string, window: Limit['window'], resetsAt: number): void {
-    this.deps.observeLimit(SERVICE_OF[provider], account, { window, ...(resetsAt ? { resetsAt } : {}) })
+    const limit: Limit = { window, ...(resetsAt ? { resetsAt } : {}) }
+    observingLimit(limit, () => this.deps.observeLimit(SERVICE_OF[provider], account, limit))
     void this.rebuild(true, provider)
   }
 
@@ -634,30 +637,48 @@ export class AccountsService {
    * when no account's end is known. "Fable is out until 3:10 PM".
    */
   opensAt(provider: AccountProvider, model: string | null): number | null {
+    return this.opensRead(provider, model)?.at ?? null
+  }
+
+  /**
+   * `opensAt` with how old it is: `asOf` is when a host last read the full
+   * windows behind the time from the provider, each reset with its own read
+   * (the oldest of them; null when one has no dated read). A time the
+   * gateway's own cooldown alone sets is exact and never old: its `asOf` is
+   * the time itself, which stays put from read to read. A reader says
+   * "about" for an old or undated read (src/shared/limitStrip.ts).
+   */
+  opensRead(provider: AccountProvider, model: string | null): { at: number; asOf: number | null } | null {
     const snap = this.snap.providers[provider]
     if (!snap?.profiles.length) return null
     const serviceId = SERVICE_OF[provider]
     const out = this.outFor(provider)
     const headroom = this.headroomFor(provider, model)
+    const store = this.deps.headroom()
     const tiers = tiersFor(serviceId, model)
     const now = this.deps.now()
-    let soonest: number | null = null
+    let soonest: { at: number; asOf: number | null } | null = null
     for (const p of snap.profiles) {
       if (out.includes(p.name)) continue
       const report = snap.reports.find((r) => r.profileName === p.name)
       // Every window the model needs must be back: the latest of the full ones, and of the cooldown.
       let at = headroom?.[p.name]?.throttledUntil ?? 0
       let known = !report?.expired
+      let asOf: number | null = Infinity
       for (const label of [...tiers, 'Credits']) {
         const w = liveWindow(report, label, now)
         if (!w || w.usedPercent < 100) continue
         // A full window with no reset on file (credits, a report with no clock) has no known end.
         if (w.resetsAt === undefined) known = false
-        else at = Math.max(at, w.resetsAt)
+        else {
+          at = Math.max(at, w.resetsAt)
+          const read = store?.readAt?.(serviceId, p.name, label, w.resetsAt) ?? null
+          asOf = asOf === null || read === null ? null : Math.min(asOf, read)
+        }
       }
       if (!known) continue
       if (at <= now) return null
-      if (soonest === null || at < soonest) soonest = at
+      if (soonest === null || at < soonest.at) soonest = { at, asOf: asOf === Infinity ? at : asOf }
     }
     return soonest
   }
@@ -684,7 +705,8 @@ export class AccountsService {
     // An unscoped thread (an owner too old for scoped routes) spent from the pin.
     const from = info.account ?? this.deps.pinned(id)
     if (!from) return null
-    this.deps.observeLimit(id, from, { window: info.window })
+    const limit: Limit = { window: info.window }
+    observingLimit(limit, () => this.deps.observeLimit(id, from, limit))
     const to = await this.pickNext({
       service: info.provider,
       serviceId: id,

@@ -696,7 +696,7 @@ export function pauseAllWhereMay(): Promise<void> {
   return Promise.all(hosts.map((e) => pauseAllRunning(e.id))).then(() => undefined);
 }
 
-export type SessionBatchAction = "pause" | "resume" | "stop" | "archive";
+export type SessionBatchAction = "pause" | "resume" | "stop" | "archive" | "continueLimit" | "continueAsFallback";
 
 /** One action over the given threads on one host, four at a time, each id
  *  answered (lib/threadBatch.ts picks the ids). `cleanup` asks an archive

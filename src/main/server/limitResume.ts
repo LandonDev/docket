@@ -215,6 +215,11 @@ export class LimitResumer {
     return decision.do !== 'drop' && (row.told || row.halted === true || decision.do !== 'off')
   }
 
+  /** Whether a host resume of this root's tree is out now: a person's press on the same threads waits it out. */
+  resuming(rootId: string): boolean {
+    return this.inFlight.has(rootId)
+  }
+
   /** The thread's stop on the books, by identity: a Stop, a pause or a takeover marks it his (a new row), and a newer failure replaces it. */
   rowOf(sessionId: string): LimitStopRow | undefined {
     return this.stops.get(sessionId)

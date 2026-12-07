@@ -1135,6 +1135,8 @@ public enum Methods {
                 case resume
                 case stop
                 case archive
+                case continueLimit
+                case continueAsFallback
                 /// A value this build does not know; `rawValue` keeps it.
                 case unknown(String)
 
@@ -1144,6 +1146,8 @@ public enum Methods {
                     case "resume": self = .resume
                     case "stop": self = .stop
                     case "archive": self = .archive
+                    case "continueLimit": self = .continueLimit
+                    case "continueAsFallback": self = .continueAsFallback
                     default: self = .unknown(rawValue)
                     }
                 }
@@ -1154,6 +1158,8 @@ public enum Methods {
                     case .resume: "resume"
                     case .stop: "stop"
                     case .archive: "archive"
+                    case .continueLimit: "continueLimit"
+                    case .continueAsFallback: "continueAsFallback"
                     case .unknown(let value): value
                     }
                 }

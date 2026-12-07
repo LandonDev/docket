@@ -47,7 +47,7 @@ import { shortHostName } from '@shared/hostNames'
 import type { BuildFacts } from '@shared/deployDrift'
 import type { MediaRange } from '@shared/contract-fsgit'
 import { MasterReleaseWatcher } from '../deployDrift'
-import { usageAnswers, usageSamples } from './usageSamples'
+import { resetUnread, usageAnswers, usageSamples } from './usageSamples'
 import { AccountSync, accountSyncHooks } from './remote/accountSync'
 import { Peers, type WorkspaceSnapshot } from './remote/peers'
 import { Givers, claimsGiver, giverMoveBytes } from './devices/giver'
@@ -993,7 +993,7 @@ export async function startServer(
     givenRow: (service, name) => given?.isGivenRow(service, name) ?? false
   })
   usageSamples.current = (service, account, window) => {
-    accounts.observeFreshWindow(service, account, window)
+    accounts.observeFreshWindow(service, account, window, { resetUnread: resetUnread() })
     accountSync.pushHeadroomSoon()
   }
   usageAnswers.current = (service, account, labels) => {
@@ -4297,7 +4297,9 @@ export async function startServer(
               id: req.id,
               ok: true,
               result: await registry.batch(req.params.action, req.params.ids, {
-                cleanup: req.params.cleanup
+                cleanup: req.params.cleanup,
+                // His own press of the limits strip starts the night's count of host resumes over, as his Continue does.
+                owner: writtenByOwner(userTextByOf(principal))
               })
             })
             break

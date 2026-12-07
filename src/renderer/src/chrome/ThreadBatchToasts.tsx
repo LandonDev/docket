@@ -10,7 +10,7 @@ type Props = {
   onOpen: (sessionId: string, environmentId: string) => void;
 };
 
-const VERB: Record<BatchNotice["action"], string> = { pause: "Paused", resume: "Resumed", stop: "Stopped", archiveDone: "Archived" };
+const VERB: Record<BatchNotice["action"], string> = { pause: "Paused", resume: "Resumed", stop: "Stopped", archiveDone: "Archived", continueLimit: "Resumed", continueAsFallback: "Resumed" };
 
 /** One sonner toast per batch: "Paused 14", and under a failure "1 failed:
  *  Search (harness not responding)" with Open for that thread. A clean
@@ -31,7 +31,7 @@ export function BatchNoticesToasts({ onOpen, notices }: Props & { notices: reado
     (notice) => `batch:${notice.key}`,
     (toast, notice, id) => {
       const [first, ...rest] = notice.failed;
-      const title = `${VERB[notice.action]} ${notice.succeeded}`;
+      const title = `${VERB[notice.action]} ${notice.succeeded}${notice.action === "continueAsFallback" ? " as Opus" : ""}`;
       const done = () => dismissBatchNotice(notice.key);
       if (!first) {
         toast(title, { id, duration: NOTICE_MS, onDismiss: done, onAutoClose: done });

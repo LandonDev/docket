@@ -1,23 +1,41 @@
 import { describe, expect, it } from 'vitest'
-import { batchChildIds, batchRoots, runSessionBatch, SESSION_BATCH_WIDTH } from './sessionBatch'
+import { batchByRoot, batchChildIds, runSessionBatch, SESSION_BATCH_WIDTH } from './sessionBatch'
 
 const identity = (id: string) => id
 
-describe('batchRoots', () => {
-  it('maps every id to its root once, in the order given', () => {
+describe('batchByRoot', () => {
+  it('maps every id to its root once, in the order given, with the ids given under it', () => {
     const rootOf = (id: string) => (id.startsWith('child-') ? id.slice('child-'.length) : id)
-    expect(batchRoots(['child-a', 'b', 'a', 'child-b', 'c'], rootOf)).toEqual(['a', 'b', 'c'])
+    expect([...batchByRoot(['child-a', 'b', 'a', 'child-b', 'c', 'a'], rootOf)]).toEqual([
+      ['a', ['child-a', 'a']],
+      ['b', ['b', 'child-b']],
+      ['c', ['c']]
+    ])
   })
   it('keeps an id the registry cannot place', () => {
     const rootOf = (id: string) => {
       if (id === 'gone') throw new Error('no session gone')
       return id
     }
-    expect(batchRoots(['gone', 'a'], rootOf)).toEqual(['gone', 'a'])
+    expect([...batchByRoot(['gone', 'a'], rootOf).keys()]).toEqual(['gone', 'a'])
   })
 })
 
 describe('runSessionBatch', () => {
+  it('hands each root the ids given under it, each once', async () => {
+    const rootOf = (id: string) => (id.includes('/') ? id.split('/')[0] : id)
+    const seen: [string, readonly string[]][] = []
+    const result = await runSessionBatch('continueLimit', ['a/kid1', 'b', 'a/kid2', 'a/kid1', 'a'], {
+      rootOf,
+      run: async (_action, rootId, given) => void seen.push([rootId, given])
+    })
+    expect(seen).toEqual([
+      ['a', ['a/kid1', 'a/kid2', 'a']],
+      ['b', ['b']]
+    ])
+    expect(result.attempted).toEqual(['a', 'b'])
+  })
+
   it('runs at most four calls at once and reports each id', async () => {
     let inFlight = 0
     let peak = 0

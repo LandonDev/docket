@@ -1057,12 +1057,15 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   /** One action over many threads, four at a time, each id answered:
    *  the rail's Pause all, Resume all, Stop all and Archive done. A
    *  subagent's id acts on its root. `cleanup` (archive only) also
-   *  releases each thread's worktree and devices when the host can. */
+   *  releases each thread's worktree and devices when the host can.
+   *  `continueLimit` and `continueAsFallback` are the limits strip's two
+   *  presses (src/shared/limitStrip.ts): of the ids given, the threads
+   *  stopped on a usage limit go on, as they are or as Opus 5.5. */
   z.object({
     id: z.string(),
     method: z.literal('session.batch'),
     params: z.object({
-      action: z.enum(['pause', 'resume', 'stop', 'archive']),
+      action: z.enum(['pause', 'resume', 'stop', 'archive', 'continueLimit', 'continueAsFallback']),
       ids: z.array(z.string()),
       cleanup: z.boolean().optional()
     })

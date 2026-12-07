@@ -24,7 +24,15 @@ done…", as the board's does, since its dialog asks about resources. The server
 is `session.batch {action, ids, cleanup?}` (operate), answered by
 `SessionRegistry.batch` through `src/main/server/sessionBatch.ts`: ids
 mapped to roots once, the existing per-session calls four at a time, every
-id answered. `registry.resourceCleanup` (null today) is where the
+id answered. Two more actions are the limits strip's presses and no menu
+row (`continueLimit`, `continueAsFallback`: of the ids given, the threads
+stopped on a usage limit go on, as they are or as Opus 5.5, each thread
+given answered itself, not its root; `runSessionBatch` hands each root the
+ids given under it;
+docs/agents/provider-traffic.md "The limits strip"); the renderer sends
+them through `batchOver` in lib/threadBatch.ts, the fan-out every fleet
+switch uses, and their toast reads "Resumed 3" or "Resumed 3 as Opus".
+`registry.resourceCleanup` (null today) is where the
 thread-resources build hangs its clean-up; `setResourceCleanup` in the
 renderer turns the Archive done checkbox on. Proof:
 `bun run script:e2e-thread-batch`. docs/box.md "The fleet switches". The

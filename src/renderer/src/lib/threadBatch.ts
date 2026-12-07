@@ -148,7 +148,10 @@ export type BatchFailure = { sessionId: string; environmentId: string; title: st
 
 export type BatchRequest = { action: BatchAction; scope: BatchScope };
 
-export type BatchNotice = { key: number; action: BatchAction; succeeded: number; failed: BatchFailure[] };
+/** What a notice is about: a fleet switch, or one of the limits strip's two presses (chrome/LimitStrip.tsx), which are no menu rows. */
+export type NoticeAction = BatchAction | "continueLimit" | "continueAsFallback";
+
+export type BatchNotice = { key: number; action: NoticeAction; succeeded: number; failed: BatchFailure[] };
 
 type State = { pending: BatchRequest | null; notices: readonly BatchNotice[] };
 let state: State = { pending: null, notices: [] };
@@ -228,7 +231,17 @@ export async function runThreadBatch(
   options: { cleanup?: boolean } = {},
 ): Promise<void> {
   const targets = batchTargets(action, sessionStore.metas(), sel).filter((t) => !sessionStore.isDraft(t.id));
-  const byHost = new Map<string, SessionMeta[]>();
+  await batchOver(SERVER_ACTION[action], action, targets, options);
+}
+
+/** One `session.batch` per host over these threads, the hosts in parallel, and one notice of the result. */
+export async function batchOver(
+  serverAction: serverCommands.SessionBatchAction,
+  notice: NoticeAction,
+  targets: readonly Pick<SessionMeta, "id" | "environmentId">[],
+  options: { cleanup?: boolean } = {},
+): Promise<void> {
+  const byHost = new Map<string, Pick<SessionMeta, "id" | "environmentId">[]>();
   for (const t of targets) {
     const list = byHost.get(t.environmentId);
     if (list) list.push(t);
@@ -243,7 +256,7 @@ export async function runThreadBatch(
       const ids = list.map((t) => t.id);
       let result: SessionBatchResult;
       try {
-        result = await serverCommands.sessionBatch(environmentId, SERVER_ACTION[action], ids, options);
+        result = await serverCommands.sessionBatch(environmentId, serverAction, ids, options);
       } catch (err) {
         const error = err instanceof Error ? err.message : String(err);
         for (const id of ids) failed.push({ sessionId: id, environmentId, title: titleOf(id), error });
@@ -253,7 +266,7 @@ export async function runThreadBatch(
       for (const f of result.failed) failed.push({ sessionId: f.sessionId, environmentId, title: titleOf(f.sessionId), error: f.error });
     }),
   );
-  set({ notices: [...state.notices, { key: nextKey++, action, succeeded, failed: [...failed] }] });
+  set({ notices: [...state.notices, { key: nextKey++, action: notice, succeeded, failed: [...failed] }] });
 }
 
 /** The host's display name for a scope, as the registry knows it. */

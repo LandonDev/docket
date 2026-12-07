@@ -9,7 +9,7 @@ vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), dismi
 
 import * as commands from "../lib/tcserver/commands";
 import { sessionStore } from "../lib/tcserver/store";
-import { resetThreadBatchForTests, runThreadBatch } from "../lib/threadBatch";
+import { batchOver, resetThreadBatchForTests, runThreadBatch } from "../lib/threadBatch";
 import type { SessionMeta } from "../lib/tcserver/types";
 import { ThreadBatchToasts } from "./ThreadBatchToasts";
 
@@ -54,6 +54,16 @@ describe("ThreadBatchToasts", () => {
       await Promise.resolve();
     });
     expect(toast.dismiss).toHaveBeenCalledWith(opts.id);
+  });
+
+  it("says the limits strip's two presses in its words: Resumed 3, Resumed 3 as Opus", async () => {
+    vi.mocked(commands.sessionBatch).mockResolvedValue({ attempted: ["a", "b", "c"], succeeded: ["a", "b", "c"], failed: [] });
+    render(<ThreadBatchToasts onOpen={() => {}} />);
+    const threads = ["a", "b", "c"].map((id) => ({ id, environmentId: "local" }));
+    await act(() => batchOver("continueLimit", "continueLimit", threads));
+    await act(() => batchOver("continueAsFallback", "continueAsFallback", threads));
+    expect(vi.mocked(toast).mock.calls.map(([title]) => title)).toEqual(["Resumed 3", "Resumed 3 as Opus"]);
+    expect(vi.mocked(commands.sessionBatch).mock.calls.map(([, action]) => action)).toEqual(["continueLimit", "continueAsFallback"]);
   });
 
   it("keeps a failure until it is read, names it, and Open opens the thread", async () => {

@@ -238,20 +238,29 @@ public struct Failure: Codable, Hashable, Sendable {
     public struct Limit: Codable, Hashable, Sendable {
         public let window: LimitWindow?
         public let resetsAt: Double?
+        public let asOf: Double?
+        public let room: Bool?
+        public let fallback: Bool?
 
-        public init(window: LimitWindow? = nil, resetsAt: Double?) {
+        public init(window: LimitWindow? = nil, resetsAt: Double?, asOf: Double? = nil, room: Bool? = nil, fallback: Bool? = nil) {
             self.window = window
             self.resetsAt = resetsAt
+            self.asOf = asOf
+            self.room = room
+            self.fallback = fallback
         }
 
         private enum CodingKeys: String, CodingKey {
-            case window, resetsAt
+            case window, resetsAt, asOf, room, fallback
         }
 
         public func encode(to encoder: any Encoder) throws {
             var container = encoder.container(keyedBy: CodingKeys.self)
             try container.encodeIfPresent(window, forKey: .window)
             try container.encode(resetsAt, forKey: .resetsAt)
+            try container.encodeIfPresent(asOf, forKey: .asOf)
+            try container.encodeIfPresent(room, forKey: .room)
+            try container.encodeIfPresent(fallback, forKey: .fallback)
         }
     }
     public struct Resume: Codable, Hashable, Sendable {

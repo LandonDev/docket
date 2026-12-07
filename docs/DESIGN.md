@@ -6289,7 +6289,9 @@ Wherever it sits, the stack stays 16px inside the window and inside the part
 of its column the window shows. Nothing is said twice: the thread
 on screen, the one whose footer holds the stack, gets no toast for its own
 approval wherever the focus sits, and a thread whose approval a toast carries
-is left out of the Needs you banner. Confirmation dialogs only for destructive,
+is left out of the Needs you banner, and a thread stopped on a usage limit is
+the limits strip's (under its provider's usage row in the rail's foot, with
+Resume all and Resume as Opus), never the Failed banner's too. Confirmation dialogs only for destructive,
 irreversible actions. Every spacing and timing value is a token we can name.
 
 A toast is one line, an optional second, at most one action, and leaves on

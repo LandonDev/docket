@@ -545,7 +545,8 @@ routed to (aliax-core's `forward`). Two listeners:
   (`onResumeEnded`); a settle report now names a failed turn's summary.
   **The meta says it.** `SessionMeta.failure.limit` is `{ window?,
   resetsAt }` (`AccountsService.opensAt`: the soonest moment an account has
-  every window the model needs back, and its cooldown over) and
+  every window the model needs back, and its cooldown over; the strip's
+  `asOf`, `room` and `fallback` are in "The limits strip" below) and
   `failure.resume` is `{ made, state: 'owed' | 'spent' }`;
   `limitStopsOf(sessions)` groups stopped threads by what is out, with the
   soonest reset and the accounts, and `limitStopWords` prints "Fable is out
@@ -568,6 +569,137 @@ routed to (aliax-core's `forward`). Two listeners:
   threads, its reset passes, all three continue with no input, and the one
   whose continues keep failing is refused its fourth resume. Its seams:
   `TEMP_CODE_LIMIT_TICK_MS`, `TEMP_CODE_LIMIT_WAITS_MS`.
+
+- **The limits strip** (src/shared/limitStrip.ts the rule and the words,
+  chrome/LimitStrip.tsx the view, lib/limitPress.ts the presses; since
+  2026-12-06). While a thread is stopped on a usage limit, on any host, one
+  block per limit sits in the rail's foot under its provider's usage row,
+  and nothing is drawn while none is stopped (the strip rides its own
+  chunk, `limitStripChunk`, mounted by UsageMeter.tsx on lib/limitShown.ts's
+  cheap test; a provider with a stop and no account on this host gets a
+  still head over its block, the row's glyph and empty track, `StripHead`). `limitLinesOf(sessions, clock, now)`
+  turns `limitStopsOf` groups into lines: a title, "Fable is out until
+  3:10 PM" (a window goes by its usage: "5-hour usage is out", "Weekly
+  usage is out"; the reader's own clock, `resetClock` in lib/resetClock.ts:
+  the weekday past today), a detail, "3 threads stopped" while any thread
+  waits for him, or "3 threads resume then" when the host owes every one a
+  resume (`failure.resume.state === 'owed'`) at that one time ("resume
+  when it is back" when their resets differ or none is known), and the
+  thread ids of each press. The count is amber only while a thread waits
+  for him and a press is drawn. A thread a press has just continued leaves
+  at once (`canContinue` is false before its first new row).
+  **Two presses**, each one `session.batch` per host
+  (docs/agents/fleet-switches.md) and one toast: Resume all
+  (`continueLimit`) acts on the threads whose model has room now and that
+  the host is not already resuming by itself (a thread with room that is
+  still owed a resume is on its way: "1 thread resuming" and no press);
+  Resume as Opus (`continueAsFallback`) on the Fable
+  threads with no room while Opus 5.5 has some, never on one Fable can
+  take, as the host's own fallback has it. A press that reaches fewer
+  threads than the block counts says how many ("Resume 2", "Resume 2 as
+  Opus"; `limitPressLabel`). Each press is judged by the hosts of its own
+  threads: it goes only to hosts this window's key may operate and whose
+  link is up, and is held (`HeldTip`, `hostsHeld`) only when every host of
+  its threads is away; a key that may only read sees the words and no
+  press. On the host both are `SessionRegistry.continueStops`, answered
+  per thread (`batchStops`: three stopped subagents of one thread are
+  "Resumed 3"). The host judges again what the strip showed, since a press
+  can be stale: a thread that is not stopped on a limit is refused, so is
+  one whose model has no room the host can vouch for (Resume all: `roomNow`
+  must be true, not unknown), and one that is not on Fable, that Fable has
+  room for again, or while Opus 5.5 has none (Resume as Opus); all of it is
+  asked again before the model is changed, before the harness boots and
+  before the nudge. Every continue of a thread, whoever asks (the Continue
+  button, a fleet press, the strip, the host's own resume), passes one
+  queue (`nudging`, `holdingNudge`): a second continue waits for the
+  first and goes only if the failure still shows, so no two nudge a thread
+  twice, and his own Continue still wins over a host resume that stands
+  down. His Stop or Pause ends a continue that was asked for before it,
+  booting or still waiting its turn (`halts`, counted in `interrupt`,
+  `stopTree` and `pauseTree`; read when the continue is asked for, which
+  is the batch's arrival for a press and the tree's first step for a
+  Continue of a whole tree, before anything is awaited, and again before
+  each thread boots, after a Compact and retry's compaction, and before
+  the nudge), so the queue never carries
+  a nudge past his word; a model changed from elsewhere ends the strip's
+  press too, and a model he chose himself meanwhile is never rolled back
+  (only the press's own move is, and it is asked again once the Opus
+  harness is down, right before the row is written). The strip's press judges and claims its threads in one step and
+  holds their place in that queue through the move to Opus 5.5, the nudge
+  and the undoing; a thread another continue has, or a tree the resumer is
+  resuming itself (`LimitResumer.resuming`), answers "already resuming". The press takes only the
+  threads it continues off the resumer's books (`halted`: no host resume
+  follows, and a sibling or child he did not pick keeps the resume it is
+  owed), and his own press starts the night's count over (`heard`). A
+  thread is answered as resumed only when its harness accepted the nudge
+  (the ids `continueRun` answers, or `nudged` on its throw; `failed` names
+  each whose continue threw). A Fable thread is tuned to Opus 5.5 at the
+  effort and context it had, and its row "Resumed on Opus 5.5 after Fable
+  ran out" is written only then. A failed press changes nothing: a thread
+  whose nudge did not go out is tuned back to the model it had, and where
+  the failed boot left an error of its own in the limit's place, the limit
+  is written again as the thread's failure, so it stays in the strip; that
+  stop is his, as any stop his Continue took, and the host never resumes
+  it behind a Stop (a turn of its own that started meanwhile is left where
+  it is). `restampLimits` also drops an "owed"
+  stamp the resumer no longer stands behind (its switch off, and the
+  fallback that owed the resume moot once Fable has room), so the strip
+  never hides its press behind a resume that is not coming.
+  **What the presses read.** `failure.limit` carries, beside `window`
+  and `resetsAt`: `room` (the model has room now on the thread's account or
+  another; null when the host cannot say), `fallback` (a Fable thread
+  while Opus 5.5 has room) and `asOf`. The host writes them when the
+  failure lands and again on every accounts push (`refreshAccount`) and
+  every 30 s (`restampLimits`, on the resumer's clock: a cooldown lifts
+  with no push), one meta push per thread whose limit moved.
+  **The time is true.** `AccountsService.opensRead` answers the reset with
+  `asOf`: when any host last read that very reset of each full window from
+  the provider (headroom.ts `readAt`: the newest dated sample, and only
+  when it names the same reset; the oldest of them; null when a window
+  came only from a cache). A 429 that says only which window is full
+  names no reset: aliax-core then files the window as full with the reset
+  its cache holds and fires the sample hook inside that call, so every
+  such call goes through usageSamples.ts `observingLimit` (in
+  `InProcessControl.observeLimit`, where both gateway modes reach the
+  core, and at the accounts service's own two calls), and
+  `HeadroomStore.observeUsage` keeps the newest reset any host holds with
+  the date it was read (`readAt` on the sample): an older cached reset
+  never replaces a newer one nor reads as fresh, with no dated reset on
+  file the cache's stands undated, and a reset a peer read later that
+  arrives after it stands in its place (`windows()` reads the newest dated
+  reset apart from the newest word on fullness, for such samples alone);
+  a reset that had already passed when the window was seen full is not
+  that window's, so none is named and no room is granted. A time the gateway's own cooldown alone sets is
+  exact: its `asOf` is the time itself, which never reads as old and stays
+  put from read to read. A read older than `RESET_FRESH_MS` (25 minutes,
+  two missed polls of Claude's ten-minute usage cache) or undated makes
+  the line "until about 3:10 PM"; a time already past is never shown
+  ("Fable is out"); the time is the soonest still ahead among the threads
+  that wait, never a thread's that already has room; and once every
+  stopped thread has room the line is "Fable is back". The last known time
+  stays on the failure once room is back; while the model is still out and
+  the picture names no time, none is kept. A usage row does not repeat a
+  reset the strip under it names, seen or read aloud (`sameReset`, within
+  a minute; `useLimitShown`), and its "Limited" steps back from amber.
+  **Nothing twice.** The Failed banner under the title bar
+  (chrome/ThreadBanners.tsx) leaves out a root whose every failed thread
+  is stopped on a usage limit (`limitOnlyRoots`), and only while a strip
+  is mounted in the window (`useStripSeated`): with no foot on screen the
+  banner says it. A tree with any other failure stays the banner's.
+  **The board.** A master's limit row reads the same `limitLinesOf` over
+  its batch and presses through `runLimitPress`; `needsHim` false is a
+  limit that asks nothing of him.
+  Tests: src/shared/limitStrip.test.ts (the rule and the words),
+  sessions-limit-strip.test.ts (the stamps and the two presses over a fake
+  gateway: a stale press, room lost while the harness boots, two presses
+  at once, a press beside the Continue button, a failed Opus boot, an
+  archive racing the press, a child not picked, his Stop and Pause while
+  the harness goes down or boots, a Continue queued behind the press, a
+  model changed from elsewhere), accounts.opens.test.ts
+  (the reset and its read, a limit with no reset through the core's own
+  call),
+  sessionBatch.test.ts, chrome/LimitStrip.dom.test.tsx. Looks:
+  `bun run ui:preview "src/renderer/src/chrome/LimitStrip.fixtures.tsx#All" --fresh --shot`.
 
 - Upstream connections (src/main/server/upstream.ts, the fetch aliax-core
   is configured with; core itself needed no change): api.anthropic.com rides

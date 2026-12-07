@@ -8,7 +8,7 @@ const LimitFieldSchema = z.object({ limit: z.number().optional(), remaining: z.n
 /** One host's view of one account (main/server/headroom.ts HostObservation). */
 export const HostObservationSchema = z.object({
   seenAt: z.number(),
-  usage: z.array(z.object({ label: z.string(), usedPercent: z.number(), resetsAt: z.number().optional(), periodMs: z.number().optional(), at: z.number() })).optional(),
+  usage: z.array(z.object({ label: z.string(), usedPercent: z.number(), resetsAt: z.number().optional(), periodMs: z.number().optional(), at: z.number(), readAt: z.number().optional() })).optional(),
   answer: z.object({ at: z.number(), labels: z.array(z.string()) }).optional(),
   requests: LimitFieldSchema.optional(),
   tokens: LimitFieldSchema.optional(),

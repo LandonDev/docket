@@ -5,17 +5,24 @@ import { Progress } from "../components/ui/progress";
 import { TOOLTIP_CLOSE_DELAY, TOOLTIP_DELAY } from "../components/ui/tooltip";
 import { HarnessIcon } from "./HarnessIcon";
 import { useSlowClock } from "../lib/turnClock";
+import { limitHeld, useLimitShown } from "../lib/limitShown";
+import { useSessionMetasWhere } from "../lib/tcserver/metaSelect";
 import { sessionStore, useSessionMeta } from "../lib/tcserver/store";
 import { useAccounts } from "../stores/accounts";
+import { limitStripChunk } from "../surfaces/chunks";
 import { ACCOUNT_PROVIDERS, type AccountProvider } from "@server/shared/accounts";
-import { PROVIDER_NAME, isLow, meterFor, untilShort, untilWords, type UsageMeter as Meter } from "@server/shared/usageMeter";
+import { PROVIDER_NAME, isLow, meterFor, sameReset, untilShort, untilWords, type UsageMeter as Meter } from "@server/shared/usageMeter";
+
+const LimitStrip = limitStripChunk.surface("LimitStrip");
 
 /**
  * The rail's foot: one row per provider with accounts, the pooled share left
  * across every account routing could pick and when more comes back. No
  * account is named; the popover lists the windows. It reads the accounts of
  * the active thread's host, else this machine's, and moves on the accounts
- * push alone.
+ * push alone. While a thread is stopped on a usage limit, on any host, the
+ * limits strip sits under its provider's row (chrome/LimitStrip.tsx), and
+ * the row leaves a reset the strip names to it.
  */
 export function UsageMeter({ sessionId }: { sessionId?: string }) {
   const now = useSlowClock(true);
@@ -25,16 +32,44 @@ export function UsageMeter({ sessionId }: { sessionId?: string }) {
     meta?.environmentId ??
     registry.primary().environmentId;
   const { snapshot } = useAccounts(environmentId);
+  const stopped = useSessionMetasWhere(limitHeld).length > 0;
   const rows = ACCOUNT_PROVIDERS.flatMap((provider) => {
     const meter = meterFor(provider, snapshot, now);
-    return meter ? [{ provider, meter }] : [];
+    return meter || stopped ? [{ provider, meter }] : [];
   });
   if (rows.length === 0) return null;
   return (
     <div role="group" aria-label="Usage" className="flex shrink-0 flex-col px-2 pb-2">
       {rows.map(({ provider, meter }) => (
-        <MeterRow key={provider} provider={provider} meter={meter} now={now} />
+        <ProviderRows key={provider} provider={provider} meter={meter} now={now} stopped={stopped} />
       ))}
+    </div>
+  );
+}
+
+/**
+ * One provider's place in the foot: its usage row, and under it the limits
+ * strip while a thread is stopped. A strip with no row over it (the stops
+ * are another host's, and this one holds no account of the provider) gets
+ * a still head, so the provider's glyph names its block.
+ */
+function ProviderRows({ provider, meter, now, stopped }: { provider: AccountProvider; meter: Meter | null; now: number; stopped: boolean }) {
+  const said = useLimitShown(provider);
+  return (
+    <>
+      {meter ? <MeterRow provider={provider} meter={meter} now={now} said={said ?? undefined} /> : said ? <StripHead provider={provider} /> : null}
+      {stopped ? <LimitStrip provider={provider} /> : null}
+    </>
+  );
+}
+
+/** The head of a strip whose provider has no account here: the row's glyph and empty track at the row's size, with
+ *  nothing to open and no report to wait for, so it is no button and says only whose usage this is. */
+export function StripHead({ provider }: { provider: AccountProvider }) {
+  return (
+    <div role="img" aria-label={`${PROVIDER_NAME[provider]} usage`} data-provider={provider} className="@container/railrow flex h-7 w-full items-center gap-2 px-3">
+      <HarnessIcon harness={provider} className="size-4 shrink-0 text-muted-foreground" />
+      <Progress value={null} fill="muted" aria-hidden className="w-20 shrink-0 @max-[15rem]/railrow:w-14" />
     </div>
   );
 }
@@ -43,6 +78,8 @@ interface MeterProps {
   provider: AccountProvider;
   meter: Meter;
   now: number;
+  /** The resets the limits strip under this row names: the row does not say one of them again. */
+  said?: readonly number[];
 }
 
 const percent = (share: number): number => Math.round(share * 100);
@@ -68,24 +105,33 @@ function MeterRow(props: MeterProps) {
 /** A pay-as-you-go row (Meta's keys): no share to draw, only the limit while every key is throttled. */
 const shareless = (meter: Meter): boolean => meter.share === null && meter.limited !== null;
 
-function rowLabel({ provider, meter, now }: MeterProps): string {
+/** A time still ahead that the strip under the row does not already name: the row says it, seen and read aloud alike. */
+const unsaidOf = ({ now, said }: Pick<MeterProps, "now" | "said">) => (at: number | null): at is number =>
+  future(at, now) && !said?.some((reset) => sameReset(reset, at));
+
+function rowLabel({ provider, meter, now, said }: MeterProps): string {
+  const unsaid = unsaidOf({ now, said });
   const name = `${PROVIDER_NAME[provider]} usage`;
-  if (meter.limited && meter.share === null) return `${name}, ${future(meter.limited.until, now) ? `limited for ${untilWords(meter.limited.until, now)}` : "limited"}`;
+  if (meter.limited && meter.share === null) return `${name}, ${unsaid(meter.limited.until) ? `limited for ${untilWords(meter.limited.until, now)}` : "limited"}`;
   if (meter.share === null) return `${name}, no report yet`;
   const parts = [name, `${percent(meter.share)}% left`];
-  if (meter.limited) parts.push(future(meter.limited.until, now) ? `limited for ${untilWords(meter.limited.until, now)}` : "limited");
-  else if (future(meter.resetsAt, now)) parts.push(`refills in ${untilWords(meter.resetsAt, now)}`);
+  if (meter.limited) parts.push(unsaid(meter.limited.until) ? `limited for ${untilWords(meter.limited.until, now)}` : "limited");
+  else if (unsaid(meter.resetsAt)) parts.push(`refills in ${untilWords(meter.resetsAt, now)}`);
   return parts.join(", ");
 }
 
 /** The rail row: glyph, the pooled bar, then the refill time or the limit. */
-export function MeterRowView({ provider, meter, now, ...trigger }: MeterProps & React.ComponentProps<"button">) {
+export function MeterRowView({ provider, meter, now, said, ...trigger }: MeterProps & React.ComponentProps<"button">) {
+  const unsaid = unsaidOf({ now, said });
+  // The strip under the row already calls him, in amber, with its press: the row's Limited steps back.
+  const until = meter.limited?.until ?? null;
+  const stripSaysIt = !!said?.some((reset) => sameReset(reset, until));
   return (
     <Button
       variant="ghost"
       // A ghost button on the chrome: the hovered group's step in light, as the rail rows above it; dark's 7% is held (`chrome-hover-ghost`).
       className="@container/railrow h-7 w-full justify-start gap-2 rounded-md px-3 font-normal hover:bg-chrome-hover-ghost aria-expanded:bg-chrome-hover-ghost"
-      aria-label={rowLabel({ provider, meter, now })}
+      aria-label={rowLabel({ provider, meter, now, said })}
       data-provider={provider}
       {...trigger}
     >
@@ -103,10 +149,10 @@ export function MeterRowView({ provider, meter, now, ...trigger }: MeterProps & 
       )}
       {meter.limited ? (
         <span data-meter-limited className="flex min-w-0 gap-1 text-xs whitespace-nowrap tabular-nums">
-          <span className="font-medium text-warning">Limited</span>
-          {future(meter.limited.until, now) ? <span className="text-muted-foreground">{untilShort(meter.limited.until, now)}</span> : null}
+          <span className={stripSaysIt ? "font-medium text-muted-foreground" : "font-medium text-warning"}>Limited</span>
+          {unsaid(meter.limited.until) ? <span className="text-muted-foreground">{untilShort(meter.limited.until, now)}</span> : null}
         </span>
-      ) : future(meter.resetsAt, now) ? (
+      ) : unsaid(meter.resetsAt) ? (
         <span className="min-w-0 truncate text-xs whitespace-nowrap text-muted-foreground tabular-nums">
           in {untilShort(meter.resetsAt, now)}
         </span>

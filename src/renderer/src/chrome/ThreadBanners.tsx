@@ -1,13 +1,15 @@
 import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { isStaleWatch } from "@shared/watch";
+import { limitOnlyRoots } from "@shared/limitStrip";
 import { stopAll } from "../lib/activity";
 import { heldSuffix, useMacHeldTotal } from "../lib/macBridge";
 import { useSlowClock } from "../lib/turnClock";
+import { useStripSeated } from "../lib/limitShown";
 import { minuteAge } from "../lib/duration";
 import { mergeModelSettings, nativeModelId, resolveModel } from "../lib/models";
 import type { HarnessId } from "../lib/session";
 import * as serverCommands from "../lib/tcserver/commands";
-import { sessionFromMeta, usePendingApprovals } from "../lib/tcserver/store";
+import { sessionFromMeta, sessionStore, usePendingApprovals } from "../lib/tcserver/store";
 import { useSessionMetasWhere } from "../lib/tcserver/metaSelect";
 import type { SessionMeta } from "../lib/tcserver/types";
 import { stateLine } from "@shared/notes";
@@ -36,9 +38,12 @@ type Kind = "recovery" | "paused" | "needs-you" | "watching";
 const GLOBAL_ROOT = (m: SessionMeta): boolean => !m.parentId && !m.archived;
 
 /** Every meta a banner can name: a root that is paused, can continue, waits on
- *  the person or watches. A push of any other thread renders no banner. */
+ *  the person or watches; and every failed thread under one, which says whether
+ *  its root's failures are all the limits strip's. A push of any other thread
+ *  renders no banner. */
 const BANNER_HELD = (m: SessionMeta): boolean =>
-  GLOBAL_ROOT(m) && (!!m.treeHasPaused || !!m.treeCanContinue || m.status === "waiting" || m.status === "watching");
+  (GLOBAL_ROOT(m) && (!!m.treeHasPaused || !!m.treeCanContinue || m.status === "waiting" || m.status === "watching")) ||
+  (!m.archived && !!m.canContinue);
 
 const ROOT = (m: SessionMeta, projectId: string | null): boolean =>
   GLOBAL_ROOT(m) && (projectId === null || m.projectId === projectId);
@@ -59,12 +64,16 @@ export type BannerThreads = {
  * and Continue, its question and its own failure ride the transcript. A
  * thread waiting on an approval (`approvals`, the store's pending index) is
  * left out of Needs you too: its toast already asks, with Allow and Deny.
+ * A root whose every failed thread is stopped on a usage limit (`limited`,
+ * src/shared/limitStrip.ts `limitOnlyRoots`) is left out of recovery: the
+ * limits strip under the rail's usage rows says it, with its own presses.
  */
 export function bannerThreads(
   metas: readonly SessionMeta[],
   projectId: string | null,
   activeSessionId: string | undefined,
   approvals: ReadonlyMap<string, unknown> = new Map(),
+  limited: ReadonlySet<string> = new Set(),
 ): BannerThreads {
   const allPaused: SessionMeta[] = [];
   const recovery: SessionMeta[] = [];
@@ -73,7 +82,7 @@ export function bannerThreads(
     if (GLOBAL_ROOT(m)) {
       if (m.treeHasPaused) allPaused.push(m);
       // Its own failure's card carries Continue; a failed descendant's does not.
-      if (m.treeCanContinue && !(m.id === activeSessionId && m.status === "error")) recovery.push(m);
+      if (m.treeCanContinue && !limited.has(m.id) && !(m.id === activeSessionId && m.status === "error")) recovery.push(m);
     }
     if (ROOT(m, projectId) && m.status === "waiting" && m.id !== activeSessionId && !approvals.has(m.id)) {
       needsYou.push(m);
@@ -142,9 +151,11 @@ export function ThreadBanners({ projectId, activeSessionId: activeTab, onOpen }:
   const pending = usePendingApprovals();
   const approvals = useMemo(() => (shownChild && activeTab ? new Map<string, unknown>([...pending, [activeTab, true]]) : pending), [pending, shownChild, activeTab]);
   // One pass per meta change, never per render: the lists feed the buttons below.
+  // A thread is left to the limits strip only while one is on screen: with the foot unmounted, the banner says it.
+  const strip = useStripSeated();
   const { paused, recovery, needsYou, batchPaused } = useMemo(
-    () => bannerThreads(metas, projectId, activeSessionId, approvals),
-    [activeSessionId, metas, projectId, approvals],
+    () => bannerThreads(metas, projectId, activeSessionId, approvals, strip ? limitOnlyRoots(metas, (id) => sessionStore.ancestorsOf(id).at(-1) ?? id) : undefined),
+    [activeSessionId, metas, projectId, approvals, strip],
   );
   const [busy, setBusy] = useState<Kind | "stop" | null>(null);
   const [failed, setFailed] = useState<Record<Kind, number>>({ recovery: 0, paused: 0, "needs-you": 0, watching: 0 });

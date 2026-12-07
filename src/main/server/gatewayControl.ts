@@ -1,5 +1,6 @@
 import { accounts, localAccounts, vault, type ForwardHooks, type LimitInfo, type ServiceId } from 'aliax-core'
 import type { ControlPlane, FailedOverInfo, NetworkInfo, RequestInfo, ResponseInfo, RoutingHooks, ScopedRequest } from './gatewayCore'
+import { observingLimit } from './usageSamples'
 
 /**
  * The gateway's host in this very process: aliax-core's own reads of the
@@ -46,7 +47,8 @@ export class InProcessControl implements ControlPlane {
   }
 
   observeLimit(...[serviceId, name, limit]: Parameters<ControlPlane['observeLimit']>): void {
-    localAccounts.observeLimit(serviceId, name, limit)
+    // Both gateway modes land here: the child's event through the host, the in-process core directly.
+    observingLimit(limit, () => localAccounts.observeLimit(serviceId, name, limit))
   }
 
   async pin(...[serviceId, name]: Parameters<ControlPlane['pin']>): Promise<void> {

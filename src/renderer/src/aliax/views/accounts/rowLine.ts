@@ -2,8 +2,10 @@ import type { AccountHeadroom, MintState } from "@shared/accounts";
 import type { ProfileView, UsageReport } from "aliax-core/shared/types";
 import { isLive } from "@shared/usageMeter";
 import { percentLeft } from "@aliax/lib/accounts";
-import { clockTime } from "@renderer/lib/duration";
+import { resetClock } from "@renderer/lib/resetClock";
 import { nameInLine } from "@renderer/lib/hostWords";
+
+export { dayClockTime } from "@renderer/lib/resetClock";
 
 /** The host that refreshes an account, as a row sees it. */
 export interface OwnerView {
@@ -43,37 +45,12 @@ export function agoLabel(t: number, now: number): string {
   return hours < 48 ? `${hours}h ago` : `${Math.round(hours / 24)}d ago`;
 }
 
-const dayClocks = new Map<string, Intl.DateTimeFormat>();
-
-/** A clock time past today: the weekday within six days ("Thu 9:00 AM"),
- *  the date from a week out ("Nov 12, 9:00 AM"), so a weekday never names
- *  today's. The day is the local calendar's; `locale` for a test. */
-export function dayClockTime(ts: number, now: number, locale?: string): string {
-  const days = Math.round((startOfDay(ts) - startOfDay(now)) / 86_400_000);
-  const shape = days >= 7 ? "date" : "weekday";
-  const key = `${shape}|${locale ?? ""}`;
-  let clock = dayClocks.get(key);
-  if (!clock) {
-    clock = new Intl.DateTimeFormat(locale, shape === "date" ? { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" } : { weekday: "short", hour: "numeric", minute: "2-digit" });
-    dayClocks.set(key, clock);
-  }
-  return clock.format(ts);
-}
-
-/** Whether two moments fall on one local calendar day. */
-const sameDay = (a: number, b: number): boolean => startOfDay(a) === startOfDay(b);
-
-function startOfDay(ts: number): number {
-  const d = new Date(ts);
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-}
-
 /**
  * When a window refills, as the row says it: "Resets 4:15 PM" inside today,
  * "Resets Thu 9:00 AM" past it (the date from a week out). `locale` for a test.
  */
 export function resetWords(resetsAt: number, now: number, locale?: string): string {
-  return `Resets ${sameDay(resetsAt, now) ? clockTime(resetsAt, locale) : dayClockTime(resetsAt, now, locale)}`;
+  return `Resets ${resetClock(resetsAt, now, locale)}`;
 }
 
 

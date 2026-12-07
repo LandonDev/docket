@@ -55,8 +55,10 @@ export interface ThrottleEvent {
 export interface HostObservation {
   /** The newest answer this host saw from the account. */
   seenAt: number
-  /** Fresh provider samples, timestamped per window; also the durable proof of a quota lift. */
-  usage?: (UsageWindow & { at: number })[]
+  /** Fresh provider samples, timestamped per window; also the durable proof of a quota lift. `readAt`, when it
+   *  differs from `at`: when the sample's reset was read from the provider (0 for never), on a sample that only
+   *  says the window is full (`observeUsage` with `resetUnread`). */
+  usage?: (UsageWindow & { at: number; readAt?: number })[]
   /** This host's newest whole poll answer: when, and every label it listed. */
   answer?: { at: number; labels: string[] }
   requests?: LimitField
@@ -255,12 +257,19 @@ export class HeadroomStore {
     this.touched()
   }
 
-  /** File a real provider sample. A cache hit or a failed poll must never call this. */
-  observeUsage(service: ServiceId, account: string, window: UsageWindow): void {
+  /** File a real provider sample. A cache hit or a failed poll must never call this.
+   *  `resetUnread`: the provider said only that the window is full (a 429 that names no reset), and the sample's
+   *  reset is whatever a cache held. The newest reset any host holds stands in its place, with the date it was
+   *  read: an older cached reset never replaces a newer one, nor reads as fresh. */
+  observeUsage(service: ServiceId, account: string, window: UsageWindow, opts: { resetUnread?: boolean } = {}): void {
     if (impossibleSample({ ...window, at: this.now() })) return
     const key = accountKey(service, account)
     const prior = this.mine().get(key) ?? emptyObservation(this.now())
-    const usage = [...(prior.usage ?? []).filter(w => w.label !== window.label), { ...window, at: this.now() }]
+    const known = opts.resetUnread ? this.windows(service, account).find(w => w.label === window.label) : undefined
+    // Only a sample that carried a reset lends it, and with it the date that reset was read; else the cache's stands, undated.
+    const lent = known?.resetsAt !== undefined ? { resetsAt: known.resetsAt, readAt: known.readAt ?? known.at } : { readAt: 0 }
+    const sample = opts.resetUnread ? { ...window, ...lent, at: this.now() } : { ...window, at: this.now() }
+    const usage = [...(prior.usage ?? []).filter(w => w.label !== window.label), sample]
     this.mine().set(key, { ...prior, seenAt: Math.max(this.now(), prior.seenAt + 1), usage })
     this.touched()
     this.reconcileUsage(service, [{ profileName: account, windows: [] }])
@@ -299,7 +308,11 @@ export class HeadroomStore {
   }
 
   private windows(service: ServiceId, account: string): NonNullable<HostObservation['usage']> {
-    const latest = new Map<string, NonNullable<HostObservation['usage']>[number]>()
+    type Sample = NonNullable<HostObservation['usage']>[number]
+    const latest = new Map<string, Sample>()
+    // The newest reset any host read from the provider, by the date of that read.
+    const reads = new Map<string, Sample>()
+    const readOf = (w: Sample): number => w.readAt ?? w.at
     const retired = this.retired(service, account)
     for (const rows of this.hosts.values()) for (const w of rows.get(accountKey(service, account))?.usage ?? []) {
       // A peer on an older build may still hold one.
@@ -307,8 +320,28 @@ export class HeadroomStore {
       const prior = latest.get(w.label)
       // Equal clocks prefer the full window: ambiguity must never grant room.
       if (!prior || w.at > prior.at || (w.at === prior.at && w.usedPercent > prior.usedPercent)) latest.set(w.label, w)
+      const read = reads.get(w.label)
+      if (w.resetsAt !== undefined && readOf(w) > 0 && (!read || readOf(w) > readOf(read))) reads.set(w.label, w)
     }
-    return [...latest.values()]
+    // A sample that only says "full now" (it carries `readAt`) is the newest word on fullness and no word on the
+    // reset: a reset read after the one it kept, a peer's that arrived late, stands in its place with its own date.
+    return [...latest.values()].map(w => {
+      if (w.readAt === undefined) return w
+      const read = reads.get(w.label)
+      const best = read && readOf(read) > w.readAt ? { ...w, resetsAt: read.resetsAt, readAt: readOf(read) } : w
+      // The window was full after that reset had passed: it is not this window's reset. None is known, which grants no room.
+      if (best.resetsAt === undefined || best.resetsAt > w.at) return best
+      const { resetsAt: _stale, ...unknown } = best
+      return { ...unknown, readAt: 0 }
+    })
+  }
+
+  /** When any host last read this reset of the account's window from the provider itself; null with no dated read of
+   *  it (a cache, a window only a report lists, a newer sample that names another reset). */
+  readAt(service: ServiceId, account: string, label: string, resetsAt: number): number | null {
+    const sample = this.windows(service, account).find(w => w.label === label)
+    const read = sample ? (sample.readAt ?? sample.at) : 0
+    return sample && read > 0 && sample.resetsAt === resetsAt ? read : null
   }
 
   /** Apply newer provider windows over a peer's stale cache, and retire proven quota cooldowns.
@@ -476,7 +509,7 @@ export class HeadroomStore {
   }
 }
 
-function withoutAt({ at: _at, ...window }: NonNullable<HostObservation['usage']>[number]): UsageWindow {
+function withoutAt({ at: _at, readAt: _readAt, ...window }: NonNullable<HostObservation['usage']>[number]): UsageWindow {
   return window
 }
 
