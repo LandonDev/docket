@@ -610,7 +610,7 @@ async function pagesApi(req: IncomingMessage, res: ServerResponse, path: string)
 // ── the server ───────────────────────────────────────────────────────────
 const TYPES: Record<string, string> = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json' }
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
-function shell(res: ServerResponse, path: string): void {
+function shell(res: ServerResponse, path: string, query: URLSearchParams): void {
   const file = join(OUT, 'meet/index.html')
   if (!existsSync(file)) {
     res.writeHead(500, { 'Content-Type': 'text/plain' })
@@ -623,11 +623,20 @@ function shell(res: ServerResponse, path: string): void {
   const pg = slug ? PAGES[slug] : undefined
   const title = p && !p.broken ? `${p.title} · ${OWNER.name}` : pg && !pg.broken ? `${pg.title} · ${OWNER.name}` : 'Landon Hale'
   const desc = p ? `${OWNER.name} asks when you are free. ${JOB}.` : pg ? `Book a time with ${OWNER.name}. ${JOB}.` : JOB
-  const html = readFileSync(file, 'utf8').replaceAll('__MEET_TITLE__', escapeHtml(title)).replaceAll('__MEET_DESC__', escapeHtml(desc))
+  let html = readFileSync(file, 'utf8').replaceAll('__MEET_TITLE__', escapeHtml(title)).replaceAll('__MEET_DESC__', escapeHtml(desc))
+  // `?nocss=once` fails the stylesheet's first request, `?nocss=always` every one (the entry's guard, styles.ts)
+  const nocss = query.get('nocss')
+  if (nocss === 'once' || nocss === 'always') html = html.replace(/(<link rel="stylesheet"[^>]*href="[^"]+\.css)"/g, `$1?fail=${nocss}"`)
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', 'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" })
   res.end(html)
 }
-function hosted(res: ServerResponse, path: string): void {
+function hosted(res: ServerResponse, path: string, query: URLSearchParams): void {
+  const fail = query.get('fail')
+  if (fail === 'always' || (fail === 'once' && !query.has('r'))) {
+    res.writeHead(503, { 'Content-Type': 'text/plain' })
+    res.end('unavailable')
+    return
+  }
   const rel = normalize(decodeURIComponent(path.slice('/w/hosted/'.length)))
   const file = join(OUT, rel)
   if (rel.startsWith('..') || !file.startsWith(OUT) || !existsSync(file) || !statSync(file).isFile()) {
@@ -641,10 +650,11 @@ function hosted(res: ServerResponse, path: string): void {
 
 export function serve(port: number): Promise<{ port: number; close: () => Promise<void> }> {
   const server = createServer((req, res) => {
-    const path = new URL(req.url ?? '/', 'http://x').pathname
+    const url = new URL(req.url ?? '/', 'http://x')
+    const path = url.pathname
     if (path.startsWith('/m/')) return void api(req, res, path).catch((err) => json(res, 500, { error: String(err) }))
-    if (path.startsWith('/w/hosted/')) return hosted(res, path)
-    if (/^\/(p|b|d)\//.test(path)) return shell(res, path)
+    if (path.startsWith('/w/hosted/')) return hosted(res, path, url.searchParams)
+    if (/^\/(p|b|d)\//.test(path)) return shell(res, path, url.searchParams)
     res.writeHead(404, { 'Content-Type': 'text/plain' })
     res.end('not found')
   })
@@ -1234,7 +1244,11 @@ const SCENES: Scene[] = [
   },
   { name: 'b-link', path: `/b/intro/call30#i=${'i'.repeat(43)}`, run: (t) => t.until('times', `!!document.querySelector('[data-start]')`) },
   { name: 'b-link-used', path: `/b/intro/call30#i=${'u'.repeat(43)}`, run: (t) => t.until('used', `/already used/.test(document.body.innerText)`) },
-  { name: 'd-nothing', path: `/d/${'z'.repeat(16)}#k=${'z'.repeat(43)}`, run: (t) => t.until('404', `/no booking here/.test(document.body.innerText)`) }
+  { name: 'd-nothing', path: `/d/${'z'.repeat(16)}#k=${'z'.repeat(43)}`, run: (t) => t.until('404', `/no booking here/.test(document.body.innerText)`) },
+  // the stylesheet's first request fails and the entry asks for it again: the page as it should be
+  { name: 'css-retry', path: '/p/w7gate0000000001?nocss=once', run: (t) => t.until('gate', `!!document.querySelector('form [data-key="name"]')`) },
+  // it fails both times: one plain line and Reload, not a page that looks broken
+  { name: 'css-failed', path: '/p/w7gate0000000001?nocss=always', run: (t) => t.until('the line', `/did not load properly/.test(document.body.innerText)`) }
 ]
 
 /** Through a booking page's gate (name, and an email unless the page asks none), to its open times. */
@@ -1496,6 +1510,21 @@ async function check(port: number): Promise<void> {
       await sleep(200)
       prove('Escape lets the hold go', holdLog.slice(holds).includes('release'))
       prove('no page error by keys', t.errors.length === 0, t.errors[0] ?? '')
+      await t.send('Page.close').catch(() => {})
+      t.close()
+    }
+    // the stylesheet that did not arrive: asked for once more, else one plain line
+    {
+      const t = await Tab.open(chrome.debug)
+      await t.size(390, 'light')
+      await t.go(`http://127.0.0.1:${port}/p/w7gate0000000001?nocss=once`)
+      await t.until('gate', `!!document.querySelector('form [data-key="name"]')`)
+      const styled = await t.eval<boolean>(`getComputedStyle(document.documentElement).getPropertyValue('--meet-css').trim() === '1' && getComputedStyle(document.querySelector('form [data-key="name"]')).borderTopWidth === '1px'`)
+      prove('a stylesheet whose first request failed is asked for again, and the page is drawn styled', styled)
+      await t.go(`http://127.0.0.1:${port}/p/w7gate0000000001?nocss=always`)
+      await t.until('the line', `/did not load properly/.test(document.body.innerText)`, 15_000)
+      const line = await t.eval<{ alert: boolean; reload: number; form: boolean }>(`({ alert: !!document.querySelector('[role="alert"]'), reload: Math.round(document.querySelector('button')?.getBoundingClientRect().height ?? 0), form: !!document.querySelector('form') })`)
+      prove('a stylesheet that never arrives leaves one line and a 44px Reload, no half-drawn page', line.alert && line.reload === 44 && !line.form, JSON.stringify(line))
       await t.send('Page.close').catch(() => {})
       t.close()
     }

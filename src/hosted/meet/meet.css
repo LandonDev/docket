@@ -18,6 +18,12 @@
 @source "../../renderer/src/components/bones.tsx";
 @source "../../renderer/src/components/bonesEngine.tsx";
 
+/* The stylesheet's own mark: the entry draws the page only once it reads this (styles.ts), else it asks for the
+   stylesheet once more, then says the page did not load. */
+:root {
+  --meet-css: 1;
+}
+
 /* A page in a browser, not the app's window: the document scrolls (so the day row and the foot stick, and a phone's
    address bar folds away), and words select, in the accent. */
 html,
