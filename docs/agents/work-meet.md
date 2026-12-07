@@ -376,6 +376,72 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
   turned into its instant in the poll's zone by `instantIn`, never by today's
   offset.
 
+## His screens
+
+`src/renderer/src/work/meet/`, each a lazy chunk, all over one seam
+(`data.ts`): LifeOS reads are live subscriptions on the workspace's sector
+session and writes are his own presses on it, as People and New event are;
+the host is asked only for the origin and a Preview's address. The look is
+docs/DESIGN.md "Scheduling".
+
+- **Agenda's header**: New is a menu (New event, Poll for a time…), and a
+  quiet Scheduling press beside it wears the wait mark while a row needs
+  him ([work-agenda.md](work-agenda.md)).
+- **Scheduling** (a view `inside: 'agenda'`): polls, then booking pages,
+  a row each with its state's line. A poll's row opens its report, a place
+  within the view.
+- **The maker** (a sheet): a poll's days (dates, days of the week, days
+  with no times), hours and slot, the meeting's length and place, which
+  calendar, who is asked and who must attend, the gate (`GateBuilder`),
+  names, close day, how long answers are kept. An open poll's shape is
+  read-only. Publish is `meet:publish` on his session with a public id made
+  in the window; Preview asks the host.
+- **Share**: the address with Copy, a QR, and a mail to the people asked
+  opened in Mail's composer, sent only by his Send there.
+- **The report**: best times first with who each fits and loses, the people
+  asked with their states and Link for a "says they are" answer, Nudge (a
+  mail in the composer), the heat grid with his busy time hatched; Copy as
+  a table, Export CSV, Close, Reopen, Duplicate, Delete. **Pick** shows the
+  time, the people ticked by the rule (free or if needed with a proven
+  address, and those asked who have not answered) and the invitation before
+  Send invites (`meet:pick`).
+
+## The public page
+
+`src/hosted/meet/`, one hosted entry (`HOSTED_PAGES`), React and Kobra
+parts on the app's tokens, the system's theme, three lazy parts by path:
+the poll (`/p/`), the booking page (`/b/`) and a booking's details (`/d/`).
+The look and its motion are docs/DESIGN.md "The public meeting pages".
+`api.ts` is its one client (same origin, no cookies, the `Bearer` forms
+above, refusals as values). The session token lives in memory and
+`sessionStorage`; a return key and a booking's key live in the address's
+fragment alone. First load is held under 200 KiB gzip by
+`scripts/hostedBudget.test.ts` (134 KiB when the poll landed).
+`scripts/meet-page-dev.ts` serves a hosted build against a fake `/m/*` for
+looking at every state and for the paint's pointer checks.
+
+## Proofs
+
+`bun run script:e2e-meet -- --poll` (`scripts/e2e-meet.ts`,
+`scripts/lib/meetProof.ts`), on the box: dummy visitors on the real page in
+a headless Chromium, through the real Work service listener and `/m/*`
+routes (the service in the proof's own process, on loopback), against
+LifeOS's REAL meet functions on a scratch in-memory database (LifeOS's
+stand-in, `bun run standin` in a LifeOS checkout: convex-test behind
+Convex's HTTP API). His side (save, publish, report, pick, close, reopen)
+calls the same functions on a session fenced to the job. Thirty steps: a
+draft is 404; the gate's domain rule lands on its field; the code is read
+from the scratch outbox, never mailed; a mouse drag at 1280, a held finger
+at 390 and keys alone each paint and save; a time he is busy in any job is
+not offered and stays unpainted; "if needed"; the return link; names and
+no address of anyone else; LifeOS's rows hold exactly the cells painted;
+the report's counts; another job's session and a bot key are refused; the
+pick's queued calendar act read back (the title, the two people ticked, a
+Meet link, no live check) and the meeting on his agenda at once; picked,
+reopened and closed on the page; a days-only and a weekly poll on a phone.
+Pictures and `report.md` go to `.temp-code/plans/meet/proofs/poll/`.
+Nothing real is touched: no deployment, no calendar, no mail.
+
 ## Tests
 
 `src/shared/work/meet.test.ts`, `src/renderer/src/work/meet/*.test.ts(x)` (the
