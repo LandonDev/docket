@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { expectModalShape } from "../../chrome/modalShape.testkit";
+import { selectChunk } from "../chunks";
 
 const state = vi.hoisted(() => ({
   failed: false,
@@ -174,6 +175,9 @@ beforeEach(() => {
   state.plansRetry.mockClear();
 });
 afterEach(cleanup);
+
+// The select body is a lazy chunk: loaded here, so its cold first import (it passed 15 s under the full suite on 2026-12-07) is no test's wait.
+beforeAll(() => selectChunk.load(), 60_000);
 
 describe("New threads: Start with", () => {
   it("draws Agent app, Model, Effort and Access under one heading, Access with its level's line", () => {

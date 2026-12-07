@@ -6,7 +6,7 @@
  */
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useMemo, useState } from "react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { DeckOut, DeckReach } from "@shared/contract-work-slides";
 import { openMenus } from "../../../chrome/menuRows";
 import { workCommands } from "../../../lib/appCommands";
@@ -19,6 +19,7 @@ import { deckView } from "../testkit";
 import { askPreview, PreviewOpener } from "./ask";
 import { DeckPreviewLayer, deckRows, defaultOptions } from "./DeckPreview";
 import { deckPreviewSource, type DeckOptions } from "./source";
+import { menuChunk } from "../../../surfaces/chunks";
 
 beforeEach(async () => {
   localStorage.clear();
@@ -59,6 +60,9 @@ const column = (): HTMLElement => document.querySelector<HTMLElement>("[data-pre
 configure({ asyncUtilTimeout: 10_000 });
 
 const pick = (label: string): void => void fireEvent.click(screen.getByRole("tab", { name: label }));
+
+// The menu body is a lazy chunk: loaded here, so its cold first import (past findByRole's 1 s under the full suite's load) is no test's wait.
+beforeAll(() => menuChunk.load(), 60_000);
 
 describe("the rows of each format", () => {
   it("a PDF has Layout and Hidden slides; Paper comes with paper, and the shared rows that do nothing for slides never show", async () => {
