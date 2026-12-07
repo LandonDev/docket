@@ -470,6 +470,20 @@ describe('the Mac carrier', () => {
     expect(textAsHtml('a\r\nb\rc')).toBe('a<br>b<br>c')
   })
 
+  it("refuses a quiet meeting with people, having asked Outlook nothing: the Mac's Outlook would mail its invitations", async () => {
+    const seen: string[][] = []
+    const c = macCarrier({ osa: recorded({ createEvent: JSON.stringify('ev-1') }, seen), installed: () => true })
+    const e = { subject: 'Proof', start: '2026-11-20T15:00:00Z', end: '2026-11-20T15:30:00Z', attendees: ['pat@example.com'], quiet: true }
+    await expect(c.createEvent(e)).rejects.toMatchObject({ code: 'refused', message: expect.stringContaining('without sending its invitations') })
+    expect(seen).toEqual([])
+    // a quiet hold with no one on it is only a hold, and the quiet mark never reaches the script
+    await c.createEvent({ ...e, attendees: [] })
+    expect(JSON.parse(seen[0]![1]!).e).not.toHaveProperty('quiet')
+    expect(c.updateEvent).toBeUndefined()
+    expect(c.cancelEvent).toBeUndefined()
+    expect(c.busyIn).toBeUndefined()
+  })
+
   it('passes arguments as one JSON string and reads the answer as JSON', async () => {
     const seen: string[][] = []
     const c = macCarrier({ osa: recorded({ readRange: JSON.stringify({ values: [[1]], formulas: [['']], formats: [['General']] }) }, seen), installed: () => true })

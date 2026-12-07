@@ -85,6 +85,16 @@ describe('the Windows carrier', () => {
     expect(carrier.kind).toBe('com')
   })
 
+  it("refuses a quiet meeting with people, having asked the helper nothing: Windows' Outlook would mail its invitations", async () => {
+    const { carrier, procs } = make(() => 'ev-1')
+    const e = { subject: 'Proof', start: '2026-11-20T15:00:00Z', end: '2026-11-20T15:30:00Z', attendees: ['pat@example.com'], quiet: true }
+    await expect(carrier.createEvent(e)).rejects.toMatchObject({ code: 'refused' })
+    expect(procs).toHaveLength(0)
+    await expect(carrier.createEvent({ ...e, attendees: [] })).resolves.toBe('ev-1')
+    expect(procs[0]!.seen).toEqual([{ verb: 'createEvent', args: { e: { subject: 'Proof', start: e.start, end: e.end, attendees: [] } } }])
+    expect([carrier.updateEvent, carrier.cancelEvent, carrier.busyIn]).toEqual([undefined, undefined, undefined])
+  })
+
   it('presents a deck in PowerPoint with the helper\'s present.run, and passes its refusals on in its words', async () => {
     const { carrier, procs } = make((verb, args) =>
       verb === 'present.run' && (args.ref as { path?: string }).path === 'C:\\gone.pptx' ? refuse({ code: 'not-found', message: 'There is no such deck on this PC.' }) : verb === 'present.run' ? { slides: 12 } : null

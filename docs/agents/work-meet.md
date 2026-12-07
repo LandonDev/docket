@@ -526,3 +526,30 @@ Purdue's refusal, the held publish and its stale checks),
 taken back), `src/main/server/work/meet/host.test.ts` (Preview's address,
 a person's meetings, the fence and the withhold),
 `scripts/box/ingress.test.ts` (the tunnel's line).
+
+## Outlook
+
+A poll's pick or a booking on a job whose calendar is Outlook (Purdue) is a
+LifeOS calendar act on the `local` route, carried by a host's Outlook
+(`office/route.ts`; the whole account is docs/agents/work-office.md "Moves,
+cancels and meet's checked writes"):
+
+- **create**: the meeting with its people. With `payload.meet.check`, the
+  calendar is read first over `meet.span`; time shown as taken writes
+  nothing and the act ends `localConflicted` (LifeOS frees the slot, no
+  alert); free writes and says `checked: 'live'`.
+- **update** (a move, an Invite) and **cancel** find the meeting by the
+  Outlook id the create reported. A move is checked as a create is,
+  passing by its own old time.
+- **quiet** (a proof's act) mails no one.
+- **Teams**: not made. An act that asks for a Teams link is made without
+  one and says `video: 'refused'` ("A Teams meeting" in work-office.md).
+- **who carries it**: the box's Outlook on the web. The Mac and Windows
+  leave a move, a cancel or a checked booking two minutes for the box,
+  then fail it in words he sees. While Outlook is signed out nothing is
+  taken, and LifeOS shows the booking's calendar as pending.
+
+Proofs build `OutlookRoute` in process over `FakeOffice` (`down()`, `up()`,
+`addBusy`, and what it was asked in `log`, `updates` and `cancels`) and
+LifeOS's stand-in. **Not proven live**: no Outlook write of meet's has run
+against his account; the build never writes his real calendar.

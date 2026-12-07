@@ -3,7 +3,7 @@ import { extname } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { OFFICE_APPS, type OfficeAllowed, type OfficeApp, type OfficeAppState, type OfficeCell } from '@shared/contract-work-office'
 import { errorText } from '@shared/work/ids'
-import { isPasswordLocked, lockedWords, OfficeError, type OfficeCarrier, type RenderAsk, type RenderDone } from '../carrier'
+import { isPasswordLocked, lockedWords, OfficeError, QUIET_REFUSED, type OfficeCarrier, type RenderAsk, type RenderDone } from '../carrier'
 import { spawnHelper } from './helper'
 
 /**
@@ -354,7 +354,11 @@ export function comCarrier(deps: ComDeps = {}): ComCarrier {
     draftMail: async (m) => (await mail(m, false)) ?? '',
     sendMail: async (m) => ({ id: await mail(m, true) }),
     events: (from, to) => call('events', { from, to }),
-    createEvent: (e) => call('createEvent', { e }),
+    // A quiet meeting (a proof's) would go out from Outlook here with its invitations: refused, nothing made.
+    createEvent: async ({ quiet, ...e }) => {
+      if (quiet && e.attendees.length) throw QUIET_REFUSED()
+      return call('createEvent', { e })
+    },
     answerEvent: (id, answer, comment) => call('answerEvent', { id, answer, comment }),
     eventByUid: (uid) => call('eventByUid', { uid }),
     open: (app, ref) => call('open', { app, ref }, app),

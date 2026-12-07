@@ -34,6 +34,15 @@ export interface StoredEvent {
   attendees: string[]
   response: string
   invitations: boolean
+  /** how it shows (`LegacyFreeBusyStatus`): Busy unless set */
+  status?: string
+}
+
+/** A change Exchange was asked to make to an event: a move (`UpdateItem`), a cancel or a delete, with how its people were told. */
+export interface EventChangeSeen {
+  action: 'UpdateItem' | 'CancelCalendarItem' | 'DeleteItem'
+  id: string
+  send: string
 }
 
 export interface OwaFixture {
@@ -41,6 +50,8 @@ export interface OwaFixture {
   account: string
   mail: StoredMail[]
   events: StoredEvent[]
+  /** every move, cancel and delete of an event, in order */
+  changes: EventChangeSeen[]
   /** every action the page or the carrier called, with whether it was signed */
   calls: { action: string; signed: boolean }[]
   /** the host each service.svc call reached, in order */
@@ -73,6 +84,7 @@ export function serveOwaFixture(account = 'Dana.Lee@contoso.com'): Promise<OwaFi
   const canary = `canary-${randomUUID()}`
   const mail: StoredMail[] = []
   const events: StoredEvent[] = []
+  const changes: EventChangeSeen[] = []
   const calls: OwaFixture['calls'] = []
   const served: OwaFixture['served'] = []
   const state = { moved: false }
@@ -134,6 +146,16 @@ export function serveOwaFixture(account = 'Dana.Lee@contoso.com'): Promise<OwaFi
         events.push(e)
         return ok([{ __type: T('CalendarItem'), ItemId: { __type: T('ItemId'), Id: e.id, ChangeKey: 'DQ' } }])
       }
+      if (type === T('CancelCalendarItem')) {
+        const ref = item.ReferenceItemId as { __type: string; Id: string }
+        need(ref, 'ItemId', 'the meeting')
+        if (b.MessageDisposition !== 'SendAndSaveCopy') throw new Shape('a cancellation is sent and saved')
+        const at = events.findIndex((x) => x.id === ref.Id)
+        if (at < 0) return refused('ErrorItemNotFound', 'The specified object was not found in the store.')
+        events.splice(at, 1)
+        changes.push({ action: 'CancelCalendarItem', id: ref.Id, send: 'SendAndSaveCopy' })
+        return ok([])
+      }
       const answer = { [T('AcceptItem')]: 'Accept', [T('DeclineItem')]: 'Decline', [T('TentativelyAcceptItem')]: 'Tentative' }[type]
       if (answer) {
         const e = events.find((x) => x.id === (item.ReferenceItemId as { Id: string }).Id)
@@ -153,7 +175,7 @@ export function serveOwaFixture(account = 'Dana.Lee@contoso.com'): Promise<OwaFi
         need(v, 'CalendarPageView', 'the view')
         const items = events
           .filter((e) => e.end > v.StartDate && e.start < v.EndDate)
-          .map((e) => ({ __type: T('CalendarItem'), ItemId: { Id: e.id }, Subject: e.subject, Start: e.start, End: e.end, Location: e.location, Organizer: { Mailbox: { EmailAddress: e.organizer } }, MyResponseType: e.response, UID: e.uid }))
+          .map((e) => ({ __type: T('CalendarItem'), ItemId: { Id: e.id }, Subject: e.subject, Start: e.start, End: e.end, Location: e.location, Organizer: { Mailbox: { EmailAddress: e.organizer } }, MyResponseType: e.response, UID: e.uid, LegacyFreeBusyStatus: e.status ?? 'Busy' }))
         return ok([], { RootFolder: { TotalItemsInView: items.length, IncludesLastItemInRange: true, Items: items } })
       }
       const view = b.Paging as { MaxEntriesReturned: number }
@@ -169,6 +191,12 @@ export function serveOwaFixture(account = 'Dana.Lee@contoso.com'): Promise<OwaFi
       need(body, 'GetItemJsonRequest', 'the request')
       const shape = b.ItemShape as { BodyType: 'Text' | 'HTML' }
       const id = (b.ItemIds as { Id: string }[])[0]!.Id
+      const e = events.find((x) => x.id === id)
+      if (e) {
+        for (const p of (b.ItemShape as { AdditionalProperties?: unknown[] }).AdditionalProperties ?? []) need(p, 'PropertyUri', 'a property asked for')
+        const at = (a: string) => ({ __type: T('AttendeeType'), Mailbox: { Name: a, EmailAddress: a } })
+        return ok([{ __type: T('CalendarItem'), ItemId: { Id: e.id, ChangeKey: 'DQ' }, UID: e.uid, CalendarItemType: 'Single', Organizer: { Mailbox: { EmailAddress: e.organizer } }, MyResponseType: e.response, RequiredAttendees: e.attendees.map(at) }])
+      }
       const m = mail.find((x) => x.id === id)
       if (!m) return refused('ErrorItemNotFound', 'The specified object was not found in the store.')
       const mb = (a: string) => ({ Name: a, EmailAddress: a })
@@ -185,6 +213,54 @@ export function serveOwaFixture(account = 'Dana.Lee@contoso.com'): Promise<OwaFi
           Body: { BodyType: shape.BodyType, Value: shape.BodyType === 'HTML' ? `<html><body>${m.html}</body></html>` : stripTags(m.html) }
         }
       ])
+    }
+    if (action === 'UpdateItem') {
+      need(body, 'UpdateItemJsonRequest', 'the request')
+      need(b, 'UpdateItemRequest', 'its Body')
+      if (b.ConflictResolution !== 'AlwaysOverwrite' || b.MessageDisposition !== 'SaveOnly') throw new Shape('a calendar change overwrites and saves')
+      const send = String(b.SendMeetingInvitationsOrCancellations)
+      if (!['SendToNone', 'SendToAllAndSaveCopy'].includes(send)) throw new Shape('SendMeetingInvitationsOrCancellations')
+      const change = (b.ItemChanges as Record<string, unknown>[])[0]!
+      need(change, 'ItemChange', 'the change')
+      const ref = change.ItemId as { __type: string; Id: string }
+      need(ref, 'ItemId', 'the event')
+      const e = events.find((x) => x.id === ref.Id)
+      if (!e) return refused('ErrorItemNotFound', 'The specified object was not found in the store.')
+      for (const u of change.Updates as { __type: string; Path: { __type: string; FieldURI: string }; Item?: Record<string, unknown> }[]) {
+        need(u.Path, 'PropertyUri', 'the field')
+        if (u.__type === T('DeleteItemField')) {
+          if (u.Path.FieldURI === 'calendar:RequiredAttendees') e.attendees = []
+          continue
+        }
+        need(u, 'SetItemField', 'an update')
+        need(u.Item, 'CalendarItem', 'the update\'s item')
+        const v = u.Item!
+        if (u.Path.FieldURI === 'item:Subject') e.subject = String(v.Subject)
+        else if (u.Path.FieldURI === 'calendar:Start') e.start = String(v.Start)
+        else if (u.Path.FieldURI === 'calendar:End') e.end = String(v.End)
+        else if (u.Path.FieldURI === 'calendar:Location') e.location = String(v.Location)
+        else if (u.Path.FieldURI === 'calendar:RequiredAttendees') e.attendees = addresses(v.RequiredAttendees)
+        else if (u.Path.FieldURI !== 'item:Body' && u.Path.FieldURI !== 'calendar:OptionalAttendees') throw new Shape(`a field ${u.Path.FieldURI}`)
+      }
+      changes.push({ action: 'UpdateItem', id: ref.Id, send })
+      return ok([{ __type: T('CalendarItem'), ItemId: { __type: T('ItemId'), Id: e.id, ChangeKey: 'DR' } }])
+    }
+    if (action === 'DeleteItem') {
+      need(body, 'DeleteItemJsonRequest', 'the request')
+      need(b, 'DeleteItemRequest', 'its Body')
+      const ref = (b.ItemIds as { __type: string; Id: string }[])[0]!
+      need(ref, 'ItemId', 'the item')
+      const at = events.findIndex((x) => x.id === ref.Id)
+      if (at >= 0) {
+        if (b.DeleteType !== 'MoveToDeletedItems' || !b.SendMeetingCancellations) throw new Shape('an event goes to Deleted Items, its cancellations named')
+        events.splice(at, 1)
+        changes.push({ action: 'DeleteItem', id: ref.Id, send: String(b.SendMeetingCancellations) })
+        return ok([])
+      }
+      const m = mail.findIndex((x) => x.id === ref.Id)
+      if (m < 0) return refused('ErrorItemNotFound', 'The specified object was not found in the store.')
+      mail.splice(m, 1)
+      return ok([])
     }
     throw new Shape(`no action ${action}`)
   }
@@ -242,6 +318,7 @@ export function serveOwaFixture(account = 'Dana.Lee@contoso.com'): Promise<OwaFi
         account,
         mail,
         events,
+        changes,
         calls,
         served,
         photos,

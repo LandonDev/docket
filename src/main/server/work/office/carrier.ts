@@ -115,7 +115,42 @@ export interface EventOut {
   location?: string
   body?: string
   attendees: string[]
+  /** invite the attendees and mail them nothing (a proof's meeting); a carrier that cannot refuses one with attendees (`QUIET_REFUSED`) */
+  quiet?: boolean
 }
+
+/** A change to an event he organises, by its Outlook id: only the fields given change. */
+export interface EventChange {
+  /** the account it was held to go from: a carrier signed in as another refuses */
+  account?: string
+  subject?: string
+  start?: string
+  end?: string
+  location?: string
+  body?: string
+  /** addresses added to its people */
+  invite?: string[]
+  /** addresses taken off its people */
+  uninvite?: string[]
+  /** save the change and tell no one */
+  quiet?: boolean
+}
+
+/** How an item's time shows in Outlook: free, tentative, busy, out of office, working elsewhere, or not said. */
+export type FreeBusy = 'free' | 'tentative' | 'busy' | 'oof' | 'elsewhere' | 'unknown'
+
+/** An item on his calendar as busy time, for the live check before a meeting is booked. */
+export interface BusyItem {
+  id: string
+  uid: string
+  start: string
+  end: string
+  status: FreeBusy
+}
+
+/** What a carrier that cannot make a meeting without sending its invitations answers a quiet one, having made nothing. */
+export const QUIET_REFUSED = (): OfficeError =>
+  new OfficeError('Outlook on this computer cannot make a meeting without sending its invitations yet, so nothing was made.', 'refused')
 
 export type EventAnswer = 'accept' | 'decline' | 'tentative'
 
@@ -211,6 +246,16 @@ export interface OfficeCarrier {
   answerEvent(id: string, answer: EventAnswer, comment?: string): Promise<void>
   /** the event whose calendar UID is `uid` (Outlook's iCalUId), from a week back to half a year on; null if none */
   eventByUid(uid: string): Promise<string | null>
+  /**
+   * The route's meeting acts (docs/agents/work-office.md "LifeOS mail through Outlook"): absent where the carrier
+   * cannot yet (the Mac's and Windows'), and the route then leaves the act for a host whose can.
+   * `updateEvent` changes a single event he organises; one gone, recurring or someone else's is refused, nothing changed.
+   */
+  updateEvent?(id: string, change: EventChange): Promise<void>
+  /** calls a single event off: its people told when he organises it and it is not quiet; one already gone is done */
+  cancelEvent?(id: string, opts: { account?: string; quiet?: boolean }): Promise<void>
+  /** his calendar's items that touch `from`..`to`, with how each shows: the live check */
+  busyIn?(from: string, to: string): Promise<BusyItem[]>
 
   /** brings the app forward with the file (the switch) */
   open(app: OfficeApp, ref: { kind: 'path'; path: string } | { kind: 'url'; url: string }): Promise<void>

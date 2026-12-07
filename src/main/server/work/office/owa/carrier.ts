@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { OfficeAppState } from '@shared/contract-work-office'
-import { OfficeError, recipientsOff, type EventAnswer, type EventOut, type MailFull, type MailOut, type OfficeCarrier } from '../carrier'
+import { OfficeError, recipientsOff, type BusyItem, type EventAnswer, type EventChange, type EventOut, type MailFull, type MailOut, type OfficeCarrier } from '../carrier'
 import * as ews from './ews'
 import type { CallOptions, OwaTransport } from './page'
 
@@ -135,10 +135,15 @@ export class OwaCarrier implements OfficeCarrier {
     return have
   }
 
+  /** The live sign-in checked now, and the call options that check it again if the page is opened anew before a retry. */
+  private async as(want: string | undefined): Promise<{ account: string; again: CallOptions }> {
+    const account = await this.liveAccount(want)
+    return { account, again: { afterReload: async () => void (await this.liveAccount(want)) } }
+  }
+
   /** A send: the live sign-in checked before it goes, and again if the page is opened anew before its retry. */
   private async send<R>(req: { action: string; body: unknown }, read: (answer: unknown) => R, want: string | undefined): Promise<R> {
-    await this.liveAccount(want)
-    return this.call(req, read, { afterReload: async () => void (await this.liveAccount(want)) })
+    return this.call(req, read, (await this.as(want)).again)
   }
 
   /**
@@ -241,6 +246,44 @@ export class OwaCarrier implements OfficeCarrier {
     return id
   }
 
+  /**
+   * A change to a single event he organises: read first (its change key, kind, organiser and people), then one
+   * `UpdateItem` from the live account. Its people are told (`SendToAllAndSaveCopy`) when it has or had any and the
+   * change is not quiet. One that is gone, recurring or someone else's is refused, nothing changed.
+   */
+  async updateEvent(id: string, change: EventChange): Promise<void> {
+    const { account, again } = await this.as(change.account)
+    const held = await this.call(ews.getEvent(id), ews.eventOrGone, again)
+    if (!held) throw new OfficeError('The meeting is no longer in Outlook, so nothing was changed.', 'not-found')
+    single(held, 'move')
+    if (!organises(held, account)) throw new OfficeError("This meeting is someone else's in Outlook: only its organiser can move it, so nothing was changed.", 'refused')
+    const people = peopleAfter(held, change)
+    const had = held.required.length + held.optional.length > 0
+    const has = people.required || people.optional ? (people.required ?? held.required).length + (people.optional ?? held.optional).length > 0 : had
+    const fields = (['subject', 'start', 'end', 'location', 'body'] as const).some((k) => change[k] !== undefined)
+    if (!fields && !people.required && !people.optional) throw new OfficeError('Nothing asked of this change is one Outlook on the web carries, so nothing was changed.', 'refused')
+    await this.call(ews.updateEvent(id, held.changeKey, change, people, !change.quiet && (had || has) ? 'SendToAllAndSaveCopy' : 'SendToNone'), ews.messageOf, again)
+  }
+
+  /**
+   * A single event called off. He organises it and it has people: Outlook's cancellation goes to them
+   * (`CancelCalendarItem`), unless it is quiet. Otherwise it is moved to Deleted Items telling no one. One already gone
+   * is done.
+   */
+  async cancelEvent(id: string, opts: { account?: string; quiet?: boolean }): Promise<void> {
+    const { account, again } = await this.as(opts.account)
+    const held = await this.call(ews.getEvent(id), ews.eventOrGone, again)
+    if (!held) return
+    single(held, 'cancel')
+    const tell = !opts.quiet && organises(held, account) && held.required.length + held.optional.length > 0
+    await this.call(tell ? ews.cancelEvent(id, held.changeKey) : ews.deleteEvent(id), ews.doneOrGone, again)
+  }
+
+  /** His calendar's items over the span, each with how it shows: the live check before a meeting is booked or moved. */
+  async busyIn(from: string, to: string): Promise<BusyItem[]> {
+    return this.call(ews.calendarView(from, to), ews.busyList)
+  }
+
   async answerEvent(id: string, answer: EventAnswer, comment?: string): Promise<void> {
     await this.call(ews.answerEvent(id, answer, comment), ews.messageOf)
   }
@@ -282,5 +325,29 @@ export class OwaCarrier implements OfficeCarrier {
   }
   async open(app: 'excel' | 'word' | 'powerpoint' | 'outlook'): Promise<void> {
     throw NOT_HERE(app === 'outlook' ? 'Outlook as an app' : app[0]!.toUpperCase() + app.slice(1))
+  }
+}
+
+/** Only a single event is moved or called off here: an occurrence of a series, or the series, is refused, nothing changed. */
+function single(held: ews.HeldEvent, what: 'move' | 'cancel'): void {
+  if (held.type && held.type !== 'Single') throw new OfficeError(`This is a recurring meeting in Outlook, and Outlook on the web here does not ${what} one yet, so nothing was changed.`, 'refused')
+}
+
+/** Whether he organises it: Outlook's own word for his part, else (when it did not say) its organiser is him or unnamed. */
+function organises(held: ews.HeldEvent, account: string): boolean {
+  return held.response ? held.response === 'Organizer' : !held.organizer || held.organizer === account
+}
+
+/** The people lists a change sets whole: only a list it changes, with the uninvited taken off and the invited added once. */
+function peopleAfter(held: ews.HeldEvent, change: EventChange): { required?: string[]; optional?: string[] } {
+  const low = (a: string) => a.trim().toLowerCase()
+  const out = new Set((change.uninvite ?? []).map(low))
+  const on = new Set([...held.required, ...held.optional].map(low))
+  const added = [...new Set((change.invite ?? []).map(low))].filter((a) => !on.has(a) && !out.has(a))
+  const required = held.required.filter((a) => !out.has(low(a)))
+  const optional = held.optional.filter((a) => !out.has(low(a)))
+  return {
+    ...(added.length || required.length !== held.required.length ? { required: [...required, ...added] } : {}),
+    ...(optional.length !== held.optional.length ? { optional } : {})
   }
 }

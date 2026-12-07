@@ -1,4 +1,4 @@
-import type { CalendarEvent, EventAnswer, EventOut, MailFull, MailOut, MailSummary, Recipients } from '../carrier'
+import type { BusyItem, CalendarEvent, EventAnswer, EventChange, EventOut, FreeBusy, MailFull, MailOut, MailSummary, Recipients } from '../carrier'
 
 /**
  * Outlook on the web's own requests, in the shapes its page sends to
@@ -76,13 +76,73 @@ export function createEvent(e: EventOut): { action: string; body: unknown } {
           Start: e.start,
           End: e.end,
           ...(e.location ? { Location: e.location } : {}),
-          RequiredAttendees: e.attendees.map((a) => ({ __type: T('AttendeeType'), Mailbox: mailbox(a) }))
+          RequiredAttendees: e.attendees.map(attendee)
         }
       ],
-      SendMeetingInvitations: e.attendees.length ? 'SendToAllAndSaveCopy' : 'SendToNone',
+      // A quiet meeting (a proof's) invites its people and mails them nothing.
+      SendMeetingInvitations: e.attendees.length && !e.quiet ? 'SendToAllAndSaveCopy' : 'SendToNone',
       SavedItemFolderId: { __type: T('TargetFolderId'), BaseFolderId: folder('calendar') }
     })
   }
+}
+
+const attendee = (a: string) => ({ __type: T('AttendeeType'), Mailbox: mailbox(a) })
+
+/** What a change or a cancel reads of an event first: its change key, UID, kind, organiser, his part and its people. */
+export function getEvent(id: string): { action: string; body: unknown } {
+  const props = ['calendar:UID', 'calendar:CalendarItemType', 'calendar:Organizer', 'calendar:MyResponseType', 'calendar:RequiredAttendees', 'calendar:OptionalAttendees']
+  return {
+    action: 'GetItem',
+    body: request('GetItem', { ItemShape: { __type: T('ItemResponseShape'), BaseShape: 'IdOnly', AdditionalProperties: props.map(field) }, ItemIds: [itemId(id)] })
+  }
+}
+
+/** Who an event's change goes to: everyone on it with an update or a cancellation (and a copy in Sent), or no one. */
+export type MeetingSend = 'SendToAllAndSaveCopy' | 'SendToNone'
+
+/**
+ * A change to an event he organises (EWS `UpdateItem`, documented in Microsoft's UpdateItem and "Update appointments
+ * and meetings by using EWS"): one `SetItemField` a field given, the lists of people set whole (`DeleteItemField`
+ * when one empties), saved, and told by `send`. UNPROVEN LIVE (docs/agents/work-office.md "Not proven"): the attribute
+ * EWS documents as `SendMeetingInvitationsOrCancellations` goes under that name and under
+ * `SendCalendarInvitationsOrCancellations`, the name Exchange's own JSON may know it by, with one value, so a reader
+ * that knows either takes it and passes the other by.
+ */
+export function updateEvent(id: string, changeKey: string | undefined, c: EventChange, people: { required?: string[]; optional?: string[] }, send: MeetingSend): { action: string; body: unknown } {
+  const set = (uri: string, value: Record<string, unknown>) => ({ __type: T('SetItemField'), Path: field(uri), Item: { __type: T('CalendarItem'), ...value } })
+  const list = (uri: string, key: string, xs: string[]) => (xs.length ? set(uri, { [key]: xs.map(attendee) }) : { __type: T('DeleteItemField'), Path: field(uri) })
+  const updates = [
+    ...(c.subject !== undefined ? [set('item:Subject', { Subject: c.subject })] : []),
+    ...(c.start !== undefined ? [set('calendar:Start', { Start: c.start })] : []),
+    ...(c.end !== undefined ? [set('calendar:End', { End: c.end })] : []),
+    ...(c.location !== undefined ? [set('calendar:Location', { Location: c.location })] : []),
+    ...(c.body !== undefined ? [set('item:Body', { Body: { __type: T('BodyContentType'), BodyType: 'Text', Value: c.body } })] : []),
+    ...(people.required ? [list('calendar:RequiredAttendees', 'RequiredAttendees', people.required)] : []),
+    ...(people.optional ? [list('calendar:OptionalAttendees', 'OptionalAttendees', people.optional)] : [])
+  ]
+  return {
+    action: 'UpdateItem',
+    body: request('UpdateItem', {
+      ItemChanges: [{ __type: T('ItemChange'), ItemId: itemId(id, changeKey), Updates: updates }],
+      ConflictResolution: 'AlwaysOverwrite',
+      MessageDisposition: 'SaveOnly',
+      SendMeetingInvitationsOrCancellations: send,
+      SendCalendarInvitationsOrCancellations: send
+    })
+  }
+}
+
+/** A meeting he organises called off: its people get Outlook's cancellation, and it leaves his calendar (EWS `CancelCalendarItem`). */
+export function cancelEvent(id: string, changeKey?: string): { action: string; body: unknown } {
+  return {
+    action: 'CreateItem',
+    body: request('CreateItem', { Items: [{ __type: T('CancelCalendarItem'), ReferenceItemId: itemId(id, changeKey) }], MessageDisposition: 'SendAndSaveCopy' })
+  }
+}
+
+/** An event taken off his calendar into Deleted Items, telling no one: one with no people, a quiet one, or someone else's. */
+export function deleteEvent(id: string): { action: string; body: unknown } {
+  return { action: 'DeleteItem', body: request('DeleteItem', { ItemIds: [itemId(id)], DeleteType: 'MoveToDeletedItems', SendMeetingCancellations: 'SendToNone' }) }
 }
 
 const ANSWER_ITEM: Record<EventAnswer, string> = { accept: 'AcceptItem', decline: 'DeclineItem', tentative: 'TentativelyAcceptItem' }
@@ -125,7 +185,7 @@ export function calendarView(from: string, to: string): { action: string; body: 
       ItemShape: {
         __type: T('ItemResponseShape'),
         BaseShape: 'IdOnly',
-        AdditionalProperties: ['item:Subject', 'calendar:Start', 'calendar:End', 'calendar:Location', 'calendar:Organizer', 'calendar:MyResponseType', 'calendar:UID'].map(field)
+        AdditionalProperties: ['item:Subject', 'calendar:Start', 'calendar:End', 'calendar:Location', 'calendar:Organizer', 'calendar:MyResponseType', 'calendar:UID', 'calendar:LegacyFreeBusyStatus'].map(field)
       },
       ParentFolderIds: [folder('calendar')],
       Traversal: 'Shallow',
@@ -175,6 +235,10 @@ export interface Item {
   Organizer?: { Mailbox?: Mailbox }
   MyResponseType?: string
   UID?: string
+  LegacyFreeBusyStatus?: string
+  CalendarItemType?: string
+  RequiredAttendees?: { Mailbox?: Mailbox }[]
+  OptionalAttendees?: { Mailbox?: Mailbox }[]
 }
 
 /** The one response message of an answer; a refusal throws its words. */
@@ -241,6 +305,67 @@ export function eventList(answer: unknown): (CalendarEvent & { uid: string })[] 
     response: RESPONSE[i.MyResponseType ?? ''] ?? '',
     uid: i.UID ?? ''
   }))
+}
+
+const SHOWS: Record<string, FreeBusy> = { Free: 'free', Tentative: 'tentative', Busy: 'busy', OOF: 'oof', WorkingElsewhere: 'elsewhere' }
+
+/** The calendar's items as busy time: how each shows (`LegacyFreeBusyStatus`); one that does not say is `unknown`. */
+export function busyList(answer: unknown): BusyItem[] {
+  return (messageOf(answer).RootFolder?.Items ?? []).map((i) => ({
+    id: i.ItemId?.Id ?? '',
+    uid: i.UID ?? '',
+    start: i.Start ?? '',
+    end: i.End ?? '',
+    status: SHOWS[i.LegacyFreeBusyStatus ?? ''] ?? 'unknown'
+  }))
+}
+
+/** An event as `getEvent` reads it. `response` is Outlook's own word for his part (`Organizer` when it is his), '' when it did not say. */
+export interface HeldEvent {
+  id: string
+  changeKey?: string
+  uid: string
+  /** `Single`, `Occurrence`, `Exception` or `RecurringMaster`; '' when it did not say */
+  type: string
+  organizer: string
+  response: string
+  required: string[]
+  optional: string[]
+}
+
+/** The event `getEvent` asked for, or null when it is gone (Exchange's `ErrorItemNotFound`); any other refusal throws. */
+export function eventOrGone(answer: unknown): HeldEvent | null {
+  let m: Message
+  try {
+    m = messageOf(answer)
+  } catch (err) {
+    if (err instanceof EwsError && err.code === 'ErrorItemNotFound') return null
+    throw err
+  }
+  const i = m.Items?.[0]
+  if (!i?.ItemId) return null
+  const people = (xs: { Mailbox?: Mailbox }[] | undefined) => (xs ?? []).map((a) => address(a.Mailbox)).filter(Boolean)
+  return {
+    id: i.ItemId.Id,
+    ...(i.ItemId.ChangeKey ? { changeKey: i.ItemId.ChangeKey } : {}),
+    uid: i.UID ?? '',
+    type: i.CalendarItemType ?? '',
+    organizer: address(i.Organizer?.Mailbox).toLowerCase(),
+    response: i.MyResponseType ?? '',
+    required: people(i.RequiredAttendees),
+    optional: people(i.OptionalAttendees)
+  }
+}
+
+/** A cancel's answer: done, or the item was gone already. Either way nothing is left to do; any other refusal throws. */
+export function doneOrGone(answer: unknown): 'done' | 'gone' {
+  try {
+    messageOf(answer)
+    return 'done'
+  } catch (err) {
+    if (err instanceof EwsError && err.code === 'ErrorItemNotFound') return 'gone'
+    throw err
+  }
 }
 
 /** The signed-in address, from the page's own configuration. */

@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { errorText } from '@shared/work/ids'
 import type { LifeosClient } from '../lifeos/ctx'
-import { OfficeError, type EventAnswer, type OfficeCarrier } from './carrier'
+import { OfficeError, type BusyItem, type EventAnswer, type EventChange, type OfficeCarrier } from './carrier'
 import { cleanMailHtml } from './held'
 
 /**
@@ -21,12 +21,22 @@ import { cleanMailHtml } from './held'
  * LifeOS's ack, so a crash, sleep or lost link between the two is replayed
  * as sent: the row may have gone, and a second send is worse than a late
  * ack (the Purdue PC's sender does the same).
+ *
+ * Meet's acts (docs/agents/work-meet.md "Outlook"): a create or a move whose
+ * `payload.meet.check` asks reads the calendar first and, on any time shown
+ * as taken, writes nothing and says `localConflicted`; `quiet` mails no one.
  */
 
 export const BEAT_MS = 60_000
 /** LifeOS's answer when a row this host journaled was claimed by another machine since */
 const TAKEN = /another machine took that mail/
 export const PUMP_MS = 20_000
+/**
+ * How long a calendar act this host's Outlook cannot carry (a move or a cancel on the Mac or Windows, a checked
+ * booking where nothing can read the calendar) is left queued for a host whose can (the box's Outlook on the web)
+ * before this one takes it and says why in words.
+ */
+export const LEAVE_MS = 120_000
 
 export function ensureRouteTables(db: DatabaseSync): void {
   db.exec(`CREATE TABLE IF NOT EXISTS work_office_journal (
@@ -34,8 +44,12 @@ export function ensureRouteTables(db: DatabaseSync): void {
     id TEXT NOT NULL,
     provider_id TEXT,
     at INTEGER NOT NULL,
+    facts TEXT,
     PRIMARY KEY (tbl, id)
   )`)
+  // A journal made before meet's acts: `facts` keeps what a calendar act's ack says beside its id (checked live, no Teams link).
+  const columns = (db.prepare("SELECT name FROM pragma_table_info('work_office_journal')").all() as { name: string }[]).map((c) => c.name)
+  if (!columns.includes('facts')) db.exec('ALTER TABLE work_office_journal ADD COLUMN facts TEXT')
   db.exec('CREATE TABLE IF NOT EXISTS work_office_sources (account TEXT PRIMARY KEY, source_id TEXT NOT NULL)')
 }
 
@@ -54,14 +68,60 @@ interface LocalMail {
   }
   address: string
 }
+/** Meet's mark on a calendar act (LifeOS's `CalendarOpMeet`): which poll or booking, and how it is carried. */
+export interface OpMeet {
+  kind: string
+  id: string
+  /** read the calendar first, and write nothing over time shown as taken */
+  check: boolean
+  /** `teams` asks for a Teams link, which no Outlook carrier makes yet (docs/agents/work-office.md "A Teams meeting") */
+  video?: string
+  /** the span the check reads, buffers and all; else the event's own start and end */
+  span?: { start: number; end: number }
+  /** a provider event id the check passes by: a move's own meeting */
+  ignore?: string
+  /** mail no one: no invitation, update or cancellation (a proof's act) */
+  quiet?: boolean
+}
+
 /** One `calendarOps` row, as `localDue` answers it. */
-interface LocalOp {
+export interface LocalOp {
   _id: string
   kind: 'create' | 'update' | 'accept' | 'decline' | 'tentative' | 'propose' | 'cancel'
   account: string
   uid?: string
-  payload: { title?: string; startsAt?: number; endsAt?: number; location?: string; notes?: string; attendees?: Addr[]; comment?: string }
+  /** Outlook's id for the item the act changes: what a create's `localDone` reported, carried on to its move and cancel */
+  providerEventId?: string
+  /** when the act was queued or last changed */
+  editedAt?: number
+  payload: {
+    title?: string
+    startsAt?: number
+    endsAt?: number
+    location?: string
+    notes?: string
+    attendees?: Addr[]
+    uninvite?: string[]
+    comment?: string
+    meet?: OpMeet
+  }
 }
+
+/** What a calendar act's ack says beside its id: the live check read the calendar; the Teams link asked for was not made. */
+interface OpFacts {
+  checked?: 'live'
+  video?: 'refused'
+}
+
+/**
+ * A move or a cancel journaled before Outlook answered (`unsure` in the journal's facts). Unlike a create, doing one
+ * twice is harmless (the same fields on the same item; a meeting already gone is done), so one whose end is unclear is
+ * failed with these words rather than acked as done, and his Retry sends it again.
+ */
+const UNSURE = { update: 'moved', cancel: 'cancelled' } as const
+type Unsure = keyof typeof UNSURE
+const unsureWords = (host: string, kind: Unsure, why?: string): string =>
+  `Outlook on ${host} did not say whether it ${UNSURE[kind]} the meeting${why ? ` (${why})` : ''}. Sending it again is safe.`
 
 export interface RouteDeps {
   db: DatabaseSync
@@ -129,8 +189,10 @@ export class OutlookRoute {
     }
   }
 
-  private journal(tbl: 'outbox' | 'calendarOps', id: string, providerId: string | null): void {
-    this.deps.db.prepare('INSERT OR REPLACE INTO work_office_journal (tbl, id, provider_id, at) VALUES (?, ?, ?, ?)').run(tbl, id, providerId, this.now)
+  private journal(tbl: 'outbox' | 'calendarOps', id: string, providerId: string | null, facts: OpFacts = {}, unsure?: Unsure): void {
+    const kept = { ...facts, ...(unsure ? { unsure } : {}) }
+    const said = Object.keys(kept).length ? JSON.stringify(kept) : null
+    this.deps.db.prepare('INSERT OR REPLACE INTO work_office_journal (tbl, id, provider_id, at, facts) VALUES (?, ?, ?, ?, ?)').run(tbl, id, providerId, this.now, said)
   }
   private journaled(tbl: string, id: string): boolean {
     return !!this.deps.db.prepare('SELECT 1 FROM work_office_journal WHERE tbl = ? AND id = ?').get(tbl, id)
@@ -139,13 +201,15 @@ export class OutlookRoute {
     this.deps.db.prepare('DELETE FROM work_office_journal WHERE tbl = ? AND id = ?').run(tbl, id)
   }
 
-  /** What went to Outlook and was never acked: acked now. */
+  /** What went to Outlook and was never acked: acked now; a move or a cancel Outlook never answered is failed, to be sent again. */
   private async replay(): Promise<void> {
     const { db, lifeos, host } = this.deps
-    for (const j of db.prepare('SELECT tbl, id, provider_id FROM work_office_journal').all() as { tbl: string; id: string; provider_id: string | null }[]) {
+    for (const j of db.prepare('SELECT tbl, id, provider_id, facts FROM work_office_journal').all() as { tbl: string; id: string; provider_id: string | null; facts: string | null }[]) {
       try {
         const extra = j.provider_id ? (j.tbl === 'outbox' ? { providerMessageId: j.provider_id } : { providerEventId: j.provider_id }) : {}
-        await lifeos().mutation(j.tbl === 'outbox' ? 'outbox:localSent' : 'calendarOps:localDone', { id: j.id, host, ...extra })
+        const { unsure, ...facts } = j.tbl === 'calendarOps' && j.facts ? (JSON.parse(j.facts) as OpFacts & { unsure?: Unsure }) : {}
+        if (unsure) await lifeos().mutation('calendarOps:localFailed', { id: j.id, host, error: unsureWords(host, unsure) })
+        else await lifeos().mutation(j.tbl === 'outbox' ? 'outbox:localSent' : 'calendarOps:localDone', { id: j.id, host, ...extra, ...facts })
         this.unjournal(j.tbl, j.id)
       } catch (err) {
         // Another machine has claimed the row since (LifeOS's claimedBy): it is that machine's to settle now, so the entry goes, said once.
@@ -189,47 +253,93 @@ export class OutlookRoute {
     this.unjournal('outbox', id)
   }
 
+  /**
+   * One calendar act. A create makes the event and sends its invitations; an answer finds the invitation by its UID;
+   * a move (`update`) and a cancel find the item by the id the create reported (`providerEventId`), else by UID. A
+   * meet act whose `check` asks reads the calendar first. A kind this Outlook cannot carry waits `LEAVE_MS` for a host
+   * whose can, then fails in words.
+   */
   private async carryOp(op: LocalOp): Promise<void> {
     const { lifeos, carrier, host } = this.deps
     const id = op._id
     if (this.journaled('calendarOps', id)) return
+    const lacks = this.lacks(op)
+    if (lacks && op.kind !== 'propose' && op.editedAt !== undefined && this.now - op.editedAt < LEAVE_MS) return
     if (!(await lifeos().mutation<boolean>('calendarOps:localClaim', { id, host }))) return
     const fail = (error: string) => lifeos().mutation('calendarOps:localFailed', { id, host, error })
+    if (lacks) return void (await fail(lacks))
     const answer = ANSWERS[op.kind]
-    if (op.kind !== 'create' && !answer) return void (await fail(`Outlook on ${host} does not carry "${op.kind}" yet: do it in Outlook.`))
+    const p = op.payload
+    const meet = p.meet
+    const quiet = !!meet?.quiet
+    const span = checkSpan(op)
+    const facts: OpFacts = {}
     let eventId: string | null = null
     let carried = false
+    let taken = false
     try {
-      if (answer) {
-        if (!op.uid) return void (await fail('The invitation has no calendar UID to find it by in Outlook.'))
-        eventId = await carrier.eventByUid(op.uid)
-        if (!eventId) return void (await fail(`Outlook on ${host} has no event for this invitation.`))
+      if (op.kind !== 'create') {
+        // The item a move or a cancel changes is the one the create made, by the id it reported; an invitation's is found by its UID.
+        eventId = (op.kind === 'update' || op.kind === 'cancel' ? op.providerEventId : undefined) ?? null
+        if (!eventId) {
+          if (!op.uid) return void (await fail(answer ? 'The invitation has no calendar UID to find it by in Outlook.' : 'The meeting has no Outlook id or calendar UID to find it by.'))
+          eventId = await carrier.eventByUid(op.uid)
+        }
+        if (!eventId && op.kind === 'cancel') return void (await lifeos().mutation('calendarOps:localDone', { id, host }))
+        if (!eventId) return void (await fail(answer ? `Outlook on ${host} has no event for this invitation.` : `Outlook on ${host} has no event for this meeting.`))
       }
-      const p = op.payload
       if (op.kind === 'create' && (p.startsAt === undefined || p.endsAt === undefined)) return void (await fail('The event has no start or end.'))
-      this.journal('calendarOps', id, eventId)
-      carried = true
-      if (answer) await carrier.answerEvent(eventId!, answer, p.comment)
-      else
-        eventId = await carrier.createEvent({
-          account: op.account,
-          subject: p.title ?? '',
-          start: new Date(p.startsAt!).toISOString(),
-          end: new Date(p.endsAt!).toISOString(),
-          location: p.location,
-          body: p.notes,
-          attendees: (p.attendees ?? []).map((a) => a.address)
-        })
+      if (span) {
+        // The live check: any item over the span not shown as free takes it, the act's own meeting aside. Touching is not taking.
+        const passBy = new Set([meet?.ignore, op.providerEventId, eventId].filter((x): x is string => !!x))
+        const items = await carrier.busyIn!(new Date(span.from).toISOString(), new Date(span.to).toISOString())
+        taken = items.some((i) => takes(i, span) && !passBy.has(i.id) && !(op.uid && i.uid === op.uid))
+        if (!taken) facts.checked = 'live'
+      }
+      if (!taken) {
+        // No Outlook carrier makes a Teams link yet: the meeting is made without one, and LifeOS says the link will follow.
+        if (op.kind === 'create' && meet?.video === 'teams') facts.video = 'refused'
+        this.journal('calendarOps', id, eventId, facts, op.kind === 'update' || op.kind === 'cancel' ? op.kind : undefined)
+        carried = true
+        if (answer) await carrier.answerEvent(eventId!, answer, p.comment)
+        else if (op.kind === 'update') await carrier.updateEvent!(eventId!, changeOf(op))
+        else if (op.kind === 'cancel') await carrier.cancelEvent!(eventId!, { account: op.account, quiet })
+        else
+          eventId = await carrier.createEvent({
+            account: op.account,
+            subject: p.title ?? '',
+            start: new Date(p.startsAt!).toISOString(),
+            end: new Date(p.endsAt!).toISOString(),
+            location: p.location,
+            body: p.notes,
+            attendees: (p.attendees ?? []).map((a) => a.address),
+            ...(quiet ? { quiet } : {})
+          })
+      }
     } catch (err) {
       // As for mail: once Outlook was asked to send, only a plain refusal fails the op; an unclear end stays journaled and is acked as done.
-      if (carried && !refused(err)) throw err
+      // A move or a cancel is harmless to send twice: its unclear end fails it, saying so, for his Retry.
+      const unclear = carried && !refused(err)
+      if (unclear && op.kind !== 'update' && op.kind !== 'cancel') throw err
       this.unjournal('calendarOps', id)
-      return void (await fail(`Outlook on ${host}: ${errorText(err)}`))
+      return void (await fail(unclear ? unsureWords(host, op.kind as Unsure, errorText(err)) : `Outlook on ${host}: ${errorText(err)}`))
     }
-    this.journal('calendarOps', id, eventId)
+    // Taken: nothing was written, and LifeOS frees what it held for the act, with no alert.
+    if (taken) return void (await lifeos().mutation('calendarOps:localConflicted', { id, host }))
+    this.journal('calendarOps', id, eventId, facts)
     const response = answer ? ({ accept: 'accepted', decline: 'declined', tentative: 'tentative' } as const)[answer] : undefined
-    await lifeos().mutation('calendarOps:localDone', { id, host, ...(eventId ? { providerEventId: eventId } : {}), ...(response ? { response } : {}) })
+    await lifeos().mutation('calendarOps:localDone', { id, host, ...(eventId ? { providerEventId: eventId } : {}), ...(response ? { response } : {}), ...facts })
     this.unjournal('calendarOps', id)
+  }
+
+  /** Why this host's Outlook cannot carry the act, in words LifeOS shows him; null when it can. */
+  private lacks(op: LocalOp): string | null {
+    const { carrier, host } = this.deps
+    if (op.kind === 'propose') return `Outlook on ${host} does not carry "propose" yet: do it in Outlook.`
+    if (op.kind === 'update' && !carrier.updateEvent) return 'Outlook on this computer cannot move a meeting yet: move it in Outlook.'
+    if (op.kind === 'cancel' && !carrier.cancelEvent) return 'Outlook on this computer cannot cancel a meeting yet: cancel it in Outlook.'
+    if (checkSpan(op) && !carrier.busyIn) return 'Outlook on this computer cannot check the calendar before it books yet.'
+    return null
   }
 
   /** Beats and pumps until the returned stop. A pass that fails waits for the next. */
@@ -243,6 +353,44 @@ export class OutlookRoute {
     const timers = [setInterval(beat, BEAT_MS), setInterval(pump, PUMP_MS)]
     for (const t of timers) t.unref?.()
     return () => timers.forEach(clearInterval)
+  }
+}
+
+/**
+ * The span a meet act's live check reads, or null when it needs none: a create, or an update that moves, whose
+ * `meet.check` asks. The buffered span LifeOS gave, else the act's own start and end.
+ */
+export function checkSpan(op: LocalOp): { from: number; to: number } | null {
+  const { meet, startsAt, endsAt } = op.payload
+  if (!meet?.check) return null
+  if (op.kind !== 'create' && !(op.kind === 'update' && (startsAt !== undefined || endsAt !== undefined))) return null
+  const from = meet.span?.start ?? startsAt
+  const to = meet.span?.end ?? endsAt
+  return from === undefined || to === undefined ? null : { from, to }
+}
+
+/** Whether an item takes time in the span: it overlaps it (touching does not) and is not shown as free. One that does not say how it shows takes it. */
+export function takes(item: BusyItem, span: { from: number; to: number }): boolean {
+  if (item.status === 'free') return false
+  const [start, end] = [Date.parse(item.start), Date.parse(item.end)]
+  // Times Outlook gave that cannot be read take the span: a guess of free could double-book him.
+  if (Number.isNaN(start) || Number.isNaN(end)) return true
+  return start < span.to && span.from < end
+}
+
+/** A move's change as Outlook takes it: only the fields the act names; the people it invites and uninvites; quiet when meet says. */
+function changeOf(op: LocalOp): EventChange {
+  const p = op.payload
+  return {
+    account: op.account,
+    ...(p.title !== undefined ? { subject: p.title } : {}),
+    ...(p.startsAt !== undefined ? { start: new Date(p.startsAt).toISOString() } : {}),
+    ...(p.endsAt !== undefined ? { end: new Date(p.endsAt).toISOString() } : {}),
+    ...(p.location !== undefined ? { location: p.location } : {}),
+    ...(p.notes !== undefined ? { body: p.notes } : {}),
+    ...(p.attendees?.length ? { invite: p.attendees.map((a) => a.address) } : {}),
+    ...(p.uninvite?.length ? { uninvite: p.uninvite } : {}),
+    ...(p.meet?.quiet ? { quiet: true } : {})
   }
 }
 

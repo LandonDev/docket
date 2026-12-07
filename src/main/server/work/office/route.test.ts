@@ -1,9 +1,9 @@
 import { DatabaseSync } from 'node:sqlite'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { LifeosClient } from '../lifeos/ctx'
-import { OfficeError } from './carrier'
+import { OfficeError, type OfficeCarrier } from './carrier'
 import { FakeOffice } from './fake'
-import { ensureRouteTables, OutlookRoute } from './route'
+import { ensureRouteTables, LEAVE_MS, OutlookRoute, type LocalOp } from './route'
 
 /**
  * LifeOS's Outlook route on this host, against a LifeOS in memory that
@@ -199,6 +199,15 @@ describe("LifeOS's Outlook route", () => {
     ])
   })
 
+  it("adds the calendar acts' facts to a journal made before them, keeping its rows", async () => {
+    const old = new DatabaseSync(':memory:')
+    old.exec('CREATE TABLE work_office_journal (tbl TEXT NOT NULL, id TEXT NOT NULL, provider_id TEXT, at INTEGER NOT NULL, PRIMARY KEY (tbl, id))')
+    old.prepare('INSERT INTO work_office_journal VALUES (?, ?, ?, ?)').run('calendarOps', 'c9', 'ev-9', 1)
+    ensureRouteTables(old)
+    ensureRouteTables(old)
+    expect(old.prepare('SELECT tbl, id, provider_id, facts FROM work_office_journal').all()).toEqual([{ tbl: 'calendarOps', id: 'c9', provider_id: 'ev-9', facts: null }])
+  })
+
   it('drops a journaled mail that another machine has claimed since, and says so once', async () => {
     db.prepare('INSERT INTO work_office_journal (tbl, id, provider_id, at) VALUES (?, ?, ?, ?)').run('outbox', 'gone1', null, 1)
     const logs: string[] = []
@@ -208,5 +217,308 @@ describe("LifeOS's Outlook route", () => {
     await r.pump()
     expect(db.prepare('SELECT count(*) AS n FROM work_office_journal').get()).toEqual({ n: 0 })
     expect(logs.filter((l) => l.includes('gone1'))).toEqual([expect.stringContaining('dropped from the journal')])
+  })
+})
+
+/**
+ * Meet's acts on the local route (docs/agents/work-meet.md "Outlook"): the live check before a create or a move, a
+ * conflict reported as `localConflicted` with nothing written, a move and a cancel by the id the create reported,
+ * quiet, the Teams link no carrier makes, the journal's replay of each, and a carrier that cannot carry them.
+ */
+describe("LifeOS's Outlook route: meet's acts", () => {
+  const at = (h: number, m = 0) => Date.UTC(2026, 11, 8, h, m)
+  const iso = (h: number, m = 0) => new Date(at(h, m)).toISOString()
+  const meet = (over: Record<string, unknown> = {}) => ({ kind: 'booking', id: 'bk1', check: true, span: { start: at(14, 45), end: at(15, 45) }, ...over })
+  const create = (id: string, over: Partial<LocalOp['payload']> = {}): LocalOp => ({
+    _id: id,
+    kind: 'create',
+    account: 'owner@purdue.example',
+    payload: { title: 'Intro call, 30 min: pat@example.com', startsAt: at(15), endsAt: at(15, 30), attendees: [{ address: 'pat@example.com' }], meet: meet(), ...over }
+  })
+  const settled = () => mutations().filter(([fn]) => !fn.endsWith('localClaim') && !fn.startsWith('sources:'))
+  const journal = () => db.prepare('SELECT tbl, id, provider_id, facts FROM work_office_journal').all()
+  const ready = async (carrier: OfficeCarrier = office) => {
+    const r = new OutlookRoute({ db, lifeos: () => lifeos, carrier, host: 'env_box', log: () => {}, now: () => at(12) })
+    await r.beat()
+    calls = []
+    return r
+  }
+
+  it('books a free time: reads the buffered span, makes the meeting, and says it was checked live', async () => {
+    // a free item over the span and a busy one that only touches it take nothing
+    office.addBusy({ start: iso(15), end: iso(16), status: 'free' })
+    office.addBusy({ start: iso(14), end: iso(14, 45) })
+    const r = await ready()
+    ops = [create('c1')]
+    await r.pump()
+    expect(office.log.filter((l) => l.verb === 'busyIn').map((l) => l.args)).toEqual([[iso(14, 45), iso(15, 45)]])
+    expect(office.calendar.at(-1)).toMatchObject({ id: 'ev-3', subject: 'Intro call, 30 min: pat@example.com', start: iso(15), end: iso(15, 30), attendees: ['pat@example.com'] })
+    expect(settled()).toEqual([['calendarOps:localDone', { id: 'c1', host: 'env_box', providerEventId: 'ev-3', checked: 'live' }]])
+    expect(journal()).toEqual([])
+  })
+
+  it('writes nothing over time shown as taken and says localConflicted: busy, tentative, away, elsewhere, or not said', async () => {
+    const r = await ready()
+    for (const status of ['busy', 'tentative', 'oof', 'elsewhere', 'unknown'] as const) {
+      const id = office.addBusy({ start: iso(15, 40), end: iso(16), status })
+      calls = []
+      ops = [create(`c-${status}`)]
+      await r.pump()
+      expect(settled()).toEqual([['calendarOps:localConflicted', { id: `c-${status}`, host: 'env_box' }]])
+      office.calendar.splice(office.calendar.findIndex((e) => e.id === id), 1)
+    }
+    expect(office.log.filter((l) => l.verb === 'createEvent')).toEqual([])
+    expect(journal()).toEqual([])
+  })
+
+  it("checks the act's own start and end when LifeOS gave no span, and checks nothing an act does not ask to", async () => {
+    // inside the buffer LifeOS would add, outside the meeting itself
+    office.addBusy({ start: iso(14, 45), end: iso(15) })
+    const r = await ready()
+    ops = [create('c2', { meet: meet({ span: undefined }) }), create('c3', { meet: meet({ check: false }) }), create('c4', { meet: undefined })]
+    await r.pump()
+    expect(office.log.filter((l) => l.verb === 'busyIn').map((l) => l.args)).toEqual([[iso(15), iso(15, 30)]])
+    expect(settled().map(([fn, a]) => [fn, a.checked ?? null])).toEqual([
+      ['calendarOps:localDone', 'live'],
+      ['calendarOps:localDone', null],
+      ['calendarOps:localDone', null]
+    ])
+  })
+
+  it("moves a meeting by the id its create reported, passing by its own old time, and tells who it invites and uninvites", async () => {
+    const own = await office.createEvent({ subject: 'Intro call', start: iso(15), end: iso(15, 30), attendees: ['pat@example.com', 'lee@example.com'] })
+    const r = await ready()
+    // the move overlaps the meeting's own old time, which takes nothing from it
+    ops = [{ _id: 'u1', kind: 'update', account: 'owner@purdue.example', providerEventId: own, payload: { startsAt: at(15, 15), endsAt: at(15, 45), attendees: [{ address: 'sam@example.com' }], uninvite: ['lee@example.com'], meet: meet({ span: { start: at(15), end: at(16) }, ignore: own }) } }]
+    await r.pump()
+    expect(office.updates).toEqual([{ id: own, change: { account: 'owner@purdue.example', start: iso(15, 15), end: iso(15, 45), invite: ['sam@example.com'], uninvite: ['lee@example.com'] } }])
+    expect(office.calendar.find((e) => e.id === own)).toMatchObject({ start: iso(15, 15), end: iso(15, 45), attendees: ['pat@example.com', 'sam@example.com'] })
+    expect(settled()).toEqual([['calendarOps:localDone', { id: 'u1', host: 'env_box', providerEventId: own, checked: 'live' }]])
+
+    // another meeting over the new time takes it: nothing moves
+    office.addBusy({ start: iso(16), end: iso(17) })
+    calls = []
+    ops = [{ _id: 'u2', kind: 'update', account: 'owner@purdue.example', providerEventId: own, payload: { startsAt: at(16), endsAt: at(16, 30), meet: meet({ span: { start: at(16), end: at(16, 30) } }) } }]
+    await r.pump()
+    expect(settled()).toEqual([['calendarOps:localConflicted', { id: 'u2', host: 'env_box' }]])
+    expect(office.updates).toHaveLength(1)
+  })
+
+  it('finds an invitation-less meeting by its UID when no id came, and fails one Outlook does not hold, in words', async () => {
+    office.addBusy({ id: 'ev-uid', uid: 'UID-9', start: iso(10), end: iso(11), subject: 'Planning' })
+    const r = await ready()
+    ops = [
+      { _id: 'u3', kind: 'update', account: 'owner@purdue.example', uid: 'uid:UID-9', payload: { title: 'Planning (moved)' } } as LocalOp,
+      { _id: 'u4', kind: 'update', account: 'owner@purdue.example', payload: { title: 'Nothing to find it by' } },
+      { _id: 'u5', kind: 'update', account: 'owner@purdue.example', providerEventId: 'ev-gone', payload: { title: 'Gone' } }
+    ]
+    await r.pump()
+    expect(settled()).toEqual([
+      ['calendarOps:localFailed', { id: 'u3', host: 'env_box', error: 'Outlook on env_box has no event for this meeting.' }],
+      ['calendarOps:localFailed', { id: 'u4', host: 'env_box', error: 'The meeting has no Outlook id or calendar UID to find it by.' }],
+      ['calendarOps:localFailed', { id: 'u5', host: 'env_box', error: 'Outlook on env_box: The meeting is no longer in Outlook, so nothing was changed.' }]
+    ])
+    calls = []
+    ops = [{ _id: 'u6', kind: 'update', account: 'owner@purdue.example', uid: 'UID-9', payload: { title: 'Planning (moved)' } }]
+    await r.pump()
+    expect(settled()).toEqual([['calendarOps:localDone', { id: 'u6', host: 'env_box', providerEventId: 'ev-uid' }]])
+    expect(office.calendar.find((e) => e.id === 'ev-uid')?.subject).toBe('Planning (moved)')
+    expect(journal()).toEqual([])
+  })
+
+  it('cancels by the id its create reported, and takes a meeting already gone as cancelled', async () => {
+    const own = await office.createEvent({ subject: 'Intro call', start: iso(15), end: iso(15, 30), attendees: ['pat@example.com'] })
+    const r = await ready()
+    ops = [
+      { _id: 'x1', kind: 'cancel', account: 'owner@purdue.example', providerEventId: own, payload: { meet: meet({ check: false }) } },
+      { _id: 'x2', kind: 'cancel', account: 'owner@purdue.example', providerEventId: own, payload: {} },
+      { _id: 'x3', kind: 'cancel', account: 'owner@purdue.example', uid: 'NOT-THERE', payload: {} }
+    ]
+    await r.pump()
+    expect(office.cancels).toEqual([
+      { id: own, quiet: false, told: true },
+      { id: own, quiet: false, told: false }
+    ])
+    expect(office.calendar.some((e) => e.id === own)).toBe(false)
+    expect(settled()).toEqual([
+      ['calendarOps:localDone', { id: 'x1', host: 'env_box', providerEventId: own }],
+      ['calendarOps:localDone', { id: 'x2', host: 'env_box', providerEventId: own }],
+      ['calendarOps:localDone', { id: 'x3', host: 'env_box' }]
+    ])
+  })
+
+  it('mails no one for a quiet act: the create, the move and the cancel each go quiet', async () => {
+    const r = await ready()
+    ops = [create('q1', { meet: meet({ quiet: true }) })]
+    await r.pump()
+    const made = office.calendar.at(-1)!
+    expect(made).toMatchObject({ quiet: true, attendees: ['pat@example.com'] })
+    ops = [
+      { _id: 'q2', kind: 'update', account: 'owner@purdue.example', providerEventId: made.id, payload: { startsAt: at(16), endsAt: at(16, 30), meet: meet({ check: false, quiet: true }) } },
+      { _id: 'q3', kind: 'cancel', account: 'owner@purdue.example', providerEventId: made.id, payload: { meet: meet({ check: false, quiet: true }) } }
+    ]
+    await r.pump()
+    expect(office.updates[0]!.change.quiet).toBe(true)
+    expect(office.cancels).toEqual([{ id: made.id, quiet: true, told: false }])
+  })
+
+  it('makes a meeting that asked for a Teams link without one, and says so', async () => {
+    const r = await ready()
+    ops = [create('t1', { meet: meet({ video: 'teams' }) })]
+    await r.pump()
+    expect(settled()).toEqual([['calendarOps:localDone', { id: 't1', host: 'env_box', providerEventId: 'ev-1', checked: 'live', video: 'refused' }]])
+  })
+
+  it('replays a create that ended unclear as done, with what its ack says, and never makes it twice', async () => {
+    const r = await ready()
+    office.failNext = { verb: 'createEvent', error: new OfficeError('Outlook has not said whether it sent this') }
+    ops = [create('r1', { meet: meet({ video: 'teams' }) })]
+    await expect(r.pump()).rejects.toThrow('has not said')
+    expect(journal()).toEqual([{ tbl: 'calendarOps', id: 'r1', provider_id: null, facts: '{"checked":"live","video":"refused"}' }])
+    expect(mutations().some(([fn]) => fn === 'calendarOps:localFailed')).toBe(false)
+    calls = []
+    await r.pump()
+    expect(settled()).toEqual([['calendarOps:localDone', { id: 'r1', host: 'env_box', checked: 'live', video: 'refused' }]])
+    expect(office.log.filter((l) => l.verb === 'createEvent')).toHaveLength(1)
+    expect(journal()).toEqual([])
+  })
+
+  it('fails a move or a cancel that ended unclear, saying sending it again is safe; a second send changes nothing more', async () => {
+    const own = await office.createEvent({ subject: 'Intro call', start: iso(10), end: iso(10, 30), attendees: ['pat@example.com'] })
+    const r = await ready()
+    const move: LocalOp = { _id: 'r2', kind: 'update', account: 'owner@purdue.example', providerEventId: own, payload: { startsAt: at(16), endsAt: at(16, 30) } }
+    const cancel: LocalOp = { _id: 'r3', kind: 'cancel', account: 'owner@purdue.example', providerEventId: own, payload: {} }
+    // Outlook did the move and the answer was lost on the way back
+    office.failNext = { verb: 'cancelEvent', error: new OfficeError('Outlook has not said whether it sent this') }
+    ops = [move, cancel]
+    await r.pump()
+    expect(settled()).toEqual([
+      ['calendarOps:localDone', { id: 'r2', host: 'env_box', providerEventId: own }],
+      ['calendarOps:localFailed', { id: 'r3', host: 'env_box', error: 'Outlook on env_box did not say whether it cancelled the meeting (Outlook has not said whether it sent this). Sending it again is safe.' }]
+    ])
+    expect(journal()).toEqual([])
+    // his Retry: the same cancel again, and the meeting goes
+    calls = []
+    ops = [cancel]
+    await r.pump()
+    expect(settled()).toEqual([['calendarOps:localDone', { id: 'r3', host: 'env_box', providerEventId: own }]])
+    expect(office.calendar.some((e) => e.id === own)).toBe(false)
+  })
+
+  it('replays a move or a cancel the host lost track of before Outlook answered as failed, safe to send again, and one it heard back from as done', async () => {
+    const put = (id: string, provider: string, facts: string | null) => db.prepare('INSERT INTO work_office_journal (tbl, id, provider_id, at, facts) VALUES (?, ?, ?, ?, ?)').run('calendarOps', id, provider, 1, facts)
+    put('p1', 'ev-1', '{"checked":"live","unsure":"update"}')
+    put('p2', 'ev-1', '{"unsure":"cancel"}')
+    put('p3', 'ev-1', '{"checked":"live"}')
+    const r = await ready()
+    await r.pump()
+    expect(settled()).toEqual([
+      ['calendarOps:localFailed', { id: 'p1', host: 'env_box', error: 'Outlook on env_box did not say whether it moved the meeting. Sending it again is safe.' }],
+      ['calendarOps:localFailed', { id: 'p2', host: 'env_box', error: 'Outlook on env_box did not say whether it cancelled the meeting. Sending it again is safe.' }],
+      ['calendarOps:localDone', { id: 'p3', host: 'env_box', providerEventId: 'ev-1', checked: 'live' }]
+    ])
+    expect(journal()).toEqual([])
+    expect(office.log.filter((l) => l.verb === 'updateEvent' || l.verb === 'cancelEvent')).toEqual([])
+  })
+
+  it('journals a move before Outlook is asked, as unsure, and as done once Outlook answered', async () => {
+    const own = await office.createEvent({ subject: 'Intro call', start: iso(10), end: iso(10, 30), attendees: ['pat@example.com'] })
+    const r = await ready()
+    const seen: unknown[] = []
+    const lost: LifeosClient = { ...lifeos, mutation: async <T,>(fn: string, args: Record<string, unknown> = {}) => (fn === 'calendarOps:localDone' ? (seen.push(journal()), Promise.reject(new Error('lost the link'))) : lifeos.mutation<T>(fn, args)) }
+    const again = new OutlookRoute({ db, lifeos: () => lost, carrier: office, host: 'env_box', log: () => {}, now: () => at(12) })
+    Object.assign(again.state, r.state)
+    const before = office.updateEvent.bind(office)
+    office.updateEvent = async (id, change) => (seen.push(journal()), before(id, change))
+    ops = [{ _id: 'm1', kind: 'update', account: 'owner@purdue.example', providerEventId: own, payload: { startsAt: at(16), endsAt: at(16, 30), meet: meet({ span: undefined }) } }]
+    await expect(again.pump()).rejects.toThrow('lost the link')
+    expect(seen).toEqual([
+      [{ tbl: 'calendarOps', id: 'm1', provider_id: own, facts: '{"checked":"live","unsure":"update"}' }],
+      [{ tbl: 'calendarOps', id: 'm1', provider_id: own, facts: '{"checked":"live"}' }]
+    ])
+    // the next pass, with the link back, acks it done from the journal and moves nothing again
+    calls = []
+    await r.pump()
+    expect(settled()).toEqual([['calendarOps:localDone', { id: 'm1', host: 'env_box', providerEventId: own, checked: 'live' }]])
+    expect(office.updates).toHaveLength(1)
+  })
+
+  it('never hands Outlook a move or a cancel it journaled, even when LifeOS offers it again before the ack', async () => {
+    const r = await ready()
+    db.prepare('INSERT INTO work_office_journal (tbl, id, provider_id, at) VALUES (?, ?, ?, ?)').run('calendarOps', 'j1', 'ev-1', 1)
+    db.prepare('INSERT INTO work_office_journal (tbl, id, provider_id, at) VALUES (?, ?, ?, ?)').run('calendarOps', 'j2', 'ev-1', 1)
+    const lost: LifeosClient = { ...lifeos, mutation: async <T,>(fn: string, args: Record<string, unknown> = {}) => (fn === 'calendarOps:localDone' ? Promise.reject(new Error('lost the link')) : lifeos.mutation<T>(fn, args)) }
+    const again = new OutlookRoute({ db, lifeos: () => lost, carrier: office, host: 'env_box', log: () => {}, now: () => at(12) })
+    Object.assign(again.state, r.state)
+    ops = [
+      { _id: 'j1', kind: 'update', account: 'owner@purdue.example', providerEventId: 'ev-1', payload: { startsAt: at(16), endsAt: at(16, 30) } },
+      { _id: 'j2', kind: 'cancel', account: 'owner@purdue.example', providerEventId: 'ev-1', payload: {} }
+    ]
+    await again.pump()
+    expect(office.log.filter((l) => l.verb === 'updateEvent' || l.verb === 'cancelEvent')).toEqual([])
+    expect(mutations().filter(([fn]) => fn === 'calendarOps:localClaim')).toEqual([])
+  })
+
+  it('a move or a cancel carried twice is harmless: the same fields on the same item, and a meeting gone is done', async () => {
+    const own = await office.createEvent({ subject: 'Intro call', start: iso(10), end: iso(10, 30), attendees: ['pat@example.com'] })
+    const r = await ready()
+    const move: LocalOp = { _id: 'h1', kind: 'update', account: 'owner@purdue.example', providerEventId: own, payload: { startsAt: at(16), endsAt: at(16, 30) } }
+    ops = [move]
+    await r.pump()
+    const once = structuredClone(office.calendar)
+    ops = [{ ...move, _id: 'h2' }]
+    await r.pump()
+    expect(office.calendar).toEqual(once)
+    ops = [{ _id: 'h3', kind: 'cancel', account: 'owner@purdue.example', providerEventId: own, payload: {} }, { _id: 'h4', kind: 'cancel', account: 'owner@purdue.example', providerEventId: own, payload: {} }]
+    await r.pump()
+    expect(settled().map(([fn]) => fn)).toEqual(['calendarOps:localDone', 'calendarOps:localDone', 'calendarOps:localDone', 'calendarOps:localDone'])
+  })
+
+  it('leaves the act for LifeOS to show as pending while Outlook is down, fails it in words if it goes down mid-pass, and carries it once up', async () => {
+    office.down()
+    const r = new OutlookRoute({ db, lifeos: () => lifeos, carrier: office, host: 'env_box', log: () => {}, now: () => at(12) })
+    await r.beat()
+    ops = [create('d1')]
+    await r.pump()
+    // signed out: no account reported, nothing claimed, the act still queued in LifeOS
+    expect(r.state.accounts).toEqual([])
+    expect(calls.filter((c) => c.fn.startsWith('calendarOps:'))).toEqual([])
+
+    office.up()
+    await r.beat()
+    office.down('Outlook on the web could not be reached.')
+    calls = []
+    ops = [create('d2')]
+    await r.pump()
+    expect(settled()).toEqual([['calendarOps:localFailed', { id: 'd2', host: 'env_box', error: 'Outlook on env_box: Outlook on the web could not be reached.' }]])
+    expect(office.log.filter((l) => l.verb === 'createEvent')).toHaveLength(0)
+    expect(journal()).toEqual([])
+
+    office.up()
+    calls = []
+    ops = [create('d1')]
+    await r.pump()
+    expect(settled()).toEqual([['calendarOps:localDone', { id: 'd1', host: 'env_box', providerEventId: 'ev-1', checked: 'live' }]])
+  })
+
+  it("leaves what Outlook here cannot carry for a host whose can, then fails it in words LifeOS shows", async () => {
+    // the Mac's and Windows' carriers: no move, no cancel, no calendar read for the check
+    const lacking = new Proxy(office, { get: (t, k) => (k === 'updateEvent' || k === 'cancelEvent' || k === 'busyIn' ? undefined : Reflect.get(t, k, t)) }) as OfficeCarrier
+    const r = await ready(lacking)
+    const fresh = at(12) - LEAVE_MS + 1
+    const old = at(12) - LEAVE_MS
+    const update = (id: string, editedAt: number): LocalOp => ({ _id: id, kind: 'update', account: 'owner@purdue.example', providerEventId: 'ev-1', editedAt, payload: { startsAt: at(16), endsAt: at(16, 30) } })
+    const cancel = (id: string, editedAt: number): LocalOp => ({ _id: id, kind: 'cancel', account: 'owner@purdue.example', providerEventId: 'ev-1', editedAt, payload: {} })
+    ops = [update('l1', fresh), cancel('l2', fresh), { ...create('l3'), editedAt: fresh }]
+    await r.pump()
+    expect(mutations()).toEqual([])
+    ops = [update('l1', old), cancel('l2', old), { ...create('l3'), editedAt: old }, create('l4', { meet: meet({ check: false }) })]
+    await r.pump()
+    expect(settled()).toEqual([
+      ['calendarOps:localFailed', { id: 'l1', host: 'env_box', error: 'Outlook on this computer cannot move a meeting yet: move it in Outlook.' }],
+      ['calendarOps:localFailed', { id: 'l2', host: 'env_box', error: 'Outlook on this computer cannot cancel a meeting yet: cancel it in Outlook.' }],
+      ['calendarOps:localFailed', { id: 'l3', host: 'env_box', error: 'Outlook on this computer cannot check the calendar before it books yet.' }],
+      ['calendarOps:localDone', { id: 'l4', host: 'env_box', providerEventId: 'ev-1' }]
+    ])
   })
 })

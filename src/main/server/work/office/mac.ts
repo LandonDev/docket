@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:f
 import { homedir } from 'node:os'
 import { extname, join } from 'node:path'
 import { OFFICE_APPS, type OfficeAllowed, type OfficeApp, type OfficeCell } from '@shared/contract-work-office'
-import { APP_NAMES, isPasswordLocked, lockedWords, OfficeError, refusedOr, type OfficeCarrier, type RenderApp, type RenderAsk, type RenderDone } from './carrier'
+import { APP_NAMES, isPasswordLocked, lockedWords, OfficeError, QUIET_REFUSED, refusedOr, type OfficeCarrier, type RenderApp, type RenderAsk, type RenderDone } from './carrier'
 import { OSA_TIMEOUT_MS, OsaTimeout, runOsa, type Osa } from './osa'
 
 /**
@@ -463,7 +463,11 @@ export function macCarrier(deps: MacDeps = {}): OfficeCarrier {
     events: (from, to) => call('events', { from, to }),
     // An invitation's body is plain text on every carrier (Outlook on the web sends it as Text, Windows sets Body): the
     // Mac's `content` reads HTML, so the text goes escaped, each line kept, and what he read in the Outbox is what goes.
-    createEvent: (e) => call('createEvent', { e: e.body === undefined ? e : { ...e, body: textAsHtml(e.body) } }),
+    // A quiet meeting (a proof's) would go out from Outlook here with its invitations: refused, nothing made.
+    createEvent: async ({ quiet, ...e }) => {
+      if (quiet && e.attendees.length) throw QUIET_REFUSED()
+      return call('createEvent', { e: e.body === undefined ? e : { ...e, body: textAsHtml(e.body) } })
+    },
     answerEvent: (id, answer, comment) => call('answerEvent', { id, answer, comment }),
     eventByUid: (uid) => call('eventByUid', { uid }),
     // His press alone: the deck opened in PowerPoint (which starts it if it was shut), then its own slideshow.

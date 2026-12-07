@@ -221,6 +221,59 @@ d('the Outlook on the web carrier, against a page in Outlook\'s shapes', () => {
     expect((await carrier.events(at(-day), at(2 * day))).find((e) => e.id === 'inv-1')).toMatchObject({ response: 'accepted', organizer: 'boss@contoso.com' })
   }, 30_000)
 
+  it('makes a quiet meeting, reads it as busy time, moves it and calls it off, each in Exchange\'s shapes through the page', async () => {
+    const hour = 3_600_000
+    const at = (ms: number) => new Date(Math.floor(Date.now() / hour) * hour + 2 * 86_400_000 + ms).toISOString()
+    const id = await carrier.createEvent({ account: 'dana.lee@contoso.com', subject: 'TempCode proof', start: at(0), end: at(hour / 2), attendees: ['pat@example.com'], quiet: true })
+    expect(owa.events.find((e) => e.id === id)).toMatchObject({ attendees: ['pat@example.com'], invitations: false })
+    owa.events.push({ id: 'free-1', uid: 'UID-FREE', subject: 'Holiday', start: at(0), end: at(hour), location: '', organizer: 'dana.lee@contoso.com', attendees: [], response: 'Organizer', invitations: false, status: 'Free' })
+    const busy = await carrier.busyIn(at(-hour / 4), at(hour))
+    expect(busy.map((b) => [b.id, b.status])).toEqual([[id, 'busy'], ['free-1', 'free']])
+    await carrier.updateEvent(id, { account: 'dana.lee@contoso.com', start: at(hour), end: at(1.5 * hour), invite: ['lee@example.com'], quiet: true })
+    expect(owa.events.find((e) => e.id === id)).toMatchObject({ start: at(hour), end: at(1.5 * hour), attendees: ['pat@example.com', 'lee@example.com'] })
+    await carrier.cancelEvent(id, { account: 'dana.lee@contoso.com' })
+    expect(owa.events.some((e) => e.id === id)).toBe(false)
+    // gone already: done, and nothing more is asked of Exchange
+    await carrier.cancelEvent(id, {})
+    expect(owa.changes.filter((c) => c.id === id)).toEqual([
+      { action: 'UpdateItem', id, send: 'SendToNone' },
+      { action: 'CancelCalendarItem', id, send: 'SendAndSaveCopy' }
+    ])
+    // every call signed by the page
+    expect(owa.calls.filter((c) => ['UpdateItem', 'GetItem', 'CreateItem'].includes(c.action)).every((c) => c.signed)).toBe(true)
+    owa.events.splice(owa.events.findIndex((e) => e.id === 'free-1'), 1)
+  }, 30_000)
+
+  it("carries a meet booking through the route and the page: a taken time writes nothing, a free one is made and checked live", async () => {
+    const calls: [string, Record<string, unknown>][] = []
+    const hour = 3_600_000
+    const base = Math.floor(Date.now() / hour) * hour + 3 * 86_400_000
+    const op = (id: string, start: number) => ({ _id: id, kind: 'create', account: 'dana.lee@contoso.com', payload: { title: 'TempCode proof booking', startsAt: start, endsAt: start + hour / 2, attendees: [{ address: 'pat@example.com' }], meet: { kind: 'booking', id: 'bk-proof', check: true, quiet: true, span: { start: start - hour / 4, end: start + 0.75 * hour } } } })
+    const due = [op('m1', base), op('m2', base + 4 * hour)]
+    const lifeos: LifeosClient = {
+      query: async <T,>(fn: string) => (fn === 'calendarOps:localDue' ? due.splice(0) : []) as T,
+      mutation: async <T,>(fn: string, args: Record<string, unknown> = {}) => (calls.push([fn, args]), (fn === 'sources:register' ? 'src1' : fn.endsWith('localClaim') ? true : null) as T),
+      action: async () => null as never
+    }
+    // his own meeting fills the first booking's buffered span
+    owa.events.push({ id: 'mine-1', uid: 'UID-MINE', subject: 'Standup', start: new Date(base - hour / 2).toISOString(), end: new Date(base - hour / 8).toISOString(), location: '', organizer: 'dana.lee@contoso.com', attendees: [], response: 'Organizer', invitations: false })
+    const db = new DatabaseSync(':memory:')
+    ensureRouteTables(db)
+    const route = new OutlookRoute({ db, lifeos: () => lifeos, carrier, host: 'env_box', log: () => {} })
+    await route.beat()
+    const before = owa.events.length
+    await route.pump()
+    const settled = calls.filter(([fn]) => fn === 'calendarOps:localConflicted' || fn === 'calendarOps:localDone')
+    expect(settled.map(([fn, a]) => [fn, a.id, a.checked ?? null])).toEqual([
+      ['calendarOps:localConflicted', 'm1', null],
+      ['calendarOps:localDone', 'm2', 'live']
+    ])
+    expect(owa.events.length).toBe(before + 1)
+    const made = owa.events.find((e) => e.id === settled[1]![1].providerEventId)
+    expect(made).toMatchObject({ subject: 'TempCode proof booking', attendees: ['pat@example.com'], invitations: false })
+    owa.events.splice(owa.events.findIndex((e) => e.id === 'mine-1'), 1)
+  }, 30_000)
+
   it('never sends from a page that left Outlook: it opens Outlook again first', async () => {
     const { Cdp } = await import('../../browser/box/cdp')
     const cdp = await Cdp.open(await browser.endpoint())

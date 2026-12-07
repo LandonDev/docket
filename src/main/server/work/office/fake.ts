@@ -1,13 +1,25 @@
 import type { OfficeApp, OfficeCell } from '@shared/contract-work-office'
 import { parseA1 } from '../sheets/a1'
-import { OfficeError, type CalendarEvent, type MailFull, type MailOut, type OfficeCarrier, type EventOut } from './carrier'
+import { OfficeError, type BusyItem, type CalendarEvent, type EventChange, type EventOut, type FreeBusy, type MailFull, type MailOut, type OfficeCarrier } from './carrier'
 
 /**
  * An Office in memory, as the recorded carrier for the box's tests
  * (docs/agents/work-office.md "Testing"): workbooks of cells, documents of
  * paragraphs, decks of text, Outlook's mail and calendar. Every call is
  * logged in `log`, so a test can say what reached Office and what never did.
+ *
+ * Its Outlook is the route's proof seam too (docs/agents/work-meet.md
+ * "Outlook"): `down()` signs it out (no account, every Outlook call refused)
+ * until `up()`; `addBusy` puts time on its calendar that the live check sees;
+ * it makes, moves and calls off meetings as Outlook on the web does, and keeps
+ * each in `calendar`, `updates` and `cancels`.
  */
+
+/** An event on the fake's calendar: how it shows (busy unless said), and its UID when it has one. */
+export type FakeEvent = CalendarEvent & { status?: FreeBusy; uid?: string; quiet?: boolean }
+
+/** The verbs that reach Outlook: refused while the fake's Outlook is down. */
+const OUTLOOK_VERBS = new Set(['listMail', 'readMail', 'draftMail', 'sendMail', 'events', 'createEvent', 'answerEvent', 'eventByUid', 'updateEvent', 'cancelEvent', 'busyIn'])
 
 interface FakeCell {
   v: OfficeCell
@@ -34,8 +46,12 @@ export class FakeOffice implements OfficeCarrier {
   readonly mailbox: MailFull[] = []
   readonly sent: MailOut[] = []
   readonly drafts: MailOut[] = []
-  readonly calendar: CalendarEvent[] = []
+  readonly calendar: FakeEvent[] = []
   readonly answers: { id: string; answer: string }[] = []
+  readonly updates: { id: string; change: EventChange }[] = []
+  readonly cancels: { id: string; quiet: boolean; told: boolean }[] = []
+  /** while set, Outlook is signed out: no account is reported and every Outlook call is refused with these words */
+  outlookDown: string | null = null
   readonly opened: { app: OfficeApp; ref: unknown }[] = []
   addresses: string[] = ['owner@example.com']
   /** a call to this verb throws, once */
@@ -43,6 +59,7 @@ export class FakeOffice implements OfficeCarrier {
 
   private seen(verb: string, ...args: unknown[]): void {
     this.log.push({ verb, args })
+    if (this.outlookDown !== null && OUTLOOK_VERBS.has(verb)) throw new OfficeError(this.outlookDown, 'not-running')
     if (this.failNext?.verb === verb) {
       const { error } = this.failNext
       this.failNext = null
@@ -208,7 +225,29 @@ export class FakeOffice implements OfficeCarrier {
 
   async accounts() {
     this.seen('accounts')
-    return [...this.addresses]
+    return this.outlookDown === null ? [...this.addresses] : []
+  }
+
+  /** Outlook signed out: the route reports no account and every Outlook call is refused, until `up()`. */
+  down(words = 'Outlook on the web is signed out.'): void {
+    this.outlookDown = words
+  }
+
+  up(): void {
+    this.outlookDown = null
+  }
+
+  /** Time taken on the calendar, as the live check sees it: busy unless `status` says otherwise. Answers its id. */
+  addBusy(e: { start: string; end: string; status?: FreeBusy; subject?: string; id?: string; uid?: string }): string {
+    const id = e.id ?? this.nextId()
+    this.calendar.push({ id, subject: e.subject ?? 'Busy', start: e.start, end: e.end, location: '', organizer: this.addresses[0] ?? '', attendees: [], response: '', status: e.status ?? 'busy', ...(e.uid ? { uid: e.uid } : {}) })
+    return id
+  }
+
+  private nextId(): string {
+    let n = this.calendar.length + 1
+    while (this.calendar.some((e) => e.id === `ev-${n}`)) n++
+    return `ev-${n}`
   }
 
   async listMail(q: { folder: 'inbox' | 'sent' | 'drafts'; limit: number; query?: string }) {
@@ -242,9 +281,42 @@ export class FakeOffice implements OfficeCarrier {
 
   async createEvent(e: EventOut) {
     this.seen('createEvent', e)
-    const id = `ev-${this.calendar.length + 1}`
-    this.calendar.push({ id, subject: e.subject, start: e.start, end: e.end, location: e.location ?? '', organizer: this.addresses[0], attendees: e.attendees, response: '' })
+    const id = this.nextId()
+    this.calendar.push({ id, subject: e.subject, start: e.start, end: e.end, location: e.location ?? '', organizer: this.addresses[0], attendees: e.attendees, response: '', ...(e.quiet ? { quiet: true } : {}) })
     return id
+  }
+
+  async updateEvent(id: string, change: EventChange) {
+    this.seen('updateEvent', id, change)
+    const e = this.calendar.find((x) => x.id === id)
+    if (!e) throw new OfficeError('The meeting is no longer in Outlook, so nothing was changed.', 'not-found')
+    const out = new Set((change.uninvite ?? []).map((a) => a.toLowerCase()))
+    const attendees = [...new Set([...e.attendees.filter((a) => !out.has(a.toLowerCase())), ...(change.invite ?? [])])]
+    Object.assign(e, {
+      ...(change.subject !== undefined ? { subject: change.subject } : {}),
+      ...(change.start !== undefined ? { start: change.start } : {}),
+      ...(change.end !== undefined ? { end: change.end } : {}),
+      ...(change.location !== undefined ? { location: change.location } : {}),
+      attendees
+    })
+    this.updates.push({ id, change })
+  }
+
+  async cancelEvent(id: string, opts: { account?: string; quiet?: boolean }) {
+    this.seen('cancelEvent', id, opts)
+    const at = this.calendar.findIndex((x) => x.id === id)
+    // already gone is done, as Outlook on the web's carrier answers it
+    const told = at >= 0 && !opts.quiet && this.calendar[at]!.attendees.length > 0
+    if (at >= 0) this.calendar.splice(at, 1)
+    this.cancels.push({ id, quiet: !!opts.quiet, told })
+  }
+
+  async busyIn(from: string, to: string): Promise<BusyItem[]> {
+    this.seen('busyIn', from, to)
+    const [a, b] = [Date.parse(from), Date.parse(to)]
+    return this.calendar
+      .filter((e) => Date.parse(e.start) < b && a < Date.parse(e.end))
+      .map((e) => ({ id: e.id, uid: e.uid ?? '', start: e.start, end: e.end, status: e.status ?? 'busy' }))
   }
 
   async answerEvent(id: string, answer: string) {
@@ -254,7 +326,7 @@ export class FakeOffice implements OfficeCarrier {
 
   async eventByUid(uid: string) {
     this.seen('eventByUid', uid)
-    return this.calendar.find((e) => e.id === uid || e.id === `uid:${uid}`)?.id ?? null
+    return this.calendar.find((e) => e.uid === uid || e.id === uid || e.id === `uid:${uid}`)?.id ?? null
   }
 
   async open(app: OfficeApp, ref: unknown) {
