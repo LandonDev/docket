@@ -13,6 +13,7 @@ import { ComputerSessions } from '../../../computer/sessions'
 import type { SettingsStore } from '../../../computer/verdicts'
 import type { WorkCtx, WorkTool } from '../../modules'
 import { DriveStore, onOwnerTakes } from '../drive'
+import { waitingWhile } from '../../waiting'
 import type { ComputerSessionRow } from '@shared/contract-computer'
 import type { VideoRelay } from '../../../video/relay'
 import type { VideoRpc } from '../../../video/rpc'
@@ -523,6 +524,38 @@ const SHORT_LEAD =
   'The box\'s Chromium, as box_browser_open describes it. A submit, a send or the like on its final screen is held for his press: drive up to it and stop. Never type a password: call browser_needs_you. ' +
   'Below, "the Mac" and "computer_*" mean this browser and these box_browser_* tools.\n\n'
 
+/** The words of a browser that hangs or is gone: a call that timed out, Chromium missing. (A stale index after the service restarted is no browser failure: it is told as it is.) */
+const HUNG = /did not answer within \d+ s and may be hung|no app matches "Chromium"/
+/** What the thread hears when its call was not tried again: the browser was closed, and none of its pages is left. */
+export const RESTARTED =
+  'The box browser stopped answering, so it was closed; it starts again with your next call, with none of its pages. That call was not tried again, since part of it may have run: open the page again and read it before you act.'
+
+/**
+ * Whether the call may simply run again in a new browser: a read that names no page. A timeout can come after input
+ * ran (the service's last settle, an open whose window list was slow), and a page's window and element numbers are
+ * the old browser's, so anything else is told, never repeated.
+ */
+function retries(tool: string, args: unknown): boolean {
+  const a = (args ?? {}) as { window?: unknown; element?: unknown; launch?: unknown; open?: unknown }
+  if (tool === 'computer_apps') return a.launch === undefined && a.open === undefined
+  return tool === 'computer_observe' && a.window === undefined && a.element === undefined
+}
+/** At most one restart in this long, host-wide: a browser that hangs again soon is the thread's to hear about. */
+export const RESTART_GAP_MS = 2 * 60_000
+let lastRestart = -Infinity
+let clock = (): number => Date.now()
+/** A test's clock; null puts the real one back. Either way the last restart is forgotten. */
+export const setBoxRestartClockForTest = (now: (() => number) | null): void => {
+  clock = now ?? (() => Date.now())
+  lastRestart = -Infinity
+}
+
+/** Not while he drives, while a held step waits on a page or the carrier uses it, nor within RESTART_GAP_MS of the last. */
+function mayRestart(db: WorkCtx['db'], pane: string): boolean {
+  if (clock() - lastRestart < RESTART_GAP_MS || waiting.size > 0 || inUse > 0) return false
+  return new DriveStore(db).get(pane).driver !== 'owner' && !ownerDrives(db)
+}
+
 /** The four computer tools, renamed for the box browser and run on its sessions. Listed only where the box has one. */
 export function boxBrowserTools(): WorkTool[] {
   if (!host) return []
@@ -541,7 +574,22 @@ export function boxBrowserTools(): WorkTool[] {
       const pane = ctx.canvas.paneOf(ctx.sessionId)
       // One browser for every thread: while he drives any page of it, no thread acts in it.
       if (spec.name !== 'computer_observe' && (new DriveStore(ctx.db).get(pane).driver === 'owner' || ownerDrives(ctx.db))) return { ...workText(BOX_OWNER_DRIVES), isError: true }
-      const outcome = await h.sessions.run({ threadId: ctx.sessionId, signal: ctx.signal }, spec.name, args)
+      const run = () => h.sessions.run({ threadId: ctx.sessionId, signal: ctx.signal }, spec.name, args)
+      let outcome = await run()
+      // A browser that stopped answering is started again once before the thread is told; a read that names no page is
+      // tried again in it.
+      const body = outcome.body ?? ''
+      if (outcome.isError && HUNG.test(body) && !ctx.signal?.aborted && mayRestart(ctx.db, pane)) {
+        lastRestart = clock()
+        ctx.log(`box browser: started again for ${spec.name} (${body.slice(0, 200)})`)
+        const again = retries(spec.name, args)
+        const retried = await waitingWhile('Starting the box browser again', async () => {
+          await h.browser.stop()
+          return again ? run() : null
+        })
+        if (!retried) return { ...workText(RESTARTED), isError: true }
+        outcome = retried
+      }
       // A step kept for his press: the page it waits on stays until he decides, and what he judges is its kept picture, so the live one ends.
       if (!outcome.isError && !outcome.steps.length && (spec.name === 'computer_act' || spec.name === 'computer_batch')) {
         waiting.set(ctx.sessionId, [...(waiting.get(ctx.sessionId) ?? []), Date.now()])

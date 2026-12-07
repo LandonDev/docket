@@ -14,7 +14,7 @@ import { ensureExcelTables, ExcelHelper } from '../excel'
 import { FakeOffice } from '../fake'
 import { officeActs, OfficeEditSchema } from '../held'
 import { openAddress, sameCloudFile, syncedFilesOf } from './address'
-import { BEHIND, keyedArgs, openByAddress, syncedCopies } from './agents'
+import { BEHIND, inVmLibrary, keyedArgs, openByAddress, syncedCopies } from './agents'
 
 /**
  * An agent's office tools on a live file: the tab names it by its address, the add-in or Word in the VM by their own
@@ -125,6 +125,13 @@ describe('the synced copies of a file named by its address', () => {
       ['env_mac~team', '/sync/RecWell-TeamRecWell/FY 26/Plan.docx']
     ])
     expect(syncedCopies([mac, vm], url, false).map((s) => s.library.id)).toEqual(['env_mac~team'])
+  })
+  it("names a path inside this host's VM library alone as one Office there may open (H6, Sol S3)", () => {
+    const plan = 'C:\\Sync\\RecWell - Documents\\FY 26\\Plan.docx'
+    expect(inVmLibrary([mac, vm], 'env_box', plan)).toBe(true)
+    expect(inVmLibrary([mac, vm], 'env_other', plan)).toBe(false)
+    expect(inVmLibrary([mac, vm], 'env_box', 'C:\\Windows\\Temp\\Plan.docx')).toBe(false)
+    expect(inVmLibrary([mac, vm], 'env_box', 'C:\\Sync\\RecWell - Documents\\..\\x.docx')).toBe(false)
   })
   it('refuses a file outside every web folder or a path that climbs out', () => {
     expect(syncedFilesOf([mac, vm], 'https://purdue0.sharepoint.com/sites/Other/Plan.docx')).toEqual([])

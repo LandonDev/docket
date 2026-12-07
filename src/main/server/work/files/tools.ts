@@ -34,6 +34,7 @@ import { copyFromFar } from './farCopy'
 import { admitDrive, driveMake, driveMove, driveRename, driveTrash, type DriveDone } from './driveVerbs'
 import { DRIVE_ROOT, googleSeated, googleSeatOf } from '../google/drive'
 import { driveFacts } from './places/drive'
+import { wakeVmFor } from './search'
 
 /**
  * The agents' side of the Files place (docs/agents/work-files.md "Agents"): the `files_*` tools a Work thread
@@ -1424,6 +1425,8 @@ export const filesTools: WorkTool[] = [
       const one = a.place ? await placeNamed(ctx, workspaceId, a.place, a.host) : null
       if (a.path && !one) return fail('A `path` is a folder of a place: name the place too.')
       // A folder of a place, or a place on another computer or in the VM: walked, held to its time.
+      // A VM place of this host is woken before the walk's deadline starts (Sol S2).
+      if (one?.place.vm && one.host === ctx.host) await wakeVmFor({ ctx })
       const walk = one && (a.path || one.host !== ctx.host || one.place.vm) ? await searchByName(ctx, workspaceId, a.query, [one], a.path ? ((await refOf(ctx, workspaceId, one, a.path)) as FolderRef) : undefined) : null
       const hits = walk ? walk.hits : await searchHere(ctx, workspaceId, a.query, (await allPlaces(ctx, workspaceId, ctx.host)).named, one ?? undefined)
       const found = hits.map((h) => ({ place: h.named.place.id, ...(h.named.host !== ctx.host ? { host: h.named.host } : {}), ...line(h.named.place, h.entry, hisZone(ctx)) }))

@@ -35,7 +35,7 @@ vi.mock('node:fs/promises', async (original) => {
 const { ClientRequestSchema } = await import('@shared/contract')
 const { closeFilesState } = await import('./handle')
 const { files } = await import('./index')
-const { forgetSearches, passesFilter, searchCounts, setSearchCaps, walkNames } = await import('./search')
+const { forgetSearches, passesFilter, searchCounts, setSearchCaps, setSearchWake, walkNames } = await import('./search')
 const { at, makeRig, peer, phone, thread, window, WS } = await import('./testkit')
 const { ensureViewsTable, listViews, saveView } = await import('../docs/find')
 const { setVmCall } = await import('../office/vm/link')
@@ -293,7 +293,25 @@ describe('the Windows VM', () => {
       throw new Error(`unexpected ${verb}`)
     })
   })
-  afterEach(() => setVmCall(null))
+  afterEach(() => {
+    setVmCall(null)
+    setSearchWake(null)
+  })
+
+  it("is woken by a thread's search, which waits for it and searches it (H6)", async () => {
+    if (process.platform === 'win32') return
+    rig.settings.set(WS, { windowsVm: true })
+    let woken = 0
+    setSearchWake(async () => {
+      woken++
+      setVmState(() => ({ state: 'awake', cannot: null }))
+    })
+    const got = await search('vm budget', {}, thread('t1'))
+    expect(woken).toBe(1)
+    expect(calls).toEqual(['files.search'])
+    expect(got.asleep).toBeUndefined()
+    expect(names(got)).toContain('VM budget.xlsx')
+  })
 
   it('is not woken by a search from his window: its places are named as left out', async () => {
     if (process.platform === 'win32') return
@@ -308,14 +326,20 @@ describe('the Windows VM', () => {
     if (process.platform === 'win32') return
     expect(names(await search('budget', {}, thread('t1')))).not.toContain('VM budget.xlsx')
     rig.settings.set(WS, { windowsVm: true })
-    // A thread's search wakes it no more than his window's does: its places are named as left out.
+    // A wake that fails leaves its places named as left out.
+    setSearchWake(async () => {
+      throw new Error('no machine')
+    })
     const asleep = await search('budget', {}, thread('t1'))
     expect(calls).toEqual([])
     expect(asleep.asleep).toEqual(['Events', 'General'])
     setVmState(() => ({ state: 'awake', cannot: null }))
-    // (Other words than the search just kept, which would answer from what it found.)
+    // The same words again once it is awake: the search kept from its sleep is not the answer (Sol S10).
+    const again = await search('budget', {}, thread('t1'))
+    expect(again.asleep).toBeUndefined()
+    expect(names(again)).toContain('VM budget.xlsx')
     const got = await search('vm budget', {}, thread('t1'))
-    expect(calls).toEqual(['files.search'])
+    expect(calls).toEqual(['files.search', 'files.search'])
     // The guest's walk matches names alone too.
     expect(got.byName).toEqual(expect.arrayContaining(['Events', 'General']))
     expect(got.entries.find((e) => e.name === 'VM budget.xlsx')).toMatchObject({ shared: true, local: false, key: 'lib:esportsstaffgeneral:Plans/VM budget.xlsx', where: { name: 'General', trail: ['Plans'] } })

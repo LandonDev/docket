@@ -130,7 +130,7 @@ of tcuser's (`SshGuest.onDesktop`).
 
 ## Wake
 
-At a thread's first call (B5), his Wake press, or by itself after a restart of the service ("After a restart"). The call waits with "Waking the Windows VM".
+At a thread's first call (B5), his Wake press, or by itself after a restart of the service ("After a restart"). The call waits with "Waking the Windows VM", and the thread's row says it (`Keeper.wake` through `waitingWhile`, work/waiting.ts). Since H6 (2026-12-06) a thread's Files list and search of the VM's libraries wake it too, and a VM file its Office does not have open is opened there (work-office.md "A file in the VM that is not open"); before, only his press woke it for those. Its sleep rules are as they were: the idle sleep, his Sleep and the stop of the box's service.
 
 1. QEMU and swtpm start (`StandingMachine.start`), resuming the hibernated guest, through the rig's own code
    (`machine/`): the clean environment `daemonEnv` gives and `sg kvm`, so the process guard's orphan sweep

@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { waitingWhile } from '../waiting'
 import { join } from 'node:path'
 import { LIVE_RESIZE_WORDS, WAKING_AFTER_UPDATE_WORDS, WAKING_WORDS, WINVM_POINTS_KEPT, type WinvmDetail, type WinvmDevice, type WinvmDisplay, type WinvmPoint, type WinvmScreen, type WinvmSleepAfter, type WinvmState, type WinvmStateName } from '@shared/contract-work-winvm'
 import type { PointStore } from './points'
@@ -334,7 +335,9 @@ export class Keeper {
 
   /** Wakes the machine (a thread's first call, his Wake press) and opens the door. Resolves once it is awake. */
   wake(): Promise<WinvmState> {
-    return this.wakeAs(WAKING_WORDS)
+    if (this.name === 'awake' && this.link && this.pending === 0) return this.wakeAs(WAKING_WORDS)
+    // A thread's call says on its row that it waits for the wake (waiting.ts); his press is no call and says nothing there.
+    return waitingWhile(WAKING_WORDS, () => this.wakeAs(WAKING_WORDS))
   }
 
   /**

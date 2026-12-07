@@ -10,7 +10,7 @@ import { dropView, keepText, listViews, saveView } from '../docs/find'
 import type { Caller, WorkCtx } from '../modules'
 import { searchLibraries, whoOf } from '../office/files/library'
 import { vmSearch } from '../office/vm/files'
-import { vmState } from '../office/vm/office'
+import { vmAwake, vmState } from '../office/vm/office'
 import { WORK_OWNER_NAME_SETTING } from '../preamble'
 import type { MarkStore } from './marks'
 import { checkRow, feedNames, listedLibraries, nameRows, placeOf, reachesPath, whereOf, type NameRow } from './names'
@@ -321,10 +321,24 @@ const librarySource: PlaceSource = async (s) => {
 }
 
 /**
- * The libraries in the Windows VM, through the guest's own walk. A search wakes no one's VM, whoever asks (his window,
- * a remote key, a thread, another host of his): waking it is his press alone, so a sleeping VM's places are named in
- * `asleep`.
+ * The libraries in the Windows VM, through the guest's own walk. A window's search wakes no one's VM (his window, a
+ * remote key, another host of his): a sleeping VM's places are named in `asleep`. A thread's search wakes it and waits,
+ * its row saying so (the keeper's wake): the owner's word, things should just work (H6).
  */
+let wakeForSearch: () => Promise<void> = vmAwake
+/** A test's own wake; null puts the VM's back. */
+export const setSearchWake = (fn: (() => Promise<void>) | null): void => void (wakeForSearch = fn ?? vmAwake)
+
+/** Wakes the VM for a thread's search and waits, its row saying so (the keeper's wake); a wake that fails leaves its places asleep. */
+export async function wakeVmFor(s: Pick<SearchScope, 'ctx'>): Promise<void> {
+  if (vmState()?.state === 'awake') return
+  try {
+    await wakeForSearch()
+  } catch (err) {
+    s.ctx.log(`files: the Windows VM did not wake for a thread's search: ${err instanceof Error ? err.message : String(err)}`)
+  }
+}
+
 const vmSource: PlaceSource = async (s) => {
   const libs = librariesOfScope(s, true)
   if (!libs.length) return { hits: [] }
@@ -579,6 +593,8 @@ export async function searchFiles(
   const filter = p.filter ?? {}
   const remoteKey = by.kind === 'remote' && !by.peer
   const s: SearchScope = { ctx, by, rowsBy: remoteKey ? HOST_ROWS : by, workspaceId: p.workspaceId, workspace, folder, words: nameWords(p.query), filter, libraries: listedLibraries(ctx, by), method }
+  // A thread's search wakes the VM before any place's deadline starts: a cold wake takes 20 to 26 s (Sol S2).
+  if (by.kind === 'model' && !p.cursor && librariesOfScope(s, true).length) await wakeVmFor(s)
   const who = `${p.workspaceId}\u0000${callerKey(s)}`
   const words = s.words.join(' ')
   const keyOf = (w: readonly string[]): string => JSON.stringify([p.workspaceId, callerKey(s), w, Object.fromEntries(Object.entries(filter).sort(([a], [b]) => a.localeCompare(b)))])
@@ -609,7 +625,9 @@ export async function searchFiles(
   let entry = cache.get(key)
   // A search's first ask (no cursor, no part seen yet) is one more owner of its walk; its later asks are not.
   const firstAsk = !p.cursor && !p.seen
-  if (!entry || entry.live.controller.signal.aborted) {
+  // A thread's search kept from when the VM slept, asked again once it is awake, is a new search (Sol S10).
+  const sleptThrough = !!entry && firstAsk && by.kind === 'model' && entry.live.asleep.size > 0 && vmState()?.state === 'awake'
+  if (!entry || entry.live.controller.signal.aborted || sleptThrough) {
     const live = start(s)
     entry = { at: now, live, words, who, owners: 1, released: new Set() }
     cache.set(key, entry)

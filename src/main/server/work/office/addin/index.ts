@@ -5,7 +5,7 @@ import type { Caller, ToolCtx, WorkCtx, WorkTool } from '../../modules'
 import { serviceOf } from '../../service/ctx'
 import type { OfficeCarrier } from '../carrier'
 import { workTools, type ToolDeps } from '../tools'
-import { BEHIND, byAddress, fileOf, keyedArgs, mayOpenAddress, openByAddress, readSynced, withKey, type OpenWait } from '../live/agents'
+import { BEHIND, byAddress, fileOf, keyedArgs, mayOpenAddress, mayOpenPath, openByAddress, openByPath, openPathKeyOf, readSynced, withKey, type OpenWait } from '../live/agents'
 import { AddinHub } from './hub'
 import { AddinKeys, ensureAddinTables } from './keys'
 
@@ -160,6 +160,8 @@ export interface AddinToolsOptions {
   hub?: () => AddinHub | null
   /** whether the thread may have the VM's Word open this address (live/agents.ts `mayOpenAddress`) */
   mayOpen?: (ctx: ToolCtx, url: string) => Promise<boolean>
+  /** whether the thread may have the VM's Office open this `C:\…` path (live/agents.ts `mayOpenPath`) */
+  mayOpenPath?: (ctx: ToolCtx, path: string) => Promise<boolean>
 }
 const READS = new Set(['office_doc_read', 'office_slides_read'])
 
@@ -172,6 +174,7 @@ const NO_DESKTOP = /may use no desktop/
 export function addinTools(here: (ctx: WorkCtx) => Here, vm?: VmOffice, o: AddinToolsOptions = {}): WorkTool[] {
   const fromCopy: Synced = o.synced ?? ((ctx, url, offered) => readSynced(ctx, () => here(ctx)?.carrier ?? null, url, offered))
   const mayOpen = o.mayOpen ?? ((ctx: ToolCtx, url: string) => mayOpenAddress(ctx, () => here(ctx)?.carrier ?? null, url))
+  const mayOpenAt = o.mayOpenPath ?? ((ctx: ToolCtx, path: string) => mayOpenPath(ctx, () => here(ctx)?.carrier ?? null, path))
   const hubNow = o.hub ?? (() => hub)
   const local = workTools({ here })
   const away = workTools({ here: () => null })
@@ -192,7 +195,23 @@ export function addinTools(here: (ctx: WorkCtx) => Here, vm?: VmOffice, o: Addin
         } catch (err) {
           return { ...workText(`The Windows VM could not be reached: ${err instanceof Error ? err.message : String(err)}`), isError: true }
         }
-        if (!byAddress(f)) return inVm![i]!.run(args, ctx)
+        if (!byAddress(f)) {
+          const r = await inVm![i]!.run(args, ctx)
+          // A file of the VM's own libraries that its app does not have open (Word not running, or the file not open):
+          // opened there by its path, then the call runs again. Never a path outside a library the thread may reach.
+          // (`byAddress` is a guard: here it reads `f` as null, though a `C:\…` path is a file all the same.)
+          const file = fileOf(args)
+          if (!failed(r) || !file || !guestKey(file.key) || !(await mayOpenAt(ctx, file.key))) return r
+          const carrier = vm!.here(ctx).carrier
+          if (await openPathKeyOf(carrier, file)) return r
+          let key: string
+          try {
+            key = await openByPath(carrier, file, vm!.open)
+          } catch (err) {
+            return { ...workText(`It did not open in the Windows VM: ${err instanceof Error ? err.message : String(err)}`), isError: true }
+          }
+          return inVm![i]!.run(withKey(args, file, key), ctx)
+        }
         // A live file no add-in has open: Word in the VM opens it by its address and co-authors it, but only a file in
         // a library the thread may reach.
         if (!(await mayOpen(ctx, f!.key))) return { ...workText('That file is not in a Teams or OneDrive library this thread may reach.'), isError: true }

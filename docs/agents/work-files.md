@@ -114,7 +114,7 @@ sides read them, so a menu never offers what the host will refuse.
 |---|---|---|---|
 | Rename, move within the place | at once | at once (his own hand) | "A mail's file is read only. Keep it first." Keep |
 | Copy in from elsewhere | at once | asked once: "Copy to Esports Staff? Everyone in that team can open it." | — |
-| Copy out, or move out | at once (a move is a copy, a check, then the source to Trash) | into another place others can open on the same computer (a library, a network drive; never the Windows VM's): asked once, a thread's held; a move from a drive with no bin says first that the source is deleted there for good. A copy into the workspace's own folder, on any computer: by his switch on the place ("Copying out"), asked once in his window, a thread's at once; off: "Copying out of R: Esports is off. The owner can turn it on in Settings → Work → Files → R: Esports." A move into it never ("Files of R: Esports are copied out, never moved: copy it instead."). Anywhere else: "Teams files stay in Teams." ("R: Esports files stay in R: Esports." for a mapped drive) Open it here. Between two computers' shared places: "Between two computers". | Keep copies it to the workspace's folder |
+| Copy out, or move out | at once (a move is a copy, a check, then the source to Trash) | into another place others can open on the same computer (a library, a network drive; never the Windows VM's): asked once, a thread's held; a move from a drive with no bin says first that the source is deleted there for good. A copy into the workspace's own folder, on any computer: by his switch on the place ("Copying out"), asked once in his window, a thread's at once; off: "Copying out of R: Esports is off. The owner can turn it on in Settings → Work → Files → R: Esports." A move into it never ("Files of R: Esports are copied out, never moved: copy it instead."). Anywhere else each refusal says why, with Open it here ("Copying out" lists them). Between two computers' shared places: "Between two computers". | Keep copies it to the workspace's folder |
 | Delete | to Trash | asked once ("Delete Testing.pptx for everyone? Everyone in Sport Programs can open it."), then to the computer's own bin, with Undo; "Delete it in Teams." Open on the web only where the place has no bin to reach | — |
 
 More refusals: a LifeOS document moved out ("A LifeOS document lives in
@@ -869,8 +869,8 @@ in many folders, and a copy offer none. Across places,
 which today means the workspace's folder into a library, it is a copy,
 checked whole, what hangs on the file carried to the copy, then the source
 to Trash through `trashAfterMove` (`setTrashHook`, Trash's build). A Trash
-that fails carries everything back and takes the copy away. Out of a
-library is refused by the grammar ("Teams files stay in Teams.").
+that fails carries everything back and takes the copy away. A move out of a
+library into the workspace's folder is refused by the grammar ("Files of General are copied out, never moved: copy it instead.").
 
 **Copy** never means to replace: a taken name gets the next free one
 ("notes 2.txt"). Into a library it is asked first; out of one it is
@@ -1318,7 +1318,7 @@ verbs and their journal) and holds both ends to OneDrive's mounts again.
   from the folder's listing, case-blind. A template is refused ("A file in
   the Windows VM is made blank. …").
 - **Rename and move** keep to one place: a move to another place, VM or not,
-  is the grammar's "Teams files stay in Teams."; a copy there is "Nothing can
+  is the grammar's "Files in the Windows VM cannot go to another place yet. Open it there."; a copy there is "Nothing can
   be copied in General from here.". Each thing of a move is one
   `files.move`, a taken name its own refused row. What hangs on the file
   (items, star, recent, tab) follows it (`fileMoved` with `guest`, by the
@@ -1552,7 +1552,8 @@ libraries Docket finds. Not offered for the Windows VM's libraries (a copy out o
 - **The grammar** (`refusal`, `copiesOut`): a copy from a shared place (not Drive, not the VM) into the workspace's
   folder follows the switch; off, "Copying out of R: Division Docs is off. The owner can turn it on in Settings → Work
   → Files → R: Division Docs."; a move never ("Files of R: Division Docs are copied out, never moved: copy it
-  instead."). From another computer the copy's bound is `COPY_ACROSS_MAX` (48 MB). Into LifeOS or Drive is as before.
+  instead."). From another computer the copy's bound is `COPY_ACROSS_MAX` (48 MB). Into LifeOS, Drive or the VM is
+  refused, each in its own words (below).
 - **A thread's copy out** runs at once, as a change in his own place does, with its Result and Undo (`admitWrite`
   counts it as no change others see). From another computer it is `copyFromFar` (farCopy.ts): the bytes come through
   that computer's `filesRead` at Read, and each file is made under a free name in the folder, one `runOp`, so
@@ -1566,6 +1567,19 @@ libraries Docket finds. Not offered for the Windows VM's libraries (a copy out o
   finds "Threads may copy files out" (map `files.copyOut`) and each folder by name (`folderNames`). In Files, a right
   click on a shared place offers **Folder settings…**, which lands on its row (`folderRowOfPlace`, the reveal's
   `data-setting-row`).
+
+**Whose rule it is.** "R: Division Docs files stay in R: Division Docs." was Docket's own rule, not Purdue's, and it
+stays by lane H1's ruling: a copy waits for his press, and a move is free only inside one place. Only its words
+changed: each case now says why, in `staysWhy` (files.ts), with Open it here:
+
+| Case | It says |
+|---|---|
+| A move into the workspace's folder, switch off | "Files of R: Division Docs are copied out, never moved, and copying out of it is off. The owner can turn it on in Settings → Work → Files → R: Division Docs." |
+| Out of the Windows VM's places | "Files in the Windows VM cannot go to another place yet. Open it there." |
+| Into the Windows VM's places | "Files cannot go into the Windows VM yet. Open it here instead." |
+| Into LifeOS | "Only a LifeOS document lives in LifeOS. Make one there instead." |
+| Into Google Drive | "Files cannot go into Google Drive from here yet. Add it in Google Drive." |
+| Into or out of a place others can open that is no library (a workspace's folder kept in OneDrive, as a far caller sees it) | "Purdue Esports is not a Teams or OneDrive library or a network drive, so files of R: Division Docs cannot go there." |
 
 ## Agents
 
@@ -1594,7 +1608,7 @@ files place."), and a thread of another workspace reaches only its own.
 | `files_undo {op}` | the inverse of a change this thread's own tool ran in his own place (`work_files_ops.session_id`); another thread's op is refused as unknown. (`acts` is his Undo's own word for a batch that ran with no card: a thread's call with it is refused) |
 
 Each change asks the one door first (`admitChange`, over `admitWrite`), so
-the grammar's own refusal ("Teams files stay in Teams.") comes before
+the grammar's own refusal ("Copying out of R: Esports is off. …") comes before
 anything else. Then:
 
 - **In his own place** it runs at once, as the thread, through the same
@@ -2338,10 +2352,12 @@ never one over the cap (`search.test.ts` watches every read). A `.tcdoc`'s
 text is not searched here: it is read through the Work service, which only
 `doc_find` asks (`docs/find.ts`).
 
-**The Windows VM** is searched while it is awake. A search never wakes it,
-whoever asks (his window, a remote key, a thread its workspace lets use the
-VM, another host of his): the answer says `more` and names the VM's places
-in `asleep`, for the window's line and its Wake press.
+**The Windows VM** is searched while it is awake. A window's search never
+wakes it (his window, a remote key, another host of his): the answer says
+`more` and names the VM's places in `asleep`, for the window's line and its
+Wake press. A thread its workspace lets use the VM wakes it and waits (H6,
+2026-12-06), its row saying "Waking the Windows VM"; a wake that fails leaves
+the places in `asleep` as before.
 
 **By name only.** A library has no index of the words inside its files here:
 the walk on this disk (`searchLibraries`) and the guest's in the VM
@@ -3428,7 +3444,8 @@ system.
 - **The Windows VM**: `places` answers from what was kept and reads behind
   the answer; its state is `asleep` with the time it was read. A folder
   there is listed whole by the guest's helper and cut into pages here
-  (`vmPage`); a sleeping VM answers at once and wakes only for his press
+  (`vmPage`); a sleeping VM answers a window at once and wakes for his
+  press, and a thread's list wakes it and waits for the rows
   (work-teams-files.md "A folder in the VM").
 
 ## The fence, by caller

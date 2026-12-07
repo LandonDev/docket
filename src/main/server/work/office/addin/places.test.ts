@@ -15,6 +15,8 @@ import { addinTools, placesOf } from './index'
  */
 
 const GUEST = 'C:\\Users\\tcuser\\Documents\\Budget.xlsx'
+const LIBRARY = 'C:\\Users\\tcuser\\Dummy U\\Esports Staff - Documents'
+const PLAN = `${LIBRARY}\\General\\Master Plan.docx`
 const MAC = '/Users/him/Documents/Plan.xlsx'
 const URL = 'https://purdue0.sharepoint.com/sites/RecWell/Shared Documents/Plan.xlsx'
 const as = (kind: OfficeCarrier['kind']): OfficeCarrier => Object.assign(new FakeOffice(), { kind }) as unknown as OfficeCarrier
@@ -87,7 +89,7 @@ describe('a tool call from a box thread', () => {
       },
       here: () => inVm,
       open: { ms: 4, every: 2, sleep: async () => {} }
-    }, { mayOpen: async () => true })
+    }, { mayOpen: async () => true, mayOpenPath: async (_ctx, path) => path.startsWith(LIBRARY) })
     return (name: string, args: unknown) => all.find((t) => t.name === name)!.run(args, ctx() as never)
   }
 
@@ -109,6 +111,30 @@ describe('a tool call from a box thread', () => {
     expect(out.values).toEqual([['Item', 120]])
     expect(woke).toBe(1)
     expect(peer).toEqual([])
+  })
+  it("opens a document of the VM's libraries in Word there when it is not open, then reads it (H6: never \"Word isn't running\")", async () => {
+    // Office.Open starts Word with the file: the fake lists it from then on.
+    vmOffice.open = async (app, ref) => {
+      vmOffice.opened.push({ app, ref })
+      vmOffice.docs.set(PLAN, { paragraphs: ['Goals', 'Budget'], tracked: [] })
+    }
+    const r = await tools()('office_doc_read', { document: PLAN })
+    expect(r.isError).toBeFalsy()
+    expect(text(r)).toContain('Goals')
+    expect(vmOffice.opened).toEqual([{ app: 'word', ref: { kind: 'path', path: PLAN } }])
+    // Open now: the next read opens nothing.
+    await tools()('office_doc_read', { document: PLAN })
+    expect(vmOffice.opened).toHaveLength(1)
+  })
+  it('opens nothing outside a library of the VM the thread may reach, and says when it did not open', async () => {
+    const outside = 'C:\\Windows\\Temp\\Notes.docx'
+    const r = await tools()('office_doc_read', { document: outside })
+    expect(r.isError).toBe(true)
+    expect(vmOffice.opened).toEqual([])
+    // In a library, but Word never lists it: the wait ends in words.
+    const late = await tools()('office_doc_read', { document: PLAN })
+    expect(late.isError).toBe(true)
+    expect(text(late)).toMatch(/It did not open in the Windows VM: Word did not open Master Plan\.docx in the Windows VM within/)
   })
   it("sends a Mac file's tool to the Mac and never wakes the VM for it", async () => {
     expect(text(await tools()('office_doc_read', { document: MAC }))).toBe('from the Mac')

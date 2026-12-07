@@ -47,7 +47,8 @@ import type { StoreSync } from '../remote/storeSync'
 import type { SessionRegistry } from '../sessions'
 import type { storeRpc } from '../storeRpc'
 import { canvasPart } from './canvas/ctx'
-import { hisZone, hostZone, workClock, zoneName } from './clock'
+import { hisZone, hostZone, timeIn, workClock, zoneName } from './clock'
+import { inToolCall, longLine } from './waiting'
 import { tellPart } from './digest/ctx'
 import { convertPart } from './formats/jobs'
 import { lifeosPart } from './lifeos/ctx'
@@ -55,7 +56,7 @@ import { callRefusalOf, ensureNarrowMarks, NARROWING_BROKEN } from './narrowing'
 import { deviceOf, ensureScreenUse, recordScreenUse, screenUseCounts } from './screenUse'
 import { WORK_LOAD_FAULTS, WORK_MODULES, workModulesAsked, type Caller, type PushTo, type ToolCtx, type WorkCtx, type WorkModule, type WorkSend, type WorkTool } from './modules'
 import type { HealthReport, WorkDesktop } from '@shared/work'
-import { checkHost, connectionsTool, HEALTH_KEEP_MS, lapsesOf, type HostHealth } from './health'
+import { checkHost, connectionsTool, HEALTH_KEEP_MS, lapsesOf, signInAsk, type HostHealth } from './health'
 import { heldPart, outboxHostOf } from './outbox/ctx'
 import { reveal, type RevealWindow } from './reveal'
 import { resultsPart } from './outbox/results'
@@ -103,6 +104,9 @@ import { hostLabel } from '../../hostLabel'
  * test. A part that needs a handle this lacks hooks itself into a file its
  * milestone owns through one of these, or asks for a foundation follow-up.
  */
+/** The pillars whose health holds a carrier's Microsoft sign-in (health.ts `signInAsk`). */
+const SIGN_IN_PILLARS: ReadonlySet<string> = new Set(['browser', 'office', 'msforms'])
+
 export interface WorkDeps {
   db: DatabaseSync
   store: Store
@@ -272,6 +276,8 @@ export interface WorkToolMount {
   call(session: Pick<SessionMeta, 'id' | 'scope'>, name: string, args: unknown, signal: AbortSignal): Promise<WorkToolResult>
   /** At a turn's start: one host line when the thread's tools changed since its last turn (toolNotice.ts), else null. */
   noticeFor(session: Pick<SessionMeta, 'id' | 'scope'>, ranBefore: boolean): string | null
+  /** With a Work thread's first message: the Microsoft sign-ins that need him (health.ts `signInAsk`), else null. */
+  firstNotice?(session: Pick<SessionMeta, 'id' | 'scope'>): Promise<string | null>
   /** The thread's own bridge token: one thread's bridge never lists or calls as another. */
   tokenFor(sessionId: string): string
   checkToken(sessionId: string, token: string): boolean
@@ -519,11 +525,24 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
       }
       const toolCtx: ToolCtx = { ...ctx, scope: mounted.scope, sessionId: session.id, signal: AbortSignal.any([signal, period.signal]), touch }
       // A guest link's address never reaches a thread, whatever a tool read (a sent mail, a pasted note): its chip does.
+      // What the call waits for shows on the thread's row while it runs (waiting.ts); the registry holds the line.
+      const row = {
+        hold: (line: string | null) => deps.registry.setToolHold?.(session.id, line),
+        held: () => deps.registry.toolHoldOf?.(session.id) ?? null
+      }
+      const since = Date.now()
       try {
-        return maskDeep(await tool.run(parsed.data, toolCtx))
+        return maskDeep(await inToolCall({ key: session.id, row, long: () => longLine(name, timeIn(hisZone(ctx), since)) }, () => tool.run(parsed.data, toolCtx)))
       } catch (err) {
         throw err instanceof Error ? Object.assign(err, { message: maskGuestAddresses(err.message) }) : new Error(maskGuestAddresses(String(err)))
       }
+    },
+    async firstNotice(session) {
+      const mounted = tools.of(session)
+      if (!mounted || session.scope !== 'work') return null
+      // Only the pillars that hold a carrier's sign-in are asked, so the line comes in well under the first message's wait.
+      const report = healthKept && Date.now() - healthKept.at < HEALTH_KEEP_MS ? healthKept.report : await checkHost(ctx, sound.filter((m) => SIGN_IN_PILLARS.has(m.id)), new Map(), period.signal)
+      return signInAsk(report.rows, mounted.scope.workspaceId ? mounted.scope.sector : 'all')
     },
     noticeFor(session, ranBefore) {
       const mounted = tools.of(session)

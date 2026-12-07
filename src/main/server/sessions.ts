@@ -743,6 +743,9 @@ const PROVIDER_TICK_MS = 5_000
 /** What `session.list` narrows by: archived or not, one project, Work's threads alone (`scope: 'work'`, the Work column's archived list). */
 export type ListOptions = { archived?: boolean; projectId?: string; scope?: 'work' }
 
+/** How long a thread's first message waits for Work's notice (a sign-in check reads kept state; 10 s at worst). */
+const FIRST_NOTICE_MS = 3_000
+
 export class SessionRegistry {
   private catalogListeners = new Set<(kind: 'workspaces' | 'projects') => void>()
 
@@ -3993,7 +3996,8 @@ export class SessionRegistry {
     const command = isCompactCommand(text)
     try {
       // /compact is the command alone: the held lines (and the reports they carry) wait for the turn after it.
-      const notices = command ? '' : this.takeNotices(sessionId)
+      const lead = first && !command ? await this.firstNoticeOf(sessionId) : null
+      const notices = command ? '' : [lead, this.takeNotices(sessionId)].filter(Boolean).join('\n\n')
       if (notices) out = `${notices}\n\n${out}`
       if (!command) carried = this.takeCarried(sessionId)
       // Thread references (M9): each referenced thread becomes a fresh local
@@ -7134,6 +7138,24 @@ export class SessionRegistry {
   private toolNotice: ((sessionId: string) => string | null) | null = null
   setToolNotice(notice: ((sessionId: string) => string | null) | null): void {
     this.toolNotice = notice
+  }
+
+  /** Work's word at a thread's first message: what needs him before the job (a sign-in it lacks); index.ts sets it. */
+  private firstNotice: ((sessionId: string) => Promise<string | null>) | null = null
+  setFirstNotice(notice: ((sessionId: string) => Promise<string | null>) | null): void {
+    this.firstNotice = notice
+  }
+  /** The first message's notice, waited for `FIRST_NOTICE_MS` at most; null when there is none, it failed or it was late. */
+  private async firstNoticeOf(sessionId: string): Promise<string | null> {
+    if (!this.firstNotice) return null
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      return await Promise.race([this.firstNotice(sessionId), new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), FIRST_NOTICE_MS)))])
+    } catch {
+      return null
+    } finally {
+      clearTimeout(timer)
+    }
   }
 
   /** The held lines, once; '' when none. */

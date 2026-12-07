@@ -137,7 +137,8 @@ in as him, files on demand. The code is `office/vm/` (`link.ts`, `files.ts`,
   folders), so `filesLibraries` answers a sleeping VM from that and never
   wakes it, save once when it has never been read. A folder he pressed for,
   a read, a copy or an open wakes it (about 13 s from hibernate, 20 to 26 s
-  cold); a search, a status look or a list he did not press for never does
+  cold); a window's search, a status look or a window's list he did not
+  press for never does, and a thread's list or search does (H6)
   ("A folder in the VM" below). While it is awake the
   pillar reads it again each minute until nothing is missing (signed in,
   the wanted libraries there, Office licensed), then every ten: his
@@ -191,8 +192,8 @@ in as him, files on demand. The code is `office/vm/` (`link.ts`, `files.ts`,
 
 ### A folder in the VM
 
-A list of a VM folder never waits on a wake (`vmPage`, files/places/teams.ts;
-the kept rows in places/vmKept.ts).
+A window's list of a VM folder never waits on a wake; a thread's list does
+(`vmPage`, files/places/teams.ts; the kept rows in places/vmKept.ts).
 
 - **Kept rows.** The rows the guest last answered for each folder are kept
   on the box: names, folder or file, sizes, change times and OneDrive's
@@ -230,8 +231,12 @@ the kept rows in places/vmKept.ts).
   picked, a new tab, a folder in Move to…: `pressFor`, store.ts, lapsing
   after 10 s), for Retry, and for Wake it over a sleeping folder, which lists
   the folder again. A restored tab, a refetch on a push or a reconnect and a
-  later page send `wake: false`. A thread's list never wakes it, whatever it
-  sends. The upload poll looks with `wake: false` at the door (`vmSynced`).
+  later page send `wake: false`. A thread's list wakes it and waits for the
+  guest's own rows (`vmPage`'s `wait`, handle.ts; H6, 2026-12-06: before, it
+  never did, and a thread read an empty folder), its row saying "Waking the
+  Windows VM". It waits on the same read a press starts (`wakeBehind`), so a
+  window that asks meanwhile is pushed the rows too. A thread's search wakes
+  it before any place's deadline starts (search.ts `wakeVmFor`). The upload poll looks with `wake: false` at the door (`vmSynced`).
 - **Who saved** is not asked for VM rows: the window does not ask, and a
   `work.files.stat` of several VM rows answers null for each with no guest
   call (the guest names no one); one row's own look (its tab) still asks.

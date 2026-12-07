@@ -169,3 +169,30 @@ export function connectionsTool(read: (signal: AbortSignal) => Promise<HostHealt
     run: async (_args, ctx) => workText(healthText(await read(ctx.signal), ctx.scope.workspaceId ? ctx.scope.sector : 'all', hisZone(ctx)))
   }
 }
+
+/**
+ * The Microsoft sign-ins a carrier needs, by row id, each named by its service alone: no account, no tenant, so the
+ * name is the same for every sector (a personal row reads to a sectored thread as its group alone).
+ */
+const SIGN_INS: readonly [RegExp, string][] = [
+  [/^browser\.site:outlook$/, "Outlook on the web in the box's browser"],
+  [/^office\.vm\.onedrive$/, 'OneDrive in the Windows VM'],
+  [/^office\.vm\.office$/, 'Office in the Windows VM'],
+  [/^office\.live:/, 'Office for the web'],
+  [/^msforms\.signIn$/, "Microsoft Forms in the box's browser"]
+]
+
+/**
+ * What a Work thread hears with its first message when a Microsoft sign-in needs him (docs/agents/work-connections.md
+ * "At a thread's start"): one line naming each, so the job asks him once, at the start, rather than finding it ten
+ * calls in. Null when none needs him. Fenced to the thread's sector as `work_connections` is.
+ */
+export function signInAsk(rows: readonly HealthRow[], sector: SectorKey | null | 'all'): string | null {
+  const names = new Set<string>()
+  for (const r of rowsForSector(rows, sector)) {
+    const name = r.state === 'needs-you' ? SIGN_INS.find(([re]) => re.test(r.id))?.[1] : undefined
+    if (name) names.add(name)
+  }
+  if (!names.size) return null
+  return `<sign-ins>\nThese need his sign-in now: ${[...names].join('; ')}. If this job uses one, ask him for it in your first reply, in one line, then do what you can without it. Where a sign-in shows an Approve number, give him the number at once as the first line of a message.\n</sign-ins>`
+}

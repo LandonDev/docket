@@ -140,7 +140,7 @@ function rangeOf(text: string): { sheet: string; range: NonNullable<ReturnType<t
 export const OFFICE_TOOLS: OfficeTool[] = [
   tool({
     name: 'office_files',
-    description: 'Lists the Office files open on the Office host (a Mac, a PC or the Windows VM): workbooks with their sheets and used sizes, Word documents and PowerPoint decks, each with the `key` the other office tools take (a path, or a URL for a file in OneDrive, SharePoint or Teams).',
+    description: 'Lists the Office files open on the Office host (a Mac, a PC or the Windows VM): workbooks with their sheets and used sizes, Word documents and PowerPoint decks, each with the `key` the other office tools take (a path, or a URL for a file in OneDrive, SharePoint or Teams). A file in the Windows VM\'s libraries need not be open: name it by its `C:\\…` path and its app opens it there.',
     input: {},
     readOnly: true,
     async run(_a, env) {

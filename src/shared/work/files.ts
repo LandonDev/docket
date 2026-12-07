@@ -536,6 +536,22 @@ export const copiesOut = (place: AskedOf, verb: FileVerb, to?: AskedOf | null): 
 type AskedEntry = Pick<FileEntry, 'name' | 'size' | 'state' | 'kind' | 'shared'>
 
 /**
+ * Why a file of a place others can open stays where it is, when it goes neither as a copy out (`copiesOut`) nor
+ * between two libraries (`sharesFiles`). Docket's rule, not the drive's or the school's: each case says what it is.
+ */
+function staysWhy(place: AskedOf, to: AskedOf): string {
+  if (place.vm) return 'Files in the Windows VM cannot go to another place yet. Open it there.'
+  if (to.vm) return 'Files cannot go into the Windows VM yet. Open it here instead.'
+  // A move into the workspace's folder with his switch off (with it on, the line before says copy instead).
+  if (to.kind === 'folder' && !to.shared) return `Files of ${placeWords(place)} are copied out, never moved, and copying out of it is off. The owner can turn it on in Settings → Work → Files → ${placeWords(place)}.`
+  if (to.kind === 'lifeos') return 'Only a LifeOS document lives in LifeOS. Make one there instead.'
+  if (to.kind === 'drive') return 'Files cannot go into Google Drive from here yet. Add it in Google Drive.'
+  // Left: a place others can open that is no library (a workspace's folder kept in OneDrive, as a far caller is told it).
+  if (!sharesFiles(place)) return `${placeWords(place)} is not a Teams or OneDrive library or a network drive, so its files cannot go to ${to.name}.`
+  return `${to.name} is not a Teams or OneDrive library or a network drive, so files of ${placeWords(place)} cannot go there.`
+}
+
+/**
  * Why `place` does not do `verb`, or null when it does: the verbs table of docs/agents/work-files.md as code.
  * `place` is where the thing lives now (for `make` and `upload`, where it is to be made); `to` is the place a
  * `move` or `copy` lands in, absent or the same place for one inside it. A hand's question before a change
@@ -564,7 +580,7 @@ export function refusal(place: AskedOf, verb: FileVerb, entry?: AskedEntry | nul
       // Into the workspace's folder: a copy by his switch on the place; a move never (a copy only).
       if (copiesOut(place, verb, to) && !place.copyOut) return { text: COPY_OUT_OFF(place) }
       if (verb === 'move' && place.copyOut && to!.kind === 'folder' && !to!.shared) return { text: `Files of ${placeWords(place)} are copied out, never moved: copy it instead.` }
-      if (!copiesOut(place, verb, to) && (!sharesFiles(place) || !sharesFiles(to!))) return { text: `${serviceOf(place)} files stay in ${serviceOf(place)}.`, press: 'open-here' }
+      if (!copiesOut(place, verb, to) && (!sharesFiles(place) || !sharesFiles(to!))) return { text: staysWhy(place, to!), press: 'open-here' }
       if (place.env !== to!.env && !copiesOut(place, verb, to)) {
         // Between two computers a file goes, one at a time, up to `CARRY_MAX`; a move is that copy, then the source's
         // delete on its own computer, so its place must take one.

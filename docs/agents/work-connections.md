@@ -151,6 +151,25 @@ One optional field on the module, two core reads and one frame tool
   address reaches a Cosmic thread; a Work Chat reads every sector, as its
   key does. Rows come worst first, with the fix he can press.
 
+## At a thread's start
+
+Whole jobs died on "Outlook on the web is not signed in on the box", found ten
+calls in. Now a Work thread's first message names each Microsoft sign-in that
+needs him (H6, 2026-12-06): the mount's `firstNotice` (ctx.ts) reads this
+host's report when it is under `HEALTH_KEEP_MS` old, else runs the checks of
+the three pillars that hold one (browser, office, msforms) alone, and
+`signInAsk` (health.ts) picks the `needs-you` rows of a carrier's sign-in
+(Outlook on the web and Forms in the box's browser, OneDrive and Office in
+the VM, Office for the web), fenced to the thread's sector as
+`work_connections` is, and names each by its service alone, never an account
+or a tenant. Desktop Outlook, a permission prompt and OneDrive on his own
+computer are no carrier sign-in and are left out. The line
+tells the thread to ask him in its first reply, in one line, and to give an
+Approve number at once as the first line of a message. Nothing signs in by
+itself: the fix stays his press on this page. The first message waits for the
+line 3 s at most, then goes without it. Tests: work/signInAsk.test.ts,
+health.test.ts "a Work thread's first message".
+
 ## Things that lapse
 
 A window words `at` and `until` in its own zone. The `work_connections`

@@ -1035,7 +1035,7 @@ describe("where Move to… and Copy to… may put things", () => {
   });
 
   it("says the grammar's own sentence first where it refuses too", () => {
-    expect(carryRefusal(teams, "move", null, mine)?.text).toBe("Teams files stay in Teams.");
+    expect(carryRefusal(teams, "move", null, mine)?.text).toBe("Files of General are copied out, never moved, and copying out of it is off. The owner can turn it on in Settings → Work → Files → General.");
     expect(carryRefusal(teams, "copy", null, mine)?.text).toMatch(/^Copying out of .+ is off\. The owner can turn it on in Settings → Work → Files → /);
     // His switch on: a copy out of another computer's shared place into the job's own folder is offered; a move never.
     expect(carryRefusal({ ...teams, copyOut: true }, "copy", null, mine)).toBeNull();

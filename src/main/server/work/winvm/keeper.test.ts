@@ -8,6 +8,7 @@ import { AFTER_STOP_WAKE_MS, BEFORE_LIVE_RESIZE, BEFORE_SETUP, DRIVES, HELD, Kee
 import { awakeMark, AWAKE_MARK, takeAwakeAtStop } from './afterStop'
 import { CURSOR_SCRIPT, IBEAM_PATH, VIRTIO_ADAPTER } from './liveResize'
 import type { PointStore } from './points'
+import { inToolCall } from '../waiting'
 import { DISALLOWED, NO_RUN_FOLDERS, SETUP_STEPS, TERMINAL_DELEGATION } from './setup'
 
 /**
@@ -280,6 +281,17 @@ describe('wake', () => {
     expect(r.machine.starts).toBe(1)
     expect(r.guest.log).toEqual(['ready', 'start-service', 'open-door'])
     expect(r.guest.knocks).toBe(1)
+  })
+
+  it("says on a thread's row that its call waits for the wake, and nothing once awake (H6)", async () => {
+    const r = make()
+    const seen: (string | null)[] = []
+    let line: string | null = null
+    const row = { hold: (l: string | null) => void seen.push((line = l)), held: () => line }
+    await inToolCall({ key: 't1', row, long: () => 'long' }, () => r.keeper.wake())
+    expect(seen).toEqual([WAKING_WORDS, null])
+    await inToolCall({ key: 't1', row, long: () => 'long' }, () => r.keeper.wake())
+    expect(seen).toEqual([WAKING_WORDS, null])
   })
 
   it('copies the service in only when its hash differs from the box build', async () => {

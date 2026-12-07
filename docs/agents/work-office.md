@@ -313,6 +313,19 @@ and only once Office is installed there (`vmAllowed`, `vmHasOffice`).
 Before 2026-11-22 the box answered every file tool "Excel is not on the
 box" and never asked the Mac: its own carrier took the call.
 
+**A file in the VM that is not open** (H6, 2026-12-06). A thread from a file
+tab once gave up with "Word isn't running on the Windows VM". Now a file tool
+on a `C:\…` path in the VM that fails, where its app does not list the file,
+opens it there by its path (`openByPath`, office/live/agents.ts:
+`Office.Open`, which starts the app with the file from App Paths), waits up to
+90 s for the app to list it, its row saying "Opening Plan.docx in Word in the
+Windows VM", and runs the call again by the key the app gives it. Only a path
+inside a library of this host's VM the thread may reach, and admitted by the
+guest itself (`vmAdmits`: the helper's `Admit` through `files.stat`, a file
+OneDrive syncs with no link on the way down), is opened (`mayOpenPath`); any
+other keeps the tool's own refusal. `office_files` says a VM file need not be open.
+Tests: office/addin/places.test.ts.
+
 **A file named by its address** (office/live/agents.ts, plan g6gWATXhCtN4
 M7). A thread asked from a live Files tab holds an item on the tab's own
 `microsoft` URL source (`holdFile`), so its tools name the file by the

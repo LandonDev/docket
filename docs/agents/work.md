@@ -1175,6 +1175,32 @@ do, and naming the changed tools to fetch again
 rule) hears the general line once it has had a turn. Tests:
 work/toolNotice.test.ts, sessions-watching.test.ts.
 
+### What a call waits for
+
+His question "Were you stuck though? It looked like one tool call was already
+at 4 minutes" (12-02) has an answer on the thread's row now (H6, 2026-12-06).
+Every Work tool call runs inside `inToolCall` (work/waiting.ts), set up by the
+mount's `call`. Code deep in a pillar says what holds the call with
+`waitingOn(line)` or `waitingWhile(line, run)`, and the row's status line says
+it through the registry's tool hold (`SessionRegistry.setToolHold`, the line
+the computer holds already use) until the wait ends: "Waking the Windows VM"
+(the keeper's `wake`), "Opening Plan.docx in Word in the Windows VM"
+(office/live/agents.ts `openByPath`), "Starting the box browser again"
+(browser/box/index.ts). A call past `LONG_CALL_MS` (15 s) with nothing said
+reads "Waiting on <what it uses> since 3:04 PM" (`longLine`: the Windows VM,
+the box browser, Office, Files, … by the tool's name, never the name itself;
+his zone). The row clears when the call ends, unless another call of the
+thread has put its own line there. Outside a call (his press, a routine) it
+says nothing. Tests: work/waiting.test.ts, winvm/keeper.test.ts.
+
+### A thread's first message
+
+A Work thread's first message carries one `<sign-ins>` line when a Microsoft
+sign-in a carrier needs is waiting on him, so the job asks once, at the start
+(work-connections.md "At a thread's start"). The registry waits for it 3 s at
+most (`setFirstNotice`, `FIRST_NOTICE_MS`, sessions.ts; index.ts sets it to the
+mount's `firstNotice`). Tests: sessions-watching.test.ts, health.test.ts.
+
 ### Narrowing a thread
 
 A pillar may take powers from one thread (the mail chat is the first:

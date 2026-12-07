@@ -317,6 +317,19 @@ export async function vmSynced(path: string, signal?: AbortSignal): Promise<bool
   return typeof e.synced === 'boolean' ? e.synced : null
 }
 
+/**
+ * Whether the guest itself admits the path as a file of a folder OneDrive syncs there, with no link on the way down
+ * (the helper's own `Admit`, through `files.stat`): what Office in the VM may open for a thread.
+ */
+export async function vmAdmits(path: string, signal?: AbortSignal): Promise<boolean> {
+  try {
+    const e = (await vmCall('files.stat', { path }, { signal, wake: false })) as GuestEntry
+    return !e.dir && !e.link
+  } catch {
+    return false
+  }
+}
+
 export async function vmFetch(library: string, path: string, signal?: AbortSignal): Promise<TeamsEntry> {
   return entryOfGuest(library, (await vmCall('files.fetch', { path }, { timeoutMs: FETCH_MS, signal })) as GuestEntry)
 }

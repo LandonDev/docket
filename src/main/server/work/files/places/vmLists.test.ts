@@ -13,8 +13,8 @@ import { forgetKept, heldCount, keptCount, keptKey, VM_LIST_KEEP_MOST, VM_LIST_K
 
 /**
  * A folder in the Windows VM never makes him wait in silence (docs/agents/work-teams-files.md "A folder in the VM"):
- * lists of one folder join one guest call, a sleeping VM answers at once with the rows kept or its state, only his
- * press wakes it, and the rows a woken read finds are pushed once.
+ * lists of one folder join one guest call, a sleeping VM answers a window at once with the rows kept or its state, his
+ * press or a thread's list wakes it (a thread waits for the rows), and the rows a woken read finds are pushed once.
  */
 
 const TOP = 'C:\\Users\\tcuser\\Dummy U\\Esports Staff - Documents'
@@ -119,15 +119,36 @@ describe('a folder in the Windows VM', () => {
     expect(calls).toEqual([])
   })
 
-  it("never wakes it for a thread's list, nor asks a sleeping machine at all", async () => {
+  it("wakes it for a thread's list and answers with the guest's own rows once awake (H6)", async () => {
     if (process.platform === 'win32') return
     state = 'asleep'
     rig.settings.set(WS, { windowsVm: true })
-    const got = await list({}, thread('t1'))
-    expect(got).toMatchObject({ entries: [], sleeping: 'asleep' })
-    // Even one that asks to wake it: a thread's list is never his press.
-    await list({ wake: true }, thread('t1'))
-    expect(calls).toEqual([])
+    const pending = list({ wake: false }, thread('t1'))
+    await new Promise((r) => setTimeout(r, 0))
+    // One guest call, and it may wake the machine: a thread has no window to repaint, so it waits.
+    expect(lists()).toEqual([expect.objectContaining({ wake: true })])
+    await release()
+    const got = await pending
+    expect(got.entries.map((e) => e.name)).toEqual(['Budgets', 'Deck.pptx', 'Plan.docx', 'Sheet.xlsx'])
+    expect(got.sleeping).toBeUndefined()
+    expect(got.asOf).toBeUndefined()
+    // No window asked, so no window is told.
+    expect(filesPushes()).toEqual([])
+  })
+
+  it("tells a window that asked while a thread's list woke the VM, once the rows land (Sol S6)", async () => {
+    if (process.platform === 'win32') return
+    state = 'asleep'
+    rig.settings.set(WS, { windowsVm: true })
+    const pending = list({}, thread('t1'))
+    await new Promise((r) => setTimeout(r, 0))
+    const mine = await list({ wake: true })
+    expect(mine.sleeping).toBe('waking')
+    expect(lists()).toHaveLength(1)
+    await release()
+    await pending
+    await new Promise((r) => setTimeout(r, 0))
+    expect(filesPushes()).toHaveLength(1)
   })
 
   it('a folder dropped while its read is under way keeps nothing from that read, and no list after the drop joins it', async () => {

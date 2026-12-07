@@ -244,6 +244,20 @@ awake. The code is `src/main/server/work/browser/box/`; the protocol's
   the service sends `apps/changed`, so the host's sessions drop the pid they
   cached by name; without it every call after a restart found no
   "Chromium" (msforms P2).
+- **A browser that stops answering is started again once** (H6,
+  `boxBrowserTools`, restart.test.ts): when a call fails because Chromium may
+  be hung or no app matches "Chromium", the tool stops the browser, and the
+  row reads "Starting the box browser again". A read that names no page
+  (`box_browser_open` with no launch or open, `box_browser_observe` with no
+  window and no element) runs again in the new browser and answers. Anything
+  else is never repeated, since a timeout can come after input ran and the
+  old window and element numbers are gone: the thread hears `RESTARTED` (the
+  browser was closed and starts again with its next call, with none of its
+  pages; open the page again and read it before acting). A stale index after
+  the service restarted is no browser failure and is told as it is. It does
+  not restart while he drives, while a held step or the carrier waits on a
+  page, or within two minutes of the last restart on this host
+  (`RESTART_GAP_MS`); then the thread hears the first error.
 - **The hold** is run.ts's, unchanged: the host reads a Work thread's step
   on the screen (`readOutward`, with `org.chromium.Chromium` in
   `BROWSER_BUNDLES` so a mail or chat page's Return counts), keeps it as a

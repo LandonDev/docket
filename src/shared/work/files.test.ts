@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { CANVAS_KINDS, ContextChipSchema } from './canvas'
-import { LIBRARY_CAN, vmCanOf } from './filePlaces'
+import { LIBRARY_CAN, placesIn, vmCanOf } from './filePlaces'
 import {
   deleteAsk,
   audienceOf,
@@ -225,22 +225,46 @@ describe('the verbs table', () => {
     // Off: the copy names the switch and where it is; a move says what it always said.
     expect(refusal(TEAMS, 'copy', FILE, FOLDER)).toEqual({ text: 'Copying out of Esports Staff is off. The owner can turn it on in Settings → Work → Files → Esports Staff.' })
     expect(refusal(R_DRIVE, 'copy', FILE, FOLDER)).toEqual({ text: 'Copying out of R: Esports is off. The owner can turn it on in Settings → Work → Files → R: Esports.' })
-    expect(refusal(ONEDRIVE, 'move', FILE, FOLDER)).toEqual({ text: 'OneDrive files stay in OneDrive.', press: 'open-here' })
-    expect(refusal(R_DRIVE, 'move', FILE, FOLDER)).toEqual({ text: 'R: Esports files stay in R: Esports.', press: 'open-here' })
+    expect(refusal(ONEDRIVE, 'move', FILE, FOLDER)).toEqual({ text: 'Files of My OneDrive are copied out, never moved, and copying out of it is off. The owner can turn it on in Settings → Work → Files → My OneDrive.', press: 'open-here' })
+    expect(refusal(R_DRIVE, 'move', FILE, FOLDER)).toEqual({ text: 'Files of R: Esports are copied out, never moved, and copying out of it is off. The owner can turn it on in Settings → Work → Files → R: Esports.', press: 'open-here' })
     // On (every place's default): a copy goes, on this computer or from another one up to the copy's own bound; a move never.
     const on = <T extends FilePlace>(p: T): T => ({ ...p, copyOut: true })
     expect(refusal(on(TEAMS), 'copy', FILE, FOLDER)).toBeNull()
     expect(refusal(on(R_DRIVE), 'copy', FILE, FOLDER)).toBeNull()
     expect(refusal(on(R_DRIVE), 'copy', { ...FILE, size: 90 * 1024 * 1024 }, FOLDER)).toEqual({ text: 'This file is over 48 MB, too big to copy from Purdue PC.' })
     expect(refusal(on(R_DRIVE), 'move', FILE, FOLDER)).toEqual({ text: 'Files of R: Esports are copied out, never moved: copy it instead.' })
-    // Only into the workspace's own folder: LifeOS, Drive and the Windows VM say what they said.
-    expect(refusal(on(TEAMS), 'copy', FILE, LIFEOS)).toEqual({ text: 'Teams files stay in Teams.', press: 'open-here' })
-    expect(refusal(on(TEAMS), 'copy', FILE, DRIVE)).toEqual({ text: 'Teams files stay in Teams.', press: 'open-here' })
-    expect(refusal(on(VM), 'copy', FILE, FOLDER)).toEqual({ text: 'Teams files stay in Teams.', press: 'open-here' })
+    // Only into the workspace's own folder: LifeOS, Drive and the Windows VM each say why not.
+    expect(refusal(on(TEAMS), 'copy', FILE, LIFEOS)).toEqual({ text: 'Only a LifeOS document lives in LifeOS. Make one there instead.', press: 'open-here' })
+    expect(refusal(on(TEAMS), 'copy', FILE, DRIVE)).toEqual({ text: 'Files cannot go into Google Drive from here yet. Add it in Google Drive.', press: 'open-here' })
+    expect(refusal(on(VM), 'copy', FILE, FOLDER)).toEqual({ text: 'Files in the Windows VM cannot go to another place yet. Open it there.', press: 'open-here' })
     // His window asks first, and says the copy is his.
     expect(questionFor(on(TEAMS), 'copy', FILE, FOLDER)).toBe('Keep a copy in Purdue Esports? It will not follow changes in Esports Staff.')
     expect(questionFor(TEAMS, 'copy', FILE, FOLDER)).toBeNull()
     expect(copiesOut(on(TEAMS), 'move', FOLDER)).toBe(false)
+  })
+
+  it("says why an R: drive's file stays, and leaves a copy into the job's folder to his switch (Docket's rule, not the drive's)", () => {
+    // R:\Division Docs as he adds it on his Purdue PC: a folder place on a mapped drive, as filePlaces.ts makes it.
+    const lib = { id: 'pc~dd', kind: 'folder', host: 'env_pc', path: 'R:\\Division Docs', team: 'Division Docs', library: null, tenant: null, channels: [], web: null, found: false } as const
+    const off = placesIn({ ...lib, channels: [] }, { state: 'ok' })[0]!.place
+    const docs = placesIn({ ...lib, channels: [], copyOut: true }, { state: 'ok' })[0]!.place
+    expect(docs).toMatchObject({ kind: 'teams', shared: true, bin: false, copyOut: true })
+    const TEAMS_PC = place({ id: 'pc~1', kind: 'teams', name: 'RecWell', host: 'Purdue PC', env: 'env_pc', shared: true, can: [...LIBRARY_CAN], group: 'RecWell' })
+    const SHARED_FOLDER = { ...FOLDER, shared: true }
+    // Into the workspace's own folder: a copy runs with his switch on, and names the switch with it off.
+    expect(refusal(docs, 'copy', FILE, FOLDER)).toBeNull()
+    expect(refusal(off, 'copy', FILE, FOLDER)).toEqual({ text: 'Copying out of R: Division Docs is off. The owner can turn it on in Settings → Work → Files → R: Division Docs.' })
+    expect(refusal(docs, 'move', FILE, FOLDER)).toEqual({ text: 'Files of R: Division Docs are copied out, never moved: copy it instead.' })
+    // Into a Teams library: not refused here; a thread's copy waits on the hold, his window asks.
+    expect(refusal(docs, 'copy', FILE, TEAMS_PC)).toBeNull()
+    // What still stays says why, never "R: Division Docs files stay in R: Division Docs."
+    const why = (from: FilePlace, to: FilePlace): string | undefined => refusal(from, 'copy', FILE, to)?.text
+    expect(why(docs, VM)).toBe('Files cannot go into the Windows VM yet. Open it here instead.')
+    expect(why(docs, DRIVE)).toBe('Files cannot go into Google Drive from here yet. Add it in Google Drive.')
+    expect(why(docs, LIFEOS)).toBe('Only a LifeOS document lives in LifeOS. Make one there instead.')
+    expect(why(docs, SHARED_FOLDER)).toBe('Purdue Esports is not a Teams or OneDrive library or a network drive, so files of R: Division Docs cannot go there.')
+    expect(why(SHARED_FOLDER, docs)).toBe('Purdue Esports is not a Teams or OneDrive library or a network drive, so its files cannot go to Division Docs.')
+    for (const to of [VM, DRIVE, LIFEOS, SHARED_FOLDER]) expect(refusal(off, 'move', FILE, to)?.text).not.toMatch(/files stay in/)
   })
 
   it('lets a file go from one shared place into another of the same computer, and nothing else loosens (every pair of place kinds)', () => {
@@ -281,8 +305,8 @@ describe('the verbs table', () => {
     expect(refusal(R_DRIVE, 'move', { name: 'Rosters', kind: 'folder' }, TEAMS)).toBeNull()
     // A place that takes no delete moves nothing out, to another computer either.
     expect(refusal(TEAMS, 'move', FILE, R_DRIVE)).toEqual({ text: 'Nothing can be moved in Esports Staff from here.' })
-    expect(refusal(R_DRIVE, 'move', FILE, VM)).toEqual({ text: 'R: Esports files stay in R: Esports.', press: 'open-here' })
-    expect(refusal(VM, 'copy', FILE, R_DRIVE)).toEqual({ text: 'Teams files stay in Teams.', press: 'open-here' })
+    expect(refusal(R_DRIVE, 'move', FILE, VM)).toEqual({ text: 'Files cannot go into the Windows VM yet. Open it here instead.', press: 'open-here' })
+    expect(refusal(VM, 'copy', FILE, R_DRIVE)).toEqual({ text: 'Files in the Windows VM cannot go to another place yet. Open it there.', press: 'open-here' })
     // With his switch on for every place, the one thing more allowed is a copy out into the workspace's folder.
     const loose: string[] = []
     for (const verb of ['copy', 'move'] as const) {
@@ -406,7 +430,7 @@ describe('the verbs table', () => {
     // A delete there needs the helper's bin, as in any place others can open; a move out of it is a team's file leaving.
     expect(refusal(vm, 'trash', FILE)).toEqual({ text: 'Delete it in Teams.', press: 'open-web' })
     expect(refusal({ ...vm, can: [...vm.can, 'trash'] }, 'trash', FILE)).toBeNull()
-    expect(refusal(vm, 'move', FILE, FOLDER)).toEqual({ text: 'Teams files stay in Teams.', press: 'open-here' })
+    expect(refusal(vm, 'move', FILE, FOLDER)).toEqual({ text: 'Files in the Windows VM cannot go to another place yet. Open it there.', press: 'open-here' })
     expect(questionFor({ ...vm, can: [...vm.can, 'trash'] }, 'trash', FILE)).toBe('Delete for everyone?')
   })
 

@@ -2654,6 +2654,11 @@ export async function startServer(
     const session = registry.get(id)
     return session ? work.tools.noticeFor(session, registry.hasCompletedTurn(id)) : null
   })
+  // A Work thread's first message names the Microsoft sign-ins that need him, so the job asks once, at the start (H6).
+  registry.setFirstNotice(async (id) => {
+    const session = registry.get(id)
+    return session && work.tools.firstNotice ? work.tools.firstNotice(session) : null
+  })
   void runDoctor() // warm the cache so the new-session modal opens ready
   // the probed harnesses ask their CLIs for models; the linked hosts hear the rows
   void probeCatalogs().then(() => rulesSync.catalogChanged())
@@ -5153,6 +5158,7 @@ export async function startServer(
       setAppAddons(null)
       setAppWork(null)
       registry.setToolNotice(null)
+      registry.setFirstNotice(null)
       work.close()
       stopScopeFlips()
       addonExposure.dispose()

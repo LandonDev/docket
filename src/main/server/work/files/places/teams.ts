@@ -118,8 +118,12 @@ const raced = <T>(p: Promise<T>, signal?: AbortSignal): Promise<T> =>
 
 const guestRows = (library: TeamsLibrary, dir: string, wake: boolean) => async (): Promise<DiskRow[]> => (await vmList(library, dir, undefined, wake)).map(rowOfGuest)
 
-/** His press on a sleeping VM: the folder is read with a wake behind the answer already given, and each window that asked hears `work.files` once it lands. */
-function wakeBehind(ctx: Pick<WorkCtx, 'log' | 'push'>, key: string, library: TeamsLibrary, dir: string, tell?: { workspaceId: string; at: string }): void {
+/**
+ * His press on a sleeping VM: the folder is read with a wake behind the answer already given, and each window that
+ * asked hears `work.files` once it lands. A thread's list waits on the same read (the promise it answers), so a window
+ * that asks while a thread wakes the VM is told too.
+ */
+function wakeBehind(ctx: Pick<WorkCtx, 'log' | 'push'>, key: string, library: TeamsLibrary, dir: string, tell?: { workspaceId: string; at: string }): Promise<KeptList> {
   const first = !wakingFor(key)
   if (tell) {
     const to = owed.get(key) ?? new Map<string, string>()
@@ -127,7 +131,7 @@ function wakeBehind(ctx: Pick<WorkCtx, 'log' | 'push'>, key: string, library: Te
     owed.set(key, to)
   }
   const read = readList(key, { library: library.id, dir }, true, guestRows(library, dir, true))
-  if (!first) return
+  if (!first) return read
   void read
     .then(
       () => true,
@@ -148,20 +152,22 @@ function wakeBehind(ctx: Pick<WorkCtx, 'log' | 'push'>, key: string, library: Te
         ctx.log(`files: a woken folder's push failed: ${err instanceof Error ? err.message : String(err)}`)
       }
     })
+  return read
 }
 
 /**
  * One page of a folder in the Windows VM (docs/agents/work-teams-files.md "A folder in the VM"). Awake, the guest is
  * asked, one call however many lists of the folder come at once. Asleep, the answer is at once: the rows kept from
  * before (`asOf`), else none, with the machine's state; `wake` (his press) wakes it behind that answer and `tell`
- * names the window's folder for the push when the rows land. Without `wake` nothing is asked of a sleeping machine.
+ * names the window's folder for the push when the rows land; `wait` (a thread's list) wakes it and answers with the
+ * guest's rows once it is awake. Without either nothing is asked of a sleeping machine.
  * The caller has located the folder for its caller (the fence) before this is asked.
  */
 export async function vmPage(
   ctx: Pick<WorkCtx, 'log' | 'push'>,
   library: TeamsLibrary,
   dir: string,
-  o: { sort?: FileSort; cursor?: string; foldersOnly?: boolean; signal?: AbortSignal; now?: number; wake?: boolean; tell?: { workspaceId: string; at: string } } = {}
+  o: { sort?: FileSort; cursor?: string; foldersOnly?: boolean; signal?: AbortSignal; now?: number; wake?: boolean; wait?: boolean; tell?: { workspaceId: string; at: string } } = {}
 ): Promise<VmPage> {
   const now = o.now ?? Date.now()
   const key = keptKey(library.id, dir)
@@ -180,6 +186,8 @@ export async function vmPage(
       if (!(err instanceof VmAsleep)) throw err
     }
   }
+  // A thread has no window to repaint: it waits for the wake and the guest's own rows (the keeper's wake says so on its row).
+  if (o.wait) return pageOf(await raced(wakeBehind(ctx, key, library, dir), o.signal))
   if (o.wake) wakeBehind(ctx, key, library, dir, o.tell)
   const sleeping = wakingFor(key) || vmState()?.state === 'waking' ? 'waking' : 'asleep'
   const still = keptList(key, now)

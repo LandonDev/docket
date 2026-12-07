@@ -457,7 +457,7 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
     })
 
     it('refuses a move to another place of the VM in the grammar\'s sentence, and asks the guest nothing', async () => {
-      await expect(call('work.files.move', { refs: [at(`${GENERAL}\\Plan.txt`)], to: at(`${TOP}\\Events`), op: op() })).rejects.toThrow('Teams files stay in Teams.')
+      await expect(call('work.files.move', { refs: [at(`${GENERAL}\\Plan.txt`)], to: at(`${TOP}\\Events`), op: op() })).rejects.toThrow('Files in the Windows VM cannot go to another place yet. Open it there.')
       await expect(call('work.files.copy', { refs: [at(`${GENERAL}\\Plan.txt`)], to: at(`${GENERAL}\\Budgets`), op: op() })).rejects.toThrow('Nothing can be copied in General from here.')
       expect(changes()).toEqual([])
     })

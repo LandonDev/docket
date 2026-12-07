@@ -481,3 +481,49 @@ it("a thread's next message carries Work's word that its tools changed, once, ah
     registry.setToolNotice(null)
   }
 })
+
+it("a thread's first message carries Work's word on the sign-ins that need him, and no later one does (H6)", async () => {
+  const s = await registry.create({ cwd: root, provider: 'claude' })
+  const asked: string[] = []
+  registry.setFirstNotice(async (sid) => {
+    asked.push(sid)
+    return '<sign-ins>\nThese need his sign-in now: Outlook on the web.\n</sign-ins>'
+  })
+  try {
+    await registry.send(s.id, 'read my mail')
+    await settle()
+    emit(s.id, { type: 'status', status: 'idle' })
+    await registry.send(s.id, 'again')
+    await settle()
+    const [first, second] = sends.get(s.id)!
+    expect(first).toBe('<sign-ins>\nThese need his sign-in now: Outlook on the web.\n</sign-ins>\n\nread my mail')
+    expect(second).toBe('again')
+    expect(asked).toEqual([s.id])
+  } finally {
+    registry.setFirstNotice(null)
+  }
+})
+
+it("a first message never waits past its bound for Work's word, nor fails on it", async () => {
+  const s = await registry.create({ cwd: root, provider: 'claude' })
+  vi.useFakeTimers()
+  registry.setFirstNotice(() => new Promise(() => {}))
+  try {
+    const sent = registry.send(s.id, 'go')
+    await vi.advanceTimersByTimeAsync(3_000)
+    await sent
+    vi.useRealTimers()
+    await settle()
+    expect(sends.get(s.id)?.[0]).toBe('go')
+    const t = await registry.create({ cwd: root, provider: 'claude' })
+    registry.setFirstNotice(async () => {
+      throw new Error('no health')
+    })
+    await registry.send(t.id, 'go')
+    await settle()
+    expect(sends.get(t.id)?.[0]).toBe('go')
+  } finally {
+    vi.useRealTimers()
+    registry.setFirstNotice(null)
+  }
+})

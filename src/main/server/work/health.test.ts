@@ -328,3 +328,39 @@ describe('the mount', () => {
     expect(text.split('\n')).toEqual(['This host', '- Mail / Excel: working', 'The Mac', '- Mail / Thing: working', 'PC: offline (not checked; offline is not broken)'])
   })
 })
+
+describe("a Work thread's first message (H6)", () => {
+  let dir: string
+  let db: ReturnType<typeof openDb>
+  let work: ReturnType<typeof startWork>
+  let checked: string[]
+  const sessions = new Map<string, SessionMeta>()
+  const registry = { get: (id: string) => sessions.get(id) ?? null } as unknown as SessionRegistry
+  const pillar = (id: string, rows: HealthRow[]) => ({ id, ensure: () => {}, health: { check: async () => (checked.push(id), rows) } }) as unknown as WorkModule
+
+  beforeEach(() => {
+    checked = []
+    dir = mkdtempSync(join(tmpdir(), 'tc-work-signin-'))
+    db = openDb(join(dir, 'test.db'))
+    work = startWork({ db, store: new Store(db), registry, environmentId: 'env_box', dataDir: dir, log: () => {} }, [
+      pillar('browser', [row({ id: 'browser.site:outlook', title: 'Outlook on the web', state: 'needs-you' })]),
+      pillar('lifeos', [row({ id: 'lifeos.signin', state: 'needs-you' })])
+    ])
+  })
+  afterEach(() => {
+    work.close()
+    db.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('names the Microsoft sign-ins that need him, asking only the pillars that hold one; a code thread hears nothing', async () => {
+    await work.handle({ id: '1', method: 'work.set', params: { enabled: true } } as ClientRequest, LOCAL_PRINCIPAL)
+    const meta = { id: 't1', provider: 'claude', scope: 'work' } as SessionMeta
+    sessions.set('t1', meta)
+    scopes.set('t1', { sessionId: 't1', workspaceId: null, sector: null, host: 'env_box', away: false, routineRunId: null, shared: () => false })
+    const line = await work.tools.firstNotice!(meta)
+    expect(line).toContain("These need his sign-in now: Outlook on the web in the box's browser.")
+    expect(checked).toEqual(['browser'])
+    expect(await work.tools.firstNotice!({ id: 'c1', scope: 'code' } as SessionMeta)).toBeNull()
+  })
+})
