@@ -10,6 +10,15 @@ import type { Calendar } from "./data";
 
 export type Where = "meet" | "teams" | "place" | "phone" | "later";
 
+/**
+ * A place the calendar can carry: a video link only where its carrier makes one (`Calendar.video`: Google makes Meet,
+ * Outlook makes Teams). A link it cannot make becomes the one it can, else "I will say later"; any other place stands.
+ */
+export function fitWhere(where: Where, makes: readonly string[]): Where {
+  if ((where !== "meet" && where !== "teams") || makes.includes(where)) return where;
+  return makes.includes("meet") ? "meet" : makes.includes("teams") ? "teams" : "later";
+}
+
 export interface MakerForm {
   title: string;
   note: string;
@@ -124,7 +133,7 @@ export function makerDefaults(today: string, kept: MakerKept, calendars: readonl
   const main = calendars.find((c) => c.main) ?? calendars[0];
   const calendar = calendars.some((c) => targetKey(c.target) === kept.calendar) ? kept.calendar! : targetKey(main?.target);
   const video = calendars.find((c) => targetKey(c.target) === calendar)?.video ?? [];
-  const where = pickOf<Where>(kept.where, ["meet", "teams", "place", "phone", "later"], video.includes("meet") ? "meet" : video.includes("teams") ? "teams" : "later");
+  const where = pickOf<Where>(kept.where, ["meet", "teams", "place", "phone", "later"], fitWhere("meet", video));
   return {
     title: "",
     note: "",
@@ -137,7 +146,7 @@ export function makerDefaults(today: string, kept: MakerKept, calendars: readonl
     onlyFree: kept.onlyFree ?? true,
     length: kept.length && LENGTHS.includes(kept.length) ? kept.length : 30,
     // A video link is made with the meeting only where the calendar's carrier makes one.
-    where: (where === "meet" || where === "teams") && !video.includes(where) ? "later" : where,
+    where: fitWhere(where, video),
     placeText: "",
     calls: kept.calls === "them" ? "them" : "me",
     calendar,

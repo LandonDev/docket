@@ -28,7 +28,7 @@ import { HoursDialog } from "./HoursDialog";
 import { LengthDialog } from "./LengthDialog";
 import { MailsDialog } from "./MailsDialog";
 import { Fixed, Group, MakerBones } from "./MakerSheet";
-import { targetKey } from "./model";
+import { fitWhere, targetKey } from "./model";
 import {
   AHEAD_CHOICES,
   BUFFER_CHOICES,
@@ -150,7 +150,9 @@ const takenWords = (taken: string | null, slug: string): string | undefined => (
 function choicesOf(calendars: Calendar[], doc: PageDoc | null): Calendar[] {
   const target = doc?.target;
   if (!target || calendars.some((c) => targetKey(c.target) === targetKey(target))) return calendars;
-  return [...calendars, { id: "kept", label: target.account, target, video: [] }];
+  // It keeps the links its lengths already make: no choice of theirs goes missing for a calendar LifeOS no longer lists.
+  const video = [...new Set((doc?.types ?? []).flatMap((t) => (t.place.kind === "video" ? [t.place.video] : [])))];
+  return [...calendars, { id: "kept", label: target.account, target, video }];
 }
 
 function Form({ env, workspaceId, sector, lifeos, doc, calendars, saved, pending, setPending, closeThen, onClose }: Inner & { doc: PageDoc | null; calendars: Calendar[]; saved: { hours: DayHours[]; rules: Rules } }) {
@@ -367,7 +369,17 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, saved, pending
               <ChoiceToggle label="When someone books" value={form.mode} options={MODES} onChange={(mode) => patch({ mode })} className="w-full *:flex-1" />
               {choices.length > 1 || (!chosen && choices.length > 0) ? (
                 <Field label="Calendar" hint={sector === "purdue" ? "Purdue's calendar can be 15 minutes behind." : undefined}>
-                  <ChoiceSelect label="Calendar" className="w-full" value={form.calendar} options={choices.map((c) => ({ value: targetKey(c.target), label: c.label }))} onChange={(calendar) => patch({ calendar })} />
+                  <ChoiceSelect
+                    label="Calendar"
+                    className="w-full"
+                    value={form.calendar}
+                    options={choices.map((c) => ({ value: targetKey(c.target), label: c.label }))}
+                    onChange={(calendar) => {
+                      // Each length's link follows what the new calendar makes (Meet on Google, Teams on Outlook).
+                      const makes = choices.find((c) => targetKey(c.target) === calendar)?.video ?? [];
+                      patch({ calendar, lengths: form.lengths.map((l) => ({ ...l, where: fitWhere(l.where, makes) })) });
+                    }}
+                  />
                 </Field>
               ) : chosen ? (
                 <Fixed lines={[chosen.label, ...(sector === "purdue" ? ["Purdue's calendar can be 15 minutes behind."] : [])]} />

@@ -516,7 +516,8 @@ export function calendarWords(b: Pick<BookingRow, 'calendar' | 'calendarError' |
     case 'written':
       return 'On the calendar'
     case 'pending':
-      return 'Waiting to reach the calendar'
+      // No carrier took the write within a minute, or the one it needs cannot carry it now: LifeOS says which.
+      return b.calendarError ? `Waiting to reach the calendar: ${b.calendarError}` : 'Waiting to reach the calendar'
     case 'failed':
       return b.calendarError ? `The calendar refused it: ${b.calendarError}` : 'The calendar refused it'
     case 'clash':

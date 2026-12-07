@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PollDoc } from "@shared/work/meet";
 import type { Calendar } from "./data";
-import { cellCount, checkForm, confirmOf, datesSummary, domainsOf, formOf, keptOf, makerDefaults, monthWeeks, nextWeekdays, pollInputOf, shapeLines, shiftMonth, targetKey, weekdaysSummary, withoutPast, type MakerForm } from "./model";
+import { cellCount, checkForm, confirmOf, datesSummary, domainsOf, fitWhere, formOf, keptOf, makerDefaults, monthWeeks, nextWeekdays, pollInputOf, shapeLines, shiftMonth, targetKey, weekdaysSummary, withoutPast, type MakerForm } from "./model";
 
 // Sun Dec 6 2026.
 const TODAY = "2026-12-06";
@@ -55,6 +55,24 @@ describe("a new poll's defaults", () => {
 
   it("skips the weekend for the next weekdays", () => {
     expect(nextWeekdays("2026-12-11", 3)).toEqual(["2026-12-14", "2026-12-15", "2026-12-16"]);
+  });
+});
+
+describe("a place the calendar can carry", () => {
+  it("keeps a video link the calendar makes, swaps Meet and Teams for the one it does, else says later", () => {
+    expect(fitWhere("meet", ["meet"])).toBe("meet");
+    expect(fitWhere("meet", ["teams"])).toBe("teams");
+    expect(fitWhere("teams", ["meet"])).toBe("meet");
+    expect(fitWhere("teams", [])).toBe("later");
+    expect(fitWhere("place", [])).toBe("place");
+    expect(fitWhere("phone", ["teams"])).toBe("phone");
+  });
+
+  it("defaults an Outlook calendar that makes Teams to Teams", () => {
+    const teams: Calendar = { ...OUTLOOK, main: true, video: ["teams"] };
+    expect(makerDefaults(TODAY, {}, [teams]).where).toBe("teams");
+    expect(makerDefaults(TODAY, { where: "meet" }, [teams]).where).toBe("teams");
+    expect(makerDefaults(TODAY, {}, [OUTLOOK]).where).toBe("later");
   });
 });
 

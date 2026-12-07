@@ -54,7 +54,7 @@ describe("a booking page's screen", () => {
     expect(row("b_asked").textContent).toContain("Asks for this time");
     expect(row("b_booked").textContent).toContain("30 min, Google Meet");
     // A write that waits is the row's news, in amber.
-    expect(row("b_pending").querySelector(".text-warning")!.textContent).toBe("Waiting to reach the calendar");
+    expect(row("b_pending").querySelector(".text-warning")!.textContent).toBe("Waiting to reach the calendar: No calendar has taken it yet.");
     expect(row("b_unconfirmed").textContent).toContain("says they are jordan.wells@example.com");
     expect(row("b_cancelled").textContent).toContain("They cancelled");
   });
@@ -67,6 +67,15 @@ describe("a booking page's screen", () => {
     expect(screen.getByText("Paused: its link takes no bookings")).toBeTruthy();
     // A row away from its day's heading says its day over its time.
     expect(row("b_asked").textContent).toContain("Tue, Dec 152:00 PM");
+  });
+
+  it("offers Retry in the row of a calendar write that waits or was refused, never on one that clashes", async () => {
+    const { convex } = screenOf();
+    expect(within(row("b_clash")).queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(within(row("b_booked")).queryByRole("button", { name: "Retry" })).toBeNull();
+    fireEvent.click(within(row("b_failed")).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(row("b_pending")).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(writesOf(convex, "meet:retry")).toEqual([{ id: "b_failed" }, { id: "b_pending" }]));
   });
 
   it("approves and declines a request in place, his press", async () => {

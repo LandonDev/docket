@@ -2,7 +2,7 @@ import type { DayHours, Gate, PageDoc, PageInput, PageMode, PageType, Place, Rul
 import { dateIn, SLUG, slugOf } from "@shared/work/meet";
 import type { MeetSector } from "@shared/work/meet";
 import type { Calendar } from "./data";
-import { endOfDay, targetKey, type Where } from "./model";
+import { endOfDay, fitWhere, targetKey, type Where } from "./model";
 
 /**
  * A booking page's form as he fills it (docs/agents/work-meet.md "The page maker"), and what it turns into. Pure, for
@@ -58,7 +58,7 @@ export function lengthId(minutes: number, taken: readonly string[]): string {
 
 /** A new length: the meeting's place where the calendar makes a video link, else "I will say later". */
 export function newLength(minutes: number, taken: readonly string[], video: readonly string[]): LengthForm {
-  return { id: lengthId(minutes, taken), minutes, where: video.includes("meet") ? "meet" : video.includes("teams") ? "teams" : "later", placeText: "", calls: "me", drive: true, questions: [] };
+  return { id: lengthId(minutes, taken), minutes, where: fitWhere("meet", video), placeText: "", calls: "me", drive: true, questions: [] };
 }
 
 /** What the page maker keeps of his last page in a job, flat. */

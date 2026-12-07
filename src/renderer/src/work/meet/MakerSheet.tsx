@@ -31,6 +31,7 @@ import { MailsDialog } from "./MailsDialog";
 import {
   checkForm,
   confirmOf,
+  fitWhere,
   formOf,
   KEEP_DAYS,
   keptOf,
@@ -398,7 +399,7 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, pending, setPe
                         options={choices.map((c) => ({ value: targetKey(c.target), label: c.label }))}
                         onChange={(calendar) => {
                           const makes = choices.find((c) => targetKey(c.target) === calendar)?.video ?? [];
-                          patch({ calendar, ...((form.where === "meet" || form.where === "teams") && !makes.includes(form.where) ? { where: "later" as const } : {}) });
+                          patch({ calendar, where: fitWhere(form.where, makes) });
                         }}
                       />
                     </Field>

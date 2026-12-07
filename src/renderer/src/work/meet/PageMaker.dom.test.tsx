@@ -7,7 +7,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { meetLayer } from "./place";
-import { JOB_HOURS, PAGE } from "./samples";
+import { JOB_HOURS, PAGE, TWO_TARGETS } from "./samples";
 import { fakeHost, stand, writesOf } from "./stand.test-support";
 
 if (!Element.prototype.getAnimations) Element.prototype.getAnimations = () => [];
@@ -142,6 +142,18 @@ describe("a new booking page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Preview" }));
     await waitFor(() => expect(native.opened).toEqual(["https://meet.example.com/b/intro-call#t=ticket"]));
     expect(host.asked.filter((a) => a.method === "work.meet.preview").map((a) => a.params)).toEqual([{ workspaceId: "ws", kind: "page", id: "page_new" }]);
+  });
+
+  it("moves each length's link to what a new calendar makes, and offers no link it lacks", async () => {
+    maker(null, { "meet:targets": TWO_TARGETS });
+    expect(document.querySelector("[data-length]")!.textContent).toContain("30 min, Google Meet");
+    await choose(screen.getByRole("combobox", { name: "Calendar" }), "Esports Outlook");
+    expect(document.querySelector("[data-length]")!.textContent).toContain("30 min, Teams meeting");
+    fireEvent.click(screen.getByRole("button", { name: "Add a length" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add a length" });
+    expect(within(dialog).getByRole("combobox", { name: "Where" }).textContent).toBe("Teams meeting");
+    await act(async () => fireEvent.click(within(dialog).getByRole("combobox", { name: "Where" })));
+    expect((await screen.findAllByRole("option")).map((o) => o.textContent)).not.toContain("Google Meet");
   });
 
   it("keeps a live page's address fixed, and saves its change with Save", async () => {

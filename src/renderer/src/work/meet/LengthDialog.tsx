@@ -11,7 +11,7 @@ import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Switch } from "../../components/ui/switch";
 import { KIND_WORDS, QuestionDialog } from "./GateBuilder";
-import type { Where } from "./model";
+import { fitWhere, type Where } from "./model";
 import { LENGTH_MINUTES, lengthId, minutesWords, type LengthForm } from "./pageModel";
 
 /**
@@ -31,7 +31,8 @@ export function LengthDialog({ length, taken, video, onSave, onClose }: { length
 function Body({ length, taken, video, onSave, onClose }: { length: LengthForm | null; taken: readonly string[]; video: readonly string[]; onSave: (length: LengthForm) => void; onClose: () => void }) {
   const close = useModalClose();
   const [minutes, setMinutes] = useState(length?.minutes ?? 30);
-  const [where, setWhere] = useState<Where>(length?.where ?? (video.includes("meet") ? "meet" : "later"));
+  // A length's link the calendar cannot make is offered as the one it can (`fitWhere`): no choice it lacks is shown.
+  const [where, setWhere] = useState<Where>(fitWhere(length?.where ?? "meet", video));
   const [placeText, setPlaceText] = useState(length?.placeText ?? "");
   const [calls, setCalls] = useState<"me" | "them">(length?.calls ?? "me");
   const [drive, setDrive] = useState(length?.drive ?? true);

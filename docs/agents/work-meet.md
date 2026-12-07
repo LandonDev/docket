@@ -348,7 +348,10 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
   each field in his words (a day gone by is refused, and a draft drops its own;
   with people asked, the address must be asked, since they are known by it).
   The calendar is one of `meet:targets` (main first); a video link is offered
-  only where its carrier makes one. Publish saves, then calls `meet:publish` with a public
+  only where its carrier makes one (`Calendar.video`: Meet on Google, Teams on
+  Outlook), and a calendar changed under a link it cannot make swaps it for the
+  one it can, else "I will say later" (`fitWhere`; the page maker's lengths and
+  Add a length the same). Publish saves, then calls `meet:publish` with a public
   id made here (`newPublicId`: 12 random bytes, base64url) and opens Share; Save
   draft saves. An open poll's days, hours, slot, meeting and gate read as words
   with Duplicate to change; its title, note, people asked, close day and the
@@ -434,7 +437,9 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
   bookings to come by day (Today, then the date), then the last ten over or
   fallen through. A row's line is the length and place, or where it stands when
   that is the news (amber for a request and a calendar that waits, refused or
-  clashes).
+  clashes). A write that waits or was refused says LifeOS's reason
+  (`calendarError`: "No calendar has taken it yet." when no carrier took it
+  within a minute, else the carrier's) and has Retry in the row.
 - **A booking** (`BookingSheet.tsx`, a side sheet on the page's screen, its id
   in the place). When; the state in words with the length; Where with Join once
   the calendar made the link ("The link will follow" while it is written); Who,

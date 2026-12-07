@@ -241,7 +241,7 @@ function lineOf(b: BookingRow): { text: string; warn: boolean } {
 }
 
 function BookingRowView({ booking: b, zone, withDay, quiet, lifeos, env, onOpen }: { booking: BookingRow; zone: string; withDay?: boolean; quiet?: boolean; lifeos: WorkViewProps["lifeos"]; env: string; onOpen: () => void }) {
-  const [deciding, setDeciding] = useState<"approve" | "decline" | null>(null);
+  const [deciding, setDeciding] = useState<"approve" | "decline" | "retry" | null>(null);
   const line = lineOf(b);
   const who = b.who.name || b.who.email || "Someone";
   const time = clockIn(b.start, zone);
@@ -251,6 +251,15 @@ function BookingRowView({ booking: b, zone, withDay, quiet, lifeos, env, onOpen 
     void meetWrites(lifeos)
       .decide(b._id, approve)
       .catch((err: unknown) => sayError(new Error(meetErrorWords(err, "LifeOS did not answer the request")), meetErrorWords(err, "LifeOS did not answer the request"), env))
+      .finally(() => setDeciding(null));
+  };
+  // A calendar write that waits or was refused is the row's news: Retry stands beside it, as in the booking's sheet.
+  const stuck = bookingStands(b) && b.state !== "asked" && (b.calendar === "pending" || b.calendar === "failed");
+  const retry = (): void => {
+    setDeciding("retry");
+    void meetWrites(lifeos)
+      .retry(b._id)
+      .catch((err: unknown) => sayError(new Error(meetErrorWords(err, "LifeOS did not try again")), meetErrorWords(err, "LifeOS did not try again"), env))
       .finally(() => setDeciding(null));
   };
   return (
@@ -276,6 +285,12 @@ function BookingRowView({ booking: b, zone, withDay, quiet, lifeos, env, onOpen 
           </Button>
           <Button variant="secondary" size="sm" disabled={deciding !== null} onClick={() => decide(true)}>
             <BusyLabel busy={deciding === "approve"} label="Approve" />
+          </Button>
+        </span>
+      ) : stuck ? (
+        <span className="relative ms-auto flex shrink-0 items-center">
+          <Button variant="ghost" size="sm" disabled={deciding !== null} onClick={retry}>
+            <BusyLabel busy={deciding === "retry"} label="Retry" />
           </Button>
         </span>
       ) : null}
