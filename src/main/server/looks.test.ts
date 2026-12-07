@@ -469,7 +469,8 @@ describe('the pictures on disk', () => {
     expect((await readFile(w.looks.get('proto').looks[0].picture!)).equals(pictureBytes('a.png', 'as read'))).toBe(true)
   })
 
-  it('a named pipe with a picture\'s name is refused at once, never waited on', async () => {
+  // POSIX alone: mkfifo, and a folder made read-only by its mode (an unprivileged user's).
+  it.skipIf(process.platform === 'win32')('a named pipe with a picture\'s name is refused at once, never waited on', async () => {
     const w = world()
     const proto = w.add({})
     const pipe = join(root, 'pipe.png')
@@ -478,7 +479,7 @@ describe('the pictures on disk', () => {
     expect(said).toBe(`refused: no picture at ${pipe}.`)
   })
 
-  it('a small copy whose write fails leaves no file behind, and the picture stands in for it', async () => {
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a small copy whose write fails leaves no file behind, and the picture stands in for it', async () => {
     const dir = join(root, 'attachments', 'proto', 'looks')
     // The folder takes the picture, then turns read-only before the small copy's write: that write really fails.
     const w = world({
