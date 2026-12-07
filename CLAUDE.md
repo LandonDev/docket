@@ -334,7 +334,7 @@ Read the file a task touches before changing that subject.
   Chats, the column's views (`WORK_VIEWS`), the canvas pane and Settings → Work
   ([docs/agents/work.md](docs/agents/work.md)). Scope and the fence: a Work
   thread is stamped once at create, follows its parent or starter on any host,
-  and loads no MCP server but the app's own on Claude Code, Codex and Muse
+  is a chat, research, plan or build (`WORK_THREAD_TYPES`), and loads no MCP server but the app's own on Claude Code, Codex and Muse
   ([work-scope.md](docs/agents/work-scope.md)). The hold: every act that sends,
   posts, shares, books or submits is a held kind made through
   `ctx.held.create`, as is an agent's change to a file others can open

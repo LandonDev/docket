@@ -149,6 +149,8 @@ const finish = (id: string, text: string): void => {
   emit({ type: 'status', status: 'idle' })
 }
 const CODE_METHODS = ['app.mergeBranch', 'app.reportFindings', 'app.planComplete', 'app.batchGate', 'app.deployWatch', 'app.batchRules']
+/** What a Work thread is refused of them: all but plan_complete, which a Work plan calls as a code plan does. */
+const WORK_REFUSED = CODE_METHODS.filter((m) => m !== 'app.planComplete')
 
 describe('what a marked code thread keeps', () => {
   it('the code tools, inside the rest of the fence: merge_branch on a build, plan_complete on a plan, and no refusal by the bridge', async () => {
@@ -171,16 +173,20 @@ describe('what a marked code thread keeps', () => {
     for (const name of ['batch_rules', 'batch_gate', 'adopt_thread']) expect(toolNames(build)).not.toContain(name)
   })
 
-  it('a Work thread still has none of them; a Work master has its batch rules and no more', async () => {
+  it('a Work thread still has none of them but a plan\'s plan_complete; a Work master has its batch rules and no more', async () => {
     const { job, master } = await setup()
     const plain = await registry.startWith({ threadType: 'chat', workspaceId: job.id }, 'mind the job')
     for (const name of ['merge_branch', 'plan_complete', 'batch_rules', 'batch_gate']) expect(toolNames(registry.get(plain.id)!)).not.toContain(name)
-    for (const method of CODE_METHODS) expect(workBridgeRefusal(method, { sessionId: plain.id }, (id) => registry.get(id))).toBe(`refused: ${method} is not a Work thread's tool`)
+    for (const method of WORK_REFUSED) expect(workBridgeRefusal(method, { sessionId: plain.id }, (id) => registry.get(id))).toBe(`refused: ${method} is not a Work thread's tool`)
+    const workPlan = await registry.startWith({ threadType: 'planning', workspaceId: job.id }, 'plan the tidy')
+    const planTools = toolNames(registry.get(workPlan.id)!)
+    expect(planTools).toContain('plan_complete')
+    for (const name of ['merge_branch', 'batch_gate']) expect(planTools).not.toContain(name)
     expect(workScopeEnv(registry.get(plain.id))).toEqual({ TEMP_CODE_SCOPE: 'work' })
     const tools = toolNames(registry.get(master.id)!)
     expect(tools).toEqual(expect.arrayContaining(['batch_rules', 'adopt_thread', 'archive_threads']))
     for (const name of ['merge_branch', 'plan_complete', 'batch_gate']) expect(tools).not.toContain(name)
-    for (const method of CODE_METHODS)
+    for (const method of WORK_REFUSED)
       expect(workBridgeRefusal(method, { sessionId: master.id }, (id) => registry.get(id))).toBe(method === 'app.batchRules' ? null : `refused: ${method} is not a Work thread's tool`)
     // Its bridge hears the scope here and the pin beside it (TEMP_CODE_MASTER, bridgeMcpConfig): the two list it batch_rules.
     expect(workScopeEnv(registry.get(master.id))).toEqual({ TEMP_CODE_SCOPE: 'work' })
@@ -193,8 +199,9 @@ describe('what a marked code thread keeps', () => {
     const names = (work: boolean, master: boolean, marked = false): string[] => bridge.listedTools('', false, work, true, master, marked).map((t) => t.name)
     const code = ['merge_branch', 'report_findings', 'plan_complete', 'batch_gate', 'deploy_watch', 'batch_rules']
     expect(names(false, false)).toEqual(expect.arrayContaining(code))
-    expect(names(true, false).filter((n) => code.includes(n))).toEqual([])
-    expect(names(true, true).filter((n) => code.includes(n))).toEqual(['batch_rules'])
+    // plan_complete is a Work plan's as a code plan's; the app refuses it to any thread that is not a plan (planFlow.ts)
+    expect(names(true, false).filter((n) => code.includes(n))).toEqual(['plan_complete'])
+    expect(names(true, true).filter((n) => code.includes(n))).toEqual(['plan_complete', 'batch_rules'])
     // A marked thread: every code tool but the gate early and the box's deploy, and nothing else taken from a code thread's list.
     expect(names(false, false, true)).toEqual(names(false, false).filter((n) => n !== 'batch_gate' && n !== 'deploy_watch'))
     expect(names(false, true, true)).toEqual(names(false, true).filter((n) => n !== 'batch_gate' && n !== 'deploy_watch'))

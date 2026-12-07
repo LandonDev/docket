@@ -57,7 +57,7 @@ removes a link. Nothing reaches a workspace that is not linked. The plan was `.t
 ## Starts across the link
 
 `app_start_thread {workspaceId}` (apptools.ts `startAcrossLink`): a Work thread starts a code thread of any type in
-a linked code workspace, a code thread a Work thread (chat or research) in a linked job. The new thread runs at his
+a linked code workspace, a code thread a Work thread (chat, research, plan or build) in a linked job. The new thread runs at his
 New threads access for its workspace, never the caller's grant. `spawn_agent` is unchanged: a Work thread's child is a
 Work thread. With `master: true` the new thread is a master: a marked code master, whose batch holds only marked
 threads, or a Work master (master-threads.md). `app_linked_workspaces` names the linked workspaces and the ids to pass, every copy of a code workspace kept on

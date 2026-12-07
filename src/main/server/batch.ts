@@ -128,10 +128,11 @@ export function batchChildren(registry: Pick<SessionRegistry, 'batchChildren'>, 
 }
 
 /** Whether a thread of this type lands a branch of its own: the land step
- *  counts these; a planning thread has no branch, and a chat or research
- *  thread counts only once it landed or holds one. */
-export function canLand(s: Pick<SessionMeta, 'threadType'>): boolean {
-  return s.threadType === 'implementation' || s.threadType === 'orchestration'
+ *  counts these; a planning thread has no branch, a chat or research
+ *  thread counts only once it landed or holds one, and a Work build
+ *  never lands (its work is the job's files, not a branch). */
+export function canLand(s: Pick<SessionMeta, 'threadType' | 'scope'>): boolean {
+  return (s.threadType === 'implementation' || s.threadType === 'orchestration') && s.scope !== 'work'
 }
 
 /** A branch merge_branch held under all-at-once: what the engine merges at the end. */
@@ -1003,7 +1004,10 @@ export class Batches {
    *  threads, and any other that landed or holds a branch. A planning
    *  thread has none, so the land step never counts it. */
   private landers(row: StoredBatch, members = this.members(row.masterId)): BatchMember[] {
-    return members.filter((m) => canLand({ threadType: (m.local?.threadType ?? m.remote?.threadType ?? null) as SessionMeta['threadType'] }) || row.landed.includes(m.id) || row.held.includes(m.id))
+    // A Work master's child on another host is a Work thread unless it is a code thread across its link.
+    const workMaster = this.deps.registry.get(row.masterId)?.scope === 'work'
+    const scopeOf = (m: BatchMember): SessionMeta['scope'] => (m.local ? m.local.scope : workMaster && !m.remote?.linkCode ? 'work' : undefined)
+    return members.filter((m) => canLand({ threadType: (m.local?.threadType ?? m.remote?.threadType ?? null) as SessionMeta['threadType'], scope: scopeOf(m) }) || row.landed.includes(m.id) || row.held.includes(m.id))
   }
 
   private leftOut(row: StoredBatch, members?: BatchMember[]): number {

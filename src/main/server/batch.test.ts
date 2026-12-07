@@ -573,6 +573,21 @@ describe('Batches: the end of the batch', () => {
     expect(b.get('m').steps[0].progress).toEqual({ done: 2, total: 3 })
   })
 
+  it("a Work build is no lander: a Work master's land step counts only what lands a branch", async () => {
+    const w = world({
+      children: [
+        meta('m', { scope: 'work' }),
+        meta('job', { masterId: 'm', createdAt: 2, status: 'done', scope: 'work' }),
+        meta('code', { masterId: 'm', createdAt: 3, status: 'done', linkFrom: { host: 'h', workspaceId: 'w', by: 'thread' } })
+      ]
+    })
+    const b = w.make()
+    b.setRules('m', { steps: [S.land] })
+    b.landed(w.landed('code'))
+    await b.review('m')
+    expect(steps(b.get('m'))).toEqual({ land: ['passed', '1 of 1 landed'] })
+  })
+
   it("a planning child whose plan is complete holds the batch open until its build exists; the build then counts as a child", async () => {
     const w = world({ children: [meta('m'), meta('plan', { masterId: 'm', createdAt: 2, threadType: 'planning', status: 'done', planCompletedAt: 5 })] })
     const b = w.make()

@@ -1,6 +1,6 @@
-import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent, SessionMeta } from '@shared/events'
 import { WORK_HOME, WORK_SETTING_KEY } from '@shared/work'
@@ -165,21 +165,46 @@ describe('with the Work switch on', () => {
     expect(store.getSession(chat.id)?.scope).toBe('work')
   })
 
-  it('refuses a Work thread that is a plan or a build, and one on a harness with no fence', async () => {
+  it('makes a Work plan or build, refuses a project plan, and one on a harness with no fence', async () => {
     const purdue = await workWorkspace('purdue')
-    await expect(registry.create({ threadType: 'implementation', workspaceId: purdue.id })).rejects.toThrow(/chat or a research thread/)
+    expect(await registry.create({ threadType: 'implementation', workspaceId: purdue.id })).toMatchObject({ scope: 'work', threadType: 'implementation' })
+    expect(await registry.create({ threadType: 'planning', workspaceId: purdue.id })).toMatchObject({ scope: 'work', threadType: 'planning' })
+    await expect(registry.create({ threadType: 'project-plan', workspaceId: purdue.id })).rejects.toThrow(/a chat, a research, a planning or an implementation thread/)
     await expect(registry.create({ threadType: 'chat', workspaceId: purdue.id, provider: 'cursor', model: 'composer-2.5' })).rejects.toThrow(/not offered for Work/)
     // Codex and Muse are offered: the bridge answers only as its own thread (docs/agents/app-bridge.md), and each harness is fenced
     expect(await registry.create({ threadType: 'chat', workspaceId: purdue.id, provider: 'codex', model: 'gpt-6.1-sol' })).toMatchObject({ scope: 'work', provider: 'codex' })
     expect(await registry.create({ threadType: 'chat', workspaceId: purdue.id, provider: 'muse', model: 'muse-wonder-full-1.0' })).toMatchObject({ scope: 'work', provider: 'muse' })
     // nor does a Work thread become one later
     const thread = await registry.create({ threadType: 'chat', workspaceId: purdue.id })
-    await expect(registry.retype(thread.id, 'implementation')).rejects.toThrow(WorkRefused)
+    await expect(registry.retype(thread.id, 'project-plan')).rejects.toThrow(WorkRefused)
+    await registry.retype(thread.id, 'planning')
+    expect(registry.get(thread.id)).toMatchObject({ threadType: 'planning', scope: 'work' })
     await registry.retype(thread.id, 'research')
     expect(registry.get(thread.id)?.threadType).toBe('research')
     await expect(registry.send(thread.id, 'hi', { provider: 'cursor', model: 'composer-2.5' })).rejects.toThrow(/not offered for Work/)
     expect(registry.get(thread.id)?.provider).toBe('claude')
     expect(booted.some((b) => b.startsWith('cursor:'))).toBe(false)
+  })
+
+  it("a Work plan's completion starts a Work build: in its workspace, and from a Work Chat in Work Chats", async () => {
+    const purdue = await workWorkspace('purdue')
+    const doc = '# Tidy the drive\n\n## Tasks\n- [ ] list the folders\n  Needs: his pick of what to keep\n'
+    // a Work chat starts the plan (app_start_thread), the plan completes, the build follows in the same workspace
+    const parent = await registry.startWith({ threadType: 'chat', workspaceId: purdue.id }, 'tidy the drive')
+    const started = (await appStartThread(registry, registry.get(parent.id)!, { threadType: 'planning', provider: 'claude', firstMessage: 'plan the tidy' } as never)) as { threadId: string }
+    const plan = registry.get(started.threadId)!
+    expect(plan).toMatchObject({ scope: 'work', threadType: 'planning', workspaceId: purdue.id, startedBy: parent.id })
+    mkdirSync(dirname(plan.planPath!), { recursive: true })
+    writeFileSync(plan.planPath!, doc)
+    expect(typeof (await registry.completePlan(plan.id))).toBe('object')
+    const build = await registry.implementPlan(plan.id)
+    expect(build).toMatchObject({ scope: 'work', threadType: 'implementation', workspaceId: purdue.id, planPath: plan.planPath, startedBy: parent.id })
+    // a Work Chat's plan names no workspace: its build is still a Work thread, in Work Chats' folder
+    const loose = await registry.create({ scope: 'work', threadType: 'planning', workspaceId: null })
+    mkdirSync(dirname(loose.planPath!), { recursive: true })
+    writeFileSync(loose.planPath!, doc)
+    const looseBuild = await registry.implementPlan(loose.id)
+    expect(looseBuild).toMatchObject({ scope: 'work', threadType: 'implementation', workspaceId: null, projectId: null, cwd: join(root, 'Work', WORK_CHATS_FOLDER) })
   })
 
   it('a row that is Work on a harness with no fence boots nothing', async () => {
@@ -216,7 +241,7 @@ describe('with the Work switch on', () => {
       const before = registry.list().length
       expect(await start({ projectId })).toMatch(/^refused: project "main" is outside this Work thread's workspace/)
       expect(await start({ projectId: cosmicProject.id })).toMatch(/^refused: project "budget" is outside/)
-      expect(await start({ threadType: 'implementation' })).toMatch(/^refused: a Work thread starts chat and research threads only/)
+      expect(await start({ threadType: 'project-plan' })).toMatch(/^refused: a Work thread is a chat, a research, a planning or an implementation thread/)
       expect(await start({ provider: 'cursor', model: 'auto' })).toMatch(/not offered for Work/)
       expect(registry.list()).toHaveLength(before)
       const started = (await start({})) as { threadId: string }

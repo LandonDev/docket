@@ -84,7 +84,8 @@ with its six views, linking a workspace to a sector, and Settings' Work pages
   strip (Review changes, Undo, Keep) is not drawn: a file's earlier
   versions are its History; every type picker (the draft row, New thread,
   the thread menu's Type, a Work master's Add thread) offers Chat and
-  Research alone (threadTypes.ts `WORK_THREAD_TYPES`, as the host's); the
+  Research alone (threadTypes.ts `WORK_THREAD_TYPES`); a thread may also
+  start a Work plan or build, which the host takes (work-scope.md "Types"); the
   title bar has no terminal row or project plan chip; the thread menu no
   Dev server, and Resources… only when there is one; research options no
   Worktree isolation; the move confirm no branch line; the menu bar no

@@ -389,7 +389,7 @@ this is the short one.
   rest; only deploy without a release step before it is skipped, as "needs
   a release"); the land step counts only threads with a branch to land
   (`canLand`: implementation and orchestration, a chat or research thread
-  once it landed or holds one, a planner never); a planning child whose
+  once it landed or holds one, a planner or a Work build never); a planning child whose
   plan is complete holds the batch open until its build exists. The end
   runs once per cycle: at all-done when it never ran, or when since it last
   started a landing came in (landed, held, or reported by a far host), a

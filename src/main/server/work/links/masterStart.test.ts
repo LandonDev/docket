@@ -139,7 +139,7 @@ describe('a Work thread starts a master', () => {
 
   it('names only the types a Work thread starts', async () => {
     const { workThread } = await setup()
-    expect(await start(workThread.id, { threadType: 'implementation' })).toBe('refused: a Work thread starts chat and research threads only, not "implementation".')
+    expect(await start(workThread.id, { threadType: 'project-plan' })).toBe('refused: a Work thread is a chat, a research, a planning or an implementation thread, not "project-plan".')
   })
 })
 

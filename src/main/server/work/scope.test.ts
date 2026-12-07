@@ -98,9 +98,11 @@ describe('what makes a thread a Work thread', () => {
     expect(() => stamp({ parentId: 'work-purdue' }, {}, false)).toThrow(WORK_OFF)
   })
 
-  it('a root Work thread is a chat or a research thread; a subagent has no type', () => {
-    expect(stamp({ scope: 'work', workspaceId: null, threadType: 'research' })).not.toBeNull()
-    for (const threadType of ['planning', 'project-plan', 'implementation', 'orchestration', null] as const) expect(() => stamp({ scope: 'work', workspaceId: null, threadType })).toThrow(/chat or a research thread/)
+  it('a root Work thread is a chat, a research, a planning or an implementation thread; a subagent has no type', () => {
+    for (const threadType of ['chat', 'research', 'planning', 'implementation'] as const) expect(stamp({ scope: 'work', workspaceId: null, threadType })).toMatchObject({ scope: 'work' })
+    for (const threadType of ['project-plan', 'orchestration', null] as const) expect(() => stamp({ scope: 'work', workspaceId: null, threadType })).toThrow(/a chat, a research, a planning or an implementation thread/)
+    // started by a Work thread too: a plan or a build a Work chat starts stays in its workspace
+    expect(stamp({ startedBy: 'work-purdue', threadType: 'planning' })).toMatchObject({ scope: 'work', workspace: purdue })
     expect(stamp({ parentId: 'work-chat', threadType: null })).toMatchObject({ scope: 'work' })
   })
 })

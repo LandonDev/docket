@@ -245,14 +245,14 @@ describe('a Work thread starts a thread on another host', () => {
     expect(mac.registry.list()[0]).toMatchObject({ scope: 'work', workspaceId: null, startedBy: caller.id })
   })
 
-  it('refused, with nothing started, by a host with Work off, with no workspace for the job, and for a plan or a build', async () => {
+  it('refused, with nothing started, by a host with Work off, with no workspace for the job, and for a project plan', async () => {
     const box = makeHost(BOX, [])
     const mac = makeHost(MAC, [])
     actAs(box)
     const purdueBox = await workWorkspace(box, 'purdue')
     const caller = await box.registry.startWith({ threadType: 'chat', workspaceId: purdueBox }, 'go')
     expect(await start(box, caller)).toMatch(/^refused: that host did not take the thread as a Work thread \(this host has no Work workspace for purdue\)/)
-    expect(await start(box, caller, { threadType: 'implementation' })).toMatch(/^refused: a Work thread starts chat and research threads only/)
+    expect(await start(box, caller, { threadType: 'project-plan' })).toMatch(/^refused: a Work thread is a chat, a research, a planning or an implementation thread/)
     await workWorkspace(mac, 'purdue')
     mac.store.setSetting(WORK_SETTING_KEY, JSON.stringify({ enabled: false }))
     expect(await start(box, caller)).toMatch(new RegExp(`\\(${WORK_OFF}\\)`))

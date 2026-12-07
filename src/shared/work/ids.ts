@@ -157,7 +157,7 @@ export const fencedSession = (session: { scope?: SessionScope | null; linkFrom?:
 
 /**
  * Whether the code tools are kept from a thread (docs/agents/workspace-links.md "What a marked thread keeps"):
- * `merge_branch`, `report_findings`, `plan_complete` and the batch's gate. A Work thread alone. A marked code thread
+ * `merge_branch`, `report_findings` and the batch's gate. A Work thread alone (a Work plan completes through `plan_complete` as a code plan does). A marked code thread
  * keeps them: it plans, lands its own branch through the gate and sits in a batch, inside every other part of the
  * fence. Landing sends nothing of the job's; the sending tools are what `fencedSession` holds.
  */

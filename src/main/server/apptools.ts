@@ -145,6 +145,7 @@ import {
   mayUseFarDesktop,
   notItsProjectWords,
   notLinkedWords,
+  notWorkTypeWords,
   OUTSIDE_FENCE,
   OUTSIDE_LINKS,
   hostOf,
@@ -355,8 +356,8 @@ export function computerMechanicsFor(session: SessionMeta, host: ComputerHost | 
   return renderComputerMechanics({ ...wordsFor(session), search: claude && !eagerComputer(session, host), provenance: provenanceOf(session), held: !claude, platform })
 }
 
-/** The code tools' methods: merge, a merge review's findings, the plan's completion, a batch's gate and landing rules. A Work thread is listed none of them, by any harness, but a Work master its `batch_rules`. */
-export const WORK_HIDDEN_METHODS: ReadonlySet<string> = new Set(['app.mergeBranch', 'app.reportFindings', 'app.planComplete', 'app.batchGate', 'app.deployWatch', 'app.batchRules'])
+/** The code tools' methods: merge, a merge review's findings, a batch's gate and landing rules. A Work thread is listed none of them, by any harness, but a Work master its `batch_rules`. A Work plan completes as a code plan does (`plan_complete` is not among them). */
+export const WORK_HIDDEN_METHODS: ReadonlySet<string> = new Set(['app.mergeBranch', 'app.reportFindings', 'app.batchGate', 'app.deployWatch', 'app.batchRules'])
 
 /**
  * Why a Work thread's app.* call is refused, or null: the code tools are not a Work thread's, whichever harness asks
@@ -636,7 +637,7 @@ async function startThreadAs(
   // Work thread of its own workspace, here or on another host, or nothing.
   // SessionRegistry.create holds the rule; these are its refusals in words.
   const work = sessionScopeOf(reg.get(caller.id) ?? caller) === 'work' ? scopeFactsOf(reg) : null
-  if (work && !WORK_THREAD_TYPES.includes(args.threadType)) return `refused: a Work thread starts chat and research threads only, not "${args.threadType}".`
+  if (work && !WORK_THREAD_TYPES.includes(args.threadType)) return notWorkTypeWords(`"${args.threadType}"`)
   const projectId = args.projectId ?? caller.projectId
   const known = args.projectId ? reg.getProject(args.projectId) : null
   const homeOf = work ? workHomeOfSession(work, reg.get(caller.id) ?? caller) : 'chat'
@@ -770,7 +771,7 @@ async function startThreadAs(
 /**
  * `app_start_thread {workspaceId}`: a start across a workspace link (docs/agents/workspace-links.md). A Work thread
  * starts a code thread of any type in a linked code workspace, marked, at his New threads access for it; a code
- * thread starts a Work thread (chat or research) in a linked job. SessionRegistry.create holds the rule here
+ * thread starts a Work thread (of WORK_THREAD_TYPES) in a linked job. SessionRegistry.create holds the rule here
  * (work/scope.ts `stampScope`), the far host's own check holds it there; these are the words.
  */
 async function startAcrossLink(
@@ -787,7 +788,7 @@ async function startAcrossLink(
   const own = fromWork ? (home as WorkspaceMeta) : workspaceOfSession(facts, callerNow)
   if (!own) return 'refused: this thread is outside every workspace, so it has no links.'
   const from = { host: facts.host ?? '', workspaceId: own.id, linkId: own.linkId ?? null }
-  if (!fromWork && !WORK_THREAD_TYPES.includes(args.threadType)) return `refused: a Work thread is a chat or a research thread, not "${args.threadType}".`
+  if (!fromWork && !WORK_THREAD_TYPES.includes(args.threadType)) return notWorkTypeWords(`"${args.threadType}"`)
   const far = args.environmentId?.trim()
   if (far) {
     if (!crossHost) return 'refused: threads on other hosts are not available here'
@@ -896,7 +897,7 @@ export function appLinkedWorkspaces(reg: SessionRegistry, caller: SessionMeta): 
       })
   return rows
     .filter((r) => (r.codeHost === own.side.host && r.codeWorkspaceId === own.side.workspaceId) || (!!r.codeLinkId && r.codeLinkId === own.side.linkId))
-    .map((r) => ({ kind: 'job', name: r.workName, host: r.workHost, workspaceId: r.workWorkspaceId, start: r.workHost === here ? 'app_start_thread with workspaceId (chat or research)' : `app_start_thread with workspaceId and environmentId "${r.workHost}" (chat or research)` }))
+    .map((r) => ({ kind: 'job', name: r.workName, host: r.workHost, workspaceId: r.workWorkspaceId, start: r.workHost === here ? 'app_start_thread with workspaceId (chat, research, planning or implementation)' : `app_start_thread with workspaceId and environmentId "${r.workHost}" (chat, research, planning or implementation)` }))
 }
 
 /** The line that opens what a thread of his reads of a Work thread: the job's words are material (docs/agents/workspace-links.md). */
@@ -1200,7 +1201,7 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
   // cite_source exists only inside a research tree (the handle reboots on
   // a retype, so the check at boot is current); elsewhere it would only refuse.
   const research = registry?.researchRootOf(session.id) !== null
-  // A Work thread gets none of the code tools: no merge, no plan, no batch gate. Its scope was stamped at create, so the row says it.
+  // A Work thread gets none of the code tools: no merge, no batch gate. Its scope was stamped at create, so the row says it.
   // A marked code thread keeps them, inside the rest of the fence: it lands its own branch (docs/agents/workspace-links.md).
   const work = codeToolsHidden(session)
   const master = isMaster(session)
@@ -1220,8 +1221,8 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
             )
           ]
         : []),
-      // Never a Work thread's: Work has no plan type.
-      ...(writesPlan(session) && !work
+      // A Work plan's too: its build starts as a code plan's does (planFlow.ts).
+      ...(writesPlan(session)
         ? [
             tool(PLAN_COMPLETE_TOOL_NAME, PLAN_COMPLETE_TOOL_DESCRIPTION, PLAN_COMPLETE_SHAPE, async (args) => {
               if (!registry) return text('app registry not ready')

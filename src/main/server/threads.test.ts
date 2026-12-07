@@ -149,9 +149,10 @@ it('a Muse thread with the bridge gets the app tools note, never the "do not rea
 })
 
 // ── a Work thread's words: no branches, commits, merges, codebase or code-only thread types ──
+// (planning and implementation are Work types too since H3: a job's plan and the thread that carries it out)
 
 const work = (threadType: SessionMeta['threadType']): SessionMeta => ({ ...session(threadType), scope: 'work' }) as SessionMeta
-const CODE_WORDS = /\b(branch(es)?|commit(s|ted)?|merge[sd]?|codebase|planPath|planning|implementation|prod changes)\b/i
+const CODE_WORDS = /\b(branch(es)?|commit(s|ted)?|merge[sd]?|merge_branch|codebase|project-plan|orchestration|git|worktree|prod changes)\b/i
 
 const CODE_HANDOFFS = `Make a small fix the user asks for here: land it on the project's branch in the project's own checkout (a temporary worktree is fine: land it, then remove it), never on another branch.
 Handoffs: when the user says to go ahead and names a thread type (plan / implement / research), start that thread NOW with app_start_thread (threadType 'planning' / 'implementation' / 'research'; research runs on claude) with seedThreadIds: ["thread-1"] so it starts from this conversation — no confirmation, no summary of what you are about to do. A "go" right after you said the ask is a research job names research.
@@ -159,13 +160,13 @@ When the user says to go ahead with more than a small fix and names no thread ty
 Confirm only destructive or outward-facing actions: prod changes, deletes, sending things.`
 const CODE_APP_NOTE = `app_start_thread creates a new thread and sends its first message (threadType, provider/model/reasoning, optional planPath and seedThreadIds — this thread's id is thread-1). Start a thread ONLY when the user asked for it or agreed to the handoff; every new thread appears in the UI immediately. A planning thread you start reports back to you here when its plan is complete (and whether a build started), the way a subagent's settle does.`
 
-it('a Work chat hands off only to a research thread or another chat and names no prod changes; a code chat reads as before', () => {
+it('a Work chat hands off to research, a chat, a plan or a build and names no prod changes; a code chat reads as before', () => {
   const code = threadPreamble(session('chat')) ?? ''
   expect(code).toContain(CODE_HANDOFFS)
   const text = threadPreamble(work('chat')) ?? ''
   expect(text).not.toMatch(CODE_WORDS)
   expect(text).toContain("start a research thread NOW with app_start_thread (threadType 'research'; research runs on claude) with seedThreadIds: [\"thread-1\"]")
-  expect(text).toContain("(threadType 'chat')")
+  expect(text).toContain("When the user asks for a fresh chat, a plan of the job or a thread that does it, start one the same way (threadType 'chat' / 'planning' / 'implementation').")
   expect(text).toContain('Confirm only destructive or outward-facing actions: deletes, sending things.')
   expect(text).not.toContain('ask exactly one question — which thread type')
 })
@@ -180,12 +181,42 @@ it("a Work research thread draws on the web and the job's own files; a code rese
   expect(text).toContain("15 distinct cited sources — file paths of the job's own files count as sources.")
 })
 
-it("a Work thread's app tools note names no plan file and no planning thread; a code thread's reads as before", () => {
+it("a Work thread's app tools note reads as a code thread's: it starts plans, and a plan reports back", () => {
   expect(threadPreamble(session('chat'))).toContain(CODE_APP_NOTE)
-  const text = threadPreamble(work('chat')) ?? ''
-  expect(text).toContain("(threadType, provider/model/reasoning, optional seedThreadIds — this thread's id is thread-1). Start a thread ONLY when the user asked for it or agreed to the handoff; every new thread appears in the UI immediately.\n")
-  expect(text).not.toContain('planPath')
-  expect(text).not.toContain('reports back to you here')
+  expect(threadPreamble(work('chat'))).toContain(CODE_APP_NOTE)
+})
+
+it('a Work plan is the steps of a job and what each needs from the user, completed by plan_complete; a code plan reads as before', () => {
+  const code = threadPreamble(session('planning')) ?? ''
+  expect(code).toContain('Your deliverable is a plan document, not code.')
+  expect(code).toContain('## Approach')
+  const text = threadPreamble(work('planning')) ?? ''
+  expect(text).not.toMatch(CODE_WORDS)
+  expect(text).toContain("read the job's own material FIRST (its mail, documents, the files in its folder, the threads before this one)")
+  expect(text).toContain('## Tasks (a markdown checklist, `- [ ] task`, one per step of the job in order')
+  expect(text).toContain('one line on what it needs from the user: a decision, a sign-in, a file, a press on a held send')
+  expect(text).toContain('call the plan_complete app tool ONCE')
+  expect(text).toContain('the app starts the build thread itself')
+  expect(text).toContain('Write the full plan to /tmp/plan.md')
+  expect(text).toContain('AskUserQuestion')
+})
+
+it('a Work build keeps the task list and the pass, with no git rules and no merge note, and its outward acts held; a code build reads as before', () => {
+  const list = 'A FOLLOW-UP message after your list finished is a NEW round of work'
+  for (const planPath of ['/tmp/plan.md', null]) {
+    const code = threadPreamble({ ...session('implementation'), planPath } as SessionMeta) ?? ''
+    expect(code).toContain('Git discipline:')
+    expect(code).toContain(list)
+    const text = threadPreamble({ ...work('implementation'), planPath } as SessionMeta) ?? ''
+    expect(text).not.toMatch(CODE_WORDS)
+    expect(text).not.toContain('Merging:')
+    expect(text).toContain(list)
+    expect(text).toContain('Keep exactly one item in_progress')
+    expect(text).toContain('Every send, post, share, publish or delete still goes through the hold, as in any Work thread')
+    expect(text).toContain('Spawnable models')
+  }
+  expect(threadPreamble(work('implementation'))).toContain("tick them (`- [x]`) in the plan file")
+  expect(threadPreamble({ ...work('implementation'), planPath: null } as SessionMeta)).toContain("the job's notes and the material the request names")
 })
 
 it('a Work chat bridged to codex reads the Work notes mechanics; a code one the code mechanics', async () => {

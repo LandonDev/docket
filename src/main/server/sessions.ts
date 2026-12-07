@@ -195,7 +195,7 @@ import type { ForeignThreadRead } from './crossHostAgents'
 import { removePages } from './htmlRender'
 import { composePreambled, decidePreamble, normalizePreamble } from './projectPreamble'
 import { fencedSession, sessionScopeOf, workspaceKindOf, type ContextChip } from '@shared/work'
-import { batchMayHold, hostOf, linkedWorkspaceName, marked, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workProviderRefusal, WorkRefused, type ScopeFacts } from './work/scope'
+import { batchMayHold, hostOf, linkedWorkspaceName, marked, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workProviderRefusal, WorkRefused, type ScopeFacts } from './work/scope'
 import { composeWorkPreambled, linkPreambleHead, WORK_OWNER_NAME_SETTING, workPreamble } from './work/preamble'
 import {
   newProjectLinkId,
@@ -4650,8 +4650,8 @@ export class SessionRegistry {
     const meta = this.store.getSession(sessionId)
     // Subagents (parentId set) have no thread identity to change.
     if (!meta || meta.parentId || !meta.threadType || meta.threadType === threadType) return
-    // A Work thread stays a chat or a research thread: Work has no plans or builds (work/scope.ts).
-    if (sessionScopeOf(meta) === 'work' && !WORK_THREAD_TYPES.includes(threadType)) throw new WorkRefused(`refused: a Work thread is a chat or a research thread, not "${threadType}".`)
+    // A Work thread keeps to Work's types (work/scope.ts WORK_THREAD_TYPES).
+    if (sessionScopeOf(meta) === 'work' && !WORK_THREAD_TYPES.includes(threadType)) throw new WorkRefused(notWorkTypeWords(`"${threadType}"`))
     await this.dropHandle(sessionId)
     const patch: Parameters<Store['updateSession']>[1] = { threadType }
     // Research owns the planPath slot outright — it is the report

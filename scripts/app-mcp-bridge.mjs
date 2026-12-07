@@ -25,7 +25,7 @@
  *                      each call and cancellation carries this thread's token
  *   TEMP_CODE_COMPUTER_IMAGES  'parts' for MCP images, otherwise 'none'
  *   TEMP_CODE_SCOPE    'work' for a Work thread: the code tools (merge_branch, report_findings,
- *                      plan_complete, batch_gate, deploy_watch, batch_rules) are not
+ *                      batch_gate, deploy_watch, batch_rules) are not
  *                      listed, and a call to one is refused here and by the app; a Work
  *                      master (TEMP_CODE_MASTER) is listed batch_rules, for the code
  *                      threads it started across a workspace link;
@@ -1013,7 +1013,7 @@ export const ADDON_CALL_TOOLS = [
 ]
 
 /** The code tools a Work thread is not listed (apptools.ts WORK_HIDDEN_METHODS on the app's side). */
-export const WORK_HIDDEN = new Set(['merge_branch', 'report_findings', 'plan_complete', 'batch_gate', 'deploy_watch', 'batch_rules'])
+export const WORK_HIDDEN = new Set(['merge_branch', 'report_findings', 'batch_gate', 'deploy_watch', 'batch_rules'])
 
 /** Whether a Work thread is not listed a tool: the code tools, but for a Work master its batch's rules. */
 const workHides = (name, master = MASTER) => WORK_HIDDEN.has(name) && !(master && name === 'batch_rules')

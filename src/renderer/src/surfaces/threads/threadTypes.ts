@@ -79,7 +79,7 @@ export const AGENT_WORDS: Record<AgentType, string> = {
   explorer: "Explorer",
 };
 
-/** The types a Work thread may take; the host refuses the rest (work/scope.ts `WORK_THREAD_TYPES`). */
+/** The types Work's pickers offer. A thread may also start a Work plan or build, which the host takes (work/scope.ts `WORK_THREAD_TYPES`). */
 export const WORK_THREAD_TYPES: readonly ThreadType[] = ["chat", "research"];
 
 /** The types a new thread may take. Orchestration is retired: its old rows

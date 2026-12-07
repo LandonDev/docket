@@ -326,6 +326,8 @@ export async function implementPlan(
         workspaceId: plan.workspaceId,
         ...(plan.projectId ? {} : { cwd: plan.cwd }),
         threadType: 'implementation',
+        // A Work plan's build is a Work thread, a Work Chat's plan's included (work/scope.ts stampScope).
+        ...(plan.scope === 'work' ? { scope: 'work' as const } : {}),
         planPath: plan.planPath,
         title,
         goal: opts.goal ?? goalFor(doc),

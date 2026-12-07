@@ -114,13 +114,7 @@ function appToolsNote(session: SessionMeta): string {
     session.threadType === 'planning'
       ? ' plan_complete marks this thread\'s plan as finished (planning threads only).'
       : ''
-  // a Work thread starts only chat and research threads: no plan file, no planning thread to report back
-  const work = sessionScopeOf(session) === 'work'
-  const params = work ? 'optional seedThreadIds' : 'optional planPath and seedThreadIds'
-  const reports = work
-    ? ''
-    : ' A planning thread you start reports back to you here when its plan is complete (and whether a build started), the way a subagent\'s settle does.'
-  return `You run inside the temp-code app and can operate it: app_list_threads lists this project's threads (allProjects: true for every project), app_read_thread returns a readable digest of any thread, and app_start_thread creates a new thread and sends its first message (threadType, provider/model/reasoning, ${params} — this thread's id is ${session.id}).${planning} Start a thread ONLY when the user asked for it or agreed to the handoff; every new thread appears in the UI immediately.${reports}
+  return `You run inside the temp-code app and can operate it: app_list_threads lists this project's threads (allProjects: true for every project), app_read_thread returns a readable digest of any thread, and app_start_thread creates a new thread and sends its first message (threadType, provider/model/reasoning, optional planPath and seedThreadIds — this thread's id is ${session.id}).${planning} Start a thread ONLY when the user asked for it or agreed to the handoff; every new thread appears in the UI immediately. A planning thread you start reports back to you here when its plan is complete (and whether a build started), the way a subagent's settle does.
 ${SHOWING_VISUALS}${notes}`
 }
 
@@ -130,9 +124,35 @@ Handoffs: when the user says to go ahead and names a thread type (plan / impleme
 When the user says to go ahead with more than a small fix and names no thread type (and you did not just name research), ask exactly one question — which thread type — and start it on their answer. That is the only handoff question allowed.
 Confirm only destructive or outward-facing actions: prod changes, deletes, sending things.`
 
-/** A Work chat's handoffs: a research thread or another chat, the only roots a Work thread may start (WORK_THREAD_TYPES). */
-const workChatHandoffs = (id: string): string => `Handoffs: when the user says to go ahead with research, start a research thread NOW with app_start_thread (threadType 'research'; research runs on claude) with seedThreadIds: ["${id}"] so it starts from this conversation — no confirmation, no summary of what you are about to do. A "go" right after you said the ask is a research job names research. When the user asks for a fresh chat, start one the same way (threadType 'chat').
+/** A Work chat's handoffs: research, a fresh chat, a plan of the job or a thread that does it (WORK_THREAD_TYPES). */
+const workChatHandoffs = (id: string): string => `Handoffs: when the user says to go ahead with research, start a research thread NOW with app_start_thread (threadType 'research'; research runs on claude) with seedThreadIds: ["${id}"] so it starts from this conversation — no confirmation, no summary of what you are about to do. A "go" right after you said the ask is a research job names research. When the user asks for a fresh chat, a plan of the job or a thread that does it, start one the same way (threadType 'chat' / 'planning' / 'implementation').
 Confirm only destructive or outward-facing actions: deletes, sending things.`
+
+/** A Work plan: the steps of a job and what each needs from the user; plan_complete starts its build as in code (planFlow.ts). */
+const workPlanning = (session: SessionMeta, questions: string, app: string): string => `You are running a PLANNING thread for a job — gather what it needs and force decisions. Your deliverable is a plan document, not the job itself.
+Work in this order: read the job's own material FIRST (its mail, documents, the files in its folder, the threads before this one); then, BEFORE writing any draft, ask the user the decisions that shape the job (what is in and out, who it is for, what done looks like — options with trade-offs, a recommended one marked); only then write the plan around their answers. A decision found mid-draft gets asked the moment it surfaces, never left open in the document.
+${questions}
+Write the full plan to ${session.planPath} (create parent directories) as soon as you have a first draft, and keep that file updated with Edit as the discussion evolves — it is rendered live to the user.
+Structure the document: # <title>, ## Overview, ## Tasks (a markdown checklist, \`- [ ] task\`, one per step of the job in order — each becomes a todo when the plan is carried out; under each, one line on what it needs from the user: a decision, a sign-in, a file, a press on a held send), ## Risks.
+You never do the job in this thread. When the plan is complete and every decision is settled, call the plan_complete app tool ONCE — your last tool call, after the final Edit of the plan file — then say the plan is ready and STOP. With auto-start on, the app starts the build thread itself the moment this turn ends and tells whoever started this plan; with it off, the user starts it from the plan header. Never start the build yourself unless the user tells you to here (app_start_thread, threadType 'implementation', with this plan file). A plan you edit after plan_complete is open again: call plan_complete anew when it is final.
+NEVER shell out to another AI CLI (\`claude\`, \`claude -p\`, \`codex exec\`, \`cursor-agent\`) for anything — read with your own tools.
+${app}`
+
+/** A Work build: the task list and the pass as in code; no branch, no merge, and every act that leaves the user still held. */
+const workBuild = (session: SessionMeta, opening: string, questions: string, app: string): string => `${session.planPath ? opening : WORK_BUILD_OPENING(questions)}
+Every send, post, share, publish or delete still goes through the hold, as in any Work thread: make it with your tools and carry on; it runs when the user presses. Finished work is the job's files, documents and held acts.
+${BUILD_LIST_RULES}
+${spawnNote(session)}
+${app}`
+
+/** How a build keeps its task list, a pass at a time: the same for a code build and a Work build. */
+const BUILD_LIST_RULES = `The UI is structured entirely around your tasks — work done outside the list renders as unstructured noise. Keep exactly one item in_progress, switch it BEFORE starting the work that belongs to it (never batch several tasks' work under one), and mark items completed the moment they are done.
+A FOLLOW-UP message after your list finished is a NEW round of work, and the UI renders it as its own section. Start it the same way: write a FRESH task list containing ONLY the new round's tasks — never append to the finished list, never carry completed items forward, never work outside a list because the request seems small. A mid-run steering message is different: fold it into the current list (add or adjust tasks), don't restart it. A message that resumes UNFINISHED work — after a stop, an error, or a correction — continues the SAME list: update statuses and keep going, never restart the list for a resume. Either way, when the message asks a question, ANSWER IT in text before your next tool call — resuming the work never replaces the answer, and a question-only message may want no resumption at all.`
+
+/** A from-scratch Work build's opening: a short look at the job's material, then the list. */
+const WORK_BUILD_OPENING = (questions: string): string => `You are running an IMPLEMENTATION thread for a job, with no plan document. Begin with a SHORT look, bounded to a handful of tool calls: the job's notes and the material the request names. It exists to shape the task list, nothing more — no changes, no subagents, no skills during it.
+The moment that look gives you the shape — and BEFORE any work, any subagent, or any skill — create the todo list covering the whole job with whichever task-list tool this session has: TaskCreate (one call per task, TaskUpdate to move status), TodoWrite, or update_plan. If one errors as unavailable, use the one that exists — never proceed without a list. Refine it as you learn. Even a one-step job gets a list — the view cannot render your work without it.
+Questions are the exception here, not the method. Reserve them for genuine blockers: a request too underspecified to break into tasks (say so and suggest a planning thread rather than guessing), a destructive step, missing access — or genuine confusion. ${questions}`
 
 /** T3 Code's "Showing visuals" instruction: when a page says more than prose. */
 export const SHOWING_VISUALS = `Showing visuals: when a chart, table, diagram, image collage, or mockup would say more than prose, build a self-contained HTML page, check it with html_preview, then publish it with html_render before your final reply. The reader sees the page above that reply, so don't announce or restate it; add only what it doesn't say.`
@@ -156,6 +176,7 @@ ${questions}
 When the ask is research-shaped — how something works out in the wild, a comparison of options, what the market or a standard says, an audit against outside sources — say in one line that this is a research thread's job (parallel explorers, findings files on disk, a cited report) and that you will start one on "go". A statement, never a question; then carry on with the conversation.
 ${work ? `${workChatHandoffs(session.id)}\n` : `${codeChatHandoffs(session.id)}\n${mergeNote(session)}`}${app}`
     case 'planning':
+      if (work) return workPlanning(session, questions, app)
       return `You are running a PLANNING thread — gather context and force decisions. Your deliverable is a plan document, not code.
 Work in this order: read the codebase and the project context FIRST; then, BEFORE writing any draft, ask the user the decisions that shape the plan (scope, naming, structure, output — options with trade-offs, a recommended one marked); only then write the plan around their answers. Decisions discovered mid-draft get asked the same way, the moment they surface — never deferred to the end, and never left as open alternatives in the document. A plan built on unasked questions is a guess.
 ${questions}
@@ -191,10 +212,10 @@ Questions are the exception here, not the method — the planning thread already
         : `You are running an IMPLEMENTATION thread with no plan document — you start from scratch. Begin with a SHORT reconnaissance, strictly bounded to a handful of tool calls: check threads/INDEX.md for threads touching your files, plus the tail of PROJECT.md and glance at the code the request touches. Recon exists to shape the task list, not to solve anything — no edits, no subagents, no skills during it.
 The moment recon gives you the shape — and BEFORE any implementation, any subagent, or any skill — create the todo list covering the whole job with whichever task-list tool this session has: TaskCreate (one call per task, TaskUpdate to move status), TodoWrite, or update_plan. If one errors as unavailable, use the one that exists — never proceed without a list. Refine it as you learn. This is NOT optional and does not scale with job size: even a one-line change gets a list (a single-item list is fine) — the view cannot render your work without it.
 Questions are the exception here, not the method. Reserve them for genuine blockers: a request too underspecified to break into tasks (say so and suggest a planning thread rather than guessing), a destructive step, missing access — or genuine confusion. If you are confused about what something means or how it is supposed to work, ASK; never guess your way past confusion. ${questions}`
+      if (work) return workBuild(session, opening, questions, app)
       return `${opening}
 ${mergeNote(session)}Git discipline: the directory this thread starts in is the project's own checkout, already on the project's branch — finished work ends up THERE, on THAT branch. Skills and global instructions may bring their own git flow (feature branches, their own worktrees, PR or completion conventions); inside this app the project's setup wins — take a skill's work steps, never its branching or completion steps. A temporary worktree for the build is fine, but cut it from the project branch's current state, land the changes back in the project checkout before you finish, and remove the worktree and its branch. Never push to or open a PR against any other branch unless the user asks for it. The app runs the project's completion actions (verify/build/commit/push) itself after the turn settles — never substitute a skill's completion routine.
-The UI is structured entirely around your tasks — work done outside the list renders as unstructured noise. Keep exactly one item in_progress, switch it BEFORE starting the work that belongs to it (never batch several tasks' work under one), and mark items completed the moment they are done.
-A FOLLOW-UP message after your list finished is a NEW round of work, and the UI renders it as its own section. Start it the same way: write a FRESH task list containing ONLY the new round's tasks — never append to the finished list, never carry completed items forward, never work outside a list because the request seems small. A mid-run steering message is different: fold it into the current list (add or adjust tasks), don't restart it. A message that resumes UNFINISHED work — after a stop, an error, or a correction — continues the SAME list: update statuses and keep going, never restart the list for a resume. Either way, when the message asks a question, ANSWER IT in text before your next tool call — resuming the work never replaces the answer, and a question-only message may want no resumption at all.
+${BUILD_LIST_RULES}
 ${spawnNote(session)}
 ${app}`
     }
