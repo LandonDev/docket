@@ -11,6 +11,8 @@ import { JOB_HOURS, PAGE } from "./samples";
 import { fakeHost, stand, writesOf } from "./stand.test-support";
 
 if (!Element.prototype.getAnimations) Element.prototype.getAnimations = () => [];
+const native = vi.hoisted(() => ({ opened: [] as string[] }));
+vi.mock("../../lib/native", async (original) => ({ ...(await original<object>()), openUrl: async (url: string) => void native.opened.push(url) }));
 
 const { PageMakerSheet } = await import("./PageMaker");
 
@@ -129,6 +131,17 @@ describe("a new booking page", () => {
     expect(dialog.textContent).toContain("Your confirmation code is 123456. It works for ten minutes.");
     expect(dialog.textContent).not.toContain("The reminder");
     expect(dialog.textContent).toContain("A booking, a move and a cancel are told by the calendar's own invitation");
+  });
+
+  it("previews a page as a visitor sees it: saved first, then the host's test address for the page, opened outside", async () => {
+    native.opened = [];
+    const host = fakeHost((method) => (method === "work.meet.origin" ? { origin: "https://meet.example.com" } : method === "work.meet.preview" ? { url: "https://meet.example.com/b/intro-call#t=ticket", expiresAt: 1 } : undefined));
+    const { convex } = maker();
+    convex.onWrite("meet:savePage", () => ({ id: "page_new", rev: 1 }));
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Intro call" } });
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    await waitFor(() => expect(native.opened).toEqual(["https://meet.example.com/b/intro-call#t=ticket"]));
+    expect(host.asked.filter((a) => a.method === "work.meet.preview").map((a) => a.params)).toEqual([{ workspaceId: "ws", kind: "page", id: "page_new" }]);
   });
 
   it("keeps a live page's address fixed, and saves its change with Save", async () => {

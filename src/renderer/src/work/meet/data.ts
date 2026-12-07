@@ -158,8 +158,8 @@ export function followPick(lifeos: LifeosSession, opId: string | undefined, titl
 export const PREVIEW_ON: boolean = MeetRequestSchemas.some((schema) => (schema.shape.method.value as string) === "work.meet.preview");
 
 /** The real page in test mode, for his Preview: a two-hour address the host makes. */
-export async function previewAddress(environmentId: string, workspaceId: string, id: string): Promise<string> {
-  const answer = await registry.linkOf(environmentId).request<{ url: string }>("work.meet.preview", { workspaceId, kind: "poll", id });
+export async function previewAddress(environmentId: string, workspaceId: string, kind: "poll" | "page", id: string): Promise<string> {
+  const answer = await registry.linkOf(environmentId).request<{ url: string }>("work.meet.preview", { workspaceId, kind, id });
   return answer.url;
 }
 

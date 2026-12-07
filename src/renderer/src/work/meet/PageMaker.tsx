@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { SectorKey } from "@shared/work";
 import { dateIn, hoursWords, type DayHours, type MeetSector, type PageDoc, type PageInput, type Rules } from "@shared/work/meet";
 import { DialogFooter, ErrorLine } from "../../chrome/ConfirmDialog";
+import { openUrl } from "../../lib/native";
 import { Field, FieldRow } from "../../chrome/DialogField";
 import { useClosingDialog } from "../../chrome/Modal";
 import { Eye, Pencil, Plus, X } from "../../chrome/icons";
@@ -133,7 +134,7 @@ async function submit(press: Press, a: { lifeos: LifeosSession; env: string; wor
   }
   try {
     if (a.publish) return { saved, path: (await writes.publishPage({ id: saved.id, rev: saved.rev })).path };
-    if (press === "preview") return { saved, preview: await previewAddress(a.env, a.workspaceId, saved.id) };
+    if (press === "preview") return { saved, preview: await previewAddress(a.env, a.workspaceId, "page", saved.id) };
   } catch (err) {
     return { saved, failed: meetErrorWords(err, a.publish ? "LifeOS did not open the page" : "The preview did not open") };
   }
@@ -216,7 +217,7 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, saved, pending
     const made = outcome.saved;
     if (publish) return closeThen(() => openShare(workspaceId, { page: made.id }));
     if (press === "preview") {
-      if (outcome.preview) window.open(outcome.preview, "_blank", "noopener");
+      if (outcome.preview) void openUrl(outcome.preview);
       return setPending(null);
     }
     if (press === "draft") {

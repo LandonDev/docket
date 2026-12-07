@@ -347,7 +347,9 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
   draft saves. An open poll's days, hours, slot, meeting and gate read as words
   with Duplicate to change; its title, note, people asked, close day and the
   names switch stay his, and a calendar can still be given to one opened
-  without. Preview shows only once the meet contract names a preview method
+  without. Preview saves, asks the host for the poll's or page's test
+  address (`work.meet.preview` with its kind, `previewAddress`) and opens it
+  outside (`openUrl`); it shows while the contract names the method
   (`PREVIEW_ON`). Mails this poll sends reads the code mail's fixed words
   (`MailsDialog.tsx`).
 - **The gate builder.** Name always; the address required, optional or not

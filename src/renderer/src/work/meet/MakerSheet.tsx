@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { SectorKey } from "@shared/work";
 import { dateIn, newPublicId, type PollDoc, type PollInput } from "@shared/work/meet";
 import { DialogFooter, ErrorLine } from "../../chrome/ConfirmDialog";
+import { openUrl } from "../../lib/native";
 import { Field, FieldRow } from "../../chrome/DialogField";
 import { useClosingDialog } from "../../chrome/Modal";
 import { Eye } from "../../chrome/icons";
@@ -176,7 +177,7 @@ async function submit(press: Press, a: { lifeos: LifeosSession; env: string; wor
   }
   try {
     if (press === "publish") return { saved, path: (await writes.publish({ kind: "poll", id: saved.id, rev: saved.rev, publicId: newPublicId() })).path };
-    if (press === "preview") return { saved, preview: await previewAddress(a.env, a.workspaceId, saved.id) };
+    if (press === "preview") return { saved, preview: await previewAddress(a.env, a.workspaceId, "poll", saved.id) };
   } catch (err) {
     return { saved, failed: meetErrorWords(err, press === "publish" ? "LifeOS did not open the poll" : "The preview did not open") };
   }
@@ -252,7 +253,7 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, pending, setPe
     const saved = outcome.saved;
     if (press === "publish") return closeThen(() => openShare(workspaceId, { poll: saved.id, ...(outcome.path ? { path: outcome.path } : {}) }));
     if (press === "preview") {
-      if (outcome.preview) window.open(outcome.preview, "_blank", "noopener");
+      if (outcome.preview) void openUrl(outcome.preview);
       return setPending(null);
     }
     if (press === "draft") {
