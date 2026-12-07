@@ -1,3 +1,4 @@
+import { setLikeLine } from './eta/like'
 import { expect, it } from 'vitest'
 import type { SessionMeta } from '@shared/events'
 import { setAppBridge } from './apptools'
@@ -352,7 +353,8 @@ it('a long docs list names the first two alone', () => {
 })
 
 it("every build thread's first message asks for its minutes at the end of each task's name, on every harness, with a plan or without, in code and in Work", () => {
-  const line = 'End each task\'s name with your estimate of its minutes, as in "Fix the parser (40m)", and rename it when what is left changes'
+  // The sentence tried on thirty past briefs (thread-estimates.md §3, form F8), word for word: the host's level for each model's minutes was learned under it (eta/work.ts LEVEL_SEED, eta/track.ts ESTIMATE_WORDS).
+  const line = 'End each task\'s name with your estimate of your own working minutes for it, as an agent, not a person\'s, as in "Fix the parser (6m)", and rename it when what is left changes: the person sees the clock times the app works out from them.'
   setAppBridge({ port: 1, scriptPath: '/x', command: 'node', env: {} })
   try {
     for (const provider of Object.keys(CATALOG) as ProviderId[]) {
@@ -366,5 +368,19 @@ it("every build thread's first message asks for its minutes at the end of each t
     setAppBridge(null)
   }
   // The other types keep no task list for him to read a time off.
-  for (const type of ['chat', 'planning', 'research'] as const) expect(threadPreamble(session(type)) ?? '').not.toContain('estimate of its minutes')
+  for (const type of ['chat', 'planning', 'research'] as const) expect(threadPreamble(session(type)) ?? '').not.toContain('working minutes')
+  // The host's own line follows the sentence where it has one, and nothing does where it has none.
+  const build = session('implementation')
+  expect(threadPreamble(build)).toContain('works out from them.\nA FOLLOW-UP')
+  setLikeLine(() => 'Threads like this one have taken 41 min in the middle (15 to 118 for 8 in 10) of working time here.')
+  try {
+    expect(threadPreamble(build)).toContain('works out from them. Threads like this one have taken 41 min in the middle (15 to 118 for 8 in 10) of working time here.\nA FOLLOW-UP')
+    // A fault in the estimator never costs a thread its first message.
+    setLikeLine(() => {
+      throw new Error('no table')
+    })
+    expect(threadPreamble(build)).toContain('works out from them.\nA FOLLOW-UP')
+  } finally {
+    setLikeLine(null)
+  }
 })

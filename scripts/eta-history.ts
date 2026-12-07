@@ -70,6 +70,13 @@ const sessions = hot
        AND status IN ('idle', 'done') ORDER BY created_at${limit ? ` LIMIT ${limit}` : ''}`
   )
   .all() as SessionRow[]
+/** Which words asked each thread for its minutes, where the host noted it (host.ts `eta_words`): a thread with no row was asked with the first. */
+const wordsOf = new Map<string, { words: number; at: number }>()
+try {
+  for (const r of hot.query(`SELECT session_id, words, at FROM eta_words`).all() as { session_id: string; words: number; at: number }[]) wordsOf.set(r.session_id, r)
+} catch {
+  // A database from before the table: every thread was asked with the first words.
+}
 const reviewers = hot.query(`SELECT created_at, updated_at FROM sessions WHERE parent_id = ? AND agent_type = 'reviewer' ORDER BY created_at`)
 const rowsOf = { hot: hot.query(rowsSql('events')), cold: cold?.query(rowsSql('events')) ?? null }
 
@@ -109,6 +116,7 @@ for (const [n, s] of sessions.entries()) {
       master: !!s.is_master,
       plan: !!s.plan_path,
       ctx1m: !!s.context_1m,
+      ...(wordsOf.has(s.id) ? { words: wordsOf.get(s.id)!.words, wordsAt: wordsOf.get(s.id)!.at } : {}),
       createdAt: s.created_at,
       reviews,
       events

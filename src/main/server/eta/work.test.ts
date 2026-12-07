@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Model } from './model'
 import type { TrackStep } from './track'
-import { calibKey, calibrate, fitBlend, NO_LIMIT_ROUNDS, RANGE_DOWN_Z, RANGE_UP_Z, ratioKey, runKey, stepKey, workLeft, type BlendRow, type WorkFacts } from './work'
+import { calibKey, calibrate, fitBlend, levelKey, NO_LIMIT_ROUNDS, ownLevel, RANGE_DOWN_Z, RANGE_UP_Z, ratioKey, runKey, START_MS, startKey, startLength, stepKey, workLeft, type BlendRow, type WorkFacts } from './work'
 
 const MIN = 60_000
 
@@ -18,6 +18,73 @@ function taught(): Model {
 }
 const step = (name: string, status: TrackStep['status'], more: Partial<TrackStep> = {}): TrackStep => ({ name, kind: /review/i.test(name) ? 'review' : 'build', status, ...more })
 const facts = (steps: TrackStep[], worked: number, more: Partial<WorkFacts> = {}): WorkFacts => ({ type: 'implementation', family: 'opus', worked, steps, brief: 900, steers: 0, landing: false, ...more })
+
+describe('the start', () => {
+  /** Runs of five minutes or more: builds started in a batch about 50 min, follow-ups about 12. */
+  function begun(): Model {
+    const m = taught()
+    for (let i = 0; i < 40; i++) {
+      m.add('start/implementation/batch/first', (40 + (i % 21)) * MIN)
+      m.add('start/implementation/batch/later', (10 + (i % 5)) * MIN)
+      m.add('start/master/solo/first', (4 + (i % 3)) * MIN)
+    }
+    return m
+  }
+
+  it('keys a run by its thread type, whether it is in a batch and whether it is the first', () => {
+    expect(startKey({ type: 'implementation', batch: true, first: true })).toBe('start/implementation/batch/first')
+    expect(startKey({ type: 'chat', batch: false, first: false })).toBe('start/chat/solo/later')
+    // A level not known ends the path: every run of the type, or of the type in a batch.
+    expect(startKey({ type: 'chat' })).toBe('start/chat')
+    expect(startKey({ type: 'chat', batch: true })).toBe('start/chat/batch')
+    // A master's runs are read apart from a chat's.
+    expect(startKey({ type: 'chat', master: true, batch: false, first: true })).toBe('start/master/solo/first')
+  })
+
+  it('answers before a run has worked from runs of five minutes or more like it, not from every run', () => {
+    const m = begun()
+    const who = { batch: true, first: true }
+    // Every run of the type with this brief runs 75 min in the middle of `taught`; first builds in a batch, 50.
+    const w = workLeft(facts([], 0, who), m)!
+    expect(w.start).toBe(true)
+    expect(w.left / MIN).toBeGreaterThan(40)
+    expect(w.left / MIN).toBeLessThan(55)
+    // Its range is the class's own spread, floored: it holds the time said.
+    expect(w.low).toBeLessThan(w.left * 0.45)
+    expect(w.high).toBeGreaterThan(w.left * 2.2)
+    // A follow-up run is another class.
+    expect(workLeft(facts([], 0, { batch: true, first: false }), m)!.left / MIN).toBeLessThan(20)
+    expect(startLength({ type: 'implementation', ...who }, m)).toMatchObject({ sd: 0.8 })
+  })
+
+  it('gives way to the running answer once the run has worked a minute, or has a list', () => {
+    const m = begun()
+    const who = { batch: true, first: true }
+    expect(workLeft(facts([], START_MS - 1, who), m)!.start).toBe(true)
+    expect(workLeft(facts([], START_MS, who), m)!.start).toBeUndefined()
+    expect(workLeft(facts([step('Build a', 'pending')], 0, who), m)!.start).toBeUndefined()
+  })
+
+  it('counts a review with no round limit at the start as after it: two usual rounds in the time, four long ones on the far end', () => {
+    const m = begun()
+    for (let i = 0; i < 20; i++) m.add('review-round', 20 * MIN)
+    const who = { batch: true, first: true }
+    const plain = workLeft(facts([], 0, who), m)!
+    const open = workLeft(facts([], 0, { ...who, noLimit: true }), m)!
+    expect(open.start).toBe(true)
+    expect(open.more).toBe(NO_LIMIT_ROUNDS * 20 * MIN)
+    expect(open.left).toBe(plain.left + open.more!)
+    expect(open.raw).toBe(plain.raw)
+    expect(open.allowance).toBeGreaterThan(4 * 20 * MIN)
+  })
+
+  it('is not read with too few runs like it: the running answer stands', () => {
+    const m = taught()
+    for (let i = 0; i < 4; i++) m.add('start/planning/batch/first', 30 * MIN)
+    expect(startLength({ type: 'planning', batch: true, first: true }, m)).toBeNull()
+    expect(workLeft(facts([], 0, { batch: true, first: true }), m)!.start).toBeUndefined()
+  })
+})
 
 describe('the work left', () => {
   it('has nothing to say with no step known and no thread like it', () => {
@@ -71,33 +138,73 @@ describe('the work left', () => {
   describe('with the thread own minutes', () => {
     const est = (minutes: number, worked = 0) => ({ est: { minutes, worked, at: 0 } })
 
-    it('rests on them once most open steps have one', () => {
-      const w = workLeft(facts([step('Build a', 'pending', est(20)), step('Build b', 'pending', est(30))], 0), taught())!
+    it('rests on them once most open steps have one, set right by its model level: the trials value until runs are judged here', () => {
+      const steps = [step('Build a', 'pending', est(20)), step('Build b', 'pending', est(30))]
+      const w = workLeft(facts(steps, 0), taught())!
       expect(w.from).toBe('estimates')
-      expect(w.ratio).toBe(1)
+      // Under the first words an Opus thread said 3.4 times the truth; under the words of 2026-12-07, 1.6 times.
+      expect(w.ratio).toBeCloseTo(0.29, 5)
+      expect(workLeft(facts(steps, 0, { words: 2 }), taught())!.ratio).toBeCloseTo(0.61, 5)
+      // GPT under the new words says too little; a family never tried starts from the middle of those that were.
+      expect(workLeft(facts(steps, 0, { family: 'gpt', words: 2 }), taught())!.ratio).toBeCloseTo(1.42, 5)
+      expect(ownLevel({ family: 'muse', words: 2 }, new Model()).ratio).toBeCloseTo(Math.cbrt(0.61 * 1.42 * 0.5), 5)
+      expect(levelKey({ family: 'opus', harness: 'claude', words: 2 })).toBe('ownLevel/w2/opus/claude')
     })
 
-    it('corrects them by how estimates of that kind have run', () => {
+    it('learns the level from runs judged on this host: five settle it, and it is pulled toward the trials value, never toward 1', () => {
       const m = taught()
-      const before = workLeft(facts([step('Build a', 'pending', est(20)), step('Build b', 'pending', est(20))], 0), m)!
-      // Estimates for builds on this model have run at double, tightly.
-      for (let i = 0; i < 40; i++) m.add('ratio/build/opus', 2 + (i % 3) * 0.05)
-      const after = workLeft(facts([step('Build a', 'pending', est(20)), step('Build b', 'pending', est(20))], 0), m)!
-      expect(after.ratio).toBeCloseTo(2.05, 1)
-      expect(after.left).toBeGreaterThan(before.left * 1.3)
-      expect(after.samples).toBeGreaterThan(0)
+      const who = { harness: 'claude', words: 2 }
+      const steps = [step('Build a', 'pending', est(20)), step('Build b', 'pending', est(20))]
+      const before = workLeft(facts(steps, 0, who), m)!
+      // One run that took as long as it said: a quarter of the way from 0.61 to 1.
+      m.add(levelKey({ family: 'opus', ...who }), 1)
+      expect(ownLevel({ family: 'opus', ...who }, m)).toMatchObject({ judged: 1 })
+      expect(ownLevel({ family: 'opus', ...who }, m).ratio).toBeCloseTo(Math.exp((3 * Math.log(0.61)) / 4), 5)
+      // Twenty runs at double: nearly that, and the answer moves with it.
+      for (let i = 0; i < 20; i++) m.add(levelKey({ family: 'opus', ...who }), 2)
+      const after = workLeft(facts(steps, 0, who), m)!
+      expect(after.ratio!).toBeGreaterThan(1.6)
+      expect(after.left).toBeGreaterThan(before.left * 1.5)
+      expect(after.samples).toBe(21)
+      // Another harness on the same model reads the family's runs on any harness until it has its own.
+      expect(ownLevel({ family: 'opus', harness: 'cursor', words: 2 }, m).ratio).toBeCloseTo(after.ratio!, 5)
+      // The first words' level is its own: these runs say nothing of it.
+      expect(ownLevel({ family: 'opus', harness: 'claude', words: 1 }, m).ratio).toBeCloseTo(0.29, 5)
     })
 
-    it('believes them more as they prove close: a tight record outweighs the history of the kind', () => {
-      const loose = taught()
-      const tight = taught()
-      for (let i = 0; i < 40; i++) tight.add('ratio/build/opus', 1 + (i % 3) * 0.02)
-      // The thread says two hours for a step whose kind usually runs ten minutes.
-      const steps = [step('Build the big one', 'pending', est(120))]
-      const a = workLeft(facts(steps, 0), loose)!.left
-      const b = workLeft(facts(steps, 0), tight)!.left
+    it('believes them more once five runs of the model have been judged', () => {
+      const few = taught()
+      const many = taught()
+      for (let i = 0; i < 6; i++) many.add(levelKey({ family: 'opus' }), 0.29)
+      // The thread says seven hours (two after its level) for a step whose kind usually runs ten minutes.
+      const steps = [step('Build the big one', 'pending', est(420))]
+      const a = workLeft(facts(steps, 0), few)!.left
+      const b = workLeft(facts(steps, 0), many)!.left
       expect(b).toBeGreaterThan(a)
-      expect(b / MIN).toBeGreaterThan(80)
+    })
+
+    it('keeps the range at history own spread in a bucket too thin to have sides', () => {
+      // No calibration at all: the range is drawn at the history reading's spread, with minutes or without.
+      const m = taught()
+      const bare = workLeft(facts([step('Build a', 'pending'), step('Build b', 'pending')], 0), m)!
+      const own = workLeft(facts([step('Build a', 'pending', est(40)), step('Build b', 'pending', est(40))], 0), m)!
+      expect(Math.log(own.high / own.left)).toBeCloseTo(Math.log(bare.high / bare.left), 5)
+      expect(Math.log(own.left / own.low)).toBeCloseTo(Math.log(bare.left / bare.low), 5)
+    })
+
+    it('never narrows the range for them: the doubt is history own until runs show otherwise', () => {
+      const m = taught()
+      // The bucket's misses: a lean of none, a far side of 1.2 spreads and a near side of 0.9.
+      for (let i = 0; i < 40; i++) {
+        m.add('calib/list/a', 1)
+        m.add('calibUp/list/a/w0', Math.exp(1.2 * Math.sqrt(2 / Math.PI)))
+        m.add('calibDown/list/a/w0', Math.exp(0.9 * Math.sqrt(2 / Math.PI)))
+      }
+      for (let i = 0; i < 6; i++) m.add(levelKey({ family: 'opus' }), 0.29)
+      const w = workLeft(facts([step('Build a', 'pending', est(40)), step('Build b', 'pending', est(40))], 0), m)!
+      // With minutes of its own the weighed spread is under 0.8; the range is drawn at the bucket's sides all the same.
+      expect(Math.log(w.high / w.left)).toBeCloseTo(RANGE_UP_Z * 1.2, 1)
+      expect(Math.log(w.left / w.low)).toBeCloseTo(RANGE_DOWN_Z * 0.9, 1)
     })
 
     it('corrects the rest by how this thread own estimates have run so far', () => {
@@ -109,7 +216,10 @@ describe('the work left', () => {
     })
 
     it('takes what has passed off the step in progress, from when the estimate was said', () => {
-      const at = (worked: number) => workLeft(facts([step('Build a', 'in_progress', { began: 0, ...est(30, 5 * MIN) })], worked), taught())!.steps[0].until
+      // Its minutes read as said (a level of 1, judged many times), so thirty minutes is thirty.
+      const m = taught()
+      for (let i = 0; i < 300; i++) m.add(levelKey({ family: 'opus' }), 1)
+      const at = (worked: number) => workLeft(facts([step('Build a', 'in_progress', { began: 0, ...est(30, 5 * MIN) })], worked), m)!.steps[0].until
       expect(at(25 * MIN)).toBeLessThan(at(6 * MIN))
       // Half an hour was said at five minutes in; at two hours it is long over, and still not done.
       expect(at(120 * MIN)).toBeGreaterThan(0)

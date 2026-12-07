@@ -161,16 +161,88 @@ a clock time he can read off the board. Read this before changing
   is reduced by what has passed and never to nothing (`leftOf`: a step past
   its usual length is expected to run on, the longer the further it is
   over). From the whole: threads like it, given it has worked this long.
-  From the thread's own minutes: each corrected by its kind's ratio and by
-  how this thread's own estimates have run so far. The first two are put
+  From the thread's own minutes: each corrected by its model's level and by
+  how this thread's own estimates have run so far ("A thread's own
+  minutes: the level"). The first two are put
   together by weights fitted on the finished threads (`Blend`, in the seed;
   which reading to believe changes with how much of the list is done). The
   thread's minutes are then weighed against that by spread
-  (`weigh`): estimates never yet judged count for about half, ones that have
-  proven close for nearly all. Last the answer is set right by how the same
+  (`weigh`): a spread of 1.2 until five runs of its model have been judged,
+  0.8 after. Before a run has worked a minute, with no list, none of this
+  is asked: the start table answers ("The start"). Last the answer is set right by how the same
   reading has missed at the same point of a thread (`calib/list/a|b|c`,
   `calib/none/early|on`), by the mean of the misses, so it leans late,
   where the truth lies.
+
+- **The start** (`startLength`, `startKey`, `START_MS` a minute; thread-
+  lengths.md §3, §7.1). The running answer for a thread with no list reads
+  every run alike, and most runs are a follow-up of two minutes: asked
+  before a run had worked, it said a third of the truth for the runs
+  someone waits on (five minutes or more) and a twelfth for runs of an hour
+  or more, and its range held the truth half the time and one time in
+  twenty. So runs of five minutes or more are kept apart
+  (`start/<type>/<batch|solo>/<first|later>`: the thread's type, with
+  `master` for a master; whether it is in a batch; whether the run is the
+  thread's first, the work its first message asks for), and that table
+  answers where no run has worked yet: **a thread waiting to start**
+  (`wholeOf`), **one the master will start** with no minutes of its own
+  (`plannedLength`), and **a thread's own first minute** while it has no
+  list (`workLeft`). Its range is the class's own 8 in 10 (a spread of 0.8
+  at least, `START_TAIL`), and a review with no round limit counts in it
+  as it does after. A class with under five runs is not read. From
+  a minute in, the running answer is as it was, and the range shown is
+  its own though the time may be held (`settle`'s `freshRange`): a quarter of the way into
+  a five-minute run is 75 seconds, so no judged answer changes, and a
+  start answer is judged into no bucket. Measured: the start's middle miss
+  71.7% of the run to 60.1% (said/true 0.35 to 0.86, the range holding
+  56% to 79%); for runs of an hour or more 91.4% to 70.5% (0.09 to 0.29,
+  5% to 60%). Tried and left out: the brief's size as a level under these
+  (62.0%: worse, and a thread waiting to start has no brief to read); the
+  model's family, effort and version under these (62.7% to 63.2%); the
+  table read for a run's first five minutes (a quarter into every run
+  39.0% to 41.1%: it reads long for a run of ten minutes); `master` as a
+  type in the running answer's keys (two cells a tenth of a point worse);
+  a step's kind read from the task's subject, where the list names a task
+  by the form it shows while it runs (the batch's finish 0.6 of a point
+  worse); and the research's model of a dozen signals of the brief (five
+  points more at the start in its own trial, for counts of the brief's
+  words the track does not carry).
+
+- **A thread's own minutes: the level** (`ownLevel`, `levelKey`; thread-
+  estimates.md §6). Threads' minutes rank their work better than history
+  does and sit at the wrong level by one factor a model: under the first
+  words Opus said 3.4 times the truth and GPT-6.2 Sol 2.4. Telling a
+  thread its bias did not work (Opus ignored it, Sol overshot), so the
+  host corrects: a thread's minutes are multiplied by how runs of its
+  model have gone against the minutes their threads gave. A clean run's
+  own minutes are the sum of what it first said for each step, when it
+  said some for every one (`TrackFact.said`: a step with no minutes makes
+  the run longer than what was said), and its sample is what the run took
+  over that, kept under `ownLevel/w<words>/<family>/<harness>`.
+  The level starts from the trials' value, counting for three samples,
+  never from 1 (`LEVEL_SEED`: under the first words Opus 0.29, GPT 0.41,
+  Fable 0.24; under the words of 2026-12-07 Opus 0.61, GPT 1.42, Fable
+  0.5, untried; a family never tried, the middle of those), and about five
+  judged runs settle it. **Which words asked** is on the track
+  (`Track.words`), since a thread given the first sentence answers at
+  another level than one given the second. A thread's rows do not hold
+  the instructions it was sent (they are added after its row is stored),
+  so the host notes the version as it builds them (`Etas.asked`, from
+  `likeLine`; kept in `eta_words` and set on the thread's track, read
+  back at boot; the history script reads the table); a thread nothing
+  was noted for was asked with the first. A third wording takes a third
+  number (`ESTIMATE_WORDS_VERSION`). The box's own runs of
+  that first day agree with the trials: five Opus runs at 0.24, one Fable
+  run at 0.24 (in the seed). Within a thread, how its own finished steps
+  ran against that level corrects the rest (`mine`). The kind's ratio
+  (`ratio/<kind>/<family>`) is still kept at each step's end and is read
+  by nothing: in a thread that delegates it books a wait under the wrong
+  kind. **The range is history's**: a thread's minutes move the time and
+  never narrow the range (the first build drew it at the weighed spread
+  where that was less; of the fourteen runs with minutes in the history
+  it then held the truth 36% of the time at three quarters, and 71%
+  now). A master's minutes for a thread it plans stand as before
+  (`masterLength`); the one judged case (0.75) is not seeded.
 
 - **Every answer judged counts alike** (`calibrate`). The replay judges
   each finished run at a quarter, half and three quarters of its length;
@@ -705,6 +777,19 @@ a clock time he can read off the board. Read this before changing
   minute's turn; rows owed when the host goes down are lost (the history
   then misses those lines, and a move may be told again).
 
+- **What a master's minutes are set beside** (`classLines`; thread-
+  estimates.md §5). A master's minutes for the threads it planned were
+  round guesses (300, 600, 1,440) for want of a reference class, and its
+  finish slipped because work was added after the estimate. So
+  `plan_threads` answers, after the times: for each type it planned, what
+  threads of that type started in a batch have worked here, in the middle
+  and for 8 in 10; once three are judged, how its own minutes have run;
+  what a review round costs (the host's own `review-round` once it has
+  ten, else 10 min under /sol-loop and 25 under /council) and how many a
+  review runs (2 to 3 in the middle, 6 at the long end), so it counts the
+  rounds its own rules allow; and to give each thread its own working
+  minutes, not a person's, and call again as soon as work is added.
+
 - **What a master is told.** Every batch thread's settle report ends with
   the times of the threads still out, what has not started and the finish
   (`Etas.linesFor`, eight threads at most); `list_agents` rows carry
@@ -797,12 +882,35 @@ a clock time he can read off the board. Read this before changing
   `basisWords` and `etaTitle` for the hover; `etaMoveWords` for the
   timeline; `usualWords` and `usualLeft` for a running command.
 
-- **What a thread is told.** One sentence in the build rules (threads.ts
-  `BUILD_LIST_RULES`): end each task's name with its minutes, and rename it
-  when what is left changes. One line in `MASTER_MECHANICS`: `plan_threads`
-  names what it will start, and "when" comes from its reports' times. The
-  prompt budgets stand as they were; `plan_threads` is listed to a master
-  alone.
+- **What a thread is told** (thread-estimates.md §3, §7). One sentence in
+  the build rules (threads.ts `buildListRules`), the wording tried on
+  thirty past briefs, word for word (threads.test.ts holds it): "End each
+  task's name with your estimate of your own working minutes for it, as
+  an agent, not a person's, as in "Fix the parser (6m)", and rename it
+  when what is left changes: the person sees the clock times the app
+  works out from them." Then one line the host fills for that thread
+  (`Etas.likeLine` through eta/like.ts, so the words pull in nothing of
+  the estimator): "Threads like this one have taken 41 min in the middle
+  (15 to 118 for 8 in 10) of working time here.", from the start table,
+  left out where under twenty like it have finished. In the trial this
+  put the raw level at 0.61 (Opus) and 1.42 (Sol) of the truth where the
+  sentence before left it at 0.29 and 0.41, and raised the rank
+  correlation from 0.72 and 0.67 to 0.79 and 0.75. A table of operation
+  times in the prompt flattened Sol's ranking and a checklist of forgotten
+  steps made Opus worse: neither is sent. The words replace words: the
+  rest of the block was cut by as many bytes as the sentence and a usual
+  line add (1,305 bytes before, 1,307 after). Change a word of the
+  sentence and it is to be tried again (§3 says how), and takes a new
+  number (`ESTIMATE_WORDS_VERSION`). **A clock**: `post_status` answers a
+  working thread with the time now and how long its run has worked ("It
+  is 3:01 PM Central; this run has worked 1 hr 20 min.", `clockNote`;
+  with or without a time on the board, never a master): with a clock an agent
+  judges how long a thing took almost exactly, without one it misses by
+  2.6 to 5.4 times (public-knowledge.md TL;DR 5). One line in
+  `MASTER_MECHANICS`: `plan_threads` names what it will start, again when
+  work is added, and "when" comes from its reports' times; the master's
+  prompt had 25 bytes left, so what a master's minutes need is in the
+  tool's answer (below). `plan_threads` is listed to a master alone.
 
 - **History and the seed.** `bun scripts/eta-history.ts` reads every
   finished root thread of a host's database (read only, by session id, hot
@@ -843,34 +951,37 @@ a clock time he can read off the board. Read this before changing
   build's clock: 4,002 and 1,179), the middle miss as a share of the
   run's whole length:
 
-  | | the first build | counted right (slice A) |
-  |---|---|---|
-  | Every run, a quarter in | 38.9% (11 min) | 39.0% (11 min) |
-  | half way | 20.4% (6 min) | 20.6% (6 min) |
-  | three quarters | 24.1% (7 min) | 23.3% (7 min) |
-  | Runs of an hour or more, a quarter in | 51.0% (57 min) | 51.4% (56 min) |
-  | half way | 23.5% (26 min) | 23.5% (26 min) |
-  | three quarters | 10.9% (14 min) | 10.4% (14 min) |
-  | The start, every run | 73.1%, said/true 0.33, range holds 54% | 71.4%, 0.36, 56% |
-  | the start, an hour or more | 91.9%, said/true 0.08, range holds 5% | 91.3%, 0.09, 5% |
-  | Range holds the truth, every run | 88%, 97%, 84% | 88%, 97%, 84% |
-  | runs of an hour or more | 82%, 98%, 93% | 81%, 97%, 94% |
-  | Range's middle width, far end over near | 12.1, 12.6, 13.3 times | 11.9, 12.8, 13.3 times |
-  | "Done by" held, every run | 22%, 47%, 86% | 22%, 46%, 85% |
-  | runs of an hour or more | 1%, 13%, 65% | 1%, 12%, 63% |
-  | The batch's finish (about 780 looks) | 58.3% of what was left (82 min), said/true 0.57, range holds 75%, done by held 26% | 59.2% (82 min), 0.56, 75%, 26% |
+  | | the first build | counted right (A) | the start table, the level (B) |
+  |---|---|---|---|
+  | Every run, a quarter in | 38.9% (11 min) | 39.0% (11 min) | 39.0% (11 min) |
+  | half way | 20.4% (6 min) | 20.5% (6 min) | 20.5% (6 min) |
+  | three quarters | 24.1% (7 min) | 23.6% (7 min) | 23.6% (7 min) |
+  | Runs of an hour or more, a quarter in | 51.0% (57 min) | 51.2% (57 min) | 51.2% (57 min) |
+  | half way | 23.5% (26 min) | 23.3% (26 min) | 23.3% (26 min) |
+  | three quarters | 10.9% (14 min) | 10.6% (14 min) | 10.6% (14 min) |
+  | The start, every run | 73.1%, said/true 0.33, range holds 54% | 71.7%, 0.35, 56% | 60.1%, 0.86, 79% |
+  | the start, an hour or more | 91.9%, said/true 0.08, range holds 5% | 91.4%, 0.09, 5% | 70.5%, 0.29, 60% |
+  | Range holds the truth, every run | 88%, 97%, 84% | 88%, 97%, 83% | 88%, 97%, 84% |
+  | runs of an hour or more | 82%, 98%, 93% | 81%, 97%, 93% | 82%, 97%, 93% |
+  | Range's middle width, far end over near | 12.1, 12.6, 13.3 times | 11.9, 12.9, 13.3 times | 11.9, 12.9, 13.3 times |
+  | "Done by" held, every run | 22%, 47%, 86% | 22%, 47%, 85% | 22%, 47%, 85% |
+  | runs of an hour or more | 1%, 13%, 65% | 1%, 13%, 64% | 1%, 13%, 64% |
+  | The batch's finish | 58.3% of what was left (82 min), said/true 0.57, range holds 75%, done by held 26% | 58.7% (77 min), 0.56, 74%, 25% | 58.8% (77 min), 0.56, 74%, 26% |
 
-  The first column is the first build's code on this history (its own
-  table of that morning read 39%, 20%, 24% and 51%, 24%, 11% on 5,205
-  threads). Slice A changes what is counted, not the fit: the worked
-  clock's correction changes the truth itself (twenty runs fall under
-  five minutes, nineteen under the hour), and each cell is within 0.8 of
-  a point of the first build's: two better, three worse by 0.1 to 0.4,
-  one the same. The batch's finish moves with the truth the same way
-  (58.3% to 59.2%). Each later
-  slice's row is in `.temp-code/plans/docket-philosophy/t2-scores.md`.
-  The test holds the newest 300 threads to floors for all six cells, the
-  range's hold in each, and its width.
+  The first column is the first build's code on the history as it stood
+  at 5:00 PM (its own table of that morning read 39%, 20%, 24% and 51%,
+  24%, 11% on 5,205 threads); A and B are on the history as read at 6:40
+  PM and kept (5,217 threads, 4,030 scored runs, 1,183 of an hour or
+  more, 736 looks at batches; /srv/agents/tmp/t2-eta/traces4.jsonl).
+  Slice A changes what is counted, not the fit: the worked clock's
+  correction changes the truth itself, and each cell is within half a
+  point of the first build's. Slice B changes the answer before a run
+  has worked and leaves every judged answer as it was; the batch's
+  finish moves by one look in 736 (a thread waiting behind another reads
+  its start class). Each slice's row is in
+  `.temp-code/plans/docket-philosophy/t2-scores.md`. The test holds the
+  newest 300 threads to floors for all six cells, the range's hold in
+  each, its width, and the start.
 
 - **A known limit: early in a long run the time is short by about half.**
   A quarter of the way into a run of an hour or more, the middle miss is

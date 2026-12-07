@@ -118,6 +118,17 @@ describe('what is shown', () => {
     expect(hold(undefined, NOW + 13 * MIN, NOW)).toBe(NOW + 13 * MIN)
   })
 
+  it('keeps a held time range unless what the answer rests on changed: the start table giving way to the running answer', () => {
+    const first = settle(undefined, eta(60), 1, NOW)!
+    const next = { ...eta(61), low: NOW + 5 * MIN, high: NOW + 600 * MIN }
+    // A minute off: the time holds, and with it the range it was shown with.
+    const held = settle(first, next, 1, NOW)!.eta
+    expect([held.at, held.low, held.high]).toEqual([first.eta.at, first.eta.low, first.eta.high])
+    // The same hold with a range of another reading: the time stands, the range is the new one's.
+    const fresh = settle(first, next, 1, NOW, { freshRange: true })!.eta
+    expect([fresh.at, fresh.low, fresh.high]).toEqual([first.eta.at, NOW + 5 * MIN, NOW + 600 * MIN])
+  })
+
   it('never holds a time before the earliest the known waits allow, nor shows quiet work sooner than it did', () => {
     const first = settle(undefined, eta(60), 1, NOW)!
     // Within a tenth, so held; but the merge queue cannot answer before the 65th minute: the fresh time is shown.

@@ -23,7 +23,7 @@ interface Rig {
   set(id: string, over: Partial<SessionMeta>): void
 }
 
-function rig(over: Partial<EtasDeps> = {}, db = new DatabaseSync(':memory:')): Rig {
+function rig(over: Partial<EtasDeps> & { /** false: the model as the host starts it, with no level judged */ model?: false } = {}, db = new DatabaseSync(':memory:')): Rig {
   const clock = { now: T0 }
   const metas = new Map<string, SessionMeta>()
   const listeners: ((row: EventRow) => void)[] = []
@@ -60,6 +60,9 @@ function rig(over: Partial<EtasDeps> = {}, db = new DatabaseSync(':memory:')): R
     ...over
   })
   etas.attach()
+  // The forecasts below were worked out with a thread's minutes read as it said them: an Opus thread's level judged
+  // at 1 many times over (work.ts `ownLevel`; the trials' 0.29 has its own tests).
+  if (over.model !== false) etas.model.add('ownLevel/w1/opus/claude', 1, 3_000)
   const meta = (id: string, o: Partial<SessionMeta> = {}): SessionMeta => {
     const m = { id, parentId: null, title: id, status: 'running', threadType: 'implementation', model: 'claude-opus-5-5', provider: 'claude', archived: false, createdAt: T0, ...o } as unknown as SessionMeta
     metas.set(id, m)
@@ -169,12 +172,17 @@ describe('a thread own estimates', () => {
     const meta = started(r, 'a')
     estimate(r, 'a', [40, 20, 10])
     const eta = r.etas.eta(meta)!
-    expect(r.etas.statusNote(meta, 'The estimator is built; proving it next.')).toMatch(/^ The board shows your result about \d{1,2}:\d{2} [AP]M Central\.$/)
+    // With the board's time, a clock: the time now and how long the run has worked.
+    expect(r.etas.statusNote(meta, 'The estimator is built; proving it next.')).toMatch(/^ The board shows your result about \d{1,2}:\d{2} [AP]M Central\. It is 3:01 PM Central; this run has worked 1 min\.$/)
     // It is 3:01 PM Central: 1:00 PM is hours before the board's time and outside its range.
     expect(eta.low).toBeGreaterThan(T0)
-    expect(r.etas.statusNote(meta, 'All done by 1:00 PM.')).toMatch(/^ But it names 1:00 PM, and the board shows your result about .+ Central: post it again with the board's time, or say why yours differs\.$/)
-    // No time for it: nothing is added.
+    expect(r.etas.statusNote(meta, 'All done by 1:00 PM.')).toMatch(/^ But it names 1:00 PM, and the board shows your result about .+ Central: post it again with the board's time, or say why yours differs\. It is 3:01 PM Central; this run has worked 1 min\.$/)
+    // No time for it: at rest nothing is added; at work with no time on the board (it waits on him), the clock alone.
     expect(r.etas.statusNote({ ...meta, status: 'idle' } as SessionMeta, 'Done.')).toBe('')
+    r.row('a', 5, { type: 'status', status: 'waiting' })
+    r.row('a', 9, { type: 'status', status: 'watching' })
+    expect(r.etas.eta({ ...meta, status: 'waiting' } as SessionMeta)).toBeNull()
+    expect(r.etas.statusNote({ ...meta, status: 'starting', failure: { kind: 'quota' } } as unknown as SessionMeta, 'Waiting.')).toMatch(/ It is 3:09 PM Central; this run has worked 5 min\.$/)
     expect(r.etas.statusNote({ ...meta, parentId: 'p' } as SessionMeta, 'Done.')).toBe('')
   })
 
@@ -2970,6 +2978,98 @@ describe('a batch on the host', () => {
   })
 })
 
+describe('the start, and a thread own minutes on the host', () => {
+  /** A Sol build on Codex given the words of 2026-12-07, with three tasks at ten minutes each, that then runs to a clean end. */
+  const ran = (r: Rig, id: string, minutes: number, asked = true): void => {
+    const meta = r.meta(id, { model: 'gpt-6.2-sol', provider: 'codex', reasoning: 'high', masterId: 'm' } as Partial<SessionMeta>)
+    // As a send goes: the user's row is stored, then the instructions are built, which asks the host for its line.
+    r.row(id, 0, { type: 'user-text', text: 'Build it.' })
+    if (asked) r.etas.likeLine(meta)
+    r.row(id, 0, { type: 'status', status: 'running' })
+    r.row(id, 1, { type: 'tool-call', callId: `${id}p`, name: 'update_plan', input: { plan: ['Build a (10m)', 'Build b (10m)', 'Land (10m)'].map((step) => ({ step, status: 'pending' })) } })
+    r.row(id, minutes - 1, { type: 'tool-call', callId: `${id}q`, name: 'update_plan', input: { plan: ['Build a (10m)', 'Build b (10m)', 'Land (10m)'].map((step) => ({ step, status: 'completed' })) } })
+    r.row(id, minutes, { type: 'turn-complete' })
+    r.row(id, minutes, { type: 'status', status: 'idle' })
+  }
+
+  it('learns a model level from a run that gave its minutes, under the words that asked for them, and a start class from a run of five minutes or more', async () => {
+    const r = rig()
+    ran(r, 'a', 60)
+    // Thirty minutes said, sixty worked: twice, kept for GPT on Codex under the second words, and across a restart.
+    const level = r.etas.model.get('ownLevel/w2/gpt/codex')!
+    expect(level.n).toBe(1)
+    expect(Math.exp(level.mean)).toBeCloseTo(2, 5)
+    expect(r.etas.model.get('ownLevel/w1/gpt/codex')).toBeUndefined()
+    const again = rig({}, r.db)
+    expect(again.etas.model.get('ownLevel/w2/gpt/codex')!.n).toBeCloseTo(1, 1)
+    // Which words asked a thread is kept too: read back, its track knows before any row is folded.
+    expect((r.db.prepare(`SELECT words FROM eta_words WHERE session_id = 'a'`).get() as { words: number }).words).toBe(2)
+    again.stored.set('a', r.stored.get('a')!)
+    again.meta('a', { model: 'gpt-6.2-sol', provider: 'codex', masterId: 'm', status: 'idle' } as Partial<SessionMeta>)
+    await again.etas.ensure('a')
+    expect((again.etas as unknown as { tracks: Map<string, { words: number }> }).tracks.get('a')!.words).toBe(2)
+    // A thread nothing was noted for was asked with the first words.
+    ran(r, 'old', 60, false)
+    expect(r.etas.model.get('ownLevel/w1/gpt/codex')!.n).toBe(1)
+    // The run is a first run of a batch thread of an hour: the start table has it. One of three minutes is in neither.
+    const starts = (): number => (r.db.prepare(`SELECT count(*) AS n FROM eta_samples WHERE key = 'start/implementation/batch/first'`).get() as { n: number }).n
+    expect(starts()).toBe(2)
+    ran(r, 'b', 3)
+    expect(starts()).toBe(2)
+  })
+
+  it('gives a thread waiting to start, the same thread once started, and one the master will start the same class of length', async () => {
+    const r = rig({ slots: () => ({ cap: 4, running: 0 }) })
+    r.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
+    // The class: first runs of builds in a batch, an hour and a half in the middle, far past the middle of every run.
+    for (let i = 0; i < 60; i++) r.etas.model.add('start/implementation/batch/first', (80 + (i % 21)) * MIN)
+    r.meta('q', { masterId: 'm', status: 'queued', title: 'Sync engine' } as Partial<SessionMeta>)
+    await r.etas.ensure('q')
+    r.etas.planThreads(r.metas.get('m')!, { threads: [{ title: 'Conflict screen' }] })
+    const look = (r.etas.batch('m'), r.etas.board('m'))
+    const waiting = look.threads.get('q')!.at
+    const planned = look.batch.coming.find((c) => c.kind === 'planned')!.eta!.at
+    expect((waiting - r.clock.now) / MIN).toBeGreaterThan(60)
+    expect(Math.abs(planned - waiting)).toBeLessThanOrEqual(MIN)
+    // It starts: its first minute reads the start table too, so its time does not jump.
+    r.row('q', 0, { type: 'user-text', text: 'x'.repeat(300) })
+    r.row('q', 0, { type: 'status', status: 'running' })
+    r.set('q', { status: 'running' })
+    expect(Math.abs((r.etas.batch('m'), r.etas.board('m')).threads.get('q')!.at - waiting)).toBeLessThanOrEqual(MIN)
+  })
+
+  it('fills the clause a build first message ends its ask for minutes with, and leaves it out with too few like it', () => {
+    const r = rig()
+    const build = r.meta('a', { masterId: 'm' } as Partial<SessionMeta>)
+    // The seed holds builds started in a batch by the hundred.
+    const line = r.etas.likeLine(build)
+    expect(line).toMatch(/^Threads like this one have taken \d+ min in the middle \(\d+ to \d+ for 8 in 10\) of working time here\.$/)
+    expect(Buffer.byteLength(line)).toBeLessThanOrEqual(110)
+    const [, middle, low, high] = /(\d+) min in the middle \((\d+) to (\d+)/.exec(line)!.map(Number)
+    expect(low).toBeLessThan(middle)
+    expect(high).toBeGreaterThan(middle)
+    // A kind of thread nothing is known of gets no line: nineteen runs are not twenty.
+    const odd = r.meta('o', { threadType: 'prototype', masterId: 'm' } as Partial<SessionMeta>)
+    for (let i = 0; i < 19; i++) r.etas.model.add('start/prototype/batch/first', 30 * MIN)
+    expect(r.etas.likeLine(odd)).toBe('')
+    r.etas.model.add('start/prototype/batch/first', 30 * MIN)
+    expect(r.etas.likeLine(odd)).toContain('30 min in the middle')
+  })
+
+  it('answers plan_threads with what such threads have taken here and what a review round costs, so a master minutes are not round guesses', () => {
+    const r = rig({ slots: () => ({ cap: 4, running: 0 }) })
+    const m = r.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
+    const answer = r.etas.planThreads(m, { threads: [{ title: 'Sync engine', minutes: 300 }, { title: 'A look', type: 'research' }] })
+    expect(answer).toMatch(/\nFor your minutes: implementation threads in a batch here have worked .+ in the middle \(.+ to .+ for 8 in 10\)\./)
+    expect(answer).toMatch(/\nA review round \(the read and its fixes\) is about .+; a review runs 2 to 3 rounds in the middle, 6 at the long end\. Give each thread its own working minutes, not a person's, and call plan_threads again as soon as work is added\.$/)
+    // An empty plan is given nothing to set minutes beside.
+    expect(r.etas.planThreads(m, { threads: [] })).not.toContain('For your minutes')
+    // How its own minutes have run is said once three are judged, whether or not the type has a class to name.
+    for (let i = 0; i < 3; i++) (r.etas as unknown as { sample(key: string, value: number): void }).sample('planRatio/prototype', 0.5)
+    expect(r.etas.planThreads(m, { threads: [{ title: 'A look', type: 'prototype', minutes: 60 }] })).toContain('\nFor your minutes: prototype threads here have taken 0.5 times the minutes their master gave.')
+  })
+})
+
 describe('a thing of a known kind', () => {
   it('says how long a batch step, a check and a landing have been taking', () => {
     const r = rig({ stepDefaults: undefined })
@@ -3143,6 +3243,8 @@ describe("the history of a thread's times (what was said beside what came true)"
     r.etas.dispose()
     const again = new Etas({ ...(r.etas as unknown as { deps: EtasDeps }).deps })
     again.attach()
+    // As the rig has it: a thread's minutes read as said.
+    again.model.add('ownLevel/w1/opus/claude', 1, 3_000)
     return again
   }
 

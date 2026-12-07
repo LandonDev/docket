@@ -1,4 +1,5 @@
 import { leftOf, type Model } from './model'
+import type { Length } from './outlook'
 import type { StepKind } from './kinds'
 import type { TrackStep } from './track'
 
@@ -41,6 +42,15 @@ export interface WorkFacts {
   steps: readonly TrackStep[]
   /** the length of the message that began the run, in characters */
   brief: number
+  /** the run is the thread's first: the work its first message asks for (absent: not known) */
+  first?: boolean
+  /** the thread is one of a master's batch (absent: not known) */
+  batch?: boolean
+  /** the harness that runs it, and which words asked it for its minutes (track.ts `words`): how its own minutes run is read by them (`ownLevel`) */
+  harness?: string
+  words?: number
+  /** it is a master (kinds.ts `Who`) */
+  master?: boolean
   /** messages that reached the run while it worked */
   steers: number
   /** a merge_branch call is out */
@@ -80,6 +90,8 @@ export interface WorkLeft {
   more?: number
   /** what the blend was fitted on, for a row of its training (replay.ts) */
   features: number[]
+  /** it is the start reading (`startLength`): the answer before the run has worked, judged into no bucket */
+  start?: boolean
 }
 
 /** The fitted weights (seed.json `blend`): one list for a thread with a task list, one for a thread with none, and each fit's spread. */
@@ -91,8 +103,51 @@ export interface Blend {
 
 /** How many finished steps of its own a thread needs before its pace counts half. */
 const PACE_SHRINK = 2
-/** The spread taken for a thread's own estimates before any has been judged (ln units). */
-export const ESTIMATE_SD = 1.0
+/**
+ * The spread taken for a thread's own minutes (ln units): 1.2 until five runs of its model have been judged, 0.8
+ * after. Set right for level, a thread's minutes land within about 2.2 times of the truth either way, 8 times in
+ * 10 (ln spread 0.74 to 0.90 over the trials), and five judged runs settle the level.
+ */
+export const ESTIMATE_SD = 1.2
+export const ESTIMATE_SD_JUDGED = 0.8
+const LEVEL_JUDGED = 5
+/** How many samples a level's starting value counts for. */
+const LEVEL_SEED_WEIGHT = 3
+
+/**
+ * How a model's own minutes have run, before this host has judged any:
+ * the middle of what a run took over what its thread said, from trials on
+ * thirty past briefs (.temp-code/reports/eta/thread-estimates.md §3, §6).
+ * Under the first words (1) a thread said about three times the truth;
+ * under the words of 2026-12-07 (2), Opus 1.6 times and GPT-6.2 Sol 0.7.
+ * Fable could not be tried: a quarter under the first words (one real
+ * run), a half taken under the second.
+ */
+const LEVEL_SEED: Record<number, Record<string, number>> = {
+  1: { opus: 0.29, gpt: 0.41, fable: 0.24 },
+  2: { opus: 0.61, gpt: 1.42, fable: 0.5 }
+}
+
+/** The key a run's own minutes are judged under: the words that asked for them, the model's family, the harness. */
+export const levelKey = (f: Pick<WorkFacts, 'family' | 'harness' | 'words'>): string => `ownLevel/w${f.words ?? 1}/${f.family}${f.harness ? `/${f.harness}` : ''}`
+
+/**
+ * What a thread's own minutes are multiplied by: how runs of its model
+ * have gone against the minutes their threads gave, on this host, pulled
+ * toward the trials' value by how few it has judged (three samples'
+ * worth; never toward 1: an unjudged Opus thread would read three times
+ * long). The correction is the host's: telling a thread its bias did not
+ * work (Opus ignored it, Sol overshot).
+ */
+export function ownLevel(f: Pick<WorkFacts, 'family' | 'harness' | 'words'>, model: Model): { ratio: number; judged: number } {
+  const seeds = LEVEL_SEED[f.words ?? 1] ?? LEVEL_SEED[1]
+  const seed = seeds[f.family] ?? Math.exp(Object.values(seeds).reduce((sum, r) => sum + Math.log(r), 0) / Object.values(seeds).length)
+  // The harness's own runs first, then the family's on any harness.
+  const own = model.get(levelKey(f))
+  const stat = own && own.n > 0 ? own : model.get(levelKey({ ...f, harness: undefined }))
+  const n = stat?.n ?? 0
+  return { ratio: Math.exp(((stat?.mean ?? 0) * n + Math.log(seed) * LEVEL_SEED_WEIGHT) / (n + LEVEL_SEED_WEIGHT)), judged: n }
+}
 /** The spread of the fitted reading when the seed gives none. */
 const BLEND_SD = 1.1
 /** After the last step: the report and the turn's end. */
@@ -112,6 +167,46 @@ export const sizeBucket = (tasks: number): string => (tasks <= 3 ? 't1' : tasks 
 const tier = (f: { tier?: string }, deep: boolean): string => (f.tier ? `/${deep ? f.tier : f.tier.split('/')[0]}` : '')
 export const runKey = (f: Pick<WorkFacts, 'type' | 'family' | 'brief' | 'tier'>, tasks: number, deep = false): string =>
   tasks > 0 ? `run/${f.type}/${f.family}/${sizeBucket(tasks)}${tier(f, deep)}` : `runAll/${f.type}/${f.family}/${briefBucket(f.brief)}${tier(f, deep)}`
+/**
+ * The start table's key: a run of five minutes or more by its thread's type, whether the thread is in a batch,
+ * and whether the run is its first. A level not known ends the path there. (The brief's size under these made
+ * the start answer worse, 62.0% of the run off against 60.1%, and a thread waiting to start has no brief to read.)
+ */
+export function startKey(f: Pick<WorkFacts, 'type' | 'first' | 'batch' | 'master'>): string {
+  // A master's runs are its batch's, a kickoff and then the wakes: read apart from a chat's here. (In the running
+  // answer's keys a type of its own moved two of the six cells a tenth of a point the wrong way: left as it was.)
+  const path = ['start', f.master ? 'master' : f.type]
+  if (f.batch !== undefined) {
+    path.push(f.batch ? 'batch' : 'solo')
+    if (f.first !== undefined) path.push(f.first ? 'first' : 'later')
+  }
+  return path.join('/')
+}
+
+/** Until a run has worked this long it is read from the start table. Under the earliest mark the replay judges (a quarter of five minutes), so the running answer is as it was. */
+export const START_MS = 60_000
+/** A run counts in the start table from this length: nobody waits on a time for a shorter one (replay.ts REPLAY_MIN_MS). */
+export const START_MIN_MS = 5 * 60_000
+/** How few runs a start class needs before it is read. */
+const START_RUNS = 5
+/** The least spread taken for a start class (ln units), and the share of runs outside each end of its range. */
+const START_SD = 0.8
+const START_TAIL = 0.08
+
+/**
+ * How long a run that has not worked yet will take: the answer for a
+ * thread waiting to start, one the master will start, and a thread's own
+ * first minute (docs/agents/etas.md "The start"). The running answer reads
+ * every run alike, most of them a follow-up of two minutes, so before a
+ * run had worked it said a third of the truth for runs of five minutes or
+ * more and a twelfth for runs of an hour or more. This reads runs of five
+ * minutes or more alone, by class. Null with too few like it.
+ */
+export function startLength(f: Pick<WorkFacts, 'type' | 'first' | 'batch' | 'master'>, model: Model): Length | null {
+  const read = model.read(startKey(f))
+  return read && read.n >= START_RUNS ? { median: read.median, sd: Math.max(read.sd, START_SD), n: read.n } : null
+}
+
 export const stepKey = (kind: StepKind, f: Pick<WorkFacts, 'family' | 'tier'>, deep = false): string => `step/${kind}/${f.family}${tier(f, deep)}`
 export const ratioKey = (kind: StepKind, f: Pick<WorkFacts, 'family' | 'tier'>, deep = false): string => `ratio/${kind}/${f.family}${tier(f, deep)}`
 
@@ -190,6 +285,32 @@ export function workLeft(f: WorkFacts, model: Model, blend?: Blend | null): Work
     open.some(({ s }) => s.status === 'in_progress') ? 1 : 0,
     Math.min(f.steers, 5)
   ]
+  // A review with no round limit: a loop that passes two rounds runs two more in the middle and four more one time
+  // in four, so the far end is to take four long rounds more, and the time itself two usual rounds (below).
+  const round = f.noLimit ? model.read('review-round') : null
+  const allowance = f.noLimit ? Math.round(4 * (round ? round.median * Math.exp(round.sd) : 30 * 60_000)) : 0
+  const more = f.noLimit ? Math.round(NO_LIMIT_ROUNDS * (round?.median ?? 20 * 60_000)) : 0
+
+  // Before it has worked, with no list: the start table's answer, whole. (The features are the running reading's:
+  // what was truly left at this moment still teaches its fit.)
+  const start = !listed && f.worked < START_MS ? startLength(f, model) : null
+  if (start) {
+    const base = Math.max(leftOf(start.median, start.sd, f.worked), 60_000)
+    return {
+      left: base + more,
+      raw: base,
+      low: Math.min(leftOf(start.median, start.sd, f.worked, START_TAIL), base),
+      high: Math.max(leftOf(start.median, start.sd, f.worked, 1 - START_TAIL), base) + more,
+      steps: [],
+      from: 'history',
+      samples: Math.round(start.n),
+      ...(allowance ? { allowance } : {}),
+      ...(more ? { more } : {}),
+      features,
+      start: true
+    }
+  }
+
   let history: { median: number; sd: number } | null = null
   const weights = blend ? (listed ? blend.listed : blend.bare) : null
   if (weights?.length && (listed ? fromSteps && fromWhole : fromWhole)) {
@@ -223,27 +344,16 @@ export function workLeft(f: WorkFacts, model: Model, blend?: Blend | null): Work
   const key = calibKey(f)
   const calib = model.get(key)
   let left = said.median
-  let up = said.sd
-  let down = said.sd
+  // The range is history's, with or without minutes of the thread's own: no run has yet shown they narrow it.
+  let up = (history ?? said).sd
+  let down = up
   if (calib && calib.n >= CALIB_MIN) {
     left = said.median * Math.exp((calib.mean * calib.n) / (calib.n + CALIB_MIN))
     const sd = Math.sqrt(calib.m2 / (calib.n - 1))
     up = sideSpread(model, sideKey(key, 'Up', f.worked)) ?? sd
     down = sideSpread(model, sideKey(key, 'Down', f.worked)) ?? sd
-    if (own?.whole) {
-      up = Math.min(up, said.sd)
-      down = Math.min(down, said.sd)
-    }
   }
   const scale = left / said.median
-  // A review with no round limit: a loop that passes two rounds runs two more in the middle and four more one time
-  // in four, so the far end is to take four long rounds more. The time itself stays where threads like it have
-  // ended, and the range's own spread is left as it is (a batch reads it as doubt, which this is not).
-  const round = f.noLimit ? model.read('review-round') : null
-  const allowance = f.noLimit ? Math.round(4 * (round ? round.median * Math.exp(round.sd) : 30 * 60_000)) : 0
-  // And the time itself takes two usual rounds more while the thread works: what a loop that has passed two
-  // rounds runs on in the middle, and a loop with no limit is one that is meant to pass them.
-  const more = f.noLimit ? Math.round(NO_LIMIT_ROUNDS * (round?.median ?? 20 * 60_000)) : 0
   const base = left
   left += more
   return {
@@ -327,12 +437,15 @@ function ownMinutes(
   shares: readonly number[]
 ): { whole: { median: number; sd: number } | null; parts: (number | undefined)[]; count: number; samples: number; ratio: number } | null {
   if (!open.some(({ s }) => s.est && s.est.minutes > 0)) return null
-  // How this thread's own estimates have run, against what the table already expects of them.
+  // Its model's level: what runs like it took over the minutes their threads gave.
+  const level = ownLevel(f, model)
+  const levelSd = level.judged >= LEVEL_JUDGED ? ESTIMATE_SD_JUDGED : ESTIMATE_SD
+  // How this thread's own estimates have run, against what that level already expects of them.
   let logs = 0
   let judged = 0
   for (const s of f.steps) {
     if (s.status !== 'completed' || !s.est || s.took === undefined || !(s.est.minutes > 0)) continue
-    const expected = s.est.minutes * 60_000 * (model.read(ratioKey(s.kind, f))?.median ?? 1)
+    const expected = s.est.minutes * 60_000 * level.ratio
     const took = s.began !== undefined ? Math.max(s.took - Math.max(s.est.worked - s.began, 0), 5_000) : s.took
     logs += Math.log(Math.max(took, 5_000) / expected)
     judged++
@@ -343,7 +456,8 @@ function ownMinutes(
   let variance = 0
   let sds = 0
   let count = 0
-  let samples = 0
+  // What stands behind the reading: the runs of its model judged here.
+  const samples = level.judged
   let ratios = 0
   let complete = true
   open.forEach(({ s }, i) => {
@@ -353,9 +467,8 @@ function ownMinutes(
       sum += shares[i]
       return
     }
-    const r = model.read(ratioKey(s.kind, f))
-    const ratio = (r?.median ?? 1) * mine
-    const sd = r && r.n >= 3 ? r.sd : ESTIMATE_SD
+    const ratio = level.ratio * mine
+    const sd = levelSd
     const median = s.est.minutes * 60_000 * ratio
     // An estimate says what is left from when it was said: what has passed of the step since then comes off.
     const since = s.status === 'in_progress' ? Math.max(f.worked - Math.max(s.est.worked, s.began ?? s.est.worked), 0) : 0
@@ -365,7 +478,6 @@ function ownMinutes(
     variance += (left * sd) ** 2
     sds += sd
     count++
-    samples += r?.n ?? 0
     ratios += ratio
   })
   if (!complete || !(sum > 0)) return { whole: null, parts, count, samples, ratio: ratios / count }

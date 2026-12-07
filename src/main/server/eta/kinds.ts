@@ -46,8 +46,21 @@ export interface Who {
   type: string
   family: string
   tier?: string
+  /** the thread is one of a master's batch */
+  batch?: boolean
+  /** the harness that runs it (`claude`, `codex`, …): how a model's own minutes run is kept by it */
+  harness?: string
+  /** it is a master: at the start its runs are read apart from a chat's (a kickoff, then the wakes) */
+  master?: boolean
 }
 
-export const whoOf = (type: string | null | undefined, model: string | null | undefined, effort?: string | null): Who => ({ type: type ?? 'chat', family: familyOf(model ?? ''), tier: tierOf(model ?? '', effort) })
+export const whoOf = (meta: { threadType?: string | null; model?: string | null; reasoning?: string | null; masterId?: string | null; provider?: string | null; isMaster?: boolean | null }): Who => ({
+  type: meta.threadType ?? 'chat',
+  family: familyOf(meta.model ?? ''),
+  tier: tierOf(meta.model ?? '', meta.reasoning),
+  batch: !!meta.masterId,
+  ...(meta.provider ? { harness: meta.provider } : {}),
+  ...(meta.isMaster ? { master: true } : {})
+})
 
 export { ESTIMATE_MAX_MINUTES, minutesIn, stripEstimate } from '@shared/estimate'

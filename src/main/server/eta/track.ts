@@ -32,10 +32,14 @@ export interface TrackStep {
   endedAt?: number
   /** the thread's own estimate: minutes of work left in it, said at this worked time */
   est?: { minutes: number; worked: number; at: number }
+  /** the minutes it first said for the step: a run's own minutes are the sum of these (`said` on its fact) */
+  said?: number
 }
 
 export interface TrackRun {
   startedAt: number
+  /** it is the thread's first run: the work its first message asks for, where a later run is most often a follow-up */
+  first: boolean
   /** the length of the message that began it, in characters */
   brief: number
   /** messages that reached it while it worked */
@@ -72,6 +76,10 @@ export interface Track {
   lastReviewer: number
   /** when the thread last gave or changed an estimate */
   estimatedAt: number
+  /** how many runs it has begun */
+  runs: number
+  /** which words asked it for its minutes (`ESTIMATE_WORDS_VERSION`): set by the host, which sent them; 1 where nothing was noted */
+  words: number
   /** how many of its turns have ended (`turn-complete`), and the turn the newest message began (the count then):
    *  a message that reaches it mid-turn, or his answer to its question, begins none */
   turns: number
@@ -90,12 +98,12 @@ export interface Track {
 /** What a fold may report: a step that ended, a run that ended. */
 export type TrackFact =
   | { fact: 'step'; kind: StepKind; took: number; at: number; position: number; total: number; est?: number; estTook?: number }
-  | { fact: 'run'; startedAt: number; took: number; wall: number; at: number; /** the turn that ended it completed (a stop mid-turn did not) */ turned: boolean; tasks: number; brief: number; steers: number; rounds: number; heldLandings: number; clean: boolean }
+  | { fact: 'run'; first: boolean; /** the minutes the thread first gave its steps, summed (ms), when every one had some; and the words that asked for them */ said?: number; words: number; startedAt: number; took: number; wall: number; at: number; /** the turn that ended it completed (a stop mid-turn did not) */ turned: boolean; tasks: number; brief: number; steers: number; rounds: number; heldLandings: number; clean: boolean }
   | { fact: 'landing'; took: number; at: number; ok: boolean }
   | { fact: 'round'; took: number; at: number }
 
 export function newTrack(): Track {
-  return { todo: newTodoFold(), steps: [], status: 'idle', at: 0, seen: 0, unseen: 0, worked: 0, run: null, landing: null, review: null, lastReviewer: 0, estimatedAt: 0, turns: 0, turn: 0, starts: [] }
+  return { todo: newTodoFold(), steps: [], status: 'idle', at: 0, seen: 0, unseen: 0, worked: 0, run: null, landing: null, review: null, lastReviewer: 0, estimatedAt: 0, runs: 0, words: 1, turns: 0, turn: 0, starts: [] }
 }
 
 const TURN_STARTS_KEPT = 48
@@ -233,8 +241,14 @@ function endRun(t: Track, ts: number, facts: TrackFact[]): void {
   const run = t.run
   if (!run) return
   const open = t.steps.some((s) => s.status !== 'completed')
+  // Its own minutes for the whole run: what it first said for each step, when it said some for every one (a run
+  // with a step it gave no minutes for took longer than what it said by that step, and would teach a level too high).
+  const said = t.steps.length && t.steps.every((s) => s.said !== undefined) ? t.steps.reduce((sum, s) => sum + s.said!, 0) * 60_000 : 0
   facts.push({
     fact: 'run',
+    first: run.first,
+    ...(said > 0 ? { said } : {}),
+    words: t.words,
     startedAt: run.startedAt,
     took: t.worked,
     wall: ts - run.startedAt,
@@ -284,7 +298,7 @@ export function foldTrack(t: Track, e: AgentEvent | { type: string; [k: string]:
       const unfinished = t.steps.some((s) => s.status !== 'completed')
       // A message to a thread at rest begins a run, unless it takes up a list left unfinished (a resume after a limit, "continue").
       if (!t.run || fresh || !unfinished) {
-        t.run = { startedAt: ts, brief, steers: 0, peak: 0, heldLandings: 0, rounds: 0, asks: ask.asks, noLimit: ask.limit === 'none' }
+        t.run = { startedAt: ts, first: t.runs++ === 0, brief, steers: 0, peak: 0, heldLandings: 0, rounds: 0, asks: ask.asks, noLimit: ask.limit === 'none' }
         t.worked = 0
         t.review = null
         t.lastReviewer = 0
@@ -338,7 +352,7 @@ export function foldTrack(t: Track, e: AgentEvent | { type: string; [k: string]:
         const step = t.steps[i]
         // The same minutes said again are the estimate that stands, from when it was first said.
         if (!step || step.status === 'completed' || step.est?.minutes === minutes) continue
-        t.steps = t.steps.map((s, j) => (j === i ? { ...s, est: { minutes, worked: t.worked, at: ts } } : s))
+        t.steps = t.steps.map((s, j) => (j === i ? { ...s, est: { minutes, worked: t.worked, at: ts }, said: s.said ?? minutes } : s))
         t.estimatedAt = ts
       }
       break
@@ -391,6 +405,19 @@ export function reviewAsk(e: { [k: string]: unknown }): { asks: boolean; limit: 
   const capped = (has('stop after ') && has(' round')) || has(' rounds at most')
   return { asks, limit: none ? 'none' : capped ? 'capped' : null }
 }
+
+/**
+ * The sentence that asks a build thread for its minutes (threads.ts
+ * `buildListRules`) has a version: threads given the first one said 3.4
+ * times the truth, and those given the words of 2026-12-07 ("your own
+ * working minutes", version 2) 1.6 times, so how a model's minutes run is
+ * learned apart for each (work.ts `ownLevel`). A thread's rows do not hold
+ * the instructions it was sent, so the host notes the version as it sends
+ * them (host.ts `Etas.asked`, `eta_words`) and sets it on the track; a
+ * thread nothing was noted for was asked with the first. A third wording
+ * takes a third number.
+ */
+export const ESTIMATE_WORDS_VERSION = 2
 
 /** `reviewAsk` as SQL over a `user-text` row's payload: the same facts, each 0 or 1 (scripts/eta-history.ts, host.ts TRACK_PAYLOAD_SQL). */
 const BRIEF_SQL = `lower(coalesce(json_extract(payload, '$.text'), '') || ' ' || coalesce(json_extract(payload, '$.preamble.text'), ''))`

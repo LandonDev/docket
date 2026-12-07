@@ -19,12 +19,13 @@ import { PLAN_HOLD_MAX_MS, planShape, stands } from './schedule'
 import { ESTIMATE_MAX_MINUTES, kindOf, whoOf, type Who } from './kinds'
 import { classifyCommand, commandKey } from './commands'
 import { STEP_DEFAULT_MS, halfLifeOf, seedOperations } from './operations'
+import { setLikeLine } from './like'
 import { leftOf, Model, phiInv, type Stats } from './model'
 import { matchTitle, outlook, sameTitle, sameWords, type Length, type Outlook, type OutlookChild, type OutlookInput } from './outlook'
 import { factsOf, learn, REPLAY_MIN_MS } from './replay'
 import { EtaHistory } from './history'
-import { WORK_ROWS, foldReviewer, foldTrack, isWorking, newTrack, prevWorkSql, REVIEW_ASK_SQL, sawWork, turnAt, workedAt, type Track, type TrackFact } from './track'
-import { calibKey, calibrate, RANGE_UP_Z, runKey, workLeft, type Blend, type WorkFacts } from './work'
+import { ESTIMATE_WORDS_VERSION, WORK_ROWS, foldReviewer, foldTrack, isWorking, newTrack, prevWorkSql, REVIEW_ASK_SQL, sawWork, turnAt, workedAt, type Track, type TrackFact } from './track'
+import { calibKey, calibrate, RANGE_UP_Z, runKey, startLength, workLeft, type Blend, type WorkFacts } from './work'
 import seed from './seed.json'
 
 /**
@@ -210,6 +211,10 @@ export class Etas {
   readonly blend: Blend | null
   private readonly tracks = new Map<string, Track>()
   private readonly loading = new Map<string, { done: Promise<void>; live: EventRow[] }>()
+  /** by thread: which words asked it for its minutes (`asked`, `eta_words`) */
+  private readonly wordsOf = new Map<string, number>()
+  /** the threads whose time as last shown was the start table's (`thread`) */
+  private readonly startShown = new Set<string>()
   private readonly roots = new Map<string, boolean>()
   private readonly rootIds = new Map<string, string>()
   private readonly shown = new Map<string, Shown<ThreadEta>>()
@@ -308,7 +313,9 @@ export class Etas {
       CREATE INDEX IF NOT EXISTS eta_samples_at ON eta_samples(at);
       CREATE TABLE IF NOT EXISTS eta_planned (master_id TEXT PRIMARY KEY, json TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS eta_landed (session_id TEXT PRIMARY KEY, turn INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS eta_words (session_id TEXT PRIMARY KEY, words INTEGER NOT NULL, at INTEGER NOT NULL);
     `)
+    for (const r of deps.db.prepare(`SELECT session_id, words FROM eta_words`).all() as unknown as { session_id: string; words: number }[]) this.wordsOf.set(r.session_id, r.words)
     this.history = new EtaHistory(deps.db, (err) => this.failed(err))
     for (const r of deps.db.prepare(`SELECT session_id, turn FROM eta_landed`).all() as unknown as { session_id: string; turn: number }[]) this.landedTurn.set(r.session_id, r.turn)
     const now = this.now()
@@ -556,6 +563,14 @@ export class Etas {
     for (const id of sessionIds) {
       this.tracks.delete(id)
       this.loading.delete(id)
+      this.startShown.delete(id)
+      if (this.wordsOf.delete(id)) {
+        try {
+          this.deps.db.prepare(`DELETE FROM eta_words WHERE session_id = ?`).run(id)
+        } catch {
+          // A row left behind names a thread that is gone: read by nothing.
+        }
+      }
       this.roots.delete(id)
       this.rootIds.delete(id)
       this.shown.delete(id)
@@ -616,6 +631,30 @@ export class Etas {
     if (track) sawWork(track, ts)
   }
 
+  /** A track for a thread, with the words it was asked for its minutes with. */
+  private freshTrack(sessionId: string): Track {
+    const track = newTrack()
+    track.words = this.wordsOf.get(sessionId) ?? 1
+    return track
+  }
+
+  /**
+   * A build thread was sent the sentence that asks for its minutes, as this build words it (threads.ts
+   * `buildListRules`, through `likeLine`): noted and kept, since its rows do not hold its instructions and its
+   * minutes are read at the level of the words that asked for them (track.ts ESTIMATE_WORDS_VERSION).
+   */
+  private asked(sessionId: string): void {
+    if (this.wordsOf.get(sessionId) === ESTIMATE_WORDS_VERSION) return
+    this.wordsOf.set(sessionId, ESTIMATE_WORDS_VERSION)
+    const track = this.tracks.get(sessionId)
+    if (track) track.words = ESTIMATE_WORDS_VERSION
+    try {
+      this.deps.db.prepare(`INSERT INTO eta_words (session_id, words, at) VALUES (?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET words = excluded.words, at = excluded.at`).run(sessionId, ESTIMATE_WORDS_VERSION, this.now())
+    } catch (err) {
+      this.failed(err)
+    }
+  }
+
   private onRow(row: EventRow): void {
     const e = row.event
     // A row the work wrote is a sign of life for its thread's worked clock, a subagent's for the thread above it.
@@ -633,7 +672,7 @@ export class Etas {
     const track = this.tracks.get(row.sessionId)
     // A thread first heard of at its first rows is new: its track starts here. One met mid-life is read from its rows.
     if (!track) {
-      if (row.seq <= 3) this.tracks.set(row.sessionId, newTrack())
+      if (row.seq <= 3) this.tracks.set(row.sessionId, this.freshTrack(row.sessionId))
       else {
         // The row that starts the read is one that happened here: it waits with the others, and teaches when folded.
         void this.ensure(row.sessionId)
@@ -659,7 +698,7 @@ export class Etas {
   private learned(sessionId: string, facts: readonly TrackFact[]): void {
     const meta = this.deps.meta(sessionId)
     if (!meta) return
-    const ctx = whoOf(meta.threadType, meta.model, meta.reasoning)
+    const ctx = whoOf(meta)
     for (const fact of facts) {
       this.teach(fact, ctx)
       if (fact.fact !== 'run') continue
@@ -755,7 +794,7 @@ export class Etas {
     const done = this.deps.readRows(sessionId).then(
       (rows) => {
         if (this.loading.get(sessionId)?.live !== live) return
-        const track = newTrack()
+        const track = this.freshTrack(sessionId)
         const fresh = new Set(live.map((r) => r.seq))
         let seq = 0
         for (const row of rows) {
@@ -791,13 +830,34 @@ export class Etas {
   // ── a thread's time ─────────────────────────────────────────────────
 
   private facts(meta: SessionMeta, track: Track, now: number): WorkFacts {
-    return factsOf(track, whoOf(meta.threadType, meta.model, meta.reasoning), now)
+    return factsOf(track, whoOf(meta), now)
   }
 
   /** The length a thread like this runs before it has begun: finished threads of its type and model with a brief of its size. */
-  private wholeOf(meta: Pick<SessionMeta, 'threadType' | 'model' | 'reasoning'>, brief: number): Length | null {
-    const read = this.model.read(runKey({ ...whoOf(meta.threadType, meta.model, meta.reasoning), brief }, 0))
-    return read ? { median: read.median, sd: read.sd, n: read.n } : null
+  private wholeOf(meta: Pick<SessionMeta, 'threadType' | 'model' | 'reasoning' | 'masterId' | 'provider' | 'isMaster'>, brief: number): Length | null {
+    // A thread that has not started: the start table's answer for a first run like it (work.ts `startLength`), else every run of its type.
+    const who = { ...whoOf(meta), brief, first: true }
+    const read = this.model.read(runKey(who, 0))
+    return startLength(who, this.model) ?? (read ? { median: read.median, sd: read.sd, n: read.n } : null)
+  }
+
+  /** How long threads of a type started in a batch have taken, as the start table has it; null with too few. */
+  private classOf(type: string): Length | null {
+    return startLength({ type, batch: true, first: true }, this.model)
+  }
+
+  /**
+   * The clause the first message of a build ends its ask for minutes with (threads.ts BUILD_LIST_RULES): how long
+   * threads like this one have taken here, in the middle and for 8 in 10. One reference of its own class, filled
+   * by the host, moved a thread's minutes nearer the truth than a table of operation times and kept their order
+   * (thread-estimates.md §3, form F8). Empty where fewer than twenty like it have finished.
+   */
+  likeLine(meta: SessionMeta): string {
+    this.asked(meta.id)
+    const like = startLength({ ...whoOf(meta), first: true }, this.model)
+    if (!like || like.n < 20) return ''
+    const minutes = (ms: number): number => Math.max(1, Math.round(ms / MIN))
+    return `Threads like this one have taken ${minutes(like.median)} min in the middle (${minutes(like.median * Math.exp(-Z90 * like.sd))} to ${minutes(like.median * Math.exp(Z90 * like.sd))} for 8 in 10) of working time here.`
   }
 
   private limitOf(meta: SessionMeta, now: number): KnownWaits['limit'] {
@@ -913,9 +973,14 @@ export class Etas {
     const eta = threadEta({ now, status: meta.status, work, steps: track.steps, waits })
     // A time held from before stands only inside what the host knows: never before the merge queue or a limit's
     // reset allows, and while what the thread runs has gone quiet (runWatch.ts `quietSince`) never sooner than it was.
-    const settled = settle(this.shown.get(meta.id), eta, track.run?.startedAt ?? 0, now, { floor: earliest({ now, status: meta.status, waits }), noSooner: !!meta.busyWith?.quietSince })
+    // The start table's answer gives way to the running one after the first minute: its range goes with it, though
+    // the time may be held.
+    const freshRange = this.startShown.has(meta.id) && !work?.start
+    const settled = settle(this.shown.get(meta.id), eta, track.run?.startedAt ?? 0, now, { floor: earliest({ now, status: meta.status, waits }), noSooner: !!meta.busyWith?.quietSince, ...(freshRange ? { freshRange } : {}) })
     if (settled) this.shown.set(meta.id, settled)
     else this.shown.delete(meta.id)
+    if (settled && work?.start) this.startShown.add(meta.id)
+    else this.startShown.delete(meta.id)
     // The answer is remembered as it was shown (held, and past the gate's floor): that is what the range is judged
     // around. One shown for a thread at rest on a limit counts a wait, not work, and is not remembered.
     if (work && settled && track.run && isWorking(meta.status)) this.shoot(meta.id, track.run.startedAt, facts, { raw: work.raw, left: Math.max(settled.eta.at - now, MIN), ...(work.more ? { more: work.more } : {}) })
@@ -1356,7 +1421,7 @@ export class Etas {
   private plannedLength(p: PlannedThread): Length | null {
     const type = p.threadType ?? 'implementation'
     const read = this.model.read(`runAll/${type}`)
-    const whole = read ? { median: read.median, sd: read.sd, n: read.n } : null
+    const whole = this.classOf(type) ?? (read ? { median: read.median, sd: read.sd, n: read.n } : null)
     return p.minutes ? this.masterLength(type, p.minutes) : whole
   }
 
@@ -2000,14 +2065,28 @@ export class Etas {
    */
   statusNote(caller: SessionMeta, line: string): string {
     const eta = caller.isMaster ? this.finishShown(caller.id) : caller.parentId ? null : this.eta(caller)
-    if (!eta) return ''
     const now = this.now()
     const zone = this.deps.zone?.()
+    // The clock is a working root thread's whatever the board has for it.
+    if (!eta) return caller.parentId || !isWorking(caller.status) ? '' : this.clockNote(caller, now, zone)
     const shown = `${etaLine(eta, now, zone)}${zoneNote(zone, now)}`
     const what = caller.isMaster ? 'the batch done' : 'your result'
     const clash = statusTimeClash(line, eta, zone, now)
-    if (clash) return ` But it names ${clockWords(clash.said, now, zone)}, and the board shows ${what} ${shown}: post it again with the board's time, or say why yours differs.`
-    return ` The board shows ${what} ${shown}.`
+    if (clash) return ` But it names ${clockWords(clash.said, now, zone)}, and the board shows ${what} ${shown}: post it again with the board's time, or say why yours differs.${this.clockNote(caller, now, zone)}`
+    return ` The board shows ${what} ${shown}.${this.clockNote(caller, now, zone)}`
+  }
+
+  /**
+   * A clock for the thread: the time now and how long its run has worked. With them an agent judges how long a
+   * thing took almost exactly; without, it misses by 2.6 to 5.4 times (public-knowledge.md TL;DR 5). It rides the
+   * answer to a status, which costs no prompt.
+   */
+  private clockNote(caller: SessionMeta, now: number, zone?: string): string {
+    // A master's run is its batch's wakes: the time alone would say nothing it can use.
+    if (caller.isMaster) return ''
+    const track = this.tracks.get(caller.id)
+    const worked = track?.run ? workedAt(track, now) : 0
+    return ` It is ${clockWords(now, now, zone)}${zoneNote(zone, now)}${worked >= MIN ? `; this run has worked ${durationWords(worked)}` : ''}.`
   }
 
   /** `plan_threads`: the master's whole list of threads it will start. */
@@ -2059,7 +2138,7 @@ export class Etas {
         return `- ${c.title}: no time yet${unknown.length ? `: it waits for ${unknown.map((n) => `"${n}"`).join(', ')}, which ${unknown.length === 1 ? 'names' : 'name'} no thread of this batch and no planned one (use its title as it stands)` : ': what it waits for has no time'}`
       })
     const skipped = (args.threads as unknown[]).length - next.length
-    return [`noted: ${next.length} planned thread${next.length === 1 ? '' : 's'}${skipped ? ` (${skipped} already started)` : ''}. ${this.finishWords(look, batch, now, zone)}`, ...lines].join('\n')
+    return [`noted: ${next.length} planned thread${next.length === 1 ? '' : 's'}${skipped ? ` (${skipped} already started)` : ''}. ${this.finishWords(look, batch, now, zone)}`, ...lines, ...this.classLines(next)].join('\n')
   }
 
   /**
@@ -2067,6 +2146,29 @@ export class Etas {
    * done, then the batch's own steps. With several threads out, "every thread" is later than the last one's own
    * time, since one of them is likely to run long, and the sentence says so.
    */
+  /**
+   * What a master's minutes are set beside (thread-estimates.md §5): its own were round guesses (300, 600, 1,440)
+   * for want of a reference class. For each type it planned: what threads of that type started in a batch have
+   * taken here; then what a review round costs and how many a review runs, so it counts the rounds its own rules
+   * allow; then, once three are judged, how its own minutes have run. In the tool's answer, which costs no prompt.
+   */
+  private classLines(planned: readonly Planned[]): string[] {
+    if (!planned.length) return []
+    const lines: string[] = []
+    for (const type of new Set(planned.map((p) => p.threadType ?? 'implementation'))) {
+      const like = this.classOf(type)
+      const ratio = this.model.get(`planRatio/${type}`)
+      const parts = [
+        ...(like && like.n >= 20 ? [`${type} threads in a batch here have worked ${durationWords(like.median)} in the middle (${durationWords(like.median * Math.exp(-Z90 * like.sd))} to ${durationWords(like.median * Math.exp(Z90 * like.sd))} for 8 in 10)`] : []),
+        ...((this.judged.get(`planRatio/${type}`) ?? 0) >= 3 && ratio ? [`${type} threads here have taken ${Math.exp(ratio.mean).toFixed(1)} times the minutes their master gave`] : [])
+      ]
+      if (parts.length) lines.push(`For your minutes: ${parts.join('; ')}.`)
+    }
+    const round = this.model.read('review-round')
+    lines.push(`A review round (the read and its fixes) is about ${round && round.n >= 10 ? durationWords(round.median) : '10 min under /sol-loop, 25 under /council'}; a review runs 2 to 3 rounds in the middle, 6 at the long end. Give each thread its own working minutes, not a person's, and call plan_threads again as soon as work is added.`)
+    return lines
+  }
+
   private finishWords(look: Look, batch: BatchEta, now: number, zone?: string): string {
     if (!batch.finish) {
       // Why: the threads out with no time and the planned ones with no start, by name.
@@ -2256,4 +2358,5 @@ export function etas(): Etas | null {
 }
 export function setEtas(e: Etas | null): void {
   current = e
+  setLikeLine(e ? (meta) => e.likeLine(meta) : null)
 }

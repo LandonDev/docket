@@ -123,12 +123,63 @@ describe('the worked clock where the work stopped', () => {
   })
 })
 
+describe('a run own minutes and the words that asked for them', () => {
+  it('sums the minutes first said for each step, whatever they were renamed to after', () => {
+    const p = play()
+    p.at(0, { type: 'user-text', text: 'x'.repeat(900) })
+    p.at(0, status('running'))
+    p.at(1, create('c1', 'Build a (10m)'))
+    p.at(1, created('c1', 1))
+    p.at(1, create('c2', 'Build b (20m)'))
+    p.at(1, created('c2', 2))
+    p.at(2, update('u1', '1', 'in_progress'))
+    // Renamed with what is left: the run's own minutes stay what was first said.
+    p.at(8, { type: 'tool-call', callId: 'r1', name: 'TaskUpdate', input: { taskId: '1', subject: 'Build a (2m)' } })
+    p.at(10, update('u2', '1', 'completed'))
+    p.at(10, update('u3', '2', 'in_progress'))
+    p.at(50, update('u4', '2', 'completed'))
+    p.at(51, { type: 'turn-complete' })
+    const [run] = p.at(51, status('idle'))
+    expect(run).toMatchObject({ fact: 'run', first: true, said: 30 * MIN, words: 1, took: 51 * MIN })
+  })
+
+  it('says nothing of a run own minutes unless every step had some: a step with none makes the run longer than what was said', () => {
+    const p = play()
+    p.at(0, { type: 'user-text', text: 'x'.repeat(900) })
+    p.at(0, status('running'))
+    p.at(1, create('c1', 'Build a (10m)'))
+    p.at(1, created('c1', 1))
+    p.at(1, create('c2', 'Build b'))
+    p.at(1, created('c2', 2))
+    for (const id of ['1', '2']) p.at(11, update(`d${id}`, id, 'completed'))
+    const [run] = p.at(21, status('idle'))
+    expect(run).toMatchObject({ fact: 'run', clean: true })
+    expect((run as { said?: number }).said).toBeUndefined()
+  })
+
+  it('carries on each run which words asked the thread for its minutes, as the host set them, and whether it is the first', () => {
+    const p = play()
+    // The host notes the version as it sends the instructions (host.ts `asked`): the rows do not hold them.
+    p.t.words = 2
+    p.at(0, { type: 'user-text', text: 'Build it.' })
+    p.at(0, status('running'))
+    const [first] = p.at(9, status('idle'))
+    expect(first).toMatchObject({ first: true, words: 2 })
+    p.at(20, { type: 'user-text', chars: 40 })
+    p.at(20, status('running'))
+    const [later] = p.at(25, status('idle'))
+    expect(later).toMatchObject({ first: false, words: 2 })
+    expect(newTrack().words).toBe(1)
+  })
+})
+
 describe('whose lengths a thread is kept with', () => {
   it('names the effort and the version under the family', () => {
     expect(tierOf('claude-opus-5-5', 'high')).toBe('high/opus-5-5')
     expect(tierOf('claude-fable-5-2[1m]', 'xhigh')).toBe('xhigh/fable-5-2')
     expect(tierOf('gpt-6.2-sol', null)).toBe('default/gpt-6.2-sol')
-    expect(whoOf(null, 'gpt-6.2-sol', 'high')).toEqual({ type: 'chat', family: 'gpt', tier: 'high/gpt-6.2-sol' })
+    expect(whoOf({ model: 'gpt-6.2-sol', reasoning: 'high', provider: 'codex', masterId: 'm' })).toEqual({ type: 'chat', family: 'gpt', tier: 'high/gpt-6.2-sol', batch: true, harness: 'codex' })
+    expect(whoOf({ threadType: 'chat', isMaster: true })).toMatchObject({ type: 'chat', master: true, batch: false })
   })
 })
 
@@ -179,7 +230,7 @@ describe('the track', () => {
     }
     p.at(31, { type: 'turn-complete' })
     const got = p.at(31, status('idle'))
-    expect(got).toEqual([{ fact: 'run', turned: true, startedAt: T0, took: 31 * MIN, wall: 31 * MIN, at: T0 + 31 * MIN, tasks: 3, brief: 900, steers: 0, rounds: 0, heldLandings: 0, clean: true }])
+    expect(got).toEqual([{ fact: 'run', first: true, words: 1, turned: true, startedAt: T0, took: 31 * MIN, wall: 31 * MIN, at: T0 + 31 * MIN, tasks: 3, brief: 900, steers: 0, rounds: 0, heldLandings: 0, clean: true }])
     expect(p.t.run).toBeNull()
   })
 

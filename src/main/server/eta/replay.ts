@@ -2,7 +2,7 @@ import { whoOf, type Who } from './kinds'
 import type { Model } from './model'
 import { outlook, type Length, type OutlookChild } from './outlook'
 import { foldReviewer, foldTrack, isWorking, newTrack, strideOf, workedAt, type Track, type TrackFact } from './track'
-import { calibKey, calibrate, fitBlend, ratioKey, runKey, stepKey, workLeft, type Blend, type BlendRow, type WorkFacts } from './work'
+import { calibKey, calibrate, fitBlend, levelKey, ratioKey, runKey, START_MIN_MS, startKey, startLength, stepKey, workLeft, type Blend, type BlendRow, type WorkFacts } from './work'
 
 /**
  * The measure (docs/agents/etas.md "How far off it is"): finished threads
@@ -24,6 +24,13 @@ export interface Trace {
   masterId?: string | null
   after?: string | null
   model: string
+  /** the harness that ran it */
+  provider?: string
+  /** which words asked it for its minutes (track.ts ESTIMATE_WORDS_VERSION) and from when (a thread retyped to a build is asked then); absent: the first */
+  words?: number
+  wordsAt?: number
+  /** it is a master (kinds.ts `Who.master`) */
+  master?: boolean
   /** the reasoning effort it ran at */
   reasoning?: string
   type: string | null
@@ -62,7 +69,10 @@ export function learn(model: Model, fact: TrackFact, ctx: Who): void {
     if (fact.est && fact.estTook !== undefined) model.add(ratioKey(fact.kind, ctx, true), Math.max(fact.estTook, 5_000) / fact.est)
   } else if (fact.fact === 'run') {
     if (!fact.clean || fact.took < 20_000) return
-    const who = { ...ctx, brief: fact.brief }
+    const who = { ...ctx, brief: fact.brief, first: fact.first }
+    if (fact.took >= START_MIN_MS) model.add(startKey(who), fact.took)
+    // How its own minutes ran, whole: what the run took over what it first said for its steps.
+    if (fact.said) model.add(levelKey({ ...ctx, words: fact.words }), fact.took / fact.said)
     model.add(runKey(who, 0, true), fact.took)
     if (fact.tasks > 0) model.add(runKey(who, fact.tasks, true), fact.took)
   } else if (fact.fact === 'round') {
@@ -75,6 +85,9 @@ export const factsOf = (t: Track, ctx: Who, now: number): WorkFacts => ({
   worked: workedAt(t, now),
   steps: t.steps,
   brief: t.run?.brief ?? 0,
+  // Its run is its first; with none yet, the one it will begin is.
+  first: t.run ? t.run.first : t.runs === 0,
+  words: t.words,
   steers: t.run?.steers ?? 0,
   landing: !!t.landing,
   ...(t.run?.noLimit ? { noLimit: true } : {}),
@@ -90,6 +103,11 @@ export const factsOf = (t: Track, ctx: Who, now: number): WorkFacts => ({
  * called once the thread has ended (`replay`), since nothing of a thread
  * is known before then.
  */
+/** The words a thread was asked for its minutes with, from the moment the host noted them (host.ts `asked`): its runs before that were asked with the first. */
+function askedBy(trace: Trace, t: Track, ts: number): void {
+  if (trace.words && ts >= (trace.wordsAt ?? 0)) t.words = trace.words
+}
+
 /** A thread's runs, each at its last end (one that came to rest with steps open and was taken up again ends later), and every fact its rows gave. */
 export function runsOf(trace: Trace): { ends: RunEnd[]; facts: TrackFact[] } {
   const ends: RunEnd[] = []
@@ -98,6 +116,7 @@ export function runsOf(trace: Trace): { ends: RunEnd[]; facts: TrackFact[] } {
   const revs = [...trace.reviews]
   for (const [ts, e] of trace.events) {
     while (revs.length && revs[0][0] <= ts) foldReviewer(t, revs.shift()![0])
+    askedBy(trace, t, ts)
     for (const f of foldTrack(t, e, ts)) {
       facts.push(f)
       if (f.fact !== 'run') continue
@@ -129,7 +148,7 @@ export function scoreThread(
   /** moments of the wall clock to ask it at as well, for its batch */
   walls: readonly number[] = []
 ): { shots: ReplayShot[]; walls: WallShot[]; endedAt: number; teach: () => void } {
-  const ctx = whoOf(trace.type, trace.model, trace.reasoning)
+  const ctx = whoOf({ threadType: trace.type, model: trace.model, reasoning: trace.reasoning, masterId: trace.masterId, provider: trace.provider, isMaster: trace.master })
   // First pass: where each run ended and how long it worked.
   const { ends, facts } = runsOf(trace)
   const shots: ReplayShot[] = []
@@ -141,8 +160,9 @@ export function scoreThread(
     if (!t.run) {
       // Not yet started: as the host has it for a thread that waits (host.ts `wholeOf`, a brief of the middle size).
       if (!first || at >= first.startedAt || at < trace.createdAt || first.took < 60_000) return
-      const read = model.read(runKey({ ...ctx, brief: 2_000 }, 0))
-      wallShots.push({ id, at, after: trace.after ?? null, whole: read ? { median: read.median, sd: read.sd, n: read.n } : null, total: first.took })
+      const who = { ...ctx, brief: 2_000, first: true }
+      const read = model.read(runKey(who, 0))
+      wallShots.push({ id, at, after: trace.after ?? null, whole: startLength(who, model) ?? (read ? { median: read.median, sd: read.sd, n: read.n } : null), total: first.took })
       return
     }
     const end = ends.find((r) => r.startedAt === t.run!.startedAt)
@@ -160,6 +180,7 @@ export function scoreThread(
   for (const [ts, e] of trace.events) {
     while (revs.length && revs[0][0] <= ts) foldReviewer(t, revs.shift()![0])
     while (wallsLeft.length && wallsLeft[0] < ts) askAt(wallsLeft.shift()!, t)
+    askedBy(trace, t, ts)
     const targets = t.run ? pending.get(t.run.startedAt) : undefined
     // The worked clock passes a point between two rows: the estimator is asked at that instant, on what it had then.
     while (targets?.length && isWorking(t.status) && t.at && t.worked + strideOf(t, e, ts) >= targets[0]) {
@@ -171,7 +192,7 @@ export function scoreThread(
       if (!est) continue
       const truth = total - target
       shots.push({ point: target / total, total, truth, said: est.left, low: est.low, high: est.high, listed: f.steps.length > 0, features: est.features, asks: !!t.run?.asks })
-      if (REPLAY_POINTS.some((p) => Math.abs(p - target / total) < 1e-6)) judged.push({ key: calibKey(f), raw: est.raw, left: est.left, worked: f.worked, ...(est.more ? { more: est.more } : {}), truth })
+      if (!est.start && REPLAY_POINTS.some((p) => Math.abs(p - target / total) < 1e-6)) judged.push({ key: calibKey(f), raw: est.raw, left: est.left, worked: f.worked, ...(est.more ? { more: est.more } : {}), truth })
     }
     foldTrack(t, e, ts)
   }

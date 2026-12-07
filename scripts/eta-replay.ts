@@ -25,7 +25,7 @@ const arg = (name: string, fallback: string): string => {
   return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback
 }
 const write = process.argv.includes('--write')
-const tracesPath = arg('traces', '/srv/agents/tmp/t2-eta/traces3.jsonl')
+const tracesPath = arg('traces', '/srv/agents/tmp/t2-eta/traces4.jsonl')
 /** How many of the newest threads the fixture holds. */
 const FIXTURE_THREADS = Number(arg('fixture', '300'))
 /** The blend is fitted again this often, on the threads before. */

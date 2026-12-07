@@ -137,6 +137,8 @@ export interface Shown<E extends Eta = Eta> {
 }
 
 export interface SettleOpts {
+  /** the range is the fresh one's though the time may be held: what the answer rests on changed (the start table gave way to the running answer) */
+  freshRange?: boolean
   /** the earliest instant the waits the host knows allow (a queue ahead, a limit's reset): a held time before it gives way to the fresh one */
   floor?: number
   /** the fresh time is shown as it is, never held: what holds it is decided elsewhere (a batch's schedule, held as one) */
@@ -166,7 +168,7 @@ export function settle<E extends Eta>(prev: Shown<E> | undefined, next: E | null
   const held = opts.floor !== undefined && near < opts.floor ? next.at : near
   const at = opts.noSooner && prev.eta.at > now ? Math.max(held, prev.eta.at) : held
   // The time may be held while its range is not: a message that lifts or sets a round limit moves the far end at once.
-  const kept = at === prev.eta.at && (prev.eta.basis.noLimit ?? 0) === (next.basis.noLimit ?? 0)
+  const kept = at === prev.eta.at && (prev.eta.basis.noLimit ?? 0) === (next.basis.noLimit ?? 0) && !opts.freshRange
   const eta: E = {
     ...next,
     at,

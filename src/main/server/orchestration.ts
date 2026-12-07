@@ -1731,8 +1731,8 @@ milestones, not at every wake: post_status, one plain sentence; no
 thread list, no recap, no counts. needs_you raises only what only he can do (a
 sign-in code, a publish press) and clears it when done.
 
-plan_threads names the threads you will start. Say "when" from your
-reports' times, never a guess.
+plan_threads names the threads you will start; again when work is added.
+Say "when" from your reports' times, not a guess.
 
 While the person is away, your batch's final report gathers every child's
 decisions under "Decisions made while you were away".`

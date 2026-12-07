@@ -39,13 +39,13 @@ describe('the replay', () => {
 
   it('plays enough runs to mean something', () => {
     expect(fixture.traces).toHaveLength(300)
-    // Runs of five minutes or more that came to a clean end (every step done): 376, of which 166 ran an hour or more.
+    // Runs of five minutes or more that came to a clean end (every step done): 364, of which 161 ran an hour or more.
     expect(quarter.runs).toBeGreaterThan(350)
     expect(longQuarter.runs).toBeGreaterThan(150)
   })
 
   it('holds every run, each counted alike, at each mark', () => {
-    // Measured on 2026-12-07: 41.7% (18 min), 20.5% (8 min) and 22.9% (11 min) of the run.
+    // Measured on 2026-12-07: 41.2% (18 min), 20.4% (8 min) and 21.9% (10 min) of the run.
     expect(quarter.medianShare).toBeLessThan(0.46)
     expect(half.medianShare).toBeLessThan(0.24)
     expect(three.medianShare).toBeLessThan(0.29)
@@ -55,7 +55,7 @@ describe('the replay', () => {
   })
 
   it('holds the long runs, an hour or more, to their own floor at each mark', () => {
-    // Measured: 47.0% (56 min), 19.8% (23 min) and 11.5% (16 min). A quarter of the way into a long run the time is
+    // Measured: 47.3% (57 min), 20.2% (23 min) and 11.6% (16 min). A quarter of the way into a long run the time is
     // early by most of an hour: nothing a thread shows by then tells a long run from a short one near its end, and a
     // fit that leans late for it (tried, and undone) reads 65% at three quarters of every run.
     expect(longQuarter.medianShare).toBeLessThan(0.51)
@@ -67,7 +67,7 @@ describe('the replay', () => {
   })
 
   it('gives a range that holds the truth 8 times in 10 in each of the six cells, and no wider than it has been', () => {
-    // Measured: every run 91%, 96%, 86%; long runs 90%, 99%, 92% (the whole history, where the two widths were
+    // Measured: every run 91%, 96%, 86%; long runs 91%, 99%, 93% (the whole history, where the two widths were
     // set: 88%, 97%, 84% and 81%, 97%, 94%). Its middle width: the far end 14 times the near end.
     for (const row of [quarter, half, three, longQuarter, longHalf, longThree]) expect(row.inRange).toBeGreaterThanOrEqual(0.8)
     // Long runs: 15 times at each mark.
@@ -82,8 +82,13 @@ describe('the replay', () => {
     expect(start.runs).toBe(quarter.runs)
     expect(starts.every((s) => s.point === 0 && s.truth === s.total)).toBe(true)
     expect(shots.some((s) => s.point === START_POINT)).toBe(false)
-    // Measured: the middle miss 84% of the run (41 min), the range holding the truth 44% of the time. Slice B's to move.
-    expect(start.medianShare).toBeLessThan(0.9)
+    // Measured: the middle miss 69% of the run (31 min), the range holding the truth 67% of the time; before the
+    // start table (work.ts `startLength`), 84% and 44%. Runs of an hour or more: 78% and 39%, from 91% and 10%.
+    expect(start.medianShare).toBeLessThan(0.75)
+    expect(start.inRange).toBeGreaterThan(0.6)
+    const [longStart] = summarize(starts.filter((s) => s.total >= 3_600_000), [START_POINT])
+    expect(longStart.medianShare).toBeLessThan(0.84)
+    expect(longStart.inRange).toBeGreaterThan(0.33)
   })
 
   it('says how often a run had ended by the time said', () => {
@@ -137,6 +142,24 @@ describe('the replay', () => {
     expect(row.held).toBe(got.filter((b) => b.truth <= b.said).length / got.length)
     // Another way to reckon the finish is scored by the same looks (the batch's finish by simulation is).
     expect(batchShots(traces, walls, (_children, now) => ({ at: now + 170 * 60_000, low: now, high: now + 600 * 60_000 })).find((b) => b.at === 30 * 60_000)).toMatchObject({ said: 170 * 60_000, truth: 170 * 60_000 })
+  })
+
+  it('reads a thread own minutes at the words that asked for them, from when the host noted them', () => {
+    const estimated = (start: number, end: number): Trace['events'] => [
+      [start * 60_000, { type: 'user-text', chars: 900 }],
+      [start * 60_000, { type: 'status', status: 'running' }],
+      [(start + 1) * 60_000, { type: 'tool-call', callId: `c${start}`, name: 'TaskCreate', input: { subject: 'build (10m)' } }],
+      [(start + 1) * 60_000, { type: 'tool-result', callId: `c${start}`, output: '#1' }],
+      [(end - 1) * 60_000, { type: 'tool-call', callId: `u${start}`, name: 'TaskUpdate', input: { taskId: '1', status: 'completed' } }],
+      [end * 60_000, { type: 'status', status: 'idle' }]
+    ]
+    // A chat retyped to a build at minute 100: its run before was asked with the first words, the run after with the second.
+    const trace: Trace = { model: 'claude-opus-5-5', provider: 'claude', type: 'implementation', createdAt: 0, reviews: [], words: 2, wordsAt: 100 * 60_000, events: [...estimated(0, 30), ...estimated(120, 140)] }
+    const model = new Model()
+    replay([trace], model)
+    expect(model.get('ownLevel/w1/opus/claude')!.n).toBe(1)
+    expect(Math.exp(model.get('ownLevel/w1/opus/claude')!.mean)).toBeCloseTo(3, 0)
+    expect(Math.exp(model.get('ownLevel/w2/opus/claude')!.mean)).toBeCloseTo(2, 5)
   })
 
   it('holds nothing of a thread words: a task is its kind, a call its number', () => {

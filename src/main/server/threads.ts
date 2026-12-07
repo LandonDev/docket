@@ -9,6 +9,7 @@ import { mirrorRelPath } from './mirror'
 import { hasAppBridge } from './apptools'
 import { awayNow, isMasterSession, orchestratorPrompt, policyRole, reviewsBeforeMerge, rulesFor, spawnableModels } from './orchestration'
 import { awayMechanics } from './awayPrompts'
+import { likeLine } from './eta/like'
 
 /**
  * Thread-type behavior. Provider-agnostic: instead of per-driver system
@@ -142,13 +143,23 @@ ${app}`
 /** A Work build: the task list and the pass as in code; no branch, no merge, and every act that leaves the user still held. */
 const workBuild = (session: SessionMeta, opening: string, questions: string, app: string): string => `${session.planPath ? opening : WORK_BUILD_OPENING(questions)}
 Every send, post, share, publish or delete still goes through the hold, as in any Work thread: make it with your tools and carry on; it runs when the user presses. Finished work is the job's files, documents and held acts.
-${BUILD_LIST_RULES}
+${buildListRules(session)}
 ${spawnNote(session)}
 ${app}`
 
-/** How a build keeps its task list, a pass at a time: the same for a code build and a Work build. */
-const BUILD_LIST_RULES = `The UI is structured entirely around your tasks — work done outside the list renders as unstructured noise. Keep exactly one item in_progress, switch it BEFORE starting the work that belongs to it (never batch several tasks' work under one), and mark items completed the moment they are done. End each task's name with your estimate of its minutes, as in "Fix the parser (40m)", and rename it when what is left changes: the person sees the clock times the app works out from them.
-A FOLLOW-UP message after your list finished is a NEW round of work, and the UI renders it as its own section. Start it the same way: write a FRESH task list containing ONLY the new round's tasks — never append to the finished list, never carry completed items forward, never work outside a list because the request seems small. A mid-run steering message is different: fold it into the current list (add or adjust tasks), don't restart it. A message that resumes UNFINISHED work — after a stop, an error, or a correction — continues the SAME list: update statuses and keep going, never restart the list for a resume. Either way, when the message asks a question, ANSWER IT in text before your next tool call — resuming the work never replaces the answer, and a question-only message may want no resumption at all.`
+/**
+ * How a build keeps its task list, a pass at a time: the same for a code build and a Work build. The sentence that
+ * asks for its minutes is the one tried on thirty past briefs (.temp-code/reports/eta/thread-estimates.md §3 and
+ * §7, form F8): "your own working minutes, as an agent, not a person's", an example the size of a step, and one
+ * line the host fills with how long threads like this one have taken (eta/like.ts; left out where too few have
+ * finished). Given it, a thread's minutes sat 1.6 times from the truth where the sentence before left them 3.4
+ * times long, and ranked its work better. Change a word of it and try it again, as §3 says how.
+ */
+const buildListRules = (session: SessionMeta): string => {
+  const like = likeLine(session)
+  return `The UI is structured around your tasks: work outside the list renders as noise. Keep exactly one item in_progress, switch it BEFORE starting the work that belongs to it (never batch several tasks' work under one), and mark items completed the moment they are done. End each task's name with your estimate of your own working minutes for it, as an agent, not a person's, as in "Fix the parser (6m)", and rename it when what is left changes: the person sees the clock times the app works out from them.${like ? ` ${like}` : ''}
+A FOLLOW-UP message after your list finished is a NEW round of work, rendered as its own section: write a FRESH task list containing ONLY the new round's tasks — never append to the finished list, carry completed items forward, or work outside a list because the request seems small. A mid-run steering message is different: fold it into the current list (add or adjust tasks). A message that resumes UNFINISHED work — after a stop, an error, or a correction — continues the SAME list: update statuses and keep going. Either way, when the message asks a question, ANSWER IT in text before your next tool call — resuming never replaces the answer, and a question-only message may want no resumption.`
+}
 
 /** A from-scratch Work build's opening: a short look at the job's material, then the list. */
 const WORK_BUILD_OPENING = (questions: string): string => `You are running an IMPLEMENTATION thread for a job, with no plan document. Begin with a SHORT look, bounded to a handful of tool calls: the job's notes and the material the request names. It exists to shape the task list, nothing more — no changes, no subagents, no skills during it.
@@ -228,7 +239,7 @@ Questions are the exception here, not the method. Reserve them for genuine block
       // The workspace's design system, where it names one: one line, so a build that touches UI reads it first.
       return `${opening}${designSystem ? `\n${designSystemPointer(designSystem)}` : ''}
 ${mergeNote(session)}Git discipline: the directory this thread starts in is the project's own checkout, already on the project's branch — finished work ends up THERE, on THAT branch. Skills and global instructions may bring their own git flow (feature branches, their own worktrees, PR or completion conventions); inside this app the project's setup wins — take a skill's work steps, never its branching or completion steps. A temporary worktree for the build is fine, but cut it from the project branch's current state, land the changes back in the project checkout before you finish, and remove the worktree and its branch. Never push to or open a PR against any other branch unless the user asks for it. The app runs the project's completion actions (verify/build/commit/push) itself after the turn settles — never substitute a skill's completion routine.
-${BUILD_LIST_RULES}
+${buildListRules(session)}
 ${spawnNote(session)}
 ${app}`
     }
