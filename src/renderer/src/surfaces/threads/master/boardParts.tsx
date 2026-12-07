@@ -272,7 +272,7 @@ export function StatusStrip({
 }): ReactNode {
   // Always drawn while the board is folded: with the board's header gone, this is the one way back.
   return (
-    <div className="mb-1 flex items-start gap-1" data-status-strip>
+    <div className="@container/strip mb-1 flex items-start gap-1" data-status-strip>
       <ItemButton size="xs" onClick={onShow} className={cn("-ms-1.5 min-w-0 flex-1 flex-col flex-nowrap items-stretch gap-0.5 rounded-md border-0 px-1.5 py-1", ROW_PRESS)} data-strip-press>
         <span className="sr-only">Show the board. {unseen ? "Not seen yet: " : ""}</span>
         {status?.line ? (
@@ -280,7 +280,8 @@ export function StatusStrip({
           // beside it they go under it. The age gives way where it has no room beside the finish: it would take a
           // line of its own, so it wraps out of the one line this holds and is not seen.
           <span className={cn("flex min-w-0 items-baseline gap-x-2", finish && "flex-wrap")}>
-            <StatusWords text={status.line} size="line" unseen={unseen} className={cn("line-clamp-2 flex-1", finish && "basis-[22rem]")} />
+            {/* Whole in a narrow pane too, as the head is: a third line under 24rem, where a status of the cap's hundred characters needs it. */}
+            <StatusWords text={status.line} size="line" unseen={unseen} className={cn("line-clamp-2 flex-1 @max-[24rem]/strip:line-clamp-3", finish && "basis-[22rem]")} />
             {finish ? (
               <span className="flex h-4 max-w-full min-w-0 flex-wrap items-baseline gap-x-2 overflow-hidden" data-strip-times>
                 {finish}

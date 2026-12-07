@@ -351,7 +351,9 @@ describe("the strip above the composer", () => {
     const strip = document.querySelector("[data-status-strip]") as HTMLElement;
     expect(strip.querySelector("[data-status-words]")?.textContent).toBe("Four of nine have landed and the gate runs on the merged tree.");
     // Two lines, never cut to one.
-    expect(classes(strip.querySelector("[data-status-words]"))).toContain("line-clamp-2");
+    // Two lines, and a third in a narrow pane, so the cap's hundred characters are whole there as in the head.
+    expect(classes(strip.querySelector("[data-status-words]"))).toEqual(expect.arrayContaining(["line-clamp-2", "@max-[24rem]/strip:line-clamp-3"]));
+    expect(classes(strip)).toContain("@container/strip");
     expect(classes(strip.querySelector("[data-status-words]"))).not.toContain("truncate");
     expect(strip.querySelector("[data-status-age]")?.textContent).toBe("Updated 2 min ago");
     expect(strip.querySelector("[data-strip-needs]")).toBeNull();
