@@ -210,7 +210,9 @@ this is the short one.
   seen done may have started again; `checkHosts` reads the host again each
   minute and the row says "Waiting on the link"; archiving it while its host
   is out of reach takes it out of the batch here, and its host archives it
-  once it answers, only if still at rest), Pause and Resume cascade to it
+  once it answers, only if still at rest; a thread that leaves the batch takes
+  its hold with it, and the end reads the batch again before each held merge,
+  `leave` in batch.ts), Pause and Resume cascade to it
   (`thread.pause/resume`), `batch.archive` archives it there
   (`thread.archive`, listed in `succeeded`), `batch.adopt` takes a
   `<envId>:<sessionId>` root (`thread.adopt`), and it lands through its own

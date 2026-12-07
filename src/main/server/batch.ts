@@ -984,6 +984,7 @@ export class Batches {
       away = r.away ?? []
       result = { attempted: [...result.attempted, ...remote.map((m) => m.id)], succeeded: [...result.succeeded, ...r.succeeded], failed: [...result.failed, ...r.failed] }
     }
+    this.leave(this.row(masterId), [...result.succeeded, ...away])
     this.schedule(masterId)
     return { result, away }
   }
@@ -1020,6 +1021,7 @@ export class Batches {
       }
       this.schedule(master.id)
     }
+    this.leave(this.row(master.id), [...result.succeeded, ...away])
     const lines: string[] = []
     if (result.succeeded.length) lines.push(`Archived ${result.succeeded.length}: ${result.succeeded.map(titleOf).join(', ')}.`)
     if (away.length) lines.push(`Out of your batch, its host out of reach: ${away.map(titleOf).join(', ')}. ${away.length === 1 ? 'It stays' : 'They stay'} on that host, and ${away.length === 1 ? 'is' : 'are'} archived there once it answers.`)
@@ -1027,6 +1029,20 @@ export class Batches {
     if (result.failed.length) lines.push(`Failed: ${result.failed.map((f) => `${titleOf(f.sessionId)} (${f.error})`).join(', ')}.`)
     if (refused.length) lines.push(`Refused: ${refused.join(', ')}.`)
     return lines.join(' ')
+  }
+
+  /** Threads that left the batch: a hold of theirs the end has not begun to merge goes with them (one merging now
+   *  finishes, and the end records it). */
+  private leave(row: StoredBatch, ids: readonly string[]): void {
+    const gone = ids.filter((id) => row.holds[id] && !this.merging.has(`${row.masterId}\0${id}`))
+    if (!gone.length) return
+    const land = this.landId(row)
+    for (const id of gone) {
+      this.logLine(row, land, `${row.holds[id].branch}: its thread left the batch, so its held branch does not land`)
+      delete row.holds[id]
+      row.held = row.held.filter((x) => x !== id)
+    }
+    this.save(row)
   }
 
   /** Why an id is no thread of this master's batch, in the words a refusal uses. */
@@ -1758,6 +1774,12 @@ export class Batches {
       for (const [i, id] of toMerge.entries()) {
         let h = row.holds[id]
         if (!h) continue
+        // Read at the merge, not from the list above: a thread taken out of the batch since it held (archived, or
+        // out of the batch here while its host was out of reach) is no longer the batch's to land.
+        if (!this.members(master.id).some((m) => m.id === id)) {
+          this.leave(row, [id])
+          continue
+        }
         if (stoppedAt) {
           untried.push(h.branch)
           continue

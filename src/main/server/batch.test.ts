@@ -4229,3 +4229,44 @@ describe('Batches: the landing half\'s seams (R1-S3 withdraw, R1-S9 close, R1-O1
     expect(w.runs.map((r) => r.step)).toEqual(['gate', 'release'])
   })
 })
+
+describe('Batches: a held branch whose thread left the batch (R2-S1)', () => {
+  const SHA = 'beef000000000000000000000000000000000000'
+  const setup = () => {
+    const w = world({ children: [meta('m'), meta('a', { masterId: 'm' })] })
+    const remote = fakeRemote([far('x1', { status: 'idle' })])
+    const fromOrigin: string[] = []
+    const b = w.make({
+      remote,
+      mergeFromOrigin: async (_cwd, branch) => (fromOrigin.push(branch), { sha: SHA, merged: true, pushed: true }),
+      fetchFastForward: async () => ({ sha: 'x', merged: false, pushed: false })
+    })
+    b.setRules('m', { land: 'all-at-once' })
+    expect(b.remoteLanding({ masterId: 'm', environmentId: MACID, sessionId: 'x1', phase: 'ask', branch: 'far-branch', target: 'master', subjects: ['x1: far'], sha: SHA })).toEqual({ hold: true })
+    expect(b.hold(w.sessions.get('a')!, { cwd: '/wt-a', branch: 'near', target: 'master', push: true, subjects: ['a: near'], head: 'c0ffee0000000000000000000000000000000000' })).toContain('HELD')
+    return { w, remote, fromOrigin, b }
+  }
+
+  it('taken out with archive_threads while its host is out of reach: its hold goes with it, and the end merges only the member left', async () => {
+    const { w, remote, fromOrigin, b } = setup()
+    remote.down([MACID])
+    await b.archiveTool(w.sessions.get('m')!, { threadIds: [`${MACID}:x1`] })
+    expect(b.get('m').held).toEqual(['a'])
+    await until(() => w.runs.length === 2)
+    expect(fromOrigin).toEqual([])
+    expect(w.merges.map((m) => m.branch)).toEqual(['near'])
+    expect(b.get('m').landed).toEqual(['a'])
+    expect(b.get('m').steps[0].log).toContain('far-branch: its thread left the batch, so its held branch does not land')
+  })
+
+  it('gone from the batch some other way before the end: the end reads the batch again and leaves its hold out', async () => {
+    const { w, remote, fromOrigin, b } = setup()
+    // Its record left the batch here (its host said it is gone), with no call through the batch.
+    delete remote.records[0].masterId
+    await b.review('m')
+    expect(fromOrigin).toEqual([])
+    expect(w.merges.map((m) => m.branch)).toEqual(['near'])
+    expect(b.get('m').held).toEqual([])
+    expect(w.runs.map((r) => r.step)).toEqual(['gate', 'release'])
+  })
+})
