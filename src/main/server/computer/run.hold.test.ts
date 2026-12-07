@@ -559,6 +559,18 @@ describe('a held call made again from its row alone, as after a restart', () => 
     expect(acts(h)).toBe(1)
   })
 
+  it('made again by the Outbox in a browser, it is out of date: two tabs of the one window may show the same screen, and no tab is known across a restart', async () => {
+    useHold()
+    const { h, app } = await thread('work', 'auto', { send: true, address: 'outlook.office.com/mail/compose' })
+    expect(await click(h, SEND, {}, app)).toMatchObject({ body: 'Held as item 1' })
+    const { mark, targets, tool, args, window } = held[0]
+    expect(window).toBeTruthy()
+    await h.sessions.end(['t1'])
+    // The one window bears the title he was shown and its screen reads the same: which tab it was, nothing can say.
+    expect(await h.sessions.run({ threadId: 't1', pressed: { mark, targets, rebuilt: true } }, tool, { ...args, window })).toMatchObject({ stale: true, body: HELD_STALE })
+    expect(acts(h)).toBe(0)
+  })
+
   it('reads stale for a click with no target of its own: where the pointer was went with the restart', async () => {
     useHold()
     const { h } = await thread('work')

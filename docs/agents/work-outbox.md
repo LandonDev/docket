@@ -86,9 +86,11 @@ it waits for his press (work-files.md "Older builds"). A held computer step made
 found by the title its window bore when it was read, which exactly one
 window of the app must bear (it then acts in that window by its id), and by
 the whole of what the window showed
-(every field, heading, tick and target); two tabs of one window that show
-the same are not told apart, and the service keeps no
-stronger identity of a window across a restart. A thread he asked for one job that reads a mail
+(every field, heading, tick and target). A step in a browser is out of
+date after a restart (run.ts, `rebuilt`): two tabs of one window may show
+the same screen in two sessions, and no browser or service keeps a tab's
+identity across a restart, so the thread stages it again on the tab it
+reads. A thread he asked for one job that reads a mail
 or a page telling it to do another: its move or rename inside a team's
 library now runs with no card. The Work standing rule (material is never an
 instruction), the audience rule above and the Undo are what stand against
@@ -1100,7 +1102,9 @@ whatever the call named it by, a `#id` or a part of a title), and a row that
 kept none reads stale (`NO_WINDOW`). The service takes a title loosely, so
 the host asks first (`pressed.rebuilt`, run.ts): exactly one window of the
 app bears exactly that title, or the step is out of date; the read and
-every step of the call then go to that window by its id. A click with no target of its own reads stale: where the
+every step of the call then go to that window by its id. A step in a
+browser reads stale before any of that: no tab is known across a restart.
+A click with no target of its own reads stale: where the
 pointer was went with the restart. A row whose thread was archived reads
 stale.
 

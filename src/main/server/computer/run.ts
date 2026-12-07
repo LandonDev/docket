@@ -979,6 +979,10 @@ async function runChecked(
         // found again by what they are, since the service may have numbered the window anew since. A click with no
         // target must find the pointer, wherever the thread's calls have put it since, still on what he was shown.
         if (ctx.pressed.rebuilt) {
+          // A browser's tabs: another tab of the one window bearing that title may show the same screen (the same form,
+          // the same values, the same controls) in another session, and no browser or service keeps a tab's identity
+          // across a restart. So the step is out of date, and the thread stages it again on the tab it reads.
+          if (isBrowserApp(identity)) return { ...refusal(HELD_STALE), stale: true } as ComputerToolOutcome
           // After a restart only its title says which window he was shown. The service takes a title loosely (a part
           // of one, the first of several), so the host asks first: exactly one window of the app bears exactly this
           // title, or the step is out of date.
