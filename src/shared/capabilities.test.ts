@@ -139,6 +139,7 @@ describe('METHOD_CAPABILITY', () => {
         'catalog.link',
         'project.settings.set',
         'workspace.setPreamble',
+        'workspace.setDesignSystem',
         'linear.setToken',
         // A phone's own push registration (remote.push.*) is the key's row, and a ticket for its own key what /api/ticket gives it: read.
         ...methods.filter((m) => m.startsWith('remote.') && !m.startsWith('remote.environments.') && !m.startsWith('remote.push.') && m !== 'remote.ticket'),

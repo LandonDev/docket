@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { AccountPins } from './accounts'
 import type { StartOn } from './defaults'
+import type { DesignSystem } from './designSystem'
 import type { SectorKey, WorkspaceKind } from './work/ids'
 
 /**
@@ -45,6 +46,8 @@ export interface WorkspaceMeta {
   preamble?: string | null
   /** Whether the workspace default applies (the text is kept while off). */
   preambleEnabled?: boolean
+  /** The design system its UI is built from (src/shared/designSystem.ts); absent or null: none set. */
+  designSystem?: DesignSystem | null
   /** The id this workspace shares with its copies on other hosts (`wl_…`); null until the linker pairs it. */
   linkId?: string | null
   /** Work (src/shared/work/ids.ts): 'work' on a Work workspace; absent on a code workspace, which reads as before. */

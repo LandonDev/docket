@@ -342,6 +342,9 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'workspace.setAccounts': 'admin',
   'project.setPreamble': 'admin',
   'workspace.setPreamble': 'admin',
+  // A workspace's design system (designSystem.ts): his setting is a settings write; the fill reads the repo and writes nothing.
+  'workspace.setDesignSystem': 'admin',
+  'workspace.detectDesignSystem': 'read',
   // One project across hosts (shared/projectLinks.ts): the linker stamps
   // a peer's rows, a far start finds or makes this host's copy, and a
   // linked project's settings are read from and written to its home.
@@ -371,9 +374,13 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'batch.seen': 'operate',
   'batch.adopt': 'operate',
   'batch.archive': 'operate',
-  // A prototype thread's looks (looks.ts): the read, and his pick, which starts a thread.
+  // A prototype thread's looks (looks.ts): the reads, his pick, which starts a thread, and his notes, which reach it.
   'looks.get': 'read',
+  'looks.list': 'read',
   'looks.build': 'operate',
+  'looks.note': 'operate',
+  'looks.note.remove': 'operate',
+  'looks.notes.send': 'operate',
   'linear.setToken': 'admin',
   // A paired phone registers its own push token (thread L6): the key's own row, read suffices.
   'remote.push.register': 'read',

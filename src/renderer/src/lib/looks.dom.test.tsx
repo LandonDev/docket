@@ -4,12 +4,26 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 /** Each read of a picture, held open until the test answers it. */
 const reads: { path: string; answer: (src: string | null) => void }[] = [];
-vi.mock("./connection", () => ({ registry: { onLink: () => () => {}, linkOf: () => ({ request: async () => null }) } }));
+/** Each request a link was asked, by host: what the host answers is the test's. */
+const asked: { environmentId: string; method: string; params: unknown }[] = [];
+let answerOf: (method: string, params: unknown) => unknown = () => null;
+vi.mock("./connection", () => ({
+  registry: {
+    onLink: () => () => {},
+    linkOf: (environmentId: string) => ({
+      request: async (method: string, params: unknown) => {
+        asked.push({ environmentId, method, params });
+        return answerOf(method, params);
+      },
+    }),
+  },
+}));
 vi.mock("../chrome/lightboxStore", () => ({
   imageDataFor: (_env: string, path: string) => new Promise<string | null>((answer) => reads.push({ path, answer })),
 }));
 
-import { linkOpened, resetLooksStore, useLookImage } from "./looks";
+import type { ThreadLooks } from "@shared/looks";
+import { linkOpened, loadProjectLooks, looksHeld, noteLook, removeLookNote, resetLooksStore, sendLookNotes, useLookImage, useLooks, useLooksVersion } from "./looks";
 
 const answer = (path: string, src: string | null) =>
   act(async () => {
@@ -21,6 +35,8 @@ const answer = (path: string, src: string | null) =>
 afterEach(() => {
   cleanup();
   reads.length = 0;
+  asked.length = 0;
+  answerOf = () => null;
   resetLooksStore();
 });
 
@@ -83,5 +99,69 @@ describe("a look's picture (useLookImage)", () => {
     const { result } = renderHook(() => useLookImage("box", undefined));
     expect(result.current).toMatchObject({ src: null, state: "failed" });
     expect(reads).toEqual([]);
+  });
+});
+
+const doc = (sessionId: string, over: Partial<ThreadLooks> = {}): ThreadLooks => ({ sessionId, looks: [{ id: "a", round: 1, title: "Head", note: "n", at: 1 }], picks: [], ...over });
+
+describe("his notes (noteLook, removeLookNote, sendLookNotes)", () => {
+  it("each asks its thread's host and keeps what it answers as that thread's looks", async () => {
+    const noted = doc("p1", { notes: [{ id: "n1", lookId: "a", text: "Tighter", at: 2 }] });
+    const removed = doc("p1", { notes: [] });
+    const sent = doc("p1", { notes: [{ id: "n2", lookId: "a", text: "Wider", at: 3, sentAt: 4 }] });
+    const answers: Record<string, ThreadLooks> = { "looks.note": noted, "looks.note.remove": removed, "looks.notes.send": sent };
+    answerOf = (method) => answers[method];
+    const { result } = renderHook(() => useLooks("box", "p1"));
+    await act(async () => {
+      await noteLook("box", "p1", "a", { text: "Tighter", point: { x: 0.1, y: 0.2 }, size: "Phone", theme: "Dark" });
+    });
+    expect(asked.at(-1)).toEqual({ environmentId: "box", method: "looks.note", params: { sessionId: "p1", lookId: "a", text: "Tighter", point: { x: 0.1, y: 0.2 }, size: "Phone", theme: "Dark" } });
+    expect(result.current).toBe(noted);
+    await act(async () => {
+      await removeLookNote("box", "p1", "n1");
+    });
+    expect(asked.at(-1)).toEqual({ environmentId: "box", method: "looks.note.remove", params: { sessionId: "p1", noteId: "n1" } });
+    expect(result.current).toBe(removed);
+    await act(async () => {
+      await sendLookNotes("box", "p1");
+    });
+    expect(asked.at(-1)).toEqual({ environmentId: "box", method: "looks.notes.send", params: { sessionId: "p1" } });
+    expect(result.current).toBe(sent);
+  });
+
+  it("a refusal reaches the caller and keeps nothing", async () => {
+    answerOf = () => {
+      throw new Error("refused");
+    };
+    await expect(sendLookNotes("box", "p1")).rejects.toThrow("refused");
+    expect(looksHeld("box", "p1")).toBeUndefined();
+  });
+});
+
+describe("a project's looks (loadProjectLooks, looksHeld, useLooksVersion)", () => {
+  it("asks the host once and keeps each thread's looks under its own thread and host", async () => {
+    const one = doc("p1");
+    const two = doc("p2");
+    answerOf = (method) => (method === "looks.list" ? [one, two] : null);
+    await expect(loadProjectLooks("box", "proj")).resolves.toEqual([one, two]);
+    expect(asked).toEqual([{ environmentId: "box", method: "looks.list", params: { projectId: "proj" } }]);
+    expect(looksHeld("box", "p1")).toBe(one);
+    expect(looksHeld("box", "p2")).toBe(two);
+    expect(looksHeld("mac", "p1")).toBeUndefined();
+  });
+
+  it("the version moves on any thread's change", async () => {
+    const { result } = renderHook(() => useLooksVersion());
+    const seen = [result.current];
+    answerOf = (method) => (method === "looks.list" ? [doc("p1")] : doc("p2"));
+    await act(async () => {
+      await loadProjectLooks("box", "proj");
+    });
+    seen.push(result.current);
+    await act(async () => {
+      await sendLookNotes("mac", "p2");
+    });
+    seen.push(result.current);
+    expect(new Set(seen).size).toBe(3);
   });
 });

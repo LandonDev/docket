@@ -63,6 +63,8 @@ import {
   NeedsYouSchema
 } from '../src/shared/contract-batch'
 import { HostJobSchema } from '../src/shared/contract-host'
+import { DesignSystemSchema, LookSizeSchema, LookThemeSchema } from '../src/shared/designSystem'
+import { LookBuiltSchema, LookNoteSchema, LookPickSchema, LookPointSchema, LookSchema, ThreadLooksSchema } from '../src/shared/looks'
 import {
   DeviceHolderSchema,
   HostDevicesReportSchema,
@@ -473,6 +475,24 @@ export const SUBSET: SubsetEntry[] = [
   method('review.set', z.null()),
   method('project.setPreamble', z.null()),
   method('workspace.setPreamble', z.null()),
+  // a workspace's design system and a prototype's looks (designSystem.ts, looks.ts), for the phone's looks
+  type('DesignSystem', DesignSystemSchema),
+  type('LookSize', LookSizeSchema),
+  type('LookTheme', LookThemeSchema),
+  type('Look', LookSchema),
+  type('LookPick', LookPickSchema),
+  type('LookPoint', LookPointSchema),
+  type('LookNote', LookNoteSchema),
+  type('ThreadLooks', ThreadLooksSchema),
+  type('LookBuilt', LookBuiltSchema),
+  method('workspace.setDesignSystem', z.null()),
+  method('workspace.detectDesignSystem', DesignSystemSchema.nullable()),
+  method('looks.get', ThreadLooksSchema),
+  method('looks.list', z.array(ThreadLooksSchema)),
+  method('looks.build', LookBuiltSchema),
+  method('looks.note', ThreadLooksSchema),
+  method('looks.note.remove', ThreadLooksSchema),
+  method('looks.notes.send', ThreadLooksSchema),
   // one project across hosts: a linked project's settings live on its home (shared/projectLinks.ts)
   type('BuildConfig', BuildConfigSchema),
   type('TurnPass', TurnPassSchema),

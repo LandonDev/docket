@@ -7,7 +7,7 @@ import { shortcutFor } from "../lib/settings";
 import { LazyPopover, RowsMenu, tidy, type MenuRow } from "./menuRows";
 import { HostGlyph } from "./HostGlyph";
 import { dialogsChunk } from "../surfaces/chunks";
-import { ArchiveRestore, Clock, MoreHorizontal, PanelRight, Pause, Terminal } from "./icons";
+import { ArchiveRestore, Clock, GalleryHorizontal, MoreHorizontal, PanelRight, Pause, Terminal } from "./icons";
 import { chipTitle, type ArchivedThread, type StripChip } from "./ThreadHeaderStrip";
 
 /** The Recent and Archived lists' body, out of the first paint (chrome/ThreadListPopover.tsx). */
@@ -44,6 +44,8 @@ export type ThreadMenuProps = {
   onRestore: (id: string) => void;
   /** `room` false: the thread's row is too narrow to draw the panel. */
   panel: { open: boolean; room?: boolean; onToggle: () => void };
+  /** The project's Prototypes page (docs/LAYOUT.md "Prototypes"); absent outside a code project. */
+  onPrototypes?: () => void;
 };
 
 export function ThreadMenu({
@@ -60,6 +62,7 @@ export function ThreadMenu({
   archived,
   onRestore,
   panel,
+  onPrototypes,
 }: ThreadMenuProps) {
   const anchor = useRef<HTMLButtonElement | null>(null);
   const [list, setList] = useState<"recent" | "archived" | null>(null);
@@ -101,10 +104,13 @@ export function ThreadMenu({
     );
   if (recent.length > 0) all.push({ kind: "item", id: "recent", label: "Recent threads…", icon: Clock });
   if (archived.length > 0) all.push({ kind: "item", id: "archived", label: "Archived threads…", icon: ArchiveRestore });
+  // The project's page of prototypes, from any thread of it; a prototype's own rows hold it already.
+  if (onPrototypes && !rows.some((row) => row.kind === "item" && row.id === "prototypes")) all.push({ kind: "item", id: "prototypes-page", label: "Prototypes", icon: GalleryHorizontal });
 
   const pick = (id: string) => {
     if (id === "pause-all") onPauseAll().catch(() => loadToast().then((toast) => toast.error("Couldn't pause every thread")));
     else if (id === "terminal") openTerminal?.();
+    else if (id === "prototypes-page") onPrototypes?.();
     else if (id === "recent" || id === "archived") setList(id);
     else onPick(id);
   };

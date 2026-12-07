@@ -17,6 +17,7 @@ import type { EventsPage } from '@shared/wire'
 import type { AgentEvent, EventRow, Failure, PreambleStamp, SessionMeta, SessionStatus } from '@shared/events'
 import type { ProjectMeta, WorkspaceMeta } from '@shared/domain'
 import type { StartOn } from '@shared/defaults'
+import { DesignSystemSchema, type DesignSystem } from '@shared/designSystem'
 import type { GithubInboxRepo } from '@shared/contract-github'
 import { ACCOUNT_PROVIDERS, type AccountPins } from '@shared/accounts'
 import { parseThreadRules } from '@shared/rules'
@@ -360,6 +361,8 @@ export function openDb(path: string): DatabaseSync {
     `ALTER TABLE projects ADD COLUMN preamble_enabled INTEGER NOT NULL DEFAULT 1`,
     `ALTER TABLE workspaces ADD COLUMN preamble TEXT`,
     `ALTER TABLE workspaces ADD COLUMN preamble_enabled INTEGER NOT NULL DEFAULT 1`,
+    // The workspace's design system (shared/designSystem.ts): JSON, null when none is set.
+    `ALTER TABLE workspaces ADD COLUMN design_system TEXT`,
     // The project's master thread, one per project: read once below into
     // sessions.is_master and ignored since (the column stays; master only adds).
     `ALTER TABLE projects ADD COLUMN master_thread_id TEXT`,
@@ -584,6 +587,17 @@ interface SessionRowRaw {
 }
 
 /** The per-provider account pins a project or workspace row stores as JSON. */
+/** A workspace's design system as kept; an unreadable one reads as none. */
+function withDesignSystem(raw: string | null): { designSystem?: DesignSystem } {
+  if (!raw) return {}
+  try {
+    const parsed = DesignSystemSchema.safeParse(JSON.parse(raw))
+    return parsed.success ? { designSystem: parsed.data } : {}
+  } catch {
+    return {}
+  }
+}
+
 function parseAccountPins(raw: string | null): AccountPins {
   if (!raw) return {}
   try {
@@ -1729,6 +1743,7 @@ export class Store {
       github_repo_checked_at: number | null
       preamble: string | null
       preamble_enabled: number
+      design_system: string | null
       link_id: string | null
       kind: string | null
       sector: string | null
@@ -1744,6 +1759,8 @@ export class Store {
       githubRepoCheckedAt: r.github_repo_checked_at,
       preamble: r.preamble,
       preambleEnabled: r.preamble_enabled !== 0,
+      // Rides only a row that has one, so a workspace with none reads as it did.
+      ...withDesignSystem(r.design_system),
       linkId: r.link_id,
       // Work's two fields ride only a row that has them, so a code workspace reads as it did.
       ...(r.kind === 'work' ? { kind: 'work' as const } : {}),
@@ -1758,6 +1775,11 @@ export class Store {
     this
       .stmt(`UPDATE workspaces SET preamble = ?, preamble_enabled = ? WHERE id = ?`)
       .run(preamble, enabled ? 1 : 0, id)
+  }
+
+  /** The workspace's design system; null clears it. */
+  setWorkspaceDesignSystem(id: string, designSystem: DesignSystem | null): void {
+    this.stmt(`UPDATE workspaces SET design_system = ? WHERE id = ?`).run(designSystem ? JSON.stringify(designSystem) : null, id)
   }
 
   /** Records the workspace's GitHub `owner/name` (null when it has none) and when it was read. */
@@ -1782,12 +1804,13 @@ export class Store {
       if (linkId) this.setWorkspaceLink(keeperId, linkId)
       for (const id of duplicateIds) {
         // The keeper takes what it has not set from the duplicate, oldest first:
-        // the preamble and account pins on the row, and the settings keyed by its id.
+        // the preamble, account pins and design system on the row, and the settings keyed by its id.
         this.stmt(
           `UPDATE workspaces SET
              preamble = COALESCE(preamble, (SELECT preamble FROM workspaces WHERE id = ?1)),
              preamble_enabled = CASE WHEN preamble IS NULL THEN (SELECT preamble_enabled FROM workspaces WHERE id = ?1) ELSE preamble_enabled END,
-             account_pins = COALESCE(account_pins, (SELECT account_pins FROM workspaces WHERE id = ?1))
+             account_pins = COALESCE(account_pins, (SELECT account_pins FROM workspaces WHERE id = ?1)),
+             design_system = COALESCE(design_system, (SELECT design_system FROM workspaces WHERE id = ?1))
            WHERE id = ?2`
         ).run(id, keeperId)
         for (const prefix of WORKSPACE_SETTING_PREFIXES) {

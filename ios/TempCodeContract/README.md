@@ -104,6 +104,9 @@ socket only: `mac.*`, `macBridge.policy.*`, `macBridge.decide`,
 | `review.override` | `ReviewOverrideAnswer` (`{ sha, merged, pushed }`) | approve |
 | `plans.get` | `PlanScope` | read |
 | `plans.set`, `project.setPreamble`, `workspace.setPreamble` | none | **admin** |
+| `workspace.setDesignSystem`, `workspace.detectDesignSystem` | none, `DesignSystem?` (what the repo says, for him to correct) | **admin**, read |
+| `looks.get`, `looks.list` | `ThreadLooks`, `[ThreadLooks]` (a project's prototypes with looks) | read |
+| `looks.build`, `looks.note`, `looks.note.remove`, `looks.notes.send` | `LookBuilt`, `ThreadLooks` (his pick, and his notes on a look) | operate |
 | `plan.implement` | `SessionMeta` | operate |
 | `resources.list`, `resources.listAll` | `{ resources: [ThreadResource] }` | read |
 | `resources.remove` | `{ results: [ThreadResourceRemoval] }` | operate |

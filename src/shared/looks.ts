@@ -32,6 +32,11 @@ export const LOOK_HTML_MAX = 512_000
 export const LOOK_HTML_WIDTH = 1280
 /** What he may add when he picks a look. */
 export const LOOK_BUILD_NOTES_MAX = 4_000
+/** One of his notes on a look, and how many a thread keeps. */
+export const LOOK_NOTE_TEXT_MAX = 2_000
+export const LOOK_NOTES_MAX = 200
+/** What a live page says is at a point: a tag and its words, cut here. */
+export const LOOK_POINT_WHAT_MAX = 160
 
 export const LookSchema = z.object({
   id: z.string(),
@@ -60,21 +65,58 @@ export type Look = z.infer<typeof LookSchema>
 export const LookPickSchema = z.object({ lookId: z.string(), threadId: z.string(), at: z.number().int() })
 export type LookPick = z.infer<typeof LookPickSchema>
 
+/** A point on a look: fractions of the frame from its top left, and what a live page says is there. */
+export const LookPointSchema = z.object({
+  x: z.number().min(0).max(1),
+  y: z.number().min(0).max(1),
+  what: z.string().max(LOOK_POINT_WHAT_MAX).optional()
+})
+export type LookPoint = z.infer<typeof LookPointSchema>
+
+/**
+ * A note of his on a look, or on a point of it. Kept with the look from the
+ * moment he writes it; it reaches the thread when he sends his notes, all
+ * the unsent ones as one message of his with each look named.
+ */
+export const LookNoteSchema = z.object({
+  id: z.string(),
+  lookId: z.string(),
+  text: z.string(),
+  point: LookPointSchema.optional(),
+  /** the size and theme he was looking at ("Phone", "Dark"), where the look ran live */
+  size: z.string().max(24).optional(),
+  theme: z.string().max(24).optional(),
+  at: z.number().int(),
+  /** when it reached the thread; absent while it waits to be sent */
+  sentAt: z.number().int().optional()
+})
+export type LookNote = z.infer<typeof LookNoteSchema>
+
 /**
  * What `looks.get` answers and the `looks` push carries: a thread's looks in
- * the order pinned, and his picks in the order made, one a look at most (a
- * look built again replaces its own pick).
+ * the order pinned, his picks in the order made, one a look at most (a
+ * look built again replaces its own pick), and his notes in the order
+ * written (absent from a row kept before notes).
  */
 export const ThreadLooksSchema = z.object({
   sessionId: z.string(),
   looks: z.array(LookSchema),
-  picks: z.array(LookPickSchema)
+  picks: z.array(LookPickSchema),
+  notes: z.array(LookNoteSchema).optional()
 })
 export type ThreadLooks = z.infer<typeof ThreadLooksSchema>
 /** The part of a thread's looks its state is read from. */
 export type LooksDoc = Pick<ThreadLooks, 'looks' | 'picks'>
 
 export const noLooks = (sessionId: string): ThreadLooks => ({ sessionId, looks: [], picks: [] })
+
+const NO_NOTES: readonly LookNote[] = []
+/** His notes on a thread's looks, in the order written. */
+export const notesOf = (doc: Pick<ThreadLooks, 'notes'> | null | undefined): readonly LookNote[] => doc?.notes ?? NO_NOTES
+/** His notes on one look. */
+export const notesOn = (doc: Pick<ThreadLooks, 'notes'> | null | undefined, lookId: string): LookNote[] => notesOf(doc).filter((note) => note.lookId === lookId)
+/** The notes that have not reached the thread yet. */
+export const unsentNotes = (doc: Pick<ThreadLooks, 'notes'> | null | undefined): LookNote[] => notesOf(doc).filter((note) => note.sentAt === undefined)
 
 /** The settings row that keeps a thread's looks on its host. */
 export const looksRowKey = (sessionId: string): string => `looks:${sessionId}`
@@ -204,6 +246,45 @@ export function digestLooks(thread: LooksThread, doc: LooksDoc): DigestLooks | n
   }
 }
 
+// ── his notes ─────────────────────────────────────────────────────────
+
+const percent = (n: number): string => `${Math.round(n * 100)}%`
+
+/** Where a note points, in words: what is there on a live page, the view he had, and how far across and down. */
+export function pointWords(note: Pick<LookNote, 'point' | 'size' | 'theme'>): string {
+  if (!note.point) return ''
+  const view = [note.size, note.theme].filter(Boolean).join(', ')
+  const where = `${percent(note.point.x)} across, ${percent(note.point.y)} down${view ? ` of ${view}` : ''}`
+  return note.point.what ? `at ${note.point.what} (${where})` : `at ${where}`
+}
+
+/** A look as a note names it: `look B, "Feed" (round 2)`; the round only past the first. */
+export function lookNamed(looks: readonly Look[], look: Look): string {
+  return `look ${letterOf(looks, look.id)}, "${look.title}"${newestRound(looks) > 1 ? ` (round ${look.round})` : ''}`
+}
+
+/** One note as a line of his message: the look named, the point where it has one, then his words. */
+export function noteLine(looks: readonly Look[], note: LookNote): string {
+  const look = looks.find((each) => each.id === note.lookId)
+  const named = look ? lookNamed(looks, look) : 'a look no longer pinned'
+  const point = pointWords(note)
+  return `${named}${point ? `, ${point}` : ''}: ${note.text.trim()}`
+}
+
+/**
+ * His notes as the one message the thread reads: each look named, in the
+ * order of the looks and then of writing, so the next round answers them.
+ */
+export function notesMessage(looks: readonly Look[], notes: readonly LookNote[]): string {
+  const order = new Map(looks.map((look, i) => [look.id, i]))
+  const sorted = [...notes].sort((a, b) => (order.get(a.lookId) ?? looks.length) - (order.get(b.lookId) ?? looks.length) || a.at - b.at)
+  if (sorted.length === 1) {
+    const line = noteLine(looks, sorted[0])
+    return `Note on ${line}`
+  }
+  return ['Notes on the looks:', ...sorted.map((note) => `- ${noteLine(looks, note).replace(/^l/, 'L').replace(/\n/g, '\n  ')}`)].join('\n')
+}
+
 // ── the tools ─────────────────────────────────────────────────────────
 
 export const PIN_LOOK_TOOL_NAME = 'pin_look'
@@ -235,6 +316,26 @@ export const LooksRequestSchemas = [
   // → LookBuilt: he picks a look ("Build this"): an implementation thread starts, seeded with the look, its branch
   //   and his notes in the thread, and the thread's master is told. A look already picked answers its build.
   request('looks.build', z.object({ sessionId: z.string(), lookId: z.string(), notes: z.string().max(LOOK_BUILD_NOTES_MAX).optional() })),
+  // → ThreadLooks[]: the looks of every prototype thread of a project on this host that has pinned one (the
+  //   Prototypes place); the threads themselves are the session list's.
+  request('looks.list', z.object({ projectId: z.string() })),
+  // → ThreadLooks: he writes a note on a look, or on a point of it. Kept with the look at once; it reaches the
+  //   thread with `looks.notes.send`.
+  request(
+    'looks.note',
+    z.object({
+      sessionId: z.string(),
+      lookId: z.string(),
+      text: z.string().min(1).max(LOOK_NOTE_TEXT_MAX),
+      point: LookPointSchema.optional(),
+      size: z.string().max(24).optional(),
+      theme: z.string().max(24).optional()
+    })
+  ),
+  // → ThreadLooks: he takes back a note that has not been sent.
+  request('looks.note.remove', z.object({ sessionId: z.string(), noteId: z.string() })),
+  // → ThreadLooks: every unsent note reaches the thread as one message of his, each look named.
+  request('looks.notes.send', z.object({ sessionId: z.string() })),
   // The bridge's pin_look and build_look (src/main/server/looks.ts), for Codex and Muse prototype threads.
   request(
     'app.pinLook',

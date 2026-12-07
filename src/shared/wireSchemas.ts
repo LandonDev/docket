@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { StartOnSchema } from './defaults'
+import { DesignSystemSchema } from './designSystem'
 import { SectorKeySchema, SessionScopeSchema, WorkspaceKindSchema } from './work/ids'
 import { WorkSettingsSchema } from './work/scope'
 import { PillarIdSchema } from './work/ids'
@@ -533,6 +534,7 @@ export const WorkspaceMetaSchema = z.object({
   githubRepoCheckedAt: z.number().int().nullable().optional(),
   preamble: z.string().nullable().optional(),
   preambleEnabled: z.boolean().optional(),
+  designSystem: DesignSystemSchema.nullable().optional(),
   linkId: z.string().nullable().optional(),
   kind: WorkspaceKindSchema.optional(),
   sector: z.string().nullable().optional(),

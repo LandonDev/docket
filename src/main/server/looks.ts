@@ -4,16 +4,19 @@ import { mkdir, open, realpath, rm, writeFile } from 'node:fs/promises'
 import { extname, isAbsolute, join } from 'node:path'
 import { clampReasoning, modelInfo, resolveModel, supportsContext1m, type ProviderId, type Reasoning } from '@shared/catalog'
 import type { CreateSessionInput } from '@shared/contract'
-import type { Attachment, SessionMeta, UserTextBy } from '@shared/events'
+import { writtenByOwner, type Attachment, type SessionMeta, type UserTextBy } from '@shared/events'
 import {
   LOOK_BUILD_NOTES_MAX,
   LOOK_HTML_MAX,
   LOOK_NOTE_MAX,
+  LOOK_NOTE_TEXT_MAX,
+  LOOK_NOTES_MAX,
   LOOK_PICTURE_MAX_BYTES,
   LOOK_ROUNDS_MAX,
   LOOK_THUMB_EDGE,
   LOOK_TITLE_MAX,
   LOOKS_PER_ROUND_MAX,
+  LookPointSchema,
   ThreadLooksSchema,
   letterOf,
   lookLetter,
@@ -21,9 +24,16 @@ import {
   looksRowKey,
   newestRound,
   noLooks,
+  notesMessage,
+  notesOf,
+  notesOn,
   pickOf,
+  pointWords,
+  unsentNotes,
   type Look,
   type LookBuilt,
+  type LookNote,
+  type LookPoint,
   type ThreadLooks
 } from '@shared/looks'
 import type { RolePick } from '@shared/standingRules'
@@ -116,6 +126,15 @@ export function pressRefusal(by: UserTextBy): string | null {
   return 'a thread picks a look with its own build_look tool, on his word; Build this is his press'
 }
 
+/** His note on a look (`looks.note`): the look, his words, and where on it he pointed. */
+export interface LookNoteArgs {
+  lookId: string
+  text: string
+  point?: LookPoint
+  size?: string
+  theme?: string
+}
+
 export interface BuildLookArgs {
   /** the look: its id, its letter in the newest round, or its title */
   look: string
@@ -128,7 +147,15 @@ export interface LooksDeps {
     startWith(input: CreateSessionInput, text: string, opts?: { attachments?: Attachment[]; by?: UserTextBy; ceiling?: SessionMeta['permission'] }): Promise<SessionMeta>
     deliverAgentReport?(sessionId: string, report: { agentId: string; title: string; status: string; text: string }): void
     onRemoved?(listener: (sessionIds: string[]) => void): () => void
+    /** The threads on this host (the Prototypes place reads a project's): `archived: undefined` is every one. */
+    list?(opts: { archived?: boolean; projectId?: string }): SessionMeta[]
   }
+  /**
+   * His message into a thread, on its record or not sent at all (forward.ts `deliverOnRecord`): the next turn of a
+   * thread at rest, a steer into an open turn. Null when the thread could take none now (it is paused, or the host
+   * could only have queued it, and its queue does not outlive a restart): nothing was sent and nothing waits.
+   */
+  deliver?(thread: SessionMeta, text: string, by: UserTextBy): Promise<'sent' | 'steered' | null>
   store: {
     getSetting(key: string): string | null
     setSetting(key: string, value: string | null): void
@@ -139,6 +166,11 @@ export interface LooksDeps {
   scale?(bytes: Buffer, edge: number): Promise<Scaled | null>
   /** A page drawn as a PNG (html_preview's window, `LOOK_HTML_WIDTH` wide); absent where the host has no window to draw in. */
   drawPage?(html: string): Promise<Buffer>
+  /**
+   * His newest rows on the thread's own log, newest first, read back from the store (which lands what is waiting
+   * first): the receipt a send of his notes is stamped on. Absent where the host has no log to read (a unit test).
+   */
+  hisRows?(sessionId: string): Promise<{ seq: number; text: string }[]>
   /** What he wrote in the thread after its first message, oldest first, the newest HIS_NOTES_MAX at most (his notes on the looks). */
   hisNotes?(sessionId: string): Promise<string[]>
   /** The batch a thread started from this one joins (orchestration.ts batchMembershipOf). */
@@ -179,6 +211,19 @@ export async function hisNotesOf(
     .flatMap((row) => (row.event.type === 'user-text' && row.event.by && his(row.event.by) && row.event.text.trim() ? [row.event.text] : []))
     .slice(0, max)
     .reverse()
+}
+
+/** How many of his newest rows a receipt reads: the one just written is the newest of them. */
+export const HIS_ROWS = 8
+
+/** His newest rows on a thread's log, newest first, with their place in it (`LooksDeps.hisRows`). */
+export async function hisRowsOf(
+  read: (opts: { afterSeq: number; limit: number; whereSql: string; newest?: boolean }) => Promise<Pick<EventRow, 'seq' | 'event'>[]>,
+  his: (by: UserTextBy) => boolean,
+  max = HIS_ROWS
+): Promise<{ seq: number; text: string }[]> {
+  const rows = await read({ afterSeq: 0, limit: max, whereSql: HIS_TEXT, newest: true })
+  return [...rows].sort((a, b) => b.seq - a.seq).flatMap((row) => (row.event.type === 'user-text' && row.event.by && his(row.event.by) ? [{ seq: row.seq, text: row.event.text }] : []))
 }
 
 /** Electron's nativeImage, where this process has it (the app; never a unit test). */
@@ -240,6 +285,16 @@ export function buildBrief(proto: Pick<SessionMeta, 'id' | 'title'>, doc: Thread
     look.picture ? `Picture: ${look.picture} (attached)` : null,
     look.url ? `It ran live at ${look.url} while the prototype thread's server was up.` : null
   ].filter((line): line is string => line !== null)
+  const onIt = notesOn(doc, look.id).filter((note) => note.text.trim())
+  if (onIt.length)
+    lines.push(
+      '',
+      'His notes on this look:',
+      ...onIt.map((note) => {
+        const point = pointWords(note)
+        return `> ${point ? `${point}: ` : ''}${note.text.trim().replace(/\n/g, '\n> ')}`
+      })
+    )
   const said = hisNotes.map((note) => note.trim()).filter(Boolean)
   if (said.length) lines.push('', 'What he wrote in the prototype thread, oldest first:', ...said.map((note) => `> ${note.replace(/\n/g, '\n> ')}`))
   const extra = notes?.trim()
@@ -251,6 +306,8 @@ export function buildBrief(proto: Pick<SessionMeta, 'id' | 'title'>, doc: Thread
 export class Looks {
   private readonly listeners = new Set<(doc: ThreadLooks) => void>()
   private readonly rows = new Map<string, ThreadLooks>()
+  /** the notes being sent now, per thread: a second Send joins it */
+  private readonly sending = new Map<string, Promise<ThreadLooks | string>>()
   /** the build starting now, per thread, and the look it is for: a second press on that look joins it */
   private readonly building = new Map<string, { lookId: string; run: Promise<LookBuilt | string> }>()
   private readonly now: () => number
@@ -451,6 +508,129 @@ export class Looks {
   private async drop(kept: Pick<Kept, 'picture' | 'thumb'> | null): Promise<void> {
     if (!kept) return
     for (const path of new Set([kept.picture, kept.thumb])) await rm(path, { force: true }).catch(() => {})
+  }
+
+  /** The Prototypes place: the looks of every root prototype of a project on this host that has pinned one, archived ones included. */
+  list(projectId: string): ThreadLooks[] {
+    const threads = this.deps.registry.list?.({ archived: undefined, projectId }) ?? []
+    return threads
+      .filter((thread) => thread.projectId === projectId && thread.threadType === 'prototype' && !thread.parentId)
+      .map((thread) => this.get(thread.id))
+      .filter((doc) => doc.looks.length > 0)
+  }
+
+  /** Why a note on this thread is refused, or null: the press is his, on a root prototype. */
+  private noteRefusal(sessionId: string, by: UserTextBy): string | null {
+    // A note goes to the thread as his own message and is read back as his: his window, or a key of his own.
+    if (!writtenByOwner(by)) return 'refused: a note on a look is his to write, from his own window.'
+    const thread = this.deps.registry.get(sessionId)
+    if (!thread) return 'refused: this thread is gone.'
+    if (thread.threadType !== 'prototype' || thread.parentId) return 'refused: notes are on the looks of a prototype thread, and this is not one.'
+    return null
+  }
+
+  /**
+   * `looks.note`: his note on a look, or on a point of it, kept at once and
+   * sent with `sendNotes`. When the thread keeps LOOK_NOTES_MAX, the oldest
+   * sent note makes room; with none sent the note is refused.
+   */
+  note(sessionId: string, args: LookNoteArgs, by: UserTextBy): ThreadLooks | string {
+    const no = this.noteRefusal(sessionId, by)
+    if (no) return no
+    const doc = this.get(sessionId)
+    if (!doc.looks.some((look) => look.id === args.lookId)) return 'refused: that look is not one of this thread\'s looks.'
+    const text = (args.text ?? '').trim()
+    if (!text) return 'refused: a note needs words.'
+    if (text.length > LOOK_NOTE_TEXT_MAX) return `refused: the note is ${text.length} characters; ${LOOK_NOTE_TEXT_MAX} at most.`
+    const point = args.point ? LookPointSchema.safeParse(args.point) : null
+    if (point && !point.success) return 'refused: a point is two fractions of the look, from 0 to 1 across and down.'
+    let notes = [...notesOf(doc)]
+    if (notes.length >= LOOK_NOTES_MAX) {
+      const oldestSent = notes.findIndex((each) => each.sentAt !== undefined)
+      if (oldestSent < 0) return `refused: this thread keeps ${LOOK_NOTES_MAX} notes at most. Send them, or remove some.`
+      notes.splice(oldestSent, 1)
+    }
+    const size = oneLine(args.size ?? '').slice(0, 24)
+    const theme = oneLine(args.theme ?? '').slice(0, 24)
+    const kept: LookNote = {
+      id: nanoid(10),
+      lookId: args.lookId,
+      text,
+      ...(point?.success ? { point: point.data } : {}),
+      ...(size ? { size } : {}),
+      ...(theme ? { theme } : {}),
+      at: this.now()
+    }
+    notes = [...notes, kept]
+    const next = { ...doc, notes }
+    this.save(next)
+    return next
+  }
+
+  /** `looks.note.remove`: he takes back a note that has not reached the thread. */
+  removeNote(sessionId: string, noteId: string, by: UserTextBy): ThreadLooks | string {
+    const no = this.noteRefusal(sessionId, by)
+    if (no) return no
+    const doc = this.get(sessionId)
+    const note = notesOf(doc).find((each) => each.id === noteId)
+    if (!note) return 'refused: no such note on this thread.'
+    if (note.sentAt !== undefined) return 'refused: that note has reached the thread already, so it stays.'
+    const next = { ...doc, notes: notesOf(doc).filter((each) => each.id !== noteId) }
+    this.save(next)
+    return next
+  }
+
+  /**
+   * `looks.notes.send`: every unsent note reaches the thread as one message
+   * of his, each look named, by the path his own Send takes. The notes are
+   * stamped sent only once the send has gone; a failed send stamps nothing.
+   * Two calls at once send once.
+   */
+  sendNotes(sessionId: string, by: UserTextBy): Promise<ThreadLooks | string> {
+    const no = this.noteRefusal(sessionId, by)
+    if (no) return Promise.resolve(no)
+    const flying = this.sending.get(sessionId)
+    if (flying) return flying
+    const run = this.sendNow(sessionId, by).finally(() => this.sending.delete(sessionId))
+    this.sending.set(sessionId, run)
+    return run
+  }
+
+  private async sendNow(sessionId: string, by: UserTextBy): Promise<ThreadLooks | string> {
+    const doc = this.get(sessionId)
+    const unsent = unsentNotes(doc)
+    if (!unsent.length) return 'refused: no notes wait to be sent.'
+    const thread = this.deps.registry.get(sessionId)
+    if (!thread) return 'refused: this thread is gone.'
+    // A send would bring an archived thread back; he restores it himself.
+    if (thread.archived) return `refused: "${thread.title}" is archived. Restore it, then send the notes.`
+    // A paused thread would only queue them, and the queue is lost with the host: the notes wait here, unsent.
+    if (thread.status === 'paused') return `refused: "${thread.title}" is paused. Resume it, then send the notes.`
+    const deliver = this.deps.deliver
+    if (!deliver) return 'refused: this host cannot send his notes.'
+    const message = notesMessage(doc.looks, unsent)
+    // The receipt is the thread's own log: a row of his with these words, written after this point. A send that
+    // fails after its row is written is still sent (a second press would write the words twice), and one that
+    // answers well with no row is not.
+    const hisRows = this.deps.hisRows
+    const last = hisRows ? ((await hisRows(sessionId))[0]?.seq ?? 0) : 0
+    let went: 'sent' | 'steered' | null = null
+    let failed = ''
+    try {
+      went = await deliver(thread, message, by)
+    } catch (err) {
+      failed = err instanceof Error ? err.message : String(err)
+    }
+    const onRecord = hisRows ? (await hisRows(sessionId)).some((row) => row.seq > last && row.text === message) : went !== null
+    if (!onRecord) return failed ? `refused: the notes were not sent (${failed}).` : `refused: "${thread.title}" could not take the notes just now. They are kept: send them again in a moment.`
+    // The thread went while the message was sent: no row comes back for it.
+    if (!this.deps.registry.get(sessionId)) return 'refused: this thread is gone.'
+    const sent = new Set(unsent.map((note) => note.id))
+    const at = this.now()
+    const now = this.get(sessionId)
+    const next = { ...now, notes: notesOf(now).map((note) => (sent.has(note.id) ? { ...note, sentAt: at } : note)) }
+    this.save(next)
+    return next
   }
 
   /** The look a thread's word names: an id, a letter of the newest round, or a title. */

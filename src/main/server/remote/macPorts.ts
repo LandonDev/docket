@@ -34,11 +34,21 @@ export interface MacPortsDeps {
   setEnabled: (hostId: string, on: boolean) => void
   /** Whether a port is free on this machine (tests pass their own). */
   isFree?: (port: number) => Promise<boolean>
+  /**
+   * Awaited before a forward's listener is closed: whatever ran at it here is cut off first (a live look,
+   * lookPorts.ts). False, or a failure, says it could not be confirmed cut off: the number is then kept, refusing
+   * every connection, and asked about again (`RESERVE_RETRY_MS`) until it is.
+   */
+  release?: (forward: { id: string; macPort: number }) => Promise<boolean | void>
+  /** `RESERVE_RETRY_MS`, for a test. */
+  retryMs?: number
   log?: (line: string) => void
 }
 
 interface Bound {
   port: ForwardedPort
+  /** On its way out: no longer one a look may be given, while the looks at it are closed and before its listener goes. */
+  leaving?: boolean
   server: Server | null
   macPort: number | null
   error: string | null
@@ -101,9 +111,14 @@ export async function allocate(
   return null
 }
 
+/** How often a number kept back for a look that could not be confirmed cut off is asked about again. */
+export const RESERVE_RETRY_MS = 5_000
+
 export class MacPortForwards {
   private readonly bound = new Map<string, Map<string, Bound>>()
   private readonly offered = new Map<string, ForwardedPort[]>()
+  /** Forwards that are over but whose number is kept: bound, refusing every connection, until what ran at them is confirmed cut off. */
+  private readonly reserved = new Set<Bound>()
   /** The Mac number each forward had, kept across a reconnect. */
   private readonly lastMac = new Map<string, number>()
   private readonly chains = new Map<string, Promise<void>>()
@@ -168,7 +183,7 @@ export class MacPortForwards {
       // A port that left, or whose number on the host changed, is closed (and bound again below).
       const now = want.find((p) => p.id === id)
       if (!now || now.port !== b.port.port) {
-        this.unbind(b)
+        await this.unbind(hostId, b)
         map.delete(id)
       } else b.port = now
     }
@@ -180,9 +195,20 @@ export class MacPortForwards {
     await this.report(hostId)
   }
 
+  /**
+   * Each forward bound here now, with the thread its port is filed under on its host. These are the app's own
+   * sockets on 127.0.0.1: a live look runs at one for as long as it is bound (lookPorts.ts).
+   */
+  held(): { id: string; macPort: number; sessionId: string | null }[] {
+    const out: { id: string; macPort: number; sessionId: string | null }[] = []
+    for (const [hostId, map] of this.bound) for (const b of map.values()) if (b.server && !b.leaving && b.macPort !== null) out.push({ id: `${hostId}-${b.port.id}`, macPort: b.macPort, sessionId: b.port.sessionId })
+    return out
+  }
+
   private taken(): Set<number> {
     const out = new Set<number>()
     for (const map of this.bound.values()) for (const b of map.values()) if (b.macPort) out.add(b.macPort)
+    for (const b of this.reserved) if (b.macPort) out.add(b.macPort)
     return out
   }
 
@@ -206,7 +232,8 @@ export class MacPortForwards {
 
   private accept(hostId: string, b: Bound, socket: Socket): void {
     const link = this.deps.link(hostId)
-    if (!link || !b.server) {
+    // A forward on its way out takes no connection: its number is only being kept from anything else.
+    if (!link || !b.server || b.leaving) {
       socket.destroy()
       return
     }
@@ -237,7 +264,39 @@ export class MacPortForwards {
     )
   }
 
-  private unbind(b: Bound): void {
+  /**
+   * A forward closes. A live look running at it loses its way to the number BEFORE the number is let go
+   * (`deps.release`, lookLive.ts): once this listener is closed anything on this computer may take the number, and
+   * a look must never reach that.
+   */
+  private async unbind(hostId: string, b: Bound): Promise<void> {
+    if (!b.server || b.macPort === null) return this.unbindNow(b)
+    // From here the forward takes no new connection and is no look's endpoint; its streams end now.
+    b.leaving = true
+    for (const s of [...b.streams.values()]) s.finish('forward closed', true)
+    const forward = { id: `${hostId}-${b.port.id}`, macPort: b.macPort }
+    const cut = async (): Promise<boolean> => (this.deps.release ? this.deps.release(forward).then((ok) => ok !== false, () => false) : true)
+    if (await cut()) return this.unbindNow(b)
+    // Not confirmed cut off: the number stays ours, answering nothing, so nothing else on this computer can take
+    // it while a look might still reach it. Asked again until it is confirmed, or the app closes.
+    this.reserved.add(b)
+    this.log(`${hostId}: ${forward.macPort} kept back: a look at it could not be confirmed closed`)
+    const again = (): void => {
+      const timer = setTimeout(() => {
+        if (this.closed || !this.reserved.has(b)) return
+        void cut().then((ok) => {
+          if (!ok) return again()
+          this.reserved.delete(b)
+          this.unbindNow(b)
+          this.log(`${hostId}: ${forward.macPort} let go`)
+        })
+      }, this.deps.retryMs ?? RESERVE_RETRY_MS)
+      timer.unref?.()
+    }
+    again()
+  }
+
+  private unbindNow(b: Bound): void {
     for (const s of [...b.streams.values()]) s.finish('forward closed', true)
     b.server?.close()
     b.server = null
@@ -270,10 +329,12 @@ export class MacPortForwards {
 
   /** The link to a host went down: every forward of it closes until the list comes again. */
   linkDown(hostId: string): void {
+    // The old list goes now, not once the teardown has waited on a look: a list the host sends on its way back,
+    // while that wait is still out, is the new one, and the pass queued behind the teardown binds it.
+    this.offered.delete(hostId)
     void this.serial(hostId, async () => {
-      for (const b of this.bound.get(hostId)?.values() ?? []) this.unbind(b)
+      for (const b of this.bound.get(hostId)?.values() ?? []) await this.unbind(hostId, b)
       this.bound.delete(hostId)
-      this.offered.delete(hostId)
       this.changed()
     })
   }
@@ -287,7 +348,10 @@ export class MacPortForwards {
 
   shutdown(): void {
     this.closed = true
-    for (const map of this.bound.values()) for (const b of map.values()) this.unbind(b)
+    // The app is closing, its windows and their looks with it.
+    for (const map of this.bound.values()) for (const b of map.values()) this.unbindNow(b)
+    for (const b of this.reserved) this.unbindNow(b)
+    this.reserved.clear()
     this.bound.clear()
   }
 }

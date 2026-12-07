@@ -1,4 +1,4 @@
-import { lookLetter, looksOfRound, newestRound, pickOf, showingCount, showingWords, type Look, type LooksDoc, type LooksThread } from "@shared/looks";
+import { lookLetter, looksOfRound, newestRound, pickOf, roundsOf, showingCount, showingWords, type Look, type LooksDoc, type LooksThread } from "@shared/looks";
 
 /**
  * The prototype board's rules (docs/LAYOUT.md "Prototype"): its one state
@@ -7,7 +7,7 @@ import { lookLetter, looksOfRound, newestRound, pickOf, showingCount, showingWor
  */
 
 /** How many looks compare sets side by side at most. */
-export const COMPARE_MAX = 3;
+export const COMPARE_MAX = 4;
 
 /**
  * The header's state line. "Showing you 4 looks" once the thread has
@@ -29,9 +29,10 @@ export function boardLine(thread: LooksThread, doc: LooksDoc): string | null {
   return round > 1 ? `Round ${round}, ${count}` : count;
 }
 
-/** The looks compare opens on: the first two of the newest round. */
+/** The looks compare opens on: the first two in the strip's order, the newest round first and the rounds before it after. */
 export function compareStart(looks: readonly Look[]): string[] {
-  return looksOfRound(looks, newestRound(looks))
+  return roundsOf(looks)
+    .flatMap((round) => round.looks)
     .slice(0, 2)
     .map((look) => look.id);
 }

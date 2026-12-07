@@ -11,6 +11,7 @@ import {
   anyViewOpen,
   openComputers,
   openMasters,
+  openPrototypes,
   openFilesSearch,
   openInbox,
   openNotes,
@@ -250,5 +251,23 @@ describe("shell store", () => {
     expect(shellStore.getState().mastersViewOpen).toBe(true);
     shell.toggleMasters();
     expect(shellStore.getState().mastersViewOpen).toBe(false);
+  });
+
+  it("Prototypes is a view like the rest: it closes the other pages and they close it", () => {
+    const place = { projectId: "p1", environmentId: "box" };
+    const state = { ...base(), mastersViewOpen: true, filePickerOpen: true, settingsOpen: true };
+    const page = openPrototypes(state, place);
+    expect(page).toMatchObject({ prototypesView: place, mastersViewOpen: false, filePickerOpen: false, settingsOpen: false });
+    expect(openPrototypes(page, place)).toBe(page);
+    for (const open of [openInbox, openSearchView, openNotes, openComputers, openMasters, openSettings, closeViews]) expect(open(page).prototypesView, open.name).toBeNull();
+    expect(openWorkPlace(page, "today").prototypesView).toBeNull();
+    expect(leaveTopOverlay(page)).toEqual({ ...page, prototypesView: null });
+    expect(anyViewOpen(page)).toBe(true);
+    expect(anyViewOpen(leaveTopOverlay(page))).toBe(false);
+    shellStore.setState(base());
+    shell.openPrototypes(place);
+    expect(shellStore.getState().prototypesView).toEqual(place);
+    shell.closePrototypes();
+    expect(shellStore.getState().prototypesView).toBeNull();
   });
 });

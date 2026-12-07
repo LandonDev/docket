@@ -115,6 +115,54 @@ export function forwardText(deps: ForwardDeps, target: SessionMeta, args: Forwar
   return composeForward({ words: args.words, quote, from, report: args.report, material })
 }
 
+/**
+ * A message of his into a thread, whatever the thread is doing, as his own composer would send it: queued behind a
+ * pause, the next turn of a thread at rest, and a steer into an open turn (where the host only queued it, a card
+ * being open, sent now). The row is in the thread from here; whether the harness reads a steer now or at the turn's
+ * end is the steer's own stamp on that row, which lands later than this answer.
+ */
+export async function deliverAsPerson(registry: Pick<SessionRegistry, 'queueAdd' | 'queueSteer' | 'send'>, target: Pick<SessionMeta, 'id' | 'status'>, text: string, by: UserTextBy): Promise<ForwardResult['kind']> {
+  if (target.status === 'paused') {
+    registry.queueAdd(target.id, text, { by })
+    return 'queued'
+  }
+  if (target.status !== 'running' && target.status !== 'starting' && target.status !== 'waiting') {
+    await registry.send(target.id, text, { by })
+    return 'sent'
+  }
+  const added = registry.queueAdd(target.id, text, { steer: true, by })
+  if (added.kind === 'queued') await registry.queueSteer(target.id, added.item.id)
+  return 'steered'
+}
+
+/**
+ * `deliverAsPerson` for a message that is on the thread's record or not sent at all (his notes on the looks, which
+ * the answer stamps as sent): the host's queue lives in memory alone, so nothing is left in it. A paused thread
+ * takes none; a steer the host could only queue (a compaction ahead of it, a Stop awaiting its receipt) is taken
+ * back out. Null says nothing was sent and nothing waits.
+ */
+export async function deliverOnRecord(
+  registry: Pick<SessionRegistry, 'queueAdd' | 'queueSteer' | 'queueList' | 'queueRemove' | 'send'>,
+  target: Pick<SessionMeta, 'id' | 'status'>,
+  text: string,
+  by: UserTextBy
+): Promise<'sent' | 'steered' | null> {
+  if (target.status === 'paused') return null
+  if (target.status !== 'running' && target.status !== 'starting' && target.status !== 'waiting') {
+    await registry.send(target.id, text, { by })
+    return 'sent'
+  }
+  // What he had queued himself stays his, the same words included.
+  const before = new Set(registry.queueList(target.id).map((m) => m.id))
+  const added = registry.queueAdd(target.id, text, { steer: true, by })
+  if (added.kind === 'queued') await registry.queueSteer(target.id, added.item.id)
+  // This send's own item, still queued with no row of its own (`stored` marks one whose row is written and only its
+  // delivery waits): under the id it was queued with, or the one a failed steer put it back under.
+  const waiting = registry.queueList(target.id).filter((m) => !before.has(m.id) && !m.stored && m.text === text)
+  for (const m of waiting) registry.queueRemove(target.id, m.id)
+  return waiting.length ? null : 'steered'
+}
+
 export async function forwardMessage(deps: ForwardDeps, args: ForwardArgs, by: UserTextBy): Promise<ForwardResult> {
   if (!writtenByOwner(by)) throw new Error(FORWARD_NOT_OWNER)
   const { registry } = deps
@@ -122,19 +170,5 @@ export async function forwardMessage(deps: ForwardDeps, args: ForwardArgs, by: U
   if (!target) throw new Error(`unknown session: ${args.sessionId}`)
   // A send would bring an archived thread back; he restores it himself.
   if (target.archived) throw new Error(`"${target.title}" is archived`)
-  const text = forwardText(deps, target, args)
-  if (target.status === 'paused') {
-    registry.queueAdd(target.id, text, { by })
-    return { kind: 'queued' }
-  }
-  if (target.status !== 'running' && target.status !== 'starting' && target.status !== 'waiting') {
-    await registry.send(target.id, text, { by })
-    return { kind: 'sent' }
-  }
-  // Into the open turn, as the composer's own steer: where the host only queued it (a card is open), sent now.
-  // The row is in the thread from here; whether the harness reads it now or at the turn's end (one that takes no words
-  // mid-turn) is the steer's own stamp on that row, which lands later than this answer.
-  const added = registry.queueAdd(target.id, text, { steer: true, by })
-  if (added.kind === 'queued') await registry.queueSteer(target.id, added.item.id)
-  return { kind: 'steered' }
+  return { kind: await deliverAsPerson(registry, target, forwardText(deps, target, args), by) }
 }

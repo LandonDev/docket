@@ -1,4 +1,5 @@
 import type { ServerPush } from '@shared/contract'
+import type { DesignSystem } from '@shared/designSystem'
 import type { ProjectMeta, WorkspaceMeta } from '@shared/domain'
 import { headlessOf, ProjectSettingsBundleSchema, settingsHomeOf, type HostBuild, type ProjectSettingsBundle } from '@shared/projectLinks'
 import type { Peers, WorkspaceSnapshot } from './peers'
@@ -25,6 +26,8 @@ import type { Peers, WorkspaceSnapshot } from './peers'
  * A linked workspace's name follows the same home (`workspace.rename`):
  * the home's name wins on link-up, on its `workspaces` push and in the
  * periodic pull, and a rename here goes to the home first (`renameWorkspace`).
+ * Its design system follows it the same way (`workspace.setDesignSystem`,
+ * `setWorkspaceDesignSystem`); a Work workspace's stays on its own host.
  *
  * Which peer holds a copy is remembered per peer in the settings table
  * (`PEER_KEY`), so a Mac that boots with the box down still knows the box is
@@ -60,6 +63,7 @@ export interface ProjectSettingsSyncDeps {
     setProjectSettings(projectId: string, bundle: ProjectSettingsBundle, at?: number): void
     listWorkspaces(): WorkspaceMeta[]
     renameWorkspace(workspaceId: string, name: string): void
+    setWorkspaceDesignSystem(workspaceId: string, designSystem: DesignSystem | null): void
   }
   store: { getSetting(key: string): string | null; setSetting(key: string, value: string | null): void }
   peers: Pick<Peers, 'get' | 'all'>
@@ -176,11 +180,11 @@ export class ProjectSettingsSync {
       if (local.settingsUpdatedAt != null && theirStamp <= local.settingsUpdatedAt) continue
       await this.apply(link, local.id, peer.id)
     }
-    await this.followNames(id, link, workspaces)
+    await this.followWorkspaces(id, link, workspaces)
   }
 
-  /** Each linked workspace whose home is this peer takes the home's name. */
-  private async followNames(id: string, link: Link, workspaces?: WorkspaceSnapshot): Promise<void> {
+  /** Each linked workspace whose home is this peer takes the home's name, and a code workspace its design system. */
+  private async followWorkspaces(id: string, link: Link, workspaces?: WorkspaceSnapshot): Promise<void> {
     const linked = this.deps.registry.listWorkspaces().filter((w) => w.linkId)
     if (linked.length === 0) return
     const theirs = await (workspaces?.() ?? link.request<WorkspaceMeta[]>('workspace.list'))
@@ -188,9 +192,15 @@ export class ProjectSettingsSync {
     const byLink = new Map(theirs.filter((w) => w.linkId).map((w) => [w.linkId!, w]))
     for (const local of linked) {
       const peer = byLink.get(local.linkId!)
-      if (!peer || peer.name === local.name || this.homeOf(local.linkId!) !== id) continue
-      this.deps.registry.renameWorkspace(local.id, peer.name)
-      this.log(`${link.env.name}: followed the name ${peer.name}`)
+      if (!peer || this.homeOf(local.linkId!) !== id) continue
+      if (peer.name !== local.name) {
+        this.deps.registry.renameWorkspace(local.id, peer.name)
+        this.log(`${link.env.name}: followed the name ${peer.name}`)
+      }
+      if (local.kind !== 'work' && !sameDesign(local.designSystem, peer.designSystem)) {
+        this.deps.registry.setWorkspaceDesignSystem(local.id, peer.designSystem ?? null)
+        this.log(`${link.env.name}: followed the design system of ${peer.name}`)
+      }
     }
   }
 
@@ -334,6 +344,50 @@ export class ProjectSettingsSync {
     }
     this.deps.registry.renameWorkspace(workspaceId, name)
   }
+
+  /** Each peer in reach whose workspaces were never heard is asked for them; one that will not say refuses the save. */
+  private async hearWorkspaces(name: string): Promise<void> {
+    for (const link of this.deps.peers.all()) {
+      if (!link.connected || this.record(link.id)?.workspaces !== undefined) continue
+      try {
+        this.rememberWorkspaces(link.id, await link.request<WorkspaceMeta[]>('workspace.list'))
+      } catch {
+        throw new Error(link.connected ? unheard(name, link.env.name) : refusal(name, link.env.name))
+      }
+    }
+  }
+
+  /**
+   * A workspace's design system, as `renameWorkspace` writes a name: a linked
+   * code workspace whose home is a peer is written there first, then here; a
+   * home out of reach refuses and nothing is written. An unlinked workspace,
+   * or a Work one, is written here alone. The home is never guessed: a peer
+   * in reach whose workspaces this host has not heard yet is asked first, so
+   * a save made before its first catalog arrives is not one the next pull
+   * would put back.
+   */
+  async setWorkspaceDesignSystem(workspaceId: string, designSystem: DesignSystem | null): Promise<void> {
+    const local = this.deps.registry.listWorkspaces().find((w) => w.id === workspaceId)
+    if (local?.linkId && local.kind !== 'work') await this.hearWorkspaces(local.name)
+    const home = local?.linkId && local.kind !== 'work' ? this.homeOf(local.linkId) : this.deps.environmentId
+    const link = home === this.deps.environmentId ? undefined : this.deps.peers.get(home)
+    const copy = link && this.record(home)?.workspaces?.find((w) => w.linkId === local!.linkId)
+    if (!link || !copy) return this.deps.registry.setWorkspaceDesignSystem(workspaceId, designSystem)
+    if (!link.connected) throw new Error(refusal(local!.name, link.env.name))
+    try {
+      await link.request('workspace.setDesignSystem', { workspaceId: copy.id, designSystem })
+    } catch (err) {
+      if (!link.connected) throw new Error(refusal(local!.name, link.env.name))
+      throw err
+    }
+    this.deps.registry.setWorkspaceDesignSystem(workspaceId, designSystem)
+  }
 }
+
+/** Why a save waits on a peer whose copies could not be read. */
+export const unheard = (name: string, peer: string): string => `${peer} has not said which workspaces it holds, so ${name}'s settings cannot be saved yet. Try again.`
+
+/** Whether two design systems are the same setting, by their JSON; none and null are one. */
+const sameDesign = (a: DesignSystem | null | undefined, b: DesignSystem | null | undefined): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
 
 export const refusal = (project: string, host: string): string => `refused: settings of ${project} live on ${host}; it is offline`

@@ -385,6 +385,17 @@ const live = {
 }
 export type LiveOfficeApi = typeof live
 
+/**
+ * A prototype look that runs live (src/main/lookLive.ts): the ticket its `<webview>` attaches on, asked by this page
+ * alone with the look's address on this computer, and the theme its page is told to prefer.
+ */
+const look = {
+  ticket: (url: string, scheme: 'light' | 'dark', sessionId: string): Promise<{ ok: true; src: string; partition: string } | { ok: false; error: string }> =>
+    ipcRenderer.invoke('look-live:ticket', url, scheme, sessionId),
+  scheme: (guestId: number, scheme: 'light' | 'dark'): Promise<void> => ipcRenderer.invoke('look-live:scheme', guestId, scheme)
+}
+export type LiveLookApi = typeof look
+
 if (process.contextIsolated) {
   try {
     contextBridge.exposeInMainWorld('electron', electronAPI)
@@ -392,6 +403,7 @@ if (process.contextIsolated) {
     contextBridge.exposeInMainWorld('aliax', aliaxApi)
     contextBridge.exposeInMainWorld('tcShow', show)
     contextBridge.exposeInMainWorld('tcLive', live)
+    contextBridge.exposeInMainWorld('tcLook', look)
   } catch (error) {
     console.error(error)
   }
@@ -404,4 +416,6 @@ if (process.contextIsolated) {
   window.tcShow = show
   // @ts-ignore (define in dts)
   window.tcLive = live
+  // @ts-ignore (define in dts)
+  window.tcLook = look
 }

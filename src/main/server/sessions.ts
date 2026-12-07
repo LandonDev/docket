@@ -145,6 +145,7 @@ import { stopProjectLsp } from './lsp'
 import { explicitModels, parseRules, tidyThreadRules, type OrchestrationRules, type ThreadRules } from '@shared/rules'
 import { masterEditNotice, patchStanding, sameStanding, type AskSetting, type EffectiveRules, type StandingPatch } from '@shared/standingRules'
 import { DEFAULT_THREAD_DEFAULTS, newThreadPermission, parseDefaults, type StartOn, type ThreadDefaults } from '@shared/defaults'
+import type { DesignSystem } from '@shared/designSystem'
 import type { PlanSettings } from '@shared/plans'
 import {
   completePlan,
@@ -3107,6 +3108,15 @@ export class SessionRegistry {
     this.notifyCatalog('workspaces')
   }
 
+  /** The workspace's design system, or null to clear it (shared/designSystem.ts); pushes only a change. */
+  setWorkspaceDesignSystem(workspaceId: string, designSystem: DesignSystem | null): void {
+    const ws = this.store.listWorkspaces().find((w) => w.id === workspaceId)
+    if (!ws) throw new Error(`unknown workspace: ${workspaceId}`)
+    if (JSON.stringify(ws.designSystem ?? null) === JSON.stringify(designSystem)) return
+    this.store.setWorkspaceDesignSystem(workspaceId, designSystem)
+    this.notifyCatalog('workspaces')
+  }
+
   setWorkspaceAccounts(workspaceId: string, pins: AccountPins): void {
     if (!this.store.listWorkspaces().some((w) => w.id === workspaceId)) throw new Error(`unknown workspace: ${workspaceId}`)
     this.store.setWorkspaceAccounts(workspaceId, pins)
@@ -3291,6 +3301,12 @@ export class SessionRegistry {
   readForeignThread: ((caller: SessionMeta, environmentId: string, sessionId: string) => Promise<ForeignThreadRead | null>) | null = null
 
   /** The workspace a thread is in: its project's, else its own row's. A project that is gone is a home of its own, never Work Chats. */
+  /** The design system the thread's workspace names; null where it names none. */
+  private designSystemOf(s: SessionMeta): DesignSystem | null {
+    const id = this.workspaceIdOf(s)
+    return id ? (this.store.listWorkspaces().find((w) => w.id === id)?.designSystem ?? null) : null
+  }
+
   private workspaceIdOf(s: SessionMeta): string | null {
     return s.projectId ? (this.store.getProject(s.projectId)?.workspaceId ?? `gone:${s.projectId}`) : (s.workspaceId ?? null)
   }
@@ -4018,7 +4034,8 @@ export class SessionRegistry {
     const retyped = !first && this.store.getRetyped(sessionId)
     if (retyped) this.store.setRetyped(sessionId, false)
     if (first || retyped) {
-      const parts = [threadPreamble(meta)]
+      // The workspace's design system, where it names one: a prototype builds from it, a build reads its one line.
+      const parts = [threadPreamble(meta, meta.parentId ? undefined : { designSystem: this.designSystemOf(meta) })]
       // COMPUTER_MECHANICS, as its own part, for every codex and Muse thread that has the tools,
       // whatever its type (a subagent's threadPreamble is null); claude reads it in its system prompt
       if (meta.provider !== 'claude') parts.push(computerMechanicsFor(meta))

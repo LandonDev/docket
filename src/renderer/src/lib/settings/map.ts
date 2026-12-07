@@ -287,6 +287,7 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   // ── A code workspace ─────────────────────────────────────────────────
   e("ws.threads", "workspace", "New threads", "Model and access", "workspace", "box", ["A workspace › Thread defaults", "The rail's Thread defaults dialog"], "open"),
   e("ws.rules", "workspace", "New threads", "Rules read before the first message", "workspace", "ws", ["The workspace menu › Preamble…"], "open"),
+  e("ws.designSystem", "workspace", "Design system", "Component library", "workspace", "ws", [], "open"),
   e("ws.checks", "workspace", "After each turn", "Run the checks", "workspace", "host", ["A workspace › Completed turn › Checks"]),
   e("ws.build", "workspace", "After each turn", "Make a fresh build", "workspace", "host", ["A workspace › Completed turn › Fresh build"]),
   e("ws.commit", "workspace", "After each turn", "Commit", "workspace", "host", ["A workspace › Completed turn › Commit"]),

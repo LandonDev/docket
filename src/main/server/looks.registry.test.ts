@@ -1,3 +1,4 @@
+import { deliverOnRecord } from './forward'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -12,7 +13,7 @@ import { Batches, setBatches } from './batch'
 import { hostBoardDigests } from './boardDigest'
 import { openDb, Store } from './db'
 import type { DriverCtx, DriverHandle } from './drivers/types'
-import { hisNotesOf, Looks, setLooks } from './looks'
+import { hisNotesOf, hisRowsOf, Looks, setLooks } from './looks'
 import { MergeReviews } from './mergeReview'
 import { cancelMirrors } from './mirror'
 import { batchMembershipOf, setOrchestrationRegistry } from './orchestration'
@@ -69,6 +70,9 @@ beforeEach(async () => {
     store,
     attachmentDir: (session) => join(root, 'attachments', session.id),
     hisNotes: (sessionId) => hisNotesOf((opts) => store.readRows(sessionId, opts), (by) => by.kind === 'owner'),
+    deliver: (thread, text, by) => deliverOnRecord(registry, thread, text, by),
+    // The receipt read from the real log, as the server reads it.
+    hisRows: (sessionId) => hisRowsOf((opts) => store.readRows(sessionId, opts), (by) => by.kind === 'owner'),
     membership: (starter) => batchMembershipOf(starter)
   })
   looks.attach()
@@ -272,5 +276,58 @@ describe('a prototype thread on a real registry', () => {
     expect(told).toContain(`Implementation thread "Build Feed" (${build.id}) is building it in your batch`)
     // The build is the batch's work now: the batch is open again until it is done.
     expect(batches.open(master)).toBe(true)
+  })
+
+  it("reads the workspace's design system into its first message and a build's, sends his notes as his own message, and lists in its project", async () => {
+    const ws = await registry.createWorkspace(root, 'ws')
+    const project = await registry.createProject(ws.id, 'P', 'local')
+    registry.setWorkspaceDesignSystem(ws.id, { name: 'Kobra on Base UI', docs: ['docs/DESIGN.md'], preview: 'bun run ui:preview', sizes: [], themes: [] })
+    const proto = await registry.create({ cwd: root, provider: 'claude', projectId: project.id, threadType: 'prototype', title: 'Menu looks' })
+    await registry.send(proto.id, 'Prototype the menu', { by: { kind: 'owner' } })
+    await settle()
+    expect(sends.get(proto.id)![0]).toContain('Design system first: this workspace builds with Kobra on Base UI: its components and rules are written in docs/DESIGN.md.')
+    await looks.pin(registry.get(proto.id)!, { title: 'Head', note: 'Status leads', url: 'http://localhost:5199/a', branch: 'proto/menu' })
+    finish(proto.id)
+    await settle(80)
+    expect(looks.list(project.id).map((doc) => doc.sessionId)).toEqual([proto.id])
+
+    const [head] = looks.get(proto.id).looks
+    expect(typeof looks.note(proto.id, { lookId: head.id, text: 'Bigger title' }, { kind: 'owner' })).toBe('object')
+    const sent = await looks.sendNotes(proto.id, { kind: 'owner' })
+    expect(typeof sent).toBe('object')
+    await settle()
+    expect(sends.get(proto.id)!.at(-1)).toContain('Note on look A, "Head": Bigger title')
+    // His own row, as his Send writes it.
+    const rows = await store.readRows(proto.id, { afterSeq: 0, limit: 50, whereSql: `json_extract(payload, '$.type') = 'user-text'` })
+    expect(rows.at(-1)!.event).toMatchObject({ type: 'user-text', text: 'Note on look A, "Head": Bigger title', by: { kind: 'owner' } })
+    finish(proto.id)
+    await settle(80)
+
+    const built = (await looks.build(registry.get(proto.id)!, { look: 'A' }, { kind: 'owner' })) as { threadId: string }
+    await settle()
+    const brief = sends.get(built.threadId)![0]
+    expect(brief).toContain('His notes on this look:\n> Bigger title')
+    // The build reads the design system's one line.
+    expect(brief).toContain("Design system: this workspace's UI is built with Kobra on Base UI (docs/DESIGN.md), previewed with `bun run ui:preview`.")
+  })
+
+  it("a paused thread's notes stay unsent, and nothing waits in its queue", async () => {
+    const ws = await registry.createWorkspace(root, 'ws')
+    const project = await registry.createProject(ws.id, 'P', 'local')
+    const proto = await registry.create({ cwd: root, provider: 'claude', projectId: project.id, threadType: 'prototype', title: 'Menu looks' })
+    await registry.send(proto.id, 'Prototype the menu', { by: { kind: 'owner' } })
+    await settle()
+    await looks.pin(registry.get(proto.id)!, { title: 'Head', note: 'Status leads', url: 'http://localhost:5199/a' })
+    expect(registry.get(proto.id)!.status).toBe('running')
+    await registry.pauseRun(proto.id)
+    expect(registry.get(proto.id)!.status).toBe('paused')
+    const [head] = looks.get(proto.id).looks
+    looks.note(proto.id, { lookId: head.id, text: 'Bigger title' }, { kind: 'owner' })
+    const before = sends.get(proto.id)!.length
+    expect(await looks.sendNotes(proto.id, { kind: 'owner' })).toBe('refused: "Menu looks" is paused. Resume it, then send the notes.')
+    await settle()
+    expect(looks.get(proto.id).notes!.every((note) => note.sentAt === undefined)).toBe(true)
+    expect(registry.queueList(proto.id).some((item) => item.text.includes('Bigger title'))).toBe(false)
+    expect(sends.get(proto.id)!.length).toBe(before)
   })
 })

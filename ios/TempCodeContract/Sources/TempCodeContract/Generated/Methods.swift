@@ -3194,6 +3194,146 @@ public enum Methods {
         public typealias Output = NoOutput
     }
 
+    public enum WorkspaceSetDesignSystem: ContractMethod {
+        public static let name = "workspace.setDesignSystem"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let workspaceId: String
+            public let designSystem: DesignSystem?
+
+            public init(workspaceId: String, designSystem: DesignSystem?) {
+                self.workspaceId = workspaceId
+                self.designSystem = designSystem
+            }
+
+            private enum CodingKeys: String, CodingKey {
+                case workspaceId, designSystem
+            }
+
+            public func encode(to encoder: any Encoder) throws {
+                var container = encoder.container(keyedBy: CodingKeys.self)
+                try container.encode(workspaceId, forKey: .workspaceId)
+                try container.encode(designSystem, forKey: .designSystem)
+            }
+        }
+
+        public typealias Output = NoOutput
+    }
+
+    public enum WorkspaceDetectDesignSystem: ContractMethod {
+        public static let name = "workspace.detectDesignSystem"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let workspaceId: String
+
+            public init(workspaceId: String) {
+                self.workspaceId = workspaceId
+            }
+        }
+
+        public typealias Output = DesignSystem?
+    }
+
+    public enum LooksGet: ContractMethod {
+        public static let name = "looks.get"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let sessionId: String
+
+            public init(sessionId: String) {
+                self.sessionId = sessionId
+            }
+        }
+
+        public typealias Output = ThreadLooks
+    }
+
+    public enum LooksList: ContractMethod {
+        public static let name = "looks.list"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let projectId: String
+
+            public init(projectId: String) {
+                self.projectId = projectId
+            }
+        }
+
+        public typealias Output = [ThreadLooks]
+    }
+
+    public enum LooksBuild: ContractMethod {
+        public static let name = "looks.build"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let sessionId: String
+            public let lookId: String
+            public let notes: String?
+
+            public init(sessionId: String, lookId: String, notes: String? = nil) {
+                self.sessionId = sessionId
+                self.lookId = lookId
+                self.notes = notes
+            }
+        }
+
+        public typealias Output = LookBuilt
+    }
+
+    public enum LooksNote: ContractMethod {
+        public static let name = "looks.note"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let sessionId: String
+            public let lookId: String
+            public let text: String
+            public let point: LookPoint?
+            public let size: String?
+            public let theme: String?
+
+            public init(sessionId: String, lookId: String, text: String, point: LookPoint? = nil, size: String? = nil, theme: String? = nil) {
+                self.sessionId = sessionId
+                self.lookId = lookId
+                self.text = text
+                self.point = point
+                self.size = size
+                self.theme = theme
+            }
+        }
+
+        public typealias Output = ThreadLooks
+    }
+
+    public enum LooksNoteRemove: ContractMethod {
+        public static let name = "looks.note.remove"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let sessionId: String
+            public let noteId: String
+
+            public init(sessionId: String, noteId: String) {
+                self.sessionId = sessionId
+                self.noteId = noteId
+            }
+        }
+
+        public typealias Output = ThreadLooks
+    }
+
+    public enum LooksNotesSend: ContractMethod {
+        public static let name = "looks.notes.send"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let sessionId: String
+
+            public init(sessionId: String) {
+                self.sessionId = sessionId
+            }
+        }
+
+        public typealias Output = ThreadLooks
+    }
+
     public enum ProjectSettingsGet: ContractMethod {
         public static let name = "project.settings.get"
 

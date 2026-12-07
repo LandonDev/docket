@@ -46,18 +46,21 @@ describe("the board's state line", () => {
 });
 
 describe("compare", () => {
-  it("opens on the first two looks of the newest round", () => {
+  it("opens on the first two looks in the strip's order, across rounds", () => {
     expect(compareStart(ONE)).toEqual(["a", "b"]);
     expect(compareStart(TWO)).toEqual(["d", "e"]);
     expect(compareStart([look("a")])).toEqual(["a"]);
+    // A newest round of one look pairs with the first of the round before.
+    expect(compareStart([...ONE, look("d", 2)])).toEqual(["d", "a"]);
   });
 
   it("a press adds a look or takes it out; one always stays; past the most, the one chosen longest ago gives way", () => {
     expect(compareToggle(["a"], "b")).toEqual(["a", "b"]);
     expect(compareToggle(["a", "b"], "a")).toEqual(["b"]);
     expect(compareToggle(["a"], "a")).toEqual(["a"]);
-    expect(COMPARE_MAX).toBe(3);
-    expect(compareToggle(["a", "b", "c"], "d")).toEqual(["b", "c", "d"]);
+    expect(COMPARE_MAX).toBe(4);
+    expect(compareToggle(["a", "b", "c"], "d")).toEqual(["a", "b", "c", "d"]);
+    expect(compareToggle(["a", "b", "c", "d"], "e")).toEqual(["b", "c", "d", "e"]);
   });
 
   it("shows the chosen looks in the order pinned, and starts over when none of them is left", () => {

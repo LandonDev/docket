@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { PROVIDER_NAME } from "@server/shared/usageMeter";
 import { wordCount } from "@server/shared/preamble";
+import { lookSizesOf, lookThemesOf, type DesignSystem } from "@server/shared/designSystem";
 import { ROUTED_PROVIDERS, type AccountPins } from "@server/shared/accounts";
 import { BuildEditor, takeRequestedBuildFocus } from "../../chrome/rail/buildSettings";
 import { TurnPassEditor, useTurnPassRead } from "../../chrome/TurnPassFields";
 import { ProjectSettingsDialog } from "../../chrome/ProjectDialogs";
 import { PreambleDialog } from "../../chrome/PreambleDialog";
+import { DesignSystemDialog } from "../../chrome/DesignSystemDialog";
 import { HarnessIcon } from "../../chrome/HarnessIcon";
 import { OrchestrationRulesEditor } from "../../chrome/OrchestrationRules";
 import { ChoiceSelect } from "../../components/choice-select";
@@ -20,6 +22,8 @@ import { setWorkspaceAccounts } from "../../lib/tcserver/projects";
 import { useAccounts } from "../../stores/accounts";
 import { pinRowShown, shortName } from "../../lib/accountScope";
 import { useLinkMay } from "../../lib/linkMay";
+import { useHostHeld } from "../../lib/connection/degraded";
+import { HeldTip } from "../../components/heldTip";
 import { useComputerName } from "../../lib/settings/computerName";
 import { useAccountsRead } from "./parts/useAccountsRead";
 import { ReadFailure } from "./parts/ReadFailure";
@@ -31,9 +35,9 @@ import { StartSetRow } from "./parts/StartSetRow";
 import { useSaved } from "./parts/useSaved";
 
 /**
- * A code workspace's page (docs/agents/settings.md "The pages: jobs, workspaces, Archive"): New threads, After each
- * turn, Accounts, Build, Subagents, its job (`job`, drawn from Work's chunk while Work is on for its computer), then
- * its projects. Every row changes this workspace alone, on its own computer. The rows an admin key alone may change
+ * A code workspace's page (docs/agents/settings.md "The pages: jobs, workspaces, Archive"): New threads, Design
+ * system, After each turn, Accounts, Build, Subagents, its job (`job`, drawn from Work's chunk while Work is on for
+ * its computer), then its projects. Every row changes this workspace alone, on its own computer. The rows an admin key alone may change
  * are words for any other key, with one line saying who can, said once at the top. The Build rail tab and the
  * workspace menu's rules item deep-link here with their section in view.
  */
@@ -57,6 +61,7 @@ export function WorkspacePage({ workspaceId, job }: { workspaceId: string; job?:
   return (
     <>
       <NewThreadsSection workspace={workspace} />
+      <DesignSystemSection workspace={workspace} />
       <TurnPassEditor workspaceId={workspaceId} pass={pass} />
       <AccountsSection workspace={workspace} />
       <div id="settings-build" ref={build} tabIndex={-1} className="outline-none">
@@ -88,6 +93,9 @@ function WorkspaceShapes({ workspace, error, retry }: { workspace: WorkspaceMeta
     <>
       <SettingSection of="ws.threads">
         <PageRowsSkeleton rows={[{ description: true, control: control("button") }, { description: true, control: control("button") }]} />
+      </SettingSection>
+      <SettingSection of="ws.designSystem">
+        <PageRowsSkeleton rows={[{ description: true, control: control("button") }]} />
       </SettingSection>
       <SettingSection of="ws.checks">
         <PageRowsSkeleton rows={[{ control: control("switch") }, { control: control("switch") }, { control: control("select") }]} />
@@ -140,6 +148,41 @@ export function preambleWords(workspace: Pick<WorkspaceMeta, "preamble" | "pream
   if (!text) return "None";
   const n = wordCount(text);
   return `${n} ${n === 1 ? "word" : "words"}, ${workspace.preambleEnabled === false ? "off" : "on"}`;
+}
+
+/**
+ * The component library this workspace's UI is built from, which every prototype thread reads: its name and what a
+ * look is shown at, as words. Edit… (Set up… while none is set) opens `DesignSystemDialog`, held with the link's words
+ * while the workspace's computer is out of reach (its fill and its Save could only be refused); a key that may not
+ * write it reads the words alone, under the line New threads already gave.
+ */
+export function DesignSystemSection({ workspace }: { workspace: WorkspaceMeta }) {
+  const may = useLinkMay(workspace.environmentId, "workspace.setDesignSystem");
+  const held = useHostHeld(workspace.environmentId);
+  const [editing, setEditing] = useState(false);
+  const ds = workspace.designSystem ?? null;
+  return (
+    <SettingSection of="ws.designSystem">
+      <SettingRow id="ws.designSystem" description={designSystemLine(ds)}>
+        {may ? (
+          <HeldTip held={held}>
+            <Button variant="ghost" size="sm" disabled={!!held} onClick={() => setEditing(true)}>
+              {ds ? "Edit…" : "Set up…"}
+            </Button>
+          </HeldTip>
+        ) : null}
+      </SettingRow>
+      {editing ? <DesignSystemDialog workspace={workspace} onClose={() => setEditing(false)} /> : null}
+    </SettingSection>
+  );
+}
+
+const andList = (items: readonly string[]): string => (items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
+
+/** "Kobra on Base UI, shown at Desktop and Phone in Light and Dark", or "None". */
+export function designSystemLine(ds: DesignSystem | null | undefined): string {
+  if (!ds) return "None";
+  return `${ds.name}, shown at ${andList(lookSizesOf(ds).map((s) => s.name))} in ${andList(lookThemesOf(ds).map((t) => t.name))}`;
 }
 
 /**

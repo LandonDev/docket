@@ -203,6 +203,34 @@ describe("ThreadMenu", () => {
   });
 });
 
+describe("ThreadMenu's Prototypes row", () => {
+  it("opens the project's Prototypes page from any thread", async () => {
+    const onPrototypes = vi.fn();
+    const props = menu({ onPrototypes });
+    const list = await openMenu();
+    fireEvent.click(within(list).getByRole("menuitem", { name: "Prototypes" }));
+    expect(onPrototypes).toHaveBeenCalledTimes(1);
+    expect(props.onPick).not.toHaveBeenCalled();
+  });
+
+  it("is the thread's own row on a prototype: one Prototypes, picked as the thread's", async () => {
+    const onPrototypes = vi.fn();
+    const props = menu({ onPrototypes, rows: threadMenuRows(facts({ threadType: "prototype" })) });
+    const list = await openMenu();
+    const rows = within(list).getAllByRole("menuitem", { name: "Prototypes" });
+    expect(rows).toHaveLength(1);
+    fireEvent.click(rows[0]);
+    expect(props.onPick).toHaveBeenCalledWith("prototypes");
+    expect(onPrototypes).not.toHaveBeenCalled();
+  });
+
+  it("is absent with no page to open", async () => {
+    menu();
+    const list = await openMenu();
+    expect(within(list).queryByRole("menuitem", { name: "Prototypes" })).toBeNull();
+  });
+});
+
 describe("MenuRows", () => {
   it("the Type submenu picks a type by its row id", async () => {
     const props = menu({ rows: threadMenuRows(facts()) });

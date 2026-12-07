@@ -4,6 +4,7 @@ import { sessionScopeOf } from '@shared/work/ids'
 import { join } from 'node:path'
 import type { SessionMeta } from '@shared/events'
 import type { ProjectMeta } from '@shared/domain'
+import { designSystemPointer, designSystemWords, type DesignSystem } from '@shared/designSystem'
 import { mirrorRelPath } from './mirror'
 import { hasAppBridge } from './apptools'
 import { awayNow, isMasterSession, orchestratorPrompt, policyRole, reviewsBeforeMerge, rulesFor, spawnableModels } from './orchestration'
@@ -155,12 +156,12 @@ The moment that look gives you the shape — and BEFORE any work, any subagent, 
 Questions are the exception here, not the method. Reserve them for genuine blockers: a request too underspecified to break into tasks (say so and suggest a planning thread rather than guessing), a destructive step, missing access — or genuine confusion. ${questions}`
 
 /**
- * Where a prototype finds the design system it must build from. The seam for
- * the workspace's design-system setting (lane C4, the prototyping suite): once
- * a workspace names its library, this says that one; until then the thread
- * looks for it in the repo and among its add-ons.
+ * Where a prototype finds the design system it must build from: the
+ * workspace's setting where it names one (shared/designSystem.ts), else the
+ * thread looks for it in the repo and among its add-ons.
  */
-export function designSystemNote(_session: SessionMeta): string {
+export function designSystemNote(_session: SessionMeta, designSystem?: DesignSystem | null): string {
+  if (designSystem) return designSystemWords(designSystem)
   return "find the design system this workspace builds with before you draw anything: the repo's own docs (a docs/DESIGN.md, a components README, a tokens file) and any add-on that serves its component library (Kobra, HeroUI and the like)."
 }
 
@@ -174,7 +175,8 @@ export const SHOWING_VISUALS = `Showing visuals: when a chart, table, diagram, i
  * Orchestration threads get nothing here: the orchestrator mechanics and
  * the user's conduct/routing rules own that type entirely.
  */
-export function threadPreamble(session: SessionMeta): string | null {
+export function threadPreamble(session: SessionMeta, opts?: { designSystem?: DesignSystem | null }): string | null {
+  const designSystem = opts?.designSystem ?? null
   const app = appToolsNote(session)
   const questions = questionToolNote(session)
   const work = sessionScopeOf(session) === 'work'
@@ -223,7 +225,8 @@ Questions are the exception here, not the method — the planning thread already
 The moment recon gives you the shape — and BEFORE any implementation, any subagent, or any skill — create the todo list covering the whole job with whichever task-list tool this session has: TaskCreate (one call per task, TaskUpdate to move status), TodoWrite, or update_plan. If one errors as unavailable, use the one that exists — never proceed without a list. Refine it as you learn. This is NOT optional and does not scale with job size: even a one-line change gets a list (a single-item list is fine) — the view cannot render your work without it.
 Questions are the exception here, not the method. Reserve them for genuine blockers: a request too underspecified to break into tasks (say so and suggest a planning thread rather than guessing), a destructive step, missing access — or genuine confusion. If you are confused about what something means or how it is supposed to work, ASK; never guess your way past confusion. ${questions}`
       if (work) return workBuild(session, opening, questions, app)
-      return `${opening}
+      // The workspace's design system, where it names one: one line, so a build that touches UI reads it first.
+      return `${opening}${designSystem ? `\n${designSystemPointer(designSystem)}` : ''}
 ${mergeNote(session)}Git discipline: the directory this thread starts in is the project's own checkout, already on the project's branch — finished work ends up THERE, on THAT branch. Skills and global instructions may bring their own git flow (feature branches, their own worktrees, PR or completion conventions); inside this app the project's setup wins — take a skill's work steps, never its branching or completion steps. A temporary worktree for the build is fine, but cut it from the project branch's current state, land the changes back in the project checkout before you finish, and remove the worktree and its branch. Never push to or open a PR against any other branch unless the user asks for it. The app runs the project's completion actions (verify/build/commit/push) itself after the turn settles — never substitute a skill's completion routine.
 ${BUILD_LIST_RULES}
 ${spawnNote(session)}
@@ -257,7 +260,7 @@ ${app}`
     }
     case 'prototype':
       return `You are running a PROTOTYPE thread: you show the user several looks of one thing so he can pick one. Your deliverable is looks pinned with pin_look. Nothing from this thread lands: the house rules on landing, tests and docs are for the build, not for looks.
-Design system first: ${designSystemNote(session)} Build every look from its components and tokens only; a look that hand-rolls a component the library has is wrong.
+Design system first: ${designSystemNote(session, designSystem)} Build every look from its components and tokens only; a look that hand-rolls a component the library has is wrong.
 Build several looks (the number the brief names, else three to five) that differ in a way he can see. Real code by default: make ONE scratch branch in its own git worktree, cut from the project branch, and build every look there, never in the project's own checkout. Plain mock pictures only when the brief asks for mocks or the repo cannot run the thing.
 A look is a live page first and a picture second. Where the repo has a dev server or a preview command (a \`ui:preview\` script, Storybook), run it from the worktree, give each look an address of its own, and leave it running when you stop; take a picture of each look too. Where it has none, pictures alone: a screenshot file, or the page itself as pin_look's html.
 Pin each look with pin_look; a look you did not pin was not shown. When he asks for another round ("round 2 mocks"), pass round: 2 with each of its looks.

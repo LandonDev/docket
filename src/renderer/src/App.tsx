@@ -317,7 +317,7 @@ import {
 import { PaneTree } from "./surfaces/PaneTree";
 import { SessionActionsContext, type SessionActions } from "./surfaces/threadChat";
 import { ProjectTerminalDock } from "./surfaces/ProjectTerminalDock";
-import { aliaxChunk, awayReturnChunk, computersChunk, mastersChunk, dialogsChunk, fullWindowChunk, popOutChunk, inboxChunk, notesChunk, pickersChunk, releaseNotesChunk, searchChunk, settingsChunk, setupHostChunk, terminalChunk, threadBannersChunk, workDigestChunk, workOutboxChunk, workSearchChunk, besideChunk, workPlacesChunk, workShellChunk, workClashChunk, talkChunk } from "./surfaces/chunks";
+import { aliaxChunk, awayReturnChunk, computersChunk, mastersChunk, prototypesChunk, dialogsChunk, fullWindowChunk, popOutChunk, inboxChunk, notesChunk, pickersChunk, releaseNotesChunk, searchChunk, settingsChunk, setupHostChunk, terminalChunk, threadBannersChunk, workDigestChunk, workOutboxChunk, workSearchChunk, besideChunk, workPlacesChunk, workShellChunk, workClashChunk, talkChunk } from "./surfaces/chunks";
 import { beginRevealNavigation, cancelRevealReads, prepareRevealReads } from "./lib/revealRead";
 import { OnceOnSlot } from "./chrome/OnceOnSlot";
 import { planSuccessorDraft, successorDraftKey, successorDraftPort } from "./lib/successorDraft";
@@ -355,6 +355,7 @@ const SetupHost = setupHostChunk.surface("SetupHost");
 const ThreadBanners = threadBannersChunk.surface("ThreadBanners");
 const ComputersView = computersChunk.surface("ComputersView", <SurfaceSkeleton kind="page" label="Loading Computers" />);
 const MastersView = mastersChunk.surface("MastersView", <SurfaceSkeleton kind="page" label="Loading Masters" />);
+const PrototypesView = prototypesChunk.surface("PrototypesView", <SurfaceSkeleton kind="page" label="Loading Prototypes" />);
 const FullWindow = fullWindowChunk.surface("FullWindow");
 const PopOut = popOutChunk.surface("PopOut");
 const WorkViewSurface = workShellChunk.surface("WorkViewSurface", <SurfaceSkeleton kind="page" label="Loading" />);
@@ -503,6 +504,7 @@ export default function App() {
   const outboxViewOpen = useShell((s) => s.outboxViewOpen);
   const computersViewOpen = useShell((s) => s.computersViewOpen);
   const mastersViewOpen = useShell((s) => s.mastersViewOpen);
+  const prototypesView = useShell((s) => s.prototypesView);
   const fullWindowOpen = useFullWindow() !== null;
   const popOutOpen = usePopOut() !== null;
   const workViewShown = useWorkView() !== null;
@@ -619,7 +621,7 @@ export default function App() {
   const titleProjectId = titleSession && !titleDock ? titleSession.projectId : selectedProjectId;
   const titleProject = (titleProjectId && projects.find((project) => project.id === titleProjectId)?.name) || null;
   const titleText = windowTitle({
-    page: settingsOpen ? "settings" : accountsPage ?? (notesViewOpen ? "notes" : inboxViewOpen ? "inbox" : outboxViewOpen ? "outbox" : computersViewOpen ? "computers" : mastersViewOpen ? "masters" : searchViewOpen ? "search" : null),
+    page: settingsOpen ? "settings" : accountsPage ?? (notesViewOpen ? "notes" : inboxViewOpen ? "inbox" : outboxViewOpen ? "outbox" : computersViewOpen ? "computers" : mastersViewOpen ? "masters" : prototypesView ? "prototypes" : searchViewOpen ? "search" : null),
     place: workPlace && workOn ? workPlaceLabel(workPlace) : null,
     pane:
       titleDock || titleFile?.terminal
@@ -3646,7 +3648,7 @@ export default function App() {
   }, [visibleDock, devPaneOpen, devPaneSize]);
   // A page over the board parks it, as a tab behind another or under a Work view is parked (lib/parked.ts): focus
   // inside what was just parked lets go, in the commit that parked it.
-  const boardParked = searchViewOpen || settingsOpen || inboxViewOpen || outboxViewOpen || computersViewOpen || mastersViewOpen || !!workPlace || notesViewOpen || !!accountsPage;
+  const boardParked = searchViewOpen || settingsOpen || inboxViewOpen || outboxViewOpen || computersViewOpen || mastersViewOpen || !!prototypesView || !!workPlace || notesViewOpen || !!accountsPage;
   useLayoutEffect(leaveParked, [boardParked, shownTabId, workViewShown]);
   // A page over the board (or a Work view over the panes) parks the focused footer: the toast stack asks again
   // and takes the window's corner, and finds the footer once the page closes (lib/toastAnchor.ts).
@@ -3907,6 +3909,7 @@ export default function App() {
           <ComputersView besideRail={projectRailOpen} onClose={shell.closeComputers} onToggleSidebar={onToggleSidebar} onOpenSession={onOpenApprovalSession} />
         ) : null}
         {mastersViewOpen ? <MastersView besideRail={projectRailOpen} onClose={shell.closeMasters} onToggleSidebar={onToggleSidebar} onOpenThread={onOpenHostThread} /> : null}
+        {prototypesView ? <PrototypesView place={prototypesView} besideRail={projectRailOpen} onClose={shell.closePrototypes} onToggleSidebar={onToggleSidebar} onOpenSession={onOpenApprovalSession} /> : null}
         {fullWindowOpen ? <FullWindow onOpenSession={onOpenApprovalSession} /> : null}
         {popOutOpen ? (
           <PopOut

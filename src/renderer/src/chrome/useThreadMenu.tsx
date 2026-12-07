@@ -19,6 +19,7 @@ import { actionFailed } from "../lib/threadActionToast";
 import { shortcutFor } from "../lib/settings";
 import { workspaceTabsStore } from "../stores/workspace";
 import { headerStore } from "../stores/header";
+import { shell } from "../stores/shell";
 import { planCloseFocused } from "../lib/workspaceTabGroups";
 import { workspaceActions } from "../stores/workspaceActions";
 import { SessionActionsContext } from "../surfaces/threadChat";
@@ -223,6 +224,10 @@ export function useThreadMenu(handlers: ThreadMenuHandlers = {}): ThreadMenuApi 
     } else if (pick === "mac-bridge-rules") setDialog({ kind: "bridge", id });
     else if (pick === "resources") setDialog({ kind: "resources", id });
     else if (pick === "dev") devPane.toggle();
+    else if (pick === "prototypes") {
+      const meta = sessionStore.get(id) ?? metaOf(id);
+      if (meta?.projectId) shell.openPrototypes({ projectId: meta.projectId, environmentId: meta.environmentId });
+    }
     else if (pick === "save-play") workPlayPort.get()?.save({ environmentId: (sessionStore.get(id) ?? metaOf(id))!.environmentId, sessionId: id });
     else if (pick === "remove-queue") {
       const env = metaOf(id)?.environmentId ?? sessionStore.get(id)?.environmentId;

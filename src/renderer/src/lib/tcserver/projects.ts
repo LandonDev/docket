@@ -1,5 +1,6 @@
 import type { StartOn } from "@server/shared/defaults";
 import type { AccountPins } from "@server/shared/accounts";
+import type { DesignSystem } from "@server/shared/designSystem";
 import { registry, type Link } from "../connection";
 import { hostForPath } from "../pathHost";
 import type {
@@ -115,6 +116,18 @@ export async function setWorkspacePreamble(
   const link = linkOfWorkspace(workspaceId);
   await link.request("workspace.setPreamble", { workspaceId, preamble, enabled });
   await workspaceStore.refresh(link);
+}
+
+/** The workspace's design system, or null to clear it (admin); the host sends a linked one to its settings home first. */
+export async function setWorkspaceDesignSystem(workspaceId: string, designSystem: DesignSystem | null): Promise<void> {
+  const link = linkOfWorkspace(workspaceId);
+  await link.request("workspace.setDesignSystem", { workspaceId, designSystem });
+  await workspaceStore.refresh(link);
+}
+
+/** What the workspace's repo says of its own design system, for him to correct; null when it says nothing. Writes nothing. */
+export function detectWorkspaceDesignSystem(workspaceId: string): Promise<DesignSystem | null> {
+  return linkOfWorkspace(workspaceId).request<DesignSystem | null>("workspace.detectDesignSystem", { workspaceId });
 }
 
 export async function setWorkspaceAccounts(

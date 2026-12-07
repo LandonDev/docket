@@ -97,6 +97,18 @@ names the far child).
   the folder's) unless this window saved a label; Rename… (first in the
   row's menu) and Customize…'s name both call it and clear that label.
   Nothing keys on the name. Test: `remote/workspaceRename.pair.test.ts`.
+- **A workspace's design system** (docs/agents/prototype-threads.md "The
+  design system") follows the same home as its name:
+  `workspace.setDesignSystem` on the Mac goes to the box first
+  (`ProjectSettingsSync.setWorkspaceDesignSystem`), then the Mac's row takes
+  it; with the box offline it is refused with the same words and nothing is
+  written. The home is never guessed: a peer in reach whose workspaces the
+  Mac has not heard yet is asked `workspace.list` before the save
+  (`hearWorkspaces`), and one that will not say refuses it. The follower takes the home's on link-up and on its `workspaces`
+  push when the two differ by their JSON. A Work workspace's, or an
+  unlinked one's, is written on its own host alone. The peer record keeps
+  no design system: the follower reads the home's `workspace.list`. Test:
+  `remote/workspaceDesignSystem.pair.test.ts`.
 - **One rail.** `lib/linkedRail.ts` (`mergeRailSections`, restored from
   a39cc107 and keyed by `linkId`) joins copies into one row led by this
   machine's copy, the other copies aliased to the leader's keys

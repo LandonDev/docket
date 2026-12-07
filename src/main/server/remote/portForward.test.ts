@@ -258,6 +258,137 @@ describe('the forward', () => {
   })
 })
 
+describe("a forward's listener is let go only after what ran at it is cut off", () => {
+  /** A Mac alone, its host's link answering nothing: enough to bind and close. */
+  const lone = (release: (forward: { id: string; macPort: number }) => Promise<boolean | void>) => {
+    const mac = new MacPortForwards({
+      environmentId: MAC,
+      link: () => ({ buffered: () => 0, request: async () => undefined as never }),
+      hosts: () => [{ id: BOX, name: 'box', connected: true }],
+      enabled: () => true,
+      setEnabled: () => {},
+      release,
+      retryMs: 20,
+      log: () => {}
+    })
+    cleanups.push(() => mac.shutdown())
+    return mac
+  }
+  const dials = (port: number): Promise<boolean> =>
+    new Promise((resolve) => {
+      const s = connect({ host: '127.0.0.1', port })
+      s.once('connect', () => (s.destroy(), resolve(true)))
+      s.once('error', () => resolve(false))
+    })
+  const offer = async (): Promise<ForwardedPort> => ({ id: 'r1', port: await freedPort(), label: '', title: '', sessionId: 's1', runId: null })
+
+  it('a port the host stops offering: the release is awaited while the number is still held and no longer offered to a look, then the number is free', async () => {
+    const seen: { id: string; macPort: number; bound: boolean; held: number }[] = []
+    let mac: MacPortForwards
+    let letGo = (): void => {}
+    mac = lone(async (forward) => {
+      seen.push({ ...forward, bound: await dials(forward.macPort), held: mac.held().length })
+      await new Promise<void>((resolve) => (letGo = resolve))
+    })
+    const port = await offer()
+    await mac.onPorts(BOX, [port])
+    expect(mac.held()).toEqual([{ id: `${BOX}-r1`, macPort: port.port, sessionId: 's1' }])
+    const closing = mac.onPorts(BOX, [])
+    await until(() => seen.length === 1)
+    // Asked while the Mac still holds the number, with the forward already out of a look's reach.
+    expect(seen[0]).toEqual({ id: `${BOX}-r1`, macPort: port.port, bound: true, held: 0 })
+    expect(await dials(port.port)).toBe(true)
+    letGo()
+    await closing
+    expect(await dials(port.port)).toBe(false)
+  })
+
+  /** Whether another program could take the number now. */
+  const takes = (port: number): Promise<boolean> =>
+    new Promise((resolve) => {
+      const s = createServer()
+      s.once('error', () => resolve(false))
+      s.listen({ host: '127.0.0.1', port, exclusive: true }, () => s.close(() => resolve(true)))
+    })
+  /** What a connection to the number gets: 'closed' when it is ended with nothing sent. */
+  const answer = (port: number): Promise<string> =>
+    new Promise((resolve) => {
+      const s = connect({ host: '127.0.0.1', port })
+      s.once('error', () => resolve('refused'))
+      s.once('close', () => resolve('closed'))
+      s.once('data', () => resolve('data'))
+    })
+
+  it('a release that is not confirmed keeps the number: bound, answering nothing, asked again until it is confirmed', async () => {
+    let confirmed: boolean | 'throws' = false
+    let asked = 0
+    const mac = lone(async () => {
+      asked++
+      if (confirmed === 'throws') throw new Error('no window')
+      return confirmed
+    })
+    const port = await offer()
+    await mac.onPorts(BOX, [port])
+    mac.linkDown(BOX)
+    await until(() => asked >= 1)
+    await until(() => mac.held().length === 0)
+    // Kept: nothing else can take it, and a connection to it is ended with nothing sent.
+    expect(await takes(port.port)).toBe(false)
+    expect(await answer(port.port)).toBe('closed')
+    // A release that throws is no confirmation either.
+    confirmed = 'throws'
+    const before = asked
+    await until(() => asked > before)
+    expect(await takes(port.port)).toBe(false)
+    // The same forward offered again while its old number is kept goes to another number.
+    await mac.onPorts(BOX, [port])
+    expect(mac.held()).toHaveLength(1)
+    expect(mac.held()[0].macPort).not.toBe(port.port)
+    // Confirmed at last: the number is let go.
+    confirmed = true
+    await until(() => asked > before + 1)
+    let free = false
+    for (let i = 0; i < 150 && !free; i++) {
+      free = await takes(port.port)
+      if (!free) await new Promise((r) => setTimeout(r, 20))
+    }
+    expect(free).toBe(true)
+  })
+
+  it('a list the host sends on its way back, while the teardown still waits on a release, is bound once the teardown is done', async () => {
+    let letGo = (): void => {}
+    let asked = 0
+    const mac = lone(async () => {
+      asked++
+      await new Promise<void>((resolve) => (letGo = resolve))
+    })
+    const port = await offer()
+    await mac.onPorts(BOX, [port])
+    mac.linkDown(BOX)
+    await until(() => asked === 1)
+    // The link is back and the host offers its list again, the teardown still out.
+    const again = mac.onPorts(BOX, [port])
+    await new Promise((r) => setTimeout(r, 20))
+    expect(mac.held()).toEqual([])
+    letGo()
+    await again
+    expect(mac.held()).toEqual([{ id: `${BOX}-r1`, macPort: port.port, sessionId: 's1' }])
+    expect(await dials(port.port)).toBe(true)
+  })
+
+  it('the link dropping waits for the release as a port leaving does', async () => {
+    let asked = 0
+    const mac = lone(async () => void asked++)
+    const port = await offer()
+    await mac.onPorts(BOX, [port])
+    mac.linkDown(BOX)
+    await until(() => asked === 1)
+    await until(() => mac.held().length === 0)
+    await new Promise((r) => setTimeout(r, 20))
+    expect(await dials(port.port)).toBe(false)
+  })
+})
+
 describe('LinkStream', () => {
   const pair = async (): Promise<[Socket, Socket]> => {
     const server = createServer({ allowHalfOpen: true })

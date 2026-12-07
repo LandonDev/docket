@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useStore } from "zustand";
 import type { ThreadResource } from "@shared/contract-resources";
-import type { LookBuilt, ThreadLooks } from "@shared/looks";
+import type { LookBuilt, LookPoint, ThreadLooks } from "@shared/looks";
 import { imageDataFor } from "../chrome/lightboxStore";
 import { registry } from "./connection";
 import { LOCAL_ENVIRONMENT_ID } from "./connection/registry";
@@ -25,13 +25,18 @@ type Listener = () => void;
 const docs = new Map<string, ThreadLooks>();
 const pending = new Map<string, Promise<ThreadLooks | null>>();
 const listeners = new Map<string, Set<Listener>>();
+/** Every change to any thread's looks in this window, and its count: the Prototypes place reads its rows again on one. */
+const anyListeners = new Set<Listener>();
+let version = 0;
 
 const keyOf = (environmentId: string, sessionId: string): string => `${environmentId}\u0000${sessionId}`;
 
 function put(environmentId: string, doc: ThreadLooks): void {
   const key = keyOf(environmentId, doc.sessionId);
   docs.set(key, doc);
+  version += 1;
   for (const l of listeners.get(key) ?? []) l();
+  for (const l of anyListeners) l();
 }
 
 function subscribe(key: string, listener: Listener): () => void {
@@ -91,6 +96,50 @@ export async function buildLook(environmentId: string, sessionId: string, lookId
   return (await registry.linkOf(environmentId).request("looks.build", { sessionId, lookId, ...(notes ? { notes } : {}) })) as LookBuilt;
 }
 
+/** He writes a note on a look, or on a point of it: kept with the look at once, sent with `sendLookNotes`. */
+export async function noteLook(
+  environmentId: string,
+  sessionId: string,
+  lookId: string,
+  note: { text: string; point?: LookPoint; size?: string; theme?: string },
+): Promise<void> {
+  put(environmentId, (await registry.linkOf(environmentId).request("looks.note", { sessionId, lookId, ...note })) as ThreadLooks);
+}
+
+/** He takes back a note that has not been sent. */
+export async function removeLookNote(environmentId: string, sessionId: string, noteId: string): Promise<void> {
+  put(environmentId, (await registry.linkOf(environmentId).request("looks.note.remove", { sessionId, noteId })) as ThreadLooks);
+}
+
+/** Every unsent note reaches the thread as one message of his. */
+export async function sendLookNotes(environmentId: string, sessionId: string): Promise<void> {
+  put(environmentId, (await registry.linkOf(environmentId).request("looks.notes.send", { sessionId })) as ThreadLooks);
+}
+
+/**
+ * The looks of every prototype thread of a project on one host (the
+ * Prototypes place), kept as each thread's own copy so a view of one of
+ * them and the place read the same looks; an older host answers none.
+ */
+export async function loadProjectLooks(environmentId: string, projectId: string): Promise<ThreadLooks[]> {
+  const docs = (await registry.linkOf(environmentId).request("looks.list", { projectId })) as ThreadLooks[];
+  for (const doc of docs) put(environmentId, doc);
+  return docs;
+}
+
+/** A thread's looks as this window holds them now, without a read (the Prototypes place, after `loadProjectLooks`). */
+export const looksHeld = (environmentId: string, sessionId: string): ThreadLooks | undefined => docs.get(keyOf(environmentId, sessionId));
+
+const subscribeAny = (listener: Listener): (() => void) => {
+  anyListeners.add(listener);
+  return () => anyListeners.delete(listener);
+};
+
+/** A number that moves whenever any thread's looks do: a list of many threads reads `looksHeld` again on it. */
+export function useLooksVersion(): number {
+  return useSyncExternalStore(subscribeAny, () => version);
+}
+
 /** Test seam: a push landed (what registry.onLink wires below). */
 export function applyLooksPush(environmentId: string, doc: ThreadLooks): void {
   put(environmentId, doc);
@@ -101,6 +150,7 @@ export function resetLooksStore(): void {
   docs.clear();
   pending.clear();
   opens.clear();
+  version += 1;
 }
 
 /** How many times each host's link has opened: a picture that failed while its host was away is read again when the count moves. */

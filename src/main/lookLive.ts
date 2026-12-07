@@ -1,0 +1,497 @@
+import { ipcMain, session, type BrowserWindow, type Session, type WebContents } from 'electron'
+import { join } from 'node:path'
+import { appRoot } from './server/appRoot'
+import { lookPorts, refreshLookPorts, setLookWithdraw, type LookHost, type LookPort } from './server/lookPorts'
+
+/**
+ * The fence round a prototype look that runs live (docs/agents/prototype-threads.md "Live looks"). The view draws
+ * the look's own page in a `<webview>` guest: code a thread wrote minutes ago, which must never reach Docket's
+ * page, its keys, the preload's bridge, the local server or anything else on this machine or its network.
+ *
+ * - A guest attaches only on a ticket the window's own top frame asked for: good once, for 10 s, for one exact
+ *   address and session. An iframe (an agent's page) can hold none.
+ * - The address is the look's own thread's dev server and nothing else: http(s) on this computer's loopback, at an
+ *   endpoint `lookPorts` holds (server/lookPorts.ts). That is a live `port` row filed under that thread whose own
+ *   process is the one listening on the port now, or a port this Mac forwards for that thread from another host;
+ *   never one of the app's own listeners. The dev renderer's port is refused by name too, since the local server
+ *   trusts that origin.
+ * - The frame goes to the listener's literal loopback address (`127.0.0.1` or `[::1]`), whatever name the look's
+ *   address used: a name could resolve to another listener on the same number, and needs the resolver.
+ * - The grant is the listener's, not the number's. A session belongs to one row or forward, one process and one
+ *   address (`look-live-<port>-<row>-<pid>-<v4|v6>`), in memory alone: a server that later takes the number gets a
+ *   session of its own, with none of the first one's cookies or workers. While a guest lives the endpoints are read
+ *   again every two seconds, the host's listeners with them; once its listener is gone, or another process answers
+ *   on its number, the guest is closed and its session's storage cleared.
+ * - A forward's number is never let go under a look. Before the Mac closes a forward's listener it has every look
+ *   at it withdrawn (`withdrawLook`, called by remote/macPorts.ts through lookPorts.ts): its requests are refused,
+ *   its guests closed, its session's proxy left with no way through, its open connections closed and its storage
+ *   cleared. Only once all of that is confirmed is the number free for anything else on this computer to take;
+ *   until then the Mac keeps the number bound, answering nothing, and asks again.
+ * - Two layers hold the guest to its own origin. The session's proxy sends everything to a proxy that does not
+ *   exist, but for that one address and port (`<-loopback>` takes Chromium's own loopback bypass away): that covers
+ *   what no request hook sees, a worker's WebSocket, WebTransport and WebRTC's TCP among them. Over it, every
+ *   request the hook does see is cancelled unless it is that origin's (`data:`, `blob:` and `about:` pass).
+ * - The resolver hears nothing from a look. Its own address is a literal; a request for any name goes to the dead
+ *   proxy, which is asked for the name and never the resolver; and the one way a page has to ask the resolver
+ *   itself, `<link rel="dns-prefetch">`, is off for every page of the app (`LOOK_BLINK_SETTINGS`, set on the
+ *   command line by src/main/index.ts: a hint for speed, and nothing of the app's own needs it).
+ * - No permission, no download, no new window, no navigation off its origin, no guest of its own.
+ * - No file of his reaches a look. The guest's debugger takes every file chooser before it opens
+ *   (`Page.setInterceptFileChooserDialog`: the browser's own gate, whatever frame or shadow tree the input is in)
+ *   and answers none; the page's picker calls (`showOpenFilePicker` and its kin) do not exist in a look
+ *   (`LOOK_OFF_FEATURES`); and the preload, in every frame, refuses a dropped file. A guest whose debugger cannot
+ *   be held, or is taken from it, is closed.
+ * - At attach every preload the page named goes and the guest is sandboxed, isolated, with no Node. The session's
+ *   one preload (src/preload/lookLive.ts) tells the view how far the page has scrolled and what stands at a point;
+ *   it exposes nothing to the page.
+ * - The theme is the page's `prefers-color-scheme`, set on the guest by the debugger's own emulation, so no code
+ *   runs in the page to switch it. The view names the guest when it sets it (`look-live:scheme`).
+ */
+
+export const LOOK_PARTITION_PREFIX = 'look-live-'
+export const LOOK_TICKET_MS = 10_000
+/** A ticket's address, at most. */
+export const LOOK_URL_MAX = 2_000
+/** How often a living guest's grant is looked at again. */
+export const LOOK_REVOKE_MS = 2_000
+/** How long a read of the endpoints may take before it counts as failed. */
+export const LOOK_READ_MS = 10_000
+/** How long one try at cutting a session off may take before it counts as not confirmed: the forward's number is kept and the try made again. */
+export const LOOK_WITHDRAW_MS = 3_000
+/** Where a look session's traffic goes unless it is the look's own origin: a proxy no resolver finds (RFC 2606). */
+export const LOOK_DEAD_PROXY = 'socks5://look-live.invalid:1'
+/**
+ * Blink's settings for every page of the app (the `blink-settings` switch): no DNS lookup for a page's
+ * `<link rel="dns-prefetch">`, the one request a page can make of the resolver past a session's proxy.
+ */
+export const LOOK_BLINK_SETTINGS = 'dnsPrefetchingEnabled=false'
+/** Blink features a look's guest runs without: the page's own file pickers (`showOpenFilePicker` and its kin). */
+export const LOOK_OFF_FEATURES = 'FileSystemAccessLocal'
+
+const LOOPBACK: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]'])
+
+export type LookScheme = 'light' | 'dark'
+export const isLookScheme = (v: unknown): v is LookScheme => v === 'light' || v === 'dark'
+
+const portOf = (u: URL): number => Number(u.port || (u.protocol === 'https:' || u.protocol === 'wss:' ? 443 : 80))
+
+/** A look's address as the fence takes it: http(s) on this computer's loopback, no sign-in in it; null otherwise. */
+export function lookAddress(url: unknown): { src: string; host: string; port: number } | null {
+  if (typeof url !== 'string' || !url || url.length > LOOK_URL_MAX) return null
+  let u: URL
+  try {
+    u = new URL(url)
+  } catch {
+    return null
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return null
+  if (!LOOPBACK.has(u.hostname) || u.username || u.password) return null
+  const port = portOf(u)
+  return Number.isInteger(port) && port > 0 && port < 65_536 ? { src: u.href, host: u.hostname, port } : null
+}
+
+/** What a look's session is held to: one loopback address and port of this computer, vouched for by one row or forward and its listener. */
+export interface LookGrant {
+  host: LookHost
+  port: number
+  key: string
+}
+
+/** The session of one grant: another listener on the same number, or another address, is another session. */
+export const lookPartition = (grant: LookGrant): string => `${LOOK_PARTITION_PREFIX}${grant.port}-${grant.key.replace(/[^A-Za-z0-9]/g, '_')}-${grant.host === '127.0.0.1' ? 'v4' : 'v6'}`
+
+/** The session's proxy: everything to the dead proxy but the look's own host and port, loopback's own bypass taken away. */
+export const lookProxy = (grant: LookGrant): { proxyRules: string; proxyBypassRules: string } => ({ proxyRules: LOOK_DEAD_PROXY, proxyBypassRules: `<-loopback>;${grant.host}:${grant.port}` })
+
+/** Whether a look may ask for this address: its own host name and port, or a page's own data. */
+export function lookRequestAllowed(url: string, grant: Pick<LookGrant, 'host' | 'port'>): boolean {
+  let u: URL
+  try {
+    u = new URL(url)
+  } catch {
+    return false
+  }
+  if (u.protocol === 'data:' || u.protocol === 'blob:' || u.protocol === 'about:') return true
+  if (u.protocol !== 'http:' && u.protocol !== 'https:' && u.protocol !== 'ws:' && u.protocol !== 'wss:') return false
+  return u.hostname === grant.host && portOf(u) === grant.port
+}
+
+/** Where the guest's own frame may go: a page of its origin, never a data: or blob: document in the address's place. */
+export function lookNavigationAllowed(url: string, grant: Pick<LookGrant, 'host' | 'port'>): boolean {
+  return /^https?:/i.test(url) && lookRequestAllowed(url, grant)
+}
+
+export interface LookTicket extends LookGrant {
+  /** The window's page that asked (its webContents id). */
+  owner: number
+  src: string
+  partition: string
+  scheme: LookScheme | null
+  at: number
+}
+export type LookTicketAnswer = { ok: true; src: string; partition: string } | { ok: false; error: string }
+
+const NO_ADDRESS = 'Only a look running on this computer opens here.'
+const NO_SERVER = "No dev server of this look's thread is running on that port."
+
+/** What the fence knows of this machine when a ticket is asked. */
+export interface LookFacts {
+  /** The loopback endpoints that are a thread's dev server here, each with the listener that vouches for it (`lookPorts`). */
+  ports: () => readonly LookPort[]
+  /** The dev renderer's address, while this is a dev build: the one origin the local server trusts. */
+  devRenderer?: string
+}
+
+export class LookTicketStore {
+  private readonly tickets: LookTicket[] = []
+  constructor(
+    private readonly facts: LookFacts,
+    private readonly now: () => number = Date.now
+  ) {}
+
+  /**
+   * The grant a look of `sessionId` would get for an address now, or why it gets none: the endpoint on that port
+   * that is its own thread's, at the literal address its listener answers on.
+   */
+  grantFor(url: unknown, sessionId: unknown): (LookGrant & { src: string }) | string {
+    const address = lookAddress(url)
+    if (!address) return NO_ADDRESS
+    const dev = lookAddress(this.facts.devRenderer)
+    if (dev && dev.port === address.port) return NO_ADDRESS
+    if (typeof sessionId !== 'string' || !sessionId) return NO_SERVER
+    const vouched = this.facts.ports().find((each) => each.port === address.port && each.sessionId === sessionId)
+    if (!vouched) return NO_SERVER
+    const at = new URL(address.src)
+    at.hostname = vouched.host
+    return { host: vouched.host, port: address.port, key: vouched.key, src: at.href }
+  }
+
+  /** Whether the listener that vouched for a grant still does, as of the endpoints' last read. */
+  alive(grant: LookGrant): boolean {
+    return this.facts.ports().some((each) => each.port === grant.port && each.key === grant.key && each.host === grant.host)
+  }
+
+  issue(owner: number, url: unknown, scheme: unknown, sessionId: unknown): LookTicket | string {
+    const grant = this.grantFor(url, sessionId)
+    if (typeof grant === 'string') return grant
+    this.sweep()
+    const ticket: LookTicket = { owner, src: grant.src, host: grant.host, port: grant.port, key: grant.key, partition: lookPartition(grant), scheme: isLookScheme(scheme) ? scheme : null, at: this.now() }
+    this.tickets.push(ticket)
+    return ticket
+  }
+
+  /** The ticket for this attach, used up; null when none matches exactly or its listener has gone since. */
+  take(owner: number, src: string | undefined, partition: string | undefined): LookTicket | null {
+    this.sweep()
+    const i = this.tickets.findIndex((t) => t.owner === owner && t.src === src && t.partition === partition)
+    if (i < 0) return null
+    const [ticket] = this.tickets.splice(i, 1)
+    return this.alive(ticket) ? ticket : null
+  }
+
+  private sweep(): void {
+    const now = this.now()
+    for (let i = this.tickets.length - 1; i >= 0; i--) if (now - this.tickets[i].at > LOOK_TICKET_MS) this.tickets.splice(i, 1)
+  }
+}
+
+/** Who asked for a ticket: only a window's own page, never a frame inside it. */
+export interface LookTicketSender {
+  sender: { id: number; mainFrame: unknown }
+  senderFrame: unknown
+}
+
+/** The ticket a window's own page may have, or the refusal; a frame inside the window gets none. */
+export function issueLookTicket(store: LookTicketStore, event: LookTicketSender, url: unknown, scheme: unknown, sessionId: unknown): LookTicket | string {
+  if (event.senderFrame !== event.sender.mainFrame) return 'Only the window itself can open a look.'
+  return store.issue(event.sender.id, url, scheme, sessionId)
+}
+
+/**
+ * The guest's preferences at attach, whatever the page asked for: no preload of the page's, sandboxed, isolated, no
+ * Node anywhere, web security on, no popups, no file picker of the page's own, and the ticket's session and address.
+ * The session's own preload runs in every frame of the page (`nodeIntegrationInSubFrames` is the switch for that; a
+ * sandboxed, isolated preload with no Node is all it brings), so a file dropped on a frame inside a look is refused
+ * as one dropped on the look is.
+ */
+export function hardenLookAttach(prefs: Record<string, unknown>, params: Record<string, string>, ticket: Pick<LookTicket, 'src' | 'partition'>): void {
+  delete prefs.preload
+  delete prefs.preloadURL
+  prefs.sandbox = true
+  prefs.contextIsolation = true
+  prefs.nodeIntegration = false
+  prefs.nodeIntegrationInSubFrames = true
+  prefs.nodeIntegrationInWorker = false
+  prefs.webSecurity = true
+  prefs.allowRunningInsecureContent = false
+  prefs.webviewTag = false
+  prefs.disablePopups = true
+  delete prefs.enableBlinkFeatures
+  prefs.disableBlinkFeatures = LOOK_OFF_FEATURES
+  prefs.partition = ticket.partition
+  delete params.allowpopups
+  delete params.preload
+  delete params.nodeintegration
+  delete params.nodeintegrationinsubframes
+  delete params.disablewebsecurity
+  delete params.webpreferences
+  delete params.blinkfeatures
+  delete params.disableblinkfeatures
+  delete params.useragent
+  params.src = ticket.src
+  params.partition = ticket.partition
+}
+
+// ── Electron ──────────────────────────────────────────────────────────
+
+const store = new LookTicketStore({ ports: lookPorts, devRenderer: process.env['ELECTRON_RENDERER_URL'] })
+/** Each look session made ready, by its partition, with the grant it is held to. */
+const sessions = new Map<string, { ses: Session; grant: LookGrant; ready: Promise<void> }>()
+const grantOf = new WeakMap<Session, LookGrant>()
+/** Each look guest by its webContents id: the window that holds it and the grant it runs on. */
+const guests = new Map<number, { contents: WebContents; owner: number; grant: LookGrant; partition: string }>()
+/**
+ * The scheme each attach of a window asked for, by session, in the order the attaches were let through: the theme a
+ * page first paints in. The view sets it again by the guest's own id once it has attached (`look-live:scheme`), so
+ * an attach that never completed leaves no guest in another's theme.
+ */
+const attaching = new Map<string, { scheme: LookScheme | null; at: number }[]>()
+let revoker: NodeJS.Timeout | null = null
+let sweeping = false
+
+/** The sessions Electron has made ready once: it hands the same one back for a partition, with its hooks still on. */
+const prepared = new WeakSet<Session>()
+/** The sessions whose endpoint was withdrawn: every request of theirs is refused until a grant makes one ready again. */
+const withdrawn = new Set<string>()
+/** By endpoint, the withdrawn sessions not yet confirmed cut off: asked again each time the endpoint's withdrawal is. */
+const uncut = new Map<string, Map<string, Session>>()
+
+/** The session preload that reports a look's scroll and what stands at a point (src/preload/lookLive.ts). */
+export const lookLivePreload = (): string => join(appRoot(), 'out', 'preload', 'lookLive.js')
+
+/**
+ * A grant's session, made ready once: in memory alone, its traffic held to the grant's origin by the proxy and the
+ * request hook, no permission, no download. `ready` settles once the proxy is in force: no ticket is answered
+ * before it, so no guest loads on a session that is not yet held.
+ */
+function lookSession(partition: string, grant: LookGrant): Promise<void> {
+  const had = sessions.get(partition)
+  if (had) return had.ready
+  const ses = session.fromPartition(partition, { cache: false })
+  grantOf.set(ses, grant)
+  // A grant that comes again (the same forward bound anew, a read that failed and came back) finds its session
+  // as it was left: the hooks are put on once, and the proxy is set for the grant each time.
+  if (!prepared.has(ses)) {
+    prepared.add(ses)
+    ses.registerPreloadScript({ type: 'frame', id: 'look-live', filePath: lookLivePreload() })
+    ses.setPermissionRequestHandler((_wc, _permission, done) => done(false))
+    ses.setPermissionCheckHandler(() => false)
+    ses.setDevicePermissionHandler(() => false)
+    ses.webRequest.onBeforeRequest((details, done) => done({ cancel: withdrawn.has(partition) || !lookRequestAllowed(details.url, grant) }))
+    ses.on('will-download', (event) => event.preventDefault())
+  }
+  withdrawn.delete(partition)
+  const ready = ses.setProxy(lookProxy(grant)).then(() => ses.forceReloadProxyConfig())
+  sessions.set(partition, { ses, grant, ready })
+  return ready
+}
+
+/** A grant whose row is gone: its guests are closed, and what its session kept is cleared. */
+function revoke(partition: string): void {
+  for (const [id, guest] of guests) {
+    if (guest.partition !== partition) continue
+    guests.delete(id)
+    if (!guest.contents.isDestroyed()) guest.contents.close()
+  }
+  const held = sessions.get(partition)
+  sessions.delete(partition)
+  attaching.delete(partition)
+  void held?.ses.clearStorageData().catch(() => undefined)
+}
+
+/**
+ * An endpoint is about to go (the Mac is closing a forward's listener): every look session held to it is cut off,
+ * and the answer is whether that is CONFIRMED. Its requests are refused from here on and its guests closed
+ * (`revoke`); then its proxy is left with no way through, the config reloaded, its open connections closed and
+ * its storage cleared (which ends a service worker), each awaited. True only when every one of those settled for
+ * every session; a step that fails, or does not come back in `LOOK_WITHDRAW_MS`, answers false, and the caller
+ * keeps the number and asks again: the sessions not yet confirmed are remembered and tried again then.
+ */
+export async function withdrawLook(key: string): Promise<boolean> {
+  const pending = uncut.get(key) ?? new Map<string, Session>()
+  for (const [partition, each] of [...sessions]) {
+    if (each.grant.key !== key) continue
+    pending.set(partition, each.ses)
+    withdrawn.add(partition)
+    revoke(partition)
+  }
+  if (pending.size) uncut.set(key, pending)
+  await Promise.all(
+    [...pending].map(async ([partition, ses]) => {
+      let waited: NodeJS.Timeout | undefined
+      const late = new Promise<boolean>((done) => (waited = setTimeout(() => done(false), LOOK_WITHDRAW_MS)))
+      const shut = ses
+        .setProxy({ proxyRules: LOOK_DEAD_PROXY, proxyBypassRules: '<-loopback>' })
+        .then(() => ses.forceReloadProxyConfig())
+        .then(() => ses.closeAllConnections())
+        .then(() => ses.clearStorageData())
+        .then(
+          () => true,
+          () => false
+        )
+      const confirmed = await Promise.race([shut, late])
+      clearTimeout(waited)
+      if (confirmed) pending.delete(partition)
+    })
+  )
+  if (pending.size === 0) uncut.delete(key)
+  return pending.size === 0
+}
+
+/**
+ * Every LOOK_REVOKE_MS while a guest lives: the endpoints are read anew (the host's listeners with them, where a
+ * guest runs at a row of this host; a forward is the app's own socket), and a guest whose listener is no longer the
+ * one that vouched for it is closed. A guest outlives its listener by no more than that.
+ */
+async function sweepGrants(): Promise<void> {
+  if (sweeping) return
+  sweeping = true
+  try {
+    // A read that fails, or does not come back, vouches for no listener: a guest at a row of this host is closed.
+    let waited: NodeJS.Timeout | undefined
+    const late = new Promise<boolean>((done) => (waited = setTimeout(() => done(false), LOOK_READ_MS)))
+    const fresh = await Promise.race([refreshLookPorts({ listeners: [...guests.values()].some((guest) => guest.grant.key.startsWith('row-')) }).then(() => true, () => false), late])
+    clearTimeout(waited)
+    for (const partition of new Set([...guests.values()].map((guest) => guest.partition))) {
+      const held = sessions.get(partition)
+      if (!held || (!fresh && held.grant.key.startsWith('row-')) || !store.alive(held.grant)) revoke(partition)
+    }
+  } finally {
+    sweeping = false
+  }
+  if (guests.size === 0 && revoker) {
+    clearInterval(revoker)
+    revoker = null
+  }
+}
+
+/** The page's `prefers-color-scheme`, by the debugger's emulation: it holds across the guest's own navigations. */
+function setScheme(guest: WebContents, scheme: LookScheme): void {
+  if (!guest.debugger.isAttached()) return
+  void guest.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] }).catch(() => undefined)
+}
+
+/**
+ * The guest's debugger, held for as long as the guest lives: every file chooser of the page is taken before it
+ * opens, at the browser's own gate, and none is answered. False when it cannot be held: the caller closes the
+ * guest. One taken from it later (another debugger on the guest) closes the guest too.
+ */
+function holdGuest(guest: WebContents): boolean {
+  try {
+    if (!guest.debugger.isAttached()) guest.debugger.attach('1.3')
+  } catch {
+    return false
+  }
+  const close = (): void => {
+    if (!guest.isDestroyed()) guest.close()
+  }
+  guest.debugger.once('detach', close)
+  // Said in the log each time one is taken: the page asked for a file and got none.
+  guest.debugger.on('message', (_event, method) => {
+    if (method === 'Page.fileChooserOpened') console.log('[look] a file chooser was refused')
+  })
+  void guest.debugger
+    .sendCommand('Page.enable')
+    .then(() => guest.debugger.sendCommand('Page.setInterceptFileChooserDialog', { enabled: true }))
+    .catch(close)
+  return true
+}
+
+/** The guest once attached: where it may go, and that nothing opens from it. */
+function fenceLookGuest(guest: WebContents, grant: LookGrant): void {
+  // WebRTC takes no route the proxy does not see: no UDP but through a proxy, and its TCP goes the proxy's way.
+  guest.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
+  guest.setWindowOpenHandler(() => ({ action: 'deny' }))
+  const stay = (event: { preventDefault(): void }, to: string): void => {
+    if (!lookNavigationAllowed(to, grant)) event.preventDefault()
+  }
+  guest.on('will-navigate', stay)
+  guest.on('will-redirect', stay)
+  guest.on('will-frame-navigate', (event) => {
+    if (!lookRequestAllowed(event.url, grant)) event.preventDefault()
+  })
+  guest.on('will-attach-webview', (event) => event.preventDefault())
+}
+
+/**
+ * A `<webview>` one of his windows would make that holds a look's ticket: its preferences hardened. False when no
+ * ticket matches, its row has gone, or its session was never made ready, and the caller refuses the attach
+ * (officeLive.ts `attachLiveFence`, the one gate on every window's guests).
+ */
+export function attachLook(owner: number, prefs: Record<string, unknown>, params: Record<string, string>): boolean {
+  const ticket = store.take(owner, params.src, params.partition)
+  if (!ticket || !sessions.has(ticket.partition)) return false
+  hardenLookAttach(prefs, params, ticket)
+  attaching.set(ticket.partition, [...(attaching.get(ticket.partition) ?? []).filter((each) => Date.now() - each.at <= LOOK_TICKET_MS), { scheme: ticket.scheme, at: Date.now() }])
+  return true
+}
+
+/** A guest that attached on a look session: fenced, and in the scheme its ticket asked for. False for any other guest. */
+export function lookAttached(win: BrowserWindow, guest: WebContents): boolean {
+  const grant = grantOf.get(guest.session)
+  if (!grant) return false
+  const partition = lookPartition(grant)
+  // A session whose grant was revoked between the attach and here holds no guest.
+  if (!sessions.has(partition) || !store.alive(grant)) {
+    guest.close()
+    return true
+  }
+  const scheme = attaching.get(partition)?.shift()?.scheme ?? null
+  fenceLookGuest(guest, grant)
+  if (!holdGuest(guest)) {
+    guest.close()
+    return true
+  }
+  if (scheme) setScheme(guest, scheme)
+  guests.set(guest.id, { contents: guest, owner: win.webContents.id, grant, partition })
+  guest.once('destroyed', () => guests.delete(guest.id))
+  revoker ??= setInterval(() => void sweepGrants(), LOOK_REVOKE_MS)
+  revoker.unref?.()
+  return true
+}
+
+/** Test seam: forget every session, guest and timer. */
+export function resetLookLive(): void {
+  if (revoker) clearInterval(revoker)
+  revoker = null
+  sweeping = false
+  withdrawn.clear()
+  uncut.clear()
+  sessions.clear()
+  guests.clear()
+  attaching.clear()
+}
+
+/** Main's side: the ticket and the theme switch (`attachLiveFence` puts the fence on each window). */
+export function registerLookLive(): void {
+  setLookWithdraw(withdrawLook)
+  ipcMain.handle('look-live:ticket', async (event, url: unknown, scheme: unknown, sessionId: unknown): Promise<LookTicketAnswer> => {
+    // The endpoints as they stand now: the rows, the forwards, and who listens where.
+    await refreshLookPorts().catch(() => undefined)
+    const ticket = issueLookTicket(store, event, url, scheme, sessionId)
+    if (typeof ticket === 'string') return { ok: false, error: ticket }
+    // The session is held to its origin before the window hears of the ticket.
+    try {
+      await lookSession(ticket.partition, ticket)
+    } catch {
+      sessions.delete(ticket.partition)
+      return { ok: false, error: NO_ADDRESS }
+    }
+    return { ok: true, src: ticket.src, partition: ticket.partition }
+  })
+  ipcMain.handle('look-live:scheme', (event, guestId: unknown, scheme: unknown) => {
+    const entry = typeof guestId === 'number' ? guests.get(guestId) : undefined
+    if (!entry || entry.owner !== event.sender.id || entry.contents.isDestroyed() || !isLookScheme(scheme)) return
+    setScheme(entry.contents, scheme)
+  })
+}

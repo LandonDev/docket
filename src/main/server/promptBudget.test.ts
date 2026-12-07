@@ -6,6 +6,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import type { SessionMeta } from '@shared/events'
 import { PROMPT_BUDGET, type PromptPart } from '@shared/promptBudget'
+import { DS_ADDON_MAX, DS_COMMAND_MAX, DS_DOCS_MAX, DS_LABEL_MAX, DS_NAME_MAX, DS_PATH_MAX, DS_SIZES_MAX, DS_THEMES_MAX, type DesignSystem } from '@shared/designSystem'
 import { openDb, Store } from './db'
 import { SessionRegistry } from './sessions'
 import { DEFAULT_RULES } from '@shared/rules'
@@ -31,6 +32,32 @@ let registry: SessionRegistry
 const measured = new Map<PromptPart, number>()
 /** The same parts with a saved rules row, which prints the Routing table. */
 const withRouting = new Map<PromptPart, number>()
+/** The same with a design system at every cap the setting allows: the longest words a workspace can add. */
+const atCaps = new Map<PromptPart, number>()
+const FULLEST: DesignSystem = {
+  name: 'N'.repeat(DS_NAME_MAX),
+  docs: Array.from({ length: DS_DOCS_MAX }, (_, i) => `${i}${'p'.repeat(DS_PATH_MAX - 1)}`),
+  addon: 'a'.repeat(DS_ADDON_MAX),
+  preview: 'c'.repeat(DS_COMMAND_MAX),
+  sizes: Array.from({ length: DS_SIZES_MAX }, (_, i) => ({ name: `${i}${'s'.repeat(DS_LABEL_MAX - 1)}`, width: 3840, height: 2400 })),
+  themes: Array.from({ length: DS_THEMES_MAX }, (_, i) => ({ name: `${i}${'t'.repeat(DS_LABEL_MAX - 1)}`, scheme: 'dark' as const }))
+}
+/** The first messages with a workspace's design system set, as this repo's would be. */
+const withDesign = new Map<PromptPart, number>()
+const DESIGN: DesignSystem = {
+  name: 'Kobra on Base UI',
+  docs: ['docs/DESIGN.md', 'src/renderer/src/components/README.md'],
+  addon: 'kobra',
+  preview: 'bun run ui:preview',
+  sizes: [
+    { name: 'Desktop', width: 1280, height: 800 },
+    { name: 'Phone', width: 390, height: 844 }
+  ],
+  themes: [
+    { name: 'Light', scheme: 'light' },
+    { name: 'Dark', scheme: 'dark' }
+  ]
+}
 const bytes = (text: string): number => Buffer.byteLength(text)
 
 beforeAll(async () => {
@@ -86,6 +113,10 @@ beforeAll(async () => {
   measured.set('firstMessage.codex.chat', bytes(threadPreamble(codexChat) ?? ''))
   measured.set('firstMessage.codex.prototype', bytes(threadPreamble(codexProto) ?? ''))
   measured.set('firstMessage.housePreamble', bytes(HOUSE_PREAMBLE))
+  withDesign.set('firstMessage.codex.implementation', bytes(threadPreamble(codexImpl, { designSystem: DESIGN }) ?? ''))
+  withDesign.set('firstMessage.codex.prototype', bytes(threadPreamble(codexProto, { designSystem: DESIGN }) ?? ''))
+  atCaps.set('firstMessage.codex.implementation', bytes(threadPreamble(codexImpl, { designSystem: FULLEST }) ?? ''))
+  atCaps.set('firstMessage.codex.prototype', bytes(threadPreamble(codexProto, { designSystem: FULLEST }) ?? ''))
 
   // Saved rules put his Routing table into every claude spawner's mechanics: the parts that carry it stay inside their budgets.
   registry.setOrchestrationRules(null, DEFAULT_RULES)
@@ -119,6 +150,15 @@ describe('prompt budgets', () => {
     const over = [...measured.entries()].filter(([part, n]) => n > PROMPT_BUDGET[part])
     if (over.length) console.log(table())
     expect(over.map(([part]) => part), `${table()}\n\nRaising a budget is a reviewed one-line change with a reason; trimming the text is usually the answer.`).toEqual([])
+  })
+
+  it('keeps the first messages inside their budgets with a design system set', () => {
+    for (const [part, n] of withDesign) expect(n, `${part} with a design system: ${n} of ${PROMPT_BUDGET[part]}`).toBeLessThanOrEqual(PROMPT_BUDGET[part])
+    expect(withDesign.get('firstMessage.codex.implementation')).toBeGreaterThan(measured.get('firstMessage.codex.implementation')!)
+  })
+
+  it('keeps the first messages inside their budgets with a design system at every cap', () => {
+    for (const [part, n] of atCaps) expect(n, `${part} with the fullest design system: ${n} of ${PROMPT_BUDGET[part]}`).toBeLessThanOrEqual(PROMPT_BUDGET[part])
   })
 
   it('keeps the parts that carry a saved Routing table inside their budgets', () => {

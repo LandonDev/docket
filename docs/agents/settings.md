@@ -476,7 +476,15 @@ Every row on them changes that job or workspace alone, on its own computer.
   Open Sharing, the write), `JobSettings.dom.test.tsx`, `lib/settings/computerName.test.ts`.
 - **A code workspace** (`WorkspacePage`, `surfaces/settings/Workspace.tsx`). New threads: Model and access (the same
   `StartSetRow`, "Set for this workspace: …"); Rules read before the first message, "214 words, on" or "None", Edit…
-  opening `PreambleDialog` (until now only in the rail's menu). After each turn: Run the checks, Make a fresh build,
+  opening `PreambleDialog` (until now only in the rail's menu). Design system: Component library (`ws.designSystem`),
+the kit its UI is built from, which every prototype thread reads ("Kobra on Base UI, shown at Desktop and Phone in
+Light and Dark", or "None"), Edit… or Set up… opening `DesignSystemDialog` (chrome/DesignSystemDialog.tsx): Library,
+Docs, Add-on, Preview command, Sizes and Themes. Fill from the repo asks the workspace's computer
+(`workspace.detectDesignSystem`) and runs once by itself when none is set; nothing is saved until Save, which checks
+with `cleanDesignSystem` and sends `workspace.setDesignSystem` to the workspace's own computer (a linked workspace's
+is written on its settings home by that host, which first asks a peer in reach it has not yet heard from which
+workspaces it holds, so the home is never guessed); Remove… asks first; a changed draft asks before it is dropped. The
+Prototypes page's design-system line opens the same dialog over that page. After each turn: Run the checks, Make a fresh build,
   Commit (`TurnPassEditor`, `chrome/TurnPassFields.tsx`; a refusal puts back what the host last confirmed). Accounts,
   one row per agent app. Build: Command and What it makes (`BuildEditor`, `chrome/rail/buildSettings.tsx`), fields
   that commit on Enter or blur. Subagents: Rules for its agents, "Same as Subagents" or "Set for this workspace",
@@ -488,7 +496,7 @@ Every row on them changes that job or workspace alone, on its own computer.
   answers, then the true value, never the store's empty snapshot standing in. The page hangs on one read, After each
   turn's (`useTurnPassRead`): until it answers every section stands in its shape; refused, it is one `ReadFailure` and
   nothing under it. A key that may not change the page's admin rows (`turnpass.set`, `build.set`, `workspace.setAccounts`,
-  `workspace.setPreamble`, `rules.set`, `defaults.set`) reads their values as words, and one line under New threads
+  `workspace.setPreamble`, `workspace.setDesignSystem`, `rules.set`, `defaults.set`) reads their values as words, and one line under New threads
   says who can.
 - **The project sheet** (code; `ProjectSettingsBody` in `chrome/ProjectDialogs.tsx`, opened from a workspace page's
   Projects and from the rail). Each group waits for its value: After each turn and Build hold their rows' shape until

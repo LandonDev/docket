@@ -1655,12 +1655,13 @@ public struct WorkspaceMeta: Codable, Hashable, Sendable {
     public let githubRepoCheckedAt: Int?
     public let preamble: String?
     public let preambleEnabled: Bool?
+    public let designSystem: DesignSystem?
     public let linkId: String?
     public let kind: WorkspaceKind?
     public let sector: String?
     public let createdAt: Int
 
-    public init(id: String, name: String, path: String, git: Bool, accountPins: AccountPins? = nil, githubRepo: String? = nil, githubRepoCheckedAt: Int? = nil, preamble: String? = nil, preambleEnabled: Bool? = nil, linkId: String? = nil, kind: WorkspaceKind? = nil, sector: String? = nil, createdAt: Int) {
+    public init(id: String, name: String, path: String, git: Bool, accountPins: AccountPins? = nil, githubRepo: String? = nil, githubRepoCheckedAt: Int? = nil, preamble: String? = nil, preambleEnabled: Bool? = nil, designSystem: DesignSystem? = nil, linkId: String? = nil, kind: WorkspaceKind? = nil, sector: String? = nil, createdAt: Int) {
         self.id = id
         self.name = name
         self.path = path
@@ -1670,6 +1671,7 @@ public struct WorkspaceMeta: Codable, Hashable, Sendable {
         self.githubRepoCheckedAt = githubRepoCheckedAt
         self.preamble = preamble
         self.preambleEnabled = preambleEnabled
+        self.designSystem = designSystem
         self.linkId = linkId
         self.kind = kind
         self.sector = sector
@@ -5526,6 +5528,169 @@ public struct ProjectPlanTickAnswer: Codable, Hashable, Sendable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(ticked, forKey: .ticked)
         try container.encode(state, forKey: .state)
+    }
+}
+
+public struct DesignSystem: Codable, Hashable, Sendable {
+    public let name: String
+    public let docs: [String]
+    public let addon: String?
+    public let preview: String?
+    public let sizes: [LookSize]
+    public let themes: [LookTheme]
+
+    public init(name: String, docs: [String], addon: String? = nil, preview: String? = nil, sizes: [LookSize], themes: [LookTheme]) {
+        self.name = name
+        self.docs = docs
+        self.addon = addon
+        self.preview = preview
+        self.sizes = sizes
+        self.themes = themes
+    }
+}
+
+public struct LookSize: Codable, Hashable, Sendable {
+    public let name: String
+    public let width: Int
+    public let height: Int
+
+    public init(name: String, width: Int, height: Int) {
+        self.name = name
+        self.width = width
+        self.height = height
+    }
+}
+
+public struct LookTheme: Codable, Hashable, Sendable {
+    public enum Scheme: RawRepresentable, Codable, Hashable, Sendable {
+        case light
+        case dark
+        /// A value this build does not know; `rawValue` keeps it.
+        case unknown(String)
+
+        public init(rawValue: String) {
+            switch rawValue {
+            case "light": self = .light
+            case "dark": self = .dark
+            default: self = .unknown(rawValue)
+            }
+        }
+
+        public var rawValue: String {
+            switch self {
+            case .light: "light"
+            case .dark: "dark"
+            case .unknown(let value): value
+            }
+        }
+    }
+
+    public let name: String
+    public let scheme: Scheme
+    public let query: String?
+
+    public init(name: String, scheme: Scheme, query: String? = nil) {
+        self.name = name
+        self.scheme = scheme
+        self.query = query
+    }
+}
+
+public struct Look: Codable, Hashable, Sendable {
+    public let id: String
+    public let round: Int
+    public let title: String
+    public let note: String
+    public let picture: String?
+    public let thumb: String?
+    public let width: Int?
+    public let height: Int?
+    public let url: String?
+    public let branch: String?
+    public let at: Int
+
+    public init(id: String, round: Int, title: String, note: String, picture: String? = nil, thumb: String? = nil, width: Int? = nil, height: Int? = nil, url: String? = nil, branch: String? = nil, at: Int) {
+        self.id = id
+        self.round = round
+        self.title = title
+        self.note = note
+        self.picture = picture
+        self.thumb = thumb
+        self.width = width
+        self.height = height
+        self.url = url
+        self.branch = branch
+        self.at = at
+    }
+}
+
+public struct LookPick: Codable, Hashable, Sendable {
+    public let lookId: String
+    public let threadId: String
+    public let at: Int
+
+    public init(lookId: String, threadId: String, at: Int) {
+        self.lookId = lookId
+        self.threadId = threadId
+        self.at = at
+    }
+}
+
+public struct LookPoint: Codable, Hashable, Sendable {
+    public let x: Double
+    public let y: Double
+    public let what: String?
+
+    public init(x: Double, y: Double, what: String? = nil) {
+        self.x = x
+        self.y = y
+        self.what = what
+    }
+}
+
+public struct LookNote: Codable, Hashable, Sendable {
+    public let id: String
+    public let lookId: String
+    public let text: String
+    public let point: LookPoint?
+    public let size: String?
+    public let theme: String?
+    public let at: Int
+    public let sentAt: Int?
+
+    public init(id: String, lookId: String, text: String, point: LookPoint? = nil, size: String? = nil, theme: String? = nil, at: Int, sentAt: Int? = nil) {
+        self.id = id
+        self.lookId = lookId
+        self.text = text
+        self.point = point
+        self.size = size
+        self.theme = theme
+        self.at = at
+        self.sentAt = sentAt
+    }
+}
+
+public struct ThreadLooks: Codable, Hashable, Sendable {
+    public let sessionId: String
+    public let looks: [Look]
+    public let picks: [LookPick]
+    public let notes: [LookNote]?
+
+    public init(sessionId: String, looks: [Look], picks: [LookPick], notes: [LookNote]? = nil) {
+        self.sessionId = sessionId
+        self.looks = looks
+        self.picks = picks
+        self.notes = notes
+    }
+}
+
+public struct LookBuilt: Codable, Hashable, Sendable {
+    public let threadId: String
+    public let title: String
+
+    public init(threadId: String, title: String) {
+        self.threadId = threadId
+        self.title = title
     }
 }
 

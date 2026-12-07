@@ -328,7 +328,9 @@ window off macOS ("Available on a Mac").
 Each code workspace has its own page (section id `ws:<workspace id>`,
 surfaces/settings/Workspace.tsx; docs/agents/settings.md "The pages: jobs, workspaces, Archive"), its sections in
 this order: New threads (Model and access, Change… opening the start set's dialog; Rules read before the first
-message, Edit… opening `PreambleDialog`), After each turn (Run the checks, Make a fresh build, Commit), Accounts (a
+message, Edit… opening `PreambleDialog`), Design system (Component library, the kit its UI is built from, "Kobra on
+Base UI, shown at Desktop and Phone in Light and Dark" or "None", Edit… or Set up… opening `DesignSystemDialog`),
+After each turn (Run the checks, Make a fresh build, Commit), Accounts (a
 `ChoiceSelect` per routed agent app), Build (Command and What it makes, each committing on Enter or blur; the Build
 rail tab's settings link opens this page, scrolls here and focuses the section, `openBuildSettings` →
 `takeRequestedBuildFocus`), Subagents (Rules for its agents, Change… opening the Subagents editor for this workspace
@@ -337,6 +339,13 @@ in a sheet, Use Subagents… there asking first; the workspace menu's rules item
 (one open row per live project, a find field past eight, the accounts its threads spend from, its pins over the
 workspace's, as the muted line, opening the project's settings sheet). There is no
 separate Build page, and the Subagents page holds the global rules only.
+The design system dialog (chrome/DesignSystemDialog.tsx) is the 576px form dialog, its subtitle "What prototype
+threads in <workspace> build from": Library with Fill from the repo (`ghost`, `xs`) at its label's end, Written in
+as one repo path a line in mono, Add-on and Preview command side by side (stacked under 640px), then Sizes (name,
+width, ×, height) and Themes (name, Light or Dark, the address query) as lists of up to four with Add size and Add
+theme at their label's end and a remove glyph a row; Remove… sits at the footer's start, only while one is set.
+Opened with none set it fills from the repo once by itself, the form as bones while it reads; "Nothing in the repo
+names one" is one muted line under Library. A value it cannot keep is said in red under the part it names.
 Subagents, Reviews, Appshots and Archive are pages on the same frame
 (`Page`, `PageSection`, `PageRow`). Subagents' Models agents may run on opens
 a `Sheet` holding one flat `Table` with a group row per agent app: every
@@ -1816,16 +1825,16 @@ favicon, the title, the host, the claim; the address in a tooltip).
 
 A prototype thread (docs/agents/prototype-threads.md) opens as a chat. From
 the first look it pins, the board takes the left (`PrototypeView`,
-surfaces/threads/PrototypeView.tsx; its rules in
-prototype/prototypeBoard.ts).
+surfaces/threads/PrototypeView.tsx; its parts and rules under
+surfaces/threads/prototype/).
 
 ```
-┌ Menu looks  Showing you 4 looks ◫ Compare ▣ ┐ ┌ the chat ──────────────┐
-│ ┌──────────────┐  ┌──────────────┐        │  │ his notes on the looks  │
-│ │   picture    │  │   picture    │        │  │                         │
-│ └──────────────┘  └──────────────┘        │  │                         │
-│ A Head     ↗ [Build this]  B Feed  [Build this] │                       │
-│ The status leads the board  One list by time     ├ composer ────────────┤
+┌ Menu looks  Showing you 4 looks  [Send 2 notes] ▦ ◫ Compare ▣ ┐ ┌ the chat ─┐
+│ ┌──────────────┐  ┌──────────────┐                            │ │           │
+│ │   picture    │  │   picture    │                            │ │           │
+│ └──────────────┘  └──────────────┘                            │ │           │
+│ A Head   ✎2 ↗ [Build this]  B Feed   ✎ [Build this]           │ ├ composer ─┤
+│ The status leads the board  One list by time                  │ │           │
 ```
 
 Header: the thread's title, then one state line (`boardLine`): "Showing
@@ -1833,31 +1842,43 @@ you 4 looks" once the thread has stopped and waits on his pick (the words
 its master's board files under Needs you); "3 looks so far" while it still
 builds the round ("Round 2, 2 looks so far" past the first); "Picked B"
 once he has picked from the newest round ("Picked A and C" for two: the
-letters alone, since the edge on the look says which). Its actions: Compare
-(a `Toggle`, the two-column glyph and the word; only with two looks or
-more), then the conversation toggle. The chat is open by default: his notes
-on the looks are written there.
+letters alone, since the edge on the look says which). While notes wait
+to be sent the state line gives way whole to Send notes, never cut to a
+stub. Its actions, in order: Send notes (`default`, `sm`; "Send note", "Send 3 notes"; only
+while notes of his wait to be sent and his key may send them; "Sending…"
+with its spinner while they go), Prototypes (a 28px ghost glyph, the
+gallery; opens the project's Prototypes page; absent for a thread with no
+project), Compare (a `Toggle`, the two-column glyph and the word; only
+with two looks or more), then the conversation toggle. The chat is open by
+default.
 
-The board's body is the looks, newest round first, 24px between rounds,
-each round under its name ("Round 2", 12px medium muted) only when there
-is more than one. A round is a grid of tiles at least 272px wide (the
-board's own width where it is narrower), 16px apart and 24px between rows,
-in the document's 24px inset. A tile:
+**The grid.** The board's body is the looks by round (`RoundsGrid`), 24px
+between rounds, in the document's 24px inset. One round has no name. With
+more, the newest leads and stands open, and each round is under one 24px
+line: its name as the fold's trigger ("Round 2", 12px medium muted, the
+disclosure chevron after it), then 8px on its facts in 12px muted
+(`roundFacts`: "4 looks", and for a round before the newest what he
+picked from it, "4 looks, picked B"; the newest round's pick is the
+header's own line, so it is said once). A round before the newest is
+shut until he opens it; shut, its looks still stand under the line as
+52 by 32px pictures that take no press (`LookStrip`, twelve at most). A
+round is a grid of tiles at least 272px wide (the board's own width where
+it is narrower), 16px apart and 24px between rows. A tile:
 
 - the picture, whole and never cropped, centred in a 16:10 frame on
   `stage` at the 8px radius on `image-outline`; a `Bone` in the frame until
   the small copy arrives, the picture itself over it once it has crossed
-  the link. A press opens it in the lightbox among its round's pictures.
-  A look that only runs live wears Open live in the frame's centre (a
-  `ghost` `sm` button with the glyph and the words: its one way in), and
-  one whose file is gone or was no picture says "Picture unavailable" in
-  12px muted and takes no press;
+  the link. A press puts the look on the stage. A look that only runs live
+  has no picture: its frame says "Runs live" in 12px muted and takes the
+  same press. One whose file is gone or was no picture says "Picture
+  unavailable", and takes the press only if it has an address to run at;
 - 8px under it, one 24px line: the look's letter in muted tabular figures,
-  6px, its title in 13px medium (cut with its tip), and at the line's end
-  Open live (a 24px ghost glyph, only for a look with both a picture and
-  an address) 4px before Build this (`outline`, `xs`). Open live, in
-  either place, is held with "Not reachable from here" while its address
-  does not open on this computer;
+  6px, its title in 13px medium (cut with its tip), and at the line's end,
+  4px apart: his notes (a 24px ghost glyph, with their count beside it once
+  there are any; it opens a 320px popover holding the notes and the field,
+  below), Open live (a 24px ghost glyph, for a look with an address; held
+  with "Not reachable from here" while its address does not open on this
+  computer), then Build this (`outline`, `xs`);
 - 2px under that, the one line on what sets it apart, 12/16 muted, whole:
   it is what he compares the looks on, and 140 characters at most.
 
@@ -1870,17 +1891,103 @@ second look built is a second build: both keep their edge and their Open
 build. A key that may not start a thread sees no Build this; a host out of
 reach holds it with the link's words.
 
-Compare replaces the grid with up to three looks side by side
-(`COMPARE_MAX`), 24px under the header as the grid is, each under its
-caption, its frame the picture's own shape
-and as large as its place allows, never larger than the picture, so the
-edge sits on the picture and the looks start on one line. Under them, in
-a 12px band, every look as a 64 by 40px picture (`Toggle`), rounds newest
-first with a hairline between them: pressed, it is among the ones
-compared and wears the selection's edge (`accent`); a press adds or removes it, one
-always stays, and a fourth takes the place of the one chosen longest ago.
-A picture is never dimmed. Compare opens on the first two looks of the
-newest round; Escape, or the toggle, goes back to them all.
+**The stage** (`LookStage`) takes the grid's place: one look at full size,
+or two to four side by side (Compare; `COMPARE_MAX`). Escape, or All looks,
+goes back to the grid, and focus to the tile of the look he was on. On
+entry the back press takes focus. Where the view is too narrow for the
+board and the chat (under 680px, the chat lies over the board), a look or
+Compare he asks for folds the chat, so what he asked for is what he sees.
+
+```
+┌ ‹ All looks                       62%  [Desktop|Phone] [Light|Dark] ⟳ ┐
+│ ┌──────────────────────────────────────┐  C Two modes   ↗ [Build this]│
+│ │                                      │  Board and feed behind one…  │
+│ │        the page itself, live     ①   │                              │
+│ │                                      │  ① The switch should sit…    │
+│ └──────────────────────────────────────┘    the button "Board", Dark  │
+│                                           2 Keep the rail this wide   │
+│                                           [ Note on C            ⌖ ]  │
+│ ▢ ▢ ▣ ▢ │ ▢ ▢ ▢                                               ← →     │
+```
+
+- **Its bar**, 40px: All looks (`ghost`, `sm`, the back arrow; its tip
+  holds Esc), and at the end, while a look on the stage runs live or is on
+  its way: the scale the page is drawn at when it is under its own size
+  ("62%", 12px muted tabular), a 14px `Spinner` in its place while a page
+  loads, Size and Theme (each a `ChoiceToggle` of the workspace's design
+  system's names, Desktop and Phone, Light and Dark where it names none; a
+  list of one draws no control), and Reload (a 28px ghost glyph). They
+  stand from the look's first frame, not once it has loaded. In a board
+  under 480px the back press is its arrow alone and the scale goes;
+  switches too long for one line take a second, at the bar's end.
+- **A look that runs live** is the page itself in a fenced frame
+  (`LiveFrame`; docs/agents/prototype-threads.md "Live looks"), laid out at
+  the size's own pixels and drawn as large as its place allows and never
+  larger than itself, on the look's frame (the 8px radius, `image-outline`,
+  the selection's edge once picked). Its picture stands in the frame until
+  the page has loaded, a `Bone` where it has none. A switch of size moves the frame's shape in place;
+  a switch of theme tells the page which scheme it prefers, and loads it
+  again only where the theme names a query for the address.
+- **A look that does not** (no address, an address that is no dev server
+  on this computer, a server that has stopped, a page that did not load in
+  20 s, the web window) is its picture, as large as its place allows and
+  never larger than itself; a press opens it whole in the lightbox. Where
+  the look does have an address, one 12px muted line 8px under the frame
+  says why (`liveOffWords`: "Its page didn't load, so this is its
+  picture", "Not running live here, so this is its picture") with Try
+  again (`ghost`, `xs`) where a ticket can be asked again. A look with no
+  picture says "No picture of this look" in its frame, and the line says
+  the why alone.
+- **One look** lays out as the frame and, beside it in a 288px column 24px
+  away, its caption (the grid's, its round after the title in 12px muted
+  past the first round) and his notes; the frame stands in the middle of
+  its room, so a phone-sized frame never sits at an edge. Where the board
+  is under 704px they stack and scroll as one: the caption, the frame held
+  to 60% of the board's height, and the notes 12px under it. Tab goes
+  caption, frame, notes in both. ← and → step through the looks in the
+  strip's order and stop at its ends; a field, the live page and an open
+  layer keep their keys, and a stage the chat lies over hears none.
+- **Compare** sets the looks in equal columns 16px apart and never under
+  240px (in a board too narrow for them all the looks scroll sideways,
+  a cut edge faded over 24px),
+  each under its caption (the captions' row as tall as the tallest, so the
+  frames start on one line; a caption left under 96px for its title puts
+  its presses on a line of their own, at its end), at one size and one theme. Live looks side by side scroll
+  together: one that moves tells the others how far along it is, by the
+  scroller where the others have one in the same place. Compare opens on
+  the first two looks in the strip's order, or from one look on that look
+  and the next; switched off, it goes back where it was opened from.
+- **The strip**, in a 12px band under the looks: every look as a 64 by
+  40px picture (`Toggle`), rounds newest first with a hairline between
+  them; the ones on the stage wear the selection's edge (`accent`). With
+  one look a press shows that look; in compare it adds or removes it, one
+  always stays, and a fifth takes the place of the one chosen longest ago.
+  A picture is never dimmed. The strip scrolls sideways with a 24px fade
+  at a cut edge, and keeps the look on the stage in view. With one look
+  the two arrow key caps stand at its end.
+
+**Notes** (`LookNotes`). His notes on a look are a list, 4px apart: a 16px
+number, 8px, the note in 13/20 foreground, and under it in 12px muted what
+it was written on (what stands at its point, the size and theme, "sent").
+A note on a point wears its number on the accent, and the same number is a
+20px accent pin on the frame at that point, in the view it was made in.
+Remove (a 24px ghost glyph) shows on a row's hover, for a note not yet
+sent. Under the list, one 32px field ("Note on C"): Enter keeps the note
+with the look at once. At the field's end, Note on a point (a 24px
+`Toggle`, the target; offered where the look can take a point: a page
+that has loaded, or a picture standing in a look's place): pressed, the
+pointer over the frame is a crosshair and the next press on it places a
+pin (a press by key, the middle of the look); the field takes focus, and
+a 12px muted line over it says where ("At the button "Save"", "At this
+point" where the page names nothing). The note is of the size and theme
+the point was placed in: once he switches away its pin is not drawn and
+its line names that view ("At the button "Save", Desktop, Light"). Escape lets the point go from anywhere on the
+stage, and only the press after it leaves the stage. The field holds
+while a note is kept and never loses focus, so the next note is typed at
+once; a draft is its look's own and waits there when he steps away. Kept notes reach the thread
+together on Send notes, as one message of his with each look named, so he
+writes on several looks and starts one turn. A key that may not write sees
+the notes and no field.
 
 On its master's board (docs/LAYOUT.md "Master") a prototype showing looks
 is a row under Needs you (`boardGroupOf`'s `showing`, the digest's
@@ -1890,7 +1997,46 @@ question does (`boardLine`), and 6px under it the row draws `LookStrip`
 32px pictures at the 4px radius on `image-outline`, 4px apart, four at
 most. The line carries the count, so the strip adds no "+3"; the pictures
 take no press, so the row's press opens the thread, where he picks. Once
-he has picked, the row is one Landed line that says "Picked Two modes".
+he has picked, the row is one Landed line that says "Picked Two modes". A
+prototype's thread menu, there and on every surface, holds Prototypes.
+
+### Prototypes — every prototype of a project
+
+One full page, over the thread area as Masters and the Inbox are
+(`PrototypesView`, surfaces/PrototypesView.tsx; `shell.prototypesView`,
+the project and its host; Escape closes it). It opens from a prototype
+thread's header (the gallery glyph), from a prototype's thread menu on
+any surface (Prototypes), a master's board row among them, and from the
+title bar's ⋯ menu on any code thread of the project. It is the
+project's, so it has no rail row: the rail holds what is every project's.
+
+Under the 40px title strip (the gallery glyph, "Prototypes" in 13px
+medium, the project's name after it in 12px muted), a `max-w-5xl` column
+on a 32px inset (16px under 576px), 24px from the strip:
+
+- one 24px line in 12px muted: "New looks use Kobra on Base UI" with
+  Edit… (`ghost`, `xs`), or "No design system is set for this workspace"
+  with Set up… (either held while the workspace's computer is out of
+  reach); the press opens the workspace's design-system dialog over
+  the page. A key that may not set it reads the line alone;
+- then every prototype thread of the project that has pinned a look, the
+  one with the newest look first, 32px apart, the copies of a project
+  linked across hosts together, archived ones among them. A thread is its
+  title (14px semibold, a press opens the thread; at the line's end Send
+  notes, `secondary` `xs`, while notes written on its looks wait; held on
+  an archived thread, "Restore this thread to send notes"), under
+  it one comma run of facts in 12px muted
+  (its state in the thread's own words, "2 rounds" past the first, "from
+  Update 40 Master", "archived", when its newest look was pinned), and 12px
+  under that its looks as the thread's own grid draws them (`RoundsGrid`):
+  rounds newest first, the earlier ones folded, a picked look in the
+  selection's edge with Open build, Build this and the notes press on each.
+  A press on a look opens its thread with that look on the stage.
+
+While the looks are read the page is bones from a sample (`Region`); with
+none, "No prototypes yet" over "Looks from this project's prototype
+threads show here"; a failed read is one red 12px line, "Couldn't load
+prototypes", with Retry.
 
 ### Orchestration — the chat under a header
 

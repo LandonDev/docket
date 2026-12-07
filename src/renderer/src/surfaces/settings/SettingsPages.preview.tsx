@@ -101,6 +101,21 @@ import type { SkillMeta } from "@shared/contract-skills";
 export type HostMode = "answers" | "silent" | "refuses";
 
 const WORKSPACE = { id: "w1", name: "temp-code", path: "/srv/agents/work/temp-code", git: true, githubRepo: "LandonDev/temp-code", createdAt: 1 };
+// The workspace page's design system: the kit its UI is built from, read by every prototype thread.
+const DESIGN_SYSTEM = {
+  name: "Kobra on Base UI",
+  docs: ["docs/DESIGN.md", "src/renderer/src/components/README.md"],
+  addon: "kobra",
+  preview: "bun run ui:preview",
+  sizes: [
+    { name: "Desktop", width: 1280, height: 800 },
+    { name: "Phone", width: 390, height: 844 },
+  ],
+  themes: [
+    { name: "Light", scheme: "light" as const },
+    { name: "Dark", scheme: "dark" as const },
+  ],
+};
 
 const ANSWERS: Record<string, unknown> = {
   "doctor.get": {
@@ -1213,7 +1228,7 @@ const PAGES: Record<
     description: "/srv/agents/work/temp-code, on this Mac",
     // A Mac's window: the page's computer is this Mac, by its name.
     body: () => <AsMac><WorkspacePage workspaceId="w1" /></AsMac>,
-    answers: { "project.list": [{ id: "p1", workspaceId: "w1", name: "settings-2", mode: "worktree", branch: "tc/settings-2", cwd: "/w", archived: false, createdAt: 1 }, { id: "p2", workspaceId: "w1", name: "unread-marks", mode: "worktree", branch: "tc/unread-marks", cwd: "/w", archived: false, createdAt: 1 }] },
+    answers: { "workspace.list": [{ ...WORKSPACE, designSystem: DESIGN_SYSTEM }], "project.list": [{ id: "p1", workspaceId: "w1", name: "settings-2", mode: "worktree", branch: "tc/settings-2", cwd: "/w", archived: false, createdAt: 1 }, { id: "p2", workspaceId: "w1", name: "unread-marks", mode: "worktree", branch: "tc/unread-marks", cwd: "/w", archived: false, createdAt: 1 }] },
   },
   // The workspace's start set was read once; its refresh got no answer: the summary stays, as last read, with Retry.
   "workspace-stale": {

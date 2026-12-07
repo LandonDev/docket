@@ -79,7 +79,7 @@ import { SkillStore } from './skillStore'
 import { storePushes, storeRpc } from './storeRpc'
 import { AddonHost } from './addons/addonHost'
 import { AddonExposure } from './addons/exposure'
-import { hasAddons, workspaceIdOf } from './addons/scope'
+import { hasAddons, visibleAddons, workspaceIdOf } from './addons/scope'
 import { watchScopeFlips } from './addons/scopeFlip'
 import {
   appAddonAdd,
@@ -160,6 +160,7 @@ import { DevRuns } from './devRuns'
 import { PortLogs } from './portLog'
 import { PortForwardHost } from './remote/portForward'
 import { MacPortForwards, forwardSettingKey } from './remote/macPorts'
+import { forwardKey, lookPortsSource, setLookPorts, withdrawLookEndpoint } from './lookPorts'
 import { PORTS_OFFER, type ForwardedPort } from '@shared/contract-ports'
 import { runMacCommand } from './remote/macRunner'
 import { MAC_APPROVAL_WAIT_MS, MAC_BRIDGE_OFFER, type MacRunResult } from '@shared/contract-macbridge'
@@ -208,7 +209,7 @@ import { Linear, handleLinear } from './linear'
 import { GithubInbox, handleGithubInbox } from './githubInbox'
 import { CONTINUE_AFTER_COMPACT, SessionRegistry } from './sessions'
 import { localThreadOf, userTextByOf } from './userTextBy'
-import { forwardMessage } from './forward'
+import { deliverOnRecord, forwardMessage } from './forward'
 import { pairable } from '@shared/projectLinks'
 import { readPage } from './htmlRender'
 import { harnessEnv, resolveAppBridgeLaunch, runDoctor, updateProvider } from './drivers/binaries'
@@ -307,9 +308,11 @@ import type { SkillInput, SkillMeta } from '@shared/contract-skills'
 import { ProjectPlans, handleProjectPlan } from './projectPlan'
 import { Batches, STALL_CHECK_MS, batchChildren, handleBatch, setBatches } from './batch'
 import { successorPlan } from './masterSuccessor'
-import { Looks, buildAnswer, electronScale, hisNotesOf, pressRefusal, setLooks } from './looks'
+import { Looks, buildAnswer, electronScale, hisNotesOf, hisRowsOf, pressRefusal, setLooks } from './looks'
 import { NO_MERGE_PREFIX } from './landsNothing'
 import { LOOK_HTML_WIDTH } from '@shared/looks'
+import { cleanDesignSystem, detectDesignSystem } from '@shared/designSystem'
+import { repoFacts } from './designSystemDetect'
 import { hostBoardDigests } from './boardDigest'
 import { Etas, setEtas, TRACK_PAYLOAD_SQL, TRACK_ROWS_MAX, TRACK_ROWS_SQL } from './eta/host'
 import { hisZone, sayZone } from './zone'
@@ -1661,11 +1664,23 @@ export async function startServer(
     },
     hosts: () => peers.all().map((l) => ({ id: l.id, name: l.env.name, connected: l.connected })),
     enabled: (id) => store.getSetting(forwardSettingKey(id)) !== 'off',
-    setEnabled: (id, on) => store.setSetting(forwardSettingKey(id), on ? 'on' : 'off')
+    setEnabled: (id, on) => store.setSetting(forwardSettingKey(id), on ? 'on' : 'off'),
+    // A look running at a forward is cut off from the number before the Mac lets the number go.
+    release: (forward) => withdrawLookEndpoint(forwardKey(forward.id, forward.macPort))
   })
   macPorts.onChange((hosts) => {
     for (const sink of localSinks) sink({ push: 'port-forwards', hosts })
   })
+  // The endpoints a look may run live at in a frame: this host's own dev servers, each only while its row's own
+  // process is the port's listener, and the ports it forwards; never one of the app's own listeners (lookPorts.ts).
+  setLookPorts(
+    lookPortsSource({
+      rows: () => resources.listAll({ kind: 'port', environmentId }),
+      forwards: () => macPorts.held(),
+      own: () => [ownPort, remote?.port, (runningGateway() as { port?: number } | null)?.port],
+      scan: () => listenerScanner.get(1_000)
+    })
+  )
   // The Mac bridge's peer.register carries the offer; the host's list follows on its own.
   // The fleet's Archive done (session.batch with cleanup, sessionBatch.ts) removes each archived thread's resources.
   registry.resourceCleanup = async (sessionId) => {
@@ -2326,6 +2341,9 @@ export async function startServer(
     scale: electronScale,
     // What he wrote in the thread after its first message: his notes on the looks, for the build's brief.
     hisNotes: (sessionId) => hisNotesOf((opts) => store.readRows(sessionId, opts), writtenByOwner),
+    // His notes on the looks go onto the thread's record or are not sent; the record itself is the receipt.
+    deliver: (thread, text, by) => deliverOnRecord(registry, thread, text, by),
+    hisRows: (sessionId) => hisRowsOf((opts) => store.readRows(sessionId, opts), writtenByOwner),
     // A look given as a page is drawn in html_preview's window.
     drawPage: async (html) => Buffer.from((await appHtmlPreview({ html, width: LOOK_HTML_WIDTH })).png, 'base64'),
     membership: (starter) => batchMembershipOf(starter),
@@ -3687,6 +3705,22 @@ export async function startServer(
             registry.setWorkspacePreamble(req.params.workspaceId, req.params.preamble, req.params.enabled)
             sendFrame({ id: req.id, ok: true, result: null })
             break
+          // A linked code workspace's design system is written on its settings home first, as its name is (projectSettingsSync.ts).
+          case 'workspace.setDesignSystem': {
+            const kept = req.params.designSystem === null ? null : cleanDesignSystem(req.params.designSystem)
+            if (typeof kept === 'string') throw new Error(kept)
+            await projectSettings.setWorkspaceDesignSystem(req.params.workspaceId, kept)
+            sendFrame({ id: req.id, ok: true, result: null })
+            break
+          }
+          // What the repo says of its own design system, for him to correct before he saves it. Writes nothing.
+          case 'workspace.detectDesignSystem': {
+            const ws = registry.listWorkspaces().find((w) => w.id === req.params.workspaceId)
+            if (!ws) throw new Error(`unknown workspace: ${req.params.workspaceId}`)
+            const served = visibleAddons(addonStore, ws.id).filter((row) => row.enabled).map((row) => row.name)
+            sendFrame({ id: req.id, ok: true, result: detectDesignSystem(await repoFacts(ws.path, served)) })
+            break
+          }
           case 'catalog.link':
             registry.linkCatalog(req.params)
             sendFrame({ id: req.id, ok: true, result: null })
@@ -4848,6 +4882,30 @@ export async function startServer(
           case 'looks.get':
             sendFrame({ id: req.id, ok: true, result: threadLooks.get(req.params.sessionId) })
             break
+          // The Prototypes place: a project's prototypes on this host that have pinned looks.
+          case 'looks.list':
+            sendFrame({ id: req.id, ok: true, result: threadLooks.list(req.params.projectId) })
+            break
+          // His notes on a look: kept at once, sent as one message of his. The press is his (looks.ts noteRefusal).
+          case 'looks.note': {
+            const { sessionId, ...args } = req.params
+            const doc = threadLooks.note(sessionId, args, userTextByOf(principal))
+            if (typeof doc === 'string') throw new Error(doc.replace(/^refused: /, ''))
+            sendFrame({ id: req.id, ok: true, result: doc })
+            break
+          }
+          case 'looks.note.remove': {
+            const doc = threadLooks.removeNote(req.params.sessionId, req.params.noteId, userTextByOf(principal))
+            if (typeof doc === 'string') throw new Error(doc.replace(/^refused: /, ''))
+            sendFrame({ id: req.id, ok: true, result: doc })
+            break
+          }
+          case 'looks.notes.send': {
+            const doc = await threadLooks.sendNotes(req.params.sessionId, userTextByOf(principal))
+            if (typeof doc === 'string') throw new Error(doc.replace(/^refused: /, ''))
+            sendFrame({ id: req.id, ok: true, result: doc })
+            break
+          }
           // His pick ("Build this"): a new thread of his, at his New threads access; a key without approve is held to edits.
           case 'looks.build': {
             const proto = registry.get(req.params.sessionId)
@@ -5383,6 +5441,7 @@ export async function startServer(
       hostRelay.close()
       macBridge.close()
       macPorts.shutdown()
+      setLookPorts(null)
       portHost.shutdown()
       threadPorts.close()
       portSweep.close()

@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import type { SessionMeta } from '@shared/events'
 import { setAppBridge } from './apptools'
+import { designSystemPointer, type DesignSystem } from '@shared/designSystem'
 import { designSystemNote, threadPreamble } from './threads'
 
 const session = (threadType: SessionMeta['threadType']): SessionMeta =>
@@ -285,4 +286,66 @@ it('a prototype builds looks from the design system on a scratch branch, pins th
   expect(text).not.toContain('Merging: this project reviews every merge')
   // It spawns as every code thread does.
   expect(text).toContain('spawn_agent')
+})
+
+const DESIGN: DesignSystem = {
+  name: 'Kobra on Base UI',
+  docs: ['docs/DESIGN.md', 'src/renderer/src/components/README.md'],
+  addon: 'kobra',
+  preview: 'bun run ui:preview',
+  sizes: [
+    { name: 'Desktop', width: 1280, height: 800 },
+    { name: 'Phone', width: 390, height: 844 }
+  ],
+  themes: [
+    { name: 'Light', scheme: 'light' },
+    { name: 'Dark', scheme: 'dark' }
+  ]
+}
+
+it("a prototype with the workspace's design system names the library, its docs, the preview, the sizes and the themes", () => {
+  const text = threadPreamble(session('prototype'), { designSystem: DESIGN }) ?? ''
+  expect(text).toContain('Design system first: this workspace builds with Kobra on Base UI: its components and rules are written in docs/DESIGN.md and src/renderer/src/components/README.md, and the kobra add-on serves its components.')
+  expect(text).toContain('Preview a page or a part with `bun run ui:preview`.')
+  expect(text).toContain('Show each look at Desktop 1280×800 and Phone 390×844, in Light and Dark')
+  expect(text).not.toContain("the repo's own docs")
+  expect(designSystemNote(session('prototype'), DESIGN)).toBe(text.split('Design system first: ')[1]!.split(' Build every look')[0])
+})
+
+it('a prototype with no design system set reads as before', () => {
+  const plain = threadPreamble(session('prototype'))
+  expect(threadPreamble(session('prototype'), { designSystem: null })).toBe(plain)
+  expect(designSystemNote(session('prototype'), null)).toBe(designSystemNote(session('prototype')))
+  expect(plain).toContain("find the design system this workspace builds with before you draw anything: the repo's own docs")
+})
+
+it("an implementation thread carries the design system's one line after its opening, and nothing else changes", () => {
+  const plain = threadPreamble(session('implementation')) ?? ''
+  const withDesign = threadPreamble(session('implementation'), { designSystem: DESIGN }) ?? ''
+  const line = designSystemPointer(DESIGN)
+  expect(line).toBe("Design system: this workspace's UI is built with Kobra on Base UI (docs/DESIGN.md and src/renderer/src/components/README.md; the kobra add-on), previewed with `bun run ui:preview`. Read it before any UI work; use its components and tokens only.")
+  expect(withDesign.split(line)).toHaveLength(2)
+  // The one line, on its own, between the opening and the git discipline; take it out and the text is the same bytes.
+  expect(withDesign.replace(`\n${line}`, '')).toBe(plain)
+  expect(withDesign.indexOf(line)).toBeLessThan(withDesign.indexOf('Git discipline'))
+  expect(withDesign).toContain(`\n${line}\n`)
+})
+
+it('an implementation thread with no design system set is the same bytes as before', () => {
+  const plain = threadPreamble(session('implementation'))
+  expect(threadPreamble(session('implementation'), { designSystem: null })).toBe(plain)
+  expect(threadPreamble(session('implementation'), {})).toBe(plain)
+  expect(plain).not.toContain('Design system:')
+})
+
+it('a Work implementation thread never carries the design system', () => {
+  const work = { ...session('implementation'), scope: 'work' } as SessionMeta
+  expect(threadPreamble(work, { designSystem: DESIGN })).toBe(threadPreamble(work))
+  expect(threadPreamble(work, { designSystem: DESIGN })).not.toContain('Design system')
+})
+
+it('a long docs list names the first two alone', () => {
+  const many = { ...DESIGN, docs: ['a.md', 'b.md', 'c.md', 'd.md', 'e.md'] }
+  expect(designSystemPointer(many)).toContain('(a.md and b.md; the kobra add-on)')
+  expect(designSystemNote(session('prototype'), many)).toContain('written in a.md and b.md, and')
 })

@@ -45,6 +45,8 @@ export const inboxChunk = defineChunk("inbox", () => import("./InboxView"));
 export const computersChunk = defineChunk("computers", () => import("./ComputersView"));
 /** Masters: every live master on every linked host (MastersView). */
 export const mastersChunk = defineChunk("masters", () => import("./MastersView"));
+/** Prototypes: every prototype thread of a project and its looks (PrototypesView). */
+export const prototypesChunk = defineChunk("prototypes", () => import("./PrototypesView"));
 /** The full window of one computer, over the whole app (FullWindow, lib/fullWindow.ts). */
 export const fullWindowChunk = defineChunk("fullWindow", () => import("./threads/computer/FullWindow"));
 /** The pop-out of one computer, a floating child window the main window draws (PopOut, lib/popOut.ts). */
@@ -211,6 +213,7 @@ export const allChunks = {
   workDigestChunk,
   computersChunk,
   mastersChunk,
+  prototypesChunk,
   fullWindowChunk,
   popOutChunk,
   messageQueueChunk,

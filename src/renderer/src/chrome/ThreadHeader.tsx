@@ -22,7 +22,7 @@ import { workHeadChunk } from "../surfaces/chunks";
 import { useMasterIds } from "../lib/masterThread";
 import { useWorkSessionId } from "../lib/workRow";
 import { useWorkView } from "../lib/workSwitch";
-import { useShell } from "../stores/shell";
+import { shell, useShell } from "../stores/shell";
 import { sessionStore } from "../lib/tcserver/store";
 
 // The crumb is Work's: it rides the head's chunk, so a code thread loads none of it and the first paint holds none.
@@ -197,6 +197,11 @@ export function ThreadHeader({
                 archived={archived}
                 onRestore={onRestore}
                 panel={{ open: railOpen, room: panelRoom, onToggle: onToggleRail }}
+                onPrototypes={
+                  !work && activeChip?.thread.projectId && activeChip.thread.environmentId
+                    ? () => shell.openPrototypes({ projectId: activeChip.thread.projectId!, environmentId: activeChip.thread.environmentId! })
+                    : undefined
+                }
               />
             </div>
           </TooltipProvider>

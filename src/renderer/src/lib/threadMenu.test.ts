@@ -301,3 +301,19 @@ describe("threadMenuRows for a key", () => {
     for (const [id, method] of Object.entries(THREAD_MENU_METHODS)) expect(requiredCapability({ method }), id).not.toBeUndefined();
   });
 });
+
+describe("Prototypes", () => {
+  it("is a root prototype thread's in a project, after Dev server", () => {
+    const rows = threadMenuRows(facts({ threadType: "prototype", dev: { open: false } }));
+    expect(row(rows, "prototypes")).toMatchObject({ label: "Prototypes" });
+    const got = ids(rows);
+    expect(got.indexOf("prototypes")).toBe(got.indexOf("dev") + 1);
+  });
+
+  it("is no chat's, no subagent's, no thread's outside a project and no Work thread's", () => {
+    expect(ids(threadMenuRows(facts()))).not.toContain("prototypes");
+    expect(ids(threadMenuRows(facts({ threadType: "prototype", parentId: "root" })))).not.toContain("prototypes");
+    expect(ids(threadMenuRows(facts({ threadType: "prototype", projectId: null })))).not.toContain("prototypes");
+    expect(ids(threadMenuRows(facts({ threadType: "prototype", work: true })))).not.toContain("prototypes");
+  });
+});

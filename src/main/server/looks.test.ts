@@ -2,10 +2,10 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CreateSessionInput } from '@shared/contract'
 import type { Attachment, SessionMeta, UserTextBy } from '@shared/events'
-import { LOOK_NOTE_MAX, LOOK_TITLE_MAX, LOOKS_PER_ROUND_MAX, digestLooks, letterOf, lookLetter, looksAtWork, looksOfRound, roundsOf, watchesPreview, showingCount, showingWords, type ThreadLooks } from '@shared/looks'
+import { LOOK_NOTE_MAX, LOOK_NOTES_MAX, LOOK_TITLE_MAX, LOOKS_PER_ROUND_MAX, digestLooks, lookNamed, noteLine, notesMessage, notesOf, notesOn, pointWords, unsentNotes, type LookNote, letterOf, lookLetter, looksAtWork, looksOfRound, roundsOf, watchesPreview, showingCount, showingWords, type ThreadLooks } from '@shared/looks'
 import { buildAnswer, buildBrief, buildRunOf, hisNotesOf, Looks, pressRefusal, type LooksDeps } from './looks'
 import { prototypeLooksLines } from './orchestration'
 
@@ -48,7 +48,7 @@ const meta = (over: Partial<SessionMeta>): SessionMeta =>
   }) as SessionMeta
 
 /** A registry of plain maps; `started` is what the build asked the host to start. */
-function world(over: Partial<LooksDeps> = {}) {
+function world(over: Partial<LooksDeps> = {}, registry: Partial<LooksDeps['registry']> = {}) {
   const sessions = new Map<string, SessionMeta>()
   const settings = new Map<string, string>()
   const started: { input: CreateSessionInput; text: string; opts?: { attachments?: Attachment[]; by?: UserTextBy; ceiling?: SessionMeta['permission'] } }[] = []
@@ -71,7 +71,8 @@ function world(over: Partial<LooksDeps> = {}) {
       onRemoved: (l) => {
         removed.add(l)
         return () => removed.delete(l)
-      }
+      },
+      ...registry
     },
     store: { getSetting: (k) => settings.get(k) ?? null, setSetting: (k, v) => void (v === null ? settings.delete(k) : settings.set(k, v)) },
     attachmentDir: (s) => join(root, 'attachments', s.id),
@@ -718,5 +719,319 @@ describe("what a build runs on (buildRunOf)", () => {
     await w.looks.pin(p, { title: 'Head', note: 'n', url: 'http://localhost:1/a' })
     await w.looks.build(p, { look: 'A' }, { kind: 'owner' })
     expect(w.started[0].input).toMatchObject({ provider: 'claude', model: 'claude-opus-5-5', reasoning: 'high', context1m: true })
+  })
+})
+
+describe('his notes on a look', () => {
+  /** A world that delivers his messages, as his own composer does (forward.ts `deliverAsPerson`). */
+  const noting = (deliver?: (thread: SessionMeta, text: string, by: UserTextBy) => Promise<void | 'sent' | 'steered' | null>) => {
+    const sent: { sessionId: string; text: string; by?: UserTextBy }[] = []
+    const w = world({
+      deliver: async (thread, text, by) => {
+        if (!deliver) {
+          sent.push({ sessionId: thread.id, text, by })
+          return 'sent'
+        }
+        const went = await deliver(thread, text, by)
+        return went === undefined ? 'sent' : went
+      }
+    })
+    return { ...w, sent }
+  }
+  const pinTwo = async (w: ReturnType<typeof world>, proto: SessionMeta): Promise<[string, string]> => {
+    await w.looks.pin(proto, { title: 'Head', note: 'Status leads', url: 'http://localhost:5199/a' })
+    await w.looks.pin(proto, { title: 'Feed', note: 'One list by time', url: 'http://localhost:5199/b' })
+    const [a, b] = w.looks.get(proto.id).looks
+    return [a.id, b.id]
+  }
+  const owner: UserTextBy = { kind: 'owner' }
+
+  it('keeps his note at once, trimmed, with its point, and pushes the row', async () => {
+    const w = noting()
+    const proto = w.add({})
+    const [a] = await pinTwo(w, proto)
+    const pushed: ThreadLooks[] = []
+    w.looks.onChange((doc) => pushed.push(doc))
+    const doc = w.looks.note('proto', { lookId: a, text: '  Bigger title  ', point: { x: 0.4, y: 0.1, what: 'h1 "Menu"' }, size: 'Phone', theme: 'Dark' }, owner)
+    expect(typeof doc).toBe('object')
+    const [note] = notesOf(doc as ThreadLooks)
+    expect(note).toMatchObject({ lookId: a, text: 'Bigger title', point: { x: 0.4, y: 0.1, what: 'h1 "Menu"' }, size: 'Phone', theme: 'Dark' })
+    expect(note.id).toHaveLength(10)
+    expect(note.sentAt).toBeUndefined()
+    expect(pushed).toHaveLength(1)
+    expect(JSON.parse(w.settings.get('looks:proto')!).notes).toHaveLength(1)
+    // A pin after it keeps the notes.
+    await w.looks.pin(proto, { title: 'Two modes', note: 'A toggle', url: 'http://localhost:5199/c' })
+    expect(notesOf(w.looks.get('proto'))).toHaveLength(1)
+  })
+
+  it('refuses in words: a thread on the socket, an unknown look, no words, a thread that is no prototype, a full thread', async () => {
+    const w = noting()
+    const proto = w.add({})
+    const [a] = await pinTwo(w, proto)
+    expect(w.looks.note('proto', { lookId: a, text: 'x' }, { kind: 'thread', sessionId: 'proto' })).toBe('refused: a note on a look is his to write, from his own window.')
+    expect(w.looks.note('proto', { lookId: 'nope', text: 'x' }, owner)).toBe("refused: that look is not one of this thread's looks.")
+    expect(w.looks.note('proto', { lookId: a, text: '   ' }, owner)).toBe('refused: a note needs words.')
+    expect(w.looks.note('proto', { lookId: a, text: 'x', point: { x: 2, y: 0 } }, owner)).toMatch(/^refused: a point is two fractions/)
+    w.add({ id: 'chat', threadType: 'chat' })
+    expect(w.looks.note('chat', { lookId: a, text: 'x' }, owner)).toBe('refused: notes are on the looks of a prototype thread, and this is not one.')
+    expect(w.looks.note('gone', { lookId: a, text: 'x' }, owner)).toBe('refused: this thread is gone.')
+    expect(notesOf(w.looks.get('proto'))).toEqual([])
+    for (let i = 0; i < LOOK_NOTES_MAX; i++) w.looks.note('proto', { lookId: a, text: `n${i}` }, owner)
+    expect(w.looks.note('proto', { lookId: a, text: 'one more' }, owner)).toBe(`refused: this thread keeps ${LOOK_NOTES_MAX} notes at most. Send them, or remove some.`)
+    // Once sent, the oldest sent note makes room.
+    await w.looks.sendNotes('proto', owner)
+    const doc = w.looks.note('proto', { lookId: a, text: 'one more' }, owner) as ThreadLooks
+    expect(notesOf(doc)).toHaveLength(LOOK_NOTES_MAX)
+    expect(notesOf(doc)[0].text).toBe('n1')
+    expect(notesOf(doc).at(-1)!.text).toBe('one more')
+  })
+
+  it('sends every unsent note as one message of his, each look named, and stamps them only after', async () => {
+    const w = noting()
+    const proto = w.add({})
+    const [a, b] = await pinTwo(w, proto)
+    w.looks.note('proto', { lookId: b, text: 'Drop the avatars' }, owner)
+    w.looks.note('proto', { lookId: a, text: 'Bigger title', point: { x: 0.4, y: 0.1 } }, owner)
+    const doc = (await w.looks.sendNotes('proto', owner)) as ThreadLooks
+    expect(w.sent).toEqual([
+      {
+        sessionId: 'proto',
+        by: owner,
+        text: 'Notes on the looks:\n- Look A, "Head", at 40% across, 10% down: Bigger title\n- Look B, "Feed": Drop the avatars'
+      }
+    ])
+    expect(notesOf(doc).every((note) => typeof note.sentAt === 'number')).toBe(true)
+    expect(unsentNotes(w.looks.get('proto'))).toEqual([])
+    // None unsent: refused, and nothing more is sent.
+    expect(await w.looks.sendNotes('proto', owner)).toBe('refused: no notes wait to be sent.')
+    expect(w.sent).toHaveLength(1)
+    // Only his press sends.
+    w.looks.note('proto', { lookId: a, text: 'Again' }, owner)
+    expect(await w.looks.sendNotes('proto', { kind: 'thread', sessionId: 'proto' })).toBe('refused: a note on a look is his to write, from his own window.')
+    expect(w.sent).toHaveLength(1)
+  })
+
+  it('a failed send stamps nothing and says why', async () => {
+    const w = noting(async () => {
+      throw new Error('the host is at its cap')
+    })
+    const proto = w.add({})
+    const [a] = await pinTwo(w, proto)
+    w.looks.note('proto', { lookId: a, text: 'Bigger title' }, owner)
+    expect(await w.looks.sendNotes('proto', owner)).toBe('refused: the notes were not sent (the host is at its cap).')
+    expect(unsentNotes(w.looks.get('proto'))).toHaveLength(1)
+  })
+
+  it('a paused thread is refused before anything is delivered, and its notes stay unsent', async () => {
+    const deliver = vi.fn(async () => 'sent' as const)
+    const w = noting(deliver)
+    const proto = w.add({})
+    const [a] = await pinTwo(w, proto)
+    w.looks.note('proto', { lookId: a, text: 'Bigger title' }, owner)
+    w.sessions.set('proto', { ...w.sessions.get('proto')!, status: 'paused' })
+    expect(await w.looks.sendNotes('proto', owner)).toBe('refused: "Menu looks" is paused. Resume it, then send the notes.')
+    expect(deliver).not.toHaveBeenCalled()
+    expect(unsentNotes(w.looks.get('proto'))).toHaveLength(1)
+  })
+
+  it('a delivery that could not take the notes (null) is refused and stamps nothing; a later send goes', async () => {
+    let answer: 'sent' | null = null
+    const w = noting(async () => answer)
+    const proto = w.add({})
+    const [a] = await pinTwo(w, proto)
+    w.looks.note('proto', { lookId: a, text: 'Bigger title' }, owner)
+    const pushed: ThreadLooks[] = []
+    w.looks.onChange((doc) => pushed.push(doc))
+    expect(await w.looks.sendNotes('proto', owner)).toBe('refused: "Menu looks" could not take the notes just now. They are kept: send them again in a moment.')
+    expect(unsentNotes(w.looks.get('proto'))).toHaveLength(1)
+    expect(pushed).toEqual([])
+    answer = 'sent'
+    expect(typeof (await w.looks.sendNotes('proto', owner))).toBe('object')
+    expect(unsentNotes(w.looks.get('proto'))).toEqual([])
+  })
+
+  describe("the receipt is the thread's own log", () => {
+    /** A world whose log is `log`: a delivery writes to it only when `writes`, and fails when `fails`. */
+    const logged = (how: { writes: boolean; fails?: boolean; answer?: 'sent' | null }) => {
+      const log: { seq: number; text: string }[] = []
+      const w = world({
+        deliver: async (_thread, text) => {
+          if (how.writes) log.unshift({ seq: (log[0]?.seq ?? 0) + 1, text })
+          if (how.fails) throw new Error('the harness did not start')
+          return how.answer === undefined ? 'sent' : how.answer
+        },
+        hisRows: async () => [...log]
+      })
+      return { ...w, log }
+    }
+
+    it('a send that fails after its row is written is sent: the notes are stamped, and a second press sends nothing', async () => {
+      const w = logged({ writes: true, fails: true })
+      const proto = w.add({})
+      const [a] = await pinTwo(w, proto)
+      w.looks.note('proto', { lookId: a, text: 'Bigger title' }, owner)
+      expect(typeof (await w.looks.sendNotes('proto', owner))).toBe('object')
+      expect(unsentNotes(w.looks.get('proto'))).toEqual([])
+      expect(w.log).toHaveLength(1)
+      expect(await w.looks.sendNotes('proto', owner)).toBe('refused: no notes wait to be sent.')
+      expect(w.log).toHaveLength(1)
+    })
+
+    it('a send that fails with no row written is refused with its reason, and stamps nothing', async () => {
+      const w = logged({ writes: false, fails: true })
+      const proto = w.add({})
+      const [a] = await pinTwo(w, proto)
+      w.looks.note('proto', { lookId: a, text: 'Bigger title' }, owner)
+      expect(await w.looks.sendNotes('proto', owner)).toBe('refused: the notes were not sent (the harness did not start).')
+      expect(unsentNotes(w.looks.get('proto'))).toHaveLength(1)
+    })
+
+    it('a send that answers well with no row on the log is not sent', async () => {
+      const w = logged({ writes: false })
+      const proto = w.add({})
+      const [a] = await pinTwo(w, proto)
+      w.looks.note('proto', { lookId: a, text: 'Bigger title' }, owner)
+      expect(await w.looks.sendNotes('proto', owner)).toBe('refused: "Menu looks" could not take the notes just now. They are kept: send them again in a moment.')
+      expect(unsentNotes(w.looks.get('proto'))).toHaveLength(1)
+    })
+
+    it('the same words on the log from before are no receipt for this send', async () => {
+      const w = logged({ writes: false })
+      const proto = w.add({})
+      const [a] = await pinTwo(w, proto)
+      w.looks.note('proto', { lookId: a, text: 'Bigger title' }, owner)
+      // An earlier message of his, word for word what this send would write.
+      w.log.push({ seq: 3, text: notesMessage(w.looks.get('proto').looks, unsentNotes(w.looks.get('proto'))) })
+      expect(await w.looks.sendNotes('proto', owner)).toBe('refused: "Menu looks" could not take the notes just now. They are kept: send them again in a moment.')
+      expect(unsentNotes(w.looks.get('proto'))).toHaveLength(1)
+    })
+  })
+
+  it('two sends at once send once', async () => {
+    let release = (): void => {}
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const sent: string[] = []
+    const w = noting(async (_thread, text) => {
+      sent.push(text)
+      await gate
+    })
+    const proto = w.add({})
+    const [a] = await pinTwo(w, proto)
+    w.looks.note('proto', { lookId: a, text: 'Bigger title' }, owner)
+    const first = w.looks.sendNotes('proto', owner)
+    const second = w.looks.sendNotes('proto', owner)
+    release()
+    const [one, two] = await Promise.all([first, second])
+    expect(one).toEqual(two)
+    expect(sent).toEqual(['Note on look A, "Head": Bigger title'])
+  })
+
+  it('removes a note that has not been sent, and refuses one that has', async () => {
+    const w = noting()
+    const proto = w.add({})
+    const [a] = await pinTwo(w, proto)
+    const kept = notesOf(w.looks.note('proto', { lookId: a, text: 'Keep' }, owner) as ThreadLooks)[0]
+    await w.looks.sendNotes('proto', owner)
+    const gone = notesOf(w.looks.note('proto', { lookId: a, text: 'Take back' }, owner) as ThreadLooks).at(-1)!
+    expect(notesOf(w.looks.removeNote('proto', gone.id, owner) as ThreadLooks).map((note) => note.text)).toEqual(['Keep'])
+    expect(w.looks.removeNote('proto', kept.id, owner)).toBe('refused: that note has reached the thread already, so it stays.')
+    expect(w.looks.removeNote('proto', 'nope', owner)).toBe('refused: no such note on this thread.')
+    expect(w.looks.removeNote('proto', kept.id, { kind: 'thread', sessionId: 'proto' })).toBe('refused: a note on a look is his to write, from his own window.')
+  })
+
+  it('is his alone: a key that is not his own neither writes, removes nor sends, and an archived thread is not brought back', async () => {
+    const w = noting()
+    const proto = w.add({})
+    const [a] = await pinTwo(w, proto)
+    const guest: UserTextBy = { kind: 'key', keyId: 'k1', owner: false }
+    const mine: UserTextBy = { kind: 'key', keyId: 'k2', owner: true }
+    const refusal = 'refused: a note on a look is his to write, from his own window.'
+    expect(w.looks.note('proto', { lookId: a, text: 'x' }, guest)).toBe(refusal)
+    const kept = notesOf(w.looks.note('proto', { lookId: a, text: 'From his phone' }, mine) as ThreadLooks)[0]
+    expect(w.looks.removeNote('proto', kept.id, guest)).toBe(refusal)
+    expect(await w.looks.sendNotes('proto', guest)).toBe(refusal)
+    expect(w.sent).toEqual([])
+    w.sessions.set('proto', { ...w.sessions.get('proto')!, archived: true })
+    expect(await w.looks.sendNotes('proto', mine)).toBe('refused: "Menu looks" is archived. Restore it, then send the notes.')
+    expect(unsentNotes(w.looks.get('proto'))).toHaveLength(1)
+  })
+
+  it("the build's brief carries his notes on the picked look, sent or not, and none of another look's", async () => {
+    const w = noting()
+    const proto = w.add({})
+    const [a, b] = await pinTwo(w, proto)
+    w.looks.note('proto', { lookId: a, text: 'Bigger title\nand bolder', point: { x: 0.4, y: 0.1, what: 'h1' }, size: 'Phone' }, owner)
+    await w.looks.sendNotes('proto', owner)
+    w.looks.note('proto', { lookId: a, text: 'Keep the search' }, owner)
+    w.looks.note('proto', { lookId: b, text: 'Not this one' }, owner)
+    await w.looks.build(proto, { look: 'A' }, owner)
+    const text = w.started[0].text
+    expect(text).toContain('His notes on this look:\n> at h1 (40% across, 10% down of Phone): Bigger title\n> and bolder\n> Keep the search\n')
+    expect(text).not.toContain('Not this one')
+    expect(text.indexOf('His notes on this look:')).toBeLessThan(text.indexOf('The prototype thread is attached'))
+    // No notes: the brief is as it was.
+    const doc = w.looks.get('proto')
+    expect(buildBrief({ id: 'proto', title: 'Menu looks' }, { ...doc, notes: [] }, doc.looks[1], [])).not.toContain('His notes')
+    expect(buildBrief({ id: 'proto', title: 'Menu looks' }, { ...doc, notes: undefined }, doc.looks[1], [])).toBe(buildBrief({ id: 'proto', title: 'Menu looks' }, { ...doc, notes: [] }, doc.looks[1], []))
+  })
+})
+
+describe('the Prototypes place (looks.list)', () => {
+  it("answers the looks of the project's root prototypes that pinned one, archived ones included", async () => {
+    const held: { sessions?: Map<string, SessionMeta> } = {}
+    const w = world({}, { list: (opts) => [...held.sessions!.values()].filter((s) => opts.archived === undefined || !!s.archived === opts.archived) })
+    held.sessions = w.sessions
+    const proto = w.add({})
+    const old = w.add({ id: 'old', archived: true })
+    w.add({ id: 'empty' })
+    const child = w.add({ id: 'child', parentId: 'proto' })
+    const elsewhere = w.add({ id: 'elsewhere', projectId: 'p2' })
+    const chat = w.add({ id: 'chat', threadType: 'chat' })
+    for (const s of [proto, old, elsewhere]) await w.looks.pin(s, { title: 'Head', note: 'Status leads', url: 'http://localhost:5199/a' })
+    // A chat and a subagent never pin; their rows are written here to prove the list reads no further than prototype roots.
+    for (const s of [child, chat]) w.settings.set(`looks:${s.id}`, JSON.stringify({ sessionId: s.id, looks: w.looks.get('proto').looks, picks: [] }))
+    expect(w.looks.list('p1').map((doc) => doc.sessionId).sort()).toEqual(['old', 'proto'])
+    expect(w.looks.list('p2').map((doc) => doc.sessionId)).toEqual(['elsewhere'])
+    expect(w.looks.list('p3')).toEqual([])
+  })
+})
+
+describe('the words of his notes (shared/looks.ts)', () => {
+  const looks = [
+    { id: 'a', round: 1, title: 'Head', note: 'n', at: 1 },
+    { id: 'b', round: 1, title: 'Feed', note: 'n', at: 2 },
+    { id: 'c', round: 2, title: 'Feed, tighter', note: 'n', at: 3 }
+  ]
+  const note = (over: Partial<LookNote>): LookNote => ({ id: 'n', lookId: 'a', text: 'Bigger', at: 1, ...over })
+
+  it('reads the notes of a row, of a look, and the unsent ones; a row from before notes has none', () => {
+    const doc = { notes: [note({ id: '1' }), note({ id: '2', lookId: 'b', sentAt: 5 }), note({ id: '3' })] }
+    expect(notesOf(undefined)).toEqual([])
+    expect(notesOf({})).toEqual([])
+    expect(notesOn(doc, 'a').map((n) => n.id)).toEqual(['1', '3'])
+    expect(unsentNotes(doc).map((n) => n.id)).toEqual(['1', '3'])
+  })
+
+  it('says where a note points: what is there, the view he had, how far across and down', () => {
+    expect(pointWords(note({}))).toBe('')
+    expect(pointWords(note({ point: { x: 0.404, y: 1 } }))).toBe('at 40% across, 100% down')
+    expect(pointWords(note({ point: { x: 0, y: 0.5, what: 'button "Save"' }, size: 'Phone', theme: 'Dark' }))).toBe('at button "Save" (0% across, 50% down of Phone, Dark)')
+    expect(pointWords(note({ point: { x: 0.5, y: 0.5 }, theme: 'Light' }))).toBe('at 50% across, 50% down of Light')
+  })
+
+  it('names a look by its letter and title, and its round once there is more than one', () => {
+    expect(lookNamed(looks.slice(0, 2), looks[1])).toBe('look B, "Feed"')
+    expect(lookNamed(looks, looks[2])).toBe('look A, "Feed, tighter" (round 2)')
+    expect(noteLine(looks, note({ lookId: 'gone', text: '  Bigger  ' }))).toBe('a look no longer pinned: Bigger')
+  })
+
+  it('one note is one line; several are a list in the order of the looks, then of writing', () => {
+    expect(notesMessage(looks.slice(0, 2), [note({ lookId: 'b', point: { x: 0.1, y: 0.2 } })])).toBe('Note on look B, "Feed", at 10% across, 20% down: Bigger')
+    expect(
+      notesMessage(looks, [note({ id: '1', lookId: 'c', text: 'Later', at: 1 }), note({ id: '2', lookId: 'a', text: 'Two\nlines', at: 3 }), note({ id: '3', lookId: 'a', text: 'First', at: 2 })])
+    ).toBe(
+      ['Notes on the looks:', '- Look A, "Head" (round 1): First', '- Look A, "Head" (round 1): Two\n  lines', '- Look A, "Feed, tighter" (round 2): Later'].join('\n')
+    )
   })
 })

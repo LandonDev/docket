@@ -20,6 +20,7 @@ import { ProjectPlanRequestSchemas } from './contract-projectplan'
 import { BatchRequestSchemas, BatchRulesSchema } from './contract-batch'
 import { EtaRequestSchemas } from './contract-eta'
 import { LooksRequestSchemas } from './looks'
+import { DesignSystemRequestSchemas } from './designSystem'
 import { MacJobRequestSchemas } from './contract-macjobs'
 import { HostRequestSchemas } from './contract-host'
 import { HostDevicesRequestSchemas } from './contract-hostdevices'
@@ -260,6 +261,8 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   ...EtaRequestSchemas,
   // A prototype thread's looks (looks.ts): what it pinned, his pick, and the two bridge tools.
   ...LooksRequestSchemas,
+  // A workspace's design system (designSystem.ts): his setting, and what the repo says of its own.
+  ...DesignSystemRequestSchemas,
   ...MacJobRequestSchemas,
   ...HostRequestSchemas,
   ...HostDevicesRequestSchemas,

@@ -42,6 +42,7 @@ import { declareUserActivity, MacPresenceWatcher, macScreenReader, presenceFromE
 import { AttentionWatcher } from './attention'
 import { PersonIdle } from './personIdle'
 import { htmlPreviewer } from './htmlPreview'
+import { LOOK_BLINK_SETTINGS } from './lookLive'
 import { registerOfficeLive } from './officeLive'
 import { setHtmlPreviewer, setHtmlRenderRoot } from './server/htmlRender'
 import { killAllPtys, listPtys, ptyFlowCounters, registerPty } from './pty'
@@ -136,6 +137,8 @@ if (process.env.TEMP_CODE_USER_DATA) {
 if (process.env.TEMP_CODE_DEBUG_PORT) {
   app.commandLine.appendSwitch('remote-debugging-port', process.env.TEMP_CODE_DEBUG_PORT)
 }
+// No page asks the resolver for a name by a hint: a live look's one way past its session's proxy (lookLive.ts).
+app.commandLine.appendSwitch('blink-settings', LOOK_BLINK_SETTINGS)
 // The renderer soak's window: shown inactive and never throttled (soakWindow.ts).
 if (soakWindow()) for (const name of SOAK_SWITCHES) app.commandLine.appendSwitch(name)
 // An agent host with no desktop (headless.ts): no window, menu, dock or

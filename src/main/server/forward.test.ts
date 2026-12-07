@@ -8,7 +8,7 @@ import { WORK_SETTING_KEY } from '@shared/work'
 import { appReadThread, setAppCrossHost, setAppToolsRegistry } from './apptools'
 import { openDb, Store } from './db'
 import type { DriverCtx, DriverHandle } from './drivers/types'
-import { FORWARD_NOT_OWNER, forwardMessage, forwardText, type ForwardDeps } from './forward'
+import { deliverOnRecord, FORWARD_NOT_OWNER, forwardMessage, forwardText, type ForwardDeps } from './forward'
 import { cancelMirrors } from './mirror'
 import { wrapSteer } from './notesPrompts'
 import { SessionRegistry } from './sessions'
@@ -422,5 +422,85 @@ describe('app_read_thread around a message', () => {
     expect(around.indexOf('THE QUOTED LINE')).toBeLessThan(around.indexOf('ends above'))
     expect(around).toContain('later 0')
     expect(around.length).toBeLessThanOrEqual(12_000)
+  })
+})
+
+describe('deliverOnRecord: a message on the record or not sent at all', () => {
+  type Item = { id: string; text: string; stored?: boolean }
+  /** A registry's queue as deliverOnRecord reads it; `steer` says what the host does with a queued steer. */
+  const fake = (steer: 'delivered' | 'stored' | 'held' | 'none' = 'delivered') => {
+    const queue: Item[] = [{ id: 'other', text: 'his earlier words' }]
+    let n = 0
+    const registry = {
+      send: vi.fn(async () => undefined),
+      queueAdd: vi.fn((_id: string, text: string) => {
+        if (steer === 'none') return { kind: 'sent' }
+        const item = { id: `q${++n}`, text }
+        queue.push(item)
+        return { kind: 'queued', item }
+      }),
+      queueSteer: vi.fn(async (_id: string, itemId: string) => {
+        const at = queue.findIndex((m) => m.id === itemId)
+        if (steer === 'delivered') queue.splice(at, 1)
+        else if (steer === 'stored') queue[at] = { ...queue[at], stored: true }
+      }),
+      queueList: vi.fn(() => [...queue]),
+      queueRemove: vi.fn((_id: string, itemId: string) => {
+        const at = queue.findIndex((m) => m.id === itemId)
+        if (at >= 0) queue.splice(at, 1)
+      })
+    }
+    return { registry: registry as unknown as Parameters<typeof deliverOnRecord>[0], raw: registry, queue }
+  }
+  const by = { kind: 'person' } as unknown as UserTextBy
+
+  it('the same words he had queued himself stay in his queue when this send is taken back', async () => {
+    const { registry, queue } = fake('held')
+    queue.push({ id: 'his', text: 'notes' })
+    expect(await deliverOnRecord(registry, { id: 't', status: 'running' }, 'notes', by)).toBeNull()
+    expect(queue.map((m) => m.id)).toEqual(['other', 'his'])
+  })
+
+  it('a paused thread takes none and nothing is queued', async () => {
+    const { registry, raw, queue } = fake()
+    expect(await deliverOnRecord(registry, { id: 't', status: 'paused' }, 'notes', by)).toBeNull()
+    expect(raw.send).not.toHaveBeenCalled()
+    expect(raw.queueAdd).not.toHaveBeenCalled()
+    expect(queue.map((m) => m.id)).toEqual(['other'])
+  })
+
+  it.each(['idle', 'watching', 'stopped'] as const)('a thread at rest (%s) is sent the message as its next turn', async (status) => {
+    const { registry, raw } = fake()
+    expect(await deliverOnRecord(registry, { id: 't', status }, 'notes', by)).toBe('sent')
+    expect(raw.send).toHaveBeenCalledWith('t', 'notes', { by })
+    expect(raw.queueAdd).not.toHaveBeenCalled()
+  })
+
+  it.each(['running', 'starting', 'waiting'] as const)('a busy thread (%s) is steered', async (status) => {
+    const { registry, raw, queue } = fake('delivered')
+    expect(await deliverOnRecord(registry, { id: 't', status }, 'notes', by)).toBe('steered')
+    expect(raw.queueAdd).toHaveBeenCalledWith('t', 'notes', { steer: true, by })
+    expect(raw.queueSteer).toHaveBeenCalledWith('t', 'q1')
+    expect(raw.queueRemove).not.toHaveBeenCalled()
+    expect(queue.map((m) => m.id)).toEqual(['other'])
+  })
+
+  it('a steer whose row is written and only its delivery waits (stored) stands', async () => {
+    const { registry, raw } = fake('stored')
+    expect(await deliverOnRecord(registry, { id: 't', status: 'running' }, 'notes', by)).toBe('steered')
+    expect(raw.queueRemove).not.toHaveBeenCalled()
+  })
+
+  it('a steer the host could only queue is taken back out, and the answer is null; his other queued words stay', async () => {
+    const { registry, raw, queue } = fake('held')
+    expect(await deliverOnRecord(registry, { id: 't', status: 'running' }, 'notes', by)).toBeNull()
+    expect(raw.queueRemove).toHaveBeenCalledWith('t', 'q1')
+    expect(queue.map((m) => m.id)).toEqual(['other'])
+  })
+
+  it('an add the host sent at once needs no steer', async () => {
+    const { registry, raw } = fake('none')
+    expect(await deliverOnRecord(registry, { id: 't', status: 'running' }, 'notes', by)).toBe('steered')
+    expect(raw.queueSteer).not.toHaveBeenCalled()
   })
 })

@@ -25,6 +25,9 @@ export type WhatsNew = { version: string; markdown?: string };
 /** The embedded Aliax pages, reached from the rail's Accounts section. */
 export type AliaxPageId = "accounts" | "stats";
 
+/** The project whose Prototypes page is open, on the host that holds it. */
+export type PrototypesPlace = { projectId: string; environmentId: string };
+
 export type ShellState = {
   /** The rail is shown. His choice, saved, except while `railFolded`. */
   projectRailOpen: boolean;
@@ -43,6 +46,8 @@ export type ShellState = {
   computersViewOpen: boolean;
   /** Masters: every live master on every linked host (surfaces/MastersView), on the Inbox's frame. */
   mastersViewOpen: boolean;
+  /** Prototypes: every prototype thread of one project and its looks (surfaces/PrototypesView), on the Inbox's frame; null while shut. */
+  prototypesView: PrototypesPlace | null;
   /** The page above the Work workspaces that covers the board (Today, the weekly review: work/places), by its id. */
   workPlace: string | null;
   notesViewOpen: boolean;
@@ -73,6 +78,7 @@ export function initialShellState(
     outboxViewOpen: false,
     computersViewOpen: false,
     mastersViewOpen: false,
+    prototypesView: null,
     workPlace: null,
     notesViewOpen: false,
     accountsPage: null,
@@ -102,6 +108,7 @@ const VIEWS_CLOSED = {
   outboxViewOpen: false,
   computersViewOpen: false,
   mastersViewOpen: false,
+  prototypesView: null,
   workPlace: null,
   notesViewOpen: false,
   accountsPage: null,
@@ -154,6 +161,7 @@ export function openSearchView(state: ShellState): ShellState {
     outboxViewOpen: false,
     computersViewOpen: false,
     mastersViewOpen: false,
+    prototypesView: null,
     workPlace: null,
     notesViewOpen: false,
     accountsPage: null,
@@ -172,6 +180,7 @@ export function openInbox(state: ShellState): ShellState {
     outboxViewOpen: false,
     computersViewOpen: false,
     mastersViewOpen: false,
+    prototypesView: null,
     workPlace: null,
     accountsPage: null,
     inboxViewOpen: true,
@@ -193,6 +202,11 @@ export function openMasters(state: ShellState): ShellState {
   return patch(state, { ...VIEWS_CLOSED, filePickerOpen: false, settingsOpen: false, mastersViewOpen: true });
 }
 
+/** A project's Prototypes page covers the board, as Masters does. */
+export function openPrototypes(state: ShellState, place: PrototypesPlace): ShellState {
+  return patch(state, { ...VIEWS_CLOSED, filePickerOpen: false, settingsOpen: false, prototypesView: place });
+}
+
 /** A page above the Work workspaces covers the board, as the Outbox does; null closes it. */
 export function openWorkPlace(state: ShellState, id: string | null): ShellState {
   return id === null ? patch(state, { workPlace: null }) : patch(state, { ...VIEWS_CLOSED, filePickerOpen: false, settingsOpen: false, workPlace: id });
@@ -207,6 +221,7 @@ export function openNotes(state: ShellState): ShellState {
     outboxViewOpen: false,
     computersViewOpen: false,
     mastersViewOpen: false,
+    prototypesView: null,
     workPlace: null,
     accountsPage: null,
     notesViewOpen: true,
@@ -244,6 +259,7 @@ export function leaveTopOverlay(state: ShellState): ShellState {
   if (state.outboxViewOpen) return { ...state, outboxViewOpen: false };
   if (state.computersViewOpen) return { ...state, computersViewOpen: false };
   if (state.mastersViewOpen) return { ...state, mastersViewOpen: false };
+  if (state.prototypesView) return { ...state, prototypesView: null };
   if (state.workPlace) return { ...state, workPlace: null };
   if (state.notesViewOpen) return { ...state, notesViewOpen: false };
   if (state.accountsPage) return { ...state, accountsPage: null };
@@ -272,7 +288,7 @@ export const threadsCovered = (state: ShellState): boolean => anyViewOpen(state)
 
 export function anyViewOpen(state: ShellState): boolean {
   return (
-    state.searchViewOpen || state.inboxViewOpen || state.outboxViewOpen || state.computersViewOpen || state.mastersViewOpen || state.workPlace !== null || state.notesViewOpen || state.accountsPage !== null
+    state.searchViewOpen || state.inboxViewOpen || state.outboxViewOpen || state.computersViewOpen || state.mastersViewOpen || state.prototypesView !== null || state.workPlace !== null || state.notesViewOpen || state.accountsPage !== null
   );
 }
 
@@ -321,6 +337,11 @@ export const shell = {
     update(openMasters);
   },
   closeMasters: () => update((s) => patch(s, { mastersViewOpen: false })),
+  openPrototypes: (place: PrototypesPlace) => {
+    perfMark("page-switch", "prototypes");
+    update((s) => openPrototypes(s, place));
+  },
+  closePrototypes: () => update((s) => patch(s, { prototypesView: null })),
   /** The page's key: opens it, or closes it when it is the page on screen. */
   toggleMasters: () => (shellStore.getState().mastersViewOpen ? shell.closeMasters() : shell.openMasters()),
   /** A place's key: opens it, or closes it when it is the page on screen. */

@@ -23,6 +23,7 @@ const NEEDS = {
   "git.stageFile": "operate",
   "git.stash": "operate",
   "looks.build": "operate",
+  "looks.note": "operate",
   "macBridge.thread.set": "approve",
   "resources.remove": "operate",
   "review.override": "approve",

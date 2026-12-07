@@ -31,13 +31,15 @@ landing, tests and docs are for the build, not for looks (a project's
 preamble reaches a prototype too, and would have it test and document
 looks that never land):
 
-1. **The design system first.** `designSystemNote(session)` says where to
-   find it: today the repo's own docs (a docs/DESIGN.md, a components
-   README, a tokens file) and any add-on that serves the component library
-   (Kobra, HeroUI). It is the seam for the workspace's design-system
-   setting (lane C4): once a workspace names its library, that function
-   says that one. Every look is built from the library's components and
-   tokens; a look that hand-rolls a component the library has is wrong.
+1. **The design system first.** `designSystemNote(session, designSystem)`
+   says it. Where the workspace names one (below, "The design system"), it
+   is `designSystemWords`: the library, its docs (the first three) and
+   add-on, the preview command, and the sizes and themes each look must
+   hold at. Where it names none, where to find it: the repo's own docs (a
+   docs/DESIGN.md, a components README, a tokens file) and any add-on that
+   serves the component library (Kobra, HeroUI). Every look is built from
+   the library's components and tokens; a look that hand-rolls a component
+   the library has is wrong.
 2. **Several looks, real code by default**, on one scratch branch in its
    own git worktree, never in the project's checkout. Mock pictures only
    when the brief asks for mocks or the repo cannot run the thing.
@@ -75,6 +77,43 @@ says it (`thread.spawn`'s `noMerge`, crossHostAgents.ts), the receiving
 host keeps a mark by the child's id (`nomerge:<id>`,
 remote/crossHostThreads.ts), and a spawn from that child to a third host
 carries the word on.
+
+## The design system
+
+A workspace's design system is one setting on its row
+(`workspaces.design_system`, JSON; `WorkspaceMeta.designSystem`;
+src/shared/designSystem.ts): the library's name, the docs paths that
+describe it (six at most), the add-on that serves it, the preview command,
+and the sizes and themes a look is shown at (a desktop and a phone, light
+and dark, when it names none). He set it by hand in brief after brief;
+this keeps it.
+
+- **Written** with `workspace.setDesignSystem` (admin), null to clear.
+  `cleanDesignSystem` trims it and refuses in words what it cannot keep (no
+  name, a path with `..`, a size out of range). A linked code workspace's
+  is written on its settings home first and followed from there, as its
+  name is (docs/agents/one-project-across-hosts.md); a Work workspace's
+  stays on its host.
+- **Filled** with `workspace.detectDesignSystem` (read, writes nothing):
+  `repoFacts` (src/main/server/designSystemDetect.ts) reads package.json
+  and components.json (512 KiB each), which design docs and lockfiles
+  exist, and one search for a `components/README.md` up to five folders
+  down (no link, dot-folder, node_modules or build output), never past a
+  link out of the folder; `detectDesignSystem` reads the library from the
+  packages (a registry named in components.json over its base: "Kobra on
+  Base UI"), the preview script by the lockfile's runner, and the add-on
+  where this host serves one by that name. This repo reads as Kobra on
+  Base UI, docs/DESIGN.md and src/renderer/src/components/README.md, the
+  kobra add-on, `bun run ui:preview`.
+- **Read** by a prototype's first message (above) and by a code
+  implementation thread's: one line, `designSystemPointer`, after its
+  opening (sessions.ts passes the thread's workspace's setting to
+  `threadPreamble`; a subagent's preamble stays null). With none set, both
+  messages are the same bytes as before. The budgets hold with this repo's
+  setting and with one at every cap (promptBudget.test.ts): the pointer
+  line is 320 bytes at most (`DS_POINTER_MAX`), and a setting too long for
+  it gives way from its end, the second path, then the preview command,
+  then the add-on; the library's name and its first path always stand.
 
 ## Looks
 
@@ -128,6 +167,33 @@ chat (the view, below).
   picks in the order made, one a look). No table and no event type: the
   phone cannot decode an unknown event. The row goes when the thread is
   deleted.
+- **His notes on a look.** `looks.note` (operate) keeps a note of his on a
+  look, or on a point of it (`point`: fractions across and down, and what a
+  live page says is there; the size and theme he had), in the row's
+  `notes`, at once. `looks.notes.send` sends every unsent note as ONE
+  message of his, each look named (`notesMessage`), on the thread's
+  record or not at all (`deliverOnRecord`, forward.ts): the next turn of a
+  thread at rest, a steer into an open turn. The host's queue lives in
+  memory alone, so nothing of his notes is left in it: a paused thread is
+  refused ("Resume it, then send the notes"), a steer the host could only
+  queue is taken back out and refused ("send them again in a moment"),
+  and an archived thread is refused, never brought back. The receipt is
+  the thread's own log: the notes are stamped `sentAt` only when a row of
+  his with those words, written after the send began, is read back from
+  the store (`hisRowsOf`, `LooksDeps.hisRows`; the read lands what was
+  waiting first). So a send that fails after its row is written counts as
+  sent, and a second press never writes the words twice; one that answers
+  well with no row does not; and a restart never leaves notes marked sent
+  that no thread holds. (The row and the stamp are two writes: a host that
+  dies between them leaves the notes unsent with their message on the log,
+  and a second press sends them again.) Two sends at once send once. `looks.note.remove` takes back an unsent
+  note; a sent one stays. All three are his alone (`writtenByOwner`: his
+  window, or a key of his own; never another key, never a thread). A thread keeps
+  200 notes; at the cap the oldest sent one makes room, and with none sent
+  a note is refused.
+- **The Prototypes place** reads `looks.list` (read): the looks of every
+  root prototype of a project on this host that has pinned one, archived
+  ones included.
 - **A thread with looks does not move to another host** (`moveBlocker`,
   sessions.ts): the row and the pictures are this host's and no move
   carries them, so the move is refused in the confirm's red line.
@@ -232,7 +298,9 @@ its own. Beyond that (`done`, `blockOf`, `archivable`):
   round, what sets it apart, the scratch branch ("a prototype and never
   merges: read it, take what is right from it", and "beside the other
   looks: take this one's alone" where other looks share the branch), the
-  picture's path and the live address, then what he wrote in the prototype
+  picture's path and the live address, then his notes on that look, sent
+  or not ("His notes on this look:", one `>` line each with where it
+  points), then what he wrote in the prototype
   thread after its first message, oldest first (`hisNotesOf`: his own rows
   only, picked in the store's query before its limit and read from the
   thread's end, the newest 12, so neither a long thread nor a long run of
@@ -258,13 +326,34 @@ its own. Beyond that (`done`, `blockOf`, `archivable`):
 ## The view
 
 `PrototypeView` (surfaces/threads/PrototypeView.tsx; docs/LAYOUT.md
-"Prototype — the looks") on the board | chat recipe. It is the first place
-looks are seen; lane C4 extends it (sizes, themes, notes on a look, the
-place that lists every prototype). The pure rules are
-surfaces/threads/prototype/prototypeBoard.ts; `ui:preview` pages with
-fixture looks are PrototypeView.preview.tsx (`PrototypeShowing`,
-`PrototypeCompare`, `PrototypeRounds`, `PrototypeBuilding`,
-`PrototypeNarrow`, `BoardRowLooks`).
+"Prototype — the looks") on the board | chat recipe, with its parts under
+surfaces/threads/prototype/:
+
+- `RoundsGrid`: the looks as tiles, round by round, the newest open and
+  the earlier ones folded under their own line. The thread's board and the
+  Prototypes place both draw it.
+- `LookParts`: a look's frame, its caption, Build this and Open live, the
+  same wherever a look is drawn.
+- `LookStage`: one look at full size, or two to four side by side
+  (`COMPARE_MAX`), with the size and theme switches, the strip, ← and →.
+- `LiveFrame`: a look's own page in a fenced frame (below).
+- `LookNotes`: his notes on a look, the field, the pins, and `NotesPress`
+  (the same behind one glyph where there is no room).
+- The pure rules: `prototypeBoard.ts` (the state line, compare),
+  `stageModel.ts` (the board's mode, a step, the address a theme asks for,
+  a look's and a round's facts, which pins a frame draws), `placeModel.ts`
+  (the Prototypes place's rows).
+
+The sizes and themes are the workspace's design system's
+(`lookSizesOf`, `lookThemesOf`: a desktop and a phone, light and dark,
+where it names none), read from the window's own workspace list.
+`ui:preview` pages with fixture looks are PrototypeView.preview.tsx
+(`PrototypeShowing`, `PrototypeCompare`, `PrototypeRounds`,
+`PrototypeBuilding`, `PrototypeNarrow`, `BoardRowLooks`, `PrototypeStage`,
+`PrototypeStagePhone`, `PrototypeStageOff`, `PrototypeCompareLive`,
+`PrototypeStageInView`, `PrototypesPlace`); a stand-in host
+(`setLiveHost`) draws a look's "page" there, since a static page holds no
+guest.
 
 A look's live address opens in the browser where it runs here
 (`lookOpenUrl`, lib/looks.ts): as written on the thread's own host, and
@@ -276,11 +365,198 @@ thread's own host a loopback address always opens, server up or not: no
 ledger there says a server stopped, and a held press over a working
 address would be the worse mistake.
 
+## Live looks
+
+On the stage a look with an address is the page itself, running, in a
+`<webview>` guest (`LiveFrame`). The page is code a thread wrote minutes
+ago, so the guest is fenced as a live Office file's is
+(docs/agents/work-office-live.md "The fence"), and tighter: it reaches
+its own dev server and nothing else. The fence is src/main/lookLive.ts,
+on the one gate every window's guests pass (`attachLiveFence`,
+officeLive.ts):
+
+- **A ticket.** The window's own top frame asks `look-live:ticket` with
+  the address, the theme's scheme and the look's thread (`window.tcLook`,
+  the preload); a frame inside the window can hold none. A ticket is good
+  once, for 10 s, for that exact address and session, and is answered only
+  once its session is held to its origin (below).
+- **Only its own thread's dev server, and only its listener.** The address
+  must be http(s) on this computer's loopback with no sign-in in it
+  (`lookAddress`), at an endpoint `lookPorts` holds for the look's thread
+  (src/main/server/lookPorts.ts, set by the server at boot). An endpoint
+  is one of two things. A live `port` row of this host filed under that
+  thread, **whose own process is the one listening on the port now**: the
+  row alone vouches for nothing, so the host's listeners are read (`ss`,
+  `lsof`, the scan threadPorts.ts shares) at each ticket, and a port where
+  any other process answers on that loopback address is no endpoint
+  (`rowHost`; a server's own workers under its process share its socket).
+  Or a port this Mac forwards for that thread from another host
+  (`MacPortForwards.held`): the app's own socket on 127.0.0.1, the forward
+  for as long as it is bound. `lookPortsOf` leaves the app's own listeners
+  out by number (its local server, its gateway, its remote listener),
+  whatever a row says, and the dev renderer's port is refused by name,
+  since the local server trusts that origin. Another thread's server on
+  the same number gets no ticket. Any other address keeps Open live in
+  the browser. So the frame reaches a box thread's look through the Mac's
+  forward of its port, as the browser does.
+- **A literal address.** The frame goes to the address the listener
+  answers on, `127.0.0.1` or `[::1]`, whatever name the look's address
+  used (`grantFor` rewrites it): `localhost` could resolve to another
+  listener on the same number, and would ask the resolver.
+- **The grant is the listener's, not the number's.** Each endpoint comes
+  with the row or forward and the process that vouch for it
+  (`LookPort.key`, `row-<id>-<pid>` or `fwd-<id>-<port>`), and a session
+  is one of those at one address (`look-live-<port>-<key>-<v4|v6>`,
+  `lookPartition`), in memory alone. A server that later takes the number
+  is another process: another session, with none of the first one's
+  cookies or workers. While a guest lives the endpoints are read again
+  every two seconds (`LOOK_REVOKE_MS`, `sweepGrants`; the listeners with
+  them where a guest runs at a row of this host); once its listener is
+  gone, restarted as another process, or joined on the number by a
+  stranger, the guest is closed and what its session kept is cleared
+  (`revoke`), and the view falls back to the picture with Try again. A
+  ticket whose endpoint went before the attach is no ticket. A scan that
+  fails leaves no row standing.
+- **A forward's number is never let go under a look.** The Mac's end of
+  a forward is the app's own socket, and once it closes anything on the
+  Mac may take the number. So before `MacPortForwards` closes a forward's
+  listener (the host stopped offering the port, the link dropped, the
+  switch went off) it marks the forward as leaving: it is out of `held`,
+  so no new ticket names it, it takes no new connection, and its streams
+  end. Then it awaits `deps.release` (`withdrawLookEndpoint` in
+  lookPorts.ts, `withdrawLook` in lookLive.ts), which answers whether
+  every look session at that forward is CONFIRMED cut off: its requests
+  refused and its guests closed at once, then its proxy set to the dead
+  proxy with no way through, the config reloaded, its open connections
+  closed and its storage cleared (which ends a service worker), each
+  awaited. Only on a yes is the listener closed. A step that fails, or
+  does not come back in three seconds (`LOOK_WITHDRAW_MS`), is a no: the
+  Mac keeps the number bound, answering nothing (`reserved`), so nothing
+  else on the Mac can take it, and asks again every five seconds
+  (`RESERVE_RETRY_MS`) until it is a yes or the app closes. The same
+  forward offered again meanwhile takes another number.
+- **Two layers hold the guest to its origin.** The session's proxy sends
+  everything to a proxy that does not exist (`LOOK_DEAD_PROXY`, a name
+  under `.invalid`) but for that one address and port, with Chromium's own
+  loopback bypass taken away (`<-loopback>`, `lookProxy`): this covers
+  what no request hook sees, a shared or service worker's WebSocket,
+  WebTransport and WebRTC's TCP among them. Over it, every request the
+  hook does see is cancelled unless it is that origin's
+  (`lookRequestAllowed`; `data:`, `blob:` and `about:` pass). So a look
+  loads nothing from the web: a font or script from a CDN does not arrive,
+  which is a look's own fault to fix. Another name for this computer
+  (`localhost` for a look at `127.0.0.1`) is another origin and is
+  refused too.
+- **The resolver hears nothing from a look.** Its own address is a
+  literal. A request for any name goes to the dead proxy, a SOCKS5 proxy,
+  which is asked for the name itself, so only the proxy's own `.invalid`
+  name is ever looked up. The one way a page has to ask the resolver past
+  the proxy is `<link rel="dns-prefetch">`, and that is off for every page
+  of the app: src/main/index.ts sets Chromium's `blink-settings` switch to
+  `LOOK_BLINK_SETTINGS` (`dnsPrefetchingEnabled=false`). It is a hint for
+  speed, nothing of the app's own needs it, and a page cannot turn a
+  Blink setting back on. The real-window proof reads Chromium's net log
+  for the resolver's own events: before the switch a `dns-prefetch` link
+  in the page, in a frame of its own document, in a frame it wrote and in
+  a page the parser read was each looked up; an anchor (with
+  `x-dns-prefetch-control: on`), a preconnect, a fetch, an image and a
+  WebSocket never were.
+- **Nothing else opens from it.** No permission, no download, no new
+  window, no guest of its own, and its frame never leaves its origin
+  (`lookNavigationAllowed`).
+- **No file of his reaches a look.** The guest's debugger is held for as
+  long as it lives (`holdGuest`) and takes every file chooser before it
+  opens (`Page.setInterceptFileChooserDialog`): that is the browser's own
+  gate, so it holds for an input in a frame or a closed shadow tree, where
+  no script of ours sees the press. None is answered; main logs each one.
+  A guest whose debugger cannot be held, or is taken from it, is closed.
+  The page's own picker calls (`showOpenFilePicker` and its kin) do not
+  exist in a look (`LOOK_OFF_FEATURES`, Blink's `FileSystemAccessLocal`
+  off for the guest), and the preload refuses them by name besides
+  (`refuseFilePickers`), stops a press on a file input it can see, and
+  refuses a dropped file, in every frame of the page.
+- **At attach** every preload the page named goes, and the guest is
+  sandboxed and isolated with no Node (`hardenLookAttach`). The session's
+  one preload (src/preload/lookLive.ts, rules in src/shared/lookPage.ts)
+  runs in every frame (`nodeIntegrationInSubFrames`, which with a sandbox
+  and no Node means only that) and exposes nothing to the page: in the
+  top frame it tells the view how far a scroller has gone (`look:scroll`),
+  moves the page when a look beside it scrolls (`look:scroll-to`), and
+  says what stands at a point he pressed (`look:what`: the tag, its label
+  or first words).
+- **The theme** is the page's `prefers-color-scheme`, set by the
+  debugger's own emulation on the guest, so no code runs in the page to
+  switch it. Main sets the one the ticket asked for at attach, and the
+  view sets it again by the guest's own id once it is ready
+  (`look-live:scheme`, the window's own guest alone). A theme that names
+  a `query` ("theme=dark") is asked for in the address too
+  (`themedAddress`), which loads the page again.
+- **The size** is the frame: the page is laid out at the size's own
+  pixels and scaled to its place, never larger than itself.
+
+When the ticket is refused, the load fails or does not finish in 20 s
+(`LIVE_LOAD_MS`), or the guest is closed, the look is its picture and one
+line says why ("Its page didn't load", "Not running live here"), with
+Try again. The web window has no guest and shows pictures.
+
+What the fence does not hold:
+
+- A renderer that is itself broken into (a Chromium bug) is past every
+  rule here that the renderer keeps, as in any window.
+- **Another listener on the thread's own host, at the same number.** The
+  grant is checked against the listener when the ticket is asked and every
+  two seconds after; between two reads a connection is checked by address
+  and port alone. If the server stops and another process takes the number
+  inside that time, the open frame can reach it until the next read closes
+  it. And a look viewed on the Mac through a forward runs at the Mac's own
+  socket, which is certain and is never let go under it, but the far end is the host dialing its own
+  loopback by the row's number (remote/portForward.ts; docs/box.md "Dev
+  servers on the box") until the row ends. In both cases what the page
+  could reach is a loopback port on the computer its own thread runs on,
+  where that thread's shell already reaches every loopback port: the page
+  gains nothing its author lacks. What the fence keeps from a look is the
+  computer he views it on and the app itself (the local server, the
+  gateway, the bridge, his files, the web, the resolver), and those hold.
+  Closing it would take a relay in main that checks the listener on every
+  connection, and the same check at a forward's far end.
+
+## The Prototypes place
+
+`PrototypesView` (surfaces/PrototypesView.tsx; docs/LAYOUT.md
+"Prototypes"), a page for one project (`shell.prototypesView`, its own
+lazy chunk), opened from a prototype's header and from its thread menu on
+any surface (Prototypes, `threadMenuRows`), and from the title bar's ⋯
+menu on any code thread of the project (`ThreadMenu`'s `onPrototypes`). The threads are the
+window's own (the session store: root prototypes of the project, and of
+its copies linked across hosts); their looks are one `looks.list` a host
+that holds a copy, kept in the same store a thread's view reads
+(`loadProjectLooks`, `looksHeld`, `useLooksVersion`), so the `looks` push
+keeps the page current. `placeRows` lists the threads that have pinned a
+look, the one with the newest look first; archived prototypes are asked
+of each computer (`session.list {archived, projectId}`), since the
+window's own list holds none. A press on a look opens its
+thread with that look on the stage (`requestLookStage`: the thread's view
+takes it as it mounts, or at once when it is already drawn behind the page;
+a request no view took within ten seconds is dropped). Build this, Open build and the notes work there as in the thread, each
+thread's own Send notes at the end of its title line; the line over the
+list says what new looks are built from, and its Edit… opens the
+workspace's design-system dialog in place.
+
 ## Tests
 
 - src/main/server/looks.test.ts: the pin (a file, a page), rounds, the
   refusals, the state's words, the watch rule, the digest, Build this and
-  a second pick, his notes, the settle report's lines.
+  a second pick, his notes in the thread and on a look (kept, sent once,
+  stamped, removed, in the brief), the words of a note, `looks.list`, the
+  settle report's lines.
+- src/shared/designSystem.test.ts, src/main/server/designSystemDetect.test.ts,
+  remote/workspaceDesignSystem.pair.test.ts: the setting's rules and words,
+  the fill from a folder, and the setting across the pair.
+- src/main/lookForwardTeardown.test.ts: a forward closing under a live
+  look, with the real forward and listener: the cut-off confirmed,
+  stalled and refused, the link dropping, the app closing.
+  remote/portForward.test.ts: the release awaited before the listener
+  closes, and a number kept while it is not confirmed.
 - src/main/server/looks.registry.test.ts: the whole path on a real
   registry, store and batch, a turn that ends watching its dev server,
   and the refused move.
@@ -290,8 +566,18 @@ address would be the worse mistake.
   promptBudget.test.ts: the refusal, the first message, the two tools on
   the bridge, the budgets.
 - PrototypeView.dom.test.tsx, prototype/prototypeBoard.test.ts,
-  lib/looks.test.ts, lib/looks.dom.test.tsx: the view, its rules, the
-  live address, a picture's reads.
+  prototype/stageModel.test.ts, lib/looks.test.ts, lib/looks.dom.test.tsx:
+  the view (the grid and its folded rounds, the stage, the live frame's
+  ticket, switches and fallback, compare's shared scroll, notes, points
+  and Send notes), its rules, the live address, a picture's reads.
+- PrototypesView.dom.test.tsx, prototype/placeModel.test.ts: the
+  Prototypes place and its rows.
+- src/main/lookLive.test.ts, src/shared/lookPage.test.ts,
+  src/main/server/lookPorts.test.ts: the fence (the address, the ticket,
+  what a look may reach, the attach, the theme switch), the page's scroll
+  and point rules, the ports a look may run at.
+- chrome/DesignSystemDialog.dom.test.tsx, lib/settingsMapGuard.dom.test.tsx:
+  the setting's dialog and its row.
 - master/MasterRow.looks.dom.test.tsx, master/boardModel.test.ts,
   master/rowBody.test.ts, master/useMasterModel.test.ts: the row on the
   master's board.
@@ -300,9 +586,37 @@ address would be the worse mistake.
 
 ## What is left
 
-- The workspace's design-system setting, live looks at real sizes and
-  themes, notes on a look, the Prototypes place (lane C4).
-- The phone's looks (lane P1); `looks.get` and `looks.build` are relayed.
+- **Unproven in a real window:** a forward closing under a live look on
+  the Mac. The real-window proof runs on one host with no forward, and a
+  second proof (a Mac instance paired to a host that forwards a thread's
+  port, a look open at it, the forward then closed) was more than the
+  half hour a Mac child was given. What stands in its place is
+  src/main/lookForwardTeardown.test.ts: the real `MacPortForwards` with
+  its real listener on 127.0.0.1, the real endpoint source and the real
+  fence, with only Electron's session and guest as stand-ins; it makes
+  the session's cut-off stall and fail, and checks with real sockets that
+  the number can be taken by no other program until a try is confirmed.
+  Not covered by it: that Electron's `setProxy`, `closeAllConnections`
+  and `clearStorageData` do cut a real session off when they say so.
+- A first message names a design system's first two docs paths alone
+  (`DS_DOCS_SAID`); the setting's caps are held so that one at every cap
+  still fits both first-message budgets (promptBudget.test.ts).
+- A live look loads nothing from outside its own port: a look that pulls
+  a font or a script from the web draws without it in the frame, and whole
+  in the browser.
+- A live frame's page is scaled, never scrolled by the frame: a page
+  taller than the size scrolls inside itself. Pins sit at a fraction of
+  the frame, so a pin made on a scrolled page marks where it was on
+  screen, and its words (`what`) say what stood there.
+- Compare has no notes on a point: a note there is on the look. The
+  stage's size and theme are the window's for the thread's view, not kept
+  across a relaunch.
+- The Prototypes place lists a host's threads only while that host's link
+  is up, and has no rail row and no key.
+- The phone has the wire for all of it (`gen:swift`: `ThreadLooks`,
+  `LookNote`, `DesignSystem`, `looks.list`, `looks.note`,
+  `looks.note.remove`, `looks.notes.send`) and none of the screens (lane
+  P1).
 - Looks that move with their thread: the row and the pictures in the
   move's manifest. Until then a thread with looks stays on its host.
 - Compare caps no caption at its frame's width: a portrait look's Build

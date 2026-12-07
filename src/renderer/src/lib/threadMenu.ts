@@ -4,6 +4,7 @@ import {
   ArrowTurnForward,
   Blocks,
   FoldVertical,
+  GalleryHorizontal,
   Globe,
   Laptop,
   Layers,
@@ -201,6 +202,8 @@ export function threadMenuRows(facts: ThreadMenuFacts, extra: ThreadMenuExtra = 
     if (on) rows.push({ kind: "item", id: "mac-bridge-rules", label: "Mac approvals…", icon: Lock });
   }
   if (facts.dev && !facts.work) rows.push({ kind: "item", id: "dev", label: "Dev server", icon: Globe, checked: facts.dev.open });
+  // A prototype's way to the page that lists every prototype of its project (docs/LAYOUT.md "Prototypes").
+  if (type === "prototype" && facts.projectId && !facts.parentId && !facts.work) rows.push({ kind: "item", id: "prototypes", label: "Prototypes", icon: GalleryHorizontal });
   if (facts.play && !facts.draft) rows.push({ kind: "item", id: "save-play", label: "Save as a play…", icon: ListPlus });
   // Drawn only with something to remove: most threads hold none, and a row that can only be refused is noise.
   if (facts.removable) rows.push({ kind: "item", id: "resources", label: "Resources…", icon: Blocks, hint: String(facts.removable) });

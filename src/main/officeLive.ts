@@ -1,6 +1,7 @@
 import { app, ipcMain, session, shell, type BrowserWindow, type Session, type WebContents } from 'electron'
 import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { attachLook, lookAttached, registerLookLive } from './lookLive'
 import { appRoot } from './server/appRoot'
 import { isMicrosoftUrl, plainChromeUa } from './server/work/office/addin/web'
 import type { FormsLiveAsk } from '../shared/work/officeLive'
@@ -420,19 +421,21 @@ function ownGuest(event: TicketSender, guestId: unknown): Guest | null {
   return entry && entry.owner === event.sender.id && !entry.contents.isDestroyed() ? entry : null
 }
 
-/** The fence on one of his windows: every `<webview>` it would make is refused unless its page holds a ticket. */
+/** The fence on one of his windows: every `<webview>` it would make is refused unless its page holds a ticket, a live file's or a live look's. */
 export function attachLiveFence(win: BrowserWindow): void {
   const owner = win.webContents.id
   win.webContents.on('will-attach-webview', (event, prefs, params) => {
     const ticket = store.take(owner, params.src, params.partition)
     if (!ticket) {
-      event.preventDefault()
+      // A prototype look that runs live holds a ticket of its own, and a fence of its own (lookLive.ts).
+      if (!attachLook(owner, prefs as unknown as Record<string, unknown>, params)) event.preventDefault()
       return
     }
     liveSession(ticket.partition)
     hardenAttach(prefs as unknown as Record<string, unknown>, params, ticket)
   })
   win.webContents.on('did-attach-webview', (_event, guest) => {
+    if (lookAttached(win, guest)) return
     // Only a guest the attach let through runs: on one of the live sessions.
     if (!sessions.has(guest.session)) {
       guest.close()
@@ -487,4 +490,6 @@ export function registerOfficeLive(): void {
     return entry ? unloadGuest(entry, force === true) : Promise.resolve('gone')
   })
   cleared = clearLiveCaches().catch(() => undefined)
+  // A live look's tickets ride the same gate (`attachLiveFence`).
+  registerLookLive()
 }
