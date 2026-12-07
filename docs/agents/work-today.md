@@ -378,10 +378,12 @@ second line there spans the dot's and the fact's columns and wraps to two
 lines (`NARROW_WORDS`, `NARROW_TITLE`, `NARROW_LINE`), so a long job name
 never hides why the row is there; the dot and the fact are placed over the
 title's line, and the line keeps clear of a fact's own second line. A row whose
-verbs act on its time (`actsOnWhen`: a request's Decline and Approve, a write's
-Retry) keeps that time readable while the verbs show: a copy at the second
-line's end, revealed as the verbs are and hidden from a reader, so at rest the
-time is said once, in its column.
+verbs act on its time (`actsOn`: a request's Decline and Approve, a write's
+Retry) keeps that time readable while the verbs show, in full, day and clock
+("Dec 22, 2:00 PM" past a week, so two requests on one far date read apart): a
+copy at the second line's end, revealed as the verbs are and hidden from a
+reader, the narrow second line keeping 104px clear for it, so at rest the time
+is said once, in its column.
 
 Toasts: the titles' column at the page's foot is the toast anchor
 (lib/toastAnchor.ts), so a toast covers neither a tick nor a verb, and the

@@ -127,7 +127,7 @@ export const TodayRowView = memo(function TodayRowView({ row, job, leaving = fal
     };
   }, [ticked, tickHeld]);
   const acts = row.acts?.slice(0, 2) ?? [];
-  const heldWhen = !!(row.actsOnWhen && row.when && acts.length);
+  const heldWhen = row.actsOn && acts.length ? row.actsOn : null;
   const gives = acts.length > 0 ? yields("row") : "";
   const Glyph = lead?.kind === "glyph" ? lead.glyph : null;
   // One tab stop for the whole list: only the row the arrows are on takes Tab, and its own controls with it.
@@ -202,7 +202,7 @@ export const TodayRowView = memo(function TodayRowView({ row, job, leaving = fal
         </span>
         {row.detail || job ? (
           // Under 480px the job's name leads this line; a row with no detail has the line only there.
-          <span data-row-detail className={cn("truncate text-xs leading-4 text-muted-foreground", !row.detail && "hidden @max-[30rem]/today:block", job && NARROW_LINE, job && row.whenLine && NARROW_TITLE, heldWhen && "@max-[30rem]/today:pe-20")}>
+          <span data-row-detail className={cn("truncate text-xs leading-4 text-muted-foreground", !row.detail && "hidden @max-[30rem]/today:block", job && NARROW_LINE, job && row.whenLine && NARROW_TITLE, heldWhen && NARROW_TITLE)}>
             {job ? (
               <span aria-hidden data-row-job className={NARROW_JOB}>
                 {job}
@@ -230,7 +230,7 @@ export const TodayRowView = memo(function TodayRowView({ row, job, leaving = fal
         // The time the verbs act on, at the second line's end while they show (the column's own yields to them); read
         // once by the row's description, so hidden from a reader here.
         <span aria-hidden data-when-held className={cn("pointer-events-none absolute top-[26px] right-3 text-xs leading-4 whitespace-nowrap text-muted-foreground tabular-nums", reveal("row", { row: true }))}>
-          {row.when}
+          {heldWhen}
         </span>
       ) : null}
       {acts.length > 0 ? (

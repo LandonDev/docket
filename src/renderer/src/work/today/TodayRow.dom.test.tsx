@@ -90,7 +90,7 @@ it("gives the second line the row's width under 480px, the job's name still firs
 });
 
 it("keeps a time its verbs act on readable while they show, at the second line's end, said once at rest", () => {
-  const request: TodayRow = { key: "meet:booking.asked:b1", section: "meet", sector: "purdue", title: "Intro call", detail: "A request waits for you", when: "Tue 2:00 PM", actsOnWhen: true, acts: [{ label: "Decline", run: () => undefined }, { label: "Approve", run: () => undefined }], open: () => undefined };
+  const request: TodayRow = { key: "meet:booking.asked:b1", section: "meet", sector: "purdue", title: "Intro call", detail: "A request waits for you", when: "Tue 2:00 PM", actsOn: "Tue 2:00 PM", acts: [{ label: "Decline", run: () => undefined }, { label: "Approve", run: () => undefined }], open: () => undefined };
   const { container } = render(<TodayRowView row={request} job="Purdue Esports" />);
   const held = container.querySelector<HTMLElement>("[data-when-held]")!;
   expect(held.textContent).toBe("Tue 2:00 PM");
@@ -101,8 +101,8 @@ it("keeps a time its verbs act on readable while they show, at the second line's
   expect(held.getAttribute("aria-hidden")).toBe("true");
   // The column's own time still yields to the verbs, as every row's does.
   expect(container.querySelector<HTMLElement>('[id$="-when"]')!.className).toContain("hover-yield");
-  // The narrow second line keeps clear of it.
-  expect(container.querySelector<HTMLElement>("[data-row-detail]")!.className).toContain("@max-[30rem]/today:pe-20");
+  // The narrow second line keeps clear of it, with room for a date and its clock.
+  expect(container.querySelector<HTMLElement>("[data-row-detail]")!.className).toContain("@max-[30rem]/today:pe-[104px]");
 });
 
 it("draws no held time for a row whose verbs do not act on its time", () => {

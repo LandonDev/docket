@@ -79,6 +79,15 @@ export function shortWhen(at: number, now: number): string {
   return MONTH_DAY.format(at);
 }
 
+/**
+ * The time a row's verbs act on, in full for beside them: the clock on `now`'s day, "Tue 2:00 PM" within a week either
+ * way, else "Dec 22, 2:00 PM", the date with its clock, so two requests on one far date still read apart.
+ */
+export function actsOnWords(at: number, now: number): string {
+  const near = shortWhen(at, now);
+  return /\d:\d\d/.test(near) ? near : `${near}, ${clockTime(at)}`;
+}
+
 /** LifeOS's rows as Today's: the kinds above alone, of a sector with a job; a request by the time it asks for. */
 export function attentionRows(rows: readonly AttentionRow[], ways: Ways, now = Date.now()): TodayRow[] {
   return rows.flatMap((row): TodayRow[] => {
@@ -98,8 +107,8 @@ export function attentionRows(rows: readonly AttentionRow[], ways: Ways, now = D
         title: split.title,
         detail,
         ...(when ? { when } : {}),
-        // A request's verbs and a waiting write's Retry act on its time: it stays readable while they show.
-        ...(when && (row.kind === "booking.asked" || row.kind === "calendar.pending") ? { actsOnWhen: true } : {}),
+        // A request's verbs and a waiting write's Retry act on its time: it stays readable, in full, while they show.
+        ...(meetingAt !== null && (row.kind === "booking.asked" || row.kind === "calendar.pending") ? { actsOn: actsOnWords(meetingAt, now) } : {}),
         // Requests lead, by the meeting each asks for, soonest first: a row with no `at` keeps LifeOS's order after them.
         ...(row.kind === "booking.asked" ? { at: row.by ?? row.at } : {}),
         workspace: { environmentId: workspace.environmentId, workspaceId: workspace.workspaceId },

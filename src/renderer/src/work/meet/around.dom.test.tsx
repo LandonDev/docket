@@ -19,7 +19,7 @@ vi.mock("../today/open", async (original) => ({ ...(await original<object>()), g
 vi.mock("../today/lifeos", async (original) => ({ ...(await original<object>()), act: async ({ run }: { run: () => Promise<unknown> }) => run() }));
 
 const { View } = await import("./MeetActView");
-const { attentionRows, shortWhen, source, titleTime, waysOf } = await import("./today");
+const { actsOnWords, attentionRows, shortWhen, source, titleTime, waysOf } = await import("./today");
 const { TODAY_SOURCES } = await import("../today/sources");
 const { todayNow } = await import("../today/store");
 const { EventRow } = await import("../agenda/AgendaView");
@@ -84,10 +84,29 @@ describe("Scheduling on Today", () => {
       ["meet:poll.complete:p1", "Captains check-in", "Everyone has answered", "Sun 4:12 PM", undefined, []],
       ["meet:calendar.pending:b2", "Intro call", "Not on the calendar yet", "Wed 11:00 AM", undefined, ["Retry"]],
     ]);
-    // The request's verbs and the write's Retry act on its time; the poll's row has none.
-    expect(rows.map((r) => r.actsOnWhen ?? false)).toEqual([true, false, true]);
+    // The request's verbs and the write's Retry act on its time, said in full beside them; the poll's row has none.
+    expect(rows.map((r) => r.actsOn ?? null)).toEqual(["Tue 2:00 PM", null, "Wed 11:00 AM"]);
     rows[1]!.open();
     expect(ways.open).toHaveBeenCalledWith(purdue, { poll: "p1" });
+  });
+
+  it("tells two requests on one far date apart beside their verbs: the date with its clock, the column keeping the date", () => {
+    const local = (d: number, h: number, m = 0): number => new Date(2026, 11, d, h, m).getTime();
+    const rows = attentionRows(
+      [
+        row({ key: "booking.asked:b1", title: "Intro call, Tue, Dec 29, 2:00 PM", by: local(29, 14), ref: { table: "meetBookings", id: "b1" } }),
+        row({ key: "booking.asked:b2", title: "Intro call, Tue, Dec 29, 4:00 PM", by: local(29, 16), ref: { table: "meetBookings", id: "b2" } }),
+      ],
+      ways,
+      local(14, 10),
+    );
+    // At rest the column says the date alone, as every far row's does; beside the verbs, the time they act on whole.
+    expect(rows.map((r) => [r.title, r.when, r.actsOn])).toEqual([
+      ["Intro call", "Dec 29", "Dec 29, 2:00 PM"],
+      ["Intro call", "Dec 29", "Dec 29, 4:00 PM"],
+    ]);
+    expect(actsOnWords(local(15, 14), local(14, 10))).toBe("Tue 2:00 PM");
+    expect(actsOnWords(local(14, 15), local(14, 10))).toBe("3:00 PM");
   });
 
   it("says a time short enough for the time column: the clock today, the weekday within a week, else the date", () => {

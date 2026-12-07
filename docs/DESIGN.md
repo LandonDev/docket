@@ -5378,8 +5378,9 @@ of each).
   a poll's, its last answer), with Decline and Approve, or Retry, as the row's
   verbs, Approve on the edge as on the page. Those verbs act on that time:
   while they show, where the time stood, it stays readable at the second
-  line's end (`actsOnWhen`), so two requests for one page read apart at the
-  press; at rest it is said once, in its column. No glyph leads.
+  line's end, in full ("Dec 22, 2:00 PM" past a week; `actsOn`), so two
+  requests for one page read apart at the press; at rest it is said once, in
+  its column. No glyph leads.
 - **A meeting's prep page** shows "From <title>" in the page's section
   grammar after last time's: each answer a 12px muted label over its 13px
   text, the heading the way back to the booking or poll.
