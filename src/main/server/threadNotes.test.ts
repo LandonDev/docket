@@ -12,6 +12,7 @@ import {
   parseNotes,
   sectionBody,
   stateLine,
+  statusChange,
   ThreadNotes,
   type NotesRow,
   type NotesStore
@@ -111,6 +112,16 @@ describe('note sections', () => {
   })
 })
 
+describe('statusChange', () => {
+  it('is the new State line only when it moved, and empty when it was cleared', () => {
+    expect(statusChange(null, '## State\n\nFirst.')).toBe('First.')
+    expect(statusChange('## State\n\nFirst.', '## State\n\nFirst.\n- detail')).toBeNull()
+    expect(statusChange('## State\n\nFirst.', '## State\n\n')).toBe('')
+    expect(statusChange(null, '## Goal\n\nx')).toBeNull()
+    expect(statusChange('## State\n\nFirst.', '## State\n\n- Second.')).toBe('Second.')
+  })
+})
+
 describe('ThreadNotes storage', () => {
   let root: string
   let store: MemStore
@@ -160,6 +171,22 @@ describe('ThreadNotes storage', () => {
     // Unchanged on the next read: no second notification.
     notes.read('s1')
     expect(seen).toEqual([5000])
+  })
+
+  it('a listener hears the text before each change, so a State line move is one status change', async () => {
+    const changes: string[] = []
+    notes.onChange((_id, doc, _source, previous) => {
+      const line = statusChange(previous, doc.text)
+      if (line) changes.push(line)
+    })
+    notes.update('s1', { section: 'State', content: 'Building the timeline.' }, 1)
+    notes.update('s1', { section: 'Pointers', content: 'src/a.ts' }, 2)
+    notes.update('s1', { section: 'State', content: 'Building the timeline.\n- more detail' }, 3)
+    notes.write('s1', '## State\n\nWaiting on the gate.\n', 4)
+    const path = join(root, 's1', 'notes.md')
+    await writeFile(path, '## State\n\n- [x] Landed.\n')
+    notes.read('s1')
+    expect(changes).toEqual(['Building the timeline.', 'Waiting on the gate.', 'Landed.'])
   })
 
   it('without a directory the mirror alone holds the notes; nothing yet reads empty', () => {

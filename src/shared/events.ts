@@ -553,6 +553,12 @@ export const AgentEventSchema = z.discriminatedUnion('type', [
   // the UI hides the chips and the harness picks the work back up.
   z.object({ type: z.literal('errors-cleared') }),
 
+  // A thread's status changed: the new first line under its notes' State
+  // (notes.ts `stateLine`; '' when it was cleared), one row per change and
+  // none when the line did not move (notes.ts `statusChange`). A master's rows are its own
+  // words in its timeline (`batch.timeline`, batchTimeline.ts).
+  z.object({ type: z.literal('status-update'), line: z.string() }),
+
   // A plain system row from the server, never a failure: nothing stops, no
   // Continue. `kind` names what happened for a card that wants to say more
   // (`account-gone`: the thread's pinned or sticky account left this host and

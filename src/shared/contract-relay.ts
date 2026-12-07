@@ -197,6 +197,7 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   'projectPlan.linkOf': 'link',
   'batch.get': 'link',
   'batch.children': 'link',
+  'batch.timeline': 'link',
   'resources.list': 'link',
   'resources.listAll': 'link',
   'checkpoint.status': 'link',

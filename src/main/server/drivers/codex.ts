@@ -19,6 +19,7 @@ import { gateway } from '../gateway'
 import { observeCodexSnapshot } from '../gatewayObserve'
 import { serviceTierFor } from './codexTiers'
 import { THREAD_MARK } from '../processGuard'
+import { noteWarmAdopted } from '../userTextBy'
 import { spawnLowered } from '../childPriority'
 import { existsSync, mkdirSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -1259,6 +1260,8 @@ export const codexDriver: HarnessDriver = {
         conn = warm.proc
         conn.attach(onNotify, onRequest, onExit)
         console.log(`[codex] ${session.id}: adopted the warm app-server ${warm.id}`)
+        // Its shells keep the warm mark: tc-local's sends from them are this thread's (userTextBy.ts).
+        noteWarmAdopted(warm.id, session.id)
       } else {
         if (warm) warm.proc.kill()
         conn = new AppServerConn(binPath, env, session.cwd, onNotify, onRequest, onExit, spec.args)

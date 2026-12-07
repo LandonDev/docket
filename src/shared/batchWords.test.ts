@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { blockedReason, blockedWords } from './batchWords'
+import { blockedReason, blockedWords, waitWords } from './batchWords'
 
 describe('blockedWords', () => {
   it('says every reason in words', () => {
@@ -27,5 +27,17 @@ describe('blockedDetail', () => {
     const { blockedDetail } = await import('./batchWords')
     expect(blockedDetail({ sessionId: 'a', why: 'errored' }, 'A')).toBe('Blocked, A errored')
     expect(blockedDetail({ sessionId: 'a', why: 'no-turn' }, null)).toBe('Blocked, a thread ended its turn without completing')
+  })
+})
+
+describe('waitWords', () => {
+  it('says why a row only waits', () => {
+    const time = (ms: number) => `t${ms}`
+    expect(waitWords({ kind: 'gate-queue', ahead: 2 }, time)).toBe('In the gate queue behind 2')
+    expect(waitWords({ kind: 'sibling', sessionId: 's', title: 'Inbox' }, time)).toBe('Waiting for Inbox')
+    expect(waitWords({ kind: 'slot' }, time)).toBe('Waiting for a free slot')
+    expect(waitWords({ kind: 'limit', until: 5 }, time)).toBe('Stopped on a usage limit until t5')
+    expect(waitWords({ kind: 'limit' }, time)).toBe('Stopped on a usage limit')
+    expect(waitWords({ kind: 'host-link', host: 'the Mac' }, time)).toBe('Waiting on the link to the Mac')
   })
 })

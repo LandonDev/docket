@@ -1,4 +1,4 @@
-import type { BatchState } from './contract-batch'
+import type { BatchState, BoardWait } from './contract-batch'
 
 type Blocked = NonNullable<BatchState['blocked']>
 
@@ -29,5 +29,27 @@ export function blockedReason(why: Blocked['why'], host?: string | null): string
       return `is out of reach on ${host?.trim() || 'another host'}`
     default:
       return why
+  }
+}
+
+/** Why a row only waits, in words (a board row's line, the phone's the
+ *  same): "In the gate queue behind 2", "Waiting for Inbox", "Waiting for a
+ *  free slot", "Stopped on a usage limit until 3:10 PM", "Waiting on the
+ *  link to the Mac". `time` writes a clock time the way the reader reads
+ *  them (12-hour, his zone). */
+export function waitWords(wait: BoardWait, time: (ms: number) => string): string {
+  switch (wait.kind) {
+    case 'gate-queue':
+      return wait.ahead && wait.ahead > 0 ? `In the gate queue behind ${wait.ahead}` : 'In the gate queue'
+    case 'sibling':
+      return `Waiting for ${wait.title?.trim() || 'a sibling'}`
+    case 'slot':
+      return 'Waiting for a free slot'
+    case 'limit':
+      return wait.until ? `Stopped on a usage limit until ${time(wait.until)}` : 'Stopped on a usage limit'
+    case 'host-link':
+      return `Waiting on the link to ${wait.host?.trim() || 'another host'}`
+    default:
+      return 'Waiting'
   }
 }

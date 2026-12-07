@@ -27,9 +27,12 @@ import {
   BATCH_RULES_TOOL_DESCRIPTION,
   BATCH_RULES_TOOL_NAME,
   DEPLOY_WATCH_TOOL_DESCRIPTION,
-  DEPLOY_WATCH_TOOL_NAME
+  DEPLOY_WATCH_TOOL_NAME,
+  NEEDS_YOU_PARAMS,
+  NEEDS_YOU_TOOL_DESCRIPTION,
+  NEEDS_YOU_TOOL_NAME
 } from '@shared/gate'
-import { NOTE_DECISION_SHAPE, SKILL_REMOVE_SHAPE, SKILL_WRITE_SHAPE, ADOPT_THREAD_SHAPE, ARCHIVE_THREADS_SHAPE, BATCH_GATE_SHAPE, BATCH_RULES_SHAPE, CITE_SHAPE, HTML_PREVIEW_SHAPE, HTML_RENDER_SHAPE, MERGE_BRANCH_SHAPE, REPORT_FINDINGS_SHAPE } from './apptools'
+import { NOTE_DECISION_SHAPE, SKILL_REMOVE_SHAPE, SKILL_WRITE_SHAPE, ADOPT_THREAD_SHAPE, ARCHIVE_THREADS_SHAPE, NEEDS_YOU_SHAPE, BATCH_GATE_SHAPE, BATCH_RULES_SHAPE, CITE_SHAPE, HTML_PREVIEW_SHAPE, HTML_RENDER_SHAPE, MERGE_BRANCH_SHAPE, REPORT_FINDINGS_SHAPE } from './apptools'
 import * as addons from '@shared/addons'
 import { bridgeMcpConfig, setAppAddons, setAppBridge } from './apptools'
 import { computerBridgeHooks, type ComputerBridge } from './computer/bridge'
@@ -65,6 +68,8 @@ type BridgeTool = {
 
 const bridge = (await import(bridgePath)) as {
   TOOLS: BridgeTool[]
+  MASTER_TOOLS: BridgeTool[]
+  listedTools: (macToken: string, addons: boolean, work: boolean, linked: boolean, master: boolean) => BridgeTool[]
   METHOD_FOR: Record<string, string>
   clientTimeoutMs: (name: string, args?: unknown) => number
   toolContent: (name: string, result: unknown) => Array<Record<string, unknown>>
@@ -509,6 +514,21 @@ describe('app-mcp-bridge archive_threads', () => {
     for (const [name, schema] of Object.entries(t.inputSchema.properties)) {
       expect(schema.description).toBe(ARCHIVE_THREADS_PARAMS[name as keyof typeof ARCHIVE_THREADS_PARAMS])
     }
+  })
+})
+
+describe('app-mcp-bridge needs_you', () => {
+  it("the bridge lists needs_you to a master alone, matching the shared description and params, and maps it to app.needsYou", () => {
+    expect(bridge.TOOLS.some((x) => x.name === NEEDS_YOU_TOOL_NAME)).toBe(false)
+    expect(bridge.listedTools('', false, false, false, false).some((x) => x.name === NEEDS_YOU_TOOL_NAME)).toBe(false)
+    expect(bridge.listedTools('', false, false, false, true).some((x) => x.name === NEEDS_YOU_TOOL_NAME)).toBe(true)
+    const t = bridge.MASTER_TOOLS.find((x) => x.name === NEEDS_YOU_TOOL_NAME)!
+    expect(t.description).toBe(NEEDS_YOU_TOOL_DESCRIPTION)
+    expect(Object.keys(t.inputSchema.properties)).toEqual(Object.keys(NEEDS_YOU_SHAPE))
+    for (const [name, schema] of Object.entries(t.inputSchema.properties)) {
+      expect(schema.description).toBe(NEEDS_YOU_PARAMS[name as keyof typeof NEEDS_YOU_PARAMS])
+    }
+    expect(bridge.METHOD_FOR.needs_you).toBe('app.needsYou')
   })
 })
 

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { writtenByOwner } from '@shared/events'
-import { userTextByOf } from './userTextBy'
+import { localThreadOf, noteWarmAdopted, userTextByOf } from './userTextBy'
 
 it("a window of this host is the owner; a client key that may approve is the owner's device; any other key, and every facade key, is not", () => {
   expect(userTextByOf({ kind: 'local' })).toEqual({ kind: 'owner' })
@@ -10,4 +10,18 @@ it("a window of this host is the owner; a client key that may approve is the own
   expect(key('client', ['read', 'operate'])).toEqual({ kind: 'key', keyId: 'k1', owner: false })
   expect(key('mcp', ['admin'])).toEqual({ kind: 'key', keyId: 'k1', owner: false })
   expect([key('client', ['approve']), key('mcp', ['approve']), { kind: 'thread', sessionId: 's' } as const, { kind: 'host', environmentId: 'e' } as const, { kind: 'app' } as const].map(writtenByOwner)).toEqual([true, false, false, false, false])
+})
+
+it("a local socket a thread's shell opened (tc-local's ?thread=) is that thread's, never his", () => {
+  expect(userTextByOf({ kind: 'local', thread: 'master-1' })).toEqual({ kind: 'thread', sessionId: 'master-1' })
+  expect(writtenByOwner(userTextByOf({ kind: 'local', thread: 'master-1' }))).toBe(false)
+  const known = (id: string) => id === 'master-1'
+  expect(localThreadOf('/?thread=master-1', known)).toBe('master-1')
+  expect(localThreadOf('/?profile=remote&thread=master-1', known)).toBe('master-1')
+  expect(localThreadOf('/?thread=nobody', known)).toBeNull()
+  expect(localThreadOf('/', known)).toBeNull()
+  // A warm harness's shells keep its warm mark: read as the thread that adopted it.
+  expect(localThreadOf('/?thread=warm%3Aw7', known)).toBeNull()
+  noteWarmAdopted('w7', 'master-1')
+  expect(localThreadOf('/?thread=warm%3Aw7', known)).toBe('master-1')
 })

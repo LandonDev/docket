@@ -1,4 +1,4 @@
-import type { BatchBoard, BatchState, BoardDigest, BoardTodo } from '@shared/contract-batch'
+import { fitLine, STATUS_MAX_CHARS, statusStale, type BatchBoard, type BatchState, type BatchStep, type BoardDigest, type BoardTodo, type BoardWait, type MasterStatus } from '@shared/contract-batch'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import { stateLine } from '@shared/notes'
 import type { Store } from './db'
@@ -26,12 +26,18 @@ export const BOARD_PUSH_MS = 250
 /** How many of a child's newest rows the first read looks through for its last words and an open question. */
 export const BOARD_TAIL_ROWS = 400
 /** The row types the tail read keeps (the rest cannot move the two lines). */
-export const BOARD_TAIL_TYPES = ['assistant-text', 'question-request', 'question-resolved'] as const
+export const BOARD_TAIL_TYPES = ['assistant-text', 'question-request', 'question-resolved', 'status'] as const
 
 export interface BoardPush {
   masterId: string
   sessionId: string
   digest: BoardDigest
+}
+
+/** The master's own status moved (the `board-status` push). */
+export interface BoardStatusPush {
+  masterId: string
+  status: MasterStatus | null
 }
 
 export interface BoardDigestsDeps {
@@ -52,12 +58,25 @@ export interface BoardDigestsDeps {
   onEvent?(listener: (row: EventRow) => void): () => void
   onMeta?(listener: (meta: SessionMeta) => void): () => void
   onNotes?(listener: (sessionId: string, text: string) => void): () => void
+  /** The newest `status-update` row of a thread, read once per master off the loop; null when it wrote none. */
+  readLastStatus?(sessionId: string): Promise<EventRow | null>
+  /** When the notes mirror last changed: a master's status time before it had a `status-update` row. */
+  notesAt?(sessionId: string): number | null
+  /** Whether a queued thread's `after` sibling is done (scheduler.ts `afterState`): then it waits for a slot. */
+  afterMet?(meta: SessionMeta): boolean
+  /** How many runs are ahead of the thread's merge_branch in the host's gate queue (gateQueue.ts `aheadOf`); null when none waits. */
+  gateAhead?(sessionId: string): number | null
+  /** The batch's steps (batch.ts `stepsOf`): a step that began or ended moves the batch. */
+  steps?(masterId: string): readonly BatchStep[]
+  now?: () => number
   pushEveryMs?: number
 }
 
 /** The two lines folded from the rows, and the seq they stand at. */
 interface Lines {
   seq: number
+  /** the status the rows last set, and the row's time it took it (time in state) */
+  status?: { status: string; at: number }
   last?: string
   /** unresolved question requests, oldest first: requestId → the first question */
   questions: Map<string, string>
@@ -68,11 +87,15 @@ const firstLine = (text: string): string => text.trim().split('\n')[0]?.trim() ?
 const TODO_STATUS = new Set<BoardTodo['status']>(['pending', 'in_progress', 'completed'])
 
 /** Fold one row into the lines; true when it moved them. */
-export function foldLines(lines: Lines, event: AgentEvent, seq: number): boolean {
+export function foldLines(lines: Lines, event: AgentEvent, seq: number, ts = 0): boolean {
   if (seq <= lines.seq) return false
   lines.seq = seq
   if ('parentCallId' in event && event.parentCallId) return false
   switch (event.type) {
+    case 'status':
+      if (lines.status?.status === event.status) return false
+      lines.status = { status: event.status, at: ts }
+      return true
     case 'assistant-text': {
       if (event.delta) return false
       const line = firstLine(event.text)
@@ -90,6 +113,12 @@ export function foldLines(lines: Lines, event: AgentEvent, seq: number): boolean
   }
 }
 
+/** The failures that stop a thread on a usage limit (failureKind.ts). */
+const LIMITS = new Set(['rate_limited', 'quota'])
+
+/** The statuses whose time in state starts at `busySince` when the rows read did not reach the change. */
+const WORKING = new Set<SessionMeta['status']>(['running', 'starting'])
+
 const isStreamed = (event: AgentEvent): boolean =>
   (event.type === 'assistant-text' && event.delta) || (event.type === 'tool-call' && !!event.partial) || event.type === 'thinking'
 
@@ -105,12 +134,28 @@ export class BoardDigests {
   /** children to look at again: sessionId → its master */
   private readonly dirty = new Map<string, string>()
   private readonly listeners = new Set<(push: BoardPush) => void>()
+  private readonly statusListeners = new Set<(push: BoardStatusPush) => void>()
+  /** each master's newest `status-update` row (line and time), null when it has none; absent until read */
+  private readonly masterLines = new Map<string, { line: string; at: number } | null>()
+  private readonly masterReads = new Map<string, Promise<void>>()
+  /** masters whose status may have moved, and the status last pushed per master (JSON) */
+  private readonly statusDirty = new Set<string>()
+  private readonly statusSent = new Map<string, string>()
+  /** the status time each master was last told was stale at (tellStale) */
+  private readonly toldStale = new Map<string, number>()
+  private readonly now: () => number
   private readonly pushEveryMs: number
   private timer: NodeJS.Timeout | null = null
   private detach: (() => void) | null = null
 
   constructor(private readonly deps: BoardDigestsDeps) {
     this.pushEveryMs = deps.pushEveryMs ?? BOARD_PUSH_MS
+    this.now = deps.now ?? Date.now
+  }
+
+  onStatus(listener: (push: BoardStatusPush) => void): () => void {
+    this.statusListeners.add(listener)
+    return () => this.statusListeners.delete(listener)
   }
 
   onPush(listener: (push: BoardPush) => void): () => void {
@@ -124,11 +169,20 @@ export class BoardDigests {
     const offs = [
       this.deps.onEvent?.((row) => this.onRow(row)),
       this.deps.onMeta?.((meta) => {
-        if (meta.masterId && !meta.parentId) this.moved(meta.id, meta.masterId)
+        if (!meta.masterId || meta.parentId) return
+        // A status no live row carried (a pause writes its own): its time is now.
+        const lines = this.lines.get(meta.id)
+        if (lines?.status && !this.reading.has(meta.id) && lines.status.status !== meta.status) lines.status = { status: meta.status, at: this.now() }
+        this.moved(meta.id, meta.masterId)
+        // The child's time may move the master's movedAt (a pause with no row): looked at again, pushed only when it changed.
+        this.statusMoved(meta.masterId)
       }),
       this.deps.onNotes?.((sessionId, text) => {
-        if (!this.states.has(sessionId) && !this.deps.masterOf(sessionId)) return
+        // A master with no status row reads its notes' line: an edit moves it.
+        const ownLine = this.masterLines.get(sessionId) === null
+        if (!ownLine && !this.states.has(sessionId) && !this.deps.masterOf(sessionId)) return
         this.states.set(sessionId, stateLine(text))
+        if (ownLine) this.statusMoved(sessionId)
         const master = this.deps.masterOf(sessionId)
         if (master) this.moved(sessionId, master)
       })
@@ -155,12 +209,56 @@ export class BoardDigests {
       if (!this.lines.has(child.id)) {
         void this.ensureLines(child.id).then(() => {
           const lines = this.lines.get(child.id)
-          if (lines?.last || lines?.questions.size) this.touch(child.id, masterId)
+          if (lines?.last || lines?.questions.size || lines?.status) this.touch(child.id, masterId)
+          if (lines?.status) this.statusMoved(masterId)
         })
       }
       digests[child.id] = this.digest(child)
     }
-    return { children, digests, state: state() }
+    return { children, digests, state: state(), status: await this.status(masterId) }
+  }
+
+  /** The master's status now, its newest status row read first when this host has not yet. */
+  async status(masterId: string): Promise<MasterStatus | null> {
+    await this.ensureMaster(masterId)
+    return this.statusNow(masterId) ?? null
+  }
+
+  /** The master's status from what is held; undefined before its row was read. */
+  statusNow(masterId: string, now = this.now()): MasterStatus | null | undefined {
+    const own = this.masterLines.get(masterId)
+    if (own === undefined) return undefined
+    const line = fitLine(own?.line ?? this.stateOf(masterId) ?? '', STATUS_MAX_CHARS)
+    const at = own?.at ?? this.deps.notesAt?.(masterId) ?? null
+    if (!line || at === null) return null
+    let movedAt: number | null = null
+    const later = (t: number | null | undefined): void => {
+      if (t && (movedAt === null || t > movedAt)) movedAt = t
+    }
+    for (const child of this.deps.children(masterId)) later(this.lines.get(child.id)?.status?.at ?? this.sinceOf(child))
+    for (const step of this.deps.steps?.(masterId) ?? []) later(step.at)
+    return { line, at, movedAt, stale: statusStale(at, movedAt, now) }
+  }
+
+  /** The batch moved outside the rows (a step began or ended, a landing): the master's status is looked at again. */
+  batchMoved(masterId: string): void {
+    this.statusMoved(masterId)
+  }
+
+  /** Every master here whose status went stale since it was last told, each
+   *  once per status (the caller whispers to it: a line read at its next
+   *  wake, never a turn). The children's rows are read first, so a batch
+   *  nobody opened since the boot is judged on its real moves. */
+  async tellStale(masterIds: readonly string[], now = this.now()): Promise<string[]> {
+    const told: string[] = []
+    for (const masterId of masterIds) {
+      await Promise.all([this.ensureMaster(masterId), ...this.deps.children(masterId).map((c) => this.ensureLines(c.id))])
+      const status = this.statusNow(masterId, now)
+      if (!status?.stale || this.toldStale.get(masterId) === status.at) continue
+      this.toldStale.set(masterId, status.at)
+      told.push(masterId)
+    }
+    return told
   }
 
   /** One child's digest as the board shows it now. */
@@ -182,7 +280,39 @@ export class BoardDigests {
       if (question) out.question = question
     }
     if (meta.failure?.summary) out.failure = meta.failure.summary
+    const since = this.sinceOf(meta)
+    if (since) out.since = since
+    const wait = this.waitOf(meta)
+    if (wait) out.wait = wait
     return out
+  }
+
+  /** When the child took its status: the row that set it, else the meta's own time for a working or paused child. */
+  private sinceOf(meta: SessionMeta): number | null {
+    const folded = this.lines.get(meta.id)?.status
+    if (folded?.status === meta.status) return folded.at
+    if (WORKING.has(meta.status)) return meta.busySince
+    return meta.status === 'paused' ? meta.pausedAt : null
+  }
+
+  /** Why the child only waits, from what this host holds: its sibling or the cap while queued, a usage limit, the gate queue. */
+  private waitOf(meta: SessionMeta): BoardWait | null {
+    if (meta.status === 'queued') {
+      if (!meta.after || this.deps.afterMet?.(meta)) return { kind: 'slot' }
+      const title = this.deps.meta(meta.after)?.title
+      return { kind: 'sibling', sessionId: meta.after, ...(title ? { title } : {}) }
+    }
+    if (meta.failure && LIMITS.has(meta.failure.kind) && !WORKING.has(meta.status)) return { kind: 'limit' }
+    const ahead = this.deps.gateAhead?.(meta.id)
+    return ahead ? { kind: 'gate-queue', ahead } : null
+  }
+
+  /** The gate queue moved for these threads: their rows say where they wait again. */
+  waitsMoved(sessionIds: readonly string[]): void {
+    for (const id of sessionIds) {
+      const master = this.deps.masterOf(id)
+      if (master) this.moved(id, master)
+    }
   }
 
   /** Look at every child waiting now and push the digests that changed (tests call it to skip the wait). */
@@ -204,6 +334,20 @@ export class BoardDigests {
       this.sent.set(sessionId, json)
       for (const l of this.listeners) l({ masterId, sessionId, digest })
     }
+    const masters = [...this.statusDirty]
+    this.statusDirty.clear()
+    for (const masterId of masters) {
+      if (!this.deps.watched(masterId)) {
+        this.statusSent.delete(masterId)
+        continue
+      }
+      const status = this.statusNow(masterId)
+      if (status === undefined) continue
+      const json = JSON.stringify(status && { line: status.line, at: status.at, movedAt: status.movedAt })
+      if (this.statusSent.get(masterId) === json) continue
+      this.statusSent.set(masterId, json)
+      for (const l of this.statusListeners) l({ masterId, status })
+    }
   }
 
   /** A child left the host (deleted, moved): its lines go. */
@@ -211,21 +355,64 @@ export class BoardDigests {
     for (const id of sessionIds) {
       this.lines.delete(id)
       this.states.delete(id)
+      this.masterLines.delete(id)
+      this.masterReads.delete(id)
+      this.statusSent.delete(id)
+      this.statusDirty.delete(id)
+      this.toldStale.delete(id)
       this.sent.delete(id)
       this.dirty.delete(id)
     }
   }
 
   private onRow(row: EventRow): void {
+    if (row.event.type === 'status-update' && (this.masterLines.has(row.sessionId) || this.deps.meta(row.sessionId)?.isMaster)) {
+      this.masterLines.set(row.sessionId, { line: row.event.line, at: row.ts })
+      this.statusMoved(row.sessionId)
+    }
     const reading = this.reading.get(row.sessionId)
     if (reading) reading.live.push(row)
     else {
       const lines = this.lines.get(row.sessionId)
-      if (lines) foldLines(lines, row.event, row.seq)
+      if (lines) foldLines(lines, row.event, row.seq, row.ts)
     }
     if (isStreamed(row.event)) return
     const master = this.deps.masterOf(row.sessionId)
-    if (master) this.moved(row.sessionId, master)
+    if (!master) return
+    this.moved(row.sessionId, master)
+    if (row.event.type === 'status') this.statusMoved(master)
+  }
+
+  private statusMoved(masterId: string): void {
+    if (!this.deps.watched(masterId)) {
+      this.statusSent.delete(masterId)
+      return
+    }
+    this.statusDirty.add(masterId)
+    this.arm()
+  }
+
+  private arm(): void {
+    if (this.timer) return
+    this.timer = setTimeout(() => this.flush(), this.pushEveryMs)
+    this.timer.unref?.()
+  }
+
+  /** The master's newest status row, read once. */
+  private ensureMaster(masterId: string): Promise<void> {
+    if (this.masterLines.has(masterId)) return Promise.resolve()
+    const pending = this.masterReads.get(masterId)
+    if (pending) return pending
+    const done = (this.deps.readLastStatus?.(masterId) ?? Promise.resolve(null))
+      .catch(() => null)
+      .then((row) => {
+        this.masterReads.delete(masterId)
+        // A row that arrived during the read already set the newer line.
+        if (this.masterLines.has(masterId)) return
+        this.masterLines.set(masterId, row?.event.type === 'status-update' ? { line: row.event.line, at: row.ts } : null)
+      })
+    this.masterReads.set(masterId, done)
+    return done
   }
 
   /** A child's digest may have moved: looked at again within the window.
@@ -247,9 +434,7 @@ export class BoardDigests {
       return
     }
     this.dirty.set(sessionId, masterId)
-    if (this.timer) return
-    this.timer = setTimeout(() => this.flush(), this.pushEveryMs)
-    this.timer.unref?.()
+    this.arm()
   }
 
   private stateOf(sessionId: string): string | null {
@@ -268,8 +453,11 @@ export class BoardDigests {
       .catch(() => [] as EventRow[])
       .then((rows) => {
         const lines: Lines = { seq: 0, questions: new Map() }
-        for (const row of rows) foldLines(lines, row.event, row.seq)
-        for (const row of live) foldLines(lines, row.event, row.seq)
+        for (const row of rows) foldLines(lines, row.event, row.seq, row.ts)
+        for (const row of live) foldLines(lines, row.event, row.seq, row.ts)
+        // A status no row carried while the read ran (a pause writes its own): its time is now.
+        const meta = this.deps.meta(sessionId)
+        if (lines.status && meta && lines.status.status !== meta.status) lines.status = { status: meta.status, at: this.now() }
         this.lines.set(sessionId, lines)
         this.reading.delete(sessionId)
       })
@@ -281,9 +469,11 @@ export class BoardDigests {
 /** The digests over this host's registry and store, as server/index.ts
  *  wires them (the proof scripts use the same). Call `attach()` to follow. */
 export function hostBoardDigests(
-  registry: Pick<SessionRegistry, 'batchChildren' | 'get' | 'masterOf' | 'todoListOf' | 'onEvent' | 'onMeta' | 'notes'>,
+  registry: Pick<SessionRegistry, 'batchChildren' | 'get' | 'masterOf' | 'todoListOf' | 'onEvent' | 'onMeta' | 'notes' | 'scheduler'>,
   store: Pick<Store, 'getSessionNotes' | 'readRows' | 'lastSeq'>,
-  watched: (masterId: string) => boolean
+  watched: (masterId: string) => boolean,
+  steps?: (masterId: string) => readonly BatchStep[],
+  gateAhead?: (sessionId: string) => number | null
 ): BoardDigests {
   return new BoardDigests({
     children: (masterId) => registry.batchChildren(masterId),
@@ -297,6 +487,12 @@ export function hostBoardDigests(
         limit: BOARD_TAIL_ROWS,
         whereSql: `json_extract(payload, '$.type') IN (${BOARD_TAIL_TYPES.map((t) => `'${t}'`).join(', ')})`
       }),
+    readLastStatus: async (sessionId) =>
+      (await store.readRows(sessionId, { afterSeq: 0, limit: 1, newest: true, whereSql: `json_extract(payload, '$.type') = 'status-update'` }))[0] ?? null,
+    notesAt: (sessionId) => store.getSessionNotes(sessionId)?.updatedAt ?? null,
+    steps,
+    gateAhead,
+    afterMet: (meta) => registry.scheduler.afterState(meta).met,
     watched,
     onEvent: (listener) => registry.onEvent(listener),
     onMeta: (listener) => registry.onMeta(listener),

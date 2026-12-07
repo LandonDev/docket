@@ -1025,6 +1025,24 @@ public enum Methods {
         }
     }
 
+    public enum BatchTimeline: ContractMethod {
+        public static let name = "batch.timeline"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let masterId: String
+            public let before: Int?
+            public let limit: Int?
+
+            public init(masterId: String, before: Int? = nil, limit: Int? = nil) {
+                self.masterId = masterId
+                self.before = before
+                self.limit = limit
+            }
+        }
+
+        public typealias Output = TempCodeContract.BatchTimeline
+    }
+
     public enum BatchSetRules: ContractMethod {
         public static let name = "batch.setRules"
 

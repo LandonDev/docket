@@ -55,6 +55,8 @@ const WORK_TOKEN = process.env.TEMP_CODE_WORK_TOKEN
 const WORK_SCOPE = process.env.TEMP_CODE_SCOPE === 'work'
 /** The thread's workspace has a link (docs/agents/workspace-links.md): only then is app_linked_workspaces listed. */
 const LINKED = process.env.TEMP_CODE_LINKED === '1'
+/** The thread is a master (apptools.ts): only then is needs_you listed. */
+const MASTER = process.env.TEMP_CODE_MASTER === '1'
 const workCalls = new Set()
 let workToolsReady = null
 
@@ -1008,8 +1010,27 @@ export const ADDON_CALL_TOOLS = [
 export const WORK_HIDDEN = new Set(['merge_branch', 'report_findings', 'plan_complete', 'batch_gate', 'deploy_watch', 'batch_rules'])
 
 /** The tools this thread lists: the add-on finder only with add-ons in scope, the Mac's only while its bridge is on, no code tool for a Work thread. */
-export function listedTools(macToken = MAC_TOKEN, addons = ADDONS, work = WORK_SCOPE, linked = LINKED) {
-  const tools = [...TOOLS, ...ADDON_TOOLS, ...(addons ? ADDON_CALL_TOOLS : []), ...(macToken ? [...MAC_TOOLS, ...MAC_JOB_TOOLS] : [])].filter((t) => linked || t.name !== 'app_linked_workspaces')
+/** The tools listed only to a thread that is a master when its harness starts (TEMP_CODE_MASTER): every other thread's list stays as it was. */
+export const MASTER_TOOLS = [
+  {
+    // A copy of src/shared/gate.ts's NEEDS_YOU_TOOL_DESCRIPTION and NEEDS_YOU_PARAMS; app-bridge.test.ts keeps them equal.
+    name: 'needs_you',
+    description:
+      "Raise a thing only the person can do (a sign-in code to type, a publish to press) under Needs you on your board, with a notice to his phone unless he has this thread open; clear it once it is done. Only a master thread may call it. With `title` it raises one (five open at most); with `clear` it clears that item; with neither it lists the open ones. Never for what your tools or threads can do, and never for a question: ask that in your reply.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'What he must do, 60 characters at most, starting with the verb: "Enter the code Apple sent to your phone".' },
+        detail: { type: 'string', description: 'Where or by when, 80 characters at most.' },
+        expiresInMinutes: { type: 'number', description: 'Drop the item on its own after this many minutes (a code that lapses).' },
+        clear: { type: 'string', description: 'The id of an item to clear, as the raise answered it.' }
+      }
+    }
+  }
+]
+
+export function listedTools(macToken = MAC_TOKEN, addons = ADDONS, work = WORK_SCOPE, linked = LINKED, master = MASTER) {
+  const tools = [...TOOLS, ...(master ? MASTER_TOOLS : []), ...ADDON_TOOLS, ...(addons ? ADDON_CALL_TOOLS : []), ...(macToken ? [...MAC_TOOLS, ...MAC_JOB_TOOLS] : [])].filter((t) => linked || t.name !== 'app_linked_workspaces')
   return work ? tools.filter((t) => !WORK_HIDDEN.has(t.name)) : tools
 }
 
@@ -1087,6 +1108,7 @@ export const METHOD_FOR = {
   batch_rules: 'app.batchRules',
   adopt_thread: 'app.adoptThread',
   archive_threads: 'app.archiveThreads',
+  needs_you: 'app.needsYou',
   skill_list: 'app.skillList',
   skill_write: 'app.skillWrite',
   skill_remove: 'app.skillRemove',

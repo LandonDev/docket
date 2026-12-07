@@ -5,7 +5,8 @@ import { nanoid } from 'nanoid'
 import { sweepThreadAttachments } from './attachmentUploads'
 import { attachmentDir } from './attachmentDir'
 import { ThreadNotes } from './threadNotes'
-import { NOTES_STREAK_LIMIT } from '@shared/notes'
+import { NOTES_STREAK_LIMIT, statusChange } from '@shared/notes'
+import { fitLine, STATUS_MAX_CHARS } from '@shared/contract-batch'
 import { addonTitle } from '@shared/addonNames'
 import { contextThrashRow, isThrashing, recentCompactions } from '@shared/contextThrash'
 import {
@@ -495,6 +496,7 @@ const TOOL_WORDS: Record<string, Activity> = {
   deploy_watch: { text: 'Watching the deploy', kind: 'investigate' },
   adopt_thread: { text: 'Adding a thread', kind: 'think' },
   archive_threads: { text: 'Archiving threads', kind: 'think' },
+  needs_you: { text: 'Raising a needs-you item', kind: 'think' },
   app_start_thread: { text: 'Starting a thread', kind: 'think' },
   app_read_thread: { text: 'Reading a thread', kind: 'investigate' },
   app_list_threads: { text: 'Listing threads', kind: 'investigate' },
@@ -1024,7 +1026,12 @@ export class SessionRegistry {
         return null
       }
     })
-    this.notes.onChange((sessionId, _doc, source) => {
+    this.notes.onChange((sessionId, doc, source, previous) => {
+      // Each change of the State line is kept as its own timed row: a thread's status history.
+      const line = statusChange(previous, doc.text)
+      const row = line !== null ? this.row(sessionId) : null
+      // A master's line from an edit no tool refused (his panel, the file) is held to the cap at a word.
+      if (row && line !== null) this.append(sessionId, { type: 'status-update', line: row.isMaster ? fitLine(line, STATUS_MAX_CHARS) : line })
       if (source !== 'tool') return
       this.turnNoted.add(sessionId)
       this.lastNotesAt.set(sessionId, Date.now())

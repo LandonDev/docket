@@ -687,6 +687,98 @@ rule: its final report gathers every child's decisions under "Decisions
 made while you were away". A master watching through the flip hears the
 away block at its next wake, ahead of the reports (`takeNotices`).
 
+## The status, the timeline and what waits on him
+
+Lane M1 of the Docket Philosophy batch (.temp-code/plans/docket-philosophy/COMMON.md):
+the host side. The board (M4), the phone (M7), the menu bar (D5), Away (F3) and
+the review scores (M6) build on this wire.
+
+- **A status is a thread's own words.** The first line under its notes'
+  State (`stateLine`, src/shared/notes.ts) is its status, for every thread.
+  Each change of that line is kept as a `status-update { line }` row on the
+  thread (src/shared/events.ts): sessions.ts appends one from the notes'
+  change listener when `statusChange(previous, next)` says the line moved;
+  an edit that leaves the line alone writes none. The row is
+  timed like every row, so a thread's status history is its
+  `status-update` rows. Clients skip the type in a transcript (the fold's
+  default; the phone keeps it as `.unknown`); a cleared line is a row with
+  `line: ''`, read as no status and left out of the timeline. No tool of its own: `update_notes` writes
+  the line.
+- **The master keeps it current, and short.** MASTER_MECHANICS
+  (orchestration.ts): at every wake, before it ends the turn, it rewrites
+  the line as one sentence of at most `STATUS_MAX_CHARS` (140): what is
+  happening now and the one thing it needs from him, if any; no thread
+  list, no recap, no counts. `update_notes` refuses a master's State whose
+  first line is longer, with the limit in the answer (apptools.ts
+  `appUpdateNotes`); a longer line from another edit (his panel, the file)
+  is recorded cut at a word (`fitLine`, contract-batch.ts).
+- **Age and the stale rule.** `batch.board` answers `status: MasterStatus
+  | null` (contract-batch.ts): `line`, `at` (its newest `status-update`
+  row, read once per master off the loop; before it has one, its notes'
+  line timed by the notes), `movedAt` (the newest of its children's status
+  changes and its steps' times) and `stale`. `statusStale(at, movedAt, now)`
+  is the rule: the batch moved after the status and the status is older
+  than `STATUS_STALE_MS` (10 minutes). A client ticks it itself from `at`
+  and `movedAt`; the host pushes `board-status { masterId, status }` to the
+  sockets watching the master when the line, its time or `movedAt` change.
+  Once a minute (`STALL_CHECK_MS`) the host looks at every open batch
+  (`Batches.openMasters`, `BoardDigests.tellStale`) and whispers
+  `STATUS_STALE_LINE` (notesPrompts.ts) to a stale master once per status:
+  read at its next wake, never a turn of its own.
+- **Time in state and why a row waits.** Each child's `BoardDigest` carries
+  `since` (when it took its status: the row that set it, among the rows the
+  board's tail read reaches, else `busySince` while it works) and `wait`
+  (`BoardWait`): `gate-queue` with `ahead` (its merge_branch on the host's
+  gate queue, `GateQueue.aheadOf` by the run's owner, pushed as the queue
+  moves), `sibling` (queued for `after`, with its title), `slot` (queued for
+  the running cap), `limit` (stopped on a usage limit; `until` is left for
+  the resets lane to fill), and `host-link` for a child on another host
+  (the board reads that one off `BatchChild.linkDown`). `waitWords`
+  (src/shared/batchWords.ts) says each one.
+- **The timeline.** `batch.timeline { masterId, before?, limit? }` (read;
+  relayed as `link`) answers `BatchTimeline { entries, before }`, newest
+  first, `limit` 50 by default and 200 at most; `before` (epoch ms,
+  exclusive) asks for the next older page and is null at the start. An
+  entry (`TimelineEntry`) is one of `status` (the master's words), `message`
+  (his message to the master, one line of its first 120 characters, by the
+  author stamp: his window, or a key that could approve), `started`,
+  `landed`, `errored`, `limited` (a batch thread, `sessionId` and its
+  `title` then; `text` the failure's summary), `step` (`stepId`, `title`
+  its name, `stepStatus` running, passed or failed, `text` its detail; the
+  land step's are its landings) and `away` (`on`, for the master's kind of
+  thread). A fact's `text` and `title` are one line of at most
+  `TIMELINE_LINE_MAX` (140), cut at a word. Two bounded sources (src/main/server/batchTimeline.ts): the
+  master's own rows, read by its session id, and the `batch_timeline` table
+  (`master_id, at, kind, session_id, payload`; master '' for the host's
+  Away), written as things happen: a batch thread's first sight (`started`
+  at its creation, once per master and thread; one older than its master,
+  adopted, at its first sight) and its error or limit from
+  the registry's metas, each landing and each step's begin and end from the
+  engine, each Away flip. A page is longer than `limit` only when one
+  millisecond holds more; otherwise it never ends inside a millisecond a source
+  may hold more of (`mergePage`). A deleted master takes its rows with it.
+- **Needs you.** `needs_you` (a master tool, Claude and the codex bridge's
+  `app.needsYou`): `title` raises an item, `clear` clears one by id,
+  neither lists the open ones. A title is at most `NEEDS_TITLE_MAX` (60)
+  characters and starts with what he must do, a detail at most
+  `NEEDS_DETAIL_MAX` (80); longer is refused, never cut. At most
+  `NEEDS_YOU_OPEN_MAX` (5) open;
+  `expiresInMinutes` drops one on its own. The items live in the batch row
+  and ride `BatchState.needs` (`NeedsYou { id, title, detail?, at,
+  expiresAt? }`), so `batch.get`, `batch.board` and the `batch` push carry
+  them; an expired one leaves at the host's next read, and a client hides
+  it at once. A raise sends one `needs_you` notice to his phone
+  (`Notifier.needsYou`), unless he has the master open on a screen.
+- **Who wrote a message.** A local socket is the owner's window on a Mac,
+  but on the box it is `tc-local`, which threads use: 212 messages a
+  master sent its children through it read as his. tc-local now names the
+  thread whose shell runs it (`TEMP_CODE_THREAD`, as `?thread=`), the host
+  checks the thread is its own (`localThreadOf`) and stamps what that
+  socket writes `{ kind: 'thread', sessionId }` (userTextBy.ts). An unnamed
+  local socket stays the owner's. Readers of the stamp: the timeline's
+  `message` entries, Work's `ownerMessages`, quiet wakes (`turnByOf`):
+  each now reads a thread's relay as a thread's.
+
 ## The view
 
 docs/LAYOUT.md "Master" has the diagram and the rules; the board, its
@@ -773,27 +865,30 @@ renderer's read of the flag on the thread).
   `session.start { sessionId }` (operate), `session.setMaster { sessionId,
   master }` (operate), `batch.get`, `batch.board` (the board in one answer:
   children, a digest each, the state; src/main/server/boardDigest.ts) and
-  `batch.children` (read),
+  `batch.children` and `batch.timeline` (read),
   `batch.setRules { masterId, rules }`, `batch.stopStep { masterId,
   stepId }`, `batch.adopt { masterId, sessionIds }` and `batch.archive
   { masterId, which, removeResources? }` (operate)
   (src/shared/contract-batch.ts: `BatchRulesSchema` with `steps:
   BatchStepSpec[]`, `BatchStep` with its spec's id, name and kind and its
   telemetry, `BatchState` with `rules`, `steps`, `held`, `blocked`,
-  `finishedAt`, `BatchAdoptResult`), `app.batchGate`, `app.batchRules` and
-  `app.adoptThread` (local, the codex bridge), the cross-host
+  `finishedAt`, `needs`, `BatchAdoptResult`, `MasterStatus`, `BoardWait`,
+  `BatchTimeline`), `app.batchGate`, `app.batchRules`, `app.adoptThread`,
+  `app.archiveThreads` and `app.needsYou` (local, the codex bridge), the cross-host
   `thread.start` args' `masterId`, `thread.pause`, `thread.resume`,
   `thread.archive`, `thread.adopt` and the `crossHost.landing` report
   (src/shared/contract-crosshost.ts; `BatchState.children` and
   `blocked.why: 'unreachable'` in contract-batch.ts), the peer methods
   `publish.start` / `publish.stop` under the `publish` offer
   (src/shared/contract-publish.ts).
-- Pushes: `batch` (every client, coalesced), the ordinary `session` meta
+- Pushes: `batch` (every client, coalesced), `board` and `board-status`
+  (the sockets watching the master), the ordinary `session` meta
   on a pin change and with its `activity` line for a queued row.
 - The Swift contract carries `queued`, `GateNotice`, the `batch` push and
   the batch types (`BatchState` with its `Children`, `BatchStep`,
   `BatchStepSpec`, `BatchRules`, `BatchLand`, `BatchThen`,
-  `BatchAdoptResult`, `SessionBatchResult`), and the methods `batch.get`,
+  `BatchAdoptResult`, `SessionBatchResult`, `TimelineEntry`,
+  `BatchTimeline`, the `status-update` row), and the methods `batch.get`, `batch.timeline`,
   `batch.setRules`, `batch.stopStep`, `batch.adopt`, `batch.archive`,
   `session.setMaster` and `session.batch`. The phone's master opens on its
   Board (docs/IOS-DESIGN.md "Master: the batch is the hero"): the rows in

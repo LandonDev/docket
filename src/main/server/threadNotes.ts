@@ -34,7 +34,8 @@ export interface NotesStore {
   deleteSessionNotes(sessionId: string): void
 }
 
-export type NotesListener = (sessionId: string, doc: NotesDoc, source: NotesSource) => void
+/** `previous`: the mirror's text before this change (null when there was none), so a listener sees what moved. */
+export type NotesListener = (sessionId: string, doc: NotesDoc, source: NotesSource, previous: string | null) => void
 
 function writeAtomic(path: string, content: string): void {
   mkdirSync(dirname(path), { recursive: true })
@@ -81,7 +82,7 @@ export class ThreadNotes {
       if (!row || row.text !== text) {
         this.store.setSessionNotes(sessionId, text, mtime)
         const doc = { text, updatedAt: mtime, path }
-        this.notify(sessionId, doc, 'file')
+        this.notify(sessionId, doc, 'file', row?.text ?? null)
         return doc
       }
       return { text, updatedAt: row.updatedAt, path }
@@ -109,10 +110,11 @@ export class ThreadNotes {
   write(sessionId: string, text: string, now: number = Date.now(), source: NotesSource = 'person'): NotesDoc {
     const normalized = text.replace(/\r\n/g, '\n')
     const path = this.pathOf(sessionId)
+    const previous = this.store.getSessionNotes(sessionId)?.text ?? null
     if (path) writeAtomic(path, normalized.endsWith('\n') || !normalized ? normalized : `${normalized}\n`)
     this.store.setSessionNotes(sessionId, normalized, now)
     const doc = { text: normalized, updatedAt: now, path }
-    this.notify(sessionId, doc, source)
+    this.notify(sessionId, doc, source, previous)
     return doc
   }
 
@@ -128,7 +130,7 @@ export class ThreadNotes {
     this.store.deleteSessionNotes(sessionId)
   }
 
-  private notify(sessionId: string, doc: NotesDoc, source: NotesSource): void {
-    for (const l of this.listeners) l(sessionId, doc, source)
+  private notify(sessionId: string, doc: NotesDoc, source: NotesSource, previous: string | null): void {
+    for (const l of this.listeners) l(sessionId, doc, source, previous)
   }
 }

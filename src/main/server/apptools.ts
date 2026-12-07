@@ -1,6 +1,6 @@
 import { maskGuestAddresses } from '@shared/work/guestChip'
 import { z, type ZodType } from 'zod'
-import { BatchStepSpecSchema } from '@shared/contract-batch'
+import { BatchStepSpecSchema, STATUS_MAX_CHARS } from '@shared/contract-batch'
 import { NOTE_DECISION_DESCRIPTION, NOTE_DECISION_MAX_CHARS, NOTE_DECISION_PARAMS, NOTE_DECISION_TOOL_NAME } from '@shared/away'
 import {
   createSdkMcpServer,
@@ -49,10 +49,13 @@ import {
   SKILL_WRITE_TOOL
 } from '@shared/skills'
 import {
+  applyNoteEdit,
   canonicalSection,
+  emptyNotes,
   NOTE_SECTIONS,
   NOTES_STREAK_STOP,
   sectionBody,
+  stateLine,
   UPDATE_NOTES_DESCRIPTION,
   UPDATE_NOTES_PARAMS,
   UPDATE_NOTES_TOOL_NAME
@@ -74,6 +77,9 @@ import {
   ARCHIVE_THREADS_PARAMS,
   ARCHIVE_THREADS_TOOL_DESCRIPTION,
   ARCHIVE_THREADS_TOOL_NAME,
+  NEEDS_YOU_PARAMS,
+  NEEDS_YOU_TOOL_DESCRIPTION,
+  NEEDS_YOU_TOOL_NAME,
   BATCH_GATE_PARAMS,
   BATCH_GATE_TOOL_DESCRIPTION,
   BATCH_GATE_TOOL_NAME,
@@ -390,6 +396,8 @@ export function bridgeMcpConfig(sessionId: string, opts: { computerImages?: 'par
       // A Work thread says so to its bridge, which may list less for it (the code tools: merge, plan, batch gate).
       // A marked code thread is fenced as a Work thread is: the bridge lists it the same tools (docs/agents/workspace-links.md).
       ...(fencedSession(registry?.get(sessionId) ?? {}) ? { TEMP_CODE_SCOPE: 'work' } : {}),
+      // A master is listed needs_you (the bridge's MASTER_TOOLS), fixed at spawn like the rest.
+      ...(registry?.get(sessionId) && isMaster(registry.get(sessionId)!) ? { TEMP_CODE_MASTER: '1' } : {}),
       // A thread whose workspace has a link is listed app_linked_workspaces (docs/agents/workspace-links.md).
       ...(registry && registry.get(sessionId) && hasLinks(registry, registry.get(sessionId)!) ? { TEMP_CODE_LINKED: '1' } : {}),
       // The computer tools, on a Mac only: the thread's own token, so its bridge never acts as another thread (computer/rpc.ts).
@@ -874,6 +882,11 @@ export function appUpdateNotes(reg: SessionRegistry, caller: SessionMeta, args: 
   if (args.content.length > NOTES_MAX_CHARS) return `refused: content over ${NOTES_MAX_CHARS} characters — notes are a brief, not a transcript.`
   if (reg.notesStreak(caller.id) === 'stop') return NOTES_STREAK_STOP
   const mode = args.mode ?? 'replace'
+  // A master's status is the first line of its State: one sentence, held to the cap (COMMON.md "keep the master view short").
+  if (section === 'State' && isMaster(caller)) {
+    const line = stateLine(applyNoteEdit(reg.notes.read(caller.id).text || emptyNotes(), { section, mode, content: args.content })) ?? ''
+    if (line.length > STATUS_MAX_CHARS) return `refused: your status, the first line of State, is ${line.length} characters; make it one sentence of at most ${STATUS_MAX_CHARS}: what is happening now and the one thing you need from him.`
+  }
   const doc = reg.notes.update(caller.id, { section, mode, content: args.content })
   const body = sectionBody(doc.text, section)
   const lines = body ? body.split('\n').filter((l) => l.trim()).length : 0
@@ -1094,6 +1107,13 @@ export const ADOPT_THREAD_SHAPE = {
   threadId: z.string().describe(ADOPT_THREAD_PARAMS.threadId)
 }
 
+export const NEEDS_YOU_SHAPE = {
+  title: z.string().max(200).optional().describe(NEEDS_YOU_PARAMS.title),
+  detail: z.string().max(2_000).optional().describe(NEEDS_YOU_PARAMS.detail),
+  expiresInMinutes: z.number().positive().max(10_080).optional().describe(NEEDS_YOU_PARAMS.expiresInMinutes),
+  clear: z.string().optional().describe(NEEDS_YOU_PARAMS.clear)
+}
+
 export const ARCHIVE_THREADS_SHAPE = {
   which: z.enum(['done', 'all']).optional().describe(ARCHIVE_THREADS_PARAMS.which),
   threadIds: z.array(z.string()).max(100).optional().describe(ARCHIVE_THREADS_PARAMS.threadIds)
@@ -1291,7 +1311,7 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
               return text(reviews ? await reviews.mergeBranch(live, args) : 'refused: merge reviews are not available here')
             })
           ]),
-      // batch_rules, batch_gate, deploy_watch, adopt_thread and archive_threads
+      // batch_rules, batch_gate, deploy_watch, adopt_thread, archive_threads and needs_you
       // only on a master thread (batch.ts): what the app does when the batch is done,
       // the gate and release run early, a deploy's end reported, an existing thread brought into the
       // batch, and threads taken out of it. A Work master keeps the two that
@@ -1326,6 +1346,11 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
               const b = batches()
               const live = registry?.get(session.id) ?? session
               return text(b ? await b.archiveTool(live, args) : 'refused: batches are not available here')
+            }),
+            tool(NEEDS_YOU_TOOL_NAME, NEEDS_YOU_TOOL_DESCRIPTION, NEEDS_YOU_SHAPE, async (args) => {
+              const b = batches()
+              const live = registry?.get(session.id) ?? session
+              return text(b ? b.needsYouTool(live, args) : 'refused: batches are not available here')
             })
           ]
         : []),
@@ -1468,6 +1493,7 @@ export const APP_TOOLS = [
   `mcp__app__${BATCH_RULES_TOOL_NAME}`,
   `mcp__app__${ADOPT_THREAD_TOOL_NAME}`,
   `mcp__app__${ARCHIVE_THREADS_TOOL_NAME}`,
+  `mcp__app__${NEEDS_YOU_TOOL_NAME}`,
   `mcp__app__${SKILL_LIST_TOOL}`,
   `mcp__app__${SKILL_WRITE_TOOL}`,
   `mcp__app__${SKILL_REMOVE_TOOL}`,

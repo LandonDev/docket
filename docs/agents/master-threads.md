@@ -501,6 +501,23 @@ this is the short one.
   them before anything ships. The house preamble (`HOUSE_PREAMBLE`) tells a
   thread to run typecheck and the tests it wrote or touched, never the full
   suite or the build, and to land with `merge_branch`.
+- **The status, the timeline and Needs you** (docs/master-threads.md
+  "The status, the timeline and what waits on him"). A thread's status is
+  its notes' State line; each change is a `status-update` row
+  (sessions.ts, `statusChange`). A master's is one sentence of at most 140
+  characters (`STATUS_MAX_CHARS`, refused by `update_notes`); a needs-you
+  title 60, its detail 80; a timeline fact one line. `batch.board` heads the board with
+  `MasterStatus { line, at, movedAt, stale }` and pushes `board-status`;
+  `statusStale` and `STATUS_STALE_MS` (10 min) are the rule, and a stale
+  master hears `STATUS_STALE_LINE` once at its next wake
+  (`BoardDigests.tellStale`). Each child's digest has `since` and `wait`
+  (`BoardWait`: gate queue behind N, sibling, slot, limit, host link;
+  `waitWords`). `batch.timeline { masterId, before?, limit? }` pages the
+  master's status rows and his messages with the `batch_timeline` facts
+  (src/main/server/batchTimeline.ts). `needs_you` raises at most five items
+  onto `BatchState.needs` with a phone notice unless he has the master open; the bridge lists it to a
+  master alone (`MASTER_TOOLS`, `TEMP_CODE_MASTER`). tc-local names its
+  thread (`?thread=`), so a thread's relay is stamped the thread's.
 - **The view** (docs/LAYOUT.md "Master"): `MasterView` (surfaces/threads,
   routed when the session's `isMaster` flag is on, whatever its type;
   `isMasterThread(session)` and `useMasterIds()` in lib/masterThread.ts,

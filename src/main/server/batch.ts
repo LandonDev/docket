@@ -5,6 +5,9 @@ import {
   BatchRulesSchema,
   DEFAULT_BATCH_RULES,
   DEFAULT_BATCH_STEPS,
+  NEEDS_DETAIL_MAX,
+  NEEDS_TITLE_MAX,
+  NEEDS_YOU_OPEN_MAX,
   emptyBatch,
   emptyStep,
   rulesLine,
@@ -16,13 +19,15 @@ import {
   type BatchRules,
   type BatchState,
   type BatchStep,
-  type BatchStepSpec
+  type BatchStepSpec,
+  type BatchTimeline,
+  type NeedsYou
 } from '@shared/contract-batch'
 import type { DeployStatus, HostJobStatus, HostLogPush } from '@shared/contract-host'
 import type { SessionMeta } from '@shared/events'
 import { STALE_WATCH_MS } from '@shared/watch'
 import { gateLine, type GateNotice, gateFailureDetail } from '@shared/gate'
-import { ADOPT_THREAD_TOOL_NAME, ARCHIVE_THREADS_TOOL_NAME, BATCH_GATE_TOOL_NAME, BATCH_RULES_TOOL_NAME, DEPLOY_WATCH_TOOL_NAME, GATE_TEXT_TAIL, logTail } from '@shared/gate'
+import { ADOPT_THREAD_TOOL_NAME, ARCHIVE_THREADS_TOOL_NAME, BATCH_GATE_TOOL_NAME, BATCH_RULES_TOOL_NAME, DEPLOY_WATCH_TOOL_NAME, GATE_TEXT_TAIL, NEEDS_YOU_TOOL_NAME, logTail } from '@shared/gate'
 import { PUBLISH_PHASES, PhaseTracker, deployProgress, formatDuration, redProofsNotice } from '@shared/releasePhases'
 import { gateQueue, type GateQueue, type GateWait } from './gateQueue'
 import { runGateStep } from './gateRun'
@@ -186,6 +191,8 @@ export interface StoredBatch {
   leftOut: number
   /** when the master was last told the batch had stalled (checkStalls); movement after it re-arms the watch */
   stallToldAt: number | null
+  /** what the master raised that only he can do (needs_you), oldest first; an expired one is dropped at the next write */
+  needs: NeedsYou[]
 }
 
 /** The row nobody has run: every step pending, nothing landed (a proof's seed starts from this). */
@@ -200,7 +207,8 @@ export const freshRow = (masterId: string, rules: BatchRules = DEFAULT_BATCH_RUL
   deployRef: null,
   deployWatch: null,
   leftOut: 0,
-  stallToldAt: null
+  stallToldAt: null,
+  needs: []
 })
 
 /** The outcome of the Mac's publish job (remote/peerPublish.ts). */
@@ -282,6 +290,10 @@ export interface BatchesDeps {
   publish?: PublishLike
   /** the box's deploy trigger (hostJobs.ts `host.deploy`); absent where there is none */
   deploy?: DeployLike
+  /** the master raised a thing only he can do (needs_you): one notice to his phone (remote/notifier.ts needsYou) */
+  needsYou?: (masterId: string, item: NeedsYou) => void
+  /** the master's timeline (batchTimeline.ts): each landing, and each step that began or ended */
+  timeline?: { landed(masterId: string, sessionId: string, title: string): void; step(masterId: string, step: BatchStep): void }
   /** a release landed (a green publish, a green deploy of a v1.0.N): the installed app fetches it now (releaseAnnounce.ts) */
   announce?: (version: string) => void
   /** this host's running version ("1.0.N"): a publish step found running at boot passed when the host restarted into its version */
@@ -507,6 +519,7 @@ export class Batches {
       blocked: row.blocked,
       done: members.filter((m) => this.memberDone(m)).map((m) => m.id),
       finishedAt: row.finishedAt,
+      needs: this.openNeeds(row),
       children: members.map((m) => ({
         sessionId: m.sessionId,
         environmentId: m.environmentId ?? this.deps.environmentId ?? 'local',
@@ -575,6 +588,19 @@ export class Batches {
     if (this.gating.has(masterId)) return true
     const row = this.row(masterId)
     return !this.allDone(members) || row.armed || row.steps.some((s) => s.status === 'running')
+  }
+
+  /** The masters here whose batch is open (open()): the status watch's list (boardDigest.ts tellStale). */
+  openMasters(): string[] {
+    return [...this.rows.keys()].filter((id) => {
+      const master = this.deps.registry.get(id)
+      return !!master?.isMaster && !master.archived && this.open(id)
+    })
+  }
+
+  /** The batch's steps as held, without building the state (boardDigest.ts: a step's time moves the batch). */
+  stepsOf(masterId: string): readonly BatchStep[] {
+    return this.rows.get(masterId)?.steps ?? []
   }
 
   /** Pause or Resume on the master reaching the batch's children on other hosts (sessions.ts cascadeBatch runs the local ones). */
@@ -864,6 +890,7 @@ export class Batches {
       step.logCount = 0
       this.logSent.delete(`${row.masterId}\0${id}`)
     }
+    this.deps.timeline?.step(row.masterId, step)
   }
 
   private end(row: StoredBatch, id: string, status: 'passed' | 'failed' | 'skipped', detail: string): void {
@@ -872,6 +899,7 @@ export class Batches {
     step.detail = detail
     step.at = this.now()
     step.endedAt = this.now()
+    this.deps.timeline?.step(row.masterId, step)
   }
 
   private detail(row: StoredBatch, id: string, detail: string): void {
@@ -946,12 +974,13 @@ export class Batches {
       row.deployRef = null
     }
     if (!row.landed.includes(sessionId)) row.landed.push(sessionId)
+    const members = this.members(masterId)
+    this.deps.timeline?.landed(masterId, sessionId, members.find((m) => m.id === sessionId)?.title ?? '')
     row.held = row.held.filter((id) => id !== sessionId)
     delete row.holds[sessionId]
     row.branches[sessionId] = branch
     row.subjects[sessionId] = subjects
     row.armed = true
-    const members = this.members(masterId)
     if (this.step(row, land).status !== 'running') this.begin(row, land, '')
     this.logLine(row, land, `${branch} landed${isRemoteAgentId(sessionId) ? ` on ${this.hostName(sessionId)}` : ''}`)
     this.progress(row, land, { done: row.landed.length, total: Math.max(members.length, row.landed.length) })
@@ -1529,6 +1558,45 @@ export class Batches {
     return null
   }
 
+  /** The items still open: none past its expiry. */
+  private openNeeds(row: StoredBatch, now = this.now()): NeedsYou[] {
+    return row.needs.filter((n) => n.expiresAt === undefined || n.expiresAt > now).map((n) => ({ ...n }))
+  }
+
+  /** `needs_you`: raise a thing only he can do (five open at most), clear one, or list them. Never throws. */
+  needsYouTool(master: SessionMeta, args: { title?: string; detail?: string; expiresInMinutes?: number; clear?: string } = {}): string {
+    if (!master.isMaster || master.parentId) return `refused: ${NEEDS_YOU_TOOL_NAME} is for a master thread; this thread is not pinned as one`
+    const row = this.row(master.id)
+    const now = this.now()
+    const open = this.openNeeds(row, now)
+    if (args.clear) {
+      if (!open.some((n) => n.id === args.clear)) return `no open item ${args.clear}`
+      row.needs = open.filter((n) => n.id !== args.clear)
+      this.save(row)
+      return `cleared ${args.clear}`
+    }
+    const title = args.title?.replace(/\s+/g, ' ').trim()
+    if (!title) return open.length ? open.map((n) => `${n.id}: ${n.title}`).join('\n') : 'nothing open'
+    const detail = args.detail?.replace(/\s+/g, ' ').trim()
+    if (title.length > NEEDS_TITLE_MAX) return `refused: the title is ${title.length} characters; at most ${NEEDS_TITLE_MAX}, starting with what he must do`
+    if (detail && detail.length > NEEDS_DETAIL_MAX) return `refused: the detail is ${detail.length} characters; at most ${NEEDS_DETAIL_MAX}`
+    if (open.length >= NEEDS_YOU_OPEN_MAX) return `refused: ${NEEDS_YOU_OPEN_MAX} items are open; clear one first`
+    let id = `n${now.toString(36)}`
+    while (row.needs.some((n) => n.id === id)) id = `${id}x`
+    const minutes = args.expiresInMinutes
+    const item: NeedsYou = {
+      id,
+      title,
+      ...(detail ? { detail } : {}),
+      at: now,
+      ...(minutes && minutes > 0 ? { expiresAt: now + Math.round(minutes * 60_000) } : {})
+    }
+    row.needs = [...open, item]
+    this.save(row)
+    this.deps.needsYou?.(master.id, item)
+    return `raised ${id}: it shows under Needs you on your board, with a notice to his phone unless he has this thread open. Clear it with ${NEEDS_YOU_TOOL_NAME} {"clear": "${id}"} once it is done.`
+  }
+
   /** `batch_rules`: with no field, the rules as they stand; else set and answer. Never throws. */
   rulesTool(master: SessionMeta, args: Partial<BatchRules> = {}): string {
     const refused = this.refusal(master, BATCH_RULES_TOOL_NAME)
@@ -2012,7 +2080,8 @@ function parseRow(raw: string | null | undefined): StoredBatch | null {
       deployRef: v.deployRef ?? null,
       deployWatch: v.deployWatch ?? null,
       leftOut: v.leftOut ?? 0,
-      stallToldAt: typeof v.stallToldAt === 'number' ? v.stallToldAt : null
+      stallToldAt: typeof v.stallToldAt === 'number' ? v.stallToldAt : null,
+      needs: Array.isArray(v.needs) ? v.needs : []
     }
   } catch {
     return null
@@ -2096,9 +2165,13 @@ export async function handleBatch(
   req: ClientRequest,
   batches: Pick<Batches, 'get' | 'setRules' | 'stopStep' | 'adoptAll' | 'archive'>,
   registry: Pick<SessionRegistry, 'batchChildren'>,
-  board?: { board(masterId: string, state: () => BatchState): Promise<BatchBoard> }
+  board?: { board(masterId: string, state: () => BatchState): Promise<BatchBoard> },
+  timeline?: { page(masterId: string, before?: number, limit?: number): Promise<BatchTimeline> }
 ): Promise<{ handled: true; result: unknown } | { handled: false }> {
   switch (req.method) {
+    case 'batch.timeline':
+      if (!timeline) return { handled: true, result: { entries: [], before: null } satisfies BatchTimeline }
+      return { handled: true, result: await timeline.page(req.params.masterId, req.params.before, req.params.limit) }
     case 'batch.get':
       return { handled: true, result: batches.get(req.params.masterId) }
     case 'batch.board': {

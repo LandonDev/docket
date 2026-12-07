@@ -793,6 +793,18 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
     method: z.literal('app.archiveThreads'),
     params: z.object({ sessionId: z.string(), which: z.enum(['done', 'all']).optional(), threadIds: z.array(z.string()).max(100).optional() })
   }),
+  // The codex bridge's needs_you (batch.ts): the master raises, clears or lists what only he can do.
+  z.object({
+    id: z.string(),
+    method: z.literal('app.needsYou'),
+    params: z.object({
+      sessionId: z.string(),
+      title: z.string().max(200).optional(),
+      detail: z.string().max(2_000).optional(),
+      expiresInMinutes: z.number().positive().max(10_080).optional(),
+      clear: z.string().optional()
+    })
+  }),
   // The codex and muse bridge's add-on and skill tools (addons.ts, skills.ts):
   // the tool's arguments with the bridge's sessionId. The registry core and
   // the skills store core answer them; until then the switch's unknown method.
@@ -1586,6 +1598,10 @@ export type ServerPush =
   // One child's board digest changed (boardDigest.ts), at most every 250 ms
   // per child; only to the sockets watching its master. Not in the phone's subset.
   | { push: 'board'; masterId: string; sessionId: string; digest: import('./contract-batch').BoardDigest }
+  // The master's own status moved (its line, its time, or when the batch
+  // last moved; boardDigest.ts), coalesced with the digests; only to the
+  // sockets watching it. Not in the phone's subset.
+  | { push: 'board-status'; masterId: string; status: import('./contract-batch').MasterStatus | null }
   | { push: 'session-removed'; sessionIds: string[] }
   // A thread (`id`, with its subagents `sessionIds`) moved to environment `to`
   // (contract-session-move.ts); sent ahead of the session-removed for it.

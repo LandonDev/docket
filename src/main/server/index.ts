@@ -204,7 +204,7 @@ import { folderReader as folderReaderNow } from './work/files/places/winDir'
 import { Linear, handleLinear } from './linear'
 import { GithubInbox, handleGithubInbox } from './githubInbox'
 import { CONTINUE_AFTER_COMPACT, SessionRegistry } from './sessions'
-import { userTextByOf } from './userTextBy'
+import { localThreadOf, userTextByOf } from './userTextBy'
 import { pairable } from '@shared/projectLinks'
 import { readPage } from './htmlRender'
 import { harnessEnv, resolveAppBridgeLaunch, runDoctor, updateProvider } from './drivers/binaries'
@@ -298,9 +298,12 @@ import { SKILL_IMPORT_KEY, importSkills } from './skills/import'
 import { skillList, skillRemove, skillWrite, type SkillToolDeps } from './skills/tools'
 import type { SkillInput, SkillMeta } from '@shared/contract-skills'
 import { ProjectPlans, handleProjectPlan } from './projectPlan'
-import { Batches, batchChildren, handleBatch, setBatches } from './batch'
+import { Batches, STALL_CHECK_MS, batchChildren, handleBatch, setBatches } from './batch'
 import { markMasterNews, watchMasterNews } from './masterNews'
 import { hostBoardDigests } from './boardDigest'
+import { hostBatchTimeline } from './batchTimeline'
+import { gateQueue } from './gateQueue'
+import { STATUS_STALE_LINE } from './notesPrompts'
 import { BoardWatch } from './boardWatch'
 import { LocalPublish, MacPublish, macPublishOffers } from './remote/macPublish'
 import { PeerDeploy } from './remote/peerDeploy'
@@ -2231,10 +2234,20 @@ export async function startServer(
   peerCalls.onRegister(() => keepAwake.peerUp())
   keepAwake.start()
   const onMac = isMacHost() && !isHeadless()
+  const needsNotifier: { current: Notifier | null } = { current: null }
+  // A master's timeline: its status rows and his messages, with the batch's facts between them (batchTimeline.ts).
+  const batchTimeline = hostBatchTimeline(registry, store)
+  batchTimeline.attach()
+  away.onChange((_snapshot, changed) => {
+    for (const kind of changed) batchTimeline.away(kind, away.on(kind))
+  })
   const batchRuns = new Batches({
     environmentId,
     registry,
     store,
+    timeline: batchTimeline,
+    // The notifier comes up later in the boot; a needs-you raised before it reaches the board alone.
+    needsYou: (masterId, item) => needsNotifier.current?.needsYou(masterId, item.title),
     deploy: onMac && !hostJobs.deploy.installed() ? peerDeploy : hostJobs.deploy,
     publish: onMac ? localPublish : peerPublish,
     announce: (version) => releaseAnnouncer.announce(version),
@@ -2257,9 +2270,24 @@ export async function startServer(
   // A master's board in one answer (batch.board) and its pushes, only to
   // the sockets watching that master (boardDigest.ts, boardWatch.ts).
   const boardWatch = new BoardWatch(focus)
-  const boardDigests = hostBoardDigests(registry, store, (masterId) => boardWatch.watched(masterId))
+  const boardDigests = hostBoardDigests(
+    registry,
+    store,
+    (masterId) => boardWatch.watched(masterId),
+    (masterId) => batchRuns.stepsOf(masterId),
+    (sessionId) => gateQueue().aheadOf(sessionId)
+  )
+  gateQueue().onChange((owners) => boardDigests.waitsMoved(owners))
   boardDigests.attach()
   registry.onRemoved((sessionIds) => boardDigests.forget(sessionIds))
+  batchRuns.onChange((state) => boardDigests.batchMoved(state.masterId))
+  // A master whose status is older than its batch's last move hears so once, at its next wake (never a turn of its own).
+  const staleStatusTimer = setInterval(() => {
+    void boardDigests.tellStale(batchRuns.openMasters()).then((ids) => {
+      for (const id of ids) registry.whisper(id, STATUS_STALE_LINE)
+    })
+  }, STALL_CHECK_MS)
+  staleStatusTimer.unref?.()
   // A thread of another host's batch lands by asking that host (remote/crossHostThreads.ts); a local one by the engine here.
   setMergeReviews(
     new MergeReviews({
@@ -2826,6 +2854,9 @@ export async function startServer(
     const offBoard = boardDigests.onPush((p) => {
       if (boardWatch.isWatching(connection, p.masterId)) emitPush({ push: 'board', ...p })
     })
+    const offBoardStatus = boardDigests.onStatus((p) => {
+      if (boardWatch.isWatching(connection, p.masterId)) emitPush({ push: 'board-status', ...p })
+    })
     const offCatalog = registry.onCatalog((kind) => emitPush(kind === 'workspaces'
       ? { push: 'workspaces', workspaces: registry.listWorkspaces() }
       : { push: 'projects', projects: registry.listProjects() }))
@@ -3289,7 +3320,7 @@ export async function startServer(
         const planned = handleProjectPlan(req, projectPlans)
         if (planned.handled) return sendFrame({ id: req.id, ok: true, result: planned.result })
         if (req.method === 'batch.board') boardWatch.ask(connection, req.params.masterId)
-        const batched = await handleBatch(req, batchRuns, registry, boardDigests)
+        const batched = await handleBatch(req, batchRuns, registry, boardDigests, batchTimeline)
         if (batched.handled) return sendFrame({ id: req.id, ok: true, result: batched.result })
         const macBridged = handleMacBridge(req, macBridge)
         if (macBridged.handled) return sendFrame({ id: req.id, ok: true, result: macBridged.result })
@@ -4558,6 +4589,11 @@ export async function startServer(
             sendFrame({ id: req.id, ok: true, result: await batchRuns.archiveTool(callerOf(registry, sessionId), args) })
             break
           }
+          case 'app.needsYou': {
+            const { sessionId, ...args } = req.params
+            sendFrame({ id: req.id, ok: true, result: batchRuns.needsYouTool(callerOf(registry, sessionId), args) })
+            break
+          }
           // The bridge's add-on tools (addons/tools.ts), for codex and Muse threads.
           case 'app.addonList':
             sendFrame({ id: req.id, ok: true, result: appAddonList(addonToolDeps, callerOf(registry, req.params.sessionId), 'bridge') })
@@ -4726,6 +4762,7 @@ export async function startServer(
       offNotes()
       offBatch()
       offBoard()
+      offBoardStatus()
       boardWatch.drop(connection)
       offCatalog()
       offQueue()
@@ -4789,7 +4826,10 @@ export async function startServer(
     }
     const profile = profileFor({ principal: LOCAL_PRINCIPAL, url })
     const wss = profile === 'remote' ? wssRemote : wssLocal
-    wss.handleUpgrade(req, socket, head, (ws) => attach(ws, LOCAL_PRINCIPAL, profile))
+    // A thread's shell names itself (tc-local's ?thread=): what it writes is the thread's (userTextBy.ts).
+    const thread = localThreadOf(url, (id) => !!registry.get(id))
+    const principal: Principal = thread ? { kind: 'local', thread } : LOCAL_PRINCIPAL
+    wss.handleUpgrade(req, socket, head, (ws) => attach(ws, principal, profile))
   })
 
   await new Promise<void>((resolve, reject) => {
@@ -4862,6 +4902,7 @@ export async function startServer(
     present: () => hasDesktop() && deskFocus.size > 0
   })
   workNotifier = notifier
+  needsNotifier.current = notifier
   // The person-facing sinks (the hub, local APNs) skip an onScreen notice; webhooks, the relay (its carrier's webhooks) and the Live Activity take every one.
   if (hub) {
     notifier.onNotice(
@@ -5009,6 +5050,7 @@ export async function startServer(
       await addonHost.stop()
       execBroker.stop()
       clearInterval(syncTimer)
+      clearInterval(staleStatusTimer)
       usageSamples.current = null
       usageAnswers.current = null
       accountSync.close()

@@ -136,6 +136,23 @@ export function stepsProblem(steps: readonly BatchStepSpec[]): string | null {
   return null
 }
 
+/**
+ * A thing only he can do, raised by the master with its `needs_you` tool (a
+ * sign-in code, a publish press): the board's Needs you list and one notice
+ * to his phone. At most NEEDS_YOU_OPEN_MAX open; an item past `expiresAt`
+ * is gone (the host drops it at its next read, a client hides it at once).
+ */
+export const NeedsYouSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  detail: z.string().optional(),
+  /** when the master raised it, epoch ms */
+  at: z.number().int(),
+  expiresAt: z.number().int().optional()
+})
+export type NeedsYou = z.infer<typeof NeedsYouSchema>
+export const NEEDS_YOU_OPEN_MAX = 5
+
 /** One thread of the batch as the board draws it: on this host or another (`environmentId`), with the state the host last saw. */
 export const BatchChildSchema = z.object({
   /** the host's own session id; a child on another host is keyed `<environmentId>:<sessionId>` in `landed`, `pending` and `held` */
@@ -183,7 +200,9 @@ export const BatchStateSchema = z.object({
   /** when the engine finished the last step the rules named; null until then */
   finishedAt: z.number().int().nullable(),
   /** every child of the batch, local and on other hosts, oldest first (additive: an older host leaves it out) */
-  children: z.array(BatchChildSchema).optional()
+  children: z.array(BatchChildSchema).optional(),
+  /** what the master raised that only he can do, oldest first, none expired (additive) */
+  needs: z.array(NeedsYouSchema).optional()
 })
 export type BatchState = z.infer<typeof BatchStateSchema>
 
@@ -196,19 +215,84 @@ export const BoardTodoSchema = z.object({ content: z.string(), status: z.enum(['
 export type BoardTodo = z.infer<typeof BoardTodoSchema>
 
 /**
+ * Why a child only waits, where its host knows (boardDigest.ts): its
+ * merge_branch in the host's gate queue behind `ahead` runs; queued for its
+ * sibling `sessionId` (`title`); queued for a free slot under the running
+ * cap; stopped on a usage limit (`until` when the host knows the reset); or,
+ * for a child on another host, the link to `host` (the board reads that one
+ * off `BatchChild.linkDown`). batchWords.ts `waitWords` says it.
+ */
+export const BoardWaitSchema = z.object({
+  kind: z.enum(['gate-queue', 'sibling', 'slot', 'limit', 'host-link']),
+  ahead: z.number().int().optional(),
+  sessionId: z.string().optional(),
+  title: z.string().optional(),
+  until: z.number().int().optional(),
+  host: z.string().optional()
+})
+export type BoardWait = z.infer<typeof BoardWaitSchema>
+
+/**
  * What a board row shows beyond the child's meta, from its host's own
  * folds (boardDigest.ts): the current task list, its last words, the first
- * line under its notes' State, the question it waits on, and the failure's
- * summary. Every field is absent when there is nothing to say.
+ * line under its notes' State, the question it waits on, the failure's
+ * summary, and since when it is in its status. Every field is absent when
+ * there is nothing to say.
  */
 export const BoardDigestSchema = z.object({
   todos: z.array(BoardTodoSchema).optional(),
   last: z.string().optional(),
   state: z.string().optional(),
   question: z.string().optional(),
-  failure: z.string().optional()
+  failure: z.string().optional(),
+  /** when the child took its current status (time in state), epoch ms; absent when the rows read do not reach the change */
+  since: z.number().int().optional(),
+  /** why it only waits, when it does and the host knows */
+  wait: BoardWaitSchema.optional()
 })
 export type BoardDigest = z.infer<typeof BoardDigestSchema>
+
+/** A master's status: one sentence of at most this many characters (COMMON.md "keep the master view short"). */
+export const STATUS_MAX_CHARS = 140
+/** A needs-you item's title and detail, at most. */
+export const NEEDS_TITLE_MAX = 60
+export const NEEDS_DETAIL_MAX = 80
+/** A timeline fact's text and title, at most. */
+export const TIMELINE_LINE_MAX = 140
+
+/** One line of at most `max` characters, cut at a word with an ellipsis when longer, never mid-word. */
+export function fitLine(text: string, max: number): string {
+  const line = text.replace(/\s+/g, ' ').trim()
+  if (line.length <= max) return line
+  // never half of a character outside the basic plane
+  const head = line.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '')
+  const space = head.lastIndexOf(' ')
+  return `${(space > 0 ? head.slice(0, space) : head).replace(/[\s,;:.-]+$/, '')}…`
+}
+
+/** How old a master's status may grow, once its batch has moved since, before it reads stale. */
+export const STATUS_STALE_MS = 10 * 60_000
+
+/**
+ * A master's status as the board heads it (boardDigest.ts): the first line
+ * of its notes' State, in its own words, with when it wrote it (its newest
+ * `status-update` row, events.ts) and when its batch last moved (a child's
+ * status changed, a step began or ended). A client ticks `stale` itself
+ * with `statusStale`; the host tells the master once (boardDigest.ts
+ * `tellStale`), never starting a turn for it.
+ */
+export const MasterStatusSchema = z.object({
+  line: z.string(),
+  at: z.number().int(),
+  movedAt: z.number().int().nullable(),
+  stale: z.boolean()
+})
+export type MasterStatus = z.infer<typeof MasterStatusSchema>
+
+/** The stale rule: the batch moved after the status was written, and the status is older than STATUS_STALE_MS. */
+export function statusStale(at: number, movedAt: number | null, now: number): boolean {
+  return movedAt !== null && movedAt > at && now - at > STATUS_STALE_MS
+}
 
 /**
  * What `batch.board` answers: the master's children on this host as their
@@ -223,6 +307,8 @@ export interface BatchBoard {
   children: import('./events').SessionMeta[]
   digests: Record<string, BoardDigest>
   state: BatchState
+  /** the master's own status; null before it wrote one (absent from an older host). Moves as the `board-status` push. */
+  status?: MasterStatus | null
 }
 
 /** How long one `batch.board` keeps its socket hearing the master's pushes. */
@@ -261,6 +347,44 @@ export function rulesLine(rules: BatchRules): string {
   return parts.join(' · ')
 }
 
+/**
+ * One line of a master's timeline (`batch.timeline`, batchTimeline.ts):
+ * `status`, the master's own status in its words (`text`); `message`, his
+ * message to the master (its first TIMELINE_MESSAGE_CHARS characters);
+ * `started`, `landed`, `errored`, `limited` (stopped on a usage limit), a
+ * batch thread (`sessionId`, `title` as it was then; `text` the failure's
+ * summary); `step`, a batch step began or ended (`stepId`, `title` its name,
+ * `stepStatus`, `text` its detail); `away`, Away turned on or off (`on`)
+ * for the master's kind of thread.
+ */
+export const TimelineKindSchema = z.enum(['status', 'message', 'started', 'landed', 'errored', 'limited', 'step', 'away'])
+export type TimelineKind = z.infer<typeof TimelineKindSchema>
+
+export const TimelineEntrySchema = z.object({
+  kind: TimelineKindSchema,
+  at: z.number().int(),
+  text: z.string().optional(),
+  sessionId: z.string().optional(),
+  title: z.string().optional(),
+  stepId: z.string().optional(),
+  stepStatus: BatchStepStatusSchema.optional(),
+  on: z.boolean().optional()
+})
+export type TimelineEntry = z.infer<typeof TimelineEntrySchema>
+
+/** What `batch.timeline` answers: a page newest first, and the `before` that asks for the next older page (null at the start). */
+export const BatchTimelineSchema = z.object({
+  entries: z.array(TimelineEntrySchema),
+  before: z.number().int().nullable()
+})
+export type BatchTimeline = z.infer<typeof BatchTimelineSchema>
+
+/** How much of his message a timeline line keeps. */
+export const TIMELINE_MESSAGE_CHARS = 120
+/** A timeline page's default and greatest length. */
+export const TIMELINE_PAGE = 50
+export const TIMELINE_PAGE_MAX = 200
+
 /** What `batch.adopt` answers: the threads now in the batch, and each refusal with its reason. */
 export const BatchAdoptResultSchema = z.object({
   adopted: z.array(z.string()),
@@ -276,6 +400,12 @@ export const BatchRequestSchemas = [
   request('batch.board', z.object({ masterId: z.string() })),
   // → { children: SessionMeta[] }: the root threads carrying this masterId, unarchived.
   request('batch.children', z.object({ masterId: z.string() })),
+  // → BatchTimeline: the master's status updates and what happened between them, newest first;
+  //   `before` (epoch ms, exclusive) is the last answer's, to page back.
+  request(
+    'batch.timeline',
+    z.object({ masterId: z.string(), before: z.number().int().optional(), limit: z.number().int().min(1).max(200).optional() })
+  ),
   // → BatchState: set some or all of the rules; every change is the `batch` push.
   request('batch.setRules', z.object({ masterId: z.string(), rules: BatchRulesSchema.partial() })),
   // → { stopped: boolean }: stop a running step that can be stopped (a shell step's process group, the Mac's publish job).

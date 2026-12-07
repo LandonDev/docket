@@ -253,6 +253,17 @@ export function openDb(path: string): DatabaseSync {
       receipt_at INTEGER,
       revoked_at INTEGER
     );
+    -- What happened in a master's batch, by time (batchTimeline.ts): a
+    -- child started, landed, errored or hit a limit, a step began or ended;
+    -- master_id '' is the host's own (Away on or off), in every timeline.
+    CREATE TABLE IF NOT EXISTS batch_timeline (
+      master_id  TEXT NOT NULL,
+      at         INTEGER NOT NULL,
+      kind       TEXT NOT NULL,
+      session_id TEXT,
+      payload    TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS batch_timeline_master ON batch_timeline(master_id, at);
   `)
   // Migrations for databases created before these columns existed.
   for (const stmt of [
@@ -1040,6 +1051,25 @@ export class Store {
     ).run(sessionId, text, updatedAt)
   }
 
+  /** One fact of a master's batch (batchTimeline.ts); `masterId` '' for the host's own. */
+  addBatchFact(masterId: string, at: number, kind: string, sessionId: string | null, payload: string): void {
+    this.stmt(`INSERT INTO batch_timeline (master_id, at, kind, session_id, payload) VALUES (?, ?, ?, ?, ?)`).run(masterId, at, kind, sessionId, payload)
+  }
+
+  /** Whether the master's timeline already holds a fact of this kind for the child. */
+  hasBatchFact(masterId: string, kind: string, sessionId: string): boolean {
+    return !!this.stmt(`SELECT 1 FROM batch_timeline WHERE master_id = ? AND kind = ? AND session_id = ? LIMIT 1`).get(masterId, kind, sessionId)
+  }
+
+  /** Up to `limit` facts of the master, and the host's Away flips of `awayKind`, newest first, older than `before` and not before `since`. */
+  batchFacts(masterId: string, before: number, since: number, limit: number, awayKind: string): { at: number; payload: string }[] {
+    return this.stmt(
+      `SELECT at, payload FROM batch_timeline
+         WHERE (master_id = ? OR (master_id = '' AND json_extract(payload, '$.text') = ?)) AND at < ? AND at >= ?
+         ORDER BY at DESC, rowid DESC LIMIT ?`
+    ).all(masterId, awayKind, before, since, limit) as unknown as { at: number; payload: string }[]
+  }
+
   deleteSessionNotes(sessionId: string): void {
     this.stmt(`DELETE FROM session_notes WHERE session_id = ?`).run(sessionId)
   }
@@ -1097,11 +1127,13 @@ export class Store {
     const delCold = this.stmt(`DELETE FROM cold.events WHERE session_id = ?`)
     const delFold = this.stmt(`DELETE FROM session_folds WHERE session_id = ?`)
     const delNotes = this.stmt(`DELETE FROM session_notes WHERE session_id = ?`)
+    const delTimeline = this.stmt(`DELETE FROM batch_timeline WHERE master_id = ?`)
     for (const sid of ids) {
       delEvents.run(sid)
       delCold.run(sid)
       delFold.run(sid)
       delNotes.run(sid)
+      delTimeline.run(sid)
       del.run(sid)
       this.nextSeq.delete(sid)
       this.coldIds.delete(sid)
@@ -2235,7 +2267,8 @@ export class Store {
 
   /**
    * Up to `limit` (-1: all) of a session's rows after `afterSeq` and through
-   * `throughSeq`, oldest first, read on the reader worker while it is up and
+   * `throughSeq`, oldest first (`newest`: newest first, the limit counted
+   * from the end), read on the reader worker while it is up and
    * on the writer otherwise. `payloadSql` is the expression read as each
    * row's payload and `whereSql` an extra predicate, both over the `payload`
    * column: the caller cuts what it never reads (a fold's bodies, a mirror's
@@ -2244,13 +2277,13 @@ export class Store {
    */
   async readRows(
     sessionId: string,
-    opts: { afterSeq: number; throughSeq?: number; limit: number; payloadSql?: string; whereSql?: string }
+    opts: { afterSeq: number; throughSeq?: number; limit: number; payloadSql?: string; whereSql?: string; newest?: boolean }
   ): Promise<EventRow[]> {
     this.flushEvents()
     const sqlFor = (table: string): string =>
       `SELECT seq, ts, ${opts.payloadSql ?? 'payload'} AS payload FROM ${table}
          WHERE session_id = ? AND seq > ? AND seq <= ?${opts.whereSql ? ` AND (${opts.whereSql})` : ''}
-         ORDER BY seq LIMIT ?`
+         ORDER BY seq${opts.newest ? ' DESC' : ''} LIMIT ?`
     const params = [sessionId, opts.afterSeq, opts.throughSeq ?? Number.MAX_SAFE_INTEGER, opts.limit]
     type Raw = { seq: number; ts: number; payload: string }
     const table = this.eventsTable(sessionId)

@@ -548,7 +548,8 @@ ${bundle.diff}
     const landing = await this.queue.run(
       `land ${run.branch}`,
       () => this.land(session, run, step, cwd),
-      (w) => (wait = w)
+      (w) => (wait = w),
+      session.id
     )
     const waited = wait ? ` after ${fmtMs(this.now() - started - (landing.gate?.ms ?? 0))} in the gate queue behind ${(wait as GateWait).ahead.length}` : ''
     if (landing.kind === 'refused') {

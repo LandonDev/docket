@@ -182,6 +182,16 @@ export const ADOPT_THREAD_PARAMS = {
   threadId: "The thread to adopt (app_list_threads shows ids)."
 }
 
+export const NEEDS_YOU_TOOL_NAME = 'needs_you'
+export const NEEDS_YOU_TOOL_DESCRIPTION =
+  "Raise a thing only the person can do (a sign-in code to type, a publish to press) under Needs you on your board, with a notice to his phone unless he has this thread open; clear it once it is done. Only a master thread may call it. With `title` it raises one (five open at most); with `clear` it clears that item; with neither it lists the open ones. Never for what your tools or threads can do, and never for a question: ask that in your reply."
+export const NEEDS_YOU_PARAMS = {
+  title: 'What he must do, 60 characters at most, starting with the verb: "Enter the code Apple sent to your phone".',
+  detail: 'Where or by when, 80 characters at most.',
+  expiresInMinutes: 'Drop the item on its own after this many minutes (a code that lapses).',
+  clear: 'The id of an item to clear, as the raise answered it.'
+}
+
 export const ARCHIVE_THREADS_TOOL_NAME = 'archive_threads'
 export const ARCHIVE_THREADS_TOOL_DESCRIPTION =
   "Archive threads of your batch: they leave the board and the batch (a running one stops first, a queued one never starts) and stay restorable from the archive. Only a master thread may call it. Pass `which` (done: the finished ones; all: every one) or `threadIds` (batch threads by id, `<host>:<id>` on another host), not both. You cannot delete a thread: deleting is the person's, from the board or the rail; archive instead."

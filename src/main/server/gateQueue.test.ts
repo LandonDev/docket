@@ -71,4 +71,29 @@ describe('GateQueue', () => {
     expect(await rb).toBe('B')
     expect(q.busy).toBe(false)
   })
+
+  it('names the thread a run waits for, how many are ahead, and tells each move', async () => {
+    const q = new GateQueue()
+    const moves: string[][] = []
+    q.onChange((owners) => moves.push(owners))
+    const a = deferred<void>()
+    const b = deferred<void>()
+    const ra = q.run('land a', () => a.promise, undefined, 'A')
+    const rb = q.run('land b', () => b.promise, undefined, 'B')
+    const rc = q.run('gate', async () => undefined)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(q.aheadOf('A')).toBeNull()
+    expect(q.aheadOf('B')).toBe(1)
+    a.resolve()
+    await ra
+    await Promise.resolve()
+    expect(q.aheadOf('B')).toBeNull()
+    b.resolve()
+    await rb
+    await rc
+    // Queued A, queued B, A started, A ended, B started, B ended: each told with the owners on the queue.
+    expect(moves.slice(0, 2)).toEqual([['A'], ['B', 'A']])
+    expect(moves.at(-1)).toEqual(['B'])
+  })
 })

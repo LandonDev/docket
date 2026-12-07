@@ -510,6 +510,11 @@ export class Notifier {
     this.emit(id, decision.event, decision.kind, decision.body, decision.seq, decision)
   }
 
+  /** A master raised a thing only he can do (batch.ts needs_you): one notice, whatever the thread is doing. */
+  needsYou(threadId: string, title: string): void {
+    this.emit(threadId, 'needs_you', 'waiting', cut(title, BODY_CHARS), this.threads.get(threadId)?.lastRowSeq ?? 0)
+  }
+
   /** Working threads silent past the limit (and nothing told us since) get one `stuck`. */
   sweep(): void {
     const limit = Math.max(1, this.options.stuckMinutes()) * 60_000

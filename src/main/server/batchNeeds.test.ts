@@ -1,0 +1,78 @@
+import { describe, expect, it } from 'vitest'
+import { NEEDS_YOU_OPEN_MAX, type NeedsYou } from '@shared/contract-batch'
+import type { SessionMeta } from '@shared/events'
+import { Batches } from './batch'
+
+const meta = (id: string, patch: Partial<SessionMeta> = {}): SessionMeta =>
+  ({ id, parentId: null, archived: false, createdAt: 1, status: 'idle', title: `T ${id}`, projectId: 'p1', threadType: 'implementation', ...patch }) as SessionMeta
+
+function world() {
+  let now = 1_000_000
+  const settings = new Map<string, string>()
+  const sessions = new Map<string, SessionMeta>([
+    ['m', meta('m', { isMaster: true, status: 'watching' })],
+    ['c', meta('c', { masterId: 'm' })]
+  ])
+  const told: { masterId: string; item: NeedsYou }[] = []
+  const b = new Batches({
+    registry: {
+      batchChildren: (masterId) => [...sessions.values()].filter((s) => s.masterId === masterId),
+      get: (id) => sessions.get(id) ?? null,
+      getProject: () => ({ id: 'p1', cwd: '/tmp' }) as never,
+      append: () => {}
+    },
+    store: { getSetting: (k) => settings.get(k) ?? null, setSetting: (k, v) => void (v === null ? settings.delete(k) : settings.set(k, v)) },
+    needsYou: (masterId, item) => told.push({ masterId, item }),
+    now: () => now
+  })
+  return { b, sessions, told, settings, tick: (ms: number) => (now += ms), master: () => sessions.get('m')! }
+}
+
+describe('needs_you', () => {
+  it('raises an item onto the batch state with one notice, and clears it by id', () => {
+    const w = world()
+    const answer = w.b.needsYouTool(w.master(), { title: '  Type the code 4821\non the sign-in page ', detail: 'Microsoft, his phone' })
+    const id = w.b.get('m').needs![0].id
+    expect(answer).toContain(`raised ${id}`)
+    expect(w.b.get('m').needs).toEqual([{ id, title: 'Type the code 4821 on the sign-in page', detail: 'Microsoft, his phone', at: 1_000_000 }])
+    expect(w.told).toEqual([{ masterId: 'm', item: w.b.get('m').needs![0] }])
+    expect(w.b.needsYouTool(w.master(), {})).toBe(`${id}: Type the code 4821 on the sign-in page`)
+    expect(w.b.needsYouTool(w.master(), { clear: id })).toBe(`cleared ${id}`)
+    expect(w.b.get('m').needs).toEqual([])
+    expect(w.b.needsYouTool(w.master(), { clear: id })).toBe(`no open item ${id}`)
+  })
+
+  it('holds five open at most, and an expired item leaves on its own', () => {
+    const w = world()
+    w.b.needsYouTool(w.master(), { title: 'Code', expiresInMinutes: 1 })
+    for (let i = 1; i < NEEDS_YOU_OPEN_MAX; i++) {
+      w.tick(1)
+      w.b.needsYouTool(w.master(), { title: `Press ${i}` })
+    }
+    w.tick(1)
+    expect(w.b.needsYouTool(w.master(), { title: 'One more' })).toMatch(/^refused: 5 items are open/)
+    expect(w.told).toHaveLength(NEEDS_YOU_OPEN_MAX)
+    w.tick(60_000)
+    expect(w.b.get('m').needs!.map((n) => n.title)).toEqual(['Press 1', 'Press 2', 'Press 3', 'Press 4'])
+    expect(w.b.needsYouTool(w.master(), { title: 'One more' })).toMatch(/^raised/)
+  })
+
+  it('survives a restart in the batch row, and is refused for a thread that is no master', () => {
+    const w = world()
+    w.b.needsYouTool(w.master(), { title: 'Press Publish' })
+    const again = new Batches({
+      registry: { batchChildren: () => [], get: (id) => w.sessions.get(id) ?? null, getProject: () => null, append: () => {} },
+      store: { getSetting: (k) => w.settings.get(k) ?? null, setSetting: () => {} }
+    })
+    expect(again.get('m').needs!.map((n) => n.title)).toEqual(['Press Publish'])
+    expect(w.b.needsYouTool(w.sessions.get('c')!, { title: 'x' })).toMatch(/^refused: needs_you is for a master thread/)
+  })
+
+  it('refuses a title over 60 or a detail over 80, with the limit, and never cuts one', () => {
+    const w = world()
+    expect(w.b.needsYouTool(w.master(), { title: 'x'.repeat(61) })).toBe('refused: the title is 61 characters; at most 60, starting with what he must do')
+    expect(w.b.needsYouTool(w.master(), { title: 'Press Publish', detail: 'y'.repeat(81) })).toBe('refused: the detail is 81 characters; at most 80')
+    expect(w.b.get('m').needs).toEqual([])
+    expect(w.b.needsYouTool(w.master(), { title: 'x'.repeat(60), detail: 'y'.repeat(80) })).toMatch(/^raised/)
+  })
+})

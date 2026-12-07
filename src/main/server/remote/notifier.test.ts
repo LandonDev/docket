@@ -478,6 +478,12 @@ describe("the host's verdict, a gone harness, a queued thread", () => {
 })
 
 describe("a master's batch", () => {
+  it('a needs-you item the master raised is one notice at once, whatever the master is doing', () => {
+    reg.add('m', { title: 'Release 40', isMaster: true, status: 'running' })
+    notifier.start()
+    notifier.needsYou('m', 'Type the code 4821 on the sign-in page')
+    expect(notices).toEqual([expect.objectContaining({ event: 'needs_you', kind: 'waiting', threadId: 'm', title: 'Release 40', body: 'Type the code 4821 on the sign-in page' })])
+  })
   const gate = (ok: boolean, step: 'gate' | 'release' = 'gate') => ({ step, branch: 'master', ok, log: ok ? '✓ vitest 12s' : '✗ vitest 12s failed', at: 1 })
   it('says the batch is done once the master is between turns, and stays quiet on a thread that is not a master', () => {
     reg.add('m', { threadType: 'chat', isMaster: true, status: 'running' })

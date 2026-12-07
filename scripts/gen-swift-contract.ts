@@ -38,6 +38,8 @@ import {
   BatchStepKindSchema,
   BatchStepSchema,
   BatchStepSpecSchema,
+  BatchTimelineSchema,
+  TimelineEntrySchema,
   BatchStepStatusSchema
 } from '../src/shared/contract-batch'
 import { HostJobSchema } from '../src/shared/contract-host'
@@ -230,6 +232,8 @@ export const SUBSET: SubsetEntry[] = [
   type('BatchRules', BatchRulesSchema),
   type('BatchState', BatchStateSchema),
   type('BatchAdoptResult', BatchAdoptResultSchema),
+  type('TimelineEntry', TimelineEntrySchema),
+  type('BatchTimeline', BatchTimelineSchema),
   // notes, the project plan, reviews, plans, resources, the launch mirror
   type('ReviewSettings', ReviewSettingsSchema),
   type('PlanSettings', PlanSettingsSchema),
@@ -350,6 +354,7 @@ export const SUBSET: SubsetEntry[] = [
   method('workspace.setAccounts', z.null()),
   method('batch.get', BatchStateSchema),
   method('batch.children', W.BatchChildrenSchema),
+  method('batch.timeline', BatchTimelineSchema),
   method('batch.setRules', BatchStateSchema),
   method('batch.stopStep', W.BatchStoppedSchema),
   method('batch.adopt', BatchAdoptResultSchema),

@@ -21,7 +21,11 @@ try {
 }
 const params = raw ? JSON.parse(raw) : {}
 const timeoutMs = Number(process.env.TC_LOCAL_TIMEOUT_MS || 120_000)
-const ws = new WebSocket(`ws://127.0.0.1:${port}/`)
+// Run from a thread's shell, the call names that thread: what it sends is stamped the thread's, not the owner's
+// (src/main/server/userTextBy.ts; a warm harness's `warm:…` mark is read as the thread that adopted it).
+const thread = process.env.TEMP_CODE_THREAD
+const query = thread ? `?thread=${encodeURIComponent(thread)}` : ''
+const ws = new WebSocket(`ws://127.0.0.1:${port}/${query}`)
 // stdout is a pipe under box-probe and shell pipelines, where Node writes
 // asynchronously: process.exit() right after console.log() drops whatever
 // has not been flushed yet (a session.list of thousands of threads was cut

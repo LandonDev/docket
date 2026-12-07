@@ -125,6 +125,14 @@ export function sectionBody(text: string, section: string): string {
   return parseNotes(text).sections.find((s) => s.heading === heading)?.body ?? ''
 }
 
+/** The thread's new status when an edit moved it: the State line of `next`
+ *  when it differs from `previous`'s, '' when the line was cleared; null when
+ *  it stayed. */
+export function statusChange(previous: string | null | undefined, next: string): string | null {
+  const line = stateLine(next) ?? ''
+  return line !== (stateLine(previous ?? '') ?? '') ? line : null
+}
+
 /** The first line under State, stripped of list and checkbox markers: what
  *  the thread row shows while the thread waits on the person. */
 export function stateLine(text: string): string | null {

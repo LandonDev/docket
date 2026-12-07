@@ -1784,7 +1784,7 @@ describe('the board: batch.board, digests and their watchers', () => {
         last: 'Wrote the view.'
       },
       r: { state: 'Three sources read, two to go', question: 'Which market first?' },
-      x: { failure: 'Rate limited until 14:00' }
+      x: { failure: 'Rate limited until 14:00', wait: { kind: 'limit' } }
     })
     // Each child's tail was read once; a second board reads nothing.
     expect(h.tailReads.sort()).toEqual(['a', 'r', 'x'])
@@ -1865,7 +1865,7 @@ describe('the board: batch.board, digests and their watchers', () => {
     await vi.advanceTimersByTimeAsync(0)
     // The read still waits: the answer is in, with what the host held.
     expect(answered).toBe(true)
-    expect((await answer).digests).toEqual({ a: {}, r: {}, x: { failure: 'Rate limited until 14:00' } })
+    expect((await answer).digests).toEqual({ a: {}, r: {}, x: { failure: 'Rate limited until 14:00', wait: { kind: 'limit' } } })
     expect(got).toHaveLength(0)
     release()
     await vi.advanceTimersByTimeAsync(250)

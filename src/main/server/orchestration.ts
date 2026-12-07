@@ -1612,6 +1612,12 @@ A question is not a go: answer it and wait.
 Do what your tools can do (deploy, sign in by computer use, ssh); never
 hand the person a command to run.
 
+At every wake, before you end the turn, rewrite your status: the first line
+of your notes' State is it, one sentence of 140 characters at most, what is
+happening now and the one thing you need from him if any; no thread list,
+no recap, no counts. needs_you raises what only he can do (a sign-in code,
+a publish press) and clears it when done.
+
 While the person is away, your batch's final report gathers every child's
 decisions under "Decisions made while you were away".`
 

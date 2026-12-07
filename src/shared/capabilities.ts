@@ -70,6 +70,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'app.batchRules': 'local',
   'app.adoptThread': 'local',
   'app.archiveThreads': 'local',
+  'app.needsYou': 'local',
   'app.addonList': 'local',
   'app.addonAdd': 'local',
   'app.addonRemove': 'local',
@@ -345,6 +346,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   // A master thread's batch (contract-batch.ts): reads, the rules a person may set, the batch's membership and its end.
   'batch.get': 'read',
   'batch.board': 'read',
+  'batch.timeline': 'read',
   'batch.children': 'read',
   'batch.setRules': 'operate',
   'batch.stopStep': 'operate',
@@ -688,9 +690,11 @@ export const isCapability = (value: string): value is Capability =>
   (CAPABILITIES as readonly string[]).includes(value)
 
 /** Who a socket or request belongs to. The loopback socket is `local` and
- *  gets everything; a remote caller carries the key row it resolved to. */
+ *  gets everything (`thread`: the thread whose shell opened it, named by
+ *  tc-local, so what it writes is stamped that thread's, never his); a
+ *  remote caller carries the key row it resolved to. */
 export type Principal =
-  | { kind: 'local' }
+  | { kind: 'local'; thread?: string }
   | {
       kind: 'remote'
       keyId: string

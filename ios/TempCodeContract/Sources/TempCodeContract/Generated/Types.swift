@@ -2330,6 +2330,21 @@ public struct BatchState: Codable, Hashable, Sendable {
             try container.encodeIfPresent(linkDown, forKey: .linkDown)
         }
     }
+    public struct Need: Codable, Hashable, Sendable {
+        public let id: String
+        public let title: String
+        public let detail: String?
+        public let at: Int
+        public let expiresAt: Int?
+
+        public init(id: String, title: String, detail: String? = nil, at: Int, expiresAt: Int? = nil) {
+            self.id = id
+            self.title = title
+            self.detail = detail
+            self.at = at
+            self.expiresAt = expiresAt
+        }
+    }
 
     public let masterId: String
     public let rules: BatchRules
@@ -2341,8 +2356,9 @@ public struct BatchState: Codable, Hashable, Sendable {
     public let done: [String]?
     public let finishedAt: Int?
     public let children: [Children]?
+    public let needs: [Need]?
 
-    public init(masterId: String, rules: BatchRules, steps: [BatchStep], landed: [String], pending: [String], held: [String], blocked: Blocked?, done: [String]? = nil, finishedAt: Int?, children: [Children]? = nil) {
+    public init(masterId: String, rules: BatchRules, steps: [BatchStep], landed: [String], pending: [String], held: [String], blocked: Blocked?, done: [String]? = nil, finishedAt: Int?, children: [Children]? = nil, needs: [Need]? = nil) {
         self.masterId = masterId
         self.rules = rules
         self.steps = steps
@@ -2353,10 +2369,11 @@ public struct BatchState: Codable, Hashable, Sendable {
         self.done = done
         self.finishedAt = finishedAt
         self.children = children
+        self.needs = needs
     }
 
     private enum CodingKeys: String, CodingKey {
-        case masterId, rules, steps, landed, pending, held, blocked, done, finishedAt, children
+        case masterId, rules, steps, landed, pending, held, blocked, done, finishedAt, children, needs
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -2371,6 +2388,7 @@ public struct BatchState: Codable, Hashable, Sendable {
         try container.encodeIfPresent(done, forKey: .done)
         try container.encode(finishedAt, forKey: .finishedAt)
         try container.encodeIfPresent(children, forKey: .children)
+        try container.encodeIfPresent(needs, forKey: .needs)
     }
 }
 
@@ -2393,6 +2411,89 @@ public struct BatchAdoptResult: Codable, Hashable, Sendable {
         self.adopted = adopted
         self.refused = refused
         self.state = state
+    }
+}
+
+public struct TimelineEntry: Codable, Hashable, Sendable {
+    public enum Kind: RawRepresentable, Codable, Hashable, Sendable {
+        case status
+        case message
+        case started
+        case landed
+        case errored
+        case limited
+        case step
+        case away
+        /// A value this build does not know; `rawValue` keeps it.
+        case unknown(String)
+
+        public init(rawValue: String) {
+            switch rawValue {
+            case "status": self = .status
+            case "message": self = .message
+            case "started": self = .started
+            case "landed": self = .landed
+            case "errored": self = .errored
+            case "limited": self = .limited
+            case "step": self = .step
+            case "away": self = .away
+            default: self = .unknown(rawValue)
+            }
+        }
+
+        public var rawValue: String {
+            switch self {
+            case .status: "status"
+            case .message: "message"
+            case .started: "started"
+            case .landed: "landed"
+            case .errored: "errored"
+            case .limited: "limited"
+            case .step: "step"
+            case .away: "away"
+            case .unknown(let value): value
+            }
+        }
+    }
+
+    public let kind: Kind
+    public let at: Int
+    public let text: String?
+    public let sessionId: String?
+    public let title: String?
+    public let stepId: String?
+    public let stepStatus: BatchStepStatus?
+    public let on: Bool?
+
+    public init(kind: Kind, at: Int, text: String? = nil, sessionId: String? = nil, title: String? = nil, stepId: String? = nil, stepStatus: BatchStepStatus? = nil, on: Bool? = nil) {
+        self.kind = kind
+        self.at = at
+        self.text = text
+        self.sessionId = sessionId
+        self.title = title
+        self.stepId = stepId
+        self.stepStatus = stepStatus
+        self.on = on
+    }
+}
+
+public struct BatchTimeline: Codable, Hashable, Sendable {
+    public let entries: [TimelineEntry]
+    public let before: Int?
+
+    public init(entries: [TimelineEntry], before: Int?) {
+        self.entries = entries
+        self.before = before
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case entries, before
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(entries, forKey: .entries)
+        try container.encode(before, forKey: .before)
     }
 }
 

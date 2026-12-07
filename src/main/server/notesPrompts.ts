@@ -64,6 +64,11 @@ export const NOTES_REMINDER_COMMIT = `<notes-reminder reason="commit">
 The turn that just ended committed or merged work but did not update the notes. Call ${UPDATE_NOTES_TOOL_NAME} now — State (what landed, what remains), Pointers (branch, commit, files), Decisions if any — then stop. Do not start new work in this turn.
 </notes-reminder>`
 
+/** Whispered once to a master whose status went stale (boardDigest.ts tellStale): read at its next wake, never a turn of its own. */
+export const STATUS_STALE_LINE = `<notes-reminder reason="status">
+Your batch has moved since you last wrote your status, and it is over ten minutes old. Before this turn ends, rewrite it with ${UPDATE_NOTES_TOOL_NAME}: the first line of State, one sentence of 140 characters at most.
+</notes-reminder>`
+
 /** The notes the next window reads first: the summary the harness wrote
  *  is lossy, the notes are what the thread itself chose to keep. */
 export function notesAfterCompaction(text: string): string {
