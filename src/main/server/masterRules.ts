@@ -119,6 +119,30 @@ export class MasterRules {
   }
 
   /**
+   * The ask setting a thread obeys, where this host holds the word itself:
+   * every master up to the one that set it has its row here. A master kept
+   * on another host is read from a mirror, which a change of the setting
+   * may not have reached, and a stale `never` would answer a question he
+   * asked to see: null there, and the question asks him. What decides
+   * whether a question is a card (SessionRegistry.askSettingOf).
+   */
+  askHeldHere(session: Pick<SessionMeta, 'id' | 'parentId' | 'masterId' | 'isMaster'>): AskSetting | null {
+    let masterId = this.masterOf(session)
+    for (let depth = 0; masterId && depth <= CHAIN_MAX; depth++) {
+      const master = this.deps.getSession(masterId)
+      if (!master) return null
+      const own = master.threadRules?.standing?.ask
+      if (own) return own
+      // The same step up as effectiveOf: a master in another master's batch follows it.
+      const above: string | null = master.masterId && !master.parentId && master.masterId !== masterId ? master.masterId : null
+      if (!above) return DEFAULT_STANDING.ask
+      masterId = above
+    }
+    // A chain longer than is ever read: no master's word was found, so nothing is decided for him.
+    return null
+  }
+
+  /**
    * The block a thread's first message carries, or null outside every
    * batch. The thread has now heard the rules as they stand. `given` is the
    * rules another host sent with a subagent it spawned here (thread.spawn):

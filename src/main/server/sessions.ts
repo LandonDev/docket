@@ -141,7 +141,7 @@ import {
 import { gitConfigMtime, githubRepoFromRemote, originRemoteUrl } from './gitRemote'
 import { stopProjectLsp } from './lsp'
 import { explicitModels, parseRules, tidyThreadRules, type OrchestrationRules, type ThreadRules } from '@shared/rules'
-import { masterEditNotice, patchStanding, sameStanding, type EffectiveRules, type StandingPatch } from '@shared/standingRules'
+import { masterEditNotice, patchStanding, sameStanding, type AskSetting, type EffectiveRules, type StandingPatch } from '@shared/standingRules'
 import { DEFAULT_THREAD_DEFAULTS, newThreadPermission, parseDefaults, type StartOn, type ThreadDefaults } from '@shared/defaults'
 import type { PlanSettings } from '@shared/plans'
 import {
@@ -918,12 +918,15 @@ export class SessionRegistry {
   /** Threads with a card that still reaches him while others are decided (Full access: a question, a card Away denies): its `waiting` is written. */
   private readonly askingThrough = new Set<string>()
   /**
-   * Whether a thread may ask the person, by its master's rules: `never`
-   * and the host answers its questions as Away does, with no card
-   * (interceptAway). Set by the server; null, or a null answer, asks as
-   * usual. The seam lane E1's rules fill (`masterRules.askOf`).
+   * Whether a thread may ask the person, by the standing rules of the
+   * master it obeys (masterRules.ts askOf: a batch thread, a sub-master, a
+   * subagent under either or under the master itself): `never`, the rules'
+   * default, and the host answers its questions as Away does, with no card
+   * (interceptAway); `interview` and the card asks him. Null outside every
+   * batch, and for a master kept on another host (its mirror here may be
+   * behind a change of the setting): both ask as usual.
    */
-  askSettingOf: ((session: SessionMeta) => 'never' | 'interview' | null) | null = null
+  askSettingOf: (session: SessionMeta) => AskSetting | null = (session) => this.masterRules.askHeldHere(session)
   /** Questions a message answered, per thread (answerByMessage), until the driver's resolved row comes: that row is
    *  marked `via: 'message'`, and until then the question is taken, so nothing answers it twice. */
   private readonly answeredInMessage = new Map<string, Set<string>>()
@@ -7278,7 +7281,7 @@ export class SessionRegistry {
   /** Whether a thread's master told its threads to ask him nothing (askSettingOf): a thread under a master or a parent, never a thread of his own. */
   private asksNothing(sessionId: string): boolean {
     const meta = this.get(sessionId)
-    return !!meta && !!(meta.masterId || meta.parentId) && this.askSettingOf?.(meta) === 'never'
+    return !!meta && !!(meta.masterId || meta.parentId) && this.askSettingOf(meta) === 'never'
   }
 
   /** The drivers register a request's resolver right after its emit: answer

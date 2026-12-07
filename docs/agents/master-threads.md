@@ -524,8 +524,15 @@ this is the short one.
     the master above, stay. A Work master and a marked one may hold the rules
     (the dialog, the block, the recipe), but `batch_rules` stays hidden from
     them, since it writes shell steps: they do not set rules in words.
-  - **For lane F2.** `registry.masterRules.askOf(session)` answers `never`,
-    `interview`, or null outside every batch.
+  - **The ask setting decides whether a thread's question is a card.**
+    `registry.masterRules.askOf(session)` answers `never`, `interview`, or
+    null outside every batch, and the registry reads it at each question
+    (`SessionRegistry.askSettingOf`): under `never`, the default, the host
+    answers the question with its recommended option and rows the choice;
+    under `interview` the card asks him
+    (docs/agents/away-from-computer.md "Questions"). It decides only on
+    the host that holds the master's row (`askHeldHere`); a thread on
+    another host than its master asks him, whatever the mirror says.
   - Not done: a subagent that is idle when the rules change, or runs on
     another host, hears nothing until its parent briefs it again; a whisper
     Claude took for its next tool call and handed back unread at the turn's

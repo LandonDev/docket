@@ -244,12 +244,18 @@ in sessions.ts.
   fresh harness settles no question (its steer takes its fallback). The driver's word that the
   message was read ends it, and one message settles three questions at
   most, by either path; a fourth asks him.
-- **A master's ask setting.** `SessionRegistry.askSettingOf` is the seam for
-  lane E1's rules (`masterRules.askOf`): where it answers `never` for a
-  thread under a master or a parent, the host answers that thread's
-  questions as Away does, with no card, he being here or not; a question
-  with no option gets `UNASKED_QUESTION_REPLY`. A thread of his own, the
-  master too, still asks. Until the server sets the seam every thread asks.
+- **A master's ask setting.** `SessionRegistry.askSettingOf` reads the
+  standing rules of the master a thread obeys (`masterRules.askOf`,
+  docs/agents/master-threads.md): a batch thread, a sub-master, and a
+  subagent under either or under the master itself. `never`, the rules'
+  default, and the host answers that thread's questions as Away does, with
+  no card, he being here or not; a question with no option gets
+  `UNASKED_QUESTION_REPLY`. `interview` and the card asks him. A thread
+  outside every batch, and a master of his own, always ask. The setting
+  decides only where this host holds the word itself
+  (`masterRules.askHeldHere`: the row of every master up to the one that set
+  it): a master kept on another host is read from a mirror, which may be
+  behind a change, so its threads on this host ask him.
 
 The card (components/ui/question-card.tsx): a set of several questions,
 each with a marked option, starts its actions with **Take all

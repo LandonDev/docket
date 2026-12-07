@@ -739,6 +739,130 @@ describe('a question asked while his message is still unread', () => {
   })
 })
 
+describe("a master's own standing rules decide whether its threads ask him (masterRules.askOf)", () => {
+  /** A subagent of `parent`, mid-turn. */
+  async function startSub(parent: string): Promise<string> {
+    const s = await registry.create({ projectId: 'p1', threadType: 'implementation', provider: 'claude', parentId: parent })
+    await registry.send(s.id, 'look into it')
+    await flush()
+    ctx(s.id).emit({ type: 'status', status: 'running' })
+    return s.id
+  }
+  const decided = (id: string): string[] => rows(id).flatMap((e) => (e.type === 'notice' && e.away?.kind === 'question' ? [e.message] : []))
+  const cards = (id: string): number => rows(id).filter((e) => e.type === 'question-request').length
+
+  it('never, the rules\' default: a batch thread raises no card, decides by the recommended options and notes each', async () => {
+    const master = await startThread()
+    registry.setMaster(master, true)
+    const child = await startThread({ masterId: master })
+    expect(registry.masterRules.askOf(store.getSession(child)!)).toBe('never')
+    ask(child)
+    await flush()
+    expect(answers).toEqual([{ sessionId: child, requestId: 'q1', answers: [['Spaces (Recommended)'], ['3000']] }])
+    expect(cards(child)).toBe(0)
+    expect(decided(child)).toEqual(['Decided without asking: Tabs or spaces? Spaces', 'Decided without asking: Which port? 3000'])
+    expect(status(child)).toBe('running')
+  })
+
+  it('interview: the batch thread\'s card asks him, and never again once the master sets it back', async () => {
+    const master = await startThread()
+    registry.setMaster(master, true)
+    const child = await startThread({ masterId: master })
+    registry.patchStanding(master, { ask: 'interview' })
+    expect(registry.masterRules.askOf(store.getSession(child)!)).toBe('interview')
+    ask(child)
+    await flush()
+    expect(answers).toEqual([])
+    expect(cards(child)).toBe(1)
+    expect(decided(child)).toEqual([])
+    expect(status(child)).toBe('waiting')
+    await registry.answer(child, 'q1', [['Tabs'], ['3000']])
+    answers.length = 0
+    registry.patchStanding(master, { ask: 'never' })
+    ask(child, 'q2')
+    await flush()
+    expect(answers.map((a) => a.requestId)).toEqual(['q2'])
+    expect(cards(child)).toBe(1)
+  })
+
+  it('a subagent obeys the master above it: under a batch thread, and under the master itself', async () => {
+    const master = await startThread()
+    registry.setMaster(master, true)
+    const child = await startThread({ masterId: master })
+    const underChild = await startSub(child)
+    const underMaster = await startSub(master)
+    ask(underChild)
+    ask(underMaster)
+    await flush()
+    expect(answers.map((a) => a.sessionId).sort()).toEqual([underChild, underMaster].sort())
+    answers.length = 0
+    registry.patchStanding(master, { ask: 'interview' })
+    ask(underChild, 'q2')
+    ask(underMaster, 'q2')
+    await flush()
+    expect(answers).toEqual([])
+    expect(cards(underChild)).toBe(1)
+    expect(cards(underMaster)).toBe(1)
+  })
+
+  it('a thread outside every batch asks him, and so does the master itself, whatever its rules say', async () => {
+    const alone = await startThread()
+    const sub = await startSub(alone)
+    const master = await startThread()
+    registry.setMaster(master, true)
+    ask(alone)
+    ask(sub)
+    ask(master)
+    await flush()
+    expect(answers).toEqual([])
+    expect([alone, sub, master].map(status)).toEqual(['waiting', 'waiting', 'waiting'])
+  })
+
+  it('a master kept on another host decides nothing here: its mirror may be behind, so the thread asks him', async () => {
+    const child = await startThread()
+    // The master's row is on another host; this host has that host's word for its rules, saying never.
+    registry.masterRules.setMirror('far-master', { ...registry.masterRules.effectiveOf('far-master'), ask: 'never' })
+    registry.setBatchMembership(child, 'far-master')
+    expect(registry.masterRules.askOf(store.getSession(child)!)).toBe('never')
+    expect(registry.masterRules.askHeldHere(store.getSession(child)!)).toBeNull()
+    ask(child)
+    await flush()
+    expect(answers).toEqual([])
+    expect(status(child)).toBe('waiting')
+    // A sub-master held here that sets nothing of its own follows the far master: its threads ask too.
+    const mid = await startThread()
+    registry.setMaster(mid, true)
+    registry.setBatchMembership(mid, 'far-master')
+    const leaf = await startThread({ masterId: mid })
+    ask(leaf)
+    await flush()
+    expect(answers).toEqual([])
+    expect(status(leaf)).toBe('waiting')
+    // Once that sub-master says it itself, its word is held here and decides.
+    await registry.answer(leaf, 'q1', [['Tabs'], ['3000']])
+    answers.length = 0
+    registry.patchStanding(mid, { ask: 'never' })
+    ask(leaf, 'q2')
+    await flush()
+    expect(answers.map((a) => a.requestId)).toEqual(['q2'])
+  })
+
+  it('a sub-master obeys the master above it, and its own threads obey its own setting', async () => {
+    const top = await startThread()
+    registry.setMaster(top, true)
+    const mid = await startThread({ masterId: top })
+    registry.setMaster(mid, true)
+    const leaf = await startThread({ masterId: mid })
+    registry.patchStanding(mid, { ask: 'interview' })
+    // The sub-master is a thread of the top master's batch: never. Its own thread reads its interview.
+    ask(mid)
+    ask(leaf)
+    await flush()
+    expect(answers.map((a) => a.sessionId)).toEqual([mid])
+    expect(cards(leaf)).toBe(1)
+  })
+})
+
 describe("a master's ask setting (the seam lane E1 fills)", () => {
   it('never: a thread under the master raises no card; the host takes the recommended options and rows each choice', async () => {
     const master = await startThread()
@@ -779,7 +903,7 @@ describe("a master's ask setting (the seam lane E1 fills)", () => {
     expect(status(master)).toBe('waiting')
   })
 
-  it('interview, or no rule, or no seam: the card asks him', async () => {
+  it('interview, or no rule: the card asks him', async () => {
     const master = await startThread()
     const child = await startThread({ masterId: master })
     for (const setting of ['interview', null] as const) {
@@ -787,11 +911,8 @@ describe("a master's ask setting (the seam lane E1 fills)", () => {
       ask(child, `q-${setting}`)
       await flush()
     }
-    registry.askSettingOf = null
-    ask(child, 'q-none')
-    await flush()
     expect(answers).toEqual([])
-    expect(rows(child).filter((e) => e.type === 'question-request')).toHaveLength(3)
+    expect(rows(child).filter((e) => e.type === 'question-request')).toHaveLength(2)
   })
 
   it('a question the host answers while an approval still asks him leaves the thread waiting on that approval', async () => {

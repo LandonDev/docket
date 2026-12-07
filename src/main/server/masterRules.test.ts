@@ -104,6 +104,45 @@ describe('the rules a thread obeys', () => {
   })
 })
 
+describe('the ask setting where this host holds the word itself', () => {
+  it('is the setting of the nearest master that set one, the default where the chain ends here, and nothing outside a batch', () => {
+    const w = world()
+    const held = (id: string): string | null => w.rules.askHeldHere(w.sessions.get(id)!)
+    expect(held('a')).toBe('never')
+    expect(held('loose')).toBeNull()
+    w.set('m', { ask: 'interview' })
+    expect(['a', 'a-sub', 'm-sub', 's', 'c'].map(held)).toEqual(['interview', 'interview', 'interview', 'interview', 'interview'])
+    w.set('s', { ask: 'never' })
+    expect(held('c')).toBe('never')
+    expect(held('s')).toBe('interview')
+  })
+
+  it('is nothing once a master in the chain is kept on another host, whatever its mirror says', () => {
+    const w = world()
+    w.sessions.set('far-thread', meta('far-thread', { masterId: 'far' }))
+    w.rules.setMirror('far', { ...DEFAULT_STANDING, ask: 'never' })
+    expect(w.rules.askOf(w.sessions.get('far-thread')!)).toBe('never')
+    expect(w.rules.askHeldHere(w.sessions.get('far-thread')!)).toBeNull()
+    // A master held here that sets nothing follows the far one: nothing is decided for its threads either.
+    w.sessions.set('m', { ...w.sessions.get('m')!, masterId: 'far' })
+    expect(w.rules.askHeldHere(w.sessions.get('a')!)).toBeNull()
+    w.set('m', { ask: 'never' })
+    expect(w.rules.askHeldHere(w.sessions.get('a')!)).toBe('never')
+  })
+
+  it('is nothing for a chain of masters longer than is ever read: no setting above the cut is guessed', () => {
+    const w = world()
+    // Twelve masters, each in the batch of the next; only the topmost says interview.
+    for (let i = 0; i < 12; i++) w.sessions.set(`k${i}`, meta(`k${i}`, { isMaster: true, ...(i < 11 ? { masterId: `k${i + 1}` } : {}) }))
+    w.sessions.set('k11', { ...w.sessions.get('k11')!, threadRules: { standing: { ask: 'interview' } } })
+    w.sessions.set('deep', meta('deep', { masterId: 'k0' }))
+    expect(w.rules.askHeldHere(w.sessions.get('deep')!)).toBeNull()
+    // A short chain reads its top.
+    w.sessions.set('near', meta('near', { masterId: 'k9' }))
+    expect(w.rules.askHeldHere(w.sessions.get('near')!)).toBe('interview')
+  })
+})
+
 describe('the first message', () => {
   it('a subagent another host spawned here reads the rules that host sent with it', () => {
     const w = world()
