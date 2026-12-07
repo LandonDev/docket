@@ -6,7 +6,7 @@ import { Spinner } from '@renderer/components/ui/spinner'
 import { cn } from '@renderer/lib/cn'
 import { bookingApi, faceUrl, patiently, WAIT_WORDS } from '../api'
 import { firstDayOf } from '../board'
-import { ConfirmSheet, timesOf } from '../book/ConfirmSheet'
+import { ConfirmSheet, HisClock, timesOf } from '../book/ConfirmSheet'
 import { OpenTimes, TimesPending } from '../book/OpenTimes'
 import { daysOf } from '../book/times'
 import { useOpenTimes } from '../book/useOpenTimes'
@@ -208,7 +208,11 @@ function Details({
             <span className="block tabular-nums">
               {t.mine} <span className="text-muted-foreground">{t.mineZone}</span>
             </span>
-            {t.his ? <small className="block text-[13px] leading-5 text-balance text-muted-foreground tabular-nums">{t.his}</small> : null}
+            {t.his ? (
+              <small className="block text-[13px] leading-5 text-muted-foreground tabular-nums">
+                <HisClock his={t.his} />
+              </small>
+            ) : null}
           </Row>
           {live ? <Row term="Where">{whereOf(b, who)}</Row> : null}
         </dl>

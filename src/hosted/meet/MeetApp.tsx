@@ -23,11 +23,16 @@ function part<P extends object>(load: () => Promise<ComponentType<P>>) {
     try {
       return { default: await load() }
     } catch {
-      const last = Number(sessionStorage.getItem('tc-meet:reloaded') ?? 0)
-      if (Date.now() - last > 60_000) {
-        sessionStorage.setItem('tc-meet:reloaded', String(Date.now()))
-        location.reload()
-        return new Promise<never>(() => {})
+      // a browser that refuses storage never reloads: it says so, with Retry
+      try {
+        const last = Number(sessionStorage.getItem('tc-meet:reloaded') ?? 0)
+        if (Date.now() - last > 60_000) {
+          sessionStorage.setItem('tc-meet:reloaded', String(Date.now()))
+          location.reload()
+          return new Promise<never>(() => {})
+        }
+      } catch {
+        // no storage
       }
       return { default: failed }
     }

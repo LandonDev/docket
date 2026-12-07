@@ -113,7 +113,7 @@ export function ConfirmSheet({
         return setPhase({ at: 'held', hold: r.value.hold, until: r.value.until })
       }
       if (r.code === 'taken') return onTaken?.(start), setPhase({ at: 'taken', next: (r.next ?? []).slice(0, 3) })
-      if (r.code === 'held') return setPhase({ at: 'many', message: r.message })
+      if (r.code === 'held') return setPhase({ at: 'many', message: 'Another tab is holding a time. Close it, or try again in a few minutes.' })
       if (r.code === 'session' || r.code === 'confirm' || r.code === 'paused' || r.code === 'ended') return onRefused(r)
       setPhase({ at: 'failed', message: r.message })
     })
@@ -131,7 +131,7 @@ export function ConfirmSheet({
   useEffect(() => {
     if (phase.at !== 'held') return
     const left = phase.until - Date.now()
-    const t = setTimeout(() => setPhase({ at: 'lapsed' }), left > 0 && left <= HOLD_MS + 60_000 ? left : HOLD_MS)
+    const t = setTimeout(() => !booking.current && setPhase({ at: 'lapsed' }), left > 0 && left <= HOLD_MS + 60_000 ? left : HOLD_MS)
     return () => clearTimeout(t)
   }, [phase])
 
@@ -158,7 +158,7 @@ export function ConfirmSheet({
       // the hold became the booking: nothing to let go
       held.current = null
       // a repeated idempotency key is answered with no key: the booking is made, its page cannot be opened
-      if (!r.value.key) return alive.current && (setBusy(false), setPhase({ at: 'orphan' }))
+      if (!r.value.key) return onTaken?.(at), alive.current && (setBusy(false), setPhase({ at: 'orphan' }))
       return onBooked?.(r.value)
     }
     if (!alive.current) return run.release(hold)
@@ -199,7 +199,11 @@ export function ConfirmSheet({
         <div className="mt-1 text-[15px] leading-[22px] text-foreground tabular-nums">
           {words?.mine} <span className="text-muted-foreground">{words?.mineZone}</span>
         </div>
-        {words?.his ? <p className="text-[13px] leading-5 text-balance text-muted-foreground tabular-nums">{words.his}</p> : null}
+        {words?.his ? (
+          <p className="text-[13px] leading-5 text-muted-foreground tabular-nums">
+            <HisClock his={words.his} />
+          </p>
+        ) : null}
         <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[13px] leading-5 text-foreground [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-muted-foreground">
           <MeetingFacts place={type.place} owner={owner.name} />
         </div>
@@ -268,7 +272,7 @@ export function ConfirmSheet({
     ) : phase.at === 'lapsed' ? (
       <>
         {back}
-        <Button className={cn(BIG, 'flex-1')} onClick={() => at !== null && onPick(at)}>
+        <Button className={cn(BIG, 'flex-1')} disabled={busy} onClick={() => at !== null && onPick(at)}>
           Hold it again
         </Button>
       </>
@@ -292,11 +296,12 @@ export function ConfirmSheet({
 
   const open = start !== null
   const change = (next: boolean) => !next && !busy && onClose()
-  // On a phone the sheet takes the focus itself: a field focused on open would raise the keyboard over the sheet.
+  // The sheet takes the focus itself: a field focused on open would raise a phone's keyboard over it, and on a desktop
+  // its ring would pull the eye from Book.
   const self = useRef<HTMLDivElement>(null)
   return wide ? (
     <Dialog open={open} onOpenChange={change}>
-      <DialogContent showCloseButton={false} size="sm" className="gap-0 p-5" data-meet-sheet="">
+      <DialogContent ref={self} initialFocus={self} showCloseButton={false} size="sm" className="gap-0 p-5" data-meet-sheet="">
         {inner(DialogTitle, DialogDescription)}
       </DialogContent>
     </Dialog>
@@ -321,6 +326,15 @@ export function timesOf(start: number, end: number, zone: string, his: string, c
     day: dayWords(wallOf(zone, start).date, locale).long,
     mine,
     mineZone: zoneLong(zone, start, locale),
-    his: differs ? `${spanWords(start, end, his, clock, locale)} for ${firstName(owner)}, ${zoneLong(his, start, locale)}` : null
+    his: differs ? { span: spanWords(start, end, his, clock, locale), who: `for ${firstName(owner)}, ${zoneLong(his, start, locale)}` } : null
   }
+}
+
+/** His clock's line: the span, then "for Landon, Central Time" kept whole, so a break falls only between the two. */
+export function HisClock({ his }: { his: { span: string; who: string } }) {
+  return (
+    <>
+      {his.span} <span className="whitespace-nowrap">{his.who}</span>
+    </>
+  )
 }

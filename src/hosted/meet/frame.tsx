@@ -71,14 +71,16 @@ export function Fact({ icon, children }: { icon: ReactNode; children: ReactNode 
 }
 
 /** The page's one empty state: a page that opens nothing, a page that ended, a page that did not load. */
-export function Ending({ title, line, action, children }: { title: string; line?: ReactNode; action?: ReactNode; children?: ReactNode }) {
+export function Ending({ title, line, action, children, side }: { title: string; line?: ReactNode; action?: ReactNode; children?: ReactNode; side?: boolean }) {
+  // `side`: in a desktop's second column it starts at the column's edge, on the side's title line, not centred apart
+  const start = side && 'md:mx-0 md:items-start md:pt-0 md:text-start'
   return (
-    <Empty className="max-w-[30rem] flex-none px-0 py-10">
-      <EmptyHeader>
+    <Empty className={cn('max-w-[30rem] flex-none px-0 py-10', start)}>
+      <EmptyHeader className={cn(side && 'md:items-start')}>
         <EmptyTitle className="text-base leading-6 font-semibold tracking-[-0.01em]">{title}</EmptyTitle>
         {line ? <EmptyDescription className="text-sm leading-[22px]">{line}</EmptyDescription> : null}
       </EmptyHeader>
-      {action ? <EmptyContent>{action}</EmptyContent> : null}
+      {action ? <EmptyContent className={cn(side && 'md:items-start')}>{action}</EmptyContent> : null}
       {children}
     </Empty>
   )

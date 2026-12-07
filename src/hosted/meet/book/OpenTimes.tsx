@@ -134,6 +134,7 @@ export function OpenTimes({
       <div className="flex min-w-0 flex-col">
         {note ? <p className="text-sm leading-[22px] text-foreground">{note}</p> : null}
         <Ending
+          side
           title={throughDate <= addDays(today, 32) ? 'Nothing is open in the next 31 days' : `Nothing is open through ${long(throughDate)}`}
           action={
             <Button variant="secondary" className={BIG} onClick={onMore}>

@@ -57,7 +57,10 @@ describe('the confirm sheet', () => {
     expect(await screen.findByText(/Held for you until/)).toBeTruthy()
     expect(run.hold).toHaveBeenCalledWith(START)
     expect(screen.getByText('Monday, December 14')).toBeTruthy()
-    expect(screen.getByText('10:00 to 10:30 AM for Landon, Central Time')).toBeTruthy()
+    // his clock's line breaks, if at all, before "for", never inside "for Landon, Central Time"
+    const his = screen.getByText('for Landon, Central Time')
+    expect(his.className).toContain('whitespace-nowrap')
+    expect(his.parentElement!.textContent).toBe('10:00 to 10:30 AM for Landon, Central Time')
     expect(screen.getByText('Jordan Wells')).toBeTruthy()
   })
 
@@ -78,10 +81,10 @@ describe('the confirm sheet', () => {
     expect(props.onPick).toHaveBeenCalledWith(next[1])
   })
 
-  it('says too many held, and offers only Back', async () => {
+  it('says too many held in words the visitor can act on, and offers only Back', async () => {
     const run = booking({ hold: vi.fn(async (): Promise<Result<Hold>> => ({ ok: false, code: 'held', message: 'You are holding other times already.', status: 429 })) })
     draw(run)
-    expect(await screen.findByText('You are holding other times already.')).toBeTruthy()
+    expect(await screen.findByText('Another tab is holding a time. Close it, or try again in a few minutes.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Book' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy()
   })

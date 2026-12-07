@@ -408,7 +408,8 @@ function openStarts(fx: PageFx, minutes: number, from: number, to: number): numb
       // a few times are his already: the day is not a wall of buttons
       if ((n * 7 + m / 30) % 5 === 0) continue
       const at = day + m * MIN + CST
-      if (at >= from && at < to && at > Date.now() + 2 * HOUR) out.push(at)
+      // his pages look 60 days ahead, as a real page's horizon stops its list
+      if (at >= from && at < to && at > Date.now() + 2 * HOUR && at < Date.now() + 60 * DAY) out.push(at)
     }
   }
   return out
@@ -1070,7 +1071,7 @@ const SCENES: Scene[] = [
   { name: 'b-lengths', path: '/b/intro', run: (t) => t.until('lengths', `/Choose a length/.test(document.body.innerText)`) },
   { name: 'b-gate', path: '/b/intro/call30', run: (t) => t.until('gate', `!!document.querySelector('form [data-key="name"]')`) },
   { name: 'b-times', path: '/b/intro/call30', run: async (t, phone) => (await bookGate(t, phone), t.eval('window.scrollTo(0, 0)')) },
-  { name: 'b-times-sparse', path: '/b/sparse-times', run: async (t, phone) => (await bookGate(t, phone, ''), t.eval('window.scrollTo(0, 0)')) },
+  { name: 'b-times-sparse', path: '/b/sparse-times', run: async (t, phone) => (await bookGate(t, phone, ''), await toTheEnd(t), t.eval('window.scrollTo(0, 0)')) },
   {
     name: 'b-times-empty',
     path: '/b/quiet-month',
@@ -1088,12 +1089,15 @@ const SCENES: Scene[] = [
       await t.eval(`[...document.querySelectorAll('[aria-label$="nothing open"]')].find((b) => !b.disabled).setAttribute('data-empty', '')`)
       await t.press('[data-empty]', phone)
       await t.until('said', `/Nothing is open on/.test(document.body.innerText)`)
+      // the whole list, then back to the top: the line the press left stays under the strip
+      await toTheEnd(t)
+      await t.eval('window.scrollTo(0, 0)')
       await sleep(600)
     }
   },
   { name: 'b-sheet', path: '/b/intro/call30', run: async (t, phone) => (await bookGate(t, phone), await pressSlot(t, phone, 0), await t.until('held', `/Held for you until/.test(document.body.innerText)`)) },
   { name: 'b-sheet-taken', path: '/b/intro/call30', run: async (t, phone) => (await bookGate(t, phone), await pressSlot(t, phone, 1), await t.until('taken', `/That time was just taken/.test(document.body.innerText)`)) },
-  { name: 'b-sheet-held', path: '/b/intro/call30', run: async (t, phone) => (await bookGate(t, phone), await pressSlot(t, phone, 2), await t.until('held', `/holding other times/.test(document.body.innerText)`)) },
+  { name: 'b-sheet-held', path: '/b/intro/call30', run: async (t, phone) => (await bookGate(t, phone), await pressSlot(t, phone, 2), await t.until('held', `/holding a time/.test(document.body.innerText)`)) },
   { name: 'b-sheet-lapsed', path: '/b/intro/call30', run: async (t, phone) => (await bookGate(t, phone), await pressSlot(t, phone, 3), await t.until('lapsed', `/hold on this time ran out/.test(document.body.innerText)`, 8000)) },
   {
     name: 'b-booking',
@@ -1238,6 +1242,16 @@ async function bookGate(t: Tab, phone: boolean, email: string | undefined = 'jwe
   await fillGate(t, phone, email ? { email } : {})
   await submit(t, phone)
   if (times) await t.until('the open times', `!!document.querySelector('[data-start]')`, 15_000)
+}
+/** Every stretch loaded, as the list's end asks for them, until the foot says how far the times reach: a picture made
+ * taller than the window would otherwise bring the end into the watcher's range and load more under the capture. */
+async function toTheEnd(t: Tab): Promise<void> {
+  const end = Date.now() + 20_000
+  while (!(await t.eval<boolean>(`/Nothing more is open through/.test(document.body.innerText)`))) {
+    if (Date.now() > end) throw new Error('timed out: the end of the list')
+    await t.eval('window.scrollTo(0, document.documentElement.scrollHeight)')
+    await sleep(300)
+  }
 }
 /** The first open day's `n`th time pressed (the fake gives the 2nd, 3rd, 4th and 5th their states). */
 async function pressSlot(t: Tab, phone: boolean, n: number): Promise<void> {

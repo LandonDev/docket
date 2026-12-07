@@ -39,6 +39,8 @@ type Step =
 const lang = () => navigator.language || 'en-US'
 /** The service takes a gate's nonce only once it is 1.2 s old. */
 const NONCE_AGE_MS = 1_300
+/** The farthest `?t=` the page loads ahead to find. */
+const YEAR_MS = 366 * 86_400_000
 const aged = (at: number) => new Promise<void>((ok) => setTimeout(ok, Math.max(0, at + NONCE_AGE_MS - Date.now())))
 
 export function BookPage({ slug, type: typeId, preview }: { slug: string; type?: string; preview?: string | null }) {
@@ -261,12 +263,12 @@ function Times({ slug, front, type, auth, api, facts, other, onLost }: { slug: s
       asked.current = null
       setPicked(t)
       requestAnimationFrame(() => document.querySelector(`[data-start="${t}"]`)?.scrollIntoView({ block: 'center' }))
-    } else if (t < more.through) {
+    } else if (t < more.through || more.done || t > now + YEAR_MS) {
+      // past an empty stretch, or more than a year out, it is not walked to: one range at a time is all a visit asks
       asked.current = null
       setNote('That time is no longer open.')
     } else if (!more.loading && !more.failed) void loadMore()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slots, more.through, more.loading])
+  }, [slots, more.through, more.done, more.loading, more.failed, loadMore, now])
 
   const days = useMemo(() => daysOf(slots ?? [], zone), [slots, zone])
   const today = wallOf(zone, now).date

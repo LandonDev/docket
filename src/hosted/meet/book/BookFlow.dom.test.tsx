@@ -9,7 +9,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { keepToken, tokenFor } from '../keep'
 import { arrive } from '../nav'
-import type { BookingFront, PageType } from '../wire'
+import type { Result } from '../api'
+import type { Booked, BookingFront, PageType } from '../wire'
 import { ConfirmSheet, type SheetDo } from './ConfirmSheet'
 
 const OWNER = { name: 'Sam Owner', face: false }
@@ -186,5 +187,40 @@ describe('the booking flow against the service', () => {
     expect(order).toEqual(['book', 'release'])
     expect(tokenFor('b:intro', Date.now())).toBe('S'.repeat(43))
     expect(screen.queryByText(/Your visit timed out/)).toBeNull()
+  })
+
+  it('never walks range after range to a far `?t=`: past an empty stretch it says the time is not open', async () => {
+    keepToken('b:intro', 'S'.repeat(43), Date.now())
+    at('/b/intro/call30?t=9999999999999')
+    route = (path) => {
+      if (path === '/m/page/intro') return { status: 200, body: LIVE }
+      if (path.startsWith('/m/page/intro/slots')) return { status: 200, body: { minutes: 30, slots: [] } }
+      return undefined
+    }
+    render(<BookPage slug="intro" type="call30" />)
+    expect(await screen.findByText('That time is no longer open.', undefined, { timeout: 3000 })).toBeTruthy()
+    expect(calls.filter((c) => c.path.startsWith('/m/page/intro/slots')).length).toBe(1)
+  })
+
+  it('keeps Hold it again off while Book is in flight, and drops an orphaned time from the list', async () => {
+    let done!: (r: Result<Booked>) => void
+    const onTaken = vi.fn()
+    const run: Extract<SheetDo, { kind: 'book' }> = {
+      kind: 'book',
+      ask: false,
+      hold: vi.fn(async () => ({ ok: true as const, value: { ok: true as const, hold: 'h1', until: Date.now() + 120 } })),
+      release: vi.fn(),
+      book: vi.fn(() => new Promise<Result<Booked>>((ok) => (done = ok)))
+    }
+    const props = { type: CALL30, owner: OWNER, hisZone: 'America/Chicago', zone: 'America/Chicago', clock: 'h12' as const, locale: 'en-US', wide: true, run, onClose: vi.fn(), onPick: vi.fn(), onTaken, onRefused: vi.fn() }
+    render(<ConfirmSheet {...props} start={SLOTS[0]!} />)
+    await screen.findByText(/Held for you until/)
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Book' })))
+    // the hold's time passes while Book waits: the sheet does not call it run out under the book
+    await act(() => new Promise((ok) => setTimeout(ok, 200)))
+    expect(screen.queryByRole('button', { name: 'Hold it again' })).toBeNull()
+    await act(async () => done({ ok: true, value: { ok: true, id: 'B'.repeat(16), state: 'booking' } as Booked }))
+    expect(await screen.findByText('This time is booked, but its page could not be opened here.')).toBeTruthy()
+    expect(onTaken).toHaveBeenCalledWith(SLOTS[0])
   })
 })
