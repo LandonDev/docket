@@ -357,7 +357,7 @@ describe('making one is a draft and a held publish', () => {
       'When: Jan 12 to 13, 9:00 AM to 12:30 PM, 30-minute slots, Central Time.',
       'Meeting: 30 minutes, a Google Meet link made with the meeting.',
       'Asked: Dana Lee (dana@example.com, must attend); anyone with the link may also answer.',
-      'Before they answer: name, email required, only @example.com, confirmed by a code sent to that address.',
+      'Before they answer: name, email required, only @example.com, address confirmed.',
       '  1. Your team (Dropdown: Red / Blue)',
       "Offers: only times you are free; people see each other's names, never addresses.",
       'Closes: Sun, Jan 10, 11:59 PM; answers kept 30 days after.',
@@ -419,6 +419,26 @@ describe('the held card in words', () => {
     expect(mail({ confirmEmail: false })).toBe('Mail: none of its own. Your calendar sends invites, updates and cancellations.')
     expect(mail({ confirmEmail: false, remind: 60 })).toBe('Mail: a reminder 60 minutes before. Your calendar sends invites, updates and cancellations.')
     expect(mail({ remind: 60 })).toBe('Mail: a confirmation code, and a reminder 60 minutes before. Your calendar sends invites, updates and cancellations.')
+  })
+
+  it("lists each length's own questions under it, in the gate's form: its words, kind, required or not, and choices", () => {
+    const lines = pageWords(
+      page({
+        types: [
+          { id: '30', minutes: 30, place: { kind: 'video', video: 'teams' }, questions: [{ id: 'q1', label: 'Which team are you with?', type: 'choice', required: true, options: ['Red', 'Blue'] }, { id: 'q2', label: 'Anything else?', type: 'long', required: false }] },
+          { id: '60', minutes: 60, place: { kind: 'later' }, questions: [] }
+        ]
+      })
+    )
+    expect(lines.slice(0, 4)).toEqual([
+      'Length: 30 minutes, a Teams link made with the meeting.',
+      '  1. Which team are you with? (Choice, required: Red / Blue)',
+      '  2. Anything else? (Long answer)',
+      'Length: 60 minutes, to be said later.'
+    ])
+    // The code is said once, on the mail line; the gate says the address is confirmed.
+    expect(lines.find((l) => l.startsWith('Before they book: '))).toBe('Before they book: name, email required, address confirmed.')
+    expect(lines.filter((l) => /code/.test(l))).toEqual(['Mail: a confirmation code. Your calendar sends invites, updates and cancellations.'])
   })
 
   it('ends every line of words with one stop, and leaves the address and his questions as values', () => {

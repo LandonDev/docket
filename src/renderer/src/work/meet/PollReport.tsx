@@ -230,7 +230,7 @@ export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; 
               <h2 id="by-time" data-grid-heading className="text-xs font-medium text-muted-foreground">
                 {lit ? (
                   <>
-                    <span className="text-foreground">{lit.name}</span>'s answer
+                    <span className="text-foreground">{lit.name}'s</span> answer
                   </>
                 ) : poll.mode === "days" ? (
                   "Answers by day"
@@ -238,7 +238,8 @@ export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; 
                   "Answers by time"
                 )}
               </h2>
-              <span className="text-xs text-muted-foreground">{gridWords(poll)}</span>
+              {/* A whole-days grid needs no words beside its heading: "Answers by day" over one row of dates says it. */}
+              {poll.mode === "days" ? null : <span className="text-xs text-muted-foreground">{gridWords(poll)}</span>}
             </div>
             {lit && lit.email && !lit.confirmed ? <p data-grid-claim className="-mt-1 mb-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">says they are {lit.email}</p> : null}
             <HeatGrid report={report} grid={grid} light={light} pressed={pressed} onPress={(i) => (setPressed(pressed === i ? null : i), setPerson(null))} />
@@ -282,8 +283,8 @@ export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; 
 }
 
 /** "Central Time, 30 min slots": the zone the grid's times are in, and its step. */
-function gridWords(poll: Pick<PollDoc, "zone" | "slot" | "mode">): string {
-  return poll.mode === "days" ? "Whole days" : `${zoneWords(poll.zone)}, ${poll.slot} min slots`;
+function gridWords(poll: Pick<PollDoc, "zone" | "slot">): string {
+  return `${zoneWords(poll.zone)}, ${poll.slot} min slots`;
 }
 
 /** Whether a run's time holds an instant (the start of the meeting a pick made). */

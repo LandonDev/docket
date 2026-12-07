@@ -35,12 +35,12 @@ const held = (payload: unknown): HeldItem =>
 
 describe("the held publish", () => {
   it("shows the poll or page in the host's words, whole, a line each", () => {
-    const content = ["Lengths: 30 minutes, a Google Meet link made with the meeting.", "Before they book: name, email required, confirmed by a code sent to that address.", "  1. Which team are you with? (Short answer, required)", "Booking: guests book right away. Docket sends the booking to your calendar.", "Address: meet.example.com/b/intro-call"];
+    const content = ["Length: 30 minutes, a Google Meet link made with the meeting.", "Before they book: name, email required, address confirmed.", "  1. Which team are you with? (Short answer, required)", "Booking: guests book right away. Docket sends the booking to your calendar.", "Address: meet.example.com/b/intro-call"];
     const { container } = render(<View item={held({ kind: "page", id: "page_1", sector: "purdue", rev: 2, title: "Intro call", content })} env="box" />);
     const shown = [...container.querySelectorAll('[data-slot="act-payload"] p')];
     expect(shown.map((p) => p.textContent)).toEqual(content.map((l) => l.trim()));
     // A line's own name is muted before its words; a question sits under the gate.
-    expect(shown[0]!.querySelector(".text-muted-foreground")!.textContent).toBe("Lengths:");
+    expect(shown[0]!.querySelector(".text-muted-foreground")!.textContent).toBe("Length:");
     expect(shown[4]!.querySelector(".text-muted-foreground")!.textContent).toBe("Address:");
     expect(shown[2]!.className).toContain("ps-4");
   });
@@ -84,6 +84,8 @@ describe("Scheduling on Today", () => {
       ["meet:poll.complete:p1", "Captains check-in", "Everyone has answered", "Sun 4:12 PM", undefined, []],
       ["meet:calendar.pending:b2", "Intro call", "Not on the calendar yet", "Wed 11:00 AM", undefined, ["Retry"]],
     ]);
+    // The request's verbs and the write's Retry act on its time; the poll's row has none.
+    expect(rows.map((r) => r.actsOnWhen ?? false)).toEqual([true, false, true]);
     rows[1]!.open();
     expect(ways.open).toHaveBeenCalledWith(purdue, { poll: "p1" });
   });

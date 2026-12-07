@@ -180,39 +180,48 @@ export async function previewAddress(environmentId: string, workspaceId: string,
   return answer.url;
 }
 
-const asked = async (environmentId: string): Promise<string | null> => {
+/** One host's answer: its origin or none, or no answer at all (unlinked, down, or refusing). */
+const asked = async (environmentId: string): Promise<{ answered: true; origin: string | null } | { answered: false }> => {
   try {
-    return (await registry.linkOf(environmentId).request<MeetOrigin>("work.meet.origin", {})).origin ?? null;
+    return { answered: true, origin: (await registry.linkOf(environmentId).request<MeetOrigin>("work.meet.origin", {})).origin ?? null };
   } catch {
-    return null;
+    return { answered: false };
   }
 };
 
 /**
  * Where the public pages are served: the workspace's host's own setting, else the first other host that has one
- * (the box serves the pages; a Mac's job shares its address). Null once every host has answered none.
+ * (the box serves the pages; a Mac's job shares its address). With none found, `unchecked` says a host did not
+ * answer, so "not set up" is never said of an address no one could ask about.
  */
-export async function findOrigin(environmentId: string): Promise<string | null> {
-  const own = await asked(environmentId);
-  if (own) return own;
-  for (const other of registry.environments().map((e) => e.id).filter((id) => id !== environmentId)) {
-    const theirs = await asked(other);
-    if (theirs) return theirs;
+export async function findOrigin(environmentId: string): Promise<{ origin: string | null; unchecked: boolean }> {
+  let unchecked = false;
+  for (const id of [environmentId, ...registry.environments().map((e) => e.id).filter((id) => id !== environmentId)]) {
+    const answer = await asked(id);
+    if (!answer.answered) unchecked = true;
+    else if (answer.origin) return { origin: answer.origin, unchecked: false };
   }
-  return null;
+  return { origin: null, unchecked };
 }
 
-/** The public origin as a read: undefined while the hosts are asked, then the origin or null. */
-export function useMeetOrigin(environmentId: string): string | null | undefined {
-  const [found, setFound] = useState<{ env: string; origin: string | null } | null>(null);
+/** The public origin as a read: undefined while the hosts are asked, then the origin or null; `unchecked` when a host did not answer and none was found; `again` asks every host anew. */
+export function useMeetOriginRead(environmentId: string): { origin: string | null | undefined; unchecked: boolean; again: () => void } {
+  const [found, setFound] = useState<{ env: string; round: number; origin: string | null; unchecked: boolean } | null>(null);
+  const [round, setRound] = useState(0);
   useEffect(() => {
     let live = true;
-    void findOrigin(environmentId).then((origin) => live && setFound({ env: environmentId, origin }));
+    void findOrigin(environmentId).then((answer) => live && setFound({ env: environmentId, round, ...answer }));
     return () => {
       live = false;
     };
-  }, [environmentId]);
-  return found?.env === environmentId ? found.origin : undefined;
+  }, [environmentId, round]);
+  const now = found?.env === environmentId && found.round === round ? found : null;
+  return { origin: now ? now.origin : undefined, unchecked: now?.unchecked ?? false, again: () => setRound((n) => n + 1) };
+}
+
+/** The public origin as a read: undefined while the hosts are asked, then the origin or null (none found, for whatever reason). */
+export function useMeetOrigin(environmentId: string): string | null | undefined {
+  return useMeetOriginRead(environmentId).origin;
 }
 
 /** A table written into this computer's Downloads under `name` (a name already there gets a number); answers the name it took. */

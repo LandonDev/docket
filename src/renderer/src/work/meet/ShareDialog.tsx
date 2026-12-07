@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useState } from "react";
 import QRCode from "qrcode";
 import type { SectorKey } from "@shared/work";
 import { closesWords, newSecret, pageAddress, pollAddress, publicAddress, type PollDoc } from "@shared/work/meet";
@@ -15,7 +15,7 @@ import { sayError } from "../canvas/frame";
 import { QrCode } from "../icons";
 import { refreshLifeos, type LifeosSession } from "../shell/lifeos";
 import { ChoiceCombobox } from "../../components/choice-combobox";
-import { draftMail, LIVE, meetErrorWords, meetWrites, useMeetOrigin, usePage, usePeople, usePoll } from "./data";
+import { draftMail, LIVE, meetErrorWords, meetWrites, useMeetOrigin, useMeetOriginRead, usePage, usePeople, usePoll } from "./data";
 import { minutesWords } from "./pageModel";
 
 /**
@@ -68,27 +68,43 @@ function Breakable({ address }: { address: string }) {
   );
 }
 
+type OriginRead = ReturnType<typeof useMeetOriginRead>;
+type Read = { status: "loading" } | { status: "ready"; value: unknown } | { status: "failed"; error: string };
+
+/** Why there is no address to show: its title, its one line, and what Retry asks again (the hosts, or LifeOS). */
+type Missing = { title: string; line: string; retry?: "hosts" | "read" };
+
 /**
- * Why there is no address to show, each case in its own words: no public address on any computer, LifeOS not
- * answering (with Retry), the poll or page gone, or one never published.
+ * Each case in its own words, its state in the dialog's title: a host that did not answer, so the address could not
+ * be checked (Retry asks the hosts again); every host answered with none (set it up); LifeOS refused the read (Retry);
+ * the poll or page gone. Null while there is an address, or while it is still asked.
  */
-function NoAddress({ origin, read, what, env, again }: { origin: string | null | undefined; read: { status: "loading" } | { status: "ready"; value: unknown } | { status: "failed"; error: string }; what: "poll" | "page"; env: string; again: () => void }) {
+export function missingOf(origin: OriginRead, read: Read, what: "poll" | "page", needsRead: boolean): Missing | null {
+  if (origin.origin === undefined) return null;
+  if (origin.origin === null)
+    return origin.unchecked
+      ? { title: "The address could not be checked", line: "A computer did not answer.", retry: "hosts" }
+      : { title: "No address to share yet", line: "The public address for meeting pages is not set up on any computer." };
+  if (!needsRead) return null;
+  if (read.status === "failed") return { title: "The link could not be read", line: meetErrorWords(read.error, "LifeOS did not answer"), retry: "read" };
+  if (read.status === "ready" && read.value === null) return { title: what === "poll" ? "This poll is gone" : "This booking page is gone", line: "Its link no longer opens." };
+  return null;
+}
+
+/** The missing address's one line, and Retry where asking again can help. */
+function NoAddress({ missing, origin, env, again }: { missing: Missing | null; origin: OriginRead; env: string; again: () => void }) {
   const [retrying, setRetrying] = useState(false);
-  if (origin === null)
-    return (
-      <p data-meet-no-origin className="text-[13px] leading-5 text-pretty text-muted-foreground">
-        The public address for meeting pages is not set up on any computer.
-      </p>
-    );
-  if (read.status === "failed")
-    return (
-      <div data-meet-read-failed className="flex min-w-0 items-center gap-3">
-        <p className="min-w-0 flex-1 text-[13px] leading-5 text-pretty text-muted-foreground">The link could not be read: {meetErrorWords(read.error, "LifeOS did not answer")}</p>
+  if (!missing) return <p className="text-[13px] leading-5 text-muted-foreground">Not shared yet</p>;
+  return (
+    <div data-meet-missing={missing.retry ?? "none"} className="flex min-w-0 items-center gap-3">
+      <p className="min-w-0 flex-1 text-[13px] leading-5 text-pretty text-muted-foreground">{missing.line}</p>
+      {missing.retry ? (
         <Button
           variant="secondary"
           size="sm"
           disabled={retrying}
           onClick={() => {
+            if (missing.retry === "hosts") return origin.again();
             setRetrying(true);
             void refreshLifeos(env)
               .catch(() => undefined)
@@ -97,35 +113,33 @@ function NoAddress({ origin, read, what, env, again }: { origin: string | null |
         >
           <BusyLabel busy={retrying} label="Retry" />
         </Button>
-      </div>
-    );
-  if (read.status === "ready" && read.value === null)
-    return (
-      <p data-meet-gone className="text-[13px] leading-5 text-muted-foreground">
-        {what === "poll" ? "This poll is gone. Its link no longer opens." : "This booking page is gone. Its link no longer opens."}
-      </p>
-    );
-  return <p className="text-[13px] leading-5 text-muted-foreground">Not shared yet</p>;
+      ) : null}
+    </div>
+  );
 }
 
 export function ShareDialog(props: ShareDialogProps) {
-  // No public address on any host: nothing to share, and the title says so rather than a success it cannot keep.
-  const origin = useMeetOrigin(props.env);
+  const origin = useMeetOriginRead(props.env);
   // A failed read is asked again from scratch: Retry wakes the session, then the body reads anew.
   const [round, setRound] = useState(0);
+  // What the body finds missing names the dialog: never a success ("The poll is open") it cannot keep.
+  const [missing, setMissing] = useState<string | null>(null);
   return (
-    <Modal onClose={props.onClose} title={origin === null ? "No address to share yet" : props.path ? "The poll is open" : "Share"} size="sm" data-meet-share="">
-      <Body key={round} {...props} origin={origin} again={() => setRound((n) => n + 1)} />
+    <Modal onClose={props.onClose} title={missing ?? (props.path ? "The poll is open" : "Share")} size="sm" data-meet-share="">
+      <Body key={round} {...props} origin={origin} again={() => setRound((n) => n + 1)} onMissing={setMissing} />
     </Modal>
   );
 }
 
-function Body({ env, workspaceId, lifeos, poll, path, onClose, origin, again }: ShareDialogProps & { origin: string | null | undefined; again: () => void }) {
+function Body({ env, workspaceId, lifeos, poll, path, onClose, origin: originRead, again, onMissing }: ShareDialogProps & { origin: OriginRead; again: () => void; onMissing: (title: string | null) => void }) {
   const close = useModalClose();
+  const origin = originRead.origin;
   const read = usePoll(lifeos, poll);
   const doc = read.status === "ready" ? read.value : null;
   const address = origin ? (path ? publicAddress(origin, path) : pollAddress(origin, doc?.publicId)) : null;
   const waiting = origin === undefined || (!path && read.status === "loading");
+  const missing = address ? null : missingOf(originRead, read, "poll", !path);
+  useLayoutEffect(() => onMissing(missing?.title ?? null), [missing?.title, onMissing]);
   const [copied, setCopied] = useState(false);
   const [qr, setQr] = useState(false);
   useEffect(() => {
@@ -164,7 +178,7 @@ function Body({ env, workspaceId, lifeos, poll, path, onClose, origin, again }: 
               {qr ? <Qr link={address} /> : null}
             </div>
           ) : (
-            <NoAddress origin={origin} read={read} what="poll" env={env} again={again} />
+            <NoAddress missing={missing} origin={originRead} env={env} again={again} />
           )}
         </Region>
         {address && doc && people > 0 ? (
@@ -225,19 +239,23 @@ function AddressRow({ label, address }: { label?: string; address: string }) {
 export function SharePageDialog({ env, sector, lifeos, page, onClose }: { env: string; workspaceId: string; sector: ShareDialogProps["sector"]; lifeos: LifeosSession; page: string; onClose: () => void }) {
   const [making, setMaking] = useState(false);
   const [round, setRound] = useState(0);
+  const origin = useMeetOriginRead(env);
+  const [missing, setMissing] = useState<string | null>(null);
   return (
-    <Modal onClose={onClose} title={making ? "A link for one person" : "Share"} size="sm" data-meet-share-page="">
-      {making ? <PersonalLink env={env} lifeos={lifeos} sector={sector} page={page} onBack={() => setMaking(false)} /> : <PageBody key={round} env={env} lifeos={lifeos} page={page} onPersonal={() => setMaking(true)} onClose={onClose} again={() => setRound((n) => n + 1)} />}
+    <Modal onClose={onClose} title={making ? "A link for one person" : (missing ?? "Share")} size="sm" data-meet-share-page="">
+      {making ? <PersonalLink env={env} lifeos={lifeos} sector={sector} page={page} onBack={() => setMaking(false)} /> : <PageBody key={round} env={env} lifeos={lifeos} page={page} origin={origin} onPersonal={() => setMaking(true)} onClose={onClose} again={() => setRound((n) => n + 1)} onMissing={setMissing} />}
     </Modal>
   );
 }
 
-function PageBody({ env, lifeos, page, onPersonal, onClose, again }: { env: string; lifeos: LifeosSession; page: string; onPersonal: () => void; onClose: () => void; again: () => void }) {
+function PageBody({ env, lifeos, page, origin: originRead, onPersonal, onClose, again, onMissing }: { env: string; lifeos: LifeosSession; page: string; origin: OriginRead; onPersonal: () => void; onClose: () => void; again: () => void; onMissing: (title: string | null) => void }) {
   const close = useModalClose();
-  const origin = useMeetOrigin(env);
+  const origin = originRead.origin;
   const read = usePage(lifeos, page);
   const doc = read.status === "ready" ? read.value : null;
   const waiting = origin === undefined || read.status === "loading";
+  const missing = origin && doc ? null : missingOf(originRead, read, "page", true);
+  useLayoutEffect(() => onMissing(missing?.title ?? null), [missing?.title, onMissing]);
   return (
     <>
       <ModalBody>
@@ -255,7 +273,7 @@ function PageBody({ env, lifeos, page, onPersonal, onClose, again }: { env: stri
               ) : null}
             </div>
           ) : (
-            <NoAddress origin={origin} read={read} what="page" env={env} again={again} />
+            <NoAddress missing={missing} origin={originRead} env={env} again={again} />
           )}
         </Region>
         {origin && doc && LIVE.personalLink ? (
@@ -334,8 +352,8 @@ function Qr({ link }: { link: string }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     let on = true;
-    // Black on white, the library's own: a scanner reads it in either theme.
-    void QRCode.toDataURL(link, { margin: 1, width: 320 }).then(
+    // Black on white, the library's own, with the standard four-module white border: a scanner reads it in either theme.
+    void QRCode.toDataURL(link, { margin: 4, width: 320 }).then(
       (url) => on && setSrc(url),
       () => on && sayError(null, "Couldn't draw the QR code"),
     );

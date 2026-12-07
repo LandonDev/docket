@@ -5,7 +5,8 @@
 // `maker-days`, `maker-errors` (Publish pressed on an empty title and no days), `maker-people` (people asked and a
 // question), `maker-draft` (a draft to finish), `maker-open` (an open poll: its shape fixed), `question` (the gate's
 // Add question dialog over the maker), `share` (after Publish), `share-qr`, `share-none` (no public origin on any
-// host), `share-failed` (the poll's read refused, with Retry), `share-gone` (the poll deleted), `report` (a poll's report: best times, the people asked, the grid), `report-person` (a person pressed),
+// host), `share-unchecked` (no host found an address and one did not answer), `share-failed` (the poll's read refused,
+// with Retry), `share-gone` (the poll deleted), `report` (a poll's report: best times, the people asked, the grid), `report-person` (a person pressed),
 // `report-cell` (a time pressed), `report-picked`, `report-days`, `report-weekly`, `report-loading`, `pick`, `pick-days`
 // and `pick-weekly` (the Pick dialog of each kind), `pick-teams` (a poll on an Outlook calendar, a Teams meeting); `page-maker`, `page-maker-live`, `hours` (the job's hours dialog),
 // `length` (Add a length), `mails` (Mails this page sends), `page` (a page's screen), `page-paused`, `page-draft`,
@@ -29,7 +30,7 @@ export const previewClock = AT(0, 10);
 type State =
   | "full" | "empty" | "loading" | "agenda" | "menu"
   | "maker" | "maker-weekly" | "maker-days" | "maker-errors" | "maker-people" | "maker-draft" | "maker-open" | "question"
-  | "share" | "share-qr" | "share-none" | "share-failed" | "share-gone"
+  | "share" | "share-qr" | "share-none" | "share-unchecked" | "share-failed" | "share-gone"
   | "report" | "report-person" | "report-cell" | "report-picked" | "report-days" | "report-weekly" | "report-loading" | "pick" | "pick-days" | "pick-weekly" | "pick-teams"
   | "page-maker" | "page-maker-live" | "hours" | "length" | "mails" | "page" | "page-paused" | "page-draft" | "share-page" | "personal-link"
   | "booking" | "booking-asked" | "booking-unconfirmed" | "booking-pending" | "booking-failed" | "booking-clash" | "booking-cancelled"
@@ -83,7 +84,8 @@ export function SchedulingPreview({ state = "full" }: { state?: State }) {
         "meet:slots": { minutes: 30, slots: state === "move-none" ? [] : [AT(1, 10), AT(1, 10, 30), AT(1, 11), AT(1, 14), AT(2, 9), AT(2, 9, 30), AT(3, 15)] },
         "events:range": [],
       },
-      (method) => (method === "work.meet.origin" ? { origin: state === "share-none" ? null : "https://meet.example.com" } : undefined),
+      // A host that does not answer the origin lookup: the preview's host refuses it.
+      (method) => (method === "work.meet.origin" && state !== "share-unchecked" ? { origin: state === "share-none" ? null : "https://meet.example.com" } : undefined),
     );
     // Move's refusals, as LifeOS answers them.
     if (state === "move-taken") convex.onWrite("meet:moveBooking", () => ({ ok: false, code: "taken", message: "That time is not open. Here are the next open times.", next: [AT(1, 10, 30), AT(1, 11), AT(1, 14)] }));
@@ -93,7 +95,7 @@ export function SchedulingPreview({ state = "full" }: { state?: State }) {
   useEffect(() => {
     const t = setTimeout(() => {
       if (state in MAKER) meetLayer.set({ workspaceId: JOB.id, kind: "maker", ...(MAKER[state] ? { poll: MAKER[state]! } : {}) });
-      if (state === "share" || state === "share-qr" || state === "share-none") meetLayer.set({ workspaceId: JOB.id, kind: "share", poll: POLL._id, path: `/p/${POLL.publicId!}` });
+      if (state === "share" || state === "share-qr" || state === "share-none" || state === "share-unchecked") meetLayer.set({ workspaceId: JOB.id, kind: "share", poll: POLL._id, path: `/p/${POLL.publicId!}` });
       // Share pressed on a report: the address read from the poll itself, which here refuses or is gone.
       if (state === "share-failed" || state === "share-gone") meetLayer.set({ workspaceId: JOB.id, kind: "share", poll: POLL._id });
       if (state === "page-maker" || state === "page-maker-outlook" || state === "hours" || state === "length" || state === "mails") meetLayer.set({ workspaceId: JOB.id, kind: "page-maker" });

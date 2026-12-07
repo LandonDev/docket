@@ -16,6 +16,7 @@ const mail = vi.hoisted(() => ({ drafts: [] as unknown[] }));
 vi.mock("../mail/mailto", async (original) => ({ ...(await original<object>()), writeMail: (draft: unknown) => void mail.drafts.push(draft) }));
 
 const { ReportBody, ReportHead, standWords } = await import("./PollReport");
+const { pickWords } = await import("./PickDialog");
 
 beforeEach(() => {
   vi.setSystemTime(AT(0, 10));
@@ -127,6 +128,8 @@ describe("the grid", () => {
     expect(document.querySelector("[data-heat-legend]")!.textContent).toBe("FreeIf neededNot freeYou are busy, in any job");
     // Whose answer the grid shows stands above it; their gate's answers under it.
     expect(document.querySelector("[data-grid-heading]")!.textContent).toBe("Sam Ortiz's answer");
+    // The possessive belongs to the name: its "'s" in the name's colour.
+    expect(document.querySelector("[data-grid-heading] .text-foreground")!.textContent).toBe("Sam Ortiz's");
     expect(document.querySelector("[data-grid-claim]")).toBeNull();
     expect(document.querySelector("[data-said]")!.textContent).toBe("Which side are you on? Staff");
   });
@@ -166,12 +169,32 @@ describe("the people asked", () => {
 describe("Pick", () => {
   const ticks = () => Object.fromEntries([...document.querySelectorAll<HTMLElement>("[data-invite]")].map((row) => [row.textContent, row.querySelector('[role="checkbox"]')!.getAttribute("aria-checked") === "true"]));
 
+  it("says what the press does from the people it invites: with none ticked, no invitation is promised", async () => {
+    body();
+    fireEvent.click(screen.getAllByRole("button", { name: /^Pick / })[0]!);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Sends the invitation and closes the poll")).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "Send invites" })).toBeTruthy();
+    for (const box of within(dialog).getAllByRole("checkbox")) if (box.getAttribute("aria-checked") === "true" || (box as HTMLInputElement).checked) fireEvent.click(box);
+    // The line and the button read the same count: no one to invite, so the meeting is his calendar's alone.
+    expect(within(dialog).getByText("Adds the meeting to your calendar and closes the poll")).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "Add to calendar" })).toBeTruthy();
+    expect(within(dialog).queryByText("Sends the invitation and closes the poll")).toBeNull();
+  });
+
+  it("words the line and the press from one count", () => {
+    expect(pickWords(false, 3)).toEqual({ line: "Sends the invitation and closes the poll", press: "Send invites" });
+    expect(pickWords(false, 0)).toEqual({ line: "Adds the meeting to your calendar and closes the poll", press: "Add to calendar" });
+    expect(pickWords(true, 2)).toEqual({ line: "Moves the meeting and tells everyone invited", press: "Move the meeting" });
+    expect(pickWords(true, 0)).toEqual({ line: "Moves the meeting on your calendar", press: "Move the meeting" });
+  });
+
   it("names the poll's own video kind in the invitation: a Teams meeting on an Outlook poll", async () => {
     const { convex } = body({ ...REPORT, poll: { ...POLL, place: { kind: "video", video: "teams" }, target: { account: "esports@example.com", calendarId: "primary", route: "outlook" } } });
     convex.onWrite("meet:pick", () => ({ opId: "op1", eventId: "ev1" }));
     fireEvent.click(screen.getAllByRole("button", { name: /^Pick / })[0]!);
     const dialog = await screen.findByRole("dialog");
-    expect(dialog.querySelector("[data-invitation]")!.textContent).toContain("A Teams meeting, made with the meeting, on esports@example.com");
+    expect(dialog.querySelector("[data-invitation]")!.textContent).toContain("A Teams link, made with the meeting, on esports@example.com");
     fireEvent.click(within(dialog).getByRole("button", { name: "Send invites" }));
     await waitFor(() => expect(writesOf(convex, "meet:pick")[0]).toMatchObject({ video: "teams" }));
   });

@@ -98,6 +98,8 @@ export function attentionRows(rows: readonly AttentionRow[], ways: Ways, now = D
         title: split.title,
         detail,
         ...(when ? { when } : {}),
+        // A request's verbs and a waiting write's Retry act on its time: it stays readable while they show.
+        ...(when && (row.kind === "booking.asked" || row.kind === "calendar.pending") ? { actsOnWhen: true } : {}),
         // Requests lead, by the meeting each asks for, soonest first: a row with no `at` keeps LifeOS's order after them.
         ...(row.kind === "booking.asked" ? { at: row.by ?? row.at } : {}),
         workspace: { environmentId: workspace.environmentId, workspaceId: workspace.workspaceId },

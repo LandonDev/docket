@@ -232,7 +232,11 @@ when the gate asks for an address and confirms it (`mailsCode`), the rule the
 makers' Mails lines read, and a reminder only when the page sets one. Every
 line of words ends with a stop; the address is given without its scheme, as
 Share draws it, and a person asked as "Dana Lee (dana.lee@example.com, must
-attend)".
+attend)". A page gives each length a line ("Length: 30 minutes, …") with the
+questions asked of those who pick it indented under it, as the gate's are
+(`questionLines`: words, kind, required or not, choices); the gate says the
+address is confirmed, and the code that confirms it is said once, on the mail
+line.
 
 - **Only his press.** No matcher, so no grant fits it; `neverAuto`, so a
   job's "Approve everything automatically" passes it by on its three paths
@@ -248,7 +252,7 @@ attend)".
   his press, with no Outbox row.
 - **The card** (`work/meet/act.ts`, `MeetActView.tsx`, the chunk
   `work-meet-act`): `content` whole and in the host's order, a fact a line,
-  a line's own name ("Lengths:", "Asked:") muted before its words and a
+  a line's own name ("Length:", "Asked:") muted before its words and a
   gate's question indented under it (`publishLines`); a payload with no
   words takes the generic view.
 
@@ -383,8 +387,11 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
   and Draft mail: a draft to the people asked in the job's own Mail
   (`draftMail`: Mail's composer, as Running late opens it), sent only by his Send
   there. With no origin on any host it says the address is not set up and
-  offers no link, its title "No address to share yet"; a poll or page that is
-  gone, or a read LifeOS refused, says so instead, the refusal with Retry.
+  offers no link, its title "No address to share yet"; a host that did not
+  answer the lookup (`findOrigin`'s `unchecked`) makes it "The address could not
+  be checked", with Retry asking the hosts again (`useMeetOriginRead`); a poll
+  or page that is gone, or a read LifeOS refused, says so in the title instead,
+  the refusal with Retry.
 
 - **The report** (`PollReport.tsx`, `report.ts`). Best times at the left, in
   LifeOS's rank (`meet:report`'s `ranked`, five shown): the day and span, who it
@@ -429,7 +436,8 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
   have not answered; never anyone who can't, nor an unconfirmed answer (shown,
   off). The invitation as it will go (his title, note, where, the calendar),
   then Send invites (`meet:pick`, the place's video kind with it, the
-  invitation naming that kind: Google Meet or a Teams meeting); a picked poll
+  invitation naming that kind: Google Meet or a Teams link; the dialog's line
+  and its button from one count of the people invited, `pickWords`); a picked poll
   says the press moves the meeting. The toast follows the calendar op as New
   event's does (`followPick`, agenda/added.ts `tellAdded`). A wall-clock time is
   turned into its instant in the poll's zone by `instantIn`, never by today's

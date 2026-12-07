@@ -36,16 +36,23 @@ export const typedBlock = (lines: string[]): string[] => (lines.length ? ['', TY
  */
 
 export function placeWords(place: Place): string {
-  if (place.kind === 'video') return place.video === 'meet' ? 'a Google Meet link made with the meeting' : 'a Teams meeting made with the meeting'
+  if (place.kind === 'video') return place.video === 'meet' ? 'a Google Meet link made with the meeting' : 'a Teams link made with the meeting'
   if (place.kind === 'place') return `in person at ${place.text}`
   if (place.kind === 'phone') return place.calls === 'me' ? 'a phone call: you call them' : 'a phone call: they call you'
   return 'to be said later'
 }
 
-/** The gate, named by what it stands before ("Before they answer", "Before they book"), then its questions. */
+/** His questions, each indented under the line it belongs to: its words, its kind, required or not, and its choices. */
+export const questionLines = (questions: readonly Gate['questions'][number][]): string[] =>
+  questions.map((q, i) => `  ${i + 1}. ${q.label} (${KIND_WORDS[q.type]}${q.required ? ', required' : ''}${q.options?.length ? `: ${q.options.join(' / ')}` : ''})`)
+
+/**
+ * The gate, named by what it stands before ("Before they answer", "Before they book"), then its questions. Whether
+ * the address is confirmed is said here; the code that confirms it is said once, on the mail line.
+ */
 export function gateWords(gate: Gate, confirm: boolean, before: 'answer' | 'book'): string[] {
-  const email = gate.email === 'off' ? 'no email asked' : `email ${gate.email}${gate.domains.length ? `, only @${gate.domains.join(', @')}` : ''}${confirm ? ', confirmed by a code sent to that address' : ', not confirmed'}`
-  return [`Before they ${before}: name, ${email}.`, ...gate.questions.map((q, i) => `  ${i + 1}. ${q.label} (${KIND_WORDS[q.type]}${q.required ? ', required' : ''}${q.options?.length ? `: ${q.options.join(' / ')}` : ''})`)]
+  const email = gate.email === 'off' ? 'no email asked' : `email ${gate.email}${gate.domains.length ? `, only @${gate.domains.join(', @')}` : ''}${confirm ? ', address confirmed' : ', not confirmed'}`
+  return [`Before they ${before}: name, ${email}.`, ...questionLines(gate.questions)]
 }
 
 /**
@@ -89,7 +96,8 @@ export function pageWords(page: Pick<PageDoc, 'title' | 'note' | 'slug' | 'types
   const mails = [mailsCode(page.gate, page.confirmEmail) ? 'a confirmation code' : null, page.remind ? `a reminder ${page.remind} minutes before` : null].filter(Boolean)
   return [
     ...(page.note ? [`Note: ${page.note}`] : []),
-    `Lengths: ${page.types.map((t) => `${t.minutes} minutes, ${placeWords(t.place)}${t.questions.length ? ` (${t.questions.length} question${t.questions.length === 1 ? '' : 's'})` : ''}`).join('; ')}.`,
+    // A length a line, its own questions (asked of those who pick it) indented under it, as the gate's are.
+    ...page.types.flatMap((t) => [`Length: ${t.minutes} minutes, ${placeWords(t.place)}.`, ...questionLines(t.questions)]),
     `Rules: ${r.before} minutes free before and ${r.after} after, at least ${hoursOrMinutes(r.notice)} ahead, up to ${r.horizonDays} days ahead${r.perDay ? `, at most ${r.perDay} a day` : ''}, ${zoneWords(page.zone)}.`,
     ...gateWords(page.gate, page.confirmEmail, 'book'),
     // A calendar write can wait: the card promises the send, never a meeting already on the calendar.

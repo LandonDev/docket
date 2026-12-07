@@ -49,7 +49,7 @@ export function cancelTold(b: Pick<BookingRow, "who">): string {
  */
 export function cancelWords(b: Pick<BookingRow, "who" | "calendar">): string {
   if (b.calendar === "written" || b.calendar === "clash") return `The meeting comes off your calendar. ${cancelTold(b)}`;
-  return `The held time is released. ${b.who.name || b.who.email || "They"} is not told by the calendar: the meeting never reached it.`;
+  return `This releases the held time. ${b.who.name || b.who.email || "They"} gets no calendar notice.`;
 }
 
 /** Cancel booking's confirm: what goes and who is told, then LifeOS's cancel inside it (a refusal is its red line). */
@@ -229,9 +229,11 @@ function Body({ booking: b, page, workspaceId, lifeos, pending, setPending, clos
             <Part title="What happened">
               <ol className="flex flex-col gap-0.5 text-xs text-muted-foreground">
                 {b.history.map((h, k) => (
-                  <li key={k} className="flex gap-2">
-                    {/* A day said once: the next event on the same day says its time. */}
-                    <span className="w-28 shrink-0 tabular-nums">{k > 0 && dayIn(b.history[k - 1]!.at, zone) === dayIn(h.at, zone) ? clockIn(h.at, zone) : dayIn(h.at, zone)}</span>
+                  // Every event has its own time; the day stands in a column of its own, said only where it changes, so a
+                  // day over the next line's time never reads as one stamp.
+                  <li key={k} data-history className="flex gap-2">
+                    <span className="w-20 shrink-0 tabular-nums">{k > 0 && dayIn(b.history[k - 1]!.at, zone) === dayIn(h.at, zone) ? "" : dayIn(h.at, zone)}</span>
+                    <span className="w-16 shrink-0 tabular-nums">{clockIn(h.at, zone)}</span>
                     <span className="min-w-0">{h.what}</span>
                   </li>
                 ))}

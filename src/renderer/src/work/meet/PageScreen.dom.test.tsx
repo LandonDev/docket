@@ -145,7 +145,12 @@ describe("a booking's sheet", () => {
     const sheet = await open("b_pending");
     fireEvent.click(within(sheet).getByRole("button", { name: "Cancel booking" }));
     await waitFor(() => expect(confirms.asked).toHaveLength(1));
-    expect(confirms.asked[0]!.body).toBe("The held time is released. Dana Lee is not told by the calendar: the meeting never reached it.");
+    expect(confirms.asked[0]!.body).toBe("This releases the held time. Dana Lee gets no calendar notice.");
+    // What happened: every event its own time, the day said once in a column of its own.
+    expect([...sheet.querySelectorAll("[data-history]")].map((li) => [...li.children].map((c) => c.textContent))).toEqual([
+      ["Sun, Dec 13", "10:00 AM", "Booked from the page"],
+      ["", "10:01 AM", "Waiting for the calendar"],
+    ]);
   });
 
   it("says an unconfirmed address as \"says they are\", with Link and Invite, his presses", async () => {

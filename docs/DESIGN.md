@@ -5148,9 +5148,12 @@ of each).
   asked with Draft mail ("Opens a draft in Mail"), then Done. An address
   breaks only at a slash, each part between slashes whole (a part longer than
   the row alone may break), so the end that tells links apart is never cut.
-  With no address, one 13px muted line says why: no origin on any host (the
-  title then "No address to share yet"), the poll or page gone, or LifeOS not
-  answering, with a secondary Retry.
+  With no address, the title says why and one 13px muted line under it: no
+  origin on any host that answered ("No address to share yet"), a host that
+  did not answer ("The address could not be checked", Retry asking the hosts
+  again), LifeOS refusing the read ("The link could not be read", its reason
+  beside Retry), or the poll or page gone ("This poll is gone"). The QR keeps
+  the standard four-module white border, as its copied picture does.
 - **The report** is two halves from 760px of the view, 32px apart in an 880px
   column: Best times at the left (300px) over the people, the grid down the
   right. Under 760px it is one column in the order of the argument: Best
@@ -5169,7 +5172,8 @@ of each).
   Nudge is a ghost `xs` press on the heading's line while the poll is open.
   The header holds one muted fact (Closes Fri, Closed, Set for …), Share and
   More; under 32rem the fact stands as a 12px muted line above Best times.
-  The grid's heading is "Answers by time" ("Answers by day" for whole days);
+  The grid's heading is "Answers by time" beside its zone and slots ("Answers
+  by day", alone, for whole days);
   with a person pressed it names them, in `foreground` ("Sam Ortiz's
   answer"), an address not confirmed on a 12px muted line under it, and their
   gate's answers stay under the legend.
@@ -5189,7 +5193,9 @@ of each).
   line under the legend. One tab stop; the arrows move. More than seven days
   page by week.
 - **Pick** is the small dialog titled with the meeting's time, its one line
-  saying what goes (or that a second pick moves the meeting): Starts where the
+  saying what goes and its button saying the same, both from the people it
+  invites (none ticked: "Adds the meeting to your calendar" and Add to
+  calendar; a second pick moves the meeting): Starts where the
   run is longer than the meeting, a days poll's start (All day on Google), a
   weekly poll's Day (the one meeting's date); Invite, a 32px row a person with
   a checkbox and where they stand at the end (`warning` for a must-attend
@@ -5238,8 +5244,9 @@ of each).
   Add to this job), What they answered (a label over each answer, as text),
   Calendar (its words, `warning` when it waits, was refused or clashes, with
   Retry, or on a clash the attendee's answer and then Keep it alone: the
-  footer's Cancel booking is the one cancel), What happened (a 112px column,
-  the day, or the time where the day repeats, then the event). A line with its
+  footer's Cancel booking is the one cancel), What happened (the day in a
+  column of its own, said only where it changes, then each event's own time,
+  then the event). A line with its
   press (Add to this job, Open) keeps its words whole: where both do not fit,
   the press goes under them, at the end. A request's footer is Decline at its
   start and Approve; a booking that holds a time has a destructive ghost Cancel
@@ -5268,9 +5275,10 @@ of each).
   14px on 22px lines, a fact a line 6px apart, in the host's order, speaking
   to him ("only times you are free"), never naming the thing again under its
   heading and never promising a calendar write done, nor a mail that will not
-  go: each line's own name muted before its words ("Lengths:", "Address:"),
-  every line of words ending in a stop, a gate's question indented 16px under
-  the gate's line, the address without its scheme, as Share draws it,
+  go: each line's own name muted before its words ("Length:", "Address:"),
+  every line of words ending in a stop, a length a line, a question indented
+  16px under the gate's or the length's line that asks it, the address without
+  its scheme, as Share draws it,
   wrapping anywhere. Nothing else.
 - **Today** gives Scheduling a section of its own while something waits:
   his page's or poll's title over one 12px line of what waits ("A request
@@ -5278,7 +5286,10 @@ of each).
   time LifeOS words after the title in the row's time column, short enough
   for its 80px ("2:00 PM", "Tue 2:00 PM", "Dec 22";
   a poll's, its last answer), with Decline and Approve, or Retry, as the row's
-  verbs, Approve on the edge as on the page. No glyph leads.
+  verbs, Approve on the edge as on the page. Those verbs act on that time:
+  while they show, where the time stood, it stays readable at the second
+  line's end (`actsOnWhen`), so two requests for one page read apart at the
+  press; at rest it is said once, in its column. No glyph leads.
 - **A meeting's prep page** shows "From <title>" in the page's section
   grammar after last time's: each answer a 12px muted label over its 13px
   text, the heading the way back to the booking or poll.

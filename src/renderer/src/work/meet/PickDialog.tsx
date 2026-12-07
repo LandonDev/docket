@@ -22,18 +22,28 @@ import { datesOfWeekday, PERSON_WORDS, pickTicks, startsIn, type Person } from "
 
 const words = (minute: number): string => clockIn(Date.UTC(2026, 0, 1, 0, minute), "UTC");
 
+/**
+ * What the press does, said twice from one count of the people it invites: the dialog's line and its button. No one
+ * to invite (none ticked, or no answer with an address) means no invitation goes: the meeting is his calendar's alone.
+ */
+export function pickWords(moving: boolean, invited: number): { line: string; press: string } {
+  if (moving) return invited ? { line: "Moves the meeting and tells everyone invited", press: "Move the meeting" } : { line: "Moves the meeting on your calendar", press: "Move the meeting" };
+  return invited ? { line: "Sends the invitation and closes the poll", press: "Send invites" } : { line: "Adds the meeting to your calendar and closes the poll", press: "Add to calendar" };
+}
+
 export function PickDialog({ env, lifeos, report, people, run, onClose }: { env: string; lifeos: LifeosSession; report: PollReport; people: readonly Person[]; run: Ranked; onClose: () => void }) {
   const [pending, setPending] = useState(false);
-  // The title is the meeting's time, as the choices inside make it.
+  // The title is the meeting's time, and the line what the press does, as the choices inside make them.
   const [title, setTitle] = useState("Pick a time");
+  const [line, setLine] = useState("");
   return (
-    <Modal onClose={onClose} busy={pending} title={title} description={report.poll.picked ? "Moves the meeting and tells everyone invited" : "Sends the invitation and closes the poll"} size="sm" data-meet-pick="">
-      <Body env={env} lifeos={lifeos} report={report} people={people} run={run} onClose={onClose} pending={pending} setPending={setPending} onWhen={setTitle} />
+    <Modal onClose={onClose} busy={pending} title={title} description={line} size="sm" data-meet-pick="">
+      <Body env={env} lifeos={lifeos} report={report} people={people} run={run} onClose={onClose} pending={pending} setPending={setPending} onWhen={setTitle} onLine={setLine} />
     </Modal>
   );
 }
 
-function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhen }: { env: string; lifeos: LifeosSession; report: PollReport; people: readonly Person[]; run: Ranked; onClose: () => void; pending: boolean; setPending: (p: boolean) => void; onWhen: (when: string) => void }) {
+function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhen, onLine }: { env: string; lifeos: LifeosSession; report: PollReport; people: readonly Person[]; run: Ranked; onClose: () => void; pending: boolean; setPending: (p: boolean) => void; onWhen: (when: string) => void; onLine: (line: string) => void }) {
   const close = useModalClose();
   const { poll } = report;
   const zone = poll.zone;
@@ -80,6 +90,8 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
   const noCalendar = !poll.target;
   const passed = from < Date.now();
   useLayoutEffect(() => onWhen(when), [when, onWhen]);
+  const said = pickWords(moving, attendees.length);
+  useLayoutEffect(() => onLine(said.line), [said.line, onLine]);
 
   const send = (): void => {
     setPending(true);
@@ -179,7 +191,7 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
         <Invitation report={report} />
         {noCalendar ? <ErrorLine error="This poll has no calendar to write to. Give it one in Edit." /> : passed ? <ErrorLine error="That time has passed. Pick a later one." /> : <ErrorLine error={error} />}
       </ModalBody>
-      <DialogFooter onCancel={onClose} confirmLabel={moving ? "Move the meeting" : attendees.length ? "Send invites" : "Add to calendar"} pending={pending} disabled={noCalendar || passed} />
+      <DialogFooter onCancel={onClose} confirmLabel={said.press} pending={pending} disabled={noCalendar || passed} />
     </form>
   );
 }
@@ -189,7 +201,7 @@ function Invitation({ report }: { report: PollReport }) {
   const { poll } = report;
   const place = poll.place;
   // The link the pick makes is the poll's own kind: a Teams meeting on an Outlook calendar, Google Meet on Google.
-  const where = place.kind === "video" ? (place.video === "teams" ? "A Teams meeting, made with the meeting" : "A Google Meet link, made with the meeting") : place.kind === "place" ? place.text : place.kind === "phone" ? (place.calls === "me" ? "A phone call: you call them" : "A phone call: they call you") : "Where to follow";
+  const where = place.kind === "video" ? (place.video === "teams" ? "A Teams link, made with the meeting" : "A Google Meet link, made with the meeting") : place.kind === "place" ? place.text : place.kind === "phone" ? (place.calls === "me" ? "A phone call: you call them" : "A phone call: they call you") : "Where to follow";
   return (
     <div data-invitation className="rounded-lg bg-card px-3 py-2.5 text-[13px] leading-5">
       <p className="font-medium text-foreground">{poll.title}</p>

@@ -12,7 +12,7 @@ import { cn } from "../../lib/cn";
  * payload with no words takes the generic view.
  */
 
-/** "Lengths: 30 minutes, …" → its name and its words; a sentence has no name. */
+/** "Length: 30 minutes, …" → its name and its words; a sentence has no name. */
 const NAMED = /^([A-Z][A-Za-z' ]{0,20}): (.+)$/;
 
 export function View(props: ActViewProps) {

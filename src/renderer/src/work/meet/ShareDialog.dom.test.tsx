@@ -91,19 +91,37 @@ describe("sharing a poll", () => {
     share("https://meet.example.com", null, () => {
       throw new Error("LifeOS is not answering");
     });
-    await waitFor(() => expect(document.querySelector("[data-meet-read-failed]")).not.toBeNull(), { timeout: 3000 });
-    const line = document.querySelector<HTMLElement>("[data-meet-read-failed]")!;
-    expect(line.textContent).toContain("The link could not be read");
+    await waitFor(() => expect(document.querySelector('[data-meet-missing="read"]')).not.toBeNull(), { timeout: 3000 });
+    const line = document.querySelector<HTMLElement>('[data-meet-missing="read"]')!;
+    // The state is the title; the line is LifeOS's reason alone, beside Retry.
+    expect(screen.getByRole("heading", { name: "The link could not be read" })).toBeTruthy();
+    expect(line.textContent).toBe("LifeOS is not answeringRetry");
     expect(within(line).getByRole("button", { name: "Retry" })).toBeTruthy();
     // Never the line for a host with no address: this one has one.
     expect(screen.queryByText("The public address for meeting pages is not set up on any computer.")).toBeNull();
-    expect(screen.getByRole("heading", { name: "Share" })).toBeTruthy();
   });
 
   it("says a poll that is gone is gone", async () => {
     share("https://meet.example.com", null, null);
-    expect(await screen.findByText("This poll is gone. Its link no longer opens.")).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "This poll is gone" })).toBeTruthy();
+    expect(screen.getByText("Its link no longer opens.")).toBeTruthy();
     expect(screen.queryByText("The public address for meeting pages is not set up on any computer.")).toBeNull();
+  });
+
+  it("says the address could not be checked when a host did not answer, and Retry asks the hosts again", async () => {
+    let answers = false;
+    const { lifeos } = stand({ "meet:poll": POLL });
+    const host = fakeHost((method) => (method === "work.meet.origin" && answers ? { origin: "https://meet.example.com" } : undefined));
+    render(<ShareDialog env="box" workspaceId="ws" sector="purdue" lifeos={lifeos} poll="poll_spring" path={null} onClose={() => {}} />);
+    expect(await screen.findByRole("heading", { name: "The address could not be checked" })).toBeTruthy();
+    // Not the setup line: no host said it has none.
+    expect(screen.queryByText("The public address for meeting pages is not set up on any computer.")).toBeNull();
+    const line = document.querySelector<HTMLElement>('[data-meet-missing="hosts"]')!;
+    expect(line.textContent).toBe("A computer did not answer.Retry");
+    answers = true;
+    fireEvent.click(within(line).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(words()).toBe("meet.example.com/p/k3Vq8xTz2LmN4cRw"));
+    expect(host.asked.filter((a) => a.method === "work.meet.origin")).toHaveLength(2);
   });
 
   it("writes the mail from his title and the address, never a visitor's words", () => {
