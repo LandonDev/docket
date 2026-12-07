@@ -51,6 +51,9 @@ export const EtaSchema = z.object({
    *  that promise it is (the slip a reader sets beside the time; never how long the promise is overdue). The
    *  promise is the plan as last told: the first time shown, or the time a move worth telling put in its place
    *  before it passed (the timeline says that move, "Now about 9:30 AM"); once passed it stands until the result */
+  slip: z.number().int().optional(),
+  /** what hosts before `slip` sent, under two meanings (how long the promise was overdue, then the slip): no
+   *  host sends it now and no reader words it, so a number from an older host is never said as the slip */
   late: z.number().int().optional(),
   basis: EtaBasisSchema
 })
@@ -85,7 +88,8 @@ export type ThreadEta = z.infer<typeof ThreadEtaSchema>
 /** A thread's time, short, on its own meta: its header, the rail, a notice. */
 export const MetaEtaSchema = z.object({
   at: z.number().int(),
-  late: z.number().int().optional(),
+  /** as `Eta.slip` */
+  slip: z.number().int().optional(),
   /** the step it is on */
   step: z.string().optional()
 })
@@ -172,7 +176,11 @@ export const EtaGetResultSchema = z.object({ eta: ThreadEtaSchema.nullable() })
 export type EtaGetResult = z.infer<typeof EtaGetResultSchema>
 
 /** What `eta.board` answers: every thread of a master's batch on this host that has a time, and the batch's outlook. */
-export const EtaBoardResultSchema = z.object({ threads: z.record(z.string(), ThreadEtaSchema), batch: BatchEtaSchema })
+/** Where a thread stands on the host that runs it, said in the same answer as its time: the host that runs its
+ *  batch may hold an older record of it. `turn`: the turn it is in, counted from its first message; `landed`:
+ *  the turn it last landed in (-1: it landed, in a turn not known). */
+export const EtaThreadStateSchema = z.object({ status: z.string(), turn: z.number().int().optional(), landed: z.number().int().optional() })
+export const EtaBoardResultSchema = z.object({ threads: z.record(z.string(), ThreadEtaSchema), batch: BatchEtaSchema, states: z.record(z.string(), EtaThreadStateSchema).optional() })
 export type EtaBoardResult = z.infer<typeof EtaBoardResultSchema>
 
 /** What `eta.usual` answers. */

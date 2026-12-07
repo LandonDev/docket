@@ -473,7 +473,7 @@ const NIGHT_ROWS: FixtureRow[] = [
     "files",
     "Attachments offline",
     { ...OPUS, status: "running", busyWith: { line: "Running the upload test on a slow link", since: night(6, 40), item: "t1", quietSince: night(7, 1), lastOutputAt: night(7, 1) } },
-    { since: night(3, 50), state: "Large files stall on cellular; trying smaller pieces.", stateAt: night(7, 5), todos: todos(4, 7, ["Read the brief", "Cache small files", "Open from the cache", "Photos", "Large files", "Tests", "Review"]), eta: due(night(8, 5), { late: 25 * MIN }) },
+    { since: night(3, 50), state: "Large files stall on cellular; trying smaller pieces.", stateAt: night(7, 5), todos: todos(4, 7, ["Read the brief", "Cache small files", "Open from the cache", "Photos", "Large files", "Tests", "Review"]), eta: due(night(8, 5), { slip: 25 * MIN }) },
   ),
   nightRow("bar", "Sync status bar", { ...SOL, status: "running" }, { since: night(4, 2), state: "In review: fixing two things the reviewer found.", stateAt: night(6, 44), todos: todos(4, 6, ["Read the brief", "Draw the bar", "Wire it to sync", "Tests", "Review", "Merge"]), eta: due(night(7, 30)) }),
   // It has posted no status of its own: the row says what it runs, so he can tell it is alive.
@@ -560,9 +560,9 @@ export const NIGHT_NO_FINISH_BOARD: FixtureBoard = {
  *  the last of them, 45 minutes later than 9:45 AM. The row says how late it is; the head says how late the batch is. */
 export const NIGHT_LATE_BOARD: FixtureBoard = {
   ...NIGHT_BOARD,
-  rows: NIGHT_ROWS.map((row) => (row.meta.id === "ipad" ? { ...row, digest: { ...row.digest, eta: due(night(10, 0), { late: 55 * MIN }) } } : row)),
+  rows: NIGHT_ROWS.map((row) => (row.meta.id === "ipad" ? { ...row, digest: { ...row.digest, eta: due(night(10, 0), { slip: 55 * MIN }) } } : row)),
   eta: {
-    finish: { ...NIGHT_ETA.finish!, at: night(10, 30), low: night(10, 5), high: night(11, 40), late: 45 * MIN },
+    finish: { ...NIGHT_ETA.finish!, at: night(10, 30), low: night(10, 5), high: night(11, 40), slip: 45 * MIN },
     coming: [
       NIGHT_ETA.coming[0],
       { ...NIGHT_ETA.coming[1], startAt: night(10, 0), eta: measured(night(10, 12), 40) },

@@ -153,7 +153,7 @@ describe('what is shown', () => {
     const big = settle(first, { ...eta(95), asOf: later }, 1, later)!
     expect(big.eta.at).toBe(NOW + 95 * MIN)
     expect(big.promise).toBe(NOW + 95 * MIN)
-    expect(big.eta.late).toBeUndefined()
+    expect(big.eta.slip).toBeUndefined()
   })
 
   it('says late once the promised time has passed: how much later than that promise the new time is, never a time in the past', () => {
@@ -161,14 +161,14 @@ describe('what is shown', () => {
     const t1 = NOW + 50 * MIN
     const late = settle(first, { ...eta(62), asOf: t1 }, 1, t1)!
     // Promised 30 minutes out, now due 62 out: 32 minutes later than planned. Not the 20 the promise is overdue by.
-    expect(late.eta.late).toBe(32 * MIN)
+    expect(late.eta.slip).toBe(32 * MIN)
     expect(late.eta.at).toBe(NOW + 62 * MIN)
     expect(late.eta.at).toBeGreaterThan(t1)
     expect(late.promise).toBe(NOW + 30 * MIN)
     // The second time passes too: the slip is still counted from the first promise.
     const t2 = NOW + 80 * MIN
     const later = settle(late, { ...eta(95), asOf: t2 }, 1, t2)!
-    expect(later.eta.late).toBe(65 * MIN)
+    expect(later.eta.slip).toBe(65 * MIN)
     expect(later.eta.at).toBe(NOW + 95 * MIN)
   })
 
@@ -180,13 +180,13 @@ describe('what is shown', () => {
       const fresh = Math.max(NOW + 30 * MIN, t + 4 * MIN)
       shown = settle(shown, { ...eta(0), at: fresh, low: fresh, high: fresh, asOf: t }, 1, t)!
       expect(shown.eta.at).toBeGreaterThan(t)
-      if (shown.eta.late && !wentLate) wentLate = t
+      if (shown.eta.slip && !wentLate) wentLate = t
     }
     expect(wentLate).toBeGreaterThanOrEqual(NOW + 30 * MIN)
     expect(wentLate).toBeLessThanOrEqual(NOW + 31 * MIN)
     expect(shown.promise).toBe(NOW + 30 * MIN)
-    expect(shown.eta.late).toBe(shown.eta.at - shown.promise)
-    expect(shown.eta.late).toBeGreaterThanOrEqual(17 * MIN)
+    expect(shown.eta.slip).toBe(shown.eta.at - shown.promise)
+    expect(shown.eta.slip).toBeGreaterThanOrEqual(17 * MIN)
   })
 
   it('says the slip the reader sees (the design council, round 7): an 8:45 promise and a 10:00 finish at 9:00 is 1 hr 15 min, not 15', () => {
@@ -194,7 +194,7 @@ describe('what is shown', () => {
     const at9 = NOW + 60 * MIN
     const late = settle(first, { ...eta(120), asOf: at9 }, 1, at9)!
     expect(late.eta.at).toBe(NOW + 120 * MIN)
-    expect(late.eta.late).toBe(75 * MIN)
+    expect(late.eta.slip).toBe(75 * MIN)
   })
 
   it('counts a slip from the plan as last told: a move told before the time passed is the plan from then (Sol, the read of round 7)', () => {
@@ -202,14 +202,14 @@ describe('what is shown', () => {
     const first = settle(undefined, eta(15), 1, NOW)!
     const told = settle(first, { ...eta(30), asOf: NOW + 5 * MIN }, 1, NOW + 5 * MIN)!
     expect(told.promise).toBe(NOW + 30 * MIN)
-    expect(told.eta.late).toBeUndefined()
+    expect(told.eta.slip).toBeUndefined()
     // 9:31: now due 10:00. Thirty minutes later than the 9:30 he was last told, the time the board showed
     // until it passed; not forty-five from a 9:15 the timeline already took back.
     const late = settle(told, { ...eta(60), asOf: NOW + 31 * MIN }, 1, NOW + 31 * MIN)!
-    expect(late.eta.late).toBe(30 * MIN)
+    expect(late.eta.slip).toBe(30 * MIN)
     // Once the plan has passed it stands: a further move is counted from it still.
     const later = settle(late, { ...eta(90), asOf: NOW + 50 * MIN }, 1, NOW + 50 * MIN)!
-    expect(later.eta.late).toBe(60 * MIN)
+    expect(later.eta.slip).toBe(60 * MIN)
     expect(later.promise).toBe(NOW + 30 * MIN)
   })
 
@@ -256,7 +256,7 @@ describe('what is shown', () => {
     const first = settle(undefined, eta(30), 1, NOW)!
     const t1 = NOW + 50 * MIN
     const fresh = settle(first, { ...eta(70), asOf: t1 }, 2, t1)!
-    expect(fresh.eta.late).toBeUndefined()
+    expect(fresh.eta.slip).toBeUndefined()
     expect(fresh.promise).toBe(NOW + 70 * MIN)
     expect(settle(first, null, 1, t1)).toBeNull()
   })
@@ -288,8 +288,8 @@ describe('a move worth a line', () => {
 
   it('is going late, once', () => {
     const told = { at: NOW + 60 * MIN, asOf: NOW }
-    expect(moved(told, { at: NOW + 62 * MIN, late: 12 * MIN })).toBe(true)
-    expect(moved({ ...told, late: true }, { at: NOW + 62 * MIN, late: 14 * MIN })).toBe(false)
+    expect(moved(told, { at: NOW + 62 * MIN, slip: 12 * MIN })).toBe(true)
+    expect(moved({ ...told, late: true }, { at: NOW + 62 * MIN, slip: 14 * MIN })).toBe(false)
   })
 
   it('names its cause from what changed', () => {

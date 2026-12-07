@@ -307,7 +307,7 @@ import { SKILL_IMPORT_KEY, importSkills } from './skills/import'
 import { skillList, skillRemove, skillWrite, type SkillToolDeps } from './skills/tools'
 import type { SkillInput, SkillMeta } from '@shared/contract-skills'
 import { ProjectPlans, handleProjectPlan } from './projectPlan'
-import { Batches, STALL_CHECK_MS, batchChildren, handleBatch, setBatches, stepRunKey } from './batch'
+import { Batches, STALL_CHECK_MS, batchChildren, canLand, handleBatch, setBatches, stepRunKey } from './batch'
 import { successorPlan } from './masterSuccessor'
 import { Looks, buildAnswer, electronScale, hisNotesOf, hisRowsOf, pressRefusal, setLooks } from './looks'
 import { NO_MERGE_PREFIX } from './landsNothing'
@@ -315,7 +315,7 @@ import { LOOK_HTML_WIDTH } from '@shared/looks'
 import { cleanDesignSystem, detectDesignSystem } from '@shared/designSystem'
 import { repoFacts } from './designSystemDetect'
 import { hostBoardDigests } from './boardDigest'
-import { Etas, etas as etasNow, setEtas, TRACK_PAYLOAD_SQL, TRACK_ROWS_MAX, TRACK_ROWS_SQL } from './eta/host'
+import { Etas, etas as etasNow, setEtas, TRACK_PAYLOAD_SQL, TRACK_ROWS_MAX, TRACK_ROWS_SQL, type FarState } from './eta/host'
 import { hisZone, sayZone, workDeskZone } from './zone'
 import { mastersBrief } from './mastersBrief'
 import { MastersWatch } from './mastersWatch'
@@ -2399,6 +2399,9 @@ export async function startServer(
     lands: (masterId, thread) => (store.getSetting(`${NO_MERGE_PREFIX}${thread.id}`) !== null ? null : batchRuns.owesChecks(masterId, thread)),
     steps: (masterId) => batchRuns.stepsOf(masterId),
     openMasters: () => batchRuns.openMasters(),
+    subOpen: (meta) => batchRuns.subBatchOpen(meta),
+    mergeOwed: (masterId) => batchRuns.mergeOwed(masterId),
+    landable: (thread) => canLand({ threadType: (thread.threadType ?? null) as SessionMeta['threadType'], scope: (thread.scope ?? undefined) as SessionMeta['scope'] }),
     fact: (masterId, entry) => batchTimeline.eta(masterId, entry),
     whisper: (masterId, line) => registry.whisper(masterId, line),
     zone: () => hisZone(store, () => workDeskZone(db)),
@@ -2407,19 +2410,37 @@ export async function startServer(
     farKnown: (masterId) =>
       crossHostAgents.batchChildren(masterId).map((r) => {
         const id = `${r.environmentId}:${r.sessionId}`
-        return { id, title: r.title, status: r.status, ...(peers.get(r.environmentId)?.connected ? {} : { down: true }), ...(batchRuns.owesChecks(masterId, { id, threadType: r.threadType, scope: r.work ? 'work' : null }) === 0 ? { lands: true } : {}) }
+        return { id, title: r.title, status: r.status, ...(peers.get(r.environmentId)?.connected ? {} : { down: true }), lander: canLand({ threadType: (r.threadType ?? null) as SessionMeta['threadType'], scope: r.work ? 'work' : undefined }), landed: batchRuns.owesChecks(masterId, { id, threadType: r.threadType, scope: r.work ? 'work' : null }) }
       }),
     farTimes: async (masterId) => {
+      /** How long a host has to say where its threads stand before a read goes on without it. */
+      const FAR_ANSWER_MS = 10_000
       const times: Record<string, ThreadEta> = {}
+      const states: Record<string, FarState> = {}
       const answered: string[] = []
-      const hosts = new Set<string>(crossHostAgents.batchChildren(masterId).map((r) => r.environmentId))
-      for (const hostId of hosts) {
-        const link = peers.get(hostId)
-        const answer = link?.connected ? await link.request<EtaBoardResult>('eta.board', { masterId }).catch(() => null) : null
+      const stating: string[] = []
+      const hosts = [...new Set<string>(crossHostAgents.batchChildren(masterId).map((r) => r.environmentId))]
+      // Every host at once: a slow one holds no other's answer back.
+      const answers = await Promise.all(
+        hosts.map(async (hostId) => {
+          const link = peers.get(hostId)
+          if (!link?.connected) return null
+          // A host slow to say where its threads stand has not answered this read: its threads keep what it last
+          // said, and the hosts that did answer are not kept waiting for it.
+          let timer: NodeJS.Timeout | undefined
+          const slow = new Promise<null>((resolve) => void (timer = setTimeout(() => resolve(null), FAR_ANSWER_MS)))
+          return Promise.race([link.request<EtaBoardResult>('eta.board', { masterId }).catch(() => null), slow]).finally(() => clearTimeout(timer))
+        })
+      )
+      for (const [i, answer] of answers.entries()) {
+        const hostId = hosts[i]
         if (answer) answered.push(hostId)
+        if (answer?.states) stating.push(hostId)
         for (const [sessionId, eta] of Object.entries(answer?.threads ?? {})) times[`${hostId}:${sessionId}`] = eta
+        // Where each stands, from the host that runs it (one that does not say sends none).
+        for (const [sessionId, state] of Object.entries(answer?.states ?? {})) states[`${hostId}:${sessionId}`] = state
       }
-      return { times, answered }
+      return { times, answered, states, stating }
     }
   })
   etas.attach()
@@ -2445,9 +2466,9 @@ export async function startServer(
   )
   // Rows whose time moved with a batch's forecast go out with it, in the same turn (`together`): never a head over
   // a row from the look before.
-  etas.onThreads((sessionIds, together) => {
+  etas.onThreads((sessionIds, together, forecast) => {
     boardDigests.waitsMoved(sessionIds)
-    if (together) boardDigests.flush()
+    if (together) boardDigests.flush(forecast)
   })
   gateQueue().onChange((owners) => boardDigests.waitsMoved(owners))
   boardDigests.attach()
@@ -2507,6 +2528,8 @@ export async function startServer(
       registry,
       store,
       onLanded: (l) => {
+        // The turn it landed in, noted on the host that runs it, before anyone counts what it owes next.
+        etasNow()?.landed(l.session.id, l.askedAt)
         if (!crossHostThreads.landingDone(l.session, l)) batchRuns.landed(l)
       },
       hold: (s, l) => (crossHostThreads.ownerOf(s.id) ? crossHostThreads.landingHold(s, l) : batchRuns.hold(s, l)),
@@ -3090,8 +3113,8 @@ export async function startServer(
     const offBoardStatus = boardDigests.onStatus((p) => {
       if (boardWatch.isWatching(connection, p.masterId)) emitPush({ push: 'board-status', ...p })
     })
-    const offBoardEta = etas.onBatch((masterId, eta) => {
-      if (boardWatch.isWatching(connection, masterId)) emitPush({ push: 'board-eta', masterId, eta })
+    const offBoardEta = etas.onBatch((masterId, eta, rev) => {
+      if (boardWatch.isWatching(connection, masterId)) emitPush({ push: 'board-eta', masterId, eta, ...(rev ? { rev } : {}) })
     })
     // A batch's finish moved: every socket hears it, for the briefs that follow a master with no board open.
     const offMasterEta = etas.onFinish((masterId, eta) => emitPush({ push: 'master-eta', masterId, eta }))
@@ -4542,13 +4565,14 @@ export async function startServer(
           case 'eta.board': {
             // A batch is a master's, or (asked by the master's own host over a link) the threads here that carry its id.
             if (!registry.get(req.params.masterId)?.isMaster && !registry.batchChildren(req.params.masterId).length) {
-              sendFrame({ id: req.id, ok: true, result: { threads: {}, batch: { coming: [] } } })
+              sendFrame({ id: req.id, ok: true, result: { threads: {}, batch: { coming: [] }, states: {} } })
               break
             }
             const board = etas.board(req.params.masterId)
             const threads: Record<string, ThreadEta> = {}
             for (const [id, eta] of board.threads) if (eta) threads[id] = eta
-            sendFrame({ id: req.id, ok: true, result: { threads, batch: board.batch } })
+            // Each thread's state with its time: the host that runs the batch may hold an older record of it.
+            sendFrame({ id: req.id, ok: true, result: { threads, batch: board.batch, states: etas.states(req.params.masterId) } })
             break
           }
           case 'eta.usual':

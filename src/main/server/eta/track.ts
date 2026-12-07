@@ -71,9 +71,12 @@ export interface Track {
   /** how many of its turns have ended (`turn-complete`), and the turn the newest message began (the count then):
    *  a message that reaches it mid-turn, or his answer to its question, begins none */
   turns: number
+  /** A thread's turn by a name that holds across a restart (the rows are counted again from the first) and across
+   *  hosts (no clock is in it): the batch's checks are owed again for a landing in a later turn than the last */
   turn: number
-  /** when its last turns ended, oldest first (the newest `TURN_ENDS_KEPT`): which turn a moment fell in */
-  ends: number[]
+  /** when its newest turns began (the time of the message that began each), oldest first: which turn a moment
+   *  on this host's clock fell in (`turnAt`). A landing is the turn it was asked for in, whenever it answers */
+  starts: { turn: number; at: number }[]
 }
 
 /** What a fold may report: a step that ended, a run that ended. */
@@ -84,13 +87,17 @@ export type TrackFact =
   | { fact: 'round'; took: number; at: number }
 
 export function newTrack(): Track {
-  return { todo: newTodoFold(), steps: [], status: 'idle', at: 0, worked: 0, run: null, landing: null, review: null, lastReviewer: 0, estimatedAt: 0, turns: 0, turn: 0, ends: [] }
+  return { todo: newTodoFold(), steps: [], status: 'idle', at: 0, worked: 0, run: null, landing: null, review: null, lastReviewer: 0, estimatedAt: 0, turns: 0, turn: 0, starts: [] }
 }
 
-const TURN_ENDS_KEPT = 32
+const TURN_STARTS_KEPT = 48
 
-/** The turn a moment fell in, by the track's own count: its turns ended, less those that ended after the moment. */
-export const turnAt = (t: Pick<Track, 'turns' | 'ends'>, at: number): number => t.turns - t.ends.filter((end) => end > at).length
+/** The turn a moment fell in, by when the thread's turns began; undefined for a moment before the oldest start kept. */
+export function turnAt(t: Pick<Track, 'starts'>, at: number): number | undefined {
+  let turn: number | undefined
+  for (const s of t.starts) if (s.at <= at) turn = s.turn
+  return turn
+}
 
 /** Reviewers spawned within this long of each other are one round. */
 const ROUND_BURST_MS = 3 * 60_000
@@ -191,6 +198,10 @@ export function foldTrack(t: Track, e: AgentEvent | { type: string; [k: string]:
   const event = e as AgentEvent
   switch (event.type) {
     case 'user-text': {
+      if (t.turn !== t.turns || !t.starts.length) {
+        t.starts.push({ turn: t.turns, at: ts })
+        if (t.starts.length > TURN_STARTS_KEPT) t.starts.shift()
+      }
       t.turn = t.turns
       const chars = (e as { chars?: unknown }).chars
       const brief = typeof chars === 'number' ? chars : (event.text?.length ?? 0)
@@ -229,8 +240,6 @@ export function foldTrack(t: Track, e: AgentEvent | { type: string; [k: string]:
     case 'turn-complete':
       foldTodo(t.todo, event, ts)
       t.turns++
-      t.ends.push(ts)
-      if (t.ends.length > TURN_ENDS_KEPT) t.ends.shift()
       break
     case 'tool-result': {
       foldTodo(t.todo, event, ts)

@@ -41,7 +41,7 @@ export function StripFinish() {
   return (
     <div className="flex flex-col gap-4 bg-background p-4">
       <Strip time="4m 12s" value={eta()} />
-      <Strip time="1h 12m" value={eta({ late: 20 * MIN, basis: { from: "history", samples: 240 } })} />
+      <Strip time="1h 12m" value={eta({ slip: 20 * MIN, basis: { from: "history", samples: 240 } })} />
       <div className="max-w-80 rounded-md border border-border bg-popover px-3 py-2 text-xs text-popover-foreground" data-preview-hover>
         <FinishHover eta={eta()} now={NOW} />
       </div>

@@ -287,7 +287,7 @@ export function foldMasterPush(hosts: MastersByHost, from: string, push: MasterP
     }
     case 'master-eta': {
       const held = own?.get(push.masterId)
-      if (!own || !held || (held.eta?.at === push.eta?.at && !held.eta?.late === !push.eta?.late)) return 'none'
+      if (!own || !held || (held.eta?.at === push.eta?.at && !held.eta?.slip === !push.eta?.slip)) return 'none'
       const { eta: _was, ...rest } = held
       own.set(held.id, push.eta ? { ...rest, eta: push.eta } : rest)
       return 'changed'
@@ -313,7 +313,7 @@ export function foldMasterPush(hosts: MastersByHost, from: string, push: MasterP
 
 /** "Done about 9:40 AM", on the reading computer's own clock (etaWords.ts). Here and not with the rules a first
  *  paint reads (mastersRules.ts): the time's words stay out of it. */
-export function finishWords(eta: Pick<Eta, 'at' | 'late'>, now: number, zone?: string): string {
+export function finishWords(eta: Pick<Eta, 'at' | 'slip'>, now: number, zone?: string): string {
   const later = laterWords(eta)
   return `Done ${etaWords(eta.at, now, zone)}${later ? `, ${later}` : ''}`
 }

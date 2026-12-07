@@ -23,7 +23,7 @@ export function FinishWords({ at, now }: { at: number; now: number }) {
  * Nothing when it has not slipped. Where the line is short of room these
  * words are cut before the time is.
  */
-export function FinishLate({ eta, className }: { eta: Pick<Eta, "late">; className?: string }) {
+export function FinishLate({ eta, className }: { eta: Pick<Eta, "slip">; className?: string }) {
   const later = laterWords(eta);
   return later ? (
     <span className={cn("min-w-0 truncate text-muted-foreground", className)} data-finish-late>

@@ -281,11 +281,13 @@ public struct BoardPush: Codable, Hashable, Sendable {
     public let masterId: String
     public let sessionId: String
     public let digest: BoardDigest
+    public let rev: Int?
 
-    public init(masterId: String, sessionId: String, digest: BoardDigest) {
+    public init(masterId: String, sessionId: String, digest: BoardDigest, rev: Int? = nil) {
         self.masterId = masterId
         self.sessionId = sessionId
         self.digest = digest
+        self.rev = rev
     }
 }
 

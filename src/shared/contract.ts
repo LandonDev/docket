@@ -1719,14 +1719,16 @@ export type ServerPush =
   | { push: 'batch-delta'; state: import('./contract-batch').BatchPushState }
   // One child's board digest changed (boardDigest.ts), at most every 250 ms
   // per child; only to the sockets watching its master.
-  | { push: 'board'; masterId: string; sessionId: string; digest: import('./contract-batch').BoardDigest }
+  // `rev`: the row left with the forecast of that number: a desktop holds it until the `board-eta` of the same
+  // number arrives and draws the two together (the phone applies each frame as it comes).
+  | { push: 'board'; masterId: string; sessionId: string; digest: import('./contract-batch').BoardDigest; rev?: number }
   // The master's own status moved (its line, its time, or when the batch
   // last moved; boardDigest.ts), coalesced with the digests; only to the
   // sockets watching it.
   | { push: 'board-status'; masterId: string; status: import('./contract-batch').MasterStatus | null }
   // The batch's outlook moved (when it is done, what has not started; eta/host.ts), looked at every half
   // minute; only to the sockets watching the master. Not in the phone's subset.
-  | { push: 'board-eta'; masterId: string; eta: import('./contract-eta').BatchEta }
+  | { push: 'board-eta'; masterId: string; eta: import('./contract-eta').BatchEta; /** the forecast's number, as on the rows that left with it */ rev?: number }
   // A batch's finish as shown moved, came or went (null; eta/host.ts `onFinish`): to every socket, so a master's
   // brief that reads no board (the Masters page, the menu bar) keeps `MasterBrief.eta` current. Rare: a held
   // finish says nothing. Not in the phone's subset.

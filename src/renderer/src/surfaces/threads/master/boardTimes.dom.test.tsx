@@ -45,7 +45,7 @@ describe("the head's finish", () => {
   });
 
   it("says how far it has slipped in words after the time, muted: the same ink, no amber, and the words cut before the time is", () => {
-    head(eta(60, { late: 45 * MIN }));
+    head(eta(60, { slip: 45 * MIN }));
     const finish = document.querySelector("[data-finish]")!;
     expect(finish.hasAttribute("data-late")).toBe(true);
     expect(finish.className).not.toContain("warning");
@@ -56,7 +56,7 @@ describe("the head's finish", () => {
     expect(classes(late)).toEqual(expect.arrayContaining(["text-muted-foreground", "truncate", "min-w-0"]));
     expect(late.className).not.toMatch(/warning|destructive/);
     cleanup();
-    head(eta(60, { late: 80 * MIN }));
+    head(eta(60, { slip: 80 * MIN }));
     expect(document.querySelector("[data-finish-late]")!.textContent).toBe(", 1 hr 20 min later than planned");
     // The hover keeps the range and what the time rests on: how late is on the line, said once.
     expect(document.querySelector("[data-finish]")!.getAttribute("aria-description")).toMatch(/^Likely .+ to .+\. From 40 finished steps and threads like it, and its pace so far\.$/);
@@ -112,7 +112,7 @@ describe("the head's finish", () => {
     cleanup();
     // A finish that ends in muted words (how late it is, why there is none) has the line at every width: the age
     // after it would be a second muted fact parted from it by space alone (the design council, round 7).
-    draw(<StatusHead status={status} now={NOW} finish={<HeadFinish eta={{ finish: eta(60, { late: 45 * MIN }), coming: [] }} now={NOW} />} finishLong />);
+    draw(<StatusHead status={status} now={NOW} finish={<HeadFinish eta={{ finish: eta(60, { slip: 45 * MIN }), coming: [] }} now={NOW} />} finishLong />);
     expect(document.querySelector("[data-finish-line]")!.textContent).toMatch(/45 min later than planned$/);
     expect(document.querySelector("[data-status-age]")).toBeNull();
     cleanup();
@@ -182,7 +182,7 @@ describe("the folded strip's finish", () => {
   const status = { line: "Four of nine are done.", at: NOW - 2 * MIN, movedAt: null, stale: false };
 
   it("stands ahead of the age on the strip's first line, in the head's own words, and takes no hover of its own inside the press", () => {
-    draw(<StatusStrip status={status} needs="" now={NOW} onShow={() => {}} finish={<FinishLine finish={eta(60, { late: 45 * MIN })} now={NOW} />} />);
+    draw(<StatusStrip status={status} needs="" now={NOW} onShow={() => {}} finish={<FinishLine finish={eta(60, { slip: 45 * MIN })} now={NOW} />} />);
     const line = document.querySelector("[data-status-strip] [data-finish-line]")!;
     const age = document.querySelector("[data-status-strip] [data-status-age]")!;
     const words = document.querySelector("[data-status-strip] [data-status-words]")!;
@@ -200,7 +200,7 @@ describe("the folded strip's finish", () => {
     expect(line.closest("button")).toBe(document.querySelector("[data-strip-press]"));
     // Told the finish ends in muted words, the strip draws no age after it, as the head does not.
     cleanup();
-    draw(<StatusStrip status={status} needs="" now={NOW} onShow={() => {}} finish={<FinishLine finish={eta(60, { late: 45 * MIN })} now={NOW} />} finishLong />);
+    draw(<StatusStrip status={status} needs="" now={NOW} onShow={() => {}} finish={<FinishLine finish={eta(60, { slip: 45 * MIN })} now={NOW} />} finishLong />);
     expect(document.querySelector("[data-status-strip] [data-finish-line]")).not.toBeNull();
     expect(document.querySelector("[data-status-strip] [data-status-age]")).toBeNull();
   });
@@ -235,7 +235,7 @@ describe("a row's clock under Done by", () => {
   });
 
   it("says a finish that has slipped as the row's one fact after its line, muted, with the clock in the same ink", () => {
-    const late: BoardDigest = { state: "Two columns work in landscape; portrait is next.", eta: eta(68, { late: 20 * MIN }) };
+    const late: BoardDigest = { state: "Two columns work in landscape; portrait is next.", eta: eta(68, { slip: 20 * MIN }) };
     const row = (m: SessionMeta, due = true) =>
       draw(<MasterRowView meta={m} digest={late} agents={null} landed={false} host={null} hostGlyph={() => null} onOpen={() => {}} menu={menu} group="working" clock={due ? rowDue(late, NOW) : "41m"} due={due} now={NOW} />);
     row(meta());
@@ -263,7 +263,7 @@ describe("a row's clock under Done by", () => {
   it("parts the fact from the line's words with a muted comma, so the line and its fact read as one sentence and a slip", () => {
     const LINE = "Two columns work in landscape; portrait is next";
     const words = "Two columns work in landscape; portrait is next.";
-    const late = (over: Partial<BoardDigest> = {}): BoardDigest => ({ state: words, eta: eta(68, { late: 55 * MIN }), ...over });
+    const late = (over: Partial<BoardDigest> = {}): BoardDigest => ({ state: words, eta: eta(68, { slip: 55 * MIN }), ...over });
     const NARROW = ["-ms-2", "@max-[32rem]:order-last", "@max-[32rem]:ms-0", "@max-[32rem]:basis-full"];
     const working = (m: SessionMeta, digest: BoardDigest) =>
       draw(<MasterRowView meta={m} digest={digest} agents={null} landed={false} host={null} hostGlyph={() => null} onOpen={() => {}} menu={menu} group="working" clock={rowDue(digest, NOW)} due now={NOW} />);
@@ -293,7 +293,7 @@ describe("a row's clock under Done by", () => {
     cleanup();
 
     // A Waiting row with a finish: the cause, then the slip.
-    draw(<MasterRowView meta={meta()} digest={{ wait: { kind: "gate-queue", ahead: 1 }, eta: eta(13, { late: 55 * MIN }) }} agents={null} landed={false} host={null} hostGlyph={() => null} onOpen={() => {}} menu={menu} group="waiting" dense clock="7:25 AM" due now={NOW} />);
+    draw(<MasterRowView meta={meta()} digest={{ wait: { kind: "gate-queue", ahead: 1 }, eta: eta(13, { slip: 55 * MIN }) }} agents={null} landed={false} host={null} hostGlyph={() => null} onOpen={() => {}} menu={menu} group="waiting" dense clock="7:25 AM" due now={NOW} />);
     const cause = document.querySelector<HTMLElement>("[data-row-status]")!;
     fact = document.querySelector<HTMLElement>("[data-line-fact]")!;
     expect(`${cause.textContent}${fact.textContent}`).toBe("Waiting to merge, 1 ahead, 55 min late");
@@ -314,7 +314,7 @@ describe("a row's clock under Done by", () => {
   });
 
   it("says the slip once in the row's name, whichever shape the row has", () => {
-    const late: BoardDigest = { state: "Running tests", eta: eta(68, { late: 20 * MIN }), todos: [{ content: "Tests", status: "in_progress" }, { content: "Merge", status: "pending" }] };
+    const late: BoardDigest = { state: "Running tests", eta: eta(68, { slip: 20 * MIN }), todos: [{ content: "Tests", status: "in_progress" }, { content: "Merge", status: "pending" }] };
     for (const tasksOpen of [false, true]) {
       draw(<MasterRowView meta={meta()} digest={late} agents={null} landed={false} host={null} hostGlyph={() => null} onOpen={() => {}} menu={menu} group="working" clock={rowDue(late, NOW)} due now={NOW} tasksOpen={tasksOpen} />);
       const name = computeAccessibleName(document.querySelector("[data-group='working']")!);
@@ -327,7 +327,7 @@ describe("a row's clock under Done by", () => {
 
   it("says a Waiting row's slip after its cause, and mutes its clock when its command has gone quiet", () => {
     // A thread waiting to merge, twenty minutes past the time first shown for it.
-    const late: BoardDigest = { wait: { kind: "gate-queue", ahead: 1 }, eta: eta(13, { late: 20 * MIN }) };
+    const late: BoardDigest = { wait: { kind: "gate-queue", ahead: 1 }, eta: eta(13, { slip: 20 * MIN }) };
     const waiting = (m: SessionMeta) =>
       draw(<MasterRowView meta={m} digest={late} agents={null} landed={false} host={null} hostGlyph={() => null} onOpen={() => {}} menu={menu} group="waiting" dense clock={rowDue(late, NOW)} due now={NOW} />);
     waiting(meta());
@@ -351,7 +351,7 @@ describe("a row's clock under Done by", () => {
   });
 
   it("puts the amber quiet fact first, and mutes the clock of a thread that may be stuck", () => {
-    const late: BoardDigest = { state: "Large files stall on cellular; trying smaller pieces.", eta: eta(53, { late: 25 * MIN }) };
+    const late: BoardDigest = { state: "Large files stall on cellular; trying smaller pieces.", eta: eta(53, { slip: 25 * MIN }) };
     const quiet = meta({ busyWith: { line: "Running the upload test", since: NOW - 32 * MIN, item: "t1", quietSince: NOW - 11 * MIN, lastOutputAt: NOW - 11 * MIN } });
     draw(<MasterRowView meta={quiet} digest={late} agents={null} landed={false} host={null} hostGlyph={() => null} onOpen={() => {}} menu={menu} group="working" clock={rowDue(late, NOW)} due now={NOW} />);
     const fact = document.querySelector("[data-line-fact]")!;

@@ -242,6 +242,8 @@ export interface Landed {
   sha: string
   /** the branch's commit subjects, oldest first */
   subjects: string[]
+  /** when the call that began the landing was made (its flight's start; his merge past a held review: the held run's call): it is that turn's landing, whenever it answers (eta/host.ts `landed`) */
+  askedAt?: number
 }
 
 export type RunState = 'reviewing' | 'held' | 'passed' | 'done'
@@ -269,6 +271,8 @@ export interface ReviewRun {
   base?: string
   /** the branch's commit subjects, for the batch's release notes */
   subjects?: string[]
+  /** when the call that began this landing was made (its flight's start): the turn the landing belongs to (`Landed.askedAt`) */
+  askedAt?: number
 }
 
 /** The subjects of a bundle's `%h %s%n%b` log. */
@@ -860,6 +864,7 @@ export class MergeReviews {
         blockOn: settings.blockOn,
         maxMinutes: settings.maxMinutes,
         startedAt: this.now(),
+        askedAt: flight.startedAt,
         state: 'done',
         blocking: [],
         minor: [],
@@ -873,6 +878,8 @@ export class MergeReviews {
     )
     if (passed) {
       passed.push = push
+      // This call's landing, whichever call the review was for.
+      passed.askedAt = flight.startedAt
       return this.mergeAndRow(session, flight, passed, 'pass', 'already reviewed')
     }
     return this.review(session, flight, bundle, settings, push)
@@ -917,6 +924,7 @@ export class MergeReviews {
       blockOn: settings.blockOn,
       maxMinutes: settings.maxMinutes,
       startedAt: this.now(),
+      askedAt: flight.startedAt,
       state: 'reviewing',
       blocking: [],
       minor: [],
@@ -1256,7 +1264,7 @@ ${bundle.diff}
     run.state = 'done'
     this.forget(run)
     this.row(sessionId, run, 'merged-anyway', true, result.pushed)
-    this.deps.onLanded?.({ session, branch: run.branch, target: run.target, sha: result.sha, subjects: run.subjects ?? [] })
+    this.deps.onLanded?.({ session, branch: run.branch, target: run.target, sha: result.sha, subjects: run.subjects ?? [], askedAt: run.askedAt ?? run.startedAt })
     return result
   }
 
@@ -1348,7 +1356,7 @@ ${bundle.diff}
       return { head: null, text: `nothing to merge: ${why}; this landing moved nothing. ${gateText}` }
     }
     const notice = this.row(session.id, run, outcome, true, result.pushed, reason)
-    this.deps.onLanded?.({ session, branch: run.branch, target: run.target, sha: result.sha, subjects: run.subjects ?? [] })
+    this.deps.onLanded?.({ session, branch: run.branch, target: run.target, sha: result.sha, subjects: run.subjects ?? [], askedAt: flight.startedAt })
     const minor = run.minor.length ? this.findingsText('Minor findings (not blocking)', run.minor) : ''
     // A branch that IS the target lands the commit that was checked and no later one: what it holds past that is said.
     const now = run.branch === run.target ? await this.git.headOf(run.cwd, run.target).catch(() => result.sha) : result.sha

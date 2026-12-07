@@ -149,7 +149,9 @@ a clock time he can read off the board. Read this before changing
   by a move worth telling (`moved`, below). The time shown may creep, as a
   step that runs on is read a little further out at every look; the promise
   does not, so a thread that slips a little at a time still runs past it.
-  From then it is **late**: `late` is the time shown less the promise (the
+  From then it is **late**: `slip` (the wire's field since the council's
+  round 8; `late` carried two meanings on older hosts, so no host sends it
+  now and no reader words it) is the time shown less the promise (the
   new time less the plan: promised 8:45 and now due 10:00, it is 1 hr 15
   min, and a reader takes it from the time shown and has the plan; the
   plan is the one last told, so a move from 9:15 to 9:30 told at 9:05
@@ -190,7 +192,14 @@ a clock time he can read off the board. Read this before changing
   look at that moment finds it running. The land step is the
   threads' own landings and is left out, until every thread has its result
   and it still runs: that is the engine's pass over the held branches of a
-  batch that lands all at once, counted from when it was first seen. With thirty threads out, one
+  batch that lands all at once, counted from when it was first seen.
+  **Before then that pass is owed, and is a step still to start** (round
+  8): the engine says how many branches the end will merge (batch.ts
+  `mergeOwed`: those held, and one for each thread still out that works
+  toward a branch), and while that is not none the land step stands after
+  the threads and ahead of the end steps, by how long the pass has taken
+  here (`bstep/land`, four minutes before any run). A last child due 9:20
+  with Tests of twelve minutes reads 9:36, not 9:32. With thirty threads out, one
   of them runs long, so "all done" is not the latest middle: `allDone` works
   out the moment by which every one has probably finished, from each one's
   spread. **The finish is the latest time under it** (the status lane's
@@ -208,17 +217,27 @@ a clock time he can read off the board. Read this before changing
   `landing:<step id>`, "After Sync engine merges"), each with its time,
   and the end steps start after them. A thread that landed and is taken
   up again owes a run again (the engine runs the checks after every
-  landing; `owesChecks` answers with when it last landed, kept on the
-  batch's row (`landedAt`), and the host counts it as owing once it is
-  in a later turn than the one that moment fell in: the track counts the
-  turns that ended and notes the turn each message began (`Track.turns`,
-  `turn`, `ends`, `turnAt`), so the report it writes after its merge, a
-  question to him in it and the background work it watches after are not
-  another landing to come, while a thread sent back is; no look's timing
-  is in it and a restart loses none of it; a thread whose rows are not
-  read yet owes nothing until they are, and a landing recorded before
-  the moment was kept never owes again); one marked to land nothing owes
-  none. A landing
+  landing; `owesChecks` answers whether it has landed, and the host counts
+  it as owing once it is in a later turn than the one it landed in. A
+  turn is named by its count from the thread's first message
+  (`Track.turn`: a message that reaches it mid-turn, or his answer to its
+  question, begins none), and the turn of a landing is noted as the
+  landing is made, on the host that runs the thread (`Etas.landed`, from
+  mergeReview's `onLanded`; kept in `eta_landed`). It is the turn the
+  merge was called in, by the call's own time (`Landed.askedAt`, the
+  flight's start, kept on a held review for his merge past it; set against
+  the turns' starts, `Track.starts`, `turnAt`), so a landing that answers
+  after the next turn began, after a later call was refused, or by his
+  merge past a held review is still the earlier turn's: the report it writes
+  after its merge, a question to him in it and the background work it
+  watches after are not another landing to come, while a thread sent back
+  is; no clock is set against another, no look's timing is in it, and a
+  restart reads it back. **Where that turn was never noted** (a landing
+  from before it was kept, a thread whose rows are not read, another host
+  that does not say) **whether the checks are owed is not known**: they
+  are listed with no time and the batch has no finish (`lands: 'unsure'`),
+  never one that leaves them out; it resolves when that thread's turn
+  ends. One marked to land nothing owes none. A landing
   to come whose thread has no time keeps its checks in the list, with no
   time, after that thread where it is the only one. The checks still to start of a run
   in hand are rows the same way (`landing: {}`) once the engine names
@@ -256,7 +275,21 @@ a clock time he can read off the board. Read this before changing
   once from this host's own record (`farKnown`) and timed by their own host
   over the link (`eta.board`, every half minute); one still out whose host
   has given no time holds the finish open, and a time its host gave while
-  it worked is dropped once it has stopped or errored. **A time another
+  it worked is dropped once it has stopped or errored. **Where a far
+  thread stands is its own host's word, said with its time** (round 8:
+  `eta.board`'s `states`, `Etas.states`, `FarState`): this host's record
+  of it may be from its last turn (he sent it back to work on the Mac,
+  and the record still says idle). The reply's state is taken over the
+  record once it answers a read begun after the record last changed
+  (`farSeen`, `farStates`); a record that moves is asked about at once
+  (`farWant`: one read at a time, the next behind the one that is out).
+  Where the two cannot be set in order (an older host that sends no
+  state, an answer from before the record moved), a time for a thread
+  recorded at rest is unresolved: the thread is neither done nor timed,
+  and nothing that waits for it starts on the record's word. The same
+  answer says which turn the thread is in and which it landed in, for the
+  checks after a landing (above). Hosts are asked at once, so a slow one
+  holds no other's answer back. **A time another
   host gave is no time once its moment has passed**: it is dropped before
   the plan is made, never counted on as a fresh minute from now, nothing
   behind it is timed from it, and its host is asked again (at most once
@@ -265,6 +298,24 @@ a clock time he can read off the board. Read this before changing
   that was out when its host was seen to drop answers nothing for that
   host's threads (`farLeft`): what it carries may be from before the
   drop, and only a read begun since clears the thread or times it.
+
+- **A sub-master's batch is required work** (round 8). The engine does
+  not count a master of its own done until its batch is (batch.ts `done`,
+  `subBatchOpen`), whatever its own turn has left. So its row on the
+  board above is its batch's finish where that is later than its own
+  time (`subFinish`, `joinEta`), and it has no time while that batch has
+  none: the head above then says no finish and names it. The batch above
+  is looked at again whenever the sub-batch's forecast moves (`publish`).
+  Two masters that named each other are not asked in a circle (`looking`).
+  Its own turn is work too: stopped on a question to him it has no time,
+  whatever its batch says. Its turn over (`watching`, as a master with a
+  batch open rests), its row is its batch's finish, and of its own time
+  only minutes it stated itself and a wait it is in (its own landing in
+  the gate queue) still count. To the host that runs the batch above it
+  says `watching` too (`Etas.states`), so its time there is this one. One at rest that has named
+  threads and started none is not done either, though no batch is open
+  for the engine to speak of: its row is its plan's finish. A sub-master's
+  row says no slip; its own board does.
 
 - **One forecast** (the design council's round 6, and the two reads of its
   fixes). Everything the outlook works out from the threads' own times is
@@ -335,7 +386,9 @@ a clock time he can read off the board. Read this before changing
   means all it waits for is probably done, `plannedReady`); one with
   no length known takes its slot all the same, and when it frees it is
   not known. A slot open before the thread that has it is ready stands
-  free until then (`gaps`): a planned thread that fits in that stretch
+  free until then (`gaps`): a planned thread starts at the earliest of a
+  slot of its own and a stretch it fits in (a slot free now beats a
+  stretch that opens at 9:20), and one that fits in a stretch
   runs in it (two older threads of another batch that wait for a thread
   due 3:30 leave the free slot free until 3:30). The host gives the outlook its slots whenever the batch has
   a thread waiting or a plan. A host that says
@@ -383,7 +436,12 @@ a clock time he can read off the board. Read this before changing
   minutes, a task done) has its batch looked at inside the same half
   second (`touch`), and with it every batch that waits for a slot here
   (`around`). The half-minute look tells its rows with its head the same
-  way. What counts as moved is set against the rows as they were last
+  way. **Each forecast has a number** (`revs`; round 8): the head's push
+  carries it and so do the rows that left with it, and the desktop holds
+  such a row until the head with its number is in and applies the two in
+  one turn (`forecastStage.ts`: a second at most, then the row alone), so
+  a row never says 10:00 under a head still saying 9:15. The phone reads
+  each frame as it comes, as before. What counts as moved is set against the rows as they were last
   told (`rowsTold`), never the look kept for reads: a board someone else
   opened makes a look of its own, and a row moved since must still leave
   with the next head. **One forecast is told together**: `lookNow`
@@ -520,7 +578,10 @@ a clock time he can read off the board. Read this before changing
   stands), never bare and never a weekday next week's could share. A
   range whose ends round to one instant is that instant, said once. The stretch that comes twice is
   found by the zone's own change (`offsetOf`), which is not an hour
-  everywhere: Lord Howe's is half of one. `etaWords` is "about " before
+  everywhere: Lord Howe's is half of one. With no zone named the words
+  are in the device's own, asked of the runtime at most once a second
+  (`localZone`) and the key of the formatters kept: a zone that changes
+  under a running app is followed, not held until the next restart. `etaWords` is "about " before
   it; never a time long past. `clockWords` says an instant as it is, to the minute, with
   the same day words (a limit's reset, the time a moved time was).
   A finish that has slipped past the first time shown for it says so in
@@ -957,3 +1018,61 @@ a clock time he can read off the board. Read this before changing
   owing the checks again (this host's record of it says only whether it
   has landed); a turn that he stopped and that ended with a result row
   may count as a turn ended.
+
+- **The oracle** (`eta/oracle.test.ts`, and `eta/engine.test.ts`; round 8).
+  The generator's rules hold one forecast to itself, so a forecast that
+  leaves work out passes them all: the four wrong times of round 8 did.
+  The oracle keeps its own account of the work, as the batch engine and
+  the other hosts have it, and sets what the host published against it.
+  Each world starts in the shapes that were missed (a sub-master with
+  threads of its own still out; a batch that lands all at once with
+  branches held; a thread on another host whose host knows more than
+  this host's record; threads that landed, in a turn known or not) and
+  plays sixty events on them. After each, for every piece of work the
+  world says is owed: the finish is no earlier than that work's own
+  time, or there is none; a merge or a check that is owed is a row
+  before the finish, or there is none; nothing that waits for a thread
+  starts before it. 120 seeds run in the suite; `ETA_FROM`/`ETA_TO`,
+  `ETA_SEED` and `ETA_DEBUG=1` as for the generator. Each of items 28 to
+  31 fails it within the first ten seeds when its fix is taken out.
+  `engine.test.ts` is the same claim from the engine's own state: a real
+  `Batches` holds the rules, a hold and a landing, an `Etas` is wired to
+  it as index.ts wires the two, and the board's answer is read.
+  The generator gained three rules as well: no more threads hold a slot
+  at any later moment than the cap has; the first ready thread in line
+  does not wait with a slot free; and a slip is counted from a plan that
+  was shown while it was still to come.
+
+- **The council's round 8** (2026-12-07; items 28 to 36). The ruling: a
+  finish may rest only on work the forecast can see whole; where a
+  sub-master, another host or a pending merge owes work it cannot see,
+  the board shows no time and says why. Fixed: a far thread's state from
+  its own host's reply; a sub-master's batch as required work; the
+  all-at-once merge ahead of the end steps; repeat landing checks on
+  every host and across a restart. Withheld where it cannot be known: a
+  far thread recorded at rest while a host that sends no state gives it
+  a time; a landing whose turn was never noted. Also: earliest placement
+  among slots and stretches, a numbered forecast the desktop draws
+  whole, `slip` on the wire, the device's zone followed, the oracle.
+  Three reads by GPT-6.2 Sol found nearer cases, each fixed with a test
+  (host.test.ts, "the read of these fixes" and "the second read of these
+  fixes"): nothing is taken from the record alone for a far thread
+  (`farAnswered`: only its host's answer to a read begun after the record
+  last changed); a reply that says where a host's other threads stand
+  and omits one answers nothing for it and unsays what it said of it
+  before (`stating`; a host with no rows for the batch sends an empty
+  `states`), and a host in reach that lets two reads go by is no longer
+  believed until it speaks of that thread (`farSilent`); hosts
+  are asked at once, ten seconds each (`FAR_ANSWER_MS`); the merge counts
+  branches still to be held and stands first among the end steps; a
+  landing is its run's turn; a row sent outside a forecast leaves with
+  every other row that forecast moved, under its number (`withForecast`'s
+  `also`).
+  Left: a far thread's row is drawn from its own host's link and may be
+  ahead of the master's head by up to the half-minute read; the phone
+  applies each frame as it comes; with two hosts, a fast one's answer
+  waits for a slow one's, ten seconds at most; a Land step that passed
+  and is counted again for a thread sent back is in the head's time but
+  has no row on the desktop; a landing saved before this build has no
+  turn, so its checks show with no time until that thread's turn ends.
+

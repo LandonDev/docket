@@ -40,13 +40,13 @@ export function FinishLine({ finish, now, tip = false }: { finish: Eta; now: num
       {tip ? (
         <Tooltip>
           {/* The range and what the time rests on are a screen reader's too: a hover is the pointer's alone. */}
-          <TooltipTrigger render={<span className={time} aria-description={hover} data-finish data-late={finish.late ? true : undefined} />}>
+          <TooltipTrigger render={<span className={time} aria-description={hover} data-finish data-late={finish.slip ? true : undefined} />}>
             <FinishWords at={finish.at} now={now} />
           </TooltipTrigger>
           <TooltipContent className={HOVER}>{hover}</TooltipContent>
         </Tooltip>
       ) : (
-        <span className={time} data-finish data-late={finish.late ? true : undefined}>
+        <span className={time} data-finish data-late={finish.slip ? true : undefined}>
           <FinishWords at={finish.at} now={now} />
         </span>
       )}

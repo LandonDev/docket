@@ -11,13 +11,24 @@ import type { BatchEta, Eta, EtaBasis, EtaMoveWhy, Usual } from './contract-eta'
  * reported), since its own clock runs elsewhere.
  */
 
+/** The device's own zone, asked of the runtime at most once a second: it changes under a running app (a laptop
+ *  carried to another zone, a setting changed), and a formatter made before then holds the old one for good. */
+let local = { zone: '', at: -Infinity }
+function localZone(): string {
+  const now = Date.now()
+  if (now - local.at >= 1_000 || now < local.at) local = { zone: new Intl.DateTimeFormat().resolvedOptions().timeZone, at: now }
+  return local.zone
+}
+
 const formats = new Map<string, Intl.DateTimeFormat>()
+/** A formatter kept by the zone it resolves to: with none named, the device's as it is now, never as it was when the first one was made. */
 function format(zone: string | undefined, key: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
-  const id = `${zone ?? ''}|${key}`
+  const resolved = zone ?? localZone()
+  const id = `${resolved}|${key}`
   let f = formats.get(id)
   if (!f) {
     try {
-      f = new Intl.DateTimeFormat('en-US', { ...options, ...(zone ? { timeZone: zone } : {}) })
+      f = new Intl.DateTimeFormat('en-US', { ...options, ...(resolved ? { timeZone: resolved } : {}) })
     } catch {
       f = new Intl.DateTimeFormat('en-US', options)
     }
@@ -167,10 +178,10 @@ export function durationWords(ms: number): string {
  * the first one promised (`Eta.late`), so the reader can take it from the time shown and have the plan. "" when
  * it has not slipped.
  */
-export const laterWords = (eta: Pick<Eta, 'late'>): string => (eta.late && eta.late >= MIN ? `${durationWords(eta.late)} later than planned` : '')
+export const laterWords = (eta: Pick<Eta, 'slip'>): string => (eta.slip && eta.slip >= MIN ? `${durationWords(eta.slip)} later than planned` : '')
 
 /** The same slip as a row's one fact: "20 min late". "" when it has not slipped. */
-export const lateFact = (eta: Pick<Eta, 'late'> | null | undefined): string => (eta?.late && eta.late >= MIN ? `${durationWords(eta.late)} late` : '')
+export const lateFact = (eta: Pick<Eta, 'slip'> | null | undefined): string => (eta?.slip && eta.slip >= MIN ? `${durationWords(eta.slip)} late` : '')
 
 /** Why a batch with work left has no finish, where the finish would stand: "No finish yet: iPad layout has no estimate". */
 export function noFinishWords(by: NonNullable<BatchEta['heldBy']>): string {
@@ -204,7 +215,7 @@ export function rangeWords(low: number, high: number, now: number, zone?: string
 }
 
 /** A time for a row's end: "about 3:40 PM", or once it has slipped "about 4:10 PM, 30 min later than planned": the board's own words. */
-export function etaLine(eta: Pick<Eta, 'at' | 'late'>, now: number, zone?: string): string {
+export function etaLine(eta: Pick<Eta, 'at' | 'slip'>, now: number, zone?: string): string {
   const later = laterWords(eta)
   return `${etaWords(eta.at, now, zone)}${later ? `, ${later}` : ''}`
 }

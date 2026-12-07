@@ -660,7 +660,7 @@ describe('the gate before the merge', () => {
     expect(text).toContain('Typecheck passed on feature in 1s')
     const gates = reg.notices(child.id, 'gate')
     expect(gates.map((n) => [n.gate?.step, n.gate?.ok, n.message])).toEqual([['typecheck', true, 'Typecheck passed on feature']])
-    expect(landed).toEqual([{ session: child, branch: 'feature', target: 'master', sha: 'head0000000', subjects: ['feature: do the thing'] }])
+    expect(landed).toEqual([{ session: child, branch: 'feature', target: 'master', sha: 'head0000000', subjects: ['feature: do the thing'], askedAt: expect.any(Number) }])
   })
 
   it('a red typecheck holds the merge: HELD text with the tail, a failed gate row, nothing merged', async () => {
@@ -819,17 +819,22 @@ describe('the gate before the merge', () => {
     const red = fakeGate(() => ({ ok: false, log: 'Found 1 error.', exitCode: 1 }))
     const landed: Landed[] = []
     reg.setReview(ON)
-    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: red.runGate, onLanded: (l) => landed.push(l) })
+    const clock = { now: 1_000 }
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: red.runGate, onLanded: (l) => landed.push(l), now: () => clock.now })
     const child = reg.add({ cwd: '/wt', masterId: 'm' })
     const p = reviews.mergeBranch(child, {})
     await tick()
+    clock.now = 5_000
     reviews.reportFindings(reg.reviewer()!, { findings: [finding()] })
     expect(await p).toMatch(/^HELD: Reviewed by/)
     const runId = reg.notices(child.id).at(-1)!.review!.runId
+    clock.now = 9_000
     await reviews.override(child.id, runId)
     expect(calls).toEqual(['merge feature->master@/repo push'])
     expect(red.runs).toEqual([])
     expect(landed.map((l) => l.branch)).toEqual(['feature'])
+    // The landing is the call's that began it, whenever the review started and whenever he pressed (the expected times count turns by it).
+    expect(landed[0].askedAt).toBe(1_000)
   })
 
   it('subjectsOf reads the bundle log', () => {

@@ -36,6 +36,8 @@ export interface BoardPush {
   masterId: string
   sessionId: string
   digest: BoardDigest
+  /** the number of the batch forecast the row left with (eta/host.ts `tellTogether`): its head follows under the same number */
+  rev?: number
 }
 
 /** The master's own status moved (the `board-status` push). */
@@ -78,6 +80,9 @@ export interface BoardDigestsDeps {
   /** A child's expected time and steps, and the batch's outlook (eta/host.ts); a time that moved is told through `waitsMoved`. */
   eta?(meta: SessionMeta): ThreadEta | null
   batchEta?(masterId: string): BatchEta
+  /** A batch's rows are about to be sent: `send` is given the number of the forecast they belong to when the
+   *  batch's own times moved with them, and its head leaves under that number right after (eta/host.ts `withForecast`). */
+  withForecast?(masterId: string, send: (rev?: number, also?: readonly string[]) => void): void
   now?: () => number
   pushEveryMs?: number
 }
@@ -369,24 +374,38 @@ export class BoardDigests {
     }
   }
 
-  /** Look at every child waiting now and push the digests that changed (tests call it to skip the wait). */
-  flush(): void {
+  /** Look at every child waiting now and push the digests that changed (tests call it to skip the wait).
+   *  `forecast`: the rows of that master leave with its forecast of that number. */
+  flush(forecast?: { masterId: string; rev: number }): void {
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
     const due = [...this.dirty]
     this.dirty.clear()
-    for (const [sessionId, masterId] of due) {
+    // A batch's rows leave as one group, under the number of the forecast their times are from: the one this flush
+    // was called with, else the one the estimator says they belong to (it sends that forecast's head right after).
+    // A row never reaches a board with a newer time than the head that follows it has a number for.
+    const groups = new Map<string, string[]>()
+    for (const [sessionId, masterId] of due) groups.set(masterId, [...(groups.get(masterId) ?? []), sessionId])
+    for (const [masterId, sessionIds] of groups) {
       if (!this.deps.watched(masterId)) {
-        this.sent.delete(sessionId)
+        for (const sessionId of sessionIds) this.sent.delete(sessionId)
         continue
       }
-      const meta = this.deps.meta(sessionId)
-      if (!meta || meta.masterId !== masterId || meta.parentId || meta.archived) continue
-      const digest = this.digest(meta)
-      const json = JSON.stringify(digest)
-      if (this.sent.get(sessionId) === json) continue
-      this.sent.set(sessionId, json)
-      for (const l of this.listeners) l({ masterId, sessionId, digest })
+      // `also`: the batch's other rows whose times that forecast moved; they leave with it too.
+      const send = (rev?: number, also?: readonly string[]): void => {
+        for (const sessionId of new Set([...sessionIds, ...(also ?? [])])) {
+          const meta = this.deps.meta(sessionId)
+          if (!meta || meta.masterId !== masterId || meta.parentId || meta.archived) continue
+          const digest = this.digest(meta)
+          const json = JSON.stringify(digest)
+          if (this.sent.get(sessionId) === json) continue
+          this.sent.set(sessionId, json)
+          for (const l of this.listeners) l({ masterId, sessionId, digest, ...(rev ? { rev } : {}) })
+        }
+      }
+      if (forecast?.masterId === masterId) send(forecast.rev)
+      else if (this.deps.withForecast) this.deps.withForecast(masterId, send)
+      else send()
     }
     const masters = [...this.statusDirty]
     this.statusDirty.clear()
@@ -532,7 +551,7 @@ export function hostBoardDigests(
   steps?: (masterId: string) => readonly BatchStep[],
   gateAhead?: (sessionId: string) => number | null,
   looks?: { get(sessionId: string): LooksDoc; onChange(listener: (doc: ThreadLooks) => void): () => void },
-  etas?: { eta(meta: SessionMeta): ThreadEta | null; batchEta(masterId: string): BatchEta }
+  etas?: { eta(meta: SessionMeta): ThreadEta | null; batchEta(masterId: string): BatchEta; withForecast?(masterId: string, send: (rev?: number, also?: readonly string[]) => void): void }
 ): BoardDigests {
   return new BoardDigests({
     children: (masterId) => registry.batchChildren(masterId),
@@ -559,6 +578,7 @@ export function hostBoardDigests(
     afterMet: (meta) => registry.scheduler.afterState(meta).met,
     eta: etas ? (meta) => etas.eta(meta) : undefined,
     batchEta: etas ? (masterId) => etas.batchEta(masterId) : undefined,
+    withForecast: etas?.withForecast ? (masterId, send) => etas.withForecast!(masterId, send) : undefined,
     watched,
     onEvent: (listener) => registry.onEvent(listener),
     onMeta: (listener) => registry.onMeta(listener),

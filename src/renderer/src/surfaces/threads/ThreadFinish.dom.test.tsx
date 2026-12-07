@@ -66,7 +66,7 @@ describe("the finish's words", () => {
     const now = new Date(2026, 11, 7, 15, 0).getTime();
     render(
       <TooltipProvider>
-        <ThreadFinish eta={eta(now, 40, { late: 20 * MIN })} now={now} />
+        <ThreadFinish eta={eta(now, 40, { slip: 20 * MIN })} now={now} />
       </TooltipProvider>,
     );
     expect(finish()!.hasAttribute("data-late")).toBe(true);

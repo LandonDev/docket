@@ -51,8 +51,11 @@ export interface OutlookChild {
    *  no other. Absent: a thread at work does unless it is on another host, and a queued one does not */
   holds?: boolean
   /** its result is a landing (a branch the batch merges as it finishes): the checks the rules run after each
-   *  landing run once more behind it, and the batch is not done before they are */
-  lands?: boolean
+   *  landing run once more behind it, and the batch is not done before they are. `unsure`: it has landed
+   *  before and whether it is in a later turn now is not known (its host does not say, or the landing is from
+   *  before turns were noted): the checks may be owed again, so they are listed with no time and the batch has
+   *  no finish */
+  lands?: boolean | 'unsure'
 }
 
 export interface OutlookStep {
@@ -342,21 +345,25 @@ export function outlook(input: OutlookInput): Outlook {
       opens.splice(0, debt)
       debt = 0
     }
-    // First a stretch a slot stands free in, where the whole of it fits before that slot's thread starts (two
-    // older threads of another batch that wait for a thread due 3:30 leave the free slot free until then: ten
-    // minutes of work ready at 3:01 runs in it, and does not wait behind them).
-    if (length !== undefined) {
-      const g = gaps.findIndex((gap) => Math.max(at, gap.at) + length <= gap.until)
-      if (g >= 0) {
-        const from = Math.max(at, gaps[g].at)
-        const rest = { at: from + length, until: gaps[g].until }
-        gaps.splice(g, 1, ...(rest.at < rest.until ? [rest] : []))
-        return { at: from, gap: true }
-      }
-    }
-    if (!opens.length) return undefined
-    let i = 0
+    // The earliest it can start, in a slot of its own or in a stretch a slot stands free in: a slot free now
+    // beats a stretch that opens at 9:20, and a stretch it fits in beats a slot that opens after it (two older
+    // threads of another batch that wait for a thread due 3:30 leave the free slot free until then: ten minutes
+    // of work ready at 3:01 runs in it, and does not wait behind them).
+    let i = opens.length ? 0 : -1
     for (let j = 0; j < opens.length; j++) if (opens[j].at <= at) i = j
+    const own = i >= 0 ? Math.max(at, opens[i].at) : Infinity
+    let g = -1
+    if (length !== undefined) for (let j = 0; j < gaps.length; j++) if (Math.max(at, gaps[j].at) + length <= gaps[j].until && (g < 0 || Math.max(at, gaps[j].at) < Math.max(at, gaps[g].at))) g = j
+    const inGap = g >= 0 ? Math.max(at, gaps[g].at) : Infinity
+    // At the same moment the stretch is taken: it costs no one a slot.
+    if (g >= 0 && inGap <= own) {
+      const rest = { at: inGap + length!, until: gaps[g].until }
+      // What is left of the stretch before it is free too.
+      const lead = { at: gaps[g].at, until: inGap }
+      gaps.splice(g, 1, ...(lead.at < lead.until ? [lead] : []), ...(rest.at < rest.until ? [rest] : []))
+      return { at: inGap, gap: true }
+    }
+    if (i < 0) return undefined
     const slot = opens.splice(i, 1)[0]
     if (slot.at < at) gaps.push({ at: slot.at, until: at })
     return slot
@@ -539,8 +546,8 @@ export function outlook(input: OutlookInput): Outlook {
   // Every landing still to come, and when: one whose thread has no time has none either.
   const owing = owed.length
     ? [
-        ...input.children.filter((c) => c.lands && !c.done && !c.outside).map((c) => ({ end: ends.get(c.id)?.end, title: c.title })),
-        ...input.planned.filter((p) => p.lands).map((p) => ({ end: ends.get(`planned:${p.id}`)?.end, title: p.title }))
+        ...input.children.filter((c) => c.lands && !c.done && !c.outside).map((c) => ({ end: ends.get(c.id)?.end, title: c.title, unsure: c.lands === 'unsure' })),
+        ...input.planned.filter((p) => p.lands).map((p) => ({ end: ends.get(`planned:${p.id}`)?.end, title: p.title, unsure: false }))
       ]
     : []
   const landings = owing.flatMap((l) => (l.end !== undefined ? [{ end: l.end, title: l.title }] : [])).sort((a, b) => a.end - b.end)
@@ -550,9 +557,12 @@ export function outlook(input: OutlookInput): Outlook {
     // With a landing that has no time, when the last run starts is not known: the checks are still listed, with
     // no time (the threads' own lack of one already leaves the batch with no finish), after the one thread that
     // owes them where there is one.
-    const sure = landings.length === owing.length
+    // Nor is it known with a thread that may or may not owe a run: the batch then has no finish, never one that
+    // leaves the run out.
+    const unsure = owing.some((l) => l.unsure)
+    const sure = landings.length === owing.length && !unsure
     const last = sure ? landings[landings.length - 1].title : owing.length === 1 ? owing[0].title : undefined
-    if (runLength === null) stepsKnown = false
+    if (runLength === null || unsure) stepsKnown = false
     else for (const l of landings) chain = Math.max(chain, l.end) + runLength
     // The runs in hand are over before this one: their checks to start are no row here (the last run's are).
     leftRows.clear()

@@ -1183,7 +1183,7 @@ export const AccountsPushSchema = push('accounts', { snapshot: AccountsSnapshotS
 export const BatchPushSchema = push('batch', { state: BatchStateSchema })
 // The pushes a socket watching a master's board hears (boardWatch.ts): the phone's board is one.
 export const BatchDeltaPushSchema = push('batch-delta', { state: BatchPushStateSchema })
-export const BoardPushSchema = push('board', { masterId: z.string(), sessionId: z.string(), digest: BoardDigestSchema })
+export const BoardPushSchema = push('board', { masterId: z.string(), sessionId: z.string(), digest: BoardDigestSchema, rev: z.number().int().optional() })
 export const BoardStatusPushSchema = push('board-status', { masterId: z.string(), status: MasterStatusSchema.nullable() })
 export const ResourcesPushSchema = push('resources', {
   sessionId: z.string(),

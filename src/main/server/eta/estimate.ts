@@ -174,8 +174,8 @@ export function settle<E extends Eta>(prev: Shown<E> | undefined, next: E | null
     high: kept ? Math.max(prev.eta.high, at) : Math.max(next.high, at),
     asOf: kept ? prev.eta.asOf : next.asOf
   }
-  if (passed && at - prev.promise >= MIN / 2) eta.late = minute(at - prev.promise)
-  else delete eta.late
+  if (passed && at - prev.promise >= MIN / 2) eta.slip = minute(at - prev.promise)
+  else delete eta.slip
   const steps = (next as unknown as ThreadEta).steps
   if (steps) {
     const before = (prev.eta as unknown as ThreadEta).steps ?? []
@@ -212,9 +212,9 @@ export interface Told {
   late?: boolean
 }
 
-export function moved(told: Told | undefined, eta: Pick<Eta, 'at' | 'late'>): boolean {
+export function moved(told: Told | undefined, eta: Pick<Eta, 'at' | 'slip'>): boolean {
   if (!told) return false
-  if (eta.late && eta.late >= MOVE_MIN_MS && !told.late) return true
+  if (eta.slip && eta.slip >= MOVE_MIN_MS && !told.late) return true
   return Math.abs(eta.at - told.at) >= Math.max(MOVE_MIN_MS, MOVE_SHARE * (told.at - told.asOf))
 }
 

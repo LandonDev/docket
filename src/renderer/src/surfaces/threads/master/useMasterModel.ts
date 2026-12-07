@@ -28,6 +28,7 @@ import { sessionStore, useSessionMeta } from "../../../lib/tcserver/store";
 import type { SessionMeta, SessionStatus, ThreadType } from "../../../lib/tcserver/types";
 import { REASONING_LEVELS, type ProviderId, type Reasoning } from "@server/shared/catalog";
 import { usePaneVisible } from "../../../hooks/paneVisibility";
+import { ForecastStage } from "./forecastStage";
 import { liveStep, stepsOf, type LiveStep } from "./steps";
 import { sameData } from "../../../lib/keptValue";
 
@@ -758,7 +759,10 @@ export function useBoard(masterId: string, environmentId: string): Board {
     const offReader = holder.reader(read);
     const offRead = reads.start(() => void read());
     // A new session of the link: every time held is from before it, and none is shown until this one answers.
+    // A row that left its host with a forecast waits for that forecast's head: the two are drawn together.
+    const stage = new ForecastStage<BoardDigest>((sessionId, digest) => digests.set(sessionId, digest));
     const offOpen = link.onOpen(() => {
+      stage.reset();
       holder.setEta(null);
       // Its own rows' times too: a row the store holds on another host is that host's link's to drop.
       digests.dropTimes((id) => (sessionStore.metaOf(id)?.environmentId ?? environmentId) === environmentId);
@@ -767,7 +771,7 @@ export function useBoard(masterId: string, environmentId: string): Board {
     const offPush = link.onPush((push) => {
       if (!alive) return;
       if (push.push === "board") {
-        if (push.masterId === masterId) digests.set(push.sessionId, push.digest);
+        if (push.masterId === masterId) stage.row(push.sessionId, push.digest, push.rev);
         return;
       }
       if (push.push === "board-status") {
@@ -779,7 +783,9 @@ export function useBoard(masterId: string, environmentId: string): Board {
         return;
       }
       if (push.push === "board-eta") {
-        if (push.masterId === masterId) holder.setEta(push.eta ?? null);
+        if (push.masterId !== masterId) return;
+        stage.arrived(push.rev);
+        holder.setEta(push.eta ?? null);
         return;
       }
       // A child gone from its host leaves the answer's rows with it.
@@ -799,6 +805,7 @@ export function useBoard(masterId: string, environmentId: string): Board {
     });
     return () => {
       alive = false;
+      stage.reset();
       offReader();
       offRead();
       offOpen();

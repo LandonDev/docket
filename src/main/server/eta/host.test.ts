@@ -105,6 +105,10 @@ function started(r: Rig, id: string, over: Partial<SessionMeta> = {}): SessionMe
 }
 /** The events of a turn are told once they are all in (a look for each batch they touched): after this, they are. */
 const flushed = (): Promise<void> => Promise.resolve()
+/** Long enough for a read of another host to answer, and for the read queued behind it. */
+const answered = async (): Promise<void> => {
+  for (let i = 0; i < 16; i++) await Promise.resolve()
+}
 const minutes = (r: Rig, at: number | undefined): number => Math.round(((at ?? NaN) - r.clock.now) / MIN)
 let renames = 0
 /** The thread renames its open tasks, each ending with its minutes: how it gives or changes its estimates. */
@@ -225,9 +229,9 @@ describe('a thread time on the host', () => {
     const late = r.etas.eta(meta)!
     // How much later than first promised the new time is: the number a reader sets beside it.
     expect(late.at).toBeGreaterThan(r.clock.now)
-    expect(late.late).toBe(late.at - first.at)
-    expect(late.late).toBeGreaterThan(25 * MIN)
-    expect(r.etas.metaEta('a')).toMatchObject({ late: late.late, step: 'Build the estimator' })
+    expect(late.slip).toBe(late.at - first.at)
+    expect(late.slip).toBeGreaterThan(25 * MIN)
+    expect(r.etas.metaEta('a')).toMatchObject({ slip: late.slip, step: 'Build the estimator' })
   })
 
   it('stops the worked clock at a pause that no row carried, and starts it at the resume', () => {
@@ -428,13 +432,18 @@ describe('a batch on the host', () => {
     const at = r.clock.now + 600 * MIN
     times = { 'mac:x': { at, low: at - 60 * MIN, high: at + 120 * MIN, asOf: r.clock.now, basis: { from: 'history', samples: 3 } } }
     r.etas.tick()
-    await Promise.resolve()
-    await Promise.resolve()
+    await answered()
     expect(r.etas.batch('m').finish!.at).toBeGreaterThanOrEqual(at)
     // It stopped: the batch's end waits on it, and the time its host gave while it worked says nothing now.
     far[0].status = 'stopped'
     expect(r.etas.batch('m').finish).toBeUndefined()
+    // Recorded at rest while the time its host last gave still stands: which is true is not known, so it is
+    // neither done nor timed until its host has said (the council's round 8).
     far[0].status = 'idle'
+    expect(r.etas.batch('m').finish).toBeUndefined()
+    // Its host answers with no time for it: it is done.
+    times = {}
+    await answered()
     expect(r.etas.batch('m').finish).toBeDefined()
   })
 
@@ -812,13 +821,16 @@ describe('a batch on the host', () => {
     expect(plain.etas.batch('m').coming.find((c) => c.kind === 'planned')!.eta).toBeUndefined()
   })
 
-  it('holds a planned thread and the finish for a thread on a host out of reach, whatever it last said', () => {
+  it('holds a planned thread and the finish for a thread on a host out of reach, whatever it last said', async () => {
     const far = [{ id: 'mac:x', title: 'Mac proof', status: 'idle' } as { id: string; title: string; status: string; down?: boolean }]
     const r = rig({ farKnown: () => far, farTimes: async () => ({ times: {}, answered: ['mac'] }) })
     batch(r)
     r.etas.planThreads(r.metas.get('m')!, { threads: [{ title: 'P2 the phone half', minutes: 300, after: ['Mac proof'] }] })
     const p2 = () => r.etas.batch('m').coming.find((c) => c.title === 'P2 the phone half')!
-    // In reach and idle: done, the plan may start.
+    // Recorded idle, and its host has not said yet: nothing starts on the record alone (the council's round 8).
+    expect(p2().eta).toBeUndefined()
+    // In reach, and its host answers with no time for it: done, the plan may start.
+    await answered()
     expect(p2().startAt).toBe(r.clock.now)
     expect(r.etas.batch('m').finish).toBeDefined()
     // Its host drops: last heard idle is no word on where it stands.
@@ -869,8 +881,7 @@ describe('a batch on the host', () => {
     const eta = { at: r.clock.now + 50 * MIN, low: r.clock.now + 40 * MIN, high: r.clock.now + 90 * MIN, asOf: r.clock.now, basis: { from: 'history', samples: 5 } }
     answer = { 'mac:x': eta }
     r.etas.tick()
-    await Promise.resolve()
-    await Promise.resolve()
+    await answered()
     // Its host is out of reach: no time, and no finish.
     expect(r.etas.batch('m').finish).toBeUndefined()
     // The link is back, but nothing has been read over it yet: what was kept is from before the drop.
@@ -879,14 +890,12 @@ describe('a batch on the host', () => {
     // A read its host does not answer says nothing: it stays away.
     failing = true
     r.etas.tick()
-    await Promise.resolve()
-    await Promise.resolve()
+    await answered()
     expect(r.etas.batch('m').finish).toBeUndefined()
     // A look reads its host, and the answer is word from after the drop.
     failing = false
     r.etas.tick()
-    await Promise.resolve()
-    await Promise.resolve()
+    await answered()
     expect(r.etas.batch('m').finish).toBeDefined()
     // The same holds for one last heard idle: it is not done until its host has answered.
     far[0] = { id: 'mac:x', title: 'Mac proof', status: 'idle', down: true }
@@ -896,8 +905,7 @@ describe('a batch on the host', () => {
     r.etas.planThreads(r.metas.get('m')!, { threads: [{ title: 'After the proof', minutes: 30, after: ['Mac proof'] }] })
     expect(r.etas.batch('m').coming.find((c) => c.kind === 'planned')!.eta).toBeUndefined()
     r.etas.tick()
-    await Promise.resolve()
-    await Promise.resolve()
+    await answered()
     expect(r.etas.batch('m').coming.find((c) => c.kind === 'planned')!.startAt).toBe(r.clock.now)
     // It started again while the link was down: back in reach, this host's record still says idle, yet its host
     // gives it a time. The two are at odds, so it stays away until the record says it works.
@@ -906,13 +914,11 @@ describe('a batch on the host', () => {
     delete far[0].down
     answer = { 'mac:x': eta }
     r.etas.tick()
-    await Promise.resolve()
-    await Promise.resolve()
+    await answered()
     expect(r.etas.batch('m').coming.find((c) => c.kind === 'planned')!.eta).toBeUndefined()
     far[0].status = 'running'
     r.etas.tick()
-    await Promise.resolve()
-    await Promise.resolve()
+    await answered()
     expect(r.etas.batch('m').coming.find((c) => c.kind === 'planned')!.startAt).toBe(eta.at)
   })
 
@@ -1871,7 +1877,7 @@ describe('a batch on the host', () => {
           })
 
           it('owes the checks again for a thread that landed and is sent back, and not for the rest of the turn it landed in (Sol, three reads)', () => {
-            // The engine says when each thread last landed (0: not yet); the thread's own rows say which turn that was.
+            // The engine says a thread has landed; the turn it landed in is noted as it lands, by when that turn began.
             const landedAt = new Map<string, number>()
             const r = rig({ eachLanding: () => ['tests'], landingLeft: () => [], lands: (_m, t) => landedAt.get(t.id) ?? 0 })
             master(r)
@@ -1880,11 +1886,15 @@ describe('a batch on the host', () => {
             started(r, 'a', { masterId: 'm', title: 'Conflict screen' } as Partial<SessionMeta>)
             estimate(r, 'a', [20, 5, 5])
             const at = (minute: number): void => void (r.clock.now = T0 + minute * MIN)
+            const lands = (): void => {
+              landedAt.set('a', r.clock.now)
+              r.etas.landed('a')
+            }
             const owed = () => board(r).batch.coming.find((c) => c.id === 'landing:tests')
             expect(owed()).toBeDefined()
             // 9:01: it lands. Its report, a question to him in it and his answer are the same turn: nothing more is owed.
             at(1)
-            landedAt.set('a', r.clock.now)
+            lands()
             expect(owed()).toBeUndefined()
             r.row('a', 2, { type: 'status', status: 'waiting' })
             r.set('a', { status: 'waiting' })
@@ -1913,13 +1923,13 @@ describe('a batch on the host', () => {
             expect(row).toMatchObject({ landing: { after: 'Conflict screen' }, startAt: again.threads.get('a')!.at })
             expect(again.batch.finish!.at).toBe(row.eta!.at)
             expect(again.batch.finish!.at).toBeGreaterThan(again.threads.get('a')!.at)
-            // 9:12: it lands again: that run is the engine's, none is owed.
+            // 9:12: it lands again, and its turn ends in the same millisecond (the council's round 8): that run is
+            // the engine's, none is owed, and the next turn owes one all the same.
             at(12)
-            landedAt.set('a', r.clock.now)
+            lands()
+            r.row('a', 12, { type: 'turn-complete' })
+            r.row('a', 12, { type: 'status', status: 'done' })
             expect(owed()).toBeUndefined()
-            // Its turn ends and the next begins with nothing looking in between: the rows alone say so.
-            r.row('a', 13, { type: 'turn-complete' })
-            r.row('a', 13, { type: 'status', status: 'done' })
             r.row('a', 14, { type: 'user-text', text: 'And one more.' })
             r.row('a', 14, { type: 'status', status: 'running' })
             r.set('a', { status: 'running' })
@@ -1927,29 +1937,50 @@ describe('a batch on the host', () => {
             expect(owed()).toMatchObject({ landing: { after: 'Conflict screen' } })
           })
 
-          it('owes the checks for a thread met already landed and in a later turn, whatever was seen of its landing (Sol, the second read)', () => {
-            // As after a restart: the engine kept when it landed (9:02), and the first look finds it at work again.
-            const r = rig({ eachLanding: () => ['tests'], landingLeft: () => [], lands: (_m, t) => (t.id === 'old' ? Infinity : T0 + 2 * MIN) })
+          it('keeps the turn a thread landed in across a restart, and says it does not know where that was never kept (the council, round 8)', async () => {
+            const r = rig({ eachLanding: () => ['tests'], landingLeft: () => [], lands: () => T0 + 2 * MIN })
             master(r)
             learn(r, 'tests', 'shell', 12)
-            r.steps.set('m', [step('tests', 'shell', 'passed', { startedAt: r.clock.now - 60 * MIN, endedAt: r.clock.now - 48 * MIN })])
+            const checks = [step('tests', 'shell', 'passed', { startedAt: r.clock.now - 60 * MIN, endedAt: r.clock.now - 48 * MIN })]
+            r.steps.set('m', checks)
             started(r, 'a', { masterId: 'm', title: 'Conflict screen' } as Partial<SessionMeta>)
             estimate(r, 'a', [20, 5, 5])
+            r.clock.now = T0 + 2 * MIN
+            r.etas.landed('a')
             r.row('a', 3, { type: 'turn-complete' })
             r.row('a', 3, { type: 'status', status: 'done' })
             r.row('a', 9, { type: 'user-text', text: 'One more slice.' })
             r.row('a', 9, { type: 'status', status: 'running' })
             r.set('a', { status: 'running' })
+            // A host that starts again over the same database and rows: it reads which turn the landing was in.
+            const again = new Etas({
+              db: r.db,
+              meta: (id) => r.metas.get(id) ?? null,
+              children: (masterId) => [...r.metas.values()].filter((m) => m.masterId === masterId && !m.parentId),
+              readRows: async (id) => r.stored.get(id) ?? [],
+              onEvent: () => () => undefined,
+              onMeta: () => () => undefined,
+              steps: () => checks,
+              eachLanding: () => ['tests'],
+              landingLeft: () => [],
+              lands: () => T0 + 2 * MIN,
+              openMasters: () => ['m'],
+              now: () => r.clock.now
+            })
+            await again.ensure('a')
             r.clock.now = T0 + 10 * MIN
-            expect(board(r).batch.coming.find((c) => c.id === 'landing:tests')).toMatchObject({ landing: { after: 'Conflict screen' } })
-            // One still in the turn it landed in owes none; nor does one whose landing is from before the moment was kept.
-            r.row('a', 11, { type: 'turn-complete' })
-            r.row('a', 11, { type: 'status', status: 'done' })
-            r.set('a', { status: 'done' })
-            started(r, 'b', { masterId: 'm', title: 'Offline banner' } as Partial<SessionMeta>)
+            const restarted = again.batch('m')
+            expect(restarted.coming.find((c) => c.id === 'landing:tests')).toMatchObject({ landing: { after: 'Conflict screen' } })
+            expect(restarted.finish!.at).toBe(restarted.coming.find((c) => c.id === 'landing:tests')!.eta!.at)
+            again.dispose()
+            // A landing from before the turn was kept (the engine says it landed; nothing was noted): whether the
+            // checks are owed again is not known. They are listed with no time, and the batch has no finish.
             started(r, 'old', { masterId: 'm', title: 'Sync status bar' } as Partial<SessionMeta>)
-            r.clock.now = T0 + 13 * MIN
-            expect(board(r).batch.coming.find((c) => c.id === 'landing:tests')).toBeUndefined()
+            estimate(r, 'old', [20, 5, 5])
+            const unsure = board(r).batch
+            expect(unsure.coming.find((c) => c.id === 'landing:tests')).toEqual({ kind: 'step', id: 'landing:tests', title: 'tests', stepKind: 'shell', landing: {} })
+            expect(unsure.finish).toBeUndefined()
+            expect(unsure.heldBy).toEqual({ title: 'tests', more: 0, why: 'no-time' })
           })
 
           it('times a thread the master will start by the slot it must wait for, with no thread of the batch waiting (Sol, the second read)', () => {
@@ -2051,6 +2082,567 @@ describe('a batch on the host', () => {
             r.etas.tick()
             r.steps.set('m', [])
             expect(usual()).toBeGreaterThan(7 * MIN)
+          })
+        })
+
+        describe('round 8 (the design council): a finish rests only on work the forecast can see whole', () => {
+          type Said = { at: number; low: number; high: number; asOf: number; basis: { from: 'history'; samples: number } }
+          const said = (r: Rig, minutes: number): Said => ({ at: T0 + minutes * MIN, low: T0 + (minutes - 5) * MIN, high: T0 + (minutes + 20) * MIN, asOf: r.clock.now, basis: { from: 'history', samples: 3 } })
+          const settle = async (): Promise<void> => {
+            for (let i = 0; i < 10; i++) await Promise.resolve()
+          }
+
+          it('28: takes a far thread state and its time from one reply: sent back to work on the Mac, it is not done by an older record', async () => {
+            // 9:00. The record says "Remote proof" is idle from its last turn. He sent it back to work on the Mac,
+            // whose reply says it runs and is due 10:00. A ten-minute plan waits for it.
+            const far = [{ id: 'mac:x', title: 'Remote proof', status: 'idle' }]
+            let answer: { times: Record<string, Said>; answered: string[]; states?: Record<string, { status: string }> } = { times: {}, answered: ['mac'], states: { 'mac:x': { status: 'idle' } } }
+            const r = rig({ farKnown: () => far, farTimes: async () => answer })
+            master(r)
+            r.etas.planThreads(r.metas.get('m')!, { threads: [{ title: 'Release notes', minutes: 10, after: ['Remote proof'] }] })
+            r.etas.tick()
+            await settle()
+            // Both agree it is at rest: the plan can start now.
+            expect(board(r).batch.coming[0]).toMatchObject({ startAt: T0, eta: { at: T0 + 10 * MIN } })
+            answer = { times: { 'mac:x': said(r, 60) }, answered: ['mac'], states: { 'mac:x': { status: 'running' } } }
+            r.etas.tick()
+            await settle()
+            const now = board(r).batch
+            expect(now.coming[0]).toMatchObject({ startAt: T0 + 60 * MIN, eta: { at: T0 + 70 * MIN } })
+            expect(now.finish!.at).toBe(T0 + 70 * MIN)
+            // A host that sends no state with its time (an older build): a time for a thread recorded at rest is
+            // unresolved. Nothing starts on the record's word, and nothing is timed from the reply's.
+            answer = { times: { 'mac:x': said(r, 60) }, answered: ['mac'] }
+            r.etas.tick()
+            await settle()
+            const open = board(r).batch
+            expect(open.coming[0].eta).toBeUndefined()
+            expect(open.finish).toBeUndefined()
+            expect(open.heldBy).toMatchObject({ title: 'Remote proof', why: 'no-time' })
+          })
+
+          it('28: takes no state from a reply older than the record: the record moves, and its host is asked again at once', async () => {
+            const far = [{ id: 'mac:x', title: 'Remote proof', status: 'running' }]
+            const asks: ((a: { times: Record<string, Said>; answered: string[]; states: Record<string, { status: string }> }) => void)[] = []
+            const r = rig({ farKnown: () => far, farTimes: () => new Promise((resolve) => void asks.push(resolve)) })
+            master(r)
+            r.etas.tick()
+            asks.shift()!({ times: { 'mac:x': said(r, 30) }, answered: ['mac'], states: { 'mac:x': { status: 'running' } } })
+            await settle()
+            expect(board(r).batch.finish!.at).toBe(T0 + 30 * MIN)
+            // The record says it is done. The reply in hand, from before, says it runs until 9:30: not set in order.
+            far[0].status = 'done'
+            expect(board(r).batch.finish).toBeUndefined()
+            expect(asks).toHaveLength(1)
+            // Its host answers the read that left since: done, no time. Nothing is left to do.
+            asks.shift()!({ times: {}, answered: ['mac'], states: { 'mac:x': { status: 'done' } } })
+            await settle()
+            expect(board(r).batch.heldBy).toBeUndefined()
+            expect(board(r).threads.size).toBe(0)
+          })
+
+          it('29: a sub-master is done when its batch is: its row and the head above never stand before its own board', async () => {
+            // 9:00. One running sub-master whose own turn has five minutes left; its child is due 9:20.
+            const r = rig({ subOpen: (m) => m.id === 's' })
+            master(r)
+            started(r, 's', { masterId: 'm', isMaster: true, title: 'The phone half' } as Partial<SessionMeta>)
+            estimate(r, 's', [3, 1, 1])
+            started(r, 'c', { masterId: 's', title: 'Offline banner' } as Partial<SessionMeta>)
+            estimate(r, 'c', [15, 3, 2])
+            const below = (r.etas.batch('s'), r.etas.board('s'))
+            const child = below.threads.get('c')!.at
+            expect(below.batch.finish!.at).toBe(child)
+            const above = board(r)
+            expect(above.threads.get('s')!.at).toBe(child)
+            expect(above.batch.finish!.at).toBe(child)
+            // The sub-master's own turn was shorter than that.
+            expect(r.etas.eta(r.metas.get('c')!)!.at).toBe(child)
+            // The child's time moves: the board above hears with the sub-master's own, with no look of its own.
+            const pushed: { finish?: { at: number } }[] = []
+            r.etas.onBatch((masterId, eta) => void (masterId === 'm' && pushed.push(eta)))
+            estimate(r, 'c', [90, 30, 20])
+            r.etas.waitsChanged('s')
+            await settle()
+            const later = r.etas.board('s').batch.finish!.at
+            expect(later).toBeGreaterThan(child + 30 * MIN)
+            expect(pushed.at(-1)!.finish!.at).toBe(later)
+            // Its batch has no finish (the child waits on him): the sub-master has no time above, and the head says who.
+            r.row('c', 2, { type: 'status', status: 'waiting' })
+            r.set('c', { status: 'waiting' })
+            const held = board(r)
+            expect(held.threads.get('s')).toBeNull()
+            expect(held.batch.finish).toBeUndefined()
+            expect(held.batch.heldBy).toMatchObject({ title: 'The phone half', why: 'no-time' })
+          })
+
+          it('30: the merge of a batch that lands all at once comes after its threads and before its end steps', () => {
+            // 9:00. One branch is held; the last child is due 9:20. The merge pass takes four minutes, Tests twelve.
+            // The engine holds one branch for the end (null: a batch that lands as its threads finish).
+            let owed: number | null = 1
+            const r = rig({ mergeOwed: () => owed })
+            master(r)
+            started(r, 'a', { masterId: 'm', title: 'The last child' } as Partial<SessionMeta>)
+            estimate(r, 'a', [15, 3, 2])
+            r.steps.set('m', [step('land', 'land', 'running', { startedAt: r.clock.now - 40 * MIN }), step('tests', 'gate', 'pending')])
+            const look = board(r)
+            const due = look.threads.get('a')!.at
+            const [merge, tests] = look.batch.coming
+            expect(merge).toMatchObject({ kind: 'step', id: 'land', stepKind: 'land', startAt: due, eta: { at: due + 4 * MIN } })
+            expect(tests).toMatchObject({ id: 'tests', startAt: due + 4 * MIN, eta: { at: due + 16 * MIN } })
+            expect(look.batch.finish!.at).toBe(due + 16 * MIN)
+            // With none held yet the pass is owed all the same: the last child works toward a branch it will hold.
+            owed = 0
+            expect(board(r).batch.coming.map((c) => c.id)).toEqual(['land', 'tests'])
+            // A batch that lands as its threads finish has no pass: Tests follows the threads.
+            owed = null
+            const plain = board(r).batch
+            expect(plain.coming.map((c) => c.id)).toEqual(['tests'])
+            expect(plain.finish!.at).toBe(due + 12 * MIN)
+          })
+
+          it('31: a thread on another host that landed and runs a second pass owes the checks again, by its own host word', async () => {
+            // The Mac child has landed (this host's batch says when); it runs again and is due 9:30. Phone tests, five minutes, after each landing.
+            const far = [{ id: 'mac:x', title: 'Mac child', status: 'running', landed: T0 - 30 * MIN }]
+            let state: { status: string; turn?: number; landed?: number } = { status: 'running', turn: 3, landed: 2 }
+            const r = rig({ farKnown: () => far, farTimes: async () => ({ times: { 'mac:x': said(r, 30) }, answered: ['mac'], states: { 'mac:x': state } }), eachLanding: () => ['phone'], landingLeft: () => [] })
+            master(r)
+            learn(r, 'phone', 'shell', 5)
+            r.steps.set('m', [step('phone', 'shell', 'passed', { startedAt: T0 - 60 * MIN, endedAt: T0 - 55 * MIN })])
+            r.etas.tick()
+            await settle()
+            const second = board(r).batch
+            const row = second.coming.find((c) => c.id === 'landing:phone')!
+            expect(row).toMatchObject({ landing: { after: 'Mac child' }, startAt: T0 + 30 * MIN })
+            expect(second.finish!.at).toBe(row.eta!.at)
+            expect(second.finish!.at).toBeGreaterThan(T0 + 30 * MIN)
+            // Still in the turn it landed in (its report): none is owed.
+            state = { status: 'running', turn: 2, landed: 2 }
+            r.etas.tick()
+            await settle()
+            expect(board(r).batch.coming).toEqual([])
+            expect(board(r).batch.finish!.at).toBe(T0 + 30 * MIN)
+            // Its host does not say which turn it landed in (an older build, or a landing from before it kept one):
+            // not known. The check is listed with no time, and there is no finish.
+            state = { status: 'running', turn: 3 }
+            r.etas.tick()
+            await settle()
+            const unsure = board(r).batch
+            expect(unsure.coming).toEqual([{ kind: 'step', id: 'landing:phone', title: 'phone', stepKind: 'shell', landing: { after: 'Mac child' } }])
+            expect(unsure.finish).toBeUndefined()
+            expect(unsure.heldBy).toEqual({ title: 'phone', more: 0, why: 'no-time' })
+          })
+
+          describe('the read of these fixes (Sol, four faults)', () => {
+            it('28: starts nothing on the record alone: with the answer still out, with a host that does not answer, and with a time gone by from a host that sends no state', async () => {
+              // The record says idle; the Mac is working toward 10:00. The first look is made while the ask is out.
+              const far = [{ id: 'mac:x', title: 'Remote proof', status: 'idle' }]
+              const asks: ((a: { times: Record<string, Said>; answered: string[]; states?: Record<string, { status: string }> }) => void)[] = []
+              const r = rig({ farKnown: () => far, farTimes: () => new Promise((resolve) => void asks.push(resolve)) })
+              master(r)
+              r.etas.planThreads(r.metas.get('m')!, { threads: [{ title: 'Release notes', minutes: 10, after: ['Remote proof'] }] })
+              const pending = board(r).batch
+              expect(pending.coming[0].eta).toBeUndefined()
+              expect(pending.finish).toBeUndefined()
+              expect(pending.heldBy).toMatchObject({ title: 'Remote proof', why: 'no-time' })
+              // Its host does not answer this read (a timeout on a link that still says connected): nothing changes.
+              asks.shift()!({ times: {}, answered: [] })
+              await settle()
+              expect(board(r).batch.finish).toBeUndefined()
+              // An older host answers with a time and no state: at odds with the record. It stays unresolved, and
+              // still does once that time has gone by: its host never said the work ended.
+              r.etas.tick()
+              asks.shift()!({ times: { 'mac:x': said(r, 4) }, answered: ['mac'] })
+              await settle()
+              expect(board(r).batch.finish).toBeUndefined()
+              r.clock.now = T0 + 6 * MIN
+              const gone = board(r).batch
+              expect(gone.coming[0].eta).toBeUndefined()
+              expect(gone.heldBy).toMatchObject({ title: 'Remote proof' })
+            })
+
+            it('28: gives a thread no time from an answer older than its record: recorded running again, the time its host gave before is not its time', async () => {
+              const far = [{ id: 'mac:x', title: 'Remote proof', status: 'running' }]
+              const asks: ((a: { times: Record<string, Said>; answered: string[]; states: Record<string, { status: string }> }) => void)[] = []
+              const r = rig({ farKnown: () => far, farTimes: () => new Promise((resolve) => void asks.push(resolve)) })
+              master(r)
+              r.etas.tick()
+              asks.shift()!({ times: { 'mac:x': said(r, 30) }, answered: ['mac'], states: { 'mac:x': { status: 'running' } } })
+              await settle()
+              expect(board(r).batch.finish!.at).toBe(T0 + 30 * MIN)
+              // It stops, then runs again: the record moves twice. The 9:30 its host gave before is from another run.
+              far[0].status = 'idle'
+              board(r)
+              far[0].status = 'running'
+              expect(board(r).batch.finish).toBeUndefined()
+              // Its host answers the read that left since.
+              while (asks.length) asks.shift()!({ times: { 'mac:x': said(r, 50) }, answered: ['mac'], states: { 'mac:x': { status: 'running' } } })
+              await settle()
+              while (asks.length) asks.shift()!({ times: { 'mac:x': said(r, 50) }, answered: ['mac'], states: { 'mac:x': { status: 'running' } } })
+              await settle()
+              expect(board(r).batch.finish!.at).toBe(T0 + 50 * MIN)
+            })
+
+            it('29: a sub-master stopped on a question to him has no time, whatever its batch says; one that has only named its threads is timed by that plan', async () => {
+              const r = rig({ subOpen: (m) => m.id === 's' })
+              master(r)
+              started(r, 's', { masterId: 'm', isMaster: true, title: 'The phone half' } as Partial<SessionMeta>)
+              estimate(r, 's', [3, 1, 1])
+              started(r, 'c', { masterId: 's', title: 'Offline banner' } as Partial<SessionMeta>)
+              estimate(r, 'c', [15, 3, 2])
+              expect(board(r).batch.finish).toBeDefined()
+              // It asks him something mid-turn. Its child is still due 9:20, but its own turn is work the engine waits for.
+              r.row('s', 1, { type: 'status', status: 'waiting' })
+              r.set('s', { status: 'waiting' })
+              const asked = board(r)
+              expect(asked.threads.get('s')).toBeNull()
+              expect(asked.batch.finish).toBeUndefined()
+              expect(asked.batch.heldBy).toMatchObject({ title: 'The phone half', why: 'no-time' })
+              // Another sub-master has started nothing: its own board has a twenty-minute thread it will start.
+              const q = rig()
+              master(q)
+              started(q, 's', { masterId: 'm', isMaster: true, title: 'The phone half' } as Partial<SessionMeta>)
+              estimate(q, 's', [1, 1, 1])
+              q.etas.planThreads(q.metas.get('s')!, { threads: [{ title: 'Offline banner', minutes: 20 }] })
+              const below = (q.etas.batch('s'), q.etas.board('s')).batch.finish!.at
+              expect(below).toBeGreaterThanOrEqual(T0 + 20 * MIN)
+              expect(board(q).threads.get('s')!.at).toBe(below)
+              expect(board(q).batch.finish!.at).toBe(below)
+            })
+
+            it('29: says no slip on a sub-master row that shows its batch finish: the number would be counted from a plan the row never showed', () => {
+              const r = rig({ subOpen: (m) => m.id === 's' })
+              master(r)
+              started(r, 's', { masterId: 'm', isMaster: true, title: 'The phone half' } as Partial<SessionMeta>)
+              estimate(r, 's', [3, 1, 1])
+              started(r, 'c', { masterId: 's', title: 'Offline banner' } as Partial<SessionMeta>)
+              estimate(r, 'c', [10, 3, 2])
+              board(r)
+              // The child runs past its promise and is re-read far later: its own row says how late.
+              r.clock.now = T0 + 40 * MIN
+              estimate(r, 'c', [60, 20, 10])
+              const below = (r.etas.batch('s'), r.etas.board('s'))
+              expect(below.threads.get('c')!.slip).toBeGreaterThan(0)
+              const row = board(r).threads.get('s')!
+              expect(row.at).toBeGreaterThanOrEqual(below.batch.finish!.at)
+              expect(row.slip).toBeUndefined()
+            })
+
+            it('30: counts the merge for work still to be held (a far thread its record calls idle, a thread only named) and lands before Tests whatever the rules list first', async () => {
+              // Nothing is held yet. A Mac child that works toward a branch is recorded idle; its host says it runs until 10:00.
+              const far = [{ id: 'mac:x', title: 'Mac child', status: 'idle', lander: true }]
+              const r = rig({ mergeOwed: () => 0, farKnown: () => far, farTimes: async () => ({ times: { 'mac:x': said(r, 60) }, answered: ['mac'], states: { 'mac:x': { status: 'running' } } }) })
+              master(r)
+              // The rules list Tests ahead of Land.
+              r.steps.set('m', [step('tests', 'gate', 'pending'), step('land', 'land', 'pending')])
+              r.etas.tick()
+              await settle()
+              const look = board(r).batch
+              expect(look.coming.map((c) => [c.id, c.startAt! - T0, c.eta!.at - T0])).toEqual([
+                ['land', 60 * MIN, 64 * MIN],
+                ['tests', 64 * MIN, 76 * MIN]
+              ])
+              expect(look.finish!.at).toBe(T0 + 76 * MIN)
+              // A thread the master has only named, twenty minutes of implementation: its branch is merged too.
+              const q = rig({ mergeOwed: () => 0 })
+              master(q)
+              q.steps.set('m', [step('land', 'land', 'pending'), step('tests', 'gate', 'pending')])
+              q.etas.planThreads(q.metas.get('m')!, { threads: [{ title: 'Sync engine', minutes: 20 }] })
+              const named = board(q).batch
+              expect(named.coming.map((c) => c.id)).toEqual([expect.any(String), 'land', 'tests'])
+              expect(named.finish!.at).toBe(T0 + 36 * MIN)
+            })
+
+            it('31: a landing is the turn its merge was asked for in, though it answers after the next turn began', () => {
+              const landedAt = new Map<string, number>()
+              const r = rig({ eachLanding: () => ['phone'], landingLeft: () => [], lands: (_m, t) => landedAt.get(t.id) ?? 0 })
+              master(r)
+              learn(r, 'phone', 'shell', 5)
+              r.steps.set('m', [step('phone', 'shell', 'passed', { startedAt: T0 - 60 * MIN, endedAt: T0 - 55 * MIN })])
+              started(r, 'a', { masterId: 'm', title: 'Sync engine' } as Partial<SessionMeta>)
+              estimate(r, 'a', [20, 5, 5])
+              // Turn 0 asks for its merge; the turn ends while the merge is still checked, and he sends it back.
+              r.row('a', 5, { type: 'tool-call', callId: 'mb', name: 'mcp__app__merge_branch', input: {} })
+              r.row('a', 6, { type: 'turn-complete' })
+              r.row('a', 6, { type: 'status', status: 'idle' })
+              r.row('a', 8, { type: 'user-text', text: 'One more slice.' })
+              r.row('a', 8, { type: 'status', status: 'running' })
+              r.set('a', { status: 'running' })
+              // The merge answers now, in turn 1. It is turn 0's landing: turn 1 owes its own.
+              r.clock.now = T0 + 9 * MIN
+              landedAt.set('a', r.clock.now)
+              r.etas.landed('a', T0 + 5 * MIN)
+              const look = board(r)
+              const row = look.batch.coming.find((c) => c.id === 'landing:phone')!
+              expect(row).toMatchObject({ landing: { after: 'Sync engine' } })
+              expect(look.batch.finish!.at).toBe(row.eta!.at)
+              expect(look.batch.finish!.at).toBeGreaterThan(look.threads.get('a')!.at)
+            })
+
+            it('33: a row sent outside a forecast being told leaves under the next forecast number when the head moved with it, and the head follows', async () => {
+              const r = rig()
+              master(r)
+              started(r, 'a', { masterId: 'm', title: 'The only thread' } as Partial<SessionMeta>)
+              estimate(r, 'a', [20, 10, 5])
+              r.etas.batchEta('m')
+              r.etas.tick()
+              await settle()
+              const sent: string[] = []
+              r.etas.onBatch((masterId, _eta, rev) => void (masterId === 'm' && sent.push(`head ${String(rev)}`)))
+              // Its time moves, and a flush of the digests (another batch's, or a timer) reads its row before any look tells it.
+              estimate(r, 'a', [80, 60, 15])
+              r.clock.now += 2_000
+              r.etas.withForecast('m', (rev) => void sent.push(`rows ${String(rev)}`))
+              expect(sent).toHaveLength(2)
+              expect(sent[0]).toMatch(/^rows \d+$/)
+              expect(sent[1]).toBe(`head ${sent[0].slice(5)}`)
+              // With the head as the boards have it, rows leave with no number.
+              sent.length = 0
+              r.etas.withForecast('m', (rev) => void sent.push(`rows ${String(rev)}`))
+              expect(sent).toEqual(['rows undefined'])
+            })
+          })
+
+          describe('the second read of these fixes (Sol, four faults)', () => {
+            it('28: a reply that says where another thread stands and nothing of this one does not make it done: Release notes waits', async () => {
+              // The record says Remote proof is idle. The Mac answers for its other child alone.
+              const far = [
+                { id: 'mac:x', title: 'Remote proof', status: 'idle' },
+                { id: 'mac:y', title: 'Other child', status: 'running' }
+              ]
+              const r = rig({ farKnown: () => far, farTimes: async () => ({ times: { 'mac:y': said(r, 2) }, answered: ['mac'], states: { 'mac:y': { status: 'running' } } }) })
+              master(r)
+              r.etas.planThreads(r.metas.get('m')!, { threads: [{ title: 'Release notes', minutes: 10, after: ['Remote proof'] }] })
+              board(r)
+              await settle()
+              r.etas.tick()
+              await settle()
+              const look = board(r).batch
+              expect(look.coming.find((c) => c.title === 'Release notes')!.eta).toBeUndefined()
+              expect(look.finish).toBeUndefined()
+              expect(look.heldBy).toMatchObject({ title: 'Remote proof', why: 'no-time' })
+            })
+
+            it('28: a host in reach that lets two reads go by says nothing that still stands', async () => {
+              const far = [{ id: 'mac:x', title: 'Remote proof', status: 'idle' }]
+              let answers = true
+              const r = rig({ farKnown: () => far, farTimes: async () => (answers ? { times: {}, answered: ['mac'], states: { 'mac:x': { status: 'idle' } } } : { times: {}, answered: [] }) })
+              master(r)
+              r.etas.planThreads(r.metas.get('m')!, { threads: [{ title: 'Release notes', minutes: 10, after: ['Remote proof'] }] })
+              board(r)
+              await settle()
+              expect(board(r).batch.finish!.at).toBe(T0 + 10 * MIN)
+              answers = false
+              for (let i = 0; i < 2; i++) {
+                r.clock.now += 30_000
+                r.etas.tick()
+                await settle()
+              }
+              const look = board(r).batch
+              expect(look.finish).toBeUndefined()
+              expect(look.heldBy).toMatchObject({ title: 'Remote proof' })
+            })
+
+            it('29: a sub-master at rest that has named a thread and started none is not done: the head above covers its plan', () => {
+              const r = rig()
+              master(r)
+              started(r, 's', { masterId: 'm', isMaster: true, title: 'The phone half' } as Partial<SessionMeta>)
+              started(r, 'b', { masterId: 'm', title: 'Other child' } as Partial<SessionMeta>)
+              estimate(r, 'b', [1, 0.5, 0.5])
+              r.etas.planThreads(r.metas.get('s')!, { threads: [{ title: 'Offline banner', minutes: 20 }] })
+              // Its turn ends with nothing launched; the other child keeps the batch above open.
+              r.row('s', 1, { type: 'turn-complete' })
+              r.row('s', 1, { type: 'status', status: 'idle' })
+              r.set('s', { status: 'idle' })
+              const below = (r.etas.batch('s'), r.etas.board('s')).batch.finish!.at
+              expect(below).toBeGreaterThanOrEqual(T0 + 20 * MIN)
+              const above = board(r)
+              expect(above.threads.get('s')!.at).toBe(below)
+              expect(above.batch.finish!.at).toBe(below)
+            })
+
+            it('29: a sub-master whose turn is over (watching its batch) shows its batch finish, not what such a turn has taken', () => {
+              const r = rig({ subOpen: (m) => m.id === 's' })
+              master(r)
+              const s = r.meta('s', { masterId: 'm', isMaster: true, title: 'The phone half' } as Partial<SessionMeta>)
+              r.row('s', 0, { type: 'user-text', text: 'x'.repeat(1_200) })
+              r.row('s', 0, { type: 'status', status: 'running' })
+              started(r, 'c', { masterId: 's', title: 'Offline banner' } as Partial<SessionMeta>)
+              estimate(r, 'c', [15, 3, 2])
+              r.row('s', 1, { type: 'turn-complete' })
+              r.row('s', 1, { type: 'status', status: 'watching' })
+              r.set(s.id, { status: 'watching' })
+              const below = (r.etas.batch('s'), r.etas.board('s')).batch.finish!.at
+              expect(board(r).threads.get('s')!.at).toBe(below)
+              expect(board(r).batch.finish!.at).toBe(below)
+            })
+
+            it('31: a landing is the turn it was asked for in, though a later turn asked again and was refused before it answered', () => {
+              const landedAt = new Map<string, number>()
+              const r = rig({ eachLanding: () => ['phone'], landingLeft: () => [], lands: (_m, t) => landedAt.get(t.id) ?? 0 })
+              master(r)
+              learn(r, 'phone', 'shell', 5)
+              r.steps.set('m', [step('phone', 'shell', 'passed', { startedAt: T0 - 60 * MIN, endedAt: T0 - 55 * MIN })])
+              started(r, 'a', { masterId: 'm', title: 'Sync engine' } as Partial<SessionMeta>)
+              estimate(r, 'a', [20, 5, 5])
+              r.row('a', 5, { type: 'tool-call', callId: 'mb', name: 'mcp__app__merge_branch', input: {} })
+              r.row('a', 6, { type: 'turn-complete' })
+              r.row('a', 6, { type: 'status', status: 'idle' })
+              r.row('a', 8, { type: 'user-text', text: 'One more slice.' })
+              r.row('a', 8, { type: 'status', status: 'running' })
+              r.set('a', { status: 'running' })
+              // Turn 1 asks to merge another branch and is refused: a landing is already under way.
+              r.row('a', 8.5, { type: 'tool-call', callId: 'mb2', name: 'mcp__app__merge_branch', input: {} })
+              r.row('a', 8.5, { type: 'tool-result', callId: 'mb2', output: 'This is the landing already under way; no second one was started.' })
+              // The first answers now. It was asked for at 9:05, in turn 0: turn 1 owes its own.
+              r.clock.now = T0 + 9 * MIN
+              landedAt.set('a', r.clock.now)
+              r.etas.landed('a', T0 + 5 * MIN)
+              const look = board(r)
+              const row = look.batch.coming.find((c) => c.id === 'landing:phone')!
+              expect(row).toMatchObject({ landing: { after: 'Sync engine' } })
+              expect(look.batch.finish!.at).toBe(row.eta!.at)
+              expect(look.batch.finish!.at).toBeGreaterThan(look.threads.get('a')!.at)
+            })
+
+            it('31: a landing noted before its thread rows could be read is named once they are', async () => {
+              const landedAt = new Map<string, number>()
+              let fail = true
+              const r = rig({ eachLanding: () => ['phone'], landingLeft: () => [], lands: (_m, t) => landedAt.get(t.id) ?? 0 })
+              master(r)
+              learn(r, 'phone', 'shell', 5)
+              r.steps.set('m', [step('phone', 'shell', 'passed', { startedAt: T0 - 60 * MIN, endedAt: T0 - 55 * MIN })])
+              started(r, 'a', { masterId: 'm', title: 'Sync engine' } as Partial<SessionMeta>)
+              estimate(r, 'a', [20, 5, 5])
+              // A host that has just started: the thread's rows are on disk, and the first read of them fails.
+              const cold = new Etas({ ...(r.etas as unknown as { deps: EtasDeps }).deps, readRows: async (id) => (fail ? Promise.reject(new Error('busy')) : (r.stored.get(id) ?? [])), failed: () => undefined } as EtasDeps)
+              landedAt.set('a', r.clock.now)
+              cold.landed('a', T0 + 1 * MIN)
+              await settle()
+              fail = false
+              await cold.ensure('a')
+              // It landed in the turn it is in: it owes nothing more, and the batch has a finish.
+              const look = (cold.batch('m'), cold.board('m'))
+              expect(look.batch.coming.find((c) => c.id === 'landing:phone')).toBeUndefined()
+              expect(look.batch.finish).toBeDefined()
+              cold.dispose()
+            })
+
+            it('28 (the third read): a thread its host answered for and then leaves out of a reply is no longer done by the older answer', async () => {
+              const far = [
+                { id: 'mac:x', title: 'Remote proof', status: 'idle' },
+                { id: 'mac:y', title: 'Other child', status: 'running' }
+              ]
+              let both = true
+              const r = rig({
+                farKnown: () => far,
+                farTimes: async () => ({ times: { 'mac:y': said(r, 2) }, answered: ['mac'], states: { ...(both ? { 'mac:x': { status: 'idle' } } : {}), 'mac:y': { status: 'running' } } })
+              })
+              master(r)
+              r.etas.planThreads(r.metas.get('m')!, { threads: [{ title: 'Release notes', minutes: 10, after: ['Remote proof'] }] })
+              board(r)
+              await settle()
+              expect(board(r).batch.coming.find((c) => c.title === 'Release notes')!.eta).toBeDefined()
+              both = false
+              for (let i = 0; i < 4; i++) {
+                r.clock.now += 30_000
+                r.etas.tick()
+                await settle()
+                const look = board(r).batch
+                expect(look.coming.find((c) => c.title === 'Release notes')!.eta).toBeUndefined()
+                expect(look.heldBy).toMatchObject({ title: 'Remote proof' })
+              }
+            })
+
+            it('29 (the third read): a sub-master whose turn is over keeps the wait its own landing is in, and tells another host it still watches', () => {
+              const r = rig({ subOpen: (m) => m.id === 's' })
+              master(r)
+              started(r, 's', { masterId: 'm', isMaster: true, title: 'The phone half' } as Partial<SessionMeta>)
+              started(r, 'c', { masterId: 's', title: 'Offline banner' } as Partial<SessionMeta>)
+              estimate(r, 'c', [1, 0.5, 0.5])
+              // Its own landing waits behind forty runs; its turn has ended and it watches.
+              r.gate.set('s', 40)
+              r.row('s', 1, { type: 'tool-call', callId: 'mb', name: 'mcp__app__merge_branch', input: {} })
+              r.row('s', 1, { type: 'status', status: 'watching' })
+              r.set('s', { status: 'watching' })
+              const below = (r.etas.batch('s'), r.etas.board('s')).batch.finish!.at
+              const own = r.etas.thread(r.metas.get('s')!)!.at
+              expect(own).toBeGreaterThan(below)
+              expect(board(r).threads.get('s')!.at).toBe(own)
+              expect(board(r).batch.finish!.at).toBeGreaterThanOrEqual(own)
+              // At rest with a thread named and none started, it says `watching` to the host that runs the batch above.
+              const q = rig()
+              master(q)
+              started(q, 's', { masterId: 'm', isMaster: true, title: 'The phone half' } as Partial<SessionMeta>)
+              q.etas.planThreads(q.metas.get('s')!, { threads: [{ title: 'Offline banner', minutes: 20 }] })
+              q.row('s', 1, { type: 'turn-complete' })
+              q.row('s', 1, { type: 'status', status: 'idle' })
+              q.set('s', { status: 'idle' })
+              expect(q.etas.states('m').s.status).toBe('watching')
+              expect(board(q).threads.get('s')!.at).toBeGreaterThanOrEqual(T0 + 20 * MIN)
+            })
+
+            it('33: a row that only waits for the one being sent leaves under the same forecast number, ahead of the head', async () => {
+              const r = rig()
+              master(r)
+              started(r, 'a', { masterId: 'm', title: 'The first' } as Partial<SessionMeta>)
+              estimate(r, 'a', [20, 10, 5])
+              r.meta('b', { masterId: 'm', status: 'queued', after: 'a', title: 'The second' } as Partial<SessionMeta>)
+              r.etas.batchEta('m')
+              r.etas.tick()
+              await settle()
+              const before = board(r).threads.get('b')!.at
+              const sent: string[] = []
+              r.etas.onBatch((masterId, _eta, rev) => void (masterId === 'm' && sent.push(`head ${String(rev)}`)))
+              estimate(r, 'a', [80, 60, 15])
+              r.clock.now += 2_000
+              // Only the first is dirty for the digests; the second's time moved with it.
+              r.etas.withForecast('m', (rev, also) => void sent.push(`rows ${String(rev)} ${[...(also ?? [])].sort().join(',')}`))
+              expect(board(r).threads.get('b')!.at).toBeGreaterThan(before)
+              expect(sent[0]).toMatch(/^rows \d+ a,b$/)
+              expect(sent[1]).toBe(`head ${sent[0].split(' ')[1]}`)
+            })
+          })
+
+          it('33: numbers a forecast: the rows that left with it and its head carry one number, for a reader to draw them together', async () => {
+            const r = rig()
+            master(r)
+            started(r, 'a', { masterId: 'm', title: 'The only thread' } as Partial<SessionMeta>)
+            estimate(r, 'a', [20, 10, 5])
+            r.etas.tick()
+            await settle()
+            const sent: string[] = []
+            r.etas.onThreads((ids, together, forecast) => void sent.push(`rows ${[...ids].join(',')} ${together ? `rev ${String(forecast?.rev)}` : 'later'}`))
+            r.etas.onBatch((masterId, _eta, rev) => void (masterId === 'm' && sent.push(`head rev ${String(rev)}`)))
+            estimate(r, 'a', [80, 60, 15])
+            r.etas.waitsChanged('m')
+            await settle()
+            const [rows, head] = sent
+            expect(rows).toMatch(/^rows a rev \d+$/)
+            expect(head).toBe(`head ${rows.slice('rows a '.length)}`)
+            // A row that moves with no change to the batch's own times leaves with no number: no head follows it.
+            sent.length = 0
+            r.row('a', 3, { type: 'tool-call', callId: 'u9', name: 'TaskUpdate', input: { taskId: '1', subject: 'Build the estimator (79m)' } })
+            r.etas.waitsChanged('m')
+            await settle()
+            for (const line of sent) if (line.startsWith('rows')) expect(line.endsWith('rev undefined') || /rev \d+$/.test(line)).toBe(true)
+            const heads = sent.filter((line) => line.startsWith('head')).length
+            const numbered = sent.filter((line) => /^rows .* rev \d+$/.test(line)).length
+            expect(numbered).toBeLessThanOrEqual(heads)
+          })
+
+          it('31: says where each thread of a batch stands for the host that runs the batch, with the turn it landed in', async () => {
+            const r = rig()
+            started(r, 'a', { masterId: 'far-master', title: 'Mac child' } as Partial<SessionMeta>)
+            r.clock.now = T0 + 2 * MIN
+            r.etas.landed('a')
+            r.row('a', 3, { type: 'turn-complete' })
+            r.row('a', 3, { type: 'status', status: 'idle' })
+            r.set('a', { status: 'idle' })
+            expect(r.etas.states('far-master')).toEqual({ a: { status: 'idle', turn: 0, landed: 0 } })
+            r.row('a', 9, { type: 'user-text', text: 'One more slice.' })
+            r.row('a', 9, { type: 'status', status: 'running' })
+            r.set('a', { status: 'running' })
+            expect(r.etas.states('far-master')).toEqual({ a: { status: 'running', turn: 1, landed: 0 } })
           })
         })
 

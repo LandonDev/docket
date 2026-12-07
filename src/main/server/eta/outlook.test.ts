@@ -540,6 +540,29 @@ describe('a batch outlook', () => {
     expect(long.coming[0].startAt).toBe(NOW + 49 * MIN)
   })
 
+  it('starts a planned thread at the earliest moment a slot or a free stretch allows (the council, round 8)', () => {
+    // 9:00. One slot is free now and another opens at 9:20, when A is due. A thread of another batch is ready
+    // at 10:00 (it waits for a thread due then), so the slot A frees stands free from 9:20 to 10:00. Ten minutes
+    // of work ready now takes the free slot and is done 9:10; it does not wait for the stretch at 9:20.
+    const o = outlook({
+      now: NOW,
+      children: [
+        working('a', 20, { holds: true }),
+        { id: 'far', title: 'far', createdAt: 0, done: false, outside: true, eta: working('far', 60).eta },
+        { id: 'w', title: 'w', createdAt: 0, done: false, outside: true, queued: { after: 'far', whole: len(30) } }
+      ],
+      planned: [{ id: 'b', title: 'B', minutes: 10, whole: len(10) }, { id: 'c', title: 'C', minutes: 10, whole: len(10), after: ['a'] }],
+      steps: [],
+      slots: { free: 1, others: [] },
+      line: ['w']
+    })
+    expect(o.coming.map((c) => [c.title, c.startAt! - NOW, c.eta!.at - NOW])).toEqual([
+      ['B', 0, 10 * MIN],
+      // C is ready when A is, at 9:20: it runs in the stretch the other batch's thread leaves free until 10:00.
+      ['C', 20 * MIN, 30 * MIN]
+    ])
+  })
+
   it('ranks planned threads by when all they wait for is done, not by the first of it (Sol, the third read)', () => {
     // One free slot. Both (20 min) waits for two Mac threads due 3:30, so it is ready a little after; Earlier
     // (2 min) waits for one due 3:32. Earlier runs first, and Both is not held behind a slot it took too soon.

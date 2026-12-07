@@ -2957,14 +2957,16 @@ public struct Eta: Codable, Hashable, Sendable {
     public let low: Int
     public let high: Int
     public let asOf: Int
+    public let slip: Int?
     public let late: Int?
     public let basis: EtaBasis
 
-    public init(at: Int, low: Int, high: Int, asOf: Int, late: Int? = nil, basis: EtaBasis) {
+    public init(at: Int, low: Int, high: Int, asOf: Int, slip: Int? = nil, late: Int? = nil, basis: EtaBasis) {
         self.at = at
         self.low = low
         self.high = high
         self.asOf = asOf
+        self.slip = slip
         self.late = late
         self.basis = basis
     }
@@ -3022,6 +3024,7 @@ public struct ThreadEta: Codable, Hashable, Sendable {
     public let low: Int
     public let high: Int
     public let asOf: Int
+    public let slip: Int?
     public let late: Int?
     public let basis: EtaBasis
     public let step: Step?
@@ -3029,11 +3032,12 @@ public struct ThreadEta: Codable, Hashable, Sendable {
     public let more: Int?
     public let startAt: Int?
 
-    public init(at: Int, low: Int, high: Int, asOf: Int, late: Int? = nil, basis: EtaBasis, step: Step? = nil, steps: [EtaStep]? = nil, more: Int? = nil, startAt: Int? = nil) {
+    public init(at: Int, low: Int, high: Int, asOf: Int, slip: Int? = nil, late: Int? = nil, basis: EtaBasis, step: Step? = nil, steps: [EtaStep]? = nil, more: Int? = nil, startAt: Int? = nil) {
         self.at = at
         self.low = low
         self.high = high
         self.asOf = asOf
+        self.slip = slip
         self.late = late
         self.basis = basis
         self.step = step

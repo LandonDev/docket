@@ -193,7 +193,7 @@ function BoardColumn({ board, wide = false, list, foot, loaded = true, failed = 
   const unseen = !!board.status && !!board.seen && updateUnseen(board.seen, board.status.at);
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <StatusHead status={board.status} now={now} finish={board.eta?.finish || board.eta?.heldBy ? <HeadFinish eta={board.eta} now={now} /> : undefined} finishLong={!!board.eta && (board.eta.finish ? !!board.eta.finish.late : !!board.eta.heldBy)} unseen={unseen} onShowUnseen={backlog ? noop : undefined} onAsk={access === "read" ? undefined : never} held={access === "held" ? "This Mac is not connected" : null} loaded={loaded} failed={failed} onRetry={never} />
+      <StatusHead status={board.status} now={now} finish={board.eta?.finish || board.eta?.heldBy ? <HeadFinish eta={board.eta} now={now} /> : undefined} finishLong={!!board.eta && (board.eta.finish ? !!board.eta.finish.slip : !!board.eta.heldBy)} unseen={unseen} onShowUnseen={backlog ? noop : undefined} onAsk={access === "read" ? undefined : never} held={access === "held" ? "This Mac is not connected" : null} loaded={loaded} failed={failed} onRetry={never} />
       <div className="relative flex min-h-0 min-w-0 flex-1">
         {wide ? (
           <div className="flex w-1/2 max-w-[min(760px,calc(100%-528px))] min-w-[480px] shrink-0 flex-col border-r border-border" data-board-column="his">
@@ -430,7 +430,7 @@ export function BoardFoldedTimes({ state = "plain", width = 800 }: { state?: "pl
   const finish = board.eta?.finish;
   return (
     <div data-board-shot className="flex max-w-full overflow-hidden bg-background" style={{ width, height: 380 }}>
-      <Chat strip={<StatusStrip status={board.status} needs={needsLine(["Drafts offline", "Enter the code Apple sent to your phone"])} now={board.clock ?? LOOK_CLOCK} onShow={noop} unseen finish={finish ? <FinishLine finish={finish} now={board.clock ?? LOOK_CLOCK} /> : undefined} finishLong={!!finish?.late} />} />
+      <Chat strip={<StatusStrip status={board.status} needs={needsLine(["Drafts offline", "Enter the code Apple sent to your phone"])} now={board.clock ?? LOOK_CLOCK} onShow={noop} unseen finish={finish ? <FinishLine finish={finish} now={board.clock ?? LOOK_CLOCK} /> : undefined} finishLong={!!finish?.slip} />} />
     </div>
   );
 }

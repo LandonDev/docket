@@ -79,7 +79,7 @@ describe("the Masters page", () => {
   it("says how far a finish has slipped after it, muted, as the board's head does, and no finish once its moment has passed", () => {
     const two = fixture("Two masters").props;
     const with_ = (eta: (was: NonNullable<(typeof two.rows)[number]["eta"]>) => NonNullable<(typeof two.rows)[number]["eta"]>) => ({ ...two, rows: two.rows.map((row) => (row.eta ? { ...row, eta: eta(row.eta) } : row)) });
-    render(<MastersPage {...with_((eta) => ({ ...eta, late: 45 * 60_000 }))} />);
+    render(<MastersPage {...with_((eta) => ({ ...eta, slip: 45 * 60_000 }))} />);
     const [first] = masters();
     expect(first.querySelector("[data-row-finish]")!.textContent).toBe("Done about 3:10 AM");
     const late = first.querySelector("[data-finish-late]")!;

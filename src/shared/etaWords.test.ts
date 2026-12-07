@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { basisWords, clockWords, dueAt, dueClock, durationWords, etaHover, etaLine, etaLive, etaMoveWords, etaTitle, etaWords, lateFact, laterWords, moveCause, noFinishParts, noFinishWords, rangeWords, statusTimeClash, usualLeft, usualWords } from './etaWords'
 
 const MIN = 60_000
@@ -137,14 +137,14 @@ describe('etaWords', () => {
   })
 
   it('says how far a finish has slipped, in a line and as a row fact, and nothing when it has not', () => {
-    expect(laterWords({ late: 45 * MIN })).toBe('45 min later than planned')
-    expect(laterWords({ late: 80 * MIN })).toBe('1 hr 20 min later than planned')
+    expect(laterWords({ slip: 45 * MIN })).toBe('45 min later than planned')
+    expect(laterWords({ slip: 80 * MIN })).toBe('1 hr 20 min later than planned')
     expect(laterWords({})).toBe('')
-    expect(laterWords({ late: 20_000 })).toBe('')
-    expect(lateFact({ late: 20 * MIN })).toBe('20 min late')
+    expect(laterWords({ slip: 20_000 })).toBe('')
+    expect(lateFact({ slip: 20 * MIN })).toBe('20 min late')
     // Sol, round 7: promised 8:45, now due 10:00. The number is the new time less the promise, the same in a line
     // and in a row: the reader takes it from the time shown and has the plan.
-    const slipped = { at: Date.UTC(2026, 11, 7, 16, 0), late: 75 * MIN }
+    const slipped = { at: Date.UTC(2026, 11, 7, 16, 0), slip: 75 * MIN }
     expect(`Done ${etaLine(slipped, Date.UTC(2026, 11, 7, 15, 0), CT)}`).toBe('Done about 10:00 AM, 1 hr 15 min later than planned')
     expect(lateFact(slipped)).toBe('1 hr 15 min late')
     expect(lateFact({})).toBe('')
@@ -163,7 +163,7 @@ describe('etaWords', () => {
   it('says late first in a hover', () => {
     const eta = { at: NOW + 30 * MIN, low: NOW + 20 * MIN, high: NOW + 75 * MIN, asOf: NOW, basis: { from: 'measured' as const, samples: 12 } }
     expect(etaHover(eta, NOW, CT)).toBe('Likely 3:20 to 4:15 PM. From its last 12 runs.')
-    expect(etaHover({ ...eta, late: 20 * MIN }, NOW, CT)).toBe('20 min later than planned. Likely 3:20 to 4:15 PM. From its last 12 runs.')
+    expect(etaHover({ ...eta, slip: 20 * MIN }, NOW, CT)).toBe('20 min later than planned. Likely 3:20 to 4:15 PM. From its last 12 runs.')
   })
 
   it('rounds to five minutes when more than half an hour off, to the minute when nearer', () => {
@@ -206,6 +206,28 @@ describe('etaWords', () => {
     expect(rangeWords(lastNight, tonight, midnight, CT)).toBe('Dec 7, 11:59 PM to 11:59 PM')
     // By its date, not its weekday: next Monday's 11:59 PM reads "Mon 11:59 PM".
     expect(dueClock(lastNight + 7 * 24 * HOUR, midnight, CT)).toBe('Mon 11:59 PM')
+  })
+
+  it('follows the device zone when it changes under a running app (the council, round 8)', () => {
+    // With no zone named the words are in the device's own. It moves from Chicago to New York after the first
+    // render: the same instant read 9:30 AM, and reads 10:30 AM from then, not at the next restart.
+    const was = process.env.TZ
+    const at = Date.UTC(2026, 11, 7, 15, 30)
+    vi.useFakeTimers({ toFake: ['Date'], now: at - HOUR })
+    try {
+      process.env.TZ = 'America/Chicago'
+      vi.setSystemTime(at - HOUR)
+      expect(dueClock(at, at - HOUR)).toBe('9:30 AM')
+      process.env.TZ = 'America/New_York'
+      vi.setSystemTime(at - HOUR + 2_000)
+      expect(dueClock(at, at - HOUR)).toBe('10:30 AM')
+      // A zone that is named is that zone, whatever the device's.
+      expect(dueClock(at, at - HOUR, CT)).toBe('9:30 AM')
+    } finally {
+      vi.useRealTimers()
+      if (was === undefined) delete process.env.TZ
+      else process.env.TZ = was
+    }
   })
 
   it('says a range whose ends round to one instant as that instant, once (Sol, the second read)', () => {
@@ -291,8 +313,8 @@ describe('etaWords', () => {
 
   it('says a late time with how late and the new time', () => {
     // One number, one wording, the board's own: the new time, then how much later than planned it is.
-    expect(etaLine({ at: NOW + 10 * MIN, late: 20 * MIN }, NOW, CT)).toBe('about 3:10 PM, 20 min later than planned')
-    expect(etaLine({ at: NOW + 60 * MIN, late: 75 * MIN }, NOW, CT)).toBe('about 4:00 PM, 1 hr 15 min later than planned')
+    expect(etaLine({ at: NOW + 10 * MIN, slip: 20 * MIN }, NOW, CT)).toBe('about 3:10 PM, 20 min later than planned')
+    expect(etaLine({ at: NOW + 60 * MIN, slip: 75 * MIN }, NOW, CT)).toBe('about 4:00 PM, 1 hr 15 min later than planned')
     expect(etaLine({ at: NOW + 10 * MIN }, NOW, CT)).toBe('about 3:10 PM')
   })
 

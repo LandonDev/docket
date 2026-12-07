@@ -1527,12 +1527,26 @@ public enum Methods {
         }
 
         public struct Output: Codable, Hashable, Sendable {
+            public struct State: Codable, Hashable, Sendable {
+                public let status: String
+                public let turn: Int?
+                public let landed: Int?
+
+                public init(status: String, turn: Int? = nil, landed: Int? = nil) {
+                    self.status = status
+                    self.turn = turn
+                    self.landed = landed
+                }
+            }
+
             public let threads: [String: ThreadEta]
             public let batch: BatchEta
+            public let states: [String: State]?
 
-            public init(threads: [String: ThreadEta], batch: BatchEta) {
+            public init(threads: [String: ThreadEta], batch: BatchEta, states: [String: State]? = nil) {
                 self.threads = threads
                 self.batch = batch
+                self.states = states
             }
         }
     }

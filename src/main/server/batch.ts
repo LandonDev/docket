@@ -726,6 +726,23 @@ export class Batches {
     })
   }
 
+  /** Whether a thread is a master of its own whose batch is not finished: the batch above does not end on it
+   *  (`done`), and its expected time is that batch's, never its own turn's (eta/host.ts). */
+  subBatchOpen(meta: SessionMeta): boolean {
+    return isSubMaster(meta) && this.subOpen(meta.id)
+  }
+
+  /**
+   * How many branches a batch that lands all at once holds for its end now; null for one that lands as its
+   * threads finish. The pass that merges them (and those its threads still out will hold) starts once every
+   * thread has its result and runs before the end steps: the expected times count it there (eta/host.ts).
+   */
+  mergeOwed(masterId: string): number | null {
+    const row = this.rows.get(masterId)
+    if (!row || row.rules.land !== 'all-at-once') return null
+    return row.held.length
+  }
+
   /** Whether a thread of a batch here has its result, as the batch's end reads it (`done`): what the expected
    *  times take for "it is finished" (eta/host.ts), so a planned thread never starts on a thread the end still waits for. */
   threadDone(meta: SessionMeta): boolean {

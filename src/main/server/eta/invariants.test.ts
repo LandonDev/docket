@@ -19,9 +19,12 @@ import { Etas } from './host'
  *   - no finish stands before the work it rests on (a row before the thread
  *     it waits for, a step before the threads and the steps ahead of it);
  *   - the head is the latest thing under it;
- *   - no more threads start now than the host has slots free for;
+ *   - no more threads start now than the host has slots free for, none
+ *     holds a slot the cap does not have at any later moment, and the first
+ *     ready thread in line does not wait with a slot free;
  *   - a list read in order is in order (a thread's tasks, the steps);
- *   - a slip's number is the time shown less a time shown before;
+ *   - a slip's number is the time shown less a time shown before, while
+ *     that time was still to come;
  *   - a thread with no work under way has no time;
  *   - the same question asked twice in one instant has one answer, and what
  *     the board was last told is what a read gives.
@@ -77,7 +80,7 @@ function world(seed: number) {
   let steps: Step[] = []
   const queue = new Map<string, { running: number } | { ahead: number }>()
   let left: string[] = []
-  const far: { id: string; title: string; status: string; down?: boolean; lands?: boolean }[] = []
+  const far: { id: string; title: string; status: string; down?: boolean; landed?: number }[] = []
   const farSaid: Record<string, ThreadEta> = {}
   /** What this host last heard of them: a time another host changes reaches this one at its next read. */
   const farHeard: Record<string, ThreadEta> = {}
@@ -343,7 +346,7 @@ function world(seed: number) {
       () => {
         if (!far.length || chance(0.25)) {
           const free = TITLES.filter((title) => ![...metas.values()].some((m) => m.title === title) && !far.some((f) => f.title === title))
-          if (free.length && far.length < 2) far.push({ id: `mac:f${far.length}`, title: pick(free), status: 'running', ...(landsEach && chance(0.5) ? { lands: true } : {}) })
+          if (free.length && far.length < 2) far.push({ id: `mac:f${far.length}`, title: pick(free), status: 'running', ...(landsEach && chance(0.5) ? { landed: 0 } : {}) })
           return
         }
         const f = pick(far)
@@ -382,7 +385,7 @@ const sansAsOf = (key: string, value: unknown): unknown => (key === 'asOf' ? und
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a, sansAsOf) === JSON.stringify(b, sansAsOf)
 
 /** Every rule, on what the host says now. Returns the first one broken, in words. */
-function broken(w: ReturnType<typeof world>, before: Map<string, Set<number>>): string | null {
+function broken(w: ReturnType<typeof world>, before: Map<string, Map<number, number>>): string | null {
   const now = w.clock.now
   // A look made now, then two reads of it. (A read inside the second an answer is kept for may be of a look made
   // before a row moved a thread's time; the host looks again within half a second of such a row.)
@@ -394,20 +397,22 @@ function broken(w: ReturnType<typeof world>, before: Map<string, Set<number>>): 
   if (!same(batch, again) || !same(first.batch, second.batch) || !same(batch, second.batch)) return `two looks at one instant differ: ${JSON.stringify(batch, sansAsOf)} / ${JSON.stringify(first.batch, sansAsOf)} / ${JSON.stringify(again, sansAsOf)} / ${JSON.stringify(second.batch, sansAsOf)}${process.env.ETA_DEBUG ? ` ${JSON.stringify({ rows: [...second.threads].map(([id, e]) => [id, w.metas.get(id)?.status, w.metas.get(id)?.after, e && (e.at - now) / MIN]), all: [...w.metas.values()].map((m) => [m.id, m.status, m.masterId, m.after, m.archived]), far: w.far, said: Object.fromEntries(Object.entries(w.farSaid).map(([id, e]) => [id, (e.at - now) / MIN])) })}` : ''}`
   if (!same([...first.threads], [...second.threads])) return 'two looks at one instant give a thread two times'
 
-  const slip = (name: string, eta: Pick<Eta, 'at' | 'late'>): string | null => {
-    const seen = before.get(name) ?? new Set<number>()
+  const slip = (name: string, eta: Pick<Eta, 'at' | 'slip'>): string | null => {
+    const seen = before.get(name) ?? new Map<number, number>()
     before.set(name, seen)
     let fault: string | null = null
-    if (eta.late !== undefined) {
-      const planned = eta.at - eta.late
-      if (eta.late <= 0) fault = `${name} is late by ${eta.late}`
-      else if (planned > now) fault = `${name} says it is ${eta.late / MIN} min later than a plan (${(planned - now) / MIN} min from now) that has not passed`
-      else if (!seen.has(planned)) fault = `${name} says ${eta.late / MIN} min later than planned, but the time shown less that was never shown`
+    if (eta.slip !== undefined) {
+      const planned = eta.at - eta.slip
+      if (eta.slip <= 0) fault = `${name} is late by ${eta.slip}`
+      else if (planned > now) fault = `${name} says it is ${eta.slip / MIN} min later than a plan (${(planned - now) / MIN} min from now) that has not passed`
+      else if (!seen.has(planned)) fault = `${name} says ${eta.slip / MIN} min later than planned, but the time shown less that was never shown`
+      // A plan is a time shown while it was still to come: one first shown after its own moment was never a promise.
+      else if (seen.get(planned)! >= planned) fault = `${name} says ${eta.slip / MIN} min later than a plan first shown after its moment had passed`
     }
-    seen.add(eta.at)
+    if (!seen.has(eta.at)) seen.set(eta.at, now)
     return fault
   }
-  const timed = (name: string, eta: Pick<Eta, 'at' | 'low' | 'high' | 'late'>): string | null => {
+  const timed = (name: string, eta: Pick<Eta, 'at' | 'low' | 'high' | 'slip'>): string | null => {
     if (!(eta.at > now)) return `${name} is in the past by ${(now - eta.at) / 1000}s`
     if (eta.low > eta.at || eta.high < eta.at) return `${name}'s range does not hold its time`
     return slip(name, eta)
@@ -490,6 +495,37 @@ function broken(w: ReturnType<typeof world>, before: Map<string, Set<number>>): 
   const free = w.slots.closed ? 0 : Math.max(w.slots.cap - w.live.size, 0)
   const startNow = [...w.mine().filter((m) => m.status === 'queued' && !w.live.has(m.id) && (second.threads.get(m.id)?.startAt ?? Infinity) <= now), ...batch.coming.filter((c) => c.kind === 'planned' && c.eta && (c.startAt ?? Infinity) <= now)]
   if (startNow.length > free) return `${startNow.length} of the batch's threads are said to start now with ${free} slot${free === 1 ? '' : 's'} free`
+  // Nor at any later moment: the threads that hold a slot now (until their own time, or with none, for good) and
+  // the batch's threads still to start, each from its start to its end, never number more than the cap at once.
+  // (A minute of slack either side: a start is said to the minute.) Threads of other batches still to start are
+  // not in this count, so it can only run under.
+  if (!w.slots.closed && w.live.size <= w.slots.cap) {
+    const spans: [number, number][] = []
+    for (const id of w.live) {
+      const meta = w.metas.get(id)
+      if (!meta || meta.archived || meta.status === 'queued') continue
+      const at = meta.masterId === 'm' ? second.threads.get(id)?.at : w.etas.eta(meta)?.at
+      spans.push([now, at ?? Infinity])
+    }
+    for (const m of w.mine()) {
+      const eta = m.status === 'queued' ? second.threads.get(m.id) : null
+      if (eta?.startAt !== undefined) spans.push([eta.startAt, eta.at])
+    }
+    for (const c of batch.coming) if (c.kind === 'planned' && c.eta && c.startAt !== undefined) spans.push([c.startAt, c.eta.at])
+    for (const [start] of spans) {
+      const at = start + MIN
+      const busy = spans.filter(([from, to]) => from + MIN <= at && at + MIN <= to).length
+      if (busy > w.slots.cap) return `${busy} threads hold a slot ${(at - now) / MIN} min from now on a host with ${w.slots.cap}`
+    }
+  }
+  // And no thread waits that need not: with a slot free and the scheduler admitting, the first thread in its line
+  // that is ready starts now.
+  if (free > 0) {
+    const line = [...w.metas.values()].filter((m) => m.status === 'queued' && !m.archived && !w.live.has(m.id)).sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+    const ready = line.find((m) => !m.after || !w.metas.get(m.after) || !!w.metas.get(m.after)!.archived || w.metas.get(m.after)!.status === 'done')
+    const eta = ready?.masterId === 'm' ? second.threads.get(ready.id) : null
+    if (eta?.startAt !== undefined && eta.startAt > now + MIN) return `${ready!.title} is ready and first in line with ${free} slot${free === 1 ? '' : 's'} free, yet starts ${(eta.startAt - now) / MIN} min from now`
+  }
 
   // The planned threads are listed in the order they start.
   const starts = batch.coming.filter((c) => c.kind === 'planned' && c.startAt !== undefined).map((c) => c.startAt!)
@@ -535,12 +571,12 @@ describe('the estimator under random use', () => {
     // ETA_SEED runs one world again; ETA_FROM and ETA_TO a hunt over more of them than the suite has time for.
     for (let seed = Number(process.env.ETA_SEED ?? process.env.ETA_FROM ?? 1); seed <= Number(process.env.ETA_SEED ?? process.env.ETA_TO ?? 150) && faults.length < 5; seed++) {
       const w = world(seed)
-      const before = new Map<string, Set<number>>()
+      const before = new Map<string, Map<number, number>>()
       const pushed: BatchEta[] = []
       w.etas.onBatch((masterId, eta) => void (masterId === 'm' && pushed.push(eta)))
       // The rows as a board was last told them: each row that leaves with a forecast is read then, as its digest is.
       const rowsTold = new Map<string, string>()
-      const rowMark = (eta: ThreadEta | null | undefined): string => (eta ? `${eta.at}:${eta.startAt ?? ''}:${eta.late ?? 0}` : '')
+      const rowMark = (eta: ThreadEta | null | undefined): string => (eta ? `${eta.at}:${eta.startAt ?? ''}:${eta.slip ?? 0}` : '')
       const readRow = (id: string): string => {
         const meta = w.metas.get(id)
         return rowMark(meta ? w.etas.eta(meta) : null)

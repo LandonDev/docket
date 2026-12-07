@@ -54,7 +54,7 @@ export function ThreadFinish({ eta, now }: { eta: ThreadEta; now: number }) {
   return (
     <Tooltip>
       {/* The range and what the time rests on are a screen reader's too: a hover is the pointer's alone. */}
-      <TooltipTrigger render={<span className="ms-2 shrink-0 text-xs whitespace-nowrap text-foreground tabular-nums" aria-description={hover} data-thread-finish data-late={eta.late ? true : undefined} />}>
+      <TooltipTrigger render={<span className="ms-2 shrink-0 text-xs whitespace-nowrap text-foreground tabular-nums" aria-description={hover} data-thread-finish data-late={eta.slip ? true : undefined} />}>
         <FinishWords at={eta.at} now={now} />
       </TooltipTrigger>
       <TooltipContent side="top" align="start" className="max-w-80">

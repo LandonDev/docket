@@ -144,10 +144,10 @@ describe("a batch's finish in a master's brief", () => {
   })
 
   it('says how far it has slipped in the head own words, another day day first, and nothing once its moment has passed', () => {
-    expect(finishWords(eta(100, { late: 45 * MIN }), NOW, CT)).toBe('Done about 3:40 AM, 45 min later than planned')
+    expect(finishWords(eta(100, { slip: 45 * MIN }), NOW, CT)).toBe('Done about 3:40 AM, 45 min later than planned')
     expect(finishWords(eta(100), NOW, CT)).toBe('Done about 3:40 AM')
     const lone = (over: Partial<Eta>, minutes = 100): string => masterRows(hostsOf(brief({ eta: eta(minutes, over), line: null, lineAt: null, status: 'running' })), NOW, CT)[0].says
-    expect(lone({ late: 45 * MIN })).toBe('Done about 3:40 AM, 45 min later than planned'.replace(/ /g, '\u00A0'))
+    expect(lone({ slip: 45 * MIN })).toBe('Done about 3:40 AM, 45 min later than planned'.replace(/ /g, '\u00A0'))
     // 2:00 AM Friday and twenty-three hours: the hour alone from twelve hours off, the day first.
     expect(finishWords(eta(23 * 60), NOW, CT)).toBe('Done about Sat 1 AM')
     // A 1:45 AM estimate that outlived a sleep until 2:00 AM is no time: the row says its state, never "Done about 2:00 AM".
@@ -169,7 +169,7 @@ describe("a batch's finish in a master's brief", () => {
     expect(hosts.get('box')!.get('m1')!.eta?.at).toBe(NOW + 100 * MIN)
     // The same time worked out again is no change; lateness beginning is.
     expect(foldMasterPush(hosts, 'box', { push: 'master-eta', masterId: 'm1', eta: eta(100, { asOf: NOW + MIN }) }, NOW)).toBe('none')
-    expect(foldMasterPush(hosts, 'box', { push: 'master-eta', masterId: 'm1', eta: eta(100, { late: 5 * MIN }) }, NOW)).toBe('changed')
+    expect(foldMasterPush(hosts, 'box', { push: 'master-eta', masterId: 'm1', eta: eta(100, { slip: 5 * MIN }) }, NOW)).toBe('changed')
     expect(foldMasterPush(hosts, 'box', { push: 'master-eta', masterId: 'm1', eta: eta(130) }, NOW)).toBe('changed')
     // The master's own meta moving keeps it; the host taking it away removes it.
     foldMasterPush(hosts, 'box', { push: 'session', session: meta({ status: 'running' }) }, NOW)
