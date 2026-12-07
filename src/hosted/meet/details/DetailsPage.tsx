@@ -615,7 +615,7 @@ function CancelBooking({
             <AlertDialogCancel className={BIG}>
               Keep it
             </AlertDialogCancel>
-            <AlertDialogAction variant="destructive" className={BIG} disabled={busy} focusableWhenDisabled onClick={go}>
+            <AlertDialogAction variant="destructive" className={cn(BIG, 'aria-disabled:opacity-50')} disabled={busy} focusableWhenDisabled onClick={go}>
               <BusyLabel busy={busy} label={b.state === 'asked' ? 'Withdraw' : 'Cancel meeting'} busyLabel={b.state === 'asked' ? 'Withdrawing' : 'Cancelling'} />
             </AlertDialogAction>
           </AlertDialogFooter>

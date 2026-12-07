@@ -122,6 +122,8 @@ describe('the open times', () => {
     expect(screen.getByText('Nothing is open in the next 31 days')).toBeTruthy()
     expect(press.textContent).toBe('Looking further')
     expect(press.getAttribute('aria-disabled')).toBe('true')
+    // still focusable, so it is dimmed by its aria-disabled, as a disabled press is
+    expect(press.className).toContain('aria-disabled:opacity-50')
     expect(document.activeElement).toBe(press)
     expect(screen.queryByRole('button', { name: 'Later week' })).toBeNull()
     await act(async () => answers[0]!(null))

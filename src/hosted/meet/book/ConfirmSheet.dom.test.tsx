@@ -121,6 +121,7 @@ describe('the confirm sheet', () => {
     await act(async () => fireEvent.click(book))
     // busy, yet still focusable: the focus is not dropped while Book works
     expect(book.getAttribute('aria-disabled')).toBe('true')
+    expect(book.className).toContain('aria-disabled:opacity-50')
     expect(document.activeElement).toBe(book)
     await act(async () => done({ ok: false, code: 'taken', message: 'That time was just taken.', status: 409, next: [] }))
     // Book is gone: the focus goes back to the sheet, whose title names what happened

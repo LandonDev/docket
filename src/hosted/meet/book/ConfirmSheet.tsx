@@ -294,7 +294,7 @@ export function ConfirmSheet({
     ) : (
       <>
         {back}
-        <Button className={cn(BIG, 'flex-1')} disabled={busy || (run.kind === 'book' && phase.at !== 'held')} focusableWhenDisabled onClick={confirm}>
+        <Button className={cn(BIG, 'flex-1 aria-disabled:opacity-50')} disabled={busy || (run.kind === 'book' && phase.at !== 'held')} focusableWhenDisabled onClick={confirm}>
           <BusyLabel busy={busy} label={verb.label} busyLabel={verb.busy} />
         </Button>
       </>

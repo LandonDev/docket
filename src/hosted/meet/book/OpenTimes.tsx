@@ -253,7 +253,7 @@ function Times({
           // a Look further that failed says so here, where it was pressed, and its press tries again
           line={more.failed ? <span className="text-destructive">{more.failed}</span> : undefined}
           action={
-            <Button variant="secondary" className={BIG} disabled={more.loading} focusableWhenDisabled onClick={() => ((fromCard.current = true), onMore())}>
+            <Button variant="secondary" className={cn(BIG, 'aria-disabled:opacity-50')} disabled={more.loading} focusableWhenDisabled onClick={() => ((fromCard.current = true), onMore())}>
               <BusyLabel busy={more.loading} label={more.failed ? 'Try again' : 'Look further'} busyLabel="Looking further" />
             </Button>
           }
@@ -411,7 +411,7 @@ export function TimesPending({ failed, busy, onRetry }: { failed?: string | null
         title="The open times did not load"
         line={busy ? undefined : failed}
         action={
-          <Button variant="secondary" className={BIG} disabled={busy} focusableWhenDisabled onClick={onRetry}>
+          <Button variant="secondary" className={cn(BIG, 'aria-disabled:opacity-50')} disabled={busy} focusableWhenDisabled onClick={onRetry}>
             <BusyLabel busy={!!busy} label="Retry" busyLabel="Retrying" />
           </Button>
         }
