@@ -217,6 +217,14 @@ describe("a plan and its build are one row", () => {
     expect(rows.map((r) => r.plan?.id ?? null)).toEqual([plan.id, null, null]);
   });
 
+  it("a prototype showing looks sits under Needs you, by its digest; once he has picked, under Landed", () => {
+    const proto = meta("idle", { threadType: "prototype", title: "Menu looks" });
+    const of = (id: string) => (id === proto.id ? proto : null);
+    const showing = (on: boolean) => ({ digestOf: () => ({ looks: { count: 3, round: 1, showing: on, thumbs: [] } }) });
+    expect(boardLayout("m", [proto], of, [], [], undefined, undefined, undefined, showing(true)).rows.map((r) => r.group)).toEqual(["needs"]);
+    expect(boardLayout("m", [proto], of, [], [], undefined, undefined, undefined, showing(false)).rows.map((r) => r.group)).toEqual(["landed"]);
+  });
+
   it("the layout of a plan with several builds is the same object when read again: the board's snapshot settles", () => {
     const plans = [0, 1, 2].map((i) => meta("idle", { threadType: "planning", title: `Plan ${i}` }));
     const builds = [3, 2, 1].flatMap((count, i) =>
@@ -357,6 +365,21 @@ describe("the digests' facts", () => {
     expect([all, facts]).toEqual([6, 4]);
     store.replace({ a: { wait: { kind: "gate-queue", ahead: 0 }, since: 40, last: "Queued" }, b: { since: 7, last: "Done" } });
     expect([all, facts]).toEqual([7, 4]);
+  });
+
+  it("tell the layout when a prototype starts or stops showing looks, never for a look pinned while it still works", () => {
+    const store = new BoardDigests();
+    let facts = 0;
+    store.subscribeFacts(() => facts++);
+    const looks = { count: 1, round: 1, showing: false, thumbs: [{ id: "a", title: "Head" }] };
+    store.set("p", { looks });
+    expect(facts).toBe(1);
+    store.set("p", { looks: { ...looks, count: 2, thumbs: [...looks.thumbs, { id: "b", title: "Feed" }] } });
+    expect(facts).toBe(1);
+    store.set("p", { looks: { ...looks, count: 2, showing: true } });
+    expect(facts).toBe(2);
+    store.set("p", { looks: { ...looks, count: 2, showing: false, picked: "Feed" } });
+    expect(facts).toBe(3);
   });
 
   it("stop telling a listener once it unsubscribed", () => {

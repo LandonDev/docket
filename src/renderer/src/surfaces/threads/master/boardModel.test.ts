@@ -44,6 +44,16 @@ describe("where a thread sits", () => {
     expect(boardGroupOf({ status: "idle" }, facts({ blocked: true }))).toBe("needs");
   });
 
+  it("a prototype showing looks needs him: the pick is his; picked, it is Landed, its preview still running", () => {
+    expect(boardGroupOf({ status: "idle" }, facts({ showing: true }))).toBe("needs");
+    const server = { tasks: [{ id: "t", label: "bun run dev", kind: "shell" as const, startedAt: 1 }], agents: [], batch: null, watchingSince: 1 };
+    expect(boardGroupOf({ status: "watching", threadType: "prototype", background: server }, facts({ showing: true }))).toBe("needs");
+    expect(boardGroupOf({ status: "watching", threadType: "prototype", background: server }, facts())).toBe("landed");
+    // Still building the round, or a subagent out: it works.
+    expect(boardGroupOf({ status: "running", threadType: "prototype" }, facts())).toBe("working");
+    expect(boardGroupOf({ status: "watching", threadType: "prototype", background: { ...server, agents: ["s"] } }, facts())).toBe("working");
+  });
+
   it("a thread a limit stopped only waits: the limit's own row asks him", () => {
     expect(boardGroupOf({ status: "error" }, facts({ wait: "limit" }))).toBe("waiting");
   });

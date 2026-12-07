@@ -173,11 +173,15 @@ lib/threadGroups.ts).
   round's count, up to four of its looks as small pictures, `showing`, and
   the title of the look he picked last once he has picked. A look pinned
   or picked pushes the row.
-- **The master's board** files a row whose `looks.showing` is true under
-  Needs you, with `showingWords(looks.count)` as its line and `LookStrip`
-  (surfaces/threads/prototype/LookStrip.tsx) for the pictures. The board
-  itself is lane M4's; until it lands the digest field and the strip are
-  published and no row draws them.
+- **The master's board** (surfaces/threads/master/) files a row whose
+  `looks.showing` is true under Needs you (`boardGroupOf`'s `showing`,
+  boardModel.ts; the layout hears the flag move through the digests'
+  facts, useMasterModel.ts), says `showingWords(looks.count)` on its line
+  in amber (`boardLine`, rowBody.ts), and draws `LookStrip`
+  (surfaces/threads/prototype/LookStrip.tsx) under the line
+  (MasterRow.tsx). Once he has picked, the row sits under Landed and says
+  "Picked <look>", its preview still running or not (`groupOf` reads
+  `watchesPreview`).
 - **Its settle report** to its master or starter names each look it is
   showing with its picture's path and live address (`prototypeLooksLines`,
   orchestration.ts), on a turn that ended idle and on one that ended
@@ -288,11 +292,14 @@ address would be the worse mistake.
 - PrototypeView.dom.test.tsx, prototype/prototypeBoard.test.ts,
   lib/looks.test.ts, lib/looks.dom.test.tsx: the view, its rules, the
   live address, a picture's reads.
+- master/MasterRow.looks.dom.test.tsx, master/boardModel.test.ts,
+  master/rowBody.test.ts, master/useMasterModel.test.ts: the row on the
+  master's board.
+- lib/sidebarRows.test.ts, lib/projectCardModel.test.ts: the rail's dot
+  and word for a prototype watching its preview.
 
 ## What is left
 
-- The master board's row (lane M4): file `looks.showing` under Needs you
-  and draw `LookStrip`.
 - The workspace's design-system setting, live looks at real sizes and
   themes, notes on a look, the Prototypes place (lane C4).
 - The phone's looks (lane P1); `looks.get` and `looks.build` are relayed.

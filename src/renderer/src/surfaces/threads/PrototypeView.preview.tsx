@@ -3,13 +3,14 @@
 // Static shells: fixture looks whose pictures are drawn here, no drag, chat or lightbox motion.
 import { useEffect, useRef, type ReactNode } from "react";
 import type { DigestLooks, Look, ThreadLooks } from "@shared/looks";
-import { digestLooks, showingWords } from "@shared/looks";
+import { digestLooks } from "@shared/looks";
 import { registry } from "../../lib/connection/registry";
 import { applyLooksPush } from "../../lib/looks";
 import type { Block, Session } from "../../lib/session";
+import type { SessionMeta } from "../../lib/tcserver/types";
 import { AgentTranscript } from "../AgentTranscript";
+import { MasterRowView } from "./master/MasterRow";
 import { previewNow } from "./previewThreads";
-import { LookStrip } from "./prototype/LookStrip";
 import { lookPicture, lookPictureSize, hasLookPicture } from "./prototype/lookPictures.fixtures";
 import { PrototypeView } from "./PrototypeView";
 import type { ThreadViewProps } from "./ThreadView";
@@ -194,20 +195,34 @@ export function PrototypeNarrow() {
   );
 }
 
-/** What a master's board row carries of a prototype (the digest's `looks`): its state's words and the small pictures. */
+/** A prototype's rows on its master's board (the digest's `looks`): under Needs you its line says how many looks wait on his pick, the newest round under it as small pictures; picked, it is one Landed line. */
 export function BoardRowLooks() {
-  const states: { name: string; looks: DigestLooks }[] = [
-    { name: "showing four", looks: digestLooks({ status: "idle" }, { looks: ROUND_ONE, picks: [] })! },
-    { name: "showing seven, four drawn", looks: digestLooks({ status: "idle" }, { looks: [...ROUND_ONE, ...ROUND_ONE.map((each) => ({ ...each, id: `${each.id}9` }))].slice(0, 7), picks: [] })! },
-    { name: "one look", looks: digestLooks({ status: "idle" }, { looks: ROUND_ONE.slice(0, 1), picks: [] })! },
+  const meta = (id: string, title: string): SessionMeta =>
+    ({ id, environmentId: "local", parentId: null, projectId: "p", threadType: "prototype", provider: "claude", model: "claude-opus-5-5", reasoning: "high", title, cwd: "/projects/menu", status: "idle", archived: false, createdAt: previewNow - 600_000, updatedAt: previewNow }) as SessionMeta;
+  const seven = [...ROUND_ONE, ...ROUND_ONE.map((each) => ({ ...each, id: `${each.id}9` }))].slice(0, 7);
+  const rows: { id: string; title: string; looks: DigestLooks; group: "needs" | "landed"; clock: string }[] = [
+    { id: "r1", title: "Menu looks", looks: digestLooks({ status: "idle" }, { looks: ROUND_ONE, picks: [] })!, group: "needs", clock: "6m" },
+    { id: "r2", title: "Board head looks", looks: digestLooks({ status: "idle" }, { looks: seven, picks: [] })!, group: "needs", clock: "41m" },
+    { id: "r3", title: "Empty state looks", looks: digestLooks({ status: "idle" }, { looks: ROUND_ONE.slice(0, 1), picks: [] })!, group: "needs", clock: "2h" },
+    { id: "r4", title: "Rail looks", looks: digestLooks({ status: "idle" }, { looks: ROUND_ONE, picks: [{ lookId: "modes", threadId: "b", at: previewNow }] })!, group: "landed", clock: "9:31 PM" },
   ];
   return (
-    <div className="flex w-[420px] flex-col gap-4 bg-background p-4">
-      {states.map((state) => (
-        <div key={state.name} className="flex flex-col gap-1.5">
-          <span className="text-[13px] text-foreground">{showingWords(state.looks.count)}</span>
-          <LookStrip environmentId="local" looks={state.looks} />
-        </div>
+    <div data-board-pane className="@container flex w-[460px] flex-col bg-background py-2">
+      {rows.map((row) => (
+        <MasterRowView
+          key={row.id}
+          meta={meta(row.id, row.title)}
+          digest={{ looks: row.looks }}
+          agents={null}
+          landed={false}
+          host={null}
+          hostGlyph={() => null}
+          onOpen={noop}
+          menu={{ rowsFor: () => [], onPick: noop, onOpenChange: noop }}
+          group={row.group}
+          dense={row.group === "landed"}
+          clock={row.clock}
+        />
       ))}
     </div>
   );

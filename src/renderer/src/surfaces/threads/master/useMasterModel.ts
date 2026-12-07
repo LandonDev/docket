@@ -347,7 +347,7 @@ export class BoardDigests {
   private readonly map = new Map<string, BoardDigest>();
   private readonly json = new Map<string, string>();
   private readonly listeners = new Set<() => void>();
-  /** What the list's layout reads of a digest: why the row waits and since when. */
+  /** What the list's layout reads of a digest: why the row waits, since when, and whether a prototype shows looks. */
   private readonly facts = new Map<string, string>();
   private readonly factListeners = new Set<() => void>();
   private factsMoved = false;
@@ -398,7 +398,7 @@ export class BoardDigests {
     if (this.json.get(id) === json) return false;
     this.json.set(id, json);
     this.map.set(id, digest ?? NO_DIGEST);
-    const facts = JSON.stringify([digest?.wait ?? null, digest?.since ?? null]);
+    const facts = JSON.stringify([digest?.wait ?? null, digest?.since ?? null, digest?.looks?.showing ?? false]);
     if (this.facts.get(id) !== facts) {
       this.facts.set(id, facts);
       this.factsMoved = true;
@@ -840,8 +840,8 @@ const refSig = (r: BoardRowRef): string =>
 
 /** What the layout reads beyond the metas: each row's digest facts and the batch's word on what blocks its end. */
 export type LayoutFacts = {
-  /** A row's digest (its `wait` and `since`). */
-  digestOf?: (id: string) => Pick<BoardDigest, "wait" | "since"> | undefined;
+  /** A row's digest (its `wait` and `since`, and a prototype's `looks`). */
+  digestOf?: (id: string) => Pick<BoardDigest, "wait" | "since" | "looks"> | undefined;
   /** The child the batch names as blocking its end. */
   blocked?: BatchState["blocked"];
 };
@@ -894,7 +894,7 @@ export function boardLayout(
     const wait = waitOf(row.meta, digest?.wait, down.has(row.meta.id));
     // The batch's blocker by its id here or as `<env>:<session>`; a host out of reach is a wait, never his to fix.
     const blocks = !!blocked && blocked.why !== "unreachable" && (blocked.sessionId === row.meta.id || blocked.sessionId === `${row.meta.environmentId}:${row.meta.id}`);
-    const group = boardGroupOf(row.meta, { wait: wait?.kind ?? null, blocked: blocks });
+    const group = boardGroupOf(row.meta, { wait: wait?.kind ?? null, blocked: blocks, showing: !!digest?.looks?.showing });
     const ref: BoardRowRef = {
       key: row.key,
       id: row.meta.id,

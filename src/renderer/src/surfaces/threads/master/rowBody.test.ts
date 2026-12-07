@@ -148,6 +148,22 @@ describe("boardLine", () => {
     });
   });
 
+  it("Needs you: a prototype showing looks says how many wait on his pick, in amber; its own question or stop comes first", () => {
+    const looks = { count: 4, round: 1, showing: true, thumbs: [] };
+    const proto = (over: Partial<SessionMeta> = {}) => m({ threadType: "prototype", ...over });
+    expect(boardLine(proto(), { looks }, at("needs"))).toEqual({ state: "waiting", word: false, detail: "Showing you 4 looks", toned: true });
+    // Watching the preview it left running: the line is the looks, never the server's command.
+    expect(boardLine(proto({ status: "watching", statusDetail: "bun run dev" }), { looks: { ...looks, count: 1 } }, at("needs")).detail).toBe("Showing you 1 look");
+    expect(boardLine(proto({ status: "waiting" }), { looks, question: "Which page?" }, at("needs")).detail).toBe("Which page?");
+    expect(boardLine(proto({ status: "stopped" }), { looks }, at("needs"))).toMatchObject({ state: "stopped", word: "Stopped" });
+  });
+
+  it("Landed: a prototype says the look he picked", () => {
+    const looks = { count: 4, round: 1, showing: false, picked: "Two modes", thumbs: [] };
+    expect(boardLine(m({ threadType: "prototype" }), { looks }, at("landed")).detail).toBe("Picked Two modes");
+    expect(boardLine(m({ threadType: "prototype", status: "watching", statusDetail: "bun run dev" }), { looks }, at("landed")).detail).toBe("Picked Two modes");
+  });
+
   it("Working: the line alone under plain work, after Watching or Paused where it is not", () => {
     expect(boardLine(m({ status: "running" }), { todos }, at("working"))).toEqual({ state: "working", word: false, detail: "Write the view", toned: false });
     expect(boardLine(m({ status: "paused", activity: "Running bun test" }), {}, at("working"))).toEqual({ state: "paused", word: "Paused", detail: "Running bun test", toned: false });

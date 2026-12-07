@@ -38,6 +38,8 @@ export type RowFacts = {
   wait: BoardWait["kind"] | null;
   /** The batch names it as what blocks its end, for a reason he can act on. */
   blocked: boolean;
+  /** A prototype showing looks he has not picked from (the digest's `looks.showing`): the pick is his alone. */
+  showing?: boolean;
 };
 
 /**
@@ -63,14 +65,16 @@ export function waitOf(
  * Which group a thread sits in. A question or an approval is his alone. A
  * thread stopped on a limit only waits: the limit's own row asks him. A
  * failed or stopped thread, and the one the batch says blocks its end, need
- * a press nobody else will make. Then whatever only waits (the gate queue,
- * a sibling, a slot, a host out of reach), then what works, then the rest.
+ * a press nobody else will make; so does a prototype showing looks, whose
+ * pick is his (docs/agents/prototype-threads.md). Then whatever only waits
+ * (the gate queue, a sibling, a slot, a host out of reach), then what
+ * works, then the rest.
  */
 export function boardGroupOf(meta: GroupedMeta, facts: RowFacts): BoardGroupId {
   const { status } = meta;
   if (status === "waiting") return "needs";
   if (facts.wait === "limit") return "waiting";
-  if (status === "error" || status === "stopped" || facts.blocked) return "needs";
+  if (status === "error" || status === "stopped" || facts.blocked || facts.showing) return "needs";
   if (facts.wait || status === "queued") return "waiting";
   return groupOf(meta) === "running" ? "working" : "landed";
 }

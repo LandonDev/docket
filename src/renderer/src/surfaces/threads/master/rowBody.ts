@@ -5,6 +5,7 @@ import type { SessionMeta } from "../../../lib/tcserver/types";
 import { leadStripped } from "../../../lib/threads/agents";
 import { settledWithAgents } from "../../../lib/threadStripModel";
 import { detailText, sentenceStart } from "@shared/statusWords";
+import { showingWords } from "@shared/looks";
 import { watchPhrase } from "@shared/watch";
 import { clockTime } from "../../../lib/duration";
 import { causeWords, clockOf, landedWhen, type BoardGroupId } from "./boardModel";
@@ -131,17 +132,19 @@ export type BoardLine = { state: ThreadState; word: string | false; detail: stri
  * A row's line by the group it sits in (boardModel.ts `boardGroupOf`).
  * Needs you: the question or the approval in amber, a failure in red under
  * its word, a stopped thread under its word, and the thread that blocks the
- * batch's end as a thing he must act on, in amber. Working: the thread's
+ * batch's end as a thing he must act on, in amber; a prototype showing
+ * looks says so in the same amber ("Showing you 4 looks", the pictures
+ * under the line), since the pick is his. Working: the thread's
  * own status line, under Watching or Paused where it is not plain work.
  * Waiting: the cause alone (`causeWords`), no glyph, since the heading says
  * it waits. Landed: nothing, the clock says when; a research thread says
  * its summary, a thread whose branch the batch never landed "Not landed",
- * and a master its own status. A master's line is its own
+ * a prototype the look he picked, and a master its own status. A master's line is its own
  * status wherever it is not asking him something.
  */
 export function boardLine(
   meta: Parameters<typeof rowStatus>[0] & Pick<SessionMeta, "isMaster">,
-  digest: Parameters<typeof rowStatus>[1],
+  digest: Parameters<typeof rowStatus>[1] & Pick<BoardDigest, "looks">,
   at: { group: BoardGroupId; landed: boolean; blocked: string | null; wait: BoardWait | null; model: string; hostName?: string },
 ): BoardLine {
   const status = rowStatus(meta, digest, at.landed, at.blocked);
@@ -153,7 +156,8 @@ export function boardLine(
   if (at.group === "landed") {
     // "Landed 9:31 PM" is the clock's to say; what is left is a summary, or nothing. A thread that works toward a
     // branch and settled without the batch landing it says so: under this heading its time would read as a landing.
-    const detail = own || (at.landed ? "" : status.detail || (BAR_TYPES.has(meta.threadType ?? "") ? NOT_LANDED : ""));
+    const picked = digest.looks?.picked ? `Picked ${digest.looks.picked}` : "";
+    const detail = own || picked || (at.landed ? "" : status.detail || (BAR_TYPES.has(meta.threadType ?? "") ? NOT_LANDED : ""));
     return { state: "done", word: false, detail, toned: false };
   }
   if (at.group === "needs") {
@@ -161,6 +165,8 @@ export function boardLine(
     if (state === "waiting") return { state, word: false, detail: status.detail, toned: true };
     if (state === "failed") return { state, word: STATUS_WORD.failed, detail: status.detail, toned: true };
     if (state === "stopped" || state === "paused") return { state, word: STATUS_WORD[state], detail: status.detail, toned: false };
+    // A prototype showing looks: the pick is his, and the row says how many wait on it.
+    if (digest.looks?.showing) return { state: "waiting", word: false, detail: showingWords(digest.looks.count), toned: true };
     // Settled, yet the batch cannot end for it: his to move, so it reads as Needs you does.
     return { state: "waiting", word: false, detail: status.detail, toned: true };
   }

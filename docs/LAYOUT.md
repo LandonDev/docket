@@ -1803,11 +1803,15 @@ always stays, and a fourth takes the place of the one chosen longest ago.
 A picture is never dimmed. Compare opens on the first two looks of the
 newest round; Escape, or the toggle, goes back to them all.
 
-For the master's board (lane M4's; no row draws it yet): a board row of a
-prototype is to draw `LookStrip` (prototype/LookStrip.tsx) under its line
-"Showing you 7 looks": the newest round as 52 by 32px pictures at the 4px
-radius on `image-outline`, 4px apart, four at most. The line carries the
-count, so the strip adds no "+3".
+On its master's board (docs/LAYOUT.md "Master") a prototype showing looks
+is a row under Needs you (`boardGroupOf`'s `showing`, the digest's
+`looks.showing`): line two reads "Showing you 7 looks" in amber, as a
+question does (`boardLine`), and 6px under it the row draws `LookStrip`
+(prototype/LookStrip.tsx) in the lines' column: the newest round as 52 by
+32px pictures at the 4px radius on `image-outline`, 4px apart, four at
+most. The line carries the count, so the strip adds no "+3"; the pictures
+take no press, so the row's press opens the thread, where he picks. Once
+he has picked, the row is one Landed line that says "Picked Two modes".
 
 ### Orchestration — the chat under a header
 
@@ -2079,7 +2083,10 @@ more shows both side by side.
   "Failed" then the failure in red, "Stopped" or "Paused" with what it
   was about, and a settled thread that blocks the batch's end in amber
   with why ("Ended its turn without completing", `blockedReason` in
-  src/shared/batchWords.ts, given its capital); Working, the thread's own
+  src/shared/batchWords.ts, given its capital), and a prototype showing
+  looks in the same amber ("Showing you 4 looks"), the newest round's
+  small pictures 6px under the line ("Prototype — the looks"); Working,
+  the thread's own
   status line first (the digest's `state`, the first line under its
   notes' State, which a review's round and score ride), else an
   implementation's task in hand (its `in_progress` todo), else the host's

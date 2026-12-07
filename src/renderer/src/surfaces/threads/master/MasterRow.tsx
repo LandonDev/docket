@@ -25,6 +25,7 @@ import { marksAtRest } from "../../../lib/threadStripModel";
 import { plainStatus } from "@shared/statusWords";
 import { ModelMark, modelMarkName, modelMarkTip, storeHostGlyph, type HostGlyphOf } from "../ModelMark";
 import { tasksOf } from "../implementationBoard";
+import { LookStrip } from "../prototype/LookStrip";
 import { TypeGlyph } from "../TypeGlyph";
 import { agentTail, useRowAgents, type AgentLine, type RowAgents } from "./agentSummary";
 import { boardLine, rowClock, taskInHand, taskList, taskProgress, taskTally } from "./rowBody";
@@ -50,7 +51,10 @@ import { CutTip } from "../../../components/cutTip";
  * with a task list that works plainly seats its bar on line two: the bar,
  * "4/7", a chevron, then its line; the list is folded until he opens it
  * (taskFold.ts). Any other live row with tasks ends line two in the tally.
- * Under the lines its live subagents, one still line each (AgentLines).
+ * Under the lines its live subagents, one still line each (AgentLines), and
+ * for a prototype showing looks the newest round as small pictures
+ * (prototype/LookStrip.tsx): they take no press of their own, so the row's
+ * press opens the thread, where he picks.
  *
  * A row that only waits or has landed is one 32px line, read down as
  * columns: the title, its cause (or, landed, its summary if it has one),
@@ -455,6 +459,14 @@ export function MasterRowView({
         <>
           <span />
           <AgentLines agents={agents} hostGlyph={hostGlyph} onOpen={onOpen} />
+        </>
+      ) : null}
+
+      {/* A prototype showing looks: the pictures he is asked to pick from, 6px under the line that says how many. */}
+      {digest.looks?.showing ? (
+        <>
+          <span />
+          <LookStrip environmentId={meta.environmentId} looks={digest.looks} className="pt-1.5 pb-0.5" />
         </>
       ) : null}
 
