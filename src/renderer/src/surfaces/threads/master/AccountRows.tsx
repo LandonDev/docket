@@ -1,4 +1,4 @@
-import { memo, useCallback, useState, type ReactNode } from "react";
+import { createContext, memo, useCallback, useContext, useState, type ReactNode } from "react";
 import { Check, Clock } from "../../../chrome/icons";
 import { Region } from "../../../components/bones";
 import { CutTip } from "../../../components/cutTip";
@@ -8,8 +8,10 @@ import { ROW_PRESS } from "../../../components/ui/press";
 import { StatusMark } from "../../../components/ui/status";
 import { Toggle } from "../../../components/ui/toggle";
 import { cn } from "../../../lib/cn";
+import { usePaneVisible } from "../../../hooks/paneVisibility";
 import { clockTime } from "../../../lib/duration";
-import { moreWords, type AccountItem } from "./accountModel";
+import { useSlowClock } from "../../../lib/turnClock";
+import { moreWords, stampWords, type AccountItem } from "./accountModel";
 import { FoldLine, GroupHeading } from "./boardParts";
 
 /**
@@ -20,17 +22,27 @@ import { FoldLine, GroupHeading } from "./boardParts";
  * not a state"), regular and muted once he has, as a landed row he has
  * seen is. A thread line is quieter and one line: the thread's
  * name, then its words; a thing that happened is a sentence with its
- * glyph. The rule says when he last looked and holds Mark seen. No row
- * reads a clock: a time is written once, so a tick draws nothing here.
+ * glyph. The rule says when he last looked and holds Mark seen. A row's
+ * time is how long ago while it is under an hour old and its clock time
+ * after (`stampWords`): the time alone reads the board's half-minute clock
+ * (`Stamp`), so a tick draws the times that changed and no row.
  * Nothing here knows the store: the list hands each row its item and its
  * presses.
  */
 
 /** The time's column, then the line: every timed row of the account on one grid. */
-const GRID = "grid grid-cols-[60px_1fr] gap-x-2 px-2";
+const GRID = "grid grid-cols-[72px_1fr] gap-x-2 px-2";
 
+/** The moment a picture or a test stands at; absent, a time reads the board's clock. */
+export const AccountNow = createContext<number | null>(null);
+
+/** A row's time: "4 min ago" under an hour, "3:40 AM" after, changed in place as the clock passes. */
 function Stamp({ at }: { at: number }) {
-  return <time className="text-xs leading-5 whitespace-nowrap text-muted-foreground tabular-nums">{clockTime(at)}</time>;
+  const fixed = useContext(AccountNow);
+  const tick = useSlowClock(usePaneVisible() && fixed === null);
+  return (
+    <time className="text-xs leading-5 whitespace-nowrap text-muted-foreground tabular-nums">{stampWords(at, fixed ?? (tick || Date.now()))}</time>
+  );
 }
 
 export type AccountPresses = {
@@ -242,7 +254,7 @@ export const AccountRow = memo(function AccountRow({ item, presses, first = fals
       return <FoldLine label={item.seen ? "Seen updates" : "Earlier updates"} open={item.open} onToggle={presses.onEarlier} name="earlier" lead="time" />;
     case "older":
       return (
-        <Button variant="ghost" size="xs" className="ms-[60px] w-fit font-normal text-muted-foreground" onClick={presses.onOlder} disabled={item.busy} aria-busy={item.busy || undefined} data-account="older" data-unseen={item.unseen || undefined}>
+        <Button variant="ghost" size="xs" className="ms-[72px] w-fit font-normal text-muted-foreground" onClick={presses.onOlder} disabled={item.busy} aria-busy={item.busy || undefined} data-account="older" data-unseen={item.unseen || undefined}>
           <BusyLabel busy={item.busy} label={item.unseen ? "Load older updates" : "Older"} />
         </Button>
       );

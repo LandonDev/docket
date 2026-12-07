@@ -225,7 +225,7 @@ export function FoldLine({ label, open, onToggle, name, lead = "glyph", ref }: {
       size="xs"
       aria-expanded={open}
       onClick={onToggle}
-      className={cn("grid h-7 w-full justify-start gap-x-2 px-2 text-left font-normal text-muted-foreground aria-expanded:bg-transparent aria-expanded:hover:bg-foreground/7", lead === "time" ? "grid-cols-[60px_1fr]" : "grid-cols-[16px_1fr]")}
+      className={cn("grid h-7 w-full justify-start gap-x-2 px-2 text-left font-normal text-muted-foreground aria-expanded:bg-transparent aria-expanded:hover:bg-foreground/7", lead === "time" ? "grid-cols-[72px_1fr]" : "grid-cols-[16px_1fr]")}
       data-fold={name}
     >
       {/* In the time column the chevron stands at its end, beside the word it opens. */}

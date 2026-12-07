@@ -3,7 +3,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { TooltipProvider } from "../../../components/ui/tooltip";
-import { AccountRow, type AccountPresses } from "./AccountRows";
+import { clockForTest } from "../../../lib/turnClock";
+import { AccountNow, AccountRow, type AccountPresses } from "./AccountRows";
 import type { AccountItem } from "./accountModel";
 
 afterEach(() => {
@@ -286,7 +287,7 @@ describe("the folds, Older and a failed read", () => {
     const fold = document.querySelector('[data-fold="unseen"]') as HTMLButtonElement;
     expect(fold.textContent).toBe("4 more");
     expect(fold.getAttribute("aria-expanded")).toBe("false");
-    expect(classes(fold)).toContain("grid-cols-[60px_1fr]");
+    expect(classes(fold)).toContain("grid-cols-[72px_1fr]");
     fireEvent.click(fold);
     expect(onMore).toHaveBeenCalledTimes(1);
   });
@@ -297,7 +298,7 @@ describe("the folds, Older and a failed read", () => {
     const fold = document.querySelector('[data-fold="earlier"]') as HTMLButtonElement;
     expect(fold.textContent).toBe("Earlier updates");
     expect(fold.getAttribute("aria-expanded")).toBe("true");
-    expect(classes(fold)).toContain("grid-cols-[60px_1fr]");
+    expect(classes(fold)).toContain("grid-cols-[72px_1fr]");
     fireEvent.click(fold);
     expect(onEarlier).toHaveBeenCalledTimes(1);
   });
@@ -347,5 +348,74 @@ describe("the folds, Older and a failed read", () => {
     const region = document.querySelector("[data-region]") as HTMLElement;
     expect(region.getAttribute("aria-busy")).toBe("true");
     expect(region.hasAttribute("data-bones")).toBe(true);
+  });
+});
+
+describe("a row's time", () => {
+  const MIN = 60_000;
+  const at = (now: number, item: AccountItem) =>
+    render(
+      <TooltipProvider>
+        <AccountNow value={now}>
+          <AccountRow item={item} presses={presses()} />
+        </AccountNow>
+      </TooltipProvider>,
+    );
+  const time = () => document.querySelector("time")!;
+
+  it("says how long ago under an hour, in the head's words, and the clock time from an hour on", () => {
+    for (const [age, words] of [[20_000, "just now"], [4 * MIN, "4 min ago"], [59 * MIN + 59_000, "59 min ago"], [60 * MIN, "10:41 PM"], [9 * 60 * MIN, "10:41 PM"]] as const) {
+      at(AT + age, update(true));
+      expect(time().textContent).toBe(words);
+      cleanup();
+    }
+  });
+
+  it("is said the same way on a thread's line and on his own message", () => {
+    at(AT + 12 * MIN, said());
+    expect(time().textContent).toBe("12 min ago");
+    cleanup();
+    at(AT + 12 * MIN, { kind: "you", key: "y1", at: AT, text: "Ship the inbox first", seq: 4 });
+    expect(time().textContent).toBe("12 min ago");
+    cleanup();
+    at(AT + 3 * 60 * MIN, said());
+    expect(time().textContent).toBe("10:41 PM");
+  });
+
+  it("says a time ahead of this device's clock as just now", () => {
+    at(AT - 5 * MIN, update(true));
+    expect(time().textContent).toBe("just now");
+  });
+
+  it("never breaks or pushes the sentence: one line in a column that fits both forms", () => {
+    at(AT + 59 * MIN, update(true));
+    expect(classes(time())).toEqual(expect.arrayContaining(["whitespace-nowrap", "tabular-nums"]));
+    expect(classes(row("update"))).toContain("grid-cols-[72px_1fr]");
+  });
+
+  it("ticks on the board's clock in place, and flips to the clock time at the hour, with the row not drawn again", () => {
+    vi.useFakeTimers({ now: AT + 58 * MIN, toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      draw(update(true));
+      const el = row("update");
+      const words = el.querySelector("[class*='line-clamp-2']")!;
+      expect(time().textContent).toBe("58 min ago");
+      act(() => {
+        vi.setSystemTime(AT + 59 * MIN);
+        clockForTest.slowTick();
+      });
+      expect(time().textContent).toBe("59 min ago");
+      act(() => {
+        vi.setSystemTime(AT + 60 * MIN);
+        clockForTest.slowTick();
+      });
+      expect(time().textContent).toBe("10:41 PM");
+      // The same nodes: the tick changed the time's text and laid nothing out again.
+      expect(row("update")).toBe(el);
+      expect(el.querySelector("[class*='line-clamp-2']")).toBe(words);
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
   });
 });

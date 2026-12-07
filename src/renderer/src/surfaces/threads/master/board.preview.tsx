@@ -19,7 +19,7 @@ import { Toggle } from "../../../components/ui/toggle";
 import { setHarnessModels } from "../../../lib/models";
 import { SplitShell } from "../SplitShell";
 import { AGE_BOARD, BOARD_FIXTURE_CLOCK, FIXTURE_BOARD, FIXTURE_ROWS, LARGE_BOARD, LOOK_CLOCK, NIGHT_BOARD, NIGHT_LATE_BOARD, NIGHT_LONG_BOARD, NIGHT_NO_FINISH_BOARD, NIGHT_OWED_BOARD, NIGHT_SEEN_BOARD, NIGHT_UNTIMED_BOARD, SMALL_BOARD, STALE_BOARD, TASK_BAR_ROWS, TASK_BAR_WIDTH_ROWS, WEEKEND_BOARD, WEEKEND_READ_BOARD, fixtureItems, type FixtureBoard, type FixtureRow, type FixtureView } from "./boardFixture";
-import { AccountRow, type AccountPresses } from "./AccountRows";
+import { AccountNow, AccountRow, type AccountPresses } from "./AccountRows";
 import { boardColumns, clockOf, needsLine, type BoardGroupId } from "./boardModel";
 import { FoldLine, GroupHeading, StatusHead, StatusStrip } from "./boardParts";
 import { ComingRowView, FinishLine, HeadFinish } from "./boardTimes";
@@ -135,7 +135,7 @@ export function BoardPreview({
               </div>
             );
           if (item.kind === "fold") return <FoldLine key={item.key} label={item.label} open={item.open} name={item.fold} onToggle={noop} />;
-          if (item.kind === "account") return <AccountRow key={item.key} item={item.item} presses={accountPresses(access === "read")} first={index === 0} />;
+          if (item.kind === "account") return <AccountNow key={item.key} value={now}><AccountRow item={item.item} presses={accountPresses(access === "read")} first={index === 0} /></AccountNow>;
           if (item.kind === "need") {
             const need = shown.batch.needs?.find((n) => n.id === item.id);
             return need ? <NeedRow key={item.key} need={need} clock={clockOf(need.at, now)} onReply={noop} onDismiss={access === "read" ? undefined : noop} held={held} /> : null;

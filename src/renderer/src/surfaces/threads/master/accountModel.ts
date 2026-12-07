@@ -1,6 +1,8 @@
 import { updateUnseen, type FeedSeen, type TimelineEntry } from "@server/shared/contract-batch";
 import { detailText, sentenceStart } from "@shared/statusWords";
 import { etaMoveWords } from "@shared/etaWords";
+import { clockTime } from "../../../lib/duration";
+import { ageWords } from "./boardModel";
 import { failureWords, gatePartPlace, stepWord } from "./steps";
 import { dayLabel, entryKey } from "./timelineModel";
 
@@ -296,6 +298,15 @@ export function linesWant(input: AccountInput): { more: true } | { earlier: true
   if (!input.more && said(accountItems({ ...input, lines: true, more: true }))) return { more: true };
   if (!input.earlier && said(accountItems({ ...input, lines: true, earlier: true }))) return { earlier: true };
   return null;
+}
+
+/** Past this age a row's time is its clock time. */
+export const STAMP_AGO_MS = 60 * 60_000;
+
+/** A row's time in the Updates section: how long ago while it is under an hour old, in the head's words for an age
+ *  ("just now", "4 min ago"), then its clock time ("3:40 AM"; its day is the heading over it). */
+export function stampWords(at: number, now: number): string {
+  return now - at < STAMP_AGO_MS ? ageWords(now - at) : clockTime(at);
 }
 
 /** "3 more": the unseen updates the account folds. */

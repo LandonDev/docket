@@ -519,7 +519,7 @@ describe("a fold's lead column", () => {
         <FoldLine label="3 more" open={false} onToggle={noop} name="unseen" lead="time" />
       </TooltipProvider>,
     );
-    expect(classes(fold())).toContain("grid-cols-[60px_1fr]");
+    expect(classes(fold())).toContain("grid-cols-[72px_1fr]");
     // At the time column's end, beside the word it opens.
     expect(classes(fold().firstElementChild)).toContain("justify-end");
   });

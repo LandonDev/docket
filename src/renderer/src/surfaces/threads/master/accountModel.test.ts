@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FeedSeen, TimelineEntry } from "@server/shared/contract-batch";
-import { SEEN_ROWS, SEEN_SHOWN, UNSEEN_SHOWN, accountItems, linesWant, moreWords, newestUpdate, saidOf, unseenCount, updateTimes, type AccountInput, type AccountItem } from "./accountModel";
+import { SEEN_ROWS, SEEN_SHOWN, UNSEEN_SHOWN, accountItems, linesWant, moreWords, newestUpdate, saidOf, stampWords, unseenCount, updateTimes, type AccountInput, type AccountItem } from "./accountModel";
 
 const NOW = new Date(2026, 11, 7, 7, 12).getTime();
 const at = (hour: number, minute: number, yesterday = false): number => new Date(2026, 11, yesterday ? 6 : 7, hour, minute).getTime();
@@ -341,5 +341,19 @@ describe("a line under the updates", () => {
     expect(line({ kind: "later" as TimelineEntry["kind"], title: "Outbox", text: "Something new" })).toEqual(["Outbox", "Something new", null]);
     for (const kind of ["status", "message", "started", "away"] as const) expect(line({ kind, title: "x", text: "y" })).toBeNull();
     expect(line({ kind: "thread-status", title: "Outbox", text: " " })).toBeNull();
+  });
+});
+
+describe("a row's time", () => {
+  const AT = new Date(2026, 11, 6, 22, 41).getTime();
+  const MIN = 60_000;
+  it("is how long ago under an hour and the clock time after", () => {
+    expect(stampWords(AT, AT)).toBe("just now");
+    expect(stampWords(AT, AT + 59_000)).toBe("just now");
+    expect(stampWords(AT, AT + MIN)).toBe("1 min ago");
+    expect(stampWords(AT, AT + 59 * MIN + 59_999)).toBe("59 min ago");
+    expect(stampWords(AT, AT + 60 * MIN)).toBe("10:41 PM");
+    expect(stampWords(AT, AT + 26 * 60 * MIN)).toBe("10:41 PM");
+    expect(stampWords(AT, AT - 5 * MIN)).toBe("just now");
   });
 });

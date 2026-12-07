@@ -2584,9 +2584,15 @@ switch in the head; the diagram below still shows that head.)
   drawn in the board's own list (`BoardItem` kind `account`). Landon:
   "the benefit of master is it should know everything and be able to be
   the gatekeeper to me", so the account is the master's own updates, each
-  `time | sentence` on a 60px time column, 13px on 20px, two lines (three
+  `time | sentence` on a 72px time column, 13px on 20px, two lines (three
   in a pane under 32rem), whole on hover; the update the head shows is not
-  said again. Its heading is "Updates" with one press at its end, at rest:
+  said again. A row's time is how long ago while it is under an hour old,
+  in the head's words for an age ("just now", "4 min ago"), and its clock
+  time from an hour on ("3:40 AM", its day the heading over it):
+  `stampWords`, on every timed row of the section (an update, a thread's
+  line, his message). The time alone reads the board's half-minute clock
+  (`Stamp`), so it ticks and flips at the hour in place and no row is
+  drawn again; the column fits both forms, so no sentence moves sideways. Its heading is "Updates" with one press at its end, at rest:
   Show thread lines (a `Toggle`: one name, pressed while they show). The heading
   stands while the timeline holds anything the switch can show.
   **Seen and unseen.** An update he has not seen is medium weight in the
