@@ -361,6 +361,8 @@ type PageFx = {
   laterFails?: boolean
   /** a later stretch answers after this many ms, so the page's state while it is read can be shot */
   laterDelay?: number
+  /** every read of its times fails, after a moment: the first load's failure card, and its Retry at work */
+  timesDown?: boolean
   broken?: boolean
 }
 const TYPE_30: PageTypeFx = { id: 'call30', minutes: 30, place: MEET, questions: [{ id: 'topic', label: 'What would you like to talk about?', type: 'long', required: false }] }
@@ -389,6 +391,7 @@ const PAGES: Record<string, PageFx> = {
     slowCode: true
   },
   'sparse-times': { title: 'Coaching review', state: 'live', types: [{ id: 'rev45', minutes: 45, place: { kind: 'later' }, questions: [] }], gate: { email: 'optional', domains: [], questions: [] }, confirm: 'none', mode: 'instant', change: { allowed: false, untilMinutes: 0 }, density: 'sparse' },
+  'times-down': { title: 'Coaching review', state: 'live', types: [{ id: 'rev45', minutes: 45, place: { kind: 'later' }, questions: [] }], gate: { email: 'optional', domains: [], questions: [] }, confirm: 'none', mode: 'instant', change: { allowed: false, untilMinutes: 0 }, density: 'sparse', timesDown: true },
   'later-fails': { title: 'Coaching review', state: 'live', types: [{ id: 'rev45', minutes: 45, place: { kind: 'later' }, questions: [] }], gate: { email: 'optional', domains: [], questions: [] }, confirm: 'none', mode: 'instant', change: { allowed: false, untilMinutes: 0 }, density: 'sparse', laterFails: true, laterDelay: 2500 },
   'quiet-month': { title: 'Season planning', state: 'live', types: [{ ...TYPE_30, id: 'plan30', questions: [] }], gate: { email: 'required', domains: [], questions: [] }, confirm: 'none', mode: 'instant', change: { allowed: true, untilMinutes: 720 }, density: 'empty', laterDelay: 3000 },
   'ask-first': { title: 'Sponsor meeting', note: 'Landon confirms each request.', state: 'live', types: [{ ...TYPE_30, id: 'meet30', questions: [] }], gate: { email: 'required', domains: [], questions: [] }, confirm: 'none', mode: 'ask', change: { allowed: true, untilMinutes: 720 }, density: 'dense' },
@@ -407,7 +410,8 @@ function openStarts(fx: PageFx, minutes: number, from: number, to: number): numb
     const n = Math.round((day - Date.parse('2026-01-01T00:00:00Z')) / DAY)
     if (dow === 0 || dow === 6) continue
     if (fx.density === 'sparse' && n % 3 !== 0) continue
-    if (fx.density === 'empty' && day < first + 40 * DAY) continue
+    // nothing in the first 40 days from today (not from the read's own start, or no later read would find a time)
+    if (fx.density === 'empty' && day < Date.parse(new Date(Date.now() - CST).toISOString().slice(0, 10) + 'T00:00:00Z') + 40 * DAY) continue
     for (let m = 9 * 60; m + minutes <= 17 * 60; m += 30) {
       if (fx.density === 'sparse' && m !== 10 * 60 && m !== 14 * 60 + 30) continue
       // a few times are his already: the day is not a wall of buttons
@@ -428,7 +432,9 @@ const firstDay = (fx: PageFx, minutes: number) => {
 
 /** `settles`: reads left before a move's calendar update is written (Infinity: never, for the moved-and-waiting
  * picture); `hangs`: a move here leaves its update unwritten. */
-type BookingFx = { key: string; front: Record<string, unknown>; reads: number; page?: string; waits?: number; settles?: number; hangs?: true; laterFails?: true }
+/** `readsFail`: once a move or cancel is accepted, every read of the booking fails (the page keeps the result, with Try
+ * again); `changed`, whether one was. */
+type BookingFx = { key: string; front: Record<string, unknown>; reads: number; page?: string; waits?: number; settles?: number; hangs?: true; laterFails?: true; readsFail?: true; changed?: true }
 const bookings = new Map<string, BookingFx>()
 const holds = new Map<string, { slug: string; start: number; type: string; until: number }>()
 /** What the checks read back: holds made and let go. */
@@ -491,6 +497,11 @@ function seedBookings(): void {
   // its Move list reads the first 31 days; every later stretch fails, after a moment
   seed('dmovelater', bookingFront({ start: at, state: 'booked', join: 'https://meet.google.com/qfd-wkzn-hty' }))
   bookings.get(ID('dmovelater'))!.laterFails = true
+  // a move or cancel goes through, and the read after it does not answer
+  seed('drefresh', bookingFront({ start: at, state: 'booked', join: 'https://meet.google.com/qfd-wkzn-hty' }))
+  bookings.get(ID('drefresh'))!.readsFail = true
+  // his rule passes a few seconds after the page opens, while Move is up
+  seed('dclosing', bookingFront({ start: at, state: 'booked', join: 'https://meet.google.com/qfd-wkzn-hty', until: Date.now() + 4000 }))
   // the calendar still writing it: every cancel or move answers `wait`
   seed('dwait', bookingFront({ start: at, state: 'booked', join: 'https://meet.google.com/qfd-wkzn-hty' }))
   bookings.get(ID('dwait'))!.waits = Infinity
@@ -533,6 +544,7 @@ async function pagesApi(req: IncomingMessage, res: ServerResponse, path: string)
       const from = Number(url.searchParams.get('from'))
       const to = Number(url.searchParams.get('to'))
       if (!type || !(to > from) || to - from > 31 * DAY) return refuse(res, 400, 'range', 'That range cannot be read.')
+      if (fx.timesDown) return await sleep(1500), refuse(res, 503, 'unreachable', 'The service did not answer. Try again in a minute.')
       if (fx.laterDelay && from > Date.now() + DAY) await sleep(fx.laterDelay)
       if (fx.laterFails && from > Date.now() + DAY) return refuse(res, 503, 'unreachable', 'Later times did not load.')
       // the fake has no other visitors: a time this tab or an earlier scene holds stays in the list, so the first open
@@ -586,6 +598,7 @@ async function pagesApi(req: IncomingMessage, res: ServerResponse, path: string)
     const verb = m[2] ?? ''
     const f = bk.front as { state: string; calendar: string; start: number; minutes: number }
     if (verb === '' && req.method === 'GET') {
+      if (bk.readsFail && bk.changed) return refuse(res, 503, 'unreachable', 'The service did not answer.')
       bk.reads++
       // a booking made here: its calendar is written on the third read, unless the page's never answers
       if (bk.page && f.state === 'booking' && bk.reads >= 3) {
@@ -606,6 +619,7 @@ async function pagesApi(req: IncomingMessage, res: ServerResponse, path: string)
       return refuse(res, 409, 'wait', 'The calendar is still writing this meeting.')
     }
     if (verb === '/cancel' && req.method === 'POST') {
+      bk.changed = true
       f.state = 'cancelled'
       ;(bk.front as Record<string, unknown>).cancelledBy = 'visitor'
       return json(res, 200, { ok: true })
@@ -620,6 +634,7 @@ async function pagesApi(req: IncomingMessage, res: ServerResponse, path: string)
     if (verb === '/move' && req.method === 'POST') {
       const b = await body(req)
       f.start = Number(b.start)
+      bk.changed = true
       ;(bk.front as Record<string, unknown>).end = f.start + f.minutes * MIN
       // his rule follows the meeting: changes until twelve hours before its new time
       const change = bk.front.change as { allowed: boolean; until?: number }
@@ -1125,6 +1140,40 @@ const SCENES: Scene[] = [
     }
   },
   {
+    // the first times did not load: the card and its Retry
+    name: 'b-times-failed',
+    path: '/b/times-down',
+    run: async (t, phone) => {
+      await bookGate(t, phone, '', false)
+      await t.until('failed', `/The open times did not load/.test(document.body.innerText)`, 8000)
+    }
+  },
+  {
+    // Retry at work: the card stays, its press turning in place
+    name: 'b-times-retrying',
+    path: '/b/times-down',
+    run: async (t, phone) => {
+      await bookGate(t, phone, '', false)
+      await t.until('failed', `/The open times did not load/.test(document.body.innerText)`, 8000)
+      await t.eval(`[...document.querySelectorAll('button')].find((b) => b.textContent === 'Retry').click()`)
+      await t.until('retrying', `[...document.querySelectorAll('button')].some((b) => b.textContent === 'Retrying')`)
+      await sleep(200)
+    }
+  },
+  {
+    // Look further on the empty month finds times: the strip goes to their first day and marks it
+    name: 'b-times-empty-found',
+    path: '/b/quiet-month',
+    run: async (t, phone) => {
+      await fillGate(t, phone, { email: 'jwells@example.com' })
+      await submit(t, phone)
+      await t.until('nothing open', `/Nothing is open in the next 31 days/.test(document.body.innerText)`)
+      await t.eval(`[...document.querySelectorAll('button')].find((b) => b.textContent === 'Look further').click()`)
+      await t.until('times', `!!document.querySelector('[data-start]')`, 10_000)
+      await sleep(400)
+    }
+  },
+  {
     // Look further on the empty month: the card stays, its press turning in place
     name: 'b-times-empty-busy',
     path: '/b/quiet-month',
@@ -1298,6 +1347,54 @@ const SCENES: Scene[] = [
     }
   },
   {
+    // a cancel the service accepted, and the read after it did not answer: the result stays, with Try again
+    name: 'd-cancel-refresh-failed',
+    path: 'BOOKING:drefresh',
+    run: async (t, phone) => {
+      await t.until('booked', `/You’re booked/.test(document.body.innerText)`)
+      await t.eval(`[...document.querySelectorAll('button')].find((b) => b.textContent === 'Cancel').setAttribute('data-cancel', '')`)
+      await t.press('[data-cancel]', phone)
+      await t.until('dialog', `!!document.querySelector('[role="alertdialog"]')`)
+      await t.eval(`[...document.querySelectorAll('[role="alertdialog"] button')].find((b) => /Cancel meeting/.test(b.textContent))?.setAttribute('data-go', '')`)
+      await t.press('[data-go]', phone)
+      await t.until('failed', `/Couldn’t load the latest details/.test(document.body.innerText)`)
+      await sleep(400)
+    }
+  },
+  {
+    // a move the service accepted, and the read after it did not answer: the new time stays, with Try again
+    name: 'd-move-refresh-failed',
+    path: 'BOOKING:drefresh',
+    run: async (t, phone) => {
+      await t.until('booked', `/You’re booked/.test(document.body.innerText)`)
+      await t.eval(`[...document.querySelectorAll('button')].find((b) => b.textContent === 'Reschedule').setAttribute('data-move', '')`)
+      await t.press('[data-move]', phone)
+      await t.until('the open times', `document.querySelectorAll('section[data-day]').length > 3`, 15_000)
+      await t.eval(`document.querySelectorAll('section[data-day]')[3].querySelector('[data-start]').setAttribute('data-press', '')`)
+      await t.press('[data-press]', phone)
+      await t.until('the sheet', `/Move here/.test(document.body.innerText)`)
+      await sleep(450)
+      await t.eval(`[...document.querySelectorAll('button')].find((b) => b.textContent === 'Move here').setAttribute('data-go', '')`)
+      await t.press('[data-go]', phone)
+      await t.until('failed', `/Couldn’t load the latest details/.test(document.body.innerText)`)
+      await t.eval('window.scrollTo(0, 0)')
+      await sleep(300)
+    }
+  },
+  {
+    // his rule passes while Move is up: the list gives way to the words that say so (its clock reads every 30 s)
+    name: 'd-move-closed',
+    path: 'BOOKING:dclosing',
+    run: async (t, phone) => {
+      await t.until('booked', `/You’re booked/.test(document.body.innerText)`)
+      await t.eval(`[...document.querySelectorAll('button')].find((b) => b.textContent === 'Reschedule').setAttribute('data-move', '')`)
+      await t.press('[data-move]', phone)
+      await t.until('closed', `/Changes were possible until/.test(document.body.innerText)`, 45_000)
+      await t.eval('window.scrollTo(0, 0)')
+      await sleep(300)
+    }
+  },
+  {
     // Move's list shares the strip: a week past the loaded days could not be checked, with Try again
     name: 'd-move-further-failed',
     path: 'BOOKING:dmovelater',
@@ -1417,7 +1514,7 @@ async function shots(port: number, dir: string): Promise<void> {
             await scene.run?.(t, width < 600)
             await sleep(250)
             // a sheet, a dialog or a menu is shot as the window shows it: a page stretched to its length would move it
-            await t.shot(join(dir, `${name}.png`), !/(sheet|menu|confirm|cancel-wait|at-time|strip-|further-failed|empty-busy)/.test(scene.name))
+            await t.shot(join(dir, `${name}.png`), !/(sheet|menu|confirm|cancel-wait|at-time|strip-|further-failed|empty-busy|empty-found)/.test(scene.name))
             console.log(`shot ${name}${t.errors.length ? ` (page threw: ${t.errors[0]})` : ''}`)
           } catch (err) {
             failed++
