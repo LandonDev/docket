@@ -16,7 +16,7 @@ import { tallyRender } from "../../../lib/devRenders";
 import { useNow } from "../../../lib/duration";
 import { clockOf, type LimitRow } from "./boardModel";
 import { CLOCK_COLUMN_CLASS, useBusy } from "./MasterRow";
-import { consoleLines, hasConsole, nearBottom, stepDetail, stepState, stepTime, type LiveStep } from "./steps";
+import { consoleLines, hasConsole, nearBottom, stepDetail, stepState, stepTime, stepWord, type LiveStep } from "./steps";
 import type { Rules } from "./useMasterModel";
 import { CutTip } from "../../../components/cutTip";
 
@@ -97,14 +97,15 @@ export const StepRow = memo(function StepRow({ step, rules, onStop, onRerun, hel
   const detail = stepDetail(step, rules);
   const words = [detail.text, detail.label].filter(Boolean).join(", ");
   const log = hasConsole(step);
-  // A running step's console is open; a failed one's opens on a press of its row.
+  // The console is behind the row's own press, running or failed: at rest the row says the step and how far it is,
+  // and the commands and file names a console holds are his to open.
   const [opened, setOpened] = useState(defaultOpen);
-  const open = running || (failed && opened && log);
+  const open = (running || failed) && opened && log;
   // The host can stop a shell step's process and the Mac's publish job, and no other kind (batch.ts `stopStep`).
   const stops = onStop && (step.kind === "shell" || step.kind === "publish") ? onStop : undefined;
   const stopping = useBusy(stops ? () => stops(step.id) : undefined);
   const again = useBusy(onRerun ? () => onRerun(step.id) : undefined);
-  const toggles = failed && log;
+  const toggles = (running || failed) && log;
   const toggle = () => setOpened((v) => !v);
   const onKey = (e: KeyboardEvent) => {
     if (e.target !== e.currentTarget || !toggles) return;
@@ -128,7 +129,7 @@ export const StepRow = memo(function StepRow({ step, rules, onStop, onRerun, hel
       <span className="flex h-5 min-w-0 items-center gap-2">
         <span className="flex min-w-16 flex-1 items-center gap-2">
           <span className="min-w-0 truncate text-[13px] font-medium text-foreground" data-row-title>
-            {step.name}
+            {stepWord(step.name)}
           </span>
           {toggles ? <ChevronRight aria-hidden className={cn("size-3 shrink-0 text-muted-foreground", DISCLOSURE_CHEVRON, open && "rotate-90")} /> : null}
         </span>
@@ -286,13 +287,14 @@ export const NeedRow = memo(function NeedRow({
       <span className="flex h-5 items-center justify-center">
         <StatusMark state="waiting" word={false} aria-hidden />
       </span>
-      <span className="flex h-5 min-w-0 items-center gap-2">
+      {/* In a pane under 32rem the ask and its detail take a second line: the part a narrow pane cuts is the part he must answer. */}
+      <span className="flex min-h-5 min-w-0 items-center gap-2 @max-[32rem]:items-start">
         <CutTip text={need.title}>
-          <span className="min-w-16 flex-1 truncate text-[13px] font-medium text-foreground" data-row-title>
+          <span className="min-w-16 flex-1 truncate text-[13px] leading-5 font-medium text-foreground @max-[32rem]:line-clamp-2 @max-[32rem]:whitespace-normal" data-row-title>
             {need.title}
           </span>
         </CutTip>
-        <span className={cn(CLOCK_COLUMN_CLASS, YIELDS)} data-clock>
+        <span className={cn(CLOCK_COLUMN_CLASS, YIELDS, "leading-5")} data-clock>
           {clock}
         </span>
       </span>
@@ -300,7 +302,7 @@ export const NeedRow = memo(function NeedRow({
         <>
           <span />
           <CutTip text={need.detail}>
-            <span className="h-4 min-w-0 truncate text-xs leading-4 text-muted-foreground" data-need-detail>
+            <span className="min-h-4 min-w-0 truncate text-xs leading-4 text-muted-foreground @max-[32rem]:line-clamp-2 @max-[32rem]:whitespace-normal" data-need-detail>
               {need.detail}
             </span>
           </CutTip>

@@ -69,8 +69,8 @@ extension MasterBoard {
     /// A row that waits in the queue for nothing but its turn: the fold's tail.
     static func inQueue(_ wait: BoardWait.Kind?) -> Bool { wait == .slot }
 
-    /// Why a row only waits, in words (batchWords.ts `waitWords`): "In the
-    /// gate queue behind 2", "Waiting for Inbox", "Waiting for a free slot",
+    /// Why a row only waits, in words (batchWords.ts `waitWords`): "Waiting
+    /// to merge, 2 ahead", "Waiting for Inbox", "Waiting for a free slot",
     /// "Stopped on a usage limit until 3:10 PM", "Waiting on the link to the
     /// Mac". `time` writes a clock time the way he reads them.
     public static func waitWords(_ wait: BoardWait, time: (Int) -> String) -> String {
@@ -80,8 +80,8 @@ extension MasterBoard {
         }
         switch wait.kind {
         case .gateQueue:
-            if let ahead = wait.ahead, ahead > 0 { return "In the gate queue behind \(ahead)" }
-            return "In the gate queue"
+            if let ahead = wait.ahead, ahead > 0 { return "Waiting to merge, \(ahead) ahead" }
+            return "Waiting to merge"
         case .sibling: return "Waiting for \(named(wait.title) ?? "a sibling")"
         case .slot: return "Waiting for a free slot"
         case .limit: return wait.until.map { "Stopped on a usage limit until \(time($0))" } ?? "Stopped on a usage limit"

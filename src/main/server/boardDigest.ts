@@ -1,6 +1,7 @@
 import { fitLine, STATUS_MAX_CHARS, statusStale, type BatchBoard, type BatchState, type BatchStep, type BoardDigest, type BoardTodo, type BoardWait, type MasterStatus } from '@shared/contract-batch'
 import type { BatchEta, ThreadEta } from '@shared/contract-eta'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
+import { statusTimes } from './batchTimeline'
 import { digestLooks, type LooksDoc, type ThreadLooks } from '@shared/looks'
 import { stateLine } from '@shared/notes'
 import type { Store } from './db'
@@ -546,8 +547,13 @@ export function hostBoardDigests(
         limit: BOARD_TAIL_ROWS,
         whereSql: `json_extract(payload, '$.type') IN (${BOARD_TAIL_TYPES.map((t) => `'${t}'`).join(', ')})`
       }),
-    readLastStatus: async (sessionId) =>
-      (await store.readRows(sessionId, { afterSeq: 0, limit: 1, newest: true, whereSql: `json_extract(payload, '$.type') = 'status-update'` }))[0] ?? null,
+    // The newest status row, at the time a post is named by (`statusTimes`): rows stored before the host kept a
+    // thread's statuses apart can share a time, so the newest few are read and the newest told apart by their order.
+    readLastStatus: async (sessionId) => {
+      const rows = await store.readRows(sessionId, { afterSeq: 0, limit: 4, newest: true, whereSql: `json_extract(payload, '$.type') = 'status-update'` })
+      const newest = rows.reduce<EventRow | null>((a, b) => (!a || b.seq > a.seq ? b : a), null)
+      return newest && { ...newest, ts: statusTimes(rows).get(newest) ?? newest.ts }
+    },
     notesAt: (sessionId) => store.getSessionNotes(sessionId)?.updatedAt ?? null,
     steps,
     gateAhead,

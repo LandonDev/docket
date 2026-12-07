@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { emptyBatch, type BatchBoard, type FeedSeen } from '@shared/contract-batch'
+import { emptyBatch, newerSeen, updateUnseen, type BatchBoard, type FeedSeen } from '@shared/contract-batch'
 import type { ClientRequest } from '@shared/contract'
 import type { AgentEvent } from '@shared/events'
 import { appNoteDecision, appPostStatus } from './apptools'
@@ -189,6 +189,132 @@ describe('what he has seen of the account', () => {
     expect(() => timeline.markSeen('nope', clock)).toThrow('unknown session')
   })
 
+  it('keeps the updates seen one by one above the mark, and drops them as the mark passes them', async () => {
+    const { master } = await batch()
+    const born = registry.get(master)!.createdAt
+    const moved: FeedSeen[] = []
+    timeline.onSeen((id, seen) => id === master && moved.push(seen))
+    tick(10)
+    const [a, b, c] = [clock - 300_000, clock - 200_000, clock - 100_000]
+    // The newest two were before him; the oldest was not: it stays unseen under them.
+    expect(timeline.markSeen(master, born, [c, b])).toEqual({ at: born, lookedAt: clock, also: [b, c] })
+    expect(updateUnseen(timeline.seenOf(master), a)).toBe(true)
+    expect(updateUnseen(timeline.seenOf(master), b)).toBe(false)
+    // The same times again move nothing; a time from the future is not kept.
+    expect(timeline.markSeen(master, born, [b, clock + 60_000])).toEqual({ at: born, lookedAt: clock, also: [b, c] })
+    expect(moved).toHaveLength(1)
+    // The mark passes the first two: only what is still newer than it is kept.
+    expect(timeline.markSeen(master, b)).toEqual({ at: b, lookedAt: clock, also: [c] })
+    expect(timeline.markSeen(master, clock)).toEqual({ at: clock, lookedAt: clock })
+    expect(moved.map((m) => [m.at, m.also ?? []])).toEqual([[born, [b, c]], [b, [c]], [clock, []]])
+  })
+
+  it('keeps every update he read for as long as an older unseen one holds the mark', async () => {
+    const { master } = await batch()
+    const born = registry.get(master)!.createdAt
+    tick(60)
+    // One old post he never reached, then 700 read one by one over many looks.
+    const times = Array.from({ length: 700 }, (_, i) => born + 2 + i)
+    for (let i = 0; i < times.length; i += 200) timeline.markSeen(master, born, times.slice(i, i + 200))
+    const seen = timeline.seenOf(master)
+    expect(seen.also).toEqual(times)
+    expect(updateUnseen(seen, born + 1)).toBe(true)
+    expect(updateUnseen(seen, times[0])).toBe(false)
+  })
+
+  it('two answers in one millisecond are told apart by what they hold', async () => {
+    const { master } = await batch()
+    const born = registry.get(master)!.createdAt
+    tick(10)
+    const first = timeline.markSeen(master, born, [born + 5])
+    const second = timeline.markSeen(master, born, [born + 9])
+    expect(second.lookedAt).toBe(first.lookedAt)
+    expect(newerSeen(second, first)).toBe(true)
+    expect(newerSeen(first, second)).toBe(false)
+    // A later look with the same updates is newer; a mark that moved up is newer whatever it dropped.
+    expect(newerSeen({ ...second, lookedAt: second.lookedAt + 1 }, second)).toBe(true)
+    expect(newerSeen({ at: born + 9, lookedAt: second.lookedAt }, second)).toBe(true)
+  })
+
+  it('two statuses posted in one millisecond are a millisecond apart, and each is seen by itself', async () => {
+    const { master } = await batch()
+    tick()
+    post(master, 'The outbox is done.')
+    post(master, 'Search works offline.')
+    tick()
+    const said = (await timeline.page(master)).entries.filter((e) => e.kind === 'status')
+    expect(said.map((e) => e.text)).toEqual(['Search works offline.', 'The outbox is done.'])
+    expect(said[0].at).toBe(said[1].at + 1)
+    const seen = timeline.markSeen(master, timeline.seenOf(master).at, [said[0].at])
+    expect(updateUnseen(seen, said[0].at)).toBe(false)
+    expect(updateUnseen(seen, said[1].at)).toBe(true)
+  })
+
+  it('tells apart an old pair of statuses stored with one time, by the order they were written in', async () => {
+    const { master } = await batch()
+    tick()
+    const at = clock
+    // As rows were stored before the host kept a thread's statuses apart: two with one time.
+    const next = store.lastSeq(master) + 1
+    store.flushEvents()
+    for (const [i, line] of ['The outbox is done.', 'Search works offline.'].entries()) {
+      db.prepare('INSERT INTO events (session_id, seq, ts, payload) VALUES (?, ?, ?, ?)').run(master, next + i, at, JSON.stringify({ type: 'status-update', line }))
+    }
+    tick()
+    const said = (await timeline.page(master)).entries.filter((e) => e.kind === 'status')
+    expect(said.map((e) => [e.text, e.at])).toEqual([
+      ['Search works offline.', at + 1],
+      ['The outbox is done.', at]
+    ])
+    // The head names the newer one by the same time, so the older one is still a post of its own under it.
+    const head = await hostBoardDigests(registry, store, () => true).status(master)
+    expect(head).toMatchObject({ line: 'Search works offline.', at: at + 1 })
+    const seen = timeline.markSeen(master, timeline.seenOf(master).at, [at + 1])
+    expect(updateUnseen(seen, at)).toBe(true)
+  })
+
+  it('the first status after a restart with the clock set back is later than every one stored', async () => {
+    const { master } = await batch()
+    tick()
+    post(master, 'The outbox is done.')
+    const saved = clock
+    store.flushEvents()
+    // The process starts again an hour behind.
+    vi.setSystemTime(saved - 3_600_000)
+    const again = new Store(db)
+    expect(again.statusClock(master)).toBe(saved)
+    const row = again.appendEvent(master, { type: 'status-update', line: 'Search works offline.' })
+    expect(row.ts).toBe(saved + 1)
+    again.flushEvents()
+    // The newest page holds it though it is ahead of the clock, and he can see it.
+    const fresh = hostBatchTimeline(registry, again)
+    const page = await fresh.page(master)
+    expect(page.entries.filter((e) => e.kind === 'status').map((e) => e.at)).toEqual([saved + 1, saved])
+    expect(fresh.markSeen(master, fresh.seenOf(master).at, [saved + 1]).also).toEqual([saved + 1])
+  })
+
+  it('a clock set back takes no read away', async () => {
+    const { master } = await batch()
+    const born = registry.get(master)!.createdAt
+    tick(10)
+    post(master, 'The outbox is done.')
+    const read = clock
+    tick()
+    expect(timeline.markSeen(master, born, [read]).also).toEqual([read])
+    // The host's clock goes back past that update; a look that adds nothing keeps what he read.
+    vi.setSystemTime(read - 5 * 60_000)
+    expect(timeline.markSeen(master, born).also).toEqual([read])
+    expect(updateUnseen(timeline.seenOf(master), read)).toBe(false)
+  })
+
+  it('says whether the master has run a batch', async () => {
+    const lone = await make({ title: 'Alone' })
+    registry.setMaster(lone.id, true)
+    expect(timeline.hasPast(lone.id)).toBe(false)
+    const { master } = await batch()
+    expect(timeline.hasPast(master)).toBe(true)
+  })
+
   it('a master older than the mark starts seen up to when this host first kept it', async () => {
     const { master } = await batch()
     const floor = clock + 10 * 60_000
@@ -209,8 +335,15 @@ describe('what he has seen of the account', () => {
     const at = clock
     tick()
     expect(await ask('batch.seen', { masterId: master, at })).toEqual({ at, lookedAt: clock })
-    expect(((await ask('batch.board', { masterId: master })) as BatchBoard).seen).toEqual({ at, lookedAt: clock })
-    expect((await timeline.page(master)).seen).toEqual({ at, lookedAt: clock })
+    const board = (await ask('batch.board', { masterId: master })) as BatchBoard
+    expect(board.seen).toEqual({ at, lookedAt: clock })
+    expect(board.past).toBe(true)
+    tick()
+    post(master, 'Search works offline.')
+    const next = clock
+    tick()
+    expect(await ask('batch.seen', { masterId: master, at, also: [next] })).toEqual({ at, lookedAt: clock, also: [next] })
+    expect((await timeline.page(master)).seen).toEqual({ at, lookedAt: clock, also: [next] })
   })
 })
 

@@ -1,0 +1,293 @@
+import { updateUnseen, type FeedSeen, type TimelineEntry } from "@server/shared/contract-batch";
+import { detailText, sentenceStart } from "@shared/statusWords";
+import { failureWords, gatePartPlace, stepWord } from "./steps";
+import { dayLabel, entryKey } from "./timelineModel";
+
+/**
+ * The master's account as the board lists it (docs/LAYOUT.md "Master",
+ * "Updates"): `batch.timeline`'s entries turned into the rows of the
+ * Updates section. The master's own updates are the account; what he has
+ * not seen of them stands above one rule, the newest few, the rest behind a
+ * fold; of what he has seen the newest few stay in view at rest and the
+ * rest is behind "Earlier updates". Seen is said of each update by itself
+ * (`updateUnseen`): one he read is under the rule whatever older one he
+ * has not reached still stands above it. What the threads said and what happened
+ * to them lies in its place in time between the updates, drawn only when he
+ * asks for the thread lines. The head's own update is said there, never
+ * again here. Pure, so the list, the previews and their tests read the same
+ * rules.
+ */
+
+/** How many unseen updates the account lists before it folds the older ones into one line. */
+export const UNSEEN_SHOWN = 5;
+/** How many updates he has seen stay in view when nothing is unseen, and how many rows they and what lies between them may take. */
+export const SEEN_SHOWN = 3;
+export const SEEN_ROWS = 8;
+
+/** What a thread line is about, for its glyph: a thread that is done, one that failed, a limit; null for words alone. */
+export type SaidMark = "done" | "failed" | "limit" | null;
+
+export type AccountItem =
+  /** The section's heading, with the press that shows the thread lines. */
+  | { kind: "head"; key: string; lines: boolean }
+  /** One update of the master's; `unseen` reads in medium weight. */
+  | { kind: "update"; key: string; at: number; text: string; unseen: boolean }
+  /** A thread's own words (`who` then `text`), or one thing that happened, as a sentence in `text` with no `who`. */
+  | { kind: "said"; key: string; at: number; who: string; text: string; mark: SaidMark; sessionId?: string }
+  /** His message to the master; `seq` is its row, which the chat scrolls to. */
+  | { kind: "you"; key: string; at: number; text: string; seq?: number }
+  | { kind: "day"; key: string; label: string }
+  /** The unseen updates past the newest few. */
+  | { kind: "more"; key: string; count: number; open: boolean }
+  /** Where what he has seen begins. `newest` is the newest update the board holds: what Mark seen marks seen.
+   *  `lookedAt`: when he last looked, said only when that was before everything above the rule (0 otherwise: a
+   *  line with no words); `never`: he has not looked at this board yet. `day` names the day he last looked when it
+   *  was not today ("yesterday", "Fri, Dec 4"), as the headings under it do. */
+  | { kind: "rule"; key: string; lookedAt: number; never: boolean; newest: number; day: string }
+  /** What he has seen, behind one line: past the newest few at rest ("Earlier updates"), and all of it under the rule
+   *  (`seen`, "Seen updates": an update he read can be newer than one above the rule that he has not reached). */
+  | { kind: "earlier"; key: string; open: boolean; seen: boolean }
+  /** Older pages remain: the press that reads on. `unseen`: the pages held stop short of what he has seen, so some of what is new to him is still on the host. */
+  | { kind: "older"; key: string; busy: boolean; unseen: boolean }
+  /** The first read is out. */
+  | { kind: "loading"; key: string }
+  /** No read answered. */
+  | { kind: "failed"; key: string };
+
+type Timed = Extract<AccountItem, { kind: "update" | "said" | "you" }>;
+
+/** One comma run of a title and what is said of it ("Inbox swipe, Usage cap"). */
+const after = (title: string, text: string | undefined, join = ": "): string => {
+  const detail = detailText(text);
+  return detail ? `${title}${join}${detail}` : title;
+};
+
+/**
+ * One entry as a line under the updates: a thread's own status in its
+ * words, a decision it took, or what happened to it, said as a plain
+ * sentence that names the thread ("Outbox is done and merged", "Tests
+ * failed in typecheck"). Null for what the account leaves out: a thread starting,
+ * a step beginning, Away. A kind from a later lane (a moved time) reads by
+ * its title and its text.
+ */
+export function saidOf(e: TimelineEntry): Omit<Extract<AccountItem, { kind: "said" }>, "kind" | "key" | "at"> | null {
+  const title = e.title?.trim() || "A thread";
+  const text = e.text?.trim() ?? "";
+  switch (e.kind) {
+    case "status":
+    case "message":
+    case "started":
+    case "away":
+      return null;
+    case "thread-status":
+      return text ? { who: title, text, mark: null, sessionId: e.sessionId } : null;
+    case "decision":
+      return text ? { who: title, text: `Decided: ${text}`, mark: null, sessionId: e.sessionId } : null;
+    case "landed":
+      return { who: "", text: `${title} is done and merged`, mark: "done", sessionId: e.sessionId };
+    case "errored":
+      return { who: "", text: after(`${title} failed`, e.text), mark: "failed", sessionId: e.sessionId };
+    case "limited":
+      return { who: "", text: `${title} stopped on a usage limit`, mark: "limit", sessionId: e.sessionId };
+    case "step": {
+      const name = stepWord(e.title?.trim() || "A step");
+      // A gate's failing part in words; the path and the test's name are the log's.
+      if (e.stepStatus === "failed") {
+        const place = gatePartPlace(e.text ?? "");
+        // "Tests failed in typecheck"; the tests failing in the tests is said once.
+        const where = place && !(name === "Tests" && place === "In the tests") ? ` ${place.charAt(0).toLowerCase()}${place.slice(1)}` : "";
+        return { who: "", text: place ? `${name} failed${where}` : after(`${name} failed`, sentenceStart(detailText(failureWords(e.text ?? ""))) ?? undefined), mark: "failed" };
+      }
+      // The host writes "passed in 4m 12s"; the sentence already says passed.
+      if (e.stepStatus === "passed") return { who: "", text: after(`${name} passed`, (e.text ?? "").replace(/^passed\b\s*/i, ""), " "), mark: "done" };
+      return null;
+    }
+    default:
+      return text ? { who: e.title?.trim() ?? "", text, mark: null, sessionId: e.sessionId } : null;
+  }
+}
+
+/** The entries as timed lines, newest first; `lines` adds what the threads said and what happened to them. */
+function timedOf(entries: readonly TimelineEntry[], head: { at: number; line?: string } | null, seen: FeedSeen | null, lines: boolean): Timed[] {
+  const out: Timed[] = [];
+  // The store holds its pages newest first: a list already in order is read as it stands.
+  const ordered = entries.every((e, i) => i === 0 || entries[i - 1].at >= e.at) ? entries : [...entries].sort((a, b) => b.at - a.at);
+  for (const e of ordered) {
+    const key = entryKey(e);
+    if (e.kind === "status") {
+      const text = e.text?.trim();
+      // The head's own update is said there. A post is named by its time; where the head's words are known, another
+      // post of that same time (an old pair from before the host kept them apart) is still listed.
+      const inHead = !!head && e.at === head.at && (head.line === undefined || head.line === text);
+      if (text && !inHead) out.push({ kind: "update", key, at: e.at, text, unseen: !!seen && updateUnseen(seen, e.at) });
+    } else if (e.kind === "message") {
+      const text = e.text?.trim();
+      if (text) out.push({ kind: "you", key, at: e.at, text, ...(e.seq !== undefined ? { seq: e.seq } : {}) });
+    } else if (lines) {
+      const said = saidOf(e);
+      if (said) out.push({ kind: "said", key, at: e.at, ...said });
+    }
+  }
+  return out;
+}
+
+/** The newest update's time among the entries and the head's own; 0 with none. */
+export function newestUpdate(entries: readonly TimelineEntry[], headAt: number | null): number {
+  let newest = headAt ?? 0;
+  for (const e of entries) if (e.kind === "status" && e.text?.trim() && e.at > newest) newest = e.at;
+  return newest;
+}
+
+/** How many of the master's updates he has not seen, the head's among them: what marks the folded board's strip. */
+export function unseenCount(entries: readonly TimelineEntry[], headAt: number | null, seen: Pick<FeedSeen, "at" | "also"> | null): number {
+  if (!seen) return 0;
+  const head = headAt !== null && updateUnseen(seen, headAt) ? 1 : 0;
+  return head + entries.filter((e) => e.kind === "status" && !!e.text?.trim() && e.at !== headAt && updateUnseen(seen, e.at)).length;
+}
+
+/** The times of the master's updates the board holds, the head's among them: what a look can have seen. */
+export function updateTimes(entries: readonly TimelineEntry[], headAt: number | null): number[] {
+  const times = new Set<number>(headAt !== null ? [headAt] : []);
+  for (const e of entries) if (e.kind === "status" && e.text?.trim()) times.add(e.at);
+  return [...times];
+}
+
+/** Whether the entries hold anything the thread lines would show. */
+const hasLines = (entries: readonly TimelineEntry[]): boolean => entries.some((e) => saidOf(e) !== null);
+
+const startOfDay = (ts: number): number => new Date(ts).setHours(0, 0, 0, 0);
+
+export type AccountInput = {
+  entries: readonly TimelineEntry[];
+  /** The time of the update the head shows; null with none. */
+  headAt: number | null;
+  /** The head's words, when the caller has them. */
+  headLine?: string;
+  seen: FeedSeen | null;
+  now: number;
+  /** He asked for the thread lines. */
+  lines: boolean;
+  /** "Earlier updates" is open. */
+  earlier: boolean;
+  /** "N more" is open. */
+  more: boolean;
+  /** Older pages remain on the host. */
+  hasOlder: boolean;
+  /** The pages held go back to what he has seen: everything new to him is here. False with older pages still to read. */
+  reached?: boolean;
+  /** An older page is being read. */
+  busy: boolean;
+  /** The first read is still out; `failed`: none answered. */
+  loading?: boolean;
+  failed?: boolean;
+  locale?: string;
+};
+
+/**
+ * The Updates section, top to bottom. `seen` is the mark the split is drawn
+ * from (held still for his visit, feedSeen.ts); null on a host that keeps
+ * none, when nothing reads unseen. Above the rule: the updates he has not
+ * seen, the newest `UNSEEN_SHOWN` with what was said since his last look
+ * between them, the older behind "N more", and a press for older pages
+ * while the ones held stop short of the mark. The rule is drawn while anything is unseen, the
+ * head's update included. Under it, with nothing unseen, the newest
+ * `SEEN_SHOWN` updates he has seen stay in view; the rest is one line,
+ * "Earlier updates", and when he opened it the history under its day
+ * headings, with the press for older pages. Thread lines newer than every
+ * update he has seen show at the top with no rule, once he asks for them.
+ * The heading stands while there is anything its press can show; with
+ * nothing at all there is no section.
+ */
+export function accountItems(input: AccountInput): AccountItem[] {
+  // His messages and the thread lines are above the rule when they came after his last look.
+  const looked = input.seen ? Math.max(input.seen.at, input.seen.lookedAt) : Infinity;
+  const head: AccountItem = { kind: "head", key: "a:head", lines: input.lines };
+  if (input.failed) return [head, { kind: "failed", key: "a:failed" }];
+  if (input.loading) return input.headAt === null ? [] : [head, { kind: "loading", key: "a:loading" }];
+
+  const timed = timedOf(input.entries, input.headAt === null ? null : { at: input.headAt, line: input.headLine }, input.seen, input.lines);
+  const headUnseen = input.headAt !== null && !!input.seen && updateUnseen(input.seen, input.headAt);
+  const unseen = timed.filter((t) => t.kind === "update" && t.unseen).length;
+  const anyUnseen = headUnseen || unseen > 0;
+  const above = (t: Timed): boolean => (t.kind === "update" ? t.unseen : t.at > looked);
+  const fresh = timed.filter(above);
+  const old = timed.filter((t) => !above(t));
+  if (timed.length === 0 && !anyUnseen && !input.hasOlder && !hasLines(input.entries)) return [];
+
+  const items: AccountItem[] = [head];
+  let day = "Today";
+  const push = (t: Timed) => {
+    const label = dayLabel(t.at, input.now, input.locale);
+    if (label !== day) {
+      day = label;
+      items.push({ kind: "day", key: `a:day:${label}:${t.key}`, label });
+    }
+    items.push(t);
+  };
+
+  // Above the rule: the newest few unseen updates and what lies between them; the rest behind one line.
+  let updates = 0;
+  const cut = fresh.findIndex((t) => t.kind === "update" && ++updates > UNSEEN_SHOWN);
+  for (const t of cut < 0 ? fresh : fresh.slice(0, cut)) push(t);
+  const rest = cut < 0 ? [] : fresh.slice(cut);
+  if (rest.length > 0) {
+    items.push({ kind: "more", key: "a:more", count: rest.filter((t) => t.kind === "update").length, open: input.more });
+    if (input.more) for (const t of rest) push(t);
+  }
+  // The pages held stop short of what he has seen: there may be more that is new to him on the host, whether or not
+  // any of what is held is, and it is one press away.
+  const gap = !!input.seen && input.hasOlder && input.reached === false;
+  if (gap && (rest.length === 0 || input.more)) items.push({ kind: "older", key: "a:older:unseen", busy: input.busy, unseen: true });
+  if (anyUnseen || gap) {
+    // "You last looked" is said of a look before everything above the rule. After a look that did not reach an
+    // update (it was folded, or under the screen's foot), the rule is a line with no words.
+    const oldest = Math.min(headUnseen ? (input.headAt ?? Infinity) : Infinity, ...timed.filter((t) => t.kind === "update" && t.unseen).map((t) => t.at));
+    const said = input.seen?.lookedAt ?? 0;
+    // With more still on the host the oldest unseen one is not known: no time is claimed.
+    const lookedAt = !gap && said < oldest ? said : 0;
+    const ago = lookedAt > 0 ? Math.round((startOfDay(input.now) - startOfDay(lookedAt)) / 86_400_000) : 0;
+    items.push({
+      kind: "rule",
+      key: "a:rule",
+      lookedAt,
+      never: said === 0,
+      newest: newestUpdate(input.entries, input.headAt),
+      // "at 10:41 PM" today, "yesterday at 10:41 PM", "Fri, Dec 4 at 10:41 PM": the day as the headings under it say it.
+      day: ago === 0 ? "" : ago === 1 ? "yesterday" : dayLabel(lookedAt, input.now, input.locale),
+    });
+  }
+
+  // What he has seen: with nothing new above it the newest few stay in view; the rest is behind one line.
+  let seenUpdates = 0;
+  const split = anyUnseen || gap;
+  const keep = split ? 0 : old.findIndex((t, i) => i >= SEEN_ROWS || (t.kind === "update" && ++seenUpdates > SEEN_SHOWN));
+  const shown = keep < 0 ? old : old.slice(0, keep);
+  const behind = keep < 0 ? [] : old.slice(keep);
+  for (const t of shown) push(t);
+  if (behind.length > 0 || (input.hasOlder && !gap)) {
+    items.push({ kind: "earlier", key: "a:earlier", open: input.earlier, seen: split });
+    if (input.earlier) {
+      for (const t of behind) push(t);
+      if (input.hasOlder && !gap) items.push({ kind: "older", key: "a:older", busy: input.busy, unseen: false });
+    }
+  }
+  return items;
+}
+
+/**
+ * What a press that turns the thread lines on should open with them: when
+ * no line would show outside a fold, the fold that holds the newest one
+ * ("N more" above the rule, else "Earlier updates"), so the press always
+ * shows something. Null when a line shows as things stand, or there is none.
+ */
+export function linesWant(input: AccountInput): { more: true } | { earlier: true } | null {
+  if (!hasLines(input.entries)) return null;
+  const said = (items: readonly AccountItem[]): boolean => items.some((item) => item.kind === "said");
+  if (said(accountItems({ ...input, lines: true }))) return null;
+  if (!input.more && said(accountItems({ ...input, lines: true, more: true }))) return { more: true };
+  if (!input.earlier && said(accountItems({ ...input, lines: true, earlier: true }))) return { earlier: true };
+  return null;
+}
+
+/** "3 more": the unseen updates the account folds. */
+export const moreWords = (count: number): string => `${String(count)} more`;

@@ -2810,10 +2810,12 @@ public struct BatchTimeline: Codable, Hashable, Sendable {
     public struct Seen: Codable, Hashable, Sendable {
         public let at: Int
         public let lookedAt: Int
+        public let also: [Int]?
 
-        public init(at: Int, lookedAt: Int) {
+        public init(at: Int, lookedAt: Int, also: [Int]? = nil) {
             self.at = at
             self.lookedAt = lookedAt
+            self.also = also
         }
     }
 

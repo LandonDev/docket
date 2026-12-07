@@ -80,8 +80,8 @@ private let evening = 1_796_614_260_000
     }
 
     @Test("a waiting row says its cause in the host's words") func causes() {
-        #expect(MasterBoard.waitWords(BoardWait(kind: .gateQueue, ahead: 2), time: clock) == "In the gate queue behind 2")
-        #expect(MasterBoard.waitWords(BoardWait(kind: .gateQueue), time: clock) == "In the gate queue")
+        #expect(MasterBoard.waitWords(BoardWait(kind: .gateQueue, ahead: 2), time: clock) == "Waiting to merge, 2 ahead")
+        #expect(MasterBoard.waitWords(BoardWait(kind: .gateQueue), time: clock) == "Waiting to merge")
         #expect(MasterBoard.waitWords(BoardWait(kind: .sibling, title: " Inbox "), time: clock) == "Waiting for Inbox")
         #expect(MasterBoard.waitWords(BoardWait(kind: .sibling), time: clock) == "Waiting for a sibling")
         #expect(MasterBoard.waitWords(BoardWait(kind: .slot), time: clock) == "Waiting for a free slot")

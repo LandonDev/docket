@@ -1,4 +1,4 @@
-import { memo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { memo, useContext, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { BusyLabel, Button } from "../../../components/ui/button";
 import { linkMay } from "../../../lib/linkMayCore";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger, DISCLOSURE_CHEVRON } from "../../../components/ui/collapsible";
@@ -23,7 +23,7 @@ import type { SessionMeta } from "../../../lib/tcserver/types";
 import { hasRunningTurn } from "../../../lib/threadBatch";
 import { actionFailed } from "../../../lib/threadActionToast";
 import { marksAtRest } from "../../../lib/threadStripModel";
-import { plainStatus } from "@shared/statusWords";
+import { detailText, plainStatus } from "@shared/statusWords";
 import { ModelMark, modelMarkName, modelMarkTip, storeHostGlyph, type HostGlyphOf } from "../ModelMark";
 import { tasksOf } from "../implementationBoard";
 import { LookStrip } from "../prototype/LookStrip";
@@ -33,7 +33,7 @@ import { barShape, boardLine, rowClock, taskList, taskTally } from "./rowBody";
 import { useTaskFold } from "./taskFold";
 import { waitOf, type BoardGroupId } from "./boardModel";
 import type { PickHow } from "./boardSelection";
-import { typeWord, useBoardDigest, useRowMeta, type BoardRowRef, type RowHost } from "./useMasterModel";
+import { SeenMarkContext, typeWord, useBoardDigest, useRowMeta, type BoardRowRef, type RowHost } from "./useMasterModel";
 import { CutTip } from "../../../components/cutTip";
 
 /**
@@ -55,7 +55,8 @@ import { CutTip } from "../../../components/cutTip";
  * row's full text width (his word: the status reads badly squeezed beside
  * the bar). That third line keeps its 16px with nothing to say, so every
  * bar row is one height and the list never moves as a status comes or
- * goes. The task list is folded until he opens it (taskFold.ts), under
+ * goes (in a pane under 32rem a row's own line takes a second line, so a
+ * sentence is whole there). The task list is folded until he opens it (taskFold.ts), under
  * both lines. Any other live row with tasks ends line two in the tally.
  * Under the lines its live subagents, one still line each (AgentLines), and
  * for a prototype showing looks the newest round as small pictures
@@ -65,7 +66,11 @@ import { CutTip } from "../../../components/cutTip";
  * A row that only waits or has landed is one 32px line, read down as
  * columns: the title, its cause (or, landed, its summary if it has one),
  * the model, the clock (a landed row's is when it landed). A landed row he
- * has seen is muted by its title; one new to him is not (`fresh`).
+ * has seen is muted by its title; one new to him is not (`fresh`). In a pane
+ * under 32.5rem the cause goes on a line of its own under the title, whole.
+ * A working row whose own status line was written after what he has seen
+ * of the batch says it in the foreground, not muted (`newLine`), until his
+ * next visit: the one sign of something new on a thread.
  *
  * Nothing here wraps: a row is never taller than its lines at rest (two,
  * or a bar row's three). A row
@@ -166,6 +171,9 @@ export const MasterRow = memo(function MasterRow({
   const plan = useSessionMeta(rowRef.planId);
   const digest = useBoardDigest(rowRef.id);
   const agents = useRowAgents(rowRef.id);
+  // The line was written after his last look at the batch (feedSeen.ts): it reads new until his next visit.
+  const seenAt = useContext(SeenMarkContext);
+  const newLine = seenAt !== null && digest.stateAt !== undefined && digest.stateAt > seenAt;
   const [tasksOpen, setTasksOpen] = useTaskFold(masterId, rowRef.key);
   // The half-minute clock: a row's time in its state is whole minutes.
   const now = useSlowClock(usePaneVisible());
@@ -187,6 +195,7 @@ export const MasterRow = memo(function MasterRow({
       linkDown={rowRef.wait === "host-link"}
       dense={dense}
       fresh={fresh}
+      newLine={newLine}
       rowKey={rowRef.id}
       selected={selected}
       onSelect={onSelect}
@@ -212,6 +221,13 @@ export const CLOCK_COLUMN_CLASS = "w-16 shrink-0 text-right text-xs whitespace-n
 export const TITLE_COLUMN_CLASS = "w-[max(132px,32cqw)] shrink-0";
 /** Amber and red say their detail in the state's tone; every other detail is muted. */
 const TONED = "**:data-[slot=status-detail]:text-current";
+/** A line newer than he has seen says its detail in the foreground. */
+const NEW_LINE = "**:data-[slot=status-detail]:text-foreground";
+/** In a pane under 32rem a line that says something takes a second line, since a cut sentence can say the opposite of
+ *  the whole one: a Needs you row's title, and every live row's own line (what it asks, where its work stands). */
+const ASK_TITLE = "leading-5 @max-[32rem]:line-clamp-2 @max-[32rem]:whitespace-normal";
+const WHOLE_LINE = "@max-[32rem]:**:data-[slot=status-detail]:line-clamp-2 @max-[32rem]:**:data-[slot=status-detail]:whitespace-normal";
+const WHOLE_TEXT = "@max-[32rem]:line-clamp-2 @max-[32rem]:whitespace-normal";
 
 /** The view, drawn again only when what it is handed changes: the row's own
  *  subscriptions wake it on every push of its thread, most of which it keeps. */
@@ -261,6 +277,7 @@ export function MasterRowView({
   linkDown = false,
   dense = false,
   fresh = false,
+  newLine = false,
   rowKey,
   selected = false,
   onSelect,
@@ -286,6 +303,8 @@ export function MasterRowView({
   linkDown?: boolean;
   dense?: boolean;
   fresh?: boolean;
+  /** The thread's own status line is newer than he has seen: it reads in the foreground, not muted. */
+  newLine?: boolean;
   /** What a selection holds the row by: the id of the thread it shows. */
   rowKey?: string;
   selected?: SelectedAs | false;
@@ -312,6 +331,9 @@ export function MasterRowView({
   // The word the glyph stands for and the detail, as one name for readers.
   const statusLabel = plainStatus(line.word || STATUS_WORD[state], detail);
   const tally = dense || progress || group === "landed" ? null : taskTally(tasks);
+  // Only a working thread's own words read new: a question, a failure and a cause have their own tone.
+  const ownLine = detailText(digest.state);
+  const fresher = newLine && group === "working" && !toned && !!ownLine && detail === ownLine;
   // A row of a host that is away, and a landing he has seen, read muted by the title.
   const quiet = !!host?.offline || (group === "landed" && !fresh);
   const type = typeWord(meta);
@@ -358,9 +380,10 @@ export function MasterRowView({
       ) : null}
     </span>
   );
+  const ask = !dense && group === "needs";
   const titleText = (
     <CutTip text={title || "Untitled"}>
-      <span className={cn("min-w-0 truncate text-[13px] font-medium", quiet ? "text-muted-foreground" : "text-foreground")} data-row-title>
+      <span className={cn("min-w-0 truncate text-[13px] font-medium", quiet ? "text-muted-foreground" : "text-foreground", ask && ASK_TITLE)} data-row-title>
         {title || "Untitled"}
       </span>
     </CutTip>
@@ -370,7 +393,7 @@ export function MasterRowView({
       <span className={MODEL_COLUMN_CLASS} data-model-column>
         <ModelMark meta={meta} effort />
       </span>
-      <span className={cn(CLOCK_COLUMN_CLASS, YIELDS)} data-clock>
+      <span className={cn(CLOCK_COLUMN_CLASS, YIELDS, ask && "leading-5")} data-clock>
         {clock}
       </span>
     </>
@@ -432,6 +455,7 @@ export function MasterRowView({
     "data-host": host?.id,
     "data-host-offline": host?.offline || undefined,
     "data-fresh": fresh || undefined,
+    "data-new-line": fresher || undefined,
   } as const;
   // A press on a control inside the row (its actions, the task bar) is that control's: the row keeps its hover fill.
   // Selected is `muted`, darker than the hover wash and in its place (DESIGN.md: rest, hover, selected).
@@ -443,17 +467,18 @@ export function MasterRowView({
 
   if (dense) {
     return (
-      <Item {...rowProps} data-dense className={cn(ROW, "items-center py-1")}>
+      <Item {...rowProps} data-dense className={cn(ROW, "items-start py-1")}>
         {lead}
-        <span className="flex h-6 min-w-0 items-center gap-2">
+        {/* In a pane under 32.5rem the line has no room beside the title: it goes under it, whole. */}
+        <span className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-2 @min-[32.5rem]:flex-nowrap">
           {/* Titles keep one column while a line follows them, so the lines read down as one. */}
-          <span className={cn("flex min-w-0 items-center gap-2", detail ? TITLE_COLUMN_CLASS : "flex-1")}>
+          <span className={cn("flex min-w-0 items-center gap-2", detail ? cn(TITLE_COLUMN_CLASS, "@max-[32.5rem]:w-auto @max-[32.5rem]:flex-1 @max-[32.5rem]:shrink") : "flex-1")}>
             {titleText}
             {hostGlyph(meta.environmentId, host?.offline ? `${host.name} is offline` : undefined)}
           </span>
           {detail ? (
             <CutTip text={detail}>
-              <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" data-row-status aria-label={statusLabel}>
+              <span className={cn("min-w-0 flex-1 truncate text-xs text-muted-foreground @max-[32.5rem]:order-last @max-[32.5rem]:basis-full @max-[32.5rem]:pb-1", WHOLE_TEXT)} data-row-status aria-label={statusLabel}>
                 {detail}
               </span>
             </CutTip>
@@ -475,7 +500,7 @@ export function MasterRowView({
     <Item {...rowProps} className={cn(ROW, "items-start py-1.5")}>
       {/* Line one: the type's glyph, the title, the host; then the model's column and the clock's. */}
       {lead}
-      <span className="flex h-5 min-w-0 items-center gap-2">
+      <span className={cn("flex min-w-0 gap-2", ask ? "min-h-5 items-center @max-[32rem]:items-start" : "h-5 items-center")}>
         <span className="flex min-w-16 flex-1 items-center gap-2">
           {titleText}
           {hostGlyph(meta.environmentId, host?.offline ? `${host.name} is offline` : undefined)}
@@ -488,11 +513,11 @@ export function MasterRowView({
         {glyph}
       </span>
       {progress ? (
-        <TaskBar bar={progress} working={state === "working"} todos={tasks} open={tasksOpen} onOpenChange={(next) => onTasksOpen?.(next ? true : undefined)} aside={detail} />
+        <TaskBar bar={progress} working={state === "working"} todos={tasks} open={tasksOpen} onOpenChange={(next) => onTasksOpen?.(next ? true : undefined)} aside={detail} asideNew={fresher} />
       ) : (
-        <span className="flex h-4 min-w-0 items-center gap-2" data-row-status>
+        <span className="flex min-h-4 min-w-0 items-center gap-2 @max-[32rem]:items-start" data-row-status>
           <CutTip text={detail}>
-            <StatusMark state={state} glyph={false} word={line.word} detail={detail || undefined} aria-label={statusLabel} className={cn("min-w-0 flex-1", toned && TONED)} />
+            <StatusMark state={state} glyph={false} word={line.word} detail={detail || undefined} aria-label={statusLabel} className={cn("min-w-0 flex-1", toned && TONED, fresher && NEW_LINE, WHOLE_LINE)} />
           </CutTip>
           {tally ? (
             <span className="shrink-0 text-xs text-muted-foreground tabular-nums" data-tally>
@@ -557,10 +582,13 @@ function TaskBar({
   open,
   onOpenChange,
   aside,
+  asideNew = false,
 }: {
   bar: { done: number; total: number };
   /** The row's line, under the bar. */
   aside?: string;
+  /** The line is newer than he has seen. */
+  asideNew?: boolean;
   working: boolean;
   todos: ReturnType<typeof taskList>;
   open: boolean;
@@ -584,10 +612,10 @@ function TaskBar({
         </CollapsibleTrigger>
       </div>
       {aside || !open ? (
-        <div className="flex h-4 min-w-0 items-center" data-row-status>
+        <div className="flex min-h-4 min-w-0 items-center" data-row-status>
           {aside ? (
             <CutTip text={aside}>
-              <span className="min-w-0 truncate text-xs leading-4 text-muted-foreground" data-bar-aside>
+              <span className={cn("min-w-0 truncate text-xs leading-4", WHOLE_TEXT, asideNew ? "text-foreground" : "text-muted-foreground")} data-bar-aside>
                 {aside}
               </span>
             </CutTip>

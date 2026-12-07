@@ -1,0 +1,122 @@
+// @vitest-environment jsdom
+import { cleanup, render } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import type { BoardDigest } from "@server/shared/contract-batch";
+import { MasterRowView } from "./MasterRow";
+import FIXTURES from "./MasterRow.fixtures";
+
+/**
+ * A Working row whose own status line was written after what he has seen of
+ * the batch reads that line in the foreground, not muted (`newLine`): the
+ * one sign of something new on a thread. A dense row's cause goes under the
+ * title in a narrow pane.
+ */
+const base = FIXTURES[0].props as Parameters<typeof MasterRowView>[0];
+const todos: BoardDigest["todos"] = [
+  { content: "Write the rows", status: "completed" },
+  { content: "Wire the board", status: "in_progress" },
+  { content: "Prove it", status: "pending" },
+];
+type Over = Partial<Parameters<typeof MasterRowView>[0]>;
+const row = (over: Over = {}) => render(<MasterRowView {...base} agents={null} newLine {...over} />).container;
+const classes = (el: Element | null) => (el?.getAttribute("class") ?? "").split(/\s+/);
+const NEW_DETAIL = "**:data-[slot=status-detail]:text-foreground";
+
+afterEach(cleanup);
+
+describe("a Working row's new line", () => {
+  it("on a bar row, says the line under the bar in the foreground and marks the row", () => {
+    const c = row({ meta: { ...base.meta, threadType: "implementation", statusDetail: undefined }, digest: { since: 0, todos, state: "Wiring the board's two columns" } });
+    const aside = c.querySelector("[data-bar-aside]")!;
+    expect(aside.textContent).toBe("Wiring the board's two columns");
+    expect(classes(aside)).toContain("text-foreground");
+    expect(classes(aside)).not.toContain("text-muted-foreground");
+    expect(c.querySelector("[data-new-line]")).not.toBeNull();
+  });
+
+  it("on a bar row he has seen, the line stays muted and the row unmarked", () => {
+    const c = row({ newLine: false, meta: { ...base.meta, threadType: "implementation", statusDetail: undefined }, digest: { since: 0, todos, state: "Wiring the board's two columns" } });
+    expect(classes(c.querySelector("[data-bar-aside]"))).toContain("text-muted-foreground");
+    expect(c.querySelector("[data-new-line]")).toBeNull();
+  });
+
+  it("on a row with no bar, says the detail in the foreground", () => {
+    const c = row({ meta: { ...base.meta, threadType: "chat", statusDetail: undefined }, digest: { since: 0, state: "Reading the board's tests" } });
+    expect(c.querySelector("[data-bar-aside]")).toBeNull();
+    const mark = c.querySelector('[data-slot="status-detail"]')!.closest(`[class*="${NEW_DETAIL}"]`);
+    expect(mark).not.toBeNull();
+    expect(mark!.textContent).toContain("Reading the board's tests");
+    expect(c.querySelector("[data-new-line]")).not.toBeNull();
+  });
+
+  it("does nothing on a Working row whose line is not the thread's own status", () => {
+    // No status of its own: the line is the host's detail, which says nothing he has not seen.
+    const c = row({ meta: { ...base.meta, threadType: "chat", statusDetail: "Editing Rail.tsx" }, digest: { since: 0 } });
+    expect(c.querySelector('[data-slot="status-detail"]')?.textContent).toContain("Editing Rail.tsx");
+    expect(c.querySelector(`[class*="${NEW_DETAIL}"]`)).toBeNull();
+    expect(c.querySelector("[data-new-line]")).toBeNull();
+  });
+
+  it("does nothing on a row that watches: its line says what it watches, though its status is newer", () => {
+    const c = row({ meta: { ...base.meta, threadType: "chat", status: "watching", statusDetail: "Watching the gate" }, digest: { since: 0, state: "The list is built; wiring the rows.", stateAt: 5 } });
+    expect(c.querySelector("[data-new-line]")).toBeNull();
+  });
+
+  it("does nothing on a Needs you row: a question keeps its own tone", () => {
+    const c = row({ group: "needs", meta: { ...base.meta, status: "waiting", threadType: "chat" }, digest: { since: 0, state: "Asked about the deploy", question: "Ship it tonight?" } });
+    expect(c.querySelector(`[class*="${NEW_DETAIL}"]`)).toBeNull();
+    expect(c.querySelector("[data-new-line]")).toBeNull();
+  });
+
+  it("does nothing on a Waiting row", () => {
+    const c = row({ group: "waiting", dense: true, meta: { ...base.meta, status: "queued", threadType: "chat", activity: "Queued for a free slot" }, digest: { since: 0, state: "Ready to start" } });
+    expect(c.querySelector("[data-new-line]")).toBeNull();
+    expect(classes(c.querySelector("[data-row-status]"))).toContain("text-muted-foreground");
+  });
+});
+
+describe("a Watching row's line", () => {
+  it("is never marked new: it says what the thread watches, not its own status", () => {
+    const c = row({ meta: { ...base.meta, status: "watching", busySince: null, threadType: "chat", statusDetail: "Watching the gate" }, digest: { since: 0, state: "Old own words" } });
+    expect(c.querySelector("[data-row-status]")?.textContent).toContain("Watching the gate");
+    expect(c.querySelector("[data-new-line]")).toBeNull();
+    expect(c.querySelector(`[class*="${NEW_DETAIL}"]`)).toBeNull();
+  });
+});
+
+describe("a Needs you row in a narrow pane", () => {
+  const ASK = ["@max-[32rem]:line-clamp-2", "@max-[32rem]:whitespace-normal"];
+  const LINE = ["@max-[32rem]:**:data-[slot=status-detail]:line-clamp-2", "@max-[32rem]:**:data-[slot=status-detail]:whitespace-normal"];
+  const asking = (over: Over = {}) => row({ newLine: false, group: "needs", meta: { ...base.meta, status: "waiting", threadType: "chat" }, digest: { since: 0, question: "Ship the inbox tonight, or wait for the review?" }, ...over });
+
+  it("takes a second line for its title and for what it asks", () => {
+    const c = asking();
+    expect(classes(c.querySelector("[data-row-title]"))).toEqual(expect.arrayContaining(ASK));
+    const mark = c.querySelector('[data-slot="status-detail"]')!.closest(`[class*="line-clamp-2"]`);
+    expect(classes(mark)).toEqual(expect.arrayContaining(LINE));
+  });
+
+  it("a row of another group keeps its title to one line, while its own line takes a second as every live row's does", () => {
+    const c = row({ newLine: false, meta: { ...base.meta, threadType: "chat", statusDetail: "Editing Rail.tsx" }, digest: { since: 0 } });
+    expect(classes(c.querySelector("[data-row-title]"))).not.toContain("@max-[32rem]:line-clamp-2");
+    const mark = c.querySelector('[data-slot="status-detail"]')!.closest(`[class*="line-clamp-2"]`);
+    expect(classes(mark)).toEqual(expect.arrayContaining(LINE));
+  });
+
+  it("a dense row's cause takes a second line in a pane under 32rem too", () => {
+    const c = row({ newLine: false, group: "waiting", dense: true, meta: { ...base.meta, status: "queued", threadType: "chat", activity: "Queued for a free slot" }, digest: { since: 0 } });
+    expect(classes(c.querySelector("[data-row-status]"))).toEqual(expect.arrayContaining(ASK));
+  });
+});
+
+describe("a dense row's cause in a narrow pane", () => {
+  it("goes under the title, whole, in a pane under 32.5rem", () => {
+    const c = row({ newLine: false, group: "waiting", dense: true, meta: { ...base.meta, status: "queued", threadType: "chat", activity: "Queued for a free slot" }, digest: { since: 0 } });
+    const cause = c.querySelector("[data-row-status]")!;
+    expect(cause.textContent).not.toBe("");
+    expect(classes(cause)).toEqual(expect.arrayContaining(["@max-[32.5rem]:order-last", "@max-[32.5rem]:basis-full"]));
+    expect(classes(cause.closest(".flex-wrap"))).toContain("flex-wrap");
+    // The title gives up its column there, so the cause's line is the row's width.
+    expect(classes(cause.parentElement)).toContain("flex-wrap");
+  });
+});

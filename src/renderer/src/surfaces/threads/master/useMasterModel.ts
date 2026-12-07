@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
+  newerSeen,
   BATCH_STEP_LOG_LINES,
   DEFAULT_BATCH_RULES,
   emptyBatch,
@@ -8,6 +9,7 @@ import {
   type BatchState,
   type BoardDigest,
   type BoardWait,
+  type FeedSeen,
   type MasterStatus,
   type NeedsYou,
 } from "@server/shared/contract-batch";
@@ -416,6 +418,10 @@ export class BoardDigests {
 
 export const BoardDigestContext = createContext<BoardDigests | null>(null);
 
+/** The time up to which he has seen the master's account, as the board draws it (feedSeen.ts): a row whose line was
+ *  written after it reads new. Null before the host said, when nothing reads new. */
+export const SeenMarkContext = createContext<number | null>(null);
+
 const noSubscribe = (): (() => void) => () => {};
 
 /** One child's digest on the board in context; the same object until its own changes. */
@@ -528,6 +534,29 @@ export class BatchHolder {
     this.statusListeners.add(listener);
     return () => this.statusListeners.delete(listener);
   };
+  /** What he has seen of the master's account, as the host holds it (`batch.board`, `batch.timeline`, the `board-seen` push); null before it said. */
+  private seen: FeedSeen | null = null;
+  private readonly seenListeners = new Set<() => void>();
+  readonly seenOf = (): FeedSeen | null => this.seen;
+  /** The host's mark; it only moves forward, so an older answer changes nothing (`newerSeen`). `undefined` (an older host) changes nothing. */
+  setSeen(seen: FeedSeen | undefined): void {
+    if (!seen || (this.seen && !newerSeen(seen, this.seen))) return;
+    this.seen = seen;
+    for (const listener of this.seenListeners) listener();
+  }
+  /** Whether the host says the master has ever run a batch. */
+  private past = false;
+  readonly pastOf = (): boolean => this.past;
+  /** `undefined` (an older host) changes nothing. Told to whoever follows the mark. */
+  setPast(past: boolean | undefined): void {
+    if (past === undefined || past === this.past) return;
+    this.past = past;
+    for (const listener of this.seenListeners) listener();
+  }
+  readonly subscribeSeen = (listener: () => void): (() => void) => {
+    this.seenListeners.add(listener);
+    return () => this.seenListeners.delete(listener);
+  };
   /** When the first answer came in (`performance.now()`): the board's open clock (`board-paint answer=`). */
   answeredAt: number | null = null;
   constructor(
@@ -569,6 +598,11 @@ export type BoardAnswer = { children: SessionMeta[]; loaded: boolean; failed: bo
 /** The master's own status, followed: the board's head and the strip above the composer. */
 export function useMasterStatus(holder: BatchHolder): MasterStatus | null {
   return useSyncExternalStore(holder.subscribeStatus, holder.statusOf);
+}
+
+/** What he has seen of the master's account, as the host holds it now. */
+export function useHostSeen(holder: BatchHolder): FeedSeen | null {
+  return useSyncExternalStore(holder.subscribeSeen, holder.seenOf);
 }
 
 /** One step of the batch by id, the same object while it reads alike: a log line renders that step's row alone. */
@@ -669,6 +703,8 @@ export function useBoard(masterId: string, environmentId: string): Board {
           if (!alive || !answer?.state || !Array.isArray(answer.state.steps)) return;
           digests.replace(answer.digests ?? {});
           holder.setStatus(answer.status);
+          holder.setSeen(answer.seen);
+          holder.setPast(answer.past);
           // The wire's metas name no host: they are the master's host's, as the store stamps a list.
           take(answer.state, Array.isArray(answer.children) ? answer.children.map((m) => ({ ...m, environmentId })) : NO_METAS);
         },
@@ -686,6 +722,10 @@ export function useBoard(masterId: string, environmentId: string): Board {
       }
       if (push.push === "board-status") {
         if (push.masterId === masterId) holder.setStatus(push.status);
+        return;
+      }
+      if (push.push === "board-seen") {
+        if (push.masterId === masterId) holder.setSeen(push.seen);
         return;
       }
       // A child gone from its host leaves the answer's rows with it.
@@ -1015,6 +1055,12 @@ export function underRow(id: string, rows: readonly Pick<BoardRowRef, "id">[]): 
  *  the master is its transcript alone. */
 export function boardShown(layout: Pick<BoardLayout, "rows">, running: boolean, needs = 0): boolean {
   return layout.rows.length > 0 || running || needs > 0;
+}
+
+/** Whether the batch has a past: something landed, a step ran, or it ended. A master with one keeps its board for
+ *  the account it wrote, after the last thread is archived; one that has started nothing is its transcript alone. */
+export function batchHasPast(batch: Pick<BatchState, "landed" | "landedCount" | "finishedAt" | "steps">): boolean {
+  return batch.landed.length > 0 || (batch.landedCount ?? 0) > 0 || batch.finishedAt !== null || batch.steps.some((step) => step.status !== "pending");
 }
 
 // ── the model ───────────────────────────────────────────────────────────

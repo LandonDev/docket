@@ -130,10 +130,15 @@ export function stepTime(step: Pick<LiveStep, "status" | "startedAt" | "endedAt"
   return ms < TIME_SHOWN_FROM_MS ? null : duration(ms);
 }
 
-/** Progress as a count and its label: "3 of 7" and "vitest", set apart by margin. */
+/** The part of the tests that is running, in words: a runner's own name says nothing to the person reading. */
+const PART_WORD: Readonly<Record<string, string>> = { vitest: "tests", typecheck: "type check" };
+
+/** Progress as a count and its label: "3 of 7" and "tests", set apart by margin. The count is the host's, of the
+ *  step's own parts done (for the tests step, its checks; the label is the one running). */
 export function progressText(progress: StepProgress | undefined): { count: string; label: string | null } | null {
   if (!progress) return null;
-  return { count: progress.total > 0 ? `${progress.done} of ${progress.total}` : `${progress.done}`, label: progress.label?.trim() || null };
+  const label = progress.label?.trim() || null;
+  return { count: progress.total > 0 ? `${progress.done} of ${progress.total}` : `${progress.done}`, label: label ? (PART_WORD[label] ?? label) : null };
 }
 
 /** A step's status in the status vocabulary: pending is queued, running
@@ -168,6 +173,13 @@ function untimed(step: Pick<LiveStep, "status" | "detail" | "startedAt" | "ended
   const out = detail.replace(TIME_PHRASE, "");
   return out === "passed" ? "" : out;
 }
+
+/**
+ * A step's name as the board says it. The step every batch starts with is
+ * stored as "Gate", a word that says nothing to the person reading: on the
+ * board it is "Tests". A step he named keeps his name.
+ */
+export const stepWord = (name: string): string => (name.trim() === "Gate" ? "Tests" : name);
 
 /** A failure as a person reads it: a runtime's "error:" lead dropped and a
  *  script that is not there said in words, since a path is never on screen
@@ -229,6 +241,8 @@ export function stepDetail(step: Pick<LiveStep, "kind" | "status" | "detail" | "
   if (step.status === "skipped") return plain(step.detail.trim() || "Skipped");
   if (step.status === "running") {
     const progress = progressText(step.progress);
+    // The tests step counts its checks (type check, guards, tests, build), not tests: "3 of 7 checks".
+    if (progress && step.kind === "gate") return { text: `${progress.count} checks`, label: null };
     if (progress) return { text: progress.count, label: progress.label };
   }
   return plain(untimed(step));

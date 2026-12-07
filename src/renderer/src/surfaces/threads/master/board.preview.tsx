@@ -1,13 +1,16 @@
 // bun run ui:preview src/renderer/src/surfaces/threads/master/board.preview.tsx#BoardSmall --shot --fresh --width 1440
-// The board's states: BoardSmall, BoardTimeline, BoardWide, BoardLarge, BoardLargeLanded, BoardStale, BoardFolded (the set look C was
-// chosen on, `TZ=America/Chicago` for its clock times), BoardNarrow (the head at 320px), BoardLoading and BoardReadFailed.
+// The board's states: BoardSmall, BoardWide, BoardLarge, BoardLargeLanded, BoardStale, BoardFolded (`TZ=America/Chicago` for
+// their clock times), BoardNarrow (the head at 320px), BoardLoading and BoardReadFailed.
+// Back after a night away (the Updates section's seen and unseen sides): BoardNight, BoardNightWide (two columns),
+// BoardNightNarrow (400px), BoardNightLines (the threads' lines shown, Earlier updates open), BoardNightSeen (he has
+// looked) and BoardWeekend (more unseen than the section lists).
 // BoardSelected and BoardSelectedNarrow (rows selected, the bar floating over the list's foot; under 30rem its switches
 // are one Actions menu) and BoardReviews (two threads in a round: the Working heading's End reviews and land, held shown).
 // The parts: BoardPreview, TaskBarPreview, TaskBarWidthPreview, MasterPreview, MasterReadOnly, MasterHeld, MasterOffline,
 // MasterRowFailed, MasterRevealed, MasterAtCap, MasterFolded and MasterSettledChat.
 // A data-popup-open marker holds the row's reveal. Drag, hover timing, the sticky heading and Retry need a live page.
 import { useEffect, useRef, type ReactNode } from "react";
-import type { TimelineEntry } from "@server/shared/contract-batch";
+import { updateUnseen } from "@server/shared/contract-batch";
 import { HostGlyph } from "../../../chrome/HostGlyph";
 import { MoreHorizontal, PanelLeft, Plus } from "../../../chrome/icons";
 import { HeldTip } from "../../../components/heldTip";
@@ -15,9 +18,10 @@ import { Button } from "../../../components/ui/button";
 import { Toggle } from "../../../components/ui/toggle";
 import { setHarnessModels } from "../../../lib/models";
 import { SplitShell } from "../SplitShell";
-import { BOARD_FIXTURE_CLOCK, FIXTURE_BOARD, FIXTURE_ROWS, LARGE_BOARD, LOOK_CLOCK, SMALL_BOARD, STALE_BOARD, TASK_BAR_ROWS, TASK_BAR_WIDTH_ROWS, fixtureItems, type FixtureBoard, type FixtureRow } from "./boardFixture";
-import { clockOf, needsLine, type BoardGroupId } from "./boardModel";
-import { FoldLine, GroupHeading, StatusHead, StatusStrip, type BoardMode } from "./boardParts";
+import { BOARD_FIXTURE_CLOCK, FIXTURE_BOARD, FIXTURE_ROWS, LARGE_BOARD, LOOK_CLOCK, NIGHT_BOARD, NIGHT_SEEN_BOARD, SMALL_BOARD, STALE_BOARD, TASK_BAR_ROWS, TASK_BAR_WIDTH_ROWS, WEEKEND_BOARD, WEEKEND_READ_BOARD, fixtureItems, type FixtureBoard, type FixtureRow, type FixtureView } from "./boardFixture";
+import { AccountRow, type AccountPresses } from "./AccountRows";
+import { boardColumns, clockOf, needsLine, type BoardGroupId } from "./boardModel";
+import { FoldLine, GroupHeading, StatusHead, StatusStrip } from "./boardParts";
 import { LimitRowView, NeedRow, StepRow } from "./BoardRows";
 import { MasterRowView, type SelectedAs } from "./MasterRow";
 import { SelectionBar } from "./SelectionBar";
@@ -25,7 +29,6 @@ import { rowOrders } from "./boardOrders";
 import { RowBoundary } from "./RowBoundary";
 import { rowClock } from "./rowBody";
 import { liveSteps } from "./steps";
-import { Timeline } from "./Timeline";
 
 /**
  * The board drawn from boardFixture.ts with no store, for `bun run
@@ -36,6 +39,8 @@ import { Timeline } from "./Timeline";
 
 const noop = () => {};
 const never = async () => {};
+/** The Updates section's presses, inert; `read`: a key that may only read has no Mark seen. */
+const accountPresses = (read: boolean): AccountPresses => ({ onLines: noop, onMore: noop, onEarlier: noop, onOlder: noop, onRetry: noop, onMarkSeen: read ? undefined : never, onOpen: noop, opens: () => true, onJump: noop });
 setHarnessModels("codex", [
   { id: "codex:gpt-6.1-sol", nativeId: "gpt-6.1-sol", harness: "codex", name: "GPT-6.1 Sol" },
   { id: "codex:gpt-6.2-sol", nativeId: "gpt-6.2-sol", harness: "codex", name: "GPT-6.2 Sol" },
@@ -60,8 +65,14 @@ export function BoardPreview({
   from,
   selected,
   ending = false,
+  view,
+  column,
 }: {
   board?: FixtureBoard;
+  /** How he left the Updates section. */
+  view?: FixtureView;
+  /** One column of a wide board: what is for him, or the work. */
+  column?: "his" | "work";
   /** Other rows over the same batch. */
   rows?: readonly FixtureRow[];
   clock?: number;
@@ -78,7 +89,9 @@ export function BoardPreview({
   ending?: boolean;
 }) {
   const frame = useRef<HTMLDivElement>(null);
-  const now = clock ?? (board === FIXTURE_BOARD ? BOARD_FIXTURE_CLOCK : LOOK_CLOCK);
+  const now = clock ?? board.clock ?? (board === FIXTURE_BOARD ? BOARD_FIXTURE_CLOCK : LOOK_CLOCK);
+  // A row's line is new when it came after his last look.
+  const seenAt = board.seen ? Math.max(board.seen.at, board.seen.lookedAt) : null;
   useEffect(() => {
     if (reveal) frame.current?.querySelector("[data-actions] button")?.setAttribute("data-popup-open", "");
     if (ending) frame.current?.querySelector("[data-group-action] button")?.setAttribute("data-popup-open", "");
@@ -97,11 +110,12 @@ export function BoardPreview({
   const steps = liveSteps(shown.batch);
   const held = access === "held" ? "This Mac is not connected" : null;
   let brokeOne = false;
-  const all = fixtureItems(shown, open);
+  const whole = fixtureItems(shown, open, view);
+  const all = column ? boardColumns(whole)[column] : whole;
   const start = from ? Math.max(0, all.findIndex((item) => item.kind === "header" && item.group === from)) : 0;
   const shownItems = all.slice(start);
   // The heading's press is drawn by the board's own rule: two or more Working threads in a review round.
-  const inRound = all.filter((item) => item.kind === "thread" && item.row.group === "working" && rowOrders(item.row.row.meta, "working", item.row.row.digest.state).endReview).length;
+  const inRound = whole.filter((item) => item.kind === "thread" && item.row.group === "working" && rowOrders(item.row.row.meta, "working", item.row.row.digest.state).endReview).length;
   return (
     <div ref={frame} className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto bg-background px-1 ${picked.size ? "pb-14" : "pb-2"}`} data-board-scroller>
       <div className="@container" data-board-pane>
@@ -118,6 +132,7 @@ export function BoardPreview({
               </div>
             );
           if (item.kind === "fold") return <FoldLine key={item.key} label={item.label} open={item.open} name={item.fold} onToggle={noop} />;
+          if (item.kind === "account") return <AccountRow key={item.key} item={item.item} presses={accountPresses(access === "read")} first={index === 0} />;
           if (item.kind === "need") {
             const need = shown.batch.needs?.find((n) => n.id === item.id);
             return need ? <NeedRow key={item.key} need={need} clock={clockOf(need.at, now)} onReply={noop} onDismiss={access === "read" ? undefined : noop} held={held} /> : null;
@@ -151,6 +166,7 @@ export function BoardPreview({
               group={item.row.group}
               dense={item.dense}
               fresh={item.fresh}
+              newLine={seenAt !== null && row.digest.stateAt !== undefined && row.digest.stateAt > seenAt}
               rowKey={item.row.id}
               selected={selectedAs(shownItems, index)}
               clock={rowClock(row.meta, row.digest, item.row.group, now)}
@@ -164,34 +180,23 @@ export function BoardPreview({
   );
 }
 
-/** The timeline over a fixture's entries, as a page already read to its start. */
-function TimelinePreview({ entries, shownAt, className }: { entries: readonly TimelineEntry[]; shownAt?: number; className: string }) {
-  return (
-    <div className={className} data-timeline-pane>
-      <Timeline state={{ pages: { entries: [...entries], before: null }, loading: false, failed: false, busy: false }} shownAt={shownAt} now={LOOK_CLOCK} onEarlier={noop} onRetry={noop} />
-    </div>
-  );
-}
-
-/** The board column as MasterView draws it: the head, then the rows, the timeline, or both. */
-function BoardColumn({ board, mode = "threads", both = false, list, foot, loaded = true, failed = false, access = "owner" }: { board: FixtureBoard; mode?: BoardMode; both?: boolean; list?: ReactNode; /** The selection bar, over the rows' foot. */ foot?: ReactNode; loaded?: boolean; failed?: boolean; access?: Access }) {
-  const now = board === FIXTURE_BOARD ? BOARD_FIXTURE_CLOCK : LOOK_CLOCK;
-  const threads = both || mode === "threads";
+/** The board column as MasterView draws it: the head, then the list, or (`wide`) what is for him beside the work. */
+function BoardColumn({ board, wide = false, list, foot, loaded = true, failed = false, access = "owner", view, backlog = false }: { board: FixtureBoard; wide?: boolean; list?: ReactNode; /** The selection bar, over the rows' foot. */ foot?: ReactNode; loaded?: boolean; failed?: boolean; access?: Access; view?: FixtureView; /** The end of what he has not seen is off screen: the head offers the way to it. */ backlog?: boolean }) {
+  const now = board.clock ?? (board === FIXTURE_BOARD ? BOARD_FIXTURE_CLOCK : LOOK_CLOCK);
+  const unseen = !!board.status && !!board.seen && updateUnseen(board.seen, board.status.at);
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <StatusHead status={board.status} now={now} mode={mode} both={both} onMode={noop} onAsk={access === "read" ? undefined : never} held={access === "held" ? "This Mac is not connected" : null} loaded={loaded} failed={failed} onRetry={never} />
-      <div className="flex min-h-0 min-w-0 flex-1">
-        {threads ? (
-          <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-            {list ?? <BoardPreview board={board} access={access} />}
-            {foot}
+      <StatusHead status={board.status} now={now} unseen={unseen} onShowUnseen={backlog ? noop : undefined} onAsk={access === "read" ? undefined : never} held={access === "held" ? "This Mac is not connected" : null} loaded={loaded} failed={failed} onRetry={never} />
+      <div className="relative flex min-h-0 min-w-0 flex-1">
+        {wide ? (
+          <div className="flex w-1/2 max-w-[min(760px,calc(100%-528px))] min-w-[480px] shrink-0 flex-col border-r border-border" data-board-column="his">
+            <BoardPreview board={board} access={access} view={view} column="his" />
           </div>
         ) : null}
-        {both ? (
-          <TimelinePreview entries={board.timeline} shownAt={board.status?.at} className="w-2/5 max-w-[640px] min-w-[480px] shrink-0 overflow-x-hidden overflow-y-auto border-l border-border px-1 pb-2" />
-        ) : threads ? null : (
-          <TimelinePreview entries={board.timeline} shownAt={board.status?.at} className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-1 pb-2" />
-        )}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-board-column={wide ? "work" : "all"}>
+          {list ?? <BoardPreview board={board} access={access} view={view} column={wide ? "work" : undefined} />}
+        </div>
+        {foot}
       </div>
     </div>
   );
@@ -204,7 +209,7 @@ function Chat({ strip }: { strip?: ReactNode }) {
       <div className="flex min-h-0 flex-1 flex-col justify-end overflow-hidden px-6 pb-5">
         <div className="mx-auto flex w-full max-w-[768px] flex-col gap-5">
           <div className="max-w-[80%] self-end rounded-2xl bg-muted px-3.5 py-2 text-sm leading-[22px] text-foreground">Split the phone work into threads and start them. Land each as it finishes.</div>
-          <div className="text-sm leading-[22px] text-foreground">Started eight threads from the plan, two at a time, and the watch app as a master of its own. I land each branch as it finishes and gate the merged tree.</div>
+          <div className="text-sm leading-[22px] text-foreground">Started eight threads from the plan, two at a time, and the watch app as a master of its own. I merge each branch as it finishes and run the tests on the result.</div>
         </div>
       </div>
       <div className="px-6 pb-4">
@@ -295,14 +300,67 @@ export function BoardReviews() {
   return <Frame crop={HALF} height={860} column={<BoardColumn board={SMALL_BOARD} list={<BoardPreview board={SMALL_BOARD} rows={REVIEW_ROWS} ending />} />} />;
 }
 
-/** The same board on its Timeline. */
-export function BoardTimeline() {
-  return <Frame crop={HALF} column={<BoardColumn board={SMALL_BOARD} mode="timeline" />} />;
+/** The chat folded on a wide window: what is for him on the left, the work on the right. */
+export function BoardWide() {
+  return <Frame collapsed column={<BoardColumn board={SMALL_BOARD} wide />} />;
 }
 
-/** The chat folded on a wide window: the rows and the timeline side by side, no switch. */
-export function BoardWide() {
-  return <Frame collapsed column={<BoardColumn board={SMALL_BOARD} both />} />;
+/** Back after a night away: the head's update and four more unseen above the rule, the rest behind Earlier updates. */
+export function BoardNight() {
+  return <Frame crop={HALF} height={980} column={<BoardColumn board={NIGHT_BOARD} />} />;
+}
+
+/** The same on a wide board: Needs you and Updates on the left, the work on the right. */
+export function BoardNightWide() {
+  return <Frame collapsed height={640} title="Offline mode for the phone app" column={<BoardColumn board={NIGHT_BOARD} wide />} />;
+}
+
+/** The same in a 400px pane: the head whole, each update whole, a waiting row's cause under its title. */
+export function BoardNightNarrow() {
+  return (
+    <div data-board-shot className="flex h-[1180px] w-full max-w-[400px] flex-col border-r border-border bg-background">
+      <BoardColumn board={NIGHT_BOARD} />
+    </div>
+  );
+}
+
+/** He asked for the threads' lines and opened what he has seen: every line in its place in time. */
+export function BoardNightLines() {
+  return <Frame crop={HALF} height={1180} column={<BoardColumn board={NIGHT_BOARD} view={{ lines: true, earlier: true }} />} />;
+}
+
+/** The same in a 400px pane. */
+export function BoardNightNarrowLines() {
+  return (
+    <div data-board-shot className="flex h-[1320px] w-full max-w-[400px] flex-col border-r border-border bg-background">
+      <BoardColumn board={NIGHT_BOARD} view={{ lines: true, earlier: true }} />
+    </div>
+  );
+}
+
+/** The weekend after a first look that read the five listed and no further: what he read is under the rule, the four
+ *  that were folded stand above it with the one that came since in the head, and the head offers the way down. */
+export function BoardWeekendRead() {
+  return <Frame crop={HALF} height={640} column={<BoardColumn board={WEEKEND_READ_BOARD} />} />;
+}
+
+/** A short 400px pane after a weekend: the rule is under the first screen, so the head offers the way to what is unseen. */
+export function BoardWeekendShort() {
+  return (
+    <div data-board-shot className="flex h-[420px] w-full max-w-[400px] flex-col border-r border-border bg-background">
+      <BoardColumn board={WEEKEND_BOARD} backlog />
+    </div>
+  );
+}
+
+/** He has looked: nothing reads new, no rule, the history behind one line. */
+export function BoardNightSeen() {
+  return <Frame crop={HALF} height={860} column={<BoardColumn board={NIGHT_SEEN_BOARD} />} />;
+}
+
+/** More unseen than the section lists: the newest five, the older ones behind one line. */
+export function BoardWeekend() {
+  return <Frame crop={HALF} height={640} column={<BoardColumn board={WEEKEND_BOARD} backlog />} />;
 }
 
 /** 150 rows from the top: what needs him and what works. */
@@ -325,7 +383,7 @@ export function BoardFolded() {
   const names = needsLine(["Enter the code Apple sent to your phone", "Watch face looks", "Fable 5.2 limit"]);
   return (
     <div data-board-shot className="flex max-w-full overflow-hidden bg-background" style={{ width: 800, height: 380 }}>
-      <Chat strip={<StatusStrip status={SMALL_BOARD.status} needs={names} now={LOOK_CLOCK} onShow={noop} />} />
+      <Chat strip={<StatusStrip status={SMALL_BOARD.status} needs={names} now={LOOK_CLOCK} onShow={noop} unseen />} />
     </div>
   );
 }

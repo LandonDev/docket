@@ -1,0 +1,325 @@
+import { describe, expect, it } from "vitest";
+import type { FeedSeen, TimelineEntry } from "@server/shared/contract-batch";
+import { SEEN_ROWS, SEEN_SHOWN, UNSEEN_SHOWN, accountItems, linesWant, moreWords, newestUpdate, saidOf, unseenCount, updateTimes, type AccountInput, type AccountItem } from "./accountModel";
+
+const NOW = new Date(2026, 11, 7, 7, 12).getTime();
+const at = (hour: number, minute: number, yesterday = false): number => new Date(2026, 11, yesterday ? 6 : 7, hour, minute).getTime();
+const update = (time: number, text: string): TimelineEntry => ({ kind: "status", at: time, text });
+const said = (time: number, title: string, text: string): TimelineEntry => ({ kind: "thread-status", at: time, title, text, sessionId: `s-${title}` });
+const SEEN: FeedSeen = { at: at(22, 41, true), lookedAt: at(22, 41, true) };
+
+/** A night: he last looked at 10:41 PM; the head shows the 6:52 AM update. */
+const HEAD = at(6, 52);
+const NIGHT: TimelineEntry[] = [
+  update(HEAD, "Offline reading and the outbox work on the phone."),
+  said(at(6, 58), "Two-device edits", "Found why the second edit wins."),
+  update(at(5, 15), "Sync broke; a new thread is fixing it."),
+  { kind: "landed", at: at(3, 44), title: "Outbox", sessionId: "s-Outbox" },
+  update(at(3, 40), "The outbox is done."),
+  update(at(0, 20), "Offline reading is done."),
+  update(at(23, 5, true), "Started the six threads."),
+  { kind: "message", at: at(22, 38, true), text: "Go. Use Opus for the reviews.", seq: 14 },
+  update(at(22, 30, true), "The plan is written."),
+  { kind: "started", at: at(22, 20, true), title: "Outbox", sessionId: "s-Outbox" },
+  { kind: "away", at: at(22, 40, true), on: true },
+];
+
+const input = (over: Partial<AccountInput> = {}): AccountInput => ({ entries: NIGHT, headAt: HEAD, seen: SEEN, now: NOW, lines: false, earlier: false, more: false, hasOlder: false, busy: false, locale: "en-US", ...over });
+const items = (over: Partial<AccountInput> = {}): AccountItem[] => accountItems(input(over));
+/** Everything seen: the mark at the head's update. */
+const CAUGHT: FeedSeen = { at: HEAD, lookedAt: NOW };
+/** A row as one word a kind, its text where it has one. */
+const read = (list: AccountItem[]): string[] =>
+  list.map((i) =>
+    i.kind === "update"
+      ? `${i.unseen ? "NEW" : "seen"} ${i.text}`
+      : i.kind === "said"
+        ? `said ${i.who ? `${i.who}: ` : ""}${i.text}`
+        : i.kind === "you"
+          ? `you ${i.text}`
+          : i.kind === "day"
+            ? `day ${i.label}`
+            : i.kind === "more"
+              ? `more ${String(i.count)}`
+              : i.kind === "older" && i.unseen
+                ? "older unseen"
+                : i.kind,
+  );
+
+describe("the account", () => {
+  it("lists the updates he has not seen above the rule, the head's own left out, and folds what he has seen", () => {
+    expect(read(items())).toEqual(["head", "NEW Sync broke; a new thread is fixing it.", "NEW The outbox is done.", "NEW Offline reading is done.", "day Yesterday", "NEW Started the six threads.", "rule", "earlier"]);
+    const rule = items().find((i) => i.kind === "rule");
+    // The rule says when he last looked and names the newest update, the head's: what a look marks seen.
+    expect(rule).toMatchObject({ lookedAt: SEEN.lookedAt, newest: HEAD });
+  });
+
+  it("opens the history in place under its days, his messages in it with their rows", () => {
+    const open = items({ earlier: true });
+    expect(read(open).slice(-4)).toEqual(["rule", "earlier", "you Go. Use Opus for the reviews.", "seen The plan is written."]);
+    expect(open.find((i) => i.kind === "you")).toMatchObject({ seq: 14 });
+    // Older pages on the host: the press that reads on closes the open history.
+    expect(read(items({ earlier: true, hasOlder: true })).at(-1)).toBe("older");
+    expect(read(items({ earlier: false, hasOlder: true })).at(-1)).toBe("earlier");
+  });
+
+  it("lays the threads' lines in their place in time only when he asks for them", () => {
+    expect(read(items({ lines: true }))).toEqual([
+      "head",
+      "said Two-device edits: Found why the second edit wins.",
+      "NEW Sync broke; a new thread is fixing it.",
+      "said Outbox is done and merged",
+      "NEW The outbox is done.",
+      "NEW Offline reading is done.",
+      "day Yesterday",
+      "NEW Started the six threads.",
+      "rule",
+      "earlier",
+    ]);
+    // A thread starting and Away are never lines.
+    expect(read(items({ lines: true, earlier: true })).some((line) => /started|away/i.test(line) && !line.startsWith("NEW"))).toBe(false);
+  });
+
+  it("folds the unseen updates past the newest five into one line that opens in place", () => {
+    const many = [update(HEAD, "head"), ...Array.from({ length: 8 }, (_, i) => update(at(6, 40 - i), `Update ${String(i)}`))];
+    const folded = read(items({ entries: many }));
+    expect(folded).toEqual(["head", ...Array.from({ length: UNSEEN_SHOWN }, (_, i) => `NEW Update ${String(i)}`), "more 3", "rule"]);
+    expect(moreWords(3)).toBe("3 more");
+    expect(items({ entries: many }).find((i) => i.kind === "more")).toEqual({ kind: "more", key: "a:more", count: 3, open: false });
+    expect(read(items({ entries: many, more: true })).slice(UNSEEN_SHOWN + 1)).toEqual(["more 3", "NEW Update 5", "NEW Update 6", "NEW Update 7", "rule"]);
+  });
+
+  it("draws the rule for the head's update alone, and none once everything is seen", () => {
+    const only = [update(HEAD, "head"), update(at(22, 30, true), "The plan is written.")];
+    // Something unseen: what he has seen is all behind the fold.
+    expect(read(items({ entries: only }))).toEqual(["head", "rule", "earlier"]);
+    // Nothing unseen: the newest three he has seen stay in view, the rest behind Earlier updates.
+    expect(SEEN_SHOWN).toBe(3);
+    expect(read(items({ seen: CAUGHT }))).toEqual(["head", "seen Sync broke; a new thread is fixing it.", "seen The outbox is done.", "seen Offline reading is done.", "earlier"]);
+    // Thread lines newer than every update he has seen show at the top, with no rule, once asked for; the seen
+    // updates keep what lies between them.
+    expect(read(items({ seen: CAUGHT, lines: true }))).toEqual([
+      "head",
+      "said Two-device edits: Found why the second edit wins.",
+      "seen Sync broke; a new thread is fixing it.",
+      "said Outbox is done and merged",
+      "seen The outbox is done.",
+      "seen Offline reading is done.",
+      "earlier",
+    ]);
+  });
+
+  it("at rest keeps no more than SEEN_ROWS rows of what he has seen in view, however many lines lie between the updates", () => {
+    const busy = [update(HEAD, "head"), update(at(6, 0), "One."), ...Array.from({ length: 10 }, (_, i) => said(at(5, 50 - i), `T${String(i)}`, "Working.")), update(at(4, 0), "Two."), update(at(3, 0), "Three.")];
+    const list = read(items({ entries: busy, seen: CAUGHT, lines: true }));
+    expect(SEEN_ROWS).toBe(8);
+    expect(list).toEqual(["head", "seen One.", ...Array.from({ length: 7 }, (_, i) => `said T${String(i)}: Working.`), "earlier"]);
+    // Opened, the rest is under the fold in its place.
+    expect(read(items({ entries: busy, seen: CAUGHT, lines: true, earlier: true })).slice(-6)).toEqual(["earlier", "said T7: Working.", "said T8: Working.", "said T9: Working.", "seen Two.", "seen Three."]);
+  });
+
+  it("reads the newest five and leaves four older unseen: the four above the rule, the rule with no time, the five under it", () => {
+    // He read the newest five updates one by one last night; the four before them were never on screen.
+    const five = [at(5, 15), at(3, 40), at(0, 20), at(23, 5, true), at(22, 30, true)];
+    const older = [20, 15, 10, 5].map((m) => update(at(21, m, true), `Older ${String(m)}.`));
+    const entries = [update(HEAD, "head"), ...five.map((t, i) => update(t, `Read ${String(i)}.`)), ...older];
+    const seen: FeedSeen = { at: at(21, 0, true), lookedAt: at(6, 0), also: [HEAD, ...five] };
+    const list = read(items({ entries, seen, earlier: true }));
+    const rule = list.indexOf("rule");
+    expect(list.slice(0, rule)).toEqual(["head", "day Yesterday", "NEW Older 20.", "NEW Older 15.", "NEW Older 10.", "NEW Older 5."]);
+    expect(items({ entries, seen }).find((i) => i.kind === "rule")).toMatchObject({ lookedAt: 0, never: false });
+    // Under it, what he read, in Earlier updates: a "Today" heading follows the rule after the Yesterday rows above it.
+    expect(list.slice(rule)).toEqual(["rule", "earlier", "day Today", "seen Read 0.", "seen Read 1.", "seen Read 2.", "day Yesterday", "seen Read 3.", "seen Read 4."]);
+    expect(unseenCount(entries, HEAD, seen)).toBe(4);
+  });
+
+  it("an update he read stands under the rule though an older one he has not reached stands above it", () => {
+    const seen: FeedSeen = { at: SEEN.at, lookedAt: SEEN.lookedAt, also: [at(3, 40)] };
+    const list = read(items({ seen, earlier: true }));
+    expect(list.indexOf("NEW Sync broke; a new thread is fixing it.")).toBeLessThan(list.indexOf("rule"));
+    expect(list.indexOf("NEW Offline reading is done.")).toBeLessThan(list.indexOf("rule"));
+    expect(list.indexOf("seen The outbox is done.")).toBeGreaterThan(list.indexOf("rule"));
+    expect(list).not.toContain("NEW The outbox is done.");
+  });
+
+  it("his messages and the threads' lines stand above the rule when they came after his last look, by the later of the mark's times", () => {
+    const lineAt = at(6, 58);
+    // His mark's `at` is old, but he looked after the line: it is under the rule with what he has seen.
+    const lookedSince: FeedSeen = { at: SEEN.at, lookedAt: at(7, 0) };
+    expect(read(items({ seen: lookedSince, lines: true, earlier: true })).indexOf("said Two-device edits: Found why the second edit wins.")).toBeGreaterThan(read(items({ seen: lookedSince, lines: true, earlier: true })).indexOf("rule"));
+    // He looked before it: above the rule.
+    const lookedBefore: FeedSeen = { at: SEEN.at, lookedAt: lineAt - 60_000 };
+    expect(read(items({ seen: lookedBefore, lines: true })).indexOf("said Two-device edits: Found why the second edit wins.")).toBeLessThan(read(items({ seen: lookedBefore, lines: true })).indexOf("rule"));
+  });
+
+  it("the rule says New to you only when he has never looked, and names no time after a look that missed what is above it", () => {
+    const ruleWith = (seen: FeedSeen) => items({ seen }).find((i) => i.kind === "rule") as Extract<AccountItem, { kind: "rule" }>;
+    expect(ruleWith({ at: SEEN.at, lookedAt: 0 })).toMatchObject({ lookedAt: 0, never: true });
+    expect(ruleWith({ at: SEEN.at, lookedAt: at(4, 0) })).toMatchObject({ lookedAt: 0, never: false });
+    expect(ruleWith({ at: SEEN.at, lookedAt: SEEN.lookedAt })).toMatchObject({ lookedAt: SEEN.lookedAt, never: false });
+  });
+
+  it("on a host that keeps no mark reads nothing as unseen, draws no rule, and lists the newest three as seen above the fold", () => {
+    expect(read(items({ seen: null }))).toEqual(["head", "seen Sync broke; a new thread is fixing it.", "seen The outbox is done.", "seen Offline reading is done.", "earlier"]);
+    expect(read(items({ seen: null, earlier: true })).slice(5)).toEqual(["day Yesterday", "seen Started the six threads.", "you Go. Use Opus for the reviews.", "seen The plan is written."]);
+  });
+
+  it("is no section with nothing to show, and keeps its heading while the entries hold a thread line though none is listed", () => {
+    expect(items({ entries: [], headAt: null })).toEqual([]);
+    expect(items({ entries: [update(HEAD, "head")], seen: CAUGHT })).toEqual([]);
+    // Lines off, no update but the head's: the heading's press is the one way to the line, so it stays.
+    const lineOnly = [update(HEAD, "head"), said(at(7, 1), "Outbox", "Sending the held mail.")];
+    expect(read(items({ entries: lineOnly, seen: CAUGHT }))).toEqual(["head"]);
+    expect(read(items({ entries: lineOnly, seen: CAUGHT, lines: true }))).toEqual(["head", "said Outbox: Sending the held mail."]);
+    // A thread starting is no line: it holds no heading.
+    expect(items({ entries: [update(HEAD, "head"), { kind: "started", at: at(7, 1), title: "Outbox", sessionId: "s-Outbox" }], seen: CAUGHT })).toEqual([]);
+  });
+
+  it("the rule says the day of his last look in words and carries no time of its own", () => {
+    const ruleOf = (lookedAt: number, seenAt = SEEN.at) => items({ seen: { at: seenAt, lookedAt } }).find((i) => i.kind === "rule") as Extract<AccountItem, { kind: "rule" }>;
+    // Today, before the oldest unseen update (0:20 AM): the time alone.
+    expect(ruleOf(at(0, 10), at(0, 10))).toMatchObject({ lookedAt: at(0, 10), day: "" });
+    expect(ruleOf(at(22, 41, true)).day).toBe("yesterday");
+    expect(ruleOf(new Date(2026, 11, 4, 22, 41).getTime()).day).toBe("Fri, Dec 4");
+    expect(Object.keys(ruleOf(at(6, 0))).sort()).toEqual(["day", "key", "kind", "lookedAt", "never", "newest"]);
+    // Never looked: no day.
+    expect(ruleOf(0)).toMatchObject({ lookedAt: 0, never: true, day: "" });
+    // A look since the oldest unseen update (it was never on screen): no time to name, so New to you.
+    expect(ruleOf(at(1, 0))).toMatchObject({ lookedAt: 0, never: false, day: "" });
+    expect(ruleOf(at(23, 6, true))).toMatchObject({ lookedAt: 0 });
+    // A look just before it still names its time.
+    expect(ruleOf(at(23, 4, true))).toMatchObject({ lookedAt: at(23, 4, true), day: "yesterday" });
+  });
+
+  it("with older pages short of what he has seen, offers the press that loads them above the rule, and none inside Earlier", () => {
+    // The pages held stop before his mark: nothing he has seen is here yet.
+    const short = NIGHT.filter((e) => e.at > SEEN.at);
+    expect(read(items({ entries: short, hasOlder: true, reached: false }))).toEqual(["head", "NEW Sync broke; a new thread is fixing it.", "NEW The outbox is done.", "NEW Offline reading is done.", "day Yesterday", "NEW Started the six threads.", "older unseen", "rule"]);
+    expect(items({ entries: short, hasOlder: true, reached: false }).find((i) => i.kind === "older")).toEqual({ kind: "older", key: "a:older:unseen", busy: false, unseen: true });
+    // With what he has seen behind Earlier, opened: the one press is still the unseen one above the rule.
+    expect(read(items({ hasOlder: true, reached: false, earlier: true })).filter((l) => l.startsWith("older"))).toEqual(["older unseen"]);
+    // Reached: the press is the history's again, inside Earlier.
+    expect(read(items({ hasOlder: true, reached: true, earlier: true })).filter((l) => l.startsWith("older"))).toEqual(["older"]);
+    // A host that keeps no mark: no gap is known, and the press is the history's, inside Earlier.
+    expect(read(items({ seen: null, hasOlder: true, reached: false, earlier: true })).filter((l) => l.startsWith("older"))).toEqual(["older"]);
+  });
+
+  it("with everything held seen but the pages short of the mark, still offers the loader above a rule that claims no time", () => {
+    // Every update held is newer than his mark and was read one by one; what lies between them and the mark is on the host.
+    const held = NIGHT.filter((e) => e.at > SEEN.at);
+    const seen: FeedSeen = { at: SEEN.at, lookedAt: at(6, 0), also: updateTimes(held, HEAD) };
+    const list = items({ entries: held, seen, hasOlder: true, reached: false });
+    expect(read(list)).toEqual(["head", "older unseen", "rule", "earlier"]);
+    expect(list.find((i) => i.kind === "rule")).toMatchObject({ lookedAt: 0, never: false });
+    // Nothing seen is listed at rest outside the fold, and the fold says it holds what was seen.
+    expect(list.find((i) => i.kind === "earlier")).toEqual({ kind: "earlier", key: "a:earlier", open: false, seen: true });
+    // A mark that says he never looked: the rule says so.
+    expect(items({ entries: held, seen: { ...seen, lookedAt: 0 }, hasOlder: true, reached: false }).find((i) => i.kind === "rule")).toMatchObject({ lookedAt: 0, never: true });
+    // Reached: no gap, nothing unseen, so no rule, the newest three in view and the fold is Earlier updates again.
+    const rest = items({ entries: held, seen, hasOlder: true, reached: true });
+    expect(rest.some((i) => i.kind === "rule" || i.kind === "older")).toBe(false);
+    expect(rest.find((i) => i.kind === "earlier")).toMatchObject({ seen: false });
+  });
+
+  it("the fold under the rule holds seen updates; at rest it holds earlier ones", () => {
+    // The reviewer's case: the newest five read one by one, the four oldest of nine still unseen.
+    const nine = [update(HEAD, "head"), ...Array.from({ length: 9 }, (_, i) => update(at(6, 40 - i * 5), `Update ${String(i)}`))];
+    const fiveNewest = Array.from({ length: 5 }, (_, i) => at(6, 40 - i * 5));
+    const split = items({ entries: nine, seen: { at: SEEN.at, lookedAt: at(6, 45), also: [HEAD, ...fiveNewest] } });
+    expect(read(split).filter((l) => l.startsWith("NEW"))).toEqual(["NEW Update 5", "NEW Update 6", "NEW Update 7", "NEW Update 8"]);
+    expect(split.find((i) => i.kind === "earlier")).toMatchObject({ seen: true });
+    // At rest: everything seen, the newest three in view, the rest Earlier updates.
+    expect(items({ entries: nine, seen: CAUGHT }).find((i) => i.kind === "earlier")).toMatchObject({ seen: false });
+  });
+
+  it("leaves the head's own update out by its time, and by its words too when they are given", () => {
+    // An old pair: two posts of one time, the head showing the second.
+    const pair = [update(HEAD, "The first of the pair."), update(HEAD, "The second of the pair."), update(at(5, 15), "Sync broke.")];
+    const listed = (headLine?: string) => read(items({ entries: pair, seen: CAUGHT, headLine })).filter((l) => l.startsWith("seen"));
+    expect(listed("The second of the pair.")).toEqual(["seen The first of the pair.", "seen Sync broke."]);
+    // Without the head's words, both go by the time.
+    expect(listed(undefined)).toEqual(["seen Sync broke."]);
+    // The head's words with a single post of that time: left out as before.
+    expect(read(items({ seen: CAUGHT, headLine: "Offline reading and the outbox work on the phone." }))).not.toContain("seen Offline reading and the outbox work on the phone.");
+  });
+
+  it("puts the unseen Older after the N more fold, and only once that fold is open", () => {
+    const many = [update(HEAD, "head"), ...Array.from({ length: 8 }, (_, i) => update(at(6, 40 - i), `Update ${String(i)}`))];
+    expect(read(items({ entries: many, hasOlder: true, reached: false }))).toEqual(["head", ...Array.from({ length: UNSEEN_SHOWN }, (_, i) => `NEW Update ${String(i)}`), "more 3", "rule"]);
+    expect(read(items({ entries: many, hasOlder: true, reached: false, more: true })).slice(-3)).toEqual(["NEW Update 7", "older unseen", "rule"]);
+  });
+
+  it("reads entries that come out of order as if they were newest first", () => {
+    const shuffled = [...NIGHT].reverse();
+    expect(read(items({ entries: shuffled, lines: true, earlier: true }))).toEqual(read(items({ lines: true, earlier: true })));
+  });
+
+  it("a press for thread lines opens the fold that holds the newest line when no line would show outside one", () => {
+    const old = [update(HEAD, "head"), update(at(5, 15), "Sync broke."), said(at(22, 35, true), "iPad layout", "Portrait is next.")];
+    // Something unseen: what he has seen, the line among it, is all behind Earlier updates.
+    expect(linesWant(input({ entries: old }))).toEqual({ earlier: true });
+    expect(linesWant(input({ entries: old, earlier: true }))).toBeNull();
+    // A line above the fold: the press shows it there.
+    expect(linesWant(input({ entries: [...old, said(at(6, 0), "Outbox", "Sending.")] }))).toBeNull();
+    // No line at all: nothing to open for.
+    expect(linesWant(input({ entries: old.slice(0, 2) }))).toBeNull();
+  });
+
+  it("a press for thread lines opens N more when the newest line is behind it, before Earlier updates", () => {
+    // Eight unseen updates: the oldest three fold behind "3 more", and the one line lies among them.
+    const many = [update(HEAD, "head"), ...Array.from({ length: 8 }, (_, i) => update(at(6, 40 - i), `Update ${String(i)}`)), said(at(6, 32, false) + 30_000, "Outbox", "Sending.")];
+    expect(read(items({ entries: many })).filter((l) => l.startsWith("more"))).toEqual(["more 3"]);
+    expect(linesWant(input({ entries: many }))).toEqual({ more: true });
+    expect(linesWant(input({ entries: many, more: true }))).toBeNull();
+  });
+
+
+  it("says a first read and a failed one", () => {
+    expect(read(items({ loading: true }))).toEqual(["head", "loading"]);
+    expect(items({ loading: true, headAt: null })).toEqual([]);
+    expect(read(items({ failed: true }))).toEqual(["head", "failed"]);
+  });
+
+  it("counts what he has not seen, and names the newest update", () => {
+    expect(unseenCount(NIGHT, HEAD, SEEN)).toBe(5);
+    expect(unseenCount(NIGHT, HEAD, { at: HEAD })).toBe(0);
+    expect(unseenCount(NIGHT, HEAD, null)).toBe(0);
+    expect(newestUpdate(NIGHT, null)).toBe(HEAD);
+    expect(newestUpdate([], null)).toBe(0);
+  });
+
+  it("names every update's time once, the head's among them, and none with no words", () => {
+    expect(updateTimes(NIGHT, HEAD).sort((a, b) => a - b)).toEqual([at(22, 30, true), at(23, 5, true), at(0, 20), at(3, 40), at(5, 15), HEAD]);
+    expect(updateTimes([update(at(1, 0), " ")], null)).toEqual([]);
+    expect(updateTimes([], HEAD)).toEqual([HEAD]);
+  });
+});
+
+describe("a line under the updates", () => {
+  const line = (e: Partial<TimelineEntry> & Pick<TimelineEntry, "kind">) => {
+    const s = saidOf({ at: 1, ...e } as TimelineEntry);
+    return s ? [s.who, s.text, s.mark] : null;
+  };
+  it("is a thread's own words under its name, or what happened as a plain sentence that names the thread", () => {
+    expect(line({ kind: "thread-status", title: "Outbox", text: "A held message sends itself." })).toEqual(["Outbox", "A held message sends itself.", null]);
+    expect(line({ kind: "decision", title: "Outbox", text: "Used tabs." })).toEqual(["Outbox", "Decided: Used tabs.", null]);
+    expect(line({ kind: "landed", title: "Outbox" })).toEqual(["", "Outbox is done and merged", "done"]);
+    expect(line({ kind: "errored", title: "Inbox", text: "Ended its turn without finishing." })).toEqual(["", "Inbox failed: Ended its turn without finishing", "failed"]);
+    expect(line({ kind: "limited", title: "Inbox", text: "Personal hit its 5-hour limit" })).toEqual(["", "Inbox stopped on a usage limit", "limit"]);
+  });
+  it("says a step's end in words, and nothing of its start; the stored Gate is Tests", () => {
+    expect(line({ kind: "step", title: "Gate", stepStatus: "passed", text: "passed in 4m 12s" })).toEqual(["", "Tests passed in 4m 12s", "done"]);
+    expect(line({ kind: "step", title: "Gate", stepStatus: "failed", text: "typecheck: src/rail.ts(4,2) error TS2322" })).toEqual(["", "Tests failed in typecheck", "failed"]);
+    // The tests failing in the tests is said once.
+    expect(line({ kind: "step", title: "Gate", stepStatus: "failed", text: "vitest: src/total.test.ts > rounds the total" })).toEqual(["", "Tests failed", "failed"]);
+    // A step he named keeps its name, and its part said in full.
+    expect(line({ kind: "step", title: "Checks", stepStatus: "failed", text: "vitest: src/total.test.ts > rounds the total" })).toEqual(["", "Checks failed in the tests", "failed"]);
+    expect(line({ kind: "step", title: "Screenshot pass", stepStatus: "failed", text: "error: 2 screens differ." })).toEqual(["", "Screenshot pass failed: 2 screens differ", "failed"]);
+    expect(line({ kind: "step", title: "Gate", stepStatus: "running", text: "queued" })).toBeNull();
+  });
+  it("reads a kind from a later lane by its title and text, and leaves out what is no line", () => {
+    expect(line({ kind: "eta" as TimelineEntry["kind"], title: "Outbox", text: "Now about 4:10 PM" })).toEqual(["Outbox", "Now about 4:10 PM", null]);
+    for (const kind of ["status", "message", "started", "away"] as const) expect(line({ kind, title: "x", text: "y" })).toBeNull();
+    expect(line({ kind: "thread-status", title: "Outbox", text: " " })).toBeNull();
+  });
+});

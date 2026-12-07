@@ -3,9 +3,11 @@ import { limitLinesOf } from "@shared/limitStrip";
 import {
   ageWords,
   boardGroupOf,
+  boardColumns,
   boardItems,
   causeWords,
   clockOf,
+  isHeading,
   isStale,
   keptLimitRows,
   landedFold,
@@ -22,6 +24,7 @@ import {
   type ListThread,
   type RowFacts,
 } from "./boardModel";
+import type { AccountItem } from "./accountModel";
 
 const NOW = new Date(2026, 11, 6, 21, 33).getTime();
 const min = (n: number) => NOW - n * 60_000;
@@ -78,7 +81,7 @@ describe("where a thread sits", () => {
   });
 
   it("says a cause in one line, and a limit by its model alone", () => {
-    expect(causeWords({ kind: "gate-queue", ahead: 2 }, "Opus 5.5")).toBe("In the gate queue behind 2");
+    expect(causeWords({ kind: "gate-queue", ahead: 2 }, "Opus 5.5")).toBe("Waiting to merge, 2 ahead");
     expect(causeWords({ kind: "slot" }, "Opus 5.5")).toBe("Waiting for a free slot");
     expect(causeWords({ kind: "sibling", title: "Design tokens" }, "Opus 5.5")).toBe("Waiting for Design tokens");
     expect(causeWords({ kind: "sibling", sessionId: "s1" }, "Opus 5.5", "Waiting for Home")).toBe("Waiting for Home");
@@ -93,9 +96,9 @@ describe("a limit is one row", () => {
   it("groups the threads it holds by model, with the earliest reset and the first stop", () => {
     const until = new Date(2026, 11, 6, 22, 0).getTime();
     const rows = limitRows([
-      { id: "a", title: "Inbox swipe", model: "Fable 5.2", since: min(18), until },
-      { id: "b", title: "Board bones", model: "Fable 5.2", since: min(12), until: until + 60_000 },
-      { id: "c", title: "Survey", model: "GPT-6.2 Sol", since: min(5) },
+      { id: "a", title: "Inbox swipe", model: "Fable 5.2", environmentId: "local", since: min(18), until },
+      { id: "b", title: "Board bones", model: "Fable 5.2", environmentId: "local", since: min(12), until: until + 60_000 },
+      { id: "c", title: "Survey", model: "GPT-6.2 Sol", environmentId: "local", since: min(5) },
     ]);
     expect(rows.map((r) => [r.title, r.detail, r.ids])).toEqual([
       ["Fable 5.2 limit", `2 threads wait until ${new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(until)}`, ["a", "b"]],
@@ -273,13 +276,13 @@ describe("the list", () => {
       ...Array.from({ length: 5 }, (_, i) => row(`old${String(i)}`, "landed", { at: min(100 + i) })),
     ],
     needs: [{ id: "n1" }],
-    limits: limitRows([{ id: "x", title: "Inbox swipe", model: "Fable 5.2" }]),
+    limits: limitRows([{ id: "x", title: "Inbox swipe", model: "Fable 5.2", environmentId: "local" }]),
     steps: { working: ["gate"], needs: ["shots"] },
     open: { queue: false, landed: false },
     lookedAt: min(30),
   };
   const words = (items: ReturnType<typeof boardItems>) =>
-    items.map((i) => (i.kind === "header" ? `# ${i.label}` : i.kind === "thread" ? `${i.row.key}${i.dense ? " dense" : ""}${i.fresh ? " fresh" : ""}` : i.kind === "fold" ? `> ${i.label}` : i.kind === "step" ? `step ${i.stepId}` : i.kind === "need" ? `need ${i.id}` : i.limit.title));
+    items.map((i) => (i.kind === "header" ? `# ${i.label}` : i.kind === "thread" ? `${i.row.key}${i.dense ? " dense" : ""}${i.fresh ? " fresh" : ""}` : i.kind === "fold" ? `> ${i.label}` : i.kind === "step" ? `step ${i.stepId}` : i.kind === "need" ? `need ${i.id}` : i.kind === "limit" ? i.limit.title : i.kind));
 
   it("lays the four groups out in order, the folds closed", () => {
     expect(words(boardItems(input))).toEqual([
@@ -304,7 +307,7 @@ describe("the list", () => {
   });
 
   it("a limit its host clears by itself asks nothing: it heads Waiting, and is no reason for Needs you", () => {
-    const quiet = { ...limitRows([{ id: "x", title: "Inbox swipe", model: "Fable 5.2" }])[0], key: "limit:q", title: "Fable is out until 3:10 PM", quiet: true as const };
+    const quiet = { ...limitRows([{ id: "x", title: "Inbox swipe", model: "Fable 5.2", environmentId: "local" }])[0], key: "limit:q", title: "Fable is out until 3:10 PM", quiet: true as const };
     const items = words(boardItems({ ...input, limits: [...input.limits, quiet] }));
     expect(items.slice(0, items.indexOf("# Working"))).toEqual(["# Needs you", "need n1", "ask", "Fable 5.2 limit", "step shots"]);
     expect(items.slice(items.indexOf("# Waiting"), items.indexOf("# Waiting") + 3)).toEqual(["# Waiting", "Fable is out until 3:10 PM", "gq dense"]);
@@ -330,6 +333,69 @@ describe("the list", () => {
     expect(stickyHeader(items, waiting + 2)).toBe(waiting);
     expect(stickyHeader(items, 0)).toBe(0);
     expect(stickyHeader(items, 999)).toBe(items.findIndex((i) => i.kind === "header" && i.group === "landed"));
+  });
+});
+
+describe("the Updates section", () => {
+  const account: AccountItem[] = [
+    { kind: "head", key: "a:head", lines: false },
+    { kind: "update", key: "a:u2", at: min(1), text: "The inbox landed.", unseen: true },
+    { kind: "rule", key: "a:rule", lookedAt: min(20), never: false, newest: min(1), day: "" },
+    { kind: "earlier", key: "a:earlier", open: false, seen: true },
+  ];
+  const input = {
+    threads: [row("ask", "needs"), row("work", "working"), row("q0", "waiting", { wait: "slot" }), row("new", "landed", { at: min(2) })],
+    needs: [{ id: "n1" }],
+    limits: [],
+    steps: { working: [], needs: [] },
+    open: { queue: false, landed: false },
+    lookedAt: min(30),
+    account,
+  };
+  const words = (items: ReturnType<typeof boardItems>) =>
+    items.map((i) => (i.kind === "header" ? `# ${i.label}` : i.kind === "account" ? `@ ${i.item.kind}` : i.kind === "thread" ? i.row.key : i.kind === "need" ? `need ${i.id}` : i.kind));
+
+  it("sits after Needs you and before Working", () => {
+    expect(words(boardItems(input))).toEqual(["# Needs you", "need n1", "ask", "@ head", "@ update", "@ rule", "@ earlier", "# Working", "work", "# Waiting", "q0", "# Landed", "new"]);
+  });
+
+  it("leads the list when nothing needs him", () => {
+    const items = boardItems({ ...input, threads: input.threads.filter((t) => t.group !== "needs"), needs: [] });
+    expect(words(items).slice(0, 5)).toEqual(["@ head", "@ update", "@ rule", "@ earlier", "# Working"]);
+    // Its rows keep their own keys beside the threads'.
+    expect(new Set(items.map((i) => i.key)).size).toBe(items.length);
+  });
+
+  it("is absent with no account", () => {
+    expect(words(boardItems({ ...input, account: undefined }))).not.toContain("@ head");
+  });
+
+  it("a wide board's columns cut at the first heading that is not Needs you: Needs you and Updates on his side", () => {
+    const { his, work } = boardColumns(boardItems(input));
+    expect(words(his)).toEqual(["# Needs you", "need n1", "ask", "@ head", "@ update", "@ rule", "@ earlier"]);
+    expect(words(work)).toEqual(["# Working", "work", "# Waiting", "q0", "# Landed", "new"]);
+  });
+
+  it("with no work every row is his, and with nothing of his the work is all", () => {
+    const { his, work } = boardColumns(boardItems({ ...input, threads: input.threads.filter((t) => t.group === "needs") }));
+    expect(words(his)).toEqual(["# Needs you", "need n1", "ask", "@ head", "@ update", "@ rule", "@ earlier"]);
+    expect(work).toEqual([]);
+    const only = boardColumns(boardItems({ ...input, threads: [row("work", "working")], needs: [], account: [] }));
+    expect(only.his).toEqual([]);
+    expect(words(only.work)).toEqual(["# Working", "work"]);
+  });
+
+  it("its head is a heading, and the one that stays on top over its rows", () => {
+    const items = boardItems(input);
+    const head = items.findIndex((i) => i.kind === "account" && i.item.kind === "head");
+    expect(isHeading(items[head])).toBe(true);
+    expect(isHeading(items[head + 1])).toBe(false);
+    expect(isHeading(items[0])).toBe(true);
+    expect(isHeading(items[1])).toBe(false);
+    expect(isHeading(undefined)).toBe(false);
+    expect(stickyHeader(items, head + 2)).toBe(head);
+    expect(stickyHeader(items, head - 1)).toBe(0);
+    expect(stickyHeader(items, head + 4)).toBe(items.findIndex((i) => i.kind === "header" && i.group === "working"));
   });
 });
 

@@ -2749,7 +2749,7 @@ export async function handleBatch(
   batches: Pick<Batches, 'get' | 'setRules' | 'stopStep' | 'adoptAll' | 'archive'> & Partial<Pick<Batches, 'clearNeed'>>,
   registry: Pick<SessionRegistry, 'batchChildren'>,
   board?: { board(masterId: string, state: () => BatchState): Promise<BatchBoard> },
-  timeline?: { page(masterId: string, before?: number, limit?: number): Promise<BatchTimeline> } & Partial<{ seenOf(masterId: string): FeedSeen; markSeen(masterId: string, at: number): FeedSeen }>,
+  timeline?: { page(masterId: string, before?: number, limit?: number): Promise<BatchTimeline> } & Partial<{ seenOf(masterId: string): FeedSeen; markSeen(masterId: string, at: number, also?: readonly number[]): FeedSeen; hasPast(masterId: string): boolean }>,
   masters?: () => Promise<MasterBriefs>
 ): Promise<{ handled: true; result: unknown } | { handled: false }> {
   switch (req.method) {
@@ -2764,7 +2764,7 @@ export async function handleBatch(
       const masterId = req.params.masterId
       // What he has seen of the account rides the board's answer, so the head and the rows draw the split at once.
       // Read after the board's one wait, so the answer never lays an older mark over a `board-seen` push sent meanwhile.
-      const seen = (): Pick<BatchBoard, 'seen'> => (timeline?.seenOf ? { seen: timeline.seenOf(masterId) } : {})
+      const seen = (): Pick<BatchBoard, 'seen' | 'past'> => ({ ...(timeline?.seenOf ? { seen: timeline.seenOf(masterId) } : {}), ...(timeline?.hasPast ? { past: timeline.hasPast(masterId) } : {}) })
       if (board) {
         const answer = await board.board(masterId, () => batches.get(masterId))
         return { handled: true, result: { ...answer, ...seen() } satisfies BatchBoard }
@@ -2773,7 +2773,7 @@ export async function handleBatch(
     }
     case 'batch.seen':
       if (!timeline?.markSeen) throw new Error('this host keeps no seen mark')
-      return { handled: true, result: timeline.markSeen(req.params.masterId, req.params.at) }
+      return { handled: true, result: timeline.markSeen(req.params.masterId, req.params.at, req.params.also) }
     case 'batch.children':
       return { handled: true, result: { children: batchChildren(registry, req.params.masterId) } }
     case 'batch.setRules':

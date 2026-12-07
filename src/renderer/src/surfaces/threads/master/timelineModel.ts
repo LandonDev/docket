@@ -1,17 +1,10 @@
 import type { BatchTimeline, TimelineEntry } from "@server/shared/contract-batch";
-import { detailText, sentenceStart } from "@shared/statusWords";
-import type { ThreadState } from "../../../components/ui/status";
-import { failureWords, gatePartPlace } from "./steps";
 
 /**
- * The master's timeline as the board reads it (docs/LAYOUT.md "Master"):
- * `batch.timeline`'s pages held as one list, newest first, and the lines
- * drawn from it under day headings. A status is the master's own sentence;
- * a fact is one line: Landed, a step that passed or failed, Failed, Limit,
- * You. A thread starting and a step beginning are left out, since the rows
- * say what runs now and a batch of three hundred would bury the rest. The
- * newest time he turned Away on is one mark, "You left", with what happened
- * since above it. Pure, so the view and its tests read the same rules.
+ * The master's timeline as the board holds it (docs/LAYOUT.md "Master"):
+ * `batch.timeline`'s pages kept as one list, newest first. What the list
+ * draws from it, the master's account with its seen and unseen sides, is
+ * accountModel.ts. Pure, so the store and its tests read the same rules.
  */
 
 // ── the pages ───────────────────────────────────────────────────────────
@@ -27,6 +20,8 @@ export const NO_PAGES: TimelinePages = { entries: [], before: undefined };
 
 /** One entry's identity across pages: a head page read again repeats what is held. */
 export function entryKey(e: TimelineEntry): string {
+  // His message is its row in the master's chat: two sent in one millisecond are two.
+  if (e.kind === "message" && e.seq !== undefined) return `message:${String(e.seq)}`;
   return [e.kind, e.at, e.sessionId ?? e.stepId ?? "", e.stepStatus ?? "", e.on === undefined ? "" : e.on ? "on" : "off"].join(":");
 }
 
@@ -55,81 +50,6 @@ export function withOlder(held: TimelinePages, page: BatchTimeline): TimelinePag
   return { entries: [...held.entries, ...fresh].sort(newestFirst), before: page.before };
 }
 
-// ── the lines ───────────────────────────────────────────────────────────
-
-export type TimelineLine =
-  | { kind: "status"; key: string; at: number; text: string }
-  | { kind: "fact"; key: string; at: number; state: ThreadState; word: string; detail: string; sessionId?: string }
-  | { kind: "you"; key: string; at: number; text: string }
-  /** The newest time he turned Away on: what is above it happened since. */
-  | { kind: "left"; key: string; at: number };
-
-/** How long after he is back the "You left" mark stays: the night he caught up on. */
-export const LEFT_KEPT_MS = 12 * 60 * 60_000;
-
-/** One comma run of a fact's title and its text ("Inbox swipe, Usage cap"). */
-const run = (title: string | undefined, text: string | undefined): string => [title?.trim(), detailText(text)].filter(Boolean).join(", ");
-
-function factOf(e: TimelineEntry): Omit<Extract<TimelineLine, { kind: "fact" }>, "key" | "at" | "kind"> | null {
-  switch (e.kind) {
-    case "landed":
-      return { state: "done", word: "Landed", detail: e.title?.trim() ?? "", sessionId: e.sessionId };
-    case "errored":
-      return { state: "failed", word: "Failed", detail: run(e.title, e.text), sessionId: e.sessionId };
-    case "limited":
-      // A limit is a wait he can end, so it takes Needs you's amber; only a failure is red.
-      return { state: "waiting", word: "Limit", detail: run(e.title, e.text), sessionId: e.sessionId };
-    case "step": {
-      const name = e.title?.trim() || "Step";
-      // A gate's failing part in words; the path and the test's name are the log's.
-      if (e.stepStatus === "failed") return { state: "failed", word: `${name} failed`, detail: gatePartPlace(e.text ?? "") ?? sentenceStart(detailText(failureWords(e.text ?? ""))) ?? "" };
-      // The host writes "passed in 4m 12s"; the word already says passed.
-      if (e.stepStatus === "passed") return { state: "done", word: `${name} passed`, detail: detailText((e.text ?? "").replace(/^passed\b\s*/i, "")) ?? "" };
-      return null;
-    }
-    default:
-      return null;
-  }
-}
-
-/** Where the "You left" mark goes: the newest Away-on, unless he came back more than LEFT_KEPT_MS ago. */
-export function leftAt(entries: readonly TimelineEntry[], now: number): number | null {
-  const flips = entries.filter((e) => e.kind === "away").sort(newestFirst);
-  const on = flips.find((e) => e.on === true);
-  if (!on) return null;
-  const back = flips.find((e) => e.on === false && e.at > on.at);
-  return back && now - back.at > LEFT_KEPT_MS ? null : on.at;
-}
-
-/**
- * The lines, newest first. `shownAt` is the status the board's head shows
- * now: it is said there, never again as the timeline's first line. The
- * mark is drawn only with something above it.
- */
-export function timelineLines(entries: readonly TimelineEntry[], opts: { shownAt?: number | null; now: number }): TimelineLine[] {
-  const left = leftAt(entries, opts.now);
-  const lines: TimelineLine[] = [];
-  let marked = false;
-  for (const e of [...entries].sort(newestFirst)) {
-    if (left !== null && !marked && e.at <= left) {
-      marked = true;
-      if (lines.length > 0) lines.push({ kind: "left", key: `left:${String(left)}`, at: left });
-    }
-    const key = entryKey(e);
-    if (e.kind === "status") {
-      const text = e.text?.trim();
-      if (text && e.at !== opts.shownAt) lines.push({ kind: "status", key, at: e.at, text });
-    } else if (e.kind === "message") {
-      const text = e.text?.trim();
-      if (text) lines.push({ kind: "you", key, at: e.at, text });
-    } else {
-      const fact = factOf(e);
-      if (fact) lines.push({ kind: "fact", key, at: e.at, ...fact });
-    }
-  }
-  return lines;
-}
-
 const startOfDay = (ts: number): number => new Date(ts).setHours(0, 0, 0, 0);
 
 /** "Today", "Yesterday", then "Fri, Dec 4". */
@@ -140,23 +60,36 @@ export function dayLabel(ts: number, now: number, locale?: string): string {
   return new Intl.DateTimeFormat(locale, { weekday: "short", month: "short", day: "numeric" }).format(ts);
 }
 
-/** The lines under their day headings, newest day first. */
-export function timelineDays(lines: readonly TimelineLine[], now: number, locale?: string): { label: string; lines: TimelineLine[] }[] {
-  const days: { label: string; lines: TimelineLine[] }[] = [];
-  for (const line of lines) {
-    const label = dayLabel(line.at, now, locale);
-    const day = days.at(-1);
-    if (day?.label === label) day.lines.push(line);
-    else days.push({ label, lines: [line] });
-  }
-  return days;
-}
-
-/** How many lines the first read tries to fill, and how many pages it may ask for to get there. */
+/** How many of the account's own lines (the master's updates, his messages) the first read tries to fill, and how many pages it may ask for to get there. */
 export const TIMELINE_FILL = 20;
 export const TIMELINE_FILL_PAGES = 4;
+/** How many pages a read may ask for to reach the mark of what he has seen: a long absence's unseen updates are all read. */
+export const TIMELINE_REACH_PAGES = 12;
+
+/** The lines a page count is judged by: the master's updates and his messages, which the account always draws. */
+export function accountLines(entries: readonly TimelineEntry[]): number {
+  return entries.filter((e) => (e.kind === "status" || e.kind === "message") && !!e.text?.trim()).length;
+}
 
 /** Whether a read should go on to the next older page: too few lines drawn yet, more to ask for, and pages left to spend. */
 export function wantsMore(pages: TimelinePages, lines: number, asked: number, fill = TIMELINE_FILL, max = TIMELINE_FILL_PAGES): boolean {
   return pages.before !== null && pages.before !== undefined && lines < fill && asked < max;
+}
+
+/** Whether a read should go on to reach `mark`, the time of the newest update he has seen: every entry newer than it
+ *  is wanted, so the unseen side is whole. True while older pages remain, the oldest entry held is still newer than
+ *  the mark, and pages are left to spend. */
+export function wantsReach(pages: TimelinePages, mark: number | null, asked: number, max = TIMELINE_REACH_PAGES): boolean {
+  if (mark === null || pages.before === null || pages.before === undefined || asked >= max) return false;
+  const oldest = pages.entries.at(-1)?.at;
+  return oldest === undefined || oldest > mark;
+}
+
+/** Whether the pages held go back to `mark`: every entry newer than it is here, none still on the host. False before
+ *  the first answer. */
+export function reaches(pages: TimelinePages, mark: number): boolean {
+  if (pages.before === undefined) return false;
+  if (pages.before === null) return true;
+  const oldest = pages.entries.at(-1)?.at;
+  return oldest !== undefined && oldest <= mark;
 }

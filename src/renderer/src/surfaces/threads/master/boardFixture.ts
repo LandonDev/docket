@@ -1,7 +1,8 @@
-import type { BatchState, BoardDigest, MasterStatus, NeedsYou, TimelineEntry } from "@server/shared/contract-batch";
+import type { BatchState, BoardDigest, FeedSeen, MasterStatus, NeedsYou, TimelineEntry } from "@server/shared/contract-batch";
 import type { SessionMeta } from "../../../lib/tcserver/types";
 import type { RowAgents } from "./agentSummary";
 import { rowAgents } from "./agentSummary";
+import { accountItems } from "./accountModel";
 import { boardGroupOf, boardItems, limitRows, stepRowsOf, waitOf, type BoardItem, type ListThread } from "./boardModel";
 import { modelMarkName } from "../ModelMark";
 
@@ -150,7 +151,20 @@ export const TASK_BAR_WIDTH_ROWS: FixtureRow[] = [
 export type FixtureThread = ListThread & { row: FixtureRow };
 
 /** One board as a fixture: its rows, the batch's state, the head's status and when he last looked. */
-export type FixtureBoard = { rows: readonly FixtureRow[]; batch: BatchState; status: MasterStatus | null; timeline: readonly TimelineEntry[]; lookedAt: number };
+export type FixtureBoard = {
+  rows: readonly FixtureRow[];
+  batch: BatchState;
+  status: MasterStatus | null;
+  timeline: readonly TimelineEntry[];
+  lookedAt: number;
+  /** What he has seen of the master's account; absent, nothing reads unseen. */
+  seen?: FeedSeen;
+  /** The fixture's own "now", where it is not LOOK_CLOCK. */
+  clock?: number;
+};
+
+/** How he left the Updates section. */
+export type FixtureView = { lines?: boolean; earlier?: boolean; more?: boolean };
 
 const threadOf = (row: FixtureRow): FixtureThread => {
   const wait = waitOf(row.meta, row.digest.wait);
@@ -159,14 +173,31 @@ const threadOf = (row: FixtureRow): FixtureThread => {
 };
 
 /** The fixture's list, through the board's own rules: its groups, its folds, a limit as one row, a step as a row. */
-export function fixtureItems(board: Pick<FixtureBoard, "rows" | "batch" | "lookedAt">, open: { queue: boolean; landed: boolean } = { queue: false, landed: false }): BoardItem<FixtureThread>[] {
+export function fixtureItems(
+  board: Pick<FixtureBoard, "rows" | "batch" | "lookedAt"> & Partial<Pick<FixtureBoard, "status" | "timeline" | "seen" | "clock">>,
+  open: { queue: boolean; landed: boolean } = { queue: false, landed: false },
+  view: FixtureView = {},
+): BoardItem<FixtureThread>[] {
   const threads = board.rows.map(threadOf);
   const limits = limitRows(
     threads
       .filter((t) => t.wait === "limit")
       .map((t) => ({ id: t.id, title: t.row.meta.title, model: modelMarkName(t.row.meta.provider, t.row.meta.model), environmentId: t.row.meta.environmentId, ...(t.at ? { since: t.at } : {}), ...(t.row.digest.wait?.until ? { until: t.row.digest.wait.until } : {}) })),
   );
-  return boardItems({ threads, needs: board.batch.needs ?? [], limits, steps: stepRowsOf(board.batch.steps), open, lookedAt: board.lookedAt });
+  const account = accountItems({
+    entries: board.timeline ?? [],
+    headAt: board.status?.at ?? null,
+    seen: board.seen ?? null,
+    now: board.clock ?? LOOK_CLOCK,
+    lines: !!view.lines,
+    earlier: !!view.earlier,
+    more: !!view.more,
+    hasOlder: false,
+    busy: false,
+  });
+  // One mark for the board, as MasterView reads it: a fixture with no seen mark keeps its own last look.
+  const looked = board.seen ? Math.max(board.seen.at, board.seen.lookedAt) : board.lookedAt;
+  return boardItems({ threads, needs: board.batch.needs ?? [], limits, steps: stepRowsOf(board.batch.steps), open, lookedAt: looked, account });
 }
 
 const t = at - 5 * 60_000;
@@ -216,7 +247,7 @@ export const FIXTURE_BATCH: BatchState = {
 export const FIXTURE_BOARD: FixtureBoard = {
   rows: FIXTURE_ROWS,
   batch: FIXTURE_BATCH,
-  status: { line: "Design foundations landed and the smoke test runs. Pricing survey waits on your approval.", at: at - 2 * 60_000, movedAt: at - 5 * 60_000, stale: false },
+  status: { line: "Design foundations is done and the smoke test is running. Pricing survey waits on your approval.", at: at - 2 * 60_000, movedAt: at - 5 * 60_000, stale: false },
   timeline: [],
   lookedAt: at,
 };
@@ -254,15 +285,15 @@ const queuedFor = (id: string, title: string, model: Model, minutes: number, wai
 const HOME_TASKS = ["Read the brief", "Lay out the list", "Wire the rows to the store", "Empty state", "Swipe actions", "Tests", "Docs"];
 const looksRow = thread("looks", "Watch face looks", { ...FABLE, status: "waiting", threadType: "planning" }, { since: ago(6), question: "Which of the three watch face looks?" });
 const homeRow: FixtureRow = {
-  ...thread("home", "Home screen", { ...OPUS, status: "running" }, { since: ago(41), state: "Review round 2, Opus 8 and Sol 7", todos: todos(4, 7, HOME_TASKS) }),
+  ...thread("home", "Home screen", { ...OPUS, status: "running" }, { since: ago(41), state: "In review: the second pass found two things to fix", todos: todos(4, 7, HOME_TASKS) }),
   agents: rowAgents([
     agent("a1", "running", { title: "Rail rows", activity: "Editing Rail.swift", createdAt: 3 }),
-    agent("a2", "running", { title: "Review round 2", activity: "Reading the diff", provider: "codex", model: "gpt-6.2-sol", createdAt: 4 }),
+    agent("a2", "running", { title: "Second review", activity: "Reading the diff", provider: "codex", model: "gpt-6.2-sol", createdAt: 4 }),
     agent("a3", "idle", { title: "Read the store", createdAt: 1 }),
   ]),
 };
 /** A master of its own batch: its line is its own status. */
-const watchRow = thread("watch", "Watch app", { ...FABLE, status: "watching", threadType: "chat", isMaster: true }, { since: ago(4), state: "Four of nine landed. Complications is in review round 2." });
+const watchRow = thread("watch", "Watch app", { ...FABLE, status: "watching", threadType: "chat", isMaster: true }, { since: ago(4), state: "Four of nine parts are done. Complications is being reviewed." });
 
 const GATE_LOG = [
   "$ bun run gate",
@@ -306,9 +337,9 @@ const SMALL_ROWS: FixtureRow[] = [
 ];
 SMALL_ROWS[4] = { ...SMALL_ROWS[4], meta: { ...SMALL_ROWS[4].meta, threadType: "research", environmentId: "box" } };
 
-const SMALL_STATUS: MasterStatus = { line: "Design tokens landed and the gate runs on the merged tree. I need your pick of the watch face looks.", at: ago(2), movedAt: ago(11), stale: false };
+const SMALL_STATUS: MasterStatus = { line: "The new styles are in and the tests are running. I need your pick of the watch face looks.", at: ago(2), movedAt: ago(11), stale: false };
 /** Written at 8:55 PM; the batch has moved since. */
-const STALE_STATUS: MasterStatus = { line: "Two landed. Home screen is in review round 2, Opus at 8 and Sol at 7. The gate starts when Type scale lands.", at: on(20, 55), movedAt: on(21, 31), stale: true };
+const STALE_STATUS: MasterStatus = { line: "Two parts are done. Home screen is being reviewed. The tests start when Type scale is done.", at: on(20, 55), movedAt: on(21, 31), stale: true };
 
 const EVENTS: TimelineEntry[] = [
   { kind: "landed", at: on(21, 31), title: "Design tokens", sessionId: "tokens" },
@@ -324,14 +355,14 @@ const EVENTS: TimelineEntry[] = [
   { kind: "message", at: on(23, 20, 1), text: "Plan it tonight, build tomorrow" },
 ];
 const EARLIER: TimelineEntry[] = [
-  { kind: "status", at: on(20, 40), text: "Eight threads are started, two at a time. The first gate passed and nothing needs you." },
+  { kind: "status", at: on(20, 40), text: "Eight threads are started, two at a time. The first tests passed and nothing needs you." },
   { kind: "status", at: on(17, 10), text: "Started the batch from the plan: eight threads, and the watch app as a master of its own." },
   { kind: "status", at: on(23, 48, 1), text: "Stopping for the night. The plan is written; I start the threads when you say go." },
   { kind: "status", at: on(22, 35, 1), text: "Reading the last batch's notes and the phone's open bugs before I plan." },
 ];
 const SMALL_TIMELINE: TimelineEntry[] = [
   { kind: "status", at: SMALL_STATUS.at, text: SMALL_STATUS.line },
-  { kind: "status", at: on(21, 10), text: "Two landed. Home screen is in review round 2. The gate failed on typecheck; Settings sheet carries the fix." },
+  { kind: "status", at: on(21, 10), text: "Two parts are done. Home screen is being reviewed. The tests failed on a type error; Settings sheet carries the fix." },
   ...EVENTS,
   ...EARLIER,
 ];
@@ -401,7 +432,88 @@ const shotsFailed = { id: "shots", name: "Screenshot pass", kind: "shell", statu
 export const LARGE_BOARD: FixtureBoard = {
   rows: LARGE_ROWS,
   batch: batchOf(LARGE_ROWS, [landStep, gateRunning, shotsFailed], [CODE]),
-  status: { line: "60 of 150 have landed and the gate is on its second pass. At this pace the queue empties near 2:00 AM.", at: ago(2), movedAt: ago(11), stale: false },
+  status: { line: "60 of 150 are done and the tests are on their second run. At this pace the queue empties near 2:00 AM.", at: ago(2), movedAt: ago(11), stale: false },
   timeline: SMALL_TIMELINE,
   lookedAt: on(20, 55),
 };
+
+// ── a night away ─────────────────────────────────────────────────────────
+
+/** 7:12 AM, the morning after: he turned Away on at 10:40 PM and last looked at 10:41 PM. */
+export const NIGHT_CLOCK = new Date(2026, 11, 7, 7, 12).getTime();
+const night = (hour: number, minute: number, yesterday = false): number => new Date(2026, 11, yesterday ? 6 : 7, hour, minute).getTime();
+const NIGHT_SEEN: FeedSeen = { at: night(22, 41, true), lookedAt: night(22, 41, true) };
+const nightRow = (id: string, title: string, meta: Partial<SessionMeta>, digest: BoardDigest = {}, more: Partial<FixtureRow> = {}): FixtureRow => thread(id, title, { updatedAt: NIGHT_CLOCK, ...meta }, digest, more);
+const NIGHT_TASKS = ["Read the brief", "Find the cause", "Write the rule", "Tests", "Review", "Merge"];
+
+const NIGHT_ROWS: FixtureRow[] = [
+  nightRow("drafts", "Drafts offline", { ...OPUS, status: "waiting" }, { since: night(6, 7), question: "Keep a draft when the account signs out, or drop it?" }),
+  nightRow("merge", "Two-device edits", { ...FABLE, status: "running" }, { since: night(5, 20), state: "Found why the second edit wins; writing the rule that keeps both.", stateAt: night(6, 58), todos: todos(2, 6, NIGHT_TASKS) }),
+  nightRow("search", "Search offline", { ...OPUS, status: "running" }, { since: night(4, 12), state: "The index is stored on the phone; wiring the search box to it.", stateAt: night(7, 1), todos: todos(3, 5, ["Read the brief", "Store the index", "Build the index", "Wire the search box", "Tests"]) }),
+  nightRow("files", "Attachments offline", { ...OPUS, status: "running" }, { since: night(3, 50), state: "Large files stall on cellular; trying smaller pieces.", stateAt: night(7, 5), todos: todos(4, 7, ["Read the brief", "Cache small files", "Open from the cache", "Photos", "Large files", "Tests", "Review"]) }),
+  nightRow("bar", "Sync status bar", { ...SOL, status: "running" }, { since: night(4, 2), state: "In review: fixing two things the reviewer found.", stateAt: night(6, 44), todos: todos(4, 6, ["Read the brief", "Draw the bar", "Wire it to sync", "Tests", "Review", "Merge"]) }),
+  // Its line is older than his last look: it reads muted, as every line he has seen does.
+  nightRow("ipad", "iPad layout", { ...OPUS, status: "running" }, { since: night(22, 10, true), state: "Two columns work in landscape; portrait is next.", stateAt: night(22, 35, true), todos: todos(1, 4, ["Read the brief", "Landscape", "Portrait", "Tests"]) }),
+  nightRow("banner", "Offline banner", { ...OPUS, status: "running" }, { since: night(7, 2), wait: { kind: "gate-queue", ahead: 1 } }),
+  nightRow("conflict", "Conflict screen", { ...OPUS, status: "queued" }, { since: night(5, 20), wait: { kind: "sibling", title: "Two-device edits" } }),
+  nightRow("retry", "Retry failed sends", { ...OPUS, status: "idle", updatedAt: night(6, 10) }, { since: night(6, 10) }, { landed: true }),
+  nightRow("outbox", "Outbox", { ...FABLE, status: "idle", updatedAt: night(3, 44) }, { since: night(3, 44) }, { landed: true }),
+  nightRow("reading", "Offline reading", { ...OPUS, status: "idle", updatedAt: night(0, 18) }, { since: night(0, 18) }, { landed: true }),
+  nightRow("storage", "Storage layer", { ...OPUS, status: "idle", updatedAt: night(23, 40, true) }, { since: night(23, 40, true) }, { landed: true }),
+];
+
+const NIGHT_STATUS: MasterStatus = { line: "Offline reading and the outbox work on the phone. Left: two-device edits, then tests and release.", at: night(6, 52), movedAt: night(6, 44), stale: false };
+const says = (time: number, id: string, title: string, text: string): TimelineEntry => ({ kind: "thread-status", at: time, sessionId: id, title, text });
+const NIGHT_TIMELINE: TimelineEntry[] = [
+  says(night(7, 5), "files", "Attachments offline", "Large files stall on cellular; trying smaller pieces."),
+  says(night(7, 1), "search", "Search offline", "The index is stored on the phone; wiring the search box to it."),
+  says(night(6, 58), "merge", "Two-device edits", "Found why the second edit wins; writing the rule that keeps both."),
+  { kind: "status", at: NIGHT_STATUS.at, text: NIGHT_STATUS.line },
+  says(night(6, 44), "bar", "Sync status bar", "In review: fixing two things the reviewer found."),
+  { kind: "landed", at: night(6, 10), sessionId: "retry", title: "Retry failed sends" },
+  { kind: "status", at: night(5, 15), text: "Sync broke when one note was edited on two devices. A new thread is fixing it." },
+  says(night(4, 58), "search", "Search offline", "Results come back in under a second for 5,000 notes."),
+  says(night(4, 41), "files", "Attachments offline", "Photos open with no connection; files over 50 MB are next."),
+  { kind: "decision", at: night(4, 30), sessionId: "bar", title: "Sync status bar", text: "Put the bar under the title, where the phone's own status sits." },
+  { kind: "landed", at: night(3, 44), sessionId: "outbox", title: "Outbox" },
+  { kind: "status", at: night(3, 40), text: "The outbox is done: a message written offline sends itself when the phone is back online." },
+  says(night(2, 31), "outbox", "Outbox", "Working again after the usage limit."),
+  { kind: "status", at: night(1, 55), text: "Three threads stopped on the Fable usage limit and start again by themselves at 2:30 AM." },
+  { kind: "limited", at: night(1, 52), sessionId: "outbox", title: "Outbox", text: "Personal hit its 5-hour limit" },
+  { kind: "status", at: night(0, 20), text: "Offline reading is done: threads, notes and files open with no connection." },
+  { kind: "landed", at: night(0, 18), sessionId: "reading", title: "Offline reading" },
+  { kind: "step", at: night(0, 5), stepId: "gate", title: "Gate", stepStatus: "passed", text: "passed in 4m 12s" },
+  { kind: "landed", at: night(23, 40, true), sessionId: "storage", title: "Storage layer" },
+  { kind: "status", at: night(23, 5, true), text: "Started the six threads from the plan. Storage comes first; the others wait for it." },
+  { kind: "away", at: night(22, 40, true), on: true },
+  { kind: "message", at: night(22, 38, true), text: "Go. Use Opus for the reviews.", seq: 41 },
+  { kind: "status", at: night(22, 30, true), text: "The plan is written: six threads, storage first. Say go and I start them." },
+  says(night(22, 35, true), "ipad", "iPad layout", "Two columns work in landscape; portrait is next."),
+  { kind: "message", at: night(21, 52, true), text: "Plan offline mode for the phone app. I want reading, sending and search to work with no connection.", seq: 3 },
+];
+const NIGHT_NEED: NeedsYou = { id: "n1", title: "Enter the code Apple sent to your phone", detail: "To sign the test build, on the Mac", at: NIGHT_CLOCK - 22 * MIN };
+
+/** Back after eight hours: five updates of the master's he has not seen (the head's among them), the threads' lines
+ *  between them, two things that need him, and rows whose lines are newer than his last look. */
+export const NIGHT_BOARD: FixtureBoard = {
+  rows: NIGHT_ROWS,
+  batch: batchOf(NIGHT_ROWS, [landStep], [NIGHT_NEED]),
+  status: NIGHT_STATUS,
+  timeline: NIGHT_TIMELINE,
+  lookedAt: night(22, 41, true),
+  seen: NIGHT_SEEN,
+  clock: NIGHT_CLOCK,
+};
+/** The same morning once he has looked: nothing unseen, the history behind Earlier updates. */
+export const NIGHT_SEEN_BOARD: FixtureBoard = { ...NIGHT_BOARD, seen: { at: NIGHT_CLOCK, lookedAt: NIGHT_CLOCK }, lookedAt: NIGHT_CLOCK };
+/** A weekend away: nine updates unseen, so the older ones fold. */
+export const WEEKEND_BOARD: FixtureBoard = {
+  ...NIGHT_BOARD,
+  timeline: [...NIGHT_TIMELINE, ...[1, 2, 3, 4].map((n): TimelineEntry => ({ kind: "status", at: night(23, 5 + n, true), text: `Thread ${String(n)} of the storage work is started and reading the plan.` }))],
+};
+
+/** The updates the weekend board lists at first, the newest five under the head's. */
+const WEEKEND_LISTED = WEEKEND_BOARD.timeline.filter((e) => e.kind === "status" && e.at !== NIGHT_STATUS.at).sort((a, b) => b.at - a.at).slice(0, 5).map((e) => e.at);
+/** The same weekend after one look at 5:30 AM that read the five updates listed then and went no further: they are
+ *  under the rule now, the four it folded are still unseen, and the head's update came since. */
+export const WEEKEND_READ_BOARD: FixtureBoard = { ...WEEKEND_BOARD, seen: { at: NIGHT_SEEN.at, lookedAt: night(5, 30), also: [...WEEKEND_LISTED].sort((a, b) => a - b) } };

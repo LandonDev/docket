@@ -1,0 +1,254 @@
+import { memo, useCallback, useState, type ReactNode } from "react";
+import { Check, Clock } from "../../../chrome/icons";
+import { Region } from "../../../components/bones";
+import { CutTip } from "../../../components/cutTip";
+import { BusyLabel, Button } from "../../../components/ui/button";
+import { ItemButton } from "../../../components/ui/item";
+import { ROW_PRESS } from "../../../components/ui/press";
+import { StatusMark } from "../../../components/ui/status";
+import { Toggle } from "../../../components/ui/toggle";
+import { cn } from "../../../lib/cn";
+import { clockTime } from "../../../lib/duration";
+import { moreWords, type AccountItem } from "./accountModel";
+import { FoldLine, GroupHeading } from "./boardParts";
+
+/**
+ * The rows of the board's Updates section (docs/LAYOUT.md "Master",
+ * "Updates"), one component an `AccountItem`. An update is the master's
+ * sentence beside its time: medium weight in the foreground while he has
+ * not seen it (a row of its own says unread by weight, DESIGN.md "Unread is
+ * not a state"), regular and muted once he has, as a landed row he has
+ * seen is. A thread line is quieter and one line: the thread's
+ * name, then its words; a thing that happened is a sentence with its
+ * glyph. The rule says when he last looked and holds Mark seen. No row
+ * reads a clock: a time is written once, so a tick draws nothing here.
+ * Nothing here knows the store: the list hands each row its item and its
+ * presses.
+ */
+
+/** The time's column, then the line: every timed row of the account on one grid. */
+const GRID = "grid grid-cols-[60px_1fr] gap-x-2 px-2";
+
+function Stamp({ at }: { at: number }) {
+  return <time className="text-xs leading-5 whitespace-nowrap text-muted-foreground tabular-nums">{clockTime(at)}</time>;
+}
+
+export type AccountPresses = {
+  /** Show or hide the threads' lines. */
+  onLines: () => void;
+  /** Open or close the unseen updates past the newest few. */
+  onMore: () => void;
+  /** Open or close what he has seen. */
+  onEarlier: () => void;
+  /** Read an older page. */
+  onOlder: () => void;
+  /** Read the account again after a failed read. */
+  onRetry: () => Promise<unknown> | void;
+  /** Mark everything up to `newest` seen, settling when the host has answered; absent for a key that may only read. */
+  onMarkSeen?: (newest: number) => Promise<unknown>;
+  /** Open the thread a line is about; absent, or false for this thread, the line is plain text. */
+  onOpen?: (sessionId: string) => void;
+  opens?: (sessionId: string) => boolean;
+  /** Land on his message in the chat. */
+  onJump?: (seq: number) => void;
+  /** Watch an unseen update's row until the answer is called: on screen long enough, it is seen (feedSeen.ts). */
+  watch?: (el: Element, at: number) => () => void;
+  /** The rule's element, until the answer is called: while it is off screen the head offers the way to it. */
+  ruleRef?: (el: Element) => () => void;
+  /** What a later lane draws at the end of an update or a thread line (a time): one short, uncut span. */
+  aside?: (item: Extract<AccountItem, { kind: "update" | "said" }>) => ReactNode;
+};
+
+const SAMPLE: AccountItem[] = [
+  { kind: "update", key: "s1", at: 0, text: "Offline reading is done: threads, notes and files open with no connection.", unseen: false },
+  { kind: "update", key: "s2", at: 0, text: "Started the six threads from the plan. Storage comes first.", unseen: false },
+];
+
+function Update({ item, watch, aside }: { item: Extract<AccountItem, { kind: "update" }>; watch?: AccountPresses["watch"]; aside?: ReactNode }) {
+  const { at, unseen } = item;
+  // An unseen update is watched while it is drawn; React calls the answer when the row leaves or its time changes.
+  const seenWhenShown = useCallback((el: HTMLDivElement | null) => (el && unseen && watch ? watch(el, at) : undefined), [watch, at, unseen]);
+  return (
+    // A stop for the keyboard only when something sends it here (the head's Show unseen lands on the oldest unseen one).
+    <div ref={seenWhenShown} tabIndex={-1} className={cn(GRID, "focus-ring rounded-md py-1")} data-account="update" data-unseen={unseen || undefined}>
+      <Stamp at={at} />
+      <span className="flex min-w-0 items-start gap-2">
+        <CutTip text={item.text}>
+          {/* Whole in a narrow pane: a third line there, since a cut sentence can say the opposite of the whole one. */}
+          <span className={cn("line-clamp-2 min-w-0 flex-1 text-[13px] leading-5 text-pretty @max-[32rem]:line-clamp-3", unseen ? "font-medium text-foreground" : "text-muted-foreground")}>{item.text}</span>
+        </CutTip>
+        {aside}
+      </span>
+      {unseen ? <span className="sr-only">Not seen yet</span> : null}
+    </div>
+  );
+}
+
+/** A thread line's words: one line, and in a pane under 32rem a second, since a cut sentence can say the opposite of the whole one. */
+const LINE_WORDS = "min-w-0 flex-1 truncate @max-[32rem]:line-clamp-2 @max-[32rem]:whitespace-normal";
+
+function Said({ item, presses, aside }: { item: Extract<AccountItem, { kind: "said" }>; presses: AccountPresses; aside?: ReactNode }) {
+  const body = (
+    <>
+      <Stamp at={item.at} />
+      <span className="flex min-h-5 min-w-0 items-start gap-1 text-xs leading-5">
+        {item.mark ? (
+          <span className="flex h-5 shrink-0 items-center">
+            {item.mark === "done" ? <Check aria-hidden className="size-3.5 text-muted-foreground" /> : null}
+            {item.mark === "limit" ? <Clock aria-hidden className="size-3.5 text-muted-foreground" /> : null}
+            {item.mark === "failed" ? <StatusMark state="failed" word={false} aria-hidden /> : null}
+          </span>
+        ) : null}
+        <CutTip text={item.who ? `${item.who}: ${item.text}` : item.text}>
+          <span className={LINE_WORDS}>
+            {item.who ? <span className="pe-1 font-medium text-foreground">{item.who} </span> : null}
+            <span className={item.mark === "failed" ? "text-foreground" : "text-muted-foreground"}>{item.text}</span>
+          </span>
+        </CutTip>
+        {aside}
+      </span>
+    </>
+  );
+  const open = item.sessionId && presses.onOpen && (presses.opens ? presses.opens(item.sessionId) : true) ? item.sessionId : null;
+  if (!open) return <div className={cn(GRID, "py-0.5")} data-account="said" data-mark={item.mark ?? undefined}>{body}</div>;
+  return (
+    <ItemButton size="xs" onClick={() => presses.onOpen?.(open)} className={cn(GRID, "items-start gap-y-0 rounded-md border-0 py-0.5", ROW_PRESS)} data-account="said" data-mark={item.mark ?? undefined}>
+      {body}
+    </ItemButton>
+  );
+}
+
+function You({ item, presses }: { item: Extract<AccountItem, { kind: "you" }>; presses: AccountPresses }) {
+  const body = (
+    <>
+      <Stamp at={item.at} />
+      <span className="flex min-h-5 min-w-0 items-start text-xs leading-5">
+        <CutTip text={item.text}>
+          <span className={LINE_WORDS}>
+            <span className="pe-1 font-medium text-foreground">You </span>
+            <span className="text-muted-foreground">{item.text}</span>
+          </span>
+        </CutTip>
+      </span>
+    </>
+  );
+  const seq = item.seq;
+  if (seq === undefined || !presses.onJump) return <div className={cn(GRID, "py-0.5")} data-account="you">{body}</div>;
+  // The timeline is the one place his messages show with their times: a press lands on it in the chat.
+  return (
+    <ItemButton size="xs" onClick={() => presses.onJump?.(seq)} aria-label={`Go to your message of ${clockTime(item.at)}: ${item.text}`} className={cn(GRID, "items-start gap-y-0 rounded-md border-0 py-0.5", ROW_PRESS)} data-account="you">
+      {body}
+    </ItemButton>
+  );
+}
+
+/** "You last looked at 10:41 PM", "… yesterday at 10:41 PM", "… Fri, Dec 4 at 10:41 PM"; "New to you" before he ever
+ *  looked; no words after a look that did not reach what stands above the rule. */
+const lookedWords = (item: Extract<AccountItem, { kind: "rule" }>): string =>
+  item.lookedAt > 0 ? `You last looked ${item.day ? `${item.day} ` : ""}at ${clockTime(item.lookedAt)}` : item.never ? "New to you" : "";
+
+function Rule({ item, onMarkSeen, ruleRef }: { item: Extract<AccountItem, { kind: "rule" }>; onMarkSeen: AccountPresses["onMarkSeen"]; ruleRef: AccountPresses["ruleRef"] }) {
+  const sight = useCallback((el: HTMLDivElement | null) => (el && ruleRef ? ruleRef(el) : undefined), [ruleRef]);
+  const words = lookedWords(item);
+  // The split goes when the host has answered: until then the press is busy, and a refusal leaves it to press again.
+  const [busy, setBusy] = useState(false);
+  const mark = () => {
+    if (busy || !onMarkSeen) return;
+    setBusy(true);
+    void onMarkSeen(item.newest)
+      .catch(() => undefined)
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div ref={sight} className="flex h-8 items-center gap-2 px-2" data-account="rule">
+      {/* In the narrowest pane a long day gives way to the press, whole on hover. */}
+      {words ? (
+        <CutTip text={words}>
+          <span className="min-w-0 truncate text-xs font-medium text-muted-foreground">{words}</span>
+        </CutTip>
+      ) : null}
+      <span aria-hidden className="h-px min-w-4 flex-1 bg-border" />
+      {onMarkSeen ? (
+        // Its word ends on the clock column's edge, as the heading's press does: the spinner's room is before it.
+        <Button variant="ghost" size="xs" className="-me-2 shrink-0 font-normal text-muted-foreground" onClick={mark} disabled={busy} aria-busy={busy || undefined} data-mark-seen>
+          <BusyLabel busy={busy} label="Mark seen" align="end" />
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+function Failed({ onRetry }: { onRetry: AccountPresses["onRetry"] }) {
+  const [busy, setBusy] = useState(false);
+  const retry = () => {
+    if (busy) return;
+    setBusy(true);
+    void Promise.resolve(onRetry()).finally(() => setBusy(false));
+  };
+  return (
+    <div className="flex min-h-7 items-center gap-2 px-2" data-account="failed">
+      <span role="alert" className="min-w-0 flex-1 text-xs text-destructive">
+        Couldn't load the updates
+      </span>
+      <Button variant="ghost" size="xs" className="shrink-0" onClick={retry} disabled={busy} aria-busy={busy || undefined}>
+        <BusyLabel busy={busy} label="Retry" />
+      </Button>
+    </div>
+  );
+}
+
+/** The first read is out: two updates' bones. */
+function Loading() {
+  return (
+    <Region loading label="Loading the updates" bones={() => SAMPLE.map((sample) => (sample.kind === "update" ? <Update key={sample.key} item={sample} /> : null))}>
+      {null}
+    </Region>
+  );
+}
+
+/** One row of the Updates section. `first`: the section opens the list (no Needs you above it). */
+export const AccountRow = memo(function AccountRow({ item, presses, first = false }: { item: AccountItem; presses: AccountPresses; first?: boolean }) {
+  switch (item.kind) {
+    case "head":
+      return (
+        <GroupHeading
+          label="Updates"
+          id="updates"
+          first={first}
+          atRest
+          action={
+            // One name, on or off: what the threads said and what happened to them, in their places in time. Pressed is
+            // the word in the foreground, with no fill: a filled pill beside a heading reads as a badge.
+            <Toggle size="xs" className="px-2 font-normal data-pressed:bg-transparent data-pressed:hover:bg-foreground/7" pressed={item.lines} onPressedChange={presses.onLines} data-thread-lines>
+              Show thread lines
+            </Toggle>
+          }
+        />
+      );
+    case "update":
+      return <Update item={item} watch={presses.watch} aside={presses.aside?.(item)} />;
+    case "said":
+      return <Said item={item} presses={presses} aside={presses.aside?.(item)} />;
+    case "you":
+      return <You item={item} presses={presses} />;
+    case "day":
+      return <h4 className="flex h-7 items-end px-2 pb-1 text-xs leading-4 text-muted-foreground" data-account="day">{item.label}</h4>;
+    case "more":
+      return <FoldLine label={moreWords(item.count)} open={item.open} onToggle={presses.onMore} name="unseen" lead="time" />;
+    case "rule":
+      return <Rule item={item} onMarkSeen={presses.onMarkSeen} ruleRef={presses.ruleRef} />;
+    case "earlier":
+      // Under the rule everything is seen, and may be newer than what stands above it: the fold says what it holds.
+      return <FoldLine label={item.seen ? "Seen updates" : "Earlier updates"} open={item.open} onToggle={presses.onEarlier} name="earlier" lead="time" />;
+    case "older":
+      return (
+        <Button variant="ghost" size="xs" className="ms-[60px] w-fit font-normal text-muted-foreground" onClick={presses.onOlder} disabled={item.busy} aria-busy={item.busy || undefined} data-account="older" data-unseen={item.unseen || undefined}>
+          <BusyLabel busy={item.busy} label={item.unseen ? "Load older updates" : "Older"} />
+        </Button>
+      );
+    case "loading":
+      return <Loading />;
+    case "failed":
+      return <Failed onRetry={presses.onRetry} />;
+  }
+});

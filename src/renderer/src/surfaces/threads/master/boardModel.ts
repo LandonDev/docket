@@ -6,6 +6,7 @@ import { durationOf } from "@shared/work/duration";
 import { clockTime, minuteAge } from "../../../lib/duration";
 import { groupOf, type GroupedMeta } from "../../../lib/threadGroups";
 import type { SessionMeta } from "../../../lib/tcserver/types";
+import type { AccountItem } from "./accountModel";
 import type { LiveStep } from "./steps";
 
 /**
@@ -272,11 +273,15 @@ export type BoardItem<T extends ListThread = ListThread> =
   | { kind: "need"; key: string; id: string }
   | { kind: "limit"; key: string; limit: LimitRow }
   | { kind: "step"; key: string; stepId: string; group: "needs" | "working" }
-  | { kind: "fold"; key: string; fold: "queue" | "landed"; label: string; open: boolean };
+  | { kind: "fold"; key: string; fold: "queue" | "landed"; label: string; open: boolean }
+  /** One row of the Updates section, the master's account (accountModel.ts). */
+  | { kind: "account"; key: string; item: AccountItem };
 
 /**
  * The board's list, top to bottom. Needs you: what the master raised, the
  * threads that wait on him, each limit that asks him, each failed step.
+ * Updates: the master's account (`account`, accountModel.ts), under Needs
+ * you and over the work, since it is what is for him.
  * Working: the running steps first (they keep their place while threads
  * come and go), then the threads. Waiting: first each limit its host clears
  * by itself (`quiet`), the cause its threads wait on, then the threads.
@@ -293,6 +298,8 @@ export function boardItems<T extends ListThread>(input: {
   open: { queue: boolean; landed: boolean };
   /** When he last looked at this board: a landing after it is new to him. */
   lookedAt: number;
+  /** The Updates section's rows; none before the master said anything. */
+  account?: readonly AccountItem[];
 }): BoardItem<T>[] {
   const of = (group: BoardGroupId) => input.threads.filter((row) => row.group === group);
   const items: BoardItem<T>[] = [];
@@ -309,6 +316,8 @@ export function boardItems<T extends ListThread>(input: {
     for (const limit of asking) items.push({ kind: "limit", key: limit.key, limit });
     for (const stepId of input.steps.needs) items.push({ kind: "step", key: `s:${stepId}`, stepId, group: "needs" });
   }
+
+  for (const item of input.account ?? []) items.push({ kind: "account", key: item.key, item });
 
   const working = of("working");
   if (working.length || input.steps.working.length) {
@@ -342,9 +351,14 @@ export function boardItems<T extends ListThread>(input: {
   return items;
 }
 
-/** The header item at or above `index`: the group whose heading stays at the list's top. */
-export function stickyHeader(items: readonly { kind: string }[], index: number): number {
-  for (let i = Math.min(index, items.length - 1); i >= 0; i--) if (items[i].kind === "header") return i;
+/** Whether an item heads a group: a group's heading, or the Updates section's. */
+export function isHeading(item: { kind: string; item?: { kind: string } } | undefined): boolean {
+  return item?.kind === "header" || (item?.kind === "account" && item.item?.kind === "head");
+}
+
+/** The heading at or above `index`: the group whose heading stays at the list's top. */
+export function stickyHeader(items: readonly { kind: string; item?: { kind: string } }[], index: number): number {
+  for (let i = Math.min(index, items.length - 1); i >= 0; i--) if (isHeading(items[i])) return i;
   return 0;
 }
 
@@ -389,3 +403,13 @@ export function needsLine(titles: readonly string[]): string {
 /** What Run again on a failed step sends the master: his message, as if typed. The master runs the batch, so the
  *  word goes to it (the board's row and the Masters page's line say the same). */
 export const runAgainWords = (step: string): string => `Run the batch's ${step} step again.`;
+
+/**
+ * A wide board's two columns: what is for him (Needs you, then Updates) on
+ * the left, the work (Working, Waiting, Landed) on the right. The cut is
+ * the first heading of a group that is not Needs you.
+ */
+export function boardColumns<T extends ListThread>(items: readonly BoardItem<T>[]): { his: BoardItem<T>[]; work: BoardItem<T>[] } {
+  const cut = items.findIndex((item) => item.kind === "header" && item.group !== "needs");
+  return cut < 0 ? { his: [...items], work: [] } : { his: items.slice(0, cut), work: items.slice(cut) };
+}

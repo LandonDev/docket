@@ -63,7 +63,7 @@ const LIMITS = new Set<FailureKind>(['rate_limited', 'quota'])
 export const TIMELINE_ROWS_SQL = `(json_extract(payload, '$.type') = 'status-update' AND json_extract(payload, '$.line') != '') OR (json_extract(payload, '$.type') = 'user-text' AND (json_extract(payload, '$.by.kind') = 'owner' OR (json_extract(payload, '$.by.kind') = 'key' AND json_extract(payload, '$.by.owner') = 1)))`
 
 export interface BatchTimelineDeps {
-  store: Pick<Store, 'addBatchFact' | 'hasBatchFact' | 'batchFacts' | 'awayFlips'> & Partial<Pick<Store, 'getSetting' | 'setSetting' | 'batchFactsAfter' | 'lastBatchFactId'>>
+  store: Pick<Store, 'addBatchFact' | 'hasBatchFact' | 'batchFacts' | 'awayFlips'> & Partial<Pick<Store, 'getSetting' | 'setSetting' | 'batchFactsAfter' | 'lastBatchFactId' | 'statusClock'>>
   meta(sessionId: string): SessionMeta | null
   /** Every row as it is appended (registry.onEvent): a batch thread's status and decisions become facts. */
   onEvent?(listener: (row: EventRow) => void): () => void
@@ -81,10 +81,26 @@ export const messageLine = (text: string): string => {
   return line.length <= TIMELINE_MESSAGE_CHARS ? line : `${line.slice(0, TIMELINE_MESSAGE_CHARS - 1)}…`
 }
 
-/** A master's rows as timeline entries (a row of another type, or a message not his, is none). */
-export function rowEntry(row: EventRow): TimelineEntry | null {
+/**
+ * The times of status rows as a post is named by them. The host gives each of a thread's statuses its own time as
+ * it is posted (`Store.appendEvent`); rows stored before it did can share one, and are told apart here by the order
+ * they were written in: of the rows in hand that share a time, each after the first is a millisecond later than the
+ * one before it. A page never splits a millisecond (`mergePage`), so the rows that share one are in hand together.
+ */
+export function statusTimes(rows: readonly EventRow[]): Map<EventRow, number> {
+  const times = new Map<EventRow, number>()
+  const said = rows.filter((row) => row.event.type === 'status-update').sort((a, b) => a.ts - b.ts || a.seq - b.seq)
+  said.forEach((row, i) => {
+    const before = i > 0 && said[i - 1].ts === row.ts ? (times.get(said[i - 1]) ?? row.ts) + 1 : row.ts
+    times.set(row, before)
+  })
+  return times
+}
+
+/** A master's rows as timeline entries (a row of another type, or a message not his, is none). `at`: the row's time as a post is named by it (`statusTimes`). */
+export function rowEntry(row: EventRow, at: number = row.ts): TimelineEntry | null {
   const e = row.event
-  if (e.type === 'status-update') return e.line ? { kind: 'status', at: row.ts, text: e.line } : null
+  if (e.type === 'status-update') return e.line ? { kind: 'status', at, text: e.line } : null
   if (e.type === 'user-text' && e.by && writtenByOwner(e.by)) return { kind: 'message', at: row.ts, text: messageLine(e.text), seq: row.seq }
   return null
 }
@@ -269,16 +285,31 @@ export class BatchTimeline {
     return { at: Math.max(floor, this.deps.meta(masterId)?.createdAt ?? 0), lookedAt: 0 }
   }
 
-  /** `batch.seen`: his screens have shown the master's updates up to `at`. The mark only moves forward and never
-   *  past now; a call that moves nothing still says he looked. */
-  markSeen(masterId: string, at: number): FeedSeen {
+  /** `batch.seen`: his screens have shown every update of the master's up to `at`, and each of the ones of the
+   *  times in `also`. `at` only moves forward and never past now; the times seen one by one are kept for as long as
+   *  they are newer than it, every one (an update he read never reads unseen again). A call that moves nothing still
+   *  says he looked. */
+  markSeen(masterId: string, at: number, also: readonly number[] = []): FeedSeen {
     if (!this.deps.meta(masterId)) throw new Error(`unknown session: ${masterId}`)
     const now = this.now()
     const held = this.seenOf(masterId)
-    const seen: FeedSeen = { at: Math.max(held.at, Math.min(Math.floor(at), now)), lookedAt: now }
+    // Nothing is seen past the newest thing the master has said: its newest status's time (which can be ahead of
+    // this host's clock), else now. What was already kept is never judged by the clock again: a clock set back
+    // takes no read away.
+    const newest = Math.max(now, this.deps.store.statusClock?.(masterId) ?? 0)
+    const upTo = Math.max(held.at, Math.min(Math.floor(at), newest))
+    const added = also.map(Math.floor).filter((t) => t <= newest)
+    const one = [...new Set([...(held.also ?? []), ...added])].filter((t) => t > upTo).sort((a, b) => a - b)
+    const seen: FeedSeen = { at: upTo, lookedAt: now, ...(one.length ? { also: one } : {}) }
     this.deps.store.setSetting?.(FEED_SEEN_PREFIX + masterId, JSON.stringify(seen))
-    if (seen.at !== held.at) for (const listener of this.seenListeners) listener(masterId, seen)
+    const moved = seen.at !== held.at || one.length !== (held.also?.length ?? 0) || one.some((t, i) => t !== held.also?.[i])
+    if (moved) for (const listener of this.seenListeners) listener(masterId, seen)
     return seen
+  }
+
+  /** Whether the master has run a batch: its timeline holds a fact (a thread's start, a landing, a step). */
+  hasPast(masterId: string): boolean {
+    return (this.deps.store.lastBatchFactId?.(masterId) ?? 0) > 0
   }
 
   /** A batch thread's meta: first seen (started, once per master and
@@ -332,14 +363,17 @@ export class BatchTimeline {
   /** One page of the master's timeline, newest first, older than `before`. */
   async page(masterId: string, before?: number, limit = TIMELINE_PAGE): Promise<TimelinePage> {
     const n = Math.max(1, Math.min(TIMELINE_PAGE_MAX, Math.floor(limit)))
-    const until = before ?? this.now() + 1
+    // The newest page has no upper bound: a status may carry a time ahead of this host's clock (the clock was set
+    // back, or two were posted in one millisecond).
+    const until = before ?? Number.MAX_SAFE_INTEGER
     const master = this.deps.meta(masterId)
     const kind = awayKindOfSession(master)
     const read = async (until: number, since: number, limit: number) => {
       const rows = await this.deps.readMasterRows(masterId, until, limit, since)
       const facts = this.deps.store.batchFacts(masterId, until, since, limit, kind)
+      const times = statusTimes(rows)
       const entries = [
-        ...rows.flatMap((row) => rowEntry(row) ?? []),
+        ...rows.flatMap((row) => rowEntry(row, times.get(row)) ?? []),
         ...facts.flatMap((f): TimelineEntry[] => {
           try {
             const entry = JSON.parse(f.payload) as TimelineEntry
@@ -392,7 +426,7 @@ export class BatchTimeline {
 /** The timeline over this host's registry and store, as server/index.ts wires it. Call `attach()` to follow. */
 export function hostBatchTimeline(
   registry: { get(id: string): SessionMeta | null; onMeta(listener: (meta: SessionMeta) => void): () => void; onEvent?(listener: (row: EventRow) => void): () => void },
-  store: Pick<Store, 'addBatchFact' | 'hasBatchFact' | 'batchFacts' | 'awayFlips' | 'readRows'> & Partial<Pick<Store, 'getSetting' | 'setSetting' | 'batchFactsAfter' | 'lastBatchFactId'>>
+  store: Pick<Store, 'addBatchFact' | 'hasBatchFact' | 'batchFacts' | 'awayFlips' | 'readRows'> & Partial<Pick<Store, 'getSetting' | 'setSetting' | 'batchFactsAfter' | 'lastBatchFactId' | 'statusClock'>>
 ): BatchTimeline {
   return new BatchTimeline({
     store,

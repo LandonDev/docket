@@ -197,7 +197,7 @@ describe("boardLine", () => {
   });
 
   it("Waiting: the cause alone, never the word, and a limit by its model", () => {
-    expect(boardLine(m({ status: "running" }), {}, at("waiting", { wait: { kind: "gate-queue", ahead: 2 } }))).toEqual({ state: "queued", word: false, detail: "In the gate queue behind 2", toned: false });
+    expect(boardLine(m({ status: "running" }), {}, at("waiting", { wait: { kind: "gate-queue", ahead: 2 } }))).toEqual({ state: "queued", word: false, detail: "Waiting to merge, 2 ahead", toned: false });
     expect(boardLine(m({ status: "queued", statusDetail: "Waiting for Home" }), {}, at("waiting", { wait: { kind: "sibling", sessionId: "h" } })).detail).toBe("Waiting for Home");
     expect(boardLine(m({ status: "queued" }), {}, at("waiting", { wait: { kind: "slot" } })).detail).toBe("Waiting for a free slot");
     expect(boardLine(m({ status: "error", failure: { kind: "rate_limited", summary: "Personal hit its 5-hour limit" } as SessionMeta["failure"] }), {}, at("waiting", { wait: { kind: "limit" }, model: "Fable 5.2" })).detail).toBe(

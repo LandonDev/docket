@@ -14,10 +14,10 @@
  *   3. the last thread settles, the batch's steps run and the gate fails
  *      (the scratch project's own gate script): the step is a row under
  *      Needs you with the failure in words and Run again, and the timeline
- *      says "Gate failed";
+ *      says "Tests failed" (the step stored as "Gate" is said as "Tests");
  *   4. Run again sends the master his message, and the master runs the gate
  *      again with its own `batch_gate`; with the gate mended it passes, the
- *      row leaves and the timeline says "Gate passed".
+ *      row leaves and the timeline says "Tests passed".
  * Pictures of each stage land in --out (default /tmp/tc-master-board).
  * Run: electron-vite build, then bun scripts/e2e-master-board.ts [--out <dir>]
  */
@@ -220,30 +220,28 @@ async function main(): Promise<void> {
   check('the research thread settled under Landed', (await rowGroup(research.id)) === 'landed')
   await shot('3-gate-failed')
 
-  // The timeline: what happened, newest first, with no reload.
-  await page.clickOn('[data-status-head] [role="tab"]', 'Timeline')
-  await see('the timeline', `!!document.querySelector('[data-timeline] [data-event]')`)
-  await see('the failed gate on the timeline', `document.querySelector('[data-timeline]')?.innerText.includes('Gate failed')`)
-  const timeline = await text('[data-timeline]')
-  check('the timeline says the landing by its title', /Landed\s+Listener task/.test(timeline), timeline.replace(/\s+/g, ' ').slice(0, 300))
-  check('the timeline says the failed step', /Gate failed\s+In the tests/.test(timeline))
-  // His own message quotes the second status; the status lines themselves hold only the first.
-  const statuses = await text('[data-timeline] [data-event="status"]')
-  check('the timeline keeps the first status and does not repeat the head', statuses.includes(STATUS_ONE) && !statuses.includes(STATUS_TWO), statuses.replace(/\s+/g, ' '))
-  check('the timeline has his messages', timeline.includes('You'))
-  await shot('4-timeline')
+  // The account: the master's earlier update under Updates, and with the threads' lines shown what happened, newest first, with no reload.
+  await page.clickOn('[data-group-header="updates"] button', 'Show thread lines')
+  await see('the thread lines', `!!document.querySelector('[data-board-scroller] [data-account="said"]')`)
+  await page.eval(`document.querySelector('[data-fold="earlier"][aria-expanded="false"]')?.click()`)
+  await see('the failed gate among the lines', `[...document.querySelectorAll('[data-account="said"]')].some((el) => el.innerText.includes('Tests failed'))`)
+  const account = (await page.eval<string>(`[...document.querySelectorAll('[data-board-scroller] [data-account]')].map((el) => el.innerText).join('\n')`)) ?? ''
+  check('the account says the landing by its title', /Listener task is done and merged/.test(account), account.replace(/\s+/g, ' ').slice(0, 300))
+  check('the account says the failed step', /Tests failed/.test(account))
+  // His own message quotes the second status; the updates themselves hold only the first.
+  const statuses = (await page.eval<string>(`[...document.querySelectorAll('[data-account="update"]')].map((el) => el.innerText).join('\n')`)) ?? ''
+  check('the account keeps the first status and does not repeat the head', statuses.includes(STATUS_ONE) && !statuses.includes(STATUS_TWO), statuses.replace(/\s+/g, ' '))
+  check('the account has his messages', !!(await page.eval<boolean>(`!!document.querySelector('[data-account="you"]')`)))
+  await shot('4-updates')
 
   // 4. Run again, with the gate mended: the master hears it, runs the gate, and the row leaves.
-  await page.clickOn('[data-status-head] [role="tab"]', 'Threads')
-  await see('the rows again', `!!document.querySelector('[data-board-scroller] [data-step="gate"]')`)
   writeFileSync(join(path, '.gate-ok'), '')
   await page.clickOn('[data-step="gate"] button', 'Run again')
   await see('the gate passing', `!document.querySelector('[data-board-scroller] [data-step="gate"]')`, 240_000)
   const steps = (await state()).steps
   check('Run again reached the master, which ran the gate again, and it passed', steps.find((s) => s.id === 'gate')?.status === 'passed', js(steps.map((s) => [s.id, s.status])))
-  await page.clickOn('[data-status-head] [role="tab"]', 'Timeline')
-  await see('the passed gate on the timeline', `document.querySelector('[data-timeline]')?.innerText.includes('Gate passed')`)
-  check('the timeline says the gate passed', (await text('[data-timeline]')).includes('Gate passed'))
+  await see('the passed gate among the lines', `[...document.querySelectorAll('[data-account="said"]')].some((el) => el.innerText.includes('Tests passed'))`)
+  check('the account says the gate passed', !!(await page.eval<boolean>(`[...document.querySelectorAll('[data-account="said"]')].some((el) => el.innerText.includes('Tests passed'))`)))
   await shot('5-gate-passed')
 
   check('the window was never reloaded', (await page.eval<number | undefined>('window.__boardProof')) === 1)

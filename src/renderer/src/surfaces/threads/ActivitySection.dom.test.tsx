@@ -218,6 +218,8 @@ describe("ActivitySection", () => {
         return finished ? "finished" : "running";
       },
       effect: { getTiming: () => ({ duration: 150, iterations: 1 }) },
+      // The bones engine ends the sweeps of what leaves the page (bonesBridge.ts `endSweeps`).
+      cancel: () => {},
     } as unknown as Animation;
     const getAnimations = Element.prototype.getAnimations;
     // The panel's height transition (`.collapsible-resize`), which jsdom reads from the sheet.

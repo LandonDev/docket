@@ -66,9 +66,9 @@ function cutWords(cut: boolean) {
 }
 
 describe("the board's head", () => {
-  it("clamps the master's words to two lines, and to one in a narrow head", () => {
-    draw(<StatusHead status={fresh()} now={NOW} mode="threads" onMode={noop} />);
-    expect(classes(words())).toEqual(expect.arrayContaining(["line-clamp-2", "@max-[32rem]/head:line-clamp-1"]));
+  it("clamps the master's words to two lines, and to three in a narrow head", () => {
+    draw(<StatusHead status={fresh()} now={NOW} />);
+    expect(classes(words())).toEqual(expect.arrayContaining(["line-clamp-2", "@max-[32rem]/head:line-clamp-3"]));
     // The narrow rule is a container query on the head itself, so the head must be that container.
     expect(classes(head())).toContain("@container/head");
   });
@@ -76,12 +76,12 @@ describe("the board's head", () => {
   it("keeps a 140-character status whole in the DOM: only the clamp cuts it, never the text", () => {
     const long = "a".repeat(60) + " " + "b".repeat(79);
     expect(long).toHaveLength(140);
-    draw(<StatusHead status={fresh(long)} now={NOW} mode="threads" onMode={noop} both />);
+    draw(<StatusHead status={fresh(long)} now={NOW} />);
     expect(words()?.textContent).toBe(long);
   });
 
   it("says how old the status is, muted while it is fresh", () => {
-    draw(<StatusHead status={fresh()} now={NOW} mode="threads" onMode={noop} onAsk={async () => {}} />);
+    draw(<StatusHead status={fresh()} now={NOW} onAsk={async () => {}} />);
     expect(age()?.textContent).toBe("Updated 2 min ago");
     expect(age()?.hasAttribute("data-stale")).toBe(false);
     expect(classes(age())).toContain("text-muted-foreground");
@@ -90,11 +90,12 @@ describe("the board's head", () => {
     expect(ask()).toBeNull();
   });
 
-  it("turns the age amber once the batch moved and the status is past ten minutes, and keeps the words", () => {
-    draw(<StatusHead status={stale()} now={NOW} mode="threads" onMode={noop} />);
+  it("marks the status stale once the batch moved and it is past ten minutes, and keeps the words and the age's quiet tone: amber is for what needs him", () => {
+    draw(<StatusHead status={stale()} now={NOW} />);
     expect(age()?.textContent).toBe("Updated 15 min ago");
     expect(age()?.getAttribute("data-stale")).toBe("true");
-    expect(classes(age())).not.toContain("text-muted-foreground");
+    expect(classes(age())).toContain("text-muted-foreground");
+    expect(classes(age())).not.toContain("text-warning");
     expect(head().getAttribute("data-stale")).toBe("true");
     expect(words()?.textContent).toBe("Three threads run and the gate waits on them.");
   });
@@ -102,12 +103,12 @@ describe("the board's head", () => {
   it("offers Ask on a stale status only when the key may send, and spins it until the master answers", async () => {
     let answer: () => void = noop;
     const onAsk = vi.fn(() => new Promise<void>((resolve) => (answer = resolve)));
-    const { rerender } = draw(<StatusHead status={stale()} now={NOW} mode="threads" onMode={noop} />);
+    const { rerender } = draw(<StatusHead status={stale()} now={NOW} />);
     // No onAsk: a key that may not send gets no button it cannot use.
     expect(ask()).toBeNull();
     rerender(
       <TooltipProvider>
-        <StatusHead status={stale()} now={NOW} mode="threads" onMode={noop} onAsk={onAsk} />
+        <StatusHead status={stale()} now={NOW} onAsk={onAsk} />
       </TooltipProvider>,
     );
     const button = ask()!;
@@ -127,7 +128,7 @@ describe("the board's head", () => {
 
   it("settles Ask even when the request fails, so the button is never left spinning", async () => {
     const onAsk = vi.fn(() => Promise.reject(new Error("The master's host is not connected")));
-    draw(<StatusHead status={stale()} now={NOW} mode="threads" onMode={noop} onAsk={onAsk} />);
+    draw(<StatusHead status={stale()} now={NOW} onAsk={onAsk} />);
     await act(async () => void fireEvent.click(ask()!));
     expect(ask()!.hasAttribute("aria-busy")).toBe(false);
     expect(ask()!.disabled).toBe(false);
@@ -135,7 +136,7 @@ describe("the board's head", () => {
 
   it("holds Ask while the master's host is away, its reason on the held wrapper", () => {
     const onAsk = vi.fn(async () => {});
-    draw(<StatusHead status={stale()} now={NOW} mode="threads" onMode={noop} onAsk={onAsk} held="This Mac is not connected" />);
+    draw(<StatusHead status={stale()} now={NOW} onAsk={onAsk} held="This Mac is not connected" />);
     const button = ask()!;
     expect(button.disabled).toBe(true);
     expect(button.closest("[data-held]")).not.toBeNull();
@@ -143,25 +144,114 @@ describe("the board's head", () => {
     expect(onAsk).not.toHaveBeenCalled();
   });
 
-  it("shows the Threads and Timeline switch, and a press on the words opens the timeline", () => {
-    const onMode = vi.fn();
-    draw(<StatusHead status={fresh()} now={NOW} mode="threads" onMode={onMode} />);
-    expect(screen.getByRole("tablist", { name: "Board view" })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: "Threads" })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: "Timeline" })).toBeTruthy();
-    fireEvent.click(document.querySelector("[data-status-press]")!);
-    expect(onMode).toHaveBeenCalledWith("timeline");
-  });
-
-  it("drops the switch and the press when the timeline already shows beside the rows", () => {
-    draw(<StatusHead status={fresh()} now={NOW} mode="threads" onMode={noop} both />);
+  it("has no view switch and no press on the words: the words are the update alone", () => {
+    draw(<StatusHead status={fresh()} now={NOW} />);
     expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
     expect(document.querySelector("[data-status-press]")).toBeNull();
     expect(words()?.textContent).toBe("Four of nine have landed and the gate runs on the merged tree.");
   });
 
+  it("reads the update in medium weight while he has not seen it, and in the regular weight once he has", () => {
+    const { rerender } = draw(<StatusHead status={fresh()} now={NOW} unseen />);
+    expect(words()?.getAttribute("data-unseen")).toBe("true");
+    expect(classes(words())).toContain("font-medium");
+    rerender(
+      <TooltipProvider>
+        <StatusHead status={fresh()} now={NOW} />
+      </TooltipProvider>,
+    );
+    expect(words()?.hasAttribute("data-unseen")).toBe(false);
+    expect(classes(words())).not.toContain("font-medium");
+  });
+
+  it("says when the batch will be done ahead of the age, on the age's line", () => {
+    draw(<StatusHead status={fresh()} now={NOW} finish={<span data-finish>Done about 9:40 AM</span>} />);
+    const finish = document.querySelector("[data-finish]")!;
+    expect(finish.parentElement).toBe(age()!.parentElement);
+    expect(finish.compareDocumentPosition(age()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("says Not seen yet to a screen reader while the update is unseen, and nothing once it is seen", () => {
+    const { rerender } = draw(<StatusHead status={fresh()} now={NOW} unseen />);
+    const said = () => [...head().querySelectorAll(".sr-only")].map((e) => e.textContent);
+    expect(said()).toContain("Not seen yet");
+    rerender(
+      <TooltipProvider>
+        <StatusHead status={fresh()} now={NOW} />
+      </TooltipProvider>,
+    );
+    expect(said()).not.toContain("Not seen yet");
+  });
+
+  it("watches the head with its update's time only while the update is unseen, and stops when it is seen", () => {
+    const stop = vi.fn();
+    const watch = vi.fn((_el: Element, _at: number) => stop);
+    const { rerender } = draw(<StatusHead status={fresh()} now={NOW} watch={watch} />);
+    // Seen: nothing to watch.
+    expect(watch).not.toHaveBeenCalled();
+    rerender(
+      <TooltipProvider>
+        <StatusHead status={fresh()} now={NOW} watch={watch} unseen />
+      </TooltipProvider>,
+    );
+    expect(watch).toHaveBeenCalledTimes(1);
+    expect(watch.mock.calls[0][0]).toBe(head());
+    expect(watch.mock.calls[0][1]).toBe(NOW - 2 * MIN);
+    expect(stop).not.toHaveBeenCalled();
+    rerender(
+      <TooltipProvider>
+        <StatusHead status={fresh()} now={NOW} watch={watch} />
+      </TooltipProvider>,
+    );
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(watch).toHaveBeenCalledTimes(1);
+  });
+
+  it("draws Show unseen at the end of the age's line only when handed the press, and it calls it", () => {
+    const onShowUnseen = vi.fn();
+    const { rerender } = draw(<StatusHead status={fresh()} now={NOW} />);
+    expect(document.querySelector("[data-show-unseen]")).toBeNull();
+    rerender(
+      <TooltipProvider>
+        <StatusHead status={fresh()} now={NOW} unseen onShowUnseen={onShowUnseen} />
+      </TooltipProvider>,
+    );
+    const press = screen.getByRole("button", { name: "Show unseen" });
+    expect(press.hasAttribute("data-show-unseen")).toBe(true);
+    expect(press.parentElement).toBe(age()!.parentElement);
+    expect(press.parentElement!.lastElementChild).toBe(press);
+    fireEvent.click(press);
+    expect(onShowUnseen).toHaveBeenCalledTimes(1);
+  });
+
+  it("draws no Show unseen before the first answer", () => {
+    draw(<StatusHead status={fresh()} now={NOW} loaded={false} onShowUnseen={noop} />);
+    expect(document.querySelector("[data-show-unseen]")).toBeNull();
+  });
+
+  it("with no status, draws the second line for Show unseen alone: the press, and no age", () => {
+    const onShowUnseen = vi.fn();
+    draw(<StatusHead status={null} now={NOW} onShowUnseen={onShowUnseen} />);
+    expect(words()?.textContent).toBe("No status yet");
+    expect(age()).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show unseen" }));
+    expect(onShowUnseen).toHaveBeenCalledTimes(1);
+    cleanup();
+    // Nor a second line with neither.
+    draw(<StatusHead status={null} now={NOW} />);
+    expect(document.querySelector("[data-status-head] .mt-1")).toBeNull();
+  });
+
+  it("hides the word Updated in a head under 22rem, keeping the age", () => {
+    draw(<StatusHead status={fresh()} now={NOW} />);
+    const word = age()!.querySelector("span")!;
+    expect(word.textContent).toBe("Updated ");
+    expect(classes(word)).toContain("@max-[22rem]/head:hidden");
+  });
+
   it("is bones before the board's first answer: no words, no age, no Ask", () => {
-    draw(<StatusHead status={stale()} now={NOW} mode="threads" onMode={noop} onAsk={async () => {}} loaded={false} />);
+    draw(<StatusHead status={stale()} now={NOW} onAsk={async () => {}} loaded={false} />);
     const region = document.querySelector("[data-region]") as HTMLElement;
     expect(region.getAttribute("aria-busy")).toBe("true");
     expect(region.hasAttribute("data-bones")).toBe(true);
@@ -174,11 +264,12 @@ describe("the board's head", () => {
   it("says the batch could not be read, with Retry that spins until its read settles", async () => {
     let settle: () => void = noop;
     const onRetry = vi.fn(() => new Promise<void>((resolve) => (settle = resolve)));
-    draw(<StatusHead status={null} now={NOW} mode="threads" onMode={noop} failed onRetry={onRetry} />);
+    draw(<StatusHead status={null} now={NOW} failed onRetry={onRetry} />);
     const line = document.querySelector("[data-board-read-failed]") as HTMLElement;
     expect(screen.getByRole("alert").textContent).toBe("Couldn't load the batch");
-    // The failure takes the head's place: no switch beside it.
-    expect(screen.queryByRole("tablist")).toBeNull();
+    // The failure takes the head's place: no words, no age.
+    expect(words()).toBeNull();
+    expect(age()).toBeNull();
     const retry = line.querySelector("button") as HTMLButtonElement;
     expect(retry.querySelector('[data-slot="busy-label"]')?.getAttribute("data-idle")).toBe("Retry");
     fireEvent.click(retry);
@@ -190,21 +281,21 @@ describe("the board's head", () => {
   });
 
   it("says the batch could not be read without a Retry when there is nothing to retry with", () => {
-    draw(<StatusHead status={null} now={NOW} mode="threads" onMode={noop} failed />);
+    draw(<StatusHead status={null} now={NOW} failed />);
     expect(document.querySelector("[data-board-read-failed] button")).toBeNull();
   });
 
   it("says No status yet, muted, with no age line, before the master has written one", () => {
-    draw(<StatusHead status={null} now={NOW} mode="threads" onMode={noop} onAsk={async () => {}} />);
+    draw(<StatusHead status={null} now={NOW} onAsk={async () => {}} />);
     expect(words()?.textContent).toBe("No status yet");
     expect(classes(words())).toContain("text-muted-foreground");
     expect(age()).toBeNull();
-    // The switch still shows: the timeline may hold what happened before any status.
-    expect(screen.getByRole("tablist", { name: "Board view" })).toBeTruthy();
+    // Nothing to ask about and nothing to weigh: Ask and the unseen weight belong to a status.
+    expect(ask()).toBeNull();
   });
 
   it("treats an empty status line as no status at all", () => {
-    draw(<StatusHead status={{ ...fresh(), line: "" }} now={NOW} mode="threads" onMode={noop} />);
+    draw(<StatusHead status={{ ...fresh(), line: "" }} now={NOW} />);
     expect(words()?.textContent).toBe("No status yet");
     expect(age()).toBeNull();
   });
@@ -226,41 +317,42 @@ describe("the head's tooltip on cut words", () => {
   };
   const tip = () => document.querySelector('[data-slot="tooltip-content"]');
 
+  // The words themselves are the tooltip's trigger: its handlers must reach their span.
   it("shows the whole sentence on hover when the clamp cut it", async () => {
     cutWords(true);
-    draw(<StatusHead status={fresh(long)} now={NOW} mode="threads" onMode={noop} />);
-    resize(document.querySelector("[data-status-press]")!);
-    hover(document.querySelector("[data-status-press]")!);
+    draw(<StatusHead status={fresh(long)} now={NOW} />);
+    resize(words()!);
+    hover(words()!);
     await waitFor(() => expect(tip()?.textContent).toBe(long), { timeout: 2000 });
   });
 
   it("shows no tooltip on words that fit, since it would say them twice", async () => {
     cutWords(false);
-    draw(<StatusHead status={fresh("Short and whole.")} now={NOW} mode="threads" onMode={noop} />);
-    resize(document.querySelector("[data-status-press]")!);
-    hover(document.querySelector("[data-status-press]")!);
+    draw(<StatusHead status={fresh("Short and whole.")} now={NOW} />);
+    resize(words()!);
+    hover(words()!);
     // Past the tooltip's 300 ms delay: a tooltip that was going to open has opened.
     await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
     expect(tip()).toBeNull();
   });
 
-  // In the wide board the words themselves are the tooltip's trigger: its handlers must reach their span.
-  it("shows the whole sentence on hover in the wide board too", async () => {
+  it("shows the whole sentence of an unseen update on hover too", async () => {
     cutWords(true);
-    draw(<StatusHead status={fresh(long)} now={NOW} mode="threads" onMode={noop} both />);
+    draw(<StatusHead status={fresh(long)} now={NOW} unseen />);
     resize(words()!);
     hover(words()!);
-    await waitFor(() => expect(tip()?.textContent).toBe(long), { timeout: 1000 });
+    await waitFor(() => expect(tip()?.textContent).toBe(long), { timeout: 2000 });
   });
 });
 
 describe("the strip above the composer", () => {
-  it("is one line of status with its age when nothing needs him", () => {
+  it("is the status whole on two lines with its age when nothing needs him", () => {
     draw(<StatusStrip status={fresh()} needs="" now={NOW} onShow={noop} />);
     const strip = document.querySelector("[data-status-strip]") as HTMLElement;
     expect(strip.querySelector("[data-status-words]")?.textContent).toBe("Four of nine have landed and the gate runs on the merged tree.");
-    // One line: truncated, never clamped to two.
-    expect(classes(strip.querySelector("[data-status-words]"))).toContain("truncate");
+    // Two lines, never cut to one.
+    expect(classes(strip.querySelector("[data-status-words]"))).toContain("line-clamp-2");
+    expect(classes(strip.querySelector("[data-status-words]"))).not.toContain("truncate");
     expect(strip.querySelector("[data-status-age]")?.textContent).toBe("Updated 2 min ago");
     expect(strip.querySelector("[data-strip-needs]")).toBeNull();
   });
@@ -285,7 +377,7 @@ describe("the strip above the composer", () => {
     const onShow = vi.fn();
     draw(<StatusStrip status={null} needs="" now={NOW} onShow={onShow} />);
     expect(document.querySelector("[data-status-words]")?.textContent).toBe("No status yet");
-    fireEvent.click(screen.getByRole("button", { name: "Show the board" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Show the board\./ }));
     expect(onShow).toHaveBeenCalledTimes(1);
     cleanup();
     draw(<StatusStrip status={{ ...fresh(), line: "" }} needs="" now={NOW} onShow={noop} />);
@@ -293,12 +385,40 @@ describe("the strip above the composer", () => {
     expect(document.querySelector("[data-status-age]")).toBeNull();
   });
 
-  it("brings the board back from a press on the strip or on its button", () => {
+  it("reads the status in medium weight while he has not seen it", () => {
+    const { rerender } = draw(<StatusStrip status={fresh()} needs="" now={NOW} onShow={noop} unseen />);
+    expect(words()?.getAttribute("data-unseen")).toBe("true");
+    expect(classes(words())).toContain("font-medium");
+    rerender(
+      <TooltipProvider>
+        <StatusStrip status={fresh()} needs="" now={NOW} onShow={noop} />
+      </TooltipProvider>,
+    );
+    expect(words()?.hasAttribute("data-unseen")).toBe(false);
+    expect(classes(words())).not.toContain("font-medium");
+  });
+
+  it("brings the board back from a press on the strip or on its glyph", () => {
     const onShow = vi.fn();
     draw(<StatusStrip status={fresh()} needs="" now={NOW} onShow={onShow} />);
     fireEvent.click(document.querySelector("[data-strip-press]")!);
-    fireEvent.click(screen.getByRole("button", { name: "Show the board" }));
+    const glyph = document.querySelector<HTMLButtonElement>("[data-status-strip] button[aria-hidden]")!;
+    fireEvent.click(glyph);
     expect(onShow).toHaveBeenCalledTimes(2);
+  });
+
+  it("is one keyboard stop that says it shows the board: the glyph is the pointer's alone", () => {
+    draw(<StatusStrip status={fresh()} needs="Approve the deploy" now={NOW} onShow={noop} unseen />);
+    const buttons = screen.getAllByRole("button");
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]).toBe(document.querySelector("[data-strip-press]"));
+    // The press's name opens with what it does, then says the update is new.
+    const lead = buttons[0].querySelector(".sr-only")!;
+    expect(buttons[0].firstElementChild).toBe(lead);
+    expect(lead.textContent).toBe("Show the board. Not seen yet: ");
+    const glyph = document.querySelector<HTMLButtonElement>("[data-status-strip] button[aria-hidden]")!;
+    expect(glyph.getAttribute("aria-hidden")).toBe("true");
+    expect(glyph.tabIndex).toBe(-1);
   });
 });
 
@@ -331,6 +451,34 @@ describe("a group's heading and a fold's line", () => {
     expect(classes(action)).toEqual(expect.arrayContaining(["pointer-events-none", "group-hover:pointer-events-auto"]));
   });
 
+  it("a heading's press at rest shows without the heading's hover", () => {
+    draw(<GroupHeading label="Updates" id="updates" atRest action={<button type="button">Show thread lines</button>} />);
+    const action = screen.getByRole("heading", { name: "Updates" }).querySelector("[data-group-action]")!;
+    expect(action.contains(screen.getByRole("button", { name: "Show thread lines" }))).toBe(true);
+    expect(classes(action)).not.toContain("opacity-0");
+    expect(classes(action)).not.toContain("pointer-events-none");
+  });
+
+  it("a heading's times word sits at its end, the heading still named by its label alone", () => {
+    const { rerender } = draw(<GroupHeading label="Working" id="working" times="Done by" />);
+    const heading = screen.getByRole("heading", { name: "Working" });
+    const times = heading.querySelector("[data-group-times]")!;
+    expect(times.textContent).toBe("Done by");
+    expect(heading.lastElementChild).toBe(times);
+    // With a press too, the word still closes the line, after the press.
+    rerender(
+      <TooltipProvider>
+        <GroupHeading label="Working" id="working" times="Done by" action={<button type="button">End reviews and land</button>} />
+      </TooltipProvider>,
+    );
+    const withAction = screen.getByRole("heading", { name: "Working" });
+    expect(withAction.lastElementChild?.hasAttribute("data-group-times")).toBe(true);
+    expect(withAction.querySelector("[data-group-action]")?.nextElementSibling).toBe(withAction.lastElementChild);
+    cleanup();
+    draw(<GroupHeading label="Working" id="working" />);
+    expect(document.querySelector("[data-group-times]")).toBeNull();
+  });
+
   it("a fold says what it holds, says whether it is open, and turns its chevron when it is", () => {
     const onToggle = vi.fn();
     const { rerender } = draw(<FoldLine label="64 earlier" open={false} onToggle={onToggle} name="done" />);
@@ -350,6 +498,31 @@ describe("a group's heading and a fold's line", () => {
   });
 });
 
+describe("a fold's ref", () => {
+  it("is the fold's own button, for a list that brings the keyboard to it", () => {
+    let el: HTMLButtonElement | null = null;
+    draw(<FoldLine label="3 more" open={false} onToggle={noop} name="unseen" ref={(b) => void (el = b)} />);
+    expect(el).toBe(document.querySelector("[data-fold='unseen']"));
+  });
+});
+
+describe("a fold's lead column", () => {
+  it("stands its chevron in the rows' glyph column, or at the end of the Updates' time column with lead time", () => {
+    const { rerender } = draw(<FoldLine label="3 more" open={false} onToggle={noop} name="unseen" />);
+    const fold = () => document.querySelector("[data-fold='unseen']")!;
+    expect(classes(fold())).toContain("grid-cols-[16px_1fr]");
+    expect(classes(fold().firstElementChild)).toContain("justify-center");
+    rerender(
+      <TooltipProvider>
+        <FoldLine label="3 more" open={false} onToggle={noop} name="unseen" lead="time" />
+      </TooltipProvider>,
+    );
+    expect(classes(fold())).toContain("grid-cols-[60px_1fr]");
+    // At the time column's end, beside the word it opens.
+    expect(classes(fold().firstElementChild)).toContain("justify-end");
+  });
+});
+
 describe("a thing the master raised for him", () => {
   const need = { id: "n1", title: "Approve the deploy", detail: "The gate passed on the merged tree" };
   const row = () => document.querySelector('[data-need="n1"]') as HTMLElement;
@@ -359,6 +532,11 @@ describe("a thing the master raised for him", () => {
     expect(row().querySelector("[data-row-title]")?.textContent).toBe("Approve the deploy");
     expect(row().querySelector("[data-need-detail]")?.textContent).toBe("The gate passed on the merged tree");
     expect(row().querySelector("[data-clock]")?.textContent).toBe("14m");
+  });
+
+  it("takes a second line for its title and what it asks in a pane under 32rem", () => {
+    draw(<NeedRow need={need} clock="14m" onReply={noop} />);
+    for (const part of ["[data-row-title]", "[data-need-detail]"]) expect(classes(row().querySelector(part))).toEqual(expect.arrayContaining(["@max-[32rem]:line-clamp-2", "@max-[32rem]:whitespace-normal"]));
   });
 
   it("is its title's line alone when it has no detail", () => {

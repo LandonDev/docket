@@ -1576,11 +1576,37 @@ export class Store {
     return rows.map(toMeta)
   }
 
+  /** The newest time each session's status rows may not go back to: its newest status row's appended by this
+   *  process, and before the first, the newest time among the rows it has stored (read once). */
+  private readonly lastStatusTs = new Map<string, number>()
+
+  /**
+   * The time a session's posted statuses have reached: no status of its is newer, and its next one is given a
+   * later time whatever the clock says (a restart, or a clock set back, never hands out a time already used). A
+   * post is named by its time to the timeline, the board's head and the mark of what he has seen of a master.
+   */
+  statusClock(sessionId: string): number {
+    let at = this.lastStatusTs.get(sessionId)
+    if (at === undefined) {
+      // Every stored row's time, the status rows' among them: read from the rows' own cells, no payload.
+      at = (this.stmt(`SELECT MAX(ts) AS ts FROM ${this.eventsTable(sessionId)} WHERE session_id = ?`).get(sessionId) as { ts: number | null } | undefined)?.ts ?? 0
+      for (const row of this.pendingEvents) if (row.sessionId === sessionId && row.ts > at) at = row.ts
+      this.lastStatusTs.set(sessionId, at)
+    }
+    return at
+  }
+
   /** Append to the log: the row gets its seq and ts now (subscribers are
    *  pushed the returned row at once) and lands with the tick's other rows
    *  in flushEvents(). */
   appendEvent(sessionId: string, event: AgentEvent): EventRow {
-    const ts = Date.now()
+    let ts = Date.now()
+    // A thread's posted statuses never share a time: the timeline, the board's head and what he has seen of a
+    // master's account name a post by when it was said (two posted in one millisecond are a millisecond apart).
+    if (event.type === 'status-update') {
+      ts = Math.max(ts, this.statusClock(sessionId) + 1)
+      this.lastStatusTs.set(sessionId, ts)
+    }
     const seq = this.nextSeq.get(sessionId) ?? this.maxSeq(sessionId) + 1
     this.nextSeq.set(sessionId, seq + 1)
     // A row for a cold session lands in the cold file, where its log is.

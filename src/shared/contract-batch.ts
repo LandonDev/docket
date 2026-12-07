@@ -413,6 +413,9 @@ export interface BatchBoard {
   eta?: import('./contract-eta').BatchEta
   /** what he has seen of the master's account (absent from an older host). Moves as the `board-seen` push. */
   seen?: FeedSeen
+  /** the master has run a batch: its timeline holds a thread's start, a landing or a step. Its account keeps the
+   *  board once the last thread is gone, whatever its status says now (absent from an older host). */
+  past?: boolean
 }
 
 /** How long one `batch.board` keeps its socket hearing the master's pushes. */
@@ -488,15 +491,35 @@ export const TimelineEntrySchema = z.object({
 export type TimelineEntry = z.infer<typeof TimelineEntrySchema>
 
 /**
- * What he has seen of a master's account (batchTimeline.ts `FeedSeen`): `at`, the time of the newest of the
- * master's updates he has seen (every update at or before it is seen); `lookedAt`, when the mark last moved,
- * on any of his screens. The host keeps it, as it keeps a thread's read mark, so every client draws one split.
- * It moves with `batch.seen` and goes out as the `board-seen` push.
+ * What he has seen of a master's account (batchTimeline.ts `FeedSeen`): `at`, every update of the master's at
+ * or before it is seen; `also`, the times of the updates newer than `at` that he has seen one by one (an update
+ * is seen when it was before him, and the ones he did not reach stay unseen whatever is seen above them; absent
+ * with none and from an older host); `lookedAt`, when one of his screens last said he looked. The host keeps
+ * it, as it keeps a thread's read mark, so every client draws one split. It moves with `batch.seen` and goes out
+ * as the `board-seen` push.
  */
 export const FeedSeenSchema = z.object({
   at: z.number().int(),
-  lookedAt: z.number().int()
+  lookedAt: z.number().int(),
+  also: z.array(z.number().int()).optional()
 })
+/** How many updates seen one by one a call may add. What the mark keeps is not capped: an update he read stays read
+ *  until the mark's `at` passes it, and there are no more of them than the master has posted. */
+export const FEED_SEEN_CALL_MAX = 200
+
+/** Whether `next` is the newer of two answers about one master's mark. `at` only moves forward, and above one `at`
+ *  the updates seen one by one only grow in number, so a mark with fewer is the older answer whatever its clock says
+ *  (two calls can land in one millisecond). */
+export function newerSeen(next: FeedSeen, held: FeedSeen): boolean {
+  if (next.at !== held.at) return next.at > held.at
+  const [more, had] = [next.also?.length ?? 0, held.also?.length ?? 0]
+  return more !== had ? more > had : next.lookedAt > held.lookedAt
+}
+
+/** Whether the master's update of time `at` is unseen by this mark. */
+export function updateUnseen(seen: Pick<FeedSeen, 'at' | 'also'>, at: number): boolean {
+  return at > seen.at && !seen.also?.includes(at)
+}
 export type FeedSeen = z.infer<typeof FeedSeenSchema>
 
 /** His newest stretch away for the master's kind of thread: `since` he left (Away on), `until` he came back (Away off), null while he is still away. */
@@ -555,9 +578,10 @@ export const BatchRequestSchemas = [
   request('batch.setRules', z.object({ masterId: z.string(), rules: BatchRulesSchema.partial() })),
   // → { stopped: boolean }: stop a running step that can be stopped (a shell step's process group, the Mac's publish job).
   request('batch.stopStep', z.object({ masterId: z.string(), stepId: z.string() })),
-  // → FeedSeen: the master's updates up to `at` have been on one of his screens (or he pressed Mark seen); the
-  //   mark only moves forward, never past now.
-  request('batch.seen', z.object({ masterId: z.string(), at: z.number().int() })),
+  // → FeedSeen: the master's updates up to `at` have all been on one of his screens (or he pressed Mark seen), and
+  //   the ones of the times in `also` each have; `at` only moves forward, never past now. A call that moves nothing
+  //   (the mark's own `at`) says he looked.
+  request('batch.seen', z.object({ masterId: z.string(), at: z.number().int(), also: z.array(z.number().int()).max(FEED_SEEN_CALL_MAX).optional() })),
   // → BatchState: he clears a needs-you item himself (the board's Dismiss); an id not open changes nothing.
   request('batch.clearNeed', z.object({ masterId: z.string(), id: z.string() })),
   // → BatchAdoptResult: existing unarchived root threads join the batch: this host's by id, another

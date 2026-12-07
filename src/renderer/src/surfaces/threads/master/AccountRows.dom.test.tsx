@@ -1,0 +1,351 @@
+// @vitest-environment jsdom
+/** The rows of the board's Updates section: one AccountRow an item of accountModel.ts. */
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { TooltipProvider } from "../../../components/ui/tooltip";
+import { AccountRow, type AccountPresses } from "./AccountRows";
+import type { AccountItem } from "./accountModel";
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+// Sunday, December 6, 2026, 10:41 PM in America/Chicago (the suite runs with TZ set).
+const AT = new Date(2026, 11, 6, 22, 41).getTime();
+const noop = () => {};
+
+const presses = (over: Partial<AccountPresses> = {}): AccountPresses => ({ onLines: noop, onMore: noop, onEarlier: noop, onOlder: noop, onRetry: noop, ...over });
+const ui = (item: AccountItem, over: Partial<AccountPresses> = {}) => (
+  <TooltipProvider>
+    <AccountRow item={item} presses={presses(over)} />
+  </TooltipProvider>
+);
+const draw = (item: AccountItem, over: Partial<AccountPresses> = {}) => render(ui(item, over));
+const row = (kind: string) => document.querySelector(`[data-account="${kind}"]`) as HTMLElement;
+const classes = (el: Element | null) => (el?.getAttribute("class") ?? "").split(/\s+/);
+
+const update = (unseen: boolean, at = AT): AccountItem => ({ kind: "update", key: "u1", at, text: "Offline reading is done: threads, notes and files open with no connection.", unseen });
+const said = (over: Partial<Extract<AccountItem, { kind: "said" }>> = {}): AccountItem => ({ kind: "said", key: "s1", at: AT, who: "Inbox swipe", text: "Writing the swipe tests", mark: null, sessionId: "c1", ...over });
+
+describe("an update", () => {
+  it("is its time and the master's sentence", () => {
+    draw(update(false));
+    expect(row("update").querySelector("time")?.textContent).toBe("10:41 PM");
+    expect(row("update").textContent).toContain("Offline reading is done");
+  });
+
+  it("unseen, reads in medium weight in the foreground and says Not seen yet to a screen reader", () => {
+    draw(update(true));
+    const words = row("update").querySelector("[class*='line-clamp-2']")!;
+    expect(row("update").getAttribute("data-unseen")).toBe("true");
+    expect(classes(words)).toEqual(expect.arrayContaining(["font-medium", "text-foreground"]));
+    expect(row("update").querySelector(".sr-only")?.textContent).toBe("Not seen yet");
+  });
+
+  it("is a stop the keyboard reaches only when sent there: tabIndex -1", () => {
+    draw(update(true));
+    expect(row("update").tabIndex).toBe(-1);
+    row("update").focus();
+    expect(document.activeElement).toBe(row("update"));
+  });
+
+  it("seen, reads in the regular weight, muted, and says nothing more", () => {
+    draw(update(false));
+    const words = row("update").querySelector("[class*='line-clamp-2']")!;
+    expect(row("update").hasAttribute("data-unseen")).toBe(false);
+    expect(classes(words)).not.toContain("font-medium");
+    expect(classes(words)).toContain("text-muted-foreground");
+    expect(row("update").querySelector(".sr-only")).toBeNull();
+  });
+
+  it("an unseen update's row is watched with its time while drawn, and the watch stops when it leaves", () => {
+    const stop = vi.fn();
+    const watch = vi.fn((_el: Element, _at: number) => stop);
+    const { unmount } = draw(update(true), { watch });
+    expect(watch).toHaveBeenCalledTimes(1);
+    expect(watch.mock.calls[0][0]).toBe(row("update"));
+    expect(watch.mock.calls[0][1]).toBe(AT);
+    expect(stop).not.toHaveBeenCalled();
+    unmount();
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it("an update he has seen is never watched, and one that becomes seen stops its watch", () => {
+    const stop = vi.fn();
+    const watch = vi.fn((_el: Element, _at: number) => stop);
+    const { rerender } = draw(update(false), { watch });
+    expect(watch).not.toHaveBeenCalled();
+    rerender(ui(update(true), { watch }));
+    expect(watch).toHaveBeenCalledTimes(1);
+    rerender(ui(update(false), { watch }));
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(watch).toHaveBeenCalledTimes(1);
+  });
+
+  it("a thread line and his message are never watched", () => {
+    const watch = vi.fn(() => noop);
+    draw(said(), { watch });
+    cleanup();
+    draw({ kind: "you", key: "y1", at: AT, text: "Ship the inbox first", seq: 812 }, { watch, onJump: noop });
+    expect(watch).not.toHaveBeenCalled();
+  });
+});
+
+describe("a thread line", () => {
+  it("with a who is the thread's name in medium weight, then its words", () => {
+    draw(said(), { onOpen: noop });
+    expect(row("said").textContent).toBe("10:41 PMInbox swipe Writing the swipe tests");
+    const name = [...row("said").querySelectorAll("span")].find((s) => s.textContent === "Inbox swipe ")!;
+    expect(classes(name)).toEqual(expect.arrayContaining(["pe-1", "font-medium", "text-foreground"]));
+    expect(row("said").hasAttribute("data-mark")).toBe(false);
+  });
+
+  it("is one line, and two in a pane under 32rem; so is his message", () => {
+    const LINE = ["truncate", "@max-[32rem]:line-clamp-2", "@max-[32rem]:whitespace-normal"];
+    draw(said());
+    expect(classes(row("said").querySelector("[class*='@max-[32rem]:line-clamp-2']"))).toEqual(expect.arrayContaining(LINE));
+    cleanup();
+    draw({ kind: "you", key: "y1", at: AT, text: "Ship the inbox first" });
+    expect(classes(row("you").querySelector("[class*='@max-[32rem]:line-clamp-2']"))).toEqual(expect.arrayContaining(LINE));
+  });
+
+  it("with a mark is one sentence with the mark's glyph", () => {
+    draw(said({ who: "", text: "Outbox is done and merged", mark: "done" }));
+    expect(row("said").getAttribute("data-mark")).toBe("done");
+    expect(row("said").querySelector("svg")).not.toBeNull();
+    expect(row("said").textContent).toBe("10:41 PMOutbox is done and merged");
+  });
+
+  it("opens its thread on a press when opens allows it", () => {
+    const onOpen = vi.fn();
+    draw(said(), { onOpen, opens: (id) => id === "c1" });
+    expect(row("said").tagName).toBe("BUTTON");
+    fireEvent.click(row("said"));
+    expect(onOpen).toHaveBeenCalledWith("c1");
+  });
+
+  it("is plain text when opens refuses its thread, when there is no onOpen, and when it names no thread", () => {
+    const onOpen = vi.fn();
+    draw(said(), { onOpen, opens: () => false });
+    expect(row("said").tagName).toBe("DIV");
+    fireEvent.click(row("said"));
+    expect(onOpen).not.toHaveBeenCalled();
+    cleanup();
+    draw(said());
+    expect(row("said").tagName).toBe("DIV");
+    cleanup();
+    draw(said({ sessionId: undefined }), { onOpen });
+    expect(row("said").tagName).toBe("DIV");
+  });
+});
+
+describe("his message", () => {
+  it("with a seq is a press named by its time and words that lands on it in the chat", () => {
+    const onJump = vi.fn();
+    draw({ kind: "you", key: "y1", at: AT, text: "Ship the inbox first", seq: 812 }, { onJump });
+    const press = screen.getByRole("button", { name: "Go to your message of 10:41 PM: Ship the inbox first" });
+    expect(press).toBe(row("you"));
+    fireEvent.click(press);
+    expect(onJump).toHaveBeenCalledWith(812);
+  });
+
+  it("without a seq is plain text: You in the foreground, his words muted", () => {
+    const onJump = vi.fn();
+    draw({ kind: "you", key: "y1", at: AT, text: "Ship the inbox first" }, { onJump });
+    expect(row("you").tagName).toBe("DIV");
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(row("you").textContent).toBe("10:41 PMYou Ship the inbox first");
+    const spans = [...row("you").querySelectorAll("span")];
+    expect(classes(spans.find((s) => s.textContent === "You ")!)).toEqual(expect.arrayContaining(["pe-1", "text-foreground"]));
+    expect(classes(spans.find((s) => s.textContent === "Ship the inbox first")!)).toContain("text-muted-foreground");
+  });
+});
+
+describe("the rule", () => {
+  const rule = (lookedAt: number, day = "", never = lookedAt === 0): AccountItem => ({ kind: "rule", key: "rule", lookedAt, never, newest: AT + 60_000, day });
+  /** The rule's words: its first child, unless that is the hairline. */
+  const words = () => {
+    const first = row("rule").firstElementChild!;
+    return first.hasAttribute("aria-hidden") ? null : first.textContent;
+  };
+
+  it("says when he last looked today", () => {
+    draw(rule(AT));
+    expect(words()).toBe("You last looked at 10:41 PM");
+  });
+
+  it("says yesterday, or the day, of a look before today", () => {
+    draw(rule(AT, "yesterday"));
+    expect(words()).toBe("You last looked yesterday at 10:41 PM");
+    cleanup();
+    draw(rule(new Date(2026, 11, 4, 22, 41).getTime(), "Fri, Dec 4"));
+    expect(words()).toBe("You last looked Fri, Dec 4 at 10:41 PM");
+  });
+
+  it("says New to you when he never looked", () => {
+    draw(rule(0, "", true));
+    expect(words()).toBe("New to you");
+  });
+
+  it("says nothing after a look that did not reach what stands above it: the hairline and Mark seen alone", () => {
+    draw(rule(0, "", false), { onMarkSeen: () => Promise.resolve() });
+    expect(words()).toBeNull();
+    expect(row("rule").textContent).toBe("Mark seen");
+    expect(row("rule").querySelector("[aria-hidden].h-px")).toBeTruthy();
+  });
+
+  it("Mark seen marks up to the newest update and is busy until the host answers", async () => {
+    let answer: () => void = noop;
+    const onMarkSeen = vi.fn(() => new Promise<void>((resolve) => (answer = resolve)));
+    draw(rule(AT), { onMarkSeen });
+    const button = row("rule").querySelector("[data-mark-seen]") as HTMLButtonElement;
+    fireEvent.click(button);
+    expect(onMarkSeen).toHaveBeenCalledWith(AT + 60_000);
+    expect(button.disabled).toBe(true);
+    expect(button.getAttribute("aria-busy")).toBe("true");
+    // A second press while the first is out sends nothing more.
+    fireEvent.click(button);
+    expect(onMarkSeen).toHaveBeenCalledTimes(1);
+    await act(async () => answer());
+    expect(button.disabled).toBe(false);
+    expect(button.hasAttribute("aria-busy")).toBe(false);
+  });
+
+  it("Mark seen refused is pressable again", async () => {
+    let refuse: () => void = noop;
+    const onMarkSeen = vi.fn(() => new Promise<void>((_resolve, reject) => (refuse = () => reject(new Error("The master's host is not connected")))));
+    draw(rule(AT), { onMarkSeen });
+    const button = row("rule").querySelector("[data-mark-seen]") as HTMLButtonElement;
+    fireEvent.click(button);
+    await act(async () => refuse());
+    expect(button.disabled).toBe(false);
+    fireEvent.click(button);
+    expect(onMarkSeen).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives its element to ruleRef while drawn, and calls the answer when it leaves", () => {
+    const stop = vi.fn();
+    const ruleRef = vi.fn((_el: Element) => stop);
+    const { unmount } = draw(rule(AT), { ruleRef });
+    expect(ruleRef).toHaveBeenCalledTimes(1);
+    expect(ruleRef.mock.calls[0][0]).toBe(row("rule"));
+    unmount();
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it("its words give way to Mark seen in a narrow pane: they truncate, the press keeps its width, its spinner before the word", () => {
+    draw(rule(AT, "Fri, Dec 4"), { onMarkSeen: () => Promise.resolve() });
+    expect(classes(row("rule").querySelector("span"))).toEqual(expect.arrayContaining(["min-w-0", "truncate"]));
+    const press = row("rule").querySelector("[data-mark-seen]")!;
+    expect(classes(press)).toContain("shrink-0");
+    expect(classes(press.querySelector('[data-slot="busy-label"] > span'))).toContain("justify-end");
+  });
+
+  it("has no Mark seen for a key that may only read", () => {
+    draw(rule(AT));
+    expect(row("rule").querySelector("[data-mark-seen]")).toBeNull();
+  });
+});
+
+describe("the section's heading", () => {
+  it("is a toggle for the threads' lines: one name, pressed while they show, and its press calls onLines", () => {
+    const onLines = vi.fn();
+    const { rerender } = draw({ kind: "head", key: "head", lines: false }, { onLines });
+    const heading = screen.getByRole("heading", { name: "Updates" });
+    expect(heading.getAttribute("data-group-header")).toBe("updates");
+    const toggle = heading.querySelector("[data-thread-lines]") as HTMLButtonElement;
+    const name = toggle.textContent;
+    expect(name).toMatch(/thread lines$/i);
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(toggle);
+    expect(onLines).toHaveBeenCalledTimes(1);
+    rerender(ui({ kind: "head", key: "head", lines: true }, { onLines }));
+    const on = document.querySelector("[data-thread-lines]")!;
+    expect(on.getAttribute("aria-pressed")).toBe("true");
+    // The state is the press's own, not its words.
+    expect(on.textContent).toBe(name);
+  });
+
+  it("pressed, the toggle has no fill: the word alone says it is on", () => {
+    draw({ kind: "head", key: "head", lines: true });
+    expect(classes(document.querySelector("[data-thread-lines]"))).toContain("data-pressed:bg-transparent");
+  });
+
+  it("shows its press at rest, without the heading's hover", () => {
+    draw({ kind: "head", key: "head", lines: false });
+    const action = document.querySelector("[data-group-action]")!;
+    expect(classes(action)).not.toContain("opacity-0");
+  });
+});
+
+describe("the folds, Older and a failed read", () => {
+  it("the unseen fold says how many more, stands in the time column, and calls onMore", () => {
+    const onMore = vi.fn();
+    draw({ kind: "more", key: "more", count: 4, open: false }, { onMore });
+    const fold = document.querySelector('[data-fold="unseen"]') as HTMLButtonElement;
+    expect(fold.textContent).toBe("4 more");
+    expect(fold.getAttribute("aria-expanded")).toBe("false");
+    expect(classes(fold)).toContain("grid-cols-[60px_1fr]");
+    fireEvent.click(fold);
+    expect(onMore).toHaveBeenCalledTimes(1);
+  });
+
+  it("Earlier updates stands in the time column and calls onEarlier", () => {
+    const onEarlier = vi.fn();
+    draw({ kind: "earlier", key: "earlier", open: true, seen: false }, { onEarlier });
+    const fold = document.querySelector('[data-fold="earlier"]') as HTMLButtonElement;
+    expect(fold.textContent).toBe("Earlier updates");
+    expect(fold.getAttribute("aria-expanded")).toBe("true");
+    expect(classes(fold)).toContain("grid-cols-[60px_1fr]");
+    fireEvent.click(fold);
+    expect(onEarlier).toHaveBeenCalledTimes(1);
+  });
+
+  it("the fold under the rule says it holds what was seen: Seen updates", () => {
+    draw({ kind: "earlier", key: "earlier", open: false, seen: true });
+    expect(document.querySelector('[data-fold="earlier"]')?.textContent).toBe("Seen updates");
+  });
+
+  it("Older calls onOlder, and is disabled while a page is read", () => {
+    const onOlder = vi.fn();
+    const { rerender } = draw({ kind: "older", key: "older", busy: false, unseen: false }, { onOlder });
+    expect(row("older").querySelector('[data-slot="busy-label"]')?.getAttribute("data-idle")).toBe("Older");
+    fireEvent.click(row("older"));
+    expect(onOlder).toHaveBeenCalledTimes(1);
+    rerender(ui({ kind: "older", key: "older", busy: true, unseen: false }, { onOlder }));
+    expect((row("older") as HTMLButtonElement).disabled).toBe(true);
+    expect(row("older").getAttribute("aria-busy")).toBe("true");
+    fireEvent.click(row("older"));
+    expect(onOlder).toHaveBeenCalledTimes(1);
+  });
+
+  it("the press above the rule says it loads older updates", () => {
+    const onOlder = vi.fn();
+    draw({ kind: "older", key: "a:older:unseen", busy: false, unseen: true }, { onOlder });
+    expect(row("older").getAttribute("data-unseen")).toBe("true");
+    expect(row("older").querySelector('[data-slot="busy-label"]')?.getAttribute("data-idle")).toBe("Load older updates");
+    fireEvent.click(row("older"));
+    expect(onOlder).toHaveBeenCalledTimes(1);
+  });
+
+  it("a failed read says so and Retry calls onRetry, spinning until it settles", async () => {
+    let settle: () => void = noop;
+    const onRetry = vi.fn(() => new Promise<void>((resolve) => (settle = resolve)));
+    draw({ kind: "failed", key: "failed" }, { onRetry });
+    expect(screen.getByRole("alert").textContent).toBe("Couldn't load the updates");
+    const retry = row("failed").querySelector("button") as HTMLButtonElement;
+    fireEvent.click(retry);
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(retry.disabled).toBe(true);
+    await act(async () => settle());
+    expect(retry.disabled).toBe(false);
+  });
+
+  it("the first read is bones", () => {
+    draw({ kind: "loading", key: "loading" });
+    const region = document.querySelector("[data-region]") as HTMLElement;
+    expect(region.getAttribute("aria-busy")).toBe("true");
+    expect(region.hasAttribute("data-bones")).toBe(true);
+  });
+});

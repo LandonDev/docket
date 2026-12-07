@@ -46,17 +46,39 @@ const draw = (ui: React.ReactElement) => render(<TooltipProvider>{ui}</TooltipPr
 const row = () => document.querySelector('[data-step="gate"]') as HTMLElement;
 
 describe("a running step", () => {
-  it("is a row with its progress, its time so far and its console open under it", () => {
+  it("is a row with its progress and its time so far, its console closed at rest and opened by a press of the row", () => {
     draw(<StepRow step={runningGate()} rules={RULES} clock={NOW} onStop={noop} />);
     expect(row().dataset.stepStatus).toBe("running");
-    expect(row().querySelector("[data-row-title]")?.textContent).toBe("Gate");
-    expect(row().querySelector("[data-step-detail]")?.textContent).toContain("12 of 31, vitest");
+    // The stored "Gate" reads as Tests, and its count is of its checks.
+    expect(row().querySelector("[data-row-title]")?.textContent).toBe("Tests");
+    expect(row().querySelector("[data-step-detail]")?.textContent).toContain("12 of 31 checks");
+    expect(row().querySelector("[data-step-detail]")?.textContent).not.toContain("vitest");
     expect(row().querySelector("[data-clock]")?.textContent).toBe("5m");
-    const panel = row().querySelector("[data-panel]") as HTMLElement;
-    expect(panel.dataset.panel).toBe("open");
-    expect(panel.querySelector("[data-console]")?.textContent).toContain("vitest 2 failed");
-    // The row itself is no button while it runs: its console is already open.
-    expect(row().getAttribute("role")).toBeNull();
+    const panel = () => row().querySelector("[data-panel]") as HTMLElement;
+    expect(panel().dataset.panel).toBe("closed");
+    // The row is its console's press, as a failed step's is.
+    expect(row().getAttribute("role")).toBe("button");
+    fireEvent.click(row());
+    expect(panel().dataset.panel).toBe("open");
+    expect(panel().querySelector("[data-console]")?.textContent).toContain("vitest 2 failed");
+    fireEvent.click(row());
+    expect(panel().dataset.panel).toBe("closed");
+  });
+
+  it("a running step's console opens from the keyboard too, and is open at once with defaultOpen", () => {
+    const { unmount } = draw(<StepRow step={runningGate()} rules={RULES} clock={NOW} onStop={noop} />);
+    fireEvent.keyDown(row(), { key: "Enter" });
+    expect((row().querySelector("[data-panel]") as HTMLElement).dataset.panel).toBe("open");
+    fireEvent.keyDown(row(), { key: " " });
+    expect((row().querySelector("[data-panel]") as HTMLElement).dataset.panel).toBe("closed");
+    unmount();
+    draw(<StepRow step={runningGate()} rules={RULES} clock={NOW} onStop={noop} defaultOpen />);
+    expect((row().querySelector("[data-panel]") as HTMLElement).dataset.panel).toBe("open");
+  });
+
+  it("a step he named keeps his name", () => {
+    draw(<StepRow step={runningShell()} rules={RULES} clock={NOW} onStop={noop} />);
+    expect(document.querySelector('[data-step="smoke"] [data-row-title]')?.textContent).toBe("Smoke");
   });
 
   it("an instant step says no time yet, and a console with no line says it is starting", () => {

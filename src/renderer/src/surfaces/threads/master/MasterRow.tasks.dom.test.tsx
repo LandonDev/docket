@@ -79,19 +79,20 @@ describe("the task bar", () => {
     expect(barLine!.querySelector("[data-bar-aside]")).toBeNull();
     // Line three: the status, 16px, starting where the bar starts (no inset, no chevron or mark before it).
     expect(statusLine!.hasAttribute("data-row-status")).toBe(true);
-    expect(statusLine!.className.split(/\s+/)).toEqual(expect.arrayContaining(["h-4", "min-w-0"]));
+    // 16px at rest, and room for a second line in a pane under 32rem.
+    expect(statusLine!.className.split(/\s+/)).toEqual(expect.arrayContaining(["min-h-4", "min-w-0"]));
     const aside = statusLine!.firstElementChild!;
     expect(statusLine!.children).toHaveLength(1);
     expect(aside.textContent).toBe("Review round 2, Opus 8 and Sol 7");
     const classes = aside.className.split(/\s+/);
-    expect(classes).toEqual(expect.arrayContaining(["truncate", "text-xs", "text-muted-foreground"]));
+    expect(classes).toEqual(expect.arrayContaining(["truncate", "text-xs", "text-muted-foreground", "@max-[32rem]:line-clamp-2", "@max-[32rem]:whitespace-normal"]));
     expect(classes.some((c) => /^(ms|ml|ps|pl|mx|px)-/.test(c))).toBe(false);
     expect(statusLine!.querySelector("svg")).toBeNull();
   });
 
   it("keeps the status line's room with nothing to say, so every bar row is one height at rest", () => {
     const said = view(meta(), { todos: seven(3), state: "Rebasing onto master" });
-    const heights = (c: HTMLElement) => [...c.querySelector("[data-task-bar]")!.children].filter((el) => !el.hasAttribute("data-task-fold")).map((el) => el.className.split(/\s+/).includes("h-4"));
+    const heights = (c: HTMLElement) => [...c.querySelector("[data-task-bar]")!.children].filter((el) => !el.hasAttribute("data-task-fold")).map((el) => el.className.split(/\s+/).some((c) => c === "h-4" || c === "min-h-4"));
     expect(heights(said.container)).toEqual([true, true]);
     said.unmount();
     // No task in hand, no activity and no line of its own: nothing to say, and the line is still there.

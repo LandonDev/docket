@@ -2129,16 +2129,19 @@ tab's or the rail row's menu makes one ("Make master thread" / "Remove
 as master", `session.setMaster`; disabled on an unsent draft with "Send a
 message first" as its tooltip, since the host pins only a thread it knows). The board | sash | chat recipe (SplitShell):
 the batch on the left, the master's own chat on the right, folding from
-the toggle at the end of the view header; the Board toggle beside it folds the board instead. The board comes with the batch (`boardShown`): it shows while the batch has a row, a step runs or the master has raised something for him. Until then the master is its transcript alone, full width, with no header, sash or fold, as any thread; its thread menu's New batch thread… and Add existing thread… start the first child. A board that arrives live comes with the chat open (a fold left closed by an earlier batch is reset) and fades in over `--dur-base`, opacity only, with no width tween; one there at mount follows the remembered fold. When the batch empties (Archive all, `then: archive-children`) the board leaves in the same frame the chat takes the width, unless a step still runs, in which case it leaves when the step ends. A child of the
+the toggle at the end of the view header; the Board toggle beside it folds the board instead. The board comes with the batch (`boardShown`): it shows while the batch has a row, a step runs or the master has raised something for him. Until then the master is its transcript alone, full width, with no header, sash or fold, as any thread; its thread menu's New batch thread… and Add existing thread… start the first child. A board that arrives live comes with the chat open (a fold left closed by an earlier batch is reset) and fades in over `--dur-base`, opacity only, with no width tween; one there at mount follows the remembered fold. When the batch empties (Archive all, `then: archive-children`) the board stays if the master has ever run a batch (the host's `past`: its timeline holds a fact; for a host that does not say, a status and either `batchHasPast` or a look of his), as its head ("No status yet" with none) and its Updates alone, so the account he reads outlives the last thread; with neither it leaves in the same frame the chat takes the width, unless a step still runs, in which case it leaves when the step ends. A child of the
 batch is never a tab: it lives on the board, and a click puts its full view
 in the whole pane, with Back. Back returns to the board as it was left: the
 split the person set (MasterView holds SplitShell's split while the child
 shows), the board's scroll, and the focus on the row that opened the child,
 brought into view even when it moved group meanwhile.
 
-The board has two readings under one head: Threads, the batch in four
-groups, and Timeline, what happened, newest first. A board 1040px wide or
-more shows both side by side.
+The board is one list under one head: Needs you, then Updates (the
+master's account, with what he has not seen above one rule), then Working,
+Waiting and Landed. A board 1040px wide or more is two columns: what is
+for him on the left, the work on the right. There is no switch. (Until
+2026-12-07 the board had two readings, Threads and Timeline, behind a
+switch in the head; the diagram below still shows that head.)
 
 ```
 ┌ iOS batch 2                                                  ⋯   +   ◧   ✉ ┐
@@ -2170,7 +2173,7 @@ more shows both side by side.
 │ Waiting                                                                      │
 │  ☷  Inbox swipe       Fable 5.2 limit             ✺ Fable 5.2 High       14m │
 │  ☷  Rail polish       Fable 5.2 limit             ✺ Fable 5.2 High       12m │
-│  ☷  Search plan       In the gate queue behind 2  ✺ Opus 5.5 High         6m │
+│  ☷  Search plan       Waiting to merge, 2 ahead   ✺ Opus 5.5 High         6m │
 │  ☷  Watch app         Waiting for Home screen     ◉ GPT-6.2 Sol          41m │
 │  ☷  Widgets           Waiting for a free slot     ✺ Opus 5.5 High      1h 4m │
 │  ☷  Onboarding        Waiting for a free slot     ✺ Opus 5.5 High      1h 4m │
@@ -2231,22 +2234,28 @@ more shows both side by side.
   thread of another host named `<envId>:<id>`, the host's refusals read
   back by title in the sheet).
 - **The head** (`StatusHead` in `master/boardParts.tsx`, drawn by
-  MasterView's `LiveHead`) sits under the header: the master's status in
-  its own words (`MasterStatus { line, at, movedAt, stale }` from
-  `batch.board`'s `status` and the `board-status` push), its age
-  ("Updated 2 min ago", 12px muted, `ageWords`) and one switch, Threads /
-  Timeline (`ModeSwitch`, 24px pills). The sentence is the board's largest
-  text, 14px on 22px. The head is two lines at every width (a container
-  query at 32rem): from 32rem the sentence takes up to two lines beside
-  the switch, the age under the switch; narrower, the sentence is one line
-  over the age and the switch, the switch at the line's end. A cut
-  sentence is whole in its tooltip (`CutTip`), and a press on it opens the
-  Timeline, where every status is written out. A stale status
-  (`statusStale` in src/shared/contract-batch.ts: the batch moved after
-  it, and it is over 10 minutes old; the client ticks it from `at` and
-  `movedAt`) keeps its words: the age turns amber and Ask shows beside
-  it, which sends the master `ASK_STATUS` as his message (`queue.add`,
-  steer; absent for a key that may not `session.send`, held while the
+  MasterView's `LiveHead`) sits under the header: the master's newest
+  update in its own words (`MasterStatus { line, at, movedAt, stale }`
+  from `batch.board`'s `status` and the `board-status` push), and under it
+  one quiet 20px line: its age ("Updated 2 min ago", 12px muted,
+  `ageWords`; the word "Updated" gives way under 22rem), then `finish`,
+  when the batch will be done ("Done about 9:40 AM"; the ETA lane fills
+  it, nothing is drawn without it), then Ask when the status is stale. The
+  sentence is the board's largest text, 14px on 22px, and is whole at
+  every width: two lines, three in a board under 32rem (a container
+  query), so a status of the cap's hundred characters is never cut. A cut
+  sentence can say the opposite of the whole one ("you need to do…"), and
+  a phone has no hover, which is why the cap came down from 140; an older,
+  longer one is whole in its tooltip (`CutTip`). While he has not seen it
+  (`at` past the mark the board draws from, feedSeen.ts) it reads in
+  medium weight. A stale status (`statusStale` in
+  src/shared/contract-batch.ts: the batch moved after it, and it is over
+  10 minutes old; the client ticks it from `at` and `movedAt`) keeps its
+  words and its age's muted tone (a status is posted when something
+  happens, so an old one is no call on him, and amber is kept for what
+  needs him); Ask shows beside the age, which sends the master
+  `ASK_STATUS` as his message (`queue.add`, steer; absent for a key that
+  may not `session.send`, held while the
   host is away). Before the first answer the sentence is Skullet bones
   (`Region`, a sample sentence); when no read of the batch answered the
   head is one red 12px line, "Couldn't load the batch", with Retry, which
@@ -2390,7 +2399,7 @@ more shows both side by side.
   columns: the title (in a column of 32% of the pane, 132px at least,
   `TITLE_COLUMN_CLASS`, while a line follows it), its line (12px muted),
   the model's column and the clock's. Waiting says the cause alone
-  (`causeWords`, `waitWords`: "In the gate queue behind 2", "Waiting for
+  (`causeWords`, `waitWords`: "Waiting to merge, 2 ahead", "Waiting for
   Home screen", "Waiting for a free slot", "Waiting on the link to the
   box"; a limit as "<Model> limit", since the limit's own row says until
   when). Landed says nothing, the clock saying when it landed ("9:31 PM"
@@ -2399,11 +2408,11 @@ more shows both side by side.
   for a build thread that settled with no summary and no landing
   (`NOT_LANDED`), since its time alone would read as one; a master says its
   own status. A Landed row he has seen is muted by its title; one new to
-  him is not (`fresh`: landed after his last look, boardView.ts
-  `useLookedAt`, localStorage `docket.board.looked.<masterId>`, read when
-  the rows show and written when they leave, for the timeline, an opened
-  thread, the fold or another pane; a board never looked at starts with
-  nothing new).
+  him is not (`fresh`: landed after his last look, which is the host's
+  mark, the one the Updates and a row's new line read:
+  `max(FeedSeen.at, FeedSeen.lookedAt)` of the mark his visit drew, so the
+  desktop and the phone call the same landings new; a host that keeps no
+  mark shows none as new).
   **A sub-master** (a child with `isMaster`) leads with a star glyph
   ("Master" in its tooltip); its line is its own status wherever it is not
   asking him something, and a press opens its own board in the board's
@@ -2441,17 +2450,23 @@ more shows both side by side.
   passed or skipped step is not on the board (the timeline says a step
   passed), and the land step is a row only once it failed: while it runs
   its rows are the threads.
-  Line one is a terminal glyph, the step's name (13px medium) and its
+  Line one is a terminal glyph, the step's name (13px medium; the step
+  every batch starts with is stored as "Gate" and said as "Tests",
+  `stepWord`) and its
   clock (a running step's time, ticking every second from `startedAt`,
   nothing under 1.5 s: `TIME_SHOWN_FROM_MS` in lib/duration.ts; a failed
   one's time since it ended); line two `StatusMark`'s glyph (`stepState`)
   and what it is about (`stepDetail`: a running step its count and the
-  host's label as one detail with a comma, "12 of 31, vitest"). Running,
+  host's label as one detail with a comma; the Tests step counts its
+  checks, "3 of 7 checks"). Running,
   it sits first under Working, with Stop at line two's end only where the
   host can stop it, a shell step or the Mac's publish (the word alone with
   `BusyLabel`, as every Stop; `batch.stopStep` with the step's id; a stop
-  the host did not make is a toast), and
-  its console open under it through `Collapsible`, in the text column:
+  the host did not make is a toast). Its
+  console is behind a press of its row (a chevron follows its name), as a
+  failed step's is: at rest the row says the step and how far it is, and
+  the commands and file names a console holds are his to open. Open, it
+  lies under the row through `Collapsible`, in the text column:
   `CONSOLE` (12px mono on `card`), 40px to 128px tall and never over a
   fifth of the window's height (`max-h-[min(8rem,20vh)]`), newest line at
   the bottom, following until he scrolls up (back at the bottom, it
@@ -2515,50 +2530,180 @@ more shows both side by side.
   landed since his last look, then the rest; more than three seen rows
   (`LANDED_SHOWN`) fold behind the line, fewer show. A fold of one row is
   no fold. A press opens a fold in place, its rows after its line.
-- **The timeline** (`master/Timeline.tsx`, `master/timelineModel.ts`,
-  `master/useTimeline.ts`) is `batch.timeline`'s pages from the master's
-  host held as one list, newest first, under day headings (Today,
-  Yesterday, "Fri, Dec 4"; 12px medium muted, each kept at the
-  timeline's top while its lines pass under it), every line led by its
-  clock time in a 60px column. A status is the master's sentence as it
-  wrote it, 13px, two lines at most and whole on hover; the status the
-  head shows is not said again. A fact is one line, its word in its tone
-  and then what it was about: Landed and the title (the title in the
-  foreground), "<Step> passed" and its time, "<Step> failed" and the
-  failure in words (a gate's failing part as a place, "In the tests",
-  `gatePartPlace`), Failed and
-  the thread with its failure, Limit (amber, a wait he can end), and You
-  with his message. A thread starting and a step beginning are not drawn.
-  "You left" marks the newest time he turned Away on, with what happened
-  since above it, unless he came back over 12 hours ago (`leftAt`,
-  `LEFT_KEPT_MS`). A fact about a thread the board still lists opens that
-  thread. Earlier pages back, about ten more lines a press
-  (`EARLIER_LINES`), and shows while older pages remain, even under a page
-  with nothing to draw; the first read goes on to older pages until about
-  twenty lines show (`TIMELINE_FILL`, four pages at most), since a page may
-  hold mostly what the timeline leaves out. It is read when the timeline
-  shows, again 400 ms after the batch moves (a new status, a landing, a
-  step changing state; never a log line, `movedSig`) and every 45 s
-  (`BOARD_RENEW_MS`). The first read is bones from sample lines (`Region`);
-  a read that never answered is "Couldn't load the timeline" in red with
-  Retry; an empty one "Nothing has happened yet".
+- **Updates** (`master/accountModel.ts`, `master/AccountRows.tsx`,
+  `master/timelineModel.ts`, `master/useTimeline.ts`) is the master's
+  account, the section under Needs you: `batch.timeline`'s pages from the
+  master's host held as one list and turned into rows (`accountItems`),
+  drawn in the board's own list (`BoardItem` kind `account`). Landon:
+  "the benefit of master is it should know everything and be able to be
+  the gatekeeper to me", so the account is the master's own updates, each
+  `time | sentence` on a 60px time column, 13px on 20px, two lines (three
+  in a pane under 32rem), whole on hover; the update the head shows is not
+  said again. Its heading is "Updates" with one press at its end, at rest:
+  Show thread lines (a `Toggle`: one name, pressed while they show). The heading
+  stands while the timeline holds anything the switch can show.
+  **Seen and unseen.** An update he has not seen is medium weight in the
+  foreground; one he has seen is regular and muted, as a Landed row he has
+  seen is (weight is the app's unread language for a row of its own;
+  there is no dot, no bar and no count). Seen is said of each update by
+  itself (`updateUnseen`): one he read goes under the rule at his next
+  visit, and one he did not reach stays above it, whatever was seen above
+  that one. The unseen ones stand at the top, newest first, the newest
+  five (`UNSEEN_SHOWN`); older unseen ones fold behind one line ("3
+  more") that opens in place. Under them one rule: "You last looked at
+  10:41 PM" ("yesterday at 10:41 PM", "Fri, Dec 4 at 10:41 PM", the day
+  as the headings under it say it) when that look was before everything
+  above it, "New to you" before he ever looked, and a hairline with no
+  words after a look that did not reach what stands above it; then Mark
+  seen. In the narrowest pane the words give way to the press. The rule is drawn
+  while anything is unseen, the head's update included. With nothing
+  unseen the newest three updates he has seen stay in view (`SEEN_SHOWN`,
+  eight rows at most with what lies between them), so the account is
+  never an empty heading; the rest is one fold line, "Earlier updates".
+  Under a rule the fold holds everything he has seen and is named for
+  that, "Seen updates": an update he read can be newer than one above the
+  rule that he has not reached. It opens in place under day headings
+  (Today is not said at the list's top; "Yesterday", "Fri, Dec 4"; a
+  heading is drawn wherever the day changes from the row before, so under
+  a rule that follows yesterday's unseen rows today's seen ones are headed
+  "Today"), with his own messages to the master as "You …" lines
+  (the one place they show with their times: a master's chat has no
+  message index; a press lands on the message in the chat,
+  `requestTranscriptJump`, opening the chat if he folded it) and Older,
+  which pages back about ten lines a press (`EARLIER_LINES`). A fold's
+  chevron stands at the end of the time column, beside its words, which
+  start where the lines it opens do. On a host that keeps no mark nothing reads unseen and the
+  section is that history alone. With nothing at all the section is not
+  drawn.
+  **Thread lines.** The switch lays everything the threads said, and what
+  happened to them, in its place in time between the updates (`saidOf`),
+  one 24px line each in 12px: a thread's own status as its name (medium)
+  then its words (muted), a decision it took without him ("Decided: …"),
+  and what happened as a plain sentence that names the thread, with a
+  muted check, a clock for a limit, or the red failed glyph: "Outbox is
+  done and merged", "Inbox failed: …", "Outbox stopped on a usage limit",
+  "Tests passed 4m 12s", "Tests failed in typecheck" (`gatePartPlace`;
+  the step every batch starts with is stored as "Gate" and said as
+  "Tests" wherever the board names it, `stepWord`). A thread starting, a
+  step beginning and Away are never lines. A line about a thread the
+  board still lists opens that thread. A kind this code does not know (a
+  later lane's moved time) reads by its title and text. Turned on while
+  every line is behind a fold, the switch opens the fold that holds the
+  newest one too ("N more", else Earlier updates; `linesWant`), so a
+  press always shows something. Pressed, its word is in the foreground
+  with no fill: a filled pill beside a heading would read as a badge.
+  **When the mark moves** (`master/feedSeen.ts`; the host keeps the mark,
+  docs/master-threads.md "What he has seen"). The split holds still for a
+  visit: a visit starts when the board's rows are on screen in a focused
+  window with him at the machine (`focusSignal.attended()` is the master),
+  and the board draws from the mark as it stood then, whatever the host's
+  mark does after, until he has been away from the board for a minute
+  (`VISIT_GAP_MS`) or presses Mark seen. So what was new when he arrived
+  stays marked while he reads, and an update that arrives during the
+  visit reads new too. A new visit with anything unseen scrolls its list
+  to the top, where Needs you and Updates are, with its two folds closed
+  again (the thread lines stay as he left them): a fold left open would
+  make the next long absence a wall. An update is seen when it was before
+  him, and only then: its own row (the head, for the newest) readable on
+  screen for 1.5 s during a visit (`SEEN_DWELL_MS`, `DwellWatch`: an
+  IntersectionObserver a list, rooted on its scroller with the 32px the
+  sticky heading covers cut from its top, four fifths of the row to
+  count; the head against the window; the dwell runs only while the
+  selection bar is not over the row, read again at a scroll, a press and
+  a key) with a key or the pointer moved inside the last 20 s
+  (`SEEN_ACTIVE_MS`): a window left in front with nobody at it marks
+  nothing, and the dwell starts again at his next move. The host is told
+  that update's time (`batch.seen`'s `also`), so what he read stops
+  reading new and nothing he did not see is ever marked: an update behind
+  "N more", scrolled past or still on the host stays unseen and comes up
+  among the unseen next time. The mark's `at` is housekeeping: it moves up
+  through an unbroken run of seen updates from the oldest unseen one
+  (`SeenVisit.advance`), when the pages held reach it and the timeline has
+  confirmed each (the head shows a new update before the timeline may
+  hold the one posted just before it, `confirmedThrough`). Mark seen marks
+  everything up to the newest update known at the press; the press is
+  busy until the host answers, the split goes with the answer, a refusal
+  is a toast and leaves the split, and the keyboard goes on to Earlier
+  updates (the first row when the section leaves with the rule). A look
+  of at least the dwell tells the host when he looked, the mark staying
+  where it is: when his hands have been still for 20 s, and when he
+  leaves while active (`looked`). A thread's own line and a landing are
+  new by that time. A notice on his phone moves nothing. A key that may
+  only read takes the split as any other and has no Mark seen.
+  **Show unseen.** While something besides the head's update is unseen
+  and either some of it is folded ("N more" closed, or older ones still
+  on the host) or the rule cannot be read on screen (`RuleSight`:
+  scrolled away, under the sticky heading, or under the first screen of
+  a short pane), the head's second line ends in one quiet press, Show
+  unseen: it opens what "N more" folds and lands on the oldest unseen
+  update at the list's foot, the keyboard on that row and the rule under
+  it; with older ones still on the host it lands on Load older updates.
+  A key that may only read has the same press, and so has a head with no
+  status ("No status yet").
+  **Reads.** Every read of the newest page goes on to older pages until
+  it holds everything newer than what he has seen and than the mark the
+  board draws from (`wantsReach`, twelve pages a read; `drawFrom`), so a
+  long absence's unseen side is whole and a read that failed, rested or
+  followed a gap is made good by the next; the first also reads about
+  twenty of the account's own lines (`TIMELINE_FILL`, `accountLines`: the
+  master's updates and his messages). While the pages held stop short of
+  the mark (`reaches`), the unseen side ends in "Load older updates"
+  above the rule, whether or not anything held is unseen (there may be on
+  the host), and the mark's `at` stays (each update he reads is still
+  told by itself). It is read while the board's rows show, again
+  400 ms after the batch moves (a new status, a landing, a step changing
+  state; never a log line, `movedSig`) and every 45 s (`BOARD_RENEW_MS`).
+  The first read is bones from sample lines (`Region`); a read that never
+  answered is "Couldn't load the updates" in red with Retry.
+- **A row's new line.** A Working row whose own status line was written
+  after his last look (`BoardDigest.stateAt` against `SeenMarkContext`,
+  the later of the drawn mark's `at` and `lookedAt`) says it in the
+  foreground, not muted (`newLine`, `data-new-line`), until his next visit
+  or Mark seen: the one sign of something new on a thread, which never
+  raises a mark of its own. A question, a failure, a cause and a line
+  that is not the thread's own status keep their tone.
 - **Wide**: a board 1040px wide or more (`WIDE_BOARD_PX`, read by a
-  ResizeObserver) shows the rows and the timeline side by side, the
-  timeline right of a hairline at 40% of the board, 480px to 640px, and
-  draws no switch.
+  ResizeObserver) is two columns (`boardColumns`), each its own scroller:
+  what is for him, Needs you then Updates, on the left at half the
+  board, 480px to 760px and never so wide that the work has under 528px
+  (its one-line rows need it), left of a hairline; the work, Working,
+  Waiting and Landed, on the right. With nothing for him, or no work, it
+  is the one list. The two lists are one board to the keyboard: the
+  arrows step from the last thread of the left column to the first of the
+  right and back (`onCross`), Shift and ⌘A select across both, and Back
+  from a thread puts the focus on its row in the column that draws it
+  (`bringRef`). A board that crosses 1040px keeps its place: the item at
+  the old list's top (a row, or the line of the Updates he was reading)
+  is brought to the top of its column and the keyboard returns to the
+  control it was on, a row or a press of the Updates (`ListLeave`; of the
+  two columns, the one that held the keyboard says where it stood, else
+  the one he scrolled last).
+- **Narrow**: in a pane under 32.5rem a Waiting or Landed row's cause has
+  no room beside its title and goes on a line of its own under it, whole.
+  Under 32rem a Needs you row's title and what it asks take a second line
+  (`ASK_TITLE`, `ASK_LINE`, `NeedRow`): the part a narrow pane cuts off an
+  ask is the part he must answer.
+- **A group's times.** `GroupHeading` takes `times`, one quiet word at the
+  heading's end over the rows' clock column, saying what the times under
+  it are ("Done by"). Nothing passes it yet: a row's clock is its time in
+  its state until the ETA lane fills the column (it then passes the word).
 - **The board's fold**: the Board toggle in the header folds the board
   away. The chat then takes the pane with no board header, and a strip
   above its composer stands in for the board (`StatusStrip` in
-  `master/boardParts.tsx`, the chat's `topSlot`): the status on one line
-  in 13px with its age ("No status yet" before the master wrote one), and
-  under it, in amber by its word alone, "Needs you" and the names of what
-  needs him in the board's order (`needsLine`). A press on the strip, or
-  its button ("Show the board"), brings the board back; the strip is drawn
+  `master/boardParts.tsx`, the chat's `topSlot`): the status whole on two
+  lines in 13px with its age ("No status yet" before the master wrote
+  one), and under it, in amber by its word alone, "Needs you" and the
+  names of what needs him in the board's order (`needsLine`). A press on
+  the strip brings the board back, and in a pane too narrow for both
+  (under `NARROW_FOLD`) folds the chat that would lie over it; the strip
+  is the keyboard's one stop (its glyph is the pointer's), and is drawn
   whatever it has to say, being the one way back. Folding the board opens the chat, so something always
-  shows. The reading (Threads or Timeline), the board's fold and the two
-  folds are kept per master for the app's run (`useBoardView` in
-  `master/boardView.ts`), so a tab switch that unmounts the view keeps
-  them; a relaunch starts each board on Threads, shown, folds closed.
+  shows. The strip's status reads in medium weight while the master has
+  said something he has not seen (by the host's own mark). The board's
+  fold, the two folds and how he left Updates (the thread lines shown, the
+  two folds there) are kept per master for the app's run (`useBoardView`
+  in `master/boardView.ts`), so a tab switch that unmounts the view keeps
+  them; a relaunch starts each board shown, folds closed.
 - **The list paints from one answer.** `batch.board` on the master's host
   answers its children there, a digest per child (`BoardDigest`: todos,
   last words, State line, the question it waits on, the failure, `since`

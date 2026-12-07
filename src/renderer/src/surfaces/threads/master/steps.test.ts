@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BatchState, BatchStep, BatchStepSpec } from "@server/shared/contract-batch";
-import { consoleLines, failureWords, gatePartPlace, hasConsole, liveStep, liveSteps, nearBottom, progressText, specOf, stepDetail, stepState, stepTime, tailLines, type LiveStep } from "./steps";
+import { consoleLines, failureWords, gatePartPlace, hasConsole, liveStep, liveSteps, nearBottom, progressText, specOf, stepDetail, stepState, stepTime, stepWord, tailLines, type LiveStep } from "./steps";
 
 const batch = { landed: ["a"], pending: ["b", "c"] };
 const live = (over: Partial<LiveStep>): LiveStep => ({ id: "gate", name: "Gate", kind: "gate", status: "pending", detail: "", log: [], ...over });
@@ -53,10 +53,28 @@ describe("a step as the foot reads it", () => {
     expect(stepTime(live({ status: "passed", startedAt: 1_000, endedAt: 2_600 }), 0)).toBe("2s");
   });
 
-  it("reads progress as a count and a label", () => {
-    expect(progressText({ done: 3, total: 7, label: "vitest" })).toEqual({ count: "3 of 7", label: "vitest" });
+  it("reads progress as a count and a label, the runner's name said in words", () => {
+    expect(progressText({ done: 3, total: 7, label: "vitest" })).toEqual({ count: "3 of 7", label: "tests" });
+    expect(progressText({ done: 4, total: 0, label: "vitest" })).toEqual({ count: "4", label: "tests" });
+    expect(progressText({ done: 1, total: 2, label: "typecheck" })).toEqual({ count: "1 of 2", label: "type check" });
+    // A label it has no word for is said as the host wrote it.
+    expect(progressText({ done: 4, total: 9, label: "screens" })).toEqual({ count: "4 of 9", label: "screens" });
     expect(progressText({ done: 2, total: 0 })).toEqual({ count: "2", label: null });
     expect(progressText(undefined)).toBeNull();
+  });
+
+  it("a running Tests step counts its checks; another kind keeps its count and its label", () => {
+    const rules = { land: "as-they-finish" } as const;
+    expect(stepDetail(live({ status: "running", progress: { done: 3, total: 7, label: "typecheck" } }), rules)).toEqual({ text: "3 of 7 checks", label: null });
+    expect(stepDetail(live({ id: "smoke", kind: "shell", status: "running", progress: { done: 3, total: 7, label: "screens" } }), rules)).toEqual({ text: "3 of 7", label: "screens" });
+    expect(stepDetail(live({ id: "smoke", kind: "shell", status: "running", progress: { done: 2, total: 5, label: "vitest" } }), rules)).toEqual({ text: "2 of 5", label: "tests" });
+  });
+
+  it("says the stored Gate as Tests, and keeps a name he gave", () => {
+    expect(stepWord("Gate")).toBe("Tests");
+    expect(stepWord(" Gate ")).toBe("Tests");
+    expect(stepWord("Smoke test")).toBe("Smoke test");
+    expect(stepWord("Gate check")).toBe("Gate check");
   });
 
   it("maps each status onto the vocabulary", () => {
@@ -73,7 +91,7 @@ describe("a step as the foot reads it", () => {
 
   it("a running step says its progress, a skipped one why, a failed or passed one the host's detail", () => {
     const rules = { land: "as-they-finish" } as const;
-    expect(stepDetail(live({ status: "running", progress: { done: 12, total: 31, label: "vitest" } }), rules)).toEqual({ text: "12 of 31", label: "vitest" });
+    expect(stepDetail(live({ status: "running", progress: { done: 12, total: 31, label: "vitest" } }), rules)).toEqual({ text: "12 of 31 checks", label: null });
     expect(stepDetail(live({ status: "running" }), rules)).toEqual({ text: "", label: null });
     expect(stepDetail(live({ status: "skipped" }), rules).text).toBe("Skipped");
     expect(stepDetail(live({ status: "skipped", detail: "needs a release" }), rules).text).toBe("Needs a release");

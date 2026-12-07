@@ -33,7 +33,7 @@ describe('blockedDetail', () => {
 describe('waitWords', () => {
   it('says why a row only waits', () => {
     const time = (ms: number) => `t${ms}`
-    expect(waitWords({ kind: 'gate-queue', ahead: 2 }, time)).toBe('In the gate queue behind 2')
+    expect(waitWords({ kind: 'gate-queue', ahead: 2 }, time)).toBe('Waiting to merge, 2 ahead')
     expect(waitWords({ kind: 'sibling', sessionId: 's', title: 'Inbox' }, time)).toBe('Waiting for Inbox')
     expect(waitWords({ kind: 'slot' }, time)).toBe('Waiting for a free slot')
     expect(waitWords({ kind: 'limit', until: 5 }, time)).toBe('Stopped on a usage limit until t5')

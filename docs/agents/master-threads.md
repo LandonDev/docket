@@ -834,7 +834,9 @@ this is the short one.
   the tab's and the rail row's "Make master thread" / "Remove as master" over
   `session.setMaster`) on the SplitShell recipe, the board left of the
   master's chat while the batch has a row, a step runs or a needs-you item
-  is open (`boardShown`); with nothing in its batch the master is its
+  is open (`boardShown`), and after the batch empties for as long as the
+  master has ever run a batch (`BatchBoard.past`: its account outlives the
+  last thread); with nothing in its batch and no past the master is its
   transcript alone and its thread menu holds New batch thread… and Add
   existing thread… (`BatchAddDialog`, the same dialogs as the board's +
   menu); a board that arrives live opens the chat and fades in, one that
@@ -843,12 +845,12 @@ this is the short one.
   is SplitShell's: the master's title (14px semibold), then ⋯, +, the
   Board toggle and the conversation toggle as equal 28px controls; no
   count. Under it the head (`StatusHead`, master/boardParts.tsx): the
-  master's status sentence (`MasterStatus`, `board-status`), its age and a
-  Threads / Timeline switch, two lines at every width; a press on the
-  sentence opens the Timeline; stale (`statusStale`), the age turns amber
-  and Ask sends `ASK_STATUS` as his message; bones before the first
-  answer, "Couldn't load the batch" with Retry, "No status yet". Threads
-  is four groups (`BOARD_GROUPS`,
+  master's newest update (`MasterStatus`, `board-status`), whole at every
+  width and medium while he has not seen it, then its age and the place
+  for the batch's finish (`finish`); stale (`statusStale`), Ask sends
+  `ASK_STATUS` as his message, the age staying muted; bones before the first
+  answer, "Couldn't load the batch" with Retry, "No status yet". One list,
+  no switch: Needs you, Updates, then the work, in four groups (`BOARD_GROUPS`,
   `boardGroupOf` and `waitOf` in master/boardModel.ts), no counts, an
   empty one not drawn, the top one's heading kept at the list's top
   (`stickyHeader`): Needs you (a question or approval; error and stopped
@@ -892,10 +894,10 @@ this is the short one.
   (master/taskFold.ts). A Waiting or Landed row is one 32px line in
   columns: the title, its cause (`causeWords`) or a landed summary, the
   model, the clock (a landed row's when it landed); a landed row he has
-  seen is muted (`fresh`, boardView.ts `useLookedAt`). Nothing wraps: a
+  seen is muted (`fresh`: after his last look, the host's mark). Nothing wraps: a
   cut line is whole on hover (`CutTip`, components/cutTip.tsx). Rows that are not threads
   (master/BoardRows.tsx): a step only while it runs (under Working, its
-  console open, Stop → `batch.stopStep` on a shell step or a publish
+  console behind a press of its row, Stop → `batch.stopStep` on a shell step or a publish
   alone) or once it failed (under Needs you, "Failed" and the failure in
   words, Run again → his message to the master, a press opens its log);
   the land step only once it failed; what the master raised
@@ -917,13 +919,29 @@ this is the short one.
   `BatchState.done`). Waiting
   folds the queue past its next three ("57 more in the queue",
   `waitingFold`) and Landed the seen rows past three ("64 earlier",
-  `landedFold`). The timeline (master/Timeline.tsx, timelineModel.ts,
-  useTimeline.ts) pages `batch.timeline` newest first under day headings:
-  the master's sentences, one-line facts and "You left". A board 1040px wide or more (`WIDE_BOARD_PX`)
-  shows rows and timeline side by side and no switch. The Board toggle
+  `landedFold`). Updates (master/accountModel.ts, AccountRows.tsx,
+  timelineModel.ts, useTimeline.ts) is the master's account from
+  `batch.timeline`: the updates he has not seen in medium weight above one
+  rule ("You last looked at …", Mark seen), the newest five; with nothing
+  unseen the newest three he has seen stay in view; the rest behind
+  Earlier updates with his messages (a press lands in the chat), and every
+  thread's line in its place in time behind Show thread lines. The
+  mark is the host's (`FeedSeen`), one for the whole board (Updates, a
+  row's new line, a new landing); the split holds still for a visit, and
+  an update is seen once its own row has been readable on screen 1.5 s in
+  a focused window with him active, each told to the host by its time
+  (`also`), so one he did not reach stays unseen; a look tells the host
+  when he looked; Mark seen waits for the host's answer; the head offers
+  Show unseen while some of it is folded or the rule is off screen; a new
+  visit closes the two folds (master/feedSeen.ts).
+  A Working row whose own line came after his last look reads in the
+  foreground (`newLine`). A board 1040px wide or more (`WIDE_BOARD_PX`) is
+  two columns, one board to the keyboard: Needs you and Updates, then the
+  work. The board stays while the master has said anything, so its
+  account outlives the last thread he archives. The Board toggle
   folds the board: the chat takes the pane and `StatusStrip` above its
   composer says the status and what needs him, its press bringing the
-  board back. The reading, the board's fold and the two folds are kept per
+  board back. The board's fold, the two folds and how he left Updates are kept per
   master for the app's run (`useBoardView`). The batch's steps are edited
   from ⋯ → When done… (`boardMenuItems`, for a key that may
   `batch.setRules`, once the batch's rules are read), the rules dialog; with the chat
@@ -1067,7 +1085,7 @@ this is the short one.
   contract-publish); the renderer's useMasterModel, MasterView.dom, the
   board's own in surfaces/threads/master/ (boardModel, rowBody,
   timelineModel, useTimeline, taskFold, steps, boardActions, boardParts.dom,
-  BoardRows.dom, StepRow.dom, Timeline.dom, boardView.dom, cutTip.dom, the
+  BoardRows.dom, StepRow.dom, AccountRows.dom, accountModel, feedSeen, MasterRow.newLine.dom, boardView.dom, cutTip.dom, the
   MasterRow.*.dom set, useBoard.dom), batch's `clearNeed`,
   GateCard.dom, TabIndicator.dom, ThreadBanners, ThreadHeader,
   WorkspaceSessions.dom.

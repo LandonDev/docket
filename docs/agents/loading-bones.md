@@ -290,7 +290,7 @@ Converted examples to copy:
 | A settings section's rows | `components/page.tsx` (`PageRowsSkeleton`), `chrome/ProjectDialogs.tsx` (`FieldBones`) |
 | A fixture of the wait beside the loaded screen | `components/bones.fixtures.tsx` |
 | A console whose command is known and whose output is on its way (`skullet-own` for the command) | `surfaces/threads/ActivitySection.tsx` (`SAMPLE_OUTPUT`) |
-| A list from one read, drawn from sample lines through the real row | `surfaces/threads/master/Timeline.tsx` (`SAMPLE` through the real `Line`, under its day heading) |
+| A list from one read, drawn from sample lines through the real row | `surfaces/threads/master/AccountRows.tsx` (`SAMPLE` through the real `Update` row) |
 | One sentence from one read, on the head's own grid | `surfaces/threads/master/boardParts.tsx` (`SAMPLE_STATUS` through the real `StatusWords` in `StatusHead`) |
 | Each row its own read (a usage report a row) | `aliax/views/accounts/usage.tsx`, `aliax/views/accounts/samples.ts` |
 | Each section's body its own region under headings drawn at once | `aliax/views/stats.tsx` |

@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import type { EnvironmentStatus } from "../../../lib/connection/types";
-import { DEFAULT_BATCH_RULES, DEFAULT_BATCH_STEPS, emptyBatch, type BatchState, type BoardDigest, type MasterStatus } from "@server/shared/contract-batch";
+import { DEFAULT_BATCH_RULES, emptyBatch, type BatchState, type BoardDigest, type MasterStatus } from "@server/shared/contract-batch";
 import type { SessionMeta, SessionStatus } from "../../../lib/tcserver/types";
 import { GROUP_LABEL, GROUP_ORDER, groupOf } from "../../../lib/threadGroups";
 import {
   BatchHolder,
   batchChildrenOf,
+  batchHasPast,
   batchFromPush,
   boardLayout,
   boardShown,
@@ -624,6 +625,81 @@ describe("the board's layout with the digests' facts and the batch's blocker", (
       ["needs", null],
       ["needs", null],
     ]);
+  });
+});
+
+describe("BatchHolder's seen mark", () => {
+  it("takes the newer of two answers: a greater at; at one at, more seen one by one whatever the clock says; then the later look", () => {
+    const holder = new BatchHolder("m1");
+    const heard = vi.fn();
+    holder.subscribeSeen(heard);
+    holder.setSeen({ at: 100, lookedAt: 500 });
+    expect(holder.seenOf()).toEqual({ at: 100, lookedAt: 500 });
+    // Two answers in one millisecond: same at, same lookedAt, the second with one more read: taken.
+    holder.setSeen({ at: 100, lookedAt: 500, also: [200] });
+    holder.setSeen({ at: 100, lookedAt: 500, also: [200, 300] });
+    expect(holder.seenOf()).toEqual({ at: 100, lookedAt: 500, also: [200, 300] });
+    // Fewer read at the same at is the older answer, though its clock is later: refused.
+    holder.setSeen({ at: 100, lookedAt: 900, also: [200] });
+    expect(holder.seenOf()?.also).toEqual([200, 300]);
+    // The same count: the later look wins, an earlier or equal one does not.
+    holder.setSeen({ at: 100, lookedAt: 600, also: [200, 300] });
+    expect(holder.seenOf()?.lookedAt).toBe(600);
+    holder.setSeen({ at: 100, lookedAt: 600, also: [200, 300] });
+    holder.setSeen({ at: 100, lookedAt: 550, also: [200, 300] });
+    expect(holder.seenOf()?.lookedAt).toBe(600);
+    // A greater at wins whatever it holds; a smaller one never does.
+    holder.setSeen({ at: 300, lookedAt: 100 });
+    expect(holder.seenOf()).toEqual({ at: 300, lookedAt: 100 });
+    holder.setSeen({ at: 200, lookedAt: 9_999, also: [250, 260, 270] });
+    expect(holder.seenOf()?.at).toBe(300);
+    // An older host's silence changes nothing.
+    holder.setSeen(undefined);
+    expect(holder.seenOf()?.at).toBe(300);
+    // Told once for each answer taken: 100, +200, +300, look at 600, at 300.
+    expect(heard).toHaveBeenCalledTimes(5);
+  });
+});
+
+describe("BatchHolder's word on the batch's past", () => {
+  it("is false until the host says, takes the host's word, and an older host's silence changes nothing", () => {
+    const holder = new BatchHolder("m1");
+    const heard = vi.fn();
+    holder.subscribeSeen(heard);
+    expect(holder.pastOf()).toBe(false);
+    holder.setPast(undefined);
+    expect(heard).not.toHaveBeenCalled();
+    holder.setPast(true);
+    expect(holder.pastOf()).toBe(true);
+    expect(heard).toHaveBeenCalledTimes(1);
+    // The same word again tells no one; silence keeps it.
+    holder.setPast(true);
+    holder.setPast(undefined);
+    expect(holder.pastOf()).toBe(true);
+    expect(heard).toHaveBeenCalledTimes(1);
+    holder.setPast(false);
+    expect(holder.pastOf()).toBe(false);
+    expect(heard).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("batchHasPast", () => {
+  const fresh = (): BatchState => emptyBatch("m", ["a"]);
+  it("is false for a batch that has started nothing: every step pending, nothing landed, not finished", () => {
+    expect(fresh().steps.every((s) => s.status === "pending")).toBe(true);
+    expect(batchHasPast(fresh())).toBe(false);
+  });
+  it("is true once something landed, by the list or by the count alone", () => {
+    expect(batchHasPast({ ...fresh(), landed: ["a"] })).toBe(true);
+    expect(batchHasPast({ ...fresh(), landedCount: 3 })).toBe(true);
+    expect(batchHasPast({ ...fresh(), landedCount: 0 })).toBe(false);
+  });
+  it("is true once it finished, or a step left pending", () => {
+    expect(batchHasPast({ ...fresh(), finishedAt: 1 })).toBe(true);
+    for (const status of ["running", "passed", "failed", "skipped"] as const) {
+      const b = fresh();
+      expect(batchHasPast({ ...b, steps: b.steps.map((s, i) => (i === 0 ? { ...s, status } : s)) as BatchState["steps"] })).toBe(true);
+    }
   });
 });
 

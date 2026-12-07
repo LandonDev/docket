@@ -1115,12 +1115,32 @@ row at the top of Needs you (docs/LAYOUT.md "Master").
   before 2026-12-07 is not in the feed.
 - **What he has seen.** One mark a master, kept by the host as it keeps a
   thread's read mark, so the desktop and the phone draw one split:
-  `FeedSeen { at, lookedAt }` (`at`: the time of the newest of the master's
-  updates he has seen; `lookedAt`: when the mark last moved), in settings
-  under `feedSeen:<masterId>`. `batch.seen { masterId, at }` (operate,
-  relayed as `link`) moves it, forward only and never past now, and answers
-  it; `batch.board` and `batch.timeline` answer `seen`, and the sockets
-  watching the master hear `board-seen`. Before he ever looked it stands at
+  `FeedSeen { at, lookedAt, also? }` (`at`: every update of the master's at
+  or before it is seen; `also`: the times of the updates newer than `at`
+  that he has seen one by one, so one he did not reach stays unseen
+  whatever was seen above it, `updateUnseen`; `lookedAt`: when a screen of
+  his last said he looked), in settings under `feedSeen:<masterId>`.
+  `batch.seen { masterId, at, also? }` (operate, relayed as `link`) moves
+  it and answers it: `at` forward only and never past now, the times in
+  `also` joined to the ones kept, every one for as long as it is newer than
+  `at` (200 a call, `FEED_SEEN_CALL_MAX`); a call with the mark's own `at`
+  says only that he looked. Of two answers the newer is told by
+  `newerSeen` (a greater `at`, else more updates seen, else a later look),
+  since two calls can land in one millisecond. What the mark already
+  keeps is never judged by the clock again, so a clock set back takes no
+  read away; new times are taken up to the master's newest status
+  (`Store.statusClock`), which can be ahead of the clock. A post is named
+  by its time: a thread's status rows never share one. `Store.appendEvent`
+  gives each a time later than every row the thread has stored
+  (`statusClock`, read once from the store, so a restart or a clock set
+  back hands out no time twice), and an old pair stored with one time is
+  told apart by the order it was written in wherever it is read
+  (`statusTimes`: the timeline's page and the board's head). The newest
+  page of the timeline has no upper bound in time. `batch.board` and `batch.timeline` answer
+  `seen`, and the sockets watching the master hear `board-seen` when `at`
+  or the list changes. `batch.board` also answers `past`: whether the
+  master's timeline holds a fact (`BatchTimeline.hasPast`), by which a
+  client keeps the board for its account once the last thread is gone. Before he ever looked it stands at
   the master's creation, or for a master older than the mark at when this
   host first kept one (`feedSeenFloor`), so an upgrade lights nothing.
   Unseen counts the master's own updates alone; a row's line reads new
@@ -1333,8 +1353,9 @@ folds, `limitRows`, `boardItems`), master/boardParts.tsx (`StatusHead`,
 `GroupHeading`, `FoldLine`, `StatusStrip`), master/MasterRow.tsx and
 master/rowBody.ts (`boardLine`, `rowClock`, `rowStatus`),
 master/BoardRows.tsx (`StepRow`, `NeedRow`, `LimitRowView`),
-master/Timeline.tsx, master/timelineModel.ts and master/useTimeline.ts,
-master/boardView.ts (what is kept per master, `useLookedAt`),
+master/accountModel.ts, master/AccountRows.tsx, master/feedSeen.ts,
+master/timelineModel.ts and master/useTimeline.ts,
+master/boardView.ts (what is kept per master),
 components/cutTip.tsx, master/taskFold.ts, master/steps.ts (`stepState`,
 `stepDetail`), master/RulesDialog.tsx, master/board.preview.tsx over
 master/boardFixture.ts (the static previews for `ui:preview`: BoardSmall,
