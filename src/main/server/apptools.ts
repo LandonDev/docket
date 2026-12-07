@@ -697,10 +697,12 @@ async function startThreadAs(
   if (outside) return `refused: seed thread "${outside.id}" ${OUTSIDE_FENCE}. Nothing was started; seed it with threads app_list_threads lists.`
   // "Start implementation from this plan" is zero-config: the caller's own
   // plan file is the default for the types that execute one.
+  // A Work caller's own path is a plan only when it is a planning thread: a research thread's is its report.
   const planPath =
     args.planPath ??
     (args.threadType === 'implementation' &&
-    caller.planPath
+    caller.planPath &&
+    (!work || caller.threadType === 'planning')
       ? caller.planPath
       : undefined)
   // A code chat that starts a thread is a master from that start (sessions.ts

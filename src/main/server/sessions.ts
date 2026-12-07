@@ -3118,6 +3118,11 @@ export class SessionRegistry {
    *  Set by the server; absent, a foreign reference resolves locally or not at all. */
   readForeignThread: ((caller: SessionMeta, environmentId: string, sessionId: string) => Promise<ForeignThreadRead | null>) | null = null
 
+  /** The workspace a thread is in: its project's, else its own row's. */
+  private workspaceIdOf(s: SessionMeta): string | null {
+    return (s.projectId ? this.store.getProject(s.projectId)?.workspaceId : s.workspaceId) ?? null
+  }
+
   /** The registry as the plan flow reads it. */
   private planFlow(): PlanFlowRegistry {
     return {
@@ -3136,6 +3141,7 @@ export class SessionRegistry {
       setArchived: (id, archived) => this.closed ? Promise.resolve() : this.setArchived(id, archived),
       deliverAgentReport: (id, report) => this.deliverAgentReport(id, report),
       hostName: () => this.hostName(),
+      workspaceOf: (x) => this.workspaceIdOf(x),
       log: (line) => console.log(line)
     }
   }
@@ -3492,7 +3498,7 @@ export class SessionRegistry {
       inheritMilestoneLink(
         this.store,
         created,
-        plannerOf(this.store.listSessions(), created)
+        plannerOf(this.store.listSessions(), created, (x) => this.workspaceIdOf(x))
       )
     }
     // A requested goal waits for the kickoff message (send() applies it
@@ -3816,7 +3822,7 @@ export class SessionRegistry {
         parts.push(planSeed(meta.planPath))
         // The planning thread's notes travel with its plan: the decisions
         // and pointers it kept, ahead of any transcript digest.
-        const planner = plannerOf(this.store.listSessions(), meta)
+        const planner = plannerOf(this.store.listSessions(), meta, (x) => this.workspaceIdOf(x))
         const planNotes = planner ? this.notes.textFor(planner.id) : null
         if (planner && planNotes) parts.push(notesForPlanHandoff(planNotes, planner.title))
       }

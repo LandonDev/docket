@@ -63,6 +63,8 @@ export interface PlanFlowRegistry {
   deliverAgentReport(sessionId: string, report: { agentId: string; title: string; status: string; text: string }): void
   /** This host's name, as the notice names it. */
   hostName(): string
+  /** The workspace a thread is in, by its project or its own row (a project thread's row names none). */
+  workspaceOf?(session: SessionMeta): string | null
   log?(line: string): void
 }
 
@@ -370,28 +372,28 @@ export async function implementPlan(
  *  while it speaks). Runs inside create(), or in startWith once the build's
  *  first row is stored (a build that never got its brief is removed and
  *  leaves the plan as it was), so every start path links alike. */
-/** The side of the fence a plan or build sits on: his code, a marked code thread, or one Work home (its project and workspace). */
-const planSide = (s: SessionMeta): string =>
-  sessionScopeOf(s) === 'work' ? `work:${s.projectId ?? ''}:${s.workspaceId ?? ''}` : s.linkFrom?.by === 'thread' ? 'marked' : 'code'
+/** The side of the fence a plan or build sits on: his code, a marked code thread, or one Work home (its workspace, or Work Chats). */
+const planSide = (s: SessionMeta, workspaceOf: (s: SessionMeta) => string | null): string =>
+  sessionScopeOf(s) === 'work' ? `work:${workspaceOf(s) ?? ''}` : s.linkFrom?.by === 'thread' ? 'marked' : 'code'
 
 /**
  * The planning thread whose plan a build carries out: same file, same side. A marked build binds only to a marked
  * planner, a Work build only to a planner of its own Work home, his own only to his own: a path named across the
  * fence never links, archives or hands notes to the other side.
  */
-export function plannerOf(sessions: readonly SessionMeta[], build: SessionMeta): SessionMeta | null {
+export function plannerOf(sessions: readonly SessionMeta[], build: SessionMeta, workspaceOf: (s: SessionMeta) => string | null = (s) => s.workspaceId ?? null): SessionMeta | null {
   if (!build.planPath) return null
-  const side = planSide(build)
+  const side = planSide(build, workspaceOf)
   return (
     sessions
-      .filter((s) => s.threadType === 'planning' && s.planPath === build.planPath && s.id !== build.id && planSide(s) === side)
+      .filter((s) => s.threadType === 'planning' && s.planPath === build.planPath && s.id !== build.id && planSide(s, workspaceOf) === side)
       .sort((a, b) => Number(a.archived) - Number(b.archived) || b.updatedAt - a.updatedAt)[0] ?? null
   )
 }
 
 export function linkPlanHandoff(reg: PlanFlowRegistry, created: SessionMeta): void {
   if (!created.planPath || (created.threadType !== 'implementation' && created.threadType !== 'orchestration')) return
-  const plan = plannerOf(reg.listSessions(), created)
+  const plan = plannerOf(reg.listSessions(), created, reg.workspaceOf?.bind(reg))
   if (!plan) return
   reg.patch(created.id, { planThreadId: plan.id })
   // The first build owns the link; a second one started by hand leaves it.

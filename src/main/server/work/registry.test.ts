@@ -225,6 +225,21 @@ describe('with the Work switch on', () => {
     expect(registry.get(codePlan.id)?.implementationId ?? null).toBeNull()
   })
 
+  it("a Work plan binds a build in one of its job's projects; a Work research thread's report is no plan for a build", async () => {
+    const purdue = await workWorkspace('purdue')
+    const own = await registry.createProject(purdue.id, 'esports', 'local')
+    const plan = await registry.startWith({ threadType: 'planning', workspaceId: purdue.id }, 'plan it')
+    mkdirSync(dirname(plan.planPath!), { recursive: true })
+    writeFileSync(plan.planPath!, '# Tidy\n\n## Tasks\n- [ ] x\n')
+    const built = (await appStartThread(registry, registry.get(plan.id)!, { threadType: 'implementation', provider: 'claude', firstMessage: 'do it', projectId: own.id } as never)) as { threadId: string }
+    expect(registry.get(built.threadId)).toMatchObject({ scope: 'work', projectId: own.id, planPath: plan.planPath, planThreadId: plan.id })
+    expect(registry.get(plan.id)?.implementationId).toBe(built.threadId)
+    const research = await registry.startWith({ threadType: 'research', workspaceId: purdue.id }, 'look into it')
+    expect(research.planPath).toBeTruthy()
+    const fromResearch = (await appStartThread(registry, registry.get(research.id)!, { threadType: 'implementation', provider: 'claude', firstMessage: 'do it' } as never)) as { threadId: string }
+    expect(registry.get(fromResearch.threadId)?.planPath ?? null).toBeNull()
+  })
+
   it('a row that is Work on a harness with no fence boots nothing', async () => {
     const purdue = await workWorkspace('purdue')
     const thread = await registry.create({ threadType: 'chat', workspaceId: purdue.id })

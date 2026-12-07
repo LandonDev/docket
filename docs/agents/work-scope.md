@@ -70,7 +70,7 @@ off; nothing new of Work is made. A code create gets `null` from
   Work build lands no branch: a master's land step does not count it
   (`canLand`, batch.ts; a far child by its record's `work`). A build binds
   only to a planner on its own side, his code, a marked thread or one Work
-  home (`plannerOf`, planFlow.ts), so a plan path named across the fence
+  workspace, by its project or its row (`plannerOf`, planFlow.ts), so a plan path named across the fence
   links, archives and hands notes to nothing; a Work plan tells a thread of
   his that started it its status alone (`statusOnlyReport`); a Work
   planner another host's master started builds as it was let in. Only the type rule moved: the stamp, the fence,
