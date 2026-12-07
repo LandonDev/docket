@@ -12,8 +12,8 @@ this is the short one.
   message first" as its tooltip, since the host pins only a thread it knows).
   **Master is shown as a type; in the data it stays this pin.** New
   thread opens a chat draft at once (chrome/NewThreadButton.tsx: no list
-  of types), and an unsent code draft's row offers Chat | Master as a 24px
-  segmented switch with every other type behind the one control after it
+  of types), and an unsent code draft's row offers Chat | Master | Prototype
+  as a 24px segmented switch with every other type behind the one control after it
   (chrome/DraftType.tsx; `DRAFT_CHOICES`, `OTHER_THREAD_TYPES` in
   surfaces/threads/threadTypes.ts, where a lane adds a choice; a research
   draft's options sit after its type and leave with it; a draft with no
@@ -480,8 +480,9 @@ this is the short one.
     `fillFromRecipe`): `app_start_thread` from a master or a batch thread
     that names no model runs on the row for the thread's role, by
     `threadType` (planning and project-plan: planner; implementation:
-    implementer; research: research) or the call's own `role` (prototype,
-    computer); a call that names the row's model takes the effort and the
+    implementer; research: research; prototype: prototype,
+    docs/agents/prototype-threads.md) or the call's own `role`
+    (computer); a call that names the row's model takes the effort and the
     window it left out. A call that names another model, effort or window
     starts as called, and the answer's `recipe` says so; nothing is
     refused. A row the host does not serve fills nothing, and neither does

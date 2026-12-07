@@ -49,8 +49,9 @@ study of his use, .temp-code/reports/kUJ41M4con-7.md: of the 85 threads
 he typed since November 84 were chats and 37 became masters, so the list
 of types asked a question he had answered). New thread opens a chat draft
 at once (chrome/NewThreadButton.tsx), and while the composer shows an
-unsent code draft its draft row offers Chat | Master, a 24px segmented
-switch, with every other type behind the one control after it
+unsent code draft its draft row offers Chat | Master | Prototype, a 24px
+segmented switch (Prototype is a type of its own,
+docs/agents/prototype-threads.md), with every other type behind the one control after it
 (chrome/DraftType.tsx; the pick lives on the project's draft record as
 `master`, so it survives a reload until the send), and the first send
 creates the thread with `session.create { master: true }` (operate, like

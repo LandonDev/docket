@@ -308,6 +308,7 @@ Read the file a task touches before changing that subject.
 - **Plans and the auto-start** — `plan_complete` and the build it starts. The box keeps global Plans. [docs/agents/plans-auto-start.md](docs/agents/plans-auto-start.md)
 - **One build per plan, the project plan** — the `project-plan` thread type
   (docs/PROJECT-PLAN.md). [docs/agents/plans-project-plan.md](docs/agents/plans-project-plan.md)
+- **Prototype threads** — show looks, never land: `pin_look`, Build this. [docs/agents/prototype-threads.md](docs/agents/prototype-threads.md)
 - **Master threads** — a master's batch, queue, cap, standing rules,
   steps (`batch_gate`, `deploy_watch` report later), board, status, timeline, Tell and Ask,
   Also send to; orchestration retired; Master shown as a type in a draft (chrome/DraftType.tsx),

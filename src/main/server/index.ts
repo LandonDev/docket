@@ -2322,7 +2322,12 @@ export async function startServer(
       const rows = await store.readRows(sessionId, { afterSeq: 0, limit: 400, whereSql: `json_extract(payload, '$.type') = 'user-text'` })
       return rows.slice(1).flatMap((row) => (row.event.type === 'user-text' && row.event.by && writtenByOwner(row.event.by) && row.event.text.trim() ? [row.event.text] : []))
     },
-    membership: (starter) => batchMembershipOf(starter)
+    membership: (starter) => batchMembershipOf(starter),
+    // A build runs on the implementer row of the recipe the prototype's master holds, where it names one.
+    implementer: (proto) => {
+      const batch = batchMembershipOf(proto)
+      return 'masterId' in batch ? registry.masterRules.pickFor(batch.masterId, 'implementer') : undefined
+    }
   })
   threadLooks.attach()
   setLooks(threadLooks)

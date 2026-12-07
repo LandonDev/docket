@@ -1,7 +1,7 @@
 import { nanoid } from 'nanoid'
 import { copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { extname, isAbsolute, join } from 'node:path'
-import { supportsContext1m } from '@shared/catalog'
+import { clampReasoning, modelInfo, resolveModel, supportsContext1m, type ProviderId, type Reasoning } from '@shared/catalog'
 import type { CreateSessionInput } from '@shared/contract'
 import type { Attachment, SessionMeta, UserTextBy } from '@shared/events'
 import {
@@ -22,6 +22,7 @@ import {
   type LookBuilt,
   type ThreadLooks
 } from '@shared/looks'
+import type { RolePick } from '@shared/standingRules'
 
 /**
  * A prototype thread's looks on its host (docs/agents/prototype-threads.md):
@@ -34,8 +35,9 @@ import {
  * the board's digest).
  *
  * "Build this" (`build`) starts an implementation thread as the prototype's
- * sibling: same project, model and effort, in its master's batch when it
- * has one, its first message the look, its branch and what he wrote in the
+ * sibling: same project, on the implementer row of its master's recipe
+ * where there is one, else the prototype's own model and effort
+ * (`buildRunOf`), in its master's batch when it has one, its first message the look, its branch and what he wrote in the
  * prototype thread, with the picture and the thread itself attached. His
  * press starts a new thread of his, at his New threads access; the thread's
  * own `build_look` starts an agent's child, at the prototype's access and no
@@ -83,6 +85,8 @@ export interface LooksDeps {
   hisNotes?(sessionId: string): Promise<string[]>
   /** The batch a thread started from this one joins (orchestration.ts batchMembershipOf). */
   membership?(starter: SessionMeta): { masterId: string } | {}
+  /** The implementer row of the recipe the prototype's master holds (masterRules.ts `pickFor`); none outside a batch or where the master names none. */
+  implementer?(proto: SessionMeta): RolePick | undefined
   now?: () => number
 }
 
@@ -109,6 +113,34 @@ export async function electronScale(bytes: Buffer, edge: number): Promise<Scaled
     return { width, height, small }
   } catch {
     return null
+  }
+}
+
+/** What a build runs on. */
+export interface BuildRun {
+  provider: ProviderId
+  model: string
+  reasoning: Reasoning
+  context1m: boolean
+}
+
+/**
+ * The model a picked look is built on: the implementer row of the master's
+ * recipe where the prototype is in a batch whose master names one this host
+ * serves (the row's effort and window where its model takes them), else the
+ * prototype's own model, effort and window.
+ */
+export function buildRunOf(proto: Pick<SessionMeta, 'provider' | 'model' | 'reasoning' | 'context1m'>, row?: RolePick): BuildRun {
+  const own: BuildRun = { provider: proto.provider, model: proto.model, reasoning: proto.reasoning, context1m: !!proto.context1m && supportsContext1m(proto.provider, proto.model) }
+  if (!row) return own
+  const routed = resolveModel(row.provider ?? proto.provider, row.model)
+  const info = modelInfo(routed.provider, routed.model)
+  if (!info) return own
+  return {
+    provider: routed.provider,
+    model: routed.model,
+    reasoning: clampReasoning(routed.provider, routed.model, row.reasoning ?? info.defaultReasoning ?? proto.reasoning, info),
+    context1m: !!row.context1m && supportsContext1m(routed.provider, routed.model, info)
   }
 }
 
@@ -326,15 +358,15 @@ export class Looks {
       { path: `thread:${proto.id}`, name: proto.title, kind: 'thread', sessionId: proto.id },
       ...(look.picture ? [{ path: look.picture, name: `${look.title}${extname(look.picture)}`, kind: 'image' as const }] : [])
     ]
-    const context1m = !!proto.context1m && supportsContext1m(proto.provider, proto.model)
+    const run = buildRunOf(proto, this.deps.implementer?.(proto))
     let built: SessionMeta
     try {
       built = await this.deps.registry.startWith(
         {
-          provider: proto.provider,
-          model: proto.model,
-          reasoning: proto.reasoning,
-          ...(context1m ? { context1m: true } : {}),
+          provider: run.provider,
+          model: run.model,
+          reasoning: run.reasoning,
+          ...(run.context1m ? { context1m: true } : {}),
           // The thread's own call starts an agent's child: the prototype's access and no more. His press
           // starts a new thread of his: no access is named, so the host gives his New threads set's.
           ...(by.kind === 'thread' ? { permission: proto.permission } : {}),

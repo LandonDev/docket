@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { CreateSessionInput } from '@shared/contract'
 import type { Attachment, SessionMeta, UserTextBy } from '@shared/events'
 import { LOOK_NOTE_MAX, LOOK_TITLE_MAX, LOOKS_PER_ROUND_MAX, digestLooks, letterOf, lookLetter, roundsOf, showingCount, showingWords, type ThreadLooks } from '@shared/looks'
-import { buildAnswer, buildBrief, Looks, type LooksDeps } from './looks'
+import { buildAnswer, buildBrief, buildRunOf, Looks, type LooksDeps } from './looks'
 import { prototypeLooksLines } from './orchestration'
 
 let root: string
@@ -400,5 +400,34 @@ describe("a prototype's settle report (orchestration.ts prototypeLooksLines)", (
     expect(prototypeLooksLines(meta({ status: 'idle', parentId: 'x' }), doc)).toBe('')
     expect(prototypeLooksLines(meta({ status: 'idle', threadType: 'implementation' }), doc)).toBe('')
     expect(prototypeLooksLines(meta({ status: 'idle' }), { looks: [], pick: null })).toBe('')
+  })
+})
+
+describe("what a build runs on (buildRunOf)", () => {
+  const proto = { provider: 'claude', model: 'claude-fable-5-2', reasoning: 'high', context1m: true } as const
+
+  it("is the prototype's own model, effort and window with no recipe row", () => {
+    expect(buildRunOf(proto)).toEqual({ provider: 'claude', model: 'claude-fable-5-2', reasoning: 'high', context1m: true })
+  })
+
+  it("is the implementer row of the master's recipe where there is one: its model, its effort and window where the model takes them", () => {
+    expect(buildRunOf(proto, { model: 'claude-opus-5-5', reasoning: 'xhigh', context1m: true })).toEqual({ provider: 'claude', model: 'claude-opus-5-5', reasoning: 'xhigh', context1m: true })
+    // A row that names only a model takes that model's own default effort, and no window it did not ask for.
+    const plain = buildRunOf(proto, { model: 'claude-opus-5-5' })
+    expect(plain).toMatchObject({ provider: 'claude', model: 'claude-opus-5-5', context1m: false })
+    // A model of another provider routes to it.
+    expect(buildRunOf(proto, { model: 'gpt-6.2-sol', reasoning: 'high' })).toMatchObject({ provider: 'codex', model: 'gpt-6.2-sol', reasoning: 'high', context1m: false })
+  })
+
+  it("falls back to the prototype's own when the row names a model no provider serves", () => {
+    expect(buildRunOf(proto, { model: 'no-such-model' })).toEqual({ provider: 'claude', model: 'claude-fable-5-2', reasoning: 'high', context1m: true })
+  })
+
+  it('Build this starts the thread on that row', async () => {
+    const w = world({ implementer: () => ({ model: 'claude-opus-5-5', reasoning: 'high', context1m: true }) })
+    const p = w.add({ model: 'claude-fable-5-2', masterId: 'master' })
+    await w.looks.pin(p, { title: 'Head', note: 'n', url: 'http://localhost:1/a' })
+    await w.looks.build(p, { look: 'A' }, { kind: 'owner' })
+    expect(w.started[0].input).toMatchObject({ provider: 'claude', model: 'claude-opus-5-5', reasoning: 'high', context1m: true })
   })
 })

@@ -1160,7 +1160,7 @@ Under the row under the box, 4px below it with the same 6px inset (its
 pickers' 14px glyphs on the model's and `+`'s axis), one more quiet row (`DraftRow`) holds
 project, host, branch and type on the shell's
 new-thread screen and until a thread's first message. An unsent code
-draft's type is a choice he sees (chrome/DraftType.tsx): Chat | Master,
+draft's type is a choice he sees (chrome/DraftType.tsx): Chat | Master | Prototype,
 the 24px segmented switch (a `muted` track, 12px labels, the gliding
 pill), then one control for every other type (chrome/ThreadTypeChip.tsx
 with `types`: "Other" in the row's muted 12px and the select's chevron;
@@ -1169,7 +1169,8 @@ holding a type it reads that type's tinted glyph 4px from its name, in
 and the glyph stays; each item the glyph over its hint), and after a research draft's type a 24px `SlidersHorizontal` glyph,
 "Research options", that opens the options dialog and reads in
 `foreground` while the draft holds any. Master is a chat whose first send
-creates the thread pinned (`session.create { master: true }`); the pick
+creates the thread pinned (`session.create { master: true }`); Prototype is
+a type of its own, and picking it takes a Master pick off; the pick
 lives on the draft's record, and a pick on the switch hands the focus
 back to the field. A draft with no project offers no Master (a batch runs
 its steps on a project) and keeps its research options after the plain
@@ -1450,7 +1451,7 @@ absent. It is the one control for the host's checkpoint.
 
 ### The board views: one frame
 
-Plan, research, project plan, implementation and master share
+Plan, research, project plan, implementation, prototype and master share
 `SplitShell` (surfaces/threads/SplitShell.tsx): the board on the left at a
 dragged split (30 to 70 %, double-click resets to 50), the chat on the
 right, never under 360px beside the board. In a pane under 680px
@@ -1731,6 +1732,74 @@ then the angles, each opening its agent, live ones saying what they do,
 any other unfinished state said by its `StatusMark` (Needs you, Queued, Paused, Failed),
 their findings opening the file, and under each query its sources (the
 favicon, the title, the host, the claim; the address in a tooltip).
+
+### Prototype — the looks
+
+A prototype thread (docs/agents/prototype-threads.md) opens as a chat. From
+the first look it pins, the board takes the left (`PrototypeView`,
+surfaces/threads/PrototypeView.tsx; its rules in
+prototype/prototypeBoard.ts).
+
+```
+┌ Menu looks  Showing you 4 looks       ◫ ▣ ┐  ┌ the chat ───────────────┐
+│ ┌──────────────┐  ┌──────────────┐        │  │ his notes on the looks  │
+│ │   picture    │  │   picture    │        │  │                         │
+│ └──────────────┘  └──────────────┘        │  │                         │
+│ A Head     ↗ [Build this]  B Feed  [Build this] │                       │
+│ The status leads the board  One list by time     ├ composer ────────────┤
+```
+
+Header: the thread's title, then one state line (`boardLine`): "Showing
+you 4 looks" once the thread has stopped and waits on his pick (the words
+its master's board files under Needs you); "3 looks so far" while it still
+builds the round ("Round 2, 2 looks so far" past the first); "Feed picked"
+once he has picked from the newest round. Its actions: Compare (a `Toggle`,
+the two-column glyph; only with two looks or more), then the conversation
+toggle. The chat is open by default: his notes on the looks are written
+there.
+
+The board's body is the looks, newest round first, 24px between rounds,
+each round under its name ("Round 2", 12px medium muted) only when there
+is more than one. A round is a grid of tiles at least 272px wide, 16px
+apart and 24px between rows, in the document's 24px inset. A tile:
+
+- the picture, whole and never cropped, centred in a 16:10 frame on
+  `stage` at the 8px radius on `image-outline`; a `Bone` in the frame until
+  the small copy arrives, the picture itself over it once it has crossed
+  the link. A press opens it in the lightbox among its round's pictures.
+  A look that only runs live says "Runs live" in the frame, and one whose
+  file is gone "Picture unavailable": 12px muted, no press;
+- 8px under it, one 24px line: the look's letter in muted tabular figures,
+  6px, its title in 13px medium (cut with its tip), and at the line's end
+  Open live (a 24px ghost glyph, only for a look with an address; held
+  with "Its server is not running" while it cannot open here) 4px before
+  Build this (`outline`, `xs`);
+- 2px under that, the one line on what sets it apart, 12/16 muted, two
+  lines at most.
+
+Build this starts the build at one press: it reads "Starting…" with its
+spinner while the host starts the thread, and the other looks' presses are
+held meanwhile. The picked look's frame takes the selection's edge (2px
+`foreground`, a 2px gap out) and its press becomes Open build (`ghost`),
+which opens the implementation thread; the other looks keep Build this. A
+key that may not start a thread sees no Build this; a host out of reach
+holds it with the link's words.
+
+Compare replaces the grid with up to three looks side by side
+(`COMPARE_MAX`), each under its caption, its frame the picture's own shape
+and as large as its place allows, never larger than the picture, so the
+edge sits on the picture and the looks start on one line. Under them, in
+a 12px band, every look as a 64 by 40px picture (`Toggle`), rounds newest
+first with a hairline between them: pressed, it is among the ones
+compared and wears the selection's edge; a press adds or removes it, one
+always stays, and a fourth takes the place of the one chosen longest ago.
+A picture is never dimmed. Compare opens on the first two looks of the
+newest round; Escape, or the toggle, goes back to them all.
+
+A board row of a prototype on its master's board draws `LookStrip`
+(prototype/LookStrip.tsx): the newest round as 52 by 32px pictures at the
+3px radius on `image-outline`, 4px apart, four at most, then "+3" in 12px
+muted tabular figures for the rest.
 
 ### Orchestration — the chat under a header
 

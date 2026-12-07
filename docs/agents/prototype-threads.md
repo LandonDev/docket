@@ -1,0 +1,200 @@
+# Prototype threads
+
+A prototype thread shows the person several looks of one thing so he can
+pick one. It ends differently from every other thread: it shows, it does
+not land. He used chats for this (75 root threads named mock, prototype,
+variant or concept, 48 of them chats, most started by masters); the type
+gives that work its own rules, its own view and a state a master's board
+can read.
+
+## The type
+
+- `prototype` is a `ThreadTypeSchema` value (src/shared/domain.ts), a code
+  type: Work's allow-list (`WORK_THREAD_TYPES`, work/scope.ts) leaves it
+  out, so a Work thread can neither be one nor start one.
+- It is offered wherever a type is: `app_start_thread` on Claude and on
+  the bridge (scripts/app-mcp-bridge.mjs, whose enum the test holds to the
+  schema), the remote `start_session`, the draft row's switch beside Chat
+  and Master (`DRAFT_CHOICES`, surfaces/threads/threadTypes.ts), the board's
+  Add thread, the thread menu's Type. Its glyph is `GalleryHorizontal`, its
+  word "Prototype", its tint `type-prototype` (docs/DESIGN.md "Type
+  tints").
+- The phone names it (glyph, word, hint, tint; `gen:swift`,
+  `gen:ios-tokens`) and frames it as a chat. Its looks on the phone are
+  lane P1's.
+
+## What the thread is told
+
+`threadPreamble` (src/main/server/threads.ts), in its first message:
+
+1. **The design system first.** `designSystemNote(session)` says where to
+   find it: today the repo's own docs (a docs/DESIGN.md, a components
+   README, a tokens file) and any add-on that serves the component library
+   (Kobra, HeroUI). It is the seam for the workspace's design-system
+   setting (lane C4): once a workspace names its library, that function
+   says that one. Every look is built from the library's components and
+   tokens; a look that hand-rolls a component the library has is wrong.
+2. **Several looks, real code by default**, on one scratch branch in its
+   own git worktree, never in the project's checkout. Mock pictures only
+   when the brief asks for mocks or the repo cannot run the thing.
+3. **Live first, a picture second.** Where the repo has a dev server or a
+   preview command, the thread runs it from the worktree and gives each
+   look an address; it takes a picture of each look as well. A dev server
+   a thread opens is already a `port` row that reaches his Mac
+   (docs/agents/linux-agent-host.md "Dev servers").
+4. **Pin each look** with `pin_look`, in rounds that stay.
+5. **Stop and say** how the looks differ and which it would pick. It
+   never merges, pushes or opens a PR. On his word ("build B") it calls
+   `build_look`; it does not build the pick itself.
+6. **No review unasked.** `/sol-loop` and `/council` run only when the
+   brief or the master's rules ask for one.
+
+On Claude the system prompt's line is `prototypeSpawnPrompt`
+(orchestration.ts): the thread builds the looks itself and may spawn one
+implementer per look. Both texts are budgeted (`claude.prototype`,
+`firstMessage.codex.prototype`, src/shared/promptBudget.ts).
+
+`merge_branch` refuses a prototype thread, and any subagent under one, in
+one line (`PROTOTYPE_NO_MERGE`, src/shared/review.ts; `underPrototype` in
+mergeReview.ts) before any landing starts.
+
+## Looks
+
+A look is a title (60 characters at most), one line on what sets it apart
+(140), a picture, a live address, or both, and the scratch branch its code
+is on (`LookSchema`, src/shared/looks.ts).
+
+- **`pin_look`** (`Looks.pin`, src/main/server/looks.ts) is listed to a
+  prototype root thread alone: on Claude by `isPrototype` in `appToolsMcp`,
+  on the bridge by `TEMP_CODE_PROTOTYPE` (`PROTOTYPE_TOOLS`), fixed at
+  spawn (a retype reboots the harness). A chat or a subagent that calls it
+  is refused with what to do instead.
+- The picture must be an absolute path to a png, jpg, webp or gif of at
+  most 10 MiB. The app copies it to `<the thread's attachment
+  folder>/looks/<id>.<ext>`, so the look outlives its scratch worktree and
+  goes when the thread's attachments do, and writes a small copy beside it
+  (`<id>.thumb.png`, 480px on its longest edge, Electron's `nativeImage`;
+  `electronScale`). It keeps the picture's size (`width`, `height`) where
+  it could read it. A host that cannot scale shows the picture itself as
+  the small one.
+- **Rounds.** `newRound: true` starts a round; earlier rounds stay. A look
+  pinned again under its title in the same round replaces the first and
+  keeps its place. A round holds 12 looks, a thread 20 rounds. A look's
+  letter is its place in its round (A, B, …): how he and the thread name
+  it.
+- The branch holds for the looks that follow until the thread names
+  another.
+- The looks of a thread are one settings row, `looks:<sessionId>`
+  (`ThreadLooks`: the looks in the order pinned, and his pick). No table
+  and no event type: the phone cannot decode an unknown event. The row
+  goes when the thread is deleted.
+- Windows read them with `looks.get` (read) and follow the `looks` push,
+  which every client gets; the renderer's copy is lib/looks.ts
+  (`useLooks`). A picture is read with `attachment.read` through the
+  lightbox's cache (`imageDataFor`).
+
+## Its state
+
+`showingCount(status, looks)` (src/shared/looks.ts) is the rule: the
+newest round's count while the thread has stopped working (it is not
+queued, starting, running or watching) and he has picked none of that
+round. `showingWords(n)` says it: "Showing you 4 looks".
+
+- **The board digest** carries `looks` on a prototype's row
+  (`BoardDigest.looks`, contract-batch.ts; boardDigest.ts): the newest
+  round's count, up to four of its looks as small pictures, `showing`, and
+  the picked look's title once he has picked. A look pinned or picked
+  pushes the row.
+- **The master's board** files a row whose `looks.showing` is true under
+  Needs you, with `showingWords(looks.count)` as its line and `LookStrip`
+  (surfaces/threads/prototype/LookStrip.tsx) for the pictures. The board
+  itself is lane M4's; until it lands the digest field and the strip are
+  published and no row draws them.
+- **Its settle report** to its master or starter names each look it is
+  showing with its picture's path and live address (`prototypeLooksLines`,
+  orchestration.ts), so a master asked to "send the pictures here" has
+  them without opening the thread.
+
+## In a batch
+
+A prototype never lands, so it is never one of the land step's threads
+(`canLand`, batch.ts) and the gate and release never wait for a branch of
+its own. Beyond that (`done`, `blockOf`, `archivable`):
+
+- It holds the batch open only while it works. Once it has stopped,
+  whatever the reason (showing looks, a question, failed, stopped, paused),
+  the batch's end runs without it.
+- It never blocks the end: no "the batch cannot finish" for a prototype.
+- Archive done and `then: archive-children` leave a prototype that is
+  showing looks he has not picked from; Archive all takes it.
+- A batch of one prototype ends when the prototype stops ("nothing
+  landed"), and opens again when his pick starts the build.
+
+## Pick, then build
+
+"Build this" on a look (`looks.build`, operate) and the thread's own
+`build_look` both run `Looks.build`:
+
+- It starts an implementation thread in the prototype's project, titled
+  "Build <look>", in the prototype's batch when it has one
+  (`batchMembershipOf`), started by the prototype. It runs on the
+  implementer row of the recipe its master holds, where the master names
+  one this host serves (docs/agents/master-threads.md "The master's
+  standing rules"), else on the prototype's own model, effort and context
+  window (`buildRunOf`).
+- **Access.** His press starts a new thread of his: no access is named, so
+  the host gives his New threads set's (a paired key without approve is
+  held to its ceiling). The thread's own call starts an agent's child: the
+  prototype's access and no more (docs/agents/new-thread-access.md).
+- **Its first message** (`buildBrief`) names the look, its letter and
+  round, what sets it apart, the scratch branch ("a prototype and never
+  merges: read it, take what is right from it"), the picture's path and
+  the live address, then what he wrote in the prototype thread after its
+  first message, oldest first (his own rows only, the last 12), then what
+  he said with the pick. The prototype thread and the look's picture ride
+  along as attachments.
+- The pick is kept on the row (`pick`: the look and the build thread). A
+  look already picked answers its build while that thread is not archived;
+  two presses at once start one build.
+- **The master is told** which look won, by a `<subagent-report>` to the
+  prototype's master, else to whoever started it.
+
+## The view
+
+`PrototypeView` (surfaces/threads/PrototypeView.tsx; docs/LAYOUT.md
+"Prototype — the looks") on the board | chat recipe. It is the first place
+looks are seen; lane C4 extends it (sizes, themes, notes on a look, the
+place that lists every prototype). The pure rules are
+surfaces/threads/prototype/prototypeBoard.ts; `ui:preview` pages with
+fixture looks are PrototypeView.preview.tsx (`PrototypeShowing`,
+`PrototypeCompare`, `PrototypeRounds`, `PrototypeBuilding`,
+`PrototypeNarrow`, `BoardRowLooks`).
+
+A look's live address opens in the browser where it runs here
+(`lookOpenUrl`, lib/looks.ts): as written on the thread's own host, and
+through this Mac's forward of that port from another, found by the host's
+live `port` row. While its server is not up the press is held.
+
+## Tests
+
+- src/main/server/looks.test.ts: the pin, rounds, the refusals, the
+  state's words, the digest, Build this, the settle report's lines.
+- src/main/server/looks.registry.test.ts: the whole path on a real
+  registry, store and batch.
+- src/main/server/batchPrototype.test.ts: the batch's rules.
+- src/main/server/boardLooks.test.ts: the row's digest and its pushes.
+- mergeReview.test.ts, threads.test.ts, app-bridge.test.ts,
+  promptBudget.test.ts: the refusal, the first message, the two tools on
+  the bridge, the budgets.
+- PrototypeView.dom.test.tsx, prototype/prototypeBoard.test.ts,
+  lib/looks.test.ts: the view, its rules, the live address.
+
+## What is left
+
+- The master board's row (lane M4): file `looks.showing` under Needs you
+  and draw `LookStrip`.
+- The workspace's design-system setting, live looks at real sizes and
+  themes, notes on a look, the Prototypes place (lane C4).
+- The phone's looks (lane P1); `looks.get` and `looks.build` are relayed.
+- A prototype on another host: its looks are that host's, so this host's
+  board carries no digest for it and Archive done leaves it.
