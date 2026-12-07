@@ -57,9 +57,11 @@ describe("a Working row's new line", () => {
     expect(c.querySelector("[data-new-line]")).toBeNull();
   });
 
-  it("does nothing on a row that watches: its line says what it watches, though its status is newer", () => {
-    const c = row({ meta: { ...base.meta, threadType: "chat", status: "watching", statusDetail: "Watching the gate" }, digest: { since: 0, state: "The list is built; wiring the rows.", stateAt: 5 } });
-    expect(c.querySelector("[data-new-line]")).toBeNull();
+  it("works on a row busy without talking whose line is its own status, as on a working row", () => {
+    const c = row({ meta: { ...base.meta, threadType: "chat", status: "watching", busySince: null, statusDetail: "Watching the gate" }, digest: { since: 0, state: "The list is built; wiring the rows.", stateAt: 5 } });
+    expect(c.querySelector('[data-slot="status-detail"]')?.textContent).toBe("The list is built; wiring the rows");
+    expect(c.querySelector("[data-new-line]")).not.toBeNull();
+    expect(c.querySelector(`[class*="${NEW_DETAIL}"]`)).not.toBeNull();
   });
 
   it("does nothing on a Needs you row: a question keeps its own tone", () => {
@@ -75,10 +77,16 @@ describe("a Working row's new line", () => {
   });
 });
 
-describe("a Watching row's line", () => {
-  it("is never marked new: it says what the thread watches, not its own status", () => {
-    const c = row({ meta: { ...base.meta, status: "watching", busySince: null, threadType: "chat", statusDetail: "Watching the gate" }, digest: { since: 0, state: "Old own words" } });
-    expect(c.querySelector("[data-row-status]")?.textContent).toContain("Watching the gate");
+describe("a busy row's line", () => {
+  it("shows the thread's own status before what it runs", () => {
+    const c = row({ newLine: false, meta: { ...base.meta, status: "watching", busySince: null, threadType: "chat", statusDetail: "the gate" }, digest: { since: 0, state: "Old own words" } });
+    expect(c.querySelector('[data-slot="status-detail"]')?.textContent).toBe("Old own words");
+  });
+
+  it("with no status of its own, says what it runs, and is never marked new: that line is not the thread's", () => {
+    const busyWith = { line: "Running the whole suite", since: 0, item: "t1" } as NonNullable<typeof base.meta.busyWith>;
+    const c = row({ meta: { ...base.meta, status: "watching", busySince: null, threadType: "chat", busyWith }, digest: { since: 0 } });
+    expect(c.querySelector('[data-slot="status-detail"]')?.textContent).toBe("Running the whole suite");
     expect(c.querySelector("[data-new-line]")).toBeNull();
     expect(c.querySelector(`[class*="${NEW_DETAIL}"]`)).toBeNull();
   });

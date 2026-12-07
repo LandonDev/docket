@@ -6,7 +6,7 @@ import { Item } from "../../../components/ui/item";
 import { ROW_PRESS } from "../../../components/ui/press";
 import { Progress } from "../../../components/ui/progress";
 import { reveal, yields } from "../../../components/ui/reveal";
-import { STATUS_WORD, StatusMark, statusToneClass } from "../../../components/ui/status";
+import { STATUS_WORD, StatusMark, statusText, statusToneClass } from "../../../components/ui/status";
 import { TaskRows } from "../../../components/ui/task-list";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../../components/ui/tooltip";
 import { usePaneVisible } from "../../../hooks/paneVisibility";
@@ -29,7 +29,7 @@ import { tasksOf } from "../implementationBoard";
 import { LookStrip } from "../prototype/LookStrip";
 import { TypeGlyph } from "../TypeGlyph";
 import { agentTail, useRowAgents, type AgentLine, type RowAgents } from "./agentSummary";
-import { barShape, boardLine, rowClock, taskList, taskTally } from "./rowBody";
+import { barShape, boardLine, quietFact, rowClock, taskList, taskTally } from "./rowBody";
 import { useTaskFold } from "./taskFold";
 import { waitOf, type BoardGroupId } from "./boardModel";
 import type { PickHow } from "./boardSelection";
@@ -200,6 +200,7 @@ export const MasterRow = memo(function MasterRow({
       selected={selected}
       onSelect={onSelect}
       clock={rowClock(meta, digest, rowRef.group, now || Date.now())}
+      silent={rowRef.group === "working" ? quietFact(meta, now || Date.now()) : null}
       tasksOpen={tasksOpen === true}
       onTasksOpen={setTasksOpen}
     />
@@ -282,6 +283,7 @@ export function MasterRowView({
   selected = false,
   onSelect,
   clock = "",
+  silent = null,
   tasksOpen = false,
   onTasksOpen,
 }: {
@@ -311,6 +313,8 @@ export function MasterRowView({
   onSelect?: (key: string, how: PickHow) => void;
   /** The row's clock, as text (rowBody.ts `rowClock`). */
   clock?: string;
+  /** What the thread runs has gone quiet too long, in words ("no output for 11m", rowBody.ts `quietFact`): the row's one amber fact, after its line. */
+  silent?: string | null;
   /** He opened the task list under the bar. */
   tasksOpen?: boolean;
   /** Records his choice; undefined folds it back. */
@@ -324,15 +328,22 @@ export function MasterRowView({
   // The bar is a working row's: it keeps line two, and the row's line goes under it.
   const shape = barShape(meta, digest, line, group, tasksOpen);
   const progress = dense ? null : shape.bar;
-  // Said once: the open list names the task in hand on its own row, and a
-  // watching row's agent lines name what it watches.
-  const said = (progress !== null && shape.said) || (state === "watching" && (agents?.lines.length ?? 0) > 0);
-  const detail = said ? "" : line.detail;
-  // The word the glyph stands for and the detail, as one name for readers.
-  const statusLabel = plainStatus(line.word || STATUS_WORD[state], detail);
-  const tally = dense || progress || group === "landed" ? null : taskTally(tasks);
   // Only a working thread's own words read new: a question, a failure and a cause have their own tone.
   const ownLine = detailText(digest.state);
+  // Said once: the open list names the task in hand on its own row, and a busy row's agent lines name what it waits
+  // on (its own status is never among them, and stays).
+  const said = (progress !== null && shape.said) || (state === "watching" && (agents?.lines.length ?? 0) > 0 && line.detail !== ownLine);
+  const detail = said ? "" : line.detail;
+  // The word the glyph stands for and the detail, as one name for readers.
+  // A busy thread's line is whole, with no state word before it.
+  const lineSaid = line.word === false && state === "watching" ? statusText(state, detail) : plainStatus(line.word || STATUS_WORD[state], detail);
+  const statusLabel = silent ? `${lineSaid}, ${silent}` : lineSaid;
+  const quietMark = silent ? (
+    <span className="shrink-0 text-xs leading-4 text-warning tabular-nums" data-quiet>
+      {silent}
+    </span>
+  ) : null;
+  const tally = dense || progress || group === "landed" ? null : taskTally(tasks);
   const fresher = newLine && group === "working" && !toned && !!ownLine && detail === ownLine;
   // A row of a host that is away, and a landing he has seen, read muted by the title.
   const quiet = !!host?.offline || (group === "landed" && !fresh);
@@ -513,12 +524,13 @@ export function MasterRowView({
         {glyph}
       </span>
       {progress ? (
-        <TaskBar bar={progress} working={state === "working"} todos={tasks} open={tasksOpen} onOpenChange={(next) => onTasksOpen?.(next ? true : undefined)} aside={detail} asideNew={fresher} />
+        <TaskBar bar={progress} working={state === "working"} todos={tasks} open={tasksOpen} onOpenChange={(next) => onTasksOpen?.(next ? true : undefined)} aside={detail} asideNew={fresher} asideEnd={quietMark} />
       ) : (
         <span className="flex min-h-4 min-w-0 items-center gap-2 @max-[32rem]:items-start" data-row-status>
           <CutTip text={detail}>
             <StatusMark state={state} glyph={false} word={line.word} detail={detail || undefined} aria-label={statusLabel} className={cn("min-w-0 flex-1", toned && TONED, fresher && NEW_LINE, WHOLE_LINE)} />
           </CutTip>
+          {quietMark}
           {tally ? (
             <span className="shrink-0 text-xs text-muted-foreground tabular-nums" data-tally>
               {tally}
@@ -583,12 +595,15 @@ function TaskBar({
   onOpenChange,
   aside,
   asideNew = false,
+  asideEnd,
 }: {
   bar: { done: number; total: number };
   /** The row's line, under the bar. */
   aside?: string;
   /** The line is newer than he has seen. */
   asideNew?: boolean;
+  /** What stands at the line's end, uncut (the quiet fact). */
+  asideEnd?: ReactNode;
   working: boolean;
   todos: ReturnType<typeof taskList>;
   open: boolean;
@@ -611,8 +626,8 @@ function TaskBar({
           <ChevronRight aria-hidden className={cn("size-3 shrink-0 text-muted-foreground", DISCLOSURE_CHEVRON, open && "rotate-90")} />
         </CollapsibleTrigger>
       </div>
-      {aside || !open ? (
-        <div className="flex min-h-4 min-w-0 items-center" data-row-status>
+      {aside || asideEnd || !open ? (
+        <div className="flex min-h-4 min-w-0 items-center gap-2 @max-[32rem]:items-start" data-row-status>
           {aside ? (
             <CutTip text={aside}>
               <span className={cn("min-w-0 truncate text-xs leading-4", WHOLE_TEXT, asideNew ? "text-foreground" : "text-muted-foreground")} data-bar-aside>
@@ -620,6 +635,7 @@ function TaskBar({
               </span>
             </CutTip>
           ) : null}
+          {asideEnd}
         </div>
       ) : null}
       <CollapsibleContent data-task-fold>

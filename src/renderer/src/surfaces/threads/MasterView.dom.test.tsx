@@ -873,7 +873,7 @@ describe("the master view", () => {
     expect(status.textContent).toBe("Done");
   });
 
-  it("the child that blocks the batch says why on its second line; a watching or paused child under Working says its own word", async () => {
+  it("the child that blocks the batch says why on its second line; a busy child under Working says its whole line, a paused one its word", async () => {
     seed([
       meta({ id: "c-stuck", title: "C3", status: "idle", createdAt: 1 }),
       meta({ id: "c-watch", title: "Sleeper", status: "watching", activity: "Waiting on Sleep 180 seconds in the background", createdAt: 2 }),
@@ -889,14 +889,35 @@ describe("the master view", () => {
     expect(line(/C3/).textContent).toBe("Ended its turn without completing");
     const watching = line(/Sleeper/);
     expect(watching.querySelector("[data-slot=status-mark]")?.getAttribute("data-state")).toBe("watching");
-    expect(watching.querySelector("[data-slot=status-word]")?.textContent).toBe("Watching");
-    expect(watching.querySelector("[data-slot=status-detail]")?.textContent).toBe("Sleep 180 seconds in the background");
+    // Busy without talking: the whole line, with no word before it.
+    expect(watching.querySelector("[data-slot=status-word]")).toBeNull();
+    expect(watching.querySelector("[data-slot=status-detail]")?.textContent).toBe("Waiting on Sleep 180 seconds in the background");
     const paused = line(/Held/);
     expect(paused.querySelector("[data-slot=status-word]")?.textContent).toBe("Paused");
     expect(paused.querySelector("[data-slot=status-detail]")?.textContent).toBe("Running bun test");
   });
 
-  it("a settled child whose subagents still work sits under Working and says Watching, then moves to Landed once they settle", async () => {
+  it("a Working child whose run has gone quiet ends its line in the quiet fact; a Waiting or Landed one with the same run does not", async () => {
+    settleSteps();
+    const quiet = { line: "Running the upload test on a slow link", since: Date.now() - 30 * 60_000, item: "t1", quietSince: Date.now() - 11 * 60_000 };
+    seed([
+      meta({ id: "c-run", title: "Uploads", status: "running", threadType: "chat", busyWith: quiet, createdAt: 1 } as Partial<SessionMeta>),
+      meta({ id: "c-queued", title: "Queued one", status: "queued", threadType: "chat", busyWith: quiet, createdAt: 2 } as Partial<SessionMeta>),
+      meta({ id: "c-done", title: "Done one", status: "idle", threadType: "chat", busyWith: quiet, createdAt: 3, updatedAt: Date.now() } as Partial<SessionMeta>),
+    ]);
+    renderView();
+    await flush();
+    const rowOf = (id: string) => document.querySelector<HTMLElement>(`[data-menu-id='${id}']`)!;
+    expect(rowOf("c-run").getAttribute("data-group")).toBe("working");
+    expect(rowOf("c-run").querySelector("[data-quiet]")?.textContent).toBe("no output for 11m");
+    expect(rowOf("c-run").querySelector("[data-row-status] [data-slot=status-detail]")?.textContent).toBe("Running the upload test on a slow link");
+    expect(rowOf("c-queued").getAttribute("data-group")).toBe("waiting");
+    expect(rowOf("c-queued").querySelector("[data-quiet]")).toBeNull();
+    expect(rowOf("c-done").getAttribute("data-group")).toBe("landed");
+    expect(rowOf("c-done").querySelector("[data-quiet]")).toBeNull();
+  });
+
+  it("a settled child whose subagents still work sits under Working and says what it waits on, then moves to Landed once they settle", async () => {
     // No step runs: the groups are the thread's alone.
     settleSteps();
     const agents = { tasks: [], agents: ["sub-1"], batch: null, watchingSince: 1 };
@@ -905,7 +926,8 @@ describe("the master view", () => {
     await flush();
     expect(headers().map((h) => h.getAttribute("data-group-header"))).toEqual(["working"]);
     const row = () => screen.getByRole("button", { name: /Overseer/ }).querySelector("[data-row-status]")!;
-    expect(row().querySelector("[data-slot=status-word]")?.textContent).toBe("Watching");
+    expect(row().querySelector("[data-slot=status-word]")).toBeNull();
+    expect(row().querySelector("[data-slot=status-detail]")?.textContent).toBe("Waiting on a subagent");
     const { environmentId: _e, ...settled } = meta({ id: "c-over", title: "Overseer", status: "idle", background: { ...agents, agents: [] } } as Partial<SessionMeta>);
     act(() => link.push({ push: "session", session: settled } as unknown as ServerPush));
     await act(() => new Promise((r) => setTimeout(r, 50)));
@@ -2328,6 +2350,20 @@ describe("the board's static preview", () => {
     expect(document.querySelectorAll("[data-new-line]").length).toBeGreaterThan(0);
     expect(document.querySelector("[data-menu-id='ipad']")?.hasAttribute("data-new-line")).toBe(false);
     expect(document.body.textContent).not.toMatch(/[·•—]/);
+  });
+
+  it("BoardNight's Working rows: one with no status says what it runs, one gone quiet ends in the amber fact", () => {
+    render(<BoardNight />);
+    const signin = document.querySelector<HTMLElement>("[data-menu-id='signin']")!;
+    expect(signin.getAttribute("data-group")).toBe("working");
+    expect(signin.querySelector("[data-row-status] [data-slot=status-detail]")?.textContent).toBe("Running the sign-in tests on a phone");
+    expect(signin.querySelector("[data-quiet]")).toBeNull();
+    const files = document.querySelector<HTMLElement>("[data-menu-id='files']")!;
+    // Its own status stays its line; the quiet fact follows it.
+    expect(files.querySelector("[data-bar-aside]")?.textContent).toBe("Large files stall on cellular; trying smaller pieces");
+    expect(files.querySelector("[data-quiet]")?.textContent).toBe("no output for 11m");
+    // No row on the board says Watching.
+    expect([...document.querySelectorAll("[data-slot=status-word]")].map((w) => w.textContent)).not.toContain("Watching");
   });
 
   it("BoardNightSeen draws no rule and nothing unseen: what he has seen waits behind Earlier updates", () => {

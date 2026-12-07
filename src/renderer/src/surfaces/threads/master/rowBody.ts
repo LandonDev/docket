@@ -6,6 +6,7 @@ import { leadStripped } from "../../../lib/threads/agents";
 import { settledWithAgents } from "../../../lib/threadStripModel";
 import { detailText, sentenceStart } from "@shared/statusWords";
 import { showingWords } from "@shared/looks";
+import { olderWatchLine, quietWords } from "@shared/runWords";
 import { watchPhrase } from "@shared/watch";
 import { clockTime } from "../../../lib/duration";
 import { causeWords, clockOf, landedWhen, type BoardGroupId } from "./boardModel";
@@ -61,17 +62,21 @@ export function taskProgress(meta: Pick<SessionMeta, "threadType">, digest: Pick
  *  turn, so it is done; one whose subagents still work is watching them
  *  (the strip's rule, threadStatus). The detail: while working the thread's
  *  own status (the first line under its notes' State, which a review's
- *  round and score ride too), else the task in hand or the activity; the
- *  question or the approval while waiting,
- *  the failure, what it watches or waits for in the queue (without the
- *  lead the word already says), what a paused thread was doing, then for
+ *  round and score ride too), else the task in hand, what it runs
+ *  (`busyWith.line`) or the activity; the question or the approval while
+ *  waiting, the failure; for a thread busy without talking (the `watching`
+ *  state) its own status again, else the whole line of what it runs or
+ *  waits on ("Running the whole suite", "Waiting on 3 of 7 threads": the
+ *  host's `busyWith.line`, or from an older host the subject behind
+ *  "Waiting on"), never the state's name; what a queued thread waits for
+ *  (without the lead the word already says), what a paused thread was doing, then for
  *  the child that blocks the batch's end the reason (`blocked`, batchWords'
  *  words), when it landed, else a research or orchestration thread's
  *  summary once done. A detail is written as the host says it (a sentence
  *  with its capital, a name or a count as it is) and ends without a full
  *  stop (docs/DESIGN.md "Status vocabulary"). */
 export function rowStatus(
-  meta: Pick<SessionMeta, "status" | "activity" | "statusDetail" | "failure" | "updatedAt" | "threadType" | "background">,
+  meta: Pick<SessionMeta, "status" | "activity" | "statusDetail" | "failure" | "updatedAt" | "threadType" | "background"> & Partial<Pick<SessionMeta, "busyWith">>,
   digest: Pick<BoardDigest, "todos" | "state" | "last" | "question" | "failure">,
   landed: boolean,
   blocked: string | null = null,
@@ -85,13 +90,14 @@ export function rowStatus(
   const why = sentenceStart(detailText(blocked));
   switch (state) {
     case "working":
-      return said(digest.state?.trim() || (meta.threadType === "implementation" && taskInHand(taskList(digest))) || detailText(meta.statusDetail) || activity);
+      return said(digest.state?.trim() || (meta.threadType === "implementation" && taskInHand(taskList(digest))) || meta.busyWith?.line.trim() || detailText(meta.statusDetail) || activity);
     case "waiting":
       return said(digest.question?.trim() || (activity ? `Approve ${activity}` : ""));
     case "failed":
       return said(digest.failure?.trim() || meta.failure?.summary.trim() || why);
     case "watching":
-      return said(detailText(meta.statusDetail) || watchPhrase(meta.background) || leadStripped(activity, state));
+      // Where the work stands is the thread's to say; with no status of its own, what it runs says it is alive.
+      return said(digest.state?.trim() || meta.busyWith?.line.trim() || olderWatchLine(detailText(meta.statusDetail) || watchPhrase(meta.background) || leadStripped(activity, state)));
     case "queued":
       return said(leadStripped(activity, state, meta.statusDetail));
     case "paused":
@@ -135,7 +141,8 @@ export type BoardLine = { state: ThreadState; word: string | false; detail: stri
  * batch's end as a thing he must act on, in amber; a prototype showing
  * looks says so in the same amber ("Showing you 4 looks", the pictures
  * under the line), since the pick is his. Working: the thread's
- * own status line, under Watching or Paused where it is not plain work.
+ * own status line, else what it runs, with no word before it; under
+ * Paused where it is paused.
  * Waiting: the cause alone (`causeWords`), no glyph, since the heading says
  * it waits. Landed: nothing, the clock says when; a research thread says
  * its summary, a thread whose branch the batch never landed "Not landed",
@@ -170,9 +177,21 @@ export function boardLine(
     // Settled, yet the batch cannot end for it: his to move, so it reads as Needs you does.
     return { state: "waiting", word: false, detail: status.detail, toned: true };
   }
-  // A master watching its batch is at its plain work: its own line needs no word before it.
-  const plain = status.state === "working" || (!!own && status.state === "watching");
+  // A thread busy without talking is at its plain work: its line is whole ("Running …", "Waiting on …", or its own
+  // status) and needs no word before it.
+  const plain = status.state === "working" || status.state === "watching";
   return { state: status.state, word: plain ? false : STATUS_WORD[status.state], detail: own || status.detail, toned: false };
+}
+
+/**
+ * Whether what a Working thread runs has gone quiet past what is normal for it, in the thread's own words: "no
+ * output for 11m" ("no output in 31m" when it never printed); null while it is not. The one amber fact of a Working
+ * row, drawn after its line whichever line that is: the thread may be stuck.
+ */
+export function quietFact(meta: Partial<Pick<SessionMeta, "busyWith">>, now: number): string | null {
+  const busy = meta.busyWith;
+  if (!busy || busy.quietSince === undefined) return null;
+  return quietWords({ quietSince: busy.quietSince, ...(busy.neverPrinted ? {} : { lastOutputAt: busy.quietSince }) }, now);
 }
 
 /** A bar row's shape, one rule for the row and for the list's first guess at

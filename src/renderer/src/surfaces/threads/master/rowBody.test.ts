@@ -3,7 +3,7 @@ import type { TodoItem } from "../../../lib/tcserver/todos";
 import type { BoardDigest } from "@server/shared/contract-batch";
 import type { SessionMeta } from "../../../lib/tcserver/types";
 import { clockTime } from "../../../lib/duration";
-import { barShape, boardLine, passLine, rowClock, rowStatus, summaryLine, taskInHand, taskProgress, taskTally } from "./rowBody";
+import { barShape, boardLine, passLine, quietFact, rowClock, rowStatus, summaryLine, taskInHand, taskProgress, taskTally } from "./rowBody";
 
 const todos: TodoItem[] = [
   { content: "Read the brief", status: "completed" },
@@ -106,8 +106,8 @@ describe("rowStatus", () => {
     expect(rowStatus(m({ status: "error", failure: { summary: "Usage cap" } as SessionMeta["failure"] }), {}, false).detail).toBe("Usage cap");
   });
 
-  it("watching and queued strip the lead their word says", () => {
-    expect(rowStatus(m({ status: "watching", activity: "Waiting on 3 subagents" }), {}, false)).toEqual({ state: "watching", detail: "3 subagents" });
+  it("watching says its whole line, the lead put back on a bare subject; queued strips the lead its word says", () => {
+    expect(rowStatus(m({ status: "watching", activity: "Waiting on 3 subagents" }), {}, false)).toEqual({ state: "watching", detail: "Waiting on 3 subagents" });
     expect(rowStatus(m({ status: "queued", activity: "Queued · waiting for Home" }), {}, false)).toEqual({ state: "queued", detail: "Waiting for Home" });
   });
 
@@ -124,16 +124,43 @@ describe("rowStatus", () => {
     const background = { tasks: [{ id: "t", label: "Sleep 180 seconds in the background", kind: "shell", startedAt: 0 }], agents: [] } as unknown as SessionMeta["background"];
     expect(rowStatus(m({ status: "watching", activity: "Waiting on Sleep 180 seconds in the background", background }), {}, false)).toEqual({
       state: "watching",
-      detail: "Sleep 180 seconds in the background",
+      detail: "Waiting on Sleep 180 seconds in the background",
     });
     const agents = { tasks: [], agents: ["a", "b"] } as unknown as SessionMeta["background"];
-    expect(rowStatus(m({ status: "idle", background: agents }), {}, false)).toEqual({ state: "watching", detail: "2 subagents" });
+    expect(rowStatus(m({ status: "idle", background: agents }), {}, false)).toEqual({ state: "watching", detail: "Waiting on 2 subagents" });
   });
 
   it("the child that blocks the batch says why: one that ended without completing, one that errored with no failure line", () => {
     expect(rowStatus(m({ status: "idle" }), { todos }, false, "ended its turn without completing")).toEqual({ state: "done", detail: "Ended its turn without completing" });
     expect(rowStatus(m({ status: "error" }), {}, false, "errored")).toEqual({ state: "failed", detail: "Errored" });
     expect(rowStatus(m({ status: "error" }), { failure: "Usage cap" }, false, "errored").detail).toBe("Usage cap");
+  });
+
+  it("working: its own status, else an implementation's task in hand, else what it runs, else the host's detail, else its activity", () => {
+    const busyWith = { line: "Running the sign-in tests on a phone", since: at - 60_000, item: "t1" } as SessionMeta["busyWith"];
+    expect(rowStatus(m({ status: "running", busyWith }), { state: "Writing the rule" }, false).detail).toBe("Writing the rule");
+    expect(rowStatus(m({ status: "running", busyWith }), { todos }, false).detail).toBe("Write the view");
+    expect(rowStatus(m({ status: "running", threadType: "chat", busyWith, statusDetail: "Editing a.ts", activity: "Bash" }), { todos }, false).detail).toBe("Running the sign-in tests on a phone");
+    expect(rowStatus(m({ status: "running", threadType: "chat", statusDetail: "Editing a.ts", activity: "Bash" }), {}, false).detail).toBe("Editing a.ts");
+    expect(rowStatus(m({ status: "running", threadType: "chat", activity: "Bash" }), {}, false).detail).toBe("Bash");
+  });
+
+  it("watching: its own status, else what it runs, else its older line made whole", () => {
+    const busyWith = { line: "Running the whole suite", since: at - 60_000, item: "t1" } as SessionMeta["busyWith"];
+    expect(rowStatus(m({ status: "watching", busyWith, statusDetail: "3 subagents" }), { state: "Waiting on the gate to finish" }, false).detail).toBe("Waiting on the gate to finish");
+    expect(rowStatus(m({ status: "watching", busyWith, statusDetail: "3 subagents" }), {}, false).detail).toBe("Running the whole suite");
+    // From an older host: a bare subject takes the lead, a sentence of its own stays, and nothing at all says so.
+    expect(rowStatus(m({ status: "watching", statusDetail: "3 subagents" }), {}, false).detail).toBe("Waiting on 3 subagents");
+    expect(rowStatus(m({ status: "watching", statusDetail: "Blocked, A errored" }), {}, false).detail).toBe("Blocked, A errored");
+    expect(rowStatus(m({ status: "watching" }), {}, false).detail).toBe("Waiting on background work");
+  });
+
+  it("the quiet fact: none without a quiet start, for how long with one, and in how long when it never printed", () => {
+    const busy = (over: Partial<NonNullable<SessionMeta["busyWith"]>>) => ({ busyWith: { line: "Running tests", since: at - 3_600_000, item: "t1", ...over } as SessionMeta["busyWith"] });
+    expect(quietFact({}, at)).toBeNull();
+    expect(quietFact(busy({}), at)).toBeNull();
+    expect(quietFact(busy({ quietSince: at - 11 * 60_000 }), at)).toBe("no output for 11m");
+    expect(quietFact(busy({ quietSince: at - 31 * 60_000, neverPrinted: true }), at)).toBe("no output in 31m");
   });
 
   it("a detail keeps its capital and loses its full stop", () => {
@@ -144,7 +171,7 @@ describe("rowStatus", () => {
 
   it("prefers the host's statusDetail over the legacy line", () => {
     expect(rowStatus(m({ status: "queued", activity: "Queued  waiting for Home", statusDetail: "Waiting for Home" }), {}, false).detail).toBe("Waiting for Home");
-    expect(rowStatus(m({ status: "watching", activity: "Waiting on sleep 45 seconds", statusDetail: "sleep 45 seconds" }), {}, false).detail).toBe("sleep 45 seconds");
+    expect(rowStatus(m({ status: "watching", activity: "Waiting on sleep 45 seconds", statusDetail: "sleep 45 seconds" }), {}, false).detail).toBe("Waiting on sleep 45 seconds");
     expect(rowStatus(m({ status: "running", activity: "Editing a.ts", statusDetail: "Editing a.ts", threadType: "chat" }), {}, false).detail).toBe("Editing a.ts");
   });
 
@@ -190,10 +217,24 @@ describe("boardLine", () => {
     expect(boardLine(m({ threadType: "prototype", status: "watching", statusDetail: "bun run dev" }), { looks }, at("landed")).detail).toBe("Picked Two modes");
   });
 
-  it("Working: the line alone under plain work, after Watching or Paused where it is not", () => {
+  it("Working: the line alone, busy or at plain work, with no word before it; Paused keeps its word", () => {
     expect(boardLine(m({ status: "running" }), { todos }, at("working"))).toEqual({ state: "working", word: false, detail: "Write the view", toned: false });
     expect(boardLine(m({ status: "paused", activity: "Running bun test" }), {}, at("working"))).toEqual({ state: "paused", word: "Paused", detail: "Running bun test", toned: false });
-    expect(boardLine(m({ status: "watching", statusDetail: "3 subagents" }), {}, at("working"))).toMatchObject({ state: "watching", word: "Watching", detail: "3 subagents" });
+    // Watching is never a word on the board: the line is whole.
+    expect(boardLine(m({ status: "watching", statusDetail: "3 subagents" }), {}, at("working"))).toEqual({ state: "watching", word: false, detail: "Waiting on 3 subagents", toned: false });
+    const busyWith = { line: "Running the whole suite", since: 0, item: "t1" } as SessionMeta["busyWith"];
+    expect(boardLine(m({ status: "watching", busyWith }), {}, at("working"))).toMatchObject({ word: false, detail: "Running the whole suite" });
+    // A master keeps its own status first.
+    expect(boardLine(m({ status: "watching", isMaster: true, busyWith }), { state: "Four of nine are done" }, at("working"))).toMatchObject({ word: false, detail: "Four of nine are done" });
+  });
+
+  it("the bar: a watching implementation row with a task list gets it too, its line under the bar", () => {
+    const meta = m({ status: "watching", statusDetail: "3 subagents" });
+    const line = boardLine(meta, { todos }, at("working"));
+    expect(barShape(meta, { todos }, line, "working", false)).toEqual({ bar: { done: 1, total: 3 }, said: false, status: true });
+    // Paused keeps its word, and so no bar.
+    const paused = m({ status: "paused", activity: "Running bun test" });
+    expect(barShape(paused, { todos }, boardLine(paused, { todos }, at("working")), "working", false).bar).toBeNull();
   });
 
   it("Waiting: the cause alone, never the word, and a limit by its model", () => {

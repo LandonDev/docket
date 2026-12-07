@@ -10,7 +10,7 @@ import { standInMeta, type BoardRowRef } from "./useMasterModel";
 /** A board row on a Meta model draws Meta's mark in the harness's place
  *  and names the maker and the harness in the tip. */
 
-const menu = { rowsFor: () => null, onPick: () => {}, onOpenChange: () => {} };
+const menu = { rowsFor: () => [], onPick: () => {}, onOpenChange: () => {} };
 const ref = (fallback: BoardRowRef["fallback"]): BoardRowRef => ({
   key: fallback!.id,
   id: fallback!.id,
@@ -41,8 +41,8 @@ describe("a board row on a Meta model", () => {
     const gpt = standInMeta({ sessionId: "g", environmentId: "local", title: "Sol", status: "running", provider: "codex", model: "gpt-6.1-sol", reasoning: "high" }, "m");
     const { container } = render(
       <>
-        <MasterRow rowRef={ref(meta)} landed={false} host={null} onOpen={() => {}} menu={menu} />
-        <MasterRow rowRef={ref(gpt)} landed={false} host={null} onOpen={() => {}} menu={menu} />
+        <MasterRow masterId="m" rowRef={ref(meta)} landed={false} host={null} onOpen={() => {}} menu={menu} />
+        <MasterRow masterId="m" rowRef={ref(gpt)} landed={false} host={null} onOpen={() => {}} menu={menu} />
       </>,
     );
     const [wonder, sol] = [...container.querySelectorAll("[data-model]")];
@@ -100,7 +100,7 @@ describe("a board row's model mark", () => {
   });
   it("the model mark yields with the same delay as the actions arrive", () => {
     const meta = standInMeta({ sessionId: "w", environmentId: "local", title: "Wonder", status: "running", provider: "claude", model: "claude-opus-5-5", reasoning: "high" }, "m");
-    const { container } = render(<MasterRow rowRef={ref(meta)} landed={false} host={null} onOpen={() => {}} menu={menu} />);
+    const { container } = render(<MasterRow masterId="m" rowRef={ref(meta)} landed={false} host={null} onOpen={() => {}} menu={menu} />);
     const mark = container.querySelector("[data-model]")!.className;
     const clock = container.querySelector("[data-clock]")!.className;
     const actions = container.querySelector("[data-actions]")!.className;
@@ -134,11 +134,13 @@ describe("a watching row with agent lines", () => {
       render(<MasterRowView meta={meta} digest={{}} agents={agents as never} landed={false} host={null} hostGlyph={() => null} onOpen={() => {}} menu={menu as never} group="working" />);
     const withLines = draw({ lines: [line], more: 0, moreWaiting: 0, done: 0 });
     const status = withLines.container.querySelector("[data-row-status]")!;
-    expect(status.querySelector("[data-slot=status-word]")?.textContent).toBe("Watching");
+    // No word on the board, and no line: the agent's own line says what it waits on.
+    expect(status.querySelector("[data-slot=status-word]")).toBeNull();
     expect(status.querySelector("[data-slot=status-detail]")).toBeNull();
     expect(withLines.container.textContent?.match(/Rail rows/g)).toHaveLength(1);
     withLines.unmount();
+    // Alone, the line is whole.
     const alone = draw(null);
-    expect(alone.container.querySelector("[data-row-status] [data-slot=status-detail]")?.textContent).toBe("Rail rows");
+    expect(alone.container.querySelector("[data-row-status] [data-slot=status-detail]")?.textContent).toBe("Waiting on Rail rows");
   });
 });

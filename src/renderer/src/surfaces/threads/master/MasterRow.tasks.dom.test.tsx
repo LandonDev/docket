@@ -131,11 +131,15 @@ describe("the task bar", () => {
     expect(trigger(container)?.getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("is a working row's alone: a row under its own word, or one that needs him, ends its line in the tally", () => {
+  it("is a working row's alone, a busy one's included: a row under its own word, or one that needs him, ends its line in the tally", () => {
     const working = view(meta({ status: "running" }), { todos: seven(3) });
     expect(working.container.querySelector("[data-task-bar] [data-slot='progress']")?.getAttribute("data-fill")).toBe("foreground");
     working.unmount();
-    for (const status of ["paused", "watching", "waiting", "error", "stopped"] as const) {
+    // A thread busy without talking is at its plain work: it keeps the bar.
+    const busy = view(meta({ status: "watching", activity: null }), { todos: seven(3) });
+    expect(busy.container.querySelector("[data-task-bar]")).not.toBeNull();
+    busy.unmount();
+    for (const status of ["paused", "waiting", "error", "stopped"] as const) {
       const { container, unmount } = view(meta({ status, activity: null }), { todos: seven(3) });
       expect(container.querySelector("[data-task-bar]"), status).toBeNull();
       expect(container.querySelector("[data-row-status] [data-tally]")?.textContent, status).toBe("3/7");
@@ -173,11 +177,13 @@ describe("the task bar", () => {
     }
   });
 
-  it("a settled row whose subagents still work says Watching and its tally", () => {
+  it("a settled row whose subagents still work keeps its bar and its tally, its line whole under the bar with no word", () => {
     const watching = view(meta({ status: "idle", activity: null, background: { tasks: [], agents: ["s1"] } as unknown as SessionMeta["background"] }), { todos: seven(7, false) });
     expect(row(watching.container).getAttribute("data-group")).toBe("working");
-    expect(watching.container.querySelector("[data-row-status] [data-slot=status-word]")?.textContent).toBe("Watching");
-    expect(watching.container.querySelector("[data-row-status] [data-tally]")?.textContent).toBe("7/7");
+    expect(watching.container.querySelector("[data-task-bar]")).not.toBeNull();
+    expect(watching.container.querySelector("[data-bar-tally]")?.textContent).toBe("7/7");
+    expect(watching.container.textContent).not.toContain("Watching");
+    expect(watching.container.querySelector("[data-bar-aside]")?.textContent).toBe("Waiting on a subagent");
   });
 });
 

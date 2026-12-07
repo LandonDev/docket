@@ -2344,9 +2344,19 @@ switch in the head; the diagram below still shows that head.)
   the thread's own
   status line first (the digest's `state`, the first line under its
   notes' State, which a review's round and score ride), else an
-  implementation's task in hand (its `in_progress` todo), else the host's
-  `statusDetail` or its activity, with "Watching" or "Paused" before it
-  where the work is not plain (a master watching its batch has no word).
+  implementation's task in hand (its `in_progress` todo), else what it
+  runs, the host's one line (`busyWith.line`: "Running the sign-in tests
+  on a phone", "Waiting on 3 of 7 threads"; from an older host its
+  `statusDetail` behind "Waiting on", `olderWatchLine`), else its
+  activity. A thread busy without talking says its own status too, where
+  it has posted one: the status is its account and what it runs is
+  detail, one press away in the thread. No row says "Watching"; "Paused"
+  stands before a paused thread's line. When what the thread runs has
+  printed nothing for longer than is normal for it (`busyWith.quietSince`)
+  the line ends in the row's one amber fact, "no output for 11m"
+  (`quietFact`, `[data-quiet]`, the thread's own words for it), whichever
+  line the row shows: the thread may be stuck. The row has one press, its
+  thread; the output is the thread's to open.
   A detail is written as the host says it (a sentence with its capital, a
   name or a count as it is) and ends without a full stop. The row's
   accessible name carries the colon form ("Working: Write the view",
