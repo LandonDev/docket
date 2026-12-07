@@ -84,6 +84,8 @@ function holdAnimations() {
           return finished ? "finished" : "running";
         },
         effect: { getTiming: () => ({ duration: 300, iterations: 1 }) },
+        // The bones bridge ends a removed bar's sweeps with it (components/bonesBridge.ts `endSweeps`).
+        cancel: () => {},
       } as unknown as Animation,
     ];
   };
