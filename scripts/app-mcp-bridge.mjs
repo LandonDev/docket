@@ -25,7 +25,7 @@
  *                      each call and cancellation carries this thread's token
  *   TEMP_CODE_COMPUTER_IMAGES  'parts' for MCP images, otherwise 'none'
  *   TEMP_CODE_SCOPE    'work' for a Work thread: the code tools (merge_branch, report_findings,
- *                      plan_complete, batch_gate, batch_rules) are not
+ *                      plan_complete, batch_gate, deploy_watch, batch_rules) are not
  *                      listed, and a call to one is refused here and by the app
  *   TEMP_CODE_WORK_TOKEN  set only for a thread whose Work scope has tools at
  *                      spawn: the Work tools are discovered from the app
@@ -526,7 +526,7 @@ export const TOOLS = [
     // A copy of src/shared/gate.ts's BATCH_GATE_TOOL_DESCRIPTION and BATCH_GATE_PARAMS; app-bridge.test.ts keeps them equal.
     name: 'batch_gate',
     description:
-      "Run the batch's gate step once on the merged tree now, then its release step. Only a master thread may call it, after its children have landed through merge_branch (a child still unlanded is left out and the land step says so). The gate is `bun run gate --tier commit` on the project checkout at the project branch's head, in the host's gate queue, so it never runs beside a child's typecheck or another batch's gate; with a green gate the release train (`bun scripts/release.ts`) commits the version bump and tags release-N. Answers \"passed in 4m 12s · release-N tagged\", or \"FAILED at <step>\" with the log tail: fix on a child branch, land it, call again. Refused when your steps name no gate.",
+      "Run the batch's gate once now on the merged tree, then its release. Master threads only, after children landed through merge_branch (unlanded ones are left out). The gate (`bun run gate --tier commit`) waits in the host's gate queue; when green, the release train tags release-N. It answers at once: end your turn, and a <batch-report> says how it ended (\"passed in 4m 12s, release-N tagged\", or \"FAILED at <step>\" with the log tail: fix on a child branch, land it, call again). A call while it runs answers where it stands. Refused when your steps name no gate.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -534,6 +534,13 @@ export const TOOLS = [
         release: { type: 'boolean', description: 'Tag the release after a green gate. Default true; false runs the gate alone.' }
       }
     }
+  },
+  {
+    // A copy of src/shared/gate.ts's DEPLOY_WATCH_TOOL_DESCRIPTION; app-bridge.test.ts keeps them equal.
+    name: 'deploy_watch',
+    description:
+      "Instead of polling host.deployStatus: answers at once where the box's deploy stands, and while one runs a <batch-report> tells you how it ended, across its restart too. Master threads only; call it once the deploy starts, then end your turn.",
+    inputSchema: { type: 'object', properties: {} }
   },
   {
     // A copy of src/shared/gate.ts's BATCH_RULES_TOOL_DESCRIPTION and BATCH_RULES_PARAMS; app-bridge.test.ts keeps them equal.
@@ -998,7 +1005,7 @@ export const ADDON_CALL_TOOLS = [
 ]
 
 /** The code tools a Work thread is not listed (apptools.ts WORK_HIDDEN_METHODS on the app's side). */
-export const WORK_HIDDEN = new Set(['merge_branch', 'report_findings', 'plan_complete', 'batch_gate', 'batch_rules'])
+export const WORK_HIDDEN = new Set(['merge_branch', 'report_findings', 'plan_complete', 'batch_gate', 'deploy_watch', 'batch_rules'])
 
 /** The tools this thread lists: the add-on finder only with add-ons in scope, the Mac's only while its bridge is on, no code tool for a Work thread. */
 export function listedTools(macToken = MAC_TOKEN, addons = ADDONS, work = WORK_SCOPE, linked = LINKED) {
@@ -1076,6 +1083,7 @@ export const METHOD_FOR = {
   merge_branch: 'app.mergeBranch',
   report_findings: 'app.reportFindings',
   batch_gate: 'app.batchGate',
+  deploy_watch: 'app.deployWatch',
   batch_rules: 'app.batchRules',
   adopt_thread: 'app.adoptThread',
   archive_threads: 'app.archiveThreads',

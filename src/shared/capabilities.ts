@@ -66,6 +66,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'app.mergeBranch': 'local',
   'app.reportFindings': 'local',
   'app.batchGate': 'local',
+  'app.deployWatch': 'local',
   'app.batchRules': 'local',
   'app.adoptThread': 'local',
   'app.archiveThreads': 'local',

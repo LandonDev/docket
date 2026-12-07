@@ -1599,6 +1599,8 @@ do not run the gate or the release from here or ask a thread to;
 batch_gate exists to run the gate and release steps early. You are told by
 a <batch-report> when the batch is blocked (a thread errored or stopped),
 when a step failed, and when everything is done.
+batch_gate and deploy_watch answer at once and report by <batch-report> when the
+run ends: end your turn, never poll.
 
 Prefer ending your turn to blocking in wait_for_agent: the batch's settles
 and reports wake you, and you stay live (watching) until the batch is

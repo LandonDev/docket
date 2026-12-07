@@ -769,6 +769,12 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
     method: z.literal('app.batchGate'),
     params: z.object({ sessionId: z.string(), notes: z.string().optional(), release: z.boolean().optional() })
   }),
+  // The codex bridge's deploy_watch (batch.ts): a report to the master when the box's deploy ends.
+  z.object({
+    id: z.string(),
+    method: z.literal('app.deployWatch'),
+    params: z.object({ sessionId: z.string() })
+  }),
   // The codex bridge's batch_rules (batch.ts): read the rules, or set some of them.
   z.object({
     id: z.string(),

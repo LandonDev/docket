@@ -79,7 +79,9 @@ import {
   BATCH_GATE_TOOL_NAME,
   BATCH_RULES_PARAMS,
   BATCH_RULES_TOOL_DESCRIPTION,
-  BATCH_RULES_TOOL_NAME
+  BATCH_RULES_TOOL_NAME,
+  DEPLOY_WATCH_TOOL_DESCRIPTION,
+  DEPLOY_WATCH_TOOL_NAME
 } from '@shared/gate'
 import { batches } from './batch'
 import {
@@ -343,7 +345,7 @@ export function computerMechanicsFor(session: SessionMeta, host: ComputerHost | 
 }
 
 /** The code tools' methods: merge, a merge review's findings, the plan's completion, a batch's gate and landing rules. A Work thread is listed none of them, by any harness. */
-export const WORK_HIDDEN_METHODS: ReadonlySet<string> = new Set(['app.mergeBranch', 'app.reportFindings', 'app.planComplete', 'app.batchGate', 'app.batchRules'])
+export const WORK_HIDDEN_METHODS: ReadonlySet<string> = new Set(['app.mergeBranch', 'app.reportFindings', 'app.planComplete', 'app.batchGate', 'app.deployWatch', 'app.batchRules'])
 
 /** Why a Work thread's app.* call is refused, or null: the code tools are not a Work thread's, whichever harness asks (the bridge lists them none). */
 export function workBridgeRefusal(method: string, params: unknown, get: (sessionId: string) => Pick<SessionMeta, 'scope' | 'linkFrom'> | null | undefined): string | null {
@@ -1289,9 +1291,9 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
               return text(reviews ? await reviews.mergeBranch(live, args) : 'refused: merge reviews are not available here')
             })
           ]),
-      // batch_rules, batch_gate, adopt_thread and archive_threads only on a
-      // master thread (batch.ts): what the app does when the batch is done,
-      // the gate and release run early, an existing thread brought into the
+      // batch_rules, batch_gate, deploy_watch, adopt_thread and archive_threads
+      // only on a master thread (batch.ts): what the app does when the batch is done,
+      // the gate and release run early, a deploy's end reported, an existing thread brought into the
       // batch, and threads taken out of it. A Work master keeps the two that
       // manage its threads; the gate and the landing rules are a code batch's.
       ...(isMaster(session) && !work
@@ -1305,6 +1307,11 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
               const b = batches()
               const live = registry?.get(session.id) ?? session
               return text(b ? await b.gate(live, args) : 'refused: batches are not available here')
+            }),
+            tool(DEPLOY_WATCH_TOOL_NAME, DEPLOY_WATCH_TOOL_DESCRIPTION, {}, async () => {
+              const b = batches()
+              const live = registry?.get(session.id) ?? session
+              return text(b ? await b.deployWatchTool(live) : 'refused: batches are not available here')
             })
           ]
         : []),
@@ -1457,6 +1464,7 @@ export const APP_TOOLS = [
   `mcp__app__${MERGE_BRANCH_TOOL_NAME}`,
   `mcp__app__${REPORT_FINDINGS_TOOL_NAME}`,
   `mcp__app__${BATCH_GATE_TOOL_NAME}`,
+  `mcp__app__${DEPLOY_WATCH_TOOL_NAME}`,
   `mcp__app__${BATCH_RULES_TOOL_NAME}`,
   `mcp__app__${ADOPT_THREAD_TOOL_NAME}`,
   `mcp__app__${ARCHIVE_THREADS_TOOL_NAME}`,

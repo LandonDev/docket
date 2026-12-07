@@ -25,7 +25,9 @@ import {
   BATCH_GATE_TOOL_NAME,
   BATCH_RULES_PARAMS,
   BATCH_RULES_TOOL_DESCRIPTION,
-  BATCH_RULES_TOOL_NAME
+  BATCH_RULES_TOOL_NAME,
+  DEPLOY_WATCH_TOOL_DESCRIPTION,
+  DEPLOY_WATCH_TOOL_NAME
 } from '@shared/gate'
 import { NOTE_DECISION_SHAPE, SKILL_REMOVE_SHAPE, SKILL_WRITE_SHAPE, ADOPT_THREAD_SHAPE, ARCHIVE_THREADS_SHAPE, BATCH_GATE_SHAPE, BATCH_RULES_SHAPE, CITE_SHAPE, HTML_PREVIEW_SHAPE, HTML_RENDER_SHAPE, MERGE_BRANCH_SHAPE, REPORT_FINDINGS_SHAPE } from './apptools'
 import * as addons from '@shared/addons'
@@ -191,7 +193,7 @@ describe('app-mcp-bridge computer tools over stdio', () => {
   })
 
   it('lists a Work thread no code tool and refuses a call to one without asking the app; a code thread lists them all', async () => {
-    const hidden = ['merge_branch', 'report_findings', 'plan_complete', 'batch_gate', 'batch_rules']
+    const hidden = ['merge_branch', 'report_findings', 'plan_complete', 'batch_gate', 'deploy_watch', 'batch_rules']
     const work = await startBridge((request, ws) => reply(ws, request, 'ok'), { TEMP_CODE_SCOPE: 'work' })
     const names = (await work.request(1, 'tools/list')).result.tools.map((t) => t.name)
     expect(names.filter((n) => hidden.includes(n))).toEqual([])
@@ -518,6 +520,15 @@ describe('app-mcp-bridge batch_gate', () => {
     for (const [name, schema] of Object.entries(t.inputSchema.properties)) {
       expect(schema.description).toBe(BATCH_GATE_PARAMS[name as keyof typeof BATCH_GATE_PARAMS])
     }
+  })
+})
+
+describe('app-mcp-bridge deploy_watch', () => {
+  it("the bridge's deploy_watch matches the shared description, takes no argument, and maps to app.deployWatch", () => {
+    const t = bridge.TOOLS.find((x) => x.name === DEPLOY_WATCH_TOOL_NAME)!
+    expect(t.description).toBe(DEPLOY_WATCH_TOOL_DESCRIPTION)
+    expect(t.inputSchema.properties).toEqual({})
+    expect(bridge.METHOD_FOR.deploy_watch).toBe('app.deployWatch')
   })
 })
 

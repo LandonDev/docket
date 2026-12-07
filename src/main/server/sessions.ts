@@ -492,6 +492,7 @@ const TOOL_WORDS: Record<string, Activity> = {
   ReportFindings: { text: 'Reporting findings', kind: 'think' },
   batch_rules: { text: 'Setting batch rules', kind: 'think' },
   batch_gate: { text: 'Running the gate', kind: 'edit' },
+  deploy_watch: { text: 'Watching the deploy', kind: 'investigate' },
   adopt_thread: { text: 'Adding a thread', kind: 'think' },
   archive_threads: { text: 'Archiving threads', kind: 'think' },
   app_start_thread: { text: 'Starting a thread', kind: 'think' },

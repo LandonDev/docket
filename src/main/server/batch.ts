@@ -18,11 +18,11 @@ import {
   type BatchStep,
   type BatchStepSpec
 } from '@shared/contract-batch'
-import type { DeployStatus, HostLogPush } from '@shared/contract-host'
+import type { DeployStatus, HostJobStatus, HostLogPush } from '@shared/contract-host'
 import type { SessionMeta } from '@shared/events'
 import { STALE_WATCH_MS } from '@shared/watch'
 import { gateLine, type GateNotice, gateFailureDetail } from '@shared/gate'
-import { ADOPT_THREAD_TOOL_NAME, ARCHIVE_THREADS_TOOL_NAME, BATCH_GATE_TOOL_NAME, BATCH_RULES_TOOL_NAME, GATE_TEXT_TAIL, logTail } from '@shared/gate'
+import { ADOPT_THREAD_TOOL_NAME, ARCHIVE_THREADS_TOOL_NAME, BATCH_GATE_TOOL_NAME, BATCH_RULES_TOOL_NAME, DEPLOY_WATCH_TOOL_NAME, GATE_TEXT_TAIL, logTail } from '@shared/gate'
 import { PUBLISH_PHASES, PhaseTracker, deployProgress, formatDuration, redProofsNotice } from '@shared/releasePhases'
 import { gateQueue, type GateQueue, type GateWait } from './gateQueue'
 import { runGateStep } from './gateRun'
@@ -95,6 +95,22 @@ import type { SessionRegistry } from './sessions'
  * master stays).
  */
 
+/** A set whose members are held by count: each add needs its own delete. */
+class Holds {
+  private readonly n = new Map<string, number>()
+  has(key: string): boolean {
+    return this.n.has(key)
+  }
+  add(key: string): void {
+    this.n.set(key, (this.n.get(key) ?? 0) + 1)
+  }
+  delete(key: string): void {
+    const left = (this.n.get(key) ?? 0) - 1
+    if (left > 0) this.n.set(key, left)
+    else this.n.delete(key)
+  }
+}
+
 /** The unarchived root threads of a master, oldest first: the registry's
  *  index by master (sessions.ts), never a decorated list of every thread. */
 export function batchChildren(registry: Pick<SessionRegistry, 'batchChildren'>, masterId: string): SessionMeta[] {
@@ -164,6 +180,8 @@ export interface StoredBatch {
   version: string | null
   /** the ref the deploy trigger was fired with, until the step closes */
   deployRef: string | null
+  /** deploy_watch: the box deploy this master hears the end of, until it ends (kept across the restart the deploy makes) */
+  deployWatch: { target: string | null; at: number } | null
   /** the land step's left-out count at the end, for the done line after a restart */
   leftOut: number
   /** when the master was last told the batch had stalled (checkStalls); movement after it re-arms the watch */
@@ -180,6 +198,7 @@ export const freshRow = (masterId: string, rules: BatchRules = DEFAULT_BATCH_RUL
   holds: {},
   version: null,
   deployRef: null,
+  deployWatch: null,
   leftOut: 0,
   stallToldAt: null
 })
@@ -301,6 +320,8 @@ function blockOf(
 const REMOTE_DONE = new Set<SessionMeta['status']>(['done', 'idle'])
 /** The connection number the engine subscribes to the deploy log with (never a socket's). */
 const DEPLOY_LOG_CONNECTION = -7
+/** The connection deploy_watch's one follower subscribes with, for every master that asked. */
+const DEPLOY_WATCH_CONNECTION = -8
 const PUSH_EVERY_MS = 250
 /** How often the stall watch looks (checkStalls). */
 export const STALL_CHECK_MS = 60_000
@@ -352,8 +373,12 @@ export class Batches {
   private readonly shell: NonNullable<BatchesDeps['shell']>
   private readonly now: () => number
   private readonly pushEveryMs: number
-  /** one batch_gate, engine run or landing run at a time per master */
-  private readonly gating = new Set<string>()
+  /** one batch_gate, engine run or landing run at a time per master; counted, so a landing run inside another never releases it */
+  private readonly gating = new Holds()
+  /** the masters whose gating is their own batch_gate call (its end is a report) */
+  private readonly gateCalls = new Set<string>()
+  /** a gate or release step's place in the gate queue while it waits, per master */
+  private readonly waits = new Map<string, GateWait>()
   /** masters whose review is queued behind the current microtask */
   private readonly dirty = new Set<string>()
   /** the blocked reports already delivered: `<child>:<why>` */
@@ -366,6 +391,8 @@ export class Batches {
   private readonly landingRuns = new Map<string, Promise<void>>()
   /** the deploy log follower per master */
   private readonly following = new Map<string, () => void>()
+  /** deploy_watch's follower of the deploy log, while any master watches */
+  private deployWatcher: { off: () => void; last: string } | null = null
   /** coalesced pushes: rows changed since the last push, and the trailing timer */
   private readonly pushPending = new Set<string>()
   private pushTimer: NodeJS.Timeout | null = null
@@ -423,6 +450,7 @@ export class Batches {
    *  trigger's files, or followed on, and the rest runs; a publish or a
    *  shell step in flight is lost with the process and its step says so. */
   async resumeAfterBoot(): Promise<void> {
+    if ([...this.rows.values()].some((r) => r.deployWatch)) this.followWatch()
     for (const row of this.rows.values()) {
       const master = this.deps.registry.get(row.masterId)
       const publish = this.byKind(row, 'publish')
@@ -443,15 +471,17 @@ export class Batches {
       // the release, the land) is lost with the process: failed, the master
       // told, so the batch never stays open on a step nobody runs. A deploy
       // is the one step the host can follow after a restart (below).
-      const lost = row.steps.find((s) => s.status === 'running' && s.kind !== 'deploy' && s.kind !== 'publish')
-      if (lost) {
-        this.end(row, lost.id, 'failed', 'the host restarted during the step')
-        this.save(row)
+      const lostAll = row.steps.filter((s) => s.status === 'running' && s.kind !== 'deploy' && s.kind !== 'publish')
+      const lost = lostAll.at(-1)
+      for (const s of lostAll) this.end(row, s.id, 'failed', 'the host restarted during the step')
+      if (lost) this.save(row)
+      const deploy = this.byKind(row, 'deploy')
+      const follow = deploy && this.step(row, deploy.id).status === 'running' && row.deployRef
+      if (lost && !follow) {
         if (master) this.tell(master, 'failed', `The batch's step "${lost.name}" was running when this host restarted; call batch_rules to run the end of the batch again.`)
         continue
       }
-      const deploy = this.byKind(row, 'deploy')
-      if (!deploy || this.step(row, deploy.id).status !== 'running' || !row.deployRef) continue
+      if (!deploy || !follow) continue
       this.gating.add(row.masterId)
       this.logLine(row, deploy.id, `== host restarted; following the deploy of ${row.deployRef}`)
       void this.followDeploy(row, deploy)
@@ -1408,7 +1438,11 @@ export class Batches {
       const outcome = await this.runSteps(master, row, project, target, i + 1)
       if (outcome === 'done') await this.thenPhase(master, row)
     }
+    let closed = false
     const close = (status: DeployStatus): void => {
+      // The log's snapshot and the status read can both see the exit: close once.
+      if (closed) return
+      closed = true
       this.following.get(row.masterId)?.()
       this.following.delete(row.masterId)
       const ref = status.target ?? row.deployRef ?? ''
@@ -1516,48 +1550,120 @@ export class Batches {
     return `Rules set: ${rulesLine(state.rules)}${state.rules.summary ? ` — "${state.rules.summary}"` : ''}. The app runs the steps when every thread of the batch is done${n ? ` (${n} now)` : ''}. State them to the person.`
   }
 
-  /** The `batch_gate` tool: the gate and release steps now, with children still out left out. Never throws. */
+  /** The `batch_gate` tool: the gate and release steps now, with children
+   *  still out left out. It answers at once with where the run stands and
+   *  the outcome comes later as a <batch-report> (`gateRun`), so the
+   *  master's turn never holds through the queue, the gate and the release.
+   *  A call while the batch's steps run answers their state and starts
+   *  nothing. Never throws. */
   async gate(master: SessionMeta, args: { notes?: string; release?: boolean } = {}): Promise<string> {
     const refused = this.refusal(master, BATCH_GATE_TOOL_NAME)
     if (refused) return refused
     const project = this.deps.registry.getProject(master.projectId!)!
     const row = this.row(master.id)
-    if (this.gating.has(master.id)) return "refused: the batch's gate is already running"
+    if (this.gating.has(master.id)) {
+      return this.gateCalls.has(master.id)
+        ? `Already running, nothing new started: ${this.runWords(row, ['gate', 'release'])}. The <batch-report> comes when it ends; end your turn.`
+        : `The batch's own steps are running, nothing new started: ${this.runWords(row)}.`
+    }
     if (row.landed.length === 0) return `refused: nothing has landed yet; children land through merge_branch first`
     const gateSpec = this.byKind(row, 'gate')
     if (!gateSpec) return `refused: the batch's steps name no gate; add one with ${BATCH_RULES_TOOL_NAME}`
     const releaseSpec = this.byKind(row, 'release')
     this.gating.add(master.id)
+    let target: string | null
     try {
-      const target = project.branch ?? (await this.branchOf(project.cwd))
+      target = project.branch ?? (await this.branchOf(project.cwd))
       const onBranch = await this.branchOf(project.cwd)
       if (!target || onBranch !== target) {
+        this.gating.delete(master.id)
+        this.schedule(master.id)
         return `refused: the project checkout at ${project.cwd} is on ${onBranch ?? 'a detached HEAD'}, not ${target ?? 'the project branch'}`
       }
-      // Children still unlanded are left out: the land step says so.
-      const left = this.leftOut(row)
-      row.leftOut = left
-      this.end(row, this.landId(row), 'passed', this.landDetail(row, left))
-      const gate = await this.runStep(master, row, gateSpec, { cwd: project.cwd, branch: target })
-      if (!gate.ok) {
-        return `FAILED at ${failedAt(gate.log)} in ${fmtMs(gate.ms)}${gate.waited}; nothing was tagged.\n\n${logTail(gate.log, GATE_TEXT_TAIL)}\n\nFix it on a child branch, land it with merge_branch, and call ${BATCH_GATE_TOOL_NAME} again.`
-      }
-      const passed = `passed in ${fmtMs(gate.ms)}${gate.waited}`
-      if (args.release === false || !releaseSpec) {
-        if (releaseSpec) this.reset(row, releaseSpec.id)
-        this.save(row)
-        return `${passed}. ${releaseSpec ? 'Release left for later (release: false).' : 'The batch\'s steps name no release.'}`
-      }
-      const notes = args.notes?.trim() ? boundNotes(args.notes, []) : this.notes(master, row)
-      const release = await this.runStep(master, row, releaseSpec, { cwd: project.cwd, branch: target, notes })
-      if (!release.ok) return `${passed}, but the release FAILED: ${lastLine(release.log)}\n\n${logTail(release.log, GATE_TEXT_TAIL)}`
-      const out = releaseOutcome(release.log)
-      row.version = out ? versionOf(out.tag) : null
-      this.save(row)
-      return `${passed}, ${!out ? lastLine(release.log) : out.fresh ? `${out.tag} tagged` : `nothing to release since ${out.tag}`}`
+    } catch (err) {
+      this.gating.delete(master.id)
+      this.schedule(master.id)
+      return `refused: ${err instanceof Error ? err.message : String(err)}`
+    }
+    this.gateCalls.add(master.id)
+    // Runs on to its first wait (the queue's place is set by then); its end is a report.
+    void this.gateRun(master, row, gateSpec, releaseSpec, { cwd: project.cwd, branch: target }, args)
+    const release = releaseSpec && args.release !== false ? ', then the release' : ''
+    return `Started: ${this.runWords(row, ['gate'])}${release}. You are told how it ends by a <batch-report>; end your turn now, do not wait or poll.`
+  }
+
+  /** Where the batch's running step stands, in words: its name and detail,
+   *  who it queues behind, and how long it has run or waited. */
+  private runWords(row: StoredBatch, kinds?: BatchStepSpec['kind'][]): string {
+    const step = row.steps.find((s) => s.status === 'running' && s.kind !== 'land' && (!kinds || kinds.includes(s.kind)))
+    if (!step) return 'starting'
+    const wait = this.waits.get(row.masterId)
+    // Queued with nothing ahead: the queue starts it on the next tick.
+    const detail = step.detail === 'queued' && !wait ? 'starting' : step.detail
+    const behind = wait ? ` behind ${wait.ahead.join(', ')}` : ''
+    const ran = step.startedAt !== undefined ? this.now() - step.startedAt : 0
+    return `${step.name} ${detail}${behind}${ran >= 1000 ? `, ${fmtMs(ran)} so far` : ''}`
+  }
+
+  /** batch_gate's run: the gate, then the release unless asked not to; its
+   *  outcome told to the master as a <batch-report>, after the gating is
+   *  released so the wake sees the batch as it now stands. */
+  private async gateRun(
+    master: SessionMeta,
+    row: StoredBatch,
+    gateSpec: BatchStepSpec,
+    releaseSpec: BatchStepSpec | null,
+    at: { cwd: string; branch: string },
+    args: { notes?: string; release?: boolean }
+  ): Promise<void> {
+    let out: { ok: boolean; text: string }
+    try {
+      out = await this.gateSteps(master, row, gateSpec, releaseSpec, at, args)
+    } catch (err) {
+      out = { ok: false, text: `the run broke: ${err instanceof Error ? err.message : String(err)}` }
     } finally {
       this.gating.delete(master.id)
+      this.gateCalls.delete(master.id)
+      this.waits.delete(master.id)
+      // A child that settled while the gate held the batch: the end runs now if it is due.
+      this.schedule(master.id)
     }
+    const live = this.deps.registry.get(master.id)
+    if (live && !live.archived) this.tell(live, out.ok ? 'done' : 'failed', `${BATCH_GATE_TOOL_NAME}: ${out.text}`)
+  }
+
+  private async gateSteps(
+    master: SessionMeta,
+    row: StoredBatch,
+    gateSpec: BatchStepSpec,
+    releaseSpec: BatchStepSpec | null,
+    at: { cwd: string; branch: string },
+    args: { notes?: string; release?: boolean }
+  ): Promise<{ ok: boolean; text: string }> {
+    // Children still unlanded are left out: the land step says so.
+    const left = this.leftOut(row)
+    row.leftOut = left
+    this.end(row, this.landId(row), 'passed', this.landDetail(row, left))
+    const gate = await this.runStep(master, row, gateSpec, at)
+    if (!gate.ok) {
+      return {
+        ok: false,
+        text: `FAILED at ${failedAt(gate.log)} in ${fmtMs(gate.ms)}${gate.waited}; nothing was tagged.\n\n${logTail(gate.log, GATE_TEXT_TAIL)}\n\nFix it on a child branch, land it with merge_branch, and call ${BATCH_GATE_TOOL_NAME} again.`
+      }
+    }
+    const passed = `passed in ${fmtMs(gate.ms)}${gate.waited}`
+    if (args.release === false || !releaseSpec) {
+      if (releaseSpec) this.reset(row, releaseSpec.id)
+      this.save(row)
+      return { ok: true, text: `${passed}. ${releaseSpec ? 'Release left for later (release: false).' : "The batch's steps name no release."}` }
+    }
+    const notes = args.notes?.trim() ? boundNotes(args.notes, []) : this.notes(master, row)
+    const release = await this.runStep(master, row, releaseSpec, { ...at, notes })
+    if (!release.ok) return { ok: false, text: `${passed}, but the release FAILED: ${lastLine(release.log)}\n\n${logTail(release.log, GATE_TEXT_TAIL)}` }
+    const out = releaseOutcome(release.log)
+    row.version = out ? versionOf(out.tag) : null
+    this.save(row)
+    return { ok: true, text: `${passed}, ${!out ? lastLine(release.log) : out.fresh ? `${out.tag} tagged` : `nothing to release since ${out.tag}`}` }
   }
 
   /** A gate or release step on the queue: its detail follows the queue
@@ -1580,6 +1686,7 @@ export class Batches {
     const result = await this.queue.run(
       `${spec.name} ${master.title}`,
       () => {
+        this.waits.delete(master.id)
         this.detail(row, id, kind === 'gate' ? 'running' : 'tagging')
         this.save(row)
         return this.runGate({
@@ -1604,6 +1711,7 @@ export class Batches {
       },
       (w) => {
         wait = w
+        this.waits.set(master.id, w)
         this.detail(row, id, `queued, ${ordinal(w.position)} in line`)
         this.save(row)
       }
@@ -1677,6 +1785,84 @@ export class Batches {
     this.end(row, id, ok ? 'passed' : 'failed', detail)
     this.save(row)
     return ok
+  }
+
+  /** The `deploy_watch` tool: where the box's deploy stands now and, while
+   *  one is pending or running, a <batch-report> to this master when it
+   *  ends, so a master never polls host.deployStatus. The watch is kept on
+   *  the row: the deploy restarts the box's service, and `resumeAfterBoot`
+   *  follows it on. A second call answers the same state. Never throws. */
+  async deployWatchTool(master: SessionMeta): Promise<string> {
+    if (!master.isMaster || master.parentId) return `refused: ${DEPLOY_WATCH_TOOL_NAME} is for a master thread; this thread is not pinned as one`
+    const deploy = this.deps.deploy
+    if (!deploy) return 'refused: this host has no deploy trigger (docs/box.md "Deploy from the app")'
+    let now: DeployStatus
+    try {
+      now = await deploy.status()
+    } catch (err) {
+      return `refused: the box is out of reach: ${err instanceof Error ? err.message : String(err)}`
+    }
+    const target = now.target ?? 'the box'
+    if (now.phase === 'idle') return `No deploy is running; the box runs ${now.version}.`
+    if (now.phase === 'done') {
+      const ago = now.finishedAt ? `, ${fmtMs(this.now() - now.finishedAt)} ago` : ''
+      return `No deploy is running. The last, of ${target}, ${now.exit === 0 ? 'passed' : `FAILED (exit ${now.exit ?? '?'})`}${ago}; the box runs ${now.version}.`
+    }
+    const row = this.row(master.id)
+    const again = row.deployWatch !== null
+    if (!again) {
+      row.deployWatch = { target: now.target, at: this.now() }
+      this.save(row)
+    }
+    this.followWatch()
+    const ran = now.startedAt ? this.now() - now.startedAt : 0
+    const since = ran >= 1000 ? `, ${fmtMs(ran)} so far` : ''
+    return `${again ? 'Already watching: t' : 'T'}he deploy of ${target} is ${now.phase}${since}. You are told how it ends by a <batch-report>; end your turn, do not poll host.deployStatus.`
+  }
+
+  /** deploy_watch's one follower: on the deploy's end every watching master
+   *  is told, with the log's last line on a failure. */
+  private followWatch(): void {
+    const deploy = this.deps.deploy
+    if (!deploy || this.deployWatcher) return
+    const close = (status: HostJobStatus): void => {
+      if (this.deployWatcher !== watcher) return
+      const last = this.deployWatcher?.last ?? ''
+      this.deployWatcher?.off()
+      this.deployWatcher = null
+      const took = status.startedAt && status.finishedAt ? ` in ${formatDuration(status.finishedAt - status.startedAt)}` : ''
+      for (const row of this.rows.values()) {
+        const watch = row.deployWatch
+        if (!watch) continue
+        row.deployWatch = null
+        this.save(row)
+        const master = this.deps.registry.get(row.masterId)
+        if (!master || master.archived) continue
+        const ref = status.target ?? watch.target ?? 'the box'
+        if (status.exit === 0) this.tell(master, 'done', `The box deploy of ${ref} passed${took}.`)
+        else this.tell(master, 'failed', `The box deploy of ${ref} FAILED${status.exit === null ? ': it did not run' : ` (exit ${status.exit})`}${took}${last ? `: ${last}` : ''}.`)
+      }
+    }
+    const watcher = {
+      last: '',
+      off: deploy.subscribe(DEPLOY_WATCH_CONNECTION, (push) => {
+        for (const line of push.append?.split('\n') ?? []) if (line.trim()) watcher.last = line.trim()
+        if (push.status.phase === 'done') close(push.status)
+      })
+    }
+    this.deployWatcher = watcher
+    // The deploy may have ended before the subscription, or before this process booted.
+    void Promise.resolve()
+      .then(() => deploy.status())
+      .then(
+        (now) => {
+          if (now.phase === 'done') close(now)
+          else if (now.phase === 'idle') close({ ...now, exit: null })
+        },
+        () => {
+          // The box is out of reach (its deploy restarts it): the pushes close the watch when it is back.
+        }
+      )
   }
 
   /** The release's notes: the master's title, then the landed children's subjects (boundNotes). */
@@ -1824,6 +2010,7 @@ function parseRow(raw: string | null | undefined): StoredBatch | null {
       holds: v.holds ?? {},
       version: v.version ?? null,
       deployRef: v.deployRef ?? null,
+      deployWatch: v.deployWatch ?? null,
       leftOut: v.leftOut ?? 0,
       stallToldAt: typeof v.stallToldAt === 'number' ? v.stallToldAt : null
     }

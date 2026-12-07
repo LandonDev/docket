@@ -107,10 +107,36 @@ describe('PeerDeploy', () => {
   })
 
   it('status without a link answers the last status it heard, else refuses', async () => {
-    const { peer, disconnect } = setup()
+    const { peer, disconnect, reconnect } = setup()
+    disconnect()
     await expect(peer.status()).rejects.toThrow('the box is not connected')
+    reconnect()
     await peer.deploy('master')
     disconnect()
     await expect(peer.status()).resolves.toMatchObject({ phase: 'pending' })
+  })
+
+  it('a fresh process reads the one box with no deploy of its own, and every connection hears the log', async () => {
+    const { peer, setSnapshot } = setup()
+    setSnapshot('== box-update master\n', status('running'))
+    await expect(peer.status()).resolves.toMatchObject({ phase: 'running' })
+    const step: HostLogPush[] = []
+    const watch: HostLogPush[] = []
+    peer.subscribe(-7, (p) => step.push(p))
+    peer.subscribe(-8, (p) => watch.push(p))
+    await vi.waitFor(() => expect(watch.length).toBeGreaterThan(0))
+    peer.onPeerPush('box', { push: 'host-log', job: 'deploy', append: '== box-update exited 0\n', status: status('done', 0) })
+    expect(step.at(-1)?.status.phase).toBe('done')
+    expect(watch.at(-1)?.status.phase).toBe('done')
+  })
+
+  it('with no deploy of its own, it reads whichever single box is linked now', async () => {
+    const links = [{ id: 'old', name: 'Old box' }]
+    const request = vi.fn(async () => status('running'))
+    const peer = new PeerDeploy({ links: () => links, link: (id) => (links.some((l) => l.id === id) ? (request as never) : null) })
+    peer.linkUp('old')
+    links.splice(0, 1, { id: 'box', name: 'The box' })
+    await expect(peer.status()).resolves.toMatchObject({ phase: 'running' })
+    expect(peer.onPeerPush('box', { push: 'host-log', job: 'deploy', status: status('running') })).toBe(true)
   })
 })

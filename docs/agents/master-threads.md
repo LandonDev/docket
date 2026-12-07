@@ -352,7 +352,19 @@ this is the short one.
   never starts it (`armed`, `ranChildren` on the row), so a failed publish
   never cuts a fresh release on the next idle. `batch_gate` stays the master's way to run
   the gate and release steps early, with children still out left out of
-  the land step (refused when the list names no gate). The deploy restarts
+  the land step (refused when the list names no gate). It never holds the
+  master's turn: it answers at once with the run's place ("Started: Gate
+  queued, 2nd in line behind …"), runs on (`gateRun`), and tells the
+  outcome as a `<batch-report>` ("batch_gate: passed in 4m 12s,
+  release-N tagged" or "FAILED at …" with the log tail) once the gating is
+  released; a call while the batch's steps run answers where they stand
+  (`runWords`) and starts nothing. `deploy_watch` (master only, code
+  scope) does the same for a box deploy the master started outside the
+  steps (`tc-local host.deploy`): it answers where the deploy stands and,
+  while one is pending or running, keeps `deployWatch` on the row and one
+  follower on the deploy log for every watching master; the end is a
+  `<batch-report>` (passed with its time, or FAILED with the exit and the
+  log's last line), across the restart through `resumeAfterBoot`. The deploy restarts
   the box's own process: the row is persisted before the trigger fires and
   `Batches.resumeAfterBoot` (after the BootResumer) closes the step from
   the trigger's exit file, runs the steps after it and `then`; any step still

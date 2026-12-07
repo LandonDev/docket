@@ -4541,6 +4541,10 @@ export async function startServer(
             sendFrame({ id: req.id, ok: true, result: await batchRuns.gate(callerOf(registry, sessionId), args) })
             break
           }
+          case 'app.deployWatch': {
+            sendFrame({ id: req.id, ok: true, result: await batchRuns.deployWatchTool(callerOf(registry, req.params.sessionId)) })
+            break
+          }
           case 'app.batchRules': {
             sendFrame({ id: req.id, ok: true, result: batchRuns.rulesTool(callerOf(registry, req.params.sessionId), req.params.rules ?? {}) })
             break

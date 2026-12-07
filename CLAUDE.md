@@ -298,8 +298,8 @@ Read the file a task touches before changing that subject.
 - **One build per plan, the project plan** — the `project-plan` thread type
   (docs/PROJECT-PLAN.md). [docs/agents/plans-project-plan.md](docs/agents/plans-project-plan.md)
 - **Master threads** — a master's batch of root threads, its queue and cap,
-  steps engine, board; orchestration threads retired (docs/master-threads.md,
-  src/main/server/batch.ts). [docs/agents/master-threads.md](docs/agents/master-threads.md)
+  steps engine (`batch_gate`, `deploy_watch` report later), board;
+  orchestration threads retired. [docs/agents/master-threads.md](docs/agents/master-threads.md)
 - **Work editors** — what the document, sheet and deck kinds share: who hears a key (`data-editor-keys`,
   `MenuState.editing`), File → Print… and Export… as one `work:command` event a kind's Body answers
   (`useWorkCommands`), the Preview contract (`work/formats/preview.ts`, `previewProblems`), Print (`printOut.ts`), a file's

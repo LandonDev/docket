@@ -449,7 +449,13 @@ seen). A landing after any end step ran reopens the steps after land. The gate a
 row the master with `gate` notice rows as `batch_gate` does; `batch_gate`
 stays the master's way to run the gate and release steps early, with
 children still out left out of the land step ("4 of 7 landed · 3 left
-out"), and is refused when the list names no gate. The steps after land
+out"), and is refused when the list names no gate. It answers at once
+with where the run stands ("Started: Gate queued, 2nd in line behind …,
+then the release") and the master ends its turn; the outcome comes as a
+`<batch-report>` ("batch_gate: passed in 4m 12s, release-N tagged", or
+"FAILED at <step>" with the log tail), so a steer never waits behind the
+queue, the gate and the release (it once held one 31 minutes). A second
+call while the batch's steps run answers their state and starts nothing. The steps after land
 run whenever the batch ends: they run on the project checkout at the
 project branch's head, which does not depend on how the branches got
 there (Update 33's children fast-forwarded and pushed the branch
@@ -508,7 +514,7 @@ release.ts prints "nothing to release since release-N (package.json
 1.0.N)" and exits 0 with no bump, commit or tag (`--push` still pushes the
 branch and that tag); the step is `skipped` with those words, no gate row
 says it passed, the done line carries it, and a publish after it takes the
-existing `1.0.N` (`releaseOutcome`). `batch_gate` answers the same words. Its gate runs through gate.ts, whose Mac-only steps are skipped
+existing `1.0.N` (`releaseOutcome`). `batch_gate`'s report says the same words. Its gate runs through gate.ts, whose Mac-only steps are skipped
 off macOS as above.
 
 **The publish, from the box, on the Mac** (remote/peerPublish.ts on the
@@ -568,6 +574,16 @@ followed on, no files (the deploy did not run) fail it. A shell step
 running at the restart is failed as "the host restarted during the step"
 and the master told. The master itself comes back through the boot ledger
 (below).
+
+**A deploy the master started itself.** A master that deploys outside its
+steps (`tc-local host.deploy master`) calls `deploy_watch` and ends its
+turn rather than polling `host.deployStatus` in a Bash loop. The tool
+answers where the deploy stands; while one is pending or running the row
+keeps `deployWatch` and one follower on the deploy log serves every
+watching master. When the deploy ends each is told by a `<batch-report>`:
+passed with its time, or FAILED with the exit and the log's last line.
+The watch survives the restart the deploy makes: `resumeAfterBoot`
+follows the trigger again, and its exit file closes it.
 
 ## The master stays live, and the person reaches it
 
@@ -817,7 +833,7 @@ renderer's read of the flag on the thread).
   engine runs the steps on its own, the shell step last in the project
   checkout with its lines in the log, rows "Batch done" on the master,
   wakes it with a `<batch-report>` and the master idles; then `batch_gate`
-  answers the tag and `batch.get` shows every step passed; `batch.archive
+  starts the run and its `<batch-report>` names the tag and `batch.get` shows every step passed; `batch.archive
   done` archives the four children and leaves both masters. ALL PASS on
   the box on 2026-10-22.
 - `bun run script:e2e-batch-child-actions` (scripts/e2e-batch-child-actions.ts):
@@ -833,6 +849,12 @@ renderer's read of the flag on the thread).
   `after` holds and releases.
 - `bun run script:e2e-batch-gate`: a pinned master, two haiku children,
   one typecheck stubbed red then green, then `batch_gate`.
+- `bun run script:e2e-batch-gate-report` (scripts/e2e-batch-gate-report.ts):
+  a sonnet master and a gate held open by the proof. `batch_gate` answers
+  "Started: …" and the master's turn ends with the gate still running; a
+  second call answers "Already running …" and starts no gate; the gate let
+  go, the release runs and the `<batch-report>` wakes the master into a
+  turn that settles. ALL PASS on the box on 2026-12-06.
 - Unit tests: rules.test.ts (the tri-state, the master flag),
   orchestration.test.ts (the table by role, supervision, settle reports to
   the master and the starter, `settleTargets`, `batchMembershipOf`, the
@@ -845,7 +867,8 @@ renderer's read of the flag on the thread).
   legacy row, a new list keeping telemetry, shell steps passing, failing,
   stopped, each-landing and at a restart, adopt, archive, the blocked
   case, the all-at-once merge and its refusal, the telemetry, the push
-  throttle, the deploy's restart, the publish's restart, `batch_gate`),
+  throttle, the deploy's restart, the publish's restart, `batch_gate`
+  answering at once and reporting, `deploy_watch`),
   contract-batch.test.ts, sessions-batch-actions.test.ts (every action
   over every kind of batch thread: the master's interrupt_agent and
   archive_threads, the person's Stop, Archive, Delete and Remove from

@@ -222,9 +222,14 @@ console.log('\n[4] batch_gate on the master')
 const doneSeq = registry.eventsAfter(master.id, 0).find((x) => x.event.type === 'notice' && x.event.kind === 'batch' && /^Batch done: 2 of 2 landed/.test(x.event.message))?.seq ?? 0
 await settledAfter(master.id, doneSeq)
 const before = pushes.length
+const gateSeq = lastSeq(master.id)
 await turn(master.id, 'This is a test. Call the batch_gate tool ONCE with no arguments and report its whole answer verbatim in one sentence. Do nothing else.')
-const answer = toolResults(master.id).find((t) => /^passed in/.test(t))
-check('batch_gate answered passed and the tag', !!answer && answer.includes('release-1 tagged'), toolResults(master.id).at(-1)?.slice(0, 160))
+check('batch_gate answered at once', toolResults(master.id).some((t) => t.startsWith('Started: Gate')), toolResults(master.id).at(-1)?.slice(0, 160))
+// Its outcome is a <batch-report>: the row, then the turn it wakes.
+await rowsUntil(master.id, (rs) => rs.some((x) => x.seq > gateSeq && x.event.type === 'agent-report' && x.event.status === 'done'), 120_000)
+const reportSeq = registry.eventsAfter(master.id, gateSeq).find((x) => x.event.type === 'agent-report')!.seq
+await settledAfter(master.id, reportSeq)
+check('batch_gate reported its end to the master, and the master settled after it', registry.eventsAfter(master.id, reportSeq).some((x) => x.event.type === 'turn-complete'))
 state = batches.get(master.id)
 check('every step done', steps(state).gate.startsWith('passed: passed in') && steps(state).release === 'passed: release-1 tagged', JSON.stringify(steps(state)))
 batches.flush()

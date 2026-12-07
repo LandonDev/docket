@@ -900,6 +900,32 @@ describe('Batches: publish and deploy', () => {
     await review
   })
 
+  it('a land and a deploy running at the restart: the land is closed, the deploy still followed to its end', async () => {
+    const w = world()
+    w.store.setSetting(
+      'batch:m',
+      JSON.stringify({
+        masterId: 'm',
+        rules: { land: 'as-they-finish', steps: [S.land, S.gate, S.release, S.deploy], then: 'notify' },
+        steps: [
+          { id: 'land', status: 'running', detail: '2 of 2 landed', at: 1, log: [] },
+          { id: 'gate', status: 'passed', detail: 'passed', at: 1, log: [] },
+          { id: 'release', status: 'passed', detail: 'release-1 tagged', at: 1, log: [] },
+          { id: 'deploy', status: 'running', detail: 'master requested', at: 1, startedAt: 1, log: [] }
+        ],
+        landed: ['a'],
+        deployRef: 'master'
+      })
+    )
+    w.deploy.set({ phase: 'done', exit: 0, target: 'master' })
+    const b = w.make()
+    await b.resumeAfterBoot()
+    await flush()
+    expect(steps(b.get('m')).land[0]).toBe('failed')
+    expect(steps(b.get('m')).deploy[0]).toBe('passed')
+    expect(w.reports.map((r) => r.status)).toEqual(['done'])
+  })
+
   it('a gate, a release or a land running at the restart is failed with the master told, and the batch can close', async () => {
     const w = world()
     w.store.setSetting(
@@ -1110,6 +1136,15 @@ describe('Batches: the push and the log', () => {
   })
 })
 
+/** batch_gate's answer at once, then its outcome: the <batch-report> it tells the master. */
+async function gateAndReport(w: ReturnType<typeof world>, b: Batches, args: { notes?: string; release?: boolean } = {}) {
+  const n = w.reports.length
+  const answer = await b.gate(w.sessions.get('m')!, args)
+  for (let i = 0; i < 50 && w.reports.length === n; i++) await new Promise((r) => setImmediate(r))
+  const r = w.reports.slice(n).at(-1)
+  return { answer, to: r?.to, status: r?.status, text: r?.text.replace(/^<batch-report>\nbatch_gate: |\n<\/batch-report>$/g, '') }
+}
+
 describe('Batches: batch_gate', () => {
   it('refused off the master or before anything landed', async () => {
     const w = world({ master: 'z' })
@@ -1128,8 +1163,9 @@ describe('Batches: batch_gate', () => {
     const w = world()
     const b = w.make()
     b.landed(w.landed('a', 'feat-a', ['a: one', 'a: two']))
-    const answer = await b.gate(w.sessions.get('m')!)
-    expect(answer).toBe('passed in 1m 12s, release-277 tagged')
+    const out = await gateAndReport(w, b)
+    expect(out.answer).toBe('Started: Gate starting, then the release. You are told how it ends by a <batch-report>; end your turn now, do not wait or poll.')
+    expect(out).toMatchObject({ to: 'm', status: 'done', text: 'passed in 1m 12s, release-277 tagged' })
     expect(w.runs.map((r) => [r.step, r.cwd, r.branch, r.push ?? false, r.notes])).toEqual([
       ['gate', '/repo', 'master', false, undefined],
       ['release', '/repo', 'master', true, 'T m; a: one; a: two']
@@ -1144,24 +1180,142 @@ describe('Batches: batch_gate', () => {
     const b = w.make()
     b.landed(w.landed('a'))
     w.setOutcome((o) => (o.step === 'gate' ? { ok: false, log: '✓ typecheck 12s passed\n✗ vitest 40s failed\nFAIL x.test.ts' } : {}))
-    const answer = await b.gate(w.sessions.get('m')!)
-    expect(answer).toMatch(/^FAILED at vitest in 1m 12s; nothing was tagged\./)
+    const red = await gateAndReport(w, b)
+    expect(red.answer).toMatch(/^Started: Gate starting/)
+    expect(red.status).toBe('failed')
+    expect(red.text).toMatch(/^FAILED at vitest in 1m 12s; nothing was tagged\.\n\n.*FAIL x\.test\.ts\n\nFix it on a child branch/s)
     expect(steps(b.get('m')).gate).toEqual(['failed', 'vitest: x.test.ts'])
     expect(w.runs.map((r) => r.step)).toEqual(['gate'])
     w.setOutcome(() => ({}))
-    expect(await b.gate(w.sessions.get('m')!, { release: false })).toBe('passed in 1m 12s. Release left for later (release: false).')
+    const alone = await gateAndReport(w, b, { release: false })
+    expect(alone.answer).toBe('Started: Gate starting. You are told how it ends by a <batch-report>; end your turn now, do not wait or poll.')
+    expect(alone).toMatchObject({ status: 'done', text: 'passed in 1m 12s. Release left for later (release: false).' })
     expect(steps(b.get('m')).release).toEqual(['pending', ''])
     const slow = world()
-    const sb = slow.make({ runGate: (o) => new Promise((r) => setTimeout(() => r({ ok: true, log: o.step === 'gate' ? '✓ ok' : 'tag release-1', ms: 1, exitCode: 0 }), 20)) })
+    // A gate held open until released: the master's turn is long over by then.
+    const started: string[] = []
+    let finish = (): void => {}
+    const held = new Promise<void>((r) => (finish = r))
+    const sb = slow.make({
+      runGate: async (o) => {
+        started.push(o.step)
+        if (o.step === 'gate') await held
+        return { ok: true, log: o.step === 'gate' ? '✓ ok' : 'released v1 (tag release-1, package.json 1.0.1)', ms: 1000, exitCode: 0 }
+      }
+    })
     sb.landed(slow.landed('a'))
-    const first = sb.gate(slow.sessions.get('m')!)
-    expect(await sb.gate(slow.sessions.get('m')!)).toBe("refused: the batch's gate is already running")
-    await first
+    expect(await sb.gate(slow.sessions.get('m')!)).toBe('Started: Gate starting, then the release. You are told how it ends by a <batch-report>; end your turn now, do not wait or poll.')
+    await new Promise((r) => setImmediate(r))
+    slow.tick(65_000)
+    expect(await sb.gate(slow.sessions.get('m')!)).toBe('Already running, nothing new started: Gate running, 1m 05s so far. The <batch-report> comes when it ends; end your turn.')
+    expect(started).toEqual(['gate'])
+    expect(slow.reports).toEqual([])
+    expect(sb.open('m')).toBe(true)
+    finish()
+    for (let i = 0; i < 50 && slow.reports.length === 0; i++) await new Promise((r) => setImmediate(r))
+    expect(started).toEqual(['gate', 'release'])
+    expect(slow.reports).toEqual([{ to: 'm', status: 'done', text: '<batch-report>\nbatch_gate: passed in 1s, release-1 tagged\n</batch-report>' }])
+  })
+
+  it('a child that settles while batch_gate holds the batch: the end runs once the gate is done', async () => {
+    const w = world()
+    let finish = (): void => {}
+    const held = new Promise<void>((r) => (finish = r))
+    const started: string[] = []
+    const b = w.make({
+      runGate: async (o) => {
+        started.push(o.step)
+        if (started.length === 1) await held
+        return { ok: true, log: o.step === 'gate' ? '✓ ok' : 'released v1 (tag release-1, package.json 1.0.1)', ms: 1000, exitCode: 0 }
+      }
+    })
+    b.attach()
+    b.landed(w.landed('a'))
+    await b.gate(w.sessions.get('m')!)
+    w.set('b', { status: 'idle' })
+    await flush()
+    expect(started).toEqual(['gate'])
+    finish()
+    await until(() => w.reports.some((r) => r.text.includes('The batch is done')))
+    expect(started).toEqual(['gate', 'release', 'gate', 'release'])
+    expect(w.reports.map((r) => r.text.split('\n')[1].slice(0, 20))).toEqual(['batch_gate: passed i', 'The batch is done: 1'])
+  })
+
+  it('a landing run inside batch_gate does not release it: a second call still answers the first one', async () => {
+    const w = world()
+    let letRelease = (): void => {}
+    const releaseHeld = new Promise<void>((r) => (letRelease = r))
+    const b = w.make({
+      shell: sh,
+      runGate: async (o) => {
+        if (o.step === 'release') await releaseHeld
+        return { ok: true, log: o.step === 'gate' ? '✓ ok' : 'released v1 (tag release-1, package.json 1.0.1)', ms: 1000, exitCode: 0 }
+      }
+    })
+    b.setRules('m', { steps: [S.land, S.gate, S.release, shell('hook', 'true', { when: 'each-landing' })] })
+    b.landed(w.landed('a'))
+    await until(() => steps(b.get('m')).hook?.[0] === 'passed')
+    await b.gate(w.sessions.get('m')!)
+    b.landed(w.landed('b'))
+    await until(() => steps(b.get('m')).hook?.[1]?.startsWith('passed') && steps(b.get('m')).release?.[0] === 'running', 3000)
+    expect(await b.gate(w.sessions.get('m')!)).toMatch(/^Already running, nothing new started: Release/)
+    letRelease()
+    await until(() => w.reports.some((r) => r.text.includes('batch_gate: passed')))
   })
 
   it('helpers: releaseTag', () => {
     expect(releaseTag('released v277 (tag release-277, package.json 1.0.277) — publish it with: bun run release:publish')).toBe('release-277')
     expect(releaseTag('nothing')).toBeNull()
+  })
+})
+
+describe('Batches: deploy_watch', () => {
+  it('refused off a master; no deploy running says the last outcome', async () => {
+    const w = world({ master: 'z' })
+    expect(await w.make().deployWatchTool(w.sessions.get('m')!)).toMatch(/^refused: deploy_watch is for a master thread/)
+    const w2 = world()
+    const b2 = w2.make()
+    expect(await b2.deployWatchTool(w2.sessions.get('m')!)).toBe('No deploy is running; the box runs 1.0.1.')
+    w2.deploy.set({ phase: 'done', target: 'master', exit: 2, finishedAt: 1000 - 120_000 })
+    expect(await b2.deployWatchTool(w2.sessions.get('m')!)).toBe('No deploy is running. The last, of master, FAILED (exit 2), 2m 00s ago; the box runs 1.0.1.')
+    expect(await w2.make({ deploy: undefined }).deployWatchTool(w2.sessions.get('m')!)).toMatch(/^refused: this host has no deploy trigger/)
+    expect(w2.reports).toEqual([])
+  })
+
+  it('answers at once while a deploy runs; a second call answers the same; the end is one report, passed or failed with the last line', async () => {
+    const w = world()
+    const b = w.make()
+    await w.deploy.deploy('master')
+    expect(await b.deployWatchTool(w.sessions.get('m')!)).toBe('The deploy of master is pending. You are told how it ends by a <batch-report>; end your turn, do not poll host.deployStatus.')
+    w.deploy.line('== stage build')
+    expect(await b.deployWatchTool(w.sessions.get('m')!)).toMatch(/^Already watching: the deploy of master is running/)
+    expect(w.reports).toEqual([])
+    w.deploy.line('== stage restart')
+    w.deploy.exit(0)
+    expect(w.reports).toEqual([{ to: 'm', status: 'done', text: '<batch-report>\nThe box deploy of master passed in 0s.\n</batch-report>' }])
+    // Watched once: a later deploy tells nothing until asked again.
+    await w.deploy.deploy('v1.0.2')
+    w.deploy.exit(1)
+    expect(w.reports).toHaveLength(1)
+    await w.deploy.deploy('v1.0.3')
+    await b.deployWatchTool(w.sessions.get('m')!)
+    w.deploy.line('error: npm ci failed')
+    w.deploy.exit(1)
+    expect(w.reports.at(-1)).toEqual({ to: 'm', status: 'failed', text: '<batch-report>\nThe box deploy of v1.0.3 FAILED (exit 1) in 0s: error: npm ci failed.\n</batch-report>' })
+  })
+
+  it('the watch is kept on the row: after the restart the deploy makes, the exit file closes it', async () => {
+    const w = world()
+    const b = w.make()
+    await w.deploy.deploy('master')
+    await b.deployWatchTool(w.sessions.get('m')!)
+    // The service restarts: a new engine reads the row, the runner already wrote its exit.
+    w.deploy.set({ phase: 'done', exit: 0, finishedAt: 61_001 })
+    const after = w.make()
+    await after.resumeAfterBoot()
+    await new Promise((r) => setImmediate(r))
+    expect(w.reports).toEqual([{ to: 'm', status: 'done', text: '<batch-report>\nThe box deploy of master passed in 1m01s.\n</batch-report>' }])
+    expect(JSON.parse(w.store.getSetting('batch:m')!).deployWatch).toBeNull()
   })
 })
 
@@ -2016,7 +2170,7 @@ describe('Batches: a release with nothing new', () => {
     const b = w.make()
     w.setOutcome((o) => (o.step === 'release' ? { log: none } : {}))
     b.landed(w.landed('a'))
-    expect(await b.gate(w.sessions.get('m')!)).toBe('passed in 1m 12s, nothing to release since release-276')
+    expect((await gateAndReport(w, b)).text).toBe('passed in 1m 12s, nothing to release since release-276')
     expect(releaseOutcome(none)).toEqual({ tag: 'release-276', fresh: false })
     expect(releaseOutcome('released v277 (tag release-277, package.json 1.0.277)')).toEqual({ tag: 'release-277', fresh: true })
     expect(releaseOutcome('stub: release passed on master')).toBeNull()

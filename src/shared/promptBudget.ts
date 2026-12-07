@@ -22,8 +22,11 @@ export const PROMPT_BUDGET = {
    * all four are deferred, so a first request carries their names alone until tool search loads them.
    */
   'claude.appTools': 22_528,
-  /** The codex and Muse bridge's tools/list (scripts/app-mcp-bridge.mjs): the base set, and with the Mac's and the add-ons' tools. */
-  'bridge.tools': 32_768,
+  /**
+   * The codex and Muse bridge's tools/list (scripts/app-mcp-bridge.mjs): the base set, and with the Mac's and the add-ons' tools.
+   * Raised from 32 KiB on 2026-12-06 for deploy_watch, after trimming batch_gate's text to make most of the room.
+   */
+  'bridge.tools': 33_792,
   'bridge.tools.macAndAddons': 40_960,
   /** What the host wraps around a codex thread's first message (threads.ts threadPreamble) and the house preamble (projectPreamble.ts). */
   'firstMessage.codex.implementation': 5_120,

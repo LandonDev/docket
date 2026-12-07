@@ -6,7 +6,8 @@ import type { LinkRequest } from './peerCalls'
  * The box's deploy trigger as the Mac's batch engine sees it (batch.ts
  * `deploy` dep when the master thread lives on the Mac): `host.deploy` and
  * `host.log { job: 'deploy' }` over the Mac's link to the box, the box's
- * `host-log` pushes fed to the one subscriber, the same shape as
+ * `host-log` pushes fed to each subscriber by its connection (the batch's
+ * deploy step and deploy_watch both listen), the same shape as
  * hostJobs.ts's DeployTrigger. The deploy restarts the box's process, so
  * the link drops mid-run: `linkUp` re-asks the log and feeds only what the
  * subscriber has not seen (the new process re-reads the whole file), and
@@ -24,7 +25,7 @@ type Snapshot = { text: string; status: DeployStatus }
 
 export class PeerDeploy {
   private envId: string | null = null
-  private send: ((push: HostLogPush) => void) | null = null
+  private readonly subs = new Map<number, (push: HostLogPush) => void>()
   private delivered = ''
   private last: DeployStatus | null = null
 
@@ -49,8 +50,19 @@ export class PeerDeploy {
     return status
   }
 
+  /** The box a status or a log is read from: the one a deploy went to, else the one box linked now (a deploy someone else started). */
+  private box(): string | null {
+    if (this.envId) return this.envId
+    try {
+      return this.resolveBox()
+    } catch {
+      return null
+    }
+  }
+
   async status(): Promise<DeployStatus> {
-    const request = this.envId ? this.deps.link(this.envId) : null
+    const box = this.box()
+    const request = box ? this.deps.link(box) : null
     if (!request) {
       if (this.last) return this.last
       throw new Error('the box is not connected')
@@ -60,45 +72,46 @@ export class PeerDeploy {
     return status
   }
 
-  /** The one subscriber hears the box's deploy log from here on; the snapshot's unseen text comes first. */
-  subscribe(_connection: number, send: (push: HostLogPush) => void): () => void {
-    this.send = send
+  /** This subscriber hears the box's deploy log from here on; the snapshot's unseen text comes first. */
+  subscribe(connection: number, send: (push: HostLogPush) => void): () => void {
+    this.subs.set(connection, send)
     void this.follow()
     return () => {
-      if (this.send === send) this.send = null
+      if (this.subs.get(connection) === send) this.subs.delete(connection)
     }
   }
 
   /** A link came (back) up: if it is the box's and someone listens, ask for the log again. */
   linkUp(envId: string): void {
-    if (envId === this.envId && this.send) void this.follow()
+    if (envId === this.box() && this.subs.size) void this.follow()
   }
 
   /** A push on a link this Mac holds: the box's deploy log, for the subscriber. */
   onPeerPush(from: string, push: ServerPush): boolean {
     if (push.push !== 'host-log' || push.job !== 'deploy') return false
-    if (from !== this.envId || !this.send) return true
+    if (from !== this.box() || !this.subs.size) return true
     if (push.reset) this.delivered = ''
     if (push.append) this.delivered += push.append
     this.last = push.status as DeployStatus
-    this.send(push)
+    for (const send of [...this.subs.values()]) send(push)
     return true
   }
 
   private async follow(): Promise<void> {
-    const request = this.envId ? this.deps.link(this.envId) : null
-    const send = this.send
-    if (!request || !send) return
+    const box = this.box()
+    const request = box ? this.deps.link(box) : null
+    if (!request || !this.subs.size) return
     try {
       const snapshot = (await request('host.log', { job: 'deploy' })) as Snapshot
-      if (this.send !== send) return
+      if (!this.subs.size) return
       const text = snapshot.text
       // The new process on the box re-read the whole log: feed only what is new.
       const fresh = text.startsWith(this.delivered) ? text.slice(this.delivered.length) : text
       if (!text.startsWith(this.delivered)) this.delivered = ''
       this.delivered += fresh
       this.last = snapshot.status
-      send({ push: 'host-log', job: 'deploy', ...(fresh ? { append: fresh } : {}), status: snapshot.status })
+      const push: HostLogPush = { push: 'host-log', job: 'deploy', ...(fresh ? { append: fresh } : {}), status: snapshot.status }
+      for (const send of [...this.subs.values()]) send(push)
     } catch (err) {
       this.deps.log?.(`[deploy] the box's log: ${err instanceof Error ? err.message : String(err)}`)
     }
