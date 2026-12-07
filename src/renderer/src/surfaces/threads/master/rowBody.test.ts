@@ -136,10 +136,12 @@ describe("rowStatus", () => {
     expect(rowStatus(m({ status: "error" }), { failure: "Usage cap" }, false, "errored").detail).toBe("Usage cap");
   });
 
-  it("working: its own status, else an implementation's task in hand, else what it runs, else the host's detail, else its activity", () => {
+  it("working: its own status, else what it runs, else an implementation's task in hand, else the host's detail, else its activity", () => {
     const busyWith = { line: "Running the sign-in tests on a phone", since: at - 60_000, item: "t1" } as SessionMeta["busyWith"];
     expect(rowStatus(m({ status: "running", busyWith }), { state: "Writing the rule" }, false).detail).toBe("Writing the rule");
-    expect(rowStatus(m({ status: "running", busyWith }), { todos }, false).detail).toBe("Write the view");
+    // What it runs now comes before the task it is on: the row then carries the command's fact (its count).
+    expect(rowStatus(m({ status: "running", busyWith }), { todos }, false).detail).toBe("Running the sign-in tests on a phone");
+    expect(rowStatus(m({ status: "running" }), { todos }, false).detail).toBe("Write the view");
     expect(rowStatus(m({ status: "running", threadType: "chat", busyWith, statusDetail: "Editing a.ts", activity: "Bash" }), { todos }, false).detail).toBe("Running the sign-in tests on a phone");
     expect(rowStatus(m({ status: "running", threadType: "chat", statusDetail: "Editing a.ts", activity: "Bash" }), {}, false).detail).toBe("Editing a.ts");
     expect(rowStatus(m({ status: "running", threadType: "chat", activity: "Bash" }), {}, false).detail).toBe("Bash");

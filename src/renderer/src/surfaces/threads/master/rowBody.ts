@@ -65,8 +65,8 @@ export function taskProgress(meta: Pick<SessionMeta, "threadType">, digest: Pick
  *  turn, so it is done; one whose subagents still work is watching them
  *  (the strip's rule, threadStatus). The detail: while working the thread's
  *  own status (the first line under its notes' State, which a review's
- *  round and score ride too), else the task in hand, what it runs
- *  (`busyWith.line`) or the activity; the question or the approval while
+ *  round and score ride too), else what it runs (`busyWith.line`), the
+ *  task in hand or the activity; the question or the approval while
  *  waiting, the failure; for a thread busy without talking (the `watching`
  *  state) its own status again, else the whole line of what it runs or
  *  waits on ("Running the whole suite", "Waiting on 3 of 7 threads": the
@@ -93,7 +93,9 @@ export function rowStatus(
   const why = sentenceStart(detailText(blocked));
   switch (state) {
     case "working":
-      return said(digest.state?.trim() || (meta.threadType === "implementation" && taskInHand(taskList(digest))) || meta.busyWith?.line.trim() || detailText(meta.statusDetail) || activity);
+      // With no status of its own, what it runs now comes before the task it is on: the line and its fact (a count, a
+      // sign of life) say the thread is alive, and the task is the bar's to show.
+      return said(digest.state?.trim() || meta.busyWith?.line.trim() || (meta.threadType === "implementation" && taskInHand(taskList(digest))) || detailText(meta.statusDetail) || activity);
     case "waiting":
       return said(digest.question?.trim() || (activity ? `Approve ${activity}` : ""));
     case "failed":

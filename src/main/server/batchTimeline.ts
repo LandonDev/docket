@@ -63,7 +63,7 @@ const LIMITS = new Set<FailureKind>(['rate_limited', 'quota'])
 export const TIMELINE_ROWS_SQL = `(json_extract(payload, '$.type') = 'status-update' AND json_extract(payload, '$.line') != '') OR (json_extract(payload, '$.type') = 'user-text' AND (json_extract(payload, '$.by.kind') = 'owner' OR (json_extract(payload, '$.by.kind') = 'key' AND json_extract(payload, '$.by.owner') = 1)))`
 
 export interface BatchTimelineDeps {
-  store: Pick<Store, 'addBatchFact' | 'hasBatchFact' | 'batchFacts' | 'awayFlips'> & Partial<Pick<Store, 'getSetting' | 'setSetting' | 'batchFactsAfter' | 'lastBatchFactId' | 'statusClock' | 'settleStatusTimes'>>
+  store: Pick<Store, 'addBatchFact' | 'hasBatchFact' | 'batchFacts' | 'awayFlips'> & Partial<Pick<Store, 'getSetting' | 'setSetting' | 'batchFactsAfter' | 'lastBatchFactId' | 'statusClock' | 'settleStatusTimes' | 'setStatusFloor'>>
   meta(sessionId: string): SessionMeta | null
   /** Every row as it is appended (registry.onEvent): a batch thread's status and decisions become facts. */
   onEvent?(listener: (row: EventRow) => void): () => void
@@ -172,6 +172,8 @@ export class BatchTimeline {
     if (this.detach) return this.detach
     // The first run with the seen mark: every master already here starts seen up to now.
     if (this.deps.store.getSetting && this.deps.store.getSetting(FEED_SEEN_FLOOR) === null) this.deps.store.setSetting?.(FEED_SEEN_FLOOR, String(this.now()))
+    // A status posted from now on is later than that moment, so it is never born seen (a clock set back below it).
+    this.deps.store.setStatusFloor?.(Number(this.deps.store.getSetting?.(FEED_SEEN_FLOOR) ?? 0) || 0)
     const offs = [this.deps.onMeta?.((meta) => this.child(meta)), this.deps.onEvent?.((row) => this.row(row))]
     this.detach = () => {
       for (const off of offs) off?.()
@@ -414,7 +416,7 @@ export class BatchTimeline {
 /** The timeline over this host's registry and store, as server/index.ts wires it. Call `attach()` to follow. */
 export function hostBatchTimeline(
   registry: { get(id: string): SessionMeta | null; onMeta(listener: (meta: SessionMeta) => void): () => void; onEvent?(listener: (row: EventRow) => void): () => void },
-  store: Pick<Store, 'addBatchFact' | 'hasBatchFact' | 'batchFacts' | 'awayFlips' | 'readRows'> & Partial<Pick<Store, 'getSetting' | 'setSetting' | 'batchFactsAfter' | 'lastBatchFactId' | 'statusClock' | 'settleStatusTimes'>>
+  store: Pick<Store, 'addBatchFact' | 'hasBatchFact' | 'batchFacts' | 'awayFlips' | 'readRows'> & Partial<Pick<Store, 'getSetting' | 'setSetting' | 'batchFactsAfter' | 'lastBatchFactId' | 'statusClock' | 'settleStatusTimes' | 'setStatusFloor'>>
 ): BatchTimeline {
   return new BatchTimeline({
     store,

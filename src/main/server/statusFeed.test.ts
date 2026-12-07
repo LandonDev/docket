@@ -335,6 +335,25 @@ describe('what he has seen of the account', () => {
     expect(updateUnseen(timeline.seenOf(master), read)).toBe(false)
   })
 
+  it('a status posted after the clock went back below the first-run mark is still unseen', async () => {
+    const { master } = await batch()
+    // The host first kept a mark at 10:00; every master then starts seen up to it.
+    const floor = clock + 2 * 3_600_000
+    store.setSetting(FEED_SEEN_FLOOR, String(floor))
+    timeline.attach()
+    const fresh = hostBatchTimeline(registry, store)
+    fresh.attach()
+    expect(fresh.seenOf(master).at).toBe(floor)
+    // The clock is an hour behind that mark when the master posts.
+    tick(65)
+    post(master, 'The outbox is done.')
+    tick()
+    const said = (await fresh.page(master)).entries.filter((e) => e.kind === 'status')
+    expect(said).toHaveLength(1)
+    expect(said[0].at).toBeGreaterThan(floor)
+    expect(updateUnseen(fresh.seenOf(master), said[0].at)).toBe(true)
+  })
+
   it('says whether the master has run a batch', async () => {
     const lone = await make({ title: 'Alone' })
     registry.setMaster(lone.id, true)
@@ -479,8 +498,9 @@ describe('what a master reads of its batch at its next wake', () => {
     expect(entry('limited')).toBe('Outbox stopped on a usage limit, 10 min ago')
     expect(entry('step', { title: 'Gate', stepStatus: 'failed', text: 'typecheck' })).toBe('The Gate step failed, 10 min ago: typecheck')
     expect(entry('step', { title: 'Gate', stepStatus: 'running' })).toBe('')
-    // A kind from a later lane (a moved time) reads by its title and text.
-    expect(entry('eta', { text: 'Now about 4:10 PM' })).toBe('Outbox, 10 min ago: Now about 4:10 PM')
-    for (const kind of ['status', 'message', 'started', 'away']) expect(entry(kind, { text: 'x' })).toBe('')
+    // A kind this file does not know reads by its title and text.
+    expect(entry('later-kind', { text: 'Something new' })).toBe('Outbox, 10 min ago: Something new')
+    // A moved time is no line here: it reaches the master by itself, with its clock time in his zone (eta/host.ts).
+    for (const kind of ['status', 'message', 'started', 'away', 'eta']) expect(entry(kind, { text: 'x' })).toBe('')
   })
 })

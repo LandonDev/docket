@@ -1603,6 +1603,8 @@ export class Store {
   /** The newest time each session's status rows may not go back to: its newest status row's appended by this
    *  process, and before the first, the newest time among the rows it has stored (read once). */
   private readonly lastStatusTs = new Map<string, number>()
+  /** A time no new status may be at or before, whatever the clock says (`setStatusFloor`). */
+  private statusFloor = 0
   /** The sessions whose stored status rows this process has looked over (`settleStatusTimes`). */
   private readonly statusSettled = new Set<string>()
 
@@ -1638,6 +1640,15 @@ export class Store {
   }
 
   /**
+   * Every master that was here when the host first kept a mark of what he has seen starts seen up to that moment
+   * (batchTimeline.ts `FEED_SEEN_FLOOR`). A status posted after it must be later than it, or it would be born seen:
+   * the floor holds when the clock is set back below it.
+   */
+  setStatusFloor(at: number): void {
+    if (at > this.statusFloor) this.statusFloor = at
+  }
+
+  /**
    * The time a session's posted statuses have reached: no status of its is newer, and its next one is given a
    * later time whatever the clock says (a restart, or a clock set back, never hands out a time already used).
    */
@@ -1650,7 +1661,7 @@ export class Store {
       for (const row of this.pendingEvents) if (row.sessionId === sessionId && row.ts > at) at = row.ts
       this.lastStatusTs.set(sessionId, at)
     }
-    return at
+    return Math.max(at, this.statusFloor)
   }
 
   /** Append to the log: the row gets its seq and ts now (subscribers are
