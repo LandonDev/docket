@@ -1306,7 +1306,7 @@ module's `mentions` for a kind still untaken (`listSources`, search/run.ts).
 | templates | — | — | — | — |
 | msforms | yes: Microsoft Forms, on the host whose box browser carries Forms | `msforms.responses` | `msform` | `msform` |
 | links | — | — | — | — |
-| meet | — | — | — | — |
+| meet | — | `meet.booking.made`, `meet.booking.asked`, `meet.booking.changed`, `meet.calendar.pending`, `meet.calendar.clash`, `meet.poll.complete`, `meet.poll.closing`, `meet.contact.unconfirmed`, `meet.codes.capped` | `meet` | `meet` |
 | digest | — | `routines.done`, `routines.failed`, `routines.stuck`, `routines.asks`, `connections.ending`, `mail.waiting`, `mail.missed`, `docs.guest`, `capture.unsorted`, `winvm.failed`, `prep.starting`, `prep.ready` (read from those pillars by digest/sources/) | — | — |
 
 ## How a pillar registers

@@ -238,7 +238,7 @@ const PageCreateInput = z.object({
   slug: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/).describe('The readable end of the address: lower-case letters, digits and dashes ("intro-call").'),
   note: z.string().max(2000).optional(),
   lengths: z
-    .array(z.object({ minutes: z.number().int().min(5).max(480), where: PlaceInput.optional(), questions: z.array(QuestionInput).max(12).default([]) }))
+    .array(z.object({ minutes: z.number().int().min(5).max(480).describe('The length in minutes, 5 to 480.'), where: PlaceInput.optional(), questions: z.array(QuestionInput).max(12).default([]) }))
     .min(1)
     .max(6)
     .describe('The meeting lengths offered, each with its place and its own questions.'),
