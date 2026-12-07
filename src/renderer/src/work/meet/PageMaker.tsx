@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type { SectorKey } from "@shared/work";
 import { dateIn, hoursWords, type DayHours, type MeetSector, type PageDoc, type PageInput, type Rules } from "@shared/work/meet";
 import { DialogFooter, ErrorLine } from "../../chrome/ConfirmDialog";
@@ -324,10 +324,14 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, saved, pending
                   {hoursWords(shownHours)
                     .split(", ")
                     .map((run, i, all) => (
-                      <span key={i} className="whitespace-nowrap">
-                        {run}
-                        {i < all.length - 1 ? ", " : ""}
-                      </span>
+                      // The space after a comma stands outside the run: it is the one place the line may break.
+                      <Fragment key={i}>
+                        <span className="whitespace-nowrap">
+                          {run}
+                          {i < all.length - 1 ? "," : ""}
+                        </span>
+                        {i < all.length - 1 ? " " : null}
+                      </Fragment>
                     ))}
                 </p>
                 <Button variant="outline" size="sm" onClick={() => setHoursOpen(true)}>

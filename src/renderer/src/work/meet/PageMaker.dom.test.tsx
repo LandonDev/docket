@@ -49,6 +49,8 @@ describe("a new booking page", () => {
     expect(screen.getByRole("heading", { name: "New booking page" })).toBeTruthy();
     expect(document.querySelector("[data-length]")!.textContent).toContain("30 min, Google Meet");
     expect(document.querySelector("[data-hours-line]")!.textContent).toBe("Mon to Thu 9:00 AM to 5:00 PM, Fri 9:00 AM to 12:00 PM");
+    // A run of days stays whole; the space after its comma, outside it, is where the line may break.
+    expect([...document.querySelectorAll("[data-hours-line] > span")].map((r) => r.textContent)).toEqual(["Mon to Thu 9:00 AM to 5:00 PM,", "Fri 9:00 AM to 12:00 PM"]);
     expect([combo("Free before"), combo("Free after"), combo("Starts every"), combo("Notice"), combo("Open ahead"), combo("Bookings a day")]).toEqual(["15 min", "15 min", "30 min", "4 hours", "30 days", "4"]);
     expect(screen.getByRole("button", { name: "Books at once" }).getAttribute("aria-pressed")).toBe("true");
     expect(combo("They may change or cancel")).toBe("12 hours before");
