@@ -57,12 +57,15 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+// A lazy chunk's first import is cold in vitest: 3 to 5 s alone on the box, past waitFor's 1 s.
+const COLD_CHUNK = { timeout: 15_000 };
+
 describe("a sent message's chips", () => {
   it("are drawn over his words, the lines and their quotes gone from the text, the copy still whole", async () => {
     const { container } = mount();
     const bubble = container.querySelector<HTMLElement>("[data-user-bubble]")!;
     // Read back by the work-canvas chunk, asked for only because the message may hold chip lines.
-    await waitFor(() => expect(bubble.querySelector("[data-sent-chips]")).not.toBeNull());
+    await waitFor(() => expect(bubble.querySelector("[data-sent-chips]")).not.toBeNull(), COLD_CHUNK);
     const labels = [...bubble.querySelectorAll("[data-sent-chips] li")].map((li) => li.textContent);
     expect(labels).toEqual(["Book the ballroom", "Reply to Dana", "Budget", "Dana Ruiz"]);
     expect(bubble.querySelector("pre")?.textContent).toBe("Say what the insurance must cover.");
@@ -71,7 +74,7 @@ describe("a sent message's chips", () => {
 
   it("open the task's view, the held act, the item, and a person's page in People", async () => {
     const { container } = mount();
-    await waitFor(() => expect(container.querySelector("[data-sent-chips]")).not.toBeNull());
+    await waitFor(() => expect(container.querySelector("[data-sent-chips]")).not.toBeNull(), COLD_CHUNK);
     const chip = (kind: string) => container.querySelector<HTMLElement>(`[data-sent-chips] [data-chip="${kind}"]`)!;
     await act(async () => fireEvent.click(chip("task").querySelector("button")!));
     expect(view).toEqual({ workspaceId: "ws-purdue", view: "tasks", task: "k1" });

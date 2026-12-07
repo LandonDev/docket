@@ -117,6 +117,9 @@ function fileAsApp(id: string) {
 const field = (view: ReturnType<typeof render>) => view.container.querySelector<HTMLElement>("[data-composer-input]")!;
 const filing = () => screen.findByRole("button", { name: /^Files in/ });
 
+// A lazy chunk's first import is cold in vitest: 3 to 5 s alone on the box, past waitFor's 1 s.
+const COLD_CHUNK = { timeout: 15_000 };
+
 beforeEach(async () => {
   localStorage.clear();
   projectDrafts.reload();
@@ -259,7 +262,7 @@ describe("a Work draft's composer", () => {
     const again = mount("d1");
     expect(field(again).textContent).toBe("Ask Sam for two switches");
     expect(again.getByText("seat-map.xlsx")).toBeTruthy();
-    await waitFor(() => expect(again.container.querySelector("[data-composer-chips]")).not.toBeNull());
+    await waitFor(() => expect(again.container.querySelector("[data-composer-chips]")).not.toBeNull(), COLD_CHUNK);
   });
 
   it("opens a LifeOS project's mirror first when it has none, as the column does, then files there", async () => {

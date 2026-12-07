@@ -158,6 +158,9 @@ describe("the linked workspace's thread rows", () => {
   });
 });
 
+// A lazy chunk's first import is cold in vitest: 3 to 5 s alone on the box, past waitFor's 1 s.
+const COLD_CHUNK = { timeout: 15_000 };
+
 describe("the rail", () => {
   const RECENTS = [{ path: BOX_PATH, openedAt: 3 }, { path: MAC_PATH, openedAt: 2 }, { path: ONLY_BOX, openedAt: 1 }];
   async function mountRail(
@@ -460,7 +463,7 @@ describe("the rail", () => {
     const items = within(await screen.findByRole("menu")).getAllByRole("menuitem").map((item) => item.textContent);
     expect(items.slice(0, 2)).toEqual(["Rename…", "Customize…"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Rename…" }));
-    const field = (await screen.findByRole("textbox", { name: "Name" })) as HTMLInputElement;
+    const field = (await screen.findByRole("textbox", { name: "Name" }, COLD_CHUNK)) as HTMLInputElement;
     expect(screen.getByRole("dialog", { name: "Rename workspace" })).toBeTruthy();
     expect(field.value).toBe("Old label");
     await waitFor(() => expect(document.activeElement).toBe(field));
