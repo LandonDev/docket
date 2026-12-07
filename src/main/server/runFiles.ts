@@ -22,16 +22,26 @@ import { join } from 'node:path'
  * so the watch stats it like a file.
  */
 
-/** The folders Claude's CLI may keep a session's task files in, likeliest first. */
-export function claudeTaskDirs(cwd: string, sessionId: string | null, uid: number | null = process.getuid?.() ?? null): string[] {
+/** The temp folders Claude's CLI may keep its task files under, likeliest first. */
+export function claudeTempRoots(): string[] {
+  return [...new Set([process.env.CLAUDE_CODE_TMPDIR, '/tmp', tmpdir(), '/private/tmp'].filter((r): r is string => !!r))]
+}
+
+/** The folders Claude's CLI may keep a session's task files in, likeliest first, under `roots`. */
+export function claudeTaskDirs(
+  cwd: string,
+  sessionId: string | null,
+  uid: number | null = process.getuid?.() ?? null,
+  roots: readonly string[] = claudeTempRoots()
+): string[] {
   if (!sessionId || uid === null) return []
   // The CLI names the folder by the directory it runs in, which is the real one when the thread's is a link.
   const slugs = [...new Set([cwd, realOf(cwd)])].map((dir) => dir.replace(/[^a-zA-Z0-9]/g, '-'))
-  const roots = [process.env.CLAUDE_CODE_TMPDIR, '/tmp', tmpdir(), '/private/tmp'].filter((r): r is string => !!r)
-  return [...new Set(roots)].flatMap((root) => slugs.map((slug) => join(root, `claude-${uid}`, slug, sessionId, 'tasks')))
+  return roots.flatMap((root) => slugs.map((slug) => join(root, `claude-${uid}`, slug, sessionId, 'tasks')))
 }
 
-function realOf(path: string): string {
+/** A folder's real path, itself when it cannot be read. */
+export function realOf(path: string): string {
   try {
     return realpathSync(path)
   } catch {

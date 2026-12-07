@@ -3,7 +3,7 @@ import { realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { isAbsolute, resolve, sep } from 'node:path'
 import type { BackgroundTask, RunLife } from '@shared/events'
-import { claudeTaskDirs } from './runFiles'
+import { claudeTaskDirs, claudeTempRoots, realOf } from './runFiles'
 import { NOT_STARTED_MS, commandShape, countOf, fileName, isServer, quietSince, type RunSeen } from '@shared/runWords'
 
 /**
@@ -65,6 +65,8 @@ export interface RunWatchDeps {
   now?: () => number
   /** Folders a log may be read from besides the thread's own: the temp folders. */
   tempRoots?: string[]
+  /** A folder's real path (a checkout reached through a link); itself when it cannot be read. */
+  realOf?: (path: string) => string
 }
 
 interface FileSeen {
@@ -114,7 +116,8 @@ export function readableLog(path: string, cwd: string | null, tempRoots: readonl
 /**
  * Whether a file, at its REAL path, may be read for a thread's reader: under the thread's folder (by that folder's
  * own real path too, for a checkout reached through a link), under a temp folder, or in the folder Claude's CLI
- * keeps this session's task files in, wherever CLAUDE_CODE_TMPDIR puts it.
+ * keeps this session's task files in, wherever CLAUDE_CODE_TMPDIR puts it. That folder is derived under the temp
+ * root's real path and never resolved itself: one a thread turned into a link opens nothing.
  */
 export async function readableFor(
   realPath: string,
@@ -127,9 +130,9 @@ export async function readableFor(
   if (!row) return false
   const realCwd = await real(row.cwd)
   if (realCwd && readableLog(realPath, realCwd, [])) return true
-  for (const dir of claudeTaskDirs(row.cwd, row.nativeId)) {
-    const at = await real(dir)
-    if (at && readableLog(realPath, at, [])) return true
+  for (const root of claudeTempRoots()) {
+    const at = await real(root)
+    if (at && claudeTaskDirs(row.cwd, row.nativeId, undefined, [at]).some((dir) => readableLog(realPath, dir, []))) return true
   }
   return false
 }
@@ -188,9 +191,11 @@ export class RunWatch {
   private adopt(item: WatchedItem): Watched {
     const cwd = this.deps.cwdOf(item.sessionId)
     const shape = item.command ? commandShape(item.command) : null
+    // A command may name its log through the folder as the thread knows it or by the folder's real path.
+    const realCwd = cwd ? (this.deps.realOf ?? realOf)(cwd) : null
     const readable = (written: string): string | null => {
       const path = resolveLogPath(written, cwd)
-      return path && readableLog(path, cwd, this.tempRoots) ? path : null
+      return path && (readableLog(path, cwd, this.tempRoots) || readableLog(path, realCwd, [])) ? path : null
     }
     const writes = (shape?.writes ?? []).map(readable).filter((p): p is string => !!p)
     const watches = shape?.waiter || shape?.follower ? (shape.watches.map(readable).filter((p): p is string => !!p)[0] ?? null) : null

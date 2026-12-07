@@ -282,6 +282,26 @@ describe('a log a command names', () => {
     expect(await readableFor('/mnt/disk/repo/out/test.log', null, ['/tmp'], real)).toBe(false)
   })
 
+  it('is found by either spelling of a linked folder: the thread\'s own, or its real path', () => {
+    const r = rig([], { cwdOf: () => '/home/me/repo', realOf: (path) => (path === '/home/me/repo' ? '/mnt/disk/repo' : path) })
+    const names = (command: string): string[] => r.watch.sourcesOf(shell({ id: command, command })).map((src) => src.path)
+    expect(names('bun test > out/test.log 2>&1')).toEqual(['/home/me/repo/out/test.log'])
+    expect(names('bun test > /mnt/disk/repo/out/test.log 2>&1')).toEqual(['/mnt/disk/repo/out/test.log'])
+    expect(names('bun test > /mnt/disk/other/test.log 2>&1')).toEqual([])
+  })
+
+  it("opens nothing through a task folder a thread turned into a link", async () => {
+    const uid = process.getuid?.()
+    if (uid === undefined) return
+    // The file's real path is where the link points; the folder derived under the temp root is not there.
+    const real = async (path: string): Promise<string | null> => path
+    expect(await readableFor('/home/me/.ssh/b1.output', { cwd: '/srv/x', nativeId: 's' }, [], real)).toBe(false)
+    // A temp root that is itself a link (macOS's /tmp) is followed: the folder is derived under its real path.
+    const linked = async (path: string): Promise<string | null> => (path === '/tmp' ? '/private/tmp' : path)
+    expect(await readableFor(`/private/tmp/claude-${uid}/-srv-x/s/tasks/b1.output`, { cwd: '/srv/x', nativeId: 's' }, [], linked)).toBe(true)
+    expect(await readableFor(`/private/tmp/claude-${uid}/-srv-x/other/tasks/b1.output`, { cwd: '/srv/x', nativeId: 's' }, [], linked)).toBe(false)
+  })
+
   it("is read in the folder the harness keeps this session's task files in, wherever its temp folder is", async () => {
     const was = process.env.CLAUDE_CODE_TMPDIR
     process.env.CLAUDE_CODE_TMPDIR = '/var/claude-tmp'

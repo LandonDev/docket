@@ -3,7 +3,7 @@ import type { BackgroundTask, EndedTask, SessionMeta } from '@shared/events'
 import { readTail } from './portLog'
 import { claudeTaskFile, keepPath, keptCall } from './runFiles'
 import { RunOutputs } from './runOutput'
-import { RunWatch, defaultTempRoots, readableFor, readableLog } from './runWatch'
+import { RunWatch, defaultTempRoots, readableFor } from './runWatch'
 import type { SessionRegistry } from './sessions'
 import type { TaskLogDeps } from './taskLog'
 
@@ -106,11 +106,8 @@ export function wireRuns(deps: RunWiringDeps): { runWatch: RunWatch; runOutputs:
       return read ? { ...read, lastAt: runOutputs.stat(sessionId, callId)?.mtimeMs ?? now() } : null
     },
     readable: (sessionId, realPath) => readableFor(realPath, deps.row(sessionId), tempRoots),
-    // A file a call named may be any redirect target: read only where a log may be.
-    fileOfCall: (sessionId, callId) => {
-      const named = deps.fileOfCall(sessionId, callId)
-      return named && readableLog(named, deps.row(sessionId)?.cwd ?? null, tempRoots) ? named : null
-    },
+    // A file a call named may be any redirect target: like every file, it is read only where `readable` allows.
+    fileOfCall: (sessionId, callId) => deps.fileOfCall(sessionId, callId),
     fileOfTask: (sessionId, taskId) => deps.fileOfTask(sessionId, taskId) ?? claudeTaskFile(deps.row(sessionId), taskId),
     callOutput: (sessionId, callId) => {
       let output: string | null = null
