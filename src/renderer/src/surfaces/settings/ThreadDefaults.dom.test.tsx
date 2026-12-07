@@ -128,7 +128,8 @@ async function pick(field: string, option: string) {
   await act(async () => {
     fireEvent.click(screen.getByRole("combobox", { name: field }));
   });
-  const item = await screen.findByRole("option", { name: option });
+  // The select's popup is a lazy chunk (components/lazy-select.tsx): its first import is cold, past 1 s on a loaded box.
+  const item = await screen.findByRole("option", { name: option }, { timeout: 15_000 });
   await act(async () => {
     fireEvent.pointerDown(item, { pointerType: "mouse" });
     fireEvent.click(item);

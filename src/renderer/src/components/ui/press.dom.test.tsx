@@ -56,7 +56,10 @@ describe("presses at once", () => {
   it("Jump to latest stays opaque while pressed (it floats over the transcript)", () => {
     // Shown only once the reader has scrolled away, so its classes are read from the source.
     const source = readFileSync(resolve(__dirname, "../../surfaces/threadChat.tsx"), "utf8");
-    const jump = source.slice(source.indexOf('aria-label="Jump to latest"'), source.indexOf("<ChevronDown", source.indexOf('aria-label="Jump to latest"')));
+    // From the component's head: its aria-label is a variable since the fresh-activity dot (da418a039).
+    const start = source.indexOf("export function JumpToLatest(");
+    expect(start).toBeGreaterThan(-1);
+    const jump = source.slice(start, source.indexOf("<ChevronDown", start));
     expect(jump).toContain("active:bg-muted");
     expect(jump).toContain("data-pressed:bg-muted");
   });

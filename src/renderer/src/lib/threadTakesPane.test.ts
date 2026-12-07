@@ -31,7 +31,8 @@ describe("a thread or a draft he opens takes the pane", () => {
     // A neighbour with a tab of its own is switched to behind the view too: activateTab keeps the view for `behind`.
     expect(app).toMatch(/activateTab\(plan\.activeTabId, \{ behind: true \}\)/);
     expect(app).toMatch(/if \(!o\.behind\) \{\s*openWorkView\(null\);\s*shell\.closeOverlays\(\);\s*\}\s*workspaceActions\.activateTab\(id\)/);
-    expect(body("onSelectHistorySession").match(/focusOpenSession\(sessionId, o\)/g)).toHaveLength(2);
+    // Before the open, after it, and once more inside the place change's commit (c542e0265).
+    expect(body("onSelectHistorySession").match(/focusOpenSession\(sessionId, o\)/g)).toHaveLength(3);
   });
 
   it("New thread and a project's New chat clear the Work view and claim his choice", () => {
