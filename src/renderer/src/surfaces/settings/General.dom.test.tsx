@@ -256,6 +256,69 @@ describe("General", () => {
     });
   });
 
+  describe("Show masters in the menu bar", () => {
+    /** A Mac's bridge to main, as the menu bar item answers it. */
+    const asMac = (tray: { on: boolean; refuse?: string; pending?: Promise<never> }) => {
+      const sets: boolean[] = [];
+      (window as unknown as { api: unknown }).api = {
+        platform: "darwin",
+        tray: {
+          get: () => tray.pending ?? Promise.resolve({ supported: true, on: tray.on }),
+          set: async (on: boolean) => {
+            sets.push(on);
+            if (tray.refuse) throw new Error(tray.refuse);
+            return { supported: true, on };
+          },
+        },
+      };
+      return sets;
+    };
+    afterEach(() => void delete (window as unknown as { api?: unknown }).api);
+
+    it("sits between power and the inbox on a Mac, and a flip asks main with the save mark", async () => {
+      const sets = asMac({ on: true });
+      page();
+      await flush();
+      expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Transcript", "Composer", "Sounds and power", "Menu bar", "Inbox"]);
+      const toggle = screen.getByRole("switch", { name: "Show masters in the menu bar" });
+      expect(toggle.getAttribute("aria-checked")).toBe("true");
+      fireEvent.click(toggle);
+      await flush();
+      expect(sets).toEqual([false]);
+      expect(toggle.getAttribute("aria-checked")).toBe("false");
+      expect(document.querySelector('[data-setting="general.menuBar"] [data-slot=save-mark]')).toBeTruthy();
+    });
+
+    it("goes back and says why when main refuses", async () => {
+      asMac({ on: true, refuse: "The menu bar item could not be removed" });
+      page();
+      await flush();
+      fireEvent.click(screen.getByRole("switch", { name: "Show masters in the menu bar" }));
+      await flush();
+      expect(screen.getByRole("switch", { name: "Show masters in the menu bar" }).getAttribute("aria-checked")).toBe("true");
+      expect(document.querySelector('[data-setting="general.menuBar"] [class*=text-destructive]')?.textContent).toContain("could not be removed");
+    });
+
+    it("holds the row in its shape until main answers", async () => {
+      asMac({ on: true, pending: new Promise(() => {}) });
+      page();
+      await flush();
+      expect(screen.getByRole("region", { name: "Menu bar" }).querySelector("[data-slot=page-row-skeleton]")).toBeTruthy();
+    });
+
+    it("is absent off a Mac and at /ui", async () => {
+      page();
+      await flush();
+      expect(screen.queryByRole("region", { name: "Menu bar" })).toBeNull();
+      cleanup();
+      asMac({ on: true });
+      web.on = true;
+      page();
+      await flush();
+      expect(screen.queryByRole("region", { name: "Menu bar" })).toBeNull();
+    });
+  });
+
   describe("Linear", () => {
     it("connects in a dialog: Enter checks the key, a refusal stays in the dialog", async () => {
       let refuse: (error: Error) => void = () => {};

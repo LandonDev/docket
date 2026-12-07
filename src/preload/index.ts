@@ -300,8 +300,22 @@ const api = {
     onAttention: (cb: (present: boolean) => void): (() => void) => on('app:attention', cb)
   },
 
+  /** The menu bar item (src/main/tray.ts): its setting, and the master a press on one of its rows asks this window to open. */
+  tray: {
+    get: (): Promise<{ supported: boolean; on: boolean }> => ipcRenderer.invoke('tray:get'),
+    set: (on: boolean): Promise<{ supported: boolean; on: boolean }> => ipcRenderer.invoke('tray:set', on),
+    /** Subscribing tells main this window can open a master: a press made with no window open waits for it. */
+    onOpen: (cb: (sessionId: string, hostId: string) => void): (() => void) => {
+      const off = on<[string, string]>('tray:open', (sessionId, hostId) => cb(sessionId, hostId))
+      ipcRenderer.send('tray:ready')
+      return off
+    }
+  },
+
   /** Dev builds only; the handlers are not registered in a packaged app. */
   debug: {
+    tray: (): Promise<unknown> => ipcRenderer.invoke('debug:tray'),
+    trayOpen: (sessionId: string | null, hostId?: string): Promise<void> => ipcRenderer.invoke('debug:tray-open', sessionId, hostId),
     menuClick: (id: string): Promise<boolean> => ipcRenderer.invoke('debug:menu-click', id),
     dockBadge: (): Promise<string | null> => ipcRenderer.invoke('debug:dock-badge'),
     windowTitle: (): Promise<string | undefined> => ipcRenderer.invoke('debug:window-title'),

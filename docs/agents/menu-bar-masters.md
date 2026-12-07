@@ -1,0 +1,231 @@
+# Masters in the Mac's menu bar
+
+Lane D5 of the Docket Philosophy batch
+(.temp-code/plans/docket-philosophy/COMMON.md). He asked, in October, how to
+see "after quitting tempcode the status and that everything is working". The
+phone has Live Activities; the Mac had nothing while Docket's window was
+closed. Now a menu bar item lists his live masters on every host this Mac is
+linked to.
+
+## What he sees
+
+- **The glyph** is Docket's slabs as a template image, so it follows the
+  menu bar's colour. It changes only when a master needs him: the same slabs
+  with a dot on the top right corner. No number, ever. It is drawn in code
+  (src/main/trayGlyph.ts, a rhombus and two bands on an 18 pt square,
+  rasterised at one and two pixels a point), so a code-only update carries
+  it; a picture in the bundle's resources would need a signed release.
+- **The menu** is built as he opens it, so an age is true without a timer.
+  Top to bottom (`trayMenu`, src/shared/mastersMenu.ts):
+  1. the masters that need him, each its title with what he must do under it;
+  2. a rule, then the other masters at work, each its title with its own
+     status line and that line's age under it, "Landing the last three
+     lanes, then the gate (4 min ago)";
+  3. a rule, one greyed line per host out of reach that holds rows ("No link
+     to The box"; its rows stay as last heard), and "Open Docket".
+  With none: "No masters at work". No counts, no headings, no host names on
+  a row. Each group is sorted by title, so a row keeps its place between
+  looks. A title is cut at 60 characters, at a word (`fitLine`). The line
+  under a title is the item's `sublabel` (macOS 14.4 and later; older
+  systems show the title alone). macOS wraps it at about 50 characters (a
+  294 pt menu on macOS 27), so it is held to 96, two lines at most, and an
+  age's words are tied together so "(6 min ago)" wraps whole.
+- **A press on a row** opens that master in one of the app's own windows:
+  the one he had in front last, shown and restored if it was hidden or
+  minimized, else the saved windows, opened (`openWindow` in tray.ts;
+  never a helper's window such as the full editor, which a Dock click's
+  `activateWindows` would count). Main sends `tray:open` with the session
+  id and its host's id to that window once it said it listens
+  (`tray:ready`, sent when App subscribes through `window.api.tray.onOpen`);
+  a press made with no window waits for the new window to say so. App
+  opens it with the handler a click on a row uses
+  (`onSelectHistorySession`). A window the press itself opened may not
+  have its host's list yet, and the launch mirror holds no row for a master
+  pinned while the window was closed: then `openFromTray`
+  (lib/trayOpen.ts) puts a provisional entry on that host first, so the
+  tab stands and the host's list fills it when it lands; a host the window
+  has not heard of yet is named by its own id, which is the name it joins
+  under. The press also tells the watch he has seen that master's failure
+  (`MastersWatch.ack`).
+
+## Which masters, and what a row says
+
+The rules are pure, in src/shared/mastersMenu.ts, under test beside it.
+
+- A master is **listed** while it needs him, or is at work (`masterLive`):
+  its own turn is on or paused (`starting`, `running`, `waiting`,
+  `watching`, `paused`), or a thread of its batch is still out
+  (`threadOut`: a turn on, `queued` or `paused`, on any host; the rule
+  sessions.ts `backgroundOf` counts a local batch by).
+- A master **needs him** (`needsHim`), in this order of what the row says:
+  1. a needs-you item it raised (`needs_you`, M1): the item's title, the
+     oldest open one; an expired item is dropped at once;
+  2. its own question or approval (status `waiting`): "Needs you";
+  3. a batch thread that waits on him: "<its title> needs you";
+  4. a failed step, the newest: "<step> failed";
+  5. its own failed turn: the failure's summary. A stop with no verdict is
+     no failure (Stopped is a muted state, and most often his own press):
+     such a master says "Stopped" while its batch has threads out, and
+     calls nobody.
+  The first three stand until answered. A failed step and a failed turn
+  stand until he has seen them (`HeldMaster.seen`): he read the master as
+  it stands while it held them (its read mark, `readAt`, moved forward and
+  left nothing unread; a late mark for an older look sees nothing), or
+  pressed its row in this menu. One he has seen does not call him again when other news
+  makes the master unread (a batch thread's completed turn resets the mark,
+  masterNews.ts); the same step failing again later is a new failure. A
+  master first met already read is taken as seen, so a batch he left dead
+  never holds the glyph; a read mark that moved while the link was down
+  counts at the next answer. A failed turn is told from the next by its
+  summary alone (a meta carries no time for it): a retry that fails in the
+  same words while no push of the retry was heard reads as the one he saw. What he has seen is this app's memory, kept while
+  it runs. A usage cap (`rate_limited`, `quota`) is said on the row and
+  never calls him: it clears on its own.
+- A row that needs nothing says a failure's summary if one shows, else the
+  master's status line (the first line of its notes' State, M1) with its
+  age (`ageWords`: "just now", "38 min ago", "1 hr 10 min ago", "3 days
+  ago"), else the
+  status vocabulary's word (docs/DESIGN.md: Working, Watching, Paused,
+  Queued), else "Waiting on its batch".
+
+## Where the masters come from: pushes, never a poll
+
+`MastersWatch` (src/main/server/mastersWatch.ts) holds a `MasterBrief`
+(contract-batch.ts) per unarchived master per host: its title, status,
+status line and its time, open needs-you items, newest failed step, failed
+turn, read mark, and the threads of its batch still out, each with its
+state and its host.
+
+- **One ask per link.** When a saved host's link comes up, and for this
+  host at the start, it asks once: this host's answer from `mastersBrief`
+  (src/main/server/mastersBrief.ts), another host's with `batch.masters`
+  on the main process's own peer link (remote/peers.ts; not relayed, not
+  in the phone's contract). The answer (`MasterBriefs`) is the host's
+  masters and `out`: its own threads still out of batches whose master
+  lives on another host. A host says it offers the read with `masters` in
+  its hello's features (`HOST_FEATURES`); one that does not is left out,
+  with no retry. An ask that finds the link down is no answer: the host's
+  rows stay as last heard.
+- **An answer is the host's whole word.** Its masters replace what was
+  held of them (what he has seen, and other hosts' word of their threads,
+  carried over: `adoptBrief`), and `out` is taken as what stands now
+  (`reconcileThreads`): each thread named is out as it says, and any other
+  thread of that host a master elsewhere holds is not out, whatever was
+  heard before. So a thread that ended, or asked, while its host's link
+  was down is right again at the link's return.
+- **The read changes nothing on the host.** Every part of it is a plain
+  read: the threads undecorated (`registry.listRaw`; decorating a watching
+  master, which a batch thread may itself be, loads its batch into the
+  engine, and the stall watch tells the master of every batch the engine
+  holds), the batch's steps and needs through `Batches.peek` (the held or
+  stored row, not loaded), the far threads from this host's record, and
+  the line through `BoardDigests.lineOf` (no batch movement). So no timer,
+  push or turn follows from being asked.
+- **Then only pushes the link already carries** (`foldMasterPush`):
+  `session` and `sessions` move a master's title, status, failure and read
+  mark, drop an archived or unpinned one, and move a batch thread's state
+  on its master, whichever host holds the master; `notes` moves the status
+  line and its time; `batch` (the whole state, sent to a socket that never
+  asked for a board) moves the needs-you items, the failed step and the
+  threads; `session-removed` drops rows. This host's own listeners
+  (`registry.onMeta`, `registry.notes.onChange`, `batchRuns.onChange`,
+  `registry.onRemoved`) are folded as the same pushes.
+- **A thread's own host is believed over its master's.** A master's host
+  holds only a record of a thread on another host, refreshed now and then.
+  Once the thread's own host has said its state (`HeldThread.direct`), that
+  stands over the record (`mergeThreads`) in every later `batch` push and
+  every later answer from the master's host, out or not, for as long as
+  the record still lists the thread; its removal on its own host is kept
+  the same way.
+- **A host is asked again** only when it says so itself: a `session` push
+  names a master this side holds no brief of (a thread pinned as a
+  master), or a `resync` says the host shed pushes this socket was too
+  slow for (wire.ts `SocketBudget`); what it pushed before the `resync` is
+  dropped from any answer still on its way. Once for the burst.
+- **An answer is folded over only itself.** Pushes that arrive while an
+  answer is on its way are folded again over it: the asked host's own
+  over what it just said, and another host's word of a thread over the
+  asked host's fresh rows alone. An older answer never rewinds another
+  host's rows.
+- **A sub-master is both.** A root thread pinned as a master that also
+  sits in a batch moves its own row and its place in its parent's batch
+  with one push (`foldMeta`).
+- **A host that leaves the saved list** takes its rows at once, and its
+  word of threads in other hosts' batches (`Peers.onRemoved`,
+  `hostsMoved`); one whose link is only down keeps them as last heard.
+- **No timer** but one to the soonest needs-you expiry, which changes the
+  glyph with no push. The glyph is looked at again 250 ms after a change,
+  once per burst. No harness is started by any of it.
+- **Off** (the setting, a platform with no item) the watch holds nothing and
+  drops every push at its first line.
+
+**What it costs idle** (the fold, measured 2026-12-06, bun on the box, 58
+masters held, 60 threads out each; the whole app on a Mac is under Proof):
+1.3 µs for a push about a thread of no master, 25 µs for a batch thread's
+or a master's; the glyph check is 0.3 ms, at most four times a second. With
+no pushes it does nothing: no request, no timer, no wake. The link itself is
+the app's own and was there before (docs/agents/linux-agent-host.md).
+
+## Known gaps
+
+Left open at the review's cap (council, 2026-12-06: Opus 9, Sol 7), both
+rare and both righted by the next push:
+
+- **A thread's host that answers before its master's host.** A host's
+  `out` is applied to the masters held when it arrives and then let go. A
+  master whose host answers later starts from its own record of that
+  thread, which may be older (a question answered since, or one raised
+  since), until the thread's host or the master's batch pushes again. The
+  same gap, narrower: a thread's push that lands during its master's
+  refill, followed by the thread host's own reconnect, can be replayed
+  after it. The cure is one store of each host's word of its threads, kept
+  apart from the masters and laid over them at read time.
+- **A late read mark on a paused master.** A step that fails while the
+  master is paused does not move the master's `updatedAt`; a read mark for
+  the look before the failure, arriving late, equals it and counts as
+  seeing the failure.
+
+## The setting
+
+Settings › General › Menu bar › "Show masters in the menu bar"
+(`general.menuBar` in lib/settings/map.ts, drawn by `MenuBarSection` in
+surfaces/settings/General.tsx; on a Mac's desktop window alone). It is this
+app's own on this Mac: the window asks main over `tray:get` and `tray:set`,
+and main keeps it in the host's settings table under `tray.masters` ('0'
+off, on by default). Off destroys the item and stops the watch at once; on
+makes both again.
+
+## Windows
+
+Not built. Electron's Tray runs there, but a template image is the Mac's
+alone, so Windows needs its own glyphs for a light and a dark taskbar, a
+click that opens the menu (a left click opens nothing by default) and a
+proof in the rig. `traySupported` is the one gate.
+
+## Proof
+
+Unit: src/shared/mastersMenu.test.ts (the needs-him rule, a failure he
+has seen, order, words, the fold, a thread's own host over its master's
+record, the menu), src/main/server/mastersWatch.test.ts (one ask per link,
+no ask for a push it can fold, a push that lands during an ask, an older
+answer and a newer one, `resync`, a link down, a host removed, a press,
+off), batchNeeds.test.ts (`peek` loads nothing and reads no thread),
+src/main/trayGlyph.test.ts, lib/trayOpen.test.ts, General.dom.test.tsx.
+
+A real server: `bun run script:e2e-tray-masters` seeds two masters
+(scripts/lib/trayMastersSeed.ts), starts the server on them and checks the
+rows through every kind of change; a second socket asks `batch.masters`
+once and then only folds what the server pushes it, as a peer link does,
+and must end with the same rows.
+
+A real menu bar, on the owner's Mac (macOS 27.2, 2026-12-06, an isolated
+dev instance seeded by `bun run script:seed-tray-masters -- --user-data
+<a folder under /tmp> --reset`, driven through Accessibility): the glyph
+lit and unlit beside the other menu bar icons; the menu with both rows,
+their lines and the rules; a press on a row with the window closed (a new
+window, the master open, about 1 s), open (0.56 s) and minimized
+(restored, 1.1 s); Open Docket with no window; the setting off and on.
+With the window closed the main process idled at 0.66% CPU with the item
+on and 0.72% with it off (a minute each, no host linked): no cost that
+shows. A dev build answers `debug:tray` (the menu as data, whether the
+glyph is lit, where the item sits) and `debug:tray-open`.

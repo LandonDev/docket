@@ -1,3 +1,5 @@
+import { realpathSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { accounts as coreAccounts, refreshAddon, vault, withLock, type AddonRefresh } from 'aliax-core'
 import { ownsProfile, profileOf } from 'aliax-core/sync'
 import { ADDON_SERVICE, grantGaps, type AddonGrantBlob } from '@shared/addonGrant'
@@ -73,11 +75,35 @@ export interface AddonGrantsDeps {
   probe: (spec: AddonSpec, fields: Record<string, string>) => Promise<ProbeAnswer>
   /** A row arrived whose grant may have been refused before it (accountSync.resyncWith): ask its home again. */
   resync?: (environmentId: string) => void
+  /** This instance reads a vault that another app's database vouches for (`borrowsVault`): it never removes a grant. */
+  borrowedVault?: boolean
   now?: () => number
   log?: (line: string) => void
   /** Test seams. */
   sweepMs?: number
   pushMs?: number
+}
+
+/**
+ * Does this instance borrow a vault its database does not vouch for: an isolated one (`TEMP_CODE_USER_DATA`: a dev
+ * or proof instance) whose database is not the installed app's, on the vault the installed app uses. Judged by the
+ * vault actually opened (`vault`, src/main/aliax.ts `ALIAX_DATA_DIR`) against the default one (`shared`), by real
+ * path: an override that names the default vault, or a link to it, is still the shared vault. Its database does not
+ * say which add-ons exist, so a grant whose row it lacks is not an orphan: the sweep on a fresh profile once
+ * removed two real grants from the shared vault (2026-12-06). Such an instance sweeps nothing. A proof that wants
+ * the sweep names a vault of its own (`TEMP_CODE_ALIAX_DATA_DIR`).
+ */
+export function borrowsVault(o: { isolated: boolean; prodData: boolean; vault: string; shared: string }, real: (path: string) => string = realPath): boolean {
+  return o.isolated && !o.prodData && real(o.vault) === real(o.shared)
+}
+
+/** A path with its links followed; one that does not exist yet as written, made absolute. */
+function realPath(path: string): string {
+  try {
+    return realpathSync(path)
+  } catch {
+    return resolve(path)
+  }
 }
 
 interface Keeper {
@@ -345,6 +371,8 @@ export class AddonGrants implements AddonGrantSource {
 
   /** The one place a grant leaves with its add-on. */
   async sweep(only?: string): Promise<number> {
+    // A borrowed vault's grants are another database's to remove.
+    if (this.deps.borrowedVault) return 0
     let gone = 0
     for (const p of this.profiles()) {
       if (only && p.name !== only) continue

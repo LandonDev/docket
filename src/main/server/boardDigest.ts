@@ -224,13 +224,29 @@ export class BoardDigests {
     return this.statusNow(masterId) ?? null
   }
 
-  /** The master's status from what is held; undefined before its row was read. */
-  statusNow(masterId: string, now = this.now()): MasterStatus | null | undefined {
+  /**
+   * The master's status line and when it wrote it, alone: no thread of its batch is read, so nothing is decorated
+   * and no batch is loaded (the menu bar's brief, mastersBrief.ts, which must change nothing). Null with no line.
+   */
+  async lineOf(masterId: string): Promise<Pick<MasterStatus, 'line' | 'at'> | null> {
+    await this.ensureMaster(masterId)
+    return this.ownLine(masterId) ?? null
+  }
+
+  /** The master's own line and its time from what is held; undefined before its row was read, null with no line. */
+  private ownLine(masterId: string): Pick<MasterStatus, 'line' | 'at'> | null | undefined {
     const own = this.masterLines.get(masterId)
     if (own === undefined) return undefined
     const line = fitLine(own?.line ?? this.stateOf(masterId) ?? '', STATUS_MAX_CHARS)
     const at = own?.at ?? this.deps.notesAt?.(masterId) ?? null
-    if (!line || at === null) return null
+    return line && at !== null ? { line, at } : null
+  }
+
+  /** The master's status from what is held; undefined before its row was read. */
+  statusNow(masterId: string, now = this.now()): MasterStatus | null | undefined {
+    const own = this.ownLine(masterId)
+    if (!own) return own
+    const { line, at } = own
     let movedAt: number | null = null
     const later = (t: number | null | undefined): void => {
       if (t && (movedAt === null || t > movedAt)) movedAt = t

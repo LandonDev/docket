@@ -318,6 +318,8 @@ export class Peers {
   private readonly links = new Map<string, PeerLink>()
   /** Who hears a saved host's link come up, beside `events.onOpen` (`onLinkUp`). */
   private readonly upListeners = new Set<(id: string) => void>()
+  /** Who hears a host leave the saved list (`onRemoved`): its link is closed with no `onClose`. */
+  private readonly removedListeners = new Set<(id: string) => void>()
   private readonly events: PeerEvents
 
   constructor(
@@ -346,6 +348,12 @@ export class Peers {
     return () => void this.upListeners.delete(fn)
   }
 
+  /** Hears a host leave the saved list: its link is gone for good, which `events.onClose` never says. */
+  onRemoved(fn: (id: string) => void): () => void {
+    this.removedListeners.add(fn)
+    return () => void this.removedListeners.delete(fn)
+  }
+
   /**
    * Match the saved environments: a link per admin host, closed when the host
    * is removed, and rebuilt when its routes or its key change. A re-pair
@@ -362,6 +370,7 @@ export class Peers {
       if (wanted.has(id)) continue
       link.close()
       this.links.delete(id)
+      for (const fn of [...this.removedListeners]) fn(id)
     }
     for (const [id, env] of wanted) {
       const live = this.links.get(id)

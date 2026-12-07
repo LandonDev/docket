@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -8,7 +8,7 @@ import { GRANT_NO_FIELD, GRANT_OFFLINE, GRANT_ON_MAC, GRANT_PROBE_REFUSED, SIGNI
 import type { AddonGrantView } from '@shared/contract-addonGrants'
 import type { AddonRow, AddonSpec } from '@shared/contract-addons'
 import { AccountSync } from '../remote/accountSync'
-import { ADDON_FORCE_REFRESH_MIN_MS, ADDON_REFRESH_MARGIN_MS, AddonGrants, grantRpc, type AddonGrantsDeps } from './addonGrants'
+import { ADDON_FORCE_REFRESH_MIN_MS, ADDON_REFRESH_MARGIN_MS, AddonGrants, borrowsVault, grantRpc, type AddonGrantsDeps } from './addonGrants'
 import { SignInError, type AddonOAuth, type AddonSignIn, type SignInHooks, type SignInInput } from './oauthFlow'
 
 vi.mock('aliax-core/keychain', () => ({
@@ -120,6 +120,7 @@ interface HostOpts {
   signIn?: AddonSignIn | null
   probe?: AddonGrantsDeps['probe']
   resync?: AddonGrantsDeps['resync']
+  borrowedVault?: boolean
   askOwner?: (service: string, name: string, owner: string) => Promise<string | null>
 }
 function host(opts: HostOpts = {}) {
@@ -160,6 +161,7 @@ function host(opts: HostOpts = {}) {
     signIn: opts.signIn === undefined ? null : opts.signIn,
     probe,
     resync: opts.resync,
+    borrowedVault: opts.borrowedVault,
     log: () => {},
     pushMs: 20
   })
@@ -504,6 +506,41 @@ describe('AddonGrants: the sweep', () => {
     expect(sync.tombstones()).toEqual([])
     // Nothing sends it back: the row is gone, so it has no home.
     expect(grants.homeOf('ad_o')).toBeNull()
+  })
+
+  it('an instance on a borrowed vault removes nothing: its database does not say which add-ons exist', async () => {
+    // a fresh dev profile beside the installed app: no add-on rows, the real vault's grants
+    const { grants, sync } = host({ rows: [], borrowedVault: true })
+    coreAccounts.saveAddonGrant({ addonId: 'ad_k', nickname: 'k', blob: blobOf('ad_k', { 'X-Api-Key': 'v' }) })
+    ownHere('ad_o')
+    grants.start()
+    expect(await grants.sweep()).toBe(0)
+    expect(vault.profiles(ADDON_SERVICE).map((p) => p.name).sort()).toEqual(['ad_k', 'ad_o'])
+    expect(sync.tombstones()).toEqual([])
+  })
+
+  it('borrowsVault: an isolated instance, off the installed app\'s data, on the vault the installed app uses', () => {
+    const SHARED = '/Users/x/Library/Application Support/aliax'
+    const real = (path: string): string => (path === '/tmp/dev/link-to-shared' ? SHARED : path)
+    const on = (vault: string, o: { isolated?: boolean; prodData?: boolean } = {}): boolean => borrowsVault({ isolated: o.isolated ?? true, prodData: o.prodData ?? false, vault, shared: SHARED }, real)
+    // CLAUDE.md's dev command on a fresh profile: the shared vault
+    expect(on(SHARED)).toBe(true)
+    // an override that names the shared vault, or a link to it, is still the shared vault
+    expect(on('/tmp/dev/link-to-shared')).toBe(true)
+    // a proof with a vault of its own sweeps as before
+    expect(on('/tmp/dev/aliax')).toBe(false)
+    // `bun run dev:prod`: master on the installed app's own database
+    expect(on(SHARED, { prodData: true })).toBe(false)
+    // the installed app, the headless box, and a script with no override
+    expect(on(SHARED, { isolated: false })).toBe(false)
+  })
+
+  it('borrowsVault follows real paths on disk', () => {
+    const shared = join(dataDir, 'shared')
+    mkdirSync(shared)
+    symlinkSync(shared, join(dataDir, 'alias'))
+    expect(borrowsVault({ isolated: true, prodData: false, vault: join(dataDir, 'alias'), shared })).toBe(true)
+    expect(borrowsVault({ isolated: true, prodData: false, vault: join(dataDir, 'own'), shared })).toBe(false)
   })
 
   it('a row that arrives with no grant here asks its home again; one with a grant, or of this host, does not', () => {

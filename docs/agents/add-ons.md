@@ -100,7 +100,15 @@ plan-8YMm3ynnFZYs.md (grants) and plan-vJP8mPAPorvc.md (pages).
   (addons/addonGrants.ts) reads the vault fresh, refreshes on a downstream
   401, keeps a grant ahead of its end, writes on one host (`writerOf`),
   presents typed values once to the add-on's `initialize`
-  (addons/grantProbe.ts) and sweeps a grant whose row is gone. The sign-in
+  (addons/grantProbe.ts) and sweeps a grant whose row is gone. An isolated
+  instance on the installed app's vault sweeps nothing (`borrowsVault`: a
+  dev or proof instance with `TEMP_CODE_USER_DATA` whose database is not
+  the installed app's, on the vault the installed app uses, judged by the
+  real path of the vault it opened): its database does not say which
+  add-ons exist, and a fresh profile once removed two real grants this way
+  (2026-12-06; both came back, one re-made by the installed app, one synced
+  from the box). A proof that wants the sweep names a vault of its own
+  (`TEMP_CODE_ALIAX_DATA_DIR`). The sign-in
   (addons/oauthFlow.ts, addons/oauthCallback.ts) is PKCE S256 with
   dynamic registration on a fixed loopback port saved before the browser
   opens, or with the preset client the row names (below); every line it

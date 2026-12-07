@@ -41,8 +41,9 @@ export const CONTRACT_VERSION = 1
  *  marked as a question (`ask` on `session.send` and `queue.add`) is wrapped
  *  as one; the composer shows Tell and Ask only for a host that lists it.
  *  `rules.standing`: the host keeps a master's standing rules (`ThreadRules.standing`,
- *  `session.create`'s `masterRules`); an older one would take the save and keep nothing. */
-export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing'] as const
+ *  `session.create`'s `masterRules`); an older one would take the save and keep nothing. `masters`: `batch.masters`,
+ *  every unarchived master in one answer (the Mac's menu bar item). */
+export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters'] as const
 export type HostFeature = (typeof HOST_FEATURES)[number]
 
 /** Every contract method and the capability it needs. A new method without
@@ -352,6 +353,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'batch.board': 'read',
   'batch.timeline': 'read',
   'batch.children': 'read',
+  'batch.masters': 'read',
   'batch.setRules': 'operate',
   'batch.stopStep': 'operate',
   'batch.adopt': 'operate',

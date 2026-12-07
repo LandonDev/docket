@@ -758,7 +758,8 @@ this is the short one.
   night order (`AWAY_NIGHT`); Away off asks it for a fresh status
   (`STATUS_BACK_LINE`). `needs_you` raises at most five items
   onto `BatchState.needs` with a phone notice unless he has the master open; the bridge lists it to a
-  master alone (`MASTER_TOOLS`, `TEMP_CODE_MASTER`). tc-local names its
+  master alone (`MASTER_TOOLS`, `TEMP_CODE_MASTER`). `batch.masters` answers a `MasterBrief` per unarchived master
+  of the host, for the Mac's menu bar item ([menu-bar-masters.md](menu-bar-masters.md)). tc-local names its
   thread (`?thread=`), so a thread's relay is stamped the thread's.
   `/council` and `/sol-loop` write a review's round and scores, then how it
   ended, as the State line (docs/master-threads.md "Review round and scores").

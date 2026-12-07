@@ -17,7 +17,8 @@ import {
   type DraftRetype,
 } from "./lib/projectDrafts";
 import { draftKeyForSource, type DraftSource } from "./lib/sourceDraft";
-import { invoke, listen, getCurrentWindow, isWebMode, listenForReveal, message } from "./lib/native";
+import { invoke, listen, getCurrentWindow, isWebMode, listenForReveal, message, tray } from "./lib/native";
+import { openFromTray } from "./lib/trayOpen";
 import { messageListFold } from "./lib/messageListFold";
 import {
   useCallback,
@@ -1897,6 +1898,20 @@ export default function App() {
         void onSelectHistorySession(meta.id);
       }),
     [onSelectHistorySession],
+  );
+  // A press on a master in the menu bar item (src/main/tray.ts) opens it here, as a click on its row does (lib/trayOpen.ts).
+  useEffect(
+    () =>
+      tray.onOpen((sessionId, hostId) =>
+        void openFromTray(sessionId, hostId, {
+          ready: () => sessionStore.ready(),
+          has: (id) => !!sessionStore.get(id),
+          hostKey: (id) => sessionStore.attachedEnvironmentFor(id),
+          provisional: (id, key) => void sessionStore.provisional(id, key),
+          open: (id) => onSelectHistorySessionRef.current?.(id),
+        }),
+      ),
+    [],
   );
 
   const onRenameHistorySession = useCallback(

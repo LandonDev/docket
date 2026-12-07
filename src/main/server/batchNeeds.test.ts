@@ -76,3 +76,36 @@ describe('needs_you', () => {
     expect(w.b.needsYouTool(w.master(), { title: 'x'.repeat(60), detail: 'y'.repeat(80) })).toMatch(/^raised/)
   })
 })
+
+describe('peek', () => {
+  it('reads a stored batch without loading it into the engine: the stall watch has nothing more to look at', () => {
+    const w = world()
+    w.b.needsYouTool(w.master(), { title: 'Press Publish' })
+    // a fresh engine on the same store, as after a restart: the row is on disk and not yet held
+    const told: string[] = []
+    const reads: string[] = []
+    const again = new Batches({
+      registry: {
+        // reading a batch's threads decorates them, and decorating a watching master loads its batch: peek reads none
+        batchChildren: () => (reads.push('batchChildren'), [...w.sessions.values()].filter((s) => s.masterId === 'm')),
+        get: (id) => (reads.push('get'), w.sessions.get(id) ?? null),
+        getProject: () => null,
+        append: () => {},
+        lastActivityAt: () => 1,
+        deliver: (_id: string, text: string) => void told.push(text)
+      } as never,
+      store: { getSetting: (k) => w.settings.get(k) ?? null, setSetting: () => {} },
+      now: () => 10 * 3_600_000
+    })
+    const held = (): number => (again as unknown as { rows: Map<string, unknown> }).rows.size
+    const peeked = again.peek('m')
+    expect(peeked.needs!.map((n) => n.title)).toEqual(['Press Publish'])
+    expect(peeked.steps.length).toBeGreaterThan(0)
+    expect(held()).toBe(0)
+    expect(reads).toEqual([])
+    expect(again.checkStalls()).toEqual([])
+    // the ordinary read is what loads it
+    again.get('m')
+    expect(held()).toBe(1)
+  })
+})

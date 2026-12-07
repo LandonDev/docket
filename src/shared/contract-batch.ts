@@ -333,6 +333,46 @@ export function statusStale(at: number, movedAt: number | null, now: number): bo
 }
 
 /**
+ * One master as the Mac's menu bar item lists it (docs/agents/menu-bar-masters.md):
+ * what `batch.masters` answers for each unarchived master of the host, and
+ * what the pushes a link already carries keep current after that
+ * (src/shared/mastersMenu.ts `foldMasterPush`).
+ */
+export const MasterBriefSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  /** the master's own SessionStatus */
+  status: z.string(),
+  /** its status line in its own words and when it wrote it; null with none */
+  line: z.string().nullable(),
+  lineAt: z.number().int().nullable(),
+  /** what it raised that only he can do, none expired */
+  needs: z.array(NeedsYouSchema),
+  /** its newest failed step, with when it failed; null with none */
+  failedStep: z.object({ name: z.string(), at: z.number().int() }).nullable(),
+  /** its batch's threads still out (a turn on, queued or paused), each with the state its host last said and the
+   *  host it lives on; one that is `waiting` waits on his answer */
+  threads: z.array(z.object({ id: z.string(), title: z.string(), status: z.string(), host: z.string() })),
+  /** its trailing failed turn while it still shows; `cap` a usage cap, which is not his to fix */
+  failure: z.object({ summary: z.string(), cap: z.boolean() }).nullable(),
+  updatedAt: z.number().int(),
+  /** `SessionMeta.readAt`; absent from a host older than the mark */
+  readAt: z.number().int().optional()
+})
+export type MasterBrief = z.infer<typeof MasterBriefSchema>
+
+/**
+ * What `batch.masters` answers: the host's masters, and every root thread here that is out of a batch whose master
+ * this host does not hold (`out`): the host's own word of its threads in other hosts' batches, whole, so a client
+ * that was not listening (a link down) takes the answer as what stands now.
+ */
+export const MasterBriefsSchema = z.object({
+  masters: z.array(MasterBriefSchema),
+  out: z.array(z.object({ id: z.string(), title: z.string(), status: z.string(), masterId: z.string() }))
+})
+export type MasterBriefs = z.infer<typeof MasterBriefsSchema>
+
+/**
  * What `batch.board` answers: the master's children on this host as their
  * metas (the registry's index by master, decorated), a digest per child,
  * and the batch's whole state (its `children` names the ones on other
@@ -449,6 +489,9 @@ export const BatchRequestSchemas = [
   request('batch.get', z.object({ masterId: z.string() })),
   // → BatchBoard: the board in one answer; the socket hears the master's `board` and `batch` pushes for BOARD_WATCH_MS.
   request('batch.board', z.object({ masterId: z.string() })),
+  // → MasterBriefs: every unarchived master of this host, for the Mac's menu bar item (a host whose hello lists
+  //   `masters`). Asked on a main process's own peer link alone: not relayed, and not in the phone's contract.
+  request('batch.masters', z.object({}).optional()),
   // → { children: SessionMeta[] }: the root threads carrying this masterId, unarchived.
   request('batch.children', z.object({ masterId: z.string() })),
   // → BatchTimeline: the master's status updates and what happened between them, newest first;

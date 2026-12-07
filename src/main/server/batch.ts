@@ -24,6 +24,7 @@ import {
   type BatchStep,
   type BatchStepSpec,
   type BatchTimeline,
+  type MasterBriefs,
   type NeedsYou
 } from '@shared/contract-batch'
 import type { DeployStatus, HostJobStatus, HostLogPush } from '@shared/contract-host'
@@ -571,6 +572,17 @@ export class Batches {
         ...(m.remote ? { seenAt: m.remote.seenAt, linkDown: this.unreachable.get(masterId)?.has(m.remote.environmentId) ?? false } : {})
       }))
     }
+  }
+
+  /**
+   * The batch's steps and needs-you items as held, or as stored for a batch the engine has not loaded, without
+   * loading it: no row is kept, nothing is listed and no thread is read (reading a batch's threads decorates them,
+   * and decorating a watching master loads its batch), so the stall watch and the pushes are what they were before
+   * the read. For a reader that must change nothing (the menu bar's brief, mastersBrief.ts).
+   */
+  peek(masterId: string): Pick<BatchState, 'steps' | 'needs'> {
+    const row = this.rows.get(masterId) ?? parseRow(this.deps.store.getSetting(`${ROW_PREFIX}${masterId}`)) ?? freshRow(masterId)
+    return { steps: row.steps, needs: this.openNeeds(row) }
   }
 
   /** The batch's children here and on other hosts, oldest first by what this host knows. */
@@ -2364,9 +2376,12 @@ export async function handleBatch(
   batches: Pick<Batches, 'get' | 'setRules' | 'stopStep' | 'adoptAll' | 'archive'>,
   registry: Pick<SessionRegistry, 'batchChildren'>,
   board?: { board(masterId: string, state: () => BatchState): Promise<BatchBoard> },
-  timeline?: { page(masterId: string, before?: number, limit?: number): Promise<BatchTimeline> }
+  timeline?: { page(masterId: string, before?: number, limit?: number): Promise<BatchTimeline> },
+  masters?: () => Promise<MasterBriefs>
 ): Promise<{ handled: true; result: unknown } | { handled: false }> {
   switch (req.method) {
+    case 'batch.masters':
+      return { handled: true, result: (masters ? await masters() : { masters: [], out: [] }) satisfies MasterBriefs }
     case 'batch.timeline':
       if (!timeline) return { handled: true, result: { entries: [], before: null } satisfies BatchTimeline }
       return { handled: true, result: await timeline.page(req.params.masterId, req.params.before, req.params.limit) }

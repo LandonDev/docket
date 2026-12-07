@@ -1,0 +1,333 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { BatchState, MasterBrief, MasterBriefs } from '@shared/contract-batch'
+import type { SessionMeta } from '@shared/events'
+import type { MasterPush } from '@shared/mastersMenu'
+import { mastersBrief } from './mastersBrief'
+import { MastersWatch, type WatchedHost } from './mastersWatch'
+
+const NOW = 1_800_000_000_000
+
+const brief = (over: Partial<MasterBrief> = {}): MasterBrief => ({
+  id: 'm1',
+  title: 'Docket Philosophy',
+  status: 'watching',
+  line: 'Landing the last lanes',
+  lineAt: NOW - 60_000,
+  needs: [],
+  failedStep: null,
+  threads: [],
+  failure: null,
+  updatedAt: NOW,
+  readAt: NOW,
+  ...over
+})
+
+const meta = (over: Partial<SessionMeta> = {}): SessionMeta =>
+  ({ id: 'm1', parentId: null, title: 'Docket Philosophy', status: 'watching', archived: false, isMaster: true, updatedAt: NOW, readAt: NOW, ...over }) as SessionMeta
+
+type Out = MasterBriefs['out']
+/** A host's answer: its masters, and (`out`) its threads in other hosts' batches. */
+const answerOf = (masters: MasterBrief[], out: Out = []): MasterBriefs => ({ masters, out })
+
+function rig(answers: Record<string, MasterBrief[] | null>, outs: Record<string, Out> = {}) {
+  const hosts: WatchedHost[] = [
+    { id: 'mac', name: 'This Mac', up: true },
+    { id: 'box', name: 'The box', up: true }
+  ]
+  let local: ((push: MasterPush) => void) | null = null
+  const ask = vi.fn(async (id: string): Promise<MasterBriefs | null> => (answers[id] ? answerOf(answers[id]!, outs[id]) : null))
+  const watch = new MastersWatch({ localId: 'mac', hosts: () => hosts, ask, onLocal: (l) => ((local = l), () => (local = null)), now: () => NOW })
+  const changes = vi.fn()
+  watch.onChange(changes)
+  const settle = async (): Promise<void> => {
+    for (let i = 0; i < 5; i++) await Promise.resolve()
+  }
+  return { watch, hosts, ask, changes, settle, local: (push: MasterPush) => local?.(push), listening: () => local !== null }
+}
+
+describe('MastersWatch', () => {
+  it('asks each linked host once at the start, and never again for a push it can fold', async () => {
+    const r = rig({ mac: [brief({ id: 'a', title: 'Mac master' })], box: [brief({ id: 'b', title: 'Box master' })] })
+    r.watch.start()
+    await r.settle()
+    expect(r.ask.mock.calls.map((c) => c[0])).toEqual(['mac', 'box'])
+    expect(r.watch.snapshot().rows.map((row) => `${row.hostId}:${row.title}`)).toEqual(['box:Box master', 'mac:Mac master'])
+
+    r.watch.onPeerPush('box', { push: 'session', session: meta({ id: 'b', title: 'Box master', status: 'waiting' }) } as { push: string })
+    r.local({ push: 'notes', sessionId: 'a', doc: { text: '## State\n\nGate running', updatedAt: NOW } })
+    await r.settle()
+    expect(r.ask).toHaveBeenCalledTimes(2)
+    expect(r.watch.snapshot().rows).toMatchObject([
+      { id: 'b', says: 'Needs you', needsHim: true },
+      { id: 'a', says: 'Gate running (just\u00A0now)', needsHim: false }
+    ])
+  })
+
+  it('asks a host again only when a master appears that it holds no brief of', async () => {
+    const r = rig({ mac: [], box: [] })
+    r.watch.start()
+    await r.settle()
+    r.watch.onPeerPush('box', { push: 'session', session: meta({ id: 'new' }) } as { push: string })
+    await r.settle()
+    expect(r.ask.mock.calls.map((c) => c[0])).toEqual(['mac', 'box', 'box'])
+  })
+
+  it('drops every other push at the door, and every push while off', async () => {
+    const r = rig({ mac: [], box: [brief()] })
+    r.watch.onPeerPush('box', { push: 'session', session: meta({ status: 'waiting' }) } as { push: string })
+    expect(r.ask).not.toHaveBeenCalled()
+    r.watch.start()
+    await r.settle()
+    r.changes.mockClear()
+    r.watch.onPeerPush('box', { push: 'accounts' })
+    r.watch.onPeerPush('box', { push: 'event' })
+    expect(r.changes).not.toHaveBeenCalled()
+  })
+
+  it('a push that lands while the answer is on its way is folded over the answer', async () => {
+    let answer: (briefs: MasterBrief[]) => void = () => {}
+    const r = rig({ mac: [] })
+    r.ask.mockImplementation(async (id: string) => (id === 'box' ? new Promise<MasterBriefs>((resolve) => (answer = (briefs) => resolve(answerOf(briefs)))) : answerOf([])))
+    r.watch.start()
+    r.watch.onPeerPush('box', { push: 'session', session: meta({ status: 'waiting' }) } as { push: string })
+    answer([brief()])
+    await r.settle()
+    expect(r.watch.snapshot().rows).toMatchObject([{ id: 'm1', needsHim: true }])
+    expect(r.ask.mock.calls.filter((c) => c[0] === 'box')).toHaveLength(1)
+  })
+
+  it('a thread from another host, landing while the host of its master answers, is folded over that answer', async () => {
+    let answer: (briefs: MasterBrief[]) => void = () => {}
+    const r = rig({ box: [] })
+    r.ask.mockImplementation(async (id: string) => (id === 'mac' ? new Promise<MasterBriefs>((resolve) => (answer = (briefs) => resolve(answerOf(briefs)))) : answerOf([])))
+    r.watch.start()
+    await r.settle()
+    const child = meta({ id: 'c1', isMaster: false, masterId: 'm1', title: 'Build it', status: 'waiting' })
+    r.watch.onPeerPush('box', { push: 'session', session: child } as { push: string })
+    answer([brief({ status: 'idle' })])
+    await r.settle()
+    expect(r.watch.snapshot().rows).toMatchObject([{ hostId: 'mac', id: 'm1', says: 'Build it needs you', needsHim: true }])
+  })
+
+  it('an older answer never rewinds another host\u2019s newer state', async () => {
+    let answerMac: (briefs: MasterBrief[]) => void = () => {}
+    const r = rig({ box: [brief({ status: 'running' })] })
+    r.ask.mockImplementation(async (id: string) => (id === 'mac' ? new Promise<MasterBriefs>((resolve) => (answerMac = (briefs) => resolve(answerOf(briefs)))) : answerOf([brief({ status: 'running' })])))
+    r.watch.start()
+    await r.settle()
+    // while the Mac's answer is out: the box's master waits, then a fresh read of the box says it runs again
+    r.watch.onPeerPush('box', { push: 'session', session: meta({ status: 'waiting' }) } as { push: string })
+    r.watch.onPeerPush('box', { push: 'resync' })
+    await r.settle()
+    answerMac([])
+    await r.settle()
+    expect(r.watch.snapshot().rows).toMatchObject([{ hostId: 'box', id: 'm1', needsHim: false }])
+  })
+
+  it('a host that shed pushes is asked once, and its answer is its whole word of its threads elsewhere', async () => {
+    const r = rig({ mac: [brief({ status: 'idle' })], box: [] })
+    r.watch.start()
+    await r.settle()
+    r.watch.onPeerPush('box', { push: 'session', session: meta({ id: 'c1', isMaster: false, masterId: 'm1', title: 'Build it', status: 'waiting' }) } as { push: string })
+    expect(r.watch.snapshot().rows).toMatchObject([{ needsHim: true }])
+    r.ask.mockClear()
+    // the push that cleared the question was shed; the box says so, and its answer names no such thread
+    r.watch.onPeerPush('box', { push: 'resync' })
+    await r.settle()
+    expect(r.ask.mock.calls.map((c) => c[0])).toEqual(['box'])
+    expect(r.watch.snapshot().rows).toEqual([])
+  })
+
+  it('a thread that ended, or asked, while its host\u2019s link was down is right again at the link\u2019s return', async () => {
+    const outs: Record<string, Out> = {}
+    const r = rig({ mac: [brief({ status: 'idle' })], box: [] }, outs)
+    r.watch.start()
+    await r.settle()
+    r.watch.onPeerPush('box', { push: 'session', session: meta({ id: 'c1', isMaster: false, masterId: 'm1', title: 'Build it', status: 'waiting' }) } as { push: string })
+    expect(r.watch.snapshot().rows).toMatchObject([{ says: 'Build it needs you' }])
+    // the link drops; the thread is answered and ends; the link returns and the box names nothing out
+    r.watch.linkUp('box')
+    await r.settle()
+    expect(r.watch.snapshot().rows).toEqual([])
+    // the other way: a thread asks while the link is down
+    outs.box = [{ id: 'c2', title: 'Lane B', status: 'waiting', masterId: 'm1' }]
+    r.watch.linkUp('box')
+    await r.settle()
+    expect(r.watch.snapshot().rows).toMatchObject([{ hostId: 'mac', id: 'm1', says: 'Lane B needs you', needsHim: true }])
+  })
+
+  it('a push that lands while its host answers stands over the answer\u2019s older word of that thread', async () => {
+    let answerBox: (a: MasterBriefs) => void = () => {}
+    const r = rig({ mac: [brief({ status: 'idle' })] })
+    r.ask.mockImplementation(async (id: string) => (id === 'box' ? new Promise<MasterBriefs>((resolve) => (answerBox = resolve)) : answerOf([brief({ status: 'idle' })])))
+    r.watch.start()
+    await r.settle()
+    // the box's answer was made while c1 still waited; its push that c1 runs again lands first
+    r.watch.onPeerPush('box', { push: 'session', session: meta({ id: 'c1', isMaster: false, masterId: 'm1', title: 'Build it', status: 'running' }) } as { push: string })
+    answerBox(answerOf([], [{ id: 'c1', title: 'Build it', status: 'waiting', masterId: 'm1' }]))
+    await r.settle()
+    expect(r.watch.snapshot().rows).toMatchObject([{ id: 'm1', needsHim: false }])
+  })
+
+  it('an ask that finds the link down keeps the host\u2019s rows as last heard', async () => {
+    const r = rig({ mac: [], box: [brief()] })
+    r.watch.start()
+    await r.settle()
+    r.hosts[1].up = false
+    r.ask.mockImplementation(async (id: string) => {
+      if (id === 'box') throw new Error('its link is down')
+      return answerOf([])
+    })
+    r.watch.onPeerPush('box', { push: 'resync' })
+    await r.settle()
+    expect(r.watch.snapshot()).toMatchObject({ rows: [{ id: 'm1' }], down: ['The box'] })
+  })
+
+  it('an answer on its way never replays what a host pushed before it said it shed pushes', async () => {
+    let answerMac: (briefs: MasterBrief[]) => void = () => {}
+    const r = rig({ box: [] })
+    r.ask.mockImplementation(async (id: string) => (id === 'mac' ? new Promise<MasterBriefs>((resolve) => (answerMac = (briefs) => resolve(answerOf(briefs)))) : answerOf([])))
+    r.watch.start()
+    await r.settle()
+    r.watch.onPeerPush('box', { push: 'session', session: meta({ id: 'c1', isMaster: false, masterId: 'm1', title: 'Build it', status: 'waiting' }) } as { push: string })
+    r.watch.onPeerPush('box', { push: 'resync' })
+    answerMac([brief({ status: 'idle' })])
+    await r.settle()
+    expect(r.watch.snapshot().rows).toEqual([])
+  })
+
+  it('a press on a row sees its failure: the dot goes out and stays out', async () => {
+    const r = rig({ mac: [brief({ failedStep: { name: 'Gate', at: NOW }, readAt: 0 })], box: [] })
+    r.watch.start()
+    await r.settle()
+    expect(r.watch.snapshot().rows).toMatchObject([{ says: 'Gate failed', needsHim: true }])
+    r.changes.mockClear()
+    r.watch.ack('mac', 'm1')
+    expect(r.changes).toHaveBeenCalledTimes(1)
+    expect(r.watch.snapshot().rows).toMatchObject([{ needsHim: false }])
+  })
+
+  it('asks a host once more when it says it shed pushes', async () => {
+    const r = rig({ mac: [], box: [brief()] })
+    r.watch.start()
+    await r.settle()
+    r.watch.onPeerPush('box', { push: 'resync' })
+    await r.settle()
+    expect(r.ask.mock.calls.map((c) => c[0])).toEqual(['mac', 'box', 'box'])
+  })
+
+  it('keeps a host’s rows when its link drops and names it; a host no longer saved takes its rows', async () => {
+    const r = rig({ mac: [], box: [brief()] })
+    r.watch.start()
+    await r.settle()
+    r.hosts[1].up = false
+    r.watch.hostsMoved()
+    expect(r.watch.snapshot()).toMatchObject({ rows: [{ id: 'm1' }], down: ['The box'] })
+    r.hosts.pop()
+    // a look alone changes nothing: the rows go when the host is said to have left
+    expect(r.watch.snapshot().rows).toHaveLength(1)
+    r.changes.mockClear()
+    r.watch.hostsMoved()
+    expect(r.changes).toHaveBeenCalledTimes(1)
+    expect(r.watch.snapshot()).toEqual({ rows: [], down: [] })
+  })
+
+  it('a host that does not offer the read holds no rows', async () => {
+    const r = rig({ mac: [brief()], box: null })
+    r.watch.start()
+    await r.settle()
+    expect(r.watch.snapshot().rows.map((row) => row.hostId)).toEqual(['mac'])
+  })
+
+  it('stop lets go of everything', async () => {
+    const r = rig({ mac: [brief()], box: [] })
+    r.watch.start()
+    await r.settle()
+    expect(r.listening()).toBe(true)
+    r.watch.stop()
+    expect(r.listening()).toBe(false)
+    expect(r.watch.snapshot().rows).toEqual([])
+    expect(r.watch.running).toBe(false)
+  })
+
+  it('wakes once when a needs-you item expires', async () => {
+    vi.useFakeTimers()
+    try {
+      let now = NOW
+      const hosts: WatchedHost[] = [{ id: 'mac', name: 'This Mac', up: true }]
+      const watch = new MastersWatch({
+        localId: 'mac',
+        hosts: () => hosts,
+        ask: async () => answerOf([brief({ status: 'idle', needs: [{ id: 'n', title: 'Enter the code', at: NOW, expiresAt: NOW + 60_000 }] })]),
+        onLocal: () => () => {},
+        now: () => now
+      })
+      const changes = vi.fn()
+      watch.onChange(changes)
+      watch.start()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(watch.snapshot(now).rows).toHaveLength(1)
+      changes.mockClear()
+      now = NOW + 60_100
+      await vi.advanceTimersByTimeAsync(60_100)
+      expect(changes).toHaveBeenCalledTimes(1)
+      expect(watch.snapshot(now).rows).toEqual([])
+      watch.stop()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('mastersBrief', () => {
+  it('one brief per unarchived master, from plain reads alone: its line, needs, newest failed step and threads out here and elsewhere', async () => {
+    const metas = [
+      meta({ id: 'm1' }),
+      meta({ id: 'gone', archived: true }),
+      meta({ id: 'child', isMaster: false, masterId: 'm1', title: 'Build it', status: 'waiting' }),
+      meta({ id: 'over', isMaster: false, masterId: 'm1', title: 'Done', status: 'idle' }),
+      meta({ id: 'shelved', isMaster: false, masterId: 'm1', status: 'running', archived: true }),
+      meta({ id: 'sub', parentId: 'm1' }),
+      // threads here of a master that lives on another host: this host's own word of them
+      meta({ id: 'theirs', isMaster: false, masterId: 'far-master', title: 'For a far master', status: 'running' }),
+      meta({ id: 'theirs-done', isMaster: false, masterId: 'far-master', status: 'idle' })
+    ]
+    const state = {
+      steps: [{ id: 's', name: 'Gate', kind: 'gate', status: 'failed', detail: '', at: NOW, endedAt: NOW, log: [] }],
+      needs: [{ id: 'n', title: 'Approve the release', at: NOW }]
+    } as unknown as Pick<BatchState, 'steps' | 'needs'>
+    const asked: string[] = []
+    const briefs = await mastersBrief({
+      hostId: 'box',
+      listRaw: () => metas,
+      failure: () => ({ kind: 'rate_limited', account: null, summary: 'Fable limit reached', cause: '' }),
+      batch: (id) => (asked.push(id), state),
+      farThreads: () => [
+        { sessionId: 'far', environmentId: 'pc', title: 'Render it', status: 'running' },
+        { sessionId: 'far-done', environmentId: 'pc', title: 'Rendered', status: 'done' }
+      ],
+      line: async () => ({ line: 'Gate failed, fixing', at: NOW - 5 }),
+      now: () => NOW
+    })
+    expect(asked).toEqual(['m1'])
+    expect(briefs.out).toEqual([{ id: 'theirs', title: 'For a far master', status: 'running', masterId: 'far-master' }])
+    expect(briefs.masters).toEqual([
+      {
+        id: 'm1',
+        title: 'Docket Philosophy',
+        status: 'watching',
+        failure: { summary: 'Fable limit reached', cap: true },
+        updatedAt: NOW,
+        readAt: NOW,
+        line: 'Gate failed, fixing',
+        lineAt: NOW - 5,
+        needs: [{ id: 'n', title: 'Approve the release', at: NOW }],
+        failedStep: { name: 'Gate', at: NOW },
+        threads: [
+          { id: 'child', title: 'Build it', status: 'waiting', host: 'box' },
+          { id: 'far', title: 'Render it', status: 'running', host: 'pc' }
+        ]
+      }
+    ])
+  })
+})

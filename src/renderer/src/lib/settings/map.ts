@@ -79,6 +79,7 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("general.picker", "general", "Composer", "Model picker shows", "app", "ls", ["Thread defaults › Model picker"], "open"),
   e("general.sounds", "general", "Sounds and power", "Sounds", "app", "ls", ["General › Extras › Sounds"]),
   e("general.awake", "general", "Sounds and power", "Keep {mac} awake", "here", "host", ["Hosts › This Mac › Keep awake"]),
+  e("general.menuBar", "general", "Menu bar", "Show masters in the menu bar", "here", "host"),
   e("general.linear", "general", "Inbox", "Linear", "here", "host", ["General › Linear › API key"]),
   e("general.linearTeams", "general", "Inbox", "Linear teams in the inbox", "app", "ls", ["General › Teams in the inbox"], "open"),
 
@@ -303,6 +304,7 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
 /** Rows a page draws only in some windows (the page's own gates, said once here for search). */
 const NEEDS: Record<string, readonly SettingNeed[]> = {
   "general.awake": ["desktop"],
+  "general.menuBar": ["desktop", "mac"],
   "editor.openIn": ["desktop"],
   "keys.capture": ["desktop", "workHere"],
   "keys.appshot": ["desktop", "mac"],

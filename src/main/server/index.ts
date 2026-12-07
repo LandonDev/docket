@@ -303,6 +303,9 @@ import { ProjectPlans, handleProjectPlan } from './projectPlan'
 import { Batches, STALL_CHECK_MS, batchChildren, handleBatch, setBatches } from './batch'
 import { markMasterNews, watchMasterNews } from './masterNews'
 import { hostBoardDigests } from './boardDigest'
+import { mastersBrief } from './mastersBrief'
+import { MastersWatch } from './mastersWatch'
+import type { MasterBriefs } from '@shared/contract-batch'
 import { hostBatchTimeline } from './batchTimeline'
 import { gateQueue } from './gateQueue'
 import { STATUS_STALE_LINE } from './notesPrompts'
@@ -502,6 +505,8 @@ export interface RunningServer {
   remoteMedia: (host: string, token: string, offset: number, length: number) => Promise<MediaRange | null>
   /** The master threads' batch engine (batch.ts); proofs seed a row through `seedRow`. */
   batches: Batches
+  /** Every linked host's masters for the menu bar item (mastersWatch.ts); src/main/tray.ts starts and stops it. */
+  masters: MastersWatch
   /** The thread resources ledger (threadResources.ts); proofs record rows through `record`. */
   resources: ThreadResources
   /** The devices hub (devices/hostDevices.ts), over the `devices` option's gatherer. */
@@ -540,6 +545,8 @@ export async function startServer(
     dataDir?: string
     /** The data dir is the prod one (processGuard.ts isProdData): its guard sweeps orphans no instance marked. */
     prodData?: boolean
+    /** This instance is isolated and reads the installed app's vault (addons/addonGrants.ts `borrowsVault`): it never removes an add-on's grant. */
+    borrowedVault?: boolean
     appPath?: string
     claimShim?: boolean
     /** The fixed port's override (tests: 0 for an ephemeral port). Absent: TEMP_CODE_REMOTE_PORT, else the settings. */
@@ -879,11 +886,14 @@ export async function startServer(
         macBridge.linkDown(id)
         macPorts.linkDown(id)
         keepAwake.peerDown(id)
+        mastersWatchRef?.hostsMoved()
         given?.onClose(id, code)
         accounts.nudge()
       },
       onRefused: (id) => given?.onRefused(id),
       onPush: (from, push) => {
+        // The menu bar's masters (mastersWatch.ts) fold what the link already carries; nothing is consumed.
+        mastersWatchRef?.onPeerPush(from, push)
         if (given?.onPeerPush(from, push)) return
         // The giver hears its computers' news from the box: a setup link's claim, an ack (the first manifest after Allow).
         if (push.push === 'device-joined' && push.pairingId) return void setupLinksRef?.onJoined(push.pairingId).catch((err) => console.log(`[devices] setup claim not checked (${(err as Error).message})`))
@@ -931,8 +941,11 @@ export async function startServer(
     relayServer.linkUp(id)
     peerDeploy.linkUp(id)
     codeUpdates.linkUp(id)
+    mastersWatchRef?.linkUp(id)
     accounts.nudge()
   }
+  // The menu bar's masters (mastersWatch.ts), built once the batch engine is up; the links' pushes reach it through this.
+  let mastersWatchRef: MastersWatch | null = null
   // Add-on grants (addons/addonGrants.ts) are built with the add-on host below; the sync reaches them through this.
   let addonGrantsRef: AddonGrants | null = null
   // The box's mailbox for given computers (devices/mailbox.ts), built with the giver below; the sync filters by it.
@@ -1163,7 +1176,9 @@ export async function startServer(
         ? oauthFlow({ fetch: grantFetch, open: openSignIn, trace: process.env.TEMP_CODE_ADDON_TRACE === '1' ? (line) => console.log(line) : undefined })
         : null,
     probe: (spec, fields) => probeFields(spec, fields, grantFetch),
-    resync: (home) => accountSync.resyncWith(home)
+    resync: (home) => accountSync.resyncWith(home),
+    // A dev or proof instance on the installed app's vault never removes a grant from it (addonGrants.ts `borrowsVault`).
+    borrowedVault: options.borrowedVault ?? false
   })
   addonGrantsRef = addonGrants
   addonGrantsHook.current = addonGrants
@@ -2294,6 +2309,41 @@ export async function startServer(
   boardDigests.attach()
   registry.onRemoved((sessionIds) => boardDigests.forget(sessionIds))
   batchRuns.onChange((state) => boardDigests.batchMoved(state.masterId))
+  // Every unarchived master here in one answer (`batch.masters`), and every linked host's for the Mac's menu bar
+  // item (mastersWatch.ts, src/main/tray.ts): asked once as a link comes up, then kept from the pushes it carries.
+  const localMasters = (): Promise<MasterBriefs> =>
+    mastersBrief({
+      hostId: environmentId,
+      listRaw: () => registry.listRaw({ archived: false }),
+      failure: (id) => registry.foldOf(id)?.failure ?? null,
+      batch: (id) => batchRuns.peek(id),
+      farThreads: (id) => crossHostAgents.batchChildren(id),
+      line: (id) => boardDigests.lineOf(id)
+    })
+  const mastersWatch = new MastersWatch({
+    localId: environmentId,
+    hosts: () => [{ id: environmentId, name: hostLabel(), up: true }, ...peers.all().map((link) => ({ id: link.id, name: link.env.name, up: link.connected }))],
+    ask: async (hostId) => {
+      if (hostId === environmentId) return localMasters()
+      const link = peers.get(hostId)
+      // A link that is down is no answer: the host's rows stay as last heard. Null is "it does not offer the read".
+      if (!link?.connected) throw new Error('its link is down')
+      if (!link.features?.includes('masters')) return null
+      return link.request<MasterBriefs>('batch.masters', {})
+    },
+    onLocal: (listener) => {
+      const offs = [
+        registry.onMeta((session) => listener({ push: 'session', session })),
+        registry.notes.onChange((sessionId, doc) => listener({ push: 'notes', sessionId, doc })),
+        batchRuns.onChange((state) => listener({ push: 'batch', state })),
+        registry.onRemoved((sessionIds) => listener({ push: 'session-removed', sessionIds }))
+      ]
+      return () => offs.forEach((off) => off())
+    },
+    log: (line) => console.log(`[masters] ${line}`)
+  })
+  mastersWatchRef = mastersWatch
+  peers.onRemoved(() => mastersWatch.hostsMoved())
   // A master whose status is older than its batch's last move hears so once, at its next wake (never a turn of its own).
   const staleStatusTimer = setInterval(() => {
     void boardDigests.tellStale(batchRuns.openMasters()).then((ids) => {
@@ -3339,7 +3389,7 @@ export async function startServer(
         const planned = handleProjectPlan(req, projectPlans)
         if (planned.handled) return sendFrame({ id: req.id, ok: true, result: planned.result })
         if (req.method === 'batch.board') boardWatch.ask(connection, req.params.masterId)
-        const batched = await handleBatch(req, batchRuns, registry, boardDigests, batchTimeline)
+        const batched = await handleBatch(req, batchRuns, registry, boardDigests, batchTimeline, localMasters)
         if (batched.handled) return sendFrame({ id: req.id, ok: true, result: batched.result })
         const macBridged = handleMacBridge(req, macBridge)
         if (macBridged.handled) return sendFrame({ id: req.id, ok: true, result: macBridged.result })
@@ -5031,6 +5081,7 @@ export async function startServer(
     build,
     masterRelease,
     batches: batchRuns,
+    masters: mastersWatch,
     resources,
     hostDevices,
     projectPlans,
@@ -5088,6 +5139,7 @@ export async function startServer(
       execBroker.stop()
       clearInterval(syncTimer)
       clearInterval(staleStatusTimer)
+      mastersWatch.stop()
       usageSamples.current = null
       usageAnswers.current = null
       accountSync.close()

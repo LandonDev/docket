@@ -684,6 +684,15 @@ export const appshots = {
     api().appshots.permissions(prompt),
 };
 
+/** The menu bar item (src/main/tray.ts): its setting on this Mac, and the master a press on a row asks this window to open. */
+export type TrayState = Awaited<ReturnType<typeof window.api.tray.get>>;
+
+export const tray = {
+  get: (): Promise<TrayState> => api().tray.get(),
+  set: (on: boolean): Promise<TrayState> => api().tray.set(on),
+  onOpen: (cb: (sessionId: string, hostId: string) => void): UnlistenFn => api().tray.onOpen(cb),
+};
+
 /** His unacknowledged edits, kept by this computer's main process (src/main/drafts.ts); none in a browser, which keeps no draft. */
 export function draftStore(): typeof window.api.drafts | undefined {
   return isWebMode() ? undefined : window.api?.drafts;

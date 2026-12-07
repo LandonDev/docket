@@ -49,6 +49,10 @@ env -u ELECTRON_RUN_AS_NODE \
   9226, …).
 - `env -u ELECTRON_RUN_AS_NODE` is required — the variable leaks into
   agent shells and breaks Electron.
+- An isolated instance reads the installed app's Aliax vault (its accounts)
+  unless `TEMP_CODE_ALIAX_DATA_DIR` names one of its own: set it for a fresh
+  profile that needs no account. On the shared vault it never removes an
+  add-on's grant (`borrowsVault`, addons/addonGrants.ts).
 - Renderer must be on port 5173; a different port means a stale dev
   server from another session is holding it. Kill it (`pkill -f
   electron-vite`) and relaunch — electron-vite never restarts the main
@@ -294,6 +298,7 @@ Read the file a task touches before changing that subject.
 - **Native chat source research** — lessons for the phone from chat apps. [docs/agents/native-chat-source-research.md](docs/agents/native-chat-source-research.md)
 - **The menu bar** — src/shared/menuTree.ts is the menu as data.
   [docs/agents/menu-bar.md](docs/agents/menu-bar.md)
+- **Masters in the Mac's menu bar** — src/main/tray.ts, mastersWatch.ts. [docs/agents/menu-bar-masters.md](docs/agents/menu-bar-masters.md)
 - **The fleet switches** — Pause, Resume, Stop and Archive done over a scope
   (`session.batch`, lib/threadBatch.ts). [docs/agents/fleet-switches.md](docs/agents/fleet-switches.md)
 - **Plans and the auto-start** — `plan_complete` and the build it starts. The box keeps global Plans. [docs/agents/plans-auto-start.md](docs/agents/plans-auto-start.md)

@@ -13,7 +13,8 @@ import { codeBoot } from './codeBoot'
 import { dataMoveBoot } from './dataMoveBoot'
 import { appRoot } from './server/appRoot'
 import { SOAK_SWITCHES, soakWindow } from './soakWindow'
-import { configureAliax, upstream } from './aliax'
+import { ALIAX_DATA_DIR, SHARED_ALIAX_DATA_DIR, configureAliax, upstream } from './aliax'
+import { borrowsVault } from './server/addons/addonGrants'
 import { loadEnvironmentId } from './server/remote/environment'
 import { aliaxCallCounts, registerAliaxHandlers, registerAliaxPages, vaultStartFreshHooks } from './aliaxPages'
 import { givenComputerHooks } from './server/devices/given'
@@ -45,6 +46,7 @@ import { registerOfficeLive } from './officeLive'
 import { setHtmlPreviewer, setHtmlRenderRoot } from './server/htmlRender'
 import { killAllPtys, listPtys, ptyFlowCounters, registerPty } from './pty'
 import { clickMenuItem, registerMenu } from './menu'
+import { registerTray } from './tray'
 import { registerCapture } from './capture'
 import { registerPresent } from './present'
 import { queueNextPick, registerDialogs } from './dialogs'
@@ -223,8 +225,11 @@ void bootDesktop<RunningServer>({
   startServer: (windowUp) => {
     // Work's code loads at once only while Work is on for this host; else once the first window is up (load.ts).
     const workAfter = bootRead.workOn ? undefined : windowUp
+    const prodData = isProdData(app.getPath('userData'), defaultUserData)
     return startServer(dbPath(), {
-      prodData: isProdData(app.getPath('userData'), defaultUserData),
+      prodData,
+      // An isolated instance on the installed app's vault never removes an add-on's grant from it (addonGrants.ts).
+      borrowedVault: borrowsVault({ isolated: !!process.env.TEMP_CODE_USER_DATA, prodData, vault: ALIAX_DATA_DIR, shared: SHARED_ALIAX_DATA_DIR }),
       // Counted from the code that runs, never app.getAppPath(): under a code-only update that is the
       // bundle, and its out/ is the older one (docs/agents/code-only-updates.md).
       appPath: appRoot(),
@@ -388,6 +393,8 @@ function registerWindowHandlers(): void {
   if (!headless) {
     registerMenu()
     registerDock()
+    // The menu bar item (tray.ts): his live masters with the window closed; a Mac's alone, and his to turn off.
+    registerTray(serverUp.promise)
     // Capture from anywhere (capture.ts): his key opens the capture window while Work is on here.
     registerCapture(serverUp.promise.then((running) => ({ work: running.workSwitch, port: () => running.port })))
   }

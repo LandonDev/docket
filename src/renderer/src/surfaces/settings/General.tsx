@@ -26,7 +26,7 @@ import {
   saveLinearToken,
   type LinearTeam,
 } from "../../lib/linear";
-import { isWebMode, thisDesktopInLine } from "../../lib/native";
+import { isWebMode, nativePlatform, thisDesktopInLine, tray, type TrayState } from "../../lib/native";
 import { computerInLine, useComputerName } from "../../lib/settings/computerName";
 import { loadMidTurnDefault, saveMidTurnDefault, type MidTurnDefault } from "../../lib/settings";
 import { loadSoundsEnabled, saveSoundsEnabled } from "../../lib/sounds";
@@ -52,7 +52,7 @@ function useStoredFlag(load: () => boolean, save: (on: boolean) => void): [boole
 
 /**
  * Settings › General (docs/agents/settings.md "This Mac"): the transcript, the composer, sounds and this Mac's power,
- * and the inbox's Linear sign-in. The rows kept in this window (the prompt, Enter, the picker, Sounds, Linear's teams)
+ * its menu bar item, and the inbox's Linear sign-in. The rows kept in this window (the prompt, Enter, the picker, Sounds, Linear's teams)
  * show a change at once; Keep this Mac awake and Linear ask the computer and say its answer.
  */
 export function GeneralPage() {
@@ -117,8 +117,44 @@ export function GeneralPage() {
         {isWebMode() ? null : <KeepAwakeRow />}
       </SettingSection>
 
+      {/* The menu bar is a Mac's, and the item this app's own: absent on Windows and in a browser. */}
+      {!isWebMode() && nativePlatform() === "darwin" ? <MenuBarSection /> : null}
+
       <LinearSection />
     </>
+  );
+}
+
+/** The menu bar item that lists his masters while the window is closed (src/main/tray.ts), asked of this app's own
+ *  main process: the switch takes it away and puts it back at once. */
+function MenuBarSection() {
+  const [state, setState] = useState<TrayState | null>(null);
+  const saved = useSaved();
+  useEffect(() => {
+    let live = true;
+    // No answer (a window with no bridge to main) is no menu bar item.
+    const none = { supported: false, on: false };
+    void Promise.resolve()
+      .then(() => tray.get())
+      .catch(() => none)
+      .then((next) => {
+        if (live) setState(next);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (state && !state.supported) return null;
+  return (
+    <SettingSection of="general.menuBar">
+      {state ? (
+        <SettingRow id="general.menuBar" saved={saved}>
+          <SettingSwitch label="Show masters in the menu bar" on={state.on} onChange={(next) => saved.run(async () => setState(await tray.set(next)))} />
+        </SettingRow>
+      ) : (
+        <PageRowsSkeleton rows={1} control="switch" />
+      )}
+    </SettingSection>
   );
 }
 

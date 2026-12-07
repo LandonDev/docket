@@ -550,6 +550,8 @@ function AsMac({ children }: { children: ReactNode }) {
       platform: "darwin",
       captureKey: { get: async () => key, set: async () => key },
       appshots: { permissions: async () => ({ available: true, screen: false, ax: true }), onCapture: () => () => {}, onError: () => () => {} },
+      // The menu bar item, on as it ships.
+      tray: { get: async () => ({ supported: true, on: true }), set: async (on: boolean) => ({ supported: true, on }), onOpen: () => () => {} },
       // Main's editors, as the fixture's computer answers: never while silent, a refusal once it refused.
       editor: {
         config: () =>

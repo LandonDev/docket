@@ -16,8 +16,11 @@ import { secretsModeFor } from './aliax/vaultMode'
 /** An isolated instance (TEMP_CODE_USER_DATA) may keep its own vault, so a test never reads the real one. */
 const ISOLATED_VAULT = process.env.TEMP_CODE_USER_DATA ? process.env.TEMP_CODE_ALIAX_DATA_DIR : undefined
 
+/** The vault the installed apps share, whatever this instance opens. */
+export const SHARED_ALIAX_DATA_DIR = join(app.getPath('appData'), 'aliax')
+
 /** Aliax's own userData: the vault, settings and usage cache both apps share. */
-export const ALIAX_DATA_DIR = ISOLATED_VAULT || join(app.getPath('appData'), 'aliax')
+export const ALIAX_DATA_DIR = ISOLATED_VAULT || SHARED_ALIAX_DATA_DIR
 
 export const aliaxInstalled = (): boolean => existsSync(join(ALIAX_DATA_DIR, 'profiles.json'))
 
