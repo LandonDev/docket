@@ -1,6 +1,7 @@
 import type { PrepLine, PrepPage, PrepTask } from '@shared/contract-work-prep'
 import type { DocWords } from './docWords'
 import { timeIn } from '../clock'
+import { typed, typedBlock } from '../meet/words'
 
 export const briefTitle = (title: string): string => `Prepare: ${title}`
 export const followTitle = (title: string): string => `Follow up: ${title}`
@@ -13,8 +14,17 @@ function taskWords(task: PrepTask, day: (at: number) => string): string {
   return `${task.title}${why}${due} (task ${task.id})`
 }
 
-/** The facts and the words kept on the page, for a thread to read. `docWords`: his Word notes document read on the host. */
-export function pageWords(page: PrepPage, zone: string, opts: { docWords?: DocWords } = {}): string {
+/**
+ * Whether a thread may read a booking's answers on this page: `read` for his own press and a thread that is not a
+ * routine's, `withheld` for a routine's thread in a sector of meet's withhold (Purdue).
+ */
+export type MeetAnswers = 'read' | 'withheld'
+
+/**
+ * The facts and the words kept on the page, for a thread to read. `docWords`: his Word notes document read on the
+ * host. `meetAnswers`: whether a booking's answers are read, inside the fenced block; withheld unless said.
+ */
+export function pageWords(page: PrepPage, zone: string, opts: { docWords?: DocWords; meetAnswers?: MeetAnswers } = {}): string {
   const { event, people, tasks, files, last, doc } = page
   const day = new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }).format
   const time = (at: number): string => timeIn(zone, at, 'named')
@@ -24,6 +34,14 @@ export function pageWords(page: PrepPage, zone: string, opts: { docWords?: DocWo
   ]
   if (event.endsAt !== undefined && !event.allDay) lines.push(`Ends: ${day(event.endsAt)} at ${time(event.endsAt)}`)
   if (event.location) lines.push(`Place: ${event.location}`)
+  if (page.meet) {
+    const { meet } = page
+    lines.push(meet.kind === 'poll' ? `Made by his poll “${meet.title}” (poll ${meet.id})` : `Booked through his page “${meet.title}” (booking ${meet.id})`)
+    if (meet.answers.length) {
+      if (opts.meetAnswers === 'read') lines.push(...typedBlock(meet.answers.map((a) => `- ${typed(a.label, 200)}: ${typed(a.text)}`)))
+      else lines.push("What the person answered on his page is withheld from a routine's thread in this job.")
+    }
+  }
   const section = (heading: string, entries: string[]) => {
     if (entries.length) lines.push('', `${heading}:`, ...entries.map((entry) => `- ${entry}`))
   }
@@ -74,7 +92,8 @@ export function pageWords(page: PrepPage, zone: string, opts: { docWords?: DocWo
 
 export function briefMessage(page: PrepPage, zone: string): string {
   return [
-    pageWords(page, zone),
+    // Started by his press alone (work.prep.brief): the booking's answers are read, in the fenced block.
+    pageWords(page, zone, { meetAnswers: 'read' }),
     'Read the newest mail with each person using read_mail_thread, and read the open tasks. Look for what changed since last time.',
     'Call prep_write for this event with the few things he should know or decide walking in. Put at most five things in matters, one line each. Use agreed only when no earlier page says it.',
     'Send nothing and add no task. End with the brief as your last message.'
@@ -90,7 +109,7 @@ const MAIL = 'Just before any mail, call prep_read once more. If it lists a foll
 export function followMessage(page: PrepPage, zone: string, opts: { recording?: boolean; document?: boolean; docWords?: DocWords } = {}): string {
   const read = opts.docWords && 'text' in opts.docWords
   return [
-    pageWords(page, zone, { docWords: opts.docWords ?? null }),
+    pageWords(page, zone, { docWords: opts.docWords ?? null, meetAnswers: 'read' }),
     opts.document && read
       ? 'His notes document is above, and is being opened beside you. Change nothing in it. Call prep_follow_up for this event with what was decided, what is still open, and the tasks. Suggest no task the page already lists as open, and no open question that a task you suggest settles. Never call add_task.'
       : opts.document
@@ -110,7 +129,7 @@ export function followMessage(page: PrepPage, zone: string, opts: { recording?: 
 export function followAgainMessage(page: PrepPage, version: number, zone: string, docWords: DocWords = null): string {
   return [
     'He asked for this meeting’s follow-up again. The page as it stands now:',
-    pageWords(page, zone, { docWords }),
+    pageWords(page, zone, { docWords, meetAnswers: 'read' }),
     `Read the meeting beside you with meeting_read. Call prep_follow_up for this event, passing notes: ${version}, with what was decided, what is still open, and the tasks. Suggest no task the page already lists as open, and no open question that a task you suggest settles. Write the tasks with prep_follow_up alone, and never call add_task.`,
     MAIL,
     'End with the outcome as your last message.'
@@ -125,7 +144,7 @@ export function followAgainMessage(page: PrepPage, version: number, zone: string
 export function followNotesMessage(page: PrepPage, version: number, zone: string, docWords: DocWords = null): string {
   return [
     'He changed his notes for this meeting after you started. The page as it stands now:',
-    pageWords(page, zone, { docWords }),
+    pageWords(page, zone, { docWords, meetAnswers: 'read' }),
     `Write the outcome again from these notes with prep_follow_up for this event, passing notes: ${version}: what was decided, what is still open, and the tasks. Suggest no task the page already lists as open, and no open question that a task you suggest settles. Never call add_task.`,
     'If you already drafted the follow-up mail, change it with update_mail_draft to match the new outcome. Never send it.',
     MAIL,

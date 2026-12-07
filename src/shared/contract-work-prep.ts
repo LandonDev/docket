@@ -245,6 +245,18 @@ export interface PrepNotesFile {
 /** A part of the page that did not load; the rest still shows. */
 export type PrepProblem = 'people' | 'tasks' | 'last' | 'drafts'
 
+/**
+ * The poll or booking page that made the meeting (LifeOS `events.meet`): his own title, and for a booking the answers
+ * the person gave his page's questions, by his question's label. A poll's meeting has many people: no answers. The
+ * answers are a visitor's words: data on his screen, and a thread reads them only in the fenced block.
+ */
+export interface PrepMeet {
+  kind: 'poll' | 'booking'
+  id: string
+  title: string
+  answers: { label: string; text: string }[]
+}
+
 export interface PrepPage {
   workspaceId: string
   sector: SectorKey
@@ -284,6 +296,8 @@ export interface PrepPage {
   /** false for a sector Prepare ahead is withheld from */
   aheadOffered: boolean
   problems: PrepProblem[]
+  /** the poll or booking page that made the meeting, when one did and it is in this workspace's sector */
+  meet?: PrepMeet
 }
 
 /** A meeting that is coming, and how ready its page is: Today's mark and the digest's notice read this. */

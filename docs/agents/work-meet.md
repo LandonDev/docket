@@ -505,6 +505,23 @@ applies: a routine's thread there reads the withhold's sentence in that section
 and the rest of the page still reads. Only his own titles, times and states:
 `byPerson` carries no visitor's word. A Work Chat, which has no job, lists none.
 
+## Prep
+
+Prep's gather (work/prep/gather.ts `meetOf`) reads the poll or booking page
+that made a meeting (LifeOS `events.meet {kind, id}`): for a poll its title, for
+a booking its page's title and the answers to the page's questions (the gate's
+and the length's), labelled with his own question's label. The rows go through
+`pollOf`/`pageOf`, so another job's page reads as nothing; the event is already
+fenced to the workspace's sector. `PrepPage.meet` carries it to his screen as
+plain data. A thread reads it through `pageWords` (prep/prompts.ts): "Booked
+through his page …" or "Made by his poll …", and a booking's answers only inside
+`typedBlock`, each value through `typed`. The threads his press starts (brief,
+follow-up) read the answers; `prep_read` and `prep_today` read them unless
+`answersWithheld` says the thread is a routine's in Purdue (`meetAnswersFor`,
+prep/tools.ts), and then a line says they are withheld. A failed read leaves the
+part out without naming a problem: `PrepProblem` is mirrored by the renderer's
+labels and the phone, and a new value there is a change for both.
+
 ## Tests
 
 `src/shared/work/meet.test.ts`, `src/renderer/src/work/meet/*.test.ts(x)` (the

@@ -16,12 +16,17 @@ import { rewriteTasks } from './after'
 import { draftsOf, eventOf, gather, meetingOf, ownAdditions, standing, startDoc, upcoming } from './gather'
 import { writePage } from './page'
 import { notesDocWords } from './docWords'
-import { pageWords } from './prompts'
+import { answersWithheld } from '../meet/withhold'
+import { pageWords, type MeetAnswers } from './prompts'
 import { changeInOrder } from './serial'
 import { personKey } from './series'
 import { PrepStore, supersededOn, type PageRow } from './store'
 import { workspaceSector } from './workspace'
 import { hisZone } from '../clock'
+
+
+/** Meet's withhold (meet/withhold.ts): a routine's thread in Purdue reads no booking's answers on a page. */
+export const meetAnswersFor = (ctx: ToolCtx, sector: string | null): MeetAnswers => (answersWithheld(ctx, ctx.sessionId, sector) ? 'withheld' : 'read')
 
 const eventArg = { event: z.string().trim().min(1).max(200).optional().describe('Its LifeOS event id, from prep_today; omit it in a thread linked to the meeting.') }
 const lines = z.array(PrepLineSchema).max(PREP_LINES_MAX).optional()
@@ -127,7 +132,7 @@ const read = tool('prep_read', 'Read a meeting’s page. Pass its LifeOS event i
   await eventOf(ctx, sector, eventId)
   const recording = await awaitRecording(ctx, workspaceId, eventId)
   const page = (await gather(ctx, workspaceId, eventId)).page
-  const words = pageWords(page, hisZone(ctx), { docWords: await notesDocWords(ctx, page) })
+  const words = pageWords(page, hisZone(ctx), { docWords: await notesDocWords(ctx, page), meetAnswers: meetAnswersFor(ctx, sector) })
   if (recording === 'dropped') return workText(`${words}\n\nThe recording this thread was started for never arrived, and the page no longer waits for it. Stop here: write no outcome and draft no mail.`)
   if (recording === 'late') return workText(`${words}\n\nThe recording is still on its way. Call prep_read again to keep waiting for it.`)
   return workText(words)
@@ -143,7 +148,8 @@ const today = tool('prep_today', 'List the meetings in this workspace in the nex
   const { workspaceId } = toolWorkspace(ctx)
   const pages = await Promise.all(meetings.map(async (meeting) => (await gather(ctx, workspaceId, meeting.eventId, now)).page))
   const zone = hisZone(ctx)
-  return workText(pages.filter((page) => page.state === 'none').map((page) => pageWords(page, zone)).join('\n\n') || 'No meetings today need a brief.')
+  const meetAnswers = meetAnswersFor(ctx, scope.sector)
+  return workText(pages.filter((page) => page.state === 'none').map((page) => pageWords(page, zone, { meetAnswers })).join('\n\n') || 'No meetings today need a brief.')
 }, true)
 
 const write = tool(

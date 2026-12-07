@@ -9,6 +9,7 @@ import {
   type PrepDraft,
   type PrepFileRef,
   type PrepLast,
+  type PrepMeet,
   type PrepPage,
   type PrepPerson,
   type PrepProblem,
@@ -49,6 +50,8 @@ export interface LifeEvent {
   leaveAt?: number
   uid?: string
   attendees?: { address: string; name?: string; response?: string }[]
+  /** made by a poll's pick or a booking (meet), changed only through meet */
+  meet?: { kind: 'poll' | 'booking'; id: string }
 }
 
 /** `people:page`'s answer, the fields prep reads. */
@@ -86,6 +89,31 @@ const LAST_TASKS = 10
 function owner(ctx: WorkCtx): LifeosClient {
   if (!ctx.lifeos.connected()) throw new Error('LifeOS is not connected on this computer.')
   return ctx.lifeos.owner()
+}
+
+/**
+ * The poll or booking page that made the meeting, through the meet pillar's own fenced reads: the row must be in the
+ * workspace's sector, which the event already is. A booking's answers come labelled with his page's own questions,
+ * an answer to a question the page no longer has by its id. A read that fails leaves the part out: it is extra.
+ */
+export async function meetOf(ctx: WorkCtx, sector: SectorKey, event: Pick<LifeEvent, 'meet'>): Promise<PrepMeet | undefined> {
+  const made = event.meet
+  if (!made || (made.kind !== 'poll' && made.kind !== 'booking')) return undefined
+  try {
+    const { ask, pageOf, pollOf } = await import('../meet/reach')
+    if (made.kind === 'poll') return { kind: 'poll', id: made.id, title: (await pollOf(ctx, sector, made.id)).title, answers: [] }
+    const booking = await ask<{ pageId: string; typeId: string; answers?: Record<string, string> } | null>(ctx, 'query', 'meet:booking', { id: made.id })
+    if (!booking) return undefined
+    const page = await pageOf(ctx, sector, booking.pageId)
+    const questions = [...page.gate.questions, ...(page.types.find((t) => t.id === booking.typeId)?.questions ?? [])]
+    const labelOf = new Map(questions.map((q) => [q.id, q.label]))
+    const answers = Object.entries(booking.answers ?? {})
+      .filter(([, text]) => typeof text === 'string' && text.trim())
+      .map(([id, text]) => ({ label: labelOf.get(id) ?? id, text }))
+    return { kind: 'booking', id: made.id, title: page.title, answers }
+  } catch {
+    return undefined
+  }
 }
 
 /** The event, only when it is in the workspace's sector: the fence every prep read and write passes first. */
@@ -324,7 +352,7 @@ export async function gather(ctx: WorkCtx, workspaceId: string, eventId: string,
   const problems: PrepProblem[] = []
   const words = subjectWords(event.title)
 
-  const [people, subject, before, drafts, ahead, leaveAt, notesFile] = await Promise.all([
+  const [people, subject, before, drafts, ahead, leaveAt, notesFile, meet] = await Promise.all([
     Promise.all(
       drawn.map((p) =>
         personFacts(client, sector, p).catch(() => {
@@ -360,7 +388,8 @@ export async function gather(ctx: WorkCtx, workspaceId: string, eventId: string,
     }),
     aheadOf(ctx, workspaceId),
     clashLeave(ctx, event._id),
-    notesFileOf(ctx, row?.doc.notes ?? null, row?.followSessionId)
+    notesFileOf(ctx, row?.doc.notes ?? null, row?.followSessionId),
+    meetOf(ctx, sector, event)
   ])
 
   // A task this page filed shows under To do, and one last time's page filed shows under Last time: never a second row under Tasks.
@@ -402,7 +431,8 @@ export async function gather(ctx: WorkCtx, workspaceId: string, eventId: string,
     followStartedAt: row?.followSessionId ? row.followAt : null,
     aheadOn: ahead.on,
     aheadOffered: ahead.offered,
-    problems
+    problems,
+    ...(meet ? { meet } : {})
   }
   return { page, event, row, last }
 }

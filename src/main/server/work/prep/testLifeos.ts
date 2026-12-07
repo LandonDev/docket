@@ -34,6 +34,8 @@ export class FakeLifeos implements LifeosClient {
   outbox: { _id: string; status: string; sector?: string; origin: { threadId: string }; message: { subject: string; to: { address: string; name?: string }[] } }[] = []
   /** his mail accounts (`mail:accounts`): his own addresses */
   accounts: { address?: string; identities?: { address?: string }[] }[] = []
+  /** meet's rows by id, as `meet:poll`, `meet:page` and `meet:booking` answer them */
+  meet = { polls: new Map<string, Record<string, unknown>>(), pages: new Map<string, Record<string, unknown>>(), bookings: new Map<string, Record<string, unknown>>() }
   /** threads whose `compose:byOrigin` read fails */
   failingOrigins = new Set<string>()
   calls: { fn: string; args: Record<string, unknown> }[] = []
@@ -117,6 +119,12 @@ export class FakeLifeos implements LifeosClient {
         return this.outbox.filter((r) => r.origin.threadId === args.threadId) as T
       case 'mail:accounts':
         return this.accounts as T
+      case 'meet:poll':
+        return (this.meet.polls.get(String(args.id)) ?? null) as T
+      case 'meet:page':
+        return (this.meet.pages.get(String(args.id)) ?? null) as T
+      case 'meet:booking':
+        return (this.meet.bookings.get(String(args.id)) ?? null) as T
     }
     throw new Error(`no function ${fn}`)
   }
