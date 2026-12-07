@@ -114,7 +114,7 @@ SHA-256. The caller's network address is handed on only as a hash
 | `POST /m/page/<slug>/enter` | `enter` |
 | `GET /m/page/<slug>/slots?type=&from=&to=` | `slots`, 31 days a call at most |
 | `POST /m/page/<slug>/hold` `{type, start}`, `…/release` `{hold}` | `hold` (its id made here), `release` |
-| `POST /m/page/<slug>/book` `{hold, idem, answers?}` | `book`, with the booking's id and key made here |
+| `POST /m/page/<slug>/book` `{hold, idem, answers?}` | `book`, with the booking's id and key made here, and the booking's own page address (`detailsLink`: the meeting origin, `/d/<id>#k=<key>`) for the meeting's description, the reminder and the .ics; an instance with no https meeting origin sends none |
 | `GET /m/booking/<id>`, `POST …/cancel`, `GET …/slots`, `POST …/move` `{start}`, `GET …/ics` | `booking`, `cancel`, `moveSlots`, `move`, `ics` |
 | `GET /m/face/p/<id>`, `/m/face/b/<slug>`, `/m/face/d/<id>` | `face`: his picture, fetched and served as this origin's own file (an image, 2 MiB at most) |
 
@@ -475,6 +475,25 @@ Meet link, no live check) and the meeting on his agenda at once; picked,
 reopened and closed on the page; a days-only and a weekly poll on a phone.
 Pictures and `report.md` go to `.temp-code/plans/meet/proofs/poll/`.
 Nothing real is touched: no deployment, no calendar, no mail.
+
+`-- --book` is the booking page on the same stack, thirty-five steps, with
+the script playing the worker: it takes the queued calendar act and answers
+done (an id and a link, as a calendar would) or a clash, through LifeOS's
+own worker functions. A draft is 404 and a second page may not take its
+address; the lengths, the gate and the code; no open time touches his busy
+time in any job with its room before and after, and time marked free is
+offered; a direct link to one length on a phone; the hold; Book, the wait
+and the page's change once the calendar wrote (the checked create read
+back: a live check, a Meet link, quiet for a proof); the contact matched;
+the .ics and the calendar links; a time booked a moment ago with the next
+three; a clash the calendar's check finds, taken back and booked again; one
+upcoming booking an address; his list of bookings, closed to another job;
+a page that asks first with no code (a request holds its time on every
+page, a bot key cannot approve, his Approve books it without inviting an
+unconfirmed address, Decline frees the time, one he leaves lapses on the
+scratch clock); paused; deleted. Pictures in `proofs/book/`. There is no
+picture of the wait itself: headless Chromium holds a capture until the
+spinner stops.
 
 ## Tests
 

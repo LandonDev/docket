@@ -8,7 +8,8 @@ import { startFakeConvex, type FakeConvex } from '../fakeConvex'
 import { servicePaths } from '../config'
 import { startWorkService, type RunningService } from '../serve'
 import type { ServiceConfig } from '../wire'
-import { CALLS, LIFEOS, MEET_LIMITS, NONCE_MAX_MS, NONCE_MIN_MS, nonceFor, nonceOk, REFUSAL_STATUS } from './meet'
+import { CALLS, detailsLink, LIFEOS, MEET_LIMITS, NONCE_MAX_MS, NONCE_MIN_MS, nonceFor, nonceOk, REFUSAL_STATUS } from './meet'
+import { TEST_ORIGINS } from './route'
 
 /*
  * The public meeting pages' JSON calls on the real listener, against a LifeOS that answers what a test scripts:
@@ -305,6 +306,14 @@ describe('a booking page', () => {
     for (const body of [{ hold: 'x', idem }, { hold: hold.body.hold, idem: 'short' }, { hold: hold.body.hold, idem, answers: 'x' }])
       expect((await r.call('POST', `/m/page/${SLUG}/book`, { bearer: `s:${S}`, body })).status).toBe(400)
     expect((await r.call('POST', `/m/page/${SLUG}/release`, { bearer: `s:${S}`, body: { hold: hold.body.hold } })).body).toEqual({ ok: true })
+  })
+
+  it("the booking's own page address goes to LifeOS only from the meeting host's https origin", () => {
+    const at = (meet: string | null) => detailsLink({ origins: () => ({ ...TEST_ORIGINS, meet }) }, 'a'.repeat(16), 'k'.repeat(43))
+    expect(at('https://meet.example.com')).toBe(`https://meet.example.com/d/${'a'.repeat(16)}#k=${'k'.repeat(43)}`)
+    // No origin of its own (a proof on loopback), or one that is not https: none, and LifeOS names the path alone.
+    expect(at(null)).toBeUndefined()
+    expect(at('http://127.0.0.1:7695')).toBeUndefined()
   })
 
   it('a taken slot is 409 with the next open times, and six bookings in ten minutes is the caller\'s limit', async () => {

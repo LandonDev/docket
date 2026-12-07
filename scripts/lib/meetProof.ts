@@ -151,7 +151,7 @@ export class Tab {
     await this.send('Input.insertText', { text })
   }
   async key(key: string, o: { shift?: boolean } = {}): Promise<void> {
-    const codes: Record<string, [string, number, string?]> = { ArrowUp: ['ArrowUp', 38], ArrowDown: ['ArrowDown', 40], ArrowLeft: ['ArrowLeft', 37], ArrowRight: ['ArrowRight', 39], ' ': ['Space', 32, ' '], Enter: ['Enter', 13, '\r'], Tab: ['Tab', 9] }
+    const codes: Record<string, [string, number, string?]> = { ArrowUp: ['ArrowUp', 38], ArrowDown: ['ArrowDown', 40], ArrowLeft: ['ArrowLeft', 37], ArrowRight: ['ArrowRight', 39], ' ': ['Space', 32, ' '], Enter: ['Enter', 13, '\r'], Tab: ['Tab', 9], Escape: ['Escape', 27] }
     const [code, vk, text] = codes[key]!
     const modifiers = o.shift ? 8 : 0
     await this.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key, code, windowsVirtualKeyCode: vk, modifiers, ...(text ? { text } : {}) })

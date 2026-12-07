@@ -8,6 +8,11 @@
  *            code (read from the scratch outbox, never mailed), painting by a mouse drag, by a held finger and by keys,
  *            "if needed", the return link, the names rule; then his report's counts, the pick's queued calendar act
  *            read back, close and reopen; a days-only and a weekly poll on a phone
+ *   --book   a booking page with two lengths at 1280 and 390 px: the lengths, the gate and the code, open times that
+ *            leave out his busy time in any job, the hold, Book, the wait while the calendar writes (this script
+ *            plays the worker: it takes the queued act and answers done, or a clash), a time taken first with the
+ *            next three, one upcoming booking an address, the .ics and the calendar links; then a page that asks
+ *            first: a request he approves, one he declines, one that lapses; paused; deleted
  *
  * Nothing real is touched: no LifeOS deployment, no calendar, no mail, no installed app. Every person is "TempCode
  * proof …" at example.com. The Work service runs in this process on a loopback port of its own (an isolated
@@ -32,9 +37,9 @@ import { startWorkService, type RunningService } from '../src/main/server/work/s
 import { proof, sleep, startChromium, startStandin, Tab, type Standin } from './lib/meetProof'
 
 const FLAGS = process.argv.slice(2)
-const LEG = FLAGS.includes('--poll') ? 'poll' : null
+const LEG = (['poll', 'book'] as const).find((l) => FLAGS.includes(`--${l}`)) ?? null
 if (!LEG) {
-  console.error('Which leg? --poll')
+  console.error('Which leg? --poll or --book')
   process.exit(2)
 }
 const ROOT = resolve(import.meta.dirname, '..')
@@ -321,6 +326,292 @@ async function pollLeg(lifeos: Standin, service: RunningService, debug: number):
   for (const t of [v1, v2, v3, again]) t.close()
 }
 
+// ── a booking page ───────────────────────────────────────────────────────
+type Op = { _id: string; kind: string; status: string; route: string; payload: { title?: string; meet?: { kind: string; check: boolean; video?: string; quiet?: boolean; span?: unknown } } }
+type Booking = { _id: string; pageId: string; state: string; calendar: string; start: number; publicId: string; join?: string; who: { email?: string; confirmedAt?: number; personId?: string }; lapsesAt?: number }
+
+/**
+ * The worker's part, played here: every act queued for the account is taken, then answered done (with the id and
+ * the link a calendar would give) or as a clash the live check found. No calendar is called.
+ */
+async function carry(lifeos: Standin, account: string, how: 'done' | 'clash'): Promise<Op[]> {
+  const ops = await lifeos.own<Op[]>('run', { path: 'calendarOps:due', args: { account } })
+  for (const [i, op] of ops.entries()) {
+    await lifeos.own('run', { path: 'calendarOps:claim', args: { id: op._id } })
+    if (how === 'clash') await lifeos.own('run', { path: 'calendarOps:conflicted', args: { id: op._id } })
+    else await lifeos.own('run', { path: 'calendarOps:done', args: { id: op._id, providerEventId: `tcproof${Date.now()}${i}`, checked: 'live', ...(op.payload.meet?.video === 'meet' ? { joinUrl: 'https://meet.example.com/tc-proof' } : {}) } })
+  }
+  return ops
+}
+const bookings = async (lifeos: Standin): Promise<Booking[]> => (await lifeos.own<{ rows: Booking[] }>('table', { table: 'meetBookings', limit: 100 })).rows
+const offered = (t: Tab): Promise<number[]> => t.eval(`[...document.querySelectorAll('[data-start]')].map((b) => Number(b.dataset.start))`)
+const toTimes = (t: Tab): Promise<void> => t.until('the open times', `!!document.querySelector('[data-start]')`)
+const sheet = (t: Tab): Promise<string> => t.eval(`document.querySelector('[role="dialog"]')?.innerText ?? ''`)
+/** Presses the button that says exactly `words`, in the sheet when one is open. */
+async function say(t: Tab, words: string, phone: boolean): Promise<void> {
+  const mark = `tc-${Math.random().toString(36).slice(2, 8)}`
+  await t.until(`a button "${words}"`, `(() => { const b = [...(document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]') ?? document).querySelectorAll('button, a, [role="menuitem"]')].find((b) => b.textContent.trim() === ${JSON.stringify(words)} && !b.disabled); if (b) b.setAttribute('data-proof', ${JSON.stringify(mark)}); return !!b })()`)
+  await t.press(`[data-proof="${mark}"]`, phone)
+}
+/** Waits for the page to say something; a booking's page asks again by itself only just after Book, so then it is loaded again. */
+async function reads(t: Tab, what: string, re: RegExp): Promise<void> {
+  const expr = `${re}.test(document.body.innerText)`
+  try {
+    await t.until(what, expr, 6_000)
+  } catch {
+    await t.send('Page.reload', { ignoreCache: true })
+    await t.until(what, expr, 10_000)
+  }
+}
+/** Picks a time, waits for the hold, and presses the sheet's verb. */
+async function book(t: Tab, start: number, verb: 'Book' | 'Request', phone: boolean): Promise<void> {
+  await t.press(`[data-start="${start}"]`, phone)
+  await t.until('the hold', `/Held for you until/.test(document.querySelector('[role="dialog"]')?.innerText ?? '')`)
+  await say(t, verb, phone)
+}
+const onDetails = (t: Tab): Promise<void> => t.until("the booking's own page", `/^\\/d\\/[A-Za-z0-9_-]{16}$/.test(location.pathname) && /#k=[A-Za-z0-9_-]{43}$/.test(location.hash)`)
+
+async function bookLeg(lifeos: Standin, service: RunningService, debug: number): Promise<void> {
+  const base = `http://127.0.0.1:${service.port}`
+  const seed = await lifeos.own<Seed>('seed')
+  const S = seed.sector
+  const account = seed.calendar.account
+  const target = { account, calendarId: seed.calendar.calendarId, route: 'google' as const }
+  const rules = { before: 15, after: 15, startEvery: 30, notice: 240, horizonDays: 30, perDay: 4, tentativeBusy: true, allDayBusy: false, travel: true, busySectors: [] }
+  const slug = 'tempcode-proof'
+  const page = {
+    slug,
+    title: 'TempCode proof intro',
+    note: 'A proof page. Nothing here is real.',
+    types: [
+      { id: 'quick', minutes: 30, place: { kind: 'video', video: 'meet' }, questions: [] },
+      { id: 'long', minutes: 60, place: { kind: 'phone', calls: 'them' }, questions: [{ id: 'about', label: 'What is it about?', type: 'short', required: true }] }
+    ],
+    hours: 'saved',
+    rules,
+    mode: 'instant',
+    change: { allowed: true, untilMinutes: 120 },
+    gate: { email: 'required', domains: [], questions: [] },
+    confirmEmail: true,
+    limits: {},
+    target,
+    zone: seed.zone
+  }
+  const events = (await lifeos.own<{ rows: { startsAt: number; endsAt: number; busy?: string }[] }>('table', { table: 'events', limit: 50 })).rows
+  /** Whether a start of `minutes` would touch an event that blocks time, with the page's room before and after. */
+  const clashes = (s: number, minutes: number): boolean => events.some((e) => e.busy !== 'free' && s - rules.before * 60_000 < e.endsAt && s + (minutes + rules.after) * 60_000 > e.startsAt)
+
+  // ── he makes and publishes a page, as his window does ──
+  const made = await lifeos.call<{ id: string; rev: number }>('mutation', 'meet:savePage', { sector: S, page }, S)
+  p.step('a draft page answers 404 to a stranger', (await fetch(`${base}/m/page/${slug}`)).status === 404)
+  const pub = await lifeos.call<{ path: string }>('mutation', 'meet:publish', { kind: 'page', id: made.id, rev: made.rev }, S)
+  p.step('his Publish gives the page its address', pub.path === `/b/${slug}`)
+  const twin = await lifeos.call<{ ok?: boolean; code?: string }>('mutation', 'meet:savePage', { sector: S, page: { ...page, title: 'TempCode proof twin' } }, S)
+  p.step('a second page may not take the same address', twin.ok === false && twin.code === 'slug-taken')
+  const front = (await (await fetch(`${base}/m/page/${slug}`)).json()) as { state: string; types: unknown[] }
+  p.step('a stranger reads the title and the two lengths, and nothing of his calendar', front.state === 'live' && front.types.length === 2 && !JSON.stringify(front).includes(account) && !('target' in front) && !('rules' in front))
+  p.step('the open times are not given without a visit', (await fetch(`${base}/m/page/${slug}/slots?type=quick&from=${Date.now()}&to=${Date.now() + 7 * DAY}`)).status === 401)
+
+  // ── visitor 1: a desktop; the lengths, the gate, the code, the times ──
+  const v1 = await openTab(debug)
+  await v1.size(1280, 'light', { zone: seed.zone, caller: '203.0.113.31' })
+  await v1.go(`${base}/b/${slug}`)
+  await v1.until('the lengths', `document.querySelectorAll('nav[aria-label="Lengths"] li button').length === 2`)
+  await v1.shot(join(OUT, '01-lengths-1280.png'))
+  await v1.click('nav[aria-label="Lengths"] li:first-child button')
+  let mails = await outboxCount(lifeos)
+  await gate(v1, false, { name: 'TempCode proof One', email: 'proof-1@example.com' })
+  await confirm(v1, lifeos, mails)
+  await toTimes(v1)
+  await v1.shot(join(OUT, '02-times-1280.png'))
+  const open1 = await offered(v1)
+  p.step('visitor 1 picks a length, passes the gate and the code and sees open times', open1.length > 0 && (await v1.eval<string>('location.pathname')) === `/b/${slug}/quick`, `${open1.length} times`)
+  p.step('no open time touches his busy time in any job, with its room before and after', open1.every((s) => !clashes(s, 30)), `${events.filter((e) => e.busy !== 'free').length} events block`)
+  const free = events.find((e) => e.busy === 'free')
+  p.step('time he marked free is offered', !free || open1.some((s) => s >= free.startsAt && s < free.endsAt))
+
+  // ── visitor 2: a phone, straight to one length; the same list, before anyone booked ──
+  const v2 = await openTab(debug)
+  await v2.size(390, 'dark', { zone: 'America/Los_Angeles', caller: '203.0.113.32' })
+  await v2.go(`${base}/b/${slug}/quick`)
+  mails = await outboxCount(lifeos)
+  await gate(v2, true, { name: 'TempCode proof Two', email: 'proof-2@example.com' })
+  await confirm(v2, lifeos, mails)
+  await toTimes(v2)
+  await v2.shot(join(OUT, '03-times-390.png'))
+  p.step('a direct link to one length opens its times on a phone', (await offered(v2)).length === open1.length)
+
+  // ── visitor 1 books: the hold, the wait, the calendar's answer ──
+  const first = open1[0]!
+  await v1.click(`[data-start="${first}"]`)
+  await v1.until('the hold', `/Held for you until/.test(document.querySelector('[role="dialog"]')?.innerText ?? '')`)
+  await v1.shot(join(OUT, '04-held-1280.png'))
+  const holds = (await lifeos.own<{ count: number }>('table', { table: 'meetHolds', limit: 1 })).count
+  p.step('picking a time holds it', holds === 1 && /TempCode proof One/.test(await sheet(v1)))
+  await say(v1, 'Book', false)
+  await onDetails(v1)
+  await v1.until('the wait', `/Booking your time/.test(document.body.innerText)`)
+  // No picture here: headless Chromium holds a capture until the wait's spinner stops, twelve seconds on.
+  let rows = await bookings(lifeos)
+  p.step('Book makes one booking that waits on the calendar, and the meeting stands on his agenda at once', rows.length === 1 && rows[0]!.state === 'booking' && rows[0]!.calendar === 'queued' && rows[0]!.start === first)
+  const ops1 = await carry(lifeos, account, 'done')
+  const act = ops1[0]
+  p.step('one checked create was queued: his title, a Meet link, a live check, quiet for a proof', ops1.length === 1 && act?.kind === 'create' && act.payload.meet?.kind === 'booking' && act.payload.meet.check === true && act.payload.meet.video === 'meet' && act.payload.meet.quiet === true && JSON.stringify(act.payload).includes('proof-1@example.com'))
+  await reads(v1, 'booked', /You.re booked/)
+  await v1.until('the link', `!!document.querySelector('a[href="https://meet.example.com/tc-proof"]')`)
+  await v1.shot(join(OUT, '06-booked-1280.png'))
+  rows = await bookings(lifeos)
+  p.step("the page says booked and gives the meeting's link once the calendar wrote it", rows[0]!.state === 'booked' && rows[0]!.calendar === 'written' && rows[0]!.join === 'https://meet.example.com/tc-proof')
+  p.step('a confirmed address is matched to his contact', typeof rows[0]!.who.confirmedAt === 'number' && typeof rows[0]!.who.personId === 'string')
+  const k1 = await v1.eval<string>(`location.hash.slice(3)`)
+  const id1 = await v1.eval<string>(`location.pathname.slice(3)`)
+
+  // ── the file and the calendar links ──
+  const ics = await fetch(`${base}/m/booking/${id1}/ics`, { headers: { Authorization: `Bearer k:${k1}` } })
+  const icsText = await ics.text()
+  p.step('the .ics is a calendar file of this one meeting', ics.status === 200 && /text\/calendar/.test(ics.headers.get('content-type') ?? '') && /BEGIN:VEVENT/.test(icsText) && !icsText.includes('proof-2@example.com'))
+  p.step("a booking's page is closed without its key", (await fetch(`${base}/m/booking/${id1}`)).status !== 200 && (await fetch(`${base}/m/booking/${id1}`, { headers: { Authorization: `Bearer k:${'x'.repeat(43)}` } })).status !== 200)
+  // By keys: the menu opens on Enter, as it does for a person who tabs to it.
+  await v1.eval(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Add to calendar').focus()`)
+  await v1.key('Enter')
+  await v1.until('the menu', `!!document.querySelector('a[href^="https://calendar.google.com/calendar/render?"]')`)
+  p.step('Add to calendar offers the file, Google and Outlook', await v1.eval<boolean>(`!!document.querySelector('a[href^="https://outlook.office.com/calendar/"]') && [...document.querySelectorAll('[role="menuitem"]')].some((i) => /\\.ics/.test(i.textContent))`))
+  await v1.key('Escape')
+
+  // ── visitor 2 taps the time that just went: taken, with the next three ──
+  await v2.tap(`[data-start="${first}"]`)
+  await v2.until('taken', `/just taken/.test(document.querySelector('[role="dialog"]')?.innerText ?? '')`)
+  await v2.shot(join(OUT, '07-taken-390.png'))
+  const next = await v2.eval<number>(`document.querySelectorAll('[role="dialog"] .grid button').length`)
+  p.step('a time booked a moment ago says so and offers the next three', next === 3 && (await bookings(lifeos)).length === 1, `${next} offered`)
+  await v2.tap('[role="dialog"] .grid button')
+  await v2.until('the hold', `/Held for you until/.test(document.querySelector('[role="dialog"]')?.innerText ?? '')`)
+  await say(v2, 'Book', true)
+  await onDetails(v2)
+  // The calendar's live check finds something there: the booking is taken, never doubled.
+  await carry(lifeos, account, 'clash')
+  await reads(v2, 'taken by the calendar', /just taken/)
+  await v2.shot(join(OUT, '08-clash-390.png'))
+  rows = await bookings(lifeos)
+  const lost = rows.find((b) => b.who.email === 'proof-2@example.com')
+  p.step("a clash the calendar's own check finds takes the time back and offers others", lost?.state === 'taken' && (await v2.eval<number>(`document.querySelectorAll('.grid.grid-cols-3 button').length`)) > 0)
+  await v2.tap('.grid.grid-cols-3 button')
+  await v2.until('the hold', `/Held for you until/.test(document.querySelector('[role="dialog"]')?.innerText ?? '')`)
+  await say(v2, 'Book', true)
+  await onDetails(v2)
+  await carry(lifeos, account, 'done')
+  await reads(v2, 'booked', /You.re booked/)
+  await v2.shot(join(OUT, '09-booked-390.png'))
+  rows = await bookings(lifeos)
+  p.step('the next time offered books', rows.filter((b) => b.who.email === 'proof-2@example.com' && b.state === 'booked' && b.calendar === 'written').length === 1)
+
+  // ── one upcoming booking an address ──
+  await v1.go(`${base}/b/${slug}/quick`)
+  await toTimes(v1)
+  const open2 = await offered(v1)
+  p.step('booked times are no longer offered', !open2.includes(first) && open2.length < open1.length)
+  await v1.click(`[data-start="${open2.at(-1)}"]`)
+  await v1.until('an answer', `/Held for you until|already/i.test(document.querySelector('[role="dialog"]')?.innerText ?? '')`)
+  if (/Held for you until/.test(await sheet(v1))) {
+    await say(v1, 'Book', false)
+    await sleep(1500)
+  }
+  rows = await bookings(lifeos)
+  p.step('an address that holds an upcoming booking here cannot take a second', rows.filter((b) => b.who.email === 'proof-1@example.com').length === 1 && (await v1.eval<boolean>(`location.pathname.startsWith('/b/')`)))
+  await v1.shot(join(OUT, '10-already-1280.png'))
+
+  // ── his side: the page's bookings, on the job's session ──
+  type Row = { _id: string; state: string; calendar: string; who: { name: string; confirmed: boolean; invited: boolean } }
+  const his = await lifeos.call<Row[]>('query', 'meet:bookings', { pageId: made.id }, S)
+  p.step('his page lists both bookings, each on the calendar and invited', his.filter((b) => b.state === 'booked' && b.calendar === 'written' && b.who.confirmed && b.who.invited).length === 2, `${his.length} rows`)
+  // Refused, or answered as a page that is not there: nothing of this job either way.
+  const foreign = await lifeos.call<Row[] | null>('query', 'meet:bookings', { pageId: made.id }, seed.otherSector).catch(() => null)
+  p.step("another job's session reads none of the bookings", !foreign?.length)
+
+  // ── a page that asks first, with no code: a request ──
+  const ask = { ...page, slug: 'tempcode-proof-ask', title: 'TempCode proof by request', types: [{ id: 'talk', minutes: 30, place: { kind: 'later' }, questions: [] }], mode: 'ask', confirmEmail: false, gate: { email: 'optional', domains: [], questions: [] } }
+  const made2 = await lifeos.call<{ id: string; rev: number }>('mutation', 'meet:savePage', { sector: S, page: ask }, S)
+  await lifeos.call('mutation', 'meet:publish', { kind: 'page', id: made2.id, rev: made2.rev }, S)
+  const v3 = await openTab(debug)
+  await v3.size(390, 'light', { zone: 'Europe/London', caller: '203.0.113.33' })
+  await v3.go(`${base}/b/${ask.slug}`)
+  await gate(v3, true, { name: 'TempCode proof Visitor', email: 'visitor-3@example.com' })
+  await toTimes(v3)
+  const open3 = await offered(v3)
+  p.step("a second page leaves out the first page's bookings too", open3.length > 0 && !open3.includes(first))
+  const wanted = open3[0]!
+  await book(v3, wanted, 'Request', true)
+  await onDetails(v3)
+  await reads(v3, 'requested', /Requested/)
+  await v3.shot(join(OUT, '11-requested-390.png'))
+  rows = await bookings(lifeos)
+  const request = rows.find((b) => b.pageId === made2.id)
+  p.step('a request waits on him and nothing is queued for the calendar', request?.state === 'asked' && request.calendar === 'none' && (await carry(lifeos, account, 'done')).length === 0)
+  const list = await lifeos.call<{ pages: { _id: string; requests: number; needsHim: boolean }[] }>('query', 'meet:list', { sector: S }, S)
+  p.step('his list says the page has a request that needs him', list.pages.find((r) => r._id === made2.id)?.requests === 1 && list.pages.find((r) => r._id === made2.id)?.needsHim === true)
+  const during = await lifeos.call<{ slots: number[] }>('query', 'meet:slots', { pageId: made.id, typeId: 'quick', from: wanted - DAY, to: wanted + DAY }, S)
+  p.step('a request holds its time on every page', !during.slots.includes(wanted))
+  let botRefused = false
+  await lifeos.call('mutation', 'meet:decide', { id: request!._id, approve: true }, `bot:${S}`).catch(() => (botRefused = true))
+  p.step('a bot key cannot approve a request', botRefused && (await bookings(lifeos)).find((b) => b._id === request!._id)?.state === 'asked')
+  await lifeos.call('mutation', 'meet:decide', { id: request!._id, approve: true }, S)
+  const ops3 = await carry(lifeos, account, 'done')
+  await reads(v3, 'booked', /You.re booked/)
+  await v3.shot(join(OUT, '12-approved-390.png'))
+  const told = await text(v3)
+  p.step('his Approve books it; an address not confirmed is not invited, and the page says so', ops3.length === 1 && !JSON.stringify(ops3[0]!.payload).includes('visitor-3@example.com') && /not mailed|not confirmed/i.test(told))
+
+  // ── declined, then lapsed ──
+  const v4 = await openTab(debug)
+  await v4.size(1280, 'dark', { zone: seed.zone, caller: '203.0.113.34' })
+  await v4.go(`${base}/b/${ask.slug}`)
+  await gate(v4, false, { name: 'TempCode proof Fourth' })
+  await toTimes(v4)
+  const open4 = await offered(v4)
+  await book(v4, open4[0]!, 'Request', false)
+  await onDetails(v4)
+  await reads(v4, 'requested', /Requested/)
+  const second = (await bookings(lifeos)).find((b) => b.pageId === made2.id && b.state === 'asked')
+  await lifeos.call('mutation', 'meet:decide', { id: second!._id, approve: false }, S)
+  await reads(v4, 'declined', /declined this request/)
+  await v4.shot(join(OUT, '13-declined-1280.png'))
+  await say(v4, 'Book another time', false)
+  await toTimes(v4)
+  const open5 = await offered(v4)
+  p.step('a declined request says so, and its time is open again', open5.includes(open4[0]!))
+  await book(v4, open5[0]!, 'Request', false)
+  await onDetails(v4)
+  await reads(v4, 'requested', /Requested/)
+  const third = (await bookings(lifeos)).find((b) => b.pageId === made2.id && b.state === 'asked')
+
+  // ── paused, and back ──
+  await lifeos.call('mutation', 'meet:setPageState', { id: made.id, state: 'paused' }, S)
+  await v1.send('Page.reload', { ignoreCache: true })
+  await v1.until('paused', `/paused/.test(document.body.innerText)`)
+  await v1.shot(join(OUT, '14-paused-1280.png'))
+  p.step('a paused page says so and gives no times', (await fetch(`${base}/m/page/${slug}`).then((r) => r.json() as Promise<{ state: string }>)).state === 'paused' && !(await v1.eval<boolean>(`!!document.querySelector('[data-start], form')`)))
+  await lifeos.call('mutation', 'meet:setPageState', { id: made.id, state: 'live' }, S)
+
+  // ── a request he leaves lapses (the scratch clock is moved; nothing after this reads the time) ──
+  const lapses = third?.lapsesAt ?? 0
+  const clock = await lifeos.own<{ now: number }>('tick', { ms: 0 })
+  if (lapses > clock.now) await lifeos.own('tick', { ms: lapses - clock.now + 60_000 })
+  await reads(v4, 'lapsed', /lapsed/)
+  await v4.shot(join(OUT, '15-lapsed-1280.png'))
+  p.step('a request he leaves lapses, and the page says so', (await bookings(lifeos)).find((b) => b._id === third?._id)?.state === 'lapsed', lapses ? '' : 'no lapse time on the request')
+
+  // ── deleted ──
+  await lifeos.call('mutation', 'meet:removePage', { id: made2.id }, S)
+  await v3.go(`${base}/b/${ask.slug}?gone`)
+  await v3.until('nothing here', `/no booking page here/i.test(document.body.innerText)`)
+  p.step('a deleted page is not there, and its bookings went with it', (await fetch(`${base}/m/page/${ask.slug}`)).status === 404 && (await bookings(lifeos)).every((b) => b.pageId !== made2.id))
+
+  const all = [v1, v2, v3, v4]
+  const threw = all.flatMap((t) => t.errors)
+  p.step('no page threw', threw.length === 0, threw.slice(0, 2).join(' | '))
+  for (const t of all) t.close()
+}
+
 // ── run ──────────────────────────────────────────────────────────────────
 let lifeos: Standin | null = null
 let service: RunningService | null = null
@@ -338,6 +629,7 @@ try {
   chrome = await startChromium()
   for (const w of Object.values(MEET_LIMITS)) w.clear()
   if (LEG === 'poll') await pollLeg(lifeos, service, chrome.debug)
+  else await bookLeg(lifeos, service, chrome.debug)
   failed = p.failed()
 } catch (err) {
   p.step('the proof ran to its end', false, (err as Error).message.slice(0, 400))

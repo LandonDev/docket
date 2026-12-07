@@ -79,6 +79,16 @@ const QUERIES = new Set<keyof typeof LIFEOS>(['poll', 'page', 'titles', 'face', 
 /** One function of the list, as the owner. A query or a mutation by what it is; never a name from a request. */
 const lifeos = (ctx: RouteCtx, fn: keyof typeof LIFEOS, args: Record<string, unknown>): Promise<unknown> => ctx.convex(QUERIES.has(fn) ? 'query' : 'mutation', LIFEOS[fn], args)
 
+/**
+ * A booking's own page as its visitor opens it, key and all: LifeOS writes it into the meeting's description, the
+ * reminder mail and the .ics, and keeps no plain key itself. Only the meeting host's https origin gives one: an
+ * instance with no such origin (a proof on loopback) sends none, and LifeOS then names the path alone.
+ */
+export function detailsLink(ctx: Pick<RouteCtx, 'origins'>, id: string, key: string): string | undefined {
+  const origin = ctx.origins().meet
+  return origin?.startsWith('https://') ? `${origin}/d/${id}#k=${key}` : undefined
+}
+
 // ── what a refusal is ──────────────────────────────────────────────────
 
 /** A refusal's status by its code (docs/agents/work-meet.md "Refusals"). One LifeOS does not know reads as 400. */
@@ -442,7 +452,10 @@ export const CALLS: readonly CallDef[] = [
       const answers = answersOf(body.answers)
       if (hold === null || !MEET_ID.test(hold) || idem === null || !/^[A-Za-z0-9_-]{16,64}$/.test(idem) || answers === null) return BAD
       // The booking's id and key are made here; a repeat of `idem` answers with the first booking's id and no key.
-      return answerOf(await lifeos(ctx, 'book', { slug, token, hold, idem, id: id16(), key: secret43(), answers }))
+      const id = id16()
+      const key = secret43()
+      const link = detailsLink(ctx, id, key)
+      return answerOf(await lifeos(ctx, 'book', { slug, token, hold, idem, id, key, answers, ...(link ? { link } : {}) }))
     }
   },
   {
@@ -494,7 +507,8 @@ export const CALLS: readonly CallDef[] = [
     async run({ req, ctx }, [id]) {
       const key = bookingKey(req)
       if (!key) return NO_SESSION
-      const got = (await lifeos(ctx, 'ics', { id, key })) as { name?: unknown; text?: unknown } | null
+      const link = detailsLink(ctx, id!, key)
+      const got = (await lifeos(ctx, 'ics', { id, key, ...(link ? { link } : {}) })) as { name?: unknown; text?: unknown } | null
       if (!got || typeof got.text !== 'string') return GONE
       const name = typeof got.name === 'string' ? got.name.replace(/[^A-Za-z0-9._ -]/g, '').slice(0, 80) || 'meeting.ics' : 'meeting.ics'
       return { status: 200, raw: got.text, type: 'text/calendar; charset=utf-8', headers: { 'Content-Disposition': `attachment; filename="${name}"` } }
