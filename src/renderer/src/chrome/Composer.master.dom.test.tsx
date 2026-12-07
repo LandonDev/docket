@@ -58,10 +58,10 @@ afterEach(() => {
 beforeAll(() => draftTypeChunk.load());
 
 describe("the type choice on a new thread's draft row", () => {
-  it("offers Chat and Master on an unsent chat draft, Chat chosen, and the other types behind one control", () => {
+  it("offers Chat, Master and Prototype on an unsent chat draft, Chat chosen, and the other types behind one control", () => {
     const view = mount({ threadType: "chat", master: false, onMasterChange: noop });
     const tabs = within(choice(view)!).getAllByRole("tab");
-    expect(tabs.map((t) => t.textContent)).toEqual(["Chat", "Master"]);
+    expect(tabs.map((t) => t.textContent)).toEqual(["Chat", "Master", "Prototype"]);
     expect(tab(view, "Chat").getAttribute("aria-selected")).toBe("true");
     expect(tab(view, "Master").getAttribute("aria-selected")).toBe("false");
     expect(within(choice(view)!).getByRole("tablist").getAttribute("aria-label")).toBe("Thread type");
@@ -90,7 +90,7 @@ describe("the type choice on a new thread's draft row", () => {
     const onMasterChange = vi.fn();
     const onThreadTypeChange = vi.fn();
     const view = mount({ threadType: "planning", master: false, onMasterChange, onThreadTypeChange });
-    for (const name of ["Chat", "Master"]) expect(tab(view, name).getAttribute("aria-selected")).toBe("false");
+    for (const name of ["Chat", "Master", "Prototype"]) expect(tab(view, name).getAttribute("aria-selected")).toBe("false");
     expect(other(view).textContent).toBe("Plan");
     expect(other(view).getAttribute("aria-label")).toBe("Thread type: Plan");
     expect(other(view).className).toContain("text-foreground");

@@ -75,13 +75,13 @@ function world(over: Partial<LooksDeps> = {}) {
 
 describe('pin_look', () => {
   it('pins a look with a picture: the app keeps its own copy and a small one, and the answer says its letter and the count', async () => {
-    const w = world({ scale: async () => Buffer.from('small') })
+    const w = world({ scale: async () => ({ width: 2560, height: 1600, small: Buffer.from('small') }) })
     const proto = w.add({})
     const shot = await w.picture('a.png', 'the picture')
     const said = await w.looks.pin(proto, { title: ' Head  ', note: 'Status   leads the board', picture: shot, branch: 'proto/menu' })
     expect(said).toMatch(/^Pinned look A: "Head" \([\w-]+\)\. He sees 1 look, at the top of this thread and on its master's board\.$/)
     const [look] = w.looks.get('proto').looks
-    expect(look).toMatchObject({ round: 1, title: 'Head', note: 'Status leads the board', branch: 'proto/menu' })
+    expect(look).toMatchObject({ round: 1, title: 'Head', note: 'Status leads the board', branch: 'proto/menu', width: 2560, height: 1600 })
     // Its own copy under the thread's attachments: the scratch worktree may go.
     expect(look.picture).toBe(join(root, 'attachments', 'proto', 'looks', `${look.id}.png`))
     expect(await readFile(look.picture!, 'utf8')).toBe('the picture')
@@ -91,12 +91,17 @@ describe('pin_look', () => {
     expect(JSON.parse(w.settings.get('looks:proto')!).looks).toHaveLength(1)
   })
 
-  it('a host that cannot scale shows the picture itself as the small one', async () => {
+  it('a host that cannot scale shows the picture itself as the small one, and so does a picture already small', async () => {
     const w = world()
     const proto = w.add({})
     await w.looks.pin(proto, { title: 'Head', note: 'n', picture: await w.picture('a.jpg') })
     const [look] = w.looks.get('proto').looks
     expect(look.thumb).toBe(look.picture)
+    expect(look.width).toBeUndefined()
+    const fits = world({ scale: async () => ({ width: 320, height: 200, small: null }) })
+    await fits.looks.pin(fits.add({}), { title: 'Head', note: 'n', picture: await fits.picture('b.png') })
+    const [small] = fits.looks.get('proto').looks
+    expect(small).toMatchObject({ thumb: small.picture, width: 320, height: 200 })
   })
 
   it('takes a live address alone, and keeps the branch for the looks that follow', async () => {

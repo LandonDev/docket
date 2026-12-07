@@ -82,7 +82,7 @@ const SHARED = {
 
 /** A code project's: never on a Work row (but KNOWN), always on a code row whose facts ask for it. */
 const CODE = {
-  threadMenu: ["dev", "type:planning", "type:project-plan", "type:implementation", "type:orchestration"],
+  threadMenu: ["dev", "type:planning", "type:project-plan", "type:implementation", "type:orchestration", "type:prototype"],
   header: ["plan-chip", "terminal"],
   panel: ["changes", "files", "build", "debug"],
   nativeMenu: ["new_terminal", "toggle_terminal", "go_to_symbol", "show_hierarchy"],

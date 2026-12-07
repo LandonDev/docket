@@ -19,6 +19,7 @@ const ImplementationView = threadViewsChunk.surface("ImplementationView", skelet
 const MasterView = threadViewsChunk.surface("MasterView", skeleton);
 const OrchestrationView = threadViewsChunk.surface("OrchestrationView", skeleton);
 const PlanView = threadViewsChunk.surface("PlanView", skeleton);
+const PrototypeView = threadViewsChunk.surface("PrototypeView", skeleton);
 const ResearchView = threadViewsChunk.surface("ResearchView", skeleton);
 // A Work thread's view sits in the canvas seat (work/canvas), which holds its open items beside it. Its chunk is asked
 // for by a Work thread alone, so a code thread loads nothing of Work.
@@ -201,6 +202,8 @@ function typeView(props: ThreadViewProps) {
       return <ImplementationView {...props} />;
     case "research":
       return <ResearchView {...props} />;
+    case "prototype":
+      return <PrototypeView {...props} />;
     case "orchestration":
       return <OrchestrationView {...props} />;
     default:

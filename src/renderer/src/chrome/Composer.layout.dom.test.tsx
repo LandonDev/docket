@@ -294,10 +294,10 @@ describe("the draft row", () => {
     expect(classes(chip)).toEqual(expect.arrayContaining(["data-[size=sm]:h-6", "gap-1", "py-0", "*:data-[slot=select-value]:gap-1"]));
     expect(classes(chip)).not.toContain("data-[size=sm]:h-7");
     expect(classes(chip)).not.toContain("gap-1.5");
-    // The type choice is one 24px track, its two segments filling it inside the 2px inset.
+    // The type choice is one 24px track, its three segments filling it inside the 2px inset.
     const track = row.querySelector<HTMLElement>("[data-draft-type] [role=tablist]")!;
     expect(classes(track)).toEqual(expect.arrayContaining(["group-data-[orientation=horizontal]/tabs:h-6", "p-0.5"]));
-    expect([...track.querySelectorAll("[role=tab]")].map((t) => t.textContent)).toEqual(["Chat", "Master"]);
+    expect([...track.querySelectorAll("[role=tab]")].map((t) => t.textContent)).toEqual(["Chat", "Master", "Prototype"]);
     for (const segment of track.querySelectorAll<HTMLElement>("[role=tab]")) expect(classes(segment)).toEqual(expect.arrayContaining(["h-full", "text-xs"]));
     const others = [...row.querySelectorAll<HTMLElement>("button:not([data-thread-type-picker]):not([role=tab]), input")];
     // Inset as the box's row and the row under the box are, so its glyphs sit on the model's and `+`'s axis.

@@ -101,6 +101,7 @@ describe("the new-thread access guard", () => {
     const call = /\b(?:registry|reg)\.(?:startWith|create)\(/g;
     const allowed = [
       /^permission: (parentNow|callerNow|caller|live)\.permission$/, // an agent's child: never more than its starter
+      /^\.\.\.\(by\.kind === 'thread' \? \{ permission: proto\.permission \} : \{\}\)$/, // a prototype's own build_look is an agent's child; his press (Build this) names none
       /^\.\.\.\((opts|input)\.permission \? \{ permission: (opts|input)\.permission \} : \{\}\)$/, // his pick, passed through
       /^\.\.\.\(how === 'auto' \? \{ ceiling: plan\.permission \} : opts\.ceiling \? \{ ceiling: lowerPermission\(opts\.ceiling, plan\.permission\) \} : \{\}\)$/, // a ceiling only lowers
     ];

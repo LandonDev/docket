@@ -36,7 +36,8 @@ describe("ThreadTypeChip", () => {
     render(<ThreadTypeChip value="chat" onChange={() => {}} />);
     await open();
     // Every startable type: orchestration is retired and offered nowhere.
-    expect(await screen.findAllByRole("option")).toHaveLength(5);
+    expect(await screen.findAllByRole("option")).toHaveLength(6);
+    expect(screen.getByRole("option", { name: /^Prototype/ }).textContent).toContain("Build several looks to pick from, nothing lands");
     expect(screen.getByRole("option", { name: /^Research/ }).textContent).toContain(
       "Investigate with parallel explorers, produce a cited report",
     );

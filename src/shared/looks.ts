@@ -41,6 +41,9 @@ export const LookSchema = z.object({
   picture: z.string().optional(),
   /** a small copy of the picture, at most LOOK_THUMB_EDGE on its longest edge; the picture itself when the host could not scale it */
   thumb: z.string().optional(),
+  /** the picture's own size in pixels, where the host could read it: a frame takes its shape before the picture arrives */
+  width: z.number().int().positive().optional(),
+  height: z.number().int().positive().optional(),
   /** the look running live, an address on the thread's host (a dev server's port reaches his Mac as a `port` row) */
   url: z.string().optional(),
   /** the scratch branch that holds its code */

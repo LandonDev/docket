@@ -77,8 +77,8 @@ export interface LooksDeps {
   }
   /** Where the thread's attachments land (attachmentDir.ts); the looks go in `looks/` under it. */
   attachmentDir(session: SessionMeta): string
-  /** A picture's bytes scaled to fit `edge` as a PNG; null when the host cannot (no Electron, an unreadable image). */
-  scale?(bytes: Buffer, edge: number): Promise<Buffer | null>
+  /** A picture's own size, and its bytes scaled to fit `edge` as a PNG (`small` null when it already fits); null when the host cannot read it (no Electron, an unreadable image). */
+  scale?(bytes: Buffer, edge: number): Promise<Scaled | null>
   /** What he wrote in the thread after its first message, oldest first (his notes on the looks). */
   hisNotes?(sessionId: string): Promise<string[]>
   /** The batch a thread started from this one joins (orchestration.ts batchMembershipOf). */
@@ -86,10 +86,17 @@ export interface LooksDeps {
   now?: () => number
 }
 
+/** What the host read of a picture: its size, and a small copy when it is larger than the edge asked for. */
+export interface Scaled {
+  width: number
+  height: number
+  small: Buffer | null
+}
+
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
 
 /** Electron's nativeImage, where this process has it (the app; never a unit test). */
-export async function electronScale(bytes: Buffer, edge: number): Promise<Buffer | null> {
+export async function electronScale(bytes: Buffer, edge: number): Promise<Scaled | null> {
   try {
     const electron = (await import('electron')) as unknown as { nativeImage?: typeof import('electron').nativeImage }
     const native = electron.nativeImage
@@ -98,8 +105,8 @@ export async function electronScale(bytes: Buffer, edge: number): Promise<Buffer
     if (img.isEmpty()) return null
     const { width, height } = img.getSize()
     const k = Math.min(1, edge / Math.max(width, height))
-    if (k >= 1) return null
-    return img.resize({ width: Math.max(1, Math.round(width * k)), height: Math.max(1, Math.round(height * k)), quality: 'good' }).toPNG()
+    const small = k >= 1 ? null : img.resize({ width: Math.max(1, Math.round(width * k)), height: Math.max(1, Math.round(height * k)), quality: 'good' }).toPNG()
+    return { width, height, small }
   } catch {
     return null
   }
@@ -224,7 +231,7 @@ export class Looks {
     const branch = args.branch?.trim() || had?.branch || doc.looks.at(-1)?.branch
     const id = had?.id ?? nanoid(10)
 
-    let kept: { picture: string; thumb: string } | null = null
+    let kept: { picture: string; thumb: string; width?: number; height?: number } | null = null
     if (picture) {
       try {
         kept = await this.keep(session, id, picture)
@@ -253,7 +260,7 @@ export class Looks {
   }
 
   /** The app's own copy of a look's picture, and its small one. */
-  private async keep(session: SessionMeta, id: string, from: string): Promise<{ picture: string; thumb: string }> {
+  private async keep(session: SessionMeta, id: string, from: string): Promise<{ picture: string; thumb: string; width?: number; height?: number }> {
     const dir = join(this.deps.attachmentDir(session), 'looks')
     await mkdir(dir, { recursive: true })
     const ext = extname(from).toLowerCase()
@@ -261,11 +268,13 @@ export class Looks {
     await Promise.all([...PICTURE_EXTS].map((e) => rm(join(dir, `${id}${e}`), { force: true })))
     const picture = join(dir, `${id}${ext}`)
     await copyFile(from, picture)
-    const small = await (this.deps.scale ?? (async () => null))(await readFile(picture), LOOK_THUMB_EDGE).catch(() => null)
-    if (!small) return { picture, thumb: picture }
+    await rm(join(dir, `${id}.thumb.png`), { force: true })
+    const read = await (this.deps.scale ?? (async () => null))(await readFile(picture), LOOK_THUMB_EDGE).catch(() => null)
+    const size = read && read.width > 0 && read.height > 0 ? { width: read.width, height: read.height } : {}
+    if (!read?.small) return { picture, thumb: picture, ...size }
     const thumb = join(dir, `${id}.thumb.png`)
-    await writeFile(thumb, small)
-    return { picture, thumb }
+    await writeFile(thumb, read.small)
+    return { picture, thumb, ...size }
   }
 
   /** The look a thread's word names: an id, a letter of the newest round, or a title. */

@@ -4,4 +4,5 @@ export { ImplementationView } from "./ImplementationView";
 export { MasterView } from "./MasterView";
 export { OrchestrationView } from "./OrchestrationView";
 export { PlanView } from "./PlanView";
+export { PrototypeView } from "./PrototypeView";
 export { ResearchView } from "./ResearchView";

@@ -21,6 +21,7 @@ const NEEDS = {
   "git.commitStaged": "operate",
   "git.stageFile": "operate",
   "git.stash": "operate",
+  "looks.build": "operate",
   "macBridge.thread.set": "approve",
   "resources.remove": "operate",
   "review.override": "approve",
