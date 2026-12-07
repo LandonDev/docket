@@ -62,5 +62,6 @@ export async function mastersBrief(deps: MastersBriefDeps): Promise<MasterBriefs
     const { seen: _seen, ...own } = briefOfMeta({ ...meta, failure: deps.failure(meta.id) })
     masters.push({ ...own, needs, failedStep, threads, line: line?.line ?? null, lineAt: line?.at ?? null, ...(landed ? { landed } : {}), ...(blocked ? { blocked } : {}), ...(finish ? { eta: finish } : {}) })
   }
-  return { masters, out }
+  // With a finish to give, this host also pushes its moves (`master-eta`, index.ts): a reader may show it as current.
+  return { masters, out, ...(deps.finish ? { etaLive: true as const } : {}) }
 }

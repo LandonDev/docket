@@ -63,6 +63,28 @@ describe("the Masters page", () => {
     expect(first.querySelectorAll("button").length).toBe(1);
   });
 
+  it("says when a working master's batch will be done, ahead of its status's age, the time in medium weight; a master with no time says none", () => {
+    render(<MastersPage {...fixture("Two masters").props} />);
+    const [first, second] = masters();
+    const finish = first.querySelector("[data-row-finish]")!;
+    // 1:30 AM and a hundred minutes: 3:10 AM on this device's clock.
+    expect(finish.textContent).toBe("Done about 3:10 AM");
+    expect(finish.querySelector(".font-medium")?.textContent).toBe("3:10 AM");
+    expect(finish.className).toContain("text-foreground");
+    expect(finish.compareDocumentPosition(first.querySelector("[data-row-when]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(first).getByRole("button", { name: "Docket Philosophy, working, A3 is in its last review round and F4 is landing; twenty-one lanes are in., Done about 3:10 AM, 4 min ago" })).toBeTruthy();
+    expect(second.querySelector("[data-row-finish]")).toBeNull();
+  });
+
+  it("says no finish for a master on a host out of reach: its time is from when it was last heard", () => {
+    render(<MastersPage {...fixture("A host out of reach").props} />);
+    expect(masters().find((m) => m.dataset.master === "mac1")!.querySelector("[data-row-finish]")).toBeNull();
+    cleanup();
+    // In reach, the same master says it.
+    render(<MastersPage {...fixture("Twenty").props} />);
+    expect(masters().find((m) => m.dataset.master === "mac1")!.querySelector("[data-row-finish]")?.textContent).toMatch(/^Done about \d{1,2}:\d\d AM$/);
+  });
+
   it("is sorted by need, with no headings: what only he can do, then working, then still, then finished", () => {
     render(<MastersPage {...fixture("Eight:").props} />);
     expect(masters().map((m) => `${m.dataset.tier} ${part(m, "title")}`)).toEqual([

@@ -31,7 +31,7 @@ import { COLUMN_GUTTER_CLASS, chatOf, columnClass, heldRowOf } from "./chatSlots
 import { ArchiveBatchDialog } from "./master/ArchiveBatchDialog";
 import { BatchAddDialog } from "./master/BatchAddDialogs";
 import { updateUnseen, type BatchState, type FeedSeen, type NeedsYou } from "@server/shared/contract-batch";
-import { boardColumns, boardItems, clockOf, isHeading, keptLimitRows, limitRowsOf, limitStopOf, needsLine, openNeeds, runAgainWords, stepRowsOf, stickyHeader, type BoardItem as ListItem, type LimitRow, type LimitTarget } from "./master/boardModel";
+import { boardColumns, boardItems, clockOf, isHeading, keptLimitRows, limitRowsOf, limitStopOf, needsLine, openNeeds, runAgainWords, stepRowsOf, stickyHeader, type BoardItem as ListItem, type ComingRow, type LimitRow, type LimitTarget } from "./master/boardModel";
 import { accountItems, linesWant, updateTimes, type AccountInput } from "./master/accountModel";
 import { AccountRow, type AccountPresses } from "./master/AccountRows";
 import { useFeedSeen, type RuleSight } from "./master/feedSeen";
@@ -41,6 +41,8 @@ import { limitHostOf, runLimitPressAt } from "../../lib/limitPress";
 import { useSessionMetasWhere } from "../../lib/tcserver/metaSelect";
 import { resetClock } from "../../lib/resetClock";
 import { FoldLine, GroupHeading, StatusHead, StatusStrip } from "./master/boardParts";
+import { ComingRowView, HeadFinish } from "./master/boardTimes";
+import { clockShort } from "@shared/etaWords";
 import { LimitRowView, NeedRow, StepRow, type LimitFix } from "./master/BoardRows";
 import { EACH_FIELD, EACH_TITLE, ORDER_ANOTHER, ORDER_END_REVIEW, anotherWords, eachLabel, eachWords, endReviewWords, endReviewsBody, limitMenuRow, limitPressOf, orderMenuRows, rowOrders, withOrders, type EachKind, type OrderThread } from "./master/boardOrders";
 import { NO_SELECTION, pick as pickRow, pickAll, prune, selectedWords, selectionCounts, selectionScope, stepFrom, type PickHow, type Selection } from "./master/boardSelection";
@@ -72,6 +74,8 @@ import {
   stopBatchStep,
   useBatchStep,
   useMasterModel,
+  hasPlanned,
+  useBatchEta,
   useHostSeen,
   useMasterStatus,
   SeenMarkContext,
@@ -187,23 +191,36 @@ type BoardSelect = {
 };
 
 /** A step's row on the step alone: a log line renders nothing else on the board. */
-const LiveStepRow = memo(function LiveStepRow({ holder, stepId, presses }: { holder: BatchHolder; stepId: string; presses: BatchPresses }) {
+/** The half-minute clock while the pane shows: a row's age is whole minutes. */
+const useBoardNow = (): number => useSlowClock(usePaneVisible()) || Date.now();
+
+/** A running step's finish as its clock says it ("" with no time), read only where the group's heading says "Done by". */
+function useStepDue(holder: BatchHolder, stepId: string, times: boolean): string | undefined {
+  const at = useSyncExternalStore(holder.subscribeEta, () => (times ? (holder.etaOf()?.coming.find((c) => c.kind === "step" && c.id === stepId)?.eta?.at ?? 0) : 0));
+  const now = useBoardNow();
+  return times ? (at ? clockShort(at, now) : "") : undefined;
+}
+
+const LiveStepRow = memo(function LiveStepRow({ holder, stepId, presses, times = false }: { holder: BatchHolder; stepId: string; presses: BatchPresses; /** The group's clock column holds finish times. */ times?: boolean }) {
   const step = useBatchStep(holder, stepId);
   const land = useSyncExternalStore(holder.subscribe, () => holder.get().rules.land);
   const rules = useMemo(() => ({ land }), [land]);
+  const due = useStepDue(holder, stepId, times);
   if (!step) return null;
-  return <StepRow step={step} rules={rules} onStop={presses.stopStep} onRerun={presses.rerun} held={presses.held} />;
+  return <StepRow step={step} rules={rules} onStop={presses.stopStep} onRerun={presses.rerun} held={presses.held} due={due} />;
 });
 
-/** The half-minute clock while the pane shows: a row's age is whole minutes. */
-const useBoardNow = (): number => useSlowClock(usePaneVisible()) || Date.now();
+/** A thing that has not started, on the board's half-minute clock. */
+const LiveComingRow = memo(function LiveComingRow({ coming }: { coming: ComingRow }) {
+  return <ComingRowView coming={coming} now={useBoardNow()} />;
+});
 
 const LiveNeedRow = memo(function LiveNeedRow({ need, presses }: { need: NeedsYou; presses: BatchPresses }) {
   const now = useBoardNow();
   return <NeedRow need={need} clock={clockOf(need.at, now)} onReply={presses.reply} onDismiss={presses.dismiss} held={presses.held} />;
 });
 
-const LiveLimitRow = memo(function LiveLimitRow({ limit, presses, hostOf }: { limit: LimitRow; presses: BatchPresses; hostOf: (environmentId: string) => RowHost | null }) {
+const LiveLimitRow = memo(function LiveLimitRow({ limit, presses, hostOf, times = false }: { limit: LimitRow; presses: BatchPresses; hostOf: (environmentId: string) => RowHost | null; /** Its group's clock column holds finish times: how long it has waited is not one. */ times?: boolean }) {
   // Resume asks each thread's own host: a key that may not resume on one of them gets no press, and the press is held
   // while one is away (read with the row's render, as a thread row reads its own).
   // Resume is sent where the store holds each thread: a row with a thread it does not hold, or holds on another host
@@ -232,7 +249,7 @@ const LiveLimitRow = memo(function LiveLimitRow({ limit, presses, hostOf }: { li
     });
   }, [resume, limit, hostOf, presses.held, away, own]);
   const now = useBoardNow();
-  return <LimitRowView limit={limit} clock={clockOf(limit.since, now)} fix={fixes[0]} also={fixes[1]} />;
+  return <LimitRowView limit={limit} clock={times ? "" : clockOf(limit.since, now)} fix={fixes[0]} also={fixes[1]} />;
 });
 
 const LIMIT_PRESSES: readonly LimitPress[] = ["resume", "fallback"];
@@ -501,13 +518,13 @@ const BoardList = memo(function BoardList({
                 key={v.key}
                 data-index={v.index}
                 data-item-key={item.key}
-                data-group={item.kind === "thread" ? item.row.group : item.kind === "header" || item.kind === "step" ? item.group : undefined}
+                data-group={item.kind === "thread" ? item.row.group : item.kind === "header" || item.kind === "step" ? item.group : item.kind === "coming" ? "waiting" : undefined}
                 ref={virtualizer.measureElement}
                 className={stuck ? "sticky top-0 z-10 w-full" : "absolute top-0 left-0 w-full"}
                 style={stuck ? undefined : { transform: `translateY(${v.start}px)` }}
               >
                 {item.kind === "header" ? (
-                  <GroupHeading label={item.label} id={item.group} first={v.index === 0} action={item.group === "working" ? workingAction : undefined} />
+                  <GroupHeading label={item.label} id={item.group} first={v.index === 0} action={item.group === "working" ? workingAction : undefined} times={item.times} />
                 ) : item.kind === "thread" ? (
                   <BoardRow
                     masterId={masterId}
@@ -517,19 +534,22 @@ const BoardList = memo(function BoardList({
                     host={hostOf(item.row.environmentId)}
                     dense={item.dense}
                     fresh={item.fresh}
+                    times={item.times}
                     selected={selectedAs(items, v.index, selected)}
                     onSelect={select.pick}
                     onOpen={onOpen}
                     menu={menu}
                   />
                 ) : item.kind === "step" ? (
-                  <LiveStepRow holder={holder} stepId={item.stepId} presses={presses} />
+                  <LiveStepRow holder={holder} stepId={item.stepId} presses={presses} times={item.times} />
                 ) : item.kind === "need" ? (
                   needs.has(item.id) ? (
                     <LiveNeedRow need={needs.get(item.id)!} presses={presses} />
                   ) : null
                 ) : item.kind === "limit" ? (
-                  <LiveLimitRow limit={item.limit} presses={presses} hostOf={hostOf} />
+                  <LiveLimitRow limit={item.limit} presses={presses} hostOf={hostOf} times={item.times} />
+                ) : item.kind === "coming" ? (
+                  <LiveComingRow coming={item.coming} />
                 ) : item.kind === "account" ? (
                   <AccountRow item={item.item} presses={account} first={v.index === 0} />
                 ) : (
@@ -586,6 +606,9 @@ const LiveHead = memo(function LiveHead({
   held: string | null;
 }) {
   const status = useMasterStatus(holder);
+  // The master's host out of reach: its finish is from when it was last heard, and is not said.
+  const finish = useBatchEta(holder)?.finish;
+  const shown = held ? undefined : finish;
   const { loaded, failed } = useSyncExternalStore(holder.subscribe, holder.answered);
   const inSight = useSyncExternalStore(sight.subscribe, sight.get);
   const now = useBoardNow();
@@ -593,6 +616,7 @@ const LiveHead = memo(function LiveHead({
     <StatusHead
       status={status}
       now={now}
+      finish={shown ? <HeadFinish finish={shown} now={now} /> : undefined}
       unseen={!!status && !!seen && updateUnseen(seen, status.at)}
       watch={watch}
       onShowUnseen={inSight && !folded ? undefined : onShowUnseen}
@@ -808,7 +832,9 @@ function MasterBoardView(props: ThreadViewProps) {
   // The host says whether the master has ever run a batch (its timeline holds a fact): then the account is there to
   // read whatever the status says now. An older host says nothing, and the board goes by what this window knows.
   const ran = useSyncExternalStore(batch.subscribeSeen, batch.pastOf);
-  const hasBoard = boardShown(layout, view.running, needs.length) || ran || ((past || everLooked) && !!status?.line);
+  // A master that has named the threads it will start has a board for them before the first one exists.
+  const planned = useSyncExternalStore(batch.subscribeEta, () => hasPlanned(batch.etaOf()));
+  const hasBoard = boardShown(layout, view.running, needs.length, planned) || ran || ((past || everLooked) && !!status?.line);
   // How he left this board: its reading, its fold, the two folds he opened, and when he last looked at its rows.
   const [boardView, setBoardView] = useBoardView(session.id);
   const showBoard = hasBoard && boardView.board;
@@ -995,12 +1021,15 @@ function MasterBoardView(props: ThreadViewProps) {
   const limits = keptLimitRows(limitsWere, limitsNow);
   if (limits !== limitsWere) setLimitsWere(limits);
   const steps = useMemo(() => stepRowsOf(view.steps), [view.steps]);
+  // When the batch is done and what has not started: the rows under Waiting and the word over the clock columns.
+  const batchEta = useBatchEta(batch);
   // The batch lists a landing by the thread's id on its own host, and as `<env>:<session>` for one on another.
   const isLanded = useCallback((row: Pick<BoardRowRef, "id" | "environmentId">) => landed.has(row.id) || landed.has(`${row.environmentId}:${row.id}`), [landed]);
   const items = useMemo<BoardItem[]>(
     // A host that keeps no mark shows no landing as new.
-    () => boardItems({ threads: layout.rows, needs, limits, steps, open: { queue: boardView.queue, landed: boardView.landed }, lookedAt: looked ?? Infinity, account }),
-    [layout, needs, limits, steps, boardView.queue, boardView.landed, looked, account],
+    // While the master's host is out of reach its times are from when it was last heard: none is drawn.
+    () => boardItems({ threads: layout.rows, needs, limits, steps, open: { queue: boardView.queue, landed: boardView.landed }, lookedAt: looked ?? Infinity, account, eta: batchEta, untimed: !!hostHeld, away: (environmentId) => !!hostOf(environmentId)?.offline }),
+    [layout, needs, limits, steps, boardView.queue, boardView.landed, looked, account, batchEta, hostHeld, hostOf],
   );
   // A wide board's two columns; a narrow one is the one list.
   const columns = useMemo(() => (wide ? boardColumns(items) : null), [wide, items]);
@@ -1049,6 +1078,7 @@ function MasterBoardView(props: ThreadViewProps) {
         return FOLD_PX;
       }
       if (item.kind === "step") return ROW_PX;
+      if (item.kind === "coming") return DENSE_ROW_PX;
       if (item.kind === "need") return needsById.get(item.id)?.detail ? ROW_PX : DENSE_ROW_PX;
       if (item.kind === "limit") return ROW_PX;
       if (item.dense) return DENSE_ROW_PX;

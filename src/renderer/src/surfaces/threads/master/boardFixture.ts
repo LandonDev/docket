@@ -1,4 +1,5 @@
 import type { BatchState, BoardDigest, FeedSeen, MasterStatus, NeedsYou, TimelineEntry } from "@server/shared/contract-batch";
+import type { BatchEta, Eta, ThreadEta } from "@server/shared/contract-eta";
 import type { SessionMeta } from "../../../lib/tcserver/types";
 import type { RowAgents } from "./agentSummary";
 import { rowAgents } from "./agentSummary";
@@ -161,6 +162,8 @@ export type FixtureBoard = {
   seen?: FeedSeen;
   /** The fixture's own "now", where it is not LOOK_CLOCK. */
   clock?: number;
+  /** When the batch is done and what has not started; absent, the board is one whose host keeps no times. */
+  eta?: BatchEta;
 };
 
 /** How he left the Updates section. */
@@ -169,12 +172,12 @@ export type FixtureView = { lines?: boolean; earlier?: boolean; more?: boolean }
 const threadOf = (row: FixtureRow): FixtureThread => {
   const wait = waitOf(row.meta, row.digest.wait);
   const group = boardGroupOf(row.meta, { wait: wait?.kind ?? null, blocked: !!row.blocked });
-  return { key: row.meta.id, id: row.meta.id, group, wait: wait?.kind ?? null, at: group === "landed" ? (row.digest.since ?? row.meta.updatedAt) : (row.digest.since ?? 0), row };
+  return { key: row.meta.id, id: row.meta.id, group, wait: wait?.kind ?? null, at: group === "landed" ? (row.digest.since ?? row.meta.updatedAt) : (row.digest.since ?? 0), ...(row.digest.eta ? { timed: true } : {}), row };
 };
 
 /** The fixture's list, through the board's own rules: its groups, its folds, a limit as one row, a step as a row. */
 export function fixtureItems(
-  board: Pick<FixtureBoard, "rows" | "batch" | "lookedAt"> & Partial<Pick<FixtureBoard, "status" | "timeline" | "seen" | "clock">>,
+  board: Pick<FixtureBoard, "rows" | "batch" | "lookedAt"> & Partial<Pick<FixtureBoard, "status" | "timeline" | "seen" | "clock" | "eta">>,
   open: { queue: boolean; landed: boolean } = { queue: false, landed: false },
   view: FixtureView = {},
 ): BoardItem<FixtureThread>[] {
@@ -197,7 +200,7 @@ export function fixtureItems(
   });
   // One mark for the board, as MasterView reads it: a fixture with no seen mark keeps its own last look.
   const looked = board.seen ? Math.max(board.seen.at, board.seen.lookedAt) : board.lookedAt;
-  return boardItems({ threads, needs: board.batch.needs ?? [], limits, steps: stepRowsOf(board.batch.steps), open, lookedAt: looked, account });
+  return boardItems({ threads, needs: board.batch.needs ?? [], limits, steps: stepRowsOf(board.batch.steps), open, lookedAt: looked, account, eta: board.eta });
 }
 
 const t = at - 5 * 60_000;
@@ -446,19 +449,36 @@ const NIGHT_SEEN: FeedSeen = { at: night(22, 41, true), lookedAt: night(22, 41, 
 const nightRow = (id: string, title: string, meta: Partial<SessionMeta>, digest: BoardDigest = {}, more: Partial<FixtureRow> = {}): FixtureRow => thread(id, title, { updatedAt: NIGHT_CLOCK, ...meta }, digest, more);
 const NIGHT_TASKS = ["Read the brief", "Find the cause", "Write the rule", "Tests", "Review", "Merge"];
 
+/** A time as the host says it: the range 8 in 10 land inside, and what it rests on. */
+const due = (at: number, over: Partial<ThreadEta> = {}): ThreadEta => ({ at, low: at - 10 * MIN, high: at + 35 * MIN, asOf: NIGHT_CLOCK, basis: { from: "history", samples: 240 }, ...over });
+/** The steps a thread has left, each with when it should end: the tasks not done, in the list's order. */
+const stepsLeft = (names: readonly string[], ends: readonly number[]): NonNullable<ThreadEta["steps"]> => names.map((name, i) => ({ name, status: i === 0 ? ("in_progress" as const) : ("pending" as const), at: ends[i] }));
+
 const NIGHT_ROWS: FixtureRow[] = [
   nightRow("drafts", "Drafts offline", { ...OPUS, status: "waiting" }, { since: night(6, 7), question: "Keep a draft when the account signs out, or drop it?" }),
-  nightRow("merge", "Two-device edits", { ...FABLE, status: "running" }, { since: night(5, 20), state: "Found why the second edit wins; writing the rule that keeps both.", stateAt: night(6, 58), todos: todos(2, 6, NIGHT_TASKS) }),
-  nightRow("search", "Search offline", { ...OPUS, status: "running" }, { since: night(4, 12), state: "The index is stored on the phone; wiring the search box to it.", stateAt: night(7, 1), todos: todos(3, 5, ["Read the brief", "Store the index", "Build the index", "Wire the search box", "Tests"]) }),
+  nightRow("merge", "Two-device edits", { ...FABLE, status: "running" }, {
+    since: night(5, 20),
+    state: "Found why the second edit wins; writing the rule that keeps both.",
+    stateAt: night(6, 58),
+    todos: todos(2, 6, NIGHT_TASKS),
+    eta: due(night(8, 20), { basis: { from: "estimates", samples: 31, ratio: 1.3 }, step: { name: "Write the rule", at: night(7, 35) }, steps: stepsLeft(NIGHT_TASKS.slice(2), [night(7, 35), night(7, 50), night(8, 10), night(8, 20)]) }),
+  }),
+  nightRow("search", "Search offline", { ...OPUS, status: "running" }, { since: night(4, 12), state: "The index is stored on the phone; wiring the search box to it.", stateAt: night(7, 1), todos: todos(3, 5, ["Read the brief", "Store the index", "Build the index", "Wire the search box", "Tests"]), eta: due(night(7, 40)) }),
   // What it runs has printed nothing for eleven minutes: its own status stays, and the row ends in the one amber fact.
-  nightRow("files", "Attachments offline", { ...OPUS, status: "running", busyWith: { line: "Running the upload test on a slow link", since: night(6, 40), item: "t1", quietSince: night(7, 1), lastOutputAt: night(7, 1) } }, { since: night(3, 50), state: "Large files stall on cellular; trying smaller pieces.", stateAt: night(7, 5), todos: todos(4, 7, ["Read the brief", "Cache small files", "Open from the cache", "Photos", "Large files", "Tests", "Review"]) }),
-  nightRow("bar", "Sync status bar", { ...SOL, status: "running" }, { since: night(4, 2), state: "In review: fixing two things the reviewer found.", stateAt: night(6, 44), todos: todos(4, 6, ["Read the brief", "Draw the bar", "Wire it to sync", "Tests", "Review", "Merge"]) }),
+  // It is also past the time it last promised: the same ink on the board, the words on hover.
+  nightRow(
+    "files",
+    "Attachments offline",
+    { ...OPUS, status: "running", busyWith: { line: "Running the upload test on a slow link", since: night(6, 40), item: "t1", quietSince: night(7, 1), lastOutputAt: night(7, 1) } },
+    { since: night(3, 50), state: "Large files stall on cellular; trying smaller pieces.", stateAt: night(7, 5), todos: todos(4, 7, ["Read the brief", "Cache small files", "Open from the cache", "Photos", "Large files", "Tests", "Review"]), eta: due(night(8, 5), { late: 25 * MIN }) },
+  ),
+  nightRow("bar", "Sync status bar", { ...SOL, status: "running" }, { since: night(4, 2), state: "In review: fixing two things the reviewer found.", stateAt: night(6, 44), todos: todos(4, 6, ["Read the brief", "Draw the bar", "Wire it to sync", "Tests", "Review", "Merge"]), eta: due(night(7, 30)) }),
   // It has posted no status of its own: the row says what it runs, so he can tell it is alive.
-  nightRow("signin", "Sign-in offline", { ...SOL, status: "running", busyWith: { line: "Running the sign-in tests on a phone", since: night(6, 55), item: "t1", lastOutputAt: NIGHT_CLOCK - 20_000, count: { done: 14, total: 40 } } }, { since: night(6, 30) }),
+  nightRow("signin", "Sign-in offline", { ...SOL, status: "running", busyWith: { line: "Running the sign-in tests on a phone", since: night(6, 55), item: "t1", lastOutputAt: NIGHT_CLOCK - 20_000, count: { done: 14, total: 40 } } }, { since: night(6, 30), eta: due(night(7, 55)) }),
   // Its line is older than his last look: it reads muted, as every line he has seen does.
-  nightRow("ipad", "iPad layout", { ...OPUS, status: "running" }, { since: night(22, 10, true), state: "Two columns work in landscape; portrait is next.", stateAt: night(22, 35, true), todos: todos(1, 4, ["Read the brief", "Landscape", "Portrait", "Tests"]) }),
-  nightRow("banner", "Offline banner", { ...OPUS, status: "running" }, { since: night(7, 2), wait: { kind: "gate-queue", ahead: 1 } }),
-  nightRow("conflict", "Conflict screen", { ...OPUS, status: "queued" }, { since: night(5, 20), wait: { kind: "sibling", title: "Two-device edits" } }),
+  nightRow("ipad", "iPad layout", { ...OPUS, status: "running" }, { since: night(22, 10, true), state: "Two columns work in landscape; portrait is next.", stateAt: night(22, 35, true), todos: todos(1, 4, ["Read the brief", "Landscape", "Portrait", "Tests"]), eta: due(night(9, 5)) }),
+  nightRow("banner", "Offline banner", { ...OPUS, status: "running" }, { since: night(7, 2), wait: { kind: "gate-queue", ahead: 1 }, eta: due(night(7, 25), { basis: { from: "history", samples: 240, waits: [{ kind: "gate-queue", ms: 9 * MIN, ahead: 1 }] } }) }),
+  nightRow("conflict", "Conflict screen", { ...OPUS, status: "queued" }, { since: night(5, 20), wait: { kind: "sibling", title: "Two-device edits" }, eta: due(night(9, 0), { startAt: night(8, 20), basis: { from: "history", samples: 240, waits: [{ kind: "sibling", ms: 68 * MIN }] } }) }),
   nightRow("retry", "Retry failed sends", { ...OPUS, status: "idle", updatedAt: night(6, 10) }, { since: night(6, 10) }, { landed: true }),
   nightRow("outbox", "Outbox", { ...FABLE, status: "idle", updatedAt: night(3, 44) }, { since: night(3, 44) }, { landed: true }),
   nightRow("reading", "Offline reading", { ...OPUS, status: "idle", updatedAt: night(0, 18) }, { since: night(0, 18) }, { landed: true }),
@@ -472,8 +492,10 @@ const NIGHT_TIMELINE: TimelineEntry[] = [
   says(night(7, 1), "search", "Search offline", "The index is stored on the phone; wiring the search box to it."),
   says(night(6, 58), "merge", "Two-device edits", "Found why the second edit wins; writing the rule that keeps both."),
   { kind: "status", at: NIGHT_STATUS.at, text: NIGHT_STATUS.line },
+  { kind: "eta", at: night(6, 50), sessionId: "files", title: "Attachments offline", eta: night(8, 5), was: night(7, 40), why: "step-late", text: '"Large files" is taking longer than expected' },
   says(night(6, 44), "bar", "Sync status bar", "In review: fixing two things the reviewer found."),
   { kind: "landed", at: night(6, 10), sessionId: "retry", title: "Retry failed sends" },
+  { kind: "eta", at: night(5, 21), eta: night(9, 45), was: night(8, 30), why: "thread-started", text: '"Two-device edits" started' },
   { kind: "status", at: night(5, 15), text: "Sync broke when one note was edited on two devices. A new thread is fixing it." },
   says(night(4, 58), "search", "Search offline", "Results come back in under a second for 5,000 notes."),
   says(night(4, 41), "files", "Attachments offline", "Photos open with no connection; files over 50 MB are next."),
@@ -496,6 +518,18 @@ const NIGHT_TIMELINE: TimelineEntry[] = [
 ];
 const NIGHT_NEED: NeedsYou = { id: "n1", title: "Enter the code Apple sent to your phone", detail: "To sign the test build, on the Mac", at: NIGHT_CLOCK - 22 * MIN };
 
+const measured = (at: number, samples: number): Eta => ({ at, low: at - 8 * MIN, high: at + 20 * MIN, asOf: NIGHT_CLOCK, basis: { from: samples ? "measured" : "estimates", samples } });
+/** The batch's own times: done about 9:45 AM, after a thread the master will start and the three steps that end it. */
+const NIGHT_ETA: BatchEta = {
+  finish: { at: night(9, 45), low: night(9, 25), high: night(10, 40), asOf: NIGHT_CLOCK, basis: { from: "history", samples: 312 } },
+  coming: [
+    { kind: "planned", id: "p1", title: "Release notes", threadType: "chat", after: ["Conflict screen"], startAt: night(9, 0), eta: measured(night(9, 15), 0) },
+    { kind: "step", id: "gate", title: "Gate", stepKind: "gate", startAt: night(9, 15), eta: measured(night(9, 27), 40) },
+    { kind: "step", id: "release", title: "Release", stepKind: "release", startAt: night(9, 27), eta: measured(night(9, 32), 22) },
+    { kind: "step", id: "testflight", title: "Send to TestFlight", stepKind: "shell", startAt: night(9, 32), eta: measured(night(9, 45), 6) },
+  ],
+};
+
 /** Back after eight hours: five updates of the master's he has not seen (the head's among them), the threads' lines
  *  between them, two things that need him, and rows whose lines are newer than his last look. */
 export const NIGHT_BOARD: FixtureBoard = {
@@ -506,6 +540,27 @@ export const NIGHT_BOARD: FixtureBoard = {
   lookedAt: night(22, 41, true),
   seen: NIGHT_SEEN,
   clock: NIGHT_CLOCK,
+  eta: NIGHT_ETA,
+};
+/** The same board on a host that keeps no times: every clock is how long, no word over the column, nothing coming. */
+export const NIGHT_UNTIMED_BOARD: FixtureBoard = { ...NIGHT_BOARD, rows: NIGHT_ROWS.map((row) => ({ ...row, digest: { ...row.digest, eta: undefined } })), eta: undefined };
+/** The same morning when the host cannot say when the batch is done: a thread it cannot time holds a planned one, so
+ *  neither it, what waits for it nor the steps have a time, and the head says no finish. */
+export const NIGHT_NO_FINISH_BOARD: FixtureBoard = {
+  ...NIGHT_BOARD,
+  rows: NIGHT_ROWS.map((row) => (row.meta.id === "ipad" || row.meta.id === "conflict" ? { ...row, digest: { ...row.digest, eta: undefined } } : row)),
+  eta: { coming: NIGHT_ETA.coming.map(({ eta: _eta, startAt: _startAt, ...c }) => c) },
+};
+/** The same morning with the finish past the time it last promised. */
+export const NIGHT_LATE_BOARD: FixtureBoard = { ...NIGHT_BOARD, eta: { ...NIGHT_ETA, finish: { ...NIGHT_ETA.finish!, at: night(10, 30), low: night(10, 5), high: night(11, 40), late: 45 * MIN } } };
+/** A finish on another day: the head says the day, a row's clock the day and the hour. */
+export const NIGHT_LONG_BOARD: FixtureBoard = {
+  ...NIGHT_BOARD,
+  rows: NIGHT_ROWS.map((row) => (row.meta.id === "ipad" ? { ...row, digest: { ...row.digest, eta: due(night(7, 12) + 26 * 60 * MIN) } } : row)),
+  eta: {
+    finish: { ...NIGHT_ETA.finish!, at: night(7, 12) + 52 * 60 * MIN, low: night(7, 12) + 40 * 60 * MIN, high: night(7, 12) + 90 * 60 * MIN },
+    coming: [{ kind: "planned", id: "p2", title: "The phone half", threadType: "implementation", after: ["Two-device edits", "Search offline", "Attachments offline", "iPad layout"], startAt: night(7, 12) + 26 * 60 * MIN, eta: measured(night(7, 12) + 31 * 60 * MIN, 0) }, ...NIGHT_ETA.coming.slice(1).map((c, i) => ({ ...c, eta: measured(night(7, 12) + (51 + i / 2) * 60 * MIN, 12) }))],
+  },
 };
 /** The same morning once he has looked: nothing unseen, the history behind Earlier updates. */
 export const NIGHT_SEEN_BOARD: FixtureBoard = { ...NIGHT_BOARD, seen: { at: NIGHT_CLOCK, lookedAt: NIGHT_CLOCK }, lookedAt: NIGHT_CLOCK };

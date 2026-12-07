@@ -40,6 +40,8 @@ export interface OutlookChild {
   queued?: { after: string | null; whole: Length | null } | null
   /** it runs on another host: it holds and frees no slot here */
   far?: boolean
+  /** a landing found for one name alone (an archived thread): it answers to that name a planned entry waits for, and to no other */
+  only?: string
 }
 
 export interface OutlookStep {
@@ -52,6 +54,8 @@ export interface OutlookStep {
   wait?: number
   /** how long such a step has been taking; null with nothing known */
   usual: Length | null
+  /** it runs after each landing, not at the batch's end: timed by its own run alone, and no part of the end's chain */
+  each?: boolean
 }
 
 export interface OutlookInput {
@@ -103,6 +107,9 @@ export function allDone(outs: readonly Out[], p: number): number {
 }
 
 const norm = (title: string): string => title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+
+/** Whether two titles are the same words, whatever their case and marks. */
+export const sameWords = (a: string, b: string): boolean => !!norm(a) && norm(a) === norm(b)
 
 /** Whether two titles name the same thread: the same words, or one holding the other as whole words ("The phone board" in "DP P2 The phone board", never "Build API" in "Rebuild API"). */
 export function sameTitle(a: string, b: string): boolean {
@@ -241,7 +248,9 @@ export function outlook(input: OutlookInput): Outlook {
       // What it waits for that is still out, by id (a planned entry's as `planned:<id>`).
       const waits: string[] = []
       for (const name of p.after ?? []) {
-        const child = input.children[matchTitle(input.children.map((c) => c.title), name)]
+        // A name is answered by the threads still listed; a landing looked up for one name answers that name alone.
+        const pool = input.children.filter((c) => c.only === undefined || c.only === name)
+        const child = pool[matchTitle(pool.map((c) => c.title), name)]
         const other = child ? undefined : input.planned.filter((x) => x.id !== p.id)[matchTitle(input.planned.filter((x) => x.id !== p.id).map((x) => x.title), name)]
         if (child) {
           if (child.done) continue
@@ -299,16 +308,50 @@ export function outlook(input: OutlookInput): Outlook {
   let measuredOnly = all.length === 0
 
   // Then the batch's steps, one after another. One that already runs is under way beside whatever is still out.
-  let stepsKnown = true
+  // With a thread out that has no time, or a planned one with no start, when the threads are done is not known:
+  // a step still to start has no time either, never one drawn from the threads that happen to have one.
+  // A failed step stops the ones after it until it is run again: they have no time either.
+  const threadsKnown = held.length === 0 && unknown.size === 0
+  let stepsKnown = threadsKnown && !input.stuck
+  // The end waits for every check that still runs after a landing (batch.ts holds the end steps for them): how
+  // long the slowest of them has left, and no time for the end while one of them has no usual length.
+  // The checks of one landing run in order: behind one that runs, each later one still to run is counted whole.
+  let checks = 0
+  let landing = false
+  for (const s of input.steps) {
+    if (!s.each) continue
+    const runs = s.startedAt !== undefined
+    if (!runs && !landing) continue
+    landing = true
+    if (!s.usual) stepsKnown = false
+    else checks += runs ? Math.max(s.wait ?? 0, 0) + (s.wait === undefined ? leftOf(s.usual.median, s.usual.sd, Math.max(now - s.startedAt!, 0)) : s.usual.median) : s.usual.median
+  }
+  if (checks > 0) {
+    mid = Math.max(mid, checks)
+    low = Math.max(low, checks)
+    high = Math.max(high, checks)
+  }
   for (const s of input.steps) {
     const entry: Coming = { kind: 'step', id: s.id, title: s.name, stepKind: s.kind }
-    if (!s.usual || !stepsKnown) {
+    // One begun that still waits its turn in the gate queue has not run a second of its length.
+    const running = s.startedAt !== undefined && s.wait === undefined
+    // A check that runs after each landing is no part of the end: one that runs is timed by its own run alone,
+    // whatever else is known, and one that does not has no time of its own and is not listed.
+    if (s.each) {
+      if (!running || !s.usual) continue
+      const left = leftOf(s.usual.median, s.usual.sd, Math.max(now - s.startedAt!, 0))
+      entry.startAt = minute(s.startedAt!)
+      entry.eta = etaOf(now, 0, { median: left, sd: s.usual.sd, n: s.usual.n }, 'measured', [])
+      runningSteps.push(s.id)
+      coming.push(entry)
+      continue
+    }
+    // A step that runs is timed by its own run; one still to start needs every thread's end and each step before it.
+    if (!s.usual || (!running && !stepsKnown)) {
       stepsKnown = false
       coming.push(entry)
       continue
     }
-    // One begun that still waits its turn in the gate queue has not run a second of its length.
-    const running = s.startedAt !== undefined && s.wait === undefined
     const len = running ? leftOf(s.usual.median, s.usual.sd, Math.max(now - s.startedAt!, 0)) : s.usual.median
     const short = len * Math.exp(-Z90 * s.usual.sd * 0.6)
     const long = len * Math.exp(Z90 * s.usual.sd * 0.6)
@@ -328,9 +371,10 @@ export function outlook(input: OutlookInput): Outlook {
     }
     samples += Math.round(s.usual.n)
   }
-  if (!input.steps.length) measuredOnly = false
+  const endSteps = input.steps.filter((s) => !s.each)
+  if (!endSteps.length) measuredOnly = false
 
-  const nothingOut = all.length === 0 && input.steps.length === 0
+  const nothingOut = all.length === 0 && endSteps.length === 0
   const blind = held.length > 0 || unknown.size > 0 || !stepsKnown || nothingOut || !!input.stuck
   const finish: Eta | undefined = blind
     ? undefined

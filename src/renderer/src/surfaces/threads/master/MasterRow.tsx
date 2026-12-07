@@ -29,9 +29,9 @@ import { tasksOf } from "../implementationBoard";
 import { LookStrip } from "../prototype/LookStrip";
 import { TypeGlyph } from "../TypeGlyph";
 import { agentTail, useRowAgents, type AgentLine, type RowAgents } from "./agentSummary";
-import { barShape, boardLine, rowClock, rowFact, taskList, taskTally } from "./rowBody";
+import { barShape, boardLine, rowClock, rowDue, rowFact, taskDues, taskList, taskTally } from "./rowBody";
 import { useTaskFold } from "./taskFold";
-import { waitOf, type BoardGroupId } from "./boardModel";
+import { DONE_BY, waitOf, type BoardGroupId } from "./boardModel";
 import type { PickHow } from "./boardSelection";
 import { SeenMarkContext, typeWord, useBoardDigest, useRowMeta, type BoardRowRef, type RowHost } from "./useMasterModel";
 import { CutTip } from "../../../components/cutTip";
@@ -140,6 +140,7 @@ export const MasterRow = memo(function MasterRow({
   host,
   dense = false,
   fresh = false,
+  times = false,
   selected = false,
   onSelect,
   onOpen,
@@ -158,6 +159,8 @@ export const MasterRow = memo(function MasterRow({
   dense?: boolean;
   /** A Landed row he has not seen yet. */
   fresh?: boolean;
+  /** Its group's heading says "Done by": the clock is the row's finish, or nothing with no time from its host. */
+  times?: boolean;
   /** He selected the row, and where it stands in a run of selected rows. */
   selected?: SelectedAs | false;
   /** A ⌘-click (`one`) or a Shift-click (`run`) on the row, by the id of the thread it shows. */
@@ -199,7 +202,9 @@ export const MasterRow = memo(function MasterRow({
       rowKey={rowRef.id}
       selected={selected}
       onSelect={onSelect}
-      clock={rowClock(meta, digest, rowRef.group, now || Date.now())}
+      // A row whose host is out of reach says no finish: its time is from when it was last heard.
+      clock={times ? (host?.offline ? "" : rowDue(digest, now || Date.now())) : rowClock(meta, digest, rowRef.group, now || Date.now())}
+      due={times}
       now={now || Date.now()}
       tasksOpen={tasksOpen === true}
       onTasksOpen={setTasksOpen}
@@ -218,6 +223,9 @@ const YIELDS = yields("");
 /** The model's column and the clock's: one width each on every row, so the marks and the times stand under each other. */
 export const MODEL_COLUMN_CLASS = "flex w-32 shrink-0 items-center @max-[26rem]:hidden";
 export const CLOCK_COLUMN_CLASS = "w-16 shrink-0 text-right text-xs whitespace-nowrap text-muted-foreground tabular-nums";
+/** The clock as a finish time, a fact he reads: in the foreground. A time on another day ("Wed 10 AM") can be a few
+ *  pixels wider than the column: it keeps the column's right edge and takes them from the gap before it. */
+export const DUE_CLOCK_CLASS = "flex justify-end text-foreground";
 /** A dense row's title column: 32% of the pane, so the causes after it read down as one column. */
 export const TITLE_COLUMN_CLASS = "w-[max(132px,32cqw)] shrink-0";
 /** Amber and red say their detail in the state's tone; every other detail is muted. */
@@ -283,6 +291,7 @@ export function MasterRowView({
   selected = false,
   onSelect,
   clock = "",
+  due = false,
   now = 0,
   tasksOpen = false,
   onTasksOpen,
@@ -313,7 +322,9 @@ export function MasterRowView({
   onSelect?: (key: string, how: PickHow) => void;
   /** The row's clock, as text (rowBody.ts `rowClock`). */
   clock?: string;
-  /** The row's clock, for the one fact a Working row says of what its thread runs (rowBody.ts `rowFact`); 0 says none. */
+  /** The clock is when the row will be done (rowBody.ts `rowDue`), under a heading that says so: in the foreground, as a fact he reads. */
+  due?: boolean;
+  /** The row's clock, for the one fact a Working row says of what its thread runs (rowBody.ts `rowFact`), and what its open task list says each task's end against; 0 says none. */
   now?: number;
   /** He opened the task list under the bar. */
   tasksOpen?: boolean;
@@ -406,7 +417,8 @@ export function MasterRowView({
       <span className={MODEL_COLUMN_CLASS} data-model-column>
         <ModelMark meta={meta} effort />
       </span>
-      <span className={cn(CLOCK_COLUMN_CLASS, YIELDS, ask && "leading-5")} data-clock>
+      <span className={cn(CLOCK_COLUMN_CLASS, YIELDS, ask && "leading-5", due && DUE_CLOCK_CLASS)} data-clock data-due={due || undefined}>
+        {due && clock ? <span className="sr-only">{DONE_BY} </span> : null}
         {clock}
       </span>
     </>
@@ -526,7 +538,7 @@ export function MasterRowView({
         {glyph}
       </span>
       {progress ? (
-        <TaskBar bar={progress} working={state === "working"} todos={tasks} open={tasksOpen} onOpenChange={(next) => onTasksOpen?.(next ? true : undefined)} aside={detail} asideNew={fresher} asideEnd={quietMark} />
+        <TaskBar bar={progress} working={state === "working"} todos={tasks} open={tasksOpen} onOpenChange={(next) => onTasksOpen?.(next ? true : undefined)} aside={detail} asideNew={fresher} asideEnd={quietMark} eta={due && !host?.offline ? digest.eta : undefined} now={now || undefined} />
       ) : (
         <span className="flex min-h-4 min-w-0 items-center gap-2 @max-[32rem]:items-start" data-row-status>
           <CutTip text={detail}>
@@ -591,6 +603,14 @@ export const TASK_FOLD_CLASS = "py-0.5";
  *  the standard Fold row (DESIGN.md), under both lines; the bar's fill is
  *  Progress's own and moves only when a task ticks. Its click and keys stay
  *  off the row, which would open the thread. */
+/** The fold's tasks, each one not done with when it is expected to end. */
+function timedTasks(todos: ReturnType<typeof taskList>, working: boolean, eta: BoardDigest["eta"], now = Date.now()): ReturnType<typeof tasksOf> {
+  const tasks = tasksOf(todos, 0, working);
+  if (!eta?.steps?.length) return tasks;
+  const dues = taskDues(todos, eta, now);
+  return tasks.map((task, i) => (dues[i] ? { ...task, due: dues[i] } : task));
+}
+
 function TaskBar({
   bar,
   working,
@@ -600,8 +620,13 @@ function TaskBar({
   aside,
   asideNew = false,
   asideEnd,
+  eta,
+  now,
 }: {
   bar: { done: number; total: number };
+  /** The thread's times, where its row shows them: each task not done ends its line with when it is expected done. */
+  eta?: BoardDigest["eta"];
+  now?: number;
   /** The row's line, under the bar. */
   aside?: string;
   /** The line is newer than he has seen. */
@@ -643,7 +668,7 @@ function TaskBar({
         </div>
       ) : null}
       <CollapsibleContent data-task-fold>
-        <TaskRows size="compact" tasks={tasksOf(todos, 0, working)} className={TASK_FOLD_CLASS} />
+        <TaskRows size="compact" tasks={timedTasks(todos, working, eta, now)} className={TASK_FOLD_CLASS} />
       </CollapsibleContent>
     </Collapsible>
   );

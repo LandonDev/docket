@@ -49,6 +49,10 @@ export const BUDGET_BYTES = 5 * 1024 * 1024 + 16 * 1024
 /** Module ids (suffixes, matched against the end of the id) that must never
  *  be in the entry chunk's static closure. */
 export const NEVER_IN_ENTRY = [
+  // The words that say an expected time, and the strip's finish that draws them (threadFinishChunk): a thread's
+  // strip, the board and the Masters page load them with their own chunks.
+  'src/shared/etaWords.ts',
+  'src/renderer/src/surfaces/threads/ThreadFinish.tsx',
   // packages
   'node_modules/@xterm/xterm/lib/xterm.mjs',
   'node_modules/@codemirror/view/dist/index.js',

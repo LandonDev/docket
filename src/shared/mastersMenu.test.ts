@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { MasterBriefSchema } from './contract-batch'
 import type { SessionMeta } from './events'
 import { anyNeeds } from './mastersRules'
+import type { Eta } from './contract-eta'
+import { finishOf } from './mastersRules'
 import { MENU_LINE_MAX, ackMaster, adoptBrief, ageWords, blockedOf, briefOfBatch, briefOfMeta, dropDirect, foldMasterPush, landedOf, masterFailure, masterLive, masterRows, mergeThreads, needWords, needsHim, needsOf, nextExpiry, reconcileThreads, trayMenu, type HeldMaster, type MastersByHost } from './mastersMenu'
 
 const NOW = 1_800_000_000_000
@@ -122,6 +124,50 @@ describe('anyNeeds', () => {
     expect(anyNeeds(hostsOf(brief()), NOW)).toBe(false)
     expect(anyNeeds(hostsOf(brief({ needs: [{ id: 'n', title: 'Gone', at: NOW, expiresAt: NOW - 1 }] })), NOW)).toBe(false)
     expect(anyNeeds(new Map(), NOW)).toBe(false)
+  })
+})
+
+describe("a batch's finish in a master's brief", () => {
+  const CT = 'America/Chicago'
+  /** 2027-01-15, 2:00 AM Central. */
+  const eta = (minutes: number, over: Partial<Eta> = {}): Eta => ({ at: NOW + minutes * MIN, low: NOW, high: NOW + 2 * minutes * MIN, asOf: NOW, basis: { from: 'history', samples: 9 }, ...over })
+
+  it('is said first on a working master row, on the reading computer clock, then its status and that status age', () => {
+    const [row] = masterRows(hostsOf(brief({ eta: eta(100) })), NOW, CT)
+    expect(row.says).toBe(`Done\u00A0about\u00A03:40\u00A0AM. Landing the last three lanes, then the gate ${AGO4}`)
+    expect(masterRows(hostsOf(brief({ eta: eta(100), line: null, lineAt: null, status: 'running' })), NOW, CT)[0].says).toBe('Done\u00A0about\u00A03:40\u00A0AM')
+    // A long status still fits the menu's two lines with the finish before it.
+    const long = masterRows(hostsOf(brief({ eta: eta(100), line: 'word '.repeat(60) })), NOW, CT)[0].says
+    expect(long.length).toBeLessThanOrEqual(MENU_LINE_MAX)
+    expect(long.startsWith('Done\u00A0about\u00A03:40\u00A0AM. word')).toBe(true)
+    expect(long.endsWith(AGO4)).toBe(true)
+  })
+
+  it('is not said where the row says what he must do or a failure, nor for a master at rest', () => {
+    expect(masterRows(hostsOf(brief({ eta: eta(100), needs: [{ id: 'n', title: 'Enter the code Apple sent', at: NOW }] })), NOW, CT)[0].says).not.toContain('Done')
+    expect(masterRows(hostsOf(brief({ eta: eta(100), status: 'error', failure: { summary: 'Personal hit its 5-hour limit', cap: true }, threads: [{ id: 'c', title: 'Lane', status: 'running', host: 'box' }] })), NOW, CT)[0].says).toBe('Personal hit its 5-hour limit')
+    expect(finishOf(brief({ eta: eta(100), status: 'idle' }))).toBeNull()
+    expect(finishOf(brief({ eta: eta(100) }))?.at).toBe(NOW + 100 * MIN)
+    expect(finishOf(brief())).toBeNull()
+  })
+
+  it('follows the host: a master-eta push sets it, moves it and takes it away, and says nothing when it reads the same', () => {
+    const hosts = hostsOf(brief())
+    expect(foldMasterPush(hosts, 'box', { push: 'master-eta', masterId: 'm1', eta: eta(100) }, NOW)).toBe('changed')
+    expect(hosts.get('box')!.get('m1')!.eta?.at).toBe(NOW + 100 * MIN)
+    // The same time worked out again is no change; lateness beginning is.
+    expect(foldMasterPush(hosts, 'box', { push: 'master-eta', masterId: 'm1', eta: eta(100, { asOf: NOW + MIN }) }, NOW)).toBe('none')
+    expect(foldMasterPush(hosts, 'box', { push: 'master-eta', masterId: 'm1', eta: eta(100, { late: 5 * MIN }) }, NOW)).toBe('changed')
+    expect(foldMasterPush(hosts, 'box', { push: 'master-eta', masterId: 'm1', eta: eta(130) }, NOW)).toBe('changed')
+    // The master's own meta moving keeps it; the host taking it away removes it.
+    foldMasterPush(hosts, 'box', { push: 'session', session: meta({ status: 'running' }) }, NOW)
+    expect(hosts.get('box')!.get('m1')!.eta?.at).toBe(NOW + 130 * MIN)
+    expect(foldMasterPush(hosts, 'box', { push: 'master-eta', masterId: 'm1', eta: null }, NOW)).toBe('changed')
+    expect('eta' in hosts.get('box')!.get('m1')!).toBe(false)
+    expect(foldMasterPush(hosts, 'box', { push: 'master-eta', masterId: 'm1', eta: null }, NOW)).toBe('none')
+    // Another host's word, or a master this side does not hold, changes nothing.
+    expect(foldMasterPush(hosts, 'mac', { push: 'master-eta', masterId: 'm1', eta: eta(5) }, NOW)).toBe('none')
+    expect(foldMasterPush(hosts, 'box', { push: 'master-eta', masterId: 'other', eta: eta(5) }, NOW)).toBe('none')
   })
 })
 

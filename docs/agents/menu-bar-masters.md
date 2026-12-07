@@ -92,7 +92,11 @@ the same names. The page's own rule is src/shared/mastersPage.ts
   age (`ageWords`: "just now", "38 min ago", "1 hr 10 min ago", "3 days
   ago"), else the
   status vocabulary's word (docs/DESIGN.md: Working, Watching, Paused,
-  Queued), else "Waiting on its batch".
+  Queued), else "Waiting on its batch". A master at work whose host can
+  say when its batch will be done leads its status with it, on this Mac's
+  clock: "Done about 9:40 AM. Landing the last three lanes (4 min ago)",
+  and with no status says the finish alone (`finishOf`, `finishWords`,
+  mastersRules.ts; never on a row that says a need or a failure).
 
 ## Where the masters come from: pushes, never a poll
 
@@ -110,7 +114,10 @@ the host can still name, when the engine finished; `landedOf`, from
 older host sends none of them. The menu bar item reads none of the three. The count is the batch's own record
 (`BatchState.landedCount`, additive), since a state's `landed` leaves out a
 thread the host no longer names: the first answer and a later push say the
-same number.
+same number. `eta` is the batch's finish as its host shows it
+(contract-eta.ts): in the answer as it stood then, and kept current by the
+`master-eta` push, which a host sends to every socket when the time as it
+is said moves, comes or goes (docs/agents/etas.md "Kept current").
 
 - **One ask per link.** When a saved host's link comes up, and for this
   host at the start, it asks once: this host's answer from `mastersBrief`

@@ -135,6 +135,8 @@ export function newsLine(entry: TimelineEntry, now: number): string {
     case 'message':
     case 'started':
     case 'away':
+    // A moved time reaches the master with its clock time in his zone, as an <eta-moved> line (eta/host.ts).
+    case 'eta':
       return ''
     case 'thread-status':
       return text ? `${who} said, ${when}: ${text}` : ''

@@ -1,4 +1,5 @@
 import type { Task } from "../../components/ui/task-list";
+import { stripEstimate } from "@shared/estimate";
 import type { Block } from "../../lib/session";
 import type { LiveEditState } from "../../lib/tcserver/store";
 import type { TodoItem } from "../../lib/tcserver/todos";
@@ -106,7 +107,8 @@ export function tasksOf(todos: TodoItem[], round: number, running: boolean, bloc
   const times = taskTimes(blocks, todos.length);
   return todos.map((t, i) => {
     const state = t.status === "completed" ? "done" : t.status === "in_progress" && running ? "active" : "pending";
-    const task: Task = { id: `${round}:${i}`, label: t.content, state };
+    // Without the minutes its name ends with (the thread's own estimate): the step's time says them.
+    const task: Task = { id: `${round}:${i}`, label: stripEstimate(t.content), state };
     if (t.status === "pending") return task;
     const ms = times.ms.get(i) ?? 0;
     task.time = state === "active" && times.live === i && times.from !== undefined ? { ms, from: times.from } : { ms };

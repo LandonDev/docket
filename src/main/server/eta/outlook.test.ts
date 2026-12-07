@@ -319,6 +319,89 @@ describe('a batch outlook', () => {
     expect(o.held).toEqual(['stuck'])
   })
 
+  it('gives a step still to start no time while a thread out has none or a planned one has no start', () => {
+    const gate = { id: 'gate', name: 'Gate', kind: 'gate', usual: len(12) }
+    const release = { id: 'release', name: 'Release', kind: 'release', usual: len(5) }
+    const stuck: OutlookChild = { id: 'stuck', title: 'stuck', createdAt: 0, done: false, eta: null }
+    const held = outlook({ now: NOW, children: [working('a', 30), stuck], planned: [], steps: [gate, release] })
+    expect(held.coming.map((c) => [c.title, c.eta?.at])).toEqual([['Gate', undefined], ['Release', undefined]])
+    expect(held.finish).toBeUndefined()
+    // The field's case: the threads that run are due in half an hour, and a chain of planned ones has no start.
+    const lost = outlook({ now: NOW, children: [working('a', 30)], planned: [{ id: 'p', title: 'Later', after: ['A thread never named'], minutes: 2_400, whole: len(2_400) }], steps: [gate, release] })
+    expect(lost.coming.map((c) => [c.title, c.eta?.at])).toEqual([['Later', undefined], ['Gate', undefined], ['Release', undefined]])
+    expect(lost.finish).toBeUndefined()
+    // A step that already runs is timed by its own run, whatever is still out; the one after it is not.
+    const running = outlook({ now: NOW, children: [working('a', 30), stuck], planned: [], steps: [{ ...gate, startedAt: NOW - 4 * MIN }, release] })
+    expect(running.coming[0].eta).toBeDefined()
+    expect(running.coming[1].eta).toBeUndefined()
+    expect(running.finish).toBeUndefined()
+  })
+
+  it('gives the steps behind a failed one no time, and times a step that runs by its own run whatever else is known', () => {
+    const gate = { id: 'gate', name: 'Gate', kind: 'gate', usual: len(12) }
+    const release = { id: 'release', name: 'Release', kind: 'release', usual: len(5) }
+    // The gate failed and is no row of the outlook: what comes after it waits for it to be run again.
+    const stuck = outlook({ now: NOW, children: [working('a', 30)], planned: [], steps: [release], stuck: true })
+    expect(stuck.coming.map((c) => [c.title, c.eta?.at])).toEqual([['Release', undefined]])
+    expect(stuck.finish).toBeUndefined()
+    // A check after each landing that runs now, behind an end step with no time (a thread out has none): it
+    // keeps its own time, the end step has none, and a check that is not running is not listed.
+    const smoke = { id: 'smoke', name: 'Smoke', kind: 'shell', usual: len(4), each: true }
+    const held: OutlookChild = { id: 'stuck', title: 'stuck', createdAt: 0, done: false, eta: null }
+    const each = outlook({ now: NOW, children: [working('a', 30), held], planned: [], steps: [gate, { ...smoke, startedAt: NOW - MIN }] })
+    expect(each.coming.map((c) => [c.title, !!c.eta])).toEqual([['Gate', false], ['Smoke', true]])
+    expect(each.running).toEqual(['smoke'])
+    const idle = outlook({ now: NOW, children: [working('a', 30)], planned: [], steps: [smoke, gate] })
+    expect(idle.coming.map((c) => c.title)).toEqual(['Gate'])
+    // No part of the end: the finish is the threads' and the gate's, with or without the check running.
+    expect(outlook({ now: NOW, children: [working('a', 30)], planned: [], steps: [{ ...smoke, startedAt: NOW - MIN }, gate] }).finish!.at).toBe(idle.finish!.at)
+    // A batch whose only step is such a check has a finish from its threads alone.
+    expect(outlook({ now: NOW, children: [working('a', 30)], planned: [], steps: [smoke] }).finish!.basis.from).toBe('history')
+  })
+
+  it('holds the end steps for a check that still runs after a landing: the end starts when the check is done', () => {
+    const gate = { id: 'gate', name: 'Gate', kind: 'gate', usual: len(5, 0.2) }
+    const check = { id: 'smoke', name: 'Smoke', kind: 'shell', usual: len(30, 0.2), each: true, startedAt: NOW - MIN }
+    const done: OutlookChild = { id: 'a', title: 'a', createdAt: 0, done: true }
+    const o = outlook({ now: NOW, children: [done], planned: [], steps: [gate, check] })
+    const of = (id: string) => o.coming.find((c) => c.id === id)!
+    // The check has about 29 minutes left; the gate starts when it ends and takes five more.
+    expect(minutes(of('smoke').eta!.at)).toBeGreaterThanOrEqual(28)
+    expect(of('gate').startAt).toBe(of('smoke').eta!.at)
+    expect(minutes(o.finish!.at)).toBe(minutes(of('smoke').eta!.at) + 5)
+    // The checks of a landing run in order: one still to run behind the one that runs is counted whole.
+    const second = { id: 'shots', name: 'Screenshots', kind: 'shell', usual: len(20, 0.2), each: true }
+    const two = outlook({ now: NOW, children: [done], planned: [], steps: [gate, { ...check, usual: len(3, 0.2) }, second] })
+    const gate2 = two.coming.find((c) => c.id === 'gate')!
+    expect(minutes(gate2.startAt)).toBeGreaterThanOrEqual(21)
+    expect(minutes(two.finish!.at)).toBe(minutes(gate2.startAt) + 5)
+    // With no landing in flight a check not running holds nothing.
+    expect(minutes(outlook({ now: NOW, children: [done], planned: [], steps: [gate, second] }).finish!.at)).toBe(5)
+    // A check that runs with no usual length known: the end has no time.
+    const blind = outlook({ now: NOW, children: [done], planned: [], steps: [gate, { ...check, usual: null }] })
+    expect(blind.coming.find((c) => c.id === 'gate')!.eta).toBeUndefined()
+    expect(blind.finish).toBeUndefined()
+  })
+
+  it('lets a landing looked up for one name answer that name alone', () => {
+    const live = working('Search API Interface', 30)
+    const landing: OutlookChild = { id: 'old', title: 'Search API', createdAt: 0, done: true, only: 'DP Old Search API' }
+    const o = outlook({
+      now: NOW,
+      children: [live, landing],
+      planned: [
+        { id: 'p1', title: 'Client', after: ['Search API'], whole: len(20) },
+        { id: 'p2', title: 'Notes', after: ['DP Old Search API'], whole: len(20) }
+      ],
+      steps: []
+    })
+    const by = new Map(o.coming.map((c) => [c.id, c]))
+    // "Search API" still means the live thread that holds those words: the plan waits for it.
+    expect(minutes(by.get('p1')!.startAt)).toBe(30)
+    // The name the landing was found for is answered by it, and that plan may start now.
+    expect(minutes(by.get('p2')!.startAt)).toBe(0)
+  })
+
   it('has no finish with a step nothing is known of, a planned thread of no length, or nothing out at all', () => {
     expect(outlook({ now: NOW, children: [working('a', 30)], planned: [], steps: [{ id: 's', name: 'Smoke', kind: 'shell', usual: null }] }).finish).toBeUndefined()
     expect(outlook({ now: NOW, children: [working('a', 30)], planned: [{ id: 'p', title: 'Later', whole: null }], steps: [] }).finish).toBeUndefined()

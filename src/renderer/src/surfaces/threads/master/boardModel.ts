@@ -1,5 +1,6 @@
 import type { BoardWait, MasterStatus, NeedsYou } from "@server/shared/contract-batch";
 import { statusStale } from "@server/shared/contract-batch";
+import type { BatchEta, Coming, Eta } from "@server/shared/contract-eta";
 import { waitWords } from "@shared/batchWords";
 import type { LimitLine, LimitPress } from "@shared/limitStrip";
 import { durationOf } from "@shared/work/duration";
@@ -7,7 +8,7 @@ import { clockTime, minuteAge } from "../../../lib/duration";
 import { groupOf, type GroupedMeta } from "../../../lib/threadGroups";
 import type { SessionMeta } from "../../../lib/tcserver/types";
 import type { AccountItem } from "./accountModel";
-import type { LiveStep } from "./steps";
+import { stepWord, type LiveStep } from "./steps";
 
 /**
  * The master board's rules (docs/LAYOUT.md "Master"): its four groups, the
@@ -212,16 +213,19 @@ export function keptLimitRows(before: LimitRow[], next: LimitRow[]): LimitRow[] 
 }
 
 /** A step of the batch that is a row now: the running ones, and the failed ones. */
-export function stepRowsOf(steps: readonly Pick<LiveStep, "id" | "status" | "kind">[]): { working: string[]; needs: string[] } {
+export function stepRowsOf(steps: readonly Pick<LiveStep, "id" | "status" | "kind">[]): { working: string[]; needs: string[]; settled: string[] } {
   const working: string[] = [];
   const needs: string[] = [];
+  // The steps that are over (passed, skipped): no row, and no longer coming, whatever an older look still lists.
+  const settled: string[] = [];
   for (const step of steps) {
+    if (step.status !== "pending" && step.status !== "running" && step.status !== "failed") settled.push(step.id);
     // The land step at work is the landings themselves: its rows are the threads. Failed, it is his to see.
     if (step.kind === "land" && step.status !== "failed") continue;
     if (step.status === "running") working.push(step.id);
     else if (step.status === "failed") needs.push(step.id);
   }
-  return { working, needs };
+  return { working, needs, settled };
 }
 
 /** The items he has not let expire: a client hides one the moment it is past. */
@@ -264,15 +268,61 @@ export const landedFoldWords = (n: number): string => `${String(n)} earlier`;
 
 // ── the list ────────────────────────────────────────────────────────────
 
-/** One thread as the list lays it out: where it sits, why it waits, and when it settled. */
-export type ListThread = { key: string; id: string; group: BoardGroupId; wait: BoardWait["kind"] | null; at: number };
+/** One thread as the list lays it out: where it sits, why it waits, and when it settled. `timed`: its host says when it will be done. */
+export type ListThread = { key: string; id: string; group: BoardGroupId; wait: BoardWait["kind"] | null; at: number; timed?: boolean; environmentId?: string };
+
+/** What the times in a group's clock column are, said once over it. */
+export const DONE_BY = "Done by";
+
+/**
+ * A thing that has not started, as a Waiting row (the host's
+ * `BatchEta.coming`): a thread the master said it will start, or one of the
+ * batch's own steps, with why it waits and when it is expected done.
+ */
+export type ComingRow = { id: string; kind: Coming["kind"]; title: string; cause: string; eta: Eta | null };
+
+/** "After the tests", "After Send to TestFlight": a step's one-word name reads as a thing, a longer one as his own name for it. */
+const afterStep = (name: string): string => (/\s/.test(name) ? `After ${name}` : `After the ${name.toLowerCase()}`);
+
+/** Why a planned thread has not started: what it waits for, by the master's own names. */
+function plannedCause(after: readonly string[] | undefined): string {
+  const names = (after ?? []).filter(Boolean);
+  if (names.length === 0) return "Not started";
+  if (names.length === 1) return `After ${names[0]}`;
+  return names.length === 2 ? `After ${names[0]} and ${names[1]}` : `After ${names[0]} and ${String(names.length - 1)} more`;
+}
+
+/**
+ * The rows for what has not started, in the order the host expects them. A
+ * step that runs or has failed is a row of its own already (`skip`): it is
+ * left out, and the step after it still says it comes after it.
+ */
+export function comingRows(coming: readonly Coming[] | undefined, skip: ReadonlySet<string> = new Set()): ComingRow[] {
+  const rows: ComingRow[] = [];
+  let before: string | null = null;
+  for (const c of coming ?? []) {
+    if (c.kind === "planned") {
+      rows.push({ id: c.id, kind: c.kind, title: c.title, cause: plannedCause(c.after), eta: c.eta ?? null });
+      continue;
+    }
+    const title = stepWord(c.title);
+    if (!skip.has(c.id)) rows.push({ id: c.id, kind: c.kind, title, cause: before ? afterStep(before) : "When every thread is done", eta: c.eta ?? null });
+    before = title;
+  }
+  return rows;
+}
 
 export type BoardItem<T extends ListThread = ListThread> =
-  | { kind: "header"; key: string; group: BoardGroupId; label: string }
-  | { kind: "thread"; key: string; row: T; dense: boolean; fresh: boolean }
+  /** `times`: what the clock column under it holds ("Done by"), when its rows show finish times. */
+  | { kind: "header"; key: string; group: BoardGroupId; label: string; times?: string }
+  /** `times`: the row's clock is its finish (or nothing, with no time), as its group's heading says. */
+  | { kind: "thread"; key: string; row: T; dense: boolean; fresh: boolean; times?: boolean }
   | { kind: "need"; key: string; id: string }
-  | { kind: "limit"; key: string; limit: LimitRow }
-  | { kind: "step"; key: string; stepId: string; group: "needs" | "working" }
+  /** `times`: it stands under a heading that says "Done by": its clock is no finish, so it says none. */
+  | { kind: "limit"; key: string; limit: LimitRow; times?: boolean }
+  | { kind: "step"; key: string; stepId: string; group: "needs" | "working"; times?: boolean }
+  /** What has not started, under Waiting. */
+  | { kind: "coming"; key: string; coming: ComingRow }
   | { kind: "fold"; key: string; fold: "queue" | "landed"; label: string; open: boolean }
   /** One row of the Updates section, the master's account (accountModel.ts). */
   | { kind: "account"; key: string; item: AccountItem };
@@ -288,23 +338,39 @@ export type BoardItem<T extends ListThread = ListThread> =
  * Waiting and Landed fold (`waitingFold`, `landedFold`);
  * an opened fold lists its rows after its line. Live rows take two lines;
  * a Waiting or Landed row is one dense line. A group with nothing in it is
- * not drawn.
+ * not drawn. After Waiting's threads comes what has not started (`eta`'s
+ * `coming`): the threads the master will start and the batch's steps, in
+ * the order they will run. Where a row of Working or Waiting has a finish
+ * time, the group's heading says "Done by" over the clock column and every
+ * row under it shows its finish or nothing: an elapsed time under that word
+ * would lie.
  */
 export function boardItems<T extends ListThread>(input: {
   threads: readonly T[];
   needs: readonly Pick<NeedsYou, "id">[];
   limits: readonly LimitRow[];
-  steps: { working: readonly string[]; needs: readonly string[] };
+  steps: { working: readonly string[]; needs: readonly string[]; /** over: passed or skipped */ settled?: readonly string[] };
   open: { queue: boolean; landed: boolean };
   /** When he last looked at this board: a landing after it is new to him. */
   lookedAt: number;
   /** The Updates section's rows; none before the master said anything. */
   account?: readonly AccountItem[];
+  /** When the batch is done and what has not started, as the host says it; none from a host with no times. */
+  eta?: Pick<BatchEta, "coming"> | null;
+  /** The master's host is out of reach: every time it gave is from when it was last heard, so none is drawn. */
+  untimed?: boolean;
+  /** Whether a row's own host is out of reach: its row then says no finish (MasterRow), and is none for the heading. */
+  away?: (environmentId: string) => boolean;
 }): BoardItem<T>[] {
   const of = (group: BoardGroupId) => input.threads.filter((row) => row.group === group);
   const items: BoardItem<T>[] = [];
-  const head = (group: BoardGroupId) => items.push({ kind: "header", key: `h:${group}`, group, label: BOARD_GROUP_LABEL[group] });
-  const thread = (row: T, dense: boolean, fresh = false) => items.push({ kind: "thread", key: `r:${row.key}`, row, dense, fresh });
+  const head = (group: BoardGroupId, times = false) => items.push({ kind: "header", key: `h:${group}`, group, label: BOARD_GROUP_LABEL[group], ...(times ? { times: DONE_BY } : {}) });
+  const thread = (row: T, dense: boolean, fresh = false, times = false) => items.push({ kind: "thread", key: `r:${row.key}`, row, dense, fresh, ...(times ? { times } : {}) });
+  // A running step's own finish, by its id.
+  const timed = (row: T): boolean => !input.untimed && !!row.timed && !(row.environmentId !== undefined && input.away?.(row.environmentId));
+  const stepTimed = new Set(input.untimed ? [] : (input.eta?.coming ?? []).flatMap((c) => (c.kind === "step" && c.eta ? [c.id] : [])));
+  const listed = comingRows(input.eta?.coming, new Set([...input.steps.working, ...input.steps.needs, ...(input.steps.settled ?? [])]));
+  const coming = input.untimed ? listed.map((c) => ({ ...c, eta: null })) : listed;
 
   const needs = of("needs");
   const asking = input.limits.filter((l) => !l.quiet);
@@ -321,21 +387,25 @@ export function boardItems<T extends ListThread>(input: {
 
   const working = of("working");
   if (working.length || input.steps.working.length) {
-    head("working");
-    for (const stepId of input.steps.working) items.push({ kind: "step", key: `s:${stepId}`, stepId, group: "working" });
-    for (const row of working) thread(row, false);
+    const times = working.some(timed) || input.steps.working.some((id) => stepTimed.has(id));
+    head("working", times);
+    for (const stepId of input.steps.working) items.push({ kind: "step", key: `s:${stepId}`, stepId, group: "working", ...(times ? { times } : {}) });
+    for (const row of working) thread(row, false, false, times);
   }
 
   const waiting = of("waiting");
-  if (waiting.length || quiet.length) {
-    head("waiting");
-    for (const limit of quiet) items.push({ kind: "limit", key: limit.key, limit });
+  if (waiting.length || quiet.length || coming.length) {
     const fold = waitingFold(waiting);
-    for (const row of fold.shown) thread(row, true);
+    // The word needs a finish in view under it: a row behind the queue's closed fold is not one.
+    const times = fold.shown.some(timed) || (input.open.queue && fold.rest.some(timed)) || coming.some((c) => c.eta);
+    head("waiting", times);
+    for (const limit of quiet) items.push({ kind: "limit", key: limit.key, limit, ...(times ? { times } : {}) });
+    for (const row of fold.shown) thread(row, true, false, times);
     if (fold.rest.length) {
       items.push({ kind: "fold", key: "f:queue", fold: "queue", label: queueFoldWords(fold.rest.length), open: input.open.queue });
-      if (input.open.queue) for (const row of fold.rest) thread(row, true);
+      if (input.open.queue) for (const row of fold.rest) thread(row, true, false, times);
     }
+    for (const c of coming) items.push({ kind: "coming", key: `c:${c.id}`, coming: c });
   }
 
   const landed = of("landed");

@@ -2076,7 +2076,9 @@ prototypes", with Retry.
   Nothing before the first agent. There is no board, no edge tab and no
   "Orchestrator log".
   Under the transcript sit the timer slot and the composer, as on any
-  thread: the elapsed time and Stop mid-turn, Paused with Stop and
+  thread: the elapsed time and Stop mid-turn (and, once its host can say
+  it, when its result is expected, "Done about 3:40 PM", after the time:
+  `ThreadFinish`, never for a master or a subagent), Paused with Stop and
   Continue; while it waits on its agents the slot is empty and the
   transcript's closing line says what it waits on ("Waiting on Review the
   perf pass and 1 more") with the wait's age.
@@ -2243,10 +2245,15 @@ switch in the head; the diagram below still shows that head.)
   MasterView's `LiveHead`) sits under the header: the master's newest
   update in its own words (`MasterStatus { line, at, movedAt, stale }`
   from `batch.board`'s `status` and the `board-status` push), and under it
-  one quiet 20px line: its age ("Updated 2 min ago", 12px muted,
-  `ageWords`; the word "Updated" gives way under 22rem), then `finish`,
-  when the batch will be done ("Done about 9:40 AM"; the ETA lane fills
-  it, nothing is drawn without it), then Ask when the status is stale. The
+  one quiet 20px line: first `finish`, when the batch will be done ("Done
+  about 9:40 AM" in the foreground, the time in medium weight, never cut:
+  `HeadFinish` in `master/boardTimes.tsx`, from `BatchBoard.eta.finish` and
+  the `board-eta` push; a late one is the same ink, its hover saying by how
+  much, the range and what the time rests on; nothing is drawn while the
+  host can give no finish, and the line then stands for the finish alone on
+  a master with no status), then its age ("Updated 2 min ago", 12px muted,
+  `ageWords`; the word "Updated" gives way under 22rem, and beside a finish
+  the age is what yields), then Ask when the status is stale. The
   sentence is the board's largest text, 14px on 22px, and is whole at
   every width: two lines, three in a board under 32rem (a container
   query), so a status of the cap's hundred characters is never cut. A cut
@@ -2606,8 +2613,12 @@ switch in the head; the diagram below still shows that head.)
   the step every batch starts with is stored as "Gate" and said as
   "Tests" wherever the board names it, `stepWord`). A thread starting, a
   step beginning and Away are never lines. A line about a thread the
-  board still lists opens that thread. A kind this code does not know (a
-  later lane's moved time) reads by its title and text. Turned on while
+  board still lists opens that thread. A moved time is a line too, said
+  on this device's clock with why it moved, as it stood when it moved
+  ("Search offline  Now about 4:10 PM: the tests failed once and are
+  running again"; the batch's own as a sentence, "The batch is now due
+  about 9:45 AM: …"; `etaMoveWords`). A kind this code does not know reads
+  by its title and text. Turned on while
   every line is behind a fold, the switch opens the fold that holds the
   newest one too ("N more", else Earlier updates; `linesWant`), so a
   press always shows something. Pressed, its word is in the foreground
@@ -2705,8 +2716,36 @@ switch in the head; the diagram below still shows that head.)
   ask is the part he must answer.
 - **A group's times.** `GroupHeading` takes `times`, one quiet word at the
   heading's end over the rows' clock column, saying what the times under
-  it are ("Done by"). Nothing passes it yet: a row's clock is its time in
-  its state until the ETA lane fills the column (it then passes the word).
+  it are ("Done by"). Working and Waiting say it once a row under them has
+  a finish time from its host (`boardItems`: a thread's digest `eta`, a
+  running step's or a coming row's). Under the word every row's clock is
+  its finish in the foreground, bare ("8:20 AM"; another day "Wed 9 AM",
+  then "Dec 16", `rowDue`; a time a few pixels wider than the column keeps
+  its right edge), or nothing for a row with no time: how long it has run
+  would lie under that word. A running step's row says its finish the same
+  way, and a limit that clears by itself says no time of its own there.
+  The word needs a finish in view: a row behind the queue's closed fold is
+  not one. With no finish in a group, on a host that keeps no times, and
+  while the master's host is out of reach (its times are from when it was
+  last heard), the heading says nothing and every clock is the time in its
+  state, as before; a row of another host out of reach says no finish.
+  A working row's open task list ends each task not done with when it
+  should end, in the same column (the one in hand in the foreground, the
+  rest muted; `taskDues`), and names its tasks without the minutes a thread
+  wrote after them.
+- **What has not started** (`ComingRowView` in `master/boardTimes.tsx`, the
+  list's `coming` items from `comingRows`): under Waiting, after its threads
+  and the queue's fold, in the order the host expects them: each thread the
+  master said it will start (a dashed circle; "After Conflict screen",
+  "After A and 3 more", "Not started") and each of the batch's own steps
+  that is not a row yet (the step's glyph; "When every thread is done",
+  then "After the tests"), on a waiting row's columns: the title, why it
+  waits in 12px muted, an empty model column, its finish in the clock
+  column. Under 32.5rem the cause goes under the title. It opens nothing:
+  no press, no hover fill, no stop for the keyboard. A step that runs or
+  failed is its own row and is not listed here, nor is one that is over.
+  Waiting is drawn for these alone when no thread waits, and a master that
+  has named threads and started none has its board for them (`hasPlanned`).
 - **The board's fold**: the Board toggle in the header folds the board
   away. The chat then takes the pane with no board header, and a strip
   above its composer stands in for the board (`StatusStrip` in

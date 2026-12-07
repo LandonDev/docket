@@ -1144,7 +1144,12 @@ stuck. It is no second board.
   still. Inside each tier, by title, so a row keeps its place
   between looks.
 - **A row** is the master's title and its workspace, then its status in
-  its own words with that status's age ("4 min ago", `ageWords`). With no
+  its own words with that status's age ("4 min ago", `ageWords`). A master
+  at work whose host can say when its batch will be done says so ahead of
+  the age, as its board's head does ("Done about 9:40 AM", `PageRow.eta`
+  from `finishOf`: never beside what landed, a failure or a thread that
+  blocks it, and not for a host out of reach, whose time is from when it
+  was last heard). With no
   status of its own it says its state's word (`stateWords`). A failure
   that shows and is not his to act on (a usage limit, or one he has seen)
   stands in the status's place. A finished one says what landed in one

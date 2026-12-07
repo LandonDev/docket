@@ -15,7 +15,7 @@ import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import { moved, settle, threadEta, whyMoved, type Glance, type KnownWaits, type Shown, type Told } from './estimate'
 import { ESTIMATE_MAX_MINUTES, familyOf, kindOf } from './kinds'
 import { leftOf, Model, phiInv, type Stats } from './model'
-import { matchTitle, outlook, sameTitle, type Length, type Outlook, type OutlookChild } from './outlook'
+import { matchTitle, outlook, sameTitle, sameWords, type Length, type Outlook, type OutlookChild } from './outlook'
 import { factsOf, learn, REPLAY_MIN_MS } from './replay'
 import { foldReviewer, foldTrack, isWorking, newTrack, REVIEW_ASK_SQL, workedAt, type Track, type TrackFact } from './track'
 import { calibKey, calibrate, runKey, workLeft, type Blend, type WorkFacts } from './work'
@@ -69,6 +69,8 @@ export interface EtasDeps {
   meta(sessionId: string): SessionMeta | null
   /** The master's unarchived root threads here (registry.batchChildren). */
   children(masterId: string): SessionMeta[]
+  /** The threads this batch landed that are archived now: each is done, and a planned thread may still wait for it by title. */
+  archived?(masterId: string): { id: string; title: string }[]
   /** The rows the track reads, oldest first, read off the loop (TRACK_ROWS_SQL, TRACK_PAYLOAD_SQL). */
   readRows(sessionId: string): Promise<EventRow[]>
   onEvent?(listener: (row: EventRow) => void): () => void
@@ -86,16 +88,25 @@ export interface EtasDeps {
   afterMet?(meta: SessionMeta): boolean
   /** The batch's steps (batch.ts `stepsOf`). */
   steps?(masterId: string): readonly BatchStep[]
+  /** The ids of its steps that run after each landing, not at the batch's end (batch.ts `eachLanding`). */
+  eachLanding?(masterId: string): readonly string[]
+  /**
+   * Whether a thread of a batch here has its result, as the batch's own end reads it (batch.ts `threadDone`): a
+   * completed turn, no failure, no subagent still at work, no landing in flight, a sub-master's own batch closed.
+   * Absent (a test), the part of that rule a meta alone can say.
+   */
+  done?(meta: SessionMeta): boolean
   /** The masters with a batch still open (batch.ts `openMasters`). */
   openMasters?(): string[]
   /** One fact for the master's timeline (batchTimeline.ts `eta`). */
   fact?(masterId: string, entry: { at: number; sessionId?: string; title?: string; eta: number; was?: number; why?: EtaMoveWhy; text?: string }): void
   /** A line the master reads at its next wake, never a turn (registry.whisper). */
   whisper?(masterId: string, line: string): void
-  /** The batch's threads on other hosts as this host last recorded them: `id` is `<environmentId>:<sessionId>`. */
-  farKnown?(masterId: string): { id: string; title: string; status: string }[]
+  /** The batch's threads on other hosts as this host last recorded them: `id` is `<environmentId>:<sessionId>`.
+   *  `down`: its host is out of reach now, so what it last said is no word on where it stands. */
+  farKnown?(masterId: string): { id: string; title: string; status: string; down?: boolean }[]
   /** Their times, as each one's own host works them out (`eta.board` over the link), by the same id; a host out of reach answers none. */
-  farTimes?(masterId: string): Promise<Record<string, ThreadEta>>
+  farTimes?(masterId: string): Promise<{ times: Record<string, ThreadEta>; /** the hosts that answered this read */ answered: readonly string[] }>
   /** His timezone, as his desktop last reported it (zone.ts). */
   zone?(): string
   now?: () => number
@@ -136,6 +147,11 @@ export class Etas {
   private readonly gateRuns: number[] = []
   private readonly threadListeners = new Set<(sessionIds: string[]) => void>()
   private readonly batchListeners = new Set<(masterId: string, eta: BatchEta) => void>()
+  private readonly finishListeners = new Set<(masterId: string, eta: Eta | null) => void>()
+  /** Each master's finish as its listeners last heard it: the time and whether it was late. */
+  private readonly finishTold = new Map<string, string>()
+  /** The far threads last seen on a host out of reach: away until that host answers a read begun after it came back. */
+  private readonly farAway = new Set<string>()
   private readonly batchSent = new Map<string, string>()
   /** the times of each batch's threads on other hosts, as their hosts last answered */
   private readonly farTimes = new Map<string, Record<string, ThreadEta>>()
@@ -147,7 +163,7 @@ export class Etas {
   /** when each batch's all-at-once landing pass was first seen running with every thread done */
   private readonly landPass = new Map<string, number>()
   /** one look at a batch serves every row of a board answer */
-  private readonly looks = new Map<string, { at: number; look: { out: Outlook; children: SessionMeta[]; times: Map<string, ThreadEta | null> }; batch: BatchEta }>()
+  private readonly looks = new Map<string, { at: number; look: ReturnType<Etas['outlookOf']>; batch: BatchEta }>()
   private readonly now: () => number
   private timer: NodeJS.Timeout | null = null
   private offs: ((() => void) | undefined)[] = []
@@ -259,6 +275,26 @@ export class Etas {
     return () => this.batchListeners.delete(listener)
   }
 
+  /**
+   * A batch's finish as shown moved, came or went (null): what a master's brief elsewhere follows (the Masters
+   * page, the menu bar), which reads no board. Told at a look, and only when the instant itself is another (a
+   * reader rounds it against its own clock, so the host cannot round for it) or its lateness began or ended: a
+   * finish that holds costs nothing.
+   */
+  onFinish(listener: (masterId: string, eta: Eta | null) => void): () => void {
+    this.finishListeners.add(listener)
+    return () => this.finishListeners.delete(listener)
+  }
+
+  private tellFinish(masterId: string): void {
+    const eta = this.finishShown(masterId)
+    const mark = eta ? `${eta.at}:${eta.late ? 1 : 0}` : ''
+    if ((this.finishTold.get(masterId) ?? '') === mark) return
+    if (mark) this.finishTold.set(masterId, mark)
+    else this.finishTold.delete(masterId)
+    for (const l of this.finishListeners) l(masterId, eta)
+  }
+
   forget(sessionIds: readonly string[]): void {
     for (const id of sessionIds) {
       this.tracks.delete(id)
@@ -266,6 +302,7 @@ export class Etas {
       this.roots.delete(id)
       this.shown.delete(id)
       this.finishes.delete(id)
+      this.finishTold.delete(id)
       this.shots.delete(id)
       this.plannedMinutes.delete(id)
       this.batchSent.delete(id)
@@ -539,7 +576,7 @@ export class Etas {
 
   // ── a batch's outlook ───────────────────────────────────────────────
 
-  private outlookOf(masterId: string): { out: Outlook; children: SessionMeta[]; times: Map<string, ThreadEta | null> } {
+  private outlookOf(masterId: string): { out: Outlook; children: SessionMeta[]; times: Map<string, ThreadEta | null>; /** every thread of the batch by id, here and on other hosts */ names: Map<string, string> } {
     const now = this.now()
     const children = this.deps.children(masterId).filter((c) => !c.archived)
     const times = new Map<string, ThreadEta | null>()
@@ -551,24 +588,44 @@ export class Etas {
       }
       const eta = this.thread(c)
       times.set(c.id, eta)
-      const track = this.tracks.get(c.id)
-      // At rest after a turn with nothing left open, or done: it has its result.
-      const done = c.status === 'done' || (c.status === 'idle' && !c.failure && (!track || !track.run || !track.steps.some((s) => s.status !== 'completed')))
-      return { ...base, done, eta }
+      // Done as the batch's own end reads it (batch.ts `done`): a thread at rest after a completed turn with no
+      // failure, no subagent at work and no landing in flight has its result, whatever its list still holds. A
+      // thread that waits for it may start; a message that takes it up again gives it a time again. One idle
+      // before its first message, or cut off mid-turn, is not done: with no time it holds what waits for it.
+      // A prototype the batch may end over (it waits on his pick) has not delivered what a named thread waits
+      // for: it is read by its own state alone.
+      // One that has never run has delivered nothing either: the engine's word is asked as well.
+      const atRest = c.status === 'done' || (c.status === 'idle' && !c.failure && !(c.background?.agents.length ?? 0))
+      const engine = this.deps.done ? this.deps.done(c) : atRest
+      const done = c.threadType === 'prototype' ? atRest && engine : engine
+      return { ...base, done, eta: done ? null : eta }
     })
+    const names = new Map(children.map((c) => [c.id, c.title]))
     // The land step is the threads' own landings (open from the first one held to the last): its time is theirs.
     const batchSteps = this.deps.steps?.(masterId) ?? []
     const far = this.deps.farKnown?.(masterId) ?? []
-    const farDone = (status: string): boolean => status === 'done' || status === 'idle'
+    // A thread on a host out of reach is not done whatever it last said: it may have started again unseen (the
+    // batch's own end holds for it, batch.ts). With no time it holds the finish and what waits for it.
+    // One whose host has just come back is still away until that host has answered a read begun after it did:
+    // what this host recorded of it is from before the drop, and so is any time kept of it.
+    const cached = this.farTimes.get(masterId)
+    for (const f of far) {
+      if (!f.down) continue
+      this.farAway.add(f.id)
+      if (cached) delete cached[f.id]
+    }
+    const away = (f: { id: string; down?: boolean }): boolean => !!f.down || this.farAway.has(f.id)
+    const farDone = (f: { id: string; status: string; down?: boolean }): boolean => !away(f) && (f.status === 'done' || f.status === 'idle')
     // But once every thread has its result and the land step still runs, it is the engine's own pass over the
     // held branches (a batch that lands all at once: each rebased and checked again): that is counted, from when
     // it was first seen.
     const land = batchSteps.find((s) => s.kind === 'land' && s.status === 'running')
-    if (land && input.every((c) => c.done) && far.every((f) => farDone(f.status))) {
+    if (land && input.every((c) => c.done) && far.every(farDone)) {
       if (!this.landPass.has(masterId)) this.landPass.set(masterId, now)
     } else this.landPass.delete(masterId)
     const title = this.deps.meta(masterId)?.title ?? ''
     const each = this.gateEach()
+    const eachLanding = new Set(this.deps.eachLanding?.(masterId) ?? [])
     const steps = batchSteps
       .filter((s) => (s.kind === 'land' ? s === land && this.landPass.has(masterId) : s.status === 'pending' || s.status === 'running'))
       .map((s) => {
@@ -582,28 +639,49 @@ export class Etas {
           kind: s.kind,
           ...(s.status === 'running' && startedAt ? { startedAt } : {}),
           ...(queue && 'ahead' in queue ? { wait: queue.ahead * each } : {}),
+          ...(eachLanding.has(s.id) ? { each: true } : {}),
           usual
         }
       })
     const planned = (this.planned.get(masterId) ?? []).map((p) => ({ ...p, whole: this.plannedLength(p) }))
     // The batch's threads on other hosts: known at once from this host's own record, timed as their hosts answer.
     // One that errored or stopped is not done (the batch's end waits on it): with no time it holds the finish open.
-    // A time its host gave while it worked says nothing once it has stopped: only a working or queued one keeps it.
+    // A time its host gave while it worked says nothing once it has stopped: only a working or queued one keeps it,
+    // and none from a host out of reach.
     const farTimes = this.farTimes.get(masterId) ?? {}
     for (const f of far) {
-      const done = farDone(f.status)
-      const timed = isWorking(f.status) || f.status === 'queued'
+      const done = farDone(f)
+      const timed = !away(f) && (isWorking(f.status) || f.status === 'queued')
       input.push({ id: f.id, title: f.title, createdAt: 0, done, far: true, ...(done ? {} : { eta: timed ? (farTimes[f.id] ?? null) : null }) })
+      names.set(f.id, f.title)
     }
-    // A failed step stops the steps after it until it is run again.
-    const stuck = batchSteps.some((s) => s.status === 'failed') && batchSteps.some((s) => s.status === 'pending' || s.status === 'failed')
+    // A thread the batch landed and that was then archived is done too. It is looked for only by a name that no
+    // thread still listed and no planned entry answers to, after them (a live thread always wins a name), and
+    // only where the name means one archived landing and no other.
+    // A name two live threads could each be meant by is not lost: it stays unresolved, and no landing answers it.
+    const listed = [...input.map((c) => c.title), ...planned.map((p) => p.title)]
+    const lost = [...new Set(planned.flatMap((p) => p.after ?? []))].filter((name) => !listed.some((title) => sameTitle(title, name)))
+    if (lost.length) {
+      const archived = this.deps.archived?.(masterId) ?? []
+      for (const [n, name] of lost.entries()) {
+        const pick = archived[matchTitle(archived.map((a) => a.title), name)]
+        // Two archived landings under the same words could each be meant: neither is taken.
+        if (!pick || archived.some((a) => a !== pick && sameWords(a.title, pick.title))) continue
+        // One entry a name: two plans may each name the same landing in their own words.
+        input.push({ id: `${pick.id}#${n}`, title: pick.title, createdAt: 0, done: true, only: name })
+      }
+    }
+    // A failed step stops the steps after it until it is run again. A check after a landing that failed is a
+    // report, never a stop: the end runs past it (batch.ts).
+    const ends = batchSteps.filter((s) => !eachLanding.has(s.id))
+    const stuck = ends.some((s) => s.status === 'failed') && ends.some((s) => s.status === 'pending' || s.status === 'failed')
     const out = outlook({ now, children: input, planned, steps, stuck, slots: this.slotsFor(children) })
     for (const c of children) {
       if (c.status !== 'queued') continue
       const q = out.queued[c.id]
       times.set(c.id, q ? this.thread(c, { at: q.startAt, wait: q.wait }) : null)
     }
-    return { out, children, times }
+    return { out, children, times, names }
   }
 
   /** How long a batch step of this kind takes: its own runs alone, since a gate says nothing of a publish. */
@@ -687,8 +765,10 @@ export class Etas {
     return this.thread(meta)
   }
 
-  /** The batch's outlook for a board answer. */
+  /** The batch's outlook for a board answer. A board that reads it is told when the batch closes, whether or
+   *  not a push ever reached it (`tick`). */
   batchEta(masterId: string): BatchEta {
+    if (!this.batchSent.has(masterId)) this.batchSent.set(masterId, '')
     return this.look(masterId).batch
   }
 
@@ -729,9 +809,17 @@ export class Etas {
     // A look kept past its second is dropped, and with it whatever a batch that has closed left behind.
     for (const [id, kept] of this.looks) if (now - kept.at > 60_000 || now < kept.at) this.looks.delete(id)
     for (const id of this.finishes.keys()) if (!open.has(id)) this.finishes.delete(id)
+    // A batch that closed has no finish any more and nothing coming: whoever followed it hears so, a board too.
+    for (const id of [...this.finishTold.keys()]) if (!open.has(id)) this.tellFinish(id)
+    for (const id of [...this.batchSent.keys()]) {
+      if (open.has(id)) continue
+      this.batchSent.delete(id)
+      for (const l of this.batchListeners) l(id, { coming: [] })
+    }
     for (const masterId of open) {
       try {
         this.tickMaster(masterId, now)
+        this.tellFinish(masterId)
       } catch (err) {
         this.failed(err)
       }
@@ -739,8 +827,22 @@ export class Etas {
   }
 
   private tickMaster(masterId: string, now: number): void {
+    // The far threads whose hosts are in reach as this read leaves: an answer to it is word from after any drop.
+    const reached = (this.deps.farKnown?.(masterId) ?? []).filter((f) => !f.down).map((f) => f.id)
     void this.deps.farTimes?.(masterId).then(
-      (times) => void (Object.keys(times).length ? this.farTimes.set(masterId, times) : this.farTimes.delete(masterId)),
+      ({ times, answered }) => {
+        if (Object.keys(times).length) this.farTimes.set(masterId, times)
+        else this.farTimes.delete(masterId)
+        // Only a host that answered this read has said anything since: one whose ask failed stays away. And one
+        // its host gives a time for (it works) while this host's record still says it is at rest started again
+        // while the link was down: it stays away until the record says so too.
+        const recorded = new Map((this.deps.farKnown?.(masterId) ?? []).map((f) => [f.id, f.status]))
+        for (const id of reached) {
+          const status = recorded.get(id)
+          const atOdds = !!times[id] && (status === 'done' || status === 'idle')
+          if (answered.includes(id.slice(0, id.indexOf(':'))) && !atOdds) this.farAway.delete(id)
+        }
+      },
       () => void this.farTimes.delete(masterId)
     )
     // A thread on another host that started under a planned title takes the entry's place, as one here does.
@@ -909,7 +1011,7 @@ export class Etas {
     const { look, batch } = this.look(caller.id, true)
     const zone = this.deps.zone?.()
     // A name an entry waits for that matches no thread and no other entry leaves it with no time: the master is told which.
-    const names = [...started, ...next.map((p) => p.title)]
+    const names = [...started, ...next.map((p) => p.title), ...(this.deps.archived?.(caller.id) ?? []).map((a) => a.title)]
     const lost = (c: { after?: string[] }): string[] => (c.after ?? []).filter((name) => matchTitle(names, name) < 0)
     const lines = batch.coming
       .filter((c) => c.kind === 'planned')
@@ -928,7 +1030,12 @@ export class Etas {
    * time, since one of them is likely to run long, and the sentence says so.
    */
   private finishWords(look: ReturnType<Etas['outlookOf']>, batch: BatchEta, now: number, zone?: string): string {
-    if (!batch.finish) return 'The batch has no finish time yet.'
+    if (!batch.finish) {
+      // Why: the threads out with no time and the planned ones with no start, by name.
+      const held = look.out.held.flatMap((id) => look.names.get(id) ?? [])
+      const none = [...held, ...batch.coming.flatMap((c) => (c.kind === 'planned' && !c.eta ? [c.title] : []))].map((t) => `"${t}"`)
+      return none.length ? `The batch has no finish time yet: ${none.slice(0, 4).join(', ')}${none.length > 4 ? ` and ${none.length - 4} more` : ''} ${none.length === 1 ? 'has' : 'have'} no time.` : 'The batch has no finish time yet.'
+    }
     const head = `The batch is expected done ${etaLine(batch.finish, now, zone)}${zoneNote(zone, now)}`
     // The breakdown is this look's own: when its threads are done and how long its steps then take, set against
     // the finish shown (which may be held from a look before), so the parts always add up to the time said.
@@ -1005,6 +1112,8 @@ export class Etas {
     if (out.length > most) lines.push(`- and ${out.length - most} more (list_agents has each one's time)`)
     for (const c of batch.coming.slice(0, most)) lines.push(`- ${c.kind === 'planned' ? 'not started: ' : 'then '}${c.title}${c.eta ? `: done ${etaWords(c.eta.at, now, zone)}` : ''}`)
     if (batch.finish) lines.push(`${this.finishWords(look, batch, now, zone)} Likely ${rangeWords(batch.finish.low, batch.finish.high, now, zone)}; the board shows this time.`)
+    // With no finish the master reads why, also when no thread and nothing coming has a time to list.
+    else if (lines.length || look.out.held.length) lines.push(this.finishWords(look, batch, now, zone))
     return lines
   }
 

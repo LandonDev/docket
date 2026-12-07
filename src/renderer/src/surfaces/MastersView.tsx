@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { ageWords } from "@shared/mastersMenu";
+import { ageWords, finishWords } from "@shared/mastersMenu";
+import { FinishWords } from "../components/finishWords";
 import { pageRows, type PageNeed, type PageRow, type PageSub } from "@shared/mastersPage";
 import { heldOf, type MastersState } from "@shared/mastersRules";
 import { BusyLabel, Button } from "@renderer/components/ui/button";
@@ -209,7 +210,9 @@ const MasterBlock = memo(function MasterBlock({ row, now, host, hostOf, stop, pr
   const key = `${row.hostId}:${row.id}`;
   const projectId = useId();
   const when = host.down ? noLink(host) : row.at !== null ? ageWords(now - row.at) : "";
-  const said = [row.title, MARK_WORD[row.mark], row.line, when].filter(Boolean).join(", ");
+  // A host out of reach says its rows as last heard: a finish from then would be a wrong time.
+  const finish = row.eta && !host.down ? row.eta : null;
+  const said = [row.title, MARK_WORD[row.mark], row.line, finish ? finishWords(finish, now) : "", when].filter(Boolean).join(", ");
   return (
     // A master with lines under it stands 8px further from the next: the lines are its own.
     <div role="listitem" data-master={row.id} data-tier={row.tier} data-host-offline={host.down || undefined} className={cn("flex flex-col gap-0.5", (row.needs.length > 0 || row.subs.length > 0) && "pb-2")}>
@@ -234,6 +237,12 @@ const MasterBlock = memo(function MasterBlock({ row, now, host, hostOf, stop, pr
             <span data-row-line className="min-w-0 flex-1 truncate text-xs leading-4 text-muted-foreground">
               {row.line}
             </span>
+            {/* When its batch will be done, ahead of the status's age, as the board's head says it. */}
+            {finish ? (
+              <span data-row-finish className="shrink-0 text-xs leading-4 whitespace-nowrap text-foreground tabular-nums">
+                <FinishWords at={finish.at} now={now} />
+              </span>
+            ) : null}
             {when ? (
               <span data-row-when className="shrink-0 text-xs leading-4 text-muted-foreground tabular-nums">
                 {when}

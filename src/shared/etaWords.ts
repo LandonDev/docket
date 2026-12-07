@@ -53,6 +53,32 @@ export function clockWords(at: number, now: number, zone?: string): string {
   return `${time} ${format(zone, 'date', { month: 'short', day: 'numeric' }).format(at)}`
 }
 
+/**
+ * A time for a column of times, with no "about" (the column's heading says
+ * what they are): "8:20 AM" today, and for another day the day with the
+ * hour alone, "Wed 8 AM", then "Dec 16", since a time a day off is known no
+ * nearer and a column is narrow. Never earlier than now.
+ */
+export function clockShort(at: number, now: number, zone?: string): string {
+  const raw = Math.max(at, now)
+  const t = roundEta(raw, now)
+  if (dayOf(t, zone) <= dayOf(now, zone)) return format(zone, 'time', { hour: 'numeric', minute: '2-digit', hour12: true }).format(t)
+  // The instant itself, rounded once, to the nearest whole hour of the zone's own clock (an offset of half an
+  // hour is no whole hour of the epoch's), and said by the day that hour falls on: half past eleven at night is
+  // midnight of the next day. Where the nearer hour is none on that clock (the clocks change), the other is taken.
+  const minuteOf = (x: number): number => Number(format(zone, 'minute', { minute: 'numeric' }).format(x))
+  const floor = raw - (raw % MIN)
+  const minutes = minuteOf(floor)
+  const down = floor - minutes * MIN
+  const up = floor + (60 - minutes) * MIN
+  const hour = (minutes >= 30 ? [up, down] : [down, up]).find((x) => minuteOf(x) === 0)
+  const date = (x: number): string => format(zone, 'date', { month: 'short', day: 'numeric' }).format(x)
+  if (hour === undefined) return date(raw)
+  if (dayOf(hour, zone) - dayOf(now, zone) >= 7) return date(hour)
+  // Rounded down into today (a clock change): the day still says which.
+  return `${format(zone, 'weekday', { weekday: 'short' }).format(hour)} ${format(zone, 'hour', { hour: 'numeric', hour12: true }).format(hour)}`
+}
+
 /** "about 3:40 PM". The time is never said earlier than now. */
 export function etaWords(at: number, now: number, zone?: string): string {
   return `about ${clockWords(roundEta(Math.max(at, now), now), now, zone)}`
@@ -116,6 +142,12 @@ export function basisWords(basis: EtaBasis, now: number, zone?: string): string 
 /** The hover's whole text: the range, then what it rests on. */
 export function etaTitle(eta: Eta, now: number, zone?: string): string {
   return `Likely ${rangeWords(eta.low, eta.high, now, zone)}. ${basisWords(eta.basis, now, zone)}`
+}
+
+/** The hover of a time that may be late: "Late by 20 min. Likely 3:20 to 4:15 PM. From …". */
+export function etaHover(eta: Eta, now: number, zone?: string): string {
+  const late = eta.late && eta.late >= MIN ? `L${lateWords(eta.late).slice(1)}. ` : ''
+  return `${late}${etaTitle(eta, now, zone)}`
 }
 
 const WHY_WORDS: Record<EtaMoveWhy, (step?: string) => string> = {

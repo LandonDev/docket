@@ -1723,6 +1723,10 @@ export type ServerPush =
   // The batch's outlook moved (when it is done, what has not started; eta/host.ts), looked at every half
   // minute; only to the sockets watching the master. Not in the phone's subset.
   | { push: 'board-eta'; masterId: string; eta: import('./contract-eta').BatchEta }
+  // A batch's finish as shown moved, came or went (null; eta/host.ts `onFinish`): to every socket, so a master's
+  // brief that reads no board (the Masters page, the menu bar) keeps `MasterBrief.eta` current. Rare: a held
+  // finish says nothing. Not in the phone's subset.
+  | { push: 'master-eta'; masterId: string; eta: import('./contract-eta').Eta | null }
   // What he has seen of a master's account moved (batchTimeline.ts `markSeen`): to the sockets watching it, so
   // two windows and the phone draw one split.
   | { push: 'board-seen'; masterId: string; seen: import('./contract-batch').FeedSeen }

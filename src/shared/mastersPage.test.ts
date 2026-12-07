@@ -90,6 +90,18 @@ describe('pageRows: what a row says', () => {
     expect(row).toMatchObject({ title: 'Docket Philosophy', line: 'Landing the last three lanes, then the gate', at: NOW - 4 * MIN, needs: [], subs: [] })
   })
 
+  it('carries when its batch is expected done while it works and its line is its own status; never beside what landed, a failure or a thread that blocks it', () => {
+    const eta = { at: NOW + 100 * MIN, low: NOW, high: NOW + 200 * MIN, asOf: NOW, basis: { from: 'history' as const, samples: 9 } }
+    expect(pageRows(box(brief({ eta })), NOW)[0].eta).toEqual(eta)
+    expect(pageRows(box(brief({ eta, line: null, lineAt: null, status: 'running' })), NOW)[0].eta).toEqual(eta)
+    // A row with something for him still says when the rest will be done.
+    expect(pageRows(box(brief({ eta, needs: [{ id: 'n1', title: 'Pick a board look', at: NOW }] })), NOW)[0]).toMatchObject({ tier: 'needs', eta })
+    expect(pageRows(box(brief()), NOW)[0]).not.toHaveProperty('eta')
+    expect(pageRows(box(finished({ eta })), NOW)[0]).not.toHaveProperty('eta')
+    expect(pageRows(box(brief({ eta, status: 'error', failure: { summary: 'Personal hit its 5-hour limit', cap: true }, threads: running })), NOW)[0]).not.toHaveProperty('eta')
+    expect(pageRows(box(brief({ eta, status: 'paused', threads: [], blocked: { id: 'c1', title: 'Lane A', why: 'interrupted' } })), NOW)[0]).not.toHaveProperty('eta')
+  })
+
   it('with no status of its own it says its state’s word, and carries no time', () => {
     expect(pageRows(box(brief({ line: null, lineAt: null, status: 'running' })), NOW)[0]).toMatchObject({ line: 'Working', at: null })
     expect(pageRows(box(brief({ line: null, lineAt: null, status: 'idle', threads: running })), NOW)[0]).toMatchObject({ line: 'Waiting on its batch', at: null })

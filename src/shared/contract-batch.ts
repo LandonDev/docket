@@ -390,7 +390,10 @@ export type MasterBrief = z.infer<typeof MasterBriefSchema>
  */
 export const MasterBriefsSchema = z.object({
   masters: z.array(MasterBriefSchema),
-  out: z.array(z.object({ id: z.string(), title: z.string(), status: z.string(), masterId: z.string() }))
+  out: z.array(z.object({ id: z.string(), title: z.string(), status: z.string(), masterId: z.string() })),
+  /** this host keeps each brief's `eta` current with the `master-eta` push. Absent from a host that sent `eta` in
+   *  this answer alone (the build before the push): its finish is as of the ask and is not shown as current */
+  etaLive: z.literal(true).optional()
 })
 export type MasterBriefs = z.infer<typeof MasterBriefsSchema>
 

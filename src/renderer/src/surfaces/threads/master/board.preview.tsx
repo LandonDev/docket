@@ -18,16 +18,18 @@ import { Button } from "../../../components/ui/button";
 import { Toggle } from "../../../components/ui/toggle";
 import { setHarnessModels } from "../../../lib/models";
 import { SplitShell } from "../SplitShell";
-import { BOARD_FIXTURE_CLOCK, FIXTURE_BOARD, FIXTURE_ROWS, LARGE_BOARD, LOOK_CLOCK, NIGHT_BOARD, NIGHT_SEEN_BOARD, SMALL_BOARD, STALE_BOARD, TASK_BAR_ROWS, TASK_BAR_WIDTH_ROWS, WEEKEND_BOARD, WEEKEND_READ_BOARD, fixtureItems, type FixtureBoard, type FixtureRow, type FixtureView } from "./boardFixture";
+import { BOARD_FIXTURE_CLOCK, FIXTURE_BOARD, FIXTURE_ROWS, LARGE_BOARD, LOOK_CLOCK, NIGHT_BOARD, NIGHT_LATE_BOARD, NIGHT_LONG_BOARD, NIGHT_NO_FINISH_BOARD, NIGHT_SEEN_BOARD, NIGHT_UNTIMED_BOARD, SMALL_BOARD, STALE_BOARD, TASK_BAR_ROWS, TASK_BAR_WIDTH_ROWS, WEEKEND_BOARD, WEEKEND_READ_BOARD, fixtureItems, type FixtureBoard, type FixtureRow, type FixtureView } from "./boardFixture";
 import { AccountRow, type AccountPresses } from "./AccountRows";
 import { boardColumns, clockOf, needsLine, type BoardGroupId } from "./boardModel";
 import { FoldLine, GroupHeading, StatusHead, StatusStrip } from "./boardParts";
+import { ComingRowView, HeadFinish } from "./boardTimes";
+import { clockShort } from "@shared/etaWords";
 import { LimitRowView, NeedRow, StepRow } from "./BoardRows";
 import { MasterRowView, type SelectedAs } from "./MasterRow";
 import { SelectionBar } from "./SelectionBar";
 import { rowOrders } from "./boardOrders";
 import { RowBoundary } from "./RowBoundary";
-import { rowClock } from "./rowBody";
+import { rowClock, rowDue } from "./rowBody";
 import { liveSteps } from "./steps";
 
 /**
@@ -128,6 +130,7 @@ export function BoardPreview({
                   id={item.group}
                   first={index === 0}
                   action={ending && item.group === "working" && inRound >= 2 ? <Button variant="ghost" size="xs">End reviews and land</Button> : undefined}
+                  times={item.times}
                 />
               </div>
             );
@@ -137,11 +140,13 @@ export function BoardPreview({
             const need = shown.batch.needs?.find((n) => n.id === item.id);
             return need ? <NeedRow key={item.key} need={need} clock={clockOf(need.at, now)} onReply={noop} onDismiss={access === "read" ? undefined : noop} held={held} /> : null;
           }
-          if (item.kind === "limit") return <LimitRowView key={item.key} limit={item.limit} clock={clockOf(item.limit.since, now)} fix={access === "read" ? undefined : { label: item.limit.ids.length > 1 ? "Resume all" : "Resume", run: never }} held={held} />;
+          if (item.kind === "limit") return <LimitRowView key={item.key} limit={item.limit} clock={item.times ? "" : clockOf(item.limit.since, now)} fix={access === "read" ? undefined : { label: item.limit.ids.length > 1 ? "Resume all" : "Resume", run: never }} held={held} />;
           if (item.kind === "step") {
             const step = steps.find((s) => s.id === item.stepId);
-            return step ? <StepRow key={item.key} step={step} rules={shown.batch.rules} clock={now} onStop={access === "read" ? undefined : never} onRerun={access === "read" ? undefined : never} held={held} /> : null;
+            const at = shown.eta?.coming.find((c) => c.kind === "step" && c.id === item.stepId)?.eta?.at;
+            return step ? <StepRow key={item.key} step={step} rules={shown.batch.rules} clock={now} due={item.times ? (at ? clockShort(at, now) : "") : undefined} onStop={access === "read" ? undefined : never} onRerun={access === "read" ? undefined : never} held={held} /> : null;
           }
+          if (item.kind === "coming") return <ComingRowView key={item.key} coming={item.coming} now={now} />;
           const { row } = item.row;
           if (failed && !brokeOne) {
             brokeOne = true;
@@ -169,7 +174,8 @@ export function BoardPreview({
               newLine={seenAt !== null && row.digest.stateAt !== undefined && row.digest.stateAt > seenAt}
               rowKey={item.row.id}
               selected={selectedAs(shownItems, index)}
-              clock={rowClock(row.meta, row.digest, item.row.group, now)}
+              clock={item.times ? rowDue(row.digest, now) : rowClock(row.meta, row.digest, item.row.group, now)}
+              due={item.times}
               now={now}
               tasksOpen={row.tasksOpen}
               onTasksOpen={noop}
@@ -187,7 +193,7 @@ function BoardColumn({ board, wide = false, list, foot, loaded = true, failed = 
   const unseen = !!board.status && !!board.seen && updateUnseen(board.seen, board.status.at);
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <StatusHead status={board.status} now={now} unseen={unseen} onShowUnseen={backlog ? noop : undefined} onAsk={access === "read" ? undefined : never} held={access === "held" ? "This Mac is not connected" : null} loaded={loaded} failed={failed} onRetry={never} />
+      <StatusHead status={board.status} now={now} finish={board.eta?.finish ? <HeadFinish finish={board.eta.finish} now={now} /> : undefined} unseen={unseen} onShowUnseen={backlog ? noop : undefined} onAsk={access === "read" ? undefined : never} held={access === "held" ? "This Mac is not connected" : null} loaded={loaded} failed={failed} onRetry={never} />
       <div className="relative flex min-h-0 min-w-0 flex-1">
         {wide ? (
           <div className="flex w-1/2 max-w-[min(760px,calc(100%-528px))] min-w-[480px] shrink-0 flex-col border-r border-border" data-board-column="his">
@@ -308,7 +314,7 @@ export function BoardWide() {
 
 /** Back after a night away: the head's update and four more unseen above the rule, the rest behind Earlier updates. */
 export function BoardNight() {
-  return <Frame crop={HALF} height={980} column={<BoardColumn board={NIGHT_BOARD} />} />;
+  return <Frame crop={HALF} height={1180} column={<BoardColumn board={NIGHT_BOARD} />} />;
 }
 
 /** The same on a wide board: Needs you and Updates on the left, the work on the right. */
@@ -319,7 +325,7 @@ export function BoardNightWide() {
 /** The same in a 400px pane: the head whole, each update whole, a waiting row's cause under its title. */
 export function BoardNightNarrow() {
   return (
-    <div data-board-shot className="flex h-[1180px] w-full max-w-[400px] flex-col border-r border-border bg-background">
+    <div data-board-shot className="flex h-[1480px] w-full max-w-[400px] flex-col border-r border-border bg-background">
       <BoardColumn board={NIGHT_BOARD} />
     </div>
   );
@@ -350,6 +356,32 @@ export function BoardWeekendShort() {
   return (
     <div data-board-shot className="flex h-[420px] w-full max-w-[400px] flex-col border-r border-border bg-background">
       <BoardColumn board={WEEKEND_BOARD} backlog />
+    </div>
+  );
+}
+
+/** The board's times in the three states that are not the plain one, each at the board's half and in a 400px pane:
+ *  `late` (the finish past its promise: the same ink), `none` (the host cannot say: no finish, no time on what waits
+ *  for a thread with none, nor on the steps), `long` (a finish two days off) and `untimed` (a host that keeps no times). */
+const TIMES_BOARDS = { late: NIGHT_LATE_BOARD, none: NIGHT_NO_FINISH_BOARD, long: NIGHT_LONG_BOARD, untimed: NIGHT_UNTIMED_BOARD };
+
+export function BoardTimes({ state = "late", narrow = false, from }: { state?: keyof typeof TIMES_BOARDS; narrow?: boolean; from?: BoardGroupId }) {
+  const board = TIMES_BOARDS[state];
+  const column = <BoardColumn board={board} list={from ? <BoardPreview board={board} from={from} /> : undefined} />;
+  if (!narrow) return <Frame crop={HALF} height={1180} column={column} />;
+  return (
+    <div data-board-shot className="flex h-[1180px] w-full max-w-[400px] flex-col border-r border-border bg-background">
+      {column}
+    </div>
+  );
+}
+
+/** A working row's task list open: each task not done ends its line with when it is expected done, under the row's own time. */
+export function BoardTimesTasks({ width = 720 }: { width?: number }) {
+  const rows = NIGHT_BOARD.rows.map((row) => (row.meta.id === "merge" ? { ...row, tasksOpen: true } : row));
+  return (
+    <div data-board-shot className="flex h-[420px] max-w-full flex-col bg-background" style={{ width }}>
+      <BoardPreview board={NIGHT_BOARD} rows={rows} from="working" />
     </div>
   );
 }

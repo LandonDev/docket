@@ -27,6 +27,8 @@ export type Task = {
   state: TaskState;
   progress?: number;
   time?: TaskTime;
+  /** When a task not done is expected to end, as a clock time ("3:10 PM"): the compact row's end. */
+  due?: string;
   /** Shown under the label, the label its trigger; open unless `detailOpen` is false. */
   detail?: ReactNode;
   detailOpen?: boolean;
@@ -104,7 +106,8 @@ function TaskCursor({ at, size }: { at: Spot; size: TaskRowsSize }) {
 const shareText = (value: number) => `${String(Math.round(Math.min(1, Math.max(0, value)) * 100))}%`;
 
 /** One task at the compact size: one line, cut at the column's edge with
- *  its whole text on hover, no time, detail or share. */
+ *  its whole text on hover, no detail or share; at its end when it is
+ *  expected done (`due`), once its host says. */
 function CompactTaskRow({ task }: { task: Task }) {
   return (
     <li className="flex min-h-5 items-start gap-2">
@@ -115,6 +118,12 @@ function CompactTaskRow({ task }: { task: Task }) {
           <span aria-hidden className="task-strike" />
         </span>
       </TruncateTip>
+      {task.due && task.state !== "done" ? (
+        <span className={cn("ms-auto shrink-0 ps-2 text-xs leading-5 tabular-nums", task.state === "active" ? "text-foreground" : "text-muted-foreground")} data-task-due>
+          <span className="sr-only">Done by </span>
+          {task.due}
+        </span>
+      ) : null}
     </li>
   );
 }

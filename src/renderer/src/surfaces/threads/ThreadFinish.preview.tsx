@@ -1,0 +1,50 @@
+// bun run ui:preview src/renderer/src/surfaces/threads/ThreadFinish.preview.tsx#StripFinish --shot --fresh
+// A thread's expected time in the strip above its composer: after the turn's time, before Stop; the same late; and
+// what its hover says (the tooltip's own words, drawn in the open since a static page has no hover).
+import type { ThreadEta } from "@server/shared/contract-eta";
+import { Button } from "../../components/ui/button";
+import { FinishHover, ThreadFinish } from "./ThreadFinish";
+
+const MIN = 60_000;
+const NOW = new Date(2026, 11, 7, 15, 0).getTime();
+export const previewClock = NOW;
+
+const STEPS = ["Write the rule", "Tests", "Review", "Merge"];
+const eta = (over: Partial<ThreadEta> = {}): ThreadEta => ({
+  at: NOW + 68 * MIN,
+  low: NOW + 50 * MIN,
+  high: NOW + 110 * MIN,
+  asOf: NOW,
+  basis: { from: "estimates", samples: 31, ratio: 1.3 },
+  step: { name: STEPS[0], at: NOW + 23 * MIN },
+  steps: STEPS.map((name, i) => ({ name, status: i === 0 ? ("in_progress" as const) : ("pending" as const), at: NOW + [23, 38, 58, 68][i] * MIN })),
+  ...over,
+});
+
+function Strip({ time, value }: { time: string; value: ThreadEta }) {
+  return (
+    <div className="flex h-7 w-full max-w-[768px] items-center gap-1 border-x border-transparent px-1.5 text-xs">
+      <span role="timer" className="shrink-0 pl-9 text-muted-foreground tabular-nums">
+        {time}
+      </span>
+      <ThreadFinish eta={value} now={NOW} />
+      <span className="ml-auto flex shrink-0 items-center gap-1">
+        <Button variant="ghost" size="xs">
+          Stop
+        </Button>
+      </span>
+    </div>
+  );
+}
+
+export function StripFinish() {
+  return (
+    <div className="flex flex-col gap-4 bg-background p-4">
+      <Strip time="4m 12s" value={eta()} />
+      <Strip time="1h 12m" value={eta({ late: 20 * MIN, basis: { from: "history", samples: 240 } })} />
+      <div className="max-w-80 rounded-md border border-border bg-popover px-3 py-2 text-xs text-popover-foreground" data-preview-hover>
+        <FinishHover eta={eta()} now={NOW} />
+      </div>
+    </div>
+  );
+}

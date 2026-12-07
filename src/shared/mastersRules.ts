@@ -1,5 +1,6 @@
 import type { MasterBrief, NeedsYou } from './contract-batch'
 import type { SessionMeta } from './events'
+import type { Eta } from './contract-eta'
 import { LIVE_STATUSES } from './session-lifecycle'
 
 /**
@@ -28,6 +29,15 @@ export type HeldMaster = Omit<MasterBrief, 'threads'> & {
 /** Is the master at work: its own turn is on or paused, or a thread of its batch is still out. */
 export function masterLive(brief: Pick<HeldMaster, 'status' | 'threads'>): boolean {
   return LIVE_STATUSES.has(brief.status as SessionMeta['status']) || brief.status === 'paused' || brief.threads.some((t) => threadOut(t.status))
+}
+
+/**
+ * When a master's batch is expected done, for a row that follows it with no board open (the menu bar, the Masters
+ * page): the host's finish while the master is at work and its own turn has not failed. None otherwise: a batch at
+ * rest has no finish, and a failed master's would promise what it is not working toward.
+ */
+export function finishOf(brief: Pick<HeldMaster, 'status' | 'threads' | 'failure' | 'eta'>): Eta | null {
+  return brief.eta && !brief.failure && masterLive(brief) ? brief.eta : null
 }
 
 /** Has the master news he has not seen: the host's read mark, as the rail's dot reads it. A host with no mark never says he saw it. */

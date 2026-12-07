@@ -34,7 +34,7 @@ export interface MastersWatchDeps {
   log?: (line: string) => void
 }
 
-const FOLDED = new Set(['session', 'sessions', 'notes', 'batch', 'session-removed'])
+const FOLDED = new Set(['session', 'sessions', 'notes', 'batch', 'master-eta', 'session-removed'])
 
 /** An ask on its way, whether another was wanted meanwhile, and every push that landed since it left. */
 type Ask = { again: boolean; missed: { from: string; push: MasterPush }[] }
@@ -91,7 +91,11 @@ export class MastersWatch {
 
   /** A saved host's link came up: its masters are asked for once. */
   linkUp(hostId: string): void {
-    if (this.offLocal) this.fill(hostId)
+    if (!this.offLocal) return
+    // What it said of a finish is from before the drop: none is held until this link's own answer says one.
+    const held = this.held.get(hostId)
+    if (held) for (const [id, brief] of held) if (brief.eta) held.set(id, (({ eta: _eta, ...rest }) => rest)(brief))
+    this.fill(hostId)
   }
 
   /** A link went down (its rows stay as last heard, and the menu says so) or a host left the saved list: its rows go, and its word of threads in other hosts' batches. */
@@ -131,7 +135,9 @@ export class MastersWatch {
 
   /** The rows now, and the names of the hosts out of reach that hold some. A read: it changes nothing. */
   snapshot(now = this.now()): { rows: MasterRow[]; down: string[] } {
-    return { rows: masterRows(this.held, now), down: this.deps.hosts().filter((h) => !h.up && (this.held.get(h.id)?.size ?? 0) > 0).map((h) => h.name) }
+    // A host out of reach keeps its rows as last heard, without a finish: that time is from when it was heard.
+    const away = this.deps.hosts().filter((h) => !h.up)
+    return { rows: masterRows(this.held, now, undefined, new Set(away.map((h) => h.id))), down: away.filter((h) => (this.held.get(h.id)?.size ?? 0) > 0).map((h) => h.name) }
   }
 
   /**
@@ -173,7 +179,10 @@ export class MastersWatch {
           return
         }
         const prev = this.held.get(hostId)
-        const fresh = new Map(answer.masters.map((b) => [b.id, adoptBrief(b, prev?.get(b.id))]))
+        // A finish from a host that does not push its moves is as of this ask alone: it is not kept, since nothing
+        // would ever correct it.
+        const briefs = answer.etaLive ? answer.masters : answer.masters.map(({ eta: _eta, ...b }) => b)
+        const fresh = new Map(briefs.map((b) => [b.id, adoptBrief(b, prev?.get(b.id))]))
         this.held.set(hostId, fresh)
         reconcileThreads(this.held, hostId, answer.out)
         // The pushes that landed since the ask left are folded again over the answer: this host's own over what it

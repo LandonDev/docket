@@ -9,6 +9,8 @@ import { showingWords } from "@shared/looks";
 import { lineFact, olderWatchLine, type LineFact } from "@shared/runWords";
 import { watchPhrase } from "@shared/watch";
 import { clockTime } from "../../../lib/duration";
+import { clockShort } from "@shared/etaWords";
+import { minutesIn, stripEstimate } from "@shared/estimate";
 import { causeWords, clockOf, landedWhen, type BoardGroupId } from "./boardModel";
 
 /**
@@ -34,9 +36,10 @@ export function summaryLine(digest: Pick<BoardDigest, "state" | "last">): string
   return digest.state || digest.last || "";
 }
 
-/** The task in hand: the one in progress; null when none is. */
+/** The task in hand: the one in progress, without the minutes its name ends with (its time says them); null when none is. */
 export function taskInHand(todos: readonly TodoItem[]): string | null {
-  return todos.find((t) => t.status === "in_progress")?.content.trim() || null;
+  const task = todos.find((t) => t.status === "in_progress");
+  return (task && stripEstimate(task.content).trim()) || null;
 }
 
 /** "3/7" once the thread has a task list; null before. */
@@ -211,6 +214,36 @@ export function barShape(
   const bar = group === "working" && line.word === false ? taskProgress(meta, digest) : null;
   const said = bar !== null && open && line.detail === taskInHand(taskList(digest));
   return { bar, said, status: bar !== null && (!open || (!said && line.detail !== "")) };
+}
+
+/** A Working or Waiting row's finish as its clock says it, in this device's zone: "8:20 AM", another day "Wed 8 AM".
+ *  "" with no time from the host: under a heading that says "Done by" a row says its finish or nothing. */
+export function rowDue(digest: Pick<BoardDigest, "eta">, now: number, zone?: string): string {
+  return digest.eta ? clockShort(digest.eta.at, now, zone) : "";
+}
+
+/**
+ * When each task not done is expected to end, by the task's place in the
+ * list, as its row's end says it: the host's steps are the tasks not done,
+ * in the list's order. The times are one list's: where any task not done is
+ * not its step (another name, other minutes of its own, another state, or
+ * a count that differs: the list moved since the host looked), no task is
+ * given a time, since each step's end rests on the ones before it. A list
+ * longer than the host lists (`more`) is timed as far as its steps go.
+ */
+export function taskDues(todos: readonly TodoItem[], eta: BoardDigest["eta"], now: number, zone?: string): (string | undefined)[] {
+  const none = todos.map(() => undefined);
+  const steps = eta?.steps ?? [];
+  const open = todos.filter((t) => t.status !== "completed");
+  if (!steps.length || open.length !== steps.length + (eta?.more ?? 0)) return none;
+  const same = steps.every((step, i) => step.name === stripEstimate(open[i].content).trim() && (step.minutes ?? null) === minutesIn(open[i].content) && step.status === open[i].status);
+  if (!same) return none;
+  let next = 0;
+  return todos.map((t) => {
+    if (t.status === "completed") return undefined;
+    const step = steps[next++];
+    return step?.at !== undefined ? clockShort(step.at, now, zone) : undefined;
+  });
 }
 
 /** A row's clock: its time in its state ("41m"); for a Landed row when it

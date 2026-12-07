@@ -1,5 +1,6 @@
 import { updateUnseen, type FeedSeen, type TimelineEntry } from "@server/shared/contract-batch";
 import { detailText, sentenceStart } from "@shared/statusWords";
+import { etaMoveWords } from "@shared/etaWords";
 import { failureWords, gatePartPlace, stepWord } from "./steps";
 import { dayLabel, entryKey } from "./timelineModel";
 
@@ -67,10 +68,12 @@ const after = (title: string, text: string | undefined, join = ": "): string => 
  * words, a decision it took, or what happened to it, said as a plain
  * sentence that names the thread ("Outbox is done and merged", "Tests
  * failed in typecheck"). Null for what the account leaves out: a thread starting,
- * a step beginning, Away. A kind from a later lane (a moved time) reads by
- * its title and its text.
+ * a step beginning, Away. A moved time (`eta`) is said on this device's
+ * clock, with why it moved ("Now about 4:10 PM: the tests failed once and
+ * are running again"); the batch's own, which names no thread, as a
+ * sentence. A kind this file does not know reads by its title and its text.
  */
-export function saidOf(e: TimelineEntry): Omit<Extract<AccountItem, { kind: "said" }>, "kind" | "key" | "at"> | null {
+export function saidOf(e: TimelineEntry, now: number = Date.now()): Omit<Extract<AccountItem, { kind: "said" }>, "kind" | "key" | "at"> | null {
   const title = e.title?.trim() || "A thread";
   const text = e.text?.trim() ?? "";
   switch (e.kind) {
@@ -102,13 +105,19 @@ export function saidOf(e: TimelineEntry): Omit<Extract<AccountItem, { kind: "sai
       if (e.stepStatus === "passed") return { who: "", text: after(`${name} passed`, (e.text ?? "").replace(/^passed\b\s*/i, ""), " "), mark: "done" };
       return null;
     }
+    case "eta": {
+      if (e.eta === undefined) return null;
+      // Said as it stood when it moved: a line a day old never reads "tomorrow" for a time that has passed.
+      const words = etaMoveWords({ eta: e.eta, was: e.was, why: e.why, text: e.text?.trim() || undefined }, Math.min(now, e.at));
+      return e.sessionId ? { who: title, text: words, mark: null, sessionId: e.sessionId } : { who: "", text: words.replace(/^Now /, "The batch is now due "), mark: null };
+    }
     default:
       return text ? { who: e.title?.trim() ?? "", text, mark: null, sessionId: e.sessionId } : null;
   }
 }
 
 /** The entries as timed lines, newest first; `lines` adds what the threads said and what happened to them. */
-function timedOf(entries: readonly TimelineEntry[], head: { at: number; line?: string } | null, seen: FeedSeen | null, lines: boolean): Timed[] {
+function timedOf(entries: readonly TimelineEntry[], head: { at: number; line?: string } | null, seen: FeedSeen | null, lines: boolean, now: number): Timed[] {
   const out: Timed[] = [];
   // The store holds its pages newest first: a list already in order is read as it stands.
   const ordered = entries.every((e, i) => i === 0 || entries[i - 1].at >= e.at) ? entries : [...entries].sort((a, b) => b.at - a.at);
@@ -124,7 +133,7 @@ function timedOf(entries: readonly TimelineEntry[], head: { at: number; line?: s
       const text = e.text?.trim();
       if (text) out.push({ kind: "you", key, at: e.at, text, ...(e.seq !== undefined ? { seq: e.seq } : {}) });
     } else if (lines) {
-      const said = saidOf(e);
+      const said = saidOf(e, now);
       if (said) out.push({ kind: "said", key, at: e.at, ...said });
     }
   }
@@ -205,7 +214,7 @@ export function accountItems(input: AccountInput): AccountItem[] {
   if (input.failed) return [head, { kind: "failed", key: "a:failed" }];
   if (input.loading) return input.headAt === null ? [] : [head, { kind: "loading", key: "a:loading" }];
 
-  const timed = timedOf(input.entries, input.headAt === null ? null : { at: input.headAt, line: input.headLine }, input.seen, input.lines);
+  const timed = timedOf(input.entries, input.headAt === null ? null : { at: input.headAt, line: input.headLine }, input.seen, input.lines, input.now);
   const headUnseen = input.headAt !== null && !!input.seen && updateUnseen(input.seen, input.headAt);
   const unseen = timed.filter((t) => t.kind === "update" && t.unseen).length;
   const anyUnseen = headUnseen || unseen > 0;

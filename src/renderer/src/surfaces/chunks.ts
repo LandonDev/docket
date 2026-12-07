@@ -43,6 +43,8 @@ export const searchChunk = defineChunk("search", () => import("./SearchView"));
 export const inboxChunk = defineChunk("inbox", () => import("./InboxView"));
 /** Computers: every computer being driven now, live (ComputersView). */
 export const computersChunk = defineChunk("computers", () => import("./ComputersView"));
+/** A thread's expected finish in the strip above its composer, with the words that say a time (ThreadFinish). */
+export const threadFinishChunk = defineChunk("threadFinish", () => import("./threads/ThreadFinish"));
 /** Masters: every live master on every linked host (MastersView). */
 export const mastersChunk = defineChunk("masters", () => import("./MastersView"));
 /** Prototypes: every prototype thread of a project and its looks (PrototypesView). */

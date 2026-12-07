@@ -13,6 +13,7 @@ import {
   type MasterStatus,
   type NeedsYou,
 } from "@server/shared/contract-batch";
+import type { BatchEta } from "@server/shared/contract-eta";
 import { BOARD_GROUPS, boardGroupOf, waitOf, type BoardGroupId } from "./boardModel";
 import { batchThreadId, remoteArchivePlan, type ArchiveWhich, type BatchDone } from "./boardActions";
 import { AgentSummaries } from "./agentSummary";
@@ -349,7 +350,7 @@ export class BoardDigests {
   private readonly map = new Map<string, BoardDigest>();
   private readonly json = new Map<string, string>();
   private readonly listeners = new Set<() => void>();
-  /** What the list's layout reads of a digest: why the row waits, since when, and whether a prototype shows looks. */
+  /** What the list's layout reads of a digest: why the row waits, since when, whether a prototype shows looks, and whether it has a finish time. */
   private readonly facts = new Map<string, string>();
   private readonly factListeners = new Set<() => void>();
   private factsMoved = false;
@@ -382,6 +383,18 @@ export class BoardDigests {
     if (this.put(id, digest)) this.emit();
   }
 
+  /** The rows' times dropped (`of`: which rows), the rest of each digest kept: a host's link opened a new session,
+   *  and a time from before it is not shown until that session says one. */
+  dropTimes(of: (id: string) => boolean): void {
+    let changed = false;
+    for (const [id, digest] of [...this.map]) {
+      if (!digest.eta || !of(id)) continue;
+      const { eta: _eta, ...rest } = digest;
+      changed = this.put(id, rest) || changed;
+    }
+    if (changed) this.emit();
+  }
+
   /** Membership comes from the whole board, since one host's answer may omit other hosts. */
   retain(ids: ReadonlySet<string>): void {
     let changed = false;
@@ -400,7 +413,7 @@ export class BoardDigests {
     if (this.json.get(id) === json) return false;
     this.json.set(id, json);
     this.map.set(id, digest ?? NO_DIGEST);
-    const facts = JSON.stringify([digest?.wait ?? null, digest?.since ?? null, digest?.looks?.showing ?? false]);
+    const facts = JSON.stringify([digest?.wait ?? null, digest?.since ?? null, digest?.looks?.showing ?? false, !!digest?.eta]);
     if (this.facts.get(id) !== facts) {
       this.facts.set(id, facts);
       this.factsMoved = true;
@@ -544,6 +557,22 @@ export class BatchHolder {
     this.seen = seen;
     for (const listener of this.seenListeners) listener();
   }
+  /** When the batch is done and what has not started, as the host says it (`batch.board`, the `board-eta` push); null
+   *  before it said, and from a host that keeps no times. Its own listeners: a moved time renders the head and the list. */
+  private eta: BatchEta | null = null;
+  private readonly etaListeners = new Set<() => void>();
+  readonly etaOf = (): BatchEta | null => this.eta;
+  /** A whole answer's times (null from a host that sent none: what was held goes with it), or a push's. A look
+   *  that says the same times as the one held, worked out a moment later (`asOf`), tells nobody. */
+  setEta(eta: BatchEta | null): void {
+    if (sameTimes(this.eta, eta)) return;
+    this.eta = eta;
+    for (const listener of this.etaListeners) listener();
+  }
+  readonly subscribeEta = (listener: () => void): (() => void) => {
+    this.etaListeners.add(listener);
+    return () => this.etaListeners.delete(listener);
+  };
   /** Whether the host says the master has ever run a batch. */
   private past = false;
   readonly pastOf = (): boolean => this.past;
@@ -598,6 +627,15 @@ export type BoardAnswer = { children: SessionMeta[]; loaded: boolean; failed: bo
 /** The master's own status, followed: the board's head and the strip above the composer. */
 export function useMasterStatus(holder: BatchHolder): MasterStatus | null {
   return useSyncExternalStore(holder.subscribeStatus, holder.statusOf);
+}
+
+/** The same times, whenever each look worked them out. */
+const sameTimes = (a: BatchEta | null, b: BatchEta | null): boolean => a === b || (!!a && !!b && JSON.stringify(a, sansAsOf) === JSON.stringify(b, sansAsOf));
+const sansAsOf = (key: string, value: unknown): unknown => (key === "asOf" ? undefined : value);
+
+/** When the batch is done and what has not started, followed: the head's finish and the rows for what is coming. */
+export function useBatchEta(holder: BatchHolder): BatchEta | null {
+  return useSyncExternalStore(holder.subscribeEta, holder.etaOf);
 }
 
 /** What he has seen of the master's account, as the host holds it now. */
@@ -696,6 +734,11 @@ export function useBoard(masterId: string, environmentId: string): Board {
         .catch(() => {
           if (alive) holder.set(holder.get(), { loaded: true, read: "failed" });
         });
+    // A host that answers `batch.get` alone keeps no times: what was held is from another.
+    const readOlder = () => {
+      holder.setEta(null);
+      return readState();
+    };
     const read = (): Promise<void> => {
       reads.asked();
       return link.request<BatchBoard>("batch.board", { masterId }).then(
@@ -705,15 +748,22 @@ export function useBoard(masterId: string, environmentId: string): Board {
           holder.setStatus(answer.status);
           holder.setSeen(answer.seen);
           holder.setPast(answer.past);
+          holder.setEta(answer.eta ?? null);
           // The wire's metas name no host: they are the master's host's, as the store stamps a list.
           take(answer.state, Array.isArray(answer.children) ? answer.children.map((m) => ({ ...m, environmentId })) : NO_METAS);
         },
-        () => readState(),
+        () => readOlder(),
       );
     };
     const offReader = holder.reader(read);
     const offRead = reads.start(() => void read());
-    const offOpen = link.onOpen(() => reads.reopened());
+    // A new session of the link: every time held is from before it, and none is shown until this one answers.
+    const offOpen = link.onOpen(() => {
+      holder.setEta(null);
+      // Its own rows' times too: a row the store holds on another host is that host's link's to drop.
+      digests.dropTimes((id) => (sessionStore.metaOf(id)?.environmentId ?? environmentId) === environmentId);
+      reads.reopened();
+    });
     const offPush = link.onPush((push) => {
       if (!alive) return;
       if (push.push === "board") {
@@ -726,6 +776,10 @@ export function useBoard(masterId: string, environmentId: string): Board {
       }
       if (push.push === "board-seen") {
         if (push.masterId === masterId) holder.setSeen(push.seen);
+        return;
+      }
+      if (push.push === "board-eta") {
+        if (push.masterId === masterId) holder.setEta(push.eta ?? null);
         return;
       }
       // A child gone from its host leaves the answer's rows with it.
@@ -780,7 +834,13 @@ export function useFarDigests(masterId: string, hostsKey: string, digests: Board
           () => undefined,
         );
       asks.push(read);
-      offs.push(link.onOpen(() => reads.reopened(read)));
+      offs.push(
+        link.onOpen(() => {
+          // This host's rows' times are from before the new session.
+          digests.dropTimes((id) => sessionStore.metaOf(id)?.environmentId === environmentId);
+          reads.reopened(read);
+        }),
+      );
       offs.push(
         link.onPush((push) => {
           if (alive && push.push === "board" && push.masterId === masterId) digests.set(push.sessionId, push.digest);
@@ -861,6 +921,8 @@ export type BoardRowRef = {
   at: number;
   /** A row a limit holds: when the limit resets, if its host knows; 0 otherwise. */
   until: number;
+  /** Its host says when it will be done (the digest's `eta`): its group's clock column holds finish times. */
+  timed?: boolean;
   environmentId: string;
   fallback: SessionMeta | null;
   override: { environmentId: string; status: SessionStatus } | null;
@@ -876,12 +938,12 @@ const EMPTY_LAYOUT: BoardLayout = { rows: [], groups: [] };
 const stampSig = (m: SessionMeta): string => (m.failure?.limit ? JSON.stringify([m.failure.limit, m.failure.resume ?? null, m.canContinue ?? null]) : "");
 
 const refSig = (r: BoardRowRef): string =>
-  [r.key, r.id, r.planId ?? "", r.group, r.wait ?? "", r.at, r.until, r.environmentId, r.override?.status ?? "", r.fallback ? `${r.fallback.title}\u0001${r.fallback.status}\u0001${stampSig(r.fallback)}` : ""].join("\u0000");
+  [r.key, r.id, r.planId ?? "", r.group, r.wait ?? "", r.at, r.until, r.timed ? 1 : 0, r.environmentId, r.override?.status ?? "", r.fallback ? `${r.fallback.title}\u0001${r.fallback.status}\u0001${stampSig(r.fallback)}` : ""].join("\u0000");
 
 /** What the layout reads beyond the metas: each row's digest facts and the batch's word on what blocks its end. */
 export type LayoutFacts = {
-  /** A row's digest (its `wait` and `since`, and a prototype's `looks`). */
-  digestOf?: (id: string) => Pick<BoardDigest, "wait" | "since" | "looks"> | undefined;
+  /** A row's digest (its `wait` and `since`, a prototype's `looks`, and whether it has a finish time). */
+  digestOf?: (id: string) => Pick<BoardDigest, "wait" | "since" | "looks" | "eta"> | undefined;
   /** The child the batch names as blocking its end. */
   blocked?: BatchState["blocked"];
 };
@@ -943,6 +1005,7 @@ export function boardLayout(
       wait: wait?.kind ?? null,
       at: group === "landed" ? (digest?.since ?? row.meta.updatedAt) : wait?.kind === "limit" ? (digest?.since ?? 0) : 0,
       until: wait?.kind === "limit" ? (wait.until ?? resetOf(row.meta)) : 0,
+      ...(digest?.eta ? { timed: true } : {}),
       environmentId: row.meta.environmentId,
       fallback: stored ? null : row.meta,
       override:
@@ -1051,11 +1114,15 @@ export function underRow(id: string, rows: readonly Pick<BoardRowRef, "id">[]): 
 }
 
 /** The board shows while the batch has a row, or a step still runs (a batch
- *  archived by `then` keeps its board until its last step ends); otherwise
+ *  archived by `then` keeps its board until its last step ends), or the master has named a thread it will start
+ *  (`planned`: what is coming is the board's to say before the first thread exists); otherwise
  *  the master is its transcript alone. */
-export function boardShown(layout: Pick<BoardLayout, "rows">, running: boolean, needs = 0): boolean {
-  return layout.rows.length > 0 || running || needs > 0;
+export function boardShown(layout: Pick<BoardLayout, "rows">, running: boolean, needs = 0, planned = false): boolean {
+  return layout.rows.length > 0 || running || needs > 0 || planned;
 }
+
+/** Whether the master has named a thread it will start and has not. */
+export const hasPlanned = (eta: BatchEta | null): boolean => !!eta?.coming.some((c) => c.kind === "planned");
 
 /** Whether the batch has a past: something landed, a step ran, or it ended. A master with one keeps its board for
  *  the account it wrote, after the last thread is archived; one that has started nothing is its transcript alone. */
@@ -1108,5 +1175,6 @@ export function useMasterModel(master: Pick<SessionMeta, "id" | "environmentId">
   useEffect(() => {
     if (openId && !underRow(openId, layout.rows)) setOpenId(null);
   }, [layout, openId]);
-  return { layout, batch: board.batch, view, showBoard: boardShown(layout, view.running, view.needs.length), digests: board.digests, summaries, loaded: board.loaded, landed, openId, setOpenId };
+  const planned = useSyncExternalStore(board.batch.subscribeEta, () => hasPlanned(board.batch.etaOf()));
+  return { layout, batch: board.batch, view, showBoard: boardShown(layout, view.running, view.needs.length, planned), digests: board.digests, summaries, loaded: board.loaded, landed, openId, setOpenId };
 }

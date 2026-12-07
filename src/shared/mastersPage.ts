@@ -1,7 +1,8 @@
 import { blockedWords } from './batchWords'
 import type { BatchState, MasterBrief } from './contract-batch'
 import { fitLine } from './fitLine'
-import { masterLive, needsOf, stateWords, threadOut, unread, type HeldMaster, type MasterNeed, type MastersByHost } from './mastersRules'
+import type { Eta } from './contract-eta'
+import { finishOf, masterLive, needsOf, stateWords, threadOut, unread, type HeldMaster, type MasterNeed, type MastersByHost } from './mastersRules'
 
 /**
  * The Masters page (docs/agents/master-threads.md "The Masters page"): every
@@ -61,6 +62,8 @@ export interface PageRow {
   line: string
   /** when the master wrote that status, or its batch finished; null where the line carries no time */
   at: number | null
+  /** when its batch is expected done, while it is at work and the row's line is its own status or its state (mastersMenu.ts `finishOf`) */
+  eta?: Eta
   needs: PageNeed[]
   subs: PageSub[]
 }
@@ -231,6 +234,8 @@ export function pageRows(hosts: MastersByHost, now: number): PageRow[] {
       mark: tier === 'needs' ? 'waiting' : finished ? 'done' : failed ? 'failed' : blocked ? blockedMark(blocked.why, brief) : tier === 'working' ? 'working' : stillMark(brief),
       line: landed ?? failed ?? (blocked ? blockedLine(blocked) : (status ?? stateWords(brief.status))),
       at: finished ? finished.at : !failed && !blocked && status ? brief.lineAt : null,
+      // Beside what landed, a failure or a thread that blocks the batch, a finish would promise against the line.
+      ...(!finished && !failed && !blocked && finishOf(brief) ? { eta: finishOf(brief)! } : {}),
       needs: node.needs,
       subs: subs
         .filter((sub) => sub.needs.length)

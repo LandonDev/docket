@@ -3,7 +3,7 @@ import type { TodoItem } from "../../../lib/tcserver/todos";
 import type { BoardDigest } from "@server/shared/contract-batch";
 import type { SessionMeta } from "../../../lib/tcserver/types";
 import { clockTime } from "../../../lib/duration";
-import { barShape, boardLine, passLine, rowClock, rowFact, rowStatus, summaryLine, taskInHand, taskProgress, taskTally } from "./rowBody";
+import { barShape, boardLine, passLine, rowClock, rowDue, rowFact, rowStatus, summaryLine, taskDues, taskInHand, taskProgress, taskTally } from "./rowBody";
 
 const todos: TodoItem[] = [
   { content: "Read the brief", status: "completed" },
@@ -292,6 +292,61 @@ describe("rowClock", () => {
     expect(rowClock(m({ updatedAt: at }), {}, "landed", now)).toBe(clockTime(at));
     expect(rowClock(m({ updatedAt: at }), { since: at - 60 * 60_000 }, "landed", now)).toBe(clockTime(at - 60 * 60_000));
     expect(rowClock(m({ updatedAt: new Date(2026, 9, 24, 21, 31).getTime() }), {}, "landed", now)).toBe(new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(new Date(2026, 9, 24)));
+  });
+});
+
+describe("a row's finish", () => {
+  const CT = "America/Chicago";
+  /** Monday 2026-12-07, 3:00 PM Central. */
+  const now = Date.UTC(2026, 11, 7, 21, 0);
+  const eta = (minutes: number, more: Partial<NonNullable<BoardDigest["eta"]>> = {}): NonNullable<BoardDigest["eta"]> => ({ at: now + minutes * 60_000, low: now, high: now + 2 * minutes * 60_000, asOf: now, basis: { from: "history", samples: 9 }, ...more });
+
+  it("is the host's time as a bare clock time, the day and the hour for another day, and nothing with no time", () => {
+    expect(rowDue({ eta: eta(43) }, now, CT)).toBe("3:45 PM");
+    expect(rowDue({ eta: eta(42 * 60) }, now, CT)).toBe("Wed 9 AM");
+    expect(rowDue({}, now, CT)).toBe("");
+  });
+
+  it("names the task in hand without the minutes its name ends with", () => {
+    expect(taskInHand([{ content: "Write the view (40m)", status: "in_progress" }])).toBe("Write the view");
+    expect(taskInHand([{ content: "Write the view (beta)", status: "in_progress" }])).toBe("Write the view (beta)");
+  });
+
+  it("gives each task not done its step's end, by its place among the tasks not done", () => {
+    const list: TodoItem[] = [
+      { content: "Read the brief", status: "completed" },
+      { content: "Write the view (40m)", status: "in_progress" },
+      { content: "Tests (15m)", status: "pending" },
+      { content: "Merge", status: "pending" },
+    ];
+    const steps = [
+      { name: "Write the view", status: "in_progress" as const, at: now + 20 * 60_000, minutes: 40 },
+      { name: "Tests", status: "pending" as const, at: now + 43 * 60_000, minutes: 15 },
+      { name: "Merge", status: "pending" as const },
+    ];
+    expect(taskDues(list, eta(50, { steps }), now, CT)).toEqual([undefined, "3:20 PM", "3:45 PM", undefined]);
+    // The list moved since the host looked: each end rests on the steps before it, so no task is given a time.
+    expect(taskDues([list[0], { content: "Rework the view", status: "in_progress" }, list[2], list[3]], eta(50, { steps }), now, CT)).toEqual([undefined, undefined, undefined, undefined]);
+    // An earlier task's own minutes grew: the one after it, unchanged, keeps no old end.
+    expect(taskDues([list[0], { content: "Write the view (2h)", status: "in_progress" }, list[2], list[3]], eta(50, { steps }), now, CT)).toEqual([undefined, undefined, undefined, undefined]);
+    // A task finished since: the list is one shorter than the steps.
+    expect(taskDues([list[0], { ...list[1], status: "completed" }, { ...list[2], status: "in_progress" }, list[3]], eta(50, { steps }), now, CT)).toEqual([undefined, undefined, undefined, undefined]);
+    // Two tasks of one name swapped since the host looked: their own minutes tell them apart, and neither is said.
+    const twins: TodoItem[] = [
+      { content: "Review (60m)", status: "in_progress" },
+      { content: "Review (10m)", status: "pending" },
+    ];
+    const twinSteps = [
+      { name: "Review", status: "in_progress" as const, at: now + 10 * 60_000, minutes: 10 },
+      { name: "Review", status: "pending" as const, at: now + 70 * 60_000, minutes: 60 },
+    ];
+    expect(taskDues(twins, eta(80, { steps: twinSteps }), now, CT)).toEqual([undefined, undefined]);
+    expect(taskDues([{ ...twins[1], status: "in_progress" }, { ...twins[0], status: "pending" }], eta(80, { steps: twinSteps }), now, CT)).toEqual(["3:10 PM", "4:10 PM"]);
+    // A list longer than the host lists is timed as far as its steps go, and a thread with no steps or no time has none.
+    expect(taskDues(list, eta(50, { steps: steps.slice(0, 1), more: 2 }), now, CT)).toEqual([undefined, "3:20 PM", undefined, undefined]);
+    expect(taskDues(list, eta(50, { steps: steps.slice(0, 1) }), now, CT)).toEqual([undefined, undefined, undefined, undefined]);
+    expect(taskDues(list, eta(50), now, CT)).toEqual([undefined, undefined, undefined, undefined]);
+    expect(taskDues(list, undefined, now, CT)).toEqual([undefined, undefined, undefined, undefined]);
   });
 });
 

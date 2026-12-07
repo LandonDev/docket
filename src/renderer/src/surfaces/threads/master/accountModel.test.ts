@@ -317,8 +317,28 @@ describe("a line under the updates", () => {
     expect(line({ kind: "step", title: "Screenshot pass", stepStatus: "failed", text: "error: 2 screens differ." })).toEqual(["", "Screenshot pass failed: 2 screens differ", "failed"]);
     expect(line({ kind: "step", title: "Gate", stepStatus: "running", text: "queued" })).toBeNull();
   });
-  it("reads a kind from a later lane by its title and text, and leaves out what is no line", () => {
-    expect(line({ kind: "eta" as TimelineEntry["kind"], title: "Outbox", text: "Now about 4:10 PM" })).toEqual(["Outbox", "Now about 4:10 PM", null]);
+  it("says a moved time on this device's clock with why it moved: a thread's under its name, the batch's as a sentence", () => {
+    const HOUR = 3_600_000;
+    // Three in the afternoon on this machine's own clock, whatever its zone: 18 hours on is the next morning there.
+    const moved = new Date(2026, 11, 7, 15, 0).getTime();
+    const of = (e: Partial<TimelineEntry>) => {
+      const s = saidOf({ kind: "eta", at: moved, ...e } as TimelineEntry, moved + 30 * HOUR);
+      return s ? [s.who, s.text, s.mark, s.sessionId] : null;
+    };
+    const thread = of({ sessionId: "o", title: "Outbox", eta: moved + HOUR, was: moved + HOUR / 2, why: "gate-failed", text: "the tests failed once and are running again" })!;
+    expect(thread[0]).toBe("Outbox");
+    expect(thread[1]).toMatch(/^Now about \d{1,2}:\d\d [AP]M: the tests failed once and are running again$/);
+    expect(thread.slice(2)).toEqual([null, "o"]);
+    // The batch's own names no thread; with no known cause the time before is said.
+    expect(of({ eta: moved + HOUR, was: moved + HOUR / 2 })![1]).toMatch(/^The batch is now due about \d{1,2}:\d\d [AP]M \(was \d{1,2}:\d\d [AP]M\)$/);
+    expect(of({ eta: moved + HOUR, was: moved + HOUR / 2 })![0]).toBe("");
+    // Said as it stood when it moved: read a day later, a time the next morning is still "tomorrow".
+    expect(of({ sessionId: "o", title: "Outbox", eta: moved + 18 * HOUR, why: "more-work" })![1]).toMatch(/^Now about \d{1,2}:\d\d [AP]M tomorrow: work was added$/);
+    // An entry with no time says nothing.
+    expect(of({ sessionId: "o", title: "Outbox", text: "it moved" })).toBeNull();
+  });
+  it("reads a kind it does not know by its title and text, and leaves out what is no line", () => {
+    expect(line({ kind: "later" as TimelineEntry["kind"], title: "Outbox", text: "Something new" })).toEqual(["Outbox", "Something new", null]);
     for (const kind of ["status", "message", "started", "away"] as const) expect(line({ kind, title: "x", text: "y" })).toBeNull();
     expect(line({ kind: "thread-status", title: "Outbox", text: " " })).toBeNull();
   });

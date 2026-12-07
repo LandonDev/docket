@@ -15,6 +15,11 @@ import { reducedMotion } from "../../lib/motion";
 import { useLinkMay } from "../../lib/linkMayCore";
 import { useHostHeld } from "../../lib/connection/degraded";
 import { HeldTip } from "@renderer/components/heldTip";
+import { threadFinishChunk } from "../chunks";
+
+/** The thread's finish after the turn's time, loaded with the first thread that works (surfaces/chunks.ts). It is
+ *  an extra: while it loads, and if its chunk cannot load, the strip is its time and Stop alone. */
+const StripFinish = threadFinishChunk.surface("StripFinish", null, () => null);
 
 /** The longest a Stop spins when nothing settles it: past this, the control takes a click again. */
 export const STOP_DEADLINE_MS = 10_000;
@@ -42,7 +47,10 @@ function sameView(a: RowView | null, b: RowView): boolean {
  * (`composerSlotOf`). While a turn is open (working, starting, waiting on the
  * person) it holds the stretch's elapsed time and Stop, nothing else: what
  * the thread does is the transcript's working line, and an approval or a
- * question is its card. A held thread keeps one quiet row with its word and
+ * question is its card. After the time, once the thread's host can say it,
+ * when its result is expected ("Done about 3:40 PM", ThreadFinish.tsx):
+ * asked while the timer shows, never for a subagent, whose time is its
+ * thread's, nor for a master, whose batch's finish is its board's head. A held thread keeps one quiet row with its word and
  * actions: paused with its frozen time, Stop and Continue (a master's says
  * "and 3 batch threads with it"), stopped (the harness behind the turn is
  * gone) with Resume, queued with the host's reason and Start now. Watching,
@@ -92,6 +100,10 @@ export const WorkingStrip = memo(function WorkingStrip({
   // The shared second hand, only while the timer shows and the pane is on
   // screen; a parked pane reads 0 and catches up on its first visible tick.
   const now = useClock(slot === "timer" && shown);
+  // When the thread's result is expected, from its host, while its timer shows and its host is in reach. A
+  // master's own turn is not its batch: the board's head says when the batch is done, and its strip says no
+  // second time.
+  const timed = slot === "timer" && shown && !session.parentId && !isMasterThread(session) && state === "working";
   const elapsed =
     state === "paused" || state === "stopped"
       ? Math.max(0, session.frozenActiveElapsed ?? 0)
@@ -170,6 +182,7 @@ export const WorkingStrip = memo(function WorkingStrip({
       return (
         <>
           {elapsed >= 1000 ? time(elapsed) : null}
+          {elapsed >= 1000 && timed ? <StripFinish sessionId={session.id} environmentId={session.environmentId} on={!held} tally={shownStatus.tally ?? ""} now={now} /> : null}
           {may ? (
             <Actions>
               <HeldTip held={held}>

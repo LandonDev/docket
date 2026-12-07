@@ -63,6 +63,86 @@ describe('MastersWatch', () => {
     ])
   })
 
+  it("follows a batch's finish from its host's push: this host's own and a linked one's, with no ask", async () => {
+    const r = rig({ mac: [brief({ id: 'a', title: 'Mac master' })], box: [brief({ id: 'b', title: 'Box master' })] })
+    r.watch.start()
+    await r.settle()
+    const eta = { at: NOW + 100 * 60_000, low: NOW, high: NOW + 200 * 60_000, asOf: NOW, basis: { from: 'history' as const, samples: 9 } }
+    r.watch.onPeerPush('box', { push: 'master-eta', masterId: 'b', eta } as { push: string })
+    r.local({ push: 'master-eta', masterId: 'a', eta })
+    await r.settle()
+    expect(r.ask).toHaveBeenCalledTimes(2)
+    expect(r.watch.snapshot().rows.map((row) => row.says.startsWith('Done\u00A0about'))).toEqual([true, true])
+    r.watch.onPeerPush('box', { push: 'master-eta', masterId: 'b', eta: null } as { push: string })
+    expect(r.watch.snapshot().rows.map((row) => row.says.startsWith('Done\u00A0about'))).toEqual([false, true])
+  })
+
+  it('keeps a finish from a host that pushes its moves, drops one from a host that does not, and says none for a host out of reach', async () => {
+    const eta = { at: NOW + 100 * 60_000, low: NOW, high: NOW + 200 * 60_000, asOf: NOW, basis: { from: 'history' as const, samples: 9 } }
+    const hosts: WatchedHost[] = [
+      { id: 'mac', name: 'This Mac', up: true },
+      { id: 'box', name: 'The box', up: true },
+      { id: 'pc', name: 'The PC', up: true }
+    ]
+    const answers: Record<string, MasterBriefs> = {
+      // This build: the finish is kept current by a push.
+      mac: { masters: [brief({ id: 'a', title: 'Alpha', eta })], out: [], etaLive: true },
+      box: { masters: [brief({ id: 'b', title: 'Bravo', eta })], out: [], etaLive: true },
+      // The build before the push: its finish is as of the ask alone.
+      pc: { masters: [brief({ id: 'c', title: 'Charlie', eta })], out: [] }
+    }
+    const watch = new MastersWatch({ localId: 'mac', hosts: () => hosts, ask: async (id) => answers[id] ?? null, onLocal: () => () => {}, now: () => NOW })
+    watch.start()
+    for (let i = 0; i < 5; i++) await Promise.resolve()
+    const says = () => Object.fromEntries(watch.snapshot().rows.map((row) => [row.title, row.says.startsWith('Done\u00A0about')]))
+    expect(says()).toEqual({ Alpha: true, Bravo: true, Charlie: false })
+    hosts[1].up = false
+    expect(says()).toEqual({ Alpha: true, Bravo: false, Charlie: false })
+    expect(watch.snapshot().down).toEqual(['The box'])
+  })
+
+  it('holds no finish from before a drop once the link is back, until that link has answered', async () => {
+    const eta = { at: NOW + 100 * 60_000, low: NOW, high: NOW + 200 * 60_000, asOf: NOW, basis: { from: 'history' as const, samples: 9 } }
+    const hosts: WatchedHost[] = [
+      { id: 'mac', name: 'This Mac', up: true },
+      { id: 'box', name: 'The box', up: true }
+    ]
+    let answer: (value: MasterBriefs | null) => void = () => {}
+    let held = false
+    const first: MasterBriefs = { masters: [brief({ id: 'b', title: 'Bravo', eta })], out: [], etaLive: true }
+    const watch = new MastersWatch({
+      localId: 'mac',
+      hosts: () => hosts,
+      ask: async (id) => (id !== 'box' ? { masters: [], out: [] } : held ? new Promise<MasterBriefs | null>((r) => (answer = r)) : first),
+      onLocal: () => () => {},
+      now: () => NOW
+    })
+    const settle = async (): Promise<void> => {
+      for (let i = 0; i < 5; i++) await Promise.resolve()
+    }
+    const says = () => watch.snapshot().rows[0].says.startsWith('Done\u00A0about')
+    watch.start()
+    await settle()
+    expect(says()).toBe(true)
+    // The link drops and comes back; the new read has not answered.
+    hosts[1].up = false
+    expect(says()).toBe(false)
+    hosts[1].up = true
+    held = true
+    watch.linkUp('box')
+    await settle()
+    expect(says()).toBe(false)
+    // Its answer says the finish as it stands now.
+    answer({ masters: [brief({ id: 'b', title: 'Bravo', eta: { ...eta, at: NOW + 130 * 60_000 } })], out: [], etaLive: true })
+    await settle()
+    expect(says()).toBe(true)
+    // A read that fails leaves none.
+    watch.linkUp('box')
+    answer(null)
+    await settle()
+    expect(watch.snapshot().rows).toEqual([])
+  })
+
   it('asks a host again only when a master appears that it holds no brief of', async () => {
     const r = rig({ mac: [], box: [] })
     r.watch.start()

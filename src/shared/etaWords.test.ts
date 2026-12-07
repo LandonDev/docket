@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { basisWords, clockWords, durationWords, etaLine, etaMoveWords, etaTitle, etaWords, lateWords, moveCause, rangeWords, roundEta, statusTimeClash, usualLeft, usualWords } from './etaWords'
+import { basisWords, clockShort, clockWords, durationWords, etaHover, etaLine, etaMoveWords, etaTitle, etaWords, lateWords, moveCause, rangeWords, roundEta, statusTimeClash, usualLeft, usualWords } from './etaWords'
 
 const MIN = 60_000
 const HOUR = 60 * MIN
@@ -12,6 +12,42 @@ describe('etaWords', () => {
     expect(etaWords(NOW + 40 * MIN, NOW, CT)).toBe('about 3:40 PM')
     expect(etaWords(NOW + 40 * MIN, NOW, 'America/New_York')).toBe('about 4:40 PM')
     expect(etaWords(NOW + 40 * MIN, NOW, 'Europe/London')).toBe('about 9:40 PM')
+  })
+
+  it('says a time for a column bare: the time today, the day and the hour for another day, then the date', () => {
+    expect(clockShort(NOW + 43 * MIN, NOW, CT)).toBe('3:45 PM')
+    expect(clockShort(NOW + 13 * MIN, NOW, CT)).toBe('3:13 PM')
+    expect(clockShort(NOW - 5 * MIN, NOW, CT)).toBe('3:00 PM')
+    expect(clockShort(NOW + 18 * HOUR + 15 * MIN, NOW, CT)).toBe('Tue 9 AM')
+    expect(clockShort(NOW + 42 * HOUR + 40 * MIN, NOW, CT)).toBe('Wed 10 AM')
+    // Half past eleven at night rounds to midnight, which is the next day's.
+    expect(clockShort(NOW + 32.6 * HOUR, NOW, CT)).toBe('Wed 12 AM')
+    expect(clockShort(NOW + 9 * 24 * HOUR, NOW, CT)).toBe('Dec 16')
+    // A zone half an hour off the epoch's hours rounds on its own clock: 6:40 PM tomorrow in Kolkata is 7 PM there.
+    const kolkata = Date.UTC(2026, 11, 7, 3, 30)
+    expect(clockShort(Date.UTC(2026, 11, 8, 13, 10), kolkata, 'Asia/Kolkata')).toBe('Tue 7 PM')
+    expect(clockShort(Date.UTC(2026, 11, 8, 12, 55), kolkata, 'Asia/Kolkata')).toBe('Tue 6 PM')
+    // The day is the rounded hour's: 11:35 PM six days on is midnight of the seventh day, which is said as a date.
+    const ny = Date.UTC(2026, 11, 7, 15, 0)
+    expect(clockShort(Date.UTC(2026, 11, 14, 4, 35), ny, 'America/New_York')).toBe('Dec 14')
+    expect(clockShort(Date.UTC(2026, 11, 14, 4, 25), ny, 'America/New_York')).toBe('Sun 11 PM')
+    // Rounded once, from the instant itself: 6:28 PM is 6 PM, never 6:30 and then 7.
+    expect(clockShort(Date.UTC(2026, 11, 8, 12, 58), kolkata, 'Asia/Kolkata')).toBe('Tue 6 PM')
+    expect(clockShort(Date.UTC(2026, 11, 8, 13, 0), kolkata, 'Asia/Kolkata')).toBe('Tue 7 PM')
+    // Lord Howe's clocks go forward half an hour at 2:00 AM on October 4, 2026: 1:40 AM plus twenty minutes is
+    // 2:30 AM there, which is no whole hour, so the hour before is said.
+    const howe = Date.UTC(2026, 9, 2, 0, 0)
+    expect(clockShort(Date.UTC(2026, 9, 3, 15, 10), howe, 'Australia/Lord_Howe')).toBe('Sun 1 AM')
+    // New York's go forward an hour on March 14, 2027: 1:40 AM plus twenty minutes is 3:00 AM there.
+    expect(clockShort(Date.UTC(2027, 2, 14, 6, 40), Date.UTC(2027, 2, 12, 15, 0), 'America/New_York')).toBe('Sun 3 AM')
+    // Today's last half hour stays today's own time, to five minutes.
+    expect(clockShort(Date.UTC(2026, 11, 8, 4, 50), ny, 'America/New_York')).toBe('11:50 PM')
+  })
+
+  it('says late first in a hover', () => {
+    const eta = { at: NOW + 30 * MIN, low: NOW + 20 * MIN, high: NOW + 75 * MIN, asOf: NOW, basis: { from: 'measured' as const, samples: 12 } }
+    expect(etaHover(eta, NOW, CT)).toBe('Likely 3:20 to 4:15 PM. From its last 12 runs.')
+    expect(etaHover({ ...eta, late: 20 * MIN }, NOW, CT)).toBe('Late by 20 min. Likely 3:20 to 4:15 PM. From its last 12 runs.')
   })
 
   it('rounds to five minutes when more than half an hour off, to the minute when nearer', () => {

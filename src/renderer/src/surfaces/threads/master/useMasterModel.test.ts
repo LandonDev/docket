@@ -10,6 +10,7 @@ import {
   batchFromPush,
   boardLayout,
   boardShown,
+  hasPlanned,
   stepRunning,
   BoardDigests,
   foldBatchPush,
@@ -424,6 +425,55 @@ describe("the master's status in the holder", () => {
     expect(batch).toBe(0);
   });
 
+  it("drops the times of the rows it is told to and keeps the rest of each digest, telling a row only when its own changed", () => {
+    const digests = new BoardDigests();
+    const eta = { at: 100, low: 90, high: 120, asOf: 5, basis: { from: "history" as const, samples: 3 } };
+    digests.replace({ a: { state: "Wiring the list", eta }, b: { state: "Tests", eta }, c: { state: "No time" } });
+    let told = 0;
+    let facts = 0;
+    digests.subscribe(() => told++);
+    digests.subscribeFacts(() => facts++);
+    const kept = digests.get("b");
+    digests.dropTimes((id) => id !== "b");
+    expect(digests.get("a")).toEqual({ state: "Wiring the list" });
+    expect(digests.get("b")).toBe(kept);
+    expect(digests.get("c")).toEqual({ state: "No time" });
+    // A row losing its time moves what the layout reads (its group's heading may lose its word).
+    expect([told, facts]).toEqual([1, 1]);
+    digests.dropTimes(() => true);
+    expect(digests.get("b")).toEqual({ state: "Tests" });
+    digests.dropTimes(() => true);
+    expect(told).toBe(2);
+  });
+
+  it("keeps the batch's times with listeners of their own: a time that reads the same tells nobody, and an answer with none clears them", () => {
+    const holder = new BatchHolder("m1");
+    let told = 0;
+    let batch = 0;
+    holder.subscribeEta(() => told++);
+    holder.subscribe(() => batch++);
+    expect(holder.etaOf()).toBeNull();
+    const eta = (at: number) => ({ finish: { at, low: at - 1, high: at + 1, asOf: 5, basis: { from: "history" as const, samples: 3 } }, coming: [] });
+    holder.setEta(eta(100));
+    expect(told).toBe(1);
+    holder.setEta(eta(100));
+    // The same times worked out a moment later (each look stamps its own `asOf`) are no change.
+    holder.setEta({ ...eta(100), finish: { ...eta(100).finish, asOf: 9 } });
+    expect(told).toBe(1);
+    expect(holder.etaOf()?.finish?.at).toBe(100);
+    // The host can no longer say: the finish goes.
+    holder.setEta({ coming: [] });
+    expect(told).toBe(2);
+    expect(holder.etaOf()).toEqual({ coming: [] });
+    // A whole answer from a host that keeps no times takes what was held away.
+    holder.setEta(null);
+    expect(told).toBe(3);
+    expect(holder.etaOf()).toBeNull();
+    holder.setEta(null);
+    expect(told).toBe(3);
+    expect(batch).toBe(0);
+  });
+
   it("stops telling a status subscriber once it unsubscribed", () => {
     const holder = new BatchHolder("m1");
     let told = 0;
@@ -729,6 +779,15 @@ describe("boardShown", () => {
   it("is on with no rows and no running step while the master raised something only he can do", () => {
     expect(boardShown({ rows: [] }, false, 1)).toBe(true);
     expect(boardShown({ rows: [] }, false, 0)).toBe(false);
+  });
+
+  it("is on with no rows once the master has named a thread it will start: what is coming is the board's to say", () => {
+    const eta = (coming: { kind: "planned" | "step"; id: string; title: string }[]) => ({ coming });
+    expect(hasPlanned(eta([{ kind: "planned", id: "p1", title: "Release notes" }]))).toBe(true);
+    // The batch's own steps alone are no plan, and neither is a host with no times.
+    expect(hasPlanned(eta([{ kind: "step", id: "gate", title: "Gate" }]))).toBe(false);
+    expect(hasPlanned(null)).toBe(false);
+    expect(boardShown({ rows: [] }, false, 0, true)).toBe(true);
   });
 });
 

@@ -1,0 +1,218 @@
+// @vitest-environment jsdom
+/** A thread's expected time in its own strip above the composer (docs/agents/etas.md "What he sees"). */
+import { act, cleanup, render } from "@testing-library/react";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import type { ThreadEta } from "@server/shared/contract-eta";
+import { etaWords } from "@shared/etaWords";
+import { TooltipProvider } from "../../components/ui/tooltip";
+import { registry } from "../../lib/connection/registry";
+import { newSession, type Session } from "../../lib/session";
+import { threadFinishChunk } from "../chunks";
+import { ThreadFinish } from "./ThreadFinish";
+import { WorkingStrip } from "./WorkingStrip";
+
+// The strip's finish is a chunk of its own: in, as after the first thread that worked.
+beforeAll(async () => void (await threadFinishChunk.load()));
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+const MIN = 60_000;
+const eta = (now: number, minutes: number, more: Partial<ThreadEta> = {}): ThreadEta => ({ at: now + minutes * MIN, low: now + (minutes - 10) * MIN, high: now + (minutes + 30) * MIN, asOf: now, basis: { from: "history", samples: 40 }, ...more });
+const session = (over: Partial<Session>): Session => ({ ...newSession("env-local"), ...over });
+const finish = () => document.querySelector("[data-thread-finish]");
+const settle = () => act(async () => void (await Promise.resolve()));
+
+/** A host that answers `eta.get` with what the test holds, and counts the asks. */
+function host(answer: { eta: ThreadEta | null } | Error | Promise<{ eta: ThreadEta | null }>) {
+  const asks: unknown[] = [];
+  const held = { answer };
+  const opened = new Set<() => void>();
+  vi.spyOn(registry, "link").mockReturnValue({
+    request: (method: string, params: unknown) => {
+      if (method !== "eta.get") return Promise.resolve(null);
+      asks.push(params);
+      return held.answer instanceof Error ? Promise.reject(held.answer) : Promise.resolve(held.answer);
+    },
+    onOpen: (listener: () => void) => {
+      opened.add(listener);
+      return () => opened.delete(listener);
+    },
+  } as never);
+  /** The link opens a new session, as after a drop. */
+  const reopen = () => act(() => opened.forEach((listener) => listener()));
+  return { asks, held, reopen, listening: () => opened.size };
+}
+
+describe("the finish's words", () => {
+  it("says Done and the time on this device's clock, the time in medium weight, in the foreground", () => {
+    const now = new Date(2026, 11, 7, 15, 0).getTime();
+    render(
+      <TooltipProvider>
+        <ThreadFinish eta={eta(now, 40)} now={now} />
+      </TooltipProvider>,
+    );
+    expect(finish()!.textContent).toBe("Done about 3:40 PM");
+    expect(finish()!.querySelector(".font-medium")?.textContent).toBe("3:40 PM");
+    expect(finish()!.className).toContain("text-foreground");
+    expect(finish()!.className).not.toContain("warning");
+    expect(finish()!.hasAttribute("data-late")).toBe(false);
+  });
+
+  it("is the same ink when late, marked for whoever asks", () => {
+    const now = new Date(2026, 11, 7, 15, 0).getTime();
+    render(
+      <TooltipProvider>
+        <ThreadFinish eta={eta(now, 40, { late: 20 * MIN })} now={now} />
+      </TooltipProvider>,
+    );
+    expect(finish()!.hasAttribute("data-late")).toBe(true);
+    expect(finish()!.className).toContain("text-foreground");
+    // What the hover says is a screen reader's too.
+    expect(finish()!.getAttribute("aria-description")).toMatch(/^Late by 20 min\. Likely 3:30 to 4:10 PM\. From 40 finished steps and threads like it, and its pace so far\.$/);
+  });
+});
+
+describe("the strip above the composer", () => {
+  it("asks the thread's host for its time while it works, and says it after the turn's time", async () => {
+    const now = Date.now();
+    const h = host({ eta: eta(now, 40) });
+    render(<WorkingStrip session={session({ id: "t1", status: "running", busySince: now - 92_000 })} onStop={() => {}} onResume={() => {}} />);
+    expect(finish()).toBeNull();
+    await settle();
+    expect(h.asks).toEqual([{ sessionId: "t1" }]);
+    expect(finish()!.textContent).toBe(`Done ${etaWords(now + 40 * MIN, Date.now())}`);
+    // After the time, before Stop.
+    const timer = document.querySelector("[role='timer']")!;
+    expect(timer.compareDocumentPosition(finish()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(finish()!.compareDocumentPosition(document.querySelector("button")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("says nothing when the host has no time or cannot answer, and never asks for a subagent or a master", async () => {
+    const now = Date.now();
+    const none = host({ eta: null });
+    render(<WorkingStrip session={session({ id: "t1", status: "running", busySince: now - 92_000 })} onStop={() => {}} onResume={() => {}} />);
+    await settle();
+    expect(none.asks).toHaveLength(1);
+    expect(finish()).toBeNull();
+    cleanup();
+    const down = host(new Error("unknown method"));
+    render(<WorkingStrip session={session({ id: "t1", status: "running", busySince: now - 92_000 })} onStop={() => {}} onResume={() => {}} />);
+    await settle();
+    expect(down.asks).toHaveLength(1);
+    expect(finish()).toBeNull();
+    cleanup();
+    const sub = host({ eta: eta(now, 40) });
+    render(<WorkingStrip session={session({ id: "s1", parentId: "t1", status: "running", busySince: now - 92_000 })} onStop={() => {}} onResume={() => {}} />);
+    await settle();
+    expect(sub.asks).toEqual([]);
+    expect(finish()).toBeNull();
+    cleanup();
+    // A master's own turn is not its batch: its board's head says the finish.
+    render(<WorkingStrip session={session({ id: "m1", isMaster: true, status: "running", busySince: now - 92_000 })} onStop={() => {}} onResume={() => {}} />);
+    await settle();
+    expect(sub.asks).toEqual([]);
+    expect(finish()).toBeNull();
+  });
+
+  it("never shows a time from before for the turn that follows a pause, nor another host's: each stretch starts with nothing", async () => {
+    const now = Date.now();
+    const h = host({ eta: eta(now, 40) });
+    const at = (over: Partial<Session>) => <WorkingStrip session={session({ id: "t1", status: "running", busySince: now - 92_000, ...over })} onStop={() => {}} onResume={() => {}} />;
+    const view = render(at({}));
+    await settle();
+    expect(finish()).not.toBeNull();
+    // Paused, then on again with the new answer held back: nothing is said until it lands.
+    view.rerender(at({ status: "paused", frozenActiveElapsed: 90_000 }));
+    let answer!: (value: { eta: ThreadEta | null }) => void;
+    h.held.answer = new Promise((r) => (answer = r));
+    view.rerender(at({}));
+    await settle();
+    expect(finish()).toBeNull();
+    await act(async () => answer({ eta: eta(now, 75) }));
+    expect(finish()!.textContent).toBe(`Done ${etaWords(now + 75 * MIN, Date.now())}`);
+    // The same thread on another host, the strip still mounted: asked there, and the first host's time is drawn
+    // in no frame, the one that hands the strip its new host included.
+    h.held.answer = new Promise((r) => (answer = r));
+    const before = h.asks.length;
+    const seen: (string | null)[] = [];
+    const watch = new MutationObserver(() => seen.push(finish()?.textContent ?? null));
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+    view.rerender(at({ environmentId: "env-box" }));
+    await settle();
+    watch.disconnect();
+    expect(finish()).toBeNull();
+    expect(seen.filter(Boolean)).toEqual([]);
+    expect(h.asks).toHaveLength(before + 1);
+    // Unmounted: nothing is left listening to the link.
+    view.unmount();
+    expect(h.listening()).toBe(0);
+  });
+
+  it("drops its time and asks again when the link opens a new session, and takes no answer to the ask before it", async () => {
+    const now = Date.now();
+    const h = host({ eta: eta(now, 40) });
+    const at = (tasks: number) => <WorkingStrip session={session({ id: "t1", status: "running", busySince: now - 92_000, tasks: { done: tasks, total: 4 } as Session["tasks"] })} onStop={() => {}} onResume={() => {}} />;
+    const view = render(at(1));
+    await settle();
+    expect(finish()).not.toBeNull();
+    // An ask is out (the tally moved) when the link drops and comes back: its answer is the old session's.
+    let old!: (value: { eta: ThreadEta | null }) => void;
+    h.held.answer = new Promise((r) => (old = r));
+    view.rerender(at(2));
+    await settle();
+    expect(h.asks).toHaveLength(2);
+    let fresh!: (value: { eta: ThreadEta | null }) => void;
+    h.held.answer = new Promise((r) => (fresh = r));
+    h.reopen();
+    expect(finish()).toBeNull();
+    expect(h.asks).toHaveLength(3);
+    await act(async () => old({ eta: eta(now, 10) }));
+    expect(finish()).toBeNull();
+    await act(async () => fresh({ eta: eta(now, 90) }));
+    expect(finish()!.textContent).toBe(`Done ${etaWords(now + 90 * MIN, Date.now())}`);
+  });
+
+  it("is its time and Stop alone when its part cannot be drawn: an extra that fails says nothing", async () => {
+    const now = Date.now();
+    vi.spyOn(registry, "link").mockReturnValue({ request: () => Promise.resolve({ eta: eta(now, 40) }) } as never);
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    render(<WorkingStrip session={session({ id: "t1", status: "running", busySince: now - 92_000 })} onStop={() => {}} onResume={() => {}} />);
+    await settle();
+    quiet.mockRestore();
+    expect(finish()).toBeNull();
+    expect(document.querySelector("[role='timer']")).not.toBeNull();
+    expect([...document.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Stop"]);
+  });
+
+  it("asks again each minute and when the task tally moves, and never for a thread that is paused, queued or waiting on him", async () => {
+    vi.useFakeTimers();
+    const now = Date.now();
+    const h = host({ eta: eta(now, 40) });
+    const at = (over: Partial<Session>) => <WorkingStrip session={session({ id: "t1", status: "running", busySince: now - 92_000, ...over })} onStop={() => {}} onResume={() => {}} />;
+    const view = render(at({ tasks: { done: 1, total: 4 } as Session["tasks"] }));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(0)));
+    expect(h.asks).toHaveLength(1);
+    h.held.answer = { eta: eta(now, 55) };
+    await act(async () => void (await vi.advanceTimersByTimeAsync(60_000)));
+    expect(h.asks).toHaveLength(2);
+    expect(finish()!.textContent).toBe(`Done ${etaWords(now + 55 * MIN, Date.now())}`);
+    view.rerender(at({ tasks: { done: 2, total: 4 } as Session["tasks"] }));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(0)));
+    expect(h.asks).toHaveLength(3);
+    // Paused: its time is gone from the strip, and nothing more is asked.
+    view.rerender(at({ status: "paused", frozenActiveElapsed: 90_000 }));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(180_000)));
+    expect(finish()).toBeNull();
+    expect(h.asks).toHaveLength(3);
+    for (const status of ["queued", "waiting"] as const) {
+      view.rerender(at({ status }));
+      await act(async () => void (await vi.advanceTimersByTimeAsync(120_000)));
+      expect(finish()).toBeNull();
+    }
+    expect(h.asks).toHaveLength(3);
+  });
+});

@@ -121,12 +121,13 @@ export function StatusHead({
               <StatusWords text="No status yet" className="text-muted-foreground" />
             )}
           </Region>
-          {/* The second line stands for a master with no status too, while it holds the way to what he has not seen. */}
-          {loaded && (status?.line || onShowUnseen) ? (
+          {/* The second line stands for a master with no status too, while it holds the way to what he has not seen or the batch's finish. */}
+          {loaded && (status?.line || onShowUnseen || finish) ? (
             <div className="mt-1 flex h-5 min-w-0 items-center gap-3">
               {unseen ? <span className="sr-only">Not seen yet</span> : null}
               {finish}
-              {status?.line ? <StatusAge status={status} now={now} className="shrink-0" /> : null}
+              {/* Beside a finish the age gives way first: the finish is never cut. */}
+              {status?.line ? <StatusAge status={status} now={now} className={finish ? "shrink" : "shrink-0"} /> : null}
               {stale && onAsk ? (
                 <HeldTip held={held}>
                   <Tooltip>

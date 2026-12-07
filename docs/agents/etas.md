@@ -178,7 +178,31 @@ a clock time he can read off the board. Read this before changing
   spread. A thread still out with no time (errored, paused, waiting on him),
   a failed step with others behind it, a step nothing is known of, or a
   planned thread with no start leaves the batch with **no finish**: nothing
-  is shown, never a guess. A batch's threads on other hosts are known at
+  is shown, never a guess. Then a step still to start has no time either
+  (`threadsKnown`): its time would be drawn from the threads that happen to
+  have one, and a master's report printed it as a finish (the field, release
+  460: "then Gate: done about 9:05 AM" with a 41-hour chain unplaced). A
+  step that already runs keeps its own, timed by its own run whatever else
+  is known; the steps behind a failed one have none until it is run again;
+  and a check that runs after each landing (`OutlookStep.each`, batch.ts
+  `eachLanding`) is no part of the end's chain: it has a time only while it
+  runs, and is not listed otherwise. **A thread at rest is done** by the
+  batch engine's own test and no other (`EtasDeps.done`, batch.ts
+  `threadDone`: a completed turn, no failure, no subagent at work, no
+  landing in flight, a sub-master's own batch closed), whatever its task
+  list still holds, so a planned thread that waits for it may start. (The
+  first build asked for an empty list too: a thread idle between slices
+  then had "no time", every entry waiting for it lost its start, and the
+  report read "not started" with no times.) One idle before its first
+  message or cut off mid-turn is not done and holds what waits for it. A
+  message that takes a done one up again gives it a time again. A thread on
+  a host out of reach is not done whatever it last said (`farKnown`'s
+  `down`), and has no time: the batch's own end holds for it the same way.
+  A thread the batch landed and that was then archived is done as well: it
+  is looked for by title among the batch's own landing record
+  (`EtasDeps.archived`) only for a name that no thread still listed and no
+  planned entry answers to, and only where the name means one archived
+  landing. A batch's threads on other hosts are known at
   once from this host's own record (`farKnown`) and timed by their own host
   over the link (`eta.board`, every half minute); one still out whose host
   has given no time holds the finish open, and a time its host gave while
@@ -215,7 +239,18 @@ a clock time he can read off the board. Read this before changing
   that changes, the gate queue: the thread's row on a watched board is
   looked at again (`onThreads` → `BoardDigests.waitsMoved`). Every 30 s
   (`ETA_TICK_MS`) each open batch is looked at whole; an outlook that
-  changed is the `board-eta` push.
+  changed is the `board-eta` push, to the sockets watching that board. A
+  master's brief elsewhere (the Masters page, the menu bar) reads no board:
+  `MasterBrief.eta` is the finish as shown when the briefs were asked for,
+  and the `master-eta` push keeps it current (`Etas.onFinish`, to every
+  socket and to this host's own watch; `foldMasterPush`). It is sent when
+  the instant itself is another (the reader rounds it against its own
+  clock, so the host does not round for it) or lateness began or ended, and
+  with null when the finish goes. A host that pushes says so in its answer
+  (`MasterBriefs.etaLive`): a finish from one that does not (the build
+  before the push) is as of the ask alone and is dropped
+  (`MastersWatch.fill`), and a host out of reach says none. A batch that
+  closes sends its board one last `board-eta` with nothing in it.
 
 - **A time that moves** by a quarter of what was left when it was last told,
   and ten minutes at least, or that goes late (`moved`), is one `eta` entry
@@ -387,8 +422,61 @@ a clock time he can read off the board. Read this before changing
   warning a minute. A first read that fails installs no track. `dispose`
   stops the timers at the host's close.
 
+- **What he sees** (2026-12-07, drawn in the places the status lane left;
+  docs/LAYOUT.md "Master" has the board's account). Every time is said on
+  the reading device's own clock, in the foreground, and a late one in the
+  same ink: its hover says by how much, the range and what it rests on
+  (`etaHover`). With no time nothing is drawn.
+  The board's head: "Done about 9:40 AM" first on its second line, the time
+  in medium weight (`HeadFinish`, master/boardTimes.tsx; `FinishWords` is
+  the words everywhere). A row of Working or Waiting: its finish in the
+  clock column, bare ("8:20 AM"; another day "Wed 9 AM", then "Dec 16":
+  `clockShort`), under one word at the group's heading, "Done by". The word
+  shows only over a group with a finish under it, and every row under it
+  says its finish or nothing: how long a row has run under that word would
+  lie (`boardItems`' `times`; a host that keeps no times draws the board as
+  before). A running step's row the same. Under Waiting, after its threads:
+  what has not started, in the order it will run (`comingRows`,
+  `ComingRowView`): a thread the master will start (a dashed circle, "After
+  Conflict screen") and each of the batch's steps not yet a row ("When
+  every thread is done", "After the tests"), with its time. A row's open
+  task list ends each task not done with when it should end (`taskDues`:
+  the host's steps are the tasks not done, in order; a name that no longer
+  matches says nothing), and task names show without their minutes
+  (`stripEstimate`, src/shared/estimate.ts). A moved time is a thread line
+  in Updates, shown with the thread lines: "Now about 4:10 PM: the tests
+  failed once and are running again", said as it stood when it moved; the
+  batch's own as "The batch is now due about …" (`saidOf`). Nothing is
+  drawn at the end of an old update: a finish printed beside a past update
+  would age into a wrong time. A thread's own strip above its composer:
+  "Done about 3:40 PM" after the turn's time, asked with `eta.get` while it
+  works, each minute and when its tally moves (`useThreadEta`,
+  `ThreadFinish`); its hover lists each step left with its time. Never for
+  a subagent, nor for a master, whose batch's finish is its board's head.
+  The Masters page: the finish ahead of the status's age on a working
+  master's row; the menu bar: "Done about 9:40 AM." before the master's
+  line (`finishOf`, mastersRules.ts: only while the master works and its
+  turn has not failed; never beside what landed, a failure or a thread that
+  blocks it; nothing for a host out of reach).
+  Nothing stale: while the master's host is out of reach the board draws no
+  finish, no "Done by" and no time on what is coming (`boardItems`'
+  `untimed`), a row of another host out of reach says none, a whole
+  `batch.board` answer replaces the times held (none from a host that keeps
+  none), and a strip's answer is dropped when its asking stops (a pause, a
+  move to another host), so the next turn starts with nothing. A quiet
+  limit row under "Done by" says no time of its own, and Waiting's word
+  needs a finish in view (a row behind the queue's closed fold is not one).
+  A step that is over is never listed as coming, whatever the last look
+  said. A master that has named threads and started none has a board for
+  them (`hasPlanned`). The words that say a time stay out of the first
+  paint: the strip's finish is a chunk of its own (`threadFinishChunk`),
+  held by `check:bundle`'s list. What a time's hover says is its
+  `aria-description` too. `<batch-news>` says nothing
+  of a moved time: `<eta-moved>` already tells the master, with the clock
+  time in his zone.
+
 - **Not built.** The phone (lane P2: t1-notes.md has the fields). A
-  thread's time on its own meta: its header asks `eta.get`. The late mark
+  thread's time on its own meta: its strip asks `eta.get`. The late mark
   and the promise are in memory: a host restart starts them clean. A
   thread waiting for a slot is timed against this batch's own waiters: the
   host's whole queue across batches is not walked, so an older waiter of
@@ -463,3 +551,57 @@ a clock time he can read off the board. Read this before changing
   stand however little they weigh; a truth shorter than the no-limit
   addition teaches the lean nothing. These last fixes have tests and were
   not read.
+
+- **The drawing's review** (2026-12-07, GPT-6.2 Sol, one read: 4, ten
+  blockers; all fixed with tests, not read again). Idle alone was taken for
+  done (before a thread's first message, cut off mid-turn, over a subagent
+  at work, with a landing in flight): the batch engine's own test is used
+  now. A thread on a host out of reach counted as done by what it last
+  said. An archived thread stood for a landing whether it had landed or
+  not, could win a name over a live thread, and cost a scan of every
+  session each look: it is found in the batch's landing record, after the
+  live names, only where one is meant. The steps behind a failed one kept
+  their times, and a running check lost its own behind an end step with
+  none. The Masters page and the menu bar could hold a first answer's
+  finish for good (a host with no push; a host out of reach; a move
+  between two five-minute marks): `etaLive`, no finish for a host that is
+  down, and the instant itself is pushed. The board kept its times across
+  a reconnect to a host with none and across the batch's close, and listed
+  a step that had just passed as coming. A thread's strip could show the
+  turn before's time, or another host's. Two tasks of one name swapped
+  could take each other's time: a step's own minutes must match too. A
+  quiet limit row said how long under "Done by". The column's time for
+  another day rounded on the epoch's hours, wrong in a zone half an hour
+  off, and chose day or date before rounding. Also: the board's shell no
+  longer re-renders for a look that says the same times; a master's report
+  names a far thread with no time; a plan alone opens the board; a test
+  that read the machine's zone is fixed. A second read of those fixes (5,
+  nine named, most of them the first read's cases part closed) was fixed
+  the same way and not read again in full: a landing looked up for one
+  name answers that name alone (`OutlookChild.only`), so it cannot take a
+  live thread's name from another entry; the end waits for a check that
+  still runs after a landing, and a failed one does not stop it; a
+  prototype is read by its own state, never by what lets the batch end
+  over it; a far thread stays away after its host comes back until that
+  host has answered a read begun since (`farAway`), and the masters' watch
+  and a board hold no time across a new session of a link until it
+  answers; a board that read a batch's times hears of its close though no
+  push reached it; a strip's answer is read by its thread and host, is
+  dropped at a new link session, and only the newest ask's is taken; a
+  row's task times are all of one list or none; the column's hour is
+  rounded once from the instant, on a whole hour of the zone's own clock.
+  A third, short read (7, five named) was fixed too and not read again: a
+  prototype that has never run is not done; a far thread stays away while
+  its host does not answer, or answers with a time for a thread this
+  host's record still has at rest; a name two live threads could each be
+  meant by stays unresolved, with no landing in their place; the checks of
+  a landing are counted in order behind the one that runs; and a board
+  drops its rows' times with the batch's when a host's link opens a new
+  session (`BoardDigests.dropTimes`).
+  One case is left as the batch engine has it: a thread that completed a
+  turn, was taken up again and then stopped by him reads as done there,
+  and so here. Left as it is, for the status lane's council: a row's own late words are behind no hover (the row's
+  clock gives way to its presses on hover; the thread's strip says them),
+  and a time wider than the 64px column at a larger text size is not
+  measured.
+

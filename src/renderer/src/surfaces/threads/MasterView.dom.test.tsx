@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { clockShort, etaWords } from "@shared/etaWords";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
@@ -46,6 +47,8 @@ const { startThread, batch, link, boxLink, hosts, catalog, rowReads, shellRender
     seen: unknown = undefined;
     /** Whether the master has ever run a batch, in the `batch.board` answer; undefined answers as an older host. */
     past: unknown = undefined;
+    /** The batch's times in the `batch.board` answer; undefined answers as a host that keeps none. */
+    eta: unknown = undefined;
     calls: { method: string; params: unknown }[] = [];
     /** A method the host refuses, with its words; a method's own answer. */
     fail = new Map<string, string>();
@@ -71,6 +74,7 @@ const { startThread, batch, link, boxLink, hosts, catalog, rowReads, shellRender
           ...(this.status !== undefined ? { status: this.status } : {}),
           ...(this.seen !== undefined ? { seen: this.seen } : {}),
           ...(this.past !== undefined ? { past: this.past } : {}),
+          ...(this.eta !== undefined ? { eta: this.eta } : {}),
         } as T);
       // The host moves its mark to what he has seen and answers with it.
       if (method === "batch.seen") return Promise.resolve({ at: (params as { at: number }).at, lookedAt: Date.now() } as T);
@@ -94,8 +98,14 @@ const { startThread, batch, link, boxLink, hosts, catalog, rowReads, shellRender
       this.pushListeners.add(l);
       return () => this.pushListeners.delete(l);
     }
-    onOpen(): () => void {
-      return () => {};
+    private openListeners = new Set<() => void>();
+    onOpen(l?: () => void): () => void {
+      if (l) this.openListeners.add(l);
+      return () => void (l && this.openListeners.delete(l));
+    }
+    /** The link opens a new session, as after a drop. */
+    reopen(): void {
+      for (const l of [...this.openListeners]) l();
     }
     onClose(): () => void {
       return () => {};
@@ -460,6 +470,7 @@ beforeEach(() => {
     l.status = undefined;
     l.seen = undefined;
     l.past = undefined;
+    l.eta = undefined;
     l.timeline.clear();
     l.fail.clear();
     l.answers.clear();
@@ -2853,6 +2864,141 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     expect(shellRenders.n).toBeLessThanOrEqual(shell + 1);
     act(() => link.push({ push: "board-status", masterId: "other", status: status("Not this board", 0) } as unknown as ServerPush));
     expect(head().querySelector("[data-status-words]")?.textContent).toBe("Home landed; the gate runs on the merged tree.");
+  });
+
+  it("says when the batch will be done, each row's finish under Done by and what has not started; a board-eta push moves them", async () => {
+    seed([meta({ id: "c-run", title: "Home", status: "running" }), meta({ id: "c-queued", title: "Search", status: "queued", createdAt: 2 })]);
+    link.status = status("Home is half done.", 60_000);
+    const t = Date.now();
+    const eta = (minutes: number) => ({ at: t + minutes * 60_000, low: t + (minutes - 5) * 60_000, high: t + (minutes + 20) * 60_000, asOf: t, basis: { from: "history", samples: 40 } });
+    link.digests.set("c-run", { eta: eta(40) });
+    link.eta = {
+      finish: eta(100),
+      coming: [
+        { kind: "step", id: "gate", title: "Gate", stepKind: "gate", eta: eta(45) },
+        { kind: "planned", id: "p1", title: "Release notes", after: ["Search"], eta: eta(70) },
+        { kind: "step", id: "release", title: "Release", stepKind: "release", eta: eta(100) },
+      ],
+    };
+    renderView();
+    await flush();
+    const finish = () => head().querySelector("[data-finish]");
+    const clockOf = (sel: string) => document.querySelector(`${sel} [data-clock]`)?.textContent;
+    const said = (minutes: number) => `Done by ${clockShort(t + minutes * 60_000, Date.now())}`;
+    expect(finish()?.textContent).toBe(`Done ${etaWords(t + 100 * 60_000, Date.now())}`);
+    // Ahead of the age, on its line.
+    expect(finish()!.compareDocumentPosition(head().querySelector("[data-status-age]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.querySelector("[data-group-header='working'] [data-group-times]")?.textContent).toBe("Done by");
+    expect(document.querySelector("[data-group-header='waiting'] [data-group-times]")?.textContent).toBe("Done by");
+    expect(clockOf("[data-menu-id='c-run']")).toBe(said(40));
+    // The running gate is Working's own row: its clock is its finish, and it is not listed again as coming.
+    expect(clockOf("[data-step='gate']")).toBe(said(45));
+    // A waiting thread its host gave no time says none under the word.
+    expect(clockOf("[data-menu-id='c-queued']")).toBe("");
+    const coming = [...document.querySelectorAll("[data-coming]")];
+    expect(coming.map((row) => [row.getAttribute("data-coming"), row.querySelector("[data-row-title]")?.textContent, row.querySelector("[data-row-status]")?.textContent, row.querySelector("[data-clock]")?.textContent])).toEqual([
+      ["planned", "Release notes", "After Search", said(70)],
+      ["step", "Release", "After the tests", said(100)],
+    ]);
+    // They stand under Waiting, after its thread.
+    expect(document.querySelector("[data-menu-id='c-queued']")!.compareDocumentPosition(coming[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Another master's times change nothing; this one's losing its finish takes the head's away and keeps the rows.
+    act(() => link.push({ push: "board-eta", masterId: "other", eta: { coming: [] } } as unknown as ServerPush));
+    expect(finish()).not.toBeNull();
+    act(() => link.push({ push: "board-eta", masterId: "m", eta: { coming: [{ kind: "planned", id: "p1", title: "Release notes", after: ["Search"] }] } } as unknown as ServerPush));
+    expect(finish()).toBeNull();
+    expect([...document.querySelectorAll("[data-coming]")].map((row) => row.querySelector("[data-clock]")?.textContent)).toEqual([""]);
+    // Waiting has no finish under its word now: the word goes, and the queued row says how long again.
+    expect(document.querySelector("[data-group-header='waiting'] [data-group-times]")).toBeNull();
+    expect(document.querySelector("[data-group-header='working'] [data-group-times]")?.textContent).toBe("Done by");
+  });
+
+  it("says no finish and no Done by while the master's host is out of reach: every time it gave is from when it was last heard", async () => {
+    access.held = "This Mac is not connected";
+    onTestFinished(() => {
+      access.held = null;
+    });
+    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
+    link.status = status("Home is half done.", 60_000);
+    const t = Date.now();
+    const eta = (minutes: number) => ({ at: t + minutes * 60_000, low: t, high: t + 2 * minutes * 60_000, asOf: t, basis: { from: "history", samples: 40 } });
+    link.digests.set("c-run", { eta: eta(40) });
+    link.eta = { finish: eta(100), coming: [{ kind: "planned", id: "p1", title: "Release notes", eta: eta(70) }] };
+    renderView();
+    await flush();
+    expect(head().querySelector("[data-finish]")).toBeNull();
+    expect(document.querySelector("[data-group-times]")).toBeNull();
+    expect(document.querySelector("[data-menu-id='c-run'] [data-clock]")?.hasAttribute("data-due")).toBe(false);
+    // What has not started is still listed, with no time.
+    expect([...document.querySelectorAll("[data-coming]")].map((row) => [row.querySelector("[data-row-title]")?.textContent, row.querySelector("[data-clock]")?.textContent])).toEqual([["Release notes", ""]]);
+  });
+
+  it("holds no time across a new session of the link: none is shown until that session's own answer, and none from a host that then keeps none", async () => {
+    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
+    link.status = status("Home is half done.", 60_000);
+    const t = Date.now();
+    const eta = (minutes: number) => ({ at: t + minutes * 60_000, low: t, high: t + 2 * minutes * 60_000, asOf: t, basis: { from: "history", samples: 40 } });
+    link.eta = { finish: eta(100), coming: [{ kind: "planned", id: "p1", title: "Release notes", eta: eta(70) }] };
+    renderView();
+    await flush();
+    const finish = () => head().querySelector("[data-finish]");
+    expect(finish()).not.toBeNull();
+    // The link drops and opens again; the board's read is still out.
+    let answer!: (value: unknown) => void;
+    link.held.set("batch.board", new Promise((r) => (answer = r)));
+    act(() => link.reopen());
+    await flush();
+    expect(finish()).toBeNull();
+    expect(document.querySelector("[data-coming]")).toBeNull();
+    // The host it came back to keeps no times: its answer has none, and none comes back.
+    link.held.delete("batch.board");
+    await act(async () => answer({ children: [], digests: {}, state: batch, status: link.status }));
+    await flush();
+    expect(finish()).toBeNull();
+    expect(document.querySelector("[data-coming]")).toBeNull();
+  });
+
+  it("a limit that clears by itself says no time of its own under Done by: how long it has waited is no finish", async () => {
+    const until = Date.now() + 2 * 3_600_000;
+    const owed = { kind: "rate_limited", account: "Personal", summary: "Personal is out of Fable", cause: "", limit: { window: { model: "Fable" }, resetsAt: until, asOf: Date.now(), room: false, fallback: false }, resume: { made: 1, state: "owed" } } as SessionMeta["failure"];
+    seed([meta({ id: "c-a", title: "Inbox swipe", model: "claude-fable-5-2", status: "error", canContinue: true, failure: owed, createdAt: 1 })]);
+    link.digests.set("c-a", { since: Date.now() - 20 * 60_000, wait: { kind: "limit", until } });
+    renderView();
+    await flush();
+    await flush();
+    const limit = () => document.querySelector<HTMLElement>("[data-kind='limit']")!;
+    expect(limit().querySelector("[data-clock]")?.textContent).toBe("20m");
+    // The master names a thread it will start: Waiting's column is finish times now.
+    const t = Date.now();
+    act(() => link.push({ push: "board-eta", masterId: "m", eta: { coming: [{ kind: "planned", id: "p1", title: "Release notes", eta: { at: t + 3 * 3_600_000, low: t, high: t + 4 * 3_600_000, asOf: t, basis: { from: "estimates", samples: 0 } } }] } } as unknown as ServerPush));
+    expect(document.querySelector("[data-group-header='waiting'] [data-group-times]")?.textContent).toBe("Done by");
+    expect(limit().querySelector("[data-clock]")?.textContent).toBe("");
+  });
+
+  it("a master that has named the threads it will start has a board for them before the first one exists", async () => {
+    settleSteps();
+    seed([]);
+    const t = Date.now();
+    link.eta = { coming: [{ kind: "planned", id: "p1", title: "Release notes", after: [], eta: { at: t + 3_600_000, low: t, high: t + 2 * 3_600_000, asOf: t, basis: { from: "estimates", samples: 0 } } }] };
+    renderView();
+    await flush();
+    expect(document.querySelector("[data-board]")).not.toBeNull();
+    expect(headers().map((h) => h.getAttribute("data-group-header"))).toEqual(["waiting"]);
+    expect([...document.querySelectorAll("[data-coming]")].map((row) => [row.querySelector("[data-row-title]")?.textContent, row.querySelector("[data-row-status]")?.textContent])).toEqual([["Release notes", "Not started"]]);
+    // The plan is cleared: the master is its transcript alone again.
+    act(() => link.push({ push: "board-eta", masterId: "m", eta: { coming: [] } } as unknown as ServerPush));
+    expect(document.querySelector("[data-board]")).toBeNull();
+  });
+
+  it("draws no times from a host that keeps none: how long in every clock, no word over them, nothing coming", async () => {
+    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
+    link.status = status("Home is half done.", 60_000);
+    renderView();
+    await flush();
+    expect(head().querySelector("[data-finish]")).toBeNull();
+    expect(document.querySelector("[data-group-times]")).toBeNull();
+    expect(document.querySelector("[data-coming]")).toBeNull();
+    expect(document.querySelector("[data-menu-id='c-run'] [data-clock]")?.hasAttribute("data-due")).toBe(false);
   });
 
   it("says No status yet before the master has written one, with no age", async () => {

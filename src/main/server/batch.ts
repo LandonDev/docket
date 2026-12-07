@@ -716,6 +716,17 @@ export class Batches {
     })
   }
 
+  /** Whether a thread of a batch here has its result, as the batch's end reads it (`done`): what the expected
+   *  times take for "it is finished" (eta/host.ts), so a planned thread never starts on a thread the end still waits for. */
+  threadDone(meta: SessionMeta): boolean {
+    return this.done(meta)
+  }
+
+  /** The ids of the batch's steps that run after each landing, not at its end: no part of the end's chain of times. */
+  eachLanding(masterId: string): string[] {
+    return (this.rows.get(masterId)?.rules.steps ?? []).filter((s) => s.when === 'each-landing').map((s) => s.id)
+  }
+
   /** The batch's steps as held, without building the state (boardDigest.ts: a step's time moves the batch). */
   stepsOf(masterId: string): readonly BatchStep[] {
     return this.rows.get(masterId)?.steps ?? []

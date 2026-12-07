@@ -7,6 +7,8 @@ import {
   boardItems,
   causeWords,
   clockOf,
+  comingRows,
+  DONE_BY,
   isHeading,
   isStale,
   keptLimitRows,
@@ -216,12 +218,13 @@ describe("steps as rows", () => {
         { id: "deploy", kind: "deploy", status: "passed" },
         { id: "skip", kind: "shell", status: "skipped" },
       ]),
-    ).toEqual({ working: ["gate"], needs: ["shots"] });
+      // The steps that are over are named too: no row, and no longer coming.
+    ).toEqual({ working: ["gate"], needs: ["shots"], settled: ["deploy", "skip"] });
   });
 
   it("the land step is no row while it runs, its landings being the threads' rows, and a Needs you row once it failed", () => {
-    expect(stepRowsOf([{ id: "land", kind: "land", status: "running" }])).toEqual({ working: [], needs: [] });
-    expect(stepRowsOf([{ id: "land", kind: "land", status: "failed" }])).toEqual({ working: [], needs: ["land"] });
+    expect(stepRowsOf([{ id: "land", kind: "land", status: "running" }])).toEqual({ working: [], needs: [], settled: [] });
+    expect(stepRowsOf([{ id: "land", kind: "land", status: "failed" }])).toEqual({ working: [], needs: ["land"], settled: [] });
   });
 });
 
@@ -324,6 +327,99 @@ describe("the list", () => {
   it("draws no empty group, and Needs you for a failed step alone", () => {
     expect(words(boardItems({ ...input, threads: [], needs: [], limits: [], steps: { working: [], needs: ["shots"] } }))).toEqual(["# Needs you", "step shots"]);
     expect(boardItems({ ...input, threads: [], needs: [], limits: [], steps: { working: [], needs: [] } })).toEqual([]);
+  });
+
+  describe("with the host's times", () => {
+    const eta = (minutes: number) => ({ at: NOW + minutes * 60_000, low: NOW, high: NOW + 2 * minutes * 60_000, asOf: NOW, basis: { from: "history" as const, samples: 20 } });
+    const coming = [
+      { kind: "step" as const, id: "gate", title: "Gate", stepKind: "gate", eta: eta(12) },
+      { kind: "planned" as const, id: "p1", title: "Release notes", after: ["Search", "Inbox"], eta: eta(40) },
+      { kind: "step" as const, id: "release", title: "Release", stepKind: "release", eta: eta(50) },
+      { kind: "step" as const, id: "ship", title: "Send to TestFlight", stepKind: "shell", eta: eta(60) },
+      { kind: "step" as const, id: "tell", title: "Notify", stepKind: "shell" },
+    ];
+    const timed = { ...input, threads: input.threads.map((t) => (t.key === "work" || t.key === "gq" ? { ...t, timed: true } : t)), eta: { coming } };
+
+    it("says why each thing that has not started waits: a planned thread by what it waits for, a step by the one before it", () => {
+      expect(comingRows(coming).map((c) => [c.title, c.cause])).toEqual([
+        ["Tests", "When every thread is done"],
+        ["Release notes", "After Search and Inbox"],
+        ["Release", "After the tests"],
+        ["Send to TestFlight", "After the release"],
+        ["Notify", "After Send to TestFlight"],
+      ]);
+      expect(comingRows([{ kind: "planned", id: "a", title: "Alone" }, { kind: "planned", id: "b", title: "One", after: ["Storage"] }, { kind: "planned", id: "c", title: "Many", after: ["A", "B", "C", "D"] }]).map((c) => c.cause)).toEqual(["Not started", "After Storage", "After A and 3 more"]);
+      expect(comingRows(undefined)).toEqual([]);
+    });
+
+    it("leaves out a step that is a row already, and the step after it still comes after it", () => {
+      expect(comingRows(coming, new Set(["gate"])).map((c) => [c.id, c.cause])).toEqual([
+        ["p1", "After Search and Inbox"],
+        ["release", "After the tests"],
+        ["ship", "After the release"],
+        ["tell", "After Send to TestFlight"],
+      ]);
+    });
+
+    it("lists what has not started under Waiting after its threads, and says Done by over a group whose rows have finish times", () => {
+      const items = boardItems(timed);
+      const at = (key: string) => items.find((i) => i.key === key)!;
+      // The running gate is Working's row; the failed shots step is Needs you's: neither is listed again.
+      const waiting = items.slice(items.findIndex((i) => i.key === "h:waiting"), items.findIndex((i) => i.key === "h:landed")).map((i) => i.key);
+      expect(waiting).toEqual(["h:waiting", "r:gq", "r:q0", "r:q1", "r:q2", "f:queue", "c:p1", "c:release", "c:ship", "c:tell"]);
+      expect(at("h:working")).toMatchObject({ times: DONE_BY });
+      expect(at("h:waiting")).toMatchObject({ times: DONE_BY });
+      expect(at("h:needs")).not.toHaveProperty("times");
+      expect(at("h:landed")).not.toHaveProperty("times");
+      // Every row under the word shows its finish or nothing, a thread with no time among them.
+      expect(at("r:work")).toMatchObject({ times: true });
+      expect(at("s:gate")).toMatchObject({ times: true });
+      expect(at("r:q0")).toMatchObject({ times: true });
+      expect(at("r:ask")).not.toHaveProperty("times");
+      expect(at("s:shots")).not.toHaveProperty("times");
+      expect(new Set(items.map((i) => i.key)).size).toBe(items.length);
+    });
+
+    it("says nothing over a column with no finish under it: the rows keep how long", () => {
+      // No thread has a time and nothing that is coming has one: a host that cannot say.
+      const blind = boardItems({ ...input, eta: { coming: coming.map(({ eta: _eta, ...c }) => c) } });
+      expect(blind.filter((i) => i.kind === "header").every((i) => !("times" in i))).toBe(true);
+      expect(blind.filter((i) => i.kind === "thread").every((i) => !("times" in i))).toBe(true);
+      // What has not started is still listed, with no time.
+      expect(blind.filter((i) => i.kind === "coming").map((i) => i.kind === "coming" && i.coming.eta)).toEqual([null, null, null, null]);
+      // A running step with a time is enough for Working; Waiting's word needs one of its own.
+      const step = boardItems({ ...input, eta: { coming: [coming[0]] } });
+      expect(step.find((i) => i.key === "h:working")).toMatchObject({ times: DONE_BY });
+      expect(step.find((i) => i.key === "h:waiting")).not.toHaveProperty("times");
+    });
+
+    it("leaves out a step that is over, whatever an older look still lists", () => {
+      const items = boardItems({ ...timed, steps: { working: [], needs: [], settled: ["gate", "release"] } });
+      expect(items.filter((i) => i.kind === "coming").map((i) => i.key)).toEqual(["c:p1", "c:ship", "c:tell"]);
+    });
+
+    it("says no finish and no word while the master's host is out of reach: what has not started stays, with no time", () => {
+      const items = boardItems({ ...timed, untimed: true });
+      expect(items.some((i) => "times" in i)).toBe(false);
+      expect(items.filter((i) => i.kind === "coming").map((i) => i.kind === "coming" && [i.coming.title, i.coming.eta])).toEqual([["Release notes", null], ["Release", null], ["Send to TestFlight", null], ["Notify", null]]);
+    });
+
+    it("needs a finish in view for Waiting's word: a row behind the queue's closed fold is not one, and a limit that clears by itself says no time under it", () => {
+      const quiet = { ...limitRows([{ id: "x", title: "Inbox swipe", model: "Fable 5.2", environmentId: "local" }])[0], key: "limit:q", title: "Fable is out until 3:10 PM", quiet: true as const };
+      // Only the last row of the queue has a time, and it is folded away: no word.
+      const folded = { ...input, limits: [quiet], threads: input.threads.map((t) => (t.key === "q5" ? { ...t, timed: true } : t)) };
+      expect(boardItems(folded).find((i) => i.key === "h:waiting")).not.toHaveProperty("times");
+      expect(boardItems(folded).find((i) => i.key === "limit:q")).not.toHaveProperty("times");
+      // He opens the fold: the row shows, and so does the word; the limit's row then says no time of its own.
+      const open = boardItems({ ...folded, open: { queue: true, landed: false } });
+      expect(open.find((i) => i.key === "h:waiting")).toMatchObject({ times: DONE_BY });
+      expect(open.find((i) => i.key === "limit:q")).toMatchObject({ times: true });
+    });
+
+    it("draws Waiting for what has not started alone, and nothing more from a host with no times", () => {
+      expect(boardItems({ ...input, threads: [], needs: [], limits: [], steps: { working: [], needs: [] }, eta: { coming: [coming[1]] } }).map((i) => i.key)).toEqual(["h:waiting", "c:p1"]);
+      expect(boardItems({ ...input, eta: null })).toEqual(boardItems(input));
+    });
   });
 
   it("keeps a row's key whatever group it sits in, and names the heading that stays on top", () => {

@@ -14,8 +14,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../../../components/ui/
 import { cn } from "../../../lib/cn";
 import { tallyRender } from "../../../lib/devRenders";
 import { useNow } from "../../../lib/duration";
-import { clockOf, type LimitRow } from "./boardModel";
-import { CLOCK_COLUMN_CLASS, useBusy } from "./MasterRow";
+import { clockOf, DONE_BY, type LimitRow } from "./boardModel";
+import { CLOCK_COLUMN_CLASS, DUE_CLOCK_CLASS, useBusy } from "./MasterRow";
 import { consoleLines, hasConsole, nearBottom, stepDetail, stepState, stepTime, stepWord, type LiveStep } from "./steps";
 import type { Rules } from "./useMasterModel";
 import { CutTip } from "../../../components/cutTip";
@@ -81,14 +81,16 @@ type StepRowProps = {
   held?: string | null;
   /** A fixed instant for a preview of an in-flight step. */
   clock?: number;
+  /** Its group's heading says "Done by": the running step's clock is this, when it will be done ("" with no time), not how long it has run. */
+  due?: string;
   /** A preview's failed step with its log open. */
   defaultOpen?: boolean;
 };
 
 const sameRow = (a: StepRowProps, b: StepRowProps): boolean =>
-  a.onStop === b.onStop && a.onRerun === b.onRerun && a.held === b.held && a.clock === b.clock && a.rules.land === b.rules.land && sameStep(a.step, b.step);
+  a.onStop === b.onStop && a.onRerun === b.onRerun && a.held === b.held && a.clock === b.clock && a.due === b.due && a.rules.land === b.rules.land && sameStep(a.step, b.step);
 
-export const StepRow = memo(function StepRow({ step, rules, onStop, onRerun, held = null, clock, defaultOpen = false }: StepRowProps) {
+export const StepRow = memo(function StepRow({ step, rules, onStop, onRerun, held = null, clock, due, defaultOpen = false }: StepRowProps) {
   tallyRender("stepRow");
   const running = step.status === "running";
   const failed = step.status === "failed";
@@ -133,9 +135,16 @@ export const StepRow = memo(function StepRow({ step, rules, onStop, onRerun, hel
           </span>
           {toggles ? <ChevronRight aria-hidden className={cn("size-3 shrink-0 text-muted-foreground", DISCLOSURE_CHEVRON, open && "rotate-90")} /> : null}
         </span>
-        <span className={CLOCK_COLUMN_CLASS} data-clock>
-          {running ? (stepTime(step, now) ?? "") : clockOf(step.endedAt, now)}
-        </span>
+        {running && due !== undefined ? (
+          <span className={cn(CLOCK_COLUMN_CLASS, DUE_CLOCK_CLASS)} data-clock data-due>
+            {due ? <span className="sr-only">{DONE_BY} </span> : null}
+            {due}
+          </span>
+        ) : (
+          <span className={CLOCK_COLUMN_CLASS} data-clock>
+            {running ? (stepTime(step, now) ?? "") : clockOf(step.endedAt, now)}
+          </span>
+        )}
       </span>
 
       <span className="flex h-4 items-center justify-center">

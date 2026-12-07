@@ -2,9 +2,11 @@ import { MASTER_LANDED_TITLES, fitLine, type BatchState, type MasterBrief, type 
 import type { SessionMeta } from './events'
 import { stateLine } from './notes'
 import { durationOf } from './work/duration'
-import { masterLive, needWords, needsOf, openNeeds, stateWords, stepToken, threadOut, turnToken, unread, type HeldMaster, type HeldThread, type MastersByHost } from './mastersRules'
+import type { Eta } from './contract-eta'
+import { etaWords } from './etaWords'
+import { finishOf, masterLive, needWords, needsOf, openNeeds, stateWords, stepToken, threadOut, turnToken, unread, type HeldMaster, type HeldThread, type MastersByHost } from './mastersRules'
 
-export { masterLive, needWords, needsOf, nextExpiry, stateWords, threadOut, unread, type HeldMaster, type HeldThread, type MasterNeed, type MastersByHost } from './mastersRules'
+export { finishOf, masterLive, needWords, needsOf, nextExpiry, stateWords, threadOut, unread, type HeldMaster, type HeldThread, type MasterNeed, type MastersByHost } from './mastersRules'
 
 /**
  * The Mac's menu bar item (docs/agents/menu-bar-masters.md): his live masters
@@ -162,6 +164,8 @@ export type MasterPush =
   | { push: 'notes'; sessionId: string; doc: { text: string; updatedAt: number | null } }
   | { push: 'batch'; state: Pick<BatchState, 'masterId' | 'steps' | 'needs' | 'children'> & Partial<Pick<BatchState, 'landed' | 'landedCount' | 'finishedAt' | 'blocked'>> }
   | { push: 'session-removed'; sessionIds: string[] }
+  /** the batch's finish as its host shows it moved, came or went */
+  | { push: 'master-eta'; masterId: string; eta: Eta | null }
 
 /** `unknown`: a master appeared that this side holds no brief of, so its host is asked for its briefs once. */
 export type FoldResult = 'none' | 'changed' | 'unknown'
@@ -281,6 +285,13 @@ export function foldMasterPush(hosts: MastersByHost, from: string, push: MasterP
       own.set(held.id, { ...next, seen: seenOf(next, held.seen, false) })
       return 'changed'
     }
+    case 'master-eta': {
+      const held = own?.get(push.masterId)
+      if (!own || !held || (held.eta?.at === push.eta?.at && !held.eta?.late === !push.eta?.late)) return 'none'
+      const { eta: _was, ...rest } = held
+      own.set(held.id, push.eta ? { ...rest, eta: push.eta } : rest)
+      return 'changed'
+    }
     case 'session-removed': {
       let out: FoldResult = 'none'
       const gone = (t: HeldThread): boolean => t.host === from && push.sessionIds.includes(t.id)
@@ -299,6 +310,10 @@ export function foldMasterPush(hosts: MastersByHost, from: string, push: MasterP
     }
   }
 }
+
+/** "Done about 9:40 AM", on the reading computer's own clock (etaWords.ts). Here and not with the rules a first
+ *  paint reads (mastersRules.ts): the time's words stay out of it. */
+export const finishWords = (eta: Pick<Eta, 'at'>, now: number, zone?: string): string => `Done ${etaWords(eta.at, now, zone)}`
 
 /** "just now", "38 min ago", "1 hr 10 min ago", "3 days ago": how old a status line is. */
 export function ageWords(ms: number): string {
@@ -334,26 +349,30 @@ export interface MasterRow {
   needsHim: boolean
 }
 
-function rowOf(hostId: string, brief: HeldMaster, now: number): MasterRow | null {
+function rowOf(hostId: string, brief: HeldMaster, now: number, zone?: string, away = false): MasterRow | null {
   const need = needsHim(brief, now)
   if (need === null && !masterLive(brief)) return null
+  // A master at work says when its batch will be done first, then its own status and that status's age. One on a
+  // host out of reach says none: its finish is from when it was last heard.
+  const finish = away ? null : finishOf(brief)
+  const done = finish ? finishWords(finish, now, zone).replace(/ /g, NBSP) : ''
   const says =
     need ??
     (brief.failure
       ? brief.failure.summary
       : brief.line && brief.lineAt !== null
-        ? `${fitLine(brief.line, MENU_LINE_MAX - 20)} (${ageWords(now - brief.lineAt).replace(/ /g, NBSP)})`
-        : stateWords(brief.status))
+        ? `${done ? `${done}. ` : ''}${fitLine(brief.line, MENU_LINE_MAX - 20 - (done ? done.length + 2 : 0))} (${ageWords(now - brief.lineAt).replace(/ /g, NBSP)})`
+        : done || stateWords(brief.status))
   // `says` is within the cap by construction where it carries an age; anything else is cut at a word.
   return { hostId, id: brief.id, title: fitLine(brief.title, MENU_TITLE_MAX) || 'Untitled', says: says.length <= MENU_LINE_MAX ? says : fitLine(says, MENU_LINE_MAX), needsHim: need !== null }
 }
 
 /** The rows: the masters that need him first, then the rest at work; each group by title, so a row keeps its place. */
-export function masterRows(hosts: MastersByHost, now: number): MasterRow[] {
+export function masterRows(hosts: MastersByHost, now: number, zone?: string, away: ReadonlySet<string> = new Set()): MasterRow[] {
   const rows: MasterRow[] = []
   for (const [hostId, masters] of hosts) {
     for (const brief of masters.values()) {
-      const row = rowOf(hostId, brief, now)
+      const row = rowOf(hostId, brief, now, zone, away.has(hostId))
       if (row) rows.push(row)
     }
   }

@@ -2365,6 +2365,15 @@ export async function startServer(
     db,
     meta: (id) => registry.get(id),
     children: (masterId) => registry.batchChildren(masterId),
+    // By the batch's own landing record, so a thread archived unfinished never stands for a landing; a landing on
+    // another host (`<host>:<id>`) names no thread here.
+    archived: (masterId) =>
+      batchRuns.peek(masterId).landed.flatMap((id) => {
+        const s = registry.get(id)
+        return s?.archived && s.masterId === masterId && !s.parentId ? [{ id: s.id, title: s.title }] : []
+      }),
+    done: (meta) => batchRuns.threadDone(meta),
+    eachLanding: (masterId) => batchRuns.eachLanding(masterId),
     readRows: (sessionId) => store.readRows(sessionId, { afterSeq: 0, limit: TRACK_ROWS_MAX, whereSql: TRACK_ROWS_SQL, payloadSql: TRACK_PAYLOAD_SQL }),
     onEvent: (listener) => registry.onEvent(listener),
     onMeta: (listener) => registry.onMeta(listener),
@@ -2384,16 +2393,18 @@ export async function startServer(
     zone: () => hisZone(store, () => workDeskZone(db)),
     // A batch's threads on other hosts: known from this host's own record, each timed by its own host over the
     // link. A host out of reach answers none, and its threads then hold the finish open.
-    farKnown: (masterId) => crossHostAgents.batchChildren(masterId).map((r) => ({ id: `${r.environmentId}:${r.sessionId}`, title: r.title, status: r.status })),
+    farKnown: (masterId) => crossHostAgents.batchChildren(masterId).map((r) => ({ id: `${r.environmentId}:${r.sessionId}`, title: r.title, status: r.status, ...(peers.get(r.environmentId)?.connected ? {} : { down: true }) })),
     farTimes: async (masterId) => {
-      const out: Record<string, ThreadEta> = {}
+      const times: Record<string, ThreadEta> = {}
+      const answered: string[] = []
       const hosts = new Set<string>(crossHostAgents.batchChildren(masterId).map((r) => r.environmentId))
       for (const hostId of hosts) {
         const link = peers.get(hostId)
         const answer = link?.connected ? await link.request<EtaBoardResult>('eta.board', { masterId }).catch(() => null) : null
-        for (const [sessionId, eta] of Object.entries(answer?.threads ?? {})) out[`${hostId}:${sessionId}`] = eta
+        if (answer) answered.push(hostId)
+        for (const [sessionId, eta] of Object.entries(answer?.threads ?? {})) times[`${hostId}:${sessionId}`] = eta
       }
-      return out
+      return { times, answered }
     }
   })
   etas.attach()
@@ -2446,6 +2457,7 @@ export async function startServer(
         registry.onMeta((session) => listener({ push: 'session', session })),
         registry.notes.onChange((sessionId, doc) => listener({ push: 'notes', sessionId, doc })),
         batchRuns.onChange((state) => listener({ push: 'batch', state })),
+        etas.onFinish((masterId, eta) => listener({ push: 'master-eta', masterId, eta })),
         registry.onRemoved((sessionIds) => listener({ push: 'session-removed', sessionIds }))
       ]
       return () => offs.forEach((off) => off())
@@ -3048,6 +3060,8 @@ export async function startServer(
     const offBoardEta = etas.onBatch((masterId, eta) => {
       if (boardWatch.isWatching(connection, masterId)) emitPush({ push: 'board-eta', masterId, eta })
     })
+    // A batch's finish moved: every socket hears it, for the briefs that follow a master with no board open.
+    const offMasterEta = etas.onFinish((masterId, eta) => emitPush({ push: 'master-eta', masterId, eta }))
     // What he has seen of a master's account moved (another window, the phone): the sockets watching it redraw one split.
     const offBoardSeen = batchTimeline.onSeen((masterId, seen) => {
       if (boardWatch.isWatching(connection, masterId)) emitPush({ push: 'board-seen', masterId, seen })
@@ -5095,6 +5109,7 @@ export async function startServer(
       offBoard()
       offBoardStatus()
       offBoardEta()
+      offMasterEta()
       offBoardSeen()
       boardWatch.drop(connection)
       offCatalog()

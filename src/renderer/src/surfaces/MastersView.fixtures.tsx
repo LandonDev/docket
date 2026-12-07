@@ -32,12 +32,14 @@ const brief = (id: string, title: string, over: Partial<HeldMaster> = {}): HeldM
   ...over,
 });
 const said = (line: string, minutes: number): Pick<HeldMaster, "line" | "lineAt"> => ({ line, lineAt: ago(minutes * MIN) });
+/** When its batch is expected done, as its host shows it: `minutes` from now. */
+const due = (minutes: number): Pick<HeldMaster, "eta"> => ({ eta: { at: FIXTURE_NOW + minutes * MIN, low: FIXTURE_NOW + (minutes - 15) * MIN, high: FIXTURE_NOW + (minutes + 45) * MIN, asOf: ago(MIN), basis: { from: "history", samples: 120 } } });
 
 /** Each master's workspace, by id: what this window's own lists would say. */
 const WORKSPACE: Record<string, string> = {};
 const on = (workspace: string, master: HeldMaster): HeldMaster => ((WORKSPACE[master.id] = workspace), master);
 
-const PHILOSOPHY = on("Docket", brief("dp", "Docket Philosophy", { ...said("A3 is in its last review round and F4 is landing; twenty-one lanes are in.", 4) }));
+const PHILOSOPHY = on("Docket", brief("dp", "Docket Philosophy", { ...said("A3 is in its last review round and F4 is landing; twenty-one lanes are in.", 4), ...due(100) }));
 const IOS = on(
   "Docket",
   brief("ios", "iOS batch 2", {
@@ -76,7 +78,7 @@ const LONG = on(
     ...said("Its status is the longest the host allows, one hundred and forty characters, so that the row shows where a sentence is cut and how it ends.", 3),
   }),
 );
-const MAC = on("temp-code", brief("mac1", "Updater proof", { ...said("The packaged proof runs on the Mac.", 18) }));
+const MAC = on("temp-code", brief("mac1", "Updater proof", { ...said("The packaged proof runs on the Mac.", 18), ...due(25) }));
 
 const HOSTS: MastersState["hosts"] = [
   { id: "box", name: "The box", up: true },
