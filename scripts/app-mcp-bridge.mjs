@@ -279,7 +279,7 @@ export const TOOLS = [
       properties: {
         threadType: {
           type: 'string',
-          enum: ['chat', 'planning', 'project-plan', 'implementation', 'orchestration', 'research']
+          enum: ['chat', 'planning', 'project-plan', 'implementation', 'orchestration', 'research', 'prototype']
         },
         provider: { type: 'string', enum: PROVIDERS },
         model: { type: 'string' },

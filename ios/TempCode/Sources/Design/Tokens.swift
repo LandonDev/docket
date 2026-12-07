@@ -116,6 +116,7 @@ enum TypeTint {
     static let implement = Color(token: TokenValues.typeImplementation)
     static let orchestrate = Color(token: TokenValues.typeOrchestration)
     static let research = Color(token: TokenValues.typeResearch)
+    static let prototype = Color(token: TokenValues.typePrototype)
 }
 
 /// A file's kind, on its glyph alone.

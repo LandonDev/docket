@@ -11,7 +11,7 @@ import { hueDistance, resolve, themes } from "./colourMath";
  */
 const { dark, light } = themes(readFileSync(join(__dirname, "../index.css"), "utf8"));
 
-const TYPES = ["chat", "planning", "project-plan", "implementation", "orchestration", "research"].map((t) => `--type-${t}`);
+const TYPES = ["chat", "planning", "project-plan", "implementation", "orchestration", "research", "prototype"].map((t) => `--type-${t}`);
 const STATUSES = ["--thread-warning", "--thread-danger"];
 
 // v1.0.303's THREAD_TINTS values; orchestration moved off amber, and light's

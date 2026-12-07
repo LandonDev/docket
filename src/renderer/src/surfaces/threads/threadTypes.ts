@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import type { MenuIcon } from "../../chrome/menuRows";
-import { GitFork, type IconProps, ListChecks, MapIcon, MessageSquare, Milestone, Search, Telescope, Users, Wrench } from "../../chrome/icons";
+import { GalleryHorizontal, GitFork, type IconProps, ListChecks, MapIcon, MessageSquare, Milestone, Search, Telescope, Users, Wrench } from "../../chrome/icons";
 import type { AgentType, ThreadType } from "../../lib/tcserver/types";
 
 /** Every thread type's glyph, label, tint and hint, and each subagent role's glyph. */
@@ -14,6 +14,7 @@ export const THREAD_TYPES: ThreadType[] = [
   "implementation",
   "orchestration",
   "research",
+  "prototype",
 ];
 
 export const THREAD_GLYPHS: Record<ThreadType, Glyph> = {
@@ -23,6 +24,7 @@ export const THREAD_GLYPHS: Record<ThreadType, Glyph> = {
   implementation: ListChecks,
   orchestration: GitFork,
   research: Telescope,
+  prototype: GalleryHorizontal,
 };
 
 export const THREAD_LABELS: Record<ThreadType, string> = {
@@ -32,6 +34,7 @@ export const THREAD_LABELS: Record<ThreadType, string> = {
   implementation: "Implement",
   orchestration: "Orchestrate",
   research: "Research",
+  prototype: "Prototype",
 };
 
 /** Each type's tint class, written out whole so Tailwind generates it. */
@@ -42,6 +45,7 @@ const TYPE_TINTS: Record<ThreadType, string> = {
   implementation: "text-type-implementation",
   orchestration: "text-type-orchestration",
   research: "text-type-research",
+  prototype: "text-type-prototype",
 };
 
 /** A type's tint class (docs/DESIGN.md "Type tints"): its glyph's colour
@@ -92,15 +96,17 @@ export const threadTypesFor = (work: boolean): readonly ThreadType[] => (work ? 
 
 /**
  * What a new code draft offers at a glance (chrome/DraftType.tsx): he types
- * chats and little else, and a third of them run a batch. Master is a chat
- * born pinned (`session.create { master }`), said as a type; in the data it
- * stays the pin. A choice names the thread type it starts and whether the
- * thread is born a master. Every other startable type sits behind the one
- * control beside them (`OTHER_THREAD_TYPES`).
+ * chats and little else, a third of them run a batch, and most of the rest
+ * show him looks. Master is a chat born pinned (`session.create { master }`),
+ * said as a type; in the data it stays the pin. Prototype is a type of its
+ * own (docs/agents/prototype-threads.md). A choice names the thread type it
+ * starts and whether the thread is born a master. Every other startable type
+ * sits behind the one control beside them (`OTHER_THREAD_TYPES`).
  */
 export const DRAFT_CHOICES = [
   { id: "chat", label: "Chat", type: "chat", master: false },
   { id: "master", label: "Master", type: "chat", master: true },
+  { id: "prototype", label: "Prototype", type: "prototype", master: false },
 ] as const satisfies readonly { id: string; label: string; type: ThreadType; master: boolean }[];
 export type DraftChoice = (typeof DRAFT_CHOICES)[number];
 
@@ -123,4 +129,5 @@ export const THREAD_HINTS: Record<ThreadType, string> = {
   implementation: "Execute a task, todos in focus",
   orchestration: "Spawn and direct subagents",
   research: "Investigate with parallel explorers, produce a cited report",
+  prototype: "Build several looks to pick from, nothing lands",
 };

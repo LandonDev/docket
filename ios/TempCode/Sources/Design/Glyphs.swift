@@ -16,6 +16,7 @@ extension ThreadType {
         case .implementation: "checklist"
         case .orchestration: "tc.type.orchestrate"
         case .research: "binoculars"
+        case .prototype: "rectangle.split.3x1"
         }
     }
 
@@ -30,6 +31,7 @@ extension ThreadType {
         case .implementation: "Implement"
         case .orchestration: "Orchestrate"
         case .research: "Research"
+        case .prototype: "Prototype"
         case .unknown(let value): value.prefix(1).uppercased() + value.dropFirst()
         }
     }
@@ -43,6 +45,7 @@ extension ThreadType {
         case .implementation: "Execute a task, todos in focus"
         case .orchestration: "Spawn and direct subagents"
         case .research: "Investigate with parallel explorers, produce a cited report"
+        case .prototype: "Build several looks to pick from, nothing lands"
         case .unknown: ""
         }
     }
@@ -55,6 +58,7 @@ extension ThreadType {
         case .implementation: TypeTint.implement
         case .orchestration: TypeTint.orchestrate
         case .research: TypeTint.research
+        case .prototype: TypeTint.prototype
         case .unknown: Ink.muted
         }
     }

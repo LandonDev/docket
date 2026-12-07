@@ -18,9 +18,9 @@ const TuneDialog = threadTuneChunk.surface("TuneDialog");
 const TUNABLE: ReadonlySet<ThreadType> = new Set(["research"]);
 
 /**
- * What an unsent code draft will be, in the composer's draft row: Chat or
- * Master as the choice he sees (the 24px segmented switch, its pill
- * gliding), and every other type behind the one control after it. Master
+ * What an unsent code draft will be, in the composer's draft row: Chat,
+ * Master or Prototype as the choice he sees (the 24px segmented switch, its
+ * pill gliding), and every other type behind the one control after it. Master
  * is a chat whose first send creates it pinned (`session.create { master }`),
  * so a pick sets the draft's type and its pin together; a type from the
  * other control leaves the switch with nothing chosen and names itself

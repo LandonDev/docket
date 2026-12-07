@@ -317,6 +317,7 @@ colour's retune never moves a type.
 | `type-implementation` | implementation | `#34d399` | `#04875f` |
 | `type-orchestration` | orchestration | `#cedd59` | `#7d6700` |
 | `type-research` | research | `#22d3ee` | `#0784a3` |
+| `type-prototype` | prototype | `#f06ad0` | `#b5179e` |
 
 Orchestration was amber at v1.0.303, the same amber as Needs you; it now
 sits 31° (dark) and 44° (light) of OKLCH hue from `warning`. The rule, held

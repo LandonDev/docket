@@ -1747,6 +1747,17 @@ Spawn subagents when it genuinely helps — parallel mechanical work, an
 independent review, a second opinion — and supervise what you spawn.`
 }
 
+/** Mechanics for prototype threads (docs/agents/prototype-threads.md): the
+ *  looks are the work, and a subagent builds one look at most. */
+export function prototypeSpawnPrompt(session: SessionMeta): string {
+  return `${mechanicsFor(session)}
+
+This is a PROTOTYPE thread: its deliverable is looks pinned with pin_look,
+never a merge. Build the looks yourself by default; spawn one implementer
+per look when several can be built at once, each on the scratch branch,
+and supervise what you spawn.`
+}
+
 /** Mechanics for chat threads: conversation first, delegation when real
  *  work would help the discussion. */
 export function chatSpawnPrompt(session: SessionMeta): string {

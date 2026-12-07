@@ -100,7 +100,7 @@ const TIERS: { name: string; floor: number; pairs: Pair[] }[] = [
     name: "mark",
     floor: 3,
     pairs: [
-      ...pairs(["--accent", "--ring", "--type-chat", "--type-planning", "--type-project-plan", "--type-implementation", "--type-orchestration", "--type-research"], SURFACES),
+      ...pairs(["--accent", "--ring", "--type-chat", "--type-planning", "--type-project-plan", "--type-implementation", "--type-orchestration", "--type-research", "--type-prototype"], SURFACES),
       // A file's kind glyph in the Files place (its hovered rows are lib/kindTint.test.ts's).
       ...pairs(["doc", "sheet", "slides", "pdf", "image", "video", "audio", "text", "folder"].map((k) => `--kind-${k}`), SURFACES),
       ...pairs(["--chart-1", "--chart-2", "--chart-3", "--chart-4", "--chart-neutral", "--chart-neutral-rest", "--chart-neutral-stale", "--thread-violet", "--thread-cyan"], PAGE),

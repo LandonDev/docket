@@ -17,7 +17,9 @@ export const ThreadTypeSchema = z.enum([
   'project-plan',
   'implementation',
   'orchestration',
-  'research'
+  'research',
+  /** Shows looks and never lands: several looks of one thing, pinned for him to pick from (docs/agents/prototype-threads.md). */
+  'prototype'
 ])
 export type ThreadType = z.infer<typeof ThreadTypeSchema>
 

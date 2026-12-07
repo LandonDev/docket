@@ -40,10 +40,11 @@ const mount = (threadType: "chat" | "research" | "planning", onClose = () => {})
   render(<DraftType sessionId="d1" threadType={threadType} master={false} onThreadTypeChange={() => {}} onMasterChange={() => {}} onClose={onClose} />);
 
 describe("the draft's choices (surfaces/threads/threadTypes.ts)", () => {
-  it("Chat and Master are the two a draft shows, both chats, Master the one born pinned; every other startable type is behind the other control", () => {
+  it("Chat, Master and Prototype are the three a draft shows: Master a chat born pinned, Prototype a type of its own; every other startable type is behind the other control", () => {
     expect(DRAFT_CHOICES.map((c) => [c.label, c.type, c.master])).toEqual([
       ["Chat", "chat", false],
       ["Master", "chat", true],
+      ["Prototype", "prototype", false],
     ]);
     expect(OTHER_THREAD_TYPES).toEqual(["planning", "project-plan", "implementation", "research"]);
     expect(draftChoiceOf("chat", false)).toBe("chat");
@@ -51,6 +52,18 @@ describe("the draft's choices (surfaces/threads/threadTypes.ts)", () => {
     // A pin left on a draft of another type means nothing: the type is not a chat.
     expect(draftChoiceOf("planning", true)).toBe(null);
     expect(draftChoiceOf("research", false)).toBe(null);
+    // A prototype is no master: a pin left on the draft does not unpick it.
+    expect(draftChoiceOf("prototype", false)).toBe("prototype");
+    expect(draftChoiceOf("prototype", true)).toBe("prototype");
+  });
+
+  it("a pick of Prototype sets the type and takes a Master pick off with it", () => {
+    const onThreadTypeChange = vi.fn();
+    const onMasterChange = vi.fn();
+    render(<DraftType sessionId="d1" threadType="chat" master onThreadTypeChange={onThreadTypeChange} onMasterChange={onMasterChange} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Prototype" }));
+    expect(onThreadTypeChange).toHaveBeenCalledWith("prototype");
+    expect(onMasterChange).toHaveBeenCalledWith(false);
   });
 
   it("the other control is handed those types alone", () => {

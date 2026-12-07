@@ -32,6 +32,7 @@ import {
   planningSpawnPrompt,
   projectPlanSpawnPrompt,
   researchSpawnPrompt,
+  prototypeSpawnPrompt,
   ORCHESTRATOR_TOOLS,
   orchestratorMcp,
   orchestratorPrompt,
@@ -1997,9 +1998,10 @@ export const claudeDriver: HarnessDriver = {
             session.threadType === 'chat' ||
             session.threadType === 'planning' ||
             session.threadType === 'project-plan' ||
-            session.threadType === 'research'
+            session.threadType === 'research' ||
+            session.threadType === 'prototype'
           ? {
-              // Implementation, chat, planning AND research threads spawn
+              // Implementation, chat, planning, research AND prototype threads spawn
               // subagents through the same toolset — never by shelling out
               // to another model's CLI, and never invisibly through the
               // built-in Task tool. Every delegation grows the fleet panel.
@@ -2024,7 +2026,9 @@ export const claudeDriver: HarnessDriver = {
                         ? projectPlanSpawnPrompt(session)
                         : session.threadType === 'research'
                         ? researchSpawnPrompt(session)
-                        : implementerSpawnPrompt(session)
+                        : session.threadType === 'prototype'
+                          ? prototypeSpawnPrompt(session)
+                          : implementerSpawnPrompt(session)
               }
             }
           : {

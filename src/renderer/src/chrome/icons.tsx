@@ -12,6 +12,7 @@ import AlertCircleIcon from "@hugeicons/core-free-icons/AlertCircleIcon";
 import AppWindowIcon from "@hugeicons/core-free-icons/AppWindowIcon";
 import Clock01Icon from "@hugeicons/core-free-icons/Clock01Icon";
 import Layers01Icon from "@hugeicons/core-free-icons/Layers01Icon";
+import CarouselHorizontalIcon from "@hugeicons/core-free-icons/CarouselHorizontalIcon";
 import WorkflowSquare01Icon from "@hugeicons/core-free-icons/WorkflowSquare01Icon";
 import FileCodeIcon from "@hugeicons/core-free-icons/FileCodeIcon";
 import ArchiveIcon from "@hugeicons/core-free-icons/ArchiveIcon";
@@ -181,6 +182,7 @@ const UnfoldVerticalIcon: IconSvgElement = [
 
 export const Clock = wrap(Clock01Icon, "Clock");
 export const Layers = wrap(Layers01Icon, "Layers");
+export const GalleryHorizontal = wrap(CarouselHorizontalIcon, "GalleryHorizontal");
 export const Workflow = wrap(WorkflowSquare01Icon, "Workflow");
 export const FileCode = wrap(FileCodeIcon, "FileCode");
 export const Circle = wrap(CircleIcon, "Circle");

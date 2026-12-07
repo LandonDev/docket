@@ -15,7 +15,8 @@ export const THREAD_TITLES = {
   'project-plan': 'Project plan',
   implementation: 'New task',
   orchestration: 'New orchestration',
-  research: 'New research'
+  research: 'New research',
+  prototype: 'New prototype'
 } as const
 
 const HARNESS_LABELS = ['claude', 'codex', 'cursor', 'grok', 'opencode', 'pi', 'omp', 'fx', 'muse']

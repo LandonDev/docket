@@ -568,10 +568,10 @@ export const StartSessionInput = z.object({
     .optional()
     .describe('Work in this existing project (name or id) instead of naming a branch.'),
   type: z
-    .enum(['chat', 'planning', 'implementation', 'research'])
+    .enum(['chat', 'planning', 'implementation', 'research', 'prototype'])
     .optional()
     .describe(
-      'The thread type. Default implementation in a repo, chat outside one; chat for questions, planning for a plan first, research for a cited report.'
+      'The thread type. Default implementation in a repo, chat outside one; chat for questions, planning for a plan first, research for a cited report, prototype for several looks to pick from (it never lands).'
     ),
   title: z
     .string()

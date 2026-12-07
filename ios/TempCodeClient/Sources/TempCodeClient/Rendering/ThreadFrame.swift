@@ -36,6 +36,8 @@ public enum ThreadKind: Hashable, Sendable {
             case .implementation?: self = .implementation
             case .orchestration?: self = .orchestration
             case .research?: self = .research
+            // A prototype's looks are lane P1's: until then it frames as a chat does.
+            case .prototype?: self = .chat
             case .unknown(let raw)?: self = .other(raw)
             }
         }

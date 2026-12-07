@@ -36,7 +36,7 @@ import { sessionStore } from "../../../lib/tcserver/store";
  * the brief as its first message; the row then arrives from the push.
  */
 
-const TYPES: ThreadType[] = ["chat", "implementation", "planning", "research", "project-plan"];
+const TYPES: ThreadType[] = ["chat", "implementation", "planning", "research", "prototype", "project-plan"];
 const NO_AFTER = "";
 
 export type AddThreadMaster = Pick<

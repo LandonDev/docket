@@ -49,6 +49,7 @@ enum TokenValues {
     static let typeImplementation = TokenValue(dark: TokenColor(0x34d399), light: TokenColor(0x04875f))
     static let typeOrchestration = TokenValue(dark: TokenColor(0xcedd59), light: TokenColor(0x7d6700))
     static let typeResearch = TokenValue(dark: TokenColor(0x22d3ee), light: TokenColor(0x0784a3))
+    static let typePrototype = TokenValue(dark: TokenColor(0xf06ad0), light: TokenColor(0xb5179e))
 
     // A file's kind
     static let kindDoc = TokenValue(dark: TokenColor(0x70a6f5), light: TokenColor(0x2466c3))

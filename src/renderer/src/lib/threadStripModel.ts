@@ -233,6 +233,7 @@ const DORMANT_TYPE_ORDER: readonly ThreadType[] = [
   "implementation",
   "orchestration",
   "research",
+  "prototype",
 ];
 
 const DORMANT_NOUNS: Record<ThreadType, readonly [one: string, many: string]> = {
@@ -242,6 +243,7 @@ const DORMANT_NOUNS: Record<ThreadType, readonly [one: string, many: string]> = 
   implementation: ["implementation thread", "implementation threads"],
   orchestration: ["orchestration", "orchestrations"],
   research: ["research thread", "research threads"],
+  prototype: ["prototype", "prototypes"],
 };
 
 /** The per-type slices of `dormantThreads`, in chooser order, only for types

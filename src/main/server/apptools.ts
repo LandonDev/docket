@@ -21,7 +21,7 @@ import type { SessionMeta } from '@shared/events'
 import { ROLE_LABEL, RULE_ROLES, fillFromRecipe, pickWords, roleOfStart, type RuleRole } from '@shared/standingRules'
 import { WORK_TOOL_SERVER, workToolId } from '@shared/work/tools'
 import { codeToolsHidden, fencedSession, sessionScopeOf, workspaceKindOf } from '@shared/work/ids'
-import type { WorkspaceMeta } from '@shared/domain'
+import { ThreadTypeSchema, type ThreadType, type WorkspaceMeta } from '@shared/domain'
 import type { WorkToolMount } from './work/ctx'
 import { claudeInputOf } from './work/toolInput'
 import {
@@ -586,7 +586,7 @@ function remoteLines(rows: ThreadEventsResult['rows']): { lines: string[]; writt
 }
 
 export interface StartThreadArgs {
-  threadType: 'chat' | 'planning' | 'project-plan' | 'implementation' | 'orchestration' | 'research'
+  threadType: ThreadType
   provider: ProviderId
   model?: string
   reasoning?: string
@@ -1382,7 +1382,7 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
         'app_start_thread',
         'Create a new thread and send its first message — it starts working immediately, visibly. Use ONLY when the user asked for a handoff or agreed to one (e.g. plan approved → implementation thread; chat crystallized → planning thread seeded from it; a research-shaped ask → research thread, which runs on claude). A thread is the person\'s choice: any catalog model may run one, whatever the subagent model policy says.',
         {
-          threadType: z.enum(['chat', 'planning', 'project-plan', 'implementation', 'orchestration', 'research']),
+          threadType: ThreadTypeSchema,
           provider: z.enum(providerIds),
           model: z
             .string()

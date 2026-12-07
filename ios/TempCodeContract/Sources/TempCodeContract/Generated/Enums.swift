@@ -119,6 +119,7 @@ public enum ThreadType: RawRepresentable, Codable, Hashable, Sendable {
     case implementation
     case orchestration
     case research
+    case prototype
     /// A value this build does not know; `rawValue` keeps it.
     case unknown(String)
 
@@ -130,6 +131,7 @@ public enum ThreadType: RawRepresentable, Codable, Hashable, Sendable {
         case "implementation": self = .implementation
         case "orchestration": self = .orchestration
         case "research": self = .research
+        case "prototype": self = .prototype
         default: self = .unknown(rawValue)
         }
     }
@@ -142,6 +144,7 @@ public enum ThreadType: RawRepresentable, Codable, Hashable, Sendable {
         case .implementation: "implementation"
         case .orchestration: "orchestration"
         case .research: "research"
+        case .prototype: "prototype"
         case .unknown(let value): value
         }
     }

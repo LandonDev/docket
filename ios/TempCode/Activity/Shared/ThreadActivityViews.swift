@@ -668,6 +668,7 @@ enum IslandInk {
         case .implementation: dark(TokenValues.typeImplementation)
         case .orchestration: dark(TokenValues.typeOrchestration)
         case .research: dark(TokenValues.typeResearch)
+        case .prototype: dark(TokenValues.typePrototype)
         case .unknown: muted
         }
     }
