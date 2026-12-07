@@ -88,6 +88,9 @@ describe('releaseCheck', () => {
     expect(parseReleaseArgs(['--notes-file', '/tmp/n.txt', '--push'], read)).toEqual({ notes: 'a long note; b', full: false, push: true })
     expect(parseReleaseArgs(['--push', '--notes-file', '/tmp/n.txt'], read).notes).toBe('a long note; b')
     expect(parseReleaseArgs(['--push'], read).notes).toBeNull()
+    expect(parseReleaseArgs(['--notes-file', '/tmp/n.txt', '--expect', 'master@abc', '--push'], read)).toEqual({ notes: 'a long note; b', full: false, push: true, expect: { branch: 'master', sha: 'abc' } })
+    expect(parseReleaseArgs(['--expect', 'feature@x@abc', 'notes'], read)).toEqual({ notes: 'notes', full: false, push: false, expect: { branch: 'feature@x', sha: 'abc' } })
+    expect(parseReleaseArgs(['notes', '--expect'], read).expect).toEqual({ branch: '', sha: '' })
     files['/tmp/empty'] = '  \n'
     expect(parseReleaseArgs(['--notes-file', '/tmp/empty'], read).notes).toBeNull()
   })
@@ -104,5 +107,57 @@ describe('releaseCheck', () => {
     expect(out.stdout.trim()).toBe('nothing to release since release-6 (package.json 1.0.6)')
     const none = spawnSync('bun', [resolve(__dirname, 'release.ts'), '--notes-file', join(r.dir, 'missing.txt')], { cwd: r.dir, env, encoding: 'utf8' })
     expect(none.status).not.toBe(0)
+  })
+
+  // R2-S5: a batch's release names the branch and the commit its gate judged; the project checkout is shared.
+  describe('release.ts --expect: bound to the commit the gate judged', () => {
+    /** A repo with something to release, a stand-in gate (scripts/gate.ts, untracked) that switches the checkout
+     *  when asked, and a bare origin. */
+    const ready = () => {
+      const r = repo()
+      r.commit('feat: b', { 'b.ts': 'export const b = 1\n' })
+      execFileSync('mkdir', ['-p', join(r.dir, 'scripts')])
+      writeFileSync(join(r.dir, 'scripts', 'gate.ts'), "import { execFileSync } from 'node:child_process'\nif (process.env.TC_TEST_SWITCH) execFileSync('git', ['checkout', '-q', '-b', 'elsewhere'])\n")
+      writeFileSync(join(r.dir, '.git', 'info', 'exclude'), 'scripts/\n')
+      const origin = mkdtempSync(join(tmpdir(), 'tc-release-origin-'))
+      dirs.push(origin)
+      execFileSync('git', ['init', '-q', '--bare', origin], { env })
+      r.git('remote', 'add', 'origin', origin)
+      const head = r.git('rev-parse', 'HEAD').trim()
+      const release = (expectArg: string, extra: Record<string, string> = {}) =>
+        spawnSync('bun', [resolve(__dirname, 'release.ts'), 'notes', '--push', '--expect', expectArg], { cwd: r.dir, env: { ...env, ...extra }, encoding: 'utf8' })
+      const tags = () => r.git('tag', '--list', 'release-*').trim().split('\n')
+      return { r, origin, head, release, tags }
+    }
+
+    it.runIf(bun)('a checkout on another branch than the one named releases nothing', () => {
+      const { r, head, release, tags } = ready()
+      r.git('checkout', '-q', '-b', 'other')
+      const out = release(`master@${head}`)
+      expect(out.status).toBe(1)
+      expect(out.stderr).toContain(`the checkout is on other at ${head.slice(0, 10)}, not master at ${head.slice(0, 10)}`)
+      expect(tags()).toEqual(['release-5'])
+    })
+
+    it.runIf(bun)('a checkout switched while the gate ran releases nothing: no bump, no tag, no push', () => {
+      const { r, origin, head, release, tags } = ready()
+      const out = release(`master@${head}`, { TC_TEST_SWITCH: '1' })
+      expect(out.status).toBe(1)
+      expect(out.stderr).toContain('after the gate, the checkout is on elsewhere')
+      expect(tags()).toEqual(['release-5'])
+      expect(JSON.parse(readFileSync(join(r.dir, 'release.json'), 'utf8')).n).toBe(5)
+      expect(execFileSync('git', ['--git-dir', origin, 'for-each-ref'], { env, encoding: 'utf8' })).toBe('')
+    })
+
+    it.runIf(bun)('on the named commit: the tag and the push name the release commit made right after it', () => {
+      const { r, origin, head, release } = ready()
+      const out = release(`master@${head}`)
+      expect(out.status).toBe(0)
+      const cut = r.git('rev-parse', 'release-6^{commit}').trim()
+      expect(r.git('rev-parse', `${cut}^`).trim()).toBe(head)
+      const remote = (ref: string) => execFileSync('git', ['--git-dir', origin, 'rev-parse', ref], { env, encoding: 'utf8' }).trim()
+      expect(remote('refs/heads/master')).toBe(cut)
+      expect(remote('refs/tags/release-6^{commit}')).toBe(cut)
+    })
   })
 })

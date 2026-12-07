@@ -218,7 +218,8 @@ export async function fastForwardMerge(
   push: boolean,
   /** the commit to land when the branch may have moved since it was checked (mergeReview.ts): the branch's head otherwise */
   at?: string,
-  /** tests: what happens in the instant after the last check and before the target moves */
+  /** what runs in the instant after the last check and before the target moves: a caller's last close check (it
+   *  throws to stop the move), a test's interleaving */
   beforeMove?: () => Promise<void>
 ): Promise<MergeResult> {
   const current = await branchOf(cwd)
@@ -718,27 +719,31 @@ export async function pushBranch(cwd: string, branch: string, head?: string): Pr
  * The checkout must be on the target with no changes to tracked files; a
  * target already at the origin head is a no-op.
  */
-export async function fetchFastForward(cwd: string, target: string): Promise<MergeResult> {
+export async function fetchFastForward(cwd: string, target: string, signal?: AbortSignal): Promise<MergeResult> {
   if (!(await hasOrigin(cwd))) return { sha: await revParse(cwd, target), merged: false, pushed: false }
-  const current = await branchOf(cwd)
-  if (current !== target) throw new MergeRefusal(`the checkout at ${cwd} is on ${current ?? 'a detached HEAD'}, not ${target}; check out ${target} there first`)
-  if (!(await gitOk(cwd, ['diff', '--quiet'])) || !(await gitOk(cwd, ['diff', '--cached', '--quiet'])))
-    throw new MergeRefusal(`the checkout at ${cwd} has uncommitted changes to tracked files; commit or discard them before merging`)
   try {
     await git(cwd, ['fetch', 'origin', target])
   } catch (err) {
     const text = err instanceof Error && 'stderr' in err ? String((err as { stderr: unknown }).stderr) : String(err)
     throw new MergeRefusal(`git fetch origin ${target} failed: ${text.trim()}`)
   }
-  const before = await revParse(cwd, target)
-  try {
-    await git(cwd, ['merge', '--ff-only', `origin/${target}`])
-  } catch (err) {
-    const text = err instanceof Error && 'stderr' in err ? String((err as { stderr: unknown }).stderr) : String(err)
-    throw new MergeRefusal(`git merge --ff-only origin/${target} failed: ${text.trim() || 'not a fast-forward'}`)
+  const closed = async (): Promise<void> => {
+    if (signal?.aborted) throw new MergeRefusal(`this host is shutting down, so origin/${target} was fetched and not merged`)
   }
-  const sha = await revParse(cwd, target)
-  return { sha, merged: sha !== before, pushed: false }
+  await closed()
+  const theirs = await revParse(cwd, `refs/remotes/origin/${target}`)
+  // The same move as a landing's, bound to the target's own ref (`moveTarget`): `git merge` here would move whatever
+  // branch the checkout had been switched to. A target already holding origin's head (it is ahead, or there) is not moved.
+  const r = await fastForwardMerge(cwd, `origin/${target}`, target, false, theirs, closed)
+  return { sha: r.merged ? r.sha : await revParse(cwd, `refs/heads/${target}`), merged: r.merged, pushed: false }
+}
+
+/** Which of `commits` the ref does not hold (absent from this repo, or not its ancestor), in their order. */
+export async function missingFrom(cwd: string, ref: string, commits: readonly string[]): Promise<string[]> {
+  const out: string[] = []
+  // Not known is not held: a read that fails counts the commit as missing.
+  for (const c of commits) if (!(await holds(cwd, c, ref).catch(() => false))) out.push(c)
+  return out
 }
 
 /**
@@ -754,13 +759,17 @@ export async function fastForwardFromOrigin(cwd: string, branch: string, target:
     const text = err instanceof Error && 'stderr' in err ? String((err as { stderr: unknown }).stderr) : String(err)
     throw new MergeRefusal(`git fetch origin ${branch} failed: ${text.trim()}`)
   }
-  // The caller closing (the batch engine as the app shuts down) while the fetch ran: no merge or push begins after it.
-  if (signal?.aborted) throw new MergeRefusal(`this host is shutting down, so ${branch} was fetched and not merged`)
+  // The caller closing (the batch engine as the app shuts down) while the fetch ran: no merge or push begins after
+  // it. Read again in the instant before the target moves: the reads between take time too.
+  const closed = async (): Promise<void> => {
+    if (signal?.aborted) throw new MergeRefusal(`this host is shutting down, so ${branch} was fetched and not merged`)
+  }
+  await closed()
   // A held landing that was checked as one commit merges that commit, or nothing: origin's branch may have moved since.
   if (expect) {
     const now = await revParse(cwd, `origin/${branch}`)
     if (now !== expect) throw new MergeRefusal(`origin/${branch} is at ${now.slice(0, 10)}, not the ${expect.slice(0, 10)} that was checked; its thread lands it again`)
-    return fastForwardMerge(cwd, `origin/${branch}`, target, push, expect)
+    return fastForwardMerge(cwd, `origin/${branch}`, target, push, expect, closed)
   }
-  return fastForwardMerge(cwd, `origin/${branch}`, target, push)
+  return fastForwardMerge(cwd, `origin/${branch}`, target, push, undefined, closed)
 }

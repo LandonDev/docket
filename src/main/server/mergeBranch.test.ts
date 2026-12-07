@@ -12,6 +12,8 @@ import {
   dropTree,
   fastForwardFromOrigin,
   fastForwardMerge,
+  fetchFastForward,
+  missingFrom,
   originHolds,
   rebaseOnto,
   targetMoved,
@@ -300,6 +302,60 @@ describe('the fast-forward', () => {
     expect(git(repo, 'rev-parse', 'master')).toBe(before)
     expect(inOrigin('rev-parse', 'master')).toBe(before)
     expect((await fastForwardFromOrigin(repo, 'feature', 'master', true)).merged).toBe(true)
+  })
+
+  describe('bringing the target up to origin (R2-S4)', () => {
+    /** origin's master moved on by another host's landing (pushed from a second clone) */
+    const farLanding = async (): Promise<string> => {
+      const other = join(root, 'other')
+      git(root, 'clone', '-q', origin, other)
+      git(other, 'checkout', 'master')
+      await writeFile(join(other, 'far.txt'), 'far\n')
+      git(other, 'add', '.')
+      git(other, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-m', 'far landing')
+      git(other, 'push', 'origin', 'master')
+      return git(other, 'rev-parse', 'HEAD')
+    }
+    /** a signal whose reads run `at[n]` at the n-th read (0-based): the instants after the fetch and before the move */
+    const reads = (at: Record<number, () => boolean | void>): AbortSignal => {
+      let n = 0
+      return { get aborted() { return at[n++]?.() === true } } as unknown as AbortSignal
+    }
+
+    it('moves the target, not the branch the checkout was switched to as it fetched', async () => {
+      const far = await farLanding()
+      const before = git(repo, 'rev-parse', 'master')
+      const feature = git(repo, 'rev-parse', 'feature')
+      // Switched in the instant after the fetch: the checks refuse, and nothing moves.
+      await expect(fetchFastForward(repo, 'master', reads({ 0: () => void git(repo, 'checkout', '-q', 'feature') }))).rejects.toThrow(/is on feature, not master/)
+      expect(git(repo, 'rev-parse', 'feature')).toBe(feature)
+      expect(git(repo, 'rev-parse', 'master')).toBe(before)
+      // Switched after the checks, right before the move: master moves, and the branch the checkout is on does not.
+      git(repo, 'checkout', '-q', 'master')
+      const r = await fetchFastForward(repo, 'master', reads({ 1: () => void git(repo, 'checkout', '-q', 'feature') }))
+      expect(r).toEqual({ sha: far, merged: true, pushed: false })
+      expect(git(repo, 'rev-parse', 'master')).toBe(far)
+      expect(git(repo, 'rev-parse', 'feature')).toBe(feature)
+      expect(await branchOf(repo)).toBe('feature')
+    })
+
+    it('a close that comes after the fetch, before the move, moves nothing', async () => {
+      await farLanding()
+      const before = git(repo, 'rev-parse', 'master')
+      await expect(fetchFastForward(repo, 'master', reads({ 1: () => true }))).rejects.toThrow(/shutting down, so origin\/master was fetched and not merged/)
+      expect(git(repo, 'rev-parse', 'master')).toBe(before)
+      // The far helper, the same: its close is read at the move as well.
+      git(repo, 'push', 'origin', 'feature')
+      await expect(fastForwardFromOrigin(repo, 'feature', 'master', true, undefined, reads({ 1: () => true }))).rejects.toThrow(/shutting down/)
+      expect(git(repo, 'rev-parse', 'master')).toBe(before)
+    })
+
+    it('names the commits a ref lacks: one landed on another host only, and one never seen here', async () => {
+      const far = await farLanding()
+      await fetchFastForward(repo, 'master')
+      const local = git(repo, 'rev-parse', 'feature')
+      expect(await missingFrom(repo, 'refs/heads/master', [far, local, 'f'.repeat(40)])).toEqual([local, 'f'.repeat(40)])
+    })
   })
 
   it('reads the checkout branch and the default branch', async () => {

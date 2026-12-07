@@ -189,9 +189,9 @@ the call are two things (`Flight` in mergeReview.ts):
   refused, and the boot report timer is cleared; the next boot tells each
   thread whose landing was cut off to read git (`reportLost`). A held
   landing at the batch's end stops at its next step on either close
-  (`landHeld`), and `fastForwardFromOrigin` takes the engine's signal and
-  reads it between the fetch and the merge; batch.ts passes it, and reads
-  its own close between `fetchFastForward` and the gate.
+  (`landHeld`), and `fastForwardFromOrigin` and `fetchFastForward` take the
+  engine's signal and read it after the fetch and again in the instant
+  before the target's ref moves; batch.ts passes it to both.
 - **No deadline on the bridge.** A Codex or Muse thread's `merge_branch`
   had the bridge's two-minute client deadline, shorter than a review; the
   call now waits as `wait_for_agent` does (`clientTimeoutMs`).

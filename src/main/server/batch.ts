@@ -46,7 +46,7 @@ import { adoptTree, killTree, treeSpawnOptions } from './procTree'
 import { spawnLowered } from './childPriority'
 import { encodeAgentId, isRemoteAgentId } from '@shared/contract-crosshost'
 import type { RemoteBatchAction, RemoteChildRecord, RemoteLanding } from './crossHostAgents'
-import { MergeRefusal, branchOf, fastForwardFromOrigin, fastForwardMerge, fetchFastForward, revParse, type MergeResult } from './mergeBranch'
+import { MergeRefusal, branchOf, fastForwardFromOrigin, fastForwardMerge, fetchFastForward, missingFrom, revParse, type MergeResult } from './mergeBranch'
 import type { Landed } from './mergeReview'
 import type { SessionBatchAction } from './sessionBatch'
 import type { SessionRegistry } from './sessions'
@@ -246,6 +246,9 @@ export interface StoredBatch {
   gateCall?: true
   /** the deploy step that passed and whose later steps (and `then`) are still owed: written with the pass, cleared with what ends them, so a restart between runs them once */
   afterDeploy?: string
+  /** the commits threads on other hosts landed, as their hosts named them (newest last, capped): once origin is
+   *  taken in, the project branch must hold each, or the batch's steps would run without one (`syncOrigin`) */
+  farCommits?: { id: string; branch: string; sha: string }[]
 }
 
 /** A sub-master's rules until it or its master writes others: land only.
@@ -367,6 +370,8 @@ export interface BatchesDeps {
   mergeFromOrigin?: typeof fastForwardFromOrigin
   /** the project checkout brought up to origin after a child on another host landed there (mergeBranch.ts) */
   fetchFastForward?: typeof fetchFastForward
+  /** which of the commits a ref lacks (mergeBranch.ts) */
+  missingFrom?: typeof missingFrom
   /** the batch's children on other hosts; absent where there are none */
   remote?: RemoteBatchLike
   /** where a thread's landing stands while merge_branch still runs for it, else null (mergeReview.ts `landing`): such a child is not done */
@@ -395,6 +400,8 @@ export interface BatchesDeps {
 const ROW_PREFIX = 'batch:'
 /** What a call that needs the engine hears once it is closed (dispose). */
 const CLOSED = 'this host is shutting down; ask again once it is back'
+/** How many far landings' commits a row keeps (`farCommits`): the newest, enough for any one batch. */
+const FAR_COMMITS_MAX = 64
 const DONE = new Set<SessionMeta['status']>(['done'])
 const BLOCKS: Partial<Record<SessionMeta['status'], 'errored' | 'stopped' | 'paused'>> = { error: 'errored', stopped: 'stopped', paused: 'paused' }
 type BlockWhy = 'errored' | 'stopped' | 'failed' | 'paused' | 'no-turn' | 'interrupted'
@@ -474,6 +481,7 @@ export class Batches {
   private readonly revParse: typeof revParse
   private readonly mergeFromOrigin: typeof fastForwardFromOrigin
   private readonly fetchFastForward: typeof fetchFastForward
+  private readonly missingFrom: typeof missingFrom
   private readonly merge: typeof fastForwardMerge
   private readonly shell: NonNullable<BatchesDeps['shell']>
   private readonly now: () => number
@@ -516,6 +524,7 @@ export class Batches {
     this.merge = deps.merge ?? fastForwardMerge
     this.mergeFromOrigin = deps.mergeFromOrigin ?? fastForwardFromOrigin
     this.fetchFastForward = deps.fetchFastForward ?? fetchFastForward
+    this.missingFrom = deps.missingFrom ?? missingFrom
     this.shell = deps.shell ?? spawnShellStep
     this.now = deps.now ?? Date.now
     this.pushEveryMs = deps.pushEveryMs ?? PUSH_EVERY_MS
@@ -1391,6 +1400,8 @@ export class Batches {
       return { hold: true }
     }
     this.record(row, id, l.branch, l.subjects)
+    // The commit its host landed, kept: the steps here run on origin's head, which must hold it (`syncOrigin`).
+    if (l.sha) row.farCommits = [...(row.farCommits ?? []).filter((c) => c.sha !== l.sha), { id, branch: l.branch, sha: l.sha }].slice(-FAR_COMMITS_MAX)
     this.save(row)
     this.runLandingSteps(row)
     this.schedule(l.masterId)
@@ -1874,14 +1885,9 @@ export class Batches {
       // which pushed: the checkout here takes the project branch's origin
       // head before the gate and the release run on it.
       if (target && row.landed.some((id) => isRemoteAgentId(id))) {
-        try {
-          const r = await this.fetchFastForward(project.cwd, target)
-          this.logLine(row, land, `fetched origin: ${target} at ${r.sha.slice(0, 10)}${r.merged ? '' : ' (already there)'}`)
-        } catch (err) {
-          const why = err instanceof Error ? err.message : String(err)
-          this.logLine(row, land, `✗ fetch: ${why}`)
-          return this.fail(master, row, land, `The batch could not bring ${project.cwd} up to origin/${target}: ${why}. Fix the checkout, then call batch_rules to run the batch's end again.`)
-        }
+        const why = await this.syncOrigin(master, row, project.cwd, target)
+        if (this.disposed) return
+        if (why) return this.fail(master, row, land, `The batch could not bring ${project.cwd} up to origin/${target}: ${why}. Put that right, then call batch_rules to run the batch's end again.`)
       }
       if (this.disposed) return
       // A hold made while this pass ran (a thread that held its branch again as its earlier hold landed, or one
@@ -1962,6 +1968,8 @@ export class Batches {
       this.end(row, id, 'skipped', why)
       this.save(row)
     }
+    /** the head this pass's gate ran on: the release tags it, or nothing */
+    let judged: string | undefined
     // The steps run on the project checkout at the project branch's head,
     // which does not depend on how the branches got there: a child that
     // fast-forwarded the branch itself never called merge_branch, and
@@ -1982,8 +1990,13 @@ export class Batches {
             this.fail(master, row, spec.id, `The project checkout at ${project.cwd} is not on ${target ?? 'the project branch'}; check it out there, then call batch_rules to run the batch's end again.`)
             return 'failed'
           }
-          const gate = await this.runStep(master, row, spec, { cwd: project.cwd, branch: target, defer: true })
+          const gate = await this.runStep(master, row, spec, { cwd: project.cwd, branch: target, defer: true, head: true })
           if (gate.deferred) return 'deferred'
+          if (gate.off) {
+            this.fail(master, row, spec.id, `The batch's gate ${gate.ms ? 'is no pass' : 'did not run'}: ${gate.off}. Put it back on ${target}, then call batch_rules to run the batch's end again.`)
+            return 'failed'
+          }
+          judged = gate.head
           if (!gate.ok) {
             this.fail(master, row, spec.id, `The batch's gate FAILED at ${failedAt(gate.log)} in ${fmtMs(gate.ms)}${gate.waited}; nothing was tagged.\n\n${logTail(gate.log, GATE_TEXT_TAIL)}\n\nFix it on a child branch and land it; the gate runs again once every thread is done.`)
             return 'failed'
@@ -1992,8 +2005,14 @@ export class Batches {
         }
         case 'release': {
           const notes = this.notes(master, row)
-          const release = await this.runStep(master, row, spec, { cwd: project.cwd, branch: target!, notes, defer: true })
+          // The release tags the head this pass's gate judged, or nothing.
+          const release = await this.runStep(master, row, spec, { cwd: project.cwd, branch: target!, notes, defer: true, ...(judged !== undefined ? { expect: judged } : {}) })
           if (release.deferred) return 'deferred'
+          if (release.off || release.moved !== undefined) {
+            const why = release.off ?? `${target} moved after the gate (${release.moved ? `now ${release.moved.slice(0, 10)}` : 'its head could not be read'}): a commit the gate did not judge`
+            this.fail(master, row, spec.id, `The batch's release tagged nothing: ${why}. Set the rules again with ${BATCH_RULES_TOOL_NAME} (the same steps will do) to run the batch's end again.`)
+            return 'failed'
+          }
           if (!release.ok) {
             this.fail(master, row, spec.id, `The batch's release FAILED: ${lastLine(release.log)}\n\n${logTail(release.log, GATE_TEXT_TAIL)}`)
             return 'failed'
@@ -2489,6 +2508,46 @@ export class Batches {
     return `${step.name} ${detail}${behind}${ran >= 1000 ? `, ${fmtMs(ran)} so far` : ''}`
   }
 
+  /**
+   * The project checkout takes origin's head of the target, for what threads on other hosts landed there, in one turn
+   * of the gate queue (no landing here moves the target meanwhile) and bound to the target's own ref, the engine's
+   * close read at the move. Then the target must hold every commit those hosts named: one landed on its host and never
+   * pushed (merge_branch with push: false there) is not on origin, and the steps would run without it. Null when
+   * done, else why, in the land step's log too.
+   */
+  private async syncOrigin(master: SessionMeta, row: StoredBatch, cwd: string, target: string): Promise<string | null> {
+    const land = this.landId(row)
+    const why = await this.queue
+      .run(
+        `origin ${master.title}`,
+        async (): Promise<string | null> => {
+          if (this.disposed) return CLOSED
+          try {
+            const r = await this.fetchFastForward(cwd, target, this.closing.signal)
+            if (this.disposed) return CLOSED
+            this.logLine(row, land, `fetched origin: ${target} at ${r.sha.slice(0, 10)}${r.merged ? '' : ' (already there)'}`)
+          } catch (err) {
+            return err instanceof Error ? err.message : String(err)
+          }
+          const far = (row.farCommits ?? []).filter((c) => row.landed.includes(c.id))
+          const lacking = far.length ? await this.missingFrom(cwd, `refs/heads/${target}`, far.map((c) => c.sha)) : []
+          if (!lacking.length) return null
+          const named = far.filter((c) => lacking.includes(c.sha)).map((c) => `${c.branch} landed on ${this.hostName(c.id)} as ${c.sha.slice(0, 10)}`)
+          return `${named.join('; ')}, and ${target} here does not hold it after taking origin's: it landed on its host only. Push ${target} there`
+        },
+        undefined,
+        undefined,
+        undefined,
+        `${master.id}/origin`
+      )
+      .catch((err: unknown) => (err instanceof Error ? err.message : String(err)))
+    if (why && !this.disposed) {
+      this.logLine(row, land, `✗ origin: ${why}`)
+      this.save(row)
+    }
+    return why
+  }
+
   /** batch_gate's run: the gate, then the release unless asked not to; its
    *  outcome told to the master as a <batch-report>, after the gating is
    *  released so the wake sees the batch as it now stands. */
@@ -2538,18 +2597,12 @@ export class Batches {
     // A thread on another host landed there and pushed: this checkout takes origin's head first, as the end does,
     // or the gate judges a head without it and the release's push is refused.
     if ([...row.landed, ...Object.keys(row.below)].some((id) => isRemoteAgentId(id))) {
-      try {
-        const r = await this.fetchFastForward(at.cwd, at.branch)
-        this.logLine(row, land, `fetched origin: ${at.branch} at ${r.sha.slice(0, 10)}${r.merged ? '' : ' (already there)'}`)
-      } catch (err) {
-        const why = err instanceof Error ? err.message : String(err)
-        this.logLine(row, land, `✗ fetch: ${why}`)
-        this.save(row)
-        return { ok: false, text: `nothing ran: ${at.cwd} could not be brought up to origin/${at.branch}, which holds what a thread on another host landed: ${why}. Fix the checkout, then call ${BATCH_GATE_TOOL_NAME} again.` }
-      }
+      const why = await this.syncOrigin(master, row, at.cwd, at.branch)
       if (this.disposed) return { ok: false, text: CLOSED }
+      if (why) return { ok: false, text: `nothing ran: ${at.cwd} could not be brought up to origin/${at.branch}, which holds what a thread on another host landed: ${why}. Put that right, then call ${BATCH_GATE_TOOL_NAME} again.` }
     }
     const gate = await this.runStep(master, row, gateSpec, { ...at, head: true })
+    if (gate.off) return { ok: false, text: `${gate.ms ? 'no pass' : 'nothing ran'}: ${gate.off}. Put it back on ${at.branch}, then call ${BATCH_GATE_TOOL_NAME} again.` }
     const on = gate.head ? ` on ${gate.head.slice(0, 10)}` : ''
     if (!gate.ok) {
       return {
@@ -2566,6 +2619,7 @@ export class Batches {
     const notes = args.notes?.trim() ? boundNotes(args.notes, []) : this.notes(master, row)
     // The release tags the head the gate judged, or nothing: a branch that landed between the two would ride the tag unchecked.
     const release = await this.runStep(master, row, releaseSpec, { ...at, notes, expect: gate.head ?? '' })
+    if (release.off) return { ok: false, text: `${passed}, but nothing was tagged: ${release.off}. Put it back on ${at.branch}, then call ${BATCH_GATE_TOOL_NAME} again.` }
     if (release.moved !== undefined) {
       return {
         ok: false,
@@ -2597,7 +2651,7 @@ export class Batches {
       /** run only if the branch's head is this when the turn begins, else nothing runs (`moved`: the head now, '' when unread) */
       expect?: string
     }
-  ): Promise<{ ok: boolean; log: string; ms: number; waited: string; deferred?: true; head?: string; moved?: string }> {
+  ): Promise<{ ok: boolean; log: string; ms: number; waited: string; deferred?: true; head?: string; moved?: string; off?: string }> {
     const id = spec.id
     const kind = spec.kind as 'gate' | 'release'
     const started = this.now()
@@ -2613,6 +2667,8 @@ export class Batches {
     let deferred = false
     let head: string | undefined
     let moved: string | undefined
+    /** why the checkout was not the branch at the commit the step names, at its turn or (a gate) once it ran */
+    let off: string | undefined
     const result = await this.queue.run(
       `${spec.name} ${master.title}`,
       async () => {
@@ -2623,7 +2679,15 @@ export class Batches {
           deferred = true
           return closed
         }
-        if (opts.head || opts.expect !== undefined) {
+        // The project checkout is shared, and another thread may have switched it while this step waited: the step
+        // runs in it only while it is on the branch the step names (a release, at the commit it names), else nothing runs.
+        const on = await this.branchOf(opts.cwd).catch(() => null)
+        if (this.disposed) return closed
+        if (on !== opts.branch) {
+          off = `the checkout at ${opts.cwd} is on ${on ?? 'a detached HEAD'}, not ${opts.branch}`
+          return closed
+        }
+        if (opts.head || opts.expect !== undefined || kind === 'release') {
           const now = await this.revParse(opts.cwd, opts.branch).catch(() => '')
           if (this.disposed) return closed
           if (opts.expect !== undefined && (!opts.expect || now !== opts.expect)) {
@@ -2634,11 +2698,13 @@ export class Batches {
         }
         this.detail(row, id, kind === 'gate' ? 'running' : 'tagging')
         this.save(row)
-        return this.runGate({
+        const ran = await this.runGate({
           cwd: opts.cwd,
           step: kind,
           branch: opts.branch,
           notes: opts.notes,
+          // release.ts reads the checkout again before and after its own gate, and tags and pushes only that commit's release.
+          ...(kind === 'release' && head ? { expect: head } : {}),
           push: kind === 'release',
           onLine: (line) => {
             this.logLine(row, id, line)
@@ -2653,6 +2719,13 @@ export class Batches {
             this.detail(row, id, m[0])
           }
         })
+        // A gate passes the commit it ran on, or nothing: a checkout that left the branch, or a branch that moved
+        // under it while it ran, judged other files than the head it names.
+        if (kind === 'gate' && ran.ok && head) {
+          const [now, at] = await Promise.all([this.branchOf(opts.cwd).catch(() => null), this.revParse(opts.cwd, 'HEAD').catch(() => '')])
+          if (now !== opts.branch || at !== head) off = `the checkout at ${opts.cwd} left ${opts.branch} at ${head.slice(0, 10)} while the gate ran (it is on ${now ?? 'a detached HEAD'}${at ? ` at ${at.slice(0, 10)}` : ''})`
+        }
+        return ran
       },
       (w) => {
         wait = w
@@ -2669,6 +2742,11 @@ export class Batches {
       this.reset(row, id)
       this.save(row)
       return deferred ? { ...closed, deferred: true } : { ...closed, moved: moved! }
+    }
+    if (off !== undefined) {
+      this.end(row, id, 'failed', result.ms ? 'no pass: the checkout moved while it ran' : 'not run: the checkout is elsewhere')
+      this.save(row)
+      return { ...closed, ms: result.ms, log: result.log, off }
     }
     const waited = wait ? ` after ${fmtMs(this.now() - started - result.ms)} in the gate queue behind ${(wait as GateWait).ahead.length}` : ''
     // A release with nothing new since the last tag cut nothing: the step
@@ -3025,7 +3103,8 @@ function parseRow(raw: string | null | undefined): StoredBatch | null {
       ...(v.jobRules === true ? { jobRules: true as const } : {}),
       ...(v.landedLate === true ? { landedLate: true as const } : {}),
       ...(v.gateCall === true ? { gateCall: true as const } : {}),
-      ...(typeof v.afterDeploy === 'string' ? { afterDeploy: v.afterDeploy } : {})
+      ...(typeof v.afterDeploy === 'string' ? { afterDeploy: v.afterDeploy } : {}),
+      ...(Array.isArray(v.farCommits) ? { farCommits: v.farCommits } : {})
     }
   } catch {
     return null

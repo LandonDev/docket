@@ -2799,7 +2799,8 @@ under all-at-once the owner records `{ branch, host }` and the child reads
 HELD, else the merge goes through there, pushes origin, and the owner
 hears `landed`. The owner's land step then brings its project checkout to
 the project branch's origin head (`fetchFastForward`: `git fetch origin
-<target>`, `merge --ff-only origin/<target>`) before the gate and the
+<target>`, then the landing's fast-forward of the target's own ref to
+`origin/<target>`, on the gate queue) before the gate and the
 release, and merges a held far branch from `origin/<branch>` after a fetch
 (`fastForwardFromOrigin`). An owner that cannot be asked refuses the
 child's merge rather than landing blind. Nothing changes for the gate,

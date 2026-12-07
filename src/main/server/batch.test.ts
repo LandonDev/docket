@@ -12,7 +12,8 @@ import { FocusSet } from './focus'
 import { GateQueue } from './gateQueue'
 import { runGateStep, type GateRunOptions, type GateRunResult } from './gateRun'
 import type { Landed } from './mergeReview'
-import { MergeRefusal as MergeRefusalFor } from './mergeBranch'
+import { MergeRefusal as MergeRefusalFor, branchOf as realBranchOf, fetchFastForward as realFetch, missingFrom as realMissing, revParse as realRevParse } from './mergeBranch'
+import { execFileSync } from 'node:child_process'
 import { MasterRules } from './masterRules'
 import { patchStanding as applyPatch, type EffectiveRules, type StandingPatch } from '@shared/standingRules'
 
@@ -199,6 +200,7 @@ function world(opts: { master?: string | null; branch?: string | null; children?
       queue: new GateQueue(),
       branchOf: async () => (opts.branch === undefined ? 'master' : opts.branch),
       revParse: async () => 'c0ffee0000000000000000000000000000000000',
+      missingFrom: async () => [],
       merge,
       deploy,
       publish,
@@ -1058,8 +1060,8 @@ describe('Batches: the end of the batch', () => {
     b2 = w2.make({
       landHeld: async (_t, h) => (order2.push(`land ${h.branch}`), { sha: h.head, merged: true, pushed: true, rebased: false }),
       revParse: async (_cwd, ref) => {
-        // The publish's read of the project branch (the land pass reads only the held branches).
-        if (ref === 'master' && late2) {
+        // The publish's read of the project branch (the gate and release read it at their turns too).
+        if (ref === 'master' && late2 && order2.includes('release')) {
           late2 = false
           b2.hold(w2.sessions.get('b')!, holdOf('b', 2))
         }
@@ -3808,7 +3810,8 @@ describe('Batches: batch_gate and the head it judged (R1-O1, R1-O2, R1-O11)', ()
   it('a branch that lands between the gate and the release: nothing is tagged, and the report says to call batch_gate again', async () => {
     const w = world()
     const heads = ['h1aaaaaaaaaa', 'h2bbbbbbbbbb']
-    const b = w.make({ revParse: async () => heads.shift() ?? 'h2bbbbbbbbbb' })
+    // The gate's checkout stays at h1 while it runs (HEAD); master moves to h2 before the release's turn.
+    const b = w.make({ revParse: async (_cwd, ref) => (ref === 'HEAD' ? 'h1aaaaaaaaaa' : (heads.shift() ?? 'h2bbbbbbbbbb')) })
     b.landed(w.landed('a'))
     const out = await gateAndReport(w, b)
     expect(out.status).toBe('failed')
@@ -3843,7 +3846,7 @@ describe('Batches: batch_gate and the head it judged (R1-O1, R1-O2, R1-O11)', ()
     const red = await gateAndReport(w2, b2)
     expect(ran).toEqual([])
     expect(red.status).toBe('failed')
-    expect(red.text).toBe('nothing ran: /repo could not be brought up to origin/master, which holds what a thread on another host landed: not a fast-forward. Fix the checkout, then call batch_gate again.')
+    expect(red.text).toBe('nothing ran: /repo could not be brought up to origin/master, which holds what a thread on another host landed: not a fast-forward. Put that right, then call batch_gate again.')
   })
 
   it('a batch_gate run lost to a restart is told to call batch_gate again, not to set the rules', async () => {
@@ -4268,5 +4271,111 @@ describe('Batches: a held branch whose thread left the batch (R2-S1)', () => {
     expect(w.merges.map((m) => m.branch)).toEqual(['near'])
     expect(b.get('m').held).toEqual([])
     expect(w.runs.map((r) => r.step)).toEqual(['gate', 'release'])
+  })
+})
+
+describe('Batches: the steps run on the commit they name, in a checkout others share (R2-S4, R2-S5)', () => {
+  const genv = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }
+  const roots: string[] = []
+  afterEach(() => roots.splice(0).forEach((r) => rmSync(r, { recursive: true, force: true })))
+  /** a bare origin and the project checkout on master; the engine's git reads go to it, whatever cwd it names */
+  const scratch = () => {
+    const root = mkdtempSync(join(tmpdir(), 'tc-batch-git-'))
+    roots.push(root)
+    const git = (cwd: string, ...args: string[]): string => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', env: genv }).trim()
+    const origin = join(root, 'origin.git')
+    const dir = join(root, 'repo')
+    git(root, 'init', '-q', '--bare', '-b', 'master', origin)
+    git(root, 'clone', '-q', origin, dir)
+    git(dir, 'checkout', '-q', '-b', 'master')
+    writeFileSync(join(dir, 'a.txt'), 'one\n')
+    git(dir, 'add', '.')
+    git(dir, 'commit', '-q', '-m', 'init')
+    git(dir, 'push', '-q', '-u', 'origin', 'master')
+    const reads: Partial<BatchesDeps> = {
+      branchOf: () => realBranchOf(dir),
+      revParse: (_cwd, ref) => realRevParse(dir, ref),
+      fetchFastForward: (_cwd, target, signal) => realFetch(dir, target, signal),
+      missingFrom: (_cwd, ref, commits) => realMissing(dir, ref, commits)
+    }
+    return { dir, git, reads }
+  }
+  /** batch_gate and its report, waiting on real git */
+  const gateReport = async (w: ReturnType<typeof world>, b: Batches, args: { release?: boolean } = {}) => {
+    const n = w.reports.length
+    await b.gate(w.sessions.get('m')!, args)
+    await until(() => w.reports.length > n)
+    const r = w.reports.at(-1)!
+    return { status: r.status, text: r.text.replace(/^<batch-report>\nbatch_gate: |\n<\/batch-report>$/g, '') }
+  }
+
+  it('a far landing its host never pushed (push: false there): origin is taken in, the commit is not in it, and nothing runs', async () => {
+    const { reads } = scratch()
+    const w = world({ children: [meta('m'), meta('a', { masterId: 'm' })] })
+    const b = w.make({ ...reads, remote: fakeRemote([far('x1', { status: 'idle' })]) })
+    const C = 'c'.repeat(40)
+    b.remoteLanding({ masterId: 'm', environmentId: MACID, sessionId: 'x1', phase: 'landed', branch: 'far', target: 'master', subjects: ['x1: far'], sha: C })
+    const out = await gateReport(w, b)
+    expect(w.runs).toEqual([])
+    expect(out.status).toBe('failed')
+    expect(out.text).toContain(`far landed on Landon Mac as ${C.slice(0, 10)}, and master here does not hold it after taking origin's: it landed on its host only. Push master there`)
+  })
+
+  it('a far landing origin has: taken in, and the gate names that head', async () => {
+    const { dir, git, reads } = scratch()
+    const other = join(dir, '..', 'other')
+    git(join(dir, '..'), 'clone', '-q', join(dir, '..', 'origin.git'), other)
+    writeFileSync(join(other, 'far.txt'), 'far\n')
+    git(other, 'add', '.')
+    git(other, 'commit', '-q', '-m', 'far')
+    git(other, 'push', '-q', 'origin', 'master')
+    const C = git(other, 'rev-parse', 'HEAD')
+    const w = world({ children: [meta('m'), meta('a', { masterId: 'm' })] })
+    const b = w.make({ ...reads, remote: fakeRemote([far('x1', { status: 'idle' })]) })
+    b.remoteLanding({ masterId: 'm', environmentId: MACID, sessionId: 'x1', phase: 'landed', branch: 'far', target: 'master', subjects: ['x1: far'], sha: C })
+    const out = await gateReport(w, b, { release: false })
+    expect(out.status).toBe('done')
+    expect(out.text).toContain(`passed on ${C.slice(0, 10)}`)
+    expect(git(dir, 'rev-parse', 'master')).toBe(C)
+  })
+
+  it('a checkout switched while batch_gate waited in the queue: nothing runs, and the report says where it is', async () => {
+    const { dir, git, reads } = scratch()
+    const queue = new GateQueue()
+    let free!: () => void
+    void queue.run('another job', () => new Promise<void>((r) => (free = r)))
+    const w = world()
+    const b = w.make({ ...reads, queue })
+    b.landed(w.landed('a'))
+    const asked = gateReport(w, b)
+    await flush()
+    git(dir, 'checkout', '-q', '-b', 'elsewhere')
+    free()
+    const out = await asked
+    expect(w.runs).toEqual([])
+    expect(out.status).toBe('failed')
+    expect(out.text).toBe('nothing ran: the checkout at /repo is on elsewhere, not master. Put it back on master, then call batch_gate again.')
+  })
+
+  it('a checkout switched while the gate ran: no pass, and no release; the release names the head the gate judged', async () => {
+    const { dir, git, reads } = scratch()
+    const head = git(dir, 'rev-parse', 'HEAD')
+    const w = world()
+    let move = true
+    w.setOutcome((o) => {
+      if (o.step === 'gate' && move) git(dir, 'checkout', '-q', '-b', 'elsewhere')
+      return {}
+    })
+    const b = w.make(reads)
+    b.landed(w.landed('a'))
+    const out = await gateReport(w, b)
+    expect(w.runs.map((r) => r.step)).toEqual(['gate'])
+    expect(out.text).toBe(`no pass: the checkout at /repo left master at ${head.slice(0, 10)} while the gate ran (it is on elsewhere at ${head.slice(0, 10)}). Put it back on master, then call batch_gate again.`)
+    // Back on master: the gate passes and the release is bound to the head it judged.
+    git(dir, 'checkout', '-q', 'master')
+    move = false
+    const again = await gateReport(w, b)
+    expect(again.status).toBe('done')
+    expect(w.runs.map((r) => [r.step, r.expect])).toEqual([['gate', undefined], ['gate', undefined], ['release', head]])
   })
 })

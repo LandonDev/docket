@@ -38,6 +38,9 @@ export interface GateRunOptions {
   push?: boolean
   /** `release`: the notes, handed to release.ts in a file (`--notes-file`) */
   notes?: string
+  /** `release`: the commit the gate judged on `branch` (`--expect <branch>@<sha>`): release.ts refuses a checkout
+   *  anywhere else, and its tag and push name the release commit made on that one */
+  expect?: string
   onLine?: (line: string) => void
   env?: NodeJS.ProcessEnv
   stub?: string | null
@@ -106,14 +109,14 @@ export function gateEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv
 }
 
 /** The step's argv after bun; a release names the file its notes were written to. */
-export function gateCommand(opts: Pick<GateRunOptions, 'step' | 'since' | 'push'> & { notesFile?: string }): string[] {
+export function gateCommand(opts: Pick<GateRunOptions, 'step' | 'since' | 'push' | 'expect'> & { branch?: string; notesFile?: string }): string[] {
   switch (opts.step) {
     case 'typecheck':
       return ['run', 'typecheck']
     case 'gate':
       return ['scripts/gate.ts', '--tier', 'commit', ...(opts.since ? ['--since', opts.since] : [])]
     case 'release':
-      return ['scripts/release.ts', '--notes-file', opts.notesFile ?? '/dev/null', ...(opts.push ? ['--push'] : [])]
+      return ['scripts/release.ts', '--notes-file', opts.notesFile ?? '/dev/null', ...(opts.push ? ['--push'] : []), ...(opts.expect ? ['--expect', `${opts.branch ?? ''}@${opts.expect}`] : [])]
   }
 }
 

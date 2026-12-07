@@ -800,11 +800,20 @@ then the release") and the master ends its turn; the outcome comes as a
 tagged", or "FAILED on … at <step>" with the log tail), so a steer never
 waits behind the queue, the gate and the release (it once held one 31
 minutes). With a thread on another host landed, it first brings the
-checkout up to origin, as the end does; a fetch that fails is the report
-and nothing runs. It reads the head as the gate's turn begins and again as
-the release's does: a branch that landed between them is not tagged
-unchecked; nothing is tagged, and the report says to call `batch_gate`
-again. A `batch_gate` run lost to a restart is told to call it again
+checkout up to origin, as the end does (`syncOrigin`: one turn of the gate
+queue, the target's own ref moved, the close read at the move); a fetch
+that fails is the report and nothing runs, and so is a commit a far host
+named in its `landed` receipt that the target still lacks after it (that
+host landed with `push: false`; the row keeps those commits as
+`farCommits`). The project checkout is shared, so a gate or release step
+runs only while it is on the target at its turn, and a gate whose checkout
+left the target or moved while it ran is no pass. It reads the head as the
+gate's turn begins and again as the release's does: a branch that landed
+between them is not tagged unchecked; nothing is tagged, and the report
+says to call `batch_gate` again. The release passes that head to
+release.ts (`--expect <branch>@<sha>`), which reads the checkout again
+before and after its own gate and tags and pushes only the release commit
+made on it; the end's release is tied to its gate's head the same way. A `batch_gate` run lost to a restart is told to call it again
 (`gateCall` on the row). A second
 call while the batch's steps run answers their state and starts nothing. The steps after land
 run whenever the batch ends: they run on the project checkout at the

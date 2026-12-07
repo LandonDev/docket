@@ -19,7 +19,9 @@
  * /Applications/Docket.app (TempCode.app before the rename) from here. `--push` (a batch's release step on
  * the box, batch.ts) pushes the branch and the new tag to origin after
  * tagging, so the Mac can publish the commit; the post-commit train never
- * passes it. Off macOS the gate skips its Mac-only publish steps (hub, ios,
+ * passes it. `--expect <branch>@<sha>` (a batch's release step) binds the run to the commit its gate judged:
+ * a checkout elsewhere before or after the gate releases nothing, and the tag and the push name the release commit
+ * made on that one. Off macOS the gate skips its Mac-only publish steps (hub, ios,
  * ios-client) with a note; the Mac's publish gate runs them before anything
  * ships. With nothing new since the newest `release-N` (HEAD is that
  * commit, or only release bookkeeping follows it) it prints "nothing to
@@ -39,11 +41,25 @@ const env = Object.fromEntries(
 const run = (cmd: string, args: string[]): string =>
   execFileSync(cmd, args, { encoding: 'utf8', stdio: ['inherit', 'pipe', 'inherit'], env })
 
-const { notes, full, push } = parseReleaseArgs(process.argv.slice(2), (path) => readFileSync(path, 'utf8'))
+const { notes, full, push, expect } = parseReleaseArgs(process.argv.slice(2), (path) => readFileSync(path, 'utf8'))
 if (!notes) {
-  console.error('usage: bun scripts/release.ts "one-line release notes" | --notes-file <path> [--full] [--push]')
+  console.error('usage: bun scripts/release.ts "one-line release notes" | --notes-file <path> [--full] [--push] [--expect <branch>@<sha>]')
   process.exit(1)
 }
+
+/** The branch the checkout is on and its commit. */
+const here = (): { branch: string; sha: string } => ({ branch: run('git', ['rev-parse', '--abbrev-ref', 'HEAD']).trim(), sha: run('git', ['rev-parse', 'HEAD']).trim() })
+// A batch's release names the branch and the commit its gate judged (--expect): the project checkout is shared, and
+// another thread may have switched it while the step waited its turn or while the gate below ran. Read before the
+// gate and again after it; a checkout anywhere else releases nothing.
+const onExpected = (when: string): void => {
+  if (!expect) return
+  const now = here()
+  if (now.branch === expect.branch && now.sha === expect.sha) return
+  console.error(`${when} the checkout is on ${now.branch} at ${now.sha.slice(0, 10)}, not ${expect.branch || '?'} at ${expect.sha.slice(0, 10) || '?'}, the commit the gate judged; nothing was released`)
+  process.exit(1)
+}
+onExpected('before the release,')
 
 const dirty = run('git', ['status', '--porcelain'])
   .split('\n')
@@ -64,7 +80,8 @@ const since = commitsSince(tag, process.cwd(), env)
 if (since && nothingToRelease(since)) {
   if (push) {
     const branch = run('git', ['rev-parse', '--abbrev-ref', 'HEAD']).trim()
-    execFileSync('git', ['push', 'origin', branch, tag], { stdio: 'inherit', env })
+    // Bound: the commit that was checked, to its branch, never what the checkout's branch has become.
+    execFileSync('git', ['push', 'origin', ...(expect ? [`${expect.sha}:refs/heads/${expect.branch}`, `refs/tags/${tag}`] : [branch, tag])], { stdio: 'inherit', env })
   }
   console.log(nothingLine(tag))
   process.exit(0)
@@ -78,6 +95,7 @@ execFileSync('bun', ['scripts/gate.ts', '--tier', 'commit', '--since', since ? t
   env
 })
 
+onExpected('after the gate,')
 // The commit the gate just built out/ from: the code-only update below packs that build.
 const built = run('git', ['rev-parse', 'HEAD']).trim()
 const n = last.n + 1
@@ -93,10 +111,16 @@ writeFileSync('package.json', pkg.replace(/^  "version": "1\.0\.\d+",$/m, `  "ve
 run('git', ['add', 'release.json', 'package.json'])
 // The message goes in on stdin: notes from a file may be longer than one argv string may be.
 execFileSync('git', ['commit', '-F', '-'], { input: `release: v${n} — ${notes}`, stdio: ['pipe', 'pipe', 'inherit'], env })
-run('git', ['tag', `release-${n}`])
+// The release commit, by name: the tag and the push take it, not whatever HEAD is by then.
+const cut = here()
+if (expect && (cut.branch !== expect.branch || run('git', ['rev-parse', `${cut.sha}^`]).trim() !== expect.sha)) {
+  console.error(`the release commit ${cut.sha.slice(0, 10)} is not on ${expect.branch} right after ${expect.sha.slice(0, 10)} (the checkout moved as it was made); nothing was tagged or pushed`)
+  process.exit(1)
+}
+run('git', ['tag', `release-${n}`, cut.sha])
 if (push) {
-  const branch = run('git', ['rev-parse', '--abbrev-ref', 'HEAD']).trim()
-  execFileSync('git', ['push', 'origin', branch, `release-${n}`], { stdio: 'inherit', env })
+  const branch = expect?.branch ?? cut.branch
+  execFileSync('git', ['push', 'origin', ...(expect ? [`${cut.sha}:refs/heads/${branch}`, `refs/tags/release-${n}`] : [branch, `release-${n}`])], { stdio: 'inherit', env })
   console.log(`pushed ${branch} and release-${n} to origin`)
 }
 // The gate's out/ of that commit goes to the linked Macs as a code-only update

@@ -58,6 +58,9 @@ export interface ReleaseArgs {
   notes: string | null
   full: boolean
   push: boolean
+  /** `--expect <branch>@<sha>` (a batch's release step): the checkout must be on that branch at that commit, the one
+   *  its gate judged, and the tag and the push name the release commit made on it; a hand run passes none */
+  expect?: { branch: string; sha: string }
 }
 
 /** release.ts's arguments: the notes positionally (the post-commit train, a
@@ -67,7 +70,14 @@ export interface ReleaseArgs {
 export function parseReleaseArgs(args: readonly string[], readFile: (path: string) => string): ReleaseArgs {
   const at = args.indexOf('--notes-file')
   const file = at >= 0 ? args[at + 1] : undefined
-  const rest = args.filter((_, i) => at < 0 || (i !== at && i !== at + 1))
+  const ex = args.indexOf('--expect')
+  const named = ex >= 0 ? (args[ex + 1] ?? '') : null
+  const rest = args.filter((_, i) => (at < 0 || (i !== at && i !== at + 1)) && (ex < 0 || (i !== ex && i !== ex + 1)))
   const raw = file ? readFile(file) : rest.find((a) => !a.startsWith('--'))
-  return { notes: raw?.trim() || null, full: rest.includes('--full'), push: rest.includes('--push') }
+  const out: ReleaseArgs = { notes: raw?.trim() || null, full: rest.includes('--full'), push: rest.includes('--push') }
+  if (named === null) return out
+  const cut = named.lastIndexOf('@')
+  // A malformed --expect binds to nothing a checkout can be: the release refuses rather than run unbound.
+  out.expect = cut > 0 ? { branch: named.slice(0, cut), sha: named.slice(cut + 1) } : { branch: '', sha: '' }
+  return out
 }

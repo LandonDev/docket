@@ -11,6 +11,7 @@ describe('gateRun', () => {
     expect(gateCommand({ step: 'gate', since: 'abc' })).toEqual(['scripts/gate.ts', '--tier', 'commit', '--since', 'abc'])
     expect(gateCommand({ step: 'release', notesFile: '/tmp/x/notes.txt', push: true })).toEqual(['scripts/release.ts', '--notes-file', '/tmp/x/notes.txt', '--push'])
     expect(gateCommand({ step: 'release', notesFile: '/tmp/x/notes.txt' })).toEqual(['scripts/release.ts', '--notes-file', '/tmp/x/notes.txt'])
+    expect(gateCommand({ step: 'release', notesFile: '/tmp/x/notes.txt', push: true, branch: 'master', expect: 'abc' })).toEqual(['scripts/release.ts', '--notes-file', '/tmp/x/notes.txt', '--push', '--expect', 'master@abc'])
   })
 
   it('a stub rule decides the run by step and branch, lines reach the listener, nothing spawns', async () => {
