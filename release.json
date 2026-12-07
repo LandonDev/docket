@@ -1,5 +1,5 @@
 {
-  "n": 455,
-  "notes": "Every thread compacts before its context window is full, 1M threads and Work threads included; a request that is still too long is compacted and sent again. A Work thread shows its model and how full its context is without opening the gear.",
-  "ts": 1796544040236
+  "n": 456,
+  "notes": "Docket Philosophy",
+  "ts": 1796610657625
 }
