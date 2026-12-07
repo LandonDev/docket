@@ -514,7 +514,7 @@ async function bookLeg(lifeos: Standin, service: RunningService, debug: number):
   await onDetails(v2)
   // The calendar's live check finds something there: the booking is taken, never doubled.
   await carry(lifeos, account, 'clash')
-  await reads(v2, 'taken by the calendar', /just taken/)
+  await reads(v2, 'taken by the calendar', /no longer open/)
   await v2.shot(join(OUT, '08-clash-390.png'))
   rows = await bookings(lifeos)
   const lost = rows.find((b) => b.who.email === 'proof-2@example.com')
@@ -599,7 +599,7 @@ async function bookLeg(lifeos: Standin, service: RunningService, debug: number):
   await lifeos.call('mutation', 'meet:decide', { id: second!._id, approve: false }, S)
   await reads(v4, 'declined', /declined this request/)
   await v4.shot(join(OUT, '13-declined-1280.png'))
-  await say(v4, 'Book another time', false)
+  await say(v4, 'See other times', false)
   await toTimes(v4)
   const open5 = await offered(v4)
   p.step('a declined request says so, and its time is open again', open5.includes(open4[0]!))
@@ -732,7 +732,7 @@ async function outlookLeg(lifeos: Standin, service: RunningService, debug: numbe
   await onDetails(v2)
   office.addBusy({ start: new Date(wanted).toISOString(), end: new Date(wanted + 30 * 60_000).toISOString() })
   await route.pump()
-  await reads(v2, 'taken', /just taken/)
+  await reads(v2, 'taken', /no longer open/)
   await v2.shot(join(OUT, '04-taken-390.png'))
   let b2 = await row('office-2@example.com')
   p.step("a time Outlook's own calendar holds is taken back, and no meeting is made", b2?.state === 'taken' && meetings() === 1)
@@ -933,7 +933,7 @@ async function previewLeg(lifeos: Standin, service: RunningService, debug: numbe
 
   const code = async (t: Tab): Promise<void> => {
     await t.until('the code step', `!!document.querySelector('input[autocomplete="one-time-code"]')`)
-    const shown = await t.eval<string>(`(/Preview code: (\\d{6})/.exec(document.body.innerText) ?? [])[1] ?? ''`)
+    const shown = await t.eval<string>(`(/preview code:?\\s*(\\d{6})/i.exec(document.body.innerText) ?? [])[1] ?? ''`)
     await t.type('input[autocomplete="one-time-code"]', shown)
   }
 
@@ -971,7 +971,7 @@ async function previewLeg(lifeos: Standin, service: RunningService, debug: numbe
   await v2.until('booked', `/You.re booked/.test(document.body.innerText)`)
   await v2.shot(join(OUT, '02-page-preview-390.png'))
   const made = (await bookings(lifeos)).filter((b) => b.pageId === madePage.id) as (Booking & { test?: boolean })[]
-  p.step('a Preview booking is booked at once and says nothing was written to a calendar', made.length === 1 && made[0]!.test === true && made[0]!.state === 'booked' && made[0]!.calendar === 'none' && /This is a Preview/.test(await text(v2)))
+  p.step('a Preview booking is booked at once and says nothing was written to a calendar', made.length === 1 && made[0]!.test === true && made[0]!.state === 'booked' && made[0]!.calendar === 'none' && /Preview: no calendar was written/.test(await text(v2)))
   const ics = await v2.eval<{ status: number; event: boolean }>(`fetch(location.pathname.replace('/d/', '/m/booking/') + '/ics', { headers: { Authorization: 'Bearer k:' + location.hash.slice(3) } }).then(async (r) => ({ status: r.status, event: /BEGIN:VEVENT/.test(await r.text()) }))`)
   p.step("the test booking's .ics comes back", ics.status === 200 && ics.event)
 

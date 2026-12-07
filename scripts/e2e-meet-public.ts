@@ -109,7 +109,7 @@ async function enter(t: Tab, phone: boolean, n: number): Promise<void> {
   await sleep(1300)
   await t.press('form button[type="submit"]', phone)
   await t.until('the code step', `!!document.querySelector('input[autocomplete="one-time-code"]')`, 30_000)
-  const code = await t.eval<string>(`(/Preview code: (\\d{6})/.exec(document.body.innerText) ?? [])[1] ?? ''`)
+  const code = await t.eval<string>(`(/preview code:?\\s*(\\d{6})/i.exec(document.body.innerText) ?? [])[1] ?? ''`)
   if (!code) throw new Error('the Preview showed no code')
   await t.type('input[autocomplete="one-time-code"]', code)
 }
@@ -185,7 +185,7 @@ async function run(): Promise<void> {
   await v3.until("the booking's own page", `/^\\/d\\/[A-Za-z0-9_-]{16}$/.test(location.pathname)`, 20_000)
   await v3.until('booked', `/You.re booked/.test(document.body.innerText)`, 30_000)
   await v3.shot(join(OUT, '05-booked-390.png'))
-  p.step('a time is held and booked, and the page says it is a Preview: nothing was written to a calendar', /This is a Preview/.test(await v3.eval<string>(`document.body.innerText`)))
+  p.step('a time is held and booked, and the page says it is a Preview: nothing was written to a calendar', /Preview: no calendar was written/.test(await v3.eval<string>(`document.body.innerText`)))
   const ics = await v3.eval<{ status: number; type: string; event: boolean }>(`fetch(location.pathname.replace('/d/', '/m/booking/') + '/ics', { headers: { Authorization: 'Bearer k:' + location.hash.slice(3) } }).then(async (r) => ({ status: r.status, type: r.headers.get('content-type') ?? '', event: /BEGIN:VEVENT/.test(await r.text()) }))`)
   p.step('the .ics comes back as a calendar file', ics.status === 200 && /text\/calendar/.test(ics.type) && ics.event)
 
