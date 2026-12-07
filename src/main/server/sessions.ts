@@ -1191,7 +1191,10 @@ export class SessionRegistry {
       if (source !== 'tool') return
       // The master's own post is news of its batch, the one status that is: its row reads unread until he looks
       // (docs/agents/read-and-unread.md "A master's batch"). A sub-master's is its master's to pass on.
-      if (row?.isMaster && !row.parentId && !row.archived && line && !(row.masterId && row.masterId !== row.id)) this.markUnread([sessionId])
+      if (row?.isMaster && !row.parentId && !row.archived && line && !(row.masterId && row.masterId !== row.id)) {
+        this.markUnread([sessionId])
+        for (const listener of this.masterPostListeners) listener(sessionId, line)
+      }
       this.turnNoted.add(sessionId)
       this.lastNotesAt.set(sessionId, Date.now())
     })
@@ -7022,6 +7025,13 @@ export class SessionRegistry {
     set.add(listener)
     return () => set.delete(listener)
   }
+
+  /** A master posted an update of its own (a tool's post that moved its State line): what the notifier tells him. */
+  onMasterPost(listener: (masterId: string, line: string) => void): () => void {
+    this.masterPostListeners.add(listener)
+    return () => this.masterPostListeners.delete(listener)
+  }
+  private masterPostListeners = new Set<(masterId: string, line: string) => void>()
 
   /** Every persisted row, any session: one listener for the whole registry. */
   onEvent(listener: SessionListener): () => void {

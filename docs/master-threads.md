@@ -1073,20 +1073,27 @@ row at the top of Needs you (docs/LAYOUT.md "Master").
   by a test.
   What reaches him is the master's call: the master's own update marks its
   row unread and sends one notice in its words (sessions.ts, the notes
-  listener; notifier.ts, a `status-update` row of a master, event
-  `finished`, kind `batch`), and a thing only he can do raises Needs you as
-  before. A batch thread's own update marks nothing and tells no one; its
-  finished turn no longer marks the master unread (masterNews.ts keeps
-  only `completedTurn`), and a batch thread gone quiet sends no "No output"
-  notice (`Notifier.sweep` skips a thread of a live batch)
-  (sessions-quiet-wakes.test.ts, notifier.test.ts).
+  listener, for a tool's post alone, never his own edit of its notes:
+  `onMasterPost`; `Notifier.masterPost`, event `finished`, kind `batch`),
+  and a thing only he can do raises Needs you as before. A batch thread's
+  own update marks nothing and tells no one; its finished turn no longer
+  marks the master unread (masterNews.ts keeps only `completedTurn`), and
+  a batch thread gone quiet sends no "No output" notice (`Notifier.sweep`
+  skips a thread of a live batch). A thread a host runs for another host's
+  batch is as quiet there, though its master is not in that registry
+  (`remoteBatch`, by `crossHostThreads.ownerOf`). A batch thread that
+  fails or asks him something still tells him: both put its row under
+  Needs you (sessions-quiet-wakes.test.ts, notifier.test.ts).
   The master in fact knows everything, cheaply: at its next wake, ahead of
   the message that woke it, it reads one `<batch-news>` block
   (`BatchTimeline.news`, taken in `takeNotices`): each thread's newest
   status since it last read, each decision a thread took without him
   (`note_decision`), each landing, failure, limit and step's end, newest
-  first, `NEWS_LINES_MAX` (40) lines at most, each told once (the mark is
-  `batchNewsHeard:<masterId>` in settings; the first read only sets it).
+  first, `NEWS_LINES_MAX` (40) lines at most, each told once. The mark
+  (`batchNewsHeard:<masterId>` in settings; the first read only sets it)
+  is the number of the last fact read in the order facts were recorded
+  (`Store.batchFactsAfter`), not a time, so a line another host tells late
+  is still told, and what a block has no room for waits for the next wake.
   It is never a wake of its own. A kind this code does not know reads by
   its title and text, so a later lane's fact (a moved time) is told too
   (statusFeed.test.ts).
@@ -1100,8 +1107,8 @@ row at the top of Needs you (docs/LAYOUT.md "Master").
   is told by that host: `crossHost.status { from, sessionId, masterId,
   title, kind, text, at }` (remote/crossHostThreads.ts `onRow`, on the
   path a settle takes; what is said while the link is down is held, 200
-  lines at most, and sent oldest first ahead of the next report that goes
-  through), and the owner writes the same fact under the thread's far id
+  lines at most, tried again every 30 s and sent oldest first, ahead of
+  any settle), and the owner writes the same fact under the thread's far id
   (`crossHostAgents.status`, never later than its own clock). His message
   to the master carries `seq`, its row, so a press on it in the timeline
   scrolls the chat there (`requestTranscriptJump`). A thread's history from
@@ -1118,7 +1125,8 @@ row at the top of Needs you (docs/LAYOUT.md "Master").
   host first kept one (`feedSeenFloor`), so an upgrade lights nothing.
   Unseen counts the master's own updates alone; a row's line reads new
   while `BoardDigest.stateAt` (the time of the `status-update` row that
-  carried the line it shows) is past the mark. When a client moves the
+  carried the line it shows, read by itself on a cold board so an old line
+  keeps its time) is past the mark. When a client moves the
   mark, and how it holds the split still for a visit, is docs/LAYOUT.md
   "Master".
 - **Age and the stale rule.** `batch.board` answers `status: MasterStatus

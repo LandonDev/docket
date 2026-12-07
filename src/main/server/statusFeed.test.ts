@@ -229,6 +229,12 @@ describe("a row's status and when it was said", () => {
     registry.notes.update(a, { section: 'Pointers', content: 'src/outbox.ts' })
     expect(await digest()).toMatchObject({ state: 'The outbox holds a message written offline.', stateAt: said })
     detach()
+    // A host that reads the thread cold, long after and hundreds of rows on, still knows when it said so.
+    for (let i = 0; i < 450; i++) registry.append(a, { type: 'assistant-text', text: `line ${i}`, delta: false, msgId: `m${i}`, blockIndex: 0 } as AgentEvent)
+    const cold = hostBoardDigests(registry, store, () => true)
+    await cold.board(master, () => emptyBatch(master))
+    await new Promise((r) => setImmediate(r))
+    expect((await cold.board(master, () => emptyBatch(master))).digests[a]).toMatchObject({ state: 'The outbox holds a message written offline.', stateAt: said })
   })
 })
 
@@ -271,7 +277,24 @@ describe('what a master reads of its batch at its next wake', () => {
     }
     const block = timeline.news(master).split('\n')
     expect(block).toHaveLength(NEWS_LINES_MAX + 4)
-    expect(block.at(-2)).toBe('- and 5 more; check_agent shows each thread')
+    expect(block.at(-2)).toBe('- more happened than fits here; the rest comes at your next wake')
+    // What had no room is not lost: the next wake reads it, and then nothing is left.
+    const rest = timeline.news(master).split('\n')
+    expect(rest.filter((line) => line.includes('is done and merged'))).toHaveLength(5)
+    expect(rest).toHaveLength(5 + 3)
+    expect(timeline.news(master)).toBe('')
+  })
+
+  it('tells a line another host reports late, whatever time it carries', async () => {
+    const { master } = await batch()
+    expect(timeline.news(master)).toBe('')
+    tick(60)
+    timeline.landed(master, 't1', 'Thread 1')
+    expect(timeline.news(master)).toContain('Thread 1 is done and merged')
+    // A decision taken on the Mac two hours ago, while the link was down, arrives now: older than the last read by its own time.
+    timeline.said(master, { kind: 'decision', at: clock - 120 * 60_000, sessionId: 'env_mac:s9', title: 'iPad layout', text: 'Kept one column in portrait.' })
+    expect(timeline.news(master)).toContain('- iPad layout decided without him, 2 hr ago: Kept one column in portrait.')
+    expect(timeline.news(master)).toBe('')
   })
 
   it('says each kind in a plain line, and nothing for what is no news to a master', () => {

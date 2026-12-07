@@ -2763,9 +2763,13 @@ export async function handleBatch(
     case 'batch.board': {
       const masterId = req.params.masterId
       // What he has seen of the account rides the board's answer, so the head and the rows draw the split at once.
-      const seen = timeline?.seenOf ? { seen: timeline.seenOf(masterId) } : {}
-      if (board) return { handled: true, result: { ...(await board.board(masterId, () => batches.get(masterId))), ...seen } satisfies BatchBoard }
-      return { handled: true, result: { children: batchChildren(registry, masterId), digests: {}, state: batches.get(masterId), ...seen } satisfies BatchBoard }
+      // Read after the board's one wait, so the answer never lays an older mark over a `board-seen` push sent meanwhile.
+      const seen = (): Pick<BatchBoard, 'seen'> => (timeline?.seenOf ? { seen: timeline.seenOf(masterId) } : {})
+      if (board) {
+        const answer = await board.board(masterId, () => batches.get(masterId))
+        return { handled: true, result: { ...answer, ...seen() } satisfies BatchBoard }
+      }
+      return { handled: true, result: { children: batchChildren(registry, masterId), digests: {}, state: batches.get(masterId), ...seen() } satisfies BatchBoard }
     }
     case 'batch.seen':
       if (!timeline?.markSeen) throw new Error('this host keeps no seen mark')

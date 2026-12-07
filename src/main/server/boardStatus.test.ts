@@ -101,7 +101,8 @@ describe("a master's status on its board", () => {
     // The running child began at 90: the batch's last move before the status.
     expect(board.status).toEqual({ line: 'Two building, the gate next.', at: 95 * MIN, movedAt: 90 * MIN, stale: false } satisfies MasterStatus)
     await w.digests.board('m', () => state)
-    expect(w.lastStatusReads).toEqual(['m'])
+    // Read once each: the master's for the head, and each child's for when its row's line was said.
+    expect([...w.lastStatusReads].sort()).toEqual(['a', 'b', 'm'])
   })
 
   it('reads its notes line, timed by the notes, before it has a status row; null with neither', async () => {

@@ -30,7 +30,7 @@ export const BOARD_PUSH_MS = 250
 /** How many of a child's newest rows the first read looks through for its last words and an open question. */
 export const BOARD_TAIL_ROWS = 400
 /** The row types the tail read keeps (the rest cannot move the two lines). */
-export const BOARD_TAIL_TYPES = ['assistant-text', 'question-request', 'question-resolved', 'status', 'status-update'] as const
+export const BOARD_TAIL_TYPES = ['assistant-text', 'question-request', 'question-resolved', 'status'] as const
 
 export interface BoardPush {
   masterId: string
@@ -62,7 +62,7 @@ export interface BoardDigestsDeps {
   onEvent?(listener: (row: EventRow) => void): () => void
   onMeta?(listener: (meta: SessionMeta) => void): () => void
   onNotes?(listener: (sessionId: string, text: string) => void): () => void
-  /** The newest `status-update` row of a thread, read once per master off the loop; null when it wrote none. */
+  /** The newest `status-update` row of a thread, read once per master and per child off the loop; null when it wrote none. */
   readLastStatus?(sessionId: string): Promise<EventRow | null>
   /** When the notes mirror last changed: a master's status time before it had a `status-update` row. */
   notesAt?(sessionId: string): number | null
@@ -502,11 +502,12 @@ export class BoardDigests {
     const pending = this.reading.get(sessionId)
     if (pending) return pending.done
     const live: EventRow[] = []
-    const done = this.deps
-      .readTail(sessionId)
-      .catch(() => [] as EventRow[])
-      .then((rows) => {
+    // Its newest status row is read by itself: a thread that said where it stands long ago keeps the time it said so.
+    const said = (this.deps.readLastStatus?.(sessionId) ?? Promise.resolve(null)).catch(() => null)
+    const done = Promise.all([this.deps.readTail(sessionId).catch(() => [] as EventRow[]), said])
+      .then(([rows, last]) => {
         const lines: Lines = { seq: 0, questions: new Map() }
+        if (last?.event.type === 'status-update') lines.said = { line: last.event.line, at: last.ts }
         for (const row of rows) foldLines(lines, row.event, row.seq, row.ts)
         for (const row of live) foldLines(lines, row.event, row.seq, row.ts)
         // A status no row carried while the read ran (a pause writes its own): its time is now.

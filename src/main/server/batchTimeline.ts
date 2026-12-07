@@ -41,7 +41,7 @@ import type { Store } from './db'
  * master, moved by `batch.seen`, so every client draws the same split.
  */
 
-/** Up to when a master has read what its threads said and did (`news`): the settings table, epoch ms. */
+/** Up to which recorded fact a master has read what its threads said and did (`news`): the settings table, the fact's number. */
 export const NEWS_HEARD_PREFIX = 'batchNewsHeard:'
 /** The most lines one `<batch-news>` block holds, and the most facts it reads to make them. */
 export const NEWS_LINES_MAX = 40
@@ -63,7 +63,7 @@ const LIMITS = new Set<FailureKind>(['rate_limited', 'quota'])
 export const TIMELINE_ROWS_SQL = `(json_extract(payload, '$.type') = 'status-update' AND json_extract(payload, '$.line') != '') OR (json_extract(payload, '$.type') = 'user-text' AND (json_extract(payload, '$.by.kind') = 'owner' OR (json_extract(payload, '$.by.kind') = 'key' AND json_extract(payload, '$.by.owner') = 1)))`
 
 export interface BatchTimelineDeps {
-  store: Pick<Store, 'addBatchFact' | 'hasBatchFact' | 'batchFacts' | 'awayFlips'> & Partial<Pick<Store, 'getSetting' | 'setSetting'>>
+  store: Pick<Store, 'addBatchFact' | 'hasBatchFact' | 'batchFacts' | 'awayFlips'> & Partial<Pick<Store, 'getSetting' | 'setSetting' | 'batchFactsAfter' | 'lastBatchFactId'>>
   meta(sessionId: string): SessionMeta | null
   /** Every row as it is appended (registry.onEvent): a batch thread's status and decisions become facts. */
   onEvent?(listener: (row: EventRow) => void): () => void
@@ -197,51 +197,54 @@ export class BatchTimeline {
   /**
    * What the master has not yet read of its batch, as one block for its next wake (sessions.ts takeNotices): each
    * thread's newest status since it last read, each decision a thread took without him, each landing, failure,
-   * limit and step's end. Reading it moves the mark, so a line is told once. It never starts a turn: a master
-   * that must know everything to be his gatekeeper learns it here, at the cost of one block a wake
-   * (docs/master-threads.md "The master is the gatekeeper"). '' for a thread that is no master, and when nothing
-   * happened.
+   * limit and step's end. It reads by the order facts were recorded, not by their own times, so a line another
+   * host tells late is still told; what a block has no room for waits for the next wake. Reading moves the mark,
+   * so a line is told once. It never starts a turn: a master that must know everything to be his gatekeeper
+   * learns it here, at the cost of one block a wake (docs/master-threads.md "The master is the gatekeeper"). ''
+   * for a thread that is no master, and when nothing happened.
    */
   news(masterId: string): string {
     const store = this.deps.store
-    if (!store.getSetting || !store.setSetting) return ''
+    if (!store.getSetting || !store.setSetting || !store.batchFactsAfter || !store.lastBatchFactId) return ''
     const master = this.deps.meta(masterId)
     if (!master?.isMaster || master.parentId) return ''
     const now = this.now()
     const key = NEWS_HEARD_PREFIX + masterId
     const raw = store.getSetting(key)
-    store.setSetting(key, String(now))
     // The first read sets the mark: what happened before the master could be told is the board's, not a wake's.
-    if (raw === null) return ''
-    const heard = Number(raw) || 0
-    const facts = store.batchFacts(masterId, now + 1, heard + 1, NEWS_FACTS_MAX, '\u0000')
-    const lines: string[] = []
-    const said = new Set<string>()
-    for (const fact of facts) {
-      let entry: TimelineEntry
-      try {
-        entry = JSON.parse(fact.payload) as TimelineEntry
-      } catch {
-        continue
-      }
-      const line = newsLine(entry, now)
-      if (!line) continue
-      // A thread's status is told once, as it stands now: the facts are newest first.
-      if (entry.kind === 'thread-status') {
-        const who = entry.sessionId ?? entry.title ?? ''
-        if (said.has(who)) continue
-        said.add(who)
-      }
-      lines.push(line)
+    if (raw === null) {
+      store.setSetting(key, String(store.lastBatchFactId()))
+      return ''
     }
+    const facts = store.batchFactsAfter(masterId, Number(raw) || 0, NEWS_FACTS_MAX)
+    if (facts.length === 0) return ''
+    const read = facts.map((fact) => {
+      try {
+        return { id: fact.id, entry: JSON.parse(fact.payload) as TimelineEntry }
+      } catch {
+        return { id: fact.id, entry: null }
+      }
+    })
+    // A thread's status is told once, as it stands among what is read: its newest post.
+    const newest = new Map<string, number>()
+    for (const { id, entry } of read) if (entry?.kind === 'thread-status') newest.set(entry.sessionId ?? entry.title ?? '', id)
+    const lines: string[] = []
+    let heard = read[0].id - 1
+    for (const { id, entry } of read) {
+      const stale = entry?.kind === 'thread-status' && newest.get(entry.sessionId ?? entry.title ?? '') !== id
+      const line = entry && !stale ? newsLine(entry, now) : ''
+      if (line && lines.length === NEWS_LINES_MAX) break
+      if (line) lines.push(line)
+      heard = id
+    }
+    store.setSetting(key, String(heard))
     if (lines.length === 0) return ''
-    const shown = lines.slice(0, NEWS_LINES_MAX)
-    const more = lines.length - shown.length
+    const more = heard < read[read.length - 1].id || facts.length === NEWS_FACTS_MAX
     return [
       '<batch-news>',
       'What your threads said and did since you last read this, newest first. It starts no work of its own: judge what he should know, and tell him only that.',
-      ...shown.map((line) => `- ${line}`),
-      ...(more > 0 ? [`- and ${more} more; check_agent shows each thread`] : []),
+      ...lines.reverse().map((line) => `- ${line}`),
+      ...(more ? ['- more happened than fits here; the rest comes at your next wake'] : []),
       '</batch-news>'
     ].join('\n')
   }
@@ -389,7 +392,7 @@ export class BatchTimeline {
 /** The timeline over this host's registry and store, as server/index.ts wires it. Call `attach()` to follow. */
 export function hostBatchTimeline(
   registry: { get(id: string): SessionMeta | null; onMeta(listener: (meta: SessionMeta) => void): () => void; onEvent?(listener: (row: EventRow) => void): () => void },
-  store: Pick<Store, 'addBatchFact' | 'hasBatchFact' | 'batchFacts' | 'awayFlips' | 'readRows'> & Partial<Pick<Store, 'getSetting' | 'setSetting'>>
+  store: Pick<Store, 'addBatchFact' | 'hasBatchFact' | 'batchFacts' | 'awayFlips' | 'readRows'> & Partial<Pick<Store, 'getSetting' | 'setSetting' | 'batchFactsAfter' | 'lastBatchFactId'>>
 ): BatchTimeline {
   return new BatchTimeline({
     store,

@@ -5181,7 +5181,9 @@ export async function startServer(
     onScreen: (id) => focus.isNamed(id),
     // A person is at a window of this machine's own app with a thread in front: a Work interrupt shows there. A phone
     // reading a thread, or a browser at /ui, is not that: neither shows the toast.
-    present: () => hasDesktop() && deskFocus.size > 0
+    present: () => hasDesktop() && deskFocus.size > 0,
+    // A thread here in another host's batch is quiet as a batch thread is: its master, there, tells him.
+    remoteBatch: (meta) => !!meta.masterId && crossHostThreads.ownerOf(meta.id) !== null
   })
   workNotifier = notifier
   needsNotifier.current = notifier

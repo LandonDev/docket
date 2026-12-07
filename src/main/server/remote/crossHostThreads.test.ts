@@ -394,7 +394,8 @@ describe('CrossHostThreads', () => {
       expect.objectContaining({ kind: 'decision', text: "Used tabs, the repo's style." })
     ])
   })
-  it('what a batch thread said while the link was down goes, oldest first, once a report goes through', async () => {
+  it('what a batch thread said while the link was down goes, oldest first, by itself once the link is back, and ahead of a settle', async () => {
+    vi.useFakeTimers()
     let down = true
     const { svc, registry, requests } = service({
       link: async (method) => {
@@ -402,15 +403,28 @@ describe('CrossHostThreads', () => {
         return { ok: true }
       }
     })
+    const told = () => requests.filter((r) => r.method === 'crossHost.status' || r.method === 'crossHost.settled').map((r) => (r.method === 'crossHost.settled' ? 'settled' : (r.params as { text: string }).text))
     const { sessionId } = (await svc.handle('thread.start', { caller, args: { ...startArgs, masterId: 'master-1' } }, ctx)) as { sessionId: string }
     registry.append(sessionId, { type: 'status-update', line: 'First.' } as AgentEvent)
     registry.append(sessionId, { type: 'status-update', line: 'Second.' } as AgentEvent)
-    await new Promise((r) => setTimeout(r, 0))
+    await vi.advanceTimersByTimeAsync(1)
+    // The link comes back with nothing new said: the held lines are tried again by themselves.
     down = false
     requests.length = 0
+    await vi.advanceTimersByTimeAsync(31_000)
+    expect(told()).toEqual(['First.', 'Second.'])
+    // Down again: a line is held, and the settle that follows sends it first.
+    down = true
+    requests.length = 0
     registry.append(sessionId, { type: 'status-update', line: 'Third.' } as AgentEvent)
-    await new Promise((r) => setTimeout(r, 0))
-    expect(requests.filter((r) => r.method === 'crossHost.status').map((r) => (r.params as { text: string }).text)).toEqual(['First.', 'Second.', 'Third.'])
+    await vi.advanceTimersByTimeAsync(1)
+    down = false
+    requests.length = 0
+    registry.append(sessionId, { type: 'turn-complete' } as AgentEvent)
+    registry.setStatus(sessionId, 'idle')
+    await vi.advanceTimersByTimeAsync(500)
+    expect(told()).toEqual(['Third.', 'settled'])
+    svc.close()
   })
   it('a settle is reported to the box over the link as crossHost.settled', async () => {
     vi.useFakeTimers()

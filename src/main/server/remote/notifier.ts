@@ -96,6 +96,8 @@ export interface NotifierRegistry {
   lastActivityAt(id: string): number
   /** Who started the thread's turn (quietWakes.ts); absent, every finish is told. */
   turnStartedBy?(id: string): TurnBy
+  /** A master posted an update of its own (sessions.ts, the notes listener: a tool's post, never his edit of its notes). */
+  onMasterPost?(listener: (masterId: string, line: string) => void): () => void
 }
 
 export interface NotifierOptions {
@@ -112,6 +114,8 @@ export interface NotifierOptions {
   onScreen?: (rootId: string) => boolean
   /** A person is at a desktop window of this host now: a Work interrupt is shown there, and the phone is skipped. Absent or false: it is sent. */
   present?: () => boolean
+  /** The thread runs here in a batch whose master another host holds (crossHostThreads.ts `ownerOf`): quiet as a batch thread is, though its master is not in this registry. */
+  remoteBatch?: (meta: SessionMeta) => boolean
   now?: () => number
   /** Signals inside this window settle into one decision. */
   debounceMs?: number
@@ -254,7 +258,8 @@ export class Notifier {
     }
     this.unsubscribe = [
       reg.onMeta((meta) => this.onMeta(meta)),
-      reg.onEvent((row) => this.onRow(row))
+      reg.onEvent((row) => this.onRow(row)),
+      ...(reg.onMasterPost ? [reg.onMasterPost((masterId, line) => this.masterPost(masterId, line))] : [])
     ]
     this.sweeper = setInterval(() => this.sweep(), this.sweepMs)
     this.sweeper.unref?.()
@@ -367,18 +372,6 @@ export class Notifier {
         // A sign-in that lapsed stops the thread without a status change: failed now.
         if (/needs sign-in/.test(event.message)) this.arm(rootId)
         return
-      case 'status-update': {
-        // The master's own update is his one account of the batch (docs/master-threads.md "The master is the
-        // gatekeeper"): one notice a post, in its words. A thread's status, a sub-master's among them, never is.
-        if (!own || !event.line) return
-        const meta = reg.get(rootId)
-        if (!meta?.isMaster || meta.archived || (meta.masterId && meta.masterId !== meta.id)) return
-        const key = `status:${row.seq}`
-        if (state.sent?.event === 'finished' && state.sent.key === key) return
-        state.sent = { event: 'finished', key }
-        this.emit(rootId, 'finished', 'batch', cut(oneLine(event.line), BODY_CHARS), row.seq)
-        return
-      }
       case 'notice': {
         // The batch engine's rows on a master (batch.ts): its end, or a gate or release step that failed.
         if (!own) return
@@ -494,11 +487,12 @@ export class Notifier {
     return null
   }
 
-  /** The thread is a child of a master that is live: pinned, here and unarchived. */
+  /** The thread is a child of a master that is live: pinned, here and unarchived, or held by the host that started the thread. */
   private inLiveBatch(meta: SessionMeta): boolean {
     if (!meta.masterId) return false
     const master = this.options.registry.get(meta.masterId)
-    return master !== null && !master.archived && master.isMaster === true
+    if (master === null) return this.options.remoteBatch?.(meta) === true
+    return !master.archived && master.isMaster === true
   }
 
   /** "Done in 12m", and "Done in 12m, 2 tasks left" when the thread's list is not finished. */
@@ -522,6 +516,18 @@ export class Notifier {
     }
     state.sent = { event: decision.event, key: decision.key }
     this.emit(id, decision.event, decision.kind, decision.body, decision.seq, decision)
+  }
+
+  /**
+   * A master posted an update of its own: his one account of the batch (docs/master-threads.md "The master is the
+   * gatekeeper"), so one notice a post, in its words. A thread's status never comes here, nor a sub-master's, nor
+   * his own edit of the master's notes.
+   */
+  masterPost(threadId: string, line: string): void {
+    const body = cut(oneLine(line), BODY_CHARS)
+    const meta = this.options.registry.get(threadId)
+    if (!body || !meta?.isMaster || meta.parentId || meta.archived || (meta.masterId && meta.masterId !== meta.id)) return
+    this.emit(threadId, 'finished', 'batch', body, this.threads.get(threadId)?.lastRowSeq ?? 0)
   }
 
   /** A master raised a thing only he can do (batch.ts needs_you): one notice, whatever the thread is doing. */

@@ -1104,6 +1104,21 @@ export class Store {
     ).all(masterId, awayKind, before, since, limit) as unknown as { at: number; payload: string }[]
   }
 
+  /** A master's facts recorded after the one numbered `afterId`, in the order they were recorded (not their own
+   *  times: a fact another host tells late is recorded late), `limit` at most. What a master has yet to read. */
+  batchFactsAfter(masterId: string, afterId: number, limit: number): { id: number; at: number; payload: string }[] {
+    return this.stmt(`SELECT rowid AS id, at, payload FROM batch_timeline WHERE master_id = ? AND rowid > ? ORDER BY rowid ASC LIMIT ?`).all(
+      masterId,
+      afterId,
+      limit
+    ) as unknown as { id: number; at: number; payload: string }[]
+  }
+
+  /** The number of the newest fact recorded for any master; 0 with none. */
+  lastBatchFactId(): number {
+    return (this.stmt(`SELECT MAX(rowid) AS id FROM batch_timeline`).get() as { id: number | null } | undefined)?.id ?? 0
+  }
+
   /** The host's newest Away flips of one kind (master ''), newest first. */
   awayFlips(awayKind: string, limit: number): { at: number; payload: string }[] {
     return this.stmt(

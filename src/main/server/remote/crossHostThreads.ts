@@ -122,6 +122,8 @@ export const STARTED_PREFIX = 'crossHost.started.'
 const SETTLE_DEBOUNCE_MS = 300
 /** How many lines a host holds for an owner it cannot reach. */
 const UNSAID_MAX = 200
+/** How long after a line could not be told it is tried again. */
+const UNSAID_RETRY_MS = 30_000
 
 export interface CrossHostThreadsDeps {
   /** This Mac's own environment id. */
@@ -369,6 +371,8 @@ export class CrossHostThreads {
     this.offResumeEnded?.()
     for (const t of this.settleTimers.values()) clearTimeout(t)
     this.settleTimers.clear()
+    for (const t of this.sayAgain.values()) clearTimeout(t)
+    this.sayAgain.clear()
   }
 
   /** The host that started a thread here, while it exists. */
@@ -1088,26 +1092,41 @@ export class CrossHostThreads {
     void this.flushSaid(owner)
   }
 
-  /** Send what is held for an owner, oldest first; what does not go through stays for the next try (the next line, the next settle). */
-  private async flushSaid(owner: string): Promise<void> {
-    if (this.saying.has(owner)) return
-    this.saying.add(owner)
-    try {
-      for (let held = this.unsaid.get(owner); held?.length; held = this.unsaid.get(owner)) {
-        const line = held[0]
-        await this.reportTo(owner, 'crossHost.status', line)
-        // Gone only once it went through; the cap may have dropped it meanwhile.
-        if (held[0] === line) held.shift()
+  /** Send what is held for an owner, oldest first; what does not go through stays for the next try (the next line,
+   *  the next settle, the retry). One send an owner at a time: a second ask joins the one that is out. */
+  private flushSaid(owner: string): Promise<void> {
+    const out = this.saying.get(owner)
+    if (out) return out
+    const run = (async () => {
+      try {
+        for (let held = this.unsaid.get(owner); held?.length; held = this.unsaid.get(owner)) {
+          const line = held[0]
+          await this.reportTo(owner, 'crossHost.status', line)
+          // Gone only once it went through; the cap may have dropped it meanwhile.
+          if (held[0] === line) held.shift()
+        }
+        this.unsaid.delete(owner)
+      } catch (err) {
+        // An older host has no crossHost.status, or the link is down: the lines wait, and are tried again by
+        // themselves, so a link that comes back with no new line or settle still carries them.
+        this.log(`${owner}: a thread's status not told (${err instanceof Error ? err.message : String(err)})`)
+        if (!this.sayAgain.has(owner)) {
+          const timer = setTimeout(() => {
+            this.sayAgain.delete(owner)
+            void this.flushSaid(owner)
+          }, UNSAID_RETRY_MS)
+          timer.unref()
+          this.sayAgain.set(owner, timer)
+        }
+      } finally {
+        this.saying.delete(owner)
       }
-      this.unsaid.delete(owner)
-    } catch (err) {
-      // An older host has no crossHost.status, or the link is down: the lines wait.
-      this.log(`${owner}: a thread's status not told (${err instanceof Error ? err.message : String(err)})`)
-    } finally {
-      this.saying.delete(owner)
-    }
+    })()
+    this.saying.set(owner, run)
+    return run
   }
-  private readonly saying = new Set<string>()
+  private readonly saying = new Map<string, Promise<void>>()
+  private readonly sayAgain = new Map<string, NodeJS.Timeout>()
 
   /** One report to the owner of a thread here, whichever way its socket runs. */
   private reportTo<T>(owner: string, method: 'crossHost.settled' | 'crossHost.landing' | 'crossHost.status', params: unknown): Promise<T> {
@@ -1119,6 +1138,8 @@ export class CrossHostThreads {
 
   private async reportSettle(owner: string, meta: SessionMeta): Promise<void> {
     const report = this.report(meta, true)
+    // What its threads said goes first, so the settle never wakes a master ahead of the lines it should read with it.
+    if (this.unsaid.get(owner)?.length) await this.flushSaid(owner)
     // A Work thread a code thread started across a link reports its status alone: its words never wake a thread of his (docs/agents/workspace-links.md).
     const statusOnly = sessionScopeOf(meta) === 'work' && meta.linkFrom?.by === 'thread'
     try {
@@ -1133,8 +1154,6 @@ export class CrossHostThreads {
         pending: statusOnly && report.pending ? { kind: report.pending.kind, requestId: report.pending.requestId } : report.pending,
         completedTurn: completedTurn(this.deps.registry, meta)
       })
-      // The link is up: what its threads said while it was down goes now.
-      if (this.unsaid.get(owner)?.length) void this.flushSaid(owner)
     } catch (err) {
       // An older host has no crossHost.settled, or the link is down; a wait still sees the state.
       this.log(`${owner}: settle of ${meta.id} not reported (${err instanceof Error ? err.message : String(err)})`)
