@@ -63,6 +63,8 @@ const MARKED_SCOPE = process.env.TEMP_CODE_SCOPE === 'marked'
 const LINKED = process.env.TEMP_CODE_LINKED === '1'
 /** The thread is a master (apptools.ts): only then is needs_you listed. */
 const MASTER = process.env.TEMP_CODE_MASTER === '1'
+/** The thread is a prototype (docs/agents/prototype-threads.md): only then are pin_look and build_look listed. */
+const PROTOTYPE = process.env.TEMP_CODE_PROTOTYPE === '1'
 const workCalls = new Set()
 let workToolsReady = null
 
@@ -1051,8 +1053,42 @@ export const MASTER_TOOLS = [
   }
 ]
 
-export function listedTools(macToken = MAC_TOKEN, addons = ADDONS, work = WORK_SCOPE, linked = LINKED, master = MASTER, marked = MARKED_SCOPE) {
-  const tools = [...TOOLS, ...(master ? MASTER_TOOLS : []), ...ADDON_TOOLS, ...(addons ? ADDON_CALL_TOOLS : []), ...(macToken ? [...MAC_TOOLS, ...MAC_JOB_TOOLS] : [])].filter((t) => linked || t.name !== 'app_linked_workspaces')
+/** The tools listed only to a prototype thread (TEMP_CODE_PROTOTYPE): copies of src/shared/looks.ts's descriptions and params; app-bridge.test.ts keeps them equal. */
+export const PROTOTYPE_TOOLS = [
+  {
+    name: 'pin_look',
+    description:
+      "Pin one look of your prototype: it sits at the top of this thread and on its master's board, where the person compares looks and picks one. Prototype threads only. Give a picture, a live address, or both. A look pinned again under the same title in the same round replaces the first. A look you did not pin was not shown.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'What the look is called, 60 characters at most: "Two modes".' },
+        note: { type: 'string', description: 'One line on what sets it apart from the others, 140 characters at most.' },
+        picture: { type: 'string', description: 'Absolute path of a picture of the look on this host (png, jpg, webp or gif); the app keeps its own copy.' },
+        url: { type: 'string', description: 'The look running live: an http(s) address on this host, such as a dev server page. It reaches his Mac as the dev server does.' },
+        branch: { type: 'string', description: "The scratch branch that holds this look's code. Kept for the looks that follow until you name another." },
+        newRound: { type: 'boolean', description: 'true starts a new round with this look ("round 2 mocks"); earlier rounds stay.' }
+      },
+      required: ['title', 'note']
+    }
+  },
+  {
+    name: 'build_look',
+    description:
+      'Start the implementation thread that builds the look the person picked, seeded with that look, its branch and his notes in this thread; his master is told which look won. Prototype threads only, and only on his word ("build B"): never pick for him.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        look: { type: 'string', description: 'The look he picked: its letter in the newest round ("B"), its title, or its id.' },
+        notes: { type: 'string', description: 'What he said about the pick that the build must know, in his words (optional).' }
+      },
+      required: ['look']
+    }
+  }
+]
+
+export function listedTools(macToken = MAC_TOKEN, addons = ADDONS, work = WORK_SCOPE, linked = LINKED, master = MASTER, marked = MARKED_SCOPE, prototype = PROTOTYPE) {
+  const tools = [...TOOLS, ...(master ? MASTER_TOOLS : []), ...(prototype ? PROTOTYPE_TOOLS : []), ...ADDON_TOOLS, ...(addons ? ADDON_CALL_TOOLS : []), ...(macToken ? [...MAC_TOOLS, ...MAC_JOB_TOOLS] : [])].filter((t) => linked || t.name !== 'app_linked_workspaces')
   if (marked) return tools.filter((t) => !MARKED_HIDDEN.has(t.name))
   return work ? tools.filter((t) => !workHides(t.name, master)) : tools
 }
@@ -1132,6 +1168,8 @@ export const METHOD_FOR = {
   adopt_thread: 'app.adoptThread',
   archive_threads: 'app.archiveThreads',
   needs_you: 'app.needsYou',
+  pin_look: 'app.pinLook',
+  build_look: 'app.buildLook',
   skill_list: 'app.skillList',
   skill_write: 'app.skillWrite',
   skill_remove: 'app.skillRemove',

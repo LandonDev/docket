@@ -77,6 +77,8 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'app.adoptThread': 'local',
   'app.archiveThreads': 'local',
   'app.needsYou': 'local',
+  'app.pinLook': 'local',
+  'app.buildLook': 'local',
   'app.addonList': 'local',
   'app.addonAdd': 'local',
   'app.addonRemove': 'local',
@@ -362,6 +364,9 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'batch.clearNeed': 'operate',
   'batch.adopt': 'operate',
   'batch.archive': 'operate',
+  // A prototype thread's looks (looks.ts): the read, and his pick, which starts a thread.
+  'looks.get': 'read',
+  'looks.build': 'operate',
   'linear.setToken': 'admin',
   // A paired phone registers its own push token (thread L6): the key's own row, read suffices.
   'remote.push.register': 'read',

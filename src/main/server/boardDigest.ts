@@ -1,5 +1,6 @@
 import { fitLine, STATUS_MAX_CHARS, statusStale, type BatchBoard, type BatchState, type BatchStep, type BoardDigest, type BoardTodo, type BoardWait, type MasterStatus } from '@shared/contract-batch'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
+import { digestLooks, type ThreadLooks } from '@shared/looks'
 import { stateLine } from '@shared/notes'
 import type { Store } from './db'
 import type { SessionRegistry } from './sessions'
@@ -12,7 +13,9 @@ import type { SessionRegistry } from './sessions'
  * the notes mirror, the failure from the meta, and two lines this module
  * folds itself from the rows as they are appended (`registry.onEvent`):
  * the child's last words and the question it waits on. A child first seen
- * here reads those two from its newest rows once, on the reader worker.
+ * here reads those two from its newest rows once, on the reader worker. A
+ * prototype's row also carries its looks (looks.ts): the newest round as
+ * small pictures, and whether it is showing them.
  *
  * While a socket watches the master (boardWatch.ts), a child whose digest
  * may have moved (a row, a meta push, a notes edit) is looked at again at
@@ -68,6 +71,9 @@ export interface BoardDigestsDeps {
   gateAhead?(sessionId: string): number | null
   /** The batch's steps (batch.ts `stepsOf`): a step that began or ended moves the batch. */
   steps?(masterId: string): readonly BatchStep[]
+  /** A prototype thread's looks and his pick (looks.ts), as the host holds them. */
+  looks?(sessionId: string): Pick<ThreadLooks, 'looks' | 'pick'> | null
+  onLooks?(listener: (sessionId: string) => void): () => void
   now?: () => number
   pushEveryMs?: number
 }
@@ -183,6 +189,11 @@ export class BoardDigests {
         if (!ownLine && !this.states.has(sessionId) && !this.deps.masterOf(sessionId)) return
         this.states.set(sessionId, stateLine(text))
         if (ownLine) this.statusMoved(sessionId)
+        const master = this.deps.masterOf(sessionId)
+        if (master) this.moved(sessionId, master)
+      }),
+      // A look pinned or picked: the prototype's row shows it.
+      this.deps.onLooks?.((sessionId) => {
         const master = this.deps.masterOf(sessionId)
         if (master) this.moved(sessionId, master)
       })
@@ -308,6 +319,11 @@ export class BoardDigests {
     if (since) out.since = since
     const wait = this.waitOf(meta)
     if (wait) out.wait = wait
+    if (meta.threadType === 'prototype') {
+      const doc = this.deps.looks?.(meta.id)
+      const looks = doc ? digestLooks(meta.status, doc) : null
+      if (looks) out.looks = looks
+    }
     return out
   }
 
@@ -497,7 +513,8 @@ export function hostBoardDigests(
   store: Pick<Store, 'getSessionNotes' | 'readRows' | 'lastSeq'>,
   watched: (masterId: string) => boolean,
   steps?: (masterId: string) => readonly BatchStep[],
-  gateAhead?: (sessionId: string) => number | null
+  gateAhead?: (sessionId: string) => number | null,
+  looks?: { get(sessionId: string): Pick<ThreadLooks, 'looks' | 'pick'>; onChange(listener: (doc: ThreadLooks) => void): () => void }
 ): BoardDigests {
   return new BoardDigests({
     children: (masterId) => registry.batchChildren(masterId),
@@ -516,6 +533,8 @@ export function hostBoardDigests(
     notesAt: (sessionId) => store.getSessionNotes(sessionId)?.updatedAt ?? null,
     steps,
     gateAhead,
+    looks: looks ? (sessionId) => looks.get(sessionId) : undefined,
+    onLooks: looks ? (listener) => looks.onChange((doc) => listener(doc.sessionId)) : undefined,
     afterMet: (meta) => registry.scheduler.afterState(meta).met,
     watched,
     onEvent: (listener) => registry.onEvent(listener),

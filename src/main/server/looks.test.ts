@@ -1,0 +1,373 @@
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { CreateSessionInput } from '@shared/contract'
+import type { Attachment, SessionMeta, UserTextBy } from '@shared/events'
+import { LOOK_NOTE_MAX, LOOK_TITLE_MAX, LOOKS_PER_ROUND_MAX, digestLooks, letterOf, lookLetter, roundsOf, showingCount, showingWords, type ThreadLooks } from '@shared/looks'
+import { buildAnswer, buildBrief, Looks, type LooksDeps } from './looks'
+
+let root: string
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'tc-looks-'))
+})
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true })
+})
+
+const meta = (over: Partial<SessionMeta>): SessionMeta =>
+  ({
+    id: 'proto',
+    parentId: null,
+    projectId: 'p1',
+    workspaceId: 'w1',
+    threadType: 'prototype',
+    provider: 'claude',
+    model: 'claude-opus-5-5',
+    reasoning: 'high',
+    title: 'Menu looks',
+    cwd: '/repo',
+    status: 'idle',
+    archived: false,
+    permission: 'edits',
+    ...over
+  }) as SessionMeta
+
+/** A registry of plain maps; `started` is what the build asked the host to start. */
+function world(over: Partial<LooksDeps> = {}) {
+  const sessions = new Map<string, SessionMeta>()
+  const settings = new Map<string, string>()
+  const started: { input: CreateSessionInput; text: string; opts?: { attachments?: Attachment[]; by?: UserTextBy; ceiling?: SessionMeta['permission'] } }[] = []
+  const reports: { to: string; text: string; agentId: string }[] = []
+  const removed = new Set<(ids: string[]) => void>()
+  let clock = 1_000
+  const add = (m: Partial<SessionMeta>): SessionMeta => {
+    const s = meta(m)
+    sessions.set(s.id, s)
+    return s
+  }
+  const looks = new Looks({
+    registry: {
+      get: (id) => sessions.get(id) ?? null,
+      startWith: async (input, text, opts) => {
+        started.push({ input, text, opts })
+        return add({ id: `built${started.length}`, threadType: 'implementation', title: input.title ?? 'New task', masterId: (input as { masterId?: string }).masterId, startedBy: input.startedBy })
+      },
+      deliverAgentReport: (to, report) => void reports.push({ to, text: report.text, agentId: report.agentId }),
+      onRemoved: (l) => {
+        removed.add(l)
+        return () => removed.delete(l)
+      }
+    },
+    store: { getSetting: (k) => settings.get(k) ?? null, setSetting: (k, v) => void (v === null ? settings.delete(k) : settings.set(k, v)) },
+    attachmentDir: (s) => join(root, 'attachments', s.id),
+    now: () => ++clock,
+    ...over
+  })
+  const picture = async (name: string, bytes = 'png'): Promise<string> => {
+    const path = join(root, name)
+    await writeFile(path, bytes)
+    return path
+  }
+  return { looks, sessions, settings, started, reports, add, picture, remove: (ids: string[]) => removed.forEach((l) => l(ids)) }
+}
+
+describe('pin_look', () => {
+  it('pins a look with a picture: the app keeps its own copy and a small one, and the answer says its letter and the count', async () => {
+    const w = world({ scale: async () => Buffer.from('small') })
+    const proto = w.add({})
+    const shot = await w.picture('a.png', 'the picture')
+    const said = await w.looks.pin(proto, { title: ' Head  ', note: 'Status   leads the board', picture: shot, branch: 'proto/menu' })
+    expect(said).toMatch(/^Pinned look A: "Head" \(\w+\)\. He sees 1 look, at the top of this thread and on its master's board\.$/)
+    const [look] = w.looks.get('proto').looks
+    expect(look).toMatchObject({ round: 1, title: 'Head', note: 'Status leads the board', branch: 'proto/menu' })
+    // Its own copy under the thread's attachments: the scratch worktree may go.
+    expect(look.picture).toBe(join(root, 'attachments', 'proto', 'looks', `${look.id}.png`))
+    expect(await readFile(look.picture!, 'utf8')).toBe('the picture')
+    expect(look.thumb).toBe(join(root, 'attachments', 'proto', 'looks', `${look.id}.thumb.png`))
+    expect(await readFile(look.thumb!, 'utf8')).toBe('small')
+    // The row is what a restart reads.
+    expect(JSON.parse(w.settings.get('looks:proto')!).looks).toHaveLength(1)
+  })
+
+  it('a host that cannot scale shows the picture itself as the small one', async () => {
+    const w = world()
+    const proto = w.add({})
+    await w.looks.pin(proto, { title: 'Head', note: 'n', picture: await w.picture('a.jpg') })
+    const [look] = w.looks.get('proto').looks
+    expect(look.thumb).toBe(look.picture)
+  })
+
+  it('takes a live address alone, and keeps the branch for the looks that follow', async () => {
+    const w = world()
+    const proto = w.add({})
+    await w.looks.pin(proto, { title: 'Head', note: 'n', url: 'http://localhost:5199/looks/head', branch: 'proto/menu' })
+    await w.looks.pin(proto, { title: 'Feed', note: 'n', url: 'http://localhost:5199/looks/feed' })
+    const looks = w.looks.get('proto').looks
+    expect(looks.map((l) => [l.title, l.url, l.branch, l.picture])).toEqual([
+      ['Head', 'http://localhost:5199/looks/head', 'proto/menu', undefined],
+      ['Feed', 'http://localhost:5199/looks/feed', 'proto/menu', undefined]
+    ])
+  })
+
+  it('a look pinned again under its title replaces the first and keeps its place', async () => {
+    const w = world()
+    const proto = w.add({})
+    await w.looks.pin(proto, { title: 'Head', note: 'first', url: 'http://localhost:1/a' })
+    await w.looks.pin(proto, { title: 'Feed', note: 'n', url: 'http://localhost:1/b' })
+    const said = await w.looks.pin(proto, { title: 'head', note: 'second', url: 'http://localhost:1/c' })
+    expect(said).toMatch(/^Replaced look A: "head"/)
+    const looks = w.looks.get('proto').looks
+    expect(looks.map((l) => [l.title, l.note])).toEqual([
+      ['head', 'second'],
+      ['Feed', 'n']
+    ])
+  })
+
+  it('newRound starts a round and keeps the earlier ones', async () => {
+    const w = world()
+    const proto = w.add({})
+    await w.looks.pin(proto, { title: 'Head', note: 'n', url: 'http://localhost:1/a' })
+    await w.looks.pin(proto, { title: 'Feed', note: 'n', url: 'http://localhost:1/b' })
+    const said = await w.looks.pin(proto, { title: 'Head, tighter', note: 'n', url: 'http://localhost:1/c', newRound: true })
+    expect(said).toContain('Pinned look A of round 2: "Head, tighter"')
+    expect(said).toContain('He sees 1 look in this round')
+    await w.looks.pin(proto, { title: 'Feed, tighter', note: 'n', url: 'http://localhost:1/d' })
+    const doc = w.looks.get('proto')
+    expect(roundsOf(doc.looks).map((r) => [r.round, r.looks.map((l) => l.title)])).toEqual([
+      [2, ['Head, tighter', 'Feed, tighter']],
+      [1, ['Head', 'Feed']]
+    ])
+    // The same title in another round is another look.
+    expect(doc.looks).toHaveLength(4)
+  })
+
+  it('refuses in words: no title, a long title or note, neither picture nor address, a bad address, a missing or wrong picture, a full round', async () => {
+    const w = world()
+    const proto = w.add({})
+    const ok = { title: 'Head', note: 'n', url: 'http://localhost:1/a' }
+    expect(await w.looks.pin(proto, { ...ok, title: '  ' })).toBe('refused: a look needs a title.')
+    expect(await w.looks.pin(proto, { ...ok, title: 'x'.repeat(LOOK_TITLE_MAX + 1) })).toBe(`refused: the title is ${LOOK_TITLE_MAX + 1} characters; ${LOOK_TITLE_MAX} at most.`)
+    expect(await w.looks.pin(proto, { ...ok, note: '' })).toMatch(/^refused: a look needs one line/)
+    expect(await w.looks.pin(proto, { ...ok, note: 'x'.repeat(LOOK_NOTE_MAX + 1) })).toMatch(new RegExp(`^refused: the note is ${LOOK_NOTE_MAX + 1} characters; ${LOOK_NOTE_MAX} at most`))
+    expect(await w.looks.pin(proto, { title: 'Head', note: 'n' })).toBe('refused: a look needs a picture, a live address (url), or both.')
+    expect(await w.looks.pin(proto, { ...ok, url: 'localhost:5173' })).toMatch(/^refused: url must be an http\(s\) address/)
+    expect(await w.looks.pin(proto, { title: 'Head', note: 'n', picture: 'shots/a.png' })).toMatch(/^refused: picture must be an absolute path/)
+    expect(await w.looks.pin(proto, { title: 'Head', note: 'n', picture: join(root, 'missing.png') })).toMatch(/^refused: no picture at /)
+    expect(await w.looks.pin(proto, { title: 'Head', note: 'n', picture: await w.picture('page.html') })).toMatch(/^refused: picture must be a png, jpg, webp or gif file/)
+    expect(w.looks.get('proto').looks).toEqual([])
+    for (let i = 0; i < LOOKS_PER_ROUND_MAX; i++) expect(await w.looks.pin(proto, { ...ok, title: `Look ${i}` })).toMatch(/^Pinned/)
+    expect(await w.looks.pin(proto, { ...ok, title: 'One more' })).toMatch(new RegExp(`^refused: a round holds ${LOOKS_PER_ROUND_MAX} looks at most`))
+  })
+
+  it('is a prototype root thread\'s alone: a chat and a subagent are refused with what to do instead', async () => {
+    const w = world()
+    const chat = w.add({ id: 'chat', threadType: 'chat' })
+    const child = w.add({ id: 'child', threadType: null, parentId: 'proto' })
+    const args = { title: 'Head', note: 'n', url: 'http://localhost:1/a' }
+    expect(await w.looks.pin(chat, args)).toMatch(/^refused: pin_look is a prototype thread's tool, and this is a chat thread\. Show a picture with html_render/)
+    expect(await w.looks.pin(child, args)).toMatch(/^refused: pin_look is a prototype thread's tool, and this is a subagent\. Send the look to the prototype thread/)
+    expect(w.settings.size).toBe(0)
+  })
+
+  it('tells its listeners each change, and forgets a deleted thread\'s row', async () => {
+    const w = world()
+    const proto = w.add({})
+    const heard: ThreadLooks[] = []
+    w.looks.onChange((doc) => heard.push(doc))
+    w.looks.attach()
+    await w.looks.pin(proto, { title: 'Head', note: 'n', url: 'http://localhost:1/a' })
+    expect(heard.map((d) => [d.sessionId, d.looks.length])).toEqual([['proto', 1]])
+    w.remove(['proto'])
+    expect(w.settings.has('looks:proto')).toBe(false)
+    expect(w.looks.get('proto').looks).toEqual([])
+  })
+})
+
+describe('the words and the state (shared/looks.ts)', () => {
+  it('letters looks A to Z, then AA', () => {
+    expect([0, 1, 25, 26, 27].map(lookLetter)).toEqual(['A', 'B', 'Z', 'AA', 'AB'])
+  })
+
+  it('"Showing you N looks": the newest round, once the thread has stopped working and he has picked none of it', async () => {
+    const w = world()
+    const proto = w.add({})
+    expect(showingCount('idle', w.looks.get('proto'))).toBe(0)
+    for (const title of ['Head', 'Feed', 'Two modes']) await w.looks.pin(proto, { title, note: 'n', url: 'http://localhost:1/a' })
+    const doc = w.looks.get('proto')
+    // Still building: nothing is being shown yet.
+    for (const status of ['running', 'starting', 'queued', 'watching']) expect(showingCount(status, doc)).toBe(0)
+    for (const status of ['idle', 'done', 'waiting', 'error', 'stopped', 'paused']) expect(showingCount(status, doc)).toBe(3)
+    expect(showingWords(3)).toBe('Showing you 3 looks')
+    expect(showingWords(1)).toBe('Showing you 1 look')
+    // A second round shows its own count.
+    await w.looks.pin(proto, { title: 'Head 2', note: 'n', url: 'http://localhost:1/a', newRound: true })
+    expect(showingCount('idle', w.looks.get('proto'))).toBe(1)
+  })
+
+  it('the board digest carries the newest round as small pictures, four at most, and says when a look is picked', async () => {
+    const w = world()
+    const proto = w.add({})
+    expect(digestLooks('idle', w.looks.get('proto'))).toBeNull()
+    for (const title of ['A1', 'B1', 'C1', 'D1', 'E1']) await w.looks.pin(proto, { title, note: 'n', picture: await w.picture(`${title}.png`) })
+    const doc = w.looks.get('proto')
+    const digest = digestLooks('idle', doc)!
+    expect(digest).toMatchObject({ count: 5, round: 1, showing: true })
+    expect(digest.picked).toBeUndefined()
+    expect(digest.thumbs.map((t) => t.title)).toEqual(['A1', 'B1', 'C1', 'D1'])
+    expect(digest.thumbs[0].thumb).toBe(doc.looks[0].thumb)
+    expect(digestLooks('running', doc)!.showing).toBe(false)
+    const picked = { ...doc, pick: { lookId: doc.looks[1].id, threadId: 'built1', at: 5 } }
+    expect(digestLooks('idle', picked)).toMatchObject({ showing: false, picked: 'B1' })
+    expect(showingCount('idle', picked)).toBe(0)
+    expect(letterOf(doc.looks, doc.looks[1].id)).toBe('B')
+  })
+})
+
+describe('Build this', () => {
+  const pinThree = async (w: ReturnType<typeof world>, proto: SessionMeta): Promise<void> => {
+    await w.looks.pin(proto, { title: 'Head', note: 'Status leads', picture: await w.picture('a.png'), url: 'http://localhost:5199/a', branch: 'proto/menu' })
+    await w.looks.pin(proto, { title: 'Feed', note: 'One list by time', picture: await w.picture('b.png') })
+    await w.looks.pin(proto, { title: 'Two modes', note: 'Board and feed, a toggle', url: 'http://localhost:5199/c' })
+  }
+
+  it('his press starts an implementation thread seeded with the look, its branch and his notes, in the prototype\'s batch, and tells the master which look won', async () => {
+    const w = world({ hisNotes: async () => ['Tighter rows on B, and drop the avatars', '   '], membership: (s) => (s.masterId ? { masterId: s.masterId } : {}) })
+    w.add({ id: 'master', threadType: 'chat', isMaster: true, title: 'Menu batch' })
+    const proto = w.add({ masterId: 'master', startedBy: 'master', context1m: true })
+    await pinThree(w, proto)
+    const lookB = w.looks.get('proto').looks[1]
+    const built = await w.looks.build(proto, { look: lookB.id, notes: 'Keep the search field' }, { kind: 'owner' })
+    expect(built).toEqual({ threadId: 'built1', title: 'Build Feed' })
+    const [start] = w.started
+    expect(start.input).toMatchObject({
+      threadType: 'implementation',
+      title: 'Build Feed',
+      projectId: 'p1',
+      workspaceId: 'w1',
+      provider: 'claude',
+      model: 'claude-opus-5-5',
+      reasoning: 'high',
+      context1m: true,
+      parentId: null,
+      startedBy: 'proto',
+      masterId: 'master'
+    })
+    // His press is a new thread of his: no access is named, so the host gives his New threads set's.
+    expect(start.input).not.toHaveProperty('permission')
+    expect(start.opts?.by).toEqual({ kind: 'owner' })
+    // The brief: the look, its branch, his words, his word with the pick.
+    expect(start.text).toContain('Build the look he picked from the prototype thread "Menu looks" (proto): look B, "Feed".')
+    expect(start.text).toContain('What sets it apart: One list by time')
+    expect(start.text).toContain('Its code is on the scratch branch proto/menu. That branch is a prototype and never merges')
+    expect(start.text).toContain(`Picture: ${lookB.picture} (attached)`)
+    expect(start.text).toContain('What he wrote in the prototype thread, oldest first:\n> Tighter rows on B, and drop the avatars')
+    expect(start.text).toContain('With the pick he said: Keep the search field')
+    // The prototype thread and the look's picture ride along.
+    expect(start.opts?.attachments).toEqual([
+      { path: 'thread:proto', name: 'Menu looks', kind: 'thread', sessionId: 'proto' },
+      { path: lookB.picture, name: 'Feed.png', kind: 'image' }
+    ])
+    // The pick is kept, and the thread is no longer showing looks.
+    const doc = w.looks.get('proto')
+    expect(doc.pick).toMatchObject({ lookId: lookB.id, threadId: 'built1' })
+    expect(showingCount('idle', doc)).toBe(0)
+    // The master hears which look won, once.
+    expect(w.reports).toHaveLength(1)
+    expect(w.reports[0]).toMatchObject({ to: 'master', agentId: 'proto' })
+    expect(w.reports[0].text).toContain('he picked a look from prototype thread "Menu looks" (proto): look B, "Feed" (One list by time)')
+    expect(w.reports[0].text).toContain('Implementation thread "Build Feed" (built1) is building it in your batch, from the scratch branch proto/menu')
+  })
+
+  it("the thread's own build_look takes a letter or a title, starts an agent's child at the prototype's access, and answers where the pick went", async () => {
+    const w = world()
+    const proto = w.add({ permission: 'edits' })
+    await pinThree(w, proto)
+    const said = buildAnswer(await w.looks.build(proto, { look: 'c' }, { kind: 'thread', sessionId: 'proto' }))
+    expect(said).toBe('Started implementation thread "Build Two modes" (built1) for that look. It builds the pick; this thread builds nothing more of it.')
+    expect(w.started[0].input).toMatchObject({ permission: 'edits', title: 'Build Two modes' })
+    // A look with no picture attaches the thread alone, and says where it ran live.
+    expect(w.started[0].opts?.attachments).toEqual([{ path: 'thread:proto', name: 'Menu looks', kind: 'thread', sessionId: 'proto' }])
+    expect(w.started[0].text).toContain("It ran live at http://localhost:5199/c while the prototype thread's server was up.")
+    // No master and no starter: nobody to tell.
+    expect(w.reports).toEqual([])
+    expect((await w.looks.build(proto, { look: 'Feed' }, { kind: 'thread', sessionId: 'proto' })) as { title: string }).toMatchObject({ title: 'Build Feed' })
+    expect((await w.looks.build(proto, { look: 'look A' }, { kind: 'thread', sessionId: 'proto' })) as { title: string }).toMatchObject({ title: 'Build Head' })
+  })
+
+  it('a look already picked answers its build and starts nothing more; an archived build starts again', async () => {
+    const w = world()
+    const proto = w.add({})
+    await pinThree(w, proto)
+    const first = await w.looks.build(proto, { look: 'A' }, { kind: 'owner' })
+    expect(await w.looks.build(proto, { look: 'A' }, { kind: 'owner' })).toEqual(first)
+    expect(w.started).toHaveLength(1)
+    w.sessions.set('built1', { ...w.sessions.get('built1')!, archived: true })
+    expect(await w.looks.build(proto, { look: 'A' }, { kind: 'owner' })).toMatchObject({ threadId: 'built2' })
+  })
+
+  it('two presses at once start one build', async () => {
+    const w = world()
+    const proto = w.add({})
+    await pinThree(w, proto)
+    const [a, b] = await Promise.all([w.looks.build(proto, { look: 'A' }, { kind: 'owner' }), w.looks.build(proto, { look: 'A' }, { kind: 'owner' })])
+    expect(a).toEqual(b)
+    expect(w.started).toHaveLength(1)
+  })
+
+  it('a key without approve is held to its ceiling', async () => {
+    const w = world()
+    const proto = w.add({})
+    await pinThree(w, proto)
+    await w.looks.build(proto, { look: 'A' }, { kind: 'key', keyId: 'k', owner: false }, 'edits')
+    expect(w.started[0].opts?.ceiling).toBe('edits')
+  })
+
+  it('refuses in words: no looks yet, an unknown look, a thread that is no prototype, a start that failed', async () => {
+    const w = world()
+    const proto = w.add({})
+    expect(await w.looks.build(proto, { look: 'A' }, { kind: 'owner' })).toBe('refused: this thread has pinned no looks yet; pin them with pin_look first.')
+    await pinThree(w, proto)
+    expect(await w.looks.build(proto, { look: 'Z' }, { kind: 'owner' })).toBe('refused: no look "Z". The newest round has A "Head", B "Feed", C "Two modes".')
+    const chat = w.add({ id: 'chat', threadType: 'chat' })
+    expect(await w.looks.build(chat, { look: 'A' }, { kind: 'owner' })).toMatch(/^refused: build_look is a prototype thread's tool/)
+    const failing = world({})
+    const p2 = failing.add({})
+    await pinThree(failing, p2)
+    ;(failing.looks as unknown as { deps: LooksDeps }).deps.registry.startWith = async () => {
+      throw new Error('the host is at its cap')
+    }
+    expect(await failing.looks.build(p2, { look: 'A' }, { kind: 'owner' })).toBe('refused: the build did not start (the host is at its cap).')
+    expect(failing.looks.get('proto').pick).toBeNull()
+  })
+
+  it('the brief says so when the look was a picture alone, and names the round when there is more than one', () => {
+    const doc: ThreadLooks = {
+      sessionId: 'proto',
+      pick: null,
+      looks: [
+        { id: 'a', round: 1, title: 'Head', note: 'n', at: 1 },
+        { id: 'b', round: 2, title: 'Head, tighter', note: 'Rows at 28px', picture: '/x/b.png', thumb: '/x/b.png', at: 2 }
+      ]
+    }
+    const text = buildBrief({ id: 'proto', title: 'Menu looks' }, doc, doc.looks[1], [])
+    expect(text).toContain('look A of round 2, "Head, tighter"')
+    expect(text).toContain('The look was shown as a picture alone: there is no code to start from.')
+    expect(text).not.toContain('What he wrote')
+    expect(text).not.toContain('With the pick he said')
+  })
+})
+
+describe('the pictures on disk', () => {
+  it('a replaced look whose picture changes kind leaves no old file behind', async () => {
+    const w = world()
+    const proto = w.add({})
+    await w.looks.pin(proto, { title: 'Head', note: 'n', picture: await w.picture('a.png') })
+    const first = w.looks.get('proto').looks[0].picture!
+    await w.looks.pin(proto, { title: 'Head', note: 'n', picture: await w.picture('a.webp') })
+    const second = w.looks.get('proto').looks[0].picture!
+    expect(second.endsWith('.webp')).toBe(true)
+    expect(await stat(first).catch(() => null)).toBeNull()
+    expect((await stat(second)).isFile()).toBe(true)
+  })
+})

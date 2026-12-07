@@ -526,6 +526,8 @@ const TOOL_WORDS: Record<string, Activity> = {
   adopt_thread: { text: 'Adding a thread', kind: 'think' },
   archive_threads: { text: 'Archiving threads', kind: 'think' },
   needs_you: { text: 'Raising a needs-you item', kind: 'think' },
+  pin_look: { text: 'Pinning a look', kind: 'edit' },
+  build_look: { text: 'Starting the build', kind: 'think' },
   app_start_thread: { text: 'Starting a thread', kind: 'think' },
   app_read_thread: { text: 'Reading a thread', kind: 'investigate' },
   app_list_threads: { text: 'Listing threads', kind: 'investigate' },

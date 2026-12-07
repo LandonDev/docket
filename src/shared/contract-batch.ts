@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { DigestLooksSchema } from './looks'
 
 /**
  * A master thread's batch over the wire (CLAUDE.md "Master threads"). A
@@ -286,7 +287,9 @@ export const BoardDigestSchema = z.object({
   /** when the child took its current status (time in state), epoch ms; absent when the rows read do not reach the change */
   since: z.number().int().optional(),
   /** why it only waits, when it does and the host knows */
-  wait: BoardWaitSchema.optional()
+  wait: BoardWaitSchema.optional(),
+  /** a prototype's looks (looks.ts): the newest round as small pictures, and whether it is showing them ("Showing you N looks", under Needs you) */
+  looks: DigestLooksSchema.optional()
 })
 export type BoardDigest = z.infer<typeof BoardDigestSchema>
 

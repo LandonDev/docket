@@ -125,6 +125,8 @@ import type {
 } from '@shared/contract-addons'
 import { deferredTool, type McpServerLike } from './addons/exposure'
 import { mergeReviews } from './mergeReview'
+import { buildAnswer, looks } from './looks'
+import { BUILD_LOOK_PARAMS, BUILD_LOOK_TOOL_DESCRIPTION, BUILD_LOOK_TOOL_NAME, LOOK_BUILD_NOTES_MAX, PIN_LOOK_PARAMS, PIN_LOOK_TOOL_DESCRIPTION, PIN_LOOK_TOOL_NAME } from '@shared/looks'
 import { preview as previewHtml, publish as publishHtml, type HtmlPreview } from './htmlRender'
 import { AROUND_ROWS, INLINE_DIGEST_MAX_CHARS, mirrorRelPath, threadDigest, threadDigestAround } from './mirror'
 import { materialLineOf, splitRefId } from '@shared/forward'
@@ -425,6 +427,8 @@ export function bridgeMcpConfig(sessionId: string, opts: { computerImages?: 'par
       // A Work thread says so to its bridge, which lists less for it (the code tools: merge, plan, batch gate); a marked
       // code thread keeps the code tools but the gate early (docs/agents/workspace-links.md).
       ...workScopeEnv(registry?.get(sessionId)),
+      // A prototype is listed pin_look and build_look (the bridge's PROTOTYPE_TOOLS), fixed at spawn: a retype reboots the harness.
+      ...(isPrototype(registry?.get(sessionId)) ? { TEMP_CODE_PROTOTYPE: '1' } : {}),
       // A master is listed needs_you (the bridge's MASTER_TOOLS), and a Work master its batch_rules, fixed at spawn like the rest.
       ...(registry?.get(sessionId) && isMaster(registry.get(sessionId)!) ? { TEMP_CODE_MASTER: '1' } : {}),
       // A thread whose workspace has a link is listed app_linked_workspaces (docs/agents/workspace-links.md).
@@ -1299,6 +1303,25 @@ export const REPORT_FINDINGS_SHAPE = {
   level: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional().describe(REPORT_FINDINGS_PARAMS.level)
 }
 
+/** A prototype root thread, which alone gets pin_look and build_look (docs/agents/prototype-threads.md). */
+export function isPrototype(session: Pick<SessionMeta, 'threadType' | 'parentId'> | null | undefined): boolean {
+  return session?.threadType === 'prototype' && !session.parentId
+}
+
+export const PIN_LOOK_SHAPE = {
+  title: z.string().max(400).describe(PIN_LOOK_PARAMS.title),
+  note: z.string().max(2_000).describe(PIN_LOOK_PARAMS.note),
+  picture: z.string().max(4_000).optional().describe(PIN_LOOK_PARAMS.picture),
+  url: z.string().max(2_000).optional().describe(PIN_LOOK_PARAMS.url),
+  branch: z.string().max(400).optional().describe(PIN_LOOK_PARAMS.branch),
+  newRound: z.boolean().optional().describe(PIN_LOOK_PARAMS.newRound)
+}
+
+export const BUILD_LOOK_SHAPE = {
+  look: z.string().max(400).describe(BUILD_LOOK_PARAMS.look),
+  notes: z.string().max(LOOK_BUILD_NOTES_MAX).optional().describe(BUILD_LOOK_PARAMS.notes)
+}
+
 /** The plan tools a thread gets: plan_complete for the two types that write a plan. */
 function writesPlan(session: SessionMeta): boolean {
   return (session.threadType === 'planning' || session.threadType === 'project-plan') && !session.parentId
@@ -1541,6 +1564,20 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
             )
           ]
         : []),
+      // pin_look and build_look on a prototype thread (looks.ts): its looks, and the pick's build on his word.
+      // A retype reboots the handle, so the check at boot is current; each call checks the type again.
+      ...(isPrototype(session)
+        ? [
+            tool(PIN_LOOK_TOOL_NAME, PIN_LOOK_TOOL_DESCRIPTION, PIN_LOOK_SHAPE, async (args) => {
+              const l = looks()
+              return text(l ? await l.pin(liveCaller(session), args) : 'refused: looks are not available here')
+            }),
+            tool(BUILD_LOOK_TOOL_NAME, BUILD_LOOK_TOOL_DESCRIPTION, BUILD_LOOK_SHAPE, async (args) => {
+              const l = looks()
+              return text(l ? buildAnswer(await l.build(liveCaller(session), args, { kind: 'thread', sessionId: session.id })) : 'refused: looks are not available here')
+            })
+          ]
+        : []),
       // report_findings only for the reviewer thread of a run, never a Work thread: the handle
       // boots after the run is registered, so the check at boot is current.
       ...(!work && mergeReviews()?.isReviewer(session.id)
@@ -1681,6 +1718,8 @@ export const APP_TOOLS = [
   `mcp__app__${ADOPT_THREAD_TOOL_NAME}`,
   `mcp__app__${ARCHIVE_THREADS_TOOL_NAME}`,
   `mcp__app__${NEEDS_YOU_TOOL_NAME}`,
+  `mcp__app__${PIN_LOOK_TOOL_NAME}`,
+  `mcp__app__${BUILD_LOOK_TOOL_NAME}`,
   `mcp__app__${SKILL_LIST_TOOL}`,
   `mcp__app__${SKILL_WRITE_TOOL}`,
   `mcp__app__${SKILL_REMOVE_TOOL}`,

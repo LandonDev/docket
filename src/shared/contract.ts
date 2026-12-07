@@ -18,6 +18,7 @@ import { RelayRequestSchemas } from './contract-relay'
 import { MacBridgeRulesRequestSchemas } from './contract-macbridge-rules'
 import { ProjectPlanRequestSchemas } from './contract-projectplan'
 import { BatchRequestSchemas, BatchRulesSchema } from './contract-batch'
+import { LooksRequestSchemas } from './looks'
 import { MacJobRequestSchemas } from './contract-macjobs'
 import { HostRequestSchemas } from './contract-host'
 import { HostDevicesRequestSchemas } from './contract-hostdevices'
@@ -254,6 +255,8 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   ...ProjectPlanRequestSchemas,
   // A master thread's batch (contract-batch.ts): its steps and its children.
   ...BatchRequestSchemas,
+  // A prototype thread's looks (looks.ts): what it pinned, his pick, and the two bridge tools.
+  ...LooksRequestSchemas,
   ...MacJobRequestSchemas,
   ...HostRequestSchemas,
   ...HostDevicesRequestSchemas,
@@ -1683,6 +1686,9 @@ export type ServerPush =
   // last moved; boardDigest.ts), coalesced with the digests; only to the
   // sockets watching it. Not in the phone's subset.
   | { push: 'board-status'; masterId: string; status: import('./contract-batch').MasterStatus | null }
+  // A prototype thread's looks changed (looks.ts: a look pinned or replaced, his pick). Every client gets it,
+  // as it gets a thread's notes. Not in the phone's subset yet (lane P1).
+  | { push: 'looks'; sessionId: string; looks: import('./looks').ThreadLooks }
   | { push: 'session-removed'; sessionIds: string[] }
   // A thread (`id`, with its subagents `sessionIds`) moved to environment `to`
   // (contract-session-move.ts); sent ahead of the session-removed for it.

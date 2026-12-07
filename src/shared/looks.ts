@@ -1,0 +1,199 @@
+import { z } from 'zod'
+
+/**
+ * A prototype thread's looks (docs/agents/prototype-threads.md). A prototype
+ * shows several looks of one thing and never lands: the thread pins each
+ * with `pin_look` (a title, one line on what sets it apart, a picture, a
+ * live address when it has one, the scratch branch its code is on), in
+ * rounds that stay. He picks one ("Build this", or his word to the thread
+ * and its `build_look`), which starts the implementation thread that lands
+ * it. The host keeps a thread's looks in one row (src/main/server/looks.ts);
+ * the pictures are files in the thread's attachment folder, read with
+ * `attachment.read`.
+ */
+
+const request = <M extends string, P extends z.ZodType>(method: M, params: P) =>
+  z.object({ id: z.string(), method: z.literal(method), params })
+
+/** A look's title and its one line, at most. */
+export const LOOK_TITLE_MAX = 60
+export const LOOK_NOTE_MAX = 140
+/** How many looks one round holds, and how many rounds a thread keeps. */
+export const LOOKS_PER_ROUND_MAX = 12
+export const LOOK_ROUNDS_MAX = 20
+/** How many of the newest round's looks a board row carries as small pictures. */
+export const DIGEST_LOOKS_MAX = 4
+/** The longest edge of a look's small picture, in pixels. */
+export const LOOK_THUMB_EDGE = 480
+/** A look's picture, at most. */
+export const LOOK_PICTURE_MAX_BYTES = 10 * 1024 * 1024
+/** What he may add when he picks a look. */
+export const LOOK_BUILD_NOTES_MAX = 4_000
+
+export const LookSchema = z.object({
+  id: z.string(),
+  /** 1 for the first looks; a later round does not replace an earlier one */
+  round: z.number().int().min(1),
+  title: z.string(),
+  /** one line on what sets it apart */
+  note: z.string(),
+  /** the picture, a file on the thread's host (`attachment.read`) */
+  picture: z.string().optional(),
+  /** a small copy of the picture, at most LOOK_THUMB_EDGE on its longest edge; the picture itself when the host could not scale it */
+  thumb: z.string().optional(),
+  /** the look running live, an address on the thread's host (a dev server's port reaches his Mac as a `port` row) */
+  url: z.string().optional(),
+  /** the scratch branch that holds its code */
+  branch: z.string().optional(),
+  /** when it was pinned, epoch ms */
+  at: z.number().int()
+})
+export type Look = z.infer<typeof LookSchema>
+
+/** The look he picked, and the implementation thread that builds it. */
+export const LookPickSchema = z.object({ lookId: z.string(), threadId: z.string(), at: z.number().int() })
+export type LookPick = z.infer<typeof LookPickSchema>
+
+/** What `looks.get` answers and the `looks` push carries: a thread's looks in the order pinned, and his pick. */
+export const ThreadLooksSchema = z.object({
+  sessionId: z.string(),
+  looks: z.array(LookSchema),
+  pick: LookPickSchema.nullable()
+})
+export type ThreadLooks = z.infer<typeof ThreadLooksSchema>
+
+export const noLooks = (sessionId: string): ThreadLooks => ({ sessionId, looks: [], pick: null })
+
+/** What `looks.build` answers: the implementation thread it started (or the one already building that look). */
+export const LookBuiltSchema = z.object({ threadId: z.string(), title: z.string() })
+export type LookBuilt = z.infer<typeof LookBuiltSchema>
+
+/**
+ * What a board row carries of a prototype's looks (contract-batch.ts
+ * `BoardDigest.looks`): the newest round's count, up to DIGEST_LOOKS_MAX of
+ * its looks as small pictures, whether the thread is showing them (it has
+ * stopped working and he has picked none of this round), and the picked
+ * look's title once he has.
+ */
+export const DigestLooksSchema = z.object({
+  count: z.number().int(),
+  round: z.number().int(),
+  showing: z.boolean(),
+  picked: z.string().optional(),
+  thumbs: z.array(z.object({ id: z.string(), title: z.string(), thumb: z.string().optional() })).max(DIGEST_LOOKS_MAX)
+})
+export type DigestLooks = z.infer<typeof DigestLooksSchema>
+
+/** The newest round's number; 0 with no looks. */
+export const newestRound = (looks: readonly Look[]): number => looks.reduce((n, look) => Math.max(n, look.round), 0)
+
+/** The looks of one round, in the order pinned. */
+export const looksOfRound = (looks: readonly Look[], round: number): Look[] => looks.filter((look) => look.round === round)
+
+/** The rounds, newest first, each with its looks in the order pinned. */
+export function roundsOf(looks: readonly Look[]): { round: number; looks: Look[] }[] {
+  const rounds = [...new Set(looks.map((look) => look.round))].sort((a, b) => b - a)
+  return rounds.map((round) => ({ round, looks: looksOfRound(looks, round) }))
+}
+
+/** A look's letter within its round, as he and the thread say it ("build B"): A, B, … Z, then AA. */
+export function lookLetter(index: number): string {
+  let n = index
+  let out = ''
+  do {
+    out = String.fromCharCode(65 + (n % 26)) + out
+    n = Math.floor(n / 26) - 1
+  } while (n >= 0)
+  return out
+}
+
+/** The letter of one look among its thread's looks; '' when it is not there. */
+export function letterOf(looks: readonly Look[], lookId: string): string {
+  const look = looks.find((each) => each.id === lookId)
+  if (!look) return ''
+  return lookLetter(looksOfRound(looks, look.round).findIndex((each) => each.id === lookId))
+}
+
+/** The statuses a thread works in: it is not showing looks while in one. */
+const AT_WORK: ReadonlySet<string> = new Set(['queued', 'starting', 'running', 'watching'])
+
+/** Whether a thread of this status still works: a prototype holds its batch open only then (batch.ts). */
+export const looksAtWork = (status: string): boolean => AT_WORK.has(status)
+
+/**
+ * How many looks the thread is showing him: the newest round's count while
+ * the thread has stopped working and he has picked none of that round; 0
+ * otherwise (no looks yet, still building, or the pick is made).
+ */
+export function showingCount(status: string, doc: Pick<ThreadLooks, 'looks' | 'pick'>): number {
+  if (looksAtWork(status)) return 0
+  const round = newestRound(doc.looks)
+  if (!round) return 0
+  const shown = looksOfRound(doc.looks, round)
+  if (doc.pick && shown.some((look) => look.id === doc.pick!.lookId)) return 0
+  return shown.length
+}
+
+/** "Showing you 4 looks": a prototype's state once it has shown looks (the board files it under Needs you). */
+export const showingWords = (count: number): string => `Showing you ${count} look${count === 1 ? '' : 's'}`
+
+/** What a board row carries of a thread's looks; null with none. */
+export function digestLooks(status: string, doc: Pick<ThreadLooks, 'looks' | 'pick'>): DigestLooks | null {
+  const round = newestRound(doc.looks)
+  if (!round) return null
+  const shown = looksOfRound(doc.looks, round)
+  const picked = doc.pick ? doc.looks.find((look) => look.id === doc.pick!.lookId) : undefined
+  return {
+    count: shown.length,
+    round,
+    showing: showingCount(status, doc) > 0,
+    ...(picked ? { picked: picked.title } : {}),
+    thumbs: shown.slice(0, DIGEST_LOOKS_MAX).map((look) => ({ id: look.id, title: look.title, ...(look.thumb ? { thumb: look.thumb } : {}) }))
+  }
+}
+
+// ── the tools ─────────────────────────────────────────────────────────
+
+export const PIN_LOOK_TOOL_NAME = 'pin_look'
+export const PIN_LOOK_TOOL_DESCRIPTION =
+  "Pin one look of your prototype: it sits at the top of this thread and on its master's board, where the person compares looks and picks one. Prototype threads only. Give a picture, a live address, or both. A look pinned again under the same title in the same round replaces the first. A look you did not pin was not shown."
+export const PIN_LOOK_PARAMS = {
+  title: `What the look is called, ${LOOK_TITLE_MAX} characters at most: "Two modes".`,
+  note: `One line on what sets it apart from the others, ${LOOK_NOTE_MAX} characters at most.`,
+  picture: 'Absolute path of a picture of the look on this host (png, jpg, webp or gif); the app keeps its own copy.',
+  url: 'The look running live: an http(s) address on this host, such as a dev server page. It reaches his Mac as the dev server does.',
+  branch: 'The scratch branch that holds this look\'s code. Kept for the looks that follow until you name another.',
+  newRound: 'true starts a new round with this look ("round 2 mocks"); earlier rounds stay.'
+}
+
+export const BUILD_LOOK_TOOL_NAME = 'build_look'
+export const BUILD_LOOK_TOOL_DESCRIPTION =
+  "Start the implementation thread that builds the look the person picked, seeded with that look, its branch and his notes in this thread; his master is told which look won. Prototype threads only, and only on his word (\"build B\"): never pick for him."
+export const BUILD_LOOK_PARAMS = {
+  look: 'The look he picked: its letter in the newest round ("B"), its title, or its id.',
+  notes: 'What he said about the pick that the build must know, in his words (optional).'
+}
+
+// ── the wire ──────────────────────────────────────────────────────────
+
+export const LooksRequestSchemas = [
+  // → ThreadLooks: a thread's looks and his pick; every change is the `looks` push.
+  request('looks.get', z.object({ sessionId: z.string() })),
+  // → LookBuilt: he picks a look ("Build this"): an implementation thread starts, seeded with the look, its branch
+  //   and his notes in the thread, and the thread's master is told. A look already picked answers its build.
+  request('looks.build', z.object({ sessionId: z.string(), lookId: z.string(), notes: z.string().max(LOOK_BUILD_NOTES_MAX).optional() })),
+  // The bridge's pin_look and build_look (src/main/server/looks.ts), for Codex and Muse prototype threads.
+  request(
+    'app.pinLook',
+    z.object({
+      sessionId: z.string(),
+      title: z.string().max(400),
+      note: z.string().max(2_000),
+      picture: z.string().max(4_000).optional(),
+      url: z.string().max(2_000).optional(),
+      branch: z.string().max(400).optional(),
+      newRound: z.boolean().optional()
+    })
+  ),
+  request('app.buildLook', z.object({ sessionId: z.string(), look: z.string().max(400), notes: z.string().max(LOOK_BUILD_NOTES_MAX).optional() }))
+] as const

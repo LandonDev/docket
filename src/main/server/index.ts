@@ -262,7 +262,8 @@ import {
   setOrchestrationRegistry,
   setPeerCatalogs,
   farWorkHomeOf,
-  scopeFactsOf
+  scopeFactsOf,
+  batchMembershipOf
 } from './orchestration'
 import { PeerCatalogs } from './peerCatalogs'
 import {
@@ -304,6 +305,7 @@ import type { SkillInput, SkillMeta } from '@shared/contract-skills'
 import { ProjectPlans, handleProjectPlan } from './projectPlan'
 import { Batches, STALL_CHECK_MS, batchChildren, handleBatch, setBatches } from './batch'
 import { successorPlan } from './masterSuccessor'
+import { Looks, buildAnswer, electronScale, setLooks } from './looks'
 import { markMasterNews, watchMasterNews } from './masterNews'
 import { hostBoardDigests } from './boardDigest'
 import { mastersBrief } from './mastersBrief'
@@ -2306,6 +2308,21 @@ export async function startServer(
   watchMasterNews(registry)
   batchRuns.startStallWatch()
   setBatches(batchRuns)
+  // A prototype thread's looks (looks.ts): what it pinned, his pick, and the build the pick starts.
+  const threadLooks = new Looks({
+    registry,
+    store,
+    attachmentDir: (session) => attachmentDir(session),
+    scale: electronScale,
+    // What he wrote in the thread after its first message: his notes on the looks, for the build's brief.
+    hisNotes: async (sessionId) => {
+      const rows = await store.readRows(sessionId, { afterSeq: 0, limit: 400, whereSql: `json_extract(payload, '$.type') = 'user-text'` })
+      return rows.slice(1).flatMap((row) => (row.event.type === 'user-text' && row.event.by && writtenByOwner(row.event.by) && row.event.text.trim() ? [row.event.text] : []))
+    },
+    membership: (starter) => batchMembershipOf(starter)
+  })
+  threadLooks.attach()
+  setLooks(threadLooks)
   // A master's board in one answer (batch.board) and its pushes, only to
   // the sockets watching that master (boardDigest.ts, boardWatch.ts).
   const boardWatch = new BoardWatch(focus)
@@ -2314,7 +2331,8 @@ export async function startServer(
     store,
     (masterId) => boardWatch.watched(masterId),
     (masterId) => batchRuns.stepsOf(masterId),
-    (sessionId) => gateQueue().aheadOf(sessionId)
+    (sessionId) => gateQueue().aheadOf(sessionId),
+    threadLooks
   )
   gateQueue().onChange((owners) => boardDigests.waitsMoved(owners))
   boardDigests.attach()
@@ -2929,6 +2947,8 @@ export async function startServer(
     })
     // A thread's notes changed: every client follows (the panel, the rows).
     const offNotes = registry.notes.onChange((sessionId, doc) => emitPush({ push: 'notes', sessionId, doc }))
+    // A prototype's looks changed (a look pinned, his pick): every client follows, as with the notes.
+    const offLooks = threadLooks.onChange((doc) => emitPush({ push: 'looks', sessionId: doc.sessionId, looks: doc }))
     // A master's batch moved a step, or one child's digest moved: the
     // sockets watching that master's board hear the delta (boardWatch.ts);
     // a socket that never asked for a board (the phone) gets the whole state.
@@ -4702,6 +4722,29 @@ export async function startServer(
             sendFrame({ id: req.id, ok: true, result: batchRuns.needsYouTool(callerOf(registry, sessionId), args) })
             break
           }
+          // The bridge's pin_look and build_look (looks.ts), for Codex and Muse prototype threads.
+          case 'app.pinLook': {
+            const { sessionId, ...args } = req.params
+            sendFrame({ id: req.id, ok: true, result: await threadLooks.pin(callerOf(registry, sessionId), args) })
+            break
+          }
+          case 'app.buildLook': {
+            const { sessionId, ...args } = req.params
+            sendFrame({ id: req.id, ok: true, result: buildAnswer(await threadLooks.build(callerOf(registry, sessionId), args, { kind: 'thread', sessionId })) })
+            break
+          }
+          case 'looks.get':
+            sendFrame({ id: req.id, ok: true, result: threadLooks.get(req.params.sessionId) })
+            break
+          // His pick ("Build this"): a new thread of his, at his New threads access; a key without approve is held to edits.
+          case 'looks.build': {
+            const proto = registry.get(req.params.sessionId)
+            if (!proto) throw new Error(`unknown session: ${req.params.sessionId}`)
+            const built = await threadLooks.build(proto, { look: req.params.lookId, notes: req.params.notes }, userTextByOf(principal), principal.kind === 'remote' ? accessCeiling(principal.caps) : undefined)
+            if (typeof built === 'string') throw new Error(built.replace(/^refused: /, ''))
+            sendFrame({ id: req.id, ok: true, result: built })
+            break
+          }
           // The bridge's add-on tools (addons/tools.ts), for codex and Muse threads.
           case 'app.addonList':
             sendFrame({ id: req.id, ok: true, result: appAddonList(addonToolDeps, callerOf(registry, req.params.sessionId), 'bridge') })
@@ -4874,6 +4917,7 @@ export async function startServer(
       workSocket.abort()
       offMeta()
       offNotes()
+      offLooks()
       offBatch()
       offBoard()
       offBoardStatus()

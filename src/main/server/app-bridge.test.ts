@@ -34,7 +34,8 @@ import {
 } from '@shared/gate'
 import { NOTE_DECISION_SHAPE, SKILL_REMOVE_SHAPE, SKILL_WRITE_SHAPE, ADOPT_THREAD_SHAPE, ARCHIVE_THREADS_SHAPE, NEEDS_YOU_SHAPE, BATCH_GATE_SHAPE, BATCH_RULES_SHAPE, CITE_SHAPE, HTML_PREVIEW_SHAPE, HTML_RENDER_SHAPE, MERGE_BRANCH_SHAPE, REPORT_FINDINGS_SHAPE } from './apptools'
 import * as addons from '@shared/addons'
-import { bridgeMcpConfig, setAppAddons, setAppBridge } from './apptools'
+import { BUILD_LOOK_PARAMS, BUILD_LOOK_TOOL_DESCRIPTION, BUILD_LOOK_TOOL_NAME, PIN_LOOK_PARAMS, PIN_LOOK_TOOL_DESCRIPTION, PIN_LOOK_TOOL_NAME } from '@shared/looks'
+import { BUILD_LOOK_SHAPE, PIN_LOOK_SHAPE, bridgeMcpConfig, setAppAddons, setAppBridge } from './apptools'
 import { computerBridgeHooks, type ComputerBridge } from './computer/bridge'
 import { MacThreadTokens } from './macTools'
 import {
@@ -69,7 +70,8 @@ type BridgeTool = {
 const bridge = (await import(bridgePath)) as {
   TOOLS: BridgeTool[]
   MASTER_TOOLS: BridgeTool[]
-  listedTools: (macToken: string, addons: boolean, work: boolean, linked: boolean, master: boolean) => BridgeTool[]
+  PROTOTYPE_TOOLS: BridgeTool[]
+  listedTools: (macToken: string, addons: boolean, work: boolean, linked: boolean, master: boolean, marked?: boolean, prototype?: boolean) => BridgeTool[]
   METHOD_FOR: Record<string, string>
   clientTimeoutMs: (name: string, args?: unknown) => number
   toolContent: (name: string, result: unknown) => Array<Record<string, unknown>>
@@ -536,6 +538,31 @@ describe('app-mcp-bridge needs_you', () => {
       expect(schema.description).toBe(NEEDS_YOU_PARAMS[name as keyof typeof NEEDS_YOU_PARAMS])
     }
     expect(bridge.METHOD_FOR.needs_you).toBe('app.needsYou')
+  })
+})
+
+describe('app-mcp-bridge pin_look and build_look', () => {
+  it('the bridge lists them to a prototype thread alone, matching the shared descriptions and params, and maps them to app.pinLook and app.buildLook', () => {
+    const names = [PIN_LOOK_TOOL_NAME, BUILD_LOOK_TOOL_NAME]
+    for (const name of names) expect(bridge.TOOLS.some((x) => x.name === name)).toBe(false)
+    const plain = bridge.listedTools('', false, false, false, false, false, false).map((x) => x.name)
+    const proto = bridge.listedTools('', false, false, false, false, false, true).map((x) => x.name)
+    for (const name of names) {
+      expect(plain).not.toContain(name)
+      expect(proto).toContain(name)
+    }
+    // Every other thread's list is as it was: the two are the whole difference.
+    expect(proto.filter((name) => !plain.includes(name))).toEqual(names)
+    const pin = bridge.PROTOTYPE_TOOLS.find((x) => x.name === PIN_LOOK_TOOL_NAME)!
+    expect(pin.description).toBe(PIN_LOOK_TOOL_DESCRIPTION)
+    expect(Object.keys(pin.inputSchema.properties)).toEqual(Object.keys(PIN_LOOK_SHAPE))
+    for (const [name, schema] of Object.entries(pin.inputSchema.properties)) expect(schema.description).toBe(PIN_LOOK_PARAMS[name as keyof typeof PIN_LOOK_PARAMS])
+    const build = bridge.PROTOTYPE_TOOLS.find((x) => x.name === BUILD_LOOK_TOOL_NAME)!
+    expect(build.description).toBe(BUILD_LOOK_TOOL_DESCRIPTION)
+    expect(Object.keys(build.inputSchema.properties)).toEqual(Object.keys(BUILD_LOOK_SHAPE))
+    for (const [name, schema] of Object.entries(build.inputSchema.properties)) expect(schema.description).toBe(BUILD_LOOK_PARAMS[name as keyof typeof BUILD_LOOK_PARAMS])
+    expect(bridge.METHOD_FOR.pin_look).toBe('app.pinLook')
+    expect(bridge.METHOD_FOR.build_look).toBe('app.buildLook')
   })
 })
 
