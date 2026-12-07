@@ -175,6 +175,11 @@ export function dateWords(at: number, zone: string, locale: string, now: number)
     .join(' ')
 }
 
+/** A moment in a sentence: "Thursday, December 10 at 12:30 AM". */
+export function momentWords(at: number, zone: string, clock: Clock, locale: string): string {
+  return `${format(locale, { timeZone: zone, weekday: 'long', month: 'long', day: 'numeric' }).format(at)} at ${timeWords(at, zone, clock, locale)}`
+}
+
 /** A stretch of time in words: "an hour", "2 hours", "30 minutes", "5 hours 30 minutes". */
 export function lengthWords(minutes: number): string {
   const h = Math.floor(minutes / 60)

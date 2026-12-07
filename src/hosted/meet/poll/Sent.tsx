@@ -37,7 +37,7 @@ export function givenWords(grid: PollGrid, shown: Shown, cells: string): string 
 const COPIED_MS = 2_000
 
 /** Copies the visitor's own link, saying so in place at the same width. */
-export function CopyLink({ label = 'Copy my link' }: { label?: string }) {
+export function CopyLink({ label = 'Copy my link', inline }: { label?: string; inline?: boolean }) {
   const [copied, setCopied] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), [])
@@ -61,6 +61,15 @@ export function CopyLink({ label = 'Copy my link' }: { label?: string }) {
     if (timer.current) clearTimeout(timer.current)
     timer.current = setTimeout(() => setCopied(false), COPIED_MS)
   }
+  if (inline)
+    return (
+      <>
+        <InlinePress onClick={() => void copy()}>{copied ? 'Copied' : label}</InlinePress>
+        <span role="status" className="sr-only">
+          {copied ? 'Link copied' : ''}
+        </span>
+      </>
+    )
   return (
     <Button variant="ghost" className={cn(BIG, 'gap-2')} onClick={copy}>
       <span className="grid">

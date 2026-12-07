@@ -17,7 +17,7 @@ import { PageBones } from '../MeetApp'
 import { arrivalOf, go, leaveArrival } from '../nav'
 import { CopyLink } from '../poll/Sent'
 import type { BookingFront, PageType } from '../wire'
-import { clockOf, dateWords, detectZone, firstName, knownZone, pageLocale, timeWords, wallOf, type Clock } from '../zone'
+import { clockOf, dateWords, detectZone, firstName, knownZone, momentWords, pageLocale, timeWords, wallOf, type Clock } from '../zone'
 import { googleLink, outlookLink } from './links'
 
 /**
@@ -137,6 +137,7 @@ function Details({
   const canChange = live && b.change.allowed && (b.change.until === undefined || now < b.change.until)
   const words = statusOf(b, who, waiting)
   const back = `/b/${b.slug}/${b.typeId}`
+  const wide = useWide()
 
   return (
     <Column>
@@ -198,42 +199,36 @@ function Details({
         </dl>
 
         {live ? (
-          <div data-rise="" className="mt-6 flex flex-wrap gap-2" style={{ ['--rise' as string]: 3 }}>
-            {b.state === 'asked' ? null : <AddToCalendar b={b} api={api} />}
+          // On a phone the presses fill the column: Add to calendar across it, the two changes side by side under it.
+          <div data-rise="" className={cn('mt-6 w-full', wide ? 'flex flex-wrap gap-2' : 'grid grid-cols-2 gap-2')} style={{ ['--rise' as string]: 3 }}>
+            {b.state === 'asked' ? null : <AddToCalendar b={b} api={api} className={wide ? undefined : 'col-span-2'} />}
             {canChange ? (
               <>
-                <Button variant="ghost" className={BIG} onClick={onMove}>
+                <Button variant={wide ? 'ghost' : 'outline'} className={cn(BIG, !wide && 'border-input')} onClick={onMove}>
                   Reschedule
                 </Button>
-                <CancelBooking b={b} who={who} api={api} onDone={onChanged} />
+                <CancelBooking b={b} who={who} api={api} onDone={onChanged} variant={wide ? 'ghost' : 'outline'} />
               </>
             ) : null}
           </div>
         ) : (
-          <div data-rise="" className="mt-6 flex flex-wrap gap-2" style={{ ['--rise' as string]: 3 }}>
-            <Button variant="secondary" className={BIG} onClick={() => go(back)}>
+          <div data-rise="" className="mt-6 flex w-full flex-wrap gap-2" style={{ ['--rise' as string]: 3 }}>
+            <Button variant="secondary" className={cn(BIG, !wide && 'w-full')} onClick={() => go(back)}>
               {b.state === 'taken' ? 'See all times' : 'Book another time'}
             </Button>
           </div>
         )}
 
-        <div data-rise="" className="mt-4 flex flex-col gap-1" style={{ ['--rise' as string]: 4 }}>
-          {live && b.change.until !== undefined ? (
-            <Quiet className="text-[13px] leading-5">
-              {canChange ? `You can reschedule or cancel until ${dateWords(b.change.until, zone, locale, now)}, ${timeWords(b.change.until, zone, clock, locale)}.` : `Changes were possible until ${dateWords(b.change.until, zone, locale, now)}, ${timeWords(b.change.until, zone, clock, locale)}.`}
-            </Quiet>
-          ) : live && !b.change.allowed ? (
-            <Quiet className="text-[13px] leading-5">{`${who} takes no changes online. To change it, write to ${who}.`}</Quiet>
-          ) : null}
-          {live ? (
-            <Quiet className="text-[13px] leading-5">
-              This page stays at its address; keep the link to come back.
-            </Quiet>
-          ) : null}
-        </div>
         {live ? (
-          <div className="mt-2">
-            <CopyLink label="Copy the link" />
+          <div data-rise="" className="mt-4 flex flex-col gap-1" style={{ ['--rise' as string]: 4 }}>
+            {b.change.until !== undefined ? (
+              <Quiet className="text-[13px] leading-5">{`${canChange ? `You can reschedule or ${b.state === 'asked' ? 'withdraw' : 'cancel'} until` : 'Changes were possible until'} ${momentWords(b.change.until, zone, clock, locale)}.`}</Quiet>
+            ) : !b.change.allowed ? (
+              <Quiet className="text-[13px] leading-5">{`${who} takes no changes online. To change it, write to ${who}.`}</Quiet>
+            ) : null}
+            <Quiet className="text-[13px] leading-5">
+              To come back to this page, keep its link. <CopyLink inline label="Copy the link" />
+            </Quiet>
           </div>
         ) : null}
       </section>
@@ -314,7 +309,7 @@ function whereOf(b: BookingFront, who: string): ReactNode {
 }
 
 /** Add to calendar: the service's .ics, or Google Calendar's and Outlook's own pages, filled in. */
-function AddToCalendar({ b, api }: { b: BookingFront; api: ReturnType<typeof bookingApi> }) {
+function AddToCalendar({ b, api, className }: { b: BookingFront; api: ReturnType<typeof bookingApi>; className?: string }) {
   const [problem, setProblem] = useState<string | null>(null)
   const details = location.href
   const ics = async () => {
@@ -331,7 +326,7 @@ function AddToCalendar({ b, api }: { b: BookingFront; api: ReturnType<typeof boo
     setTimeout(() => URL.revokeObjectURL(url), 1_000)
   }
   return (
-    <div className="flex flex-col">
+    <div className={cn('flex flex-col', className)}>
       <DropdownMenu>
         <DropdownMenuTrigger render={<Button variant="secondary" className={cn(BIG, 'gap-2')} />}>
           <Calendar aria-hidden className="size-4" />
@@ -356,7 +351,7 @@ function AddToCalendar({ b, api }: { b: BookingFront; api: ReturnType<typeof boo
 }
 
 /** Cancel, asked once: he is told, and the time opens again. */
-function CancelBooking({ b, who, api, onDone }: { b: BookingFront; who: string; api: ReturnType<typeof bookingApi>; onDone: () => void }) {
+function CancelBooking({ b, who, api, onDone, variant }: { b: BookingFront; who: string; api: ReturnType<typeof bookingApi>; onDone: () => void; variant: 'ghost' | 'outline' }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [waiting, setWaiting] = useState(false)
@@ -372,7 +367,7 @@ function CancelBooking({ b, who, api, onDone }: { b: BookingFront; who: string; 
   }
   return (
     <>
-      <Button variant="ghost" className={BIG} onClick={() => setOpen(true)}>
+      <Button variant={variant} className={cn(BIG, variant === 'outline' && 'border-input')} onClick={() => setOpen(true)}>
         {b.state === 'asked' ? 'Withdraw' : 'Cancel'}
       </Button>
       <AlertDialog open={open} onOpenChange={(o) => !busy && setOpen(o)}>

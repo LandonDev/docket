@@ -471,7 +471,7 @@ function seedBookings(): void {
   seed('dtaken', bookingFront({ start: at, state: 'taken', calendar: 'none', next: [s[5]!, s[6]!, s[7]!] }))
   seed('dcancelvisitor', bookingFront({ start: at, state: 'cancelled', cancelledBy: 'visitor' }))
   seed('dcancelowner', bookingFront({ start: at, state: 'cancelled', cancelledBy: 'owner' }))
-  seed('doutside', bookingFront({ start: Date.now() + 5 * HOUR, state: 'booked', join: 'https://meet.google.com/qfd-wkzn-hty', until: Date.now() - HOUR }))
+  seed('doutside', bookingFront({ start: Math.ceil((Date.now() + 5 * HOUR) / (30 * MIN)) * 30 * MIN, state: 'booked', join: 'https://meet.google.com/qfd-wkzn-hty', until: Date.now() - HOUR }))
   seed('dtest', bookingFront({ start: at, state: 'booked', calendar: 'none', test: true }))
   seed('dmove', bookingFront({ start: at, state: 'booked', join: 'https://meet.google.com/qfd-wkzn-hty' }))
   // the calendar still writing it: every cancel or move answers `wait`
