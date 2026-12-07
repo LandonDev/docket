@@ -5,8 +5,8 @@ import { execFileSync } from 'node:child_process'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { CreateSessionInput } from '@shared/contract'
 import type { Attachment, SessionMeta, UserTextBy } from '@shared/events'
-import { LOOK_NOTE_MAX, LOOK_TITLE_MAX, LOOKS_PER_ROUND_MAX, digestLooks, letterOf, lookLetter, looksOfRound, roundsOf, showingCount, showingWords, type ThreadLooks } from '@shared/looks'
-import { buildAnswer, buildBrief, buildRunOf, Looks, pressRefusal, type LooksDeps } from './looks'
+import { LOOK_NOTE_MAX, LOOK_TITLE_MAX, LOOKS_PER_ROUND_MAX, digestLooks, letterOf, lookLetter, looksAtWork, looksOfRound, roundsOf, showingCount, showingWords, type ThreadLooks } from '@shared/looks'
+import { buildAnswer, buildBrief, buildRunOf, hisNotesOf, Looks, pressRefusal, type LooksDeps } from './looks'
 import { prototypeLooksLines } from './orchestration'
 
 /** The first bytes of a png, jpg, gif or webp file by its name, then `rest`: what pin_look reads to know a picture. */
@@ -93,7 +93,7 @@ describe('pin_look', () => {
     const proto = w.add({})
     const shot = await w.picture('a.png', 'the picture')
     const said = await w.looks.pin(proto, { title: ' Head  ', note: 'Status   leads the board', picture: shot, branch: 'proto/menu' })
-    expect(said).toMatch(/^Pinned look A: "Head" \([\w-]+\)\. He sees 1 look, at the top of this thread and on its master's board\.$/)
+    expect(said).toMatch(/^Pinned look A: "Head" \([\w-]+\); round 1 has 1 look\.$/)
     const [look] = w.looks.get('proto').looks
     expect(look).toMatchObject({ round: 1, title: 'Head', note: 'Status leads the board', branch: 'proto/menu', width: 2560, height: 1600 })
     // Its own copy under the thread's attachments, under a name of its own: the scratch worktree may go.
@@ -154,7 +154,7 @@ describe('pin_look', () => {
     expect(await w.looks.pin(proto, { title: 'None', note: 'n', url: 'http://localhost:1/x', round: 0 })).toBe('refused: round is a whole number from 1.')
     const said = await w.looks.pin(proto, { title: 'Head, tighter', note: 'n', url: 'http://localhost:1/c', round: 2 })
     expect(said).toContain('Pinned look A of round 2: "Head, tighter"')
-    expect(said).toContain('He sees 1 look in this round')
+    expect(said).toContain('; round 2 has 1 look.')
     // Naming the round on each of its looks starts it once: the second joins it, and so does one that names none.
     await w.looks.pin(proto, { title: 'Feed, tighter', note: 'n', url: 'http://localhost:1/d', round: 2 })
     await w.looks.pin(proto, { title: 'Rail, tighter', note: 'n', url: 'http://localhost:1/e' })
@@ -176,7 +176,7 @@ describe('pin_look', () => {
     expect(await w.looks.pin(proto, { ...ok, title: 'x'.repeat(LOOK_TITLE_MAX + 1) })).toBe(`refused: the title is ${LOOK_TITLE_MAX + 1} characters; ${LOOK_TITLE_MAX} at most.`)
     expect(await w.looks.pin(proto, { ...ok, note: '' })).toMatch(/^refused: a look needs one line/)
     expect(await w.looks.pin(proto, { ...ok, note: 'x'.repeat(LOOK_NOTE_MAX + 1) })).toMatch(new RegExp(`^refused: the note is ${LOOK_NOTE_MAX + 1} characters; ${LOOK_NOTE_MAX} at most`))
-    expect(await w.looks.pin(proto, { title: 'Head', note: 'n' })).toBe('refused: a look needs a picture, a live address (url), or both.')
+    expect(await w.looks.pin(proto, { title: 'Head', note: 'n' })).toBe('refused: a look needs a picture (a file, or a page as html), a live address (url), or both.')
     expect(await w.looks.pin(proto, { ...ok, url: 'localhost:5173' })).toMatch(/^refused: url must be an http\(s\) address/)
     expect(await w.looks.pin(proto, { title: 'Head', note: 'n', picture: 'shots/a.png' })).toMatch(/^refused: picture must be an absolute path/)
     expect(await w.looks.pin(proto, { title: 'Head', note: 'n', picture: join(root, 'missing.png') })).toMatch(/^refused: no picture at /)
@@ -200,6 +200,7 @@ describe('pin_look', () => {
     const args = { title: 'Head', note: 'n', url: 'http://localhost:1/a' }
     expect(await w.looks.pin(chat, args)).toMatch(/^refused: pin_look is a prototype thread's tool, and this is a chat thread\. Show a picture with html_render/)
     expect(await w.looks.pin(child, args)).toMatch(/^refused: pin_look is a prototype thread's tool, and this is a subagent\. Send the look to the prototype thread/)
+    expect(await w.looks.build(child, { look: 'A' }, { kind: 'thread', sessionId: child.id })).toBe("refused: build_look is a prototype thread's tool, and this is a subagent. Tell the prototype thread that spawned you which look he picked; it starts the build.")
     expect(w.settings.size).toBe(0)
   })
 
@@ -217,6 +218,64 @@ describe('pin_look', () => {
   })
 })
 
+describe('pin_look with a page (html)', () => {
+  it('draws the page on the host and keeps the picture, so a thread with no dev server and no screenshot tool still shows a look', async () => {
+    const pages: string[] = []
+    const w = world({
+      drawPage: async (html) => {
+        pages.push(html)
+        return pictureBytes('page.png', 'drawn')
+      }
+    })
+    const proto = w.add({})
+    expect(await w.looks.pin(proto, { title: 'Head', note: 'n', html: '<!doctype html><p>Head</p>' })).toMatch(/^Pinned look A: "Head"/)
+    expect(pages).toEqual(['<!doctype html><p>Head</p>'])
+    const [look] = w.looks.get('proto').looks
+    expect(look.picture).toMatch(/\.png$/)
+    expect((await readFile(look.picture!)).equals(pictureBytes('page.png', 'drawn'))).toBe(true)
+  })
+
+  it('refuses in words: both a file and a page, a host that cannot draw, a page that drew nothing', async () => {
+    const w = world({ drawPage: async () => Buffer.from('not a picture at all') })
+    const proto = w.add({})
+    expect(await w.looks.pin(proto, { title: 'Head', note: 'n', html: '<p/>', picture: await w.picture('a.png') })).toBe('refused: give picture or html, not both.')
+    expect(await w.looks.pin(proto, { title: 'Head', note: 'n', html: '<p/>' })).toBe('refused: the page drew no picture the app can keep. Save a picture of the look as a file and pass its path as picture.')
+    const none = world()
+    expect(await none.looks.pin(none.add({}), { title: 'Head', note: 'n', html: '<p/>' })).toBe('refused: this host cannot draw a page. Save a picture of the look as a file and pass its path as picture.')
+    const broken = world({
+      drawPage: async () => {
+        throw new Error('The preview window is not available in this build.')
+      }
+    })
+    expect(await broken.looks.pin(broken.add({}), { title: 'Head', note: 'n', html: '<p/>' })).toBe('refused: the page could not be drawn (The preview window is not available in this build.).')
+    expect(w.looks.get('proto').looks).toEqual([])
+  })
+})
+
+describe("his notes for a build's brief (hisNotesOf)", () => {
+  type Row = { seq: number; event: { type: 'user-text'; text: string; by?: UserTextBy } }
+  const rowsOf = (texts: { text: string; by?: UserTextBy }[]): Row[] => texts.map((each, i) => ({ seq: i + 1, event: { type: 'user-text', ...each } }))
+  /** The store's read: after a seq, a limit, oldest first or newest first. */
+  const reader = (rows: Row[]) => async (opts: { afterSeq: number; limit: number; newest?: boolean }) => {
+    const after = rows.filter((row) => row.seq > opts.afterSeq)
+    return (opts.newest ? [...after].reverse() : after).slice(0, opts.limit) as never
+  }
+  const his = (by: UserTextBy): boolean => by.kind === 'owner'
+
+  it("skips the thread's first message and other writers, and keeps the newest of a long thread, oldest first", async () => {
+    const rows = rowsOf([
+      { text: 'Prototype the menu', by: { kind: 'owner' } },
+      ...Array.from({ length: 300 }, (_, i) => ({ text: `note ${i + 1}`, by: { kind: 'owner' } as UserTextBy })),
+      { text: 'a report from a subagent', by: { kind: 'thread', sessionId: 'sub' } },
+      { text: 'Build B, with tighter rows', by: { kind: 'owner' } }
+    ])
+    const notes = await hisNotesOf(reader(rows), his, 3)
+    expect(notes).toEqual(['note 299', 'note 300', 'Build B, with tighter rows'])
+    expect(await hisNotesOf(reader(rows.slice(0, 1)), his)).toEqual([])
+    expect(await hisNotesOf(reader([]), his)).toEqual([])
+  })
+})
+
 describe('the words and the state (shared/looks.ts)', () => {
   it('letters looks A to Z, then AA', () => {
     expect([0, 1, 25, 26, 27].map(lookLetter)).toEqual(['A', 'B', 'Z', 'AA', 'AB'])
@@ -225,34 +284,41 @@ describe('the words and the state (shared/looks.ts)', () => {
   it('"Showing you N looks": the newest round, once the thread has stopped working and he has picked none of it', async () => {
     const w = world()
     const proto = w.add({})
-    expect(showingCount('idle', w.looks.get('proto'))).toBe(0)
+    expect(showingCount({ status: 'idle' }, w.looks.get('proto'))).toBe(0)
     for (const title of ['Head', 'Feed', 'Two modes']) await w.looks.pin(proto, { title, note: 'n', url: 'http://localhost:1/a' })
     const doc = w.looks.get('proto')
     // Still building: nothing is being shown yet.
-    for (const status of ['running', 'starting', 'queued', 'watching']) expect(showingCount(status, doc)).toBe(0)
-    for (const status of ['idle', 'done', 'waiting', 'error', 'stopped', 'paused']) expect(showingCount(status, doc)).toBe(3)
+    for (const status of ['running', 'starting', 'queued']) expect(showingCount({ status }, doc)).toBe(0)
+    for (const status of ['idle', 'done', 'waiting', 'error', 'stopped', 'paused']) expect(showingCount({ status }, doc)).toBe(3)
     expect(showingWords(3)).toBe('Showing you 3 looks')
     expect(showingWords(1)).toBe('Showing you 1 look')
+    // Told to leave its dev server running, it ends its turn watching that server: with looks pinned and no
+    // subagent out it has stopped, and shows them. A subagent still out means it works on.
+    expect(showingCount({ status: 'watching', background: { agents: [] } }, doc)).toBe(3)
+    expect(showingCount({ status: 'watching' }, doc)).toBe(3)
+    expect(showingCount({ status: 'watching', background: { agents: ['sub1'] } }, doc)).toBe(0)
+    expect(looksAtWork({ status: 'watching' }, 0)).toBe(true)
+    expect(looksAtWork({ status: 'watching' }, 3)).toBe(false)
     // A second round shows its own count.
     await w.looks.pin(proto, { title: 'Head 2', note: 'n', url: 'http://localhost:1/a', round: 2 })
-    expect(showingCount('idle', w.looks.get('proto'))).toBe(1)
+    expect(showingCount({ status: 'idle' }, w.looks.get('proto'))).toBe(1)
   })
 
   it('the board digest carries the newest round as small pictures, four at most, and says when a look is picked', async () => {
     const w = world()
     const proto = w.add({})
-    expect(digestLooks('idle', w.looks.get('proto'))).toBeNull()
+    expect(digestLooks({ status: 'idle' }, w.looks.get('proto'))).toBeNull()
     for (const title of ['A1', 'B1', 'C1', 'D1', 'E1']) await w.looks.pin(proto, { title, note: 'n', picture: await w.picture(`${title}.png`) })
     const doc = w.looks.get('proto')
-    const digest = digestLooks('idle', doc)!
+    const digest = digestLooks({ status: 'idle' }, doc)!
     expect(digest).toMatchObject({ count: 5, round: 1, showing: true })
     expect(digest.picked).toBeUndefined()
     expect(digest.thumbs.map((t) => t.title)).toEqual(['A1', 'B1', 'C1', 'D1'])
     expect(digest.thumbs[0].thumb).toBe(doc.looks[0].thumb)
-    expect(digestLooks('running', doc)!.showing).toBe(false)
-    const picked = { ...doc, pick: { lookId: doc.looks[1].id, threadId: 'built1', at: 5 } }
-    expect(digestLooks('idle', picked)).toMatchObject({ showing: false, picked: 'B1' })
-    expect(showingCount('idle', picked)).toBe(0)
+    expect(digestLooks({ status: 'running' }, doc)!.showing).toBe(false)
+    const picked = { ...doc, picks: [{ lookId: doc.looks[1].id, threadId: 'built1', at: 5 }] }
+    expect(digestLooks({ status: 'idle' }, picked)).toMatchObject({ showing: false, picked: 'B1' })
+    expect(showingCount({ status: 'idle' }, picked)).toBe(0)
     expect(letterOf(doc.looks, doc.looks[1].id)).toBe('B')
   })
 })
@@ -292,7 +358,7 @@ describe('Build this', () => {
     // The brief: the look, its branch, his words, his word with the pick.
     expect(start.text).toContain('Build the look he picked from the prototype thread "Menu looks" (proto): look B, "Feed".')
     expect(start.text).toContain('What sets it apart: One list by time')
-    expect(start.text).toContain('Its code is on the scratch branch proto/menu. That branch is a prototype and never merges')
+    expect(start.text).toContain("Its code is on the scratch branch proto/menu, beside the other looks: take this one's alone. That branch is a prototype and never merges")
     expect(start.text).toContain(`Picture: ${lookB.picture} (attached)`)
     expect(start.text).toContain('What he wrote in the prototype thread, oldest first:\n> Tighter rows on B, and drop the avatars')
     expect(start.text).toContain('With the pick he said: Keep the search field')
@@ -303,13 +369,13 @@ describe('Build this', () => {
     ])
     // The pick is kept, and the thread is no longer showing looks.
     const doc = w.looks.get('proto')
-    expect(doc.pick).toMatchObject({ lookId: lookB.id, threadId: 'built1' })
-    expect(showingCount('idle', doc)).toBe(0)
+    expect(doc.picks).toMatchObject([{ lookId: lookB.id, threadId: 'built1' }])
+    expect(showingCount({ status: 'idle' }, doc)).toBe(0)
     // The master hears which look won, once.
     expect(w.reports).toHaveLength(1)
     expect(w.reports[0]).toMatchObject({ to: 'master', agentId: 'proto' })
     expect(w.reports[0].text).toContain('he picked a look from prototype thread "Menu looks" (proto): look B, "Feed" (One list by time)')
-    expect(w.reports[0].text).toContain('Implementation thread "Build Feed" (built1) is building it in your batch, from the scratch branch proto/menu')
+    expect(w.reports[0].text).toContain('Implementation thread "Build Feed" (built1) is building it in your batch, from the scratch branch proto/menu. Continue')
   })
 
   it("the thread's own build_look takes a letter or a title, starts an agent's child at the prototype's access, and answers where the pick went", async () => {
@@ -337,6 +403,35 @@ describe('Build this', () => {
     expect(w.started).toHaveLength(1)
     w.sessions.set('built1', { ...w.sessions.get('built1')!, archived: true })
     expect(await w.looks.build(proto, { look: 'A' }, { kind: 'owner' })).toMatchObject({ threadId: 'built2' })
+    // The look built again replaces its own pick: one a look.
+    expect(w.looks.get('proto').picks).toMatchObject([{ threadId: 'built2' }])
+  })
+
+  it('a second look he picks starts a second build and the first stands: each look keeps its own build, and the master hears both', async () => {
+    const w = world()
+    w.add({ id: 'master', threadType: 'chat' })
+    const proto = w.add({ masterId: 'master' })
+    await pinThree(w, proto)
+    const [head, feed] = w.looks.get('proto').looks
+    const first = await w.looks.build(proto, { look: 'A' }, { kind: 'owner' })
+    const second = await w.looks.build(proto, { look: 'B' }, { kind: 'owner' })
+    expect(first).toMatchObject({ threadId: 'built1' })
+    expect(second).toMatchObject({ threadId: 'built2' })
+    expect(w.looks.get('proto').picks).toMatchObject([
+      { lookId: head.id, threadId: 'built1' },
+      { lookId: feed.id, threadId: 'built2' }
+    ])
+    // A press on either answers its own build: nothing more starts, and no pick is lost.
+    expect(await w.looks.build(proto, { look: 'A' }, { kind: 'owner' })).toEqual(first)
+    expect(await w.looks.build(proto, { look: 'B' }, { kind: 'owner' })).toEqual(second)
+    expect(w.started).toHaveLength(2)
+    // The master is never told the first look lost: the second report names the build that stands.
+    expect(w.reports).toHaveLength(2)
+    expect(w.reports[0].text).not.toContain('before it')
+    expect(w.reports[1].text).toContain('look B, "Feed"')
+    expect(w.reports[1].text).toContain('He picked look A, "Head" (built1) before it; that build stands until he says otherwise.')
+    for (const report of w.reports) expect(report.text).not.toContain('were not picked')
+    expect(digestLooks({ status: 'idle' }, w.looks.get('proto'))).toMatchObject({ showing: false, picked: 'Feed' })
   })
 
   it('two presses at once on one look start one build; a press on another look while it starts is refused, not answered with the first', async () => {
@@ -351,7 +446,7 @@ describe('Build this', () => {
     expect(a).toEqual(b)
     expect(other).toBe('refused: the build of another look of this thread is starting. Once it has started, pick "Feed" again if he wants that one built too.')
     expect(w.started).toHaveLength(1)
-    expect(w.looks.get('proto').pick).toMatchObject({ lookId: w.looks.get('proto').looks[0].id })
+    expect(w.looks.get('proto').picks).toMatchObject([{ lookId: w.looks.get('proto').looks[0].id }])
   })
 
   it('Build this is his press: a thread, a host or the app on the socket is refused there', () => {
@@ -411,13 +506,13 @@ describe('Build this', () => {
       throw new Error('the host is at its cap')
     }
     expect(await failing.looks.build(p2, { look: 'A' }, { kind: 'owner' })).toBe('refused: the build did not start (the host is at its cap).')
-    expect(failing.looks.get('proto').pick).toBeNull()
+    expect(failing.looks.get('proto').picks).toEqual([])
   })
 
   it('the brief says so when the look was a picture alone, and names the round when there is more than one', () => {
     const doc: ThreadLooks = {
       sessionId: 'proto',
-      pick: null,
+      picks: [],
       looks: [
         { id: 'a', round: 1, title: 'Head', note: 'n', at: 1 },
         { id: 'b', round: 2, title: 'Head, tighter', note: 'Rows at 28px', picture: '/x/b.png', thumb: '/x/b.png', at: 2 }
@@ -551,7 +646,7 @@ describe('the pictures on disk', () => {
 describe("a prototype's settle report (orchestration.ts prototypeLooksLines)", () => {
   const doc: ThreadLooks = {
     sessionId: 'proto',
-    pick: null,
+    picks: [],
     looks: [
       { id: 'a', round: 1, title: 'Head', note: 'Status leads', picture: '/att/looks/a.png', thumb: '/att/looks/a.thumb.png', url: 'http://localhost:5199/a', at: 1 },
       { id: 'b', round: 1, title: 'Feed', note: 'One list by time', picture: '/att/looks/b.png', thumb: '/att/looks/b.png', at: 2 }
@@ -560,16 +655,22 @@ describe("a prototype's settle report (orchestration.ts prototypeLooksLines)", (
 
   it('names each look it is showing with its picture and live address, so a master can show them on', () => {
     expect(prototypeLooksLines(meta({ status: 'idle' }), doc)).toBe(
-      '\nIt is showing him 2 looks; he picks one on its row or in the thread, and the pick starts its build. Never pick for him.\nA "Head": Status leads Picture: /att/looks/a.png Live: http://localhost:5199/a\nB "Feed": One list by time Picture: /att/looks/b.png'
+      '\nIt is showing him 2 looks; he picks one in the thread, and the pick starts its build. Never pick for him.\nA "Head": Status leads Picture: /att/looks/a.png Live: http://localhost:5199/a\nB "Feed": One list by time Picture: /att/looks/b.png'
     )
   })
 
   it('says nothing while the thread still works, once he has picked, for a subagent, or for another type', () => {
     expect(prototypeLooksLines(meta({ status: 'running' }), doc)).toBe('')
-    expect(prototypeLooksLines(meta({ status: 'idle' }), { ...doc, pick: { lookId: 'b', threadId: 't', at: 3 } })).toBe('')
+    expect(prototypeLooksLines(meta({ status: 'idle' }), { ...doc, picks: [{ lookId: 'b', threadId: 't', at: 3 }] })).toBe('')
     expect(prototypeLooksLines(meta({ status: 'idle', parentId: 'x' }), doc)).toBe('')
     expect(prototypeLooksLines(meta({ status: 'idle', threadType: 'implementation' }), doc)).toBe('')
-    expect(prototypeLooksLines(meta({ status: 'idle' }), { looks: [], pick: null })).toBe('')
+    expect(prototypeLooksLines(meta({ status: 'idle' }), { looks: [], picks: [] })).toBe('')
+  })
+
+  it('says them for a thread that ended its turn watching its own dev server, and not while a subagent of it is out', () => {
+    const watching = (agents: string[]) => meta({ status: 'watching', background: { tasks: [], agents, batch: null, watchingSince: 1 } })
+    expect(prototypeLooksLines(watching([]), doc)).toContain('It is showing him 2 looks')
+    expect(prototypeLooksLines(watching(['sub1']), doc)).toBe('')
   })
 })
 

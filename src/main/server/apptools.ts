@@ -126,7 +126,7 @@ import type {
 import { deferredTool, type McpServerLike } from './addons/exposure'
 import { mergeReviews } from './mergeReview'
 import { buildAnswer, looks } from './looks'
-import { BUILD_LOOK_PARAMS, BUILD_LOOK_TOOL_DESCRIPTION, BUILD_LOOK_TOOL_NAME, LOOK_BUILD_NOTES_MAX, PIN_LOOK_PARAMS, PIN_LOOK_TOOL_DESCRIPTION, PIN_LOOK_TOOL_NAME } from '@shared/looks'
+import { BUILD_LOOK_PARAMS, BUILD_LOOK_TOOL_DESCRIPTION, BUILD_LOOK_TOOL_NAME, LOOK_BUILD_NOTES_MAX, LOOK_HTML_MAX, PIN_LOOK_PARAMS, PIN_LOOK_TOOL_DESCRIPTION, PIN_LOOK_TOOL_NAME } from '@shared/looks'
 import { preview as previewHtml, publish as publishHtml, type HtmlPreview } from './htmlRender'
 import { AROUND_ROWS, INLINE_DIGEST_MAX_CHARS, mirrorRelPath, threadDigest, threadDigestAround } from './mirror'
 import { materialLineOf, splitRefId } from '@shared/forward'
@@ -1312,6 +1312,7 @@ export const PIN_LOOK_SHAPE = {
   title: z.string().max(400).describe(PIN_LOOK_PARAMS.title),
   note: z.string().max(2_000).describe(PIN_LOOK_PARAMS.note),
   picture: z.string().max(4_000).optional().describe(PIN_LOOK_PARAMS.picture),
+  html: z.string().max(LOOK_HTML_MAX).optional().describe(PIN_LOOK_PARAMS.html),
   url: z.string().max(2_000).optional().describe(PIN_LOOK_PARAMS.url),
   branch: z.string().max(400).optional().describe(PIN_LOOK_PARAMS.branch),
   round: z.number().int().optional().describe(PIN_LOOK_PARAMS.round)

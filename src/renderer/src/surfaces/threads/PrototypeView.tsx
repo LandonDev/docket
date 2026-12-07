@@ -1,5 +1,5 @@
 import { useState, type KeyboardEvent, type ReactNode } from "react";
-import { letterOf, roundsOf, type Look, type ThreadLooks } from "@shared/looks";
+import { letterOf, pickOf, roundsOf, type Look, type LookPick } from "@shared/looks";
 import { Columns2, ExternalLink } from "../../chrome/icons";
 import { openLightbox } from "../../chrome/lightboxStore";
 import { HeldTip } from "../../components/heldTip";
@@ -12,10 +12,10 @@ import { cn } from "../../lib/cn";
 import { useHostHeld } from "../../lib/connection/degraded";
 import { openUrl } from "../../lib/devPorts";
 import { useLinkMay } from "../../lib/linkMayCore";
-import { buildLook, useLookOpenUrl, useLooks } from "../../lib/looks";
+import { buildLook, useLookImage, useLookOpenUrl, useLooks } from "../../lib/looks";
 import { actionFailed } from "../../lib/threadActionToast";
 import { heldRowOf } from "./chatSlots";
-import { LOOK_OUTLINE, LookPicture } from "./prototype/LookPicture";
+import { LOOK_OUTLINE, LookImageBox, LookPicture } from "./prototype/LookPicture";
 import { boardLine, compareShown, compareStart, compareToggle } from "./prototype/prototypeBoard";
 import { SplitShell } from "./SplitShell";
 import type { ThreadViewProps } from "./ThreadView";
@@ -26,21 +26,23 @@ import type { ThreadViewProps } from "./ThreadView";
  * look the thread pins, the board takes the left: the looks side by side,
  * newest round first, each with its letter, title, the one line on what
  * sets it apart and Build this, which starts the implementation thread for
- * that look. A press on a picture opens it whole in the lightbox; Compare
+ * that look (a second look built is a second build; each built look keeps
+ * its edge and Open build). A press on a picture opens it whole in the lightbox; Compare
  * sets up to three looks next to each other at the board's full height,
  * picked from a strip under them. The chat stays beside it, where he writes
  * what he thinks of them.
  */
 
 const NO_LOOKS: Look[] = [];
+const NO_PICKS: LookPick[] = [];
 
 /** What a look's row of presses needs from the view. */
 type LookActions = {
   environmentId: string;
   /** The look whose build is starting now. */
   building: string | null;
-  /** The pick, once made. */
-  pick: ThreadLooks["pick"];
+  /** His picks: the looks built, each with its build. */
+  picks: readonly LookPick[];
   mayBuild: boolean;
   held: string | null;
   onBuild: (look: Look) => void;
@@ -69,7 +71,7 @@ export function PrototypeView(props: ThreadViewProps) {
       .catch((err: unknown) => actionFailed("start the build", look.title, err))
       .finally(() => setBuilding(null));
   };
-  const actions: LookActions = { environmentId, building, pick: doc?.pick ?? null, mayBuild, held, onBuild: build, onOpenBuild: onOpenSession };
+  const actions: LookActions = { environmentId, building, picks: doc?.picks ?? NO_PICKS, mayBuild, held, onBuild: build, onOpenBuild: onOpenSession };
 
   const comparing = compare !== null && hasBoard;
   const zoom = (round: readonly Look[], look: Look, from: DOMRect): void => {
@@ -96,7 +98,7 @@ export function PrototypeView(props: ThreadViewProps) {
           <section key={round} aria-label={`Round ${round}`}>
             {/* One round needs no name: the heading says only what the looks do not. */}
             {rounds.length > 1 ? <h3 className="mb-2 text-xs font-medium text-muted-foreground">Round {round}</h3> : null}
-            <ul className="grid grid-cols-[repeat(auto-fill,minmax(17rem,1fr))] gap-x-4 gap-y-6">
+            <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(17rem,100%),1fr))] gap-x-4 gap-y-6">
               {shown.map((look) => (
                 <LookTile key={look.id} look={look} letter={letterOf(looks, look.id)} onZoom={(from) => zoom(shown, look, from)} actions={actions} />
               ))}
@@ -109,11 +111,10 @@ export function PrototypeView(props: ThreadViewProps) {
 
   const header =
     looks.length > 1 ? (
-      <Tip label={comparing ? "Show every look" : "Compare side by side"}>
-        <Toggle size="sm" aria-label="Compare" pressed={comparing} onPressedChange={(on) => setCompare(on ? compareStart(looks) : null)}>
-          <Columns2 />
-        </Toggle>
-      </Tip>
+      <Toggle size="sm" aria-label="Compare" className="px-2" pressed={comparing} onPressedChange={(on) => setCompare(on ? compareStart(looks) : null)}>
+        <Columns2 />
+        Compare
+      </Toggle>
     ) : null;
 
   return (
@@ -125,7 +126,7 @@ export function PrototypeView(props: ThreadViewProps) {
         collapsed={hasBoard && !chatOpen}
         onToggleChat={setChatOpen}
         title={session.title || "Prototype"}
-        detail={doc ? boardLine(session.status ?? "idle", doc) : null}
+        detail={doc ? boardLine({ status: session.status ?? "idle", background: session.background }, doc) : null}
         actions={header}
         held={heldRowOf(props, session)}
         narrowFold
@@ -134,16 +135,16 @@ export function PrototypeView(props: ThreadViewProps) {
   );
 }
 
-/** The picture's box: the stage the look sits on, with the image's edge. The picked look's is drawn in the foreground, a 2px gap out. */
+/** The picture's box: the stage the look sits on, with the image's edge. A picked look's is the selection's edge (accent), a 2px gap out. */
 const frameClass = (picked: boolean): string =>
-  cn("overflow-hidden rounded-lg bg-(--stage)", picked ? "outline outline-2 outline-offset-2 outline-foreground" : LOOK_OUTLINE);
+  cn("overflow-hidden rounded-lg bg-(--stage)", picked ? "outline outline-2 outline-offset-2 outline-accent" : LOOK_OUTLINE);
 
 /** The shape a frame takes before it knows its picture's. */
 const FRAME_RATIO = 16 / 10;
 
 /** One look in the grid: its picture, then what it is and what he can do with it. */
 function LookTile({ look, letter, onZoom, actions }: { look: Look; letter: string; onZoom: (from: DOMRect) => void; actions: LookActions }) {
-  const picked = actions.pick?.lookId === look.id;
+  const picked = !!pickOf(actions, look.id);
   return (
     <li data-look={look.id} data-picked={picked || undefined} className="flex min-w-0 flex-col gap-2">
       <LookFrame look={look} environmentId={actions.environmentId} picked={picked} onZoom={onZoom} className="aspect-[16/10] w-full" />
@@ -153,8 +154,9 @@ function LookTile({ look, letter, onZoom, actions }: { look: Look; letter: strin
 }
 
 /**
- * The picture as a press that opens it whole; a look with no picture is the
- * stage with its one line, and no press. In the grid the frame is the box
+ * The picture as a press that opens it whole, while there is one to open
+ * (a picture that is gone or was no picture takes no press); a look that
+ * only runs live is the stage with Open live on it. In the grid the frame is the box
  * its tile gives it, the picture whole inside. `hug` (compare) makes the
  * frame the picture's own shape, as large as its place allows and never
  * larger than the picture: the edge sits on the picture, and two looks
@@ -178,13 +180,20 @@ function LookFrame({
 }) {
   const [drawn, setDrawn] = useState<{ id: string; width: number; height: number } | null>(null);
   const known = look.width && look.height ? { width: look.width, height: look.height } : drawn?.id === look.id ? drawn : null;
-  const picture = (
-    <LookPicture
-      environmentId={environmentId}
-      look={look}
-      onSize={hug && !(look.width && look.height) ? (width, height) => width > 0 && height > 0 && setDrawn({ id: look.id, width, height }) : undefined}
-    />
-  );
+  // One read for the picture and its press: what cannot be drawn cannot be opened.
+  const image = useLookImage(environmentId, look.picture, look.thumb);
+  const picture =
+    !look.picture && look.url ? (
+      <span className="grid size-full place-items-center">
+        <OpenLive look={look} environmentId={environmentId} worded />
+      </span>
+    ) : (
+      <LookImageBox
+        image={image}
+        title={look.title}
+        onSize={hug && !(look.width && look.height) ? (width, height) => width > 0 && height > 0 && setDrawn({ id: look.id, width, height }) : undefined}
+      />
+    );
   const ratio = known ? known.width / known.height : FRAME_RATIO;
   // The frame's own shape inside its place: as wide as the place, as tall as the place, or the picture's own width
   // where the host said it (the small copy drawn first must not set the limit), whichever is least.
@@ -194,7 +203,7 @@ function LookFrame({
   const frame = (
     <div className={cn("relative", frameClass(picked), hug ? "" : className)} style={shape}>
       {picture}
-      {look.picture ? (
+      {look.picture && image.state !== "failed" ? (
         <Button
           variant="ghost"
           aria-label={`Open ${look.title}`}
@@ -208,13 +217,19 @@ function LookFrame({
   return hug ? <div className={cn("flex items-start [container-type:size]", className)}>{frame}</div> : frame;
 }
 
-/** A look's letter and title over its one line, and its presses at the row's end: Open live where it runs, then Build this (Open build once it is picked). */
+/**
+ * A look's letter and title over its one line, whole (it is what he compares
+ * looks on), and its presses at the row's end: Open live where it runs and
+ * has a picture too (a look that only runs live wears the press on its
+ * frame), then Build this (Open build once it is picked).
+ */
 function LookCaption({ look, letter, actions }: { look: Look; letter: string; actions: LookActions }) {
-  const picked = actions.pick?.lookId === look.id;
+  const pick = pickOf(actions, look.id);
+  const picked = !!pick;
   const starting = actions.building === look.id;
   let press: ReactNode = null;
-  if (picked && actions.onOpenBuild) {
-    const threadId = actions.pick!.threadId;
+  if (pick && actions.onOpenBuild) {
+    const threadId = pick.threadId;
     press = (
       <Button variant="ghost" size="xs" onClick={() => actions.onOpenBuild?.(threadId)}>
         Open build
@@ -246,24 +261,38 @@ function LookCaption({ look, letter, actions }: { look: Look; letter: string; ac
           </TruncateTip>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {look.url ? <OpenLive look={look} environmentId={actions.environmentId} /> : null}
+          {look.url && look.picture ? <OpenLive look={look} environmentId={actions.environmentId} /> : null}
           {press}
         </div>
       </div>
-      <p className="line-clamp-2 text-xs/4 text-pretty text-muted-foreground">{look.note}</p>
+      <p className="text-xs/4 text-pretty text-muted-foreground">{look.note}</p>
     </div>
   );
 }
 
-/** The look running live, opened in the browser: held, with why, while its server is not up or not carried to this computer. */
-function OpenLive({ look, environmentId }: { look: Look; environmentId: string }) {
+/**
+ * The look running live, opened in the browser: held, with why, while its
+ * address does not reach this computer (its server stopped, its port is not
+ * carried here, or this is the web window). A glyph in a caption; `worded`
+ * on the frame of a look that has no picture, where it is the look's one way in.
+ */
+function OpenLive({ look, environmentId, worded = false }: { look: Look; environmentId: string; worded?: boolean }) {
   const href = useLookOpenUrl(look.url, environmentId);
-  const button = (
-    <Button variant="ghost" size="icon-xs" aria-label={`Open ${look.title} live`} disabled={!href} className="text-muted-foreground hover:text-foreground" onClick={() => href && openUrl(href)}>
+  const open = (): void => {
+    if (href) openUrl(href);
+  };
+  const button = worded ? (
+    <Button variant="ghost" size="sm" disabled={!href} onClick={open}>
+      <ExternalLink />
+      Open live
+    </Button>
+  ) : (
+    <Button variant="ghost" size="icon-xs" aria-label={`Open ${look.title} live`} disabled={!href} className="text-muted-foreground hover:text-foreground" onClick={open}>
       <ExternalLink />
     </Button>
   );
-  return href ? <Tip label="Open live">{button}</Tip> : <HeldTip held="Its server is not running">{button}</HeldTip>;
+  if (!href) return <HeldTip held="Not reachable from here">{button}</HeldTip>;
+  return worded ? button : <Tip label="Open live">{button}</Tip>;
 }
 
 /**
@@ -291,14 +320,14 @@ function CompareStage({
     <div data-compare className="flex min-h-0 flex-1 flex-col">
       {/* Two rows shared by every look: the captions' row as tall as the tallest, so the frames under them start on
           one line and have the same height to fill. A look's two parts are the grid's own cells (`contents`). */}
-      <div className="grid min-h-0 flex-1 auto-cols-fr grid-flow-col grid-rows-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 px-6 pt-4">
+      <div className="grid min-h-0 flex-1 auto-cols-fr grid-flow-col grid-rows-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 px-6 pt-6">
         {shown.map((look) => (
           <section key={look.id} data-look={look.id} aria-label={look.title} className="contents">
             <LookCaption look={look} letter={letterOf(looks, look.id)} actions={actions} />
             <LookFrame
               look={look}
               environmentId={actions.environmentId}
-              picked={actions.pick?.lookId === look.id}
+              picked={!!pickOf(actions, look.id)}
               hug
               onZoom={(from) => onZoom(shown, look, from)}
               className="min-h-0 min-w-0"
@@ -313,16 +342,16 @@ function CompareStage({
               const letter = letterOf(looks, look.id);
               const name = rounds.length > 1 ? `${letter}, ${look.title}, round ${round}` : `${letter}, ${look.title}`;
               return (
-                <Tip key={look.id} label={`${letter} ${look.title}`}>
+                <Tip key={look.id} label={name}>
                   <Toggle
                     aria-label={name}
                     pressed={shown.some((each) => each.id === look.id)}
                     onPressedChange={() => onChoose(look.id)}
-                    // A picture is never dimmed: the ones compared wear the selection's edge, a 2px gap out.
+                    // A picture is never dimmed: the ones compared wear the selection's edge (accent), a 2px gap out.
                     className={cn(
                       "h-10 w-16 shrink-0 overflow-hidden rounded-md bg-(--stage) p-0 hover:bg-(--stage) data-pressed:bg-(--stage)",
                       LOOK_OUTLINE,
-                      "data-pressed:outline-2 data-pressed:outline-offset-2 data-pressed:outline-foreground",
+                      "data-pressed:outline-2 data-pressed:outline-offset-2 data-pressed:outline-accent",
                     )}
                   >
                     {look.picture || look.thumb ? <LookPicture environmentId={actions.environmentId} look={look} small /> : <span className="text-xs text-muted-foreground tabular-nums">{letter}</span>}

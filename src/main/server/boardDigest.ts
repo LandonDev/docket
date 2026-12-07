@@ -1,6 +1,6 @@
 import { fitLine, STATUS_MAX_CHARS, statusStale, type BatchBoard, type BatchState, type BatchStep, type BoardDigest, type BoardTodo, type BoardWait, type MasterStatus } from '@shared/contract-batch'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
-import { digestLooks, type ThreadLooks } from '@shared/looks'
+import { digestLooks, type LooksDoc, type ThreadLooks } from '@shared/looks'
 import { stateLine } from '@shared/notes'
 import type { Store } from './db'
 import type { SessionRegistry } from './sessions'
@@ -72,7 +72,7 @@ export interface BoardDigestsDeps {
   /** The batch's steps (batch.ts `stepsOf`): a step that began or ended moves the batch. */
   steps?(masterId: string): readonly BatchStep[]
   /** A prototype thread's looks and his pick (looks.ts), as the host holds them. */
-  looks?(sessionId: string): Pick<ThreadLooks, 'looks' | 'pick'> | null
+  looks?(sessionId: string): LooksDoc | null
   onLooks?(listener: (sessionId: string) => void): () => void
   now?: () => number
   pushEveryMs?: number
@@ -321,7 +321,7 @@ export class BoardDigests {
     if (wait) out.wait = wait
     if (meta.threadType === 'prototype') {
       const doc = this.deps.looks?.(meta.id)
-      const looks = doc ? digestLooks(meta.status, doc) : null
+      const looks = doc ? digestLooks(meta, doc) : null
       if (looks) out.looks = looks
     }
     return out
@@ -514,7 +514,7 @@ export function hostBoardDigests(
   watched: (masterId: string) => boolean,
   steps?: (masterId: string) => readonly BatchStep[],
   gateAhead?: (sessionId: string) => number | null,
-  looks?: { get(sessionId: string): Pick<ThreadLooks, 'looks' | 'pick'>; onChange(listener: (doc: ThreadLooks) => void): () => void }
+  looks?: { get(sessionId: string): LooksDoc; onChange(listener: (doc: ThreadLooks) => void): () => void }
 ): BoardDigests {
   return new BoardDigests({
     children: (masterId) => registry.batchChildren(masterId),

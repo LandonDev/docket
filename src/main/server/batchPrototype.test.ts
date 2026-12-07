@@ -61,7 +61,7 @@ function world(children: SessionMeta[], showing: string[] = [], unfinished: stri
     branchOf: async () => 'master',
     revParse: async () => 'c0ffee0000000000000000000000000000000000',
     merge: async (_cwd, branch, target, push) => ({ sha: 'abcdef1234567890', merged: branch !== target, pushed: push }),
-    showsLooks: (s) => shows.has(s.id),
+    looks: (id) => ({ looks: shows.has(id) ? [{ id: 'l1', round: 1, title: 'Head', note: 'n', url: 'http://localhost:1/a', at: 1 }] : [], picks: [] }),
     now: () => now
   })
   const landed = (id: string): Landed => ({ session: sessions.get(id)!, branch: `br-${id}`, target: 'master', sha: 'abc', subjects: [`${id}: did it`] })
@@ -114,6 +114,22 @@ describe('a prototype in a batch', () => {
       await w.b.review('m')
       expect(w.runs.map((r) => r.step), status).toEqual(['gate', 'release'])
     }
+  })
+
+  it('watching its own dev server with looks pinned, it has stopped: the batch ends; a subagent still out holds it', async () => {
+    const watching = (agents: string[]): Partial<SessionMeta> => ({ status: 'watching', background: { tasks: [], agents, batch: null, watchingSince: 1 } })
+    const w = world([meta('a', { createdAt: 2 }), proto(watching(['sub1']))], ['p'])
+    w.b.landed(w.landed('a'))
+    await w.b.review('m')
+    expect(w.runs).toEqual([])
+    expect(w.b.open('m')).toBe(true)
+    // Its subagent settles; the thread still watches the server it was told to leave running.
+    w.set('p', watching([]))
+    await w.b.review('m')
+    expect(w.runs.map((r) => r.step)).toEqual(['gate', 'release'])
+    expect(w.b.open('m')).toBe(false)
+    // Archive done leaves it: it shows looks he has not picked from.
+    expect(w.b.get('m').done).toEqual(['a'])
   })
 
   it('a prototype just created, idle before its first message reaches it, holds the batch open: the end does not run in that gap', async () => {

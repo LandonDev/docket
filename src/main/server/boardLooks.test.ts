@@ -48,13 +48,13 @@ describe("a prototype's looks on its board row", () => {
   it('carries none before a look is pinned, and never for another type', () => {
     const w = world()
     expect(w.digests.digest(w.sessions.get('p')!).looks).toBeUndefined()
-    w.set({ sessionId: 'impl', looks: [look('x')], pick: null })
+    w.set({ sessionId: 'impl', looks: [look('x')], picks: [] })
     expect(w.digests.digest(w.sessions.get('impl')!).looks).toBeUndefined()
   })
 
   it('carries the newest round as small pictures and says it is showing them once the thread has stopped', async () => {
     const w = world()
-    w.set({ sessionId: 'p', looks: [look('a'), look('b'), look('c', 2), look('d', 2)], pick: null })
+    w.set({ sessionId: 'p', looks: [look('a'), look('b'), look('c', 2), look('d', 2)], picks: [] })
     const idle = w.digests.digest(w.sessions.get('p')!)
     expect(idle.looks).toEqual({
       count: 2,
@@ -72,16 +72,16 @@ describe("a prototype's looks on its board row", () => {
   it('a look pinned and a pick each push the row once', async () => {
     const w = world()
     await w.digests.board('m', () => ({}) as never)
-    w.set({ sessionId: 'p', looks: [look('a')], pick: null })
+    w.set({ sessionId: 'p', looks: [look('a')], picks: [] })
     await Promise.resolve()
     w.digests.flush()
     expect(w.pushes.map((p) => [p.sessionId, p.digest.looks?.count, p.digest.looks?.showing])).toEqual([['p', 1, true]])
-    w.set({ sessionId: 'p', looks: [look('a')], pick: { lookId: 'a', threadId: 'built', at: 2 } })
+    w.set({ sessionId: 'p', looks: [look('a')], picks: [{ lookId: 'a', threadId: 'built', at: 2 }] })
     await Promise.resolve()
     w.digests.flush()
     expect(w.pushes.at(-1)!.digest.looks).toMatchObject({ showing: false, picked: 'Look a' })
     // Nothing moved: nothing more is pushed.
-    w.set({ sessionId: 'p', looks: [look('a')], pick: { lookId: 'a', threadId: 'built', at: 2 } })
+    w.set({ sessionId: 'p', looks: [look('a')], picks: [{ lookId: 'a', threadId: 'built', at: 2 }] })
     await Promise.resolve()
     w.digests.flush()
     expect(w.pushes).toHaveLength(2)

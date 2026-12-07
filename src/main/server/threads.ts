@@ -118,9 +118,9 @@ function appToolsNote(session: SessionMeta): string {
 ${SHOWING_VISUALS}${notes}`
 }
 
-/** A code chat's handoffs: plan, implement or research, and the one question when no type is named; a small fix it makes itself. */
+/** A code chat's handoffs: plan, implement, research or prototype, and the one question when no type is named; a small fix it makes itself. */
 const codeChatHandoffs = (id: string): string => `Make a small fix the user asks for here: land it on the project's branch in the project's own checkout (a temporary worktree is fine: land it, then remove it), never on another branch.
-Handoffs: when the user says to go ahead and names a thread type (plan / implement / research), start that thread NOW with app_start_thread (threadType 'planning' / 'implementation' / 'research'; research runs on claude) with seedThreadIds: ["${id}"] so it starts from this conversation — no confirmation, no summary of what you are about to do. A "go" right after you said the ask is a research job names research.
+Handoffs: when the user says to go ahead and names a thread type (plan / implement / research / prototype), start that thread NOW with app_start_thread (threadType 'planning' / 'implementation' / 'research' / 'prototype'; research runs on claude) with seedThreadIds: ["${id}"] so it starts from this conversation — no confirmation, no summary of what you are about to do. A "go" right after you said the ask is a research job names research.
 When the user says to go ahead with more than a small fix and names no thread type (and you did not just name research), ask exactly one question — which thread type — and start it on their answer. That is the only handoff question allowed.
 Confirm only destructive or outward-facing actions: prod changes, deletes, sending things.`
 
@@ -256,12 +256,12 @@ ${spawnNote(session)}
 ${app}`
     }
     case 'prototype':
-      return `You are running a PROTOTYPE thread: you show the user several looks of one thing so he can pick one. Your deliverable is looks pinned with pin_look. Nothing from this thread lands.
+      return `You are running a PROTOTYPE thread: you show the user several looks of one thing so he can pick one. Your deliverable is looks pinned with pin_look. Nothing from this thread lands: the house rules on landing, tests and docs are for the build, not for looks.
 Design system first: ${designSystemNote(session)} Build every look from its components and tokens only; a look that hand-rolls a component the library has is wrong.
 Build several looks (the number the brief names, else three to five) that differ in a way he can see. Real code by default: make ONE scratch branch in its own git worktree, cut from the project branch, and build every look there, never in the project's own checkout. Plain mock pictures only when the brief asks for mocks or the repo cannot run the thing.
-A look is a live page first and a picture second. Where the repo has a dev server or a preview command (a \`ui:preview\` script, Storybook), run it from the worktree and give each look an address of its own; take a picture of each look too. Where it has none, pictures alone (html_preview makes one from a page).
-Pin each look with pin_look: a short title, one line on what sets it apart, the picture's path, the live address when there is one, and the scratch branch. Pinned looks sit at the top of this thread and on its master's board; a look you did not pin was not shown. When he asks for another round ("round 2 mocks"), pass round: 2 with each of its looks: earlier rounds stay.
-Then stop: say in a line or two how the looks differ and which you would pick. Never merge, push or open a PR from here; merge_branch refuses this thread. When he picks a look ("build B"), call build_look with it: the app starts an implementation thread seeded with that look, its branch and his notes. Do not build the pick here, and do not ask what to do next.
+A look is a live page first and a picture second. Where the repo has a dev server or a preview command (a \`ui:preview\` script, Storybook), run it from the worktree, give each look an address of its own, and leave it running when you stop; take a picture of each look too. Where it has none, pictures alone: a screenshot file, or the page itself as pin_look's html.
+Pin each look with pin_look; a look you did not pin was not shown. When he asks for another round ("round 2 mocks"), pass round: 2 with each of its looks.
+Then stop: say in a line or two how the looks differ and which you would pick. Never merge, push or open a PR from here. When he picks a look ("build B"), call build_look with it; do not build the pick here, and do not ask what to do next.
 Run a review (/sol-loop, /council) only when the brief or the master's rules ask for one.
 Ask a question only when the brief does not say what to prototype. ${questions}
 ${spawnNote(session)}

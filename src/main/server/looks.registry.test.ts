@@ -12,7 +12,7 @@ import { Batches, setBatches } from './batch'
 import { hostBoardDigests } from './boardDigest'
 import { openDb, Store } from './db'
 import type { DriverCtx, DriverHandle } from './drivers/types'
-import { Looks, setLooks } from './looks'
+import { hisNotesOf, Looks, setLooks } from './looks'
 import { MergeReviews } from './mergeReview'
 import { cancelMirrors } from './mirror'
 import { batchMembershipOf, setOrchestrationRegistry } from './orchestration'
@@ -68,10 +68,7 @@ beforeEach(async () => {
     registry,
     store,
     attachmentDir: (session) => join(root, 'attachments', session.id),
-    hisNotes: async (sessionId) => {
-      const rows = await store.readRows(sessionId, { afterSeq: 0, limit: 400, whereSql: `json_extract(payload, '$.type') = 'user-text'` })
-      return rows.slice(1).flatMap((row) => (row.event.type === 'user-text' && row.event.by?.kind === 'owner' ? [row.event.text] : []))
-    },
+    hisNotes: (sessionId) => hisNotesOf((opts) => store.readRows(sessionId, opts), (by) => by.kind === 'owner'),
     membership: (starter) => batchMembershipOf(starter)
   })
   looks.attach()
@@ -81,7 +78,7 @@ beforeEach(async () => {
     store,
     runGate: async () => ({ ok: true, log: 'stub', ms: 1, exitCode: 0 }),
     branchOf: async () => 'master',
-    showsLooks: (session) => showingCount(session.status, looks.get(session.id)) > 0
+    looks: (sessionId) => looks.get(sessionId)
   })
   batches.attach()
   setBatches(batches)
@@ -195,6 +192,36 @@ describe('a prototype thread on a real registry', () => {
     expect(report).toContain('A "Head": Head note Picture: ')
   })
 
+  it('a prototype that leaves its dev server running ends its turn watching it: it shows its looks, the batch ends, its master gets the looks, and it does not move', async () => {
+    const master = await pinnedMaster()
+    const started = (await appStartThread(registry, registry.get(master)!, { threadType: 'prototype', provider: 'claude', model: 'claude-haiku-5-5', firstMessage: 'Prototype the menu', title: 'Menu looks' })) as { threadId: string }
+    const id = started.threadId
+    await settle()
+    for (const title of ['Head', 'Feed']) await looks.pin(registry.get(id)!, { title, note: `${title} note`, url: `http://localhost:5199/${title}`, branch: 'proto/menu' })
+    // Its turn ends with the dev server still up, as its first message told it: the harness watches the task.
+    emit(id, { type: 'background-tasks', tasks: ['bun run dev'], items: [{ id: 't1', label: 'bun run dev', kind: 'shell', startedAt: 1 }] })
+    emit(id, { type: 'turn-complete' } as AgentEvent)
+    emit(id, { type: 'status', status: 'watching' })
+    await settle(80)
+    const proto = registry.get(id)!
+    expect(proto.status).toBe('watching')
+    expect(proto.background?.agents ?? []).toEqual([])
+    const digests = hostBoardDigests(registry, store, () => true, undefined, undefined, looks)
+    expect(digests.digest(proto).looks).toMatchObject({ count: 2, showing: true })
+    // The batch does not wait on a server that runs for good.
+    expect(batches.open(master)).toBe(false)
+    expect(batches.get(master).done).toEqual([])
+    await drain(master)
+    const report = sends.get(master)!.find((text) => text.includes('it is watching'))
+    expect(report).toContain('It is showing him 2 looks; he picks one in the thread')
+    expect(report).toContain('B "Feed": Feed note Live: http://localhost:5199/Feed')
+    // Its looks are a row and pictures of this host: no move carries them, so it stays.
+    emit(id, { type: 'background-tasks', tasks: [], items: [] })
+    emit(id, { type: 'status', status: 'idle' })
+    await settle(80)
+    expect(registry.moveBlocker(id)).toBe('the thread has pinned looks, and looks stay on the computer that pinned them')
+  })
+
   it('Build this starts an implementation thread in the master\'s batch, seeded with the look and his words, and the master hears which look won', async () => {
     const master = await pinnedMaster()
     const started = (await appStartThread(registry, registry.get(master)!, { threadType: 'prototype', provider: 'claude', model: 'claude-haiku-5-5', firstMessage: 'Prototype the menu', title: 'Menu looks' })) as { threadId: string }
@@ -221,8 +248,8 @@ describe('a prototype thread on a real registry', () => {
     expect(brief).toContain('> Tighter rows on Feed, and drop the avatars')
     // The pick is kept across a fresh read of the row, and the prototype no longer shows looks.
     const fresh = new Looks({ registry, store, attachmentDir: () => root })
-    expect(fresh.get(id).pick).toMatchObject({ lookId: feed.id, threadId: build.id })
-    expect(showingCount('idle', fresh.get(id))).toBe(0)
+    expect(fresh.get(id).picks).toMatchObject([{ lookId: feed.id, threadId: build.id }])
+    expect(showingCount({ status: 'idle' }, fresh.get(id))).toBe(0)
     // The master hears which look won.
     await drain(master)
     const told = sends.get(master)!.find((text) => text.includes('he picked a look from prototype thread'))

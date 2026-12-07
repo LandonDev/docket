@@ -1741,7 +1741,7 @@ surfaces/threads/PrototypeView.tsx; its rules in
 prototype/prototypeBoard.ts).
 
 ```
-┌ Menu looks  Showing you 4 looks       ◫ ▣ ┐  ┌ the chat ───────────────┐
+┌ Menu looks  Showing you 4 looks ◫ Compare ▣ ┐ ┌ the chat ──────────────┐
 │ ┌──────────────┐  ┌──────────────┐        │  │ his notes on the looks  │
 │ │   picture    │  │   picture    │        │  │                         │
 │ └──────────────┘  └──────────────┘        │  │                         │
@@ -1752,54 +1752,62 @@ prototype/prototypeBoard.ts).
 Header: the thread's title, then one state line (`boardLine`): "Showing
 you 4 looks" once the thread has stopped and waits on his pick (the words
 its master's board files under Needs you); "3 looks so far" while it still
-builds the round ("Round 2, 2 looks so far" past the first); "Feed picked"
-once he has picked from the newest round. Its actions: Compare (a `Toggle`,
-the two-column glyph; only with two looks or more), then the conversation
-toggle. The chat is open by default: his notes on the looks are written
-there.
+builds the round ("Round 2, 2 looks so far" past the first); "Picked B"
+once he has picked from the newest round ("Picked A and C" for two: the
+letters alone, since the edge on the look says which). Its actions: Compare
+(a `Toggle`, the two-column glyph and the word; only with two looks or
+more), then the conversation toggle. The chat is open by default: his notes
+on the looks are written there.
 
 The board's body is the looks, newest round first, 24px between rounds,
 each round under its name ("Round 2", 12px medium muted) only when there
-is more than one. A round is a grid of tiles at least 272px wide, 16px
-apart and 24px between rows, in the document's 24px inset. A tile:
+is more than one. A round is a grid of tiles at least 272px wide (the
+board's own width where it is narrower), 16px apart and 24px between rows,
+in the document's 24px inset. A tile:
 
 - the picture, whole and never cropped, centred in a 16:10 frame on
   `stage` at the 8px radius on `image-outline`; a `Bone` in the frame until
   the small copy arrives, the picture itself over it once it has crossed
   the link. A press opens it in the lightbox among its round's pictures.
-  A look that only runs live says "Runs live" in the frame, and one whose
-  file is gone "Picture unavailable": 12px muted, no press;
+  A look that only runs live wears Open live in the frame's centre (a
+  `ghost` `sm` button with the glyph and the words: its one way in), and
+  one whose file is gone or was no picture says "Picture unavailable" in
+  12px muted and takes no press;
 - 8px under it, one 24px line: the look's letter in muted tabular figures,
   6px, its title in 13px medium (cut with its tip), and at the line's end
-  Open live (a 24px ghost glyph, only for a look with an address; held
-  with "Its server is not running" while it cannot open here) 4px before
-  Build this (`outline`, `xs`);
-- 2px under that, the one line on what sets it apart, 12/16 muted, two
-  lines at most.
+  Open live (a 24px ghost glyph, only for a look with both a picture and
+  an address) 4px before Build this (`outline`, `xs`). Open live, in
+  either place, is held with "Not reachable from here" while its address
+  does not open on this computer;
+- 2px under that, the one line on what sets it apart, 12/16 muted, whole:
+  it is what he compares the looks on, and 140 characters at most.
 
 Build this starts the build at one press: it reads "Starting…" with its
 spinner while the host starts the thread, and the other looks' presses are
-held meanwhile. The picked look's frame takes the selection's edge (2px
-`foreground`, a 2px gap out) and its press becomes Open build (`ghost`),
-which opens the implementation thread; the other looks keep Build this. A
-key that may not start a thread sees no Build this; a host out of reach
-holds it with the link's words.
+held meanwhile. A picked look's frame takes the selection's edge (2px
+`accent`, a 2px gap out) and its press becomes Open build (`ghost`), which
+opens the implementation thread; the other looks keep Build this, and a
+second look built is a second build: both keep their edge and their Open
+build. A key that may not start a thread sees no Build this; a host out of
+reach holds it with the link's words.
 
 Compare replaces the grid with up to three looks side by side
-(`COMPARE_MAX`), each under its caption, its frame the picture's own shape
+(`COMPARE_MAX`), 24px under the header as the grid is, each under its
+caption, its frame the picture's own shape
 and as large as its place allows, never larger than the picture, so the
 edge sits on the picture and the looks start on one line. Under them, in
 a 12px band, every look as a 64 by 40px picture (`Toggle`), rounds newest
 first with a hairline between them: pressed, it is among the ones
-compared and wears the selection's edge; a press adds or removes it, one
+compared and wears the selection's edge (`accent`); a press adds or removes it, one
 always stays, and a fourth takes the place of the one chosen longest ago.
 A picture is never dimmed. Compare opens on the first two looks of the
 newest round; Escape, or the toggle, goes back to them all.
 
-A board row of a prototype on its master's board draws `LookStrip`
-(prototype/LookStrip.tsx): the newest round as 52 by 32px pictures at the
-3px radius on `image-outline`, 4px apart, four at most, then "+3" in 12px
-muted tabular figures for the rest.
+For the master's board (lane M4's; no row draws it yet): a board row of a
+prototype is to draw `LookStrip` (prototype/LookStrip.tsx) under its line
+"Showing you 7 looks": the newest round as 52 by 32px pictures at the 4px
+radius on `image-outline`, 4px apart, four at most. The line carries the
+count, so the strip adds no "+3".
 
 ### Orchestration — the chat under a header
 

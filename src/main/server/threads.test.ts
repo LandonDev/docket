@@ -155,7 +155,7 @@ const work = (threadType: SessionMeta['threadType']): SessionMeta => ({ ...sessi
 const CODE_WORDS = /\b(branch(es)?|commit(s|ted)?|merge[sd]?|merge_branch|codebase|project-plan|orchestration|git|worktree|prod changes)\b/i
 
 const CODE_HANDOFFS = `Make a small fix the user asks for here: land it on the project's branch in the project's own checkout (a temporary worktree is fine: land it, then remove it), never on another branch.
-Handoffs: when the user says to go ahead and names a thread type (plan / implement / research), start that thread NOW with app_start_thread (threadType 'planning' / 'implementation' / 'research'; research runs on claude) with seedThreadIds: ["thread-1"] so it starts from this conversation — no confirmation, no summary of what you are about to do. A "go" right after you said the ask is a research job names research.
+Handoffs: when the user says to go ahead and names a thread type (plan / implement / research / prototype), start that thread NOW with app_start_thread (threadType 'planning' / 'implementation' / 'research' / 'prototype'; research runs on claude) with seedThreadIds: ["thread-1"] so it starts from this conversation — no confirmation, no summary of what you are about to do. A "go" right after you said the ask is a research job names research.
 When the user says to go ahead with more than a small fix and names no thread type (and you did not just name research), ask exactly one question — which thread type — and start it on their answer. That is the only handoff question allowed.
 Confirm only destructive or outward-facing actions: prod changes, deletes, sending things.`
 const CODE_APP_NOTE = `app_start_thread creates a new thread and sends its first message (threadType, provider/model/reasoning, optional planPath and seedThreadIds — this thread's id is thread-1). Start a thread ONLY when the user asked for it or agreed to the handoff; every new thread appears in the UI immediately. A planning thread you start reports back to you here when its plan is complete (and whether a build started), the way a subagent's settle does.`
@@ -267,13 +267,19 @@ it('a prototype builds looks from the design system on a scratch branch, pins th
   expect(text).toContain("never in the project's own checkout")
   expect(text).toContain('A look is a live page first and a picture second')
   expect(text).toContain('`ui:preview`')
-  // Looks are pinned, in rounds that stay.
-  expect(text).toContain('pin_look')
+  // The server stays up for Open live; with none, a screenshot file or the page itself (html_preview writes no file).
+  expect(text).toContain('leave it running when you stop')
+  expect(text).toContain("a screenshot file, or the page itself as pin_look's html")
+  expect(text).not.toContain('html_preview makes one')
+  // Looks are pinned, in rounds; the tool's own words carry its fields.
+  expect(text).toContain('Pin each look with pin_look; a look you did not pin was not shown.')
   expect(text).toContain('round: 2')
-  expect(text).toContain('earlier rounds stay')
+  expect(text).not.toContain("master's board")
+  // The house rules on landing, tests and docs are the build's: a project's preamble reaches a prototype too.
+  expect(text).toContain('the house rules on landing, tests and docs are for the build, not for looks')
   // It never lands, hands the pick over, and reviews only when asked.
-  expect(text).toContain('Never merge, push or open a PR from here; merge_branch refuses this thread')
-  expect(text).toContain('build_look')
+  expect(text).toContain('Never merge, push or open a PR from here.')
+  expect(text).toContain('call build_look with it; do not build the pick here')
   expect(text).toContain("only when the brief or the master's rules ask for one")
   // No landing note, even where the project reviews before merge.
   expect(text).not.toContain('Merging: this project reviews every merge')

@@ -145,7 +145,7 @@ function Pressed({ label, pressed, children }: { label: string; pressed: boolean
 export function PrototypeShowing({ width }: { width?: number }) {
   return (
     <Frame width={width ?? 1240}>
-      <PrototypeView {...viewProps(prototypeSession("proto-showing", "idle", { looks: ROUND_ONE, pick: null }))} />
+      <PrototypeView {...viewProps(prototypeSession("proto-showing", "idle", { looks: ROUND_ONE, picks: [] }))} />
     </Frame>
   );
 }
@@ -156,19 +156,19 @@ export function PrototypeCompare({ width }: { width?: number }) {
     <Frame width={width ?? 1240}>
       <Pressed label="Conversation" pressed={false}>
         <Pressed label="Compare" pressed>
-          <PrototypeView {...viewProps(prototypeSession("proto-compare", "idle", { looks: [...ROUND_ONE, ...ROUND_TWO], pick: null }))} />
+          <PrototypeView {...viewProps(prototypeSession("proto-compare", "idle", { looks: [...ROUND_ONE, ...ROUND_TWO], picks: [] }))} />
         </Pressed>
       </Pressed>
     </Frame>
   );
 }
 
-/** Two rounds, the newest first, with a pick made in it: the picked look framed, Open build in Build this's place. */
+/** Two rounds, the newest first, with a pick made in it: the picked look in the selection's edge, Open build in Build this's place; a look that only runs live wears Open live on its frame. */
 export function PrototypeRounds({ width }: { width?: number }) {
   return (
     <Frame width={width ?? 1240} height={900}>
       <PrototypeView
-        {...viewProps(prototypeSession("proto-rounds", "idle", { looks: [...ROUND_ONE, ...ROUND_TWO], pick: { lookId: "modes2", threadId: "build-1", at: previewNow } }))}
+        {...viewProps(prototypeSession("proto-rounds", "idle", { looks: [...ROUND_ONE, ...ROUND_TWO], picks: [{ lookId: "modes2", threadId: "build-1", at: previewNow }] }))}
       />
     </Frame>
   );
@@ -178,7 +178,7 @@ export function PrototypeRounds({ width }: { width?: number }) {
 export function PrototypeBuilding({ width }: { width?: number }) {
   return (
     <Frame width={width ?? 1240}>
-      <PrototypeView {...viewProps(prototypeSession("proto-building", "running", { looks: ROUND_ONE.slice(0, 2), pick: null }))} />
+      <PrototypeView {...viewProps(prototypeSession("proto-building", "running", { looks: ROUND_ONE.slice(0, 2), picks: [] }))} />
     </Frame>
   );
 }
@@ -188,7 +188,7 @@ export function PrototypeNarrow() {
   return (
     <Frame width={420} height={720}>
       <Pressed label="Conversation" pressed={false}>
-        <PrototypeView {...viewProps(prototypeSession("proto-narrow", "idle", { looks: ROUND_ONE, pick: null }))} />
+        <PrototypeView {...viewProps(prototypeSession("proto-narrow", "idle", { looks: ROUND_ONE, picks: [] }))} />
       </Pressed>
     </Frame>
   );
@@ -197,9 +197,9 @@ export function PrototypeNarrow() {
 /** What a master's board row carries of a prototype (the digest's `looks`): its state's words and the small pictures. */
 export function BoardRowLooks() {
   const states: { name: string; looks: DigestLooks }[] = [
-    { name: "showing four", looks: digestLooks("idle", { looks: ROUND_ONE, pick: null })! },
-    { name: "showing seven, four drawn", looks: digestLooks("idle", { looks: [...ROUND_ONE, ...ROUND_ONE.map((each) => ({ ...each, id: `${each.id}9` }))].slice(0, 7), pick: null })! },
-    { name: "one look", looks: digestLooks("idle", { looks: ROUND_ONE.slice(0, 1), pick: null })! },
+    { name: "showing four", looks: digestLooks({ status: "idle" }, { looks: ROUND_ONE, picks: [] })! },
+    { name: "showing seven, four drawn", looks: digestLooks({ status: "idle" }, { looks: [...ROUND_ONE, ...ROUND_ONE.map((each) => ({ ...each, id: `${each.id}9` }))].slice(0, 7), picks: [] })! },
+    { name: "one look", looks: digestLooks({ status: "idle" }, { looks: ROUND_ONE.slice(0, 1), picks: [] })! },
   ];
   return (
     <div className="flex w-[420px] flex-col gap-4 bg-background p-4">

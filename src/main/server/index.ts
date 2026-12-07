@@ -305,9 +305,9 @@ import type { SkillInput, SkillMeta } from '@shared/contract-skills'
 import { ProjectPlans, handleProjectPlan } from './projectPlan'
 import { Batches, STALL_CHECK_MS, batchChildren, handleBatch, setBatches } from './batch'
 import { successorPlan } from './masterSuccessor'
-import { Looks, buildAnswer, electronScale, pressRefusal, setLooks } from './looks'
+import { Looks, buildAnswer, electronScale, hisNotesOf, pressRefusal, setLooks } from './looks'
 import { NO_MERGE_PREFIX } from './landsNothing'
-import { showingCount } from '@shared/looks'
+import { LOOK_HTML_WIDTH } from '@shared/looks'
 import { markMasterNews, watchMasterNews } from './masterNews'
 import { hostBoardDigests } from './boardDigest'
 import { mastersBrief } from './mastersBrief'
@@ -2295,8 +2295,8 @@ export async function startServer(
     version: build.version,
     // A child whose landing still runs (a steer took its merge_branch call away) is not done: the batch waits for the branch.
     landing: (id) => mergeReviews()?.landing(id) ?? null,
-    // A prototype showing looks he has not picked from is left by Archive done (looks.ts).
-    showsLooks: (session) => showingCount(session.status, threadLooks.get(session.id)) > 0,
+    // A prototype's looks: one that watches only its preview has stopped, and Archive done leaves one showing unpicked looks (looks.ts).
+    looks: (sessionId) => threadLooks.get(sessionId),
     // The batch's children on other hosts (crossHostAgents.ts): counted, paused, archived over their links.
     remote: {
       children: (masterId) => crossHostAgents.batchChildren(masterId),
@@ -2319,10 +2319,9 @@ export async function startServer(
     attachmentDir: (session) => attachmentDir(session),
     scale: electronScale,
     // What he wrote in the thread after its first message: his notes on the looks, for the build's brief.
-    hisNotes: async (sessionId) => {
-      const rows = await store.readRows(sessionId, { afterSeq: 0, limit: 400, whereSql: `json_extract(payload, '$.type') = 'user-text'` })
-      return rows.slice(1).flatMap((row) => (row.event.type === 'user-text' && row.event.by && writtenByOwner(row.event.by) && row.event.text.trim() ? [row.event.text] : []))
-    },
+    hisNotes: (sessionId) => hisNotesOf((opts) => store.readRows(sessionId, opts), writtenByOwner),
+    // A look given as a page is drawn in html_preview's window.
+    drawPage: async (html) => Buffer.from((await appHtmlPreview({ html, width: LOOK_HTML_WIDTH })).png, 'base64'),
     membership: (starter) => batchMembershipOf(starter),
     // A build runs on the implementer row of the recipe the prototype's master holds, where it names one.
     implementer: (proto) => {

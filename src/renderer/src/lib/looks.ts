@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { useStore } from "zustand";
 import type { ThreadResource } from "@shared/contract-resources";
 import type { LookBuilt, ThreadLooks } from "@shared/looks";
@@ -100,7 +100,23 @@ export function applyLooksPush(environmentId: string, doc: ThreadLooks): void {
 export function resetLooksStore(): void {
   docs.clear();
   pending.clear();
+  opens.clear();
 }
+
+/** How many times each host's link has opened: a picture that failed while its host was away is read again when the count moves. */
+const opens = new Map<string, number>();
+const openListeners = new Set<Listener>();
+
+/** A host's link opened (what registry.onLink wires below; a test's seam too). */
+export function linkOpened(environmentId: string): void {
+  opens.set(environmentId, (opens.get(environmentId) ?? 0) + 1);
+  for (const l of openListeners) l();
+}
+
+const subscribeOpens = (listener: Listener): (() => void) => {
+  openListeners.add(listener);
+  return () => openListeners.delete(listener);
+};
 
 /** The threads of one host that a view on screen follows now. */
 function followed(environmentId: string): string[] {
@@ -113,9 +129,11 @@ registry.onLink((link, event) => {
   link.onPush((push) => {
     if (push.push === "looks") put(link.environmentId, push.looks);
   });
-  // A link that comes back missed the pushes sent while it was down: the looks on screen are read again.
+  // A link that comes back missed the pushes sent while it was down: the looks on screen are read again, and so are
+  // the pictures that failed while it was away.
   link.onOpen(() =>
     afterOpen(link, async () => {
+      linkOpened(link.environmentId);
       await Promise.all(followed(link.environmentId).map((sessionId) => loadLooks(link.environmentId, sessionId)));
     }),
   );
@@ -123,29 +141,42 @@ registry.onLink((link, event) => {
 
 // ── a look's picture ──────────────────────────────────────────────────
 
-export type LookImage = { src: string | null; state: "loading" | "ready" | "failed" };
+export type LookImage = {
+  src: string | null;
+  state: "loading" | "ready" | "failed";
+  /** The picture drawn from `src` could not be decoded: it reads as failed until another arrives. */
+  fail: () => void;
+};
 
-const LOADING: LookImage = { src: null, state: "loading" };
+type Held = { src: string | null; state: LookImage["state"] };
+const LOADING: Held = { src: null, state: "loading" };
+const FAILED: Held = { src: null, state: "failed" };
 
 /**
  * A look's picture as a data URL from its host: the small copy first when
  * there is one (`first`), then the picture itself in its place, so a tile is
- * never empty while the larger file crosses the link. `failed` when neither
- * could be read (the thread's attachments were swept).
+ * never empty while the larger file crosses the link. Once the picture
+ * itself is drawn a late small copy never takes its place. `failed` when
+ * neither could be read (the thread's attachments were swept, the host was
+ * away) or what came was no picture; a failed read is made again when the
+ * host's link next opens.
  */
 export function useLookImage(environmentId: string, path: string | undefined, first?: string): LookImage {
-  const [image, setImage] = useState<{ key: string; value: LookImage }>({ key: "", value: LOADING });
+  const [image, setImage] = useState<{ key: string; value: Held }>({ key: "", value: LOADING });
   const key = `${environmentId}\u0000${path ?? ""}\u0000${first ?? ""}`;
+  const opened = useSyncExternalStore(subscribeOpens, () => opens.get(environmentId) ?? 0);
   useEffect(() => {
     if (!path) return;
     let live = true;
+    let whole = false;
     const show = (src: string | null, final: boolean): void => {
-      if (!live) return;
+      if (!live || (!final && whole)) return;
+      if (final && src) whole = true;
       setImage((had) => {
         if (src) return { key, value: { src, state: "ready" } };
         // The small copy failing is no failure while the picture itself may still arrive.
         if (!final) return had.key === key ? had : { key, value: LOADING };
-        return had.key === key && had.value.src ? had : { key, value: { src: null, state: "failed" } };
+        return had.key === key && had.value.src ? had : { key, value: FAILED };
       });
     };
     if (first && first !== path) void imageDataFor(environmentId, first).then((src) => show(src, false));
@@ -153,9 +184,10 @@ export function useLookImage(environmentId: string, path: string | undefined, fi
     return () => {
       live = false;
     };
-  }, [environmentId, path, first, key]);
-  if (!path) return { src: null, state: "failed" };
-  return image.key === key ? image.value : LOADING;
+  }, [environmentId, path, first, key, opened]);
+  const fail = useCallback(() => setImage((had) => (had.key === key ? { key, value: FAILED } : had)), [key]);
+  if (!path) return { ...FAILED, fail };
+  return { ...(image.key === key ? image.value : LOADING), fail };
 }
 
 // ── a look running live ───────────────────────────────────────────────
@@ -164,9 +196,10 @@ const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]", "0.0.0.0"]);
 
 /**
  * Where a look's live address opens in this window's browser, or null when
- * it cannot (its dev server has stopped, or its port is not forwarded here).
- * An address on the thread's host's loopback opens as it is on that host's
- * own window, and through the Mac's forward of that port from another
+ * it cannot (its port is not forwarded here: the server stopped, or this
+ * computer does not carry it). An address on the thread's host's loopback
+ * opens as it is on that host's own window, whether its server is up or
+ * not (no ledger says a local server stopped), and through the Mac's forward of that port from another
  * (lib/devPorts.ts `rowOpen`: the same number, or the next free one), found
  * by the host's live `port` row for it. Any other address opens as written.
  */

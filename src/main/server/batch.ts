@@ -27,7 +27,7 @@ import {
   type MasterBriefs,
   type NeedsYou
 } from '@shared/contract-batch'
-import { looksAtWork } from '@shared/looks'
+import { looksAtWork, showingCount, type LooksDoc } from '@shared/looks'
 import type { DeployStatus, HostJobStatus, HostLogPush } from '@shared/contract-host'
 import { StandingPatchSchema } from '@shared/rules'
 import { RULE_ROLES, hasStandingPatch, standingLine, type EffectiveRules, type RolePick, type StandingPatch } from '@shared/standingRules'
@@ -337,8 +337,8 @@ export interface BatchesDeps {
   publish?: PublishLike
   /** the box's deploy trigger (hostJobs.ts `host.deploy`); absent where there is none */
   deploy?: DeployLike
-  /** whether a prototype thread is showing looks he has not picked from (looks.ts `showingCount`): Archive done leaves it */
-  showsLooks?: (session: SessionMeta) => boolean
+  /** a prototype thread's looks and picks (looks.ts): one with looks pinned that watches only its own preview has stopped, and Archive done leaves one showing looks he has not picked from */
+  looks?: (sessionId: string) => LooksDoc
   /** the master raised a thing only he can do (needs_you): one notice to his phone (remote/notifier.ts needsYou) */
   needsYou?: (masterId: string, item: NeedsYou) => void
   /** the master's timeline (batchTimeline.ts): each landing, and each step that began or ended */
@@ -1265,7 +1265,7 @@ export class Batches {
     // One no message has reached yet has not started: a thread is idle between its create and its first send
     // (its row and its `starting` status land together, sessions.ts `send`), and the end must not run in that gap.
     if (s.threadType === 'prototype') {
-      if (looksAtWork(s.status)) return false
+      if (looksAtWork(s, this.deps.looks?.(s.id).looks.length ?? 0)) return false
       return s.status !== 'idle' || !!s.failure || (this.deps.registry.hasUserText?.(s.id) ?? true)
     }
     if (s.threadType === 'planning' && s.planCompletedAt && !s.implementationId) return false
@@ -1299,7 +1299,7 @@ export class Batches {
 
   private memberDone(m: BatchMember): boolean {
     if (m.local) return this.done(m.local)
-    return isPrototype(m) ? !looksAtWork(m.status) : REMOTE_DONE.has(m.status)
+    return isPrototype(m) ? !looksAtWork(m) : REMOTE_DONE.has(m.status)
   }
 
   /** Done, and nothing of his still waits in it: what Archive done and
@@ -1310,7 +1310,9 @@ export class Batches {
   private archivable(m: BatchMember): boolean {
     if (!this.memberDone(m)) return false
     if (!isPrototype(m)) return true
-    return !!m.local && !(this.deps.showsLooks?.(m.local) ?? false)
+    if (!m.local) return false
+    const doc = this.deps.looks?.(m.local.id)
+    return !doc || showingCount(m.local, doc) === 0
   }
 
   private asMember(s: SessionMeta): BatchMember {

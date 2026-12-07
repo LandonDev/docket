@@ -1,4 +1,4 @@
-import { looksOfRound, newestRound, showingCount, showingWords, type Look, type ThreadLooks } from "@shared/looks";
+import { lookLetter, looksOfRound, newestRound, pickOf, showingCount, showingWords, type Look, type LooksDoc, type LooksThread } from "@shared/looks";
 
 /**
  * The prototype board's rules (docs/LAYOUT.md "Prototype"): its one state
@@ -12,17 +12,18 @@ export const COMPARE_MAX = 3;
 /**
  * The header's state line. "Showing you 4 looks" once the thread has
  * stopped and waits on his pick (the words its master's board files under
- * Needs you); the picked look's title once he has picked from the newest
- * round; a count while the thread is still building the round; null before
- * the first look.
+ * Needs you); the letters he picked from the newest round once he has
+ * ("Picked A", "Picked A and C": the edge on the look says which, so the
+ * line does not repeat its title); a count while the thread is still
+ * building the round; null before the first look.
  */
-export function boardLine(status: string, doc: Pick<ThreadLooks, "looks" | "pick">): string | null {
+export function boardLine(thread: LooksThread, doc: LooksDoc): string | null {
   const round = newestRound(doc.looks);
   if (!round) return null;
   const shown = looksOfRound(doc.looks, round);
-  const picked = doc.pick ? shown.find((look) => look.id === doc.pick!.lookId) : undefined;
-  if (picked) return `${picked.title} picked`;
-  const showing = showingCount(status, doc);
+  const picked = shown.flatMap((look, i) => (pickOf(doc, look.id) ? [lookLetter(i)] : []));
+  if (picked.length) return `Picked ${picked.length > 1 ? `${picked.slice(0, -1).join(", ")} and ${picked.at(-1)}` : picked[0]}`;
+  const showing = showingCount(thread, doc);
   if (showing) return showingWords(showing);
   const count = `${shown.length} look${shown.length === 1 ? "" : "s"} so far`;
   return round > 1 ? `Round ${round}, ${count}` : count;

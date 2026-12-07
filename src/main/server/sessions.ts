@@ -219,6 +219,7 @@ import {
 } from '@shared/projectLinks'
 
 import { THREAD_TITLES, isPlaceholderTitle as isPlaceholderTitleText } from '@shared/placeholderTitles'
+import { looksRowKey } from '@shared/looks'
 import { titleSeed } from '@shared/titleSeed'
 import { quietMaster, TURN_EDGE, turnByFromLog, turnByOf, type TurnBy } from './quietWakes'
 
@@ -5430,6 +5431,8 @@ export class SessionRegistry {
       if (this.pendingReports.get(s.id)?.length || this.passActive.has(s.id) || this.passPending.has(s.id) || this.draining.has(s.id))
         return `${who} is still settling its last turn`
       if (this.store.movingTo(s.id)) return 'the thread is already moving'
+      // A prototype's looks are a row and pictures of this host that no move carries: the thread stays where he can see them.
+      if (this.store.getSetting(looksRowKey(s.id))) return `${who} has pinned looks, and looks stay on the computer that pinned them`
     }
     return null
   }

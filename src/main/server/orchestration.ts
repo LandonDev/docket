@@ -41,7 +41,7 @@ import {
 } from '@shared/rules'
 import type { RolePick } from '@shared/standingRules'
 import type { EventRow, SessionMeta } from '@shared/events'
-import { lookLetter, looksOfRound, newestRound, showingCount, type ThreadLooks } from '@shared/looks'
+import { lookLetter, looksOfRound, newestRound, showingCount, type LooksDoc } from '@shared/looks'
 import { looks } from './looks'
 import { awayKindOfSession } from '@shared/away'
 import { plainStatus } from '@shared/statusWords'
@@ -463,13 +463,13 @@ function researchReportLines(child: SessionMeta): string {
  * master can show them on ("send the pictures here") without opening the
  * thread. Nothing once he has picked, or before a look is pinned.
  */
-export function prototypeLooksLines(child: SessionMeta, doc: Pick<ThreadLooks, 'looks' | 'pick'> | null | undefined = looks()?.get(child.id)): string {
+export function prototypeLooksLines(child: SessionMeta, doc: LooksDoc | null | undefined = looks()?.get(child.id)): string {
   if (child.threadType !== 'prototype' || child.parentId || !doc) return ''
-  const count = showingCount(child.status, doc)
+  const count = showingCount(child, doc)
   if (!count) return ''
   const shown = looksOfRound(doc.looks, newestRound(doc.looks))
   const lines = shown.map((look, i) => `${lookLetter(i)} "${look.title}": ${look.note}${look.picture ? ` Picture: ${look.picture}` : ''}${look.url ? ` Live: ${look.url}` : ''}`)
-  return `\nIt is showing him ${count} look${count === 1 ? '' : 's'}; he picks one on its row or in the thread, and the pick starts its build. Never pick for him.\n${lines.join('\n')}`
+  return `\nIt is showing him ${count} look${count === 1 ? '' : 's'}; he picks one in the thread, and the pick starts its build. Never pick for him.\n${lines.join('\n')}`
 }
 
 /** Called by the registry when a child transitions out of running. Queues
@@ -500,7 +500,7 @@ export function notifyParentOfSettle(reg: SessionRegistry, child: SessionMeta): 
       : child.status === 'stopped'
         ? `Its harness died; Resume it or start another.\n${reply}`
         : child.status === 'watching'
-          ? `Its turn ended; it is watching ${watchPhrase(reg.get(child.id)?.background ?? child.background)}. Its reply is complete.\n${reply}`
+          ? `Its turn ended; it is watching ${watchPhrase(reg.get(child.id)?.background ?? child.background)}. Its reply is complete.\n${reply}${prototypeLooksLines(child)}`
           : `${reply}${researchReportLines(child)}${prototypeLooksLines(child)}`
   for (const targetId of targets) {
     const parent = reg.get(targetId)
@@ -1771,8 +1771,8 @@ export function prototypeSpawnPrompt(session: SessionMeta): string {
 
 This is a PROTOTYPE thread: its deliverable is looks pinned with pin_look,
 never a merge. Build the looks yourself by default; spawn one implementer
-per look when several can be built at once, each on the scratch branch,
-and supervise what you spawn.`
+per look when several can be built at once, each in files of its own on
+the scratch branch, and supervise what you spawn. You alone commit.`
 }
 
 /** Mechanics for chat threads: conversation first, delegation when real

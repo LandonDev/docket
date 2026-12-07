@@ -8,24 +8,40 @@ const TWO = [...ONE, look("d", 2), look("e", 2)];
 
 describe("the board's state line", () => {
   it("says nothing before the first look", () => {
-    expect(boardLine("running", { looks: [], pick: null })).toBeNull();
+    expect(boardLine({ status: "running" }, { looks: [], picks: [] })).toBeNull();
   });
 
   it("counts the looks while the thread still builds the round, naming the round past the first", () => {
-    expect(boardLine("running", { looks: ONE.slice(0, 1), pick: null })).toBe("1 look so far");
-    expect(boardLine("running", { looks: ONE, pick: null })).toBe("3 looks so far");
-    expect(boardLine("starting", { looks: TWO, pick: null })).toBe("Round 2, 2 looks so far");
+    expect(boardLine({ status: "running" }, { looks: ONE.slice(0, 1), picks: [] })).toBe("1 look so far");
+    expect(boardLine({ status: "running" }, { looks: ONE, picks: [] })).toBe("3 looks so far");
+    expect(boardLine({ status: "starting" }, { looks: TWO, picks: [] })).toBe("Round 2, 2 looks so far");
   });
 
   it('reads "Showing you N looks" once the thread has stopped: the newest round alone', () => {
-    expect(boardLine("idle", { looks: ONE, pick: null })).toBe("Showing you 3 looks");
-    expect(boardLine("idle", { looks: TWO, pick: null })).toBe("Showing you 2 looks");
-    expect(boardLine("waiting", { looks: ONE.slice(0, 1), pick: null })).toBe("Showing you 1 look");
+    expect(boardLine({ status: "idle" }, { looks: ONE, picks: [] })).toBe("Showing you 3 looks");
+    expect(boardLine({ status: "idle" }, { looks: TWO, picks: [] })).toBe("Showing you 2 looks");
+    expect(boardLine({ status: "waiting" }, { looks: ONE.slice(0, 1), picks: [] })).toBe("Showing you 1 look");
   });
 
   it("names the picked look once he has picked from the newest round, and shows again when a new round follows a pick", () => {
-    expect(boardLine("idle", { looks: ONE, pick: { lookId: "b", threadId: "t", at: 1 } })).toBe("Look b picked");
-    expect(boardLine("idle", { looks: TWO, pick: { lookId: "b", threadId: "t", at: 1 } })).toBe("Showing you 2 looks");
+    expect(boardLine({ status: "idle" }, { looks: ONE, picks: [{ lookId: "b", threadId: "t", at: 1 }] })).toBe("Picked B");
+    expect(
+      boardLine(
+        { status: "idle" },
+        {
+          looks: ONE,
+          picks: [
+            { lookId: "c", threadId: "t2", at: 2 },
+            { lookId: "a", threadId: "t1", at: 1 },
+          ],
+        },
+      ),
+    ).toBe("Picked A and C");
+    // A pick from an earlier round: the newest round is still being shown.
+    expect(boardLine({ status: "idle" }, { looks: TWO, picks: [{ lookId: "b", threadId: "t", at: 1 }] })).toBe("Showing you 2 looks");
+    // Watching the dev server it left running, with no subagent out: it is showing them.
+    expect(boardLine({ status: "watching", background: { agents: [] } }, { looks: ONE, picks: [] })).toBe("Showing you 3 looks");
+    expect(boardLine({ status: "watching", background: { agents: ["s1"] } }, { looks: ONE, picks: [] })).toBe("3 looks so far");
   });
 });
 

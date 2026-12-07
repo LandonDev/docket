@@ -1058,13 +1058,14 @@ export const PROTOTYPE_TOOLS = [
   {
     name: 'pin_look',
     description:
-      "Pin one look of your prototype: it sits at the top of this thread and on its master's board, where the person compares looks and picks one. Prototype threads only. Give a picture, a live address, or both. A look pinned again under the same title in the same round replaces the first. A look you did not pin was not shown.",
+      "Pin one look of your prototype: it shows beside this thread's chat, where the person compares the looks and picks one. Prototype threads only. Give a picture (a file, or a page as html), a live address, or both. A look pinned again under the same title in the same round replaces the first. A look you did not pin was not shown.",
     inputSchema: {
       type: 'object',
       properties: {
         title: { type: 'string', description: 'What the look is called, 60 characters at most: "Two modes".' },
         note: { type: 'string', description: 'One line on what sets it apart from the others, 140 characters at most.' },
         picture: { type: 'string', description: 'Absolute path of a picture of the look on this host (png, jpg, webp or gif); the app keeps its own copy.' },
+        html: { type: 'string', description: 'In place of picture, where no file exists: the look as one self-contained HTML document. The app draws it 1280px wide and keeps that picture.' },
         url: { type: 'string', description: 'The look running live: an http(s) address on this host, such as a dev server page. It reaches his Mac as the dev server does.' },
         branch: { type: 'string', description: "The scratch branch that holds this look's code. Kept for the looks that follow until you name another." },
         round: { type: 'number', description: 'The round this look belongs to: the newest when left out. The next number starts a round ("round 2 mocks": round 2 on each of its looks); earlier rounds stay.' }
@@ -1075,7 +1076,7 @@ export const PROTOTYPE_TOOLS = [
   {
     name: 'build_look',
     description:
-      'Start the implementation thread that builds the look the person picked, seeded with that look, its branch and his notes in this thread; his master is told which look won. Prototype threads only, and only on his word ("build B"): never pick for him.',
+      'Start the implementation thread that builds the look the person picked, seeded with that look, its branch and his notes in this thread; its master is told which look won. Prototype threads only, and only on his word ("build B"): never pick for him.',
     inputSchema: {
       type: 'object',
       properties: {

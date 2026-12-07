@@ -7,6 +7,7 @@ import type { CreateSessionInput } from '@shared/contract'
 import type { Attachment, SessionMeta, UserTextBy } from '@shared/events'
 import {
   LOOK_BUILD_NOTES_MAX,
+  LOOK_HTML_MAX,
   LOOK_NOTE_MAX,
   LOOK_PICTURE_MAX_BYTES,
   LOOK_ROUNDS_MAX,
@@ -17,14 +18,17 @@ import {
   letterOf,
   lookLetter,
   looksOfRound,
+  looksRowKey,
   newestRound,
   noLooks,
+  pickOf,
   type Look,
   type LookBuilt,
   type ThreadLooks
 } from '@shared/looks'
 import type { RolePick } from '@shared/standingRules'
 import { attachmentFor } from './attachments'
+import type { EventRow } from '@shared/events'
 
 /**
  * A prototype thread's looks on its host (docs/agents/prototype-threads.md):
@@ -43,11 +47,11 @@ import { attachmentFor } from './attachments'
  * prototype thread, with the picture and the thread itself attached. His
  * press starts a new thread of his, at his New threads access; the thread's
  * own `build_look` starts an agent's child, at the prototype's access and no
- * more (docs/agents/new-thread-access.md). The pick is kept, and whoever
- * started the prototype hears which look won.
+ * more (docs/agents/new-thread-access.md). The pick is kept, one a look: a
+ * second look he picks starts a second build and the first stands. Whoever
+ * started the prototype hears which look he picked.
  */
 
-const ROW_PREFIX = 'looks:'
 const PICTURE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif'])
 /** How many of his messages a build's brief carries, and how much of each. */
 export const HIS_NOTES_MAX = 12
@@ -57,6 +61,8 @@ export interface PinLookArgs {
   title: string
   note: string
   picture?: string
+  /** the look as a page, drawn by the host where no picture file exists */
+  html?: string
   url?: string
   branch?: string
   /** the round the look belongs to: the newest when left out; the next number starts a round */
@@ -131,7 +137,9 @@ export interface LooksDeps {
   attachmentDir(session: SessionMeta): string
   /** A picture's own size, and its bytes scaled to fit `edge` as a PNG (`small` null when it already fits); null when the host cannot read it (no Electron, an unreadable image). */
   scale?(bytes: Buffer, edge: number): Promise<Scaled | null>
-  /** What he wrote in the thread after its first message, oldest first (his notes on the looks). */
+  /** A page drawn as a PNG (html_preview's window, `LOOK_HTML_WIDTH` wide); absent where the host has no window to draw in. */
+  drawPage?(html: string): Promise<Buffer>
+  /** What he wrote in the thread after its first message, oldest first, the newest HIS_NOTES_MAX at most (his notes on the looks). */
   hisNotes?(sessionId: string): Promise<string[]>
   /** The batch a thread started from this one joins (orchestration.ts batchMembershipOf). */
   membership?(starter: SessionMeta): { masterId: string } | {}
@@ -148,6 +156,28 @@ export interface Scaled {
 }
 
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
+
+const USER_TEXT = `json_extract(payload, '$.type') = 'user-text'`
+
+/**
+ * What he wrote in a thread after its first message, oldest first: the
+ * newest `max` of his own rows, read from the thread's end, so a long
+ * thread's latest word is never the one left out.
+ */
+export async function hisNotesOf(
+  read: (opts: { afterSeq: number; limit: number; whereSql: string; newest?: boolean }) => Promise<Pick<EventRow, 'seq' | 'event'>[]>,
+  his: (by: UserTextBy) => boolean,
+  max = HIS_NOTES_MAX
+): Promise<string[]> {
+  const [first] = await read({ afterSeq: 0, limit: 1, whereSql: USER_TEXT })
+  if (!first) return []
+  const rows = await read({ afterSeq: first.seq, limit: 200, whereSql: USER_TEXT, newest: true })
+  return [...rows]
+    .sort((a, b) => b.seq - a.seq)
+    .flatMap((row) => (row.event.type === 'user-text' && row.event.by && his(row.event.by) && row.event.text.trim() ? [row.event.text] : []))
+    .slice(0, max)
+    .reverse()
+}
 
 /** Electron's nativeImage, where this process has it (the app; never a unit test). */
 export async function electronScale(bytes: Buffer, edge: number): Promise<Scaled | null> {
@@ -203,7 +233,7 @@ export function buildBrief(proto: Pick<SessionMeta, 'id' | 'title'>, doc: Thread
     `Build the look he picked from the prototype thread "${proto.title}" (${proto.id}): ${where}, "${look.title}".`,
     `What sets it apart: ${look.note}`,
     look.branch
-      ? `Its code is on the scratch branch ${look.branch}. That branch is a prototype and never merges: read it, take what is right from it, and build the real thing on the project branch.`
+      ? `Its code is on the scratch branch ${look.branch}${doc.looks.some((each) => each.id !== look.id && each.branch === look.branch) ? ', beside the other looks: take this one\'s alone' : ''}. That branch is a prototype and never merges: read it, take what is right from it, and build the real thing on the project branch.`
       : 'The look was shown as a picture alone: there is no code to start from.',
     look.picture ? `Picture: ${look.picture} (attached)` : null,
     look.url ? `It ran live at ${look.url} while the prototype thread's server was up.` : null
@@ -234,7 +264,7 @@ export class Looks {
     const off = this.deps.registry.onRemoved?.((ids) => {
       for (const id of ids) {
         this.rows.delete(id)
-        if (this.deps.store.getSetting(`${ROW_PREFIX}${id}`) !== null) this.deps.store.setSetting(`${ROW_PREFIX}${id}`, null)
+        if (this.deps.store.getSetting(looksRowKey(id)) !== null) this.deps.store.setSetting(looksRowKey(id), null)
       }
     })
     this.detach = () => {
@@ -254,7 +284,7 @@ export class Looks {
     const held = this.rows.get(sessionId)
     if (held) return held
     let doc = noLooks(sessionId)
-    const raw = this.deps.store.getSetting(`${ROW_PREFIX}${sessionId}`)
+    const raw = this.deps.store.getSetting(looksRowKey(sessionId))
     if (raw) {
       try {
         const parsed = ThreadLooksSchema.safeParse(JSON.parse(raw))
@@ -269,14 +299,22 @@ export class Looks {
 
   private save(doc: ThreadLooks): void {
     this.rows.set(doc.sessionId, doc)
-    this.deps.store.setSetting(`${ROW_PREFIX}${doc.sessionId}`, JSON.stringify(doc))
+    this.deps.store.setSetting(looksRowKey(doc.sessionId), JSON.stringify(doc))
     for (const l of this.listeners) l(doc)
   }
 
   /** Why this thread pins and builds no looks, or null. */
-  private refusal(session: SessionMeta, tool: string): string | null {
+  private refusal(session: SessionMeta, tool: 'pin_look' | 'build_look'): string | null {
     if (session.threadType === 'prototype' && !session.parentId) return null
-    return `refused: ${tool} is a prototype thread's tool, and this is ${session.parentId ? 'a subagent' : `a ${session.threadType ?? 'plain'} thread`}. ${session.parentId ? 'Send the look to the prototype thread that spawned you; it pins it.' : 'Show a picture with html_render, or ask the person for a prototype thread.'}`
+    const pin = tool === 'pin_look'
+    const instead = session.parentId
+      ? pin
+        ? 'Send the look to the prototype thread that spawned you; it pins it.'
+        : 'Tell the prototype thread that spawned you which look he picked; it starts the build.'
+      : pin
+        ? 'Show a picture with html_render, or ask the person for a prototype thread.'
+        : 'Start the build yourself with app_start_thread.'
+    return `refused: ${tool} is a prototype thread's tool, and this is ${session.parentId ? 'a subagent' : `a ${session.threadType ?? 'plain'} thread`}. ${instead}`
   }
 
   /** Pins of one thread run one at a time, each on the row the one before it wrote (a harness may call the tool several times at once). */
@@ -306,9 +344,21 @@ export class Looks {
     if (note.length > LOOK_NOTE_MAX) return `refused: the note is ${note.length} characters; ${LOOK_NOTE_MAX} at most. One line: what sets this look apart.`
     const url = args.url?.trim() || undefined
     const picture = args.picture?.trim() || undefined
-    if (!url && !picture) return 'refused: a look needs a picture, a live address (url), or both.'
+    const html = args.html?.trim() ? args.html : undefined
+    if (!url && !picture && !html) return 'refused: a look needs a picture (a file, or a page as html), a live address (url), or both.'
+    if (picture && html) return 'refused: give picture or html, not both.'
     if (url && !/^https?:\/\/\S+$/i.test(url)) return `refused: url must be an http(s) address, not "${url.slice(0, 80)}".`
     let bytes: Buffer | null = null
+    if (html) {
+      if (html.length > LOOK_HTML_MAX) return `refused: the page is ${html.length} characters; ${LOOK_HTML_MAX} at most.`
+      if (!this.deps.drawPage) return 'refused: this host cannot draw a page. Save a picture of the look as a file and pass its path as picture.'
+      try {
+        bytes = await this.deps.drawPage(html)
+      } catch (err) {
+        return `refused: the page could not be drawn (${err instanceof Error ? err.message : String(err)}).`
+      }
+      if (!isPicture(bytes) || bytes.length > LOOK_PICTURE_MAX_BYTES) return 'refused: the page drew no picture the app can keep. Save a picture of the look as a file and pass its path as picture.'
+    }
     if (picture) {
       if (!isAbsolute(picture)) return `refused: picture must be an absolute path, not "${picture.slice(0, 120)}".`
       if (!PICTURE_EXTS.has(extname(picture).toLowerCase())) return `refused: picture must be a png, jpg, webp or gif file, not "${extname(picture) || 'a file with no extension'}".`
@@ -334,9 +384,9 @@ export class Looks {
     const id = had?.id ?? nanoid(10)
 
     let kept: Kept | null = null
-    if (picture && bytes) {
+    if (bytes) {
       try {
-        kept = await this.keep(session, id, bytes, extname(picture).toLowerCase())
+        kept = await this.keep(session, id, bytes, picture ? extname(picture).toLowerCase() : '.png')
       } catch (err) {
         return `refused: the picture could not be kept (${err instanceof Error ? err.message : String(err)}).`
       }
@@ -363,7 +413,7 @@ export class Looks {
     const shown = looksOfRound(looks, round)
     const letter = lookLetter(shown.findIndex((each) => each.id === id))
     const rounds = round > 1 ? ` of round ${round}` : ''
-    return `${had ? 'Replaced' : 'Pinned'} look ${letter}${rounds}: "${title}" (${id}). He sees ${shown.length} look${shown.length === 1 ? '' : 's'}${round > 1 ? ' in this round' : ''}, at the top of this thread and on its master's board.`
+    return `${had ? 'Replaced' : 'Pinned'} look ${letter}${rounds}: "${title}" (${id}); round ${round} has ${shown.length} look${shown.length === 1 ? '' : 's'}.`
   }
 
   /**
@@ -418,9 +468,10 @@ export class Looks {
   /**
    * "Build this": start the implementation thread for a look, keep the pick,
    * tell whoever started the prototype. A look already picked answers its
-   * build while that thread is there; a string is a refusal in words. A
-   * second ask for the same look while its build starts joins the first;
-   * one for another look is refused until the first has started.
+   * own build while that thread is there, whatever else he has picked since;
+   * a string is a refusal in words. A second ask for the same look while its
+   * build starts joins the first; one for another look is refused until the
+   * first has started.
    */
   build(caller: SessionMeta, args: BuildLookArgs, by: UserTextBy, ceiling?: SessionMeta['permission']): Promise<LookBuilt | string> {
     const proto = this.deps.registry.get(caller.id) ?? caller
@@ -441,8 +492,9 @@ export class Looks {
   }
 
   private async buildNow(proto: SessionMeta, doc: ThreadLooks, look: Look, args: BuildLookArgs, by: UserTextBy, ceiling?: SessionMeta['permission']): Promise<LookBuilt | string> {
-    if (doc.pick?.lookId === look.id) {
-      const built = this.deps.registry.get(doc.pick.threadId)
+    const picked = pickOf(doc, look.id)
+    if (picked) {
+      const built = this.deps.registry.get(picked.threadId)
       if (built && !built.archived) return { threadId: built.id, title: built.title }
     }
     const notes = args.notes?.trim().slice(0, LOOK_BUILD_NOTES_MAX)
@@ -483,12 +535,18 @@ export class Looks {
     }
     // The prototype was deleted while its build started: the build stands, and no row comes back for a thread that is gone.
     if (!this.deps.registry.get(proto.id)) return { threadId: built.id, title: built.title }
-    this.save({ ...this.get(proto.id), pick: { lookId: look.id, threadId: built.id, at: this.now() } })
-    this.tellStarter(proto, doc, look, built)
+    // One pick a look: a look built again (its first build archived) replaces its own pick; another look's stands.
+    const now = this.get(proto.id)
+    this.save({ ...now, picks: [...now.picks.filter((pick) => pick.lookId !== look.id), { lookId: look.id, threadId: built.id, at: this.now() }] })
+    this.tellStarter(proto, now, look, built)
     return { threadId: built.id, title: built.title }
   }
 
-  /** The prototype's master, else whoever started it, hears which look won. */
+  /**
+   * The prototype's master, else whoever started it, hears which look he
+   * picked, and which builds of earlier picks still stand: a second pick is
+   * a second build, never a changed mind the first build should stop for.
+   */
   private tellStarter(proto: SessionMeta, doc: ThreadLooks, look: Look, built: SessionMeta): void {
     const targetId = proto.masterId ?? proto.startedBy ?? proto.parentId
     if (!targetId || targetId === proto.id) return
@@ -496,11 +554,17 @@ export class Looks {
     if (!target || target.archived) return
     const letter = letterOf(doc.looks, look.id)
     const inBatch = built.masterId && built.masterId === targetId
+    const earlier = doc.picks.flatMap((pick) => {
+      const thread = pick.lookId === look.id ? null : this.deps.registry.get(pick.threadId)
+      const other = doc.looks.find((each) => each.id === pick.lookId)
+      return thread && !thread.archived && other ? [`look ${letterOf(doc.looks, other.id)}, "${other.title}" (${thread.id})`] : []
+    })
+    const stands = earlier.length ? ` He picked ${earlier.join(' and ')} before it; ${earlier.length === 1 ? 'that build stands' : 'those builds stand'} until he says otherwise.` : ''
     this.deps.registry.deliverAgentReport?.(targetId, {
       agentId: proto.id,
       title: proto.title,
       status: 'done',
-      text: `<subagent-report>\nAutomatic notification: he picked a look from prototype thread "${proto.title}" (${proto.id}): look ${letter}, "${look.title}" (${look.note}). Implementation thread "${built.title}" (${built.id}) is building it${inBatch ? ' in your batch' : ''}${look.branch ? `, from the scratch branch ${look.branch}` : ''}. The other looks were not picked. Continue your work accordingly — do not reply to this notification itself.\n</subagent-report>`
+      text: `<subagent-report>\nAutomatic notification: he picked a look from prototype thread "${proto.title}" (${proto.id}): look ${letter}, "${look.title}" (${look.note}). Implementation thread "${built.title}" (${built.id}) is building it${inBatch ? ' in your batch' : ''}${look.branch ? `, from the scratch branch ${look.branch}` : ''}.${stands} Continue your work accordingly — do not reply to this notification itself.\n</subagent-report>`
     })
   }
 }
