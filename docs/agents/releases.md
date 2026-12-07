@@ -280,3 +280,10 @@ beside it they came to 7.9 of the 8 GiB a tool call may hold (docs/box.md
 "The memory cap"). A caller that already gives node 8 GB or more (through
 NODE_OPTIONS) builds in place, as before. scripts/lib/buildHeap.test.ts
 holds the export line and the callers.
+
+The typecheck crossed the same line on 2026-12-07: cold, the node project's
+tsc needs 4.8 GB (6,543 files, 1.48 million types), so every typecheck with
+no warm build info (merge_branch's queue, a fresh checkout) died the same
+way. `bun run typecheck` (scripts/typecheck.ts `tscEnv`) and the
+`typecheck:node` and `typecheck:web` scripts give each tsc the same 8 GB
+(BUILD_HEAP_MB), keeping a heap NODE_OPTIONS already names.

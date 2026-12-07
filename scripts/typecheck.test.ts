@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { infoDirOf, typecheckCommands } from './typecheck'
+import { infoDirOf, tscEnv, typecheckCommands } from './typecheck'
 
 describe('typecheck', () => {
   it('runs both tsc projects incremental, each with its own build info in the given dir, and both Swift checks', () => {
@@ -15,5 +15,12 @@ describe('typecheck', () => {
   it('keeps the build info in the checkout’s git dir, or under node_modules/.cache outside git', () => {
     expect(infoDirOf('/r/.git/worktrees/w', '/w')).toBe('/r/.git/worktrees/w/temp-code-tsc')
     expect(infoDirOf(null, '/w')).toBe('/w/node_modules/.cache/temp-code-tsc')
+  })
+
+  it("gives each tsc node's heap at the build's 8 GB, keeping other options and a heap already set", () => {
+    expect(tscEnv({ PATH: '/bin' }).NODE_OPTIONS).toBe('--max-old-space-size=8192')
+    expect(tscEnv({ NODE_OPTIONS: '--enable-source-maps' }).NODE_OPTIONS).toBe('--enable-source-maps --max-old-space-size=8192')
+    expect(tscEnv({ NODE_OPTIONS: '--max-old-space-size=12000' }).NODE_OPTIONS).toBe('--max-old-space-size=12000')
+    expect(tscEnv({ NODE_OPTIONS: '--max_old_space_size=6000' }).NODE_OPTIONS).toBe('--max_old_space_size=6000')
   })
 })
