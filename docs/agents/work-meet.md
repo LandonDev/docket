@@ -114,7 +114,7 @@ SHA-256. The caller's network address is handed on only as a hash
 | `POST /m/page/<slug>/enter` | `enter` |
 | `GET /m/page/<slug>/slots?type=&from=&to=` | `slots`, 31 days a call at most |
 | `POST /m/page/<slug>/hold` `{type, start}`, `…/release` `{hold}` | `hold` (its id made here), `release` |
-| `POST /m/page/<slug>/book` `{hold, idem, answers?}` | `book`, with the booking's id and key made here, and the booking's own page address (`detailsLink`: the meeting origin, `/d/<id>#k=<key>`) for the meeting's description, the reminder and the .ics; an instance with no https meeting origin sends none |
+| `POST /m/page/<slug>/book` `{hold, idem, answers?}` | `book`, with the booking's id and key made here, and the booking's own page address (`detailsLink`: the meeting origin, `/d/<id>#k=<key>`) for the meeting's description, the reminder and the .ics; an instance with no https meeting origin sends none. The key follows from the session and the repeat key (`bookingKeyFor`, an HMAC under the service's secret), so a Book sent again gets its key again |
 | `GET /m/booking/<id>`, `POST …/cancel`, `GET …/slots`, `POST …/move` `{start}`, `GET …/ics` | `booking`, `cancel`, `moveSlots`, `move`, `ics` |
 | `GET /m/face/p/<id>`, `/m/face/b/<slug>`, `/m/face/d/<id>` | `face`: his picture, fetched and served as this origin's own file (an image, 2 MiB at most) |
 
@@ -685,9 +685,7 @@ upcoming booking an address; his list of bookings, closed to another job;
 a page that asks first with no code (a request holds its time on every
 page, a bot key cannot approve, his Approve books it without inviting an
 unconfirmed address, Decline frees the time, one he leaves lapses on the
-scratch clock); paused; deleted. Pictures in `proofs/book/`. There is no
-picture of the wait itself: headless Chromium holds a capture until the
-spinner stops.
+scratch clock); paused; deleted. Pictures in `proofs/book/`.
 
 `-- --outlook` is a page on his Outlook calendar, fourteen steps, carried by
 the real `OutlookRoute` (office/route.ts) over `FakeOffice`, with LifeOS's

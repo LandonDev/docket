@@ -27,7 +27,7 @@ import { BASE_HEADERS, sendText, type PublicRoute, type RouteCtx } from './route
 /** A poll's or a booking's public id: 12 random bytes, base64url. */
 export const MEET_ID = /^[A-Za-z0-9_-]{16}$/
 /** A booking page's address, his to choose: lower-case letters, digits and dashes. */
-export const MEET_SLUG = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/
+export const MEET_SLUG = /^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/
 /** One length of a booking page. */
 export const MEET_TYPE = /^[A-Za-z0-9_-]{1,40}$/
 /** A secret: 32 random bytes, base64url. */
@@ -265,6 +265,8 @@ const bookingKey = (req: IncomingMessage): string | null => {
 }
 
 const id16 = (): string => randomBytes(12).toString('base64url')
+/** A booking's key (43 url-safe characters) for one session's one Book: the same again for a repeat, and nobody's to work out without this host's secret. */
+const bookingKeyFor = (ctx: RouteCtx, token: string, idem: string): string => createHmac('sha256', ctx.config().secret).update(`meet-booking-key|${token}|${idem}`).digest('base64url')
 const secret43 = (): string => randomBytes(32).toString('base64url')
 
 const text = (v: unknown, max: number): string | null => (typeof v === 'string' && v.length <= max ? v : null)
@@ -397,17 +399,17 @@ export const CALLS: readonly CallDef[] = [
   },
   {
     method: 'GET',
-    path: /^\/m\/page\/([a-z0-9][a-z0-9-]{0,39})$/,
+    path: /^\/m\/page\/([a-z0-9][a-z0-9-]{0,47})$/,
     async run({ req, ctx }, [slug]) {
       if (!MEET_SLUG.test(slug!)) return GONE
       const front = await lifeos(ctx, 'page', { slug, ...previewOf(req) })
       return front && typeof front === 'object' ? { status: 200, body: { ...front, nonce: nonceFor(`page:${slug}`) } } : GONE
     }
   },
-  { method: 'POST', path: /^\/m\/page\/([a-z0-9][a-z0-9-]{0,39})\/enter$/, limit: 'enters', run: (ask, [slug]) => (MEET_SLUG.test(slug!) ? enter(ask, 'page', slug!) : Promise.resolve(GONE)) },
+  { method: 'POST', path: /^\/m\/page\/([a-z0-9][a-z0-9-]{0,47})\/enter$/, limit: 'enters', run: (ask, [slug]) => (MEET_SLUG.test(slug!) ? enter(ask, 'page', slug!) : Promise.resolve(GONE)) },
   {
     method: 'GET',
-    path: /^\/m\/page\/([a-z0-9][a-z0-9-]{0,39})\/slots$/,
+    path: /^\/m\/page\/([a-z0-9][a-z0-9-]{0,47})\/slots$/,
     async run({ req, ctx, url }, [slug]) {
       const token = sessionOf(req)
       if (!token) return NO_SESSION
@@ -420,7 +422,7 @@ export const CALLS: readonly CallDef[] = [
   },
   {
     method: 'POST',
-    path: /^\/m\/page\/([a-z0-9][a-z0-9-]{0,39})\/hold$/,
+    path: /^\/m\/page\/([a-z0-9][a-z0-9-]{0,47})\/hold$/,
     async run({ req, ctx, body, caller }, [slug]) {
       const token = sessionOf(req)
       if (!token) return NO_SESSION
@@ -432,7 +434,7 @@ export const CALLS: readonly CallDef[] = [
   },
   {
     method: 'POST',
-    path: /^\/m\/page\/([a-z0-9][a-z0-9-]{0,39})\/release$/,
+    path: /^\/m\/page\/([a-z0-9][a-z0-9-]{0,47})\/release$/,
     async run({ req, ctx, body }) {
       const token = sessionOf(req)
       if (!token) return NO_SESSION
@@ -442,7 +444,7 @@ export const CALLS: readonly CallDef[] = [
   },
   {
     method: 'POST',
-    path: /^\/m\/page\/([a-z0-9][a-z0-9-]{0,39})\/book$/,
+    path: /^\/m\/page\/([a-z0-9][a-z0-9-]{0,47})\/book$/,
     limit: 'books',
     async run({ req, ctx, body }, [slug]) {
       const token = sessionOf(req)
@@ -451,11 +453,15 @@ export const CALLS: readonly CallDef[] = [
       const idem = text(body.idem, 64)
       const answers = answersOf(body.answers)
       if (hold === null || !MEET_ID.test(hold) || idem === null || !/^[A-Za-z0-9_-]{16,64}$/.test(idem) || answers === null) return BAD
-      // The booking's id and key are made here; a repeat of `idem` answers with the first booking's id and no key.
+      // The booking's id and key are made here. The key follows from the session and the repeat key, so a Book sent
+      // again (its first answer lost on the way) is answered with the same key: LifeOS, which holds only the key's
+      // hash, answers a repeat with the first booking's id and no key.
       const id = id16()
-      const key = secret43()
+      const key = bookingKeyFor(ctx, token, idem)
       const link = detailsLink(ctx, id, key)
-      return answerOf(await lifeos(ctx, 'book', { slug, token, hold, idem, id, key, answers, ...(link ? { link } : {}) }))
+      const got = await lifeos(ctx, 'book', { slug, token, hold, idem, id, key, answers, ...(link ? { link } : {}) })
+      const again = !!got && typeof got === 'object' && (got as { ok?: unknown }).ok === true && typeof (got as { key?: unknown }).key !== 'string'
+      return answerOf(again ? { ...(got as object), key } : got)
     }
   },
   {

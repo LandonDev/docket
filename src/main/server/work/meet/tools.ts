@@ -235,7 +235,7 @@ const meetPollCreate: WorkTool = {
 
 const PageCreateInput = z.object({
   title: z.string().min(1).max(200),
-  slug: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/).describe('The readable end of the address: lower-case letters, digits and dashes ("intro-call").'),
+  slug: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/).describe('The readable end of the address: lower-case letters, digits and dashes ("intro-call").'),
   note: z.string().max(2000).optional(),
   lengths: z
     .array(z.object({ minutes: z.number().int().min(5).max(480), where: PlaceInput.optional(), questions: z.array(QuestionInput).max(12).default([]) }))

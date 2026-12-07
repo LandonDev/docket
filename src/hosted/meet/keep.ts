@@ -96,7 +96,7 @@ export function placeOf(pathname: string): Place {
   let m = /^\/p\/([A-Za-z0-9_-]{16})\/?$/.exec(pathname)
   if (m) return { kind: 'poll', id: m[1]! }
   // a slug as the service holds it (MEET_SLUG): lower case, digits and inner hyphens, 40 at most
-  m = /^\/b\/([a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?)(?:\/([A-Za-z0-9_-]{1,40}))?\/?$/.exec(pathname)
+  m = /^\/b\/([a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?)(?:\/([A-Za-z0-9_-]{1,40}))?\/?$/.exec(pathname)
   if (m) return m[2] ? { kind: 'page', slug: m[1]!, type: m[2] } : { kind: 'page', slug: m[1]! }
   m = /^\/d\/([A-Za-z0-9_-]{16})\/?$/.exec(pathname)
   if (m) return { kind: 'details', id: m[1]! }

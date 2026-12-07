@@ -475,7 +475,7 @@ async function bookLeg(lifeos: Standin, service: RunningService, debug: number):
   await say(v1, 'Book', false)
   await onDetails(v1)
   await v1.until('the wait', `/Booking your time/.test(document.body.innerText)`)
-  // No picture here: headless Chromium holds a capture until the wait's spinner stops, twelve seconds on.
+  await v1.shot(join(OUT, '05-booking-1280.png'))
   let rows = await bookings(lifeos)
   p.step('Book makes one booking that waits on the calendar, and the meeting stands on his agenda at once', rows.length === 1 && rows[0]!.state === 'booking' && rows[0]!.calendar === 'queued' && rows[0]!.start === first)
   const ops1 = await carry(lifeos, account, 'done')
@@ -620,7 +620,7 @@ async function bookLeg(lifeos: Standin, service: RunningService, debug: number):
   const lapses = third?.lapsesAt ?? 0
   const clock = await lifeos.own<{ now: number }>('tick', { ms: 0 })
   if (lapses > clock.now) await lifeos.own('tick', { ms: lapses - clock.now + 60_000 })
-  await reads(v4, 'lapsed', /lapsed/)
+  await reads(v4, 'lapsed', /did not answer in time/)
   await v4.shot(join(OUT, '15-lapsed-1280.png'))
   p.step('a request he leaves lapses, and the page says so', (await bookings(lifeos)).find((b) => b._id === third?._id)?.state === 'lapsed', lapses ? '' : 'no lapse time on the request')
 

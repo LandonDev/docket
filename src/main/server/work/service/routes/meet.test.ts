@@ -8,7 +8,7 @@ import { startFakeConvex, type FakeConvex } from '../fakeConvex'
 import { servicePaths } from '../config'
 import { startWorkService, type RunningService } from '../serve'
 import type { ServiceConfig } from '../wire'
-import { CALLS, detailsLink, LIFEOS, MEET_LIMITS, NONCE_MAX_MS, NONCE_MIN_MS, nonceFor, nonceOk, REFUSAL_STATUS } from './meet'
+import { CALLS, detailsLink, LIFEOS, MEET_LIMITS, MEET_SLUG, NONCE_MAX_MS, NONCE_MIN_MS, nonceFor, nonceOk, REFUSAL_STATUS } from './meet'
 import { TEST_ORIGINS } from './route'
 
 /*
@@ -306,6 +306,31 @@ describe('a booking page', () => {
     for (const body of [{ hold: 'x', idem }, { hold: hold.body.hold, idem: 'short' }, { hold: hold.body.hold, idem, answers: 'x' }])
       expect((await r.call('POST', `/m/page/${SLUG}/book`, { bearer: `s:${S}`, body })).status).toBe(400)
     expect((await r.call('POST', `/m/page/${SLUG}/release`, { bearer: `s:${S}`, body: { hold: hold.body.hold } })).body).toEqual({ ok: true })
+  })
+
+  it('a Book sent again is answered with the same key, though LifeOS answers a repeat with none', async () => {
+    const r = await rig()
+    const hold = 'h'.repeat(16)
+    const idem = 'r'.repeat(24)
+    r.on('book', (a) => ({ ok: true, id: a.id, key: a.key, state: 'booking' }))
+    const first = await r.call('POST', `/m/page/${SLUG}/book`, { bearer: `s:${S}`, body: { hold, idem } })
+    // The repeat: LifeOS knows the booking by its repeat key and holds only the key's hash.
+    r.on('book', { ok: true, id: first.body.id, state: 'booking' })
+    const again = await r.call('POST', `/m/page/${SLUG}/book`, { bearer: `s:${S}`, body: { hold, idem } })
+    expect(again.body).toEqual({ ok: true, id: first.body.id, key: first.body.key, state: 'booking' })
+    expect(first.body.key).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    // Another session's Book, or another repeat key, has a key of its own.
+    r.on('book', (a) => ({ ok: true, id: a.id, key: a.key, state: 'booking' }))
+    const other = await r.call('POST', `/m/page/${SLUG}/book`, { bearer: `s:${'T'.repeat(43)}`, body: { hold, idem } })
+    const next = await r.call('POST', `/m/page/${SLUG}/book`, { bearer: `s:${S}`, body: { hold, idem: 'q'.repeat(24) } })
+    expect(new Set([first.body.key, other.body.key, next.body.key]).size).toBe(3)
+  })
+
+  it("a page's address is as long as LifeOS lets it be: 48 characters, no more", () => {
+    expect(MEET_SLUG.test('a'.repeat(48))).toBe(true)
+    expect(MEET_SLUG.test('a'.repeat(49))).toBe(false)
+    expect(MEET_SLUG.test('intro-')).toBe(false)
+    expect(CALLS.filter((c) => String(c.path).includes('/m\\/page')).every((c) => c.path.test(`/m/page/${'a'.repeat(48)}${String(c.path).includes('slots') ? '/slots' : String(c.path).includes('hold') ? '/hold' : String(c.path).includes('release') ? '/release' : String(c.path).includes('book') ? '/book' : String(c.path).includes('enter') ? '/enter' : ''}`))).toBe(true)
   })
 
   it("the booking's own page address goes to LifeOS only from the meeting host's https origin", () => {

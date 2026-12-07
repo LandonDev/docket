@@ -89,6 +89,8 @@ export class Tab {
   }
   send<T = unknown>(method: string, params: Record<string, unknown> = {}): Promise<T> {
     const id = ++this.n
+    // TC_PROOF_TRACE=1: every call, so a call the browser never answers is the last line.
+    if (process.env.TC_PROOF_TRACE) console.log(`  cdp ${method}${method === 'Runtime.evaluate' ? ` ${String(params.expression).slice(0, 90)}` : ''}`)
     this.ws.send(JSON.stringify({ id, method, params }))
     return new Promise((ok, fail) =>
       this.waiting.set(id, (m) => {
@@ -125,7 +127,12 @@ export class Tab {
     await this.send('Page.navigate', { url })
     await this.until('the page', `document.readyState === 'complete' && !!document.querySelector('#root')?.firstElementChild`)
   }
+  /** A tab behind another draws no frames and takes no touch: a picture or a finger there waits for ever. Each brings its tab forward first. */
+  private front(): Promise<unknown> {
+    return this.send('Page.bringToFront')
+  }
   async box(selector: string): Promise<{ x: number; y: number; w: number; h: number }> {
+    await this.front()
     await this.until(`${selector} on screen`, `!!document.querySelector(${JSON.stringify(selector)})`)
     await this.eval(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({ block: 'center' })`)
     await sleep(60)
@@ -147,12 +154,14 @@ export class Tab {
   }
   async type(selector: string, text: string): Promise<void> {
     await this.until(`${selector} on screen`, `!!document.querySelector(${JSON.stringify(selector)})`)
+    await this.front()
     await this.eval(`document.querySelector(${JSON.stringify(selector)}).focus()`)
     await this.send('Input.insertText', { text })
   }
   async key(key: string, o: { shift?: boolean } = {}): Promise<void> {
     const codes: Record<string, [string, number, string?]> = { ArrowUp: ['ArrowUp', 38], ArrowDown: ['ArrowDown', 40], ArrowLeft: ['ArrowLeft', 37], ArrowRight: ['ArrowRight', 39], ' ': ['Space', 32, ' '], Enter: ['Enter', 13, '\r'], Tab: ['Tab', 9], Escape: ['Escape', 27] }
     const [code, vk, text] = codes[key]!
+    await this.front()
     const modifiers = o.shift ? 8 : 0
     await this.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key, code, windowsVirtualKeyCode: vk, modifiers, ...(text ? { text } : {}) })
     await this.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: vk, modifiers })
@@ -178,6 +187,7 @@ export class Tab {
   }
   /** The whole page as a picture: the window made as tall as the page, then put back. */
   async shot(file: string): Promise<void> {
+    await this.front()
     const m = await this.eval<{ w: number; h: number; vh: number; dpr: number; mobile: boolean }>(`({ w: innerWidth, h: document.documentElement.scrollHeight, vh: innerHeight, dpr: devicePixelRatio, mobile: matchMedia('(pointer: coarse)').matches })`)
     const tall = Math.min(Math.max(m.h, m.vh), 4000)
     if (tall > m.vh) {
