@@ -275,7 +275,7 @@ export const TOOLS = [
   {
     name: 'app_start_thread',
     description:
-      'Create a new thread in the app and send its first message — it starts working immediately, visibly. Use ONLY when the user asked for a handoff or agreed to one.',
+      'Create a new thread and send its first message — it starts working at once, visibly. Use ONLY when the user asked for a handoff or agreed to one.',
     inputSchema: {
       type: 'object',
       properties: {
