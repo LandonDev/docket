@@ -146,7 +146,11 @@ everyone behind one home address. A socket message may be
 Every public answer carries `Cache-Control: no-store`, `nosniff`,
 `no-referrer`, `X-Frame-Options: DENY`. A hosted file also gets a CSP of its
 own origin's scripts and styles and `frame-ancestors 'none'`; a page's meta
-CSP can only narrow it.
+CSP can only narrow it. One kind of answer may be kept: a built file named
+by its own content (`/w/hosted/assets/<name>-<hash>.<ext>`, `HASHED_ASSET`
+in routes/hosted.ts) is `public, max-age=31536000, immutable`, so a second
+visit asks for neither the script nor the stylesheet again; a page's HTML
+and every other file stay `no-store`.
 
 The internal document routes take the bodies M17's worker sends
 (`.temp-code/plans/landed/M17.md`, "The loopback routes"). Each reads the row

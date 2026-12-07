@@ -7,6 +7,7 @@ import { WebSocket } from 'ws'
 import { startFakeConvex, type FakeConvex } from './fakeConvex'
 import { servicePaths } from './config'
 import { PUBLIC_ROUTES, routeFor } from './routes'
+import { HASHED_ASSET } from './routes/hosted'
 import { fillShell, meetPageOf } from './routes/meet'
 import { callerKey, publicCall, sameOrigin, Window, type PublicAnswer, type PublicAsk, type PublicRules } from './routes/public'
 import type { RouteCtx } from './routes/route'
@@ -40,6 +41,9 @@ async function rig(origins?: ServiceOrigins): Promise<RunningService> {
   const hosted = join(dir, 'hosted')
   for (const page of ['guest', 'form', 'meet']) mkdirSync(join(hosted, page), { recursive: true })
   writeFileSync(join(hosted, 'index.html'), '<!doctype html><p>hosted</p>')
+  mkdirSync(join(hosted, 'assets'), { recursive: true })
+  writeFileSync(join(hosted, 'assets', 'meet-Ci4nWB3-.css'), 'body{}')
+  writeFileSync(join(hosted, 'scheme.js'), '//')
   writeFileSync(join(hosted, 'guest', 'index.html'), '<!doctype html><p>guest</p>')
   writeFileSync(join(hosted, 'meet', 'index.html'), '<!doctype html><title>__MEET_TITLE__</title><meta name="description" content="__MEET_DESC__"><p>meet</p>')
   mkdirSync(join(dir, 'data'), { recursive: true })
@@ -87,6 +91,18 @@ const MEET_PATHS = [`/p/${ID}`, '/b/intro-call', '/b/intro-call/30', `/d/${ID}`]
 /** Everything else the listener serves somewhere, and the remote listener's own paths, which it never serves. */
 const OTHER_PATHS = ['/', '/ui', '/ui/index.html', '/ws', '/pair', '/api/session', `/g/${ID}`, `/g/${ID}/open`, `/f/${ID}`, `/f/${ID}/form`, '/w/open', '/w/doc/kd1', '/w/sheet/ks1', '/w/office', `/w/full/${'a'.repeat(64)}/x`, '/internal/doc/read']
 const SOCKET_PATHS = ['/w/doc/kd1', '/w/sheet/ks1', `/g/ws/${ID}`, '/w/office', `/w/full/${'a'.repeat(64)}/x`]
+
+describe('a hosted file', () => {
+  it('named by its own content may be kept by the browser; a page and every other file is read afresh', async () => {
+    const s = await rig(BOX)
+    const host = 'meet.landonhale.com'
+    const kept = await get(s.port, host, '/w/hosted/assets/meet-Ci4nWB3-.css')
+    expect(kept.status).toBe(200)
+    expect(kept.headers['cache-control']).toBe('public, max-age=31536000, immutable')
+    for (const path of ['/w/hosted/meet/index.html', '/w/hosted/scheme.js', `/p/${'A'.repeat(16)}`]) expect((await get(s.port, host, path)).headers['cache-control'], path).toBe('no-store')
+    for (const name of ['/assets/meet.css', '/assets/sub/meet-Ci4nWB3-.css', '/meet-Ci4nWB3-.css', '/assets/meet-short.css']) expect(HASHED_ASSET.test(name), name).toBe(false)
+  })
+})
 
 describe("the meeting pages' host", () => {
   it('answers its pages, the hosted files and the health mark, and nothing else', async () => {

@@ -750,6 +750,15 @@ whose title begins "TempCode proof"), drives each by its Preview ticket
 from a clean Chromium, and removes both in a `finally`. Under a ticket a
 visitor makes test rows alone, so no calendar, mail or contact is touched.
 
+`-- --phone` is no proof by itself: it serves one dummy poll and one dummy
+page at a Cloudflare quick tunnel (the service told that origin is its
+meeting host; `TC_PHONE_TUNNEL=0` serves a loopback port for an ssh forward
+instead), plays the worker while it waits, and writes what the visitors
+left as counts. The phone pass of Dec 6 used it from the iOS Simulator on
+the Mac: `.temp-code/plans/meet/proofs/phone/report.md`. A tap, a swipe
+that scrolls, the 16 px fields, the sheet and the .ics passed in Safari;
+the hold-then-drag sweep is proven only in Chromium's touch emulation.
+
 ## Tests
 
 `src/shared/work/meet.test.ts`, `src/renderer/src/work/meet/*.test.ts(x)` (the

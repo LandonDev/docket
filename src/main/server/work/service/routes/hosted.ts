@@ -23,6 +23,14 @@ const TYPES: Record<string, string> = {
 export const HOSTED_CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 /**
+ * A built file named by its own content (Vite's `assets/<name>-<hash>.<ext>`) never changes under that name, so a
+ * browser may keep it: a second visit, or the next page of the same visit, asks for neither the script nor the
+ * stylesheet again. Every other file (a page's HTML, `scheme.js`, an icon) is read afresh each time.
+ */
+export const HASHED_ASSET = /^\/assets\/[^/]+-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/
+const KEPT = 'public, max-age=31536000, immutable'
+
+/**
  * `GET …/w/hosted/*`: out/hosted, the pages a browser that is not the app
  * loads (src/hosted, built by electron.vite.config.ts with base /w/hosted/).
  * Files under that folder only; a page is `<name>/` or `<name>/index.html`.
@@ -48,7 +56,7 @@ export const hostedRoute: PublicRoute = {
       if (!(await stat(path)).isFile()) return sendText(res, 404, 'not found')
       const body = await readFile(path)
       const type = TYPES[extname(path).toLowerCase()] ?? 'application/octet-stream'
-      res.writeHead(200, { ...BASE_HEADERS, 'Content-Type': type, 'Content-Security-Policy': HOSTED_CSP, 'Content-Length': body.length })
+      res.writeHead(200, { ...BASE_HEADERS, ...(HASHED_ASSET.test(rel) ? { 'Cache-Control': KEPT } : {}), 'Content-Type': type, 'Content-Security-Policy': HOSTED_CSP, 'Content-Length': body.length })
       res.end(req.method === 'HEAD' ? undefined : body)
     } catch {
       sendText(res, 404, 'not found')
