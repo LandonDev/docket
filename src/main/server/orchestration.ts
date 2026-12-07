@@ -42,7 +42,7 @@ import type { EventRow, SessionMeta } from '@shared/events'
 import { awayKindOfSession } from '@shared/away'
 import { plainStatus } from '@shared/statusWords'
 import { watchPhrase } from '@shared/watch'
-import type { SessionRegistry } from './sessions'
+import type { SessionRegistry, SteerHeard } from './sessions'
 import type { CrossHostAgents } from './crossHostAgents'
 import type { HostCatalog, PeerCatalogs } from './peerCatalogs'
 import { encodeAgentId } from '@shared/contract-crosshost'
@@ -1137,15 +1137,18 @@ async function waitForAgent(
     onAbort = () => resolve({ [ABORTED]: true })
     signal.addEventListener('abort', onAbort, { once: true })
   })
-  const raced = <T>(p: Promise<T>): Promise<T | { [STEERED]: string } | { [ABORTED]: true }> =>
-    Promise.race([p, steer.promise.then((text) => ({ [STEERED]: text })), aborted])
-  const steered = (v: unknown): v is { [STEERED]: string } => !!v && typeof v === 'object' && STEERED in v
+  const raced = <T>(p: Promise<T>): Promise<T | { [STEERED]: SteerHeard } | { [ABORTED]: true }> =>
+    Promise.race([p, steer.promise.then((heard) => ({ [STEERED]: heard })), aborted])
+  const steered = (v: unknown): v is { [STEERED]: SteerHeard } => !!v && typeof v === 'object' && STEERED in v
   const wasAborted = (v: unknown): v is { [ABORTED]: true } => !!v && typeof v === 'object' && ABORTED in v
-  const steerReport = (text: string): string =>
+  // A question (the composer's Ask) is answered, never acted on: the note says what its wrap says (notesPrompts.ts).
+  const steerReport = ({ text, ask }: SteerHeard): string =>
     JSON.stringify({
       status: 'steered',
       message: text,
-      note: 'the person sent a message into your turn; act on it, then wait_for_agent again for the agents still running'
+      note: ask
+        ? 'the person asked a question into your turn; answer it, change nothing and start nothing because of it, then wait_for_agent again for the agents still running'
+        : 'the person sent a message into your turn; act on it, then wait_for_agent again for the agents still running'
     })
   try {
     if (args.mode === 'all' && all.length > 1) {

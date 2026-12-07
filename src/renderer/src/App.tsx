@@ -315,7 +315,7 @@ import {
 import { PaneTree } from "./surfaces/PaneTree";
 import { SessionActionsContext, type SessionActions } from "./surfaces/threadChat";
 import { ProjectTerminalDock } from "./surfaces/ProjectTerminalDock";
-import { aliaxChunk, awayReturnChunk, computersChunk, dialogsChunk, fullWindowChunk, popOutChunk, inboxChunk, notesChunk, pickersChunk, releaseNotesChunk, searchChunk, settingsChunk, setupHostChunk, terminalChunk, threadBannersChunk, workDigestChunk, workOutboxChunk, workSearchChunk, besideChunk, workPlacesChunk, workShellChunk, workClashChunk } from "./surfaces/chunks";
+import { aliaxChunk, awayReturnChunk, computersChunk, dialogsChunk, fullWindowChunk, popOutChunk, inboxChunk, notesChunk, pickersChunk, releaseNotesChunk, searchChunk, settingsChunk, setupHostChunk, terminalChunk, threadBannersChunk, workDigestChunk, workOutboxChunk, workSearchChunk, besideChunk, workPlacesChunk, workShellChunk, workClashChunk, talkChunk } from "./surfaces/chunks";
 import { beginRevealNavigation, cancelRevealReads, prepareRevealReads } from "./lib/revealRead";
 import { OnceOnSlot } from "./chrome/OnceOnSlot";
 import { choose, openWorkView, stillChosen, useKeptFrames, useWorkOn, useWorkView, workDockPort, workHome, workEnterPort, workFilePort, workOpenPort, workStartPort, workSwitch } from "./lib/workSwitch";
@@ -2694,6 +2694,10 @@ export default function App() {
         secondOpinion?: SecondOpinionMeta;
         newPass?: boolean;
         intent?: ComposerIntent;
+        /** The composer's Ask: the message is a question. */
+        ask?: boolean;
+        /** A master's Also send to: the other masters these words also go to. */
+        alsoTo?: string[];
       },
     ) => {
       // A reason tells the composer nothing took the message, so it keeps his words and says why.
@@ -2714,6 +2718,11 @@ export default function App() {
         return;
       }
       if (isPreparingHandoff(current)) return;
+      // A master's Also send to: the same words to each picked master, as his own message there (lib/alsoSend.ts).
+      if (options?.alsoTo?.length) {
+        const { alsoTo, ask } = options;
+        void talkChunk.load().then((talk) => talk.alsoSendTold(alsoTo, text, { ask }), () => undefined);
+      }
       // A project's draft becomes this thread: its record is done with, so
       // the next New thread starts from the defaults.
       const draftKey = projectDrafts.keyOfDraft(sessionId);
@@ -2741,6 +2750,8 @@ export default function App() {
               prompt,
               [...(await serverCommands.toServerAttachments(current.environmentId, prepared, sessionId)), ...derived],
               serverCommands.runSettingsFor(current),
+              false,
+              options?.ask,
             );
           } catch (error: unknown) {
             noteSystem(sessionId, notSentWords(error, registry.environment(current.environmentId)?.name));
@@ -2772,7 +2783,7 @@ export default function App() {
               sessionStore.get(sessionId) ?? current,
               prompt,
               prepared,
-              { ...cards, attachments: derived },
+              { ...cards, attachments: derived, ...(options?.ask ? { ask: true } : {}) },
               { text, attachments: visible },
             );
           } catch (error: unknown) {
@@ -2883,7 +2894,7 @@ export default function App() {
               ? wrapHandoffPrompt(wrap.text, wrap.from, prompt.trim() || CONTINUE_PROMPT)
               : prompt,
             prepared,
-            { ...cards, attachments: derived },
+            { ...cards, attachments: derived, ...(options?.ask ? { ask: true } : {}) },
             { text: visibleText, attachments: visible },
           );
           if (turnGen.current.get(sessionId) !== gen) return;

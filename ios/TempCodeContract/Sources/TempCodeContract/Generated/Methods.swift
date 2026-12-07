@@ -244,8 +244,9 @@ public enum Methods {
             public let reasoning: Reasoning?
             public let attachments: [Attachment]?
             public let newPass: Bool?
+            public let ask: Bool?
 
-            public init(sessionId: String, text: String, provider: ProviderId? = nil, model: String? = nil, reasoning: Reasoning? = nil, attachments: [Attachment]? = nil, newPass: Bool? = nil) {
+            public init(sessionId: String, text: String, provider: ProviderId? = nil, model: String? = nil, reasoning: Reasoning? = nil, attachments: [Attachment]? = nil, newPass: Bool? = nil, ask: Bool? = nil) {
                 self.sessionId = sessionId
                 self.text = text
                 self.provider = provider
@@ -253,6 +254,7 @@ public enum Methods {
                 self.reasoning = reasoning
                 self.attachments = attachments
                 self.newPass = newPass
+                self.ask = ask
             }
         }
 
@@ -524,10 +526,12 @@ public enum Methods {
             public struct Send: Codable, Hashable, Sendable {
                 public let text: String
                 public let attachments: [Attachment]?
+                public let ask: Bool?
 
-                public init(text: String, attachments: [Attachment]? = nil) {
+                public init(text: String, attachments: [Attachment]? = nil, ask: Bool? = nil) {
                     self.text = text
                     self.attachments = attachments
+                    self.ask = ask
                 }
             }
             public struct FromJob: Codable, Hashable, Sendable {
@@ -1378,8 +1382,9 @@ public enum Methods {
             public let reasoning: Reasoning?
             public let attachments: [Attachment]?
             public let steer: Bool?
+            public let ask: Bool?
 
-            public init(sessionId: String, text: String, provider: ProviderId? = nil, model: String? = nil, reasoning: Reasoning? = nil, attachments: [Attachment]? = nil, steer: Bool? = nil) {
+            public init(sessionId: String, text: String, provider: ProviderId? = nil, model: String? = nil, reasoning: Reasoning? = nil, attachments: [Attachment]? = nil, steer: Bool? = nil, ask: Bool? = nil) {
                 self.sessionId = sessionId
                 self.text = text
                 self.provider = provider
@@ -1387,6 +1392,7 @@ public enum Methods {
                 self.reasoning = reasoning
                 self.attachments = attachments
                 self.steer = steer
+                self.ask = ask
             }
         }
 

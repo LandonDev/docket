@@ -137,6 +137,14 @@ export const NEVER_IN_ENTRY = [
   'src/renderer/src/lib/devicesClient.ts',
   // The transcript reads a computer call's lines from computer/stepLines.ts, not the tools' schemas.
   'src/shared/computer/tools.ts',
+  // The checkpoint strip rides sessionReviewChunk: it draws nothing until its host has answered.
+  'src/renderer/src/chrome/SessionReview.tsx',
+  // Talking to a thread past the plain send rides talkChunk (surfaces/talk.ts): what an unread steer waits for,
+  // a master's Also send to and its line. The first paint keeps the steer's one word and the `+` menu's parts.
+  'src/renderer/src/surfaces/transcript/SteerWords.tsx',
+  'src/renderer/src/surfaces/transcript/steerWait.ts',
+  'src/renderer/src/chrome/AlsoSend.tsx',
+  'src/renderer/src/lib/alsoSend.ts',
   // The sound engine is asked for at the first idle moment (lib/sounds.ts), and the table of character
   // names is the parse worker's alone: the window decodes `&amp;` through the document (lib/decodeNamed.ts).
   'node_modules/cuelume/dist/audio/engine.js',

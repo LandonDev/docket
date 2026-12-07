@@ -4129,6 +4129,7 @@ export async function startServer(
               reasoning: req.params.reasoning,
               attachments: req.params.attachments,
               newPass: req.params.newPass,
+              ask: req.params.ask,
               by: userTextByOf(principal)
             })
             sendFrame({ id: req.id, ok: true, result: null })
@@ -4371,6 +4372,7 @@ export async function startServer(
                 reasoning: req.params.reasoning,
                 attachments: req.params.attachments,
                 steer: req.params.steer,
+                ask: req.params.ask,
                 by: userTextByOf(principal)
               })
             })

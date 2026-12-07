@@ -592,7 +592,9 @@ export const QueuedMessageSchema = z.object({
   /** the held-back boot's first message: already on the transcript as the user row, so the composer's queue skips it */
   stored: z.boolean().optional(),
   /** a steer waiting for the next turn: the id its `steer` rows name */
-  steerId: z.string().optional()
+  steerId: z.string().optional(),
+  /** sent as a question (the composer's Ask) */
+  ask: z.boolean().optional()
 })
 
 /** queue.add's answer: the message waits in the list, or went into the live turn. */

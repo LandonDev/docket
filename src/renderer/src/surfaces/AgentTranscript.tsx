@@ -39,7 +39,9 @@ import { estimateRowHeight, flattenTurns, rowKeyOf, sameRow, type RowGap, type T
 import { useReducedMotion } from "../lib/motion";
 import { cubicBezier, DUR, EASE_DRAWER, EASE_OUT } from "../lib/ease";
 import { type Block, type HarnessId } from "../lib/session";
-import { sessionStore } from "../lib/tcserver/store";
+import { sessionStore, useSessionMetaValue } from "../lib/tcserver/store";
+import { getEditOpen, setEditOpen } from "./editOpenState";
+import { ReportFold, ReportFoldContext } from "./transcript/ReportFold";
 import { ParkPendingContext, TurnStateContext, type TurnSession } from "./turnState";
 import { isTurnHeld } from "../lib/turnClock";
 import { useLockOverscroll } from "../hooks/useLockOverscroll";
@@ -727,9 +729,30 @@ export const AgentTranscript = memo(function AgentTranscript({
   const headBlock = moreHistory ? null : (turns[0] ? (turnUser(turns[0])?.id ?? null) : null);
   // A turn paused mid-way, or queued before it ran, is not over: no closing line until it settles.
   const paused = !busy && !!turnState && isTurnHeld(turnState);
+  // A master's chat folds its threads' reports to one line (`reportFoldOf`); a hand's open is remembered by the
+  // fold's key, beside a group's, and a toggle draws the rows again.
+  const master = useSessionMetaValue(sessionId, isMasterMeta) === true;
+  const [foldsChanged, setFoldsChanged] = useState(0);
+  const toggleFold = useCallback(
+    (key: string, open: boolean) => {
+      // His press holds the page where it is: the rows land under the line he pressed, never above a followed end
+      // that would carry the line off the top.
+      const el = scroller.current;
+      if (el) anchorRef.current = rowLayout.anchorAt(el.scrollTop);
+      release();
+      setEditOpen(`${sessionId ?? "-"}:${key}`, open);
+      setFoldsChanged((n) => n + 1);
+    },
+    [sessionId, release, rowLayout],
+  );
+  // A new object at each toggle (`changed`), so the rows are made again from what the store holds now.
+  const reports = useMemo(
+    () => (master ? { changed: foldsChanged, open: (key: string) => getEditOpen(`${sessionId ?? "-"}:${key}`) === true } : undefined),
+    [master, sessionId, foldsChanged],
+  );
   const { rows, rowOfBlock } = useMemo(
-    () => flattenTurns(turns, !!busy, { loadEarlier: moreHistory, paused }),
-    [turns, busy, moreHistory, paused],
+    () => flattenTurns(turns, !!busy, { loadEarlier: moreHistory, paused, reports }),
+    [turns, busy, moreHistory, paused, reports],
   );
   // The scroll engine reads both from its frames without a render.
   const turnsRef = useRef(turns);
@@ -1166,6 +1189,7 @@ export const AgentTranscript = memo(function AgentTranscript({
   return (
     <SelectSessionContext.Provider value={onSelectSession}>
     <TranscriptSessionContext.Provider value={sessionId}>
+    <ReportFoldContext.Provider value={toggleFold}>
     <TurnStateContext.Provider value={turnState ?? null}>
     <ParkPendingContext.Provider value={isParking}>
     <ThreadHeadContext.Provider value={headBlock}>
@@ -1246,10 +1270,13 @@ export const AgentTranscript = memo(function AgentTranscript({
     </ThreadHeadContext.Provider>
     </ParkPendingContext.Provider>
     </TurnStateContext.Provider>
+    </ReportFoldContext.Provider>
     </TranscriptSessionContext.Provider>
     </SelectSessionContext.Provider>
   );
 });
+
+const isMasterMeta = (meta: { isMaster?: boolean }): boolean => !!meta.isMaster;
 
 /** The session a row is handed: the live turn's closing row alone draws it.
  *  It is a new object on every delta, so an item row given it would re-render
@@ -1347,6 +1374,8 @@ const RowView = memo(function RowView({
         <div className="flex justify-center">
           <LoadEarlierButton variant="secondary" size="sm" onLoad={onLoadEarlier} label="Load earlier messages" busyLabel="Loading…" />
         </div>
+      ) : row.kind === "fold" ? (
+        <ReportFold foldKey={row.key} reports={row.reports} failed={row.failed} open={row.open} />
       ) : row.kind === "end" ? (
         <TurnEnd
           turn={row.turn}

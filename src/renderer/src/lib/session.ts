@@ -224,6 +224,8 @@ export type Block = {
   steerId?: string;
   /** Where that steer stands, from its last `steer` row (ts: when). */
   steer?: SteerStamp;
+  /** Sent as a question (the composer's Ask): the harness was told to answer and change nothing. */
+  ask?: boolean;
   /** Optimistic user turn the server has not echoed yet. */
   pending?: boolean;
   /** The newest persisted seq folded when this unechoed row was made: its

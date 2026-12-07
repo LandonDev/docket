@@ -110,7 +110,16 @@
   (lib/sounds.ts `initSounds`), and micromark's table of character names
   rides the parse worker's file alone (lib/decodeNamed.ts); remark-gfm is
   aliased to its reading half (lib/remarkGfmRead.ts: the window never
-  writes markdown, and the writer was 37 kB of the entry); and
+  writes markdown, and the writer was 37 kB of the entry); the checkpoint
+  strip on the composer's top edge is `sessionReviewChunk` (it draws nothing
+  until its host has answered which files changed, so it lands with that
+  answer; with lib/checkpoint.ts it was about 9 kB of the entry), and
+  `talkChunk` (surfaces/talk.ts) holds what an unread steer waits for under
+  its bubble and a master's Also send to, the first paint keeping the
+  steer's one word, the Tell and Ask switch and the report fold's rule
+  (2026-12-06: the entry stood at 5,134.0 kB of 5,136.0 before M5, whose
+  first-paint parts are about 7 kB by a per-module minify; no build was
+  run in the lane, so the batch's gate holds the measured number); and
   `scripts/check-bundle-size.ts` (`bun run check:bundle`, in `bun run
   build` and the release gate) fails when the index chunk's static closure
   passes 5 MiB + 16 KiB or holds one of the lazy modules (the Base UI primitives

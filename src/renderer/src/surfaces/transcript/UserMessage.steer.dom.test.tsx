@@ -16,6 +16,8 @@ vi.mock("../../components/ui/tooltip", () => ({
 }));
 
 const { UserMessageBlock } = await import("./UserMessage");
+// The chunk's words, landed: the line draws through them from its first mount, as it does once the app is warm.
+await (await import("../chunks")).talkChunk.load();
 
 const at = new Date(2026, 10, 1, 14, 2).getTime();
 // The app's one clock (lib/duration.ts), by this machine's locale.
@@ -23,7 +25,7 @@ const t = clockTime(at);
 const user = (steer?: SteerStamp): Block => ({ id: "u", role: "user", text: "use the other table", steerId: "s1", ...(steer ? { steer } : {}) });
 const mount = (block: Block) => render(<UserMessageBlock block={block} stickyIndex={1} environmentId="local" />);
 const line = (c: HTMLElement) => c.querySelector<HTMLElement>("[data-steer]");
-const word = (c: HTMLElement) => line(c)!.querySelector("span:not([data-tip])")!;
+const word = (c: HTMLElement) => line(c)!.querySelector("span:not([data-tip]):not([data-ask])")!;
 const tip = (c: HTMLElement) => line(c)!.querySelector("[data-tip]")!.textContent;
 
 afterEach(cleanup);
@@ -47,6 +49,17 @@ describe("a steer's line under its bubble", () => {
       expect(steerTip(stamp)).toBe(t);
       unmount();
     }
+  });
+
+  it("leads with Question on a message sent as one, steered or not", () => {
+    const asked = mount({ ...user({ state: "received", how: "in-turn", ts: at }), ask: true });
+    expect(line(asked.container)!.textContent).toBe(`QuestionReceivedReceived at ${t}`);
+    // Apart from the steer's muted words by weight and colour, never by a dot.
+    expect(line(asked.container)!.firstElementChild!.className).toContain("font-medium");
+    expect(line(asked.container)!.firstElementChild!.className).toContain("text-foreground");
+    asked.unmount();
+    const plain = render(<UserMessageBlock block={{ id: "u", role: "user", text: "is it deployed?", ask: true }} stickyIndex={1} environmentId="local" />);
+    expect(plain.container.querySelector("[data-ask]")!.textContent).toBe("Question");
   });
 
   it("draws nothing for a message with no stamp", () => {

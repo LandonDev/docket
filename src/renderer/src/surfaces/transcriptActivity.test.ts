@@ -632,9 +632,18 @@ describe("the host's steps fold into the run", () => {
 
   it("every folding kind joins the run between two calls", () => {
     for (const step of folding) {
+      if (step.id === "rep") continue;
       const items = groupTurnItems([shell("a"), step, shell("b")]);
       expect(items.map((i) => i.type), step.id).toEqual(["activity"]);
     }
+  });
+
+  it("a report opens a turn of the thread's own: it leads the run after it, and never joins the one before", () => {
+    const items = groupTurnItems([shell("a"), report("rep"), shell("b")]);
+    expect(items.map((i) => (i.type === "activity" ? i.blocks.map((b) => b.id) : i.type))).toEqual([["a"], ["rep", "b"]]);
+    // Reports that came together are one run.
+    const together = groupTurnItems([shell("a"), report("r1"), report("r2"), shell("b")]);
+    expect(together.map((i) => (i.type === "activity" ? i.blocks.length : 0))).toEqual([1, 3]);
   });
 
   it("what asks the person or ends the work stays a row of its own", () => {

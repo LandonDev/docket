@@ -1,6 +1,7 @@
 // A7 (turn structure): the person's message.
 import { MessageSquare } from "../../chrome/icons";
 import { Button } from "../../components/ui/button";
+import { cn } from "../../lib/cn";
 import { DUR } from "../../lib/ease";
 import { MorphText } from "../../motion/MorphText";
 import {
@@ -12,7 +13,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { workCanvasChunk } from "../chunks";
+import { talkChunk, workCanvasChunk } from "../chunks";
 import { AttachmentChip, openAttachmentImages } from "../../chrome/AttachmentChip";
 import { SecondOpinionCard } from "../../chrome/SecondOpinionCard";
 import { HarnessIcon } from "../../chrome/HarnessIcon";
@@ -189,30 +190,49 @@ export function UserMessageBlock({
           </Button>
         ) : null}
       </div>
-      {block.steer ? <SteerLine stamp={block.steer} /> : null}
+      {block.steer || block.ask ? <SteerLine stamp={block.steer} ask={block.ask} /> : null}
     </div>
   );
 }
 
 /**
- * Where a steer stands, one 12px word under its bubble at the bubble's
- * right edge, the time in its tooltip. The line keeps one height and one
- * element through every word; a word that changes while it is on screen
- * morphs into the next (MorphText), and one it mounts with does not (a
- * reload never replays it).
+ * The one 12px line under a bubble, at the bubble's right edge: Question in
+ * medium weight and the foreground tone on a message sent as one (the
+ * composer's Ask), then where a steer stands, muted, 4px after it, the time
+ * in its tooltip: two facts apart by weight and colour. An unread steer says
+ * what it is behind in the word Sent's place, with that call's own running
+ * time ("Reads this after the gate 4m 12s", `SteerWords`, its chunk; the
+ * plain word until it lands). The line keeps one height through every word;
+ * a word that changes while it is on screen morphs into the next
+ * (MorphText), and one it mounts with does not (a reload never replays it).
  */
-export function SteerLine({ stamp }: { stamp: SteerStamp }) {
-  const word = steerWord(stamp);
+export function SteerLine({ stamp, ask = false }: { stamp?: SteerStamp; ask?: boolean }) {
+  const word = stamp ? steerWord(stamp) : "";
+  // The chunk's part once it has landed; the plain word until then, and for good if it never does.
+  const [Words, setWords] = useState(() => talkChunk.loaded()?.SteerWords ?? null);
+  const steered = !!stamp;
+  useEffect(() => {
+    if (!steered || Words) return undefined;
+    let live = true;
+    void talkChunk.load().then(
+      (m) => live && setWords(() => m.SteerWords),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [steered, Words]);
   return (
-    <div data-steer={stamp.state} className="mt-1 flex h-4 justify-end">
-      <Tooltip>
-        <TooltipTrigger
-          render={<span className={`text-xs leading-4 ${stamp.state === "failed" ? "text-destructive" : "text-muted-foreground"}`} />}
-        >
-          <MorphText state={word}>{word}</MorphText>
-        </TooltipTrigger>
-        <TooltipContent>{steerTip(stamp)}</TooltipContent>
-      </Tooltip>
+    <div data-steer={stamp?.state} data-ask={ask ? "" : undefined} className="mt-1 flex h-4 items-center justify-end gap-1 text-xs leading-4 text-muted-foreground">
+      {ask ? <span className="font-medium text-foreground">Question</span> : null}
+      {stamp ? (
+        <Tooltip>
+          <TooltipTrigger render={<span className={cn("flex min-w-0 items-center gap-1 text-xs leading-4", stamp.state === "failed" ? "text-destructive" : "text-muted-foreground")} />}>
+            {Words ? <Words stamp={stamp} /> : <MorphText state={word}>{word}</MorphText>}
+          </TooltipTrigger>
+          <TooltipContent>{steerTip(stamp)}</TooltipContent>
+        </Tooltip>
+      ) : null}
     </div>
   );
 }

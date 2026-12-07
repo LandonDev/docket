@@ -33,7 +33,7 @@ function fakeRegistry() {
   /** what a landing no call waits on delivers (deliverAgentReport), and the lines held for a next turn (whisper) */
   const reports: { id: string; text: string; quiet?: boolean; status: string }[] = []
   const whispers: { id: string; text: string }[] = []
-  const steerWaiters = new Map<string, Set<(text: string) => void>>()
+  const steerWaiters = new Map<string, Set<(heard: { text: string; ask: boolean }) => void>>()
   const metaListeners = new Set<(m: SessionMeta, producer: string) => void>()
   /** threads whose last turn a person's Stop ended (the tree stop reaches a reviewer) */
   const stoppedByHim = new Set<string>()
@@ -106,8 +106,8 @@ function fakeRegistry() {
       sent.push({ id, text })
     },
     nextSteer: (id) => {
-      let resolve!: (text: string) => void
-      const promise = new Promise<string>((r) => (resolve = r))
+      let resolve!: (heard: { text: string; ask: boolean }) => void
+      const promise = new Promise<{ text: string; ask: boolean }>((r) => (resolve = r))
       const set = steerWaiters.get(id) ?? new Set()
       set.add(resolve)
       steerWaiters.set(id, set)
@@ -133,10 +133,10 @@ function fakeRegistry() {
     for (const l of metaListeners) l({ ...m, status }, 'test')
   }
   /** The person's message into the thread's live turn (sessions.ts resolveSteerWaiters). */
-  const steer = (id: string, text: string): void => {
+  const steer = (id: string, text: string, ask = false): void => {
     const set = steerWaiters.get(id)
     steerWaiters.delete(id)
-    for (const w of set ?? []) w(text)
+    for (const w of set ?? []) w({ text, ask })
   }
   const add = (over: Partial<SessionMeta>): SessionMeta => {
     const m = meta(over)
@@ -704,6 +704,23 @@ describe('a landing gives way to a message', () => {
     // Nothing is left listening on the thread.
     expect(reg.steerWaiting(impl.id)).toBe(0)
     expect(reg.metaListening()).toBe(0)
+  })
+
+  it('a question into the landing lets go the same way and says to answer it, never to act on it', async () => {
+    const { git } = fakeGit()
+    reg.setReview(ON)
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green })
+    const impl = reg.add({ cwd: '/wt', status: 'running' })
+    const p = reviews.mergeBranch(impl, {})
+    await tick()
+    reg.steer(impl.id, 'has it landed?', true)
+    const text = await p
+    expect(text).toMatch(/^NOT LANDED YET\./)
+    expect(text).toContain('has it landed?')
+    expect(text).toContain('Answer that question now; change nothing and start nothing because of it.')
+    expect(text).not.toContain('Act on that message now.')
+    reviews.reportFindings(reg.reviewer()!, { findings: [] })
+    await ticks()
   })
 
   it('steered during the review: answers at once, never as landed; the landing goes on and reports LANDED', async () => {

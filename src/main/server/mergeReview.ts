@@ -510,7 +510,7 @@ export class MergeReviews {
     if (signal?.aborted) onStop()
     else signal?.addEventListener('abort', onStop, { once: true })
     try {
-      const ends = [flight.done.then(() => null), steer.promise.then((message) => ({ message })), stop]
+      const ends = [flight.done.then(() => null), steer.promise.then((heard) => ({ message: heard.text, ask: heard.ask })), stop]
       // A call that names a branch joins only a landing of that branch. One
       // begun with no branch named reads its own first; the call waits for
       // that under the same watch (a steer, the turn's end) as for the rest.
@@ -532,7 +532,7 @@ export class MergeReviews {
         return joined ? `${this.joinedLine(flight)} ${flight.outcome.text}` : flight.outcome.text
       }
       this.promise(flight)
-      return this.letGo(flight, first?.message ?? '')
+      return this.letGo(flight, first?.message ?? '', first?.ask)
     } finally {
       leave()
       steer.cancel()
@@ -593,8 +593,10 @@ export class MergeReviews {
 
   /** What a call answers when a steer takes it off its landing. Nothing
    *  here may read as "landed": it opens with the verdict so far. */
-  private letGo(flight: Flight, message: string): string {
-    return `NOT LANDED YET. The landing of ${this.what(flight)} is still running: ${this.where(flight)}. This call let go of it because a message came into your turn${message ? `:\n\n${message}\n\n` : '. '}Act on that message now. The landing goes on without you, and nothing is merged until a <merge-report> in this thread says LANDED; it may say HELD or refused instead, with what to fix. After the message, end your turn and the report wakes you, or call ${MERGE_BRANCH_TOOL_NAME} again to wait here for this same landing (that starts no second one). A commit you add to the branch meanwhile is not part of this landing: it refuses a branch that moved, and you land again after the report. Do not merge or push by hand, and do not report this branch as landed.`
+  private letGo(flight: Flight, message: string, ask = false): string {
+    // A question (the composer's Ask) is answered, never acted on: the same words as its wrap (notesPrompts.ts).
+    const now = ask ? 'Answer that question now; change nothing and start nothing because of it.' : 'Act on that message now.'
+    return `NOT LANDED YET. The landing of ${this.what(flight)} is still running: ${this.where(flight)}. This call let go of it because a message came into your turn${message ? `:\n\n${message}\n\n` : '. '}${now} The landing goes on without you, and nothing is merged until a <merge-report> in this thread says LANDED; it may say HELD or refused instead, with what to fix. After the message, end your turn and the report wakes you, or call ${MERGE_BRANCH_TOOL_NAME} again to wait here for this same landing (that starts no second one). A commit you add to the branch meanwhile is not part of this landing: it refuses a branch that moved, and you land again after the report. Do not merge or push by hand, and do not report this branch as landed.`
   }
 
   private joinedLine(flight: Flight): string {

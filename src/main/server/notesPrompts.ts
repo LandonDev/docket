@@ -58,8 +58,20 @@ export const STEER_MOVED_NOTE =
 /** A person's steer as the harness reads it (sessions.ts steerLive): the
  *  text in its tag, then the one-line rule, so a harness that missed
  *  STEER_MECHANICS still answers it before carrying on. */
-export function wrapSteer(text: string): string {
+export function wrapSteer(text: string, ask = false): string {
+  if (ask) return `<user-steer>\n${text}\n</user-steer>\nThe person asks this as a question, into your running turn. Before anything else, answer it; change nothing and start nothing because of it, then carry on.`
   return `<user-steer>\n${text}\n</user-steer>\nThe person wrote this into your running turn. Before anything else, answer it in one short line of your own words (what you took from it, what you will do), then carry on.`
+}
+
+/** Whether a message marked Ask goes as a question: a typed command (`/compact`, a skill's name) is the
+ *  harness's to parse, so it is never wrapped and never reads as one. */
+export const asksQuestion = (text: string, ask: boolean | undefined): boolean => !!ask && !text.trimStart().startsWith('/')
+
+/** A message the person marked as a question (the composer's Ask) as the
+ *  harness reads it between turns: the text in its tag, then the one-line
+ *  rule. Into a running turn it is `wrapSteer(text, true)`. */
+export function wrapAsk(text: string): string {
+  return `<user-question>\n${text}\n</user-question>\nThe person asks this as a question. Answer it; change nothing and start nothing.`
 }
 
 export const NOTES_REMINDER_CONTEXT = `<notes-reminder reason="context">

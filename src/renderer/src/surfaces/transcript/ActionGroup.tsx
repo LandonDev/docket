@@ -40,6 +40,10 @@ import { GroupHandContext, SpawnedNamesContext } from "./groupHand";
 import { GLYPH } from "./ToolGlyph";
 import type { ApprovalHandler } from "./types";
 
+/** A group's one line: a ghost button the width of its words, 28px, 13px muted, foreground on hover and focus. The report fold's line is the same (ReportFold.tsx). */
+export const GROUP_LINE =
+  "group/line h-7 w-fit min-w-0 shrink justify-start gap-1 rounded-md px-0 font-sans text-[13px] font-normal leading-5 text-muted-foreground transition-none hover:bg-transparent hover:text-foreground focus-visible:text-foreground active:bg-transparent aria-expanded:bg-transparent";
+
 /** The threads a step names: an app call's, a report's or a spawn row's agent, the agents a wait returned on. */
 function stepThreadIds(block: Block): string[] {
   if (block.agent) return [block.agent.id, bareAgentId(block.agent.id)];
@@ -219,7 +223,7 @@ export function ActionGroup({
                 aria-expanded={open}
                 aria-controls={panelId}
                 onClick={toggle}
-                className="group/line h-7 w-fit min-w-0 shrink justify-start gap-1 rounded-md px-0 font-sans text-[13px] font-normal leading-5 text-muted-foreground transition-none hover:bg-transparent hover:text-foreground focus-visible:text-foreground active:bg-transparent aria-expanded:bg-transparent"
+                className={GROUP_LINE}
               >
                 <span data-kind={group.kind} className="me-1 flex shrink-0">
                   {/* The glyph of the run's main kind; it swaps in place when that kind changes. */}

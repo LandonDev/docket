@@ -149,6 +149,14 @@ export const besideChunk = defineChunk("open-beside", () => import("../work/besi
  *  glyph. Asked for only by a composer whose row is Work's (lib/workRow.ts); a code composer never loads it. */
 export const workComposerChunk = defineChunk("work-composer", () => import("../work/composer"));
 
+/** The checkpoint strip on the composer's top edge (chrome/SessionReview.tsx): it draws nothing until its host has
+ *  answered which files a thread's turns changed, so it lands with that answer and is no part of the first paint. */
+export const sessionReviewChunk = defineChunk("sessionReview", () => import("../chrome/SessionReview"));
+
+/** Talking to a thread, past the plain send (surfaces/talk.ts): what an unread steer waits for under its bubble, and a
+ *  master's Also send to. The first paint draws the steer's one word and the `+` menu's row; these land with the need. */
+export const talkChunk = defineChunk("talk", () => import("./talk"));
+
 /** Every chunk, for the tests and the idle warm-up. */
 export const allChunks = {
   settingsChunk,
@@ -197,4 +205,6 @@ export const allChunks = {
   fullWindowChunk,
   popOutChunk,
   messageQueueChunk,
+  talkChunk,
+  sessionReviewChunk,
 };

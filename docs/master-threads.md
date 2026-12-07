@@ -652,7 +652,9 @@ once; a provider that cannot take mid-turn input front-queues it. A
 master's steer and a batch child's are acknowledged like any thread's: the
 user row carries a `steerId`, one word under the bubble says Sent, then
 Received when the model read it (Queued for the next turn, or Not
-delivered with the reason), and the wrapper and `MASTER_MECHANICS` ask the
+delivered with the reason); while it is unread the word gives way to what
+it waits behind, with that call's running time ("Reads this after the gate
+4m 12s", "Answer the question above first"), and the wrapper and `MASTER_MECHANICS` ask the
 model to answer the steer in one short line before it acts on it (CLAUDE.md
 "A message to a live thread goes straight in"). A send
 into a live turn releases the thread's pending `wait_for_agent` as the
@@ -665,6 +667,18 @@ held notices first, the parked `<subagent-report>`s next, the person's
 text last; a report delivered while text waits goes with that text instead
 of waking the thread alone. `MASTER_MECHANICS` tells the master to prefer
 ending its turn and being woken over blocking waits.
+
+The chat half of a master (M5, 2026-12-06; the account is
+docs/agents/master-threads.md). Three things keep the chat his and the
+master's. A question is marked as one: the composer's Tell and Ask switch
+sends `ask`, the host wraps the text so the model answers and changes
+nothing and starts nothing, and the bubble says Question (three times a
+master took a question as an order). The threads' reports fold: from the
+first report after his message, the wake turns read as one line ("14
+reports from threads"), the master's newest closing words and the turn
+under way left in view. And one message can go to several masters: a
+master's `+` menu has Also send to, and each copy is his own message on
+its thread, by that thread's host.
 
 The batch's blocks and a restart. `blockOf` names a paused child
 (`paused`: "is paused: Resume it or remove it"), one idle on a turn it

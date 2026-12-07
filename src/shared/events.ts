@@ -277,6 +277,8 @@ export const AgentEventSchema = z.discriminatedUnion('type', [
     newPass: z.boolean().optional(),
     /** a person's message into a running turn: the id its `steer` rows name */
     steerId: z.string().optional(),
+    /** sent as a question (the composer's Ask): the harness read it wrapped as one (notesPrompts.ts wrapAsk) */
+    ask: z.boolean().optional(),
     /** who wrote the row (UserTextBySchema); absent on rows from before F1 */
     by: UserTextBySchema.optional()
   }),

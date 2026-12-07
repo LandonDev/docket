@@ -11,6 +11,7 @@ import {
   extendTurns,
   isActivityBlock,
   isHiddenTool,
+  isReportBlock,
   isTodoBlock,
   standsAlone,
   turnItems,
@@ -78,6 +79,8 @@ function oldGroupTurnItems(blocks: Block[]): TurnItem[] {
   };
   for (const block of visible) {
     if (!standsAlone(block) && !endsWork(block) && isActivityBlock(block)) {
+      // The one rule added since: a report opens its own run (transcriptActivity.ts `groupFrom`).
+      if (activity.length > 0 && isReportBlock(block) && !isReportBlock(activity[activity.length - 1])) flush();
       activity.push(block);
       continue;
     }

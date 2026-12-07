@@ -43,6 +43,22 @@ const offline: Block[] = [
   },
 ];
 
+/** A master's chat: his message, its answer, then its threads reporting one by one, each waking a turn of the master's own. */
+const reportTurn = (n: number, title: string, status: string, words: string): Block[] => [
+  { id: `mr${n}`, role: "system", text: `Agent ${title}: ${status}`, agent: { id: `preview-child-${n}`, title, status } },
+  { id: `mt${n}`, role: "tool", text: "Read", tool: { callId: `mt${n}`, name: "Read", status: "completed", title: "Read", input: { file_path: cwd + "/notes.md" } } },
+  { id: `ma${n}`, role: "assistant", text: words },
+];
+const masterChat: Block[] = [
+  { id: "mu1", role: "user", text: "Land the cache work tonight. Touched tests only.", startedAt: now, durationMs: 41_000 },
+  { id: "ma0", role: "assistant", text: "Four threads are out: the rail, the board, the transcript and the docs. I’ll land each as its gate goes green." },
+  ...reportTurn(1, "Rail keeps its place", "idle", "The rail landed. Three are still out."),
+  ...reportTurn(2, "Board status line", "error", "The board failed its gate on a type error. I sent it the line and it is fixing it."),
+  ...reportTurn(3, "Transcript window", "idle", "The transcript landed."),
+  ...reportTurn(4, "Board status line", "idle", "The board landed on its second try."),
+  ...reportTurn(5, "Docs sweep", "idle", "All four are in: release-512 is tagged. The board needed a second try for a type error; nothing is left out."),
+];
+
 /** jsdom has no layout. Give the window a viewport, then let Chrome lay
  *  out the captured rows in flow so their heights follow the text at each width. */
 function usePreviewViewport(paneWidth: number) {
@@ -100,8 +116,8 @@ async function seedHistory() {
   await sessionStore.ensureLoaded(historyId);
 }
 
-export function AgentTranscriptPreview({ away = false, history = false, paneWidth = 864 }: { away?: boolean; history?: boolean; paneWidth?: number }) {
-  const id = history ? historyId : away ? "preview-transcript-away" : "preview-transcript";
+export function AgentTranscriptPreview({ away = false, history = false, master, paneWidth = 864 }: { away?: boolean; history?: boolean; /** A master's chat, its thread reports folded; one id a fixture, since a fold's open state is remembered by thread. */ master?: string; paneWidth?: number }) {
+  const id = master ?? (history ? historyId : away ? "preview-transcript-away" : "preview-transcript");
   const { frame, ready } = usePreviewViewport(paneWidth);
   useLayoutEffect(() => {
     if (history) {
@@ -109,10 +125,11 @@ export function AgentTranscriptPreview({ away = false, history = false, paneWidt
       return () => sessionStore.reset();
     }
     const base = newSession(away ? "preview-studio" : "local", "claude", cwd);
-    const session = { ...base, id, status: away ? "waiting" as const : "idle" as const, title: "Notes list", createdAt: now, blocks: away ? offline : complete };
+    const session = { ...base, id, status: away ? "waiting" as const : "idle" as const, title: "Notes list", createdAt: now, blocks: master ? masterChat : away ? offline : complete };
+    if (master) sessionStore.adopt(previewSession({ id, title: "Cache master", isMaster: true }), { created: true });
     sessionStore.mutate((sessions) => [...sessions.filter((entry) => entry.id !== id), session]);
     return () => sessionStore.mutate((sessions) => sessions.filter((entry) => entry.id !== id));
-  }, [away, history, id]);
+  }, [away, history, id, master]);
   const session = useSession(id);
 
   return (

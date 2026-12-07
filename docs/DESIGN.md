@@ -5787,11 +5787,29 @@ grows the box upward by 22px while its bottom stays, and the controls stay
 on the bottom line. The rows over and under the box (the slot, the queue's
 heading, the row under the box, the draft row) take the box row's 6px inset,
 so their first glyph sits on `+`'s axis. Under the box, 4px below it, a 24px row holds the model
-at the left and the context meter and the permission mode at the right,
+at the left and, at the right, Tell and Ask, the context meter and the permission mode,
 ghost controls in 12px muted text; it is always there, so nothing moves on
 focus, and at a narrow width it gives way in order (the meter's percent,
 then the model's effort, then the mode's label, then the model's name,
-leaving their glyphs). The empty thread's composer and the docked one are
+leaving their glyphs, then Ask while it is off). Tell and Ask is one
+two-way switch, a `Toggle` named Ask (`AskSwitch`, chrome/ComposerBar.tsx):
+off is Tell and shows the muted word alone, since the default needs no
+chip; on, the word is in foreground on the toggle's `muted` fill. Nothing
+slides (it is pressed many times a day, and from the keyboard); the fill
+changes over `--dur-hover`. A press, Space, Enter and ⌘⇧A from the field
+flip it; a pointer's press hands the caret back to the field, a keyboard's
+leaves the focus on the toggle, where its new state is heard. Under 16rem
+it shows only while on. On Ask the empty field reads "Ask a question…" and
+Send's name says so ("Send as a question"); the switch returns to Tell
+after each send, and comes back as he left it when the composer mounts
+again. It is not drawn where the host would send an Ask as a plain
+message. A master's `+` menu ends in
+Also send to, a submenu of the other masters by name (so no row moves
+under the pointer while it is open), each a checkbox row that
+stays open on a press (one on another computer says where, muted, at its
+row's end); the picks are one 12px line in the box above the field, on the
+field's text edge: "Also to" muted, the names in foreground as one comma
+run, then a 24px close ("Send to this thread only"). The send clears them. The empty thread's composer and the docked one are
 one class chain. A Work thread's and Work draft's row is Work's own, in the same
 place and size ("A Work draft").
 
@@ -5835,7 +5853,18 @@ turn (a steer) carries one 12px `muted-foreground` word under the bubble at
 its right edge, Sent, Received or Queued for the next turn, or Not
 delivered in the red tone; its time is in the word's tooltip, never in the
 flow, and a word that changes on screen morphs (`MorphText`)
-(transcript/UserMessage.tsx `SteerLine`). The model's prose is plain text.
+(transcript/UserMessage.tsx `SteerLine`). A steer the model has not read
+says what it is behind in Sent's place: "Reads this after the gate" (the
+merge, this command, its subagent, this step, these steps, compacting),
+with that call's own running time 4px after the words, tabular, in the
+transcript's span words ("4m 12s"), counted up and never toward an end;
+"Answer the question above first" (or "Allow or deny the step above
+first") while a card of his is open, with no time (the wait is his). No
+middle dot parts the words from the time. A message sent as a question
+(the composer's Ask) leads the line with "Question" in medium weight and
+the foreground tone, the steer's words muted 4px after it (two facts apart
+by weight and colour, never a dot); with no steer it is the line's one
+word. The model's prose is plain text.
 Between paragraphs, the actions since the last paragraph are one muted line
 ("Created diag.ts, ran a command +46 ▾") that opens into a table under it, as
 Claude's: one hairline frame with a 12px radius from the prose's edge across
@@ -5958,13 +5987,25 @@ thread's request for his press are cards. A compaction is one line that counts f
 its outcome in place and reads "Compaction stopped" when its turn ended
 without one; its lead and details follow the same rule ("Context compacted
 414K → 3.6K, 1m 29s"). The host's steps of the agent's work fold into the run they sit
-in, as calls do: a subagent spawned (on its call's row, one row per child
+in, as calls do (a report leads the run after it and never joins the one
+before: it opens a turn of the thread's own): a subagent spawned (on its call's row, one row per child
 for a batch), each agent that settled ("Finished", "Failed", "Needs you",
 "Stopped" or "Paused", then its title, behind the state's glyph), a
 finished task, the check on idle tasks, a gate or release outcome, a review
 that merged, the turn pass, the plan's build hand-off, a merge the batch
 made, and what happened while the person was away (a decision the thread
-noted, a question the host answered for them, an approval it skipped). An
+noted, a question the host answered for them, an approval it skipped). In a master's chat the reports themselves fold once more: from the first
+report after the person's message, everything the master did and said for
+its threads (each report wakes a turn of its own) reads as one line of the
+same kind, the agents' glyph, "14 reports from threads", the failed mark
+with its count when some were failures, a chevron
+(transcript/ReportFold.tsx). The newest wake's last words (with whatever
+it ran or raised after them), the turn under way and a step that waits on
+the person stay outside it; under two reports nothing folds. Only a hand opens
+or closes it, with no motion but the chevron's turn: the rows it stands
+for then follow it as the transcript's own rows, at their own gaps, and
+the press holds the page where it is (the transcript stops following its
+end, so the line he pressed never leaves from under the pointer). An
 away line is the host's words, muted; a question leads with its still help
 glyph and an approval with its lock, both in the muted tone, and a decision
 has no glyph. A held review, a failure, Stopped, compaction, "Batch done" and

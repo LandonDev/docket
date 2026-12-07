@@ -12,7 +12,7 @@ import { IDLE_STATUS, linkWords, type Degraded } from "../lib/connection";
 import { workspaceStore } from "../lib/tcserver/workspaces";
 import { ThreadTypeSelect, AccessPickerSelect } from "./composerSelects";
 import { AddMenu } from "./ComposerBar";
-import { menuChunk, selectChunk } from "../surfaces/chunks";
+import { menuChunk, selectChunk, talkChunk } from "../surfaces/chunks";
 import { ConnectionLineView } from "./ConnectionLine";
 import { ChatFooter } from "../surfaces/threads/chatSlots";
 import { WorkingStrip } from "../surfaces/threads/WorkingStrip";
@@ -20,7 +20,7 @@ import { Composer } from "./Composer";
 import { MessageQueue } from "./MessageQueue";
 
 const noop = () => {};
-await Promise.all([menuChunk.load(), selectChunk.load()]);
+await Promise.all([menuChunk.load(), selectChunk.load(), talkChunk.load()]);
 
 const answers = {
   "git.branches": (params: unknown) => (params as { cwd: string })?.cwd === "/projects/field-notes-next"
@@ -49,9 +49,12 @@ export function DockedComposerPreview({
   readKey = false,
   draftThread = false,
   waiting = false,
+  master = false,
   composerProps,
   fileDrag = false,
 }: {
+  /** The thread is a pinned master, with two other masters to also send to (one on another computer). */
+  master?: boolean;
   /** One thread per fixture: the store and the draft cache are shared. */
   id: string;
   status?: Session["status"];
@@ -81,6 +84,11 @@ export function DockedComposerPreview({
   if (!sessionStore.get(id)) {
     if (waiting) sessionStore.adopt(previewSession({ id, title: "Wait for the cache check", status: "running", awaiting: ["preview-worker"] }), { created: true });
     if (readKey) sessionStore.adopt(previewSession({ id, title: "Read the cache notes", environmentId: "studio" }), { created: true });
+    if (master) {
+      sessionStore.adopt(previewSession({ id, title: "Notes master", isMaster: true }), { created: true });
+      sessionStore.adopt(previewSession({ id: "preview-master-unify", title: "Unification Master", isMaster: true, updatedAt: previewNow }), { created: true });
+      sessionStore.adopt(previewSession({ id: "preview-master-lifeos", title: "LifeOS Master", isMaster: true, environmentId: "studio", updatedAt: previewNow - 1 }), { created: true });
+    }
     sessionStore.mutate((prev) => [...prev.filter((entry) => entry.id !== id), session]);
   }
   if (draft || attachments.length > 0) saveComposerDraft(id, { segments: draft ? [{ text: draft }] : [], attachments });
@@ -138,4 +146,10 @@ export function ComposerMenus({ menu }: { menu: "add" | "access" | "type" }) {
   if (menu === "access") return <AccessPickerSelect value="supervised" onChange={noop} quiet defaultOpen />;
   if (menu === "type") return <ThreadTypeSelect value="chat" onChange={noop} defaultOpen />;
   return <AddMenu attachable onAttach={noop} onInsert={noop} fieldOf={() => null} />;
+}
+
+/** bun run ui:preview src/renderer/src/chrome/Composer.preview.tsx#TalkComposer --shot --shot-widths 864,400,320,240
+ *  Tell and Ask in the row under the box (its fixtures press Ask through the real switch). */
+export function TalkComposer(props: ComponentProps<typeof DockedComposerPreview>) {
+  return <DockedComposerPreview {...props} />;
 }

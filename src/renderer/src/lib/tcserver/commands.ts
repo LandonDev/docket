@@ -44,6 +44,8 @@ export type UserTurnExtra = {
   attachments?: ServerAttachment[];
   /** The board's "Start pass N" button: this message opens a new round. */
   newPass?: boolean;
+  /** The composer's Ask: sent as a question, the harness answers and changes nothing. */
+  ask?: boolean;
 };
 
 export function agentTypeFor(threadType: ThreadType | null | undefined): AgentType {
@@ -204,7 +206,7 @@ function hostFoldsDraft(environmentId: string): boolean {
   return registry.statusOf(environmentId).lastHello?.features?.includes("create.draft") ?? false;
 }
 
-type FirstSend = { text: string; attachments: ServerAttachment[] };
+type FirstSend = { text: string; attachments: ServerAttachment[]; ask?: boolean };
 type Fold = CreateFold & Pick<CreateSessionInput, "firstMessage" | "attachments" | "bridge" | "tune" | "send">;
 
 /** The draft's first message, its files, and the steps between its create and its message, for one `session.create`;
@@ -224,6 +226,8 @@ async function foldOf(session: Session, environmentId: string, first: FirstSend 
   if (step && !step.fold) return null;
   // With `create.steps` alone only a dock's draft folds; any other first send is create, then send.
   if (!whole && !step) return null;
+  // `firstMessage` carries no question mark: an Ask goes as its own send.
+  if (!whole && first.ask) return null;
   const steps: CreateFold = step?.fold?.() ?? {};
   const bridge = await bridgeFor(environmentId).catch(() => null);
   const files = first.attachments.length ? { attachments: first.attachments } : {};
@@ -234,7 +238,7 @@ async function foldOf(session: Session, environmentId: string, first: FirstSend 
     ...(whole
       ? {
           ...(ultrafast ? { tune: { ultrafast: true as const } } : fast ? { tune: { fast: true as const } } : {}),
-          send: { text: first.text, ...files },
+          send: { text: first.text, ...files, ...(first.ask ? { ask: true } : {}) },
         }
       : { firstMessage: first.text, ...files }),
   };
@@ -329,7 +333,7 @@ export async function send(
   // A draft he picked no model on runs on what the host chose at the create: its first send switches nothing.
   const picked = !!sessionStore.metaOf(session.id) || !!session.modelPicked;
   // A draft's first send rides its create when its host takes it whole (`createDraft`).
-  const { meta, sent } = await createDraft(session, extra?.newPass ? undefined : { text, attachments: files });
+  const { meta, sent } = await createDraft(session, extra?.newPass ? undefined : { text, attachments: files, ask: extra?.ask });
   if (sent) return sessionStore.waitIdle(session.id);
   const model = nativeModelId(session.model);
   const reasoning = reasoningOf(session);
@@ -337,6 +341,7 @@ export async function send(
     sessionId: session.id,
     text,
     ...(extra?.newPass ? { newPass: true } : {}),
+    ...(extra?.ask ? { ask: true } : {}),
     ...(files.length > 0 ? { attachments: files } : {}),
     ...(picked && session.harness !== meta.provider ? { provider: session.harness } : {}),
     ...(picked && model !== meta.model ? { model } : {}),
@@ -362,8 +367,14 @@ export async function steer(
   const files = [...(await toServerAttachments(session.environmentId, attachments, session.id)), ...(extra?.attachments ?? [])];
   // The host steers a live turn itself (sessions.ts steerLive); a message it
   // queued instead (attachments, an older host) is sent into the turn now.
-  const added = await queueAdd(session.id, text, files, runSettingsFor(session), true);
+  const added = await queueAdd(session.id, text, files, runSettingsFor(session), true, extra?.ask);
   if (added.kind === "queued") await queueSteer(session.id, added.item.id);
+}
+
+/** A message to a thread between turns, by its id alone and with its own run settings: a copy for a thread this
+ *  window may not have open (lib/alsoSend.ts). No bubble is drawn ahead of the host's row. */
+export async function sendTo(sessionId: string, text: string, ask = false): Promise<void> {
+  await linkFor(sessionId).request("session.send", { sessionId, text, ...(ask ? { ask: true } : {}) }, UI);
 }
 
 /** Run settings a queued message carries to its eventual send: the
@@ -402,6 +413,7 @@ export async function queueAdd(
   attachments: ServerAttachment[] = [],
   settings: QueueRunSettings = {},
   steer = false,
+  ask = false,
 ): Promise<QueueAddResult> {
   const link = linkFor(sessionId);
   const answer = await link.request<QueueAddResult | QueuedMessage | null>("queue.add", {
@@ -410,6 +422,7 @@ export async function queueAdd(
     ...(attachments.length > 0 ? { attachments } : {}),
     ...settings,
     ...(steer ? { steer: true } : {}),
+    ...(ask ? { ask: true } : {}),
   });
   if (answer && "kind" in answer) return answer;
   if (answer) return { kind: "queued", item: answer };

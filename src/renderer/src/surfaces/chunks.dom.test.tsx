@@ -31,6 +31,8 @@ const EXPECTED: Record<keyof typeof allChunks, string[]> = {
   messageListChunk: ["TranscriptOutlineList"],
   failureCardChunk: ["FailureCard"],
   messageQueueChunk: ["MessageQueue"],
+  sessionReviewChunk: ["SessionReview"],
+  talkChunk: ["SteerWords", "AlsoSendMenu", "AlsoLine", "alsoSend", "alsoSendTold"],
   workPlacesChunk: ["WorkPlacePage", "warmPlace"],
   workCanvasChunk: ["CanvasSeat", "ComposerChips", "addContextChip", "CANVAS", "kindFor", "onOpenHeld", "openItem"],
   dialogsChunk: ["ThreadBatchDialog", "WhatsNewDialog", "NewProjectDialog", "NewWorkspaceDialog", "ProjectSettingsDialog", "ProjectTeardownDialog", "RemoteFolderDialog", "ThreadDefaultsDialog", "PreambleDialog"],

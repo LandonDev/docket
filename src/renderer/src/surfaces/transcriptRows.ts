@@ -16,7 +16,7 @@
  */
 import type { Block } from "../lib/session";
 import { isErrorBlock } from "../lib/turnOutcome";
-import { awaitsUser, isStepBlock, isThinkingBlock, isTodoBlock, standsAlone, stepRows, toldByWorkingLine, turnItems, turnUser, type TurnItem } from "./transcriptActivity";
+import { awaitsUser, isReportBlock, isStepBlock, isThinkingBlock, isTodoBlock, reportFailed, standsAlone, stepRows, toldByWorkingLine, turnItems, turnUser, type TurnItem } from "./transcriptActivity";
 
 export type TurnInfo = {
   id: string;
@@ -70,6 +70,8 @@ export type TranscriptRow =
       gap: RowGap;
     }
   | { kind: "end"; key: string; turn: TurnInfo; gap: RowGap }
+  /** A master's thread reports folded to one line (`reportFoldOf`): the rows it stands for follow it only while `open`. */
+  | { kind: "fold"; key: string; turn: TurnInfo; reports: number; failed: number; open: boolean; items: readonly TurnItem[]; gap: RowGap }
   /** The remote profile's "Load earlier messages", above everything. */
   | { kind: "more"; key: "more"; gap: RowGap };
 
@@ -146,20 +148,103 @@ export const rowKeyOf = (block: Block): string => block.rowKey ?? block.id;
 
 /** A settled turn's rows, by its blocks (the same array while the turn reads
  *  the same, `stableTurns`), kept with what else they were built from: its
- *  index and the kind of the row above it. Only the last turn changes as a
- *  thread runs, so a send or a delta rebuilds that turn's rows alone. */
-const settledRows = new WeakMap<Block[], { index: number; above: TranscriptRow["kind"] | undefined; rows: TranscriptRow[] }>();
+ *  index, the kind of the row above it, and how its report fold stood
+ *  (`foldStamp`). Only the last turn changes as a thread runs, so a send or
+ *  a delta rebuilds that turn's rows alone. */
+const settledRows = new WeakMap<Block[], { index: number; above: TranscriptRow["kind"] | undefined; foldKey: string | null; fold: string; rows: TranscriptRow[] }>();
+
+type ReportFolds = { open: (key: string) => boolean };
+
+/** How a turn's report fold stands: "" where no folding is asked, "-" with none to draw, else its key and whether it is open. */
+function foldStamp(reports: ReportFolds | undefined, key: string | null): string {
+  if (!reports) return "";
+  return key === null ? "-" : `${key}:${reports.open(key) ? 1 : 0}`;
+}
+
+/** What an item holds for the report fold, kept by item. */
+type ItemReports = { reports: number; failed: number; asks: boolean };
+const itemReports = new WeakMap<TurnItem, ItemReports>();
+
+function reportsOf(item: TurnItem): ItemReports {
+  let facts = itemReports.get(item);
+  if (!facts) {
+    const blocks = item.type === "activity" ? item.blocks : [item.block];
+    facts = { reports: 0, failed: 0, asks: false };
+    for (const block of blocks) {
+      if (isReportBlock(block)) {
+        facts.reports++;
+        if (reportFailed(block)) facts.failed++;
+      }
+      if (awaitsUser(block) || (block.review?.outcome === "held" && !block.review.resolved)) facts.asks = true;
+    }
+    itemReports.set(item, facts);
+  }
+  return facts;
+}
+
+/** The thread's own words: a paragraph or a plan, never a card or a host's line. */
+const isWords = (item: TurnItem): boolean => item.type === "block" && (item.block.role === "assistant" || item.block.role === "plan");
+
+/** The fewest reports a fold stands for: one report is its own row and its reply, as before. */
+export const REPORT_FOLD_MIN = 2;
+
+/**
+ * The stretch of a master's turn that is its threads reporting, as item
+ * indexes `[from, to)`: from the first report after the person's message
+ * through everything the master did and said for them (each report wakes a
+ * turn of its own, and the person wrote none of it). Left out, so they stay
+ * in view: the wake turn under way (`live`: from the last report on), else
+ * the newest wake's last words with whatever followed them, and a step that
+ * waits on the person with everything after it.
+ * Null under REPORT_FOLD_MIN reports.
+ */
+export function reportFoldOf(items: readonly TurnItem[], live: boolean): { from: number; to: number; reports: number; failed: number } | null {
+  let from = 0;
+  while (from < items.length && reportsOf(items[from]).reports === 0) from++;
+  if (from === items.length) return null;
+  let to = items.length;
+  if (live) {
+    to--;
+    while (to > from && reportsOf(items[to]).reports === 0) to--;
+  } else {
+    // The newest wake's last words stay in view, with whatever it ran or raised after them (a note kept, a
+    // failure): the fold ends before them. A newest wake with no words of its own folds whole.
+    let wake = to - 1;
+    while (wake > from && reportsOf(items[wake]).reports === 0) wake--;
+    let words = to - 1;
+    while (words > wake && !isWords(items[words])) words--;
+    if (words > wake) to = words;
+  }
+  let reports = 0;
+  let failed = 0;
+  for (let i = from; i < to; i++) {
+    const facts = reportsOf(items[i]);
+    if (facts.asks) {
+      to = i;
+      break;
+    }
+    reports += facts.reports;
+    failed += facts.failed;
+  }
+  return reports < REPORT_FOLD_MIN ? null : { from, to, reports, failed };
+}
+
+/** The key a turn's report fold is drawn and remembered under: its first folded row's, marked. */
+const foldKeyOf = (item: TurnItem): string => `${factsOf(item).key}:reports`;
 
 /**
  * `busy`: the last turn runs, so its last activity row is live. `paused`
  * (options): it is paused mid-turn, so it stays open, with no closing line
  * until it settles, but nothing in it reads as running. Every turn but the
  * last takes its rows from `settledRows` when nothing they read moved.
+ * `reports` (options, a master's transcript): each turn's thread reports
+ * fold to one row (`reportFoldOf`), followed by the rows it stands for only
+ * while `reports.open(key)` says a hand opened it.
  */
 export function flattenTurns(
   turns: Block[][],
   busy: boolean,
-  options: { loadEarlier?: boolean; paused?: boolean } = {},
+  options: { loadEarlier?: boolean; paused?: boolean; reports?: ReportFolds } = {},
 ): TranscriptRows {
   const open = busy || !!options.paused;
   const rows: TranscriptRow[] = [];
@@ -168,7 +253,7 @@ export function flattenTurns(
     const isLast = index === turns.length - 1;
     const above = rows[rows.length - 1]?.kind;
     const kept = isLast ? undefined : settledRows.get(blocks);
-    if (kept && kept.index === index && kept.above === above) {
+    if (kept && kept.index === index && kept.above === above && kept.fold === foldStamp(options.reports, kept.foldKey)) {
       for (const row of kept.rows) rows.push(row);
       return;
     }
@@ -195,9 +280,19 @@ export function flattenTurns(
     // item from the last that does not wait on.
     let workFrom = items.length - 1;
     if (open && isLast) while (workFrom >= 0 && waitsOnPerson(items[workFrom])) workFrom--;
+    const fold = options.reports ? reportFoldOf(items, open && isLast) : null;
+    const foldOpen = !!fold && options.reports!.open(foldKeyOf(items[fold.from]));
+    // The shape of the row drawn before this one in its turn: a closed fold's line, not the rows it hides.
+    let before: Shape | null = null;
     items.forEach((item, itemIndex) => {
       const facts = factsOf(item);
-      const gap = gapAbove(facts.shape, itemIndex === 0 ? null : factsOf(items[itemIndex - 1]).shape, rows[rows.length - 1]);
+      if (fold && itemIndex === fold.from) {
+        rows.push({ kind: "fold", key: foldKeyOf(item), turn, reports: fold.reports, failed: fold.failed, open: foldOpen, items: items.slice(fold.from, fold.to), gap: gapAbove("line", before, rows[rows.length - 1]) });
+        before = "line";
+      }
+      if (fold && !foldOpen && itemIndex >= fold.from && itemIndex < fold.to) return;
+      const gap = gapAbove(facts.shape, before, rows[rows.length - 1]);
+      before = facts.shape;
       if (item.type === "activity") {
         rows.push({
           kind: "item",
@@ -213,7 +308,10 @@ export function flattenTurns(
       rows.push({ kind: "item", key: facts.key, turn, item, live: false, working: false, gap });
     });
     rows.push({ kind: "end", key: `${turn.id}:end`, turn, gap: ROW_GAP.end });
-    if (!isLast) settledRows.set(blocks, { index, above, rows: rows.slice(first) });
+    if (!isLast) {
+      const foldKey = fold ? foldKeyOf(items[fold.from]) : null;
+      settledRows.set(blocks, { index, above, foldKey, fold: foldStamp(options.reports, foldKey), rows: rows.slice(first) });
+    }
   });
   let map: Map<string, number> | null = null;
   const rowOfBlock = (): Map<string, number> => {
@@ -224,6 +322,14 @@ export function flattenTurns(
       if (row.item.type === "activity") {
         for (const block of row.item.blocks) map!.set(block.id, index);
       } else map!.set(row.item.block.id, index);
+    });
+    // A block inside a closed fold is shown by the fold's line.
+    rows.forEach((row, index) => {
+      if (row.kind !== "fold" || row.open) return;
+      for (const item of row.items) {
+        if (item.type === "activity") for (const block of item.blocks) map!.set(block.id, index);
+        else map!.set(item.block.id, index);
+      }
     });
     return map;
   };
@@ -265,6 +371,9 @@ export function sameRow(a: TranscriptRow, b: TranscriptRow): boolean {
   if (a.kind !== b.kind || a.key !== b.key || a.gap !== b.gap) return false;
   if (a.kind === "more" || b.kind === "more") return true;
   if (a.kind === "end" || b.kind === "end") return sameTurn(a.turn, b.turn);
+  if (a.kind === "fold" || b.kind === "fold") {
+    return a.kind === "fold" && b.kind === "fold" && a.reports === b.reports && a.failed === b.failed && a.open === b.open && a.turn.id === b.turn.id;
+  }
   return (
     a.live === b.live &&
     a.working === b.working &&
@@ -305,7 +414,7 @@ export function estimateRowHeight(row: TranscriptRow): number {
 const estimates = new WeakMap<TranscriptRow, number>();
 
 function estimateOf(row: TranscriptRow): number {
-  if (row.kind === "more") return row.gap + LINE;
+  if (row.kind === "more" || row.kind === "fold") return row.gap + LINE;
   if (row.kind === "end") return row.turn.durationMs != null || row.turn.isLast ? row.gap + LINE : 0;
   const facts = factsOf(row.item);
   const { working } = row;

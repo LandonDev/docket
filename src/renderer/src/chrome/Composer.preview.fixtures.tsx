@@ -117,3 +117,26 @@ export const ComposerMenusFixtures = [
   { name: "Permission select", props: { menu: "access" } },
   { name: "Thread type select", props: { menu: "type" } },
 ];
+
+/** Tell and Ask: at rest on Tell, Ask picked over typed words, Ask picked over an empty field, and a question into a running turn. */
+const pressAsk = (root: HTMLElement) => previewClick(root, "[data-ask-switch]");
+export const TalkComposerFixtures = [
+  { name: "Tell, at rest", props: { id: "preview-tell", draft: "Land the batch when the gate is green" } },
+  { name: "Ask picked, a question typed", props: { id: "preview-ask", draft: "Which threads are left?" }, prepare: pressAsk },
+  { name: "Ask picked, nothing typed", props: { id: "preview-ask-empty" }, prepare: pressAsk },
+  { name: "Ask into a running turn", props: { id: "preview-ask-running", status: "running", elapsedMs: 252_000, draft: "Is the gate still running?" }, prepare: pressAsk },
+  {
+    name: "A master also sending to two others, its + menu open",
+    props: { id: "preview-also", master: true, draft: "Finish tonight without me. Land what is green." },
+    prepare: async (root: HTMLElement) => {
+      previewClick(root, '[aria-label="Add"]');
+      (await waitForPreview(() => root.ownerDocument.querySelector<HTMLElement>("[data-also-send]"))).click();
+      const rows = await waitForPreview(() => {
+        const found = root.ownerDocument.querySelectorAll<HTMLElement>('[data-slot="dropdown-menu-checkbox-item"]');
+        return found.length >= 2 ? found : null;
+      });
+      rows[0].click();
+      rows[1].click();
+    },
+  },
+];

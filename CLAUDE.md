@@ -265,8 +265,8 @@ Read the file a task touches before changing that subject.
   (steerMove.ts).
   [docs/agents/background-work-and-watching.md](docs/agents/background-work-and-watching.md)
 - **Review before merge** — `merge_branch`: review, gate, steer. The box keeps global Reviews. [docs/agents/review-before-merge.md](docs/agents/review-before-merge.md)
-- **The desktop transcript** — a viewport window (AgentTranscript.tsx,
-  lib/transcriptWindow.ts), the streaming reveal, markdown in a worker.
+- **The desktop transcript** — a viewport window (AgentTranscript.tsx), a
+  master's report fold, the streaming reveal, markdown in a worker.
   [docs/agents/desktop-transcript.md](docs/agents/desktop-transcript.md)
 - **The interactive lane** — `session.focus`, request lanes and the push
   coalescer (src/main/server/lane.ts, focus.ts).
@@ -299,8 +299,8 @@ Read the file a task touches before changing that subject.
 - **One build per plan, the project plan** — the `project-plan` thread type
   (docs/PROJECT-PLAN.md). [docs/agents/plans-project-plan.md](docs/agents/plans-project-plan.md)
 - **Master threads** — a master's batch, queue and cap,
-  steps engine (`batch_gate`, `deploy_watch` report later), board, status, timeline;
-  orchestration threads retired. [docs/agents/master-threads.md](docs/agents/master-threads.md)
+  steps engine (`batch_gate`, `deploy_watch` report later), board, status, timeline, Tell and Ask,
+  Also send to; orchestration threads retired. [docs/agents/master-threads.md](docs/agents/master-threads.md)
 - **Work editors** — what the document, sheet and deck kinds share: who hears a key (`data-editor-keys`,
   `MenuState.editing`), File → Print… and Export… as one `work:command` event a kind's Body answers
   (`useWorkCommands`), the Preview contract (`work/formats/preview.ts`, `previewProblems`), Print (`printOut.ts`), a file's

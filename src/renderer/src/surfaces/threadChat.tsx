@@ -15,7 +15,7 @@ import {
   type RefObject,
 } from "react";
 import { AppshotFlyIn } from "../chrome/AppshotFlyIn";
-import { Composer } from "../chrome/Composer";
+import { Composer, type ComposerExtra } from "../chrome/Composer";
 import { ConnectionLine, useEnvironmentBlock } from "../chrome/ConnectionLine";
 import { ChevronDown } from "../chrome/icons";
 
@@ -23,7 +23,8 @@ import { ChevronDown } from "../chrome/icons";
 const MessageQueue = messageQueueChunk.surface("MessageQueue");
 /** The items the queue shows: on a queued thread a stored item is already the transcript's user row (chrome/MessageQueue.tsx). */
 const visibleQueue = <T extends { stored?: boolean }>(items: readonly T[], queued: boolean): T[] => (queued ? items.filter((m) => !m.stored) : [...items]);
-import { SessionReview } from "../chrome/SessionReview";
+/** The checkpoint strip: its own chunk, nothing in its place while it loads or if it cannot. */
+const SessionReview = sessionReviewChunk.surface("SessionReview", null, () => null);
 import type { ComposerIntent } from "../lib/composerAction";
 import { DUR, EASE_OUT, FADE_OUT } from "../lib/ease";
 import type { OutlinePlacement } from "./transcriptOutlineModel";
@@ -59,7 +60,7 @@ import { rightPanel, watchSection } from "../lib/rightPanel";
 import { desktopOnly } from "../lib/nativeWeb";
 import { askOnGesture } from "../lib/preconnect";
 import { useKept } from "../lib/keptValue";
-import { macBridgeChunk, messageQueueChunk } from "./chunks";
+import { macBridgeChunk, messageQueueChunk, sessionReviewChunk } from "./chunks";
 import { useWorkSession } from "../lib/workRow";
 
 /** A box thread's waiting Mac bridge card, loaded once one waits. */
@@ -85,7 +86,7 @@ export type SessionActions = {
     sessionId: string,
     text: string,
     attachments: Attachment[],
-    options?: { newPass?: boolean; intent?: ComposerIntent },
+    options?: { newPass?: boolean; intent?: ComposerIntent; ask?: boolean; alsoTo?: string[] },
   ) => boolean | string | void;
   /** Settles once the host has the Stop (or failed to), so the Stop control stops spinning. */
   onStop: (sessionId: string) => Promise<void> | void;
@@ -203,8 +204,8 @@ export const ThreadComposer = memo(function ThreadComposer({
       />
     ) : null;
   const bound = useMemo(() => boundTo(actions, id), [actions, id]);
-  const submit = (text: string, attachments: Attachment[], intent: ComposerIntent) => {
-    const taken = actions.onSubmit(id, text, attachments, { ...(newPass ? { newPass: true } : {}), intent });
+  const submit = (text: string, attachments: Attachment[], intent: ComposerIntent, extra?: ComposerExtra) => {
+    const taken = actions.onSubmit(id, text, attachments, { ...(newPass ? { newPass: true } : {}), intent, ...(extra?.ask ? { ask: true } : {}), ...(extra?.alsoTo?.length ? { alsoTo: extra.alsoTo } : {}) });
     if (taken === false || typeof taken === "string") return taken;
     onSent?.();
   };

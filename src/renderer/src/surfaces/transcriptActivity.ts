@@ -175,6 +175,17 @@ export function isStepBlock(block: Block): boolean {
 
 const FAILED_REPORT = new Set(["error", "failed", "blocked"]);
 
+/** A thread's report to the thread that started it (the host's `agent-report` row): a settled subagent, a batch
+ *  thread, a plan, or the batch itself. A spawn's row names an agent too, with no status. */
+export function isReportBlock(block: Block): boolean {
+  return block.role === "system" && block.agent?.status !== undefined;
+}
+
+/** A report of a failure: the fold's line counts it (transcriptRows.ts `reportFoldOf`). */
+export function reportFailed(block: Block): boolean {
+  return FAILED_REPORT.has(block.agent?.status ?? "");
+}
+
 /** The rows a step draws: one per agent a wait returned on, one per child a batch spawn stamped, else one. */
 export function stepRows(block: Block): number {
   if (isWaitCall(block)) return waitOutcomes(block).length;
@@ -435,6 +446,9 @@ function groupFrom(blocks: Block[], from: number, items: TurnItem[], starts: num
     if (kind & SKIP) continue;
     if (kind & THOUGHT && repeatsNextProse(blocks, i)) continue;
     if (kind & FOLDS) {
+      // A report opens a turn of the thread's own (the host writes it as that turn starts), so it never joins the
+      // run the turn before it ended in; reports that came together stay one run.
+      if (activity.length > 0 && isReportBlock(block) && !isReportBlock(activity[activity.length - 1])) flush();
       if (activity.length === 0) activityStart = i;
       activity.push(block);
       continue;

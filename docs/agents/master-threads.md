@@ -459,8 +459,23 @@ this is the short one.
   `STEER_MECHANICS` says the same beside the notes mechanics in every
   prompt). Under the bubble the transcript says one 12px word, Sent,
   Received, Queued for the next turn or Not delivered, its time and how in
-  a tooltip (transcript/UserMessage.tsx `SteerLine`, lib/steerWords.ts);
-  the phone the same (`SteerStamp`, TranscriptRows.swift; its time is the locale's clock, `TimeFormat.clock`). The CLI reads a
+  a tooltip (transcript/UserMessage.tsx `SteerLine`, lib/steerWords.ts).
+  A steer still at `sent` says what it is behind in that word's place,
+  read from the thread's own rows (transcript/steerWait.ts `steerWaitOf`,
+  drawn by `SteerWords`, which rides `talkChunk`): "Answer the question
+  above first" (or "Allow or deny the step above first") while a card of
+  his is open, "Reads this after compacting", else the call in flight by
+  its kind ("the gate" for `batch_gate`, "the merge" for `merge_branch`,
+  "this command" for a shell call, "its subagent", "this step", "these
+  steps" for several), with that call's own running time 4px after it
+  ("Reads this after the gate 4m 12s": time passed, never a promise; a
+  wait on agents is no wait, it returns on a steer). With nothing in
+  flight it stays Sent. A steer into a turn that waits on a card is a
+  steer too: the host queues it (`steerLive` refuses a `waiting` thread),
+  the composer sends it on with `queue.steer`, and `queueSteer` treats
+  `waiting` as live, so the row carries a `steerId` and the stamp, and the
+  harness reads it once he answers;
+  the phone shows the word alone (`SteerStamp`, TranscriptRows.swift; its time is the locale's clock, `TimeFormat.clock`). The CLI reads a
   steer only at its next model request, after the call it is running or
   the compaction it is in (the box, 2026-11-06: one waited through a 600 s
   Bash call, one through a 3 min gate; nothing was open at the provider).
@@ -485,6 +500,64 @@ this is the short one.
   last; a report never wakes the thread alone while text waits.
   MASTER_MECHANICS prefers ending the turn and being woken to blocking
   waits.
+- **Tell and Ask.** The composer's row under the box carries one two-way
+  switch, a `Toggle` named Ask (chrome/ComposerBar.tsx `AskSwitch`; ⌘⇧A
+  flips it from the field; it goes back to Tell after each send, so a
+  forgotten Ask never mutes the next order; an unsent Ask is kept with the
+  thread's draft while its composer is away, Composer.tsx `talkDrafts`). Ask marks the message a question: `ask` on `session.send`,
+  `queue.add` and a draft's `create.send`, kept on the `user-text` row and
+  on a queued item. The host wraps it (notesPrompts.ts): between turns
+  `wrapAsk`, a `<user-question>` block and one line ("Answer it; change
+  nothing and start nothing."); into a running turn `wrapSteer(text,
+  true)`, the `<user-steer>` block with the question's line, so the work
+  under way carries on, and a `wait_for_agent` or a `merge_branch` it ends
+  says the same in its result (`SteerHeard`, orchestration.ts `steerReport`,
+  mergeReview.ts `letGo`), never "act on it".
+  A typed command (`/compact`, a skill) is never a question
+  (`asksQuestion`). A question starts nothing on the host either: it opens
+  no pass (`newPass` is dropped, a queued one is skipped by the automatic
+  rule), leaves a complete plan complete (`reopenPlan` is not called), and
+  the turn it opens arms no completed-turn pass (`askTurns`; an order into
+  that turn or after it arms as before). A replay of a stored message
+  (`recoverSilence`, a restart's held send) keeps the mark. It works on
+  every provider, idle or busy; no prompt carries a paragraph for it. Under the bubble the line leads with
+  "Question". The switch shows only where the host's hello lists the `ask`
+  feature (capabilities.ts `HOST_FEATURES`, composerAsks.ts `mayAsk`): an
+  older host would send an Ask as a plain message.
+- **A master's chat folds its threads' reports.** Each report wakes a turn
+  of the master's own (the `agent-report` row, its calls, its words to
+  nobody), and a night of them buried his last message. In a master's
+  transcript the stretch from the first report after his message reads as
+  one line, "14 reports from threads", with how many were failures
+  (surfaces/transcriptRows.ts `reportFoldOf`, transcript/ReportFold.tsx).
+  Left in view: the wake turn under way, the newest wake's last words with
+  whatever followed them (the master's newest state is never behind a
+  press), and a step that waits on him with all after it. Under two reports nothing folds. The
+  line is the action group's line and its open state is kept the same way
+  (surfaces/editOpenState.ts); opened, the rows it stands for follow it as
+  the transcript's own rows, so the window still mounts only what is on
+  screen. docs/agents/desktop-transcript.md has the rows.
+- **Also send to.** A master's `+` menu ends in Also send to, a submenu of
+  the other masters the window knows: pinned, not archived, any project,
+  any computer, by name (lib/alsoSend.ts `otherMasters`, chrome/AlsoSend.tsx). The
+  picks show as one line in the box ("Also to Unification Master, LifeOS
+  Master", with a close that sends to this thread only) and are for one
+  message: the send clears them. Each copy is his own message on its
+  thread, through that thread's host, sent as that thread's own composer
+  would (`alsoSend`): into an open turn by `queue.add { steer: true }`
+  (then `queue.steer` where the host only queued it behind an open card),
+  into a paused thread's queue, and to any other (idle, watching, stopped,
+  failed) as a turn of its own by `session.send` (commands.ts `sendTo`).
+  The thread's state is read again just before its copy goes, and one
+  archived or unpinned since he picked it gets none. The question mark
+  rides along, and a master whose host has answered a hello without the
+  `ask` feature gets no copy of a question. No files:
+  with files in the box and masters picked the message does not go, nothing
+  uploads, and the box says why. One toast says where the copies went, one
+  for each paused thread that holds its copy ("Queued until it continues"),
+  and one for each thread that did not take its copy. The phone has none
+  of this lane yet: its bubble shows the steer's word alone, with no wait
+  line and no Question.
 - **Pause cascades.** `session.pause` on a master pauses every root of its
   batch on this host (four at a time through sessionBatch.ts
   `batchChildIds`), `session.resume` resumes them, Stop stays per thread;

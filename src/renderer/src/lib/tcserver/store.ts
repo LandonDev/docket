@@ -2919,7 +2919,7 @@ class SessionStore {
     id: string,
     text: string,
     attachments: Attachment[] = [],
-    extra?: { secondOpinion?: Block["secondOpinion"]; noteCard?: Block["noteCard"] },
+    extra?: { secondOpinion?: Block["secondOpinion"]; noteCard?: Block["noteCard"]; ask?: boolean },
     newPass?: boolean,
   ): void {
     const entry = this.entries.get(id);

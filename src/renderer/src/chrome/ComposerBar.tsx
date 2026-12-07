@@ -9,8 +9,11 @@ import {
   DropdownMenuTrigger,
 } from "../components/ui/lazy-menus";
 import { Kbd } from "../components/ui/kbd";
+import { Toggle } from "../components/ui/toggle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
+import { cn } from "../lib/cn";
 import { composerActionHint, composerActionLabel, type ComposerIntent } from "../lib/composerAction";
+import { ROW_CONTROL } from "./composerRow";
 import { SwapIcon } from "../motion/IconSwap";
 import { sessionStore } from "../lib/tcserver/store";
 import type { HarnessId, RuntimeMode } from "../lib/session";
@@ -28,7 +31,8 @@ import { ArrowUp, AtSign, CornerDownRight, ListPlus, PanelLeft, Paperclip, Pause
  * in order: the free space, then the meter's percent (under 25rem, down to
  * its ring), then the model's effort word (under 23rem), then the mode's
  * label (under 20rem, down to its icon), then the model's name (under 9rem,
- * down to its harness icon). Every control fits a 220px box. The `+` menu
+ * down to its harness icon), then Ask while it is off (under 16rem). Every
+ * control fits a 220px box. The `+` menu
  * and Send sit in the box, on the field's bottom line. The Composer's one
  * TooltipProvider spans the box and this row.
  */
@@ -41,6 +45,7 @@ export function ComposerBar({
   context,
   accessModes,
   accessHeld = null,
+  ask,
 }: {
   harness: HarnessId;
   /** The model button and its menu. */
@@ -54,11 +59,14 @@ export function ComposerBar({
   accessModes?: readonly RuntimeMode[] | null;
   /** A thread's host away (D5): a pick would go to it, so the select is held, this its tooltip. */
   accessHeld?: string | null;
+  /** Tell or Ask (`AskSwitch`), first of the right-hand controls. */
+  ask?: ReactNode;
 }) {
   return (
     <div data-composer-bar className="@container/composer-bar mt-1 flex h-6 min-w-0 items-center gap-1 px-1.5">
       {model}
       <div className="ms-auto flex shrink-0 items-center gap-1">
+        {ask}
         {context}
         {harness !== "fx" && accessModes !== null ? (
           <HeldTip held={accessHeld}>
@@ -67,6 +75,45 @@ export function ComposerBar({
         ) : null}
       </div>
     </div>
+  );
+}
+
+/**
+ * Tell or Ask, the two-way switch in the row under the box: one `Toggle`
+ * named Ask. Off is Tell, a message as it has always gone, and shows
+ * nothing but the muted word; on, the word is lit on the toggle's `muted`
+ * fill and the next message goes as a question: the host tells the model to
+ * answer it and change nothing, and its bubble says Question. A press,
+ * Space, Enter and the composer's ⌘⇧A flip it; under 16rem it shows only
+ * while it is on (the key still flips it), so the model keeps its name. It
+ * is one message's choice: the composer puts it back to Tell after each
+ * send. `onChange` hears whether a pointer pressed it, so the composer hands
+ * the caret back to the field then and leaves a keyboard's focus where the
+ * new state is heard.
+ */
+export function AskSwitch({ ask, onChange }: { ask: boolean; onChange: (ask: boolean, pointer: boolean) => void }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Toggle
+            size="xs"
+            pressed={ask}
+            onPressedChange={(next, details) => onChange(next, (details.event as { detail?: number } | undefined)?.detail !== 0)}
+            data-ask-switch={ask ? "ask" : "tell"}
+            className={cn(ROW_CONTROL, "px-2", !ask && "@max-[16rem]/composer-bar:hidden")}
+          />
+        }
+      >
+        Ask
+      </TooltipTrigger>
+      <TooltipContent className="flex-col items-start gap-0.5">
+        <span>Ask: it answers and changes nothing</span>
+        <span className="flex items-center gap-1 font-normal text-background/60">
+          <Kbd>{keyHint("mod+shift+A")}</Kbd>
+        </span>
+      </TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -89,7 +136,8 @@ function BesideRow({ fieldOf, onOpen }: { fieldOf: () => HTMLElement | null; onO
 }
 
 /** The box's `+` (28px, at the field's bottom-left): attach, mention and the
- *  skills list, the three ways to add to a message. */
+ *  skills list, the three ways to add to a message; in a master's composer,
+ *  Also send to, which adds the threads it goes to. */
 export function AddMenu({
   attachable,
   onAttach,
@@ -97,7 +145,10 @@ export function AddMenu({
   fieldOf,
   work = false,
   onOpenBeside,
+  also,
 }: {
+  /** A master's Also send to (chrome/AlsoSend.tsx), last in the menu. */
+  also?: ReactNode;
   attachable: boolean;
   onAttach: () => void;
   onInsert: (mark: "@" | "/") => void;
@@ -146,6 +197,7 @@ export function AddMenu({
             <Kbd size="sm">/</Kbd>
           </DropdownMenuShortcut>
         </DropdownMenuItem>
+        {also}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -180,7 +232,10 @@ export function SendButton({
   disabled,
   onSubmit,
   onPause,
+  ask = false,
 }: {
+  /** The switch is on Ask: the button's name says so ("Send as a question"), and it still sends, queues or steers as its glyph shows. */
+  ask?: boolean;
   intent: ComposerIntent;
   disabled: boolean;
   /** Send, queue or steer with what is in the box; `invert` is ⌘click. */
@@ -191,7 +246,7 @@ export function SendButton({
   // keys each glyph apart, so four intents swap the same way two would.
   const [side, setSide] = useState({ intent, swapped: false });
   if (side.intent !== intent) setSide({ intent, swapped: !side.swapped });
-  const label = composerActionLabel(intent);
+  const label = ask && intent !== "pause" ? `${composerActionLabel(intent)} as a question` : composerActionLabel(intent);
   const hint = composerActionHint(intent);
   const Glyph = GLYPH[intent];
   const glyph = <Glyph className="size-4" />;

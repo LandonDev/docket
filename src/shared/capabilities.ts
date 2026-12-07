@@ -37,8 +37,10 @@ export const CONTRACT_VERSION = 1
  *  ordinary draft's first send whole, the draft's speed (`tune`) and its message (`send`) as their own requests, last
  *  (createSteps.ts). `defaults.list`: every
  *  scope's thread defaults in one ask. The `rulesSync.*` features let a follower
- *  move its global Plans or Reviews settings to the box. */
-export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'remote.ticket', 'answer.parts'] as const
+ *  move its global Plans or Reviews settings to the box. `ask`: a message
+ *  marked as a question (`ask` on `session.send` and `queue.add`) is wrapped
+ *  as one; the composer shows Tell and Ask only for a host that lists it. */
+export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'remote.ticket', 'answer.parts', 'ask'] as const
 export type HostFeature = (typeof HOST_FEATURES)[number]
 
 /** Every contract method and the capability it needs. A new method without

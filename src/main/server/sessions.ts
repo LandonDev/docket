@@ -20,6 +20,8 @@ import {
   NOTES_REARM_MS,
   NOTES_REMINDER_FRACTION,
   NOTES_REMINDER_RESET_FRACTION,
+  asksQuestion,
+  wrapAsk,
   wrapSteer
 } from './notesPrompts'
 import { randomUUID } from 'node:crypto'
@@ -261,9 +263,14 @@ interface QueuedSendOpts {
   steer?: boolean
   /** A person's steer: the id its `steer` rows name (the user row carries it). */
   steerId?: string
+  /** Sent as a question (the composer's Ask): the row carries it and the harness reads it wrapped (wrapAsk). */
+  ask?: boolean
   /** Who wrote the message; the user row carries it (events.ts UserTextBySchema). Absent: the app. */
   by?: UserTextBy
 }
+
+/** A person's message into a thread's open turn, as a wait_for_agent there hears it: its words, and whether it was sent as a question. */
+export type SteerHeard = { text: string; ask: boolean }
 
 /** What queueAdd did with the message: queued it, or steered it into the live turn. */
 export type QueueAddResult = { kind: 'queued'; item: QueuedMessage } | { kind: 'steered'; id: string }
@@ -794,7 +801,10 @@ export class SessionRegistry {
   /** The lines queued rows carry (scheduler.ts): what the rail and the strip read. */
   private queuedLines = new Map<string, QueuedLine>()
   /** wait_for_agent calls waiting for the person's next steer into the thread's turn (nextSteer). */
-  private steerWaiters = new Map<string, Set<(text: string) => void>>()
+  private steerWaiters = new Map<string, Set<(steer: SteerHeard) => void>>()
+  /** Threads whose open turn a question started (the composer's Ask) and nothing else has joined: its end arms no
+   *  completed-turn pass, since a question changes nothing to check. */
+  private askTurns = new Set<string>()
   /** Each thread's steers by id: the last state stamped, and whether the
    *  next turn's first output may stamp it received (a driver that does not
    *  confirm steers, or a steer still at sent when its turn settled). */
@@ -1237,7 +1247,7 @@ export class SessionRegistry {
         this.append(sessionId, { type: 'status', status: 'idle' })
         return false
       }
-      await this.send(sessionId, row.event.text, { attachments: row.event.attachments, echoed: { first: row.first }, ts: row.ts })
+      await this.send(sessionId, row.event.text, { attachments: row.event.attachments, ask: row.event.ask, echoed: { first: row.first }, ts: row.ts })
       return true
     } finally {
       this.startingQueued.delete(sessionId)
@@ -3334,6 +3344,8 @@ export class SessionRegistry {
       steerId?: string
       /** Into the live turn (Send now on a queued item): wrapped as a steer */
       steer?: boolean
+      /** Sent as a question (the composer's Ask): wrapped as one */
+      ask?: boolean
       /** startWith's hook: the first message's user row is on disk */
       onStored?: () => void
       /** Queue item's existing insertion time. */
@@ -3344,8 +3356,9 @@ export class SessionRegistry {
   ): Promise<void> {
     // The hook is startWith's alone: never on a queued item or a retry.
     if (this.closed) return
-    const { onStored, ts: queuedAt, ...rest } = opts ?? {}
-    opts = rest
+    const { onStored, ts: queuedAt, ask: marked, ...rest } = opts ?? {}
+    // A question starts nothing: it opens no pass, whatever button sent it.
+    opts = asksQuestion(text, marked) ? { ...rest, ask: true, newPass: false } : rest
     let meta = this.store.getSession(sessionId)
     if (!meta) throw new Error(`unknown session: ${sessionId}`)
     this.assertNotMoving(sessionId)
@@ -3382,8 +3395,9 @@ export class SessionRegistry {
       if (reports.text) this.holdNotice(sessionId, reports.text)
     }
     // A completed plan that takes input again is open until plan_complete
-    // is called anew (one whose build started keeps its mark).
-    reopenPlan(this.planFlow(), meta)
+    // is called anew (one whose build started keeps its mark). A question
+    // changes no plan, so it leaves the plan complete.
+    if (!opts?.ask) reopenPlan(this.planFlow(), meta)
     meta = this.store.getSession(sessionId) ?? meta
     // Zeron unarchive-on-send: a message into an archived thread revives it.
     if (meta.archived) {
@@ -3464,6 +3478,9 @@ export class SessionRegistry {
     const status = this.store.getSession(sessionId)?.status
     const by = turnByOf(opts?.by)
     if (by === 'person') this.readThrough.delete(sessionId)
+    // The turn a question opens ends with no completed-turn pass; any other message, into it or after it, clears that.
+    if (opts?.ask && status !== 'running' && status !== 'starting' && status !== 'waiting') this.askTurns.add(sessionId)
+    else if (!opts?.ask) this.askTurns.delete(sessionId)
     if (status !== 'running' && status !== 'starting' && status !== 'waiting') {
       this.nextTurnBy.set(sessionId, by)
       this.append(sessionId, { type: 'status', status: 'starting' })
@@ -3522,7 +3539,9 @@ export class SessionRegistry {
       }
     }
     if (this.closed) return
-    let out = stamp ? (sessionScopeOf(meta) === 'work' ? composeWorkPreambled(stamp, text) : composePreambled(stamp, text)) : opts?.steer ? wrapSteer(text) : text
+    // What the harness reads of the person's words: a steer in its tag, a question in its own (notesPrompts.ts).
+    const said = opts?.steer ? wrapSteer(text, opts.ask) : opts?.ask ? wrapAsk(text) : text
+    let out = stamp ? (sessionScopeOf(meta) === 'work' ? composeWorkPreambled(stamp, said) : composePreambled(stamp, said)) : said
     // A retyped thread re-instructs on its next message: the new type's
     // preamble rides along once, prefaced so the model knows it replaces
     // the instructions the thread opened with.
@@ -3674,7 +3693,7 @@ export class SessionRegistry {
       if (steerId) this.stampSteer(sessionId, steerId, 'sent', { fallback: !handle.confirmsSteers })
       // A message into a live turn is a steer: a wait_for_agent in flight
       // there returns on it (orchestration.ts), whoever sent it.
-      if (status === 'running' || status === 'starting' || status === 'waiting') this.resolveSteerWaiters(sessionId, text)
+      if (status === 'running' || status === 'starting' || status === 'waiting') this.resolveSteerWaiters(sessionId, text, opts?.ask)
     } catch (err) {
       if (this.closed) return
       // A steer at a provider that can't take mid-turn input (cursor's
@@ -3763,7 +3782,7 @@ export class SessionRegistry {
     meta: SessionMeta,
     text: string,
     stamp: PreambleStamp | null | undefined,
-    opts: { attachments?: Attachment[]; newPass?: boolean; steerId?: string; by?: UserTextBy } | undefined,
+    opts: { attachments?: Attachment[]; newPass?: boolean; steerId?: string; ask?: boolean; by?: UserTextBy } | undefined,
     onStored?: () => void
   ): void {
     // Stamp the run settings that will execute this message (the board's
@@ -3782,6 +3801,7 @@ export class SessionRegistry {
       ultrafast: meta.ultrafast,
       newPass: opts?.newPass === true,
       ...(opts?.steerId ? { steerId: opts.steerId } : {}),
+      ...(opts?.ask ? { ask: true } : {}),
       by: opts?.by ?? APP_WROTE
     })
     if (stamp === undefined) return
@@ -5596,8 +5616,9 @@ export class SessionRegistry {
     }
     if (event.type === 'turn-complete' && persisted?.status !== 'paused') {
       if (this.row(sessionId)?.projectId) scheduleMirror(this, sessionId)
+      const asked = this.askTurns.delete(sessionId)
       if (!this.erroredTurns.has(sessionId)) {
-        this.armTurnPass(sessionId)
+        if (!asked) this.armTurnPass(sessionId)
         // A turn went through: the sign-in works again, so a later 401 posts afresh.
         this.signIns.delete(sessionId)
       }
@@ -5864,7 +5885,7 @@ export class SessionRegistry {
    *  one takes the text as a turn of its own (the user row is already
    *  there); a harness that refuses it mid-turn, or any other failure to
    *  hand it over, front-queues it, so it sends next. */
-  private steerLive(sessionId: string, text: string, by: UserTextBy = APP_WROTE): boolean {
+  private steerLive(sessionId: string, text: string, by: UserTextBy = APP_WROTE, ask = false): boolean {
     const status = this.store.getSession(sessionId)?.status
     if (status !== 'running' && status !== 'starting') return false
     const handle = this.handles.get(sessionId)
@@ -5874,12 +5895,13 @@ export class SessionRegistry {
       this.turnBy.set(sessionId, 'person')
       this.readThrough.delete(sessionId)
     }
-    this.append(sessionId, { type: 'user-text', text, steerId, by })
-    const again: QueuedSendOpts = { echoed: { first: false }, steerId, by }
+    if (!ask) this.askTurns.delete(sessionId)
+    this.append(sessionId, { type: 'user-text', text, steerId, ...(ask ? { ask: true } : {}), by })
+    const again: QueuedSendOpts = { echoed: { first: false }, steerId, by, ...(ask ? { ask: true } : {}) }
     const deliver = async (): Promise<void> => {
       if (handle.alive?.() === false) throw new Error('harness gone')
       this.lastActivity.set(sessionId, Date.now())
-      await handle.send(wrapSteer(text), undefined, { steerId })
+      await handle.send(wrapSteer(text, ask), undefined, { steerId })
       if (this.closed) return
       this.stampSteer(sessionId, steerId, 'sent', { fallback: !handle.confirmsSteers })
       // The harness holds the steer: the call it waits behind moves aside (after the hand-over, so the
@@ -5906,7 +5928,7 @@ export class SessionRegistry {
         if (this.closed) return
         this.stampSteer(sessionId, steerId, 'failed', { reason: err instanceof Error ? err.message : String(err) })
       })
-    this.resolveSteerWaiters(sessionId, text)
+    this.resolveSteerWaiters(sessionId, text, ask)
     return true
   }
 
@@ -6067,7 +6089,7 @@ export class SessionRegistry {
       return
     }
     this.silenced.set(sessionId, last.seq)
-    this.queueAdd(sessionId, last.event.text, { attachments: last.event.attachments, echoed: { first: last.first } }, true)
+    this.queueAdd(sessionId, last.event.text, { attachments: last.event.attachments, ask: last.event.ask, echoed: { first: last.first } }, true)
   }
 
   /** The gateway's word on a request of this thread: `since` when one went
@@ -6149,11 +6171,11 @@ export class SessionRegistry {
 
   /** The person spoke into the thread's turn: every wait_for_agent in
    *  flight there returns with the message (nextSteer). */
-  private resolveSteerWaiters(sessionId: string, text: string): void {
+  private resolveSteerWaiters(sessionId: string, text: string, ask = false): void {
     const waiters = this.steerWaiters.get(sessionId)
     if (!waiters) return
     this.steerWaiters.delete(sessionId)
-    for (const w of waiters) w(text)
+    for (const w of waiters) w({ text, ask })
   }
 
   /** A wait_for_agent of `parentId` holds (on) or releases (off) these
@@ -6194,9 +6216,9 @@ export class SessionRegistry {
 
   /** The next steer into a thread's turn (orchestration.ts: a wait_for_agent
    *  there returns on it). `cancel` drops the waiter. */
-  nextSteer(sessionId: string): { promise: Promise<string>; cancel: () => void } {
-    let resolve!: (text: string) => void
-    const promise = new Promise<string>((r) => (resolve = r))
+  nextSteer(sessionId: string): { promise: Promise<SteerHeard>; cancel: () => void } {
+    let resolve!: (steer: SteerHeard) => void
+    const promise = new Promise<SteerHeard>((r) => (resolve = r))
     const set = this.steerWaiters.get(sessionId) ?? new Set()
     set.add(resolve)
     this.steerWaiters.set(sessionId, set)
@@ -6523,9 +6545,10 @@ export class SessionRegistry {
    *  which happened, so a caller never looks for its text in the list. */
   queueAdd(sessionId: string, text: string, opts?: QueuedSendOpts, front = false): QueueAddResult {
     this.assertNotMoving(sessionId)
-    const { steer, ...rest } = opts ?? {}
+    const { steer, ask: marked, ...kept } = opts ?? {}
+    const rest: QueuedSendOpts = asksQuestion(text, marked) ? { ...kept, ask: true } : kept
     const item: QueuedMessage = { id: nanoid(10), text, ts: Date.now(), ...rest }
-    if (!front && !rest.attachments?.length && (steer || this.isMaster(sessionId)) && this.steerLive(sessionId, text, rest.by)) {
+    if (!front && !rest.attachments?.length && (steer || this.isMaster(sessionId)) && this.steerLive(sessionId, text, rest.by, rest.ask)) {
       return { kind: 'steered', id: item.id }
     }
     const q = this.queues.get(sessionId) ?? []
@@ -6607,9 +6630,11 @@ export class SessionRegistry {
     )
     this.notifyQueue(sessionId)
     // Into a live turn it is a steer: the user row carries an id and the
-    // harness reads the text wrapped like the composer's steer.
+    // harness reads the text wrapped like the composer's steer. A turn
+    // waiting on a card of the person's is live too: the harness holds the
+    // text until they answer, and the bubble says so (steerWait.ts).
     const status = this.store.getSession(sessionId)?.status
-    const live = (status === 'running' || status === 'starting') && this.handles.has(sessionId)
+    const live = (status === 'running' || status === 'starting' || status === 'waiting') && this.handles.has(sessionId)
     const steerId = item.steerId ?? (live ? randomUUID() : undefined)
     const opts = { ...item, ...(steerId ? { steerId } : {}), ...(live ? { steer: true } : {}) }
     try {
@@ -6888,7 +6913,9 @@ export class SessionRegistry {
       !meta.parentId &&
       (meta.threadType === 'implementation' || meta.threadType === 'orchestration') &&
       !!tally &&
-      tally.done === tally.total
+      tally.done === tally.total &&
+      // A question opens no pass: it is answered, and nothing is started.
+      !asksQuestion(item.text, item.ask)
     void this.send(sessionId, item.text, newPass ? { ...item, newPass: true } : item)
       .catch(() => {
         if (this.closed) return

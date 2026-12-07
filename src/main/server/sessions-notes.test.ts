@@ -15,6 +15,7 @@ import {
   isNoteDecisionCall,
   isNotesCall,
   notesAfterCompaction,
+  wrapAsk,
   wrapSteer
 } from './notesPrompts'
 import { MASTER_MECHANICS, chatSpawnPrompt, implementerSpawnPrompt, orchestratorPrompt } from './orchestration'
@@ -429,6 +430,17 @@ describe('the mechanics text', () => {
     const wrapped = wrapSteer('use the other table')
     expect(wrapped.startsWith('<user-steer>\nuse the other table\n</user-steer>\n')).toBe(true)
     expect(wrapped).toMatch(/answer it in one short line of your own words/)
+  })
+
+  it('a question is wrapped in its own tag with one line: answer, change nothing, start nothing', () => {
+    const asked = wrapAsk('is it deployed?')
+    expect(asked).toBe('<user-question>\nis it deployed?\n</user-question>\nThe person asks this as a question. Answer it; change nothing and start nothing.')
+    // Into a running turn it stays a steer, and the work under way carries on.
+    const steered = wrapSteer('is it deployed?', true)
+    expect(steered.startsWith('<user-steer>\nis it deployed?\n</user-steer>\n')).toBe(true)
+    expect(steered).toMatch(/asks this as a question, into your running turn/)
+    expect(steered).toMatch(/change nothing and start nothing because of it, then carry on\.$/)
+    expect(steered.split('\n')).toHaveLength(4)
   })
 
   it('the reminder and the notes block ask for no write unconditionally, and the mechanics bound the habit', () => {

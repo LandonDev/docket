@@ -20,7 +20,7 @@ import { sessionStore, useSessionMetaValue } from "../lib/tcserver/store";
 import { looksLikeProject, type RecentProject } from "../lib/recents";
 import { sessionDisplayTitle, type LoadState, type Session } from "../lib/session";
 import { rightPanel } from "../lib/rightPanel";
-import { commandMenuChunk, dialogsChunk, diffChunk, failureCardChunk, inboxChunk, messageQueueChunk, messageListChunk, notesChunk, pickersChunk, questionChunk, reviewChunk, rightPanelChunk, searchChunk, selectChunk, threadViewsChunk } from "./chunks";
+import { commandMenuChunk, dialogsChunk, diffChunk, failureCardChunk, inboxChunk, messageQueueChunk, messageListChunk, talkChunk, notesChunk, pickersChunk, questionChunk, reviewChunk, rightPanelChunk, searchChunk, selectChunk, threadViewsChunk } from "./chunks";
 import { tooltipChunk } from "../components/ui/tooltip";
 import { preloadWhenIdle } from "../lib/lazyChunk";
 import { BusyLabel, Button } from "../components/ui/button";
@@ -100,6 +100,7 @@ export const SessionPane = memo(function SessionPane({
     preloadWhenIdle(questionChunk);
     preloadWhenIdle(failureCardChunk);
     preloadWhenIdle(messageQueueChunk);
+    preloadWhenIdle(talkChunk);
     preloadWhenIdle(threadViewsChunk);
     preloadWhenIdle(rightPanelChunk);
     preloadWhenIdle(tooltipChunk);

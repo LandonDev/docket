@@ -148,7 +148,7 @@ export const CreateSessionParams = z.object({
   tune: z.object({ fast: z.literal(true).optional(), ultrafast: z.literal(true).optional() }).optional(),
   /** `session.send`'s first message, run last as its own request (`create.draft`): a send that fails leaves the thread,
    *  and the answer's `sendError` says why, as create-then-send left it. Never with `firstMessage`. */
-  send: z.object({ text: z.string().min(1), attachments: z.array(AttachmentSchema).optional() }).optional(),
+  send: z.object({ text: z.string().min(1), attachments: z.array(AttachmentSchema).optional(), ask: z.boolean().optional() }).optional(),
   /** Work (src/shared/work): 'work' asks for a Work thread; the host stamps
    *  the scope itself from the workspace, a Work Chat or a Work parent, and
    *  refuses what it cannot honour (work/scope.ts). */
@@ -937,7 +937,9 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
       reasoning: reasoningEnum.optional(),
       attachments: z.array(AttachmentSchema).optional(),
       /** this send starts a new pass (the board's pass button) */
-      newPass: z.boolean().optional()
+      newPass: z.boolean().optional(),
+      /** sent as a question (the composer's Ask): the harness answers and changes nothing */
+      ask: z.boolean().optional()
     })
   }),
   z.object({
@@ -1148,7 +1150,9 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
       reasoning: reasoningEnum.optional(),
       attachments: z.array(AttachmentSchema).optional(),
       /** Into the live turn now (the composer's Steer); the answer says `steered` when it went. */
-      steer: z.boolean().optional()
+      steer: z.boolean().optional(),
+      /** Sent as a question (the composer's Ask): the harness answers and changes nothing. */
+      ask: z.boolean().optional()
     })
   }),
   z.object({
@@ -1532,6 +1536,8 @@ export interface QueuedMessage {
   /** A steer that waits for the next turn (the harness could not take it
    *  mid-turn): the id its `steer` rows name, kept until it is sent. */
   steerId?: string
+  /** Sent as a question (the composer's Ask). */
+  ask?: boolean
 }
 
 /** queue.add's answer: the message waits in the list, or was steered into the live turn. */

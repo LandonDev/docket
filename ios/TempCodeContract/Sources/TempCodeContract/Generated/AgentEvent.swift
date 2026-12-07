@@ -89,9 +89,10 @@ public struct UserTextEvent: Codable, Hashable, Sendable {
     public let ultrafast: Bool?
     public let newPass: Bool?
     public let steerId: String?
+    public let ask: Bool?
     public let by: By?
 
-    public init(text: String, attachments: [Attachment]? = nil, preamble: PreambleStamp? = nil, model: String? = nil, reasoning: String? = nil, context1m: Bool? = nil, fast: Bool? = nil, ultrafast: Bool? = nil, newPass: Bool? = nil, steerId: String? = nil, by: By? = nil) {
+    public init(text: String, attachments: [Attachment]? = nil, preamble: PreambleStamp? = nil, model: String? = nil, reasoning: String? = nil, context1m: Bool? = nil, fast: Bool? = nil, ultrafast: Bool? = nil, newPass: Bool? = nil, steerId: String? = nil, ask: Bool? = nil, by: By? = nil) {
         self.text = text
         self.attachments = attachments
         self.preamble = preamble
@@ -102,6 +103,7 @@ public struct UserTextEvent: Codable, Hashable, Sendable {
         self.ultrafast = ultrafast
         self.newPass = newPass
         self.steerId = steerId
+        self.ask = ask
         self.by = by
     }
 }

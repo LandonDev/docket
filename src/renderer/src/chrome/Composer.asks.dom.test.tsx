@@ -121,13 +121,21 @@ describe("the permission select while the host is away", () => {
 describe("the composer's asks", () => {
   it("drops the select on a thread for an operate-only key and offers a draft only the modes it may give", () => {
     vi.spyOn(registry, "statusOf").mockReturnValue(keyed(["read", "operate"]));
-    expect(renderHook(() => useComposerAsks("env_box", "claude", false)).result.current).toEqual({ refusal: null, accessModes: null, mayCompact: true });
+    expect(renderHook(() => useComposerAsks("env_box", "claude", false)).result.current).toEqual({ refusal: null, accessModes: null, mayCompact: true, mayAsk: false });
     expect(renderHook(() => useComposerAsks("env_box", "claude", true)).result.current.accessModes).toEqual(["supervised", "auto-accept-edits"]);
+  });
+
+  it("offers Tell and Ask only where the host's hello says it wraps a question, and never to a key that may not send", () => {
+    const withAsk = (caps: Capability[]) => ({ transport: "open", lastHello: { environmentId: "env_box", contract: 3, caps, features: ["ask"], key: { id: "k", name: "A paired laptop" } } }) as never;
+    vi.spyOn(registry, "statusOf").mockReturnValue(withAsk(["read", "operate"]));
+    expect(renderHook(() => useComposerAsks("env_box", "claude", false)).result.current.mayAsk).toBe(true);
+    vi.spyOn(registry, "statusOf").mockReturnValue(withAsk(["read"]));
+    expect(renderHook(() => useComposerAsks("env_box", "claude", false)).result.current.mayAsk).toBe(false);
   });
 
   it("offers no Compact and no Send to a read key", () => {
     vi.spyOn(registry, "statusOf").mockReturnValue(keyed(["read"]));
-    expect(renderHook(() => useComposerAsks("env_box", "claude", false)).result.current).toEqual({ refusal: "Send from a computer that manages the box", accessModes: null, mayCompact: false });
+    expect(renderHook(() => useComposerAsks("env_box", "claude", false)).result.current).toEqual({ refusal: "Send from a computer that manages the box", accessModes: null, mayCompact: false, mayAsk: false });
   });
 
   it("holds Send once the host has answered it has no CLI for the harness, never on a guess", () => {

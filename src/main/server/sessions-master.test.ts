@@ -10,7 +10,7 @@ import { orchCheckAgent, orchListAgents, orchSendToAgent, orchWaitForAgent, setO
 import { appStartThread } from './apptools'
 import { writeFileSync } from 'node:fs'
 import type { DriverCtx, DriverHandle, SendOpts } from './drivers/types'
-import { wrapSteer } from './notesPrompts'
+import { wrapAsk, wrapSteer } from './notesPrompts'
 import type { SessionMeta, AgentEvent } from '../../shared/events'
 
 /**
@@ -385,6 +385,94 @@ describe('a steer says where it stands', () => {
     expect(sends.get(id)?.at(-1)).toBe(wrapSteer('see this'))
     expect(sendOpts.get(id)?.at(-1)).toEqual({ steerId: row.steerId })
     expect(steerRows(id).map((r) => r.state)).toEqual(['sent'])
+  })
+
+  it('a steer into a turn waiting on his card is a steer too: queued by the host, sent on, stamped sent', async () => {
+    const id = await running()
+    emit(id, { type: 'status', status: 'waiting' })
+    const added = registry.queueAdd(id, 'also check the log', { steer: true })
+    expect(added.kind).toBe('queued')
+    if (added.kind !== 'queued') return
+    await registry.queueSteer(id, added.item.id)
+    await settle()
+    const row = lastUser(id)
+    expect(row.steerId).toBeTruthy()
+    expect(sends.get(id)?.at(-1)).toBe(wrapSteer('also check the log'))
+    expect(steerRows(id).map((r) => r.state)).toEqual(['sent'])
+  })
+
+  it('a question to an idle thread: the row says so and the harness reads it wrapped as one', async () => {
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Idle' })
+    await registry.send(s.id, 'is it deployed?', { ask: true })
+    await settle()
+    expect(lastUser(s.id)).toMatchObject({ text: 'is it deployed?', ask: true })
+    expect(sends.get(s.id)?.at(-1)).toContain(wrapAsk('is it deployed?'))
+  })
+
+  it('a question whose turn came back silent is sent again as a question', async () => {
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Idle' })
+    await registry.send(s.id, 'is it deployed?', { ask: true })
+    await settle()
+    ;(registry as unknown as { recoverSilence(id: string): void }).recoverSilence(s.id)
+    const held = registry.queueList(s.id)
+    expect(held).toHaveLength(1)
+    expect(held[0]).toMatchObject({ text: 'is it deployed?', ask: true, stored: true })
+  })
+
+  it('a question into a master waiting on its threads ends the wait as a question, never as an order', async () => {
+    const { projectId, master } = await pinnedMaster()
+    const a = await child(projectId, master, 'A')
+    const waiting = orchWaitForAgent(registry.get(master)!, { agentId: a })
+    await settle()
+    expect(registry.queueAdd(master, 'which are left?', { ask: true }).kind).toBe('steered')
+    expect(sends.get(master)?.at(-1)).toBe(wrapSteer('which are left?', true))
+    const report = JSON.parse(await waiting)
+    expect(report).toMatchObject({ status: 'steered', message: 'which are left?' })
+    expect(report.note).toMatch(/asked a question into your turn; answer it, change nothing and start nothing/)
+    expect(report.note).not.toMatch(/act on it/)
+  })
+
+  it('a turn a question opened arms no completed-turn pass and opens no new pass; an order after it does', async () => {
+    const ws = await registry.createWorkspace(root, 'ws-pass')
+    registry.setTurnPass(ws.id, { verify: true, build: false, commit: 'off' })
+    const s = await registry.create({ cwd: root, provider: 'claude', workspaceId: ws.id, threadType: 'implementation', title: 'Build' })
+    const pending = (registry as unknown as { passPending: Map<string, unknown> }).passPending
+    await registry.send(s.id, 'is it deployed?', { ask: true, newPass: true })
+    await settle()
+    expect(lastUser(s.id)).toMatchObject({ ask: true, newPass: false })
+    expect(sends.get(s.id)?.at(-1)).not.toContain('<new-pass>')
+    emit(s.id, { type: 'turn-complete' } as AgentEvent)
+    expect(pending.has(s.id)).toBe(false)
+    emit(s.id, { type: 'status', status: 'idle' })
+    await settle()
+    await registry.send(s.id, 'deploy it')
+    await settle()
+    emit(s.id, { type: 'turn-complete' } as AgentEvent)
+    expect(pending.has(s.id)).toBe(true)
+  })
+
+  it('a typed command is never a question: it goes as typed, and its row carries no mark', async () => {
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Idle' })
+    await registry.send(s.id, '/compact', { ask: true })
+    await settle()
+    expect(lastUser(s.id).ask).toBeUndefined()
+    expect(sends.get(s.id)?.at(-1)).not.toContain('<user-question>')
+    expect(sends.get(s.id)?.at(-1)).toContain('/compact')
+  })
+
+  it('a question into a running turn is a steer that says it is a question, live or sent on from the queue', async () => {
+    const id = await running()
+    expect(registry.queueAdd(id, 'which are left?', { steer: true, ask: true }).kind).toBe('steered')
+    await settle()
+    expect(lastUser(id)).toMatchObject({ text: 'which are left?', ask: true })
+    expect(sends.get(id)?.at(-1)).toBe(wrapSteer('which are left?', true))
+    const added = registry.queueAdd(id, 'and this one?', { ask: true, attachments: [{ path: '/x.png', name: 'x.png', kind: 'image' }] })
+    if (added.kind !== 'queued') throw new Error('expected a queued item')
+    expect(added.item.ask).toBe(true)
+    await registry.queueSteer(id, added.item.id)
+    await settle()
+    expect(lastUser(id)).toMatchObject({ text: 'and this one?', ask: true })
+    expect(sends.get(id)?.at(-1)).toBe(wrapSteer('and this one?', true))
   })
 
   it('a plain send carries no id and stamps nothing', async () => {

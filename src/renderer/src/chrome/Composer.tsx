@@ -71,7 +71,7 @@ import { HandoffMiniCard } from './HandoffMiniCard'
 import { ModelPicker } from './ModelPicker'
 import { consumeQuoteRequest, type QuoteRequest } from '../lib/quoteDraft'
 import { loadMidTurnDefault, subscribeMidTurnDefault } from '../lib/settings'
-import { AddMenu, COMPOSER_SURFACE, ComposerBar, SendButton, useDraftRow } from './ComposerBar'
+import { AddMenu, AskSwitch, COMPOSER_SURFACE, ComposerBar, SendButton, useDraftRow } from './ComposerBar'
 import { openBesidePicker } from '../lib/besidePort'
 import { Button } from '../components/ui/button'
 import { Collapsible, CollapsibleContent } from '../components/ui/collapsible'
@@ -87,7 +87,8 @@ import {
 } from './ComposerInput'
 import { saveComposerDraft, takeComposerDraft, takeComposerFiles } from '../lib/composerDrafts'
 import { projectDrafts, type DraftPlace } from '../lib/projectDrafts'
-import { commandMenuChunk, lightboxChunk, workCanvasChunk, workComposerChunk } from '../surfaces/chunks'
+import { commandMenuChunk, lightboxChunk, talkChunk, workCanvasChunk, workComposerChunk } from '../surfaces/chunks'
+import { preloadWhenIdle } from '../lib/lazyChunk'
 import { chipPort } from '../lib/contextChips'
 
 // The image viewer rides its own chunk (surfaces/chunks.ts); a thumbnail's hover warms it.
@@ -174,7 +175,7 @@ type Props = {
   onNoteCardDismiss?: () => void
   onHandoffCardDismiss?: () => void
   /** False when nothing took the message, or why in a few words ("this chat is closed in this window"): the field keeps his words and says so. */
-  onSubmit: (text: string, attachments: Attachment[], intent: ComposerIntent) => boolean | string | void
+  onSubmit: (text: string, attachments: Attachment[], intent: ComposerIntent, extra?: ComposerExtra) => boolean | string | void
   /** The one button's Pause face, shown when the box is empty mid-turn. */
   onPause?: () => void
   /** Rides on the box's top edge (the implementation board's pass banner). */
@@ -196,6 +197,18 @@ type Props = {
   onDraftTitleChange?: (title: string) => void
   children?: ReactNode
 }
+
+/** What a send carries beside its words: the switch on Ask (the message is a question), and the other masters a
+ *  master's message also goes to (their thread ids). */
+export type ComposerExtra = { ask?: boolean; alsoTo?: string[] }
+
+/** What a thread's unsent message carries beside its words, kept while its composer is away (a pane switched,
+ *  a tab closed and opened): he comes back to the question he marked and the masters he picked, as to his words. */
+const talkDrafts = new Map<string, { ask: boolean; alsoTo: string[] }>()
+
+const metaIsMaster = (meta: SessionMeta): boolean => !!meta.isMaster
+const AlsoSendMenu = talkChunk.surface('AlsoSendMenu')
+const AlsoLine = talkChunk.surface('AlsoLine')
 
 /** Quiet time after the last keystroke before a remembered draft is written. */
 const DRAFT_SAVE_DELAY_MS = 300
@@ -284,6 +297,15 @@ export function Composer({
   // fails, so the first send never files under the place he just left (work/composer/WorkComposerRow.tsx).
   const [filing, setFiling] = useState(false)
   const [fileDrag, setFileDrag] = useState(fileDragSeed)
+  // Tell or Ask, for the next message alone: a send puts it back to Tell.
+  const [ask, setAsk] = useState(() => (sessionId ? talkDrafts.get(sessionId)?.ask : undefined) ?? false)
+  // A master's Also send to: the other masters the next message also goes to, cleared by its send.
+  const [alsoTo, setAlsoTo] = useState<string[]>(() => (sessionId ? talkDrafts.get(sessionId)?.alsoTo : undefined) ?? [])
+  useEffect(() => {
+    if (!sessionId) return
+    if (ask || alsoTo.length > 0) talkDrafts.set(sessionId, { ask, alsoTo })
+    else talkDrafts.delete(sessionId)
+  }, [sessionId, ask, alsoTo])
   const reduce = useReducedMotion()
   const midTurnDefault = useSyncExternalStore(subscribeMidTurnDefault, loadMidTurnDefault)
   // A chip alone is a message: Send is live with nothing typed.
@@ -321,6 +343,10 @@ export function Composer({
   const metaEnvironmentId = useSessionMetaValue(sessionId, metaEnvironment)
   const threadProvider = useSessionMetaValue(sessionId, metaProvider)
   const compactable = useSessionMetaValue(sessionId, canCompact) ?? false
+  const isMaster = useSessionMetaValue(sessionId, metaIsMaster) === true
+  useEffect(() => {
+    if (isMaster) preloadWhenIdle(talkChunk)
+  }, [isMaster])
   const draft = useDraftRow(sessionId, shell)
   // A draft's first send remounts the composer in the docked footer (the
   // empty screen and the thread's view are different trees). The new one
@@ -815,6 +841,11 @@ export function Composer({
     const text = composeInboxMessage(inboxCard, value)
     const files = attachments
     if (!text && files.length === 0 && !noteCard && !handoffCard && chips === 0) return
+    // A copy to another master carries words alone: with files in the box nothing goes (and nothing uploads), and the line says what to do.
+    if (isMaster && alsoTo.length > 0 && files.length > 0) {
+      setAttachNote(ALSO_NO_FILES)
+      return
+    }
     // A file the thread's host cannot read (it is on this Mac, or only in
     // memory) is uploaded there first; the text and chips stay put until
     // every file landed, and a failure stays here on its chip.
@@ -876,7 +907,11 @@ export function Composer({
     // The composer that mounts for the thread next starts from this box.
     if (draft && frameRef.current) recordComposerHandoff(sessionId, frameRef.current.getBoundingClientRect())
     // The chips go as lines of the message; a draft's first one also rides its create (commands.ts ensureCreated).
-    const taken = onSubmit((sessionId && chipPort.get()?.send(sessionId, draft, text)) || text, files, intent === 'pause' ? 'send' : intent)
+    // A typed command is the harness's to parse, never a question (the host's rule too: notesPrompts.ts asksQuestion).
+    const asked = ask && asks.mayAsk && !text.trimStart().startsWith('/')
+    const also = isMaster ? alsoTo : []
+    const extra = asked || also.length > 0 ? { ...(asked ? { ask: true } : {}), ...(also.length > 0 ? { alsoTo: also } : {}) } : undefined
+    const taken = onSubmit((sessionId && chipPort.get()?.send(sessionId, draft, text)) || text, files, intent === 'pause' ? 'send' : intent, extra)
     // Nothing took it: his words stay in the field, with the reason the caller gave, else "Not sent" alone.
     if (taken === false || typeof taken === 'string') {
       setAttachNote(refusalWords(taken))
@@ -887,6 +922,8 @@ export function Composer({
     setUploads({})
     setAttachNote(null)
     setTrigger(null)
+    setAsk(false)
+    setAlsoTo([])
     syncHasValue('', [])
   }
 
@@ -918,6 +955,12 @@ export function Composer({
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
       submit(inputRef.current?.value() ?? '', modKey(e))
+      return
+    }
+    // ⌘⇧A flips Tell and Ask from the field.
+    if (asks.mayAsk && modKey(e) && e.shiftKey && !e.altKey && (e.code === 'KeyA' || e.key.toLowerCase() === 'a')) {
+      e.preventDefault()
+      setAsk((was) => !was)
     }
   }
 
@@ -974,6 +1017,24 @@ export function Composer({
       compactable={compactable && asks.mayCompact && !blocked}
       onCompact={() => void compactSession(sessionId).catch((err) => console.warn('[context-meter]', err))}
       finalFocus={fieldTarget}
+    />
+  ) : null
+
+  // From what is picked now, so two presses in one breath both land.
+  const toggleAlso = useCallback((id: string, on: boolean) => setAlsoTo((was) => (on ? [...was.filter((p) => p !== id), id] : was.filter((p) => p !== id))), [])
+  const clearAlso = useCallback(() => {
+    setAlsoTo([])
+    inputRef.current?.focus()
+  }, [])
+  // Tell or Ask, where the host wraps a question as one; a subagent's composer has none (its parent talks to it).
+  const askOn = ask && asks.mayAsk
+  const askSwitch = asks.mayAsk ? (
+    <AskSwitch
+      ask={ask}
+      onChange={(next, pointer) => {
+        setAsk(next)
+        if (pointer) inputRef.current?.focus()
+      }}
     />
   ) : null
 
@@ -1081,6 +1142,8 @@ export function Composer({
 
             {sessionId && chips > 0 ? <ComposerChips sessionId={sessionId} /> : null}
 
+            {isMaster && alsoTo.length > 0 ? <AlsoLine ids={alsoTo} onClear={clearAlso} /> : null}
+
             {inboxCard ? <InboxMiniCard card={inboxCard} onDismiss={onInboxCardDismiss} /> : null}
 
             {noteCard ? <NoteMiniCard card={noteCard} onDismiss={onNoteCardDismiss} /> : null}
@@ -1093,7 +1156,15 @@ export function Composer({
                 top and bottom; the controls hold the bottom line as the field
                 grows upward (its 22px line centred on their 28px with 3px each side). */}
             <div data-composer-row className="flex items-end gap-1 px-1.5 py-2" onMouseDown={focusFromRow}>
-              <AddMenu attachable={attachmentsSupported} onAttach={attachFromPicker} onInsert={insertTrigger} fieldOf={fieldOf} work={work} onOpenBeside={work && sessionId && metaEnvironmentId ? () => openBesidePicker(sessionId) : undefined} />
+              <AddMenu
+                attachable={attachmentsSupported}
+                onAttach={attachFromPicker}
+                onInsert={insertTrigger}
+                fieldOf={fieldOf}
+                work={work}
+                onOpenBeside={work && sessionId && metaEnvironmentId ? () => openBesidePicker(sessionId) : undefined}
+                also={isMaster && sessionId ? <AlsoSendMenu sessionId={sessionId} picked={alsoTo} onToggle={toggleAlso} /> : undefined}
+              />
               <ComposerInput
                 ref={inputRef}
                 placeholder={
@@ -1105,6 +1176,8 @@ export function Composer({
                       ? 'Add a message, or send…'
                       : handoffCard
                         ? 'Add context, or send to continue…'
+                        : askOn
+                          ? 'Ask a question…'
                         : work
                           ? draft
                             ? 'What should it do?'
@@ -1132,6 +1205,7 @@ export function Composer({
               {/* The key's or the host's own refusal rides Send's tooltip too: typed words hide the field's (D5). */}
               <HeldTip held={blocked ? null : asks.refusal}>
                 <SendButton
+                  ask={askOn}
                   intent={intent}
                   disabled={!!refused || filing || uploading || (intent !== 'pause' && !sendable)}
                   onSubmit={(invert) => submit(inputRef.current?.value() ?? '', invert)}
@@ -1159,7 +1233,12 @@ export function Composer({
               beforeFile={saveProjectDraft}
               fieldOf={fieldOf}
               onFiling={setFiling}
-              meter={draftRow && rowOpen ? null : meter}
+              meter={
+                <>
+                  {askSwitch}
+                  {draftRow && rowOpen ? null : meter}
+                </>
+              }
             />
           ) : (
             <>
@@ -1171,6 +1250,7 @@ export function Composer({
                 accessModes={asks.accessModes}
                 // A draft's mode is the window's until it starts; a thread's goes to its host, held while it is away.
                 accessHeld={isDraft ? null : blocked}
+                ask={askSwitch}
                 model={
                   <ModelPicker
                     quiet
@@ -1263,6 +1343,9 @@ export function flipFrom(el: HTMLElement, from: { top: number; left: number }): 
 }
 
 /** A refused send in a person's words: "Not sent", then the caller's reason when it gave one. */
+/** Why a message with files did not go while other masters were picked: a copy carries words alone. */
+export const ALSO_NO_FILES = 'Not sent: files go to one thread. Remove them, or send to this thread only.'
+
 export function refusalWords(reason: false | string): string {
   return typeof reason === 'string' && reason.trim() ? `Not sent: ${reason.trim()}` : 'Not sent'
 }
