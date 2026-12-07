@@ -1860,7 +1860,7 @@ describe('what is judged is the commit that lands', () => {
     expect(calls).toEqual([])
   })
 
-  it('a reviewer that never left the queue by the time limit reviewed nothing: tried again, then held, never merged without it', async () => {
+  it('a reviewer still queued, or still starting, at the time limit reviewed nothing: tried again, then held, never merged without it', async () => {
     reg.setReview({ ...ON, maxMinutes: 1 })
     vi.useFakeTimers()
     const { git, calls } = fakeGit()
@@ -1875,10 +1875,11 @@ describe('what is judged is the commit that lands', () => {
     await vi.advanceTimersByTimeAsync(60_000)
     expect(calls).toEqual([])
     expect(all()).toHaveLength(2)
-    reg.sessions.set(all()[1].id, { ...all()[1], status: 'queued' })
+    // The second leaves the queue just before the limit and is still booting its harness: it has read no brief.
+    reg.sessions.set(all()[1].id, { ...all()[1], status: 'starting' })
     await vi.advanceTimersByTimeAsync(60_000)
     const text = await pending
-    expect(text).toMatch(/^HELD: Review by Haiku 5\.5 failed to run \(the reviewer was still queued after 1 min and never started\), in 2 tries; the merge did not run/)
+    expect(text).toMatch(/^HELD: Review by Haiku 5\.5 failed to run \(the reviewer was still starting after 1 min and never began\), in 2 tries; the merge did not run/)
     expect(runs).toEqual([])
     expect(calls).toEqual([])
     // A reviewer at work when the limit comes is still the setting's own rule: interrupted, merged, rowed as timed out.

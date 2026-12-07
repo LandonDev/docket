@@ -1037,12 +1037,13 @@ export class MergeReviews {
     }
     if (outcome.kind === 'timeout') {
       void this.deps.registry.interrupt(reviewer.id).catch(() => {})
-      // The time limit is for a review at work. A reviewer that never left the queue reviewed nothing: that is a
-      // review that failed to start, tried again and then held, never a merge "without it".
-      if (now?.status === 'queued') {
+      // The time limit is for a review at work. A reviewer that never left the queue, or left it only to boot a
+      // harness that has yet to take its brief (`starting`), reviewed nothing: that is a review that failed to
+      // start, tried again and then held, never a merge "without it".
+      if (now?.status === 'queued' || now?.status === 'starting') {
         this.forget(run)
         run.state = 'done'
-        return { failed: `the reviewer was still queued after ${settings.maxMinutes} min and never started`, run }
+        return { failed: `the reviewer was still ${now.status === 'queued' ? 'queued' : 'starting'} after ${settings.maxMinutes} min and never began`, run }
       }
       run.state = 'done'
       return this.mergeAndRow(session, flight, run, 'timeout')

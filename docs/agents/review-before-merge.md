@@ -376,8 +376,8 @@ where the brief asks for the app's `report_findings`.
   holds whichever tool the model picks.
 - **No report, no merge.** A review gives no report when its checkout
   cannot be made, its reviewer cannot be started or briefed, the reviewer
-  ends by itself without reporting, or it is still queued at the time
-  limit and never started. It is tried once more
+  ends by itself without reporting, or it is still queued or starting at
+  the time limit and never began. It is tried once more
   (`REVIEW_TRIES`), with a new reviewer in the same checkout whose brief
   says the first made no call. A second failure answers "HELD: Review by …
   failed to run (…), in 2 tries; the merge did not run and nothing was
@@ -398,8 +398,8 @@ where the brief asks for the app's `report_findings`.
 Tests: mergeReview.test.ts ("a reviewer that ends without reporting is no
 review", "a review that gives no report twice holds the merge", "the
 harness's own findings tool is the report too", "a findings call a
-subagent of the reviewer made", "a reviewer that never left the queue by
-the time limit", "no checkout for the reviewer, twice", "a review held for
+subagent of the reviewer made", "a reviewer still queued, or still
+starting, at the time limit", "no checkout for the reviewer, twice", "a review held for
 giving no report, with no call left to answer it").
 
 What is left open:
