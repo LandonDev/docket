@@ -55,7 +55,7 @@ removes a link. Nothing reaches a workspace that is not linked. The plan was `.t
   (planFlow.ts). `linkPlanHandoff` binds a marked build only to a marked planner. Once marked, always marked.
 - A marked thread starts only in a code workspace its own job is linked to: a `projectId` of any other is refused
   at the stamp with the named sentence (`refuseUnlinked`), so the mark never carries the link's grant into another
-  repo. The landing's own check of the link is mergeReview.ts's.
+  repo.
 
 ## Starts across the link
 
