@@ -1097,6 +1097,7 @@ export class CrossHostThreads {
   private flushSaid(owner: string): Promise<void> {
     const out = this.saying.get(owner)
     if (out) return out
+    if (!this.unsaid.get(owner)?.length) return Promise.resolve()
     const run = (async () => {
       try {
         for (let held = this.unsaid.get(owner); held?.length; held = this.unsaid.get(owner)) {
@@ -1106,6 +1107,9 @@ export class CrossHostThreads {
           if (held[0] === line) held.shift()
         }
         this.unsaid.delete(owner)
+        // Nothing left to try again.
+        clearTimeout(this.sayAgain.get(owner))
+        this.sayAgain.delete(owner)
       } catch (err) {
         // An older host has no crossHost.status, or the link is down: the lines wait, and are tried again by
         // themselves, so a link that comes back with no new line or settle still carries them.
@@ -1118,10 +1122,9 @@ export class CrossHostThreads {
           timer.unref()
           this.sayAgain.set(owner, timer)
         }
-      } finally {
-        this.saying.delete(owner)
       }
-    })()
+      // Forgotten only once it has settled, a step after it is kept: a send that ends at once is never left behind as the one in flight.
+    })().finally(() => this.saying.delete(owner))
     this.saying.set(owner, run)
     return run
   }

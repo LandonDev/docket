@@ -424,6 +424,18 @@ describe('CrossHostThreads', () => {
     registry.setStatus(sessionId, 'idle')
     await vi.advanceTimersByTimeAsync(500)
     expect(told()).toEqual(['Third.', 'settled'])
+    // A retry that finds nothing left to send leaves nothing behind: the next line still goes.
+    down = true
+    registry.append(sessionId, { type: 'status-update', line: 'Fourth.' } as AgentEvent)
+    await vi.advanceTimersByTimeAsync(1)
+    down = false
+    registry.append(sessionId, { type: 'status-update', line: 'Fifth.' } as AgentEvent)
+    await vi.advanceTimersByTimeAsync(1)
+    requests.length = 0
+    await vi.advanceTimersByTimeAsync(31_000)
+    registry.append(sessionId, { type: 'status-update', line: 'Sixth.' } as AgentEvent)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(told()).toEqual(['Sixth.'])
     svc.close()
   })
   it('a settle is reported to the box over the link as crossHost.settled', async () => {

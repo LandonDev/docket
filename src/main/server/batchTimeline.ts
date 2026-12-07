@@ -213,7 +213,7 @@ export class BatchTimeline {
     const raw = store.getSetting(key)
     // The first read sets the mark: what happened before the master could be told is the board's, not a wake's.
     if (raw === null) {
-      store.setSetting(key, String(store.lastBatchFactId()))
+      store.setSetting(key, String(store.lastBatchFactId(masterId)))
       return ''
     }
     const facts = store.batchFactsAfter(masterId, Number(raw) || 0, NEWS_FACTS_MAX)

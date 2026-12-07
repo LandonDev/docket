@@ -510,6 +510,8 @@ export class BoardDigests {
         if (last?.event.type === 'status-update') lines.said = { line: last.event.line, at: last.ts }
         for (const row of rows) foldLines(lines, row.event, row.seq, row.ts)
         for (const row of live) foldLines(lines, row.event, row.seq, row.ts)
+        // A status posted while the read ran: the fold skips it when the tail already holds a later row, so it is taken by its own time.
+        for (const row of live) if (row.event.type === 'status-update' && row.ts >= (lines.said?.at ?? 0)) lines.said = { line: row.event.line, at: row.ts }
         // A status no row carried while the read ran (a pause writes its own): its time is now.
         const meta = this.deps.meta(sessionId)
         if (lines.status && meta && lines.status.status !== meta.status) lines.status = { status: meta.status, at: this.now() }

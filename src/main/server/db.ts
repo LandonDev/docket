@@ -1114,9 +1114,10 @@ export class Store {
     ) as unknown as { id: number; at: number; payload: string }[]
   }
 
-  /** The number of the newest fact recorded for any master; 0 with none. */
-  lastBatchFactId(): number {
-    return (this.stmt(`SELECT MAX(rowid) AS id FROM batch_timeline`).get() as { id: number | null } | undefined)?.id ?? 0
+  /** The number of the newest fact recorded for this master; 0 with none. Its own, never another master's: a number
+   *  freed by another batch's deletion may be given again, and a fact of this master's is only ever numbered past its own. */
+  lastBatchFactId(masterId: string): number {
+    return (this.stmt(`SELECT MAX(rowid) AS id FROM batch_timeline WHERE master_id = ?`).get(masterId) as { id: number | null } | undefined)?.id ?? 0
   }
 
   /** The host's newest Away flips of one kind (master ''), newest first. */

@@ -285,6 +285,19 @@ describe('what a master reads of its batch at its next wake', () => {
     expect(timeline.news(master)).toBe('')
   })
 
+  it("starts from its own facts, whatever numbers another batch's hold", async () => {
+    const mine = await batch()
+    const other = await batch()
+    tick()
+    timeline.landed(other.master, 'x1', 'Other 1')
+    timeline.landed(other.master, 'x2', 'Other 2')
+    expect(timeline.news(mine.master)).toBe('')
+    // The other batch goes, and its numbers with it: a fact of this master's recorded now takes a freed one.
+    db.prepare(`DELETE FROM batch_timeline WHERE master_id = ?`).run(other.master)
+    timeline.landed(mine.master, 't1', 'Thread 1')
+    expect(timeline.news(mine.master)).toContain('Thread 1 is done and merged')
+  })
+
   it('tells a line another host reports late, whatever time it carries', async () => {
     const { master } = await batch()
     expect(timeline.news(master)).toBe('')
