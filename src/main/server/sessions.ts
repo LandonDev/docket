@@ -8215,8 +8215,11 @@ export class SessionRegistry {
     return true
   }
 
-  deliverAgentReport(sessionId: string, report: AgentReport): void {
-    if (this.closed) return
+  /** Parks a report for the thread and says whether it is kept (on disk, until the send that carries it is out):
+   *  false from a registry that has closed, which keeps nothing. A sender with a record of its own of what it owes
+   *  (a landing's promise, mergeReview.ts) lets that record go only on true. */
+  deliverAgentReport(sessionId: string, report: AgentReport): boolean {
+    if (this.closed) return false
     // A report is a model's next input: a guest link's address in it (a child's reply, a far host's) reads as its chip.
     report = { ...report, text: maskGuestAddresses(report.text) }
     const list = this.pendingReports.get(sessionId) ?? []
@@ -8227,6 +8230,7 @@ export class SessionRegistry {
     if ((status === 'idle' || status === 'watching') && !this.isTreePaused(sessionId)) {
       this.drainSettled(sessionId)
     }
+    return true
   }
 
   /** A settled thread takes what waits for it as ONE turn: the person's

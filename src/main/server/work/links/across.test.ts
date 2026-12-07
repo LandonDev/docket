@@ -331,7 +331,7 @@ describe('supervision across a link', () => {
     const real = registry.deliverAgentReport.bind(registry)
     registry.deliverAgentReport = (to, report) => {
       reports.push({ to, text: report.text })
-      real(to, report)
+      return real(to, report)
     }
     const { job, code, workThread, codeThread } = await setup()
     const back = (await start(codeThread.id, { workspaceId: job.id })) as { threadId: string }
@@ -350,7 +350,7 @@ describe('supervision across a link', () => {
     const real = registry.deliverAgentReport.bind(registry)
     registry.deliverAgentReport = (to, report) => {
       reports.push({ to, text: report.text })
-      real(to, report)
+      return real(to, report)
     }
     const { job, codeThread } = await setup()
     const into = (await start(codeThread.id, { workspaceId: job.id, threadType: 'planning' })) as { threadId: string }

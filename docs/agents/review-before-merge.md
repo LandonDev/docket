@@ -160,7 +160,10 @@ the call are two things (`Flight` in mergeReview.ts):
   for itself. A landing that ended needs none of this: its report goes to
   the registry, which keeps a parked report on disk until the send that
   carries it is out (sessions.ts `saveParked`, since 2026-12-07), and the
-  key goes once the report is handed over. A Stop's line is not kept: it
+  key goes only once the registry says it has the report
+  (`deliverAgentReport` answers false when it has closed and kept nothing:
+  a landing that ends as the app closes stays owed, and so does a boot
+  report the registry could not take). A Stop's line is not kept: it
   is a `whisper`, and the thread's next `merge_branch` reads git either
   way.
 
@@ -365,14 +368,16 @@ where the brief asks for the app's `report_findings`.
   and takes a `ReportFindings` call as the report (`HARNESS_FINDINGS_TOOL`,
   mergeReview.ts `reviewOnce`): the shapes are the same by design
   (shared/review.ts took its shape from that tool), a streamed preview of
-  the call is not the call, and a call whose input is no report is
-  ignored. Chosen over denying the built-in to a reviewer run: a deny
+  the call is not the call, a call whose input is no report is ignored,
+  and so is one a subagent of the reviewer made (its rows carry
+  `parentCallId`): only the reviewer's own call is its verdict. Chosen over denying the built-in to a reviewer run: a deny
   rests on that tool's name and on the harness honouring the list for it,
   on each CLI version; this rests on a row the app already records, and
   holds whichever tool the model picks.
 - **No report, no merge.** A review gives no report when its checkout
-  cannot be made, its reviewer cannot be started or briefed, or the
-  reviewer ends by itself without reporting. It is tried once more
+  cannot be made, its reviewer cannot be started or briefed, the reviewer
+  ends by itself without reporting, or it is still queued at the time
+  limit and never started. It is tried once more
   (`REVIEW_TRIES`), with a new reviewer in the same checkout whose brief
   says the first made no call. A second failure answers "HELD: Review by …
   failed to run (…), in 2 tries; the merge did not run and nothing was
@@ -381,9 +386,10 @@ where the brief asks for the app's `report_findings`.
   `refused`). No new landing rows a review as "failed"; old rows of that
   outcome stay true of their day, and the card still words them "merged
   without it".
-- **Not changed:** the time limit. A reviewer still working at
-  `maxMinutes` is interrupted and the merge proceeds with the row "timed
-  out after N min — merged without it"; that is the setting's own rule.
+- **Not changed:** the time limit for a review at work. A reviewer still
+  working at `maxMinutes` is interrupted and the merge proceeds with the
+  row "timed out after N min — merged without it"; that is the setting's
+  own rule.
 - **Not built:** Merge anyway for a review that failed to run. The card
   offers it only on a review held for findings; here the way through a
   reviewer that cannot run at all is Settings → Reviews, and the HELD
@@ -391,9 +397,10 @@ where the brief asks for the app's `report_findings`.
 
 Tests: mergeReview.test.ts ("a reviewer that ends without reporting is no
 review", "a review that gives no report twice holds the merge", "the
-harness's own findings tool is the report too", "no checkout for the
-reviewer, twice", "a review held for giving no report, with no call left
-to answer it").
+harness's own findings tool is the report too", "a findings call a
+subagent of the reviewer made", "a reviewer that never left the queue by
+the time limit", "no checkout for the reviewer, twice", "a review held for
+giving no report, with no call left to answer it").
 
 What is left open:
 
@@ -419,9 +426,11 @@ What is left open:
   along: the switch carries the target's new commits along staged, unless
   that branch has them. The landing is refused and says so; nothing
   unchecked lands, and `git status` there shows what to drop.
-- A restart in the instant between a landing's end and its report being
-  handed to the registry: the key is still there, and boot sends the
-  "does not know how far it got" report where the landing had an outcome.
+- A restart in the instant after the registry has a landing's report and
+  before its key is cleared (two writes, one after the other): the thread
+  gets the report and, at boot, the vaguer "does not know how far it got"
+  one too. A landing that ends as the app closes is told only the vaguer
+  one.
 - Whether a parked report has reached the model when its send returns is
   the registry's rule (sessions.ts), not the landing's.
 - Merge anyway is his press: it takes the branch as it stands, runs no

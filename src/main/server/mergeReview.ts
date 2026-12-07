@@ -394,10 +394,12 @@ export class MergeReviews {
       for (const [key, raw] of lost) {
         // A landing begun since boot has written the key anew (a call let go of it): it answers for itself.
         if (this.deps.store.getSetting(key) !== raw) continue
-        this.deps.store.setSetting(key, null)
         const sessionId = key.slice(PROMISE_PREFIX.length)
         const session = this.deps.registry.get(sessionId)
-        if (!session || session.archived) continue
+        if (!session || session.archived) {
+          this.deps.store.setSetting(key, null)
+          continue
+        }
         let owed: Owed = { id: '', branch: null, target: null }
         try {
           owed = JSON.parse(raw) as Owed
@@ -406,14 +408,20 @@ export class MergeReviews {
         }
         // The thread is landing that branch again: the new landing answers for it.
         const since = this.flights.get(sessionId)
-        if (since && since.branch === owed.branch && since.target === owed.target) continue
-        this.deps.registry.deliverAgentReport(sessionId, {
+        if (since && since.branch === owed.branch && since.target === owed.target) {
+          this.deps.store.setSetting(key, null)
+          continue
+        }
+        // The key goes only once the registry has the report (it keeps a parked report on disk): one it could not
+        // take (it is closing) is still owed at the next boot.
+        const kept = this.deps.registry.deliverAgentReport(sessionId, {
           agentId: sessionId,
           title: `Landing ${this.what(owed)}`,
           status: 'failed',
           quiet: true,
           text: `<merge-report>\nThe app restarted while the landing ${MERGE_BRANCH_TOOL_NAME} began (${this.what(owed)}) was running. The app does not know how far it got: it may have merged, merged and pushed, or neither. Read the project branch and origin (git log, git status -sb in the project checkout) before you say anything landed. If the branch is not in, call ${MERGE_BRANCH_TOOL_NAME} for it again; if it is in but ${owed.target ?? 'the project branch'} is ahead of origin, call ${MERGE_BRANCH_TOOL_NAME} with branch ${owed.target ?? 'set to the project branch'} to push it.\n</merge-report>`
         })
+        if (kept) this.deps.store.setSetting(key, null)
       }
     }, this.deps.lostReportDelayMs ?? LOST_REPORT_DELAY_MS)
     timer.unref?.()
@@ -710,18 +718,21 @@ export class MergeReviews {
    *  the transcript's record. */
   private report(flight: Flight, outcome: Outcome): void {
     const session = this.deps.registry.get(flight.sessionId)
-    if (session && !session.archived) {
-      this.deps.registry.deliverAgentReport(flight.sessionId, {
-        agentId: flight.sessionId,
-        title: `Landing ${this.what(flight)}`,
-        status: outcome.head === 'NOT LANDED' ? 'failed' : 'done',
-        quiet: true,
-        text: `${this.reportText(flight, outcome)}\nGo on from it; do not reply to this notification itself.\n</merge-report>`
-      })
+    if (!session || session.archived) {
+      this.unpromise(flight)
+      return
     }
+    const kept = this.deps.registry.deliverAgentReport(flight.sessionId, {
+      agentId: flight.sessionId,
+      title: `Landing ${this.what(flight)}`,
+      status: outcome.head === 'NOT LANDED' ? 'failed' : 'done',
+      quiet: true,
+      text: `${this.reportText(flight, outcome)}\nGo on from it; do not reply to this notification itself.\n</merge-report>`
+    })
     // Handed over: the registry keeps a parked report on disk until the send that carries it is out, so a restart
-    // from here delivers the outcome itself. The promise goes only now, after the hand-over.
-    this.unpromise(flight)
+    // from here delivers the outcome itself. The promise goes only then. A registry that took nothing (the app is
+    // closing under a landing that just ended) leaves it: the next boot says a landing ran and to read git.
+    if (kept) this.unpromise(flight)
   }
 
   /** The report's opening and outcome, the same by either way in. */
@@ -941,7 +952,9 @@ export class MergeReviews {
     // too: read off the reviewer's own rows, so nothing depends on which of the two the model chose.
     const offBuiltIn = this.deps.registry.subscribe(reviewer.id, (row) => {
       const e = row.event
-      if (e.type !== 'tool-call' || e.partial || e.name !== HARNESS_FINDINGS_TOOL) return
+      // Its own call alone: one a subagent of the reviewer made (its rows sit in the reviewer's log under the call
+      // that started it, `parentCallId`) is that subagent's word, not the verdict of the reviewer that was asked.
+      if (e.type !== 'tool-call' || e.partial || e.parentCallId || e.name !== HARNESS_FINDINGS_TOOL) return
       const parsed = ReportFindingsSchema.safeParse(e.input)
       const resolve = parsed.success ? this.reports.get(runId) : undefined
       if (!resolve) return
@@ -1024,6 +1037,13 @@ export class MergeReviews {
     }
     if (outcome.kind === 'timeout') {
       void this.deps.registry.interrupt(reviewer.id).catch(() => {})
+      // The time limit is for a review at work. A reviewer that never left the queue reviewed nothing: that is a
+      // review that failed to start, tried again and then held, never a merge "without it".
+      if (now?.status === 'queued') {
+        this.forget(run)
+        run.state = 'done'
+        return { failed: `the reviewer was still queued after ${settings.maxMinutes} min and never started`, run }
+      }
       run.state = 'done'
       return this.mergeAndRow(session, flight, run, 'timeout')
     }

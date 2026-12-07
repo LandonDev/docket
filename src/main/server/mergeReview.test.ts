@@ -42,6 +42,7 @@ function fakeRegistry() {
   /** threads whose last turn a person's Stop ended (the tree stop reaches a reviewer) */
   const stoppedByHim = new Set<string>()
   let n = 0
+  let closed = false
   const settings = new Map<string, string>()
   let review: ReviewSettings | null = null
   const meta = (over: Partial<SessionMeta>): SessionMeta => ({
@@ -124,7 +125,10 @@ function fakeRegistry() {
       return () => metaListeners.delete(l)
     },
     deliverAgentReport: (id, report) => {
+      // A registry that has closed keeps nothing and says so (sessions.ts).
+      if (closed) return false
       reports.push({ id, text: report.text, quiet: report.quiet, status: report.status })
+      return true
     },
     whisper: (id, text) => {
       whispers.push({ id, text })
@@ -159,6 +163,9 @@ function fakeRegistry() {
     store,
     sent,
     reports,
+    /** The app is shutting down: the registry takes no more reports. */
+    close: (): void => void (closed = true),
+    open: (): void => void (closed = false),
     whispers,
     steer,
     /** Stop reaching a thread still queued: archived, its status untouched, the meta pushed. */
@@ -1834,6 +1841,54 @@ describe('what is judged is the commit that lands', () => {
     }
   })
 
+  it("a findings call a subagent of the reviewer made is not the reviewer's verdict: the review stays open for its own", async () => {
+    reg.setReview(ON)
+    const { git, calls } = fakeGit()
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, runGate: green, git })
+    const impl = reg.add({ cwd: '/wt' })
+    const pending = reviews.mergeBranch(impl, {})
+    await tick()
+    const reviewer = reg.reviewer()!
+    // A native subagent the reviewer started reports nothing found; its rows sit in the reviewer's log under the call that started it.
+    reg.append(reviewer.id, { type: 'tool-call', callId: 'n1', name: 'ReportFindings', input: { findings: [] }, parentCallId: 'task-1' })
+    await ticks()
+    expect(calls).toEqual([])
+    expect(reviews.landing(impl.id)).toMatch(/^in review by Haiku 5\.5/)
+    // The reviewer's own call, with a blocking finding, is the verdict.
+    reg.append(reviewer.id, { type: 'tool-call', callId: 'top', name: 'ReportFindings', input: { findings: [finding()] } })
+    expect(await pending).toMatch(/^HELD: Reviewed by Haiku 5\.5: 1 blocking finding — merge held/)
+    expect(calls).toEqual([])
+  })
+
+  it('a reviewer that never left the queue by the time limit reviewed nothing: tried again, then held, never merged without it', async () => {
+    reg.setReview({ ...ON, maxMinutes: 1 })
+    vi.useFakeTimers()
+    const { git, calls } = fakeGit()
+    const { runs, runGate } = fakeGate()
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, runGate, git, queue: new GateQueue() })
+    const impl = reg.add({ cwd: '/wt' })
+    const all = () => [...reg.sessions.values()].filter((x) => x.agentType === 'reviewer')
+    const pending = reviews.mergeBranch(impl, {})
+    await vi.advanceTimersByTimeAsync(10)
+    // The scheduler never starts it: its row stays queued.
+    reg.sessions.set(all()[0].id, { ...all()[0], status: 'queued' })
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(calls).toEqual([])
+    expect(all()).toHaveLength(2)
+    reg.sessions.set(all()[1].id, { ...all()[1], status: 'queued' })
+    await vi.advanceTimersByTimeAsync(60_000)
+    const text = await pending
+    expect(text).toMatch(/^HELD: Review by Haiku 5\.5 failed to run \(the reviewer was still queued after 1 min and never started\), in 2 tries; the merge did not run/)
+    expect(runs).toEqual([])
+    expect(calls).toEqual([])
+    // A reviewer at work when the limit comes is still the setting's own rule: interrupted, merged, rowed as timed out.
+    const other = reg.add({ cwd: '/wt' })
+    const late = reviews.mergeBranch(other, {})
+    await vi.advanceTimersByTimeAsync(60_010)
+    expect(await late).toMatch(/^Review by Haiku 5\.5 timed out after 1 min — merged without it/)
+    expect(calls).toHaveLength(1)
+  })
+
   it('no checkout for the reviewer, twice, is a review that failed to run: the merge is held and no gate runs', async () => {
     reg.setReview(ON)
     const { git, calls } = fakeGit()
@@ -2091,6 +2146,37 @@ describe("a landing's report and a restart", () => {
     new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green, lostReportDelayMs: 0 })
     await ticks()
     expect(reg.reports).toHaveLength(1)
+  })
+
+  it('a landing that ends as the app closes keeps its promise: the registry took no report, so the next boot still owes one', async () => {
+    const { git } = fakeGit()
+    const impl = reg.add({ cwd: '/wt', status: 'running', masterId: 'm' })
+    const running = gate()
+    const queue = new GateQueue()
+    void queue.run('land other', () => running.closed)
+    const p = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green, queue }).mergeBranch(impl, {})
+    await tick()
+    reg.steer(impl.id, 'answer me')
+    await p
+    const key = `landing:promised:${impl.id}`
+    const promised = reg.settings.get(key)
+    // The registry closes (it keeps nothing from here), and the landing ends after it.
+    reg.close()
+    running.open()
+    await ticks()
+    expect(reg.reports).toEqual([])
+    expect(reg.settings.get(key)).toBe(promised)
+    // A boot whose registry is closing too leaves the key for the boot after it.
+    new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green, lostReportDelayMs: 0 })
+    await ticks()
+    expect(reg.settings.get(key)).toBe(promised)
+    // The next boot answers it, and only then is nothing owed.
+    reg.open()
+    new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green, lostReportDelayMs: 0 })
+    await ticks()
+    expect(reg.reports).toHaveLength(1)
+    expect(reg.reports[0].text).toContain('The app restarted while the landing merge_branch began (feature into master) was running')
+    expect(reg.settings.has(key)).toBe(false)
   })
 
   it('a report for a thread that is gone keeps nothing', async () => {

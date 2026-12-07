@@ -70,7 +70,7 @@ const delivered: { id: string; text: string; quiet?: boolean }[] = []
 const deliver = registry.deliverAgentReport.bind(registry)
 registry.deliverAgentReport = (id, report) => {
   delivered.push({ id, text: report.text, quiet: report.quiet })
-  deliver(id, report)
+  return deliver(id, report)
 }
 const queue = new GateQueue()
 

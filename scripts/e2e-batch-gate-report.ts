@@ -63,7 +63,7 @@ const delivered: string[] = []
 const deliver = registry.deliverAgentReport.bind(registry)
 registry.deliverAgentReport = (id, r) => {
   delivered.push(r.text)
-  deliver(id, r)
+  return deliver(id, r)
 }
 const batches = new Batches({ registry, store, runGate })
 batches.attach()

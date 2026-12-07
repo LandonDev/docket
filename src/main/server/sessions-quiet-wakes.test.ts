@@ -223,12 +223,12 @@ describe('a turn the app woke marks nothing', () => {
 
   it('a subagent report', async () => {
     const master = await readMaster()
-    await quiet(master, () => registry.deliverAgentReport(master, { agentId: 'x', title: 'Helper', status: 'idle', text: '<subagent-report>done</subagent-report>' }))
+    await quiet(master, () => void registry.deliverAgentReport(master, { agentId: 'x', title: 'Helper', status: 'idle', text: '<subagent-report>done</subagent-report>' }))
   })
 
   it("a batch report that is no outcome (a stall, a host out of reach)", async () => {
     const master = await readMaster()
-    await quiet(master, () => registry.deliverAgentReport(master, { agentId: master, title: 'Batch', status: 'blocked', text: '<batch-report>No batch thread has moved for 31 min</batch-report>' }))
+    await quiet(master, () => void registry.deliverAgentReport(master, { agentId: master, title: 'Batch', status: 'blocked', text: '<batch-report>No batch thread has moved for 31 min</batch-report>' }))
   })
 
   it('a background task, a monitor or a scheduled wake-up: the harness starts the turn itself', async () => {
