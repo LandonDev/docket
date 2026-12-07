@@ -3118,9 +3118,9 @@ export class SessionRegistry {
    *  Set by the server; absent, a foreign reference resolves locally or not at all. */
   readForeignThread: ((caller: SessionMeta, environmentId: string, sessionId: string) => Promise<ForeignThreadRead | null>) | null = null
 
-  /** The workspace a thread is in: its project's, else its own row's. */
+  /** The workspace a thread is in: its project's, else its own row's. A project that is gone is a home of its own, never Work Chats. */
   private workspaceIdOf(s: SessionMeta): string | null {
-    return (s.projectId ? this.store.getProject(s.projectId)?.workspaceId : s.workspaceId) ?? null
+    return s.projectId ? (this.store.getProject(s.projectId)?.workspaceId ?? `gone:${s.projectId}`) : (s.workspaceId ?? null)
   }
 
   /** The registry as the plan flow reads it. */
