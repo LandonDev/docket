@@ -273,13 +273,9 @@ function BestRow({ run, first, report, current, onSelect, onPick }: { run: Ranke
           <span className="ms-1.5 font-normal text-muted-foreground">{span}</span>
         </span>
         <span className="truncate text-xs text-muted-foreground">{fits}</span>
-        {lost || cant ? (
-          // Who it loses wraps whole, never cut: a must-attend name is the line's point.
-          <span className="text-xs text-pretty">
-            {lost ? <span className="text-warning">{lost}</span> : null}
-            {cant ? <span className="text-muted-foreground">{lost ? `. ${cant}` : cant}</span> : null}
-          </span>
-        ) : null}
+        {/* Who it loses wraps whole, never cut: a must-attend name is the line's point, a line of its own over the rest. */}
+        {lost ? <span className="text-xs text-pretty text-warning">{lost}</span> : null}
+        {cant ? <span className="text-xs text-pretty text-muted-foreground">{cant}</span> : null}
       </span>
       {/* The first time's Pick is the page's one primary press; the others show on the row's hover or focus. */}
       <span className={cn("absolute end-2 top-2", first ? null : reveal("row", { row: true }))}>

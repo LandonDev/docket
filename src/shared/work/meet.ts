@@ -445,8 +445,8 @@ export function pollLine(row: PollRow, now: number, zone: string): string {
   // A days poll picked all day says so, never a midnight clock.
   if (row.state === 'picked' && row.picked) return `${dayIn(row.picked.start, zone)}, ${row.mode === 'days' && row.picked.end - row.picked.start >= 23 * 3_600_000 ? 'all day' : clockIn(row.picked.start, zone)}`
   const answers = row.asked > 0 ? `${row.answered} of ${row.asked} answered` : row.answers ? plural(row.answers, 'answer') : 'No answers yet'
-  if (row.state === 'closed') return row.needsHim ? `Closed, ${answers}. Pick a time.` : `Closed, ${answers}`
-  if (row.asked > 0 && row.answered >= row.asked) return 'Everyone has answered. Pick a time.'
+  if (row.state === 'closed') return row.needsHim ? `Closed, ${answers}, pick a time` : `Closed, ${answers}`
+  if (row.asked > 0 && row.answered >= row.asked) return 'Everyone has answered, pick a time'
   return row.closesAt ? `${answers}, closes ${closesWords(row.closesAt, now, zone)}` : answers
 }
 

@@ -10,7 +10,7 @@ import { Bone, Bones } from "../../components/bones";
 
 const SAMPLE = [
   { title: "Spring planning call", line: "4 of 6 answered, closes Fri", when: "Tue" },
-  { title: "Captains check-in", line: "Everyone has answered. Pick a time.", when: "Today" },
+  { title: "Captains check-in", line: "Everyone has answered, pick a time", when: "Today" },
   { title: "Budget review", line: "Tue, Dec 8, 2:00 PM", when: "Nov 30" },
 ] as const;
 

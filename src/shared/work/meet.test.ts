@@ -80,9 +80,9 @@ describe("a poll's row in Scheduling", () => {
 
   it('asks for the pick once everyone has answered, with the wait mark', () => {
     const done = poll({ answered: 6, answers: 6, needsHim: true })
-    expect(pollLine(done, MON_9, ZONE)).toBe('Everyone has answered. Pick a time.')
+    expect(pollLine(done, MON_9, ZONE)).toBe('Everyone has answered, pick a time')
     expect(pollMark(done)).toEqual({ state: 'waiting', word: 'Needs you' })
-    expect(pollLine(poll({ state: 'closed', needsHim: true }), MON_9, ZONE)).toBe('Closed, 4 of 6 answered. Pick a time.')
+    expect(pollLine(poll({ state: 'closed', needsHim: true }), MON_9, ZONE)).toBe('Closed, 4 of 6 answered, pick a time')
   })
 
   it('says a draft, a closed poll and a picked one in its own words', () => {

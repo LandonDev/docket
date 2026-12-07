@@ -10,6 +10,7 @@ import { Bones } from "../../components/bones";
 import { ChoiceSelect } from "../../components/choice-select";
 import { ChoiceToggle } from "../../components/choice-toggle";
 import { BusyLabel, Button } from "../../components/ui/button";
+import { Tip } from "../../components/tip";
 import { DateField } from "../../components/ui/date-field";
 import { Input } from "../../components/ui/input";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "../../components/ui/sheet";
@@ -63,8 +64,9 @@ import { openMaker, openShare } from "./place";
 const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const MODES = [
   { value: "times", label: "Dates" },
-  { value: "weekly", label: "Days of the week" },
-  { value: "days", label: "Days, no times" },
+  // Short enough that three share a narrow sheet's row: dates with times, a weekly time, whole days.
+  { value: "weekly", label: "Weekdays" },
+  { value: "days", label: "Whole days" },
 ] as const;
 const KEEP = KEEP_DAYS.map((d) => ({ value: String(d), label: `${d} days after it closes` }));
 const LENGTH_CHOICES = LENGTHS.map((m) => ({ value: String(m), label: lengthWords(m) }));
@@ -82,12 +84,34 @@ export interface MakerSheetProps {
   onClose: () => void;
 }
 
+/** Three fields to a row while the sheet has room; two in a narrow window, so no value is cut. */
+export const THREE_ACROSS = "grid grid-cols-2 gap-3 @min-[26rem]/maker:grid-cols-3";
+/** Under 26rem the footer drops Cancel: the sheet's own close in its header does the same, and Publish keeps its line. */
+export const NARROW_FOOTER = "@max-[26rem]/maker:[&_[data-dialog-cancel]]:hidden";
+
+/**
+ * Preview at the footer's start: its word while the sheet has room, its eye alone (named, its tip the word) in a
+ * narrow window, so the footer's three verbs keep one line. While it works its word and spinner show at any width.
+ */
+export function PreviewPress({ busy, disabled, onClick }: { busy: boolean; disabled: boolean; onClick: () => void }) {
+  return (
+    <Tip label="Preview">
+      <Button variant="ghost" aria-label="Preview" disabled={disabled} onClick={onClick} className={busy ? undefined : "px-2 @min-[26rem]/maker:px-3"}>
+        <Eye />
+        <span className={busy ? "inline-flex" : "hidden @min-[26rem]/maker:inline-flex"}>
+          <BusyLabel busy={busy} label="Preview" />
+        </span>
+      </Button>
+    </Tip>
+  );
+}
+
 export function MakerSheet(props: MakerSheetProps) {
   const [pending, setPending] = useState<Press | null>(null);
   const { root, closeThen } = useClosingDialog(props.onClose, pending !== null);
   return (
     <Sheet {...root}>
-      <SheetContent side="right" width={480} showCloseButton={pending === null} aria-busy={pending ? true : undefined} data-meet-maker>
+      <SheetContent side="right" width={480} showCloseButton={pending === null} aria-busy={pending ? true : undefined} className="@container/maker" data-meet-maker>
         {props.poll ? <Existing {...props} id={props.poll} pending={pending} setPending={setPending} closeThen={closeThen} /> : <Ready {...props} doc={null} pending={pending} setPending={setPending} closeThen={closeThen} />}
       </SheetContent>
     </Sheet>
@@ -284,7 +308,8 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, pending, setPe
   const held = !lifeos.client;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    // In a narrow window the header's close stands for Cancel, so the footer's three verbs keep one line.
+    <div className={`flex min-h-0 flex-1 flex-col ${NARROW_FOOTER}`}>
       <SheetHeader>
         <SheetTitle>{doc ? "Edit poll" : "New poll"}</SheetTitle>
       </SheetHeader>
@@ -327,7 +352,7 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, pending, setPe
                   </div>
                   {form.mode === "days" ? null : (
                     <>
-                      <div className="grid grid-cols-3 gap-3">
+                      <div className={THREE_ACROSS}>
                         <Field label="From">
                           <TimeField required value={form.from} aria-invalid={errors.window ? true : undefined} aria-describedby={errors.window ? "maker-window-error" : undefined} onChange={(from) => patch({ from })} />
                         </Field>
@@ -459,10 +484,7 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, pending, setPe
       <DialogFooter
         start={
           PREVIEW_ON ? (
-            <Button variant="ghost" disabled={held || pending !== null} onClick={() => void run("preview")}>
-              <Eye />
-              <BusyLabel busy={pending === "preview"} label="Preview" />
-            </Button>
+            <PreviewPress busy={pending === "preview"} disabled={held || pending !== null} onClick={() => void run("preview")} />
           ) : undefined
         }
         onCancel={() => closeThen(onClose)}

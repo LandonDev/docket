@@ -5060,12 +5060,13 @@ of each).
   while a poll or a page needs him; nothing else says so. Under 40rem both are
   28px icon presses with their tips.
 - **Scheduling** is a view inside Agenda with no row in the column; its 40px
-  header is People's way back ("Agenda", then "Scheduling" muted) with New
-  poll, absent while the list is empty. The body is People's 720px column:
+  header is People's way back ("Agenda", then "Scheduling" muted) with New,
+  the same menu as Agenda's, absent while the list is empty. The body is People's 720px column:
   Polls, then Booking pages, each under the 12px medium muted heading, one row
   each, 44px: the 14px state mark on the title's line, the title in 13px
-  `foreground` over one 12px line of state (in `warning` when it needs him),
-  the time at the end, tabular. A draft opens its maker; any other poll its
+  `foreground` over one 12px line of state (in `warning` when it needs him,
+  one comma sentence with no stop: "Everyone has answered, pick a time"), the
+  time of its last change at the end, tabular. A draft opens its maker; any other poll its
   report, any other page its screen, in place, the header then walking back to
   the list. Empty is one `Empty` with its two verbs.
 - **The maker** is the 480px side sheet: one column, groups 28px apart, each
@@ -5075,7 +5076,10 @@ of each).
   segmented choice over the month he drags across: 32px round days, the chosen
   filled `primary`, a past day `faint-foreground`, today semibold; a drag sets
   or clears every day it crosses, by the first, and nothing moves under the
-  pointer. From, To and Each slot share a row. An open poll's fixed part reads
+  pointer. From, To and Each slot share a row. Where offers a video link only
+  where the calendar's carrier makes one (Google Meet on Google, a Teams
+  meeting on Outlook), and changing the calendar swaps the link for the one it
+  makes. An open poll's fixed part reads
   as words, its first line 13px `foreground`, the rest 12px muted, with a ghost
   Duplicate to change. A field's fault is the red line under it, in his words,
   and the press that found it takes the keys there. The footer is the dialog
@@ -5141,9 +5145,10 @@ of each).
   request"), each day ("Today", then the date), and "Over or fell through".
   A row is 44px: the time in a 112px 12px muted tabular column (the day over
   it where no heading says it), the name in 13px over one 12px line, the line
-  in `warning` when it waits on him or on the calendar; a request's Decline
-  (ghost) and Approve (secondary) stand at its end and go under its words when
-  the row is narrow.
+  in `warning` when it waits on him or on the calendar (a write that waits or
+  was refused says LifeOS's reason); a request's Decline (ghost) and Approve
+  (secondary), or a stuck write's ghost Retry, stand at its end and go under
+  its words when the row is narrow.
 - **A booking** is the right side sheet: the name as its title over the day
   and span, then one 13px line of state with the length muted, then parts 24px
   apart, each a 12px medium muted name over what it says: Where (a link-styled
@@ -5153,7 +5158,15 @@ of each).
   Calendar (its words, `warning` when it waits, was refused or clashes, with
   Retry, or Keep it and a destructive ghost Cancel the booking), What happened
   (a 112px day column, then the event). A request's footer is Decline at its
-  start and Approve.
+  start and Approve; a booking that holds a time has a destructive ghost Cancel
+  booking at its start, then a secondary Move… and Done. Cancel booking asks
+  in the house confirm: the title names whose booking, the body what goes and
+  who is told, and its dismiss reads Keep booking, never a second "Cancel".
+- **Move** is Pick's small dialog: the new time as its title, "Now" and the
+  old time under it, Day and Starts as two selects in a row, one 12px muted
+  line of who the move tells, then Cancel and Move. A taken time is the red
+  line with the next three open times as secondary `xs` presses under it;
+  nothing open is one 13px muted line, and Move stays off.
 - **Share a page** is Share's dialog with the page's address and then each
   length's own under "Straight to one length", each the same address row; A
   link for one person is a row with a secondary Make…, which turns the dialog

@@ -10,14 +10,18 @@
 // and `pick-weekly` (the Pick dialog of each kind); `page-maker`, `page-maker-live`, `hours` (the job's hours dialog),
 // `length` (Add a length), `mails` (Mails this page sends), `page` (a page's screen), `page-paused`, `page-draft`,
 // `share-page`, `personal-link`, and a booking's sheet: `booking`, `booking-asked`, `booking-unconfirmed`,
-// `booking-pending`, `booking-failed`, `booking-clash`, `booking-cancelled`. Rendered by nothing in the app.
+// `booking-pending`, `booking-failed`, `booking-clash`, `booking-cancelled`; `booking-cancel` (Cancel booking's
+// confirm), `move` (Move over the page's open times), `move-taken` and `move-wait` (its two refusals), `move-none`
+// (nothing open), and `page-maker-outlook` (a job whose calendar is Outlook's: Teams links alone). Rendered by
+// nothing in the app.
 import { useEffect } from "react";
 import { keepPlace } from "../shell/place";
-import { JOB, OverFrame, standUpView, usePressNamed, ViewAt } from "../kit.preview";
+import { JOB, standUpView, usePressNamed, ViewAt } from "../kit.preview";
 import { WORK_VIEWS } from "../views/registry";
 import { layersChunk, meetLayer, setPlace } from "./place";
-import { AT, BOOKINGS, DAYS_REPORT, DRAFT, FULL_LIST, JOB_HOURS, PAGE, PEOPLE, POLL, REPORT, TARGETS, WEEKLY_REPORT } from "./samples";
+import { AT, BOOKINGS, DAYS_REPORT, DRAFT, FULL_LIST, JOB_HOURS, OUTLOOK_TARGETS, PAGE, PEOPLE, POLL, REPORT, TARGETS, WEEKLY_REPORT } from "./samples";
 import { LIVE } from "./data";
+import { ConfirmHost } from "../../chrome/ConfirmDialog";
 
 /** The page's clock: Monday Dec 14 2026, 10:00 AM Central, the poll's first morning. */
 export const previewClock = AT(0, 10);
@@ -28,7 +32,8 @@ type State =
   | "share" | "share-qr" | "share-none"
   | "report" | "report-person" | "report-cell" | "report-picked" | "report-days" | "report-weekly" | "report-loading" | "pick" | "pick-days" | "pick-weekly"
   | "page-maker" | "page-maker-live" | "hours" | "length" | "mails" | "page" | "page-paused" | "page-draft" | "share-page" | "personal-link"
-  | "booking" | "booking-asked" | "booking-unconfirmed" | "booking-pending" | "booking-failed" | "booking-clash" | "booking-cancelled";
+  | "booking" | "booking-asked" | "booking-unconfirmed" | "booking-pending" | "booking-failed" | "booking-clash" | "booking-cancelled"
+  | "booking-cancel" | "move" | "move-taken" | "move-wait" | "move-none" | "page-maker-outlook";
 
 let ready = false;
 
@@ -38,8 +43,8 @@ export function SchedulingPreview({ state = "full" }: { state?: State }) {
   const agenda = state === "agenda" || state === "menu";
   const reportOf = state === "report-days" || state === "pick-days" ? DAYS_REPORT : state === "report-weekly" || state === "pick-weekly" ? WEEKLY_REPORT : state === "report-picked" ? { ...REPORT, poll: { ...POLL, state: "picked" as const, picked: { start: AT(1, 11), end: AT(1, 11, 30) } } } : REPORT;
   const onReport = state.startsWith("report") || state.startsWith("pick");
-  const bookingOf: Partial<Record<State, string>> = { booking: "b_booked", "booking-asked": "b_asked", "booking-unconfirmed": "b_unconfirmed", "booking-pending": "b_pending", "booking-failed": "b_failed", "booking-clash": "b_clash", "booking-cancelled": "b_cancelled" };
-  const onPage = state.startsWith("page") && state !== "page-maker" ? true : state.startsWith("booking") || state === "share-page" || state === "personal-link";
+  const bookingOf: Partial<Record<State, string>> = { "booking-cancel": "b_booked", move: "b_booked", "move-taken": "b_booked", "move-wait": "b_booked", "move-none": "b_booked", booking: "b_booked", "booking-asked": "b_asked", "booking-unconfirmed": "b_unconfirmed", "booking-pending": "b_pending", "booking-failed": "b_failed", "booking-clash": "b_clash", "booking-cancelled": "b_cancelled" };
+  const onPage = state.startsWith("page") && state !== "page-maker" && state !== "page-maker-outlook" ? true : state.startsWith("booking") || state.startsWith("move") || state === "share-page" || state === "personal-link";
   const pageDoc = state === "page-paused" ? { ...PAGE, state: "paused" as const } : state === "page-draft" ? { ...PAGE, state: "draft" as const } : PAGE;
   if (!ready) {
     ready = true;
@@ -50,7 +55,7 @@ export function SchedulingPreview({ state = "full" }: { state?: State }) {
     keepPlace(JOB.id, "agenda", { view: "list", day: Date.now(), on: Date.now() });
     if (state === "maker-weekly") keepPlace(JOB.id, "meet-maker", { mode: "weekly" });
     if (state === "maker-days") keepPlace(JOB.id, "meet-maker", { mode: "days" });
-    standUpView(
+    const convex = standUpView(
       agenda ? "agenda" : "scheduling",
       {
         "meet:list": state === "loading" ? undefined : state === "empty" ? { polls: [], pages: [] } : FULL_LIST,
@@ -61,32 +66,42 @@ export function SchedulingPreview({ state = "full" }: { state?: State }) {
         "meet:booking": (args: Record<string, unknown>) => BOOKINGS.find((b) => b._id === args.id) ?? null,
         "meet:hours": JOB_HOURS,
         "people:directory": PEOPLE,
-        "meet:targets": TARGETS,
+        "meet:targets": state === "page-maker-outlook" ? OUTLOOK_TARGETS : TARGETS,
+        "meet:slots": { minutes: 30, slots: state === "move-none" ? [] : [AT(1, 10), AT(1, 10, 30), AT(1, 11), AT(1, 14), AT(2, 9), AT(2, 9, 30), AT(3, 15)] },
         "events:range": [],
       },
       (method) => (method === "work.meet.origin" ? { origin: state === "share-none" ? null : "https://meet.example.com" } : undefined),
     );
+    // Move's refusals, as LifeOS answers them.
+    if (state === "move-taken") convex.onWrite("meet:moveBooking", () => ({ ok: false, code: "taken", message: "That time is not open. Here are the next open times.", next: [AT(1, 10, 30), AT(1, 11), AT(1, 14)] }));
+    if (state === "move-wait") convex.onWrite("meet:moveBooking", () => ({ ok: false, code: "wait", message: "The calendar is writing this booking now. Try again in a minute." }));
   }
   // The layer the state shows, opened once the page has painted, as his press would.
   useEffect(() => {
     const t = setTimeout(() => {
       if (state in MAKER) meetLayer.set({ workspaceId: JOB.id, kind: "maker", ...(MAKER[state] ? { poll: MAKER[state]! } : {}) });
       if (state === "share" || state === "share-qr" || state === "share-none") meetLayer.set({ workspaceId: JOB.id, kind: "share", poll: POLL._id, path: `/p/${POLL.publicId!}` });
-      if (state === "page-maker" || state === "hours" || state === "length" || state === "mails") meetLayer.set({ workspaceId: JOB.id, kind: "page-maker" });
+      if (state === "page-maker" || state === "page-maker-outlook" || state === "hours" || state === "length" || state === "mails") meetLayer.set({ workspaceId: JOB.id, kind: "page-maker" });
       if (state === "page-maker-live") meetLayer.set({ workspaceId: JOB.id, kind: "page-maker", page: PAGE._id });
       if (state === "share-page" || state === "personal-link") meetLayer.set({ workspaceId: JOB.id, kind: "share-page", page: PAGE._id });
     }, 60);
     return () => clearTimeout(t);
   }, [state]);
   usePressNamed(state === "maker-errors" ? "Publish" : state === "question" ? "Add question" : null, 240);
-  usePressDrawn(state === "hours" ? "Edit" : state === "length" ? "Add a length" : state === "mails" ? "Read" : state === "personal-link" ? "Make…" : null);
+  usePressDrawn(state === "hours" ? ["Edit"] : state === "length" ? ["Add a length"] : state === "mails" ? ["Read"] : state === "personal-link" ? ["Make…"] : state === "booking-cancel" ? ["Cancel booking"] : state === "move" || state === "move-none" ? ["Move…"] : state === "move-taken" || state === "move-wait" ? ["Move…", "Move"] : null);
   useQr(state === "share-qr");
   usePeople(state === "maker-people" || state === "question");
   useMenu(state === "menu");
   useClick(state === "report-person" ? '[aria-label^="Sam Ortiz,"]' : state === "report-cell" ? `[data-cell="${16 + 2}"]` : state.startsWith("pick") ? 'button[aria-label^="Pick "]' : null);
-  const height = state.startsWith("maker") || state === "question" || state === "page-maker" || state === "page-maker-live" || state === "hours" || state === "length" || state === "mails" ? 1700 : onReport ? 720 : onPage ? 760 : 560;
-  if (state === "menu") return <OverFrame height={420} maxWidth={864} place={{ top: 44, right: 16 }}><MenuPage /></OverFrame>;
-  return <ViewAt view={agenda ? "agenda" : "scheduling"} height={height} />;
+  const height = state.startsWith("maker") || state === "question" || state.startsWith("page-maker") || state === "hours" || state === "length" || state === "mails" ? 1700 : onReport ? 720 : onPage ? 760 : 560;
+  // The preview tool lays the open menu's own markup over the stage: no frame of copies around it.
+  if (state === "menu") return <MenuPage />;
+  return (
+    <>
+      <ViewAt view={agenda ? "agenda" : "scheduling"} height={height} />
+      {state === "booking-cancel" ? <ConfirmHost /> : null}
+    </>
+  );
 }
 
 /** Agenda under its header, its New menu open as his press opens it. */
@@ -147,15 +162,18 @@ function usePeople(on: boolean): void {
  * Presses the button named `name` the moment it is drawn, never the frame's still copy of it: the preview reads its
  * markup once two reads agree, and a sheet from a lazy chunk settles before a timed press would land.
  */
-function usePressDrawn(name: string | null): void {
+function usePressDrawn(names: readonly string[] | null): void {
+  const key = names?.join("\n") ?? "";
   useEffect(() => {
-    if (!name) return;
+    if (!key) return;
+    const left = key.split("\n");
     const tick = setInterval(() => {
-      const button = [...document.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.trim() === name && !b.closest("[data-portal-copy]"));
+      const button = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === left[0] && !b.disabled && !b.closest("[data-portal-copy]"));
       if (!button) return;
-      clearInterval(tick);
+      left.shift();
       button.click();
+      if (!left.length) clearInterval(tick);
     }, 10);
     return () => clearInterval(tick);
-  }, [name]);
+  }, [key]);
 }

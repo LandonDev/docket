@@ -67,12 +67,12 @@ describe("a new poll", () => {
 
   it("asks each Days mode for its own: a month of dates, the days of a week, or dates with no hours", () => {
     maker();
-    fireEvent.click(screen.getByRole("button", { name: "Days of the week" }));
+    fireEvent.click(screen.getByRole("button", { name: "Weekdays" }));
     const week = screen.getByRole("group", { name: "Days of the week offered" });
     expect(within(week).getAllByRole("button", { pressed: true }).map((b) => b.getAttribute("aria-label"))).toEqual(["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]);
     fireEvent.click(within(week).getByRole("button", { name: "Saturday" }));
     expect(within(week).getByRole("button", { name: "Saturday" }).getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(screen.getByRole("button", { name: "Days, no times" }));
+    fireEvent.click(screen.getByRole("button", { name: "Whole days" }));
     expect(screen.getByRole("group", { name: "Days offered" })).toBeTruthy();
     expect(screen.queryByLabelText("From")).toBeNull();
     expect(screen.queryByRole("switch", { name: "Only offer times I am free" })).toBeNull();

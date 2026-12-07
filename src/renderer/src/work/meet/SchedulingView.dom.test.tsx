@@ -37,7 +37,7 @@ describe("Scheduling", () => {
     const polls = within(screen.getByRole("region", { name: "Polls" })).getAllByRole("listitem");
     expect(polls.map((r) => r.querySelector(".truncate")?.textContent)).toEqual(["Captains check-in", "Spring planning call", "Venue walk-through", "Budget review"]);
     const text = rows().map((r) => r.textContent);
-    expect(text[0]).toContain("Everyone has answered. Pick a time.");
+    expect(text[0]).toContain("Everyone has answered, pick a time");
     expect(text[1]).toContain("4 of 6 answered, closes Fri");
     expect(text[2]).toContain("Draft, not shared yet");
     // A picked time in this computer's own zone, as he reads every time.
@@ -47,7 +47,7 @@ describe("Scheduling", () => {
     expect(text[5]).toContain("3 booked this week");
     expect(text[6]).toContain("Paused");
     // What needs him says so in amber, on its line, and its mark is the wait mark.
-    expect(rows()[0]!.querySelector('[data-row-line="warning"]')?.textContent).toBe("Everyone has answered. Pick a time.");
+    expect(rows()[0]!.querySelector('[data-row-line="warning"]')?.textContent).toBe("Everyone has answered, pick a time");
     expect(rows()[0]!.querySelector('[data-slot="status-mark"]')?.getAttribute("data-state")).toBe("waiting");
     expect(rows()[1]!.querySelector('[data-row-line="warning"]')).toBeNull();
     expect(rows()[0]!.getAttribute("aria-label")).toBe("Captains check-in, Needs you");

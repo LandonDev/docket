@@ -71,7 +71,7 @@ export function MeetActPreview({ state = "page" }: { state?: "page" | "poll" }) 
   const held = item(state);
   return (
     <section className="flex w-full max-w-[560px] flex-col gap-1">
-      <h3 className="text-sm font-medium">{rowWords(held).act}</h3>
+      <h2 className="text-sm font-medium">{rowWords(held).act}</h2>
       <ItemInPlace item={{ ...held, environmentId: "local" }} host="The box" />
     </section>
   );

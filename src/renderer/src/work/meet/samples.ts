@@ -71,6 +71,8 @@ export const DRAFT: PollDoc = { ...POLL, _id: "poll_draft", state: "draft", titl
 
 /** The calendars the job writes to, as `meet:targets` lists them: its Google calendar, the main one. */
 export const TARGETS = { targets: [{ account: "esports@example.com", calendarId: "primary", route: "google" as const, label: "Esports calendar", main: true as const, video: ["meet" as const] }] };
+/** A job whose one calendar is Outlook's, written by Docket's carrier: Teams links alone. */
+export const OUTLOOK_TARGETS = { targets: [{ account: "esports.office@example.com", route: "local" as const, label: "Esports Outlook", main: true as const, video: ["teams" as const] }] };
 /** The job's Google calendar and its Outlook one, which Docket's carrier writes and which makes Teams links alone. */
 export const TWO_TARGETS = { targets: [...TARGETS.targets, { account: "esports.office@example.com", route: "local" as const, label: "Esports Outlook", video: ["teams" as const] }] };
 

@@ -105,6 +105,7 @@ export function ConfirmDialog({
   body,
   note,
   confirmLabel,
+  keepLabel = "Cancel",
   danger,
   otherLabel,
   onOther,
@@ -119,6 +120,8 @@ export function ConfirmDialog({
   /** One specific fact under the body (what this move carries), a notch stronger than it. */
   note?: ReactNode;
   confirmLabel: string;
+  /** The dismiss's words where "Cancel" would read as the step itself (Keep booking beside Cancel booking). */
+  keepLabel?: string;
   danger?: boolean;
   /** The cost is still being counted (the note's skeleton stands in): the verb spins and waits until it is said. */
   holding?: boolean;
@@ -170,7 +173,7 @@ export function ConfirmDialog({
           </div>
         ) : null}
         <AlertDialogFooter className="mt-0 flex-wrap items-center border-t border-border px-5 pt-4 pb-5">
-          <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
+          <AlertDialogCancel disabled={pending}>{keepLabel}</AlertDialogCancel>
           {otherLabel ? (
             <Button
               ref={otherRef}
@@ -198,6 +201,8 @@ export type ConfirmRequest = {
   title: string;
   body?: string;
   action: string;
+  /** The dismiss's words, where "Cancel" would read as the step itself ("Keep booking"). */
+  keep?: string;
   danger?: boolean;
   /** the second answer takes the first focus (Keep Both over Replace) */
   focusOther?: boolean;
@@ -250,6 +255,7 @@ export function ConfirmHost() {
       title={head.title}
       body={head.body}
       confirmLabel={head.action}
+      {...(head.keep ? { keepLabel: head.keep } : {})}
       danger={head.danger}
       {...(head.other ? { otherLabel: head.other, onOther: () => head.resolve("other"), focusOther: head.focusOther } : {})}
       onCancel={() => {

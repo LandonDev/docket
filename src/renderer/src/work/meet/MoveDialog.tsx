@@ -114,9 +114,12 @@ function Body({ lifeos, booking: b, page, onClose, pending, setPending, onWhen }
             />
           )}
         </Region>
-        <p data-move-told className="text-xs text-muted-foreground">
-          {moveTold(b)}
-        </p>
+        {/* Who a move tells, only while there is a time to move to. */}
+        {slots.length ? (
+          <p data-move-told className="text-xs text-muted-foreground">
+            {moveTold(b)}
+          </p>
+        ) : null}
         {fault ? (
           <div data-move-fault className="flex flex-col gap-2">
             <ErrorLine error={fault.words} />

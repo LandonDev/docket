@@ -5,7 +5,7 @@ import { DialogFooter, ErrorLine } from "../../chrome/ConfirmDialog";
 import { openUrl } from "../../lib/native";
 import { Field, FieldRow } from "../../chrome/DialogField";
 import { useClosingDialog } from "../../chrome/Modal";
-import { Eye, Pencil, Plus, X } from "../../chrome/icons";
+import { Pencil, Plus, X } from "../../chrome/icons";
 import { ChoiceSelect } from "../../components/choice-select";
 import { ChoiceToggle } from "../../components/choice-toggle";
 import { Tip } from "../../components/tip";
@@ -27,7 +27,7 @@ import { GateBuilder } from "./GateBuilder";
 import { HoursDialog } from "./HoursDialog";
 import { LengthDialog } from "./LengthDialog";
 import { MailsDialog } from "./MailsDialog";
-import { Fixed, Group, MakerBones } from "./MakerSheet";
+import { Fixed, Group, MakerBones, NARROW_FOOTER, PreviewPress, THREE_ACROSS } from "./MakerSheet";
 import { fitWhere, targetKey } from "./model";
 import {
   AHEAD_CHOICES,
@@ -88,7 +88,7 @@ export function PageMakerSheet(props: PageMakerProps) {
   const inner = { ...props, pending, setPending, closeThen };
   return (
     <Sheet {...root}>
-      <SheetContent side="right" width={480} showCloseButton={pending === null} aria-busy={pending ? true : undefined} data-meet-page-maker>
+      <SheetContent side="right" width={480} showCloseButton={pending === null} aria-busy={pending ? true : undefined} className="@container/maker" data-meet-page-maker>
         {props.page ? <Existing {...inner} id={props.page} /> : <Ready {...inner} doc={null} />}
       </SheetContent>
     </Sheet>
@@ -236,7 +236,8 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, saved, pending
 
   const held = !lifeos.client;
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    // In a narrow window the header's close stands for Cancel, so the footer's three verbs keep one line.
+    <div className={`flex min-h-0 flex-1 flex-col ${NARROW_FOOTER}`}>
       <SheetHeader>
         <SheetTitle>{doc ? "Edit booking page" : "New booking page"}</SheetTitle>
       </SheetHeader>
@@ -322,7 +323,7 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, saved, pending
                 </Button>
               </div>
               {errors.hours ? <p className="-mt-2 text-xs text-destructive">{errors.hours}</p> : null}
-              <div className="grid grid-cols-3 gap-3">
+              <div className={THREE_ACROSS}>
                 <Field label="Free before">
                   <ChoiceSelect label="Free before" className="w-full" value={String(form.rules.before)} options={BUFFER_CHOICES} onChange={(v) => patch({ rules: { ...form.rules, before: Number(v) } })} />
                 </Field>
@@ -427,10 +428,7 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, saved, pending
       <DialogFooter
         start={
           PREVIEW_ON ? (
-            <Button variant="ghost" disabled={held || pending !== null} onClick={() => void run("preview")}>
-              <Eye />
-              <BusyLabel busy={pending === "preview"} label="Preview" />
-            </Button>
+            <PreviewPress busy={pending === "preview"} disabled={held || pending !== null} onClick={() => void run("preview")} />
           ) : undefined
         }
         onCancel={() => closeThen(onClose)}

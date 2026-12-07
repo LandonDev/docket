@@ -338,8 +338,8 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
 - **The layer** over Agenda or Scheduling (`place.ts` `meetLayer`, drawn by each
   view's `Kept`, the chunk `work-meet-layers`): a maker or a share dialog,
   one at a time.
-- **The maker** (`MakerSheet.tsx`, a 480px sheet). What, Days (Dates, Days of
-  the week, Days with no times; a month he drags across, `DayPicker.tsx`), From,
+- **The maker** (`MakerSheet.tsx`, a 480px sheet). What, Days (Dates,
+  Weekdays, Whole days; a month he drags across, `DayPicker.tsx`), From,
   To and Each slot, Only offer times I am free; the meeting (length, where,
   calendar); Asked (`Asked.tsx`, from People or typed, each with Must attend);
   the gate (`GateBuilder.tsx`); Answers (names shown, closes, keep). Defaults

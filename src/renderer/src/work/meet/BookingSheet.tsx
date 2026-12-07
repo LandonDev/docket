@@ -48,6 +48,8 @@ function confirmCancel(b: BookingRow, cancel: () => Promise<unknown>): Promise<b
     title: b.who.name ? `Cancel ${b.who.name}'s booking?` : "Cancel this booking?",
     body: `The meeting comes off your calendar. ${cancelTold(b)}`,
     action: "Cancel booking",
+    // Beside Cancel booking, a plain Cancel would read as the same step.
+    keep: "Keep booking",
     danger: true,
     run: async () => {
       await cancel();

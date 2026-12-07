@@ -127,7 +127,7 @@ describe("a booking's sheet", () => {
     const sheet = await open("b_booked");
     fireEvent.click(within(sheet).getByRole("button", { name: "Cancel booking" }));
     await waitFor(() => expect(confirms.asked).toHaveLength(1));
-    expect(confirms.asked[0]).toMatchObject({ title: "Cancel Sam Ortiz's booking?", body: "The meeting comes off your calendar. Sam Ortiz gets the calendar's cancellation.", action: "Cancel booking" });
+    expect(confirms.asked[0]).toMatchObject({ title: "Cancel Sam Ortiz's booking?", body: "The meeting comes off your calendar. Sam Ortiz gets the calendar's cancellation.", action: "Cancel booking", keep: "Keep booking" });
     await act(async () => void (await confirms.asked[0]!.run!()));
     expect(writesOf(convex, "meet:cancelBooking")).toEqual([{ id: "b_booked" }]);
   });
