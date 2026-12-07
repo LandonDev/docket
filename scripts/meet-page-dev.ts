@@ -1140,7 +1140,7 @@ const SCENES: Scene[] = [
       await pressSlot(t, phone, 0)
       await t.until('held', `/Held for you until/.test(document.body.innerText)`)
       await t.press('[data-meet-sheet] .flex-1', phone)
-      await t.until('pending', `/invitation will follow/.test(document.body.innerText) && !/Booking your time/.test(document.body.innerText)`, 20_000)
+      await t.until('pending', `/invitation hasn’t been sent yet/.test(document.body.innerText) && !/Booking your time/.test(document.body.innerText)`, 20_000)
       await sleep(600)
     }
   },
@@ -1173,7 +1173,7 @@ const SCENES: Scene[] = [
   { name: 'b-failed', path: '/b/broken-page', run: (t) => t.until('retry', `/Retry/.test(document.body.innerText)`, 15_000) },
   // ── slice 2: a booking's own page ──
   { name: 'd-written', path: 'BOOKING:dwritten', run: (t) => t.until('booked', `/You’re booked/.test(document.body.innerText)`) },
-  { name: 'd-pending', path: 'BOOKING:dpending', run: (t) => t.until('pending', `/will follow/.test(document.body.innerText)`) },
+  { name: 'd-pending', path: 'BOOKING:dpending', run: (t) => t.until('pending', `/hasn’t been sent yet/.test(document.body.innerText)`) },
   { name: 'd-unconfirmed', path: 'BOOKING:dunconfirmed', run: (t) => t.until('unconfirmed', `/not confirmed/.test(document.body.innerText)`) },
   { name: 'd-asked', path: 'BOOKING:dasked', run: (t) => t.until('asked', `/Requested/.test(document.body.innerText)`) },
   { name: 'd-declined', path: 'BOOKING:ddeclined', run: (t) => t.until('declined', `/declined/.test(document.body.innerText)`) },
