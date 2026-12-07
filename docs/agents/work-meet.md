@@ -561,6 +561,17 @@ own (so it would start a thread) is refused with `MEET_WITHHELD_ROUTINE`
 msforms' refusal): a routine's thread reads no Purdue answer, so it may not be
 started on one.
 
+## A tell's way in
+
+A meet tell opens `{view: 'scheduling', workspaceId, at: '<poll|page|booking>:<id>'}`
+(meet/tells.ts). The digest's `routeOf` (src/renderer/src/work/digest/open.ts) turns
+it into its own route, `{to: 'scheduling', workspaceId, poll}`, and DigestHost runs
+it through `openScheduling(workspaceId, poll)` (work/meet/place.ts, loaded on the
+press, so the digest's chunk holds none of meet) after entering the job, as a
+view's route does; a job the window does not list opens nothing. A poll opens its
+report; a page or a booking opens Scheduling's list until `openScheduling` takes
+them: the note in `routeOf` marks where their id goes.
+
 ## Tests
 
 `src/shared/work/meet.test.ts`, `src/renderer/src/work/meet/*.test.ts(x)` (the

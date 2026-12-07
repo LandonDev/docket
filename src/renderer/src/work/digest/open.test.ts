@@ -5,7 +5,7 @@ import { go, routeOf, type Routes } from "./open";
 /** Each place a tell can open, turned into the app's own route. */
 
 const route = (open?: TellOpen) => routeOf({ host: "box", ...(open ? { open } : {}) });
-const routes = (): Routes & Record<keyof Routes, ReturnType<typeof vi.fn>> => ({ thread: vi.fn(), view: vi.fn(() => true), file: vi.fn(() => true), place: vi.fn(() => true), outbox: vi.fn(), settings: vi.fn() });
+const routes = (): Routes & Record<keyof Routes, ReturnType<typeof vi.fn>> => ({ thread: vi.fn(), view: vi.fn(() => true), file: vi.fn(() => true), place: vi.fn(() => true), scheduling: vi.fn(() => true), outbox: vi.fn(), settings: vi.fn() });
 
 describe("routeOf", () => {
   it("a thread opens the thread", () => {
@@ -40,6 +40,23 @@ describe("routeOf", () => {
   it("a settings section opens Settings there, and a tell with no target opens nothing", () => {
     expect(route({ settings: "connections" })).toEqual({ to: "settings", section: "connections" });
     expect(route()).toEqual({ to: "none" });
+  });
+});
+
+describe("a meet tell", () => {
+  it("opens Scheduling in its job, on the poll it names", () => {
+    expect(route({ view: "scheduling", workspaceId: "ws", at: "poll:p1" })).toEqual({ to: "scheduling", workspaceId: "ws", poll: "p1" });
+  });
+  it("opens Scheduling's list for a page, a booking, or no row named", () => {
+    expect(route({ view: "scheduling", workspaceId: "ws", at: "page:g1" })).toEqual({ to: "scheduling", workspaceId: "ws", poll: null });
+    expect(route({ view: "scheduling", workspaceId: "ws", at: "booking:b1" })).toEqual({ to: "scheduling", workspaceId: "ws", poll: null });
+    expect(route({ view: "scheduling", workspaceId: "ws" })).toEqual({ to: "scheduling", workspaceId: "ws", poll: null });
+  });
+  it("runs the window's Scheduling way in, which says when the job is not listed", () => {
+    const r = routes();
+    expect(go({ to: "scheduling", workspaceId: "ws", poll: "p1" }, r)).toBe(true);
+    expect(r.scheduling).toHaveBeenCalledWith("ws", "p1");
+    expect(go({ to: "scheduling", workspaceId: "gone", poll: null }, { ...r, scheduling: vi.fn(() => false) })).toBe(false);
   });
 });
 

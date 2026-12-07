@@ -165,6 +165,8 @@ export function DigestHost() {
         openWorkPlaceAt(id, Number.isFinite(moment) ? moment : undefined);
         return true;
       },
+      // Meet's Scheduling, on the poll the tell names: loaded on the press, so the digest's chunk carries none of meet.
+      scheduling: (workspaceId, poll) => !!enter(workspaceId, () => void import("../meet/place").then((m) => m.openScheduling(workspaceId, poll))),
       outbox: (item) => {
         if (item) wantOutboxItem(item);
         shell.openOutbox();
