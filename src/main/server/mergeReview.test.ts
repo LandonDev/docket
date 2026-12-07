@@ -522,18 +522,99 @@ describe('merge_branch under review', () => {
     expect(reviews.reportFindings(reviewer, { findings: [] })).toMatch(/^refused/)
   })
 
-  it('a reviewer that ends without reporting counts as a failed review: merged, said so', async () => {
+  /** Every reviewer started so far, oldest first. */
+  const reviewers = () => [...reg.sessions.values()].filter((x) => x.agentType === 'reviewer')
+
+  it('a reviewer that ends without reporting is no review: a second reviewer is tried, and its report decides', async () => {
     reg.setReview(ON)
-    const { git, calls } = fakeGit()
+    const { git, calls, made } = fakeGit()
     const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, runGate: green, git })
     const impl = reg.add({ cwd: '/wt' })
     const pending = reviews.mergeBranch(impl, {})
     await tick()
-    reg.settle(reg.reviewer()!.id, 'error')
+    reg.settle(reviewers()[0].id, 'error')
+    await ticks()
+    // Nothing merged on the failure; a second reviewer has the same checkout and is told why it was called.
+    expect(calls).toEqual([])
+    expect(reviewers()).toHaveLength(2)
+    expect(reviewers()[1].cwd).toBe(reviewers()[0].cwd)
+    expect(made.map((m) => m.dir)).toEqual([reviewers()[0].cwd, reviewers()[0].cwd])
+    expect(reg.sent.find((x) => x.id === reviewers()[0].id)!.text).not.toContain('A first reviewer of this change ended without making that call')
+    expect(reg.sent.find((x) => x.id === reviewers()[1].id)!.text).toContain('A first reviewer of this change ended without making that call')
+    // The first reviewer's late word is nothing; the second's is the review.
+    expect(reviews.reportFindings(reviewers()[0], { findings: [finding()] })).toMatch(/^refused/)
+    reviews.reportFindings(reviewers()[1], { findings: [] })
     const text = await pending
-    expect(text).toContain('failed to run (the reviewer ended error without reporting) — merged without it')
+    expect(text).toMatch(/^Reviewed by Haiku 5\.5: no blocking findings\. master is at head000000, pushed to origin\./)
     expect(calls).toHaveLength(1)
-    expect(reg.notices(impl.id)[0].review).toMatchObject({ outcome: 'failed', merged: true })
+    expect(reg.notices(impl.id).map((n) => n.review?.outcome)).toEqual(['pass'])
+  })
+
+  it('a review that gives no report twice holds the merge: HELD in those words, nothing merged, and the next call reviews afresh', async () => {
+    reg.setReview(ON)
+    const { git, calls, dropped } = fakeGit()
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, runGate: green, git })
+    const impl = reg.add({ cwd: '/wt' })
+    const pending = reviews.mergeBranch(impl, {})
+    await tick()
+    reg.settle(reviewers()[0].id, 'error')
+    await ticks()
+    reg.settle(reviewers()[1].id, 'idle')
+    const text = await pending
+    expect(text).toBe(
+      'HELD: Review by Haiku 5.5 failed to run (the reviewer ended idle without reporting), in 2 tries; the merge did not run and nothing was merged into master. Call merge_branch again to land feature: that call reviews it afresh. If the reviewer cannot run at all, the user can change or turn off the review for this project in Settings → Reviews.'
+    )
+    expect(calls).toEqual([])
+    // No row says "merged without it", and no gate ran.
+    expect(reg.notices(impl.id, null)).toEqual([])
+    expect(dropped).toEqual([reviewers()[0].cwd])
+    expect(reviews.landing(impl.id)).toBeNull()
+    // Called again: a third reviewer, whose report lands it.
+    const again = reviews.mergeBranch(impl, {})
+    await tick()
+    expect(reviewers()).toHaveLength(3)
+    reviews.reportFindings(reviewers()[2], { findings: [] })
+    expect(await again).toMatch(/^Reviewed by Haiku 5\.5: no blocking findings/)
+    expect(calls).toHaveLength(1)
+  })
+
+  it("the harness's own findings tool is the report too: a reviewer that calls ReportFindings instead of report_findings has reviewed", async () => {
+    reg.setReview(ON)
+    const { git, calls } = fakeGit()
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, runGate: green, git })
+    // Clean: its call, then its turn ends, as a Claude reviewer's does.
+    const impl = reg.add({ cwd: '/wt' })
+    const pending = reviews.mergeBranch(impl, {})
+    await tick()
+    const first = reviewers()[0]
+    // A streamed preview of the call is not the call.
+    reg.append(first.id, { type: 'tool-call', callId: 'c1', name: 'ReportFindings', input: { findings: [finding()] }, partial: true })
+    reg.append(first.id, { type: 'tool-call', callId: 'c1', name: 'ReportFindings', input: { findings: [], level: 'high' } })
+    reg.settle(first.id, 'idle')
+    expect(await pending).toMatch(/^Reviewed by Haiku 5\.5: no blocking findings\. master is at head000000/)
+    expect(reviewers()).toHaveLength(1)
+    expect(calls).toHaveLength(1)
+    // With findings: held on them, as the app's own tool would hold.
+    const other = reg.add({ cwd: '/wt' })
+    const held = reviews.mergeBranch(other, {})
+    await tick()
+    const second = reviewers()[1]
+    reg.append(second.id, { type: 'tool-call', callId: 'c2', name: 'ReportFindings', input: { findings: [finding(), finding({ verdict: 'PLAUSIBLE', summary: 'maybe', outcome: 'skipped' })] } })
+    reg.settle(second.id, 'idle')
+    expect(await held).toMatch(/^HELD: Reviewed by Haiku 5\.5: 1 blocking finding \(1 minor\) — merge held/)
+    expect(calls).toHaveLength(1)
+    // Another tool of that reviewer, or a call with a shape that is no report, is not one.
+    const third = reg.add({ cwd: '/wt' })
+    const p3 = reviews.mergeBranch(third, {})
+    await tick()
+    const r3 = reviewers()[2]
+    reg.append(r3.id, { type: 'tool-call', callId: 'c3', name: 'Read', input: { findings: [] } })
+    reg.append(r3.id, { type: 'tool-call', callId: 'c4', name: 'ReportFindings', input: { findings: 'none' } })
+    await ticks()
+    expect(calls).toHaveLength(1)
+    reviews.reportFindings(r3, { findings: [] })
+    await p3
+    expect(calls).toHaveLength(2)
   })
 
   it('report_findings outside a review, or with a bad shape, is refused', async () => {
@@ -1753,24 +1834,47 @@ describe('what is judged is the commit that lands', () => {
     }
   })
 
-  it('no checkout for the reviewer is a review that failed to run: the row says so, and the gate still decides', async () => {
+  it('no checkout for the reviewer, twice, is a review that failed to run: the merge is held and no gate runs', async () => {
     reg.setReview(ON)
-    const { git, calls, made } = fakeGit()
+    const { git, calls } = fakeGit()
     const treeAt = git.treeAt
+    let tries = 0
     git.treeAt = async (cwd: string, dir: string, sha: string, from?: string | null) => {
-      if (dir.includes('/review-')) throw new MergeRefusal('no clean checkout of head000000 could be made')
+      if (dir.includes('/review-')) {
+        tries++
+        throw new MergeRefusal('no clean checkout of head000000 could be made')
+      }
       return treeAt(cwd, dir, sha, from)
     }
     const { runs, runGate } = fakeGate()
     const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate, queue: new GateQueue() })
     const impl = reg.add({ cwd: '/wt' })
     const text = await reviews.mergeBranch(impl, {})
+    expect(tries).toBe(2)
     expect(reg.reviewer()).toBeNull()
-    expect(reg.notices(impl.id).map((n) => [n.review?.outcome, n.review?.reason])).toEqual([['failed', 'no checkout of head000000 could be made for the reviewer: no clean checkout of head000000 could be made']])
-    expect(runs.map((r) => r.cwd)).toEqual(['/trees/repo/gate'])
-    expect(made.map((m) => m.dir)).toEqual(['/trees/repo/gate'])
-    expect(calls).toEqual(['merge feature->master@/repo push'])
-    expect(text).toMatch(/^Review by Haiku 5\.5 failed to run \(no checkout of head000000 could be made for the reviewer: .*\) — merged without it\. master is at head000000, pushed to origin\. Gate passed on feature/)
+    expect(text).toMatch(/^HELD: Review by Haiku 5\.5 failed to run \(no checkout of head000000 could be made for the reviewer: no clean checkout of head000000 could be made\), in 2 tries; the merge did not run and nothing was merged into master\./)
+    expect(runs).toEqual([])
+    expect(calls).toEqual([])
+    expect(reg.notices(impl.id, null)).toEqual([])
+  })
+
+  it('a review held for giving no report, with no call left to answer it, leaves the landing\'s own row', async () => {
+    reg.setReview(ON)
+    const { git } = fakeGit()
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green, queue: new GateQueue() })
+    const impl = reg.add({ cwd: '/wt', status: 'running' })
+    const p = reviews.mergeBranch(impl, {})
+    await tick()
+    reg.steer(impl.id, 'answer me')
+    await p
+    const all = () => [...reg.sessions.values()].filter((x) => x.agentType === 'reviewer')
+    reg.settle(all()[0].id, 'error')
+    await ticks()
+    reg.settle(all()[1].id, 'error')
+    await ticks()
+    expect(reg.reports).toHaveLength(1)
+    expect(reg.reports[0].text).toContain('NOT LANDED. HELD: Review by Haiku 5.5 failed to run (the reviewer ended error without reporting), in 2 tries')
+    expect(reg.notices(impl.id, 'landing').map((n) => [n.message, n.landing?.detail])).toEqual([['Landing refused: feature into master', 'Review by Haiku 5.5 failed to run (the reviewer ended error without reporting), in 2 tries']])
   })
 
   it('a commit the target already holds lands nothing a second time: no row, and the batch is not told again', async () => {

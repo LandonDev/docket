@@ -42,8 +42,9 @@
   merges the branch as it stands now and rows "Merged anyway"), and the tool
   answers "HELD … Address these before merging, then call merge_branch
   again"; timeout → the reviewer is interrupted and the merge proceeds with a
-  row saying so; a reviewer that ends without reporting → "failed to run",
-  merged. A head that passed is not reviewed twice (a failed push retries
+  row saying so; a review that gives no report → a second reviewer is
+  tried, and a second failure holds the merge ("A review that failed to
+  run holds the merge" below). A head that passed is not reviewed twice (a failed push retries
   without a new reviewer). Runs persist as `review:run:<id>` so Merge anyway
   survives a restart. A reviewer's settle never wakes the implementation
   thread (orchestration.ts `suppressSettleReports`): the verdict already came
@@ -123,9 +124,9 @@ the call are two things (`Flight` in mergeReview.ts):
   at once on its meta and never left to the time limit) cancels the landing, with or
   without a call on it, and the thread hears by `whisper`. Before, that
   read as "the review failed to run" and merged without it. A reviewer
-  that ends on its own without reporting still merges and says so. This is
-  the one case where a landing no call waits on does not finish: his Stop
-  on the thread took its reviewer.
+  that ends on its own without reporting is a review that failed to run
+  (below). A stopped reviewer is the one case where a landing no call
+  waits on is cancelled: his Stop on the thread took its reviewer.
 - **Only the head that was checked lands.** A freed thread can commit
   while its landing runs. Under the lock the landing reads the branch's
   head before the rebase and again before the merge (`movedSince`); a head
@@ -286,8 +287,8 @@ a sandbox or a second user would stop that, and neither is built.
   client's or tool's create reaches that. The reviewer thread's folder is
   gone after the landing: its transcript stays, and a new message to it is
   refused with "this thread's folder no longer exists". If the checkout
-  cannot be made the review "failed to run" and the merge goes on without
-  it, as for any reviewer that cannot start; the gate still decides.
+  cannot be made the review failed to run, as for any reviewer that cannot
+  start (below).
 - **One job at a time per repo.** The app's checkouts of one repo are made,
   pointed, rebased in and dropped in turn (`oneAtATime`): two `git
   worktree add` on one repo race for its locks. A checkout's links are
@@ -351,6 +352,48 @@ a sandbox or a second user would stop that, and neither is built.
   `unpushed` is the merge that went in here while its push failed, and
   `unknown` the merge git failed in with the target unreadable after. No
   client draws a card for it yet; each shows its message as a plain line.
+
+## A review that failed to run holds the merge
+
+Until 2026-12-07 a review that gave no report read "Review by … failed to
+run — merged without it", and the branch merged unread. In the landing
+proof a Claude reviewer did exactly that in three runs of six: it called
+Claude Code's own `ReportFindings` tool, which every Claude thread has,
+where the brief asks for the app's `report_findings`.
+
+- **Either tool is the report.** The landing reads the reviewer's own rows
+  and takes a `ReportFindings` call as the report (`HARNESS_FINDINGS_TOOL`,
+  mergeReview.ts `reviewOnce`): the shapes are the same by design
+  (shared/review.ts took its shape from that tool), a streamed preview of
+  the call is not the call, and a call whose input is no report is
+  ignored. Chosen over denying the built-in to a reviewer run: a deny
+  rests on that tool's name and on the harness honouring the list for it,
+  on each CLI version; this rests on a row the app already records, and
+  holds whichever tool the model picks.
+- **No report, no merge.** A review gives no report when its checkout
+  cannot be made, its reviewer cannot be started or briefed, or the
+  reviewer ends by itself without reporting. It is tried once more
+  (`REVIEW_TRIES`), with a new reviewer in the same checkout whose brief
+  says the first made no call. A second failure answers "HELD: Review by …
+  failed to run (…), in 2 tries; the merge did not run and nothing was
+  merged", no gate runs, and the next `merge_branch` reviews afresh. With
+  no call left to answer it, the landing's own row says so (`landing`,
+  `refused`). No new landing rows a review as "failed"; old rows of that
+  outcome stay true of their day, and the card still words them "merged
+  without it".
+- **Not changed:** the time limit. A reviewer still working at
+  `maxMinutes` is interrupted and the merge proceeds with the row "timed
+  out after N min — merged without it"; that is the setting's own rule.
+- **Not built:** Merge anyway for a review that failed to run. The card
+  offers it only on a review held for findings; here the way through a
+  reviewer that cannot run at all is Settings → Reviews, and the HELD
+  answer says so.
+
+Tests: mergeReview.test.ts ("a reviewer that ends without reporting is no
+review", "a review that gives no report twice holds the merge", "the
+harness's own findings tool is the report too", "no checkout for the
+reviewer, twice", "a review held for giving no report, with no call left
+to answer it").
 
 What is left open:
 

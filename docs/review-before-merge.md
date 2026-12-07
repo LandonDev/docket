@@ -64,7 +64,7 @@ transcript draws as `ReviewCard.tsx`, and as the tool's result text.
 | no blocking findings | proceeds, pushed | "Reviewed by GPT-6.1 Sol: no blocking findings (2 minor)" | the same line, the minor findings listed |
 | blocking findings | held | the card: findings as file:line (opens the file), summary, failure scenario; chip to the reviewer thread; Merge anyway | "HELD: … Address these before merging, then call merge_branch again" |
 | time limit | proceeds; the reviewer is interrupted | "Review by … timed out after 15 min — merged without it" | the same |
-| reviewer ended without a report | proceeds | "Review by … failed to run (…) — merged without it" | the same |
+| no report (the reviewer could not start, or ended without one) | a second reviewer is tried; a second failure holds the merge | none from the review (the landing's own row when no call waits) | "HELD: Review by … failed to run (…), in 2 tries; the merge did not run" |
 | Merge anyway | the branch as it stands now, pushed | "Merged anyway: 1 blocking finding overridden"; the held card settles | none (the thread is idle) |
 
 A head that passed is remembered: a failed push after a pass retries without

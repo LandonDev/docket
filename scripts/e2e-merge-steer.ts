@@ -317,10 +317,11 @@ console.log('\n[3] a freed thread edits its worktree while the gate runs')
   check('what landed is the commit, untouched: no BROKEN in master, no untracked file', git(repo, 'show', 'master:third.js') === 'export const third = true' && !existsSync(join(repo, 'untracked.js')))
   check("the thread's worktree still holds its uncommitted edits", edited())
   const report = await until('the report', () => delivered.find((d) => d.id === impl.id), 30_000)
-  // The reviewer is a real model told to report at once; one that answers with its harness's own findings tool
-  // instead of the app's reads as a review that failed to run. Where it ran is what this case proves, above.
-  check('the report says LANDED with the sha', !!report && /this is its whole outcome\. LANDED\. /.test(report.text) && report.text.includes(head.slice(0, 10)), report?.text.slice(0, 220))
-  console.log(`      (the review: ${/Reviewed by [^:]+: no blocking findings/.test(report?.text ?? '') ? 'passed' : 'did not report through report_findings'})`)
+  // The reviewer is a real model told to report at once. Whichever findings tool it reaches for, the app's or its
+  // harness's own, that call is the report: the landing is reviewed, never "merged without it".
+  check('the report says LANDED, reviewed, with the sha', !!report && /LANDED\. Reviewed by .*: no blocking findings\./.test(report.text) && report.text.includes(head.slice(0, 10)), report?.text.slice(0, 220))
+  const calledBy = reviewer ? rows(reviewer.id).find((r) => r.event.type === 'tool-call' && !r.event.partial && /report_?findings/i.test(r.event.name)) : null
+  console.log(`      (the reviewer reported through ${calledBy && calledBy.event.type === 'tool-call' ? calledBy.event.name : 'no findings tool'})`)
   await settledAfter(impl.id, mark)
   check("the reviewer's checkout is gone once the landing ended", !existsSync(reviewDir), reviewDir)
   check('the gate checkout is kept for the next landing', existsSync(join(ran?.cwd ?? '/nope', 'check.mjs')))

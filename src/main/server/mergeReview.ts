@@ -286,6 +286,10 @@ interface Owed {
 const LOST_REPORT_DELAY_MS = 5000
 /** How long the line for a stopped thread waits for its turn to end before it is held anyway. */
 const TURN_END_GRACE_MS = 10_000
+/** How many reviewers a head gets before a review that gives no report holds the merge. */
+const REVIEW_TRIES = 2
+/** Claude Code's own findings tool, offered to every Claude thread beside the app's `report_findings`. */
+const HARNESS_FINDINGS_TOOL = 'ReportFindings'
 const STOPPED = Symbol('stopped')
 const NAMED = Symbol('named')
 const liveTurn = (status: string | undefined): boolean => status === 'running' || status === 'starting' || status === 'waiting'
@@ -839,7 +843,29 @@ export class MergeReviews {
     return this.review(session, flight, bundle, settings, push)
   }
 
+  /** The review, tried twice. A review that gives no report (its reviewer could not be started or briefed, or ended
+   *  without reporting) is no review, and a merge past it would be a merge nobody read: it is tried once more with a
+   *  new reviewer, and a second failure holds the merge. Nothing is merged "without it". */
   private async review(session: SessionMeta, flight: Flight, bundle: MergeBundle, settings: ReviewSettings, push: boolean): Promise<Outcome> {
+    let last: { failed: string; run: ReviewRun } | null = null
+    for (let attempt = 1; attempt <= REVIEW_TRIES; attempt++) {
+      const result = await this.reviewOnce(session, flight, bundle, settings, push, attempt > 1)
+      if (!('failed' in result)) return result
+      last = result
+      if (flight.cancel.signal.aborted) return this.cancelled(flight, result.run)
+    }
+    const { failed, run } = last!
+    const words = `Review by ${label(run.provider, run.model)} failed to run (${failed})`
+    return {
+      ...notLanded(
+        `HELD: ${words}, in ${REVIEW_TRIES} tries; the merge did not run and nothing was merged into ${run.target}. Call ${MERGE_BRANCH_TOOL_NAME} again to land ${run.branch}: that call reviews it afresh. If the reviewer cannot run at all, the user can change or turn off the review for this project in Settings → Reviews.`
+      ),
+      ended: { outcome: 'refused', detail: `${words}, in ${REVIEW_TRIES} tries` }
+    }
+  }
+
+  /** One reviewer over the head: the landing's outcome, or why this try gave no report. */
+  private async reviewOnce(session: SessionMeta, flight: Flight, bundle: MergeBundle, settings: ReviewSettings, push: boolean, again: boolean): Promise<Outcome | { failed: string; run: ReviewRun }> {
     const runId = nanoid(10)
     const { provider, model } = resolveModel(settings.provider, settings.model)
     const run: ReviewRun = {
@@ -874,13 +900,14 @@ export class MergeReviews {
     let reviewerCwd: string
     try {
       const trees = await this.git.treesDirOf(this.treesRoot, bundle.cwd)
-      const dir = (reviewerCwd = join(trees, `review-${runId}`))
+      // A second try reads the first one's checkout, pointed at the head again.
+      const dir = (reviewerCwd = flight.reviewTree?.dir ?? join(trees, `review-${runId}`))
       const modules = (await this.branchTree(session, run)) ?? bundle.cwd
       flight.reviewTree = { cwd: bundle.cwd, trees, dir }
       await this.oneAtATime(trees, () => this.git.treeAt(bundle.cwd, dir, bundle.head, modules))
     } catch (err) {
       run.state = 'done'
-      return this.mergeAndRow(session, flight, run, 'failed', `no checkout of ${bundle.head.slice(0, 10)} could be made for the reviewer: ${err instanceof Error ? err.message : String(err)}`)
+      return { failed: `no checkout of ${bundle.head.slice(0, 10)} could be made for the reviewer: ${err instanceof Error ? err.message : String(err)}`, run }
     }
     if (stop.aborted) return this.cancelled(flight, run)
     let reviewer: SessionMeta
@@ -902,20 +929,33 @@ export class MergeReviews {
       )
     } catch (err) {
       run.state = 'done'
-      return this.mergeAndRow(session, flight, run, 'failed', `could not start the reviewer: ${err instanceof Error ? err.message : String(err)}`)
+      return { failed: `could not start the reviewer: ${err instanceof Error ? err.message : String(err)}`, run }
     }
     run.reviewerId = reviewer.id
     // Registered BEFORE the first send: the harness boots on it, and the
     // report_findings tool is offered only to a session this index knows.
     this.save(run)
     const report = new Promise<ReportFindings>((resolve) => this.reports.set(runId, resolve))
+    // A reviewer on Claude Code also has that harness's own findings tool, of the same name bar its case and the same
+    // shape (shared/review.ts took the shape from it), and a model picks it as often as not. Its call is the report
+    // too: read off the reviewer's own rows, so nothing depends on which of the two the model chose.
+    const offBuiltIn = this.deps.registry.subscribe(reviewer.id, (row) => {
+      const e = row.event
+      if (e.type !== 'tool-call' || e.partial || e.name !== HARNESS_FINDINGS_TOOL) return
+      const parsed = ReportFindingsSchema.safeParse(e.input)
+      const resolve = parsed.success ? this.reports.get(runId) : undefined
+      if (!resolve) return
+      this.reports.delete(runId)
+      resolve(parsed.data!)
+    })
     try {
-      await this.deps.registry.send(reviewer.id, this.brief(session, bundle))
+      await this.deps.registry.send(reviewer.id, this.brief(session, bundle, again))
     } catch (err) {
+      offBuiltIn()
       this.reports.delete(runId)
       this.forget(run)
       run.state = 'done'
-      return this.mergeAndRow(session, flight, run, 'failed', `could not brief the reviewer: ${err instanceof Error ? err.message : String(err)}`)
+      return { failed: `could not brief the reviewer: ${err instanceof Error ? err.message : String(err)}`, run }
     }
     const timeoutMs = settings.maxMinutes * 60_000
     let timer: ReturnType<typeof setTimeout> | null = null
@@ -945,6 +985,7 @@ export class MergeReviews {
     if (timer) clearTimeout(timer)
     if (onStop) stop.removeEventListener('abort', onStop)
     offMeta()
+    offBuiltIn()
     this.reports.delete(runId)
     if (outcome.kind === 'cancelled') {
       // The waiting turn ended under the review: the reviewer stops, and
@@ -988,12 +1029,13 @@ export class MergeReviews {
     }
     // Settled without a report: the review failed to run (its own status
     // says why; an errored reviewer shows as failed in the list).
+    this.forget(run)
     run.state = 'done'
-    return this.mergeAndRow(session, flight, run, 'failed', `the reviewer ended ${outcome.status} without reporting`)
+    return { failed: `the reviewer ended ${outcome.status} without reporting`, run }
   }
 
-  /** The reviewer's first message. */
-  brief(session: SessionMeta, bundle: MergeBundle): string {
+  /** The reviewer's first message. `again`: a first reviewer gave no report, and this one is told so. */
+  brief(session: SessionMeta, bundle: MergeBundle, again = false): string {
     const rows = this.deps.registry.eventsAfter(session.id, 0)
     const first = rows.find((r) => r.event.type === 'user-text')
     const task = first && first.event.type === 'user-text' ? first.event.text.trim() : ''
@@ -1002,7 +1044,7 @@ export class MergeReviews {
     return `<merge-review>
 You are the reviewer for a merge of branch ${bundle.branch} into ${bundle.target} in ${bundle.cwd}. Your working directory is a clean checkout of the commit under review (${bundle.head.slice(0, 10)}), made for this review: read the change there, not in any other folder, where files may have been edited since. Read-only: edit nothing, run nothing that changes the tree; read files and run git's read commands as you need.
 Find correctness defects in this change — behaviour that goes wrong under concrete inputs or states — not style, not taste. Verify every candidate against the code before reporting it: a finding you confirmed is CONFIRMED, one you could not is PLAUSIBLE. Rank the most severe first.
-When done, call ${REPORT_FINDINGS_TOOL_NAME} ONCE with every finding (file, 1-indexed line, one-sentence summary, the concrete failure scenario, verdict), an empty list when the change is sound, then stop. Only that call counts; prose in your reply is not read.${stub}
+When done, call ${REPORT_FINDINGS_TOOL_NAME} ONCE with every finding (file, 1-indexed line, one-sentence summary, the concrete failure scenario, verdict), an empty list when the change is sound, then stop. Only that call counts; prose in your reply is not read.${again ? ` A first reviewer of this change ended without making that call, so its review counted for nothing: make the call, even with an empty list.` : ''}${stub}
 
 ## The implementation thread's brief
 ${brief || '(none recorded)'}
