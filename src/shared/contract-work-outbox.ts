@@ -67,6 +67,8 @@ export interface OutboxItem extends HeldItem {
   later?: true
   /** what it deletes of his, read from its payload's facts (shared/work/deletes.ts) */
   deletes?: Deletes
+  /** only his own press on this item lets it go: no grant, no asked thread, no "Approve everything automatically" (what a change with no card could not do in place, shared/work/leaves.ts `goesWithAuto`) */
+  pressOnly?: true
   updatedAt: number
 }
 export interface OutboxChanged {
@@ -101,6 +103,7 @@ export const OutboxItemSchema = HeldItemSchema.extend({
   dismissedAt: z.number().int().optional(),
   later: z.literal(true).optional(),
   deletes: z.object({ count: z.number().int(), forGood: z.number().int(), how: z.enum(['delete', 'move', 'cancel']), noun: z.enum(['file', 'folder', 'item', 'event']), off: z.string().optional(), across: z.literal(true).optional() }).optional(),
+  pressOnly: z.literal(true).optional(),
   updatedAt: z.number().int()
 })
 

@@ -87,6 +87,44 @@ export function ensureOutboxTables(db: DatabaseSync): void {
     db.exec(`ALTER TABLE ${HELD_TABLE} ADD COLUMN dismissed_at INTEGER`)
     db.exec(`UPDATE ${HELD_TABLE} SET dismissed_at = updated_at WHERE state = 'stale'`)
   }
+  // Only his own press lets such a row go (`pressOnly`). A database made before the mark holds two kinds of it: a change
+  // with no card its disk refused in place (failed, `PRESS_AFTER_ALL`), and the held rest of one that went in part.
+  if (!columns.includes('press_only') && columns.includes('id')) {
+    db.exec(`ALTER TABLE ${HELD_TABLE} ADD COLUMN press_only INTEGER NOT NULL DEFAULT 0`)
+    markOldPressOnly(db)
+  }
+}
+
+/**
+ * The rows made before `press_only` that only his press may let go. A refused change with no card reads as such by
+ * its error. The held rest of a move that went in part (files/tools.ts `hold`'s `mustPress`) was held in the same call,
+ * by the same thread, as the move it is the rest of: a held move bound to no one audience, whose thread's change with
+ * no card a moment before was a move into the same folder of the same things and more.
+ */
+function markOldPressOnly(db: DatabaseSync): void {
+  db.exec(`UPDATE ${HELD_TABLE} SET press_only = 1 WHERE state = 'failed' AND via IN ('asked', 'undo') AND error LIKE 'It needs his press: %'`)
+  type Move = { verb?: string; oneAudience?: unknown; request?: { refs?: unknown[]; to?: unknown } }
+  const read = (text: string): Move | null => {
+    try {
+      return JSON.parse(text) as Move
+    } catch {
+      return null
+    }
+  }
+  const held = db.prepare(`SELECT id, session_id, payload, created_at FROM ${HELD_TABLE} WHERE kind = 'file.act' AND state = 'held' AND via IS NULL AND session_id IS NOT NULL`).all() as { id: string; session_id: string; payload: string; created_at: number }[]
+  const before = db.prepare(`SELECT payload FROM ${HELD_TABLE} WHERE kind = 'file.act' AND session_id = ? AND via IN ('asked', 'undo') AND created_at BETWEEN ? AND ?`)
+  for (const row of held) {
+    const rest = read(row.payload)
+    if (rest?.verb !== 'move' || rest.oneAudience === true || !rest.request?.to) continue
+    const refs = (rest.request.refs ?? []).map((r) => JSON.stringify(r))
+    const whole = (before.all(row.session_id, Number(row.created_at) - 10 * 60_000, Number(row.created_at)) as { payload: string }[]).some(({ payload }) => {
+      const went = read(payload)
+      if (went?.verb !== 'move' || JSON.stringify(went.request?.to) !== JSON.stringify(rest.request?.to)) return false
+      const had = new Set((went.request?.refs ?? []).map((r) => JSON.stringify(r)))
+      return refs.length > 0 && refs.every((r) => had.has(r))
+    })
+    if (whole) db.prepare(`UPDATE ${HELD_TABLE} SET press_only = 1 WHERE id = ?`).run(row.id)
+  }
 }
 
 function ensureTables(db: DatabaseSync): void {
@@ -123,6 +161,7 @@ function ensureTables(db: DatabaseSync): void {
       schedule_by    TEXT,
       schedule_gen   INTEGER NOT NULL DEFAULT 0,
       cancel_wanted  INTEGER NOT NULL DEFAULT 0,
+      press_only     INTEGER NOT NULL DEFAULT 0,
       created_at     INTEGER NOT NULL,
       updated_at     INTEGER NOT NULL
     );
@@ -196,6 +235,7 @@ type Row = {
   schedule_by: string | null
   schedule_gen: number
   cancel_wanted?: number
+  press_only?: number
   created_at: number
   updated_at: number
 }
@@ -240,6 +280,8 @@ export interface HeldRow {
   scheduleGen: number
   /** its thread or workspace was removed while LifeOS held its time: taken back from LifeOS before it is put away */
   cancelWanted: boolean
+  /** only his own press on it lets it go: no grant, no asked thread, no "Approve everything automatically" */
+  pressOnly: boolean
   createdAt: number
   updatedAt: number
 }
@@ -259,6 +301,8 @@ export interface NewHeld {
   /** absent: the row's own (`host:<id>`) */
   runKey?: string
   routineRunId?: string | null
+  /** only his own press on it lets it go (`HeldRow.pressOnly`) */
+  pressOnly?: boolean
   createdAt?: number
 }
 
@@ -315,6 +359,7 @@ const decode = (r: Row): HeldRow => ({
   scheduleBy: r.schedule_by ?? null,
   scheduleGen: Number(r.schedule_gen ?? 0),
   cancelWanted: Number(r.cancel_wanted ?? 0) === 1,
+  pressOnly: Number(r.press_only ?? 0) === 1,
   createdAt: Number(r.created_at),
   updatedAt: Number(r.updated_at)
 })
@@ -352,6 +397,7 @@ export const itemOfRow = (row: HeldRow): OutboxItem => ({
   ...(row.via ? { via: row.via } : {}),
   ...(row.dismissedAt != null ? { dismissedAt: row.dismissedAt } : {}),
   ...(row.state === 'scheduled' && row.scheduleAt != null ? { scheduledFor: row.scheduleAt, ...(row.scheduleZone ? { scheduledZone: row.scheduleZone } : {}) } : {}),
+  ...(row.pressOnly ? { pressOnly: true as const } : {}),
   updatedAt: row.updatedAt
 })
 
@@ -374,8 +420,8 @@ export class HeldStore {
     const at = input.createdAt ?? this.now()
     this.db
       .prepare(
-        `INSERT INTO ${HELD_TABLE} (id, workspace_id, session_id, sector, kind, origin, why, summary, verb, account, payload, state, run_key, routine_run_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO ${HELD_TABLE} (id, workspace_id, session_id, sector, kind, origin, why, summary, verb, account, payload, state, run_key, routine_run_id, press_only, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         id,
@@ -392,6 +438,7 @@ export class HeldStore {
         input.state ?? 'held',
         input.runKey ?? `host:${id}`,
         input.routineRunId ?? null,
+        input.pressOnly ? 1 : 0,
         at,
         this.now()
       )
@@ -413,6 +460,12 @@ export class HeldStore {
     return bump
   }
 
+
+  /** Marks a row for his own press alone (`pressOnly`): a change with no card its disk refused in place. */
+  markPressOnly(id: string): HeldRow | null {
+    const done = this.db.prepare(`UPDATE ${HELD_TABLE} SET press_only = 1 WHERE id = ? AND press_only = 0`).run(id)
+    return Number(done.changes) === 1 ? this.told(id) : this.get(id)
+  }
 
   get(id: string): HeldRow | null {
     const row = this.db.prepare(`${SELECT} WHERE id = ?`).get(id) as unknown as Row | undefined

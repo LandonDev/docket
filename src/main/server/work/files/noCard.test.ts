@@ -290,6 +290,28 @@ describe('a disk that can move a thing only as a copy and a removal', () => {
     expect(existsSync(general('B.txt')) && !existsSync(general('Budgets', 'B.txt'))).toBe(true)
   })
 
+  it('the rest is marked for his own press: a switch turned on later passes it by, and its question does not count it', async () => {
+    writeSeams.across = (src) => src.endsWith('B.txt')
+    await call('files_move', { place: GENERAL, paths: ['A.txt', 'B.txt'], to: { place: GENERAL, path: 'Budgets' } }, toolCtx(ctx))
+    const [rest] = waiting()
+    expect(rest).toMatchObject({ state: 'held', pressOnly: true })
+    expect(outbox.autoWaiting(WS)).toEqual([])
+    expect(outbox.setAuto(WS, true, 'owner', [])).toEqual({ on: true, released: 0 })
+    await new Promise((r) => setTimeout(r, 30))
+    expect(outbox.store.byRef(rest!.ref)).toMatchObject({ state: 'held', decidedBy: null, pressOnly: true })
+    expect(existsSync(general('B.txt')) && !existsSync(general('Budgets', 'B.txt'))).toBe(true)
+  })
+
+  it('a change the disk refused in place is marked the same, and his press still makes it', async () => {
+    writeSeams.across = true
+    await call('files_move', { place: GENERAL, paths: ['Plan.docx'], to: { place: GENERAL, path: 'Budgets' } }, toolCtx(ctx))
+    const [item] = waiting()
+    expect(item).toMatchObject({ state: 'failed', pressOnly: true })
+    expect(outbox.autoReleases(item!)).toBe(false)
+    writeSeams.across = false
+    expect(await outbox.send(item!.ref)).toMatchObject({ state: 'sent', decidedBy: 'owner' })
+  })
+
   it('a rest that cannot be held either is said, on the answer and on an Undo’s row', async () => {
     const t = toolCtx(ctx)
     // Something takes B.txt's name in the folder while the first run is under way.

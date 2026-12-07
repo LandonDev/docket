@@ -1677,7 +1677,9 @@ anything else. Then:
   held as an item of its own that names only them (`result.ref.needPress`,
   `hold`'s `mustPress`). That item waits for his own press on it whatever
   would let another go, the job's "Approve everything automatically"
-  included (`waits` on `ctx.held.create`), and a rest that cannot be held
+  included, turned on then or later (`waits` on `ctx.held.create`, kept on
+  the row as `pressOnly`, work-outbox.md), as does a change the disk
+  refused in place; and a rest that cannot be held
   either (a name taken since) is said, never dropped. An Undo that meets the same puts back what it can,
   holds the rest for his press and reads "Partly undone". In the Windows
   VM a move is the guest's `MoveFileExW` with no copy allowed, inside one

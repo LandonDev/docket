@@ -5,7 +5,7 @@ import { useWorkspaces } from "../../lib/tcserver/workspaces";
 import { inWords } from "../../lib/settings/workWords";
 import { WORK_CHATS_KEY } from "./model";
 import type { OutboxItem } from "@shared/contract-work-outbox";
-import { NEVER_AUTO_KINDS } from "@shared/work";
+import { goesWithAuto } from "@shared/work/leaves";
 import { registry } from "../../lib/connection";
 import { loadToast } from "../../components/ui/toaster";
 import { pressFailWords } from "./failWords";
@@ -18,9 +18,6 @@ import { readAuto, setAutoApprove, useAutoApprove, useAutoRead, type HostItem } 
  * and what of it deletes. Only his press reaches the host (`work.outbox.setAuto`, `mustBePerson`).
  */
 
-/** What the switch lets go as it comes on, as the host does it (`Outbox.autoWaiting`): held and live, not scheduled, and never a kind only his own press releases. */
-const goesWithAuto = (i: Pick<OutboxItem, "state" | "scheduledFor" | "kind">): boolean => (i.state === "held" || i.state === "live") && i.scheduledFor === undefined && !NEVER_AUTO_KINDS.includes(i.kind);
-
 /**
  * What goes the moment it is on: the job's own waiting list, read from its host at the press (the list the switch
  * releases from), never from what this window happened to hold. The question shows it, and Turn on names each item
@@ -30,6 +27,7 @@ export const readAutoWaiting = (environmentId: string, workspaceId: string): Pro
   registry
     .linkOf(environmentId)
     .request<{ items: OutboxItem[] }>("work.outbox.list", { show: "waiting", workspaceId, limit: 500 })
+    // What the switch lets go as it comes on, by the host's own rule (`Outbox.autoWaiting`): never an item only his press releases.
     .then(({ items }) => items.filter(goesWithAuto).map((i) => ({ ...i, environmentId })));
 
 /** The one question before it turns on. `waiting`: what goes at once, counted when the question opened. */

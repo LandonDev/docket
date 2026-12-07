@@ -1,3 +1,4 @@
+import { NEVER_AUTO_KINDS, type ActKind } from './acts'
 import { deletesOf } from './deletes'
 
 /**
@@ -66,4 +67,14 @@ export const COMPUTER_FLAGS_STAY: readonly string[] = ['sign_in', 'site_permissi
 export function computerActStays(read: { why?: string; kind?: string; outward?: boolean } | null | undefined, flag: string | null | undefined): boolean {
   if (read) return false
   return !!flag && COMPUTER_FLAGS_STAY.includes(flag)
+}
+
+/**
+ * What a job's "Approve everything automatically" lets go (docs/agents/work-outbox.md "Approve everything
+ * automatically"): an item held or live, not scheduled, of a kind any press may release (`NEVER_AUTO_KINDS`), and not
+ * marked for his own press on it (`pressOnly`: what a change with no card could not do in place). The host's release,
+ * the switch's question and `outbox_request` read this one rule; anything else that waits on him keeps its card.
+ */
+export function goesWithAuto(item: { state: string; kind: ActKind; scheduledFor?: number; pressOnly?: boolean }): boolean {
+  return (item.state === 'held' || item.state === 'live') && item.scheduledFor === undefined && !NEVER_AUTO_KINDS.includes(item.kind) && item.pressOnly !== true
 }

@@ -6858,9 +6858,10 @@ public struct OutboxItem: Codable, Hashable, Sendable {
     public let dismissedAt: Int?
     public let later: Bool?
     public let deletes: Deletes?
+    public let pressOnly: Bool?
     public let updatedAt: Int
 
-    public init(ref: HeldRef, kind: Kind, workspaceId: String?, sessionId: String?, sector: String?, summary: String, verb: String, account: String?, state: State, payload: JSONValue? = nil, createdAt: Int, decidedBy: String?, decidedAt: Int?, n: Int?, why: Why, grantId: String?, error: String?, result: Result?, routineRunId: String?, outcomeUnknown: Bool? = nil, progress: Progress? = nil, scheduledFor: Int? = nil, scheduledZone: String? = nil, lifeos: Lifeos? = nil, effect: String? = nil, changed: Changed? = nil, replied: Replied? = nil, reason: String? = nil, via: String? = nil, dismissedAt: Int? = nil, later: Bool? = nil, deletes: Deletes? = nil, updatedAt: Int) {
+    public init(ref: HeldRef, kind: Kind, workspaceId: String?, sessionId: String?, sector: String?, summary: String, verb: String, account: String?, state: State, payload: JSONValue? = nil, createdAt: Int, decidedBy: String?, decidedAt: Int?, n: Int?, why: Why, grantId: String?, error: String?, result: Result?, routineRunId: String?, outcomeUnknown: Bool? = nil, progress: Progress? = nil, scheduledFor: Int? = nil, scheduledZone: String? = nil, lifeos: Lifeos? = nil, effect: String? = nil, changed: Changed? = nil, replied: Replied? = nil, reason: String? = nil, via: String? = nil, dismissedAt: Int? = nil, later: Bool? = nil, deletes: Deletes? = nil, pressOnly: Bool? = nil, updatedAt: Int) {
         self.ref = ref
         self.kind = kind
         self.workspaceId = workspaceId
@@ -6893,11 +6894,12 @@ public struct OutboxItem: Codable, Hashable, Sendable {
         self.dismissedAt = dismissedAt
         self.later = later
         self.deletes = deletes
+        self.pressOnly = pressOnly
         self.updatedAt = updatedAt
     }
 
     private enum CodingKeys: String, CodingKey {
-        case ref, kind, workspaceId, sessionId, sector, summary, verb, account, state, payload, createdAt, decidedBy, decidedAt, n, why, grantId, error, result, routineRunId, outcomeUnknown, progress, scheduledFor, scheduledZone, lifeos, effect, changed, replied, reason, via, dismissedAt, later, deletes, updatedAt
+        case ref, kind, workspaceId, sessionId, sector, summary, verb, account, state, payload, createdAt, decidedBy, decidedAt, n, why, grantId, error, result, routineRunId, outcomeUnknown, progress, scheduledFor, scheduledZone, lifeos, effect, changed, replied, reason, via, dismissedAt, later, deletes, pressOnly, updatedAt
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -6934,6 +6936,7 @@ public struct OutboxItem: Codable, Hashable, Sendable {
         try container.encodeIfPresent(dismissedAt, forKey: .dismissedAt)
         try container.encodeIfPresent(later, forKey: .later)
         try container.encodeIfPresent(deletes, forKey: .deletes)
+        try container.encodeIfPresent(pressOnly, forKey: .pressOnly)
         try container.encode(updatedAt, forKey: .updatedAt)
     }
 }

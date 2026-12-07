@@ -1,4 +1,5 @@
 import { deletesOf } from '@shared/work/deletes'
+import { goesWithAuto } from '@shared/work/leaves'
 import type { Decision, DecisionResult, GrantOffer, HeldWhy, OutboxChanged, OutboxGrant, OutboxItem, OutboxReplied } from '@shared/contract-work-outbox'
 import { hasFormLink, payloadText } from '@shared/work/msforms'
 import { OUTCOME_UNKNOWN } from '../outcome'
@@ -156,6 +157,8 @@ export const ASKED = 'asked'
 export const AUTO_UNSEEN = 'refused: turning this on names the waiting items that were shown'
 export const AUTO_MOVED = 'What waits in this job changed since this was asked. Look again, then turn it on.'
 export const AUTO_OFF = 'He turned off approving this job automatically before it went; it waits for his press.'
+/** An item the switch's question named that only his own press may let go by the time it went (`pressOnly`). */
+export const AUTO_PRESS_ONLY = 'This waits for his own press on it, whatever would let another item go.'
 export const OPEN_TO_SEND = 'Open to send: this one is sent from its own page, alone.'
 export const NOT_LATER = 'This cannot be sent later.'
 export const NOT_SCHEDULED = 'This is not scheduled.'
@@ -280,7 +283,9 @@ export class Outbox {
       account: act.account ?? null,
       payload,
       state: act.state ?? 'held',
-      routineRunId: (act.sessionId ? this.deps.routineRunOf(act.sessionId) : null) ?? scope?.routineRunId ?? null
+      routineRunId: (act.sessionId ? this.deps.routineRunOf(act.sessionId) : null) ?? scope?.routineRunId ?? null,
+      // Kept on the row, so a switch turned on later, a request card and the switch's question all read it.
+      ...(act.waits ? { pressOnly: true } : {})
     })
     this.noteFirst(row.runKey, row.kind, payload)
     act.onRow?.(row)
@@ -328,7 +333,9 @@ export class Outbox {
     const ran = await this.run(row, def, { quiet: true })
     // One that needs his press after all (`PRESS_AFTER_ALL`) stays as a press's failure does: it waits in his Outbox.
     const waits = ran.state === 'failed' && (ran.outcomeUnknown || ran.error?.startsWith(PRESS_AFTER_ALL))
-    const end = ran.state === 'stale' || (ran.state === 'failed' && !waits) ? (this.store.discard(ran.id, ran.decidedBy ?? ASKED, { reason: ran.error, via: ran.via as Via }) ?? ran) : ran
+    // What the disk refused in place waits for his own press on it, whatever would let another go.
+    const refused = ran.state === 'failed' && !ran.outcomeUnknown && waits ? (this.store.markPressOnly(ran.id) ?? ran) : ran
+    const end = ran.state === 'stale' || (ran.state === 'failed' && !waits) ? (this.store.discard(ran.id, ran.decidedBy ?? ASKED, { reason: ran.error, via: ran.via as Via }) ?? ran) : refused
     if (!answers && end.sessionId) {
       try {
         this.deps.whisper(end.sessionId, noCardNote(end))
@@ -568,10 +575,15 @@ export class Outbox {
     return !!kind && this.deps.kinds.get(kind)?.neverAuto === true
   }
 
-  /** What a job's switch lets go as it comes on: held and live, not scheduled, never a kind only his press releases; oldest first. */
+  /** Whether a job's switch lets this item go (shared/work/leaves.ts `goesWithAuto`, and the kind's own word here). */
+  autoReleases(item: Pick<OutboxItem, 'state' | 'kind' | 'scheduledFor' | 'pressOnly'>): boolean {
+    return goesWithAuto(item) && !this.neverAuto(item.kind)
+  }
+
+  /** What a job's switch lets go as it comes on (`autoReleases`): held and live, not scheduled, never a kind or an item only his press releases; oldest first. */
   autoWaiting(workspaceId: string): OutboxItem[] {
     return this.list({ show: 'waiting', workspaceId, limit: 500 })
-      .items.filter((i) => (i.state === 'held' || i.state === 'live') && i.scheduledFor === undefined && !this.neverAuto(i.kind))
+      .items.filter((i) => this.autoReleases(i))
       .sort((a, b) => a.createdAt - b.createdAt)
   }
 
@@ -594,7 +606,8 @@ export class Outbox {
       void this.decide(
         waiting.map((i) => ({ ref: i.ref, do: 'send' as const, rev: i.updatedAt })),
         // Each item checks the switch again in its own lock: turned off in between, the rest wait on him.
-        { by: AUTO, via: 'auto', many: true, card: true, admit: () => (this.store.autoOn(workspaceId) ? null : AUTO_OFF) }
+        // An item marked for his own press since the question was asked stays for it.
+        { by: AUTO, via: 'auto', many: true, card: true, admit: (row) => (!this.store.autoOn(workspaceId) ? AUTO_OFF : row.pressOnly ? AUTO_PRESS_ONLY : null) }
       ).catch((err) => this.deps.ctx.log(`outbox: the waiting items of a job turned to approve automatically did not all go: ${errorText(err)}`))
     return { on: true, released: waiting.length }
   }

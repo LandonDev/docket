@@ -721,9 +721,25 @@ what." Per Work workspace (his job), off by default, kept on the job's host
   how it ended; report that, and do not call outbox_request for it."
   (`heldReceipt`, `heldLine`, `autoLine` for an add-on call answered
   inline), and then how it ended as for any press. `outbox_request` while
-  it is on answers that nothing waits for a card (`ASK_AUTO`); an open card
-  in the job ends as "Approving automatically" (`requests.autoOn`) and its
-  thread is told once.
+  it is on refuses an item the switch lets go (`ASK_AUTO`, by
+  `Outbox.autoReleases`); anything else that waits on him (a `neverAuto`
+  kind, a `pressOnly` item, a press that failed) still comes on a card. An
+  open card in the job keeps such items and ends as "Approving
+  automatically" when it holds none (`requests.autoOn`), and its thread is
+  told once.
+- **Items only his press lets go** (`pressOnly`, a column of
+  `work_held_acts`, on the wire as `OutboxItem.pressOnly`): the held rest of
+  a change with no card that went in part (`waits` on `ctx.held.create`),
+  and a change with no card its disk refused in place (`noCard`, failed with
+  `PRESS_AFTER_ALL`). No grant, no asked thread and no switch lets one go,
+  the switch turned on later included: one rule says what the switch
+  releases (`goesWithAuto`, src/shared/work/leaves.ts), read by the
+  host's release (`autoWaiting`, and `setAuto`'s own check as each goes),
+  by the question's count (AutoOffer.tsx) and by `outbox_request`. A
+  database from before the mark has both kinds marked as it opens
+  (store.ts `markOldPressOnly`: the refused rows by their error, a rest by
+  the thread's change with no card into the same folder just before it).
+  `outbox/pressOnly.test.ts`.
 - **Kinds no switch releases**: an act kind may say `neverAuto`
   (`ActKindDef`, src/shared/work/acts.ts): only his own press on that item
   releases it. It has no matcher, so no grant fits it, and this switch
