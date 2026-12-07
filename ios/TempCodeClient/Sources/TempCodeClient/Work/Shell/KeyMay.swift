@@ -318,6 +318,7 @@ public enum KeyMethod: String, CaseIterable, Sendable, Hashable {
     case filesAcross = "work.files.across"
     case filesThumbs = "work.files.thumbs"
     case attachmentSettings = "attachment.settings"
+    case attachmentRead = "attachment.read"
     case attachmentBegin = "attachment.begin"
     case attachmentChunk = "attachment.chunk"
     case attachmentCommit = "attachment.commit"
@@ -424,7 +425,7 @@ public enum KeyMethod: String, CaseIterable, Sendable, Hashable {
              .slidesRead, .slidesSlide, .pdfOpen, .pdfRead, .pdfFirst, .mediaView, .mediaTile, .mediaSegment,
              .formatsPreviewRead, .formsResponses, .msformsList, .meetingsGet, .meetingsRecording, .officeLiveAddress,
              .filesPlaces, .filesList, .filesSearch, .filesThreads, .filesNames, .filesSearches, .filesAcross,
-             .attachmentSettings, .computerSessions, .prepPage, .clashesMiles, .msformsByPerson, .mailWaiting, .mailChatFind,
+             .attachmentSettings, .attachmentRead, .computerSessions, .prepPage, .clashesMiles, .msformsByPerson, .mailWaiting, .mailChatFind,
              .moneyRead, .moneySums, .moneyPicture,
              .playsList, .routinesRuns, .templatesList, .formsList, .msformsGet, .msformsResponses, .health, .lapses, .winvmState:
             KeyRule(.read)

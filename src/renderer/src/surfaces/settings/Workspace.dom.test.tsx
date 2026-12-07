@@ -121,7 +121,7 @@ describe("Workspace page", () => {
   it("orders its sections", () => {
     state.projects = [{ id: "p1", workspaceId: "w1", name: "App", archived: false }];
     render(<WorkspacePage workspaceId="w1" />);
-    expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual(["New threads", "After each turn", "Accounts", "Build", "Subagents", "Projects"]);
+    expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual(["New threads", "Design system", "After each turn", "Accounts", "Build", "Subagents", "Projects"]);
   });
 
   it("pins an account and removes the pin on Auto", async () => {
@@ -264,7 +264,7 @@ describe("Workspace page", () => {
     state.projects = [{ id: "p1", workspaceId: "w1", name: "App", archived: false }];
     state.pass = { value: undefined, error: null, retry: () => {} };
     render(<WorkspacePage workspaceId="w1" />);
-    expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual(["New threads", "After each turn", "Accounts", "Build", "Subagents", "Projects"]);
+    expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual(["New threads", "Design system", "After each turn", "Accounts", "Build", "Subagents", "Projects"]);
     expect(screen.queryByRole("combobox")).toBeNull();
     cleanup();
     const retry = vi.fn();

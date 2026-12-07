@@ -55,11 +55,11 @@ describe("a line's words sit 4px apart, its glyph and chevron 8px", () => {
   });
 
   it("the line of a busy, settled thread: what it is about 4px after its lead, the age 4px after the subject", () => {
-    // A whole second, so the clock's first tick lands a second in.
+    // A whole second, so the clock's first tick lands a second in; past a minute the age says whole minutes (TurnEnd.tsx).
     vi.useFakeTimers({ now: 1_700_000_000_000 });
     render(<WatchingLine since={Date.now() - 5 * 60_000} line="Waiting on 3 subagents" onOpen={() => {}} />);
     act(() => vi.advanceTimersByTime(1_000));
-    const age = text("5m 1s");
+    const age = text("5m");
     expect(space(text("Waiting on"), text("3 subagents"))).toBe(4);
     expect(space(text("3 subagents"), age)).toBe(4);
   });

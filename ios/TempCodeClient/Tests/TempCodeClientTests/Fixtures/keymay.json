@@ -3136,6 +3136,24 @@
       "relayedLocked": true
     },
     {
+      "method": "attachment.read",
+      "word": null,
+      "relay": "link",
+      "allowed": {
+        "read": true,
+        "operate": true,
+        "approve": true,
+        "admin": true,
+        "operateApprove": true,
+        "operateApproveAdmin": true,
+        "device": true,
+        "pending": false,
+        "revoked": false
+      },
+      "relayed": true,
+      "relayedLocked": true
+    },
+    {
       "method": "attachment.begin",
       "word": null,
       "relay": "link",
