@@ -443,12 +443,20 @@ function researchReportLines(child: SessionMeta): string {
 export function notifyParentOfSettle(reg: SessionRegistry, child: SessionMeta): void {
   const targets = settleTargets(child)
   if (targets.length === 0 || awaited.has(child.id) || settleSuppressed(child)) return
+  // Stopped on a usage limit or a cut turn the host resumes by itself: nothing for the parent to do, so no wake.
+  // It hears once if the host gives up (limitResume.ts).
+  if (reg.resumesItself?.(child.id)) return
   const turn = latestTurnRows(reg.eventsAfter(child.id, 0))
   const pending = child.status === 'waiting' ? pendingOf(turn) : null
   const tail = turnText(turn).slice(-600)
   const asked = pending?.kind === 'question' ? questionLines(pending.questions) : ''
   const question = asked ? `\n${asked}` : ''
-  const reply = tail ? `Latest reply:\n${tail}` : '(no reply text)'
+  // A turn that ended in a failure says so: the reply's tail alone reads as a finished turn.
+  const failure = reg.get(child.id)?.failure
+  const failed = failure
+    ? `Its last turn failed: ${failure.summary}.${failure.resume?.state === 'spent' ? ' The app resumed it by itself and it stopped again; it resumes it no more tonight.' : ''}\n`
+    : ''
+  const reply = `${failed}${tail ? `Latest reply:\n${tail}` : '(no reply text)'}`
   const body =
     child.status === 'waiting'
       ? pending?.kind === 'question'
@@ -611,7 +619,8 @@ const settledReport = (id: string, meta: SessionMeta): Record<string, unknown> =
     ...(meta.status === 'watching'
       ? { waitingOn: watchPhrase(registry!.get(id)?.background ?? meta.background), note: 'its turn ended; background work keeps it alive, its reply is complete' }
       : {}),
-    ...(meta.status === 'stopped' ? { note: 'its harness died; Resume it or start another' } : {})
+    ...(meta.status === 'stopped' ? { note: 'its harness died; Resume it or start another' } : {}),
+    ...(registry!.resumesItself?.(id) ? { note: 'it stopped on a usage limit or a cut turn; the app resumes it by itself, so leave it and wait again' } : {})
   }
 }
 

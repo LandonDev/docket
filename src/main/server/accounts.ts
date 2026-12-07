@@ -5,6 +5,7 @@ import {
   accounts,
   adapter,
   isLive,
+  liveWindow,
   pickNext,
   pinnedProfile,
   readMarker,
@@ -624,6 +625,41 @@ export class AccountsService {
     if (!account) return null
     const until = this.headroomFor(provider, model)?.[account]?.throttledUntil ?? 0
     return until > this.deps.now() ? until : null
+  }
+
+  /**
+   * When the model is out on every account: the soonest moment one has room
+   * again (the end of its spent window, or of its cooldown, whichever is
+   * later), by the cached picture. Null when an account has room now, or
+   * when no account's end is known. "Fable is out until 3:10 PM".
+   */
+  opensAt(provider: AccountProvider, model: string | null): number | null {
+    const snap = this.snap.providers[provider]
+    if (!snap?.profiles.length) return null
+    const serviceId = SERVICE_OF[provider]
+    const out = this.outFor(provider)
+    const headroom = this.headroomFor(provider, model)
+    const tiers = tiersFor(serviceId, model)
+    const now = this.deps.now()
+    let soonest: number | null = null
+    for (const p of snap.profiles) {
+      if (out.includes(p.name)) continue
+      const report = snap.reports.find((r) => r.profileName === p.name)
+      // Every window the model needs must be back: the latest of the full ones, and of the cooldown.
+      let at = headroom?.[p.name]?.throttledUntil ?? 0
+      let known = !report?.expired
+      for (const label of [...tiers, 'Credits']) {
+        const w = liveWindow(report, label, now)
+        if (!w || w.usedPercent < 100) continue
+        // A full window with no reset on file (credits, a report with no clock) has no known end.
+        if (w.resetsAt === undefined) known = false
+        else at = Math.max(at, w.resetsAt)
+      }
+      if (!known) continue
+      if (at <= now) return null
+      if (soonest === null || at < soonest) soonest = at
+    }
+    return soonest
   }
 
   failover(

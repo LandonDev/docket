@@ -1,0 +1,165 @@
+import type { Failure, LimitWindow, SessionMeta } from './events'
+
+/**
+ * Threads keep themselves alive (docs/agents/provider-traffic.md "Threads
+ * resume by themselves"): the rules of the host's own resume after a usage
+ * limit or a turn the provider cut, as pure functions. The host's side is
+ * src/main/server/limitResume.ts; the registry's hooks are in sessions.ts.
+ */
+
+/** Host resumes a root's tree may get in one night. */
+export const RESUME_CAP = 3
+/** "A night": the stretch the cap counts over, a rolling twelve hours whatever the clock says. */
+export const RESUME_NIGHT_HOURS = 12
+export const RESUME_NIGHT_MS = RESUME_NIGHT_HOURS * 60 * 60_000
+/** A stop older than this is never resumed by the host: nobody expects a thread to wake days later. */
+export const RESUME_STALE_MS = 24 * 60 * 60_000
+/** How long after a stop the host first looks at it, by the resumes its tree has had tonight. */
+export const RESUME_BACKOFF_MS = [30_000, 120_000, 600_000] as const
+/** The model a Fable thread goes on as when Fable runs out. */
+export const FABLE_FALLBACK_MODEL = 'claude-opus-5-5'
+
+/** A model the fallback applies to. */
+export const isFableModel = (provider: string, model: string | null | undefined): boolean => provider === 'claude' && /^claude-fable-/.test(model ?? '')
+
+/** `limit`: a usage window is spent, and the thread goes on when the model has room again.
+ *  `cut`: the provider cut the turn (overloaded, a per-minute limit, a dropped stream, a dead harness), and asking again is the fix. */
+export type StopWhy = 'limit' | 'cut'
+
+/** Which resume a failure is owed, or null: a failure asking again would not change. */
+export function stopWhyOf(failure: Pick<Failure, 'kind' | 'limit'> | null | undefined): StopWhy | null {
+  if (!failure) return null
+  if (failure.kind === 'quota') return 'limit'
+  if (failure.kind === 'rate_limited') return !failure.limit?.window || failure.limit.window === 'transient' ? 'cut' : 'limit'
+  if (failure.kind === 'network' || failure.kind === 'harness_crashed') return 'cut'
+  return null
+}
+
+/** One stopped thread, as the rule reads it. */
+export interface StopView {
+  why: StopWhy
+  stoppedAt: number
+  /** Host resumes the thread's tree has had inside the night. */
+  made: number
+  /** The failure still shows: nothing has cleared it (a continue, a message, the turn going on). */
+  failed: boolean
+  /** Between turns, with no switch of account in flight: a continue would land. */
+  atRest: boolean
+  archived: boolean
+  paused: boolean
+  /** Whether the thread's model has room now, on its own account or another; null when the host cannot say. */
+  room: boolean | null
+  /** A Fable thread on a computer whose fallback switch is on, while Opus 5.5 has room. */
+  fallback: boolean
+  /** When the account's cooldown lifts, when the gateway knows one. */
+  liftsAt: number | null
+  /** The computer's switch (`limits.resume`). */
+  enabled: boolean
+}
+
+export type ResumeDecision =
+  /** The thread moved on, or is gone: forget the stop. */
+  | { do: 'drop' }
+  /** The computer's switch is off: the stop stays on the books and the host owes it nothing. */
+  | { do: 'off' }
+  /** Not yet: `until` when a clock decides it, null when something else must change first (room, a pause). */
+  | { do: 'wait'; until: number | null }
+  /** `fallback`: as Opus 5.5, since Fable has no room. */
+  | { do: 'resume'; fallback: boolean }
+  /** The host resumes it no more; it waits for the person. */
+  | { do: 'give-up'; why: 'cap' | 'stale' }
+
+/** What the host does about one stop now. A limit's first resume waits for
+ *  room alone (room appearing is the change); a cut turn, and every later
+ *  resume of the night, also waits out a clock that grows with each try. A
+ *  Fable thread with no room goes on as Opus 5.5 where that switch is on,
+ *  whatever the resume switch says. */
+export function decideResume(v: StopView, now: number, waits: readonly number[] = RESUME_BACKOFF_MS): ResumeDecision {
+  if (v.archived || !v.failed) return { do: 'drop' }
+  const fallback = v.why === 'limit' && v.room !== true && v.fallback
+  if (!v.enabled && !fallback) return { do: 'off' }
+  if (v.paused || !v.atRest) return { do: 'wait', until: null }
+  if (now - v.stoppedAt > RESUME_STALE_MS) return { do: 'give-up', why: 'stale' }
+  if (v.made >= RESUME_CAP) return { do: 'give-up', why: 'cap' }
+  const backoff = v.why === 'limit' && v.made === 0 ? 0 : waits[Math.min(v.made, waits.length - 1)]
+  const due = Math.max(v.stoppedAt + backoff, v.why === 'cut' ? (v.liftsAt ?? 0) : 0)
+  if (now < due) return { do: 'wait', until: due }
+  if (v.why === 'limit' && v.room !== true && !fallback) return { do: 'wait', until: null }
+  return { do: 'resume', fallback }
+}
+
+/** Whether the cap leaves room for one more host resume of a tree. */
+export const underCap = (made: number): boolean => made < RESUME_CAP
+
+/** The words a limit window goes by in a line he reads: "Fable", "5-hour", "weekly". */
+export function limitName(window: LimitWindow | undefined): string {
+  if (!window) return 'usage'
+  if (typeof window === 'object') return window.model
+  return window === '5h' ? '5-hour' : window === 'weekly' ? 'weekly' : window === 'credits' ? 'credits' : 'per-minute'
+}
+
+/** The nudge's reason, as the `<continue-run>` line reads it. */
+export function resumeReason(why: StopWhy | 'fallback', summary: string | null | undefined): string {
+  if (why === 'fallback') return 'the Fable usage limit; the app moved this thread to Opus 5.5, so carry on as you were'
+  return why === 'limit'
+    ? 'a usage limit that has room again; the app resumed this thread by itself'
+    : `the provider cutting the turn${summary ? ` (${summary})` : ''}, not by anything you did; the app resumed this thread by itself`
+}
+
+/** The settings row's one line under its name. */
+export const RESUME_CAP_WORDS = `Up to ${RESUME_CAP} times in ${RESUME_NIGHT_HOURS} hours`
+
+/** The notice row for one host resume: "Resumed after a usage limit, 2 of 3 in 12 hours". A Fable thread that went
+ *  on as Opus 5.5 says so in the same line. One line, no period, as every notice reads. */
+export function resumedWords(why: StopWhy | 'fallback', made: number): string {
+  const after = why === 'fallback' ? 'on Opus 5.5 after Fable ran out' : why === 'cut' ? 'after a dropped turn' : 'after a usage limit'
+  return `Resumed ${after}, ${made} of ${RESUME_CAP} in ${RESUME_NIGHT_HOURS} hours`
+}
+
+/** The notice row when the host stops resuming a thread. */
+export function gaveUpWords(why: 'cap' | 'stale', made: number): string {
+  return why === 'cap'
+    ? `Stopped again after ${made} ${made === 1 ? 'resume' : 'resumes'} in ${RESUME_NIGHT_HOURS} hours, waiting for you`
+    : 'Stopped more than a day ago, waiting for you'
+}
+
+/** Threads stopped on one limit, for a line like "Fable is out until 3:10 PM, 3 threads stopped on it". */
+export interface LimitStopGroup {
+  provider: SessionMeta['provider']
+  /** What is out: "Fable", "5-hour", "weekly", "credits". */
+  name: string
+  /** When the first of them has room again; null when no host can say. */
+  resetsAt: number | null
+  accounts: string[]
+  sessionIds: string[]
+}
+
+type StoppedMeta = Pick<SessionMeta, 'id' | 'provider' | 'archived'> & { failure?: Failure | null }
+
+/** Every thread stopped on a usage limit, grouped by what is out, most threads first.
+ *  The board, the limits strip and the timeline read stops through this. */
+export function limitStopsOf(sessions: readonly StoppedMeta[]): LimitStopGroup[] {
+  const groups = new Map<string, LimitStopGroup>()
+  for (const s of sessions) {
+    const failure = s.failure
+    if (s.archived || !failure?.limit || stopWhyOf(failure) !== 'limit') continue
+    const name = limitName(failure.limit.window)
+    const key = `${s.provider}\n${name}`
+    let group = groups.get(key)
+    if (!group) groups.set(key, (group = { provider: s.provider, name, resetsAt: null, accounts: [], sessionIds: [] }))
+    group.sessionIds.push(s.id)
+    if (failure.account && !group.accounts.includes(failure.account)) group.accounts.push(failure.account)
+    const at = failure.limit.resetsAt
+    if (at !== null && (group.resetsAt === null || at < group.resetsAt)) group.resetsAt = at
+  }
+  return [...groups.values()].sort((a, b) => b.sessionIds.length - a.sessionIds.length || a.name.localeCompare(b.name))
+}
+
+/** "Fable is out until 3:10 PM, 3 threads stopped on it"; `clock` prints the time in the reader's zone, and a reset already past is left out. */
+export function limitStopWords(group: LimitStopGroup, clock: (at: number) => string, now = Date.now()): string {
+  const n = group.sessionIds.length
+  // A model's cap goes by the model's name; a window is "the weekly limit".
+  const subject = /^(5-hour|weekly|usage|per-minute)$/.test(group.name) ? `The ${group.name} limit` : group.name
+  const out = group.name === 'credits' ? 'Credits are out' : `${subject} is out`
+  return `${out}${group.resetsAt !== null && group.resetsAt > now ? ` until ${clock(group.resetsAt)}` : ''}, ${n} ${n === 1 ? 'thread' : 'threads'} stopped on it`
+}

@@ -33,6 +33,9 @@ struct NoticeRow: View {
             case .away:
                 // Decided, answered, allowed or skipped while the person was away: the message says which.
                 AwayLine(notice: notice)
+            case .limit:
+                // The host resumed the thread after a usage limit or a dropped turn (on Opus 5.5 when Fable ran out), or stopped resuming it.
+                NoticeLine(icon: .hourglass, lead: notice.message, wrap: true)
             case .unknown:
                 NoticeLine(icon: .infoCircle, lead: notice.message, wrap: true)
             }

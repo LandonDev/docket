@@ -82,7 +82,7 @@ function hostOf(env: string, name: string, admin = true): Host {
     link,
     connected: true,
     name: { name, own: env === "local" },
-    may: (method) => admin || ["admission.get", "attachment.settings", "doctor.get"].includes(method),
+    may: (method) => admin || ["admission.get", "attachment.settings", "limits.settings", "doctor.get"].includes(method),
     request,
   };
 }
@@ -154,6 +154,68 @@ describe("Threads on a computer", () => {
     expect(requests.some((r) => r.method === "remote.status")).toBe(false);
     expect(container.querySelector("[data-setting='pc.stuck']")).toBeNull();
     expect(container.textContent).not.toContain("Hidden");
+  });
+
+  it("draws the two usage-limit switches from that computer's own answer and saves a flip there", async () => {
+    answers = {
+      "admission.get": admission(),
+      "remote.status": status(),
+      "attachment.settings": { maxBytes: 200 * 1024 * 1024 },
+      "limits.settings": { resume: true, fableFallback: true },
+      "limits.settings.set": (params: { fableFallback?: boolean }) => ({ resume: true, fableFallback: params.fableFallback ?? true }),
+    };
+    const { container } = render(<ThreadsRows host={hostOf("env_box", "The box")} rows="pc" />);
+    await flush();
+    expect(container.querySelector("[data-setting='pc.resume']")?.textContent).toContain("Up to 3 times in 12 hours");
+    const resume = screen.getByLabelText("Resume after a usage limit or a dropped turn");
+    const fallback = screen.getByLabelText("Switch to Opus 5.5 when Fable runs out");
+    expect(resume.getAttribute("aria-checked")).toBe("true");
+    expect(fallback.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(fallback);
+    await flush();
+    expect(requests.filter((r) => r.method === "limits.settings.set")).toEqual([{ env: "env_box", method: "limits.settings.set", params: { fableFallback: false } }]);
+    expect(screen.getByLabelText("Switch to Opus 5.5 when Fable runs out").getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByText("Saved")).toBeTruthy();
+  });
+
+  it("says On or Off to a key that may not change the switches, and leaves them out on a computer that cannot answer", async () => {
+    answers = { "admission.get": admission({ running: 2, cap: 6, queued: 0 }), "attachment.settings": { maxBytes: 1 }, "limits.settings": { resume: true, fableFallback: false } };
+    const first = render(<ThreadsRows host={hostOf("env_pc", "PURDUE-LT", false)} rows="pc" />);
+    await flush();
+    expect(first.container.querySelector("[data-setting='pc.resume']")?.textContent).toContain("On");
+    expect(first.container.querySelector("[data-setting='pc.fableFallback']")?.textContent).toContain("Off");
+    expect(first.container.querySelector("[role='switch']")).toBeNull();
+    first.unmount();
+    // A Docket from before these rows does not know the method.
+    answers = {
+      "admission.get": admission(),
+      "remote.status": status(),
+      "attachment.settings": { maxBytes: 1 },
+      "limits.settings": () => Promise.reject(new Error("unknown method: limits.settings")),
+    };
+    const older = render(<ThreadsRows host={hostOf("env_box", "The box")} rows="pc" />);
+    await flush();
+    expect(older.container.querySelector("[data-setting='pc.attachment']")).not.toBeNull();
+    expect(older.container.querySelector("[data-setting='pc.resume']")).toBeNull();
+    expect(older.container.querySelector("[data-setting='pc.fableFallback']")).toBeNull();
+    expect(older.container.textContent).not.toContain("Retry");
+  });
+
+  it("says a failed read of the switches with Retry, never as a computer without them", async () => {
+    answers = {
+      "admission.get": admission(),
+      "remote.status": status(),
+      "attachment.settings": { maxBytes: 1 },
+      "limits.settings": () => Promise.reject(new Error("request timed out")),
+    };
+    const { container } = render(<ThreadsRows host={hostOf("env_box", "The box")} rows="pc" />);
+    await flush();
+    expect(container.querySelector("[data-setting='pc.resume']")).toBeNull();
+    expect(screen.getByText("Retry")).toBeTruthy();
+    answers = { ...answers, "limits.settings": { resume: true, fableFallback: true } };
+    fireEvent.click(screen.getByText("Retry"));
+    await flush();
+    expect(container.querySelector("[data-setting='pc.resume']")).not.toBeNull();
   });
 
   it("is this Mac's page's first section under no heading", async () => {

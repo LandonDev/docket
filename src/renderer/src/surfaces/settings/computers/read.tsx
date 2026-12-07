@@ -25,6 +25,10 @@ export function useComputerRead<T>(host: Host, method: string, { params, poll = 
   return read;
 }
 
+/** A computer on a Docket from before a method cannot answer it: that alone means it has no such thing. Any other
+ *  refusal is a failed read, said with Retry. */
+export const lacksMethod = (error: string | null): boolean => !!error && /unknown method|bad request|invalid request/i.test(error);
+
 /** A row's end while whether it offers its button is not known yet: the button itself, held, drawn as bones. */
 export const ButtonBone = ({ label = "Update…" }: { label?: string }) => (
   <Bones label="" className="shrink-0">

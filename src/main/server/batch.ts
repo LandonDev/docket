@@ -279,6 +279,8 @@ export interface BatchesDeps {
     hasCompletedTurn?(sessionId: string): boolean
     /** did the thread's last turn end on a person's Stop: an idle child with no completed turn then blocks as `interrupted` ("was stopped"), not `no-turn` */
     lastTurnStopped?(sessionId: string): boolean
+    /** a child stopped on a usage limit or a cut turn that the host resumes by itself (limitResume.ts): it blocks the end, and the master is not told until the host gives up */
+    resumesItself?(sessionId: string): boolean
     /** when the thread last moved (its last row), for the stall watch */
     lastActivityAt?(sessionId: string): number
     setArchived?(sessionId: string, archived: boolean): Promise<void>
@@ -1278,7 +1280,7 @@ export class Batches {
     }
     if (blocked) {
       const key = `${blocked.sessionId}:${blocked.why}`
-      if (!this.toldBlocked.has(key)) {
+      if (!this.toldBlocked.has(key) && !this.deps.registry.resumesItself?.(blocked.sessionId)) {
         this.toldBlocked.add(key)
         const who = blocker ?? away!
         const where = who.environmentId ? ` on ${this.deps.remote?.hostName?.(who.environmentId) ?? who.environmentId}` : ''

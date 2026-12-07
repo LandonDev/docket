@@ -208,7 +208,16 @@ export const FailureSchema = z.object({
   /** A usage cap (`rate_limited`, `quota`) on a picked provider: whether
    *  another account had room for the model when it landed. Absent on every
    *  other kind and from an older host. */
-  roomElsewhere: z.boolean().optional()
+  roomElsewhere: z.boolean().optional(),
+  /** A usage cap's stop: the window that is spent (absent when the provider
+   *  named none), and when the thread's model has room again on some account
+   *  by the host's picture, null when it cannot say. With `account` this is
+   *  "Fable is out until 3:10 PM" (src/shared/limitResume.ts `limitStopsOf`). */
+  limit: z.object({ window: LimitWindowSchema.optional(), resetsAt: z.number().nullable() }).optional(),
+  /** The host's own resumes of this stop (limitResume.ts): how many the
+   *  thread's tree has had in the last twelve hours, and whether another is owed (`owed`) or
+   *  it now waits for the person (`spent`). Absent where the host resumes nothing. */
+  resume: z.object({ made: z.number(), state: z.enum(['owed', 'spent']) }).optional()
 })
 export type Failure = z.infer<typeof FailureSchema>
 
@@ -217,7 +226,7 @@ export type Failure = z.infer<typeof FailureSchema>
  * (`review`, `gate`, `account`), so a reader switches on `kind` and `message`
  * always reads; the phone's decoder keeps an unknown kind as `unknown(String)`.
  */
-export const NoticeKindSchema = z.enum(['review', 'gate', 'batch', 'account-gone', 'plan-build', 'away'])
+export const NoticeKindSchema = z.enum(['review', 'gate', 'batch', 'account-gone', 'plan-build', 'away', 'limit'])
 export type NoticeKind = z.infer<typeof NoticeKindSchema>
 
 /** A notice of kind `away` (src/main/server/away.ts): a decision the thread

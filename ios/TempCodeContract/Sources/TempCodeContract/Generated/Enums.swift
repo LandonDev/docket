@@ -540,6 +540,7 @@ public enum NoticeKind: RawRepresentable, Codable, Hashable, Sendable {
     case accountGone
     case planBuild
     case away
+    case limit
     /// A value this build does not know; `rawValue` keeps it.
     case unknown(String)
 
@@ -551,6 +552,7 @@ public enum NoticeKind: RawRepresentable, Codable, Hashable, Sendable {
         case "account-gone": self = .accountGone
         case "plan-build": self = .planBuild
         case "away": self = .away
+        case "limit": self = .limit
         default: self = .unknown(rawValue)
         }
     }
@@ -563,6 +565,7 @@ public enum NoticeKind: RawRepresentable, Codable, Hashable, Sendable {
         case .accountGone: "account-gone"
         case .planBuild: "plan-build"
         case .away: "away"
+        case .limit: "limit"
         case .unknown(let value): value
         }
     }

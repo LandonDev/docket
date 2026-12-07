@@ -195,7 +195,10 @@ routed to (aliax-core's `forward`). Two listeners:
   (`session.continue` with the model). With no room the thread is
   cap-held (`capHolds`): report and batch wakes park until a model or
   account change, a continue, the person's message or the cooldown's lift
-  (`capLiftsAt`). A live handle whose thread moved since its spawn (model,
+  (`capLiftsAt`), and the host continues the thread itself once its model
+  has room ("Threads resume by themselves" below). The failure also carries
+  `limit` (the window, and `resetsAt`: when the model has room again on some
+  account, `AccountsService.opensAt`) and `resume` (what the host owes it). A live handle whose thread moved since its spawn (model,
   effort, pin, or an account the registry moved while it was live: a
   failover, Route automatically on a watching thread, both through
   `pendingReboot`) is rebooted at the next turn start, never mid-turn
@@ -412,12 +415,13 @@ routed to (aliax-core's `forward`). Two listeners:
   peer can never write this host's own entry. Samples persist with headroom,
   so an offline peer catches up at link-up. A later refusal beats older room.
   Pickable changes recheck cap-held threads, including watching threads and
-  those whose *other* account recovered. The hold lifts, parked report and
-  batch wakes drain, and the accounts push updates the meter and Limited
-  state. The latest failure's Route automatically action follows host state.
-  A failed idle batch child still needs Retry/Continue from its master;
-  refreshing does not replay failed work, which may have changed files or
-  run tools before it failed. Muse uses only real observed `usage/changed`
+  those whose *other* account recovered. The hold lifts, and the accounts
+  push updates the meter and Limited state. The latest failure's Route
+  automatically action follows host state. A thread whose turn failed on the
+  limit is continued by the host ("Threads resume by themselves" below),
+  with what parked for it in the same send; one the host does not resume
+  takes the parked report and batch wakes alone. Nothing is replayed: a continue is the same nudge
+  the Continue button sends. Muse uses only real observed `usage/changed`
   windows; refresh never runs `muse usage` against a copy. Meta's existing
   key probe has no quota windows and cannot prove a quota refill.
   A scoped cap (Claude's Fable and other per-model weeks, Codex's extra
@@ -448,6 +452,122 @@ routed to (aliax-core's `forward`). Two listeners:
   headroom.test.ts, remote/accountSync.headroom.test.ts,
   sessions-limits.test.ts, usageMeter.test.ts and the Accounts page and
   FailureCard jsdom tests.
+
+- **Threads resume by themselves** (src/main/server/limitResume.ts, the rule
+  in src/shared/limitResume.ts, the hooks in sessions.ts; since 2026-12-06).
+  A failure the host can fix by asking again is a stop on its books
+  (`limit_stops`, written when the error row lands, never for a person's
+  Stop): `limit` for a spent usage window (`rate_limited` with a window,
+  `quota`), `cut` for a turn the provider cut (`network`,
+  `harness_crashed`, a transient or unnamed rate limit). `stopWhyOf` is the
+  list; `unknown`, `turn_ended`, a dead sign-in and the context kinds are
+  never resumed. The window is the harness's, else the one the gateway
+  classified from the 429 it saw (`GatewayRefusal.limit`). Every 30 s, and
+  at once when the accounts' room moves (`refreshAccounts`), a limited turn
+  settles or a cap hold lifts, `decideResume` judges each stop:
+  - a `limit` continues the moment the thread's model has room, on its own
+    account or another (`hasRoom`, `roomElsewhere`; where the picture
+    cannot say, a switch of account the failover made counts as room; the
+    thread takes the best account first,
+    as Route automatically does; a Muse thread counts its own account
+    alone); a `cut` continues on a clock, 30 s, then 2 min, then 10 min
+    after the stop, and never before the account's cooldown lifts. A
+    limit's second and third resumes of a night wait out the same clock.
+  - **Fable falls back to Opus 5.5.** A `limit` stop of a `claude-fable-*`
+    thread with no room, on a computer whose fallback switch is on, while
+    Opus 5.5 has room on some account: the thread's model becomes
+    `claude-opus-5-5` at the effort and context it had, and it continues;
+    its one notice row says "Resumed on Opus 5.5 after Fable ran out, 1 of
+    3 in 12 hours". It stays on Opus: nothing moves it back when Fable returns. The fallback has its
+    own switch and goes with the resume switch off; it counts against the
+    same cap.
+  - **Three host resumes a night for each root tree** (`RESUME_CAP`, a
+    rolling 12 hours, `limit_resumes`), whatever made them: a reset, a
+    switch of account, a cut turn, the fallback. The fourth is refused: the
+    failure's `resume` reads `spent`, one notice row says "Stopped again
+    after 3 resumes in 12 hours, waiting for you", and the parent or master
+    gets the report the host had held back. His own message into the tree,
+    or his Continue, starts the count over (`heard`).
+  - never: a thread he stopped or a tree he paused (`halted`, from
+    `interrupt`, `stopTree` and `pauseTree`: the row stays, marked his,
+    while the failure shows, so the reports parked for it wait for his own
+    message and neither a later report, room coming back nor a restart
+    wakes it), an archived one, one whose
+    turn went on or that anyone continued (the failure no longer shows), a
+    stop older than 24 hours ("Stopped more than a day ago, waiting for
+    you"), a limit on a provider with no accounts on file, and anything
+    but the fallback while the computer's resume switch is off.
+  Every host resume goes out through one door, `resumeTree`: the root is
+  claimed while its resume runs, each stop is judged again at that moment,
+  and the resume is counted before a harness boots. The claim is for the
+  very stop it found (`still`: the row's identity, the failure still
+  showing and the computer's switch still on), asked before the model
+  moves, before the harness boots, before the nudge and before the old
+  card is settled, so a Stop, a pause, an archive, his own message, any
+  explicit Continue (`continueRun` without `only` marks the stops it
+  covers his; only his own press starts the count over, `tookOver`), a
+  switch turned off, or a newer failure that came meanwhile wins and that
+  thread gets nothing more from the resume, and keeps its stop when the
+  resume passed it by (`resume` answers the threads it nudged). The failover's own continue is gone: a
+  switch of account now only moves the thread, and the resumer continues
+  it. A resume is `continueRun` with `only` the stops whose time has come:
+  the same `<continue-run>` nudge the Continue button sends, to those
+  threads and no other (never a sibling still on its clock, never a root
+  that did not fail; a resumed subagent's settle wakes its parent as any
+  settle does). Trees resume three at a time with half a second between
+  (`RESUME_WIDTH`, `RESUME_GAP_MS`). Each resume writes one notice row
+  (`kind: 'limit'`, the words `resumedWords`): "Resumed after a usage
+  limit, 2 of 3 in 12 hours", or "after a dropped turn".
+  **No wake storm.** Reports and batch wakes for a thread the host owes a
+  resume stay parked (`holds`, read by `drainReports`) and ride in the one
+  continue, so a master whose model was out wakes once with all of them.
+  A thread whose night is spent keeps them parked for his own message,
+  which carries them. Parked reports are on disk (`parked_reports`) from
+  the moment they park until the send that carries them is out (a send
+  claims them, `claimedReports`, and `sentReports` takes off the disk the
+  ones that send carried once the harness has the message; a send that
+  fails puts its own back), so
+  a restart loses none, however long his message waits for a harness; both resume
+  tables are too, and at boot the cap holds are rebuilt from them. Reports
+  carried over for a thread at rest that nothing holds go in at boot;
+  never for one whose last turn failed or was stopped, or one the boot
+  resumer is about to bring back. At boot a thread has one owner: the
+  boot resumer claims its threads first (the server holds the limit
+  resumer until then, `hold`, so an accounts push at boot starts no look;
+  `resumePending`, filled before
+  the limit resumer starts) and passes over one with a stop on the books
+  (`limitOwned`), and the limit resumer waits until it has; so a capped
+  watching master gets one nudge, under the cap, not one per restart.
+  **A child the host will resume wakes no one.** `notifyParentOfSettle`
+  sends no report, `wait_for_agent` adds a note to leave it, a batch does
+  not tell its master of the block (`resumesItself`), and a far owner gets
+  no `crossHost.settled`, until the host gives up or the switch goes off
+  (`onResumeEnded`); a settle report now names a failed turn's summary.
+  **The meta says it.** `SessionMeta.failure.limit` is `{ window?,
+  resetsAt }` (`AccountsService.opensAt`: the soonest moment an account has
+  every window the model needs back, and its cooldown over) and
+  `failure.resume` is `{ made, state: 'owed' | 'spent' }`;
+  `limitStopsOf(sessions)` groups stopped threads by what is out, with the
+  soonest reset and the accounts, and `limitStopWords` prints "Fable is out
+  until 3:10 PM, 3 threads stopped on it" (the reader's clock; the host
+  writes no clock time into a row). The board, the limits strip and the
+  timeline read stops through these.
+  Settings → Threads has the two switches for each computer, both on:
+  "Resume after a usage limit or a dropped turn" (under it "Up to 3 times
+  in 12 hours") and "Switch to Opus 5.5 when Fable runs out" (`limits.settings`, `limits.settings.set`, admin;
+  src/shared/contract-limits.ts; the settings rows `limits.resume` and
+  `limits.fableFallback`). A switch turned off lets go of what its waiting
+  stops held back (`switched`). A computer on an older Docket does not
+  know the method and draws neither row (`lacksMethod`); any other failed
+  read is said with Retry.
+  Tests: src/shared/limitResume.test.ts (the rule), limitResume.test.ts
+  (the resumer on fake tables), sessions-limit-resume.test.ts and
+  sessions-limits.test.ts (the registry over a fake gateway). Proof:
+  `bun scripts/e2e-limit-resume.ts` after a build: an isolated instance,
+  real Claude CLIs and a fake Anthropic; a session limit stops three
+  threads, its reset passes, all three continue with no input, and the one
+  whose continues keep failing is refused its fourth resume. Its seams:
+  `TEMP_CODE_LIMIT_TICK_MS`, `TEMP_CODE_LIMIT_WAITS_MS`.
 
 - Upstream connections (src/main/server/upstream.ts, the fetch aliax-core
   is configured with; core itself needed no change): api.anthropic.com rides

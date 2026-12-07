@@ -154,6 +154,8 @@ struct DecoderRulesTests {
                 #expect(notice.message.hasPrefix("The build did not start"))
             case .away:
                 Issue.record("no away notice is seeded here")
+            case .limit:
+                Issue.record("no limit notice is seeded here")
             case .unknown:
                 Issue.record("every seeded kind is known")
             }

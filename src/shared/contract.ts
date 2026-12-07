@@ -9,6 +9,7 @@ import { HarnessRequestSchemas } from './contract-harness'
 import { MemoryRequestSchemas } from './contract-memory'
 import { AttachmentRequestSchemas } from './contract-attachments'
 import { PowerRequestSchemas } from './contract-power'
+import { LimitRequestSchemas } from './contract-limits'
 import { CodeRequestSchemas } from './contract-code'
 import { SessionMoveRequestSchemas } from './contract-session-move'
 import { MacBridgeRequestSchemas } from './contract-macbridge'
@@ -209,6 +210,7 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   ...MemoryRequestSchemas,
   ...AttachmentRequestSchemas,
   ...PowerRequestSchemas,
+  ...LimitRequestSchemas,
   ...CodeRequestSchemas,
   ...SessionMoveRequestSchemas,
   ...MacBridgeRequestSchemas,

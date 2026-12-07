@@ -40,7 +40,7 @@ import { ThreadsRows } from "./ThreadsRows";
 import { behindWords, useComputerUpdate } from "./update";
 
 export { behindWords };
-import { SectionRead, useComputerRead } from "./read";
+import { SectionRead, useComputerRead, lacksMethod } from "./read";
 
 /** How each computer's page's first read stands: out, failed, or answered. While it is out the title line and the
  *  version are bones; failed, they claim nothing (round 2, rules 1 and 4). A computer with no page open is absent. */
@@ -263,7 +263,7 @@ function rememberWork(environmentId: string, enabled: boolean): void {
 }
 
 /** A host from before Work cannot answer `work.get`: it has no Work. */
-const noWork = (error: string | null): boolean => !!error && /unknown method|bad request|invalid request/i.test(error);
+const noWork = lacksMethod;
 
 /**
  * Whether Work is on there, opening the Work page at its switch: the switch's one home. Its own read of the computer

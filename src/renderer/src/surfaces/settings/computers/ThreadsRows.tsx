@@ -1,7 +1,10 @@
 import type { AdmissionState } from "@server/shared/contract-admission";
 import type { AttachmentSettings } from "@server/shared/contract-attachments";
+import type { LimitSettings } from "@server/shared/contract-limits";
+import { RESUME_CAP_WORDS } from "@server/shared/limitResume";
 import type { RemoteStatus } from "@server/shared/contract-remote";
 import { PageSection } from "../../../components/page";
+import { SettingSwitch } from "../../../components/setting-switch";
 import { Button } from "../../../components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../../components/ui/tooltip";
 import { forgetAttachmentSettings } from "../../../lib/attachmentUpload";
@@ -11,7 +14,7 @@ import { ManagedLine } from "../parts/ManagedLine";
 import { SettingRow, SettingSection } from "../parts/SettingRow";
 import { useSaved } from "../parts/useSaved";
 import type { Host } from "../parts/hostRpc";
-import { HIDES_EMPTY, SectionRead, useComputerRead } from "./read";
+import { HIDES_EMPTY, SectionRead, lacksMethod, useComputerRead } from "./read";
 import { budgetWords, runningWords } from "./words";
 
 const MB = 1024 * 1024;
@@ -20,8 +23,8 @@ const MB = 1024 * 1024;
 const Unit = ({ children }: { children: string }) => <span className="text-xs text-muted-foreground">{children}</span>;
 
 /**
- * Threads at once, Tell me a thread is stuck after and Largest attachment for one computer, asked of that computer
- * over its own link (docs/agents/settings.md "The pages: computers"). `rows` is the map's prefix: `here` on this
+ * Threads at once, Tell me a thread is stuck after, Largest attachment and the two rows of what a thread does at a
+ * usage limit (`LimitRows`), for one computer, asked of that computer over its own link (docs/agents/settings.md "The pages: computers"). `rows` is the map's prefix: `here` on this
  * Mac's Threads page, `pc` on another computer's page, under "Threads on <computer>". A key that may only read sees
  * what it may read as words and one line saying who can change them (`saysWhoCan`; a computer's page says it once,
  * under its title). The stuck clock can be read only by a key that may change it, so for any other key it is left
@@ -46,6 +49,7 @@ export function ThreadsRows({ host, rows, saysWhoCan = true }: { host: Host; row
           <SectionRead read={attachments} computer={host.environmentId} rows={1}>
             {(value) => <AttachmentRow host={host} id={`${rows}.attachment`} settings={value} onSettings={attachments.set} manage={manage} />}
           </SectionRead>
+          <LimitRows host={host} rows={rows} manage={manage} />
           {manage || !saysWhoCan ? null : <ManagedLine computer={host.name.name} />}
         </>
       )}
@@ -154,6 +158,60 @@ function AttachmentRow({
         <span className="text-sm tabular-nums text-muted-foreground">{value}</span>
       )}
       <Unit>MB</Unit>
+    </SettingRow>
+  );
+}
+
+/**
+ * What a thread on this computer does at a usage limit (docs/agents/provider-traffic.md "Threads resume by
+ * themselves"): go on by itself once the limit resets or after a turn the provider dropped, and switch to Opus 5.5
+ * when Fable runs out. Both on until he turns one off. A computer on a Docket from before these rows does not know
+ * the method, and has no such rows: they are absent there. Any other failed read is said, with Retry.
+ */
+function LimitRows({ host, rows, manage }: { host: Host; rows: "here" | "pc"; manage: boolean }) {
+  const limits = useComputerRead<LimitSettings>(host, "limits.settings");
+  if (limits.value === undefined && lacksMethod(limits.error)) return null;
+  return (
+    <SectionRead read={limits} computer={host.environmentId} rows={[{ description: true, control: "switch" }, { control: "switch" }]}>
+      {(value) => (
+        <>
+          <LimitRow host={host} id={`${rows}.resume`} field="resume" label="Resume after a usage limit or a dropped turn" description={RESUME_CAP_WORDS} settings={value} onSettings={limits.set} manage={manage} />
+          <LimitRow host={host} id={`${rows}.fableFallback`} field="fableFallback" label="Switch to Opus 5.5 when Fable runs out" settings={value} onSettings={limits.set} manage={manage} />
+        </>
+      )}
+    </SectionRead>
+  );
+}
+
+function LimitRow({
+  host,
+  id,
+  field,
+  label,
+  description,
+  settings,
+  onSettings,
+  manage,
+}: {
+  host: Host;
+  id: string;
+  field: keyof LimitSettings;
+  label: string;
+  description?: string;
+  settings: LimitSettings;
+  onSettings: (s: LimitSettings) => void;
+  manage: boolean;
+}) {
+  const saved = useSaved();
+  const on = settings[field];
+  return (
+    <SettingRow id={id} description={description} saved={manage ? saved : undefined}>
+      {manage ? (
+        <SettingSwitch label={label} on={on} onChange={(next) => saved.run(async () => onSettings(await host.request<LimitSettings>("limits.settings.set", { [field]: next })))} />
+      ) : (
+        // The section's read-only values are 14px: the same for a switch said as a word.
+        <span className="text-sm text-muted-foreground">{on ? "On" : "Off"}</span>
+      )}
     </SettingRow>
   );
 }

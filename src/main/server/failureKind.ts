@@ -22,6 +22,8 @@ export interface GatewayRefusal {
   account: string | null
   /** A gateway deadline, kept even when the harness only reports a cut stream. */
   timeout?: { stage: 'headers' | 'body' | 'total'; timeoutMs: number }
+  /** The limit the gateway classified from a 429 it could not move to another account. */
+  limit?: { window: LimitWindow }
 }
 
 function upstreamTimeoutOf(message: string): GatewayRefusal['timeout'] {
@@ -59,6 +61,8 @@ export interface FailureContext {
   routed?: RoutedProvider | null
   /** Whether another account has room for the model now; asked only for a usage cap. */
   roomElsewhere?: () => boolean | null
+  /** When the model has room again on some account, when every one is out and the host knows; asked only for a usage cap. */
+  opensAt?: () => number | null
 }
 
 const routedOf = (ctx: FailureContext): RoutedProvider | null => (ctx.routed !== undefined ? ctx.routed : routedProviderOf(ctx.provider, ctx.model))
@@ -338,9 +342,13 @@ export function describeFailure(kind: FailureKind, ctx: FailureContext, room: bo
 
 export function classifyFailure(ctx: FailureContext): Failure {
   const kind = failureKindOf(ctx)
-  const room = kind === 'rate_limited' || kind === 'quota' ? (ctx.roomElsewhere?.() ?? null) : null
+  const cap = kind === 'rate_limited' || kind === 'quota'
+  const room = cap ? (ctx.roomElsewhere?.() ?? null) : null
   const { summary, cause } = describeFailure(kind, ctx, room)
-  return { kind, account: refusedAccount(ctx), summary, cause, ...(room === null ? {} : { roomElsewhere: room }) }
+  // The stop a board reads: which window, and when the model is back (src/shared/limitResume.ts).
+  const resetsAt = cap ? (ctx.opensAt?.() ?? null) : null
+  const limit = cap && (ctx.limit || resetsAt !== null) ? { limit: { ...(ctx.limit ? { window: ctx.limit.window } : {}), resetsAt } } : {}
+  return { kind, account: refusedAccount(ctx), summary, cause, ...(room === null ? {} : { roomElsewhere: room }), ...limit }
 }
 
 /** The account the failure is about: the one the provider refused when the

@@ -39,7 +39,8 @@ vi.mock('./drivers', () => ({
 }))
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-const settle = () => sleep(LIMIT_CONTINUE_DELAY_MS + 50)
+// The switch lands, then the resumer looks a moment after the session settles.
+const settle = () => sleep(LIMIT_CONTINUE_DELAY_MS + 150)
 
 let root: string
 let db: ReturnType<typeof openDb>
@@ -240,7 +241,7 @@ it('a capped thread watching its background work takes a model change at its nex
   expect(routes.at(-1)).toEqual({ id, route: { account: 'o@x.com', pin: false } })
 })
 
-it('a failover on a watching thread lands at its next turn start: a report wake spawns on the new account', async () => {
+it('a failover on a watching thread lands at its next turn start: its continue spawns on the new account, a report that came meanwhile in the same send', async () => {
   registry.limits = limits({ from: 'a@x.com', to: 'b@x.com' })
   const { id, emit } = await running()
   emit({ type: 'status', status: 'running' })
@@ -249,11 +250,16 @@ it('a failover on a watching thread lands at its next turn start: a report wake 
   await sleep(30)
   expect(registry.get(id)?.account).toBe('b@x.com')
   const spawns = routes.length
+  const before = sends.length
   registry.deliverAgentReport(id, { text: '<subagent-report>done</subagent-report>', agentId: 'kid', title: 'Kid', status: 'idle' })
   await sleep(20)
-  expect(routes[spawns]).toEqual({ id, route: { account: 'b@x.com', pin: false } })
-  expect(sends.at(-1)).toContain('<subagent-report>done</subagent-report>')
+  // The host is about to continue the thread: the report waits for that send instead of spending a turn of its own.
+  expect(sends).toHaveLength(before)
   await settle()
+  expect(routes[spawns]).toEqual({ id, route: { account: 'b@x.com', pin: false } })
+  expect(sends.slice(before)).toHaveLength(1)
+  expect(sends.at(-1)).toContain('<continue-run>')
+  expect(sends.at(-1)).toContain('<subagent-report>done</subagent-report>')
 })
 
 it('a handle that matches its thread is reused at a turn start, and a steer into a running turn keeps its stream', async () => {
@@ -348,7 +354,10 @@ describe('a cap with no other account for the model', () => {
   })
 
   it('a tune to another model releases them as one turn on that model', async () => {
+    // His own pick, not the host's: the fallback is off, and Opus has room.
+    registry.setLimitSettings({ fableFallback: false })
     const id = await capped()
+    registry.limits = { ...registry.limits!, hasRoom: (_provider, model) => model === 'claude-opus-5-5' }
     for (const n of [1, 2, 3]) registry.deliverAgentReport(id, report(n))
     const spawns = spawned.length
     const before = sends.length
@@ -381,7 +390,7 @@ describe('a cap with no other account for the model', () => {
     expect(errorRows(id)).toBe(before.errors)
   })
 
-  it('room on a different account lifts the hold and updates Route automatically', async () => {
+  it('room on a different account lifts the hold, and the thread continues its cut turn with the parked report in the same send', async () => {
     const id = await capped()
     registry.deliverAgentReport(id, report(1))
     const before = sends.length
@@ -389,6 +398,21 @@ describe('a cap with no other account for the model', () => {
     registry.refreshAccounts({ claude: new Set(['other@x.com']) })
     await sleep(30)
     expect(sends.slice(before)).toHaveLength(1)
+    expect(sends.at(-1)).toContain('<continue-run>')
+    expect(sends.at(-1)).toContain('child 1 done')
+    expect(registry.get(id)?.failure).toBeNull()
+  })
+
+  it('with the resume switch off, room on a different account lifts the hold and updates Route automatically', async () => {
+    registry.setLimitSettings({ resume: false })
+    const id = await capped()
+    registry.deliverAgentReport(id, report(1))
+    const before = sends.length
+    registry.limits = { ...byModel(), roomElsewhere: () => true, hasRoom: () => false }
+    registry.refreshAccounts({ claude: new Set(['other@x.com']) })
+    await sleep(30)
+    expect(sends.slice(before)).toHaveLength(1)
+    expect(sends.at(-1)).not.toContain('<continue-run>')
     expect(registry.get(id)?.failure?.roomElsewhere).toBe(true)
   })
 
@@ -402,7 +426,9 @@ describe('a cap with no other account for the model', () => {
   })
 
   it('the cooldown lifting releases them', async () => {
-    const id = await capped(Date.now() + 900)
+    const lift = Date.now() + 900
+    const id = await capped(lift)
+    registry.limits = { ...registry.limits!, hasRoom: () => Date.now() >= lift }
     registry.deliverAgentReport(id, report(1))
     const before = sends.length
     await sleep(100)

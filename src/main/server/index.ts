@@ -187,6 +187,7 @@ import { deliverWebhooks, webhookPayload } from './remote/webhooks'
 import { createUiHandler } from './remote/ui'
 import { pairingOrigin, readRemoteSettings } from './remote/handlers'
 import type { SessionMeta } from '@shared/events'
+import { writtenByOwner } from '@shared/events'
 import { openDb, Store } from './db'
 import { migrateHousePreamble, seedHousePreamble } from './projectPreamble'
 import { EventReader, startCheckpointWorker } from './dbWorkers'
@@ -660,6 +661,8 @@ export async function startServer(
     }
   })
   const registry = new SessionRegistry(store)
+  // The limit resumer looks at nothing until the boot resumer has claimed its threads (startLimitResumer, below).
+  registry.resumer.hold()
   bootMark('registry')
   const workProjectFacts = workFactsOf(registry)
   // The threads people are looking at (session.focus), widened to their
@@ -2361,7 +2364,7 @@ export async function startServer(
         if (info.status < 400 && info.account && serviceId) accounts.markAnswered(serviceId, info.account)
       },
       pickNext: (info) => {
-        if (info.thread) registry.noteRefusal(info.thread, { status: 429, code: null, account: info.account })
+        if (info.thread) registry.noteRefusal(info.thread, { status: 429, code: null, account: info.account, limit: { window: info.limit.window } })
         return accounts.pickNext(info)
       },
       // A request out at the provider: the thread's row says so past 15 s (sessions.ts providerRequest).
@@ -4199,7 +4202,7 @@ export async function startServer(
             break
           }
           case 'session.continueAllErrors':
-            sendFrame({ id: req.id, ok: true, result: await registry.continueAllErrors() })
+            sendFrame({ id: req.id, ok: true, result: await registry.continueAllErrors({ owner: writtenByOwner(userTextByOf(principal)) }) })
             break
           case 'session.pauseAllRunning':
             sendFrame({ id: req.id, ok: true, result: await registry.pauseAllRunning() })
@@ -4317,6 +4320,8 @@ export async function startServer(
             break
           case 'session.continue': {
             const { sessionId, provider, model, reasoning, compact } = req.params
+            // An explicit Continue takes the thread over from a host resume in flight; only his own press starts the count over.
+            registry.tookOver(sessionId, { owner: writtenByOwner(userTextByOf(principal)) })
             await registry.continueRun(
               sessionId,
               compact ? CONTINUE_AFTER_COMPACT : undefined,
@@ -4694,6 +4699,12 @@ export async function startServer(
           case 'power.settings.set':
             sendFrame({ id: req.id, ok: true, result: keepAwake.setMode(req.params.keepAwake) })
             break
+          case 'limits.settings':
+            sendFrame({ id: req.id, ok: true, result: registry.limitSettings() })
+            break
+          case 'limits.settings.set':
+            sendFrame({ id: req.id, ok: true, result: registry.setLimitSettings(req.params) })
+            break
           case 'computer.settings.get':
             sendFrame({ id: req.id, ok: true, result: computerSettings.get() })
             break
@@ -4866,6 +4877,12 @@ export async function startServer(
   // Queued threads (scheduler.ts) start only once that resume is done, so a
   // restart never starts a queued batch on top of the resumed turns.
   const bootResume = bootResumer.run().catch((error) => console.error('[resume] boot resume failed:', error))
+  // The limit resumer starts once the boot resumer has claimed its threads (`run` fills `resumePending` before its
+  // first wait), so a thread both could bring back has one owner. Proof seams (scripts/e2e-limit-resume.ts): how
+  // often it looks, and its waits between resumes.
+  const limitWaits = (process.env.TEMP_CODE_LIMIT_WAITS_MS ?? '').split(',').map(Number).filter((n) => Number.isFinite(n) && n > 0)
+  if (limitWaits.length) registry.limitWaits = limitWaits
+  registry.startLimitResumer(Number(process.env.TEMP_CODE_LIMIT_TICK_MS) || undefined)
   registry.scheduler.holdUntil(bootResume)
   // A batch's deploy that restarted this process: closed from the trigger's files, then `then` (batch.ts).
   void bootResume.then(() => batchRuns.resumeAfterBoot()).catch((err) => console.log(`[batch] resume: ${err instanceof Error ? err.message : String(err)}`))

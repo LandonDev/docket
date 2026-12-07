@@ -58,6 +58,9 @@ import type { ThreadOutcome } from '@shared/work/threadRecord'
 import type { WorkingOn } from '@shared/work/working'
 import { blockedDetail, blockedWords } from '@shared/batchWords'
 import { classifyFailure, type GatewayRefusal, NO_META_KEY_MESSAGE } from './failureKind'
+import { LimitResumer, type ResumerHost } from './limitResume'
+import { FABLE_FALLBACK_MODEL, gaveUpWords, isFableModel, resumedWords, stopWhyOf } from '@shared/limitResume'
+import { DEFAULT_LIMIT_SETTINGS, type LimitSettings } from '@shared/contract-limits'
 import {
   LIVE_STATUSES,
   foldContinuableError,
@@ -70,6 +73,7 @@ import {
 import { isAccountProvider, pickedProviderOf, routedProviderOf, type AccountPins, type AccountProvider, type AccountRoute } from '@shared/accounts'
 import { resolvePin, type ResolvedPin, type RouteOptions } from './accountRouting'
 import type { AwayNotice, LimitWindow, LinkFrom, PreambleStamp, UserTextBy } from '@shared/events'
+import { writtenByOwner } from '@shared/events'
 import type { UsageWindow } from 'aliax-core'
 import { foldEvent, foldLog, newFoldState, reviveTodo, serializeTodo, toFoldRow } from './folds'
 import { FOLD_VERSION, UNARCHIVE_CHUNK, type FoldRow, type ResumeAfterBootRow } from './db'
@@ -631,11 +635,16 @@ export interface AccountRouter {
   hasRoom?(provider: AccountProvider, model: string | null, account: string | null): boolean
   /** When the account's cooldown for the model lifts, by the gateway's picture; null when unknown. */
   capLiftsAt?(provider: AccountProvider, model: string | null, account: string | null): number | null
+  /** When the model has room again on some account, while every one is out; null when one has room or no end is known. */
+  opensAt?(provider: AccountProvider, model: string | null): number | null
 }
 /** @deprecated use AccountRouter */
 export type LimitFailover = AccountRouter
 /** How long after the limited session settles before its tree continues: siblings that hit the same limit settle in this window. */
 export const LIMIT_CONTINUE_DELAY_MS = 250
+/** The settings rows behind `limits.settings` (src/shared/contract-limits.ts). */
+export const LIMIT_RESUME_SETTING = 'limits.resume'
+export const FABLE_FALLBACK_SETTING = 'limits.fableFallback'
 
 /** The public http(s) urls a shell command reads with curl or wget — a
  *  research agent's page reads outside any fetch tool. Nothing else
@@ -857,6 +866,10 @@ export class SessionRegistry {
   /** Subagent settle reports awaiting a busy parent — delivered straight
    *  to the harness on idle, ahead of the user queue, never through it. */
   private pendingReports = new Map<string, AgentReport[]>()
+  /** Reports taken off the list for a send still on its way to the harness (queued at the cap, booting): on disk until it lands. */
+  private claimedReports = new Map<string, AgentReport[]>()
+  /** Those of the claimed whose text sits in the thread's held notices (a message of the person's will carry them). */
+  private noticeReports = new Map<string, AgentReport[]>()
   /** Completed-turn pass state: armed at turn-complete, fired at idle. */
   private passPending = new Map<string, TurnPass>()
   private passActive = new Set<string>()
@@ -1000,7 +1013,7 @@ export class SessionRegistry {
   preconnect: ((provider: string, account: string | null) => void) | null = null
   /** Sessions whose turn a usage limit cut off, until they continue: the
    *  pending switch continues the root tree once the session settles. */
-  private limited = new Map<string, { switching: Promise<Switched | null> }>()
+  private limited = new Map<string, { switching: Promise<void> }>()
   /** What each live handle was spawned with (model, effort, pin): a turn
    *  start on a handle whose thread moved since boots fresh (staleHandle). */
   private spawnedWith = new Map<string, { model: string | null; reasoning: SessionMeta['reasoning'] | null; pin: string | null; narrowed: string }>()
@@ -1011,9 +1024,17 @@ export class SessionRegistry {
   private capHolds = new Map<string, ReturnType<typeof setTimeout> | null>()
   /** Threads told their account left this host, and which: one notice row per account per thread. */
   private accountsGone = new Map<string, string>()
-  /** Per root: the switch to continue on, and the short timer that lets
-   *  every member of the tree settle so the tree continues once. */
-  private limitContinues = new Map<string, { switched: Switched; timer: ReturnType<typeof setTimeout> }>()
+  /** What the host did about a thread's limit before its resume (a switch of account), for the nudge's reason. */
+  private limitReasons = new Map<string, string>()
+  private readonly resumeEnded = new Set<(sessionId: string) => void>()
+  /** How many failures each thread has had this run: a continue settles the one it was sent for. */
+  private failureGen = new Map<string, number>()
+  /** The host's own resumes after a usage limit or a cut turn (limitResume.ts). */
+  readonly resumer: LimitResumer
+  /** The resumer's clock; a test moves it. */
+  limitClock: () => number = () => Date.now()
+  /** The waits between host resumes, in the rule's place: a proof's seam (`TEMP_CODE_LIMIT_WAITS_MS`). */
+  limitWaits: readonly number[] | undefined
 
   /** Each thread's working notes (threadNotes.ts): notes.md beside its
    *  attachments, mirrored in the store. The dir resolves through
@@ -1064,6 +1085,13 @@ export class SessionRegistry {
       this.lastNotesAt.set(sessionId, Date.now())
     })
     for (const fold of store.listFolds()) this.folds.set(fold.sessionId, fold)
+    // Reports parked for a thread outlive a restart: a held master resumes with all of them.
+    for (const parked of store.listParkedReports()) this.pendingReports.set(parked.sessionId, parked.reports as AgentReport[])
+    this.resumer = new LimitResumer(store, this.resumerHost(), { now: () => this.limitClock(), waits: () => this.limitWaits })
+    // A restart forgets the holds: a thread still stopped on a cap with no room parks its wakes again.
+    for (const stop of this.resumer.list()) {
+      if (stop.why === 'limit' && this.folds.get(stop.sessionId)?.failure?.roomElsewhere === false) this.capHolds.set(stop.sessionId, null)
+    }
     // The index follows every row the store writes (sessionIndex.ts); a
     // stale one (a version bump) is read again on its next use.
     store.observeSessionRows((change) => {
@@ -1516,6 +1544,9 @@ export class SessionRegistry {
     this.resumePending.delete(sessionId)
     const meta = this.store.getSession(sessionId)
     if (!meta || meta.archived || meta.status === 'paused') return false
+    // The boot brings back turns a restart cut. One that had already failed on a limit or a cut turn (a watching
+    // master among them) is the limit resumer's: its cap and its clock decide, and it gets one nudge, not two.
+    if (opts.restartedAt !== undefined && this.resumer.rowOf(sessionId) && this.storedContinuableError(sessionId)) return false
     this.assertNotMoving(sessionId)
     await this.dropHandle(sessionId)
     this.harnessGoneSince.delete(sessionId)
@@ -1923,12 +1954,14 @@ export class SessionRegistry {
       model,
       account,
       accountKnown: account && picked ? (this.accountKnown?.(picked, account) ?? null) : null,
-      limit: event.limit ?? null,
+      // The gateway classified the 429 it saw: its window stands where the harness's words name none, or only "rate limit".
+      limit: event.limit && event.limit.window !== 'transient' ? event.limit : (gateway?.limit ?? event.limit ?? null),
       // A row the catalog lists but hides here (minCodexVersion) is unavailable; a model it never listed is not ours to judge.
       modelVisible: !listed || visibleModels(provider).some((m) => m.id === model),
       gateway,
       // Asked of the account the provider refused, when the gateway saw it.
-      roomElsewhere: () => (picked ? (this.limits?.roomElsewhere?.(picked, model, gateway?.account ?? account) ?? null) : null)
+      roomElsewhere: () => (picked ? (this.limits?.roomElsewhere?.(picked, model, gateway?.account ?? account) ?? null) : null),
+      opensAt: () => (picked ? (this.limits?.opensAt?.(picked, model) ?? null) : null)
     })
   }
 
@@ -2170,8 +2203,11 @@ export class SessionRegistry {
     let failureMoved = false
     if (failure && (failure.kind === 'rate_limited' || failure.kind === 'quota')) {
       const room = this.limits?.roomElsewhere?.(routed, meta.model ?? null, failure.account) ?? null
-      if (room !== null && room !== failure.roomElsewhere) {
-        this.putFold({ ...fold!, failure: { ...failure, roomElsewhere: room } })
+      // When the model is back moves with the picture too (a fresh poll, another account's reset). The last known time stays once room is back.
+      const resetsAt = failure.limit ? (this.limits?.opensAt?.(routed, meta.model ?? null) ?? null) : null
+      const limit = failure.limit && resetsAt !== null && resetsAt !== failure.limit.resetsAt ? { limit: { ...failure.limit, resetsAt } } : null
+      if ((room !== null && room !== failure.roomElsewhere) || limit) {
+        this.putFold({ ...fold!, failure: { ...failure, ...(room !== null ? { roomElsewhere: room } : {}), ...limit } })
         failureMoved = true
       }
     }
@@ -2199,6 +2235,8 @@ export class SessionRegistry {
    *  account) and whenever the snapshot changes, so coming back to a
    *  thread never shows a stale pick. */
   refreshAccounts(changed: PickableChange | null = null): void {
+    // Room moved: the stops waiting on it get a look now, not at the next tick.
+    this.resumer.kick()
     if (!changed) {
       this.expectAccountsUnder(() => true)
       return
@@ -2259,60 +2297,192 @@ export class SessionRegistry {
   }
 
   /** A thread's error named a usage limit: ask for the next account now
-   *  (the poll runs while the turn winds down) and continue the root tree
-   *  once this session settles. One switch per session per limit event. */
+   *  (the poll runs while the turn winds down). One switch per session per
+   *  limit event. The switch moves the thread; continuing it is the
+   *  resumer's (limitResume.ts), which waits for this to land. */
   private onLimitError(sessionId: string, window: LimitWindow): void {
     if (window === 'transient' || !this.limits || this.limited.has(sessionId)) return
     const meta = this.store.getSession(sessionId)
     const routed = meta ? pickedProviderOf(meta.provider, meta.model) : null
     if (!meta || !routed) return
+    // The stop this switch is for: a Stop, a pause or a continue takes it off the books, a newer failure replaces it,
+    // and his own message clears the failure it was made by.
+    const stop = this.resumer.rowOf(sessionId)
     const switching = this.limits
       .failover(sessionId, { provider: routed, model: meta.model ?? null, window, account: meta.account ?? null })
       .then((switched) => {
-        if (this.closed) return null
-        if (switched) {
-          this.setAccount(sessionId, switched.to)
-          // A live CLI keeps the scope it spawned under: its next turn boots on the new account.
-          if (this.handles.has(sessionId)) this.pendingReboot.add(sessionId)
-          this.releaseCapHold(sessionId)
-        }
-        return switched
+        if (this.closed || !switched || !stop || this.resumer.rowOf(sessionId) !== stop || !this.storedContinuableError(sessionId)) return
+        this.setAccount(sessionId, switched.to)
+        // A live CLI keeps the scope it spawned under: its next turn boots on the new account.
+        if (this.handles.has(sessionId)) this.pendingReboot.add(sessionId)
+        this.limitReasons.set(sessionId, `a usage limit on ${switched.from}; the app switched to ${switched.to}`)
+        this.releaseCapHold(sessionId)
       })
       .catch((err) => {
         console.warn(`[limits] failover for ${sessionId} failed:`, err)
-        return null
       })
     this.limited.set(sessionId, { switching })
     if (!LIVE_STATUSES.has(meta.status) || meta.status === 'watching') this.continueAfterLimit(sessionId)
   }
 
-  /** The limited session has settled: once the switch lands, continue its
-   *  root tree after a short delay so siblings on the same limit join. */
+  /** The limited session has settled: once the switch has landed (or found
+   *  no account), the resumer looks, after a short delay so siblings on the
+   *  same limit settle and the tree continues once. With no account left the
+   *  stop waits there for room, or for Opus 5.5 where a Fable thread may fall back. */
   private continueAfterLimit(sessionId: string): void {
     const entry = this.limited.get(sessionId)
     if (!entry) return
-    void entry.switching.then((switched) => {
-      if (this.closed) return
-      if (this.limited.get(sessionId) !== entry) return
-      if (!switched) {
-        // No account has room: the error stays and the Continue button waits.
-        this.limited.delete(sessionId)
-        return
-      }
-      const rootId = this.rootSessionOf(sessionId)
-      const pending = this.limitContinues.get(rootId)
-      if (pending) clearTimeout(pending.timer)
-      const timer = setTimeout(() => {
-        if (this.closed) return
-        this.limitContinues.delete(rootId)
-        void this.continueRun(rootId, `a usage limit on ${switched.from}; the app switched to ${switched.to}`).catch((err) => {
-          console.warn(`[limits] automatic continue of ${rootId} failed:`, err)
-        })
-      }, LIMIT_CONTINUE_DELAY_MS)
-      this.limitContinues.set(rootId, { switched, timer })
-    }).catch((err) => {
-      console.warn(`[limits] continue after limit for ${sessionId} failed:`, err)
+    void entry.switching.then(() => {
+      if (this.closed || this.limited.get(sessionId) !== entry) return
+      this.limited.delete(sessionId)
+      this.resumer.kick(LIMIT_CONTINUE_DELAY_MS)
     })
+  }
+
+  // ── threads resume by themselves (limitResume.ts) ───────────────────
+
+  /** The computer's two switches, both on until he turns one off. */
+  limitSettings(): LimitSettings {
+    const on = (key: string, fallback: boolean): boolean => {
+      const raw = this.store.getSetting(key)
+      return raw === null ? fallback : raw === '1'
+    }
+    return { resume: on(LIMIT_RESUME_SETTING, DEFAULT_LIMIT_SETTINGS.resume), fableFallback: on(FABLE_FALLBACK_SETTING, DEFAULT_LIMIT_SETTINGS.fableFallback) }
+  }
+
+  setLimitSettings(patch: Partial<LimitSettings>): LimitSettings {
+    const before = this.limitSettings()
+    if (patch.resume !== undefined) this.store.setSetting(LIMIT_RESUME_SETTING, patch.resume ? '1' : '0')
+    if (patch.fableFallback !== undefined) this.store.setSetting(FABLE_FALLBACK_SETTING, patch.fableFallback ? '1' : '0')
+    const after = this.limitSettings()
+    // The stops on the books follow the switch: their stamps, and what a stop no longer owed had held back.
+    if (after.resume !== before.resume || after.fableFallback !== before.fableFallback) this.resumer.switched()
+    return after
+  }
+
+  /** Whether the host will resume this stopped thread by itself: its settle wakes no parent and no master meanwhile. */
+  resumesItself(sessionId: string): boolean {
+    return this.resumer.owes(sessionId)
+  }
+
+  /** A thread the host had been going to resume, and now will not: whoever held its settle back reports it (a far owner). */
+  onResumeEnded(listener: (sessionId: string) => void): () => void {
+    this.resumeEnded.add(listener)
+    return () => this.resumeEnded.delete(listener)
+  }
+
+  /** He pressed Continue on the thread: the night's count starts over for its tree, and the stops his Continue
+   *  covers (the thread and what it started) are his now, off the host's books, so a host resume in flight sends
+   *  nothing after his. A failed sibling keeps its own. */
+  tookOver(sessionId: string, by: { owner: boolean } = { owner: true }): void {
+    // Only his own press starts the count over; any Continue takes the stops it covers off the host's books.
+    if (by.owner) this.resumer.heard(this.rootSessionOf(sessionId))
+    this.resumer.halted(this.sessionTree(sessionId).map((session) => session.id))
+  }
+
+  /** Whether the thread is the limit resumer's to bring back: a stop on the books with its failure still showing.
+   *  The boot resumer passes such a thread over. */
+  limitOwned(sessionId: string): boolean {
+    return !!this.resumer.rowOf(sessionId) && this.storedContinuableError(sessionId)
+  }
+
+  /** Start the resumer's clock (the server, once the accounts are known). Reports a restart carried over go in now
+   *  for a thread at rest that nothing holds: never one whose last turn failed or was stopped, which waits as it did. */
+  startLimitResumer(everyMs?: number): void {
+    this.resumer.start(everyMs)
+    this.resumer.kick(0)
+    // A thread the boot resumer is about to bring back is its to wake: the reports go in when that turn settles.
+    const booting = new Set(this.store.listResumeAfterBoot().map((row) => row.sessionId))
+    for (const id of [...this.pendingReports.keys()]) {
+      if (booting.has(id) || this.storedContinuableError(id) || this.store.lastTurnStopped(id)) continue
+      this.resumerHost().released(id)
+    }
+  }
+
+  /** Stamp the fold's failure with what the host owes the thread. */
+  private markResume(sessionId: string, resume: NonNullable<Failure['resume']> | null): boolean {
+    const fold = this.folds.get(sessionId)
+    if (!fold?.failure) return false
+    const { resume: prior, ...rest } = fold.failure
+    if (JSON.stringify(prior ?? null) === JSON.stringify(resume)) return false
+    this.putFold({ ...fold, failure: resume ? { ...rest, resume } : rest })
+    const meta = this.row(sessionId)
+    if (meta) this.notifyMeta(meta)
+    return true
+  }
+
+  private resumerHost(): ResumerHost {
+    return {
+      enabled: () => !this.closed && this.limitSettings().resume,
+      rootOf: (id) => this.rootSessionOf(id),
+      summaryOf: (id) => this.folds.get(id)?.failure?.summary ?? null,
+      reasonOf: (id) => this.limitReasons.get(id) ?? null,
+      view: (id) => {
+        const meta = this.store.getSession(id)
+        if (!meta) return null
+        const routed = pickedProviderOf(meta.provider, meta.model)
+        const model = meta.model ?? null
+        const account = meta.account ?? null
+        const own = routed ? this.limits?.hasRoom?.(routed, model, account) === true : false
+        // Muse has no gateway to move a pinned thread's request: its own account's room is the whole answer.
+        const elsewhere = !routed ? null : meta.provider === 'muse' ? false : (this.limits?.roomElsewhere?.(routed, model, account) ?? null)
+        return {
+          failed: this.storedContinuableError(id),
+          // Settled on the failure, nothing queued or booting; a switch of account in flight lands first.
+          atRest:
+            (meta.status === 'idle' || meta.status === 'error' || meta.status === 'watching') &&
+            this.canContinueError(meta) &&
+            !this.starting.has(id) &&
+            !this.limited.has(id) &&
+            // The boot resumer has not passed it over yet.
+            !this.resumePending.has(id) &&
+            !(this.queues.get(id)?.length ?? 0),
+          archived: meta.archived === true,
+          paused: this.isTreePaused(id),
+          // Where the picture cannot say, a switch of account that landed for this stop is room, by the forced poll that made it.
+          room: own ? true : (elsewhere ?? (this.limitReasons.has(id) ? true : null)),
+          fallback: isFableModel(meta.provider, meta.model) && this.limitSettings().fableFallback && this.limits?.roomElsewhere?.('claude', FABLE_FALLBACK_MODEL, null) === true,
+          liftsAt: routed ? (this.limits?.capLiftsAt?.(routed, model, this.folds.get(id)?.failure?.account ?? account) ?? null) : null
+        }
+      },
+      mark: (id, resume) => this.markResume(id, resume),
+      resume: async (rootId, ids, reason, made, fallback, claimed) => {
+        // The stop this resume was claimed for, its failure still showing: a Stop, a pause, an archive, his own message
+        // or Continue, or a newer failure while this runs, and that thread gets nothing more from it.
+        // The computer's switch for this kind of resume must still be on, too.
+        const allowed = (id: string): boolean => (fallback.includes(id) ? this.limitSettings().fableFallback : this.limitSettings().resume)
+        const still = (id: string): boolean => !this.closed && claimed(id) && this.storedContinuableError(id) && allowed(id)
+        for (const id of ids) {
+          if (!still(id)) continue
+          const why = stopWhyOf(this.folds.get(id)?.failure) ?? 'limit'
+          const moved = fallback.includes(id)
+          if (moved) {
+            // Fable is out everywhere: the thread goes on as Opus 5.5 at the effort and context it had, and stays there.
+            await this.tune(id, { model: FABLE_FALLBACK_MODEL }, { hold: true, still: () => still(id) })
+            if (!still(id)) continue
+          } else if (!this.handles.has(id)) this.expectAccount(id, { fresh: true })
+          // Each stopped thread took the best account for its model, as Route automatically does. One row says what happened.
+          this.append(id, { type: 'notice', kind: 'limit', message: resumedWords(moved ? 'fallback' : why, made) })
+          this.limitReasons.delete(id)
+        }
+        return this.continueRun(rootId, reason, undefined, { only: new Set(ids), still })
+      },
+      gaveUp: (id, why, made) => {
+        if (this.closed) return
+        this.append(id, { type: 'notice', kind: 'limit', message: gaveUpWords(why, made) })
+      },
+      report: (id) => {
+        const meta = this.row(id)
+        if (this.closed || !meta) return
+        notifyParentOfSettle(this, meta)
+        for (const listener of this.resumeEnded) listener(id)
+      },
+      released: (id) => {
+        const meta = this.store.getSession(id)
+        if (!meta || meta.archived || this.capHolds.has(id)) return
+        if ((meta.status === 'idle' || meta.status === 'watching') && !this.isTreePaused(id)) this.drainSettled(id)
+      }
+    }
   }
 
   /** When the session last produced or received anything (drives
@@ -3439,6 +3609,8 @@ export class SessionRegistry {
     let meta = this.store.getSession(sessionId)
     if (!meta) throw new Error(`unknown session: ${sessionId}`)
     this.assertNotMoving(sessionId)
+    // He is here: the night's count of host resumes starts over for this tree.
+    if (opts.by && writtenByOwner(opts.by)) this.resumer.heard(this.rootSessionOf(sessionId))
     // A thread that may not run at all (a mail chat whose Mail did not load) refuses the message, nothing stored.
     const refused = this.turnRefusalOf?.(sessionId)
     if (refused) throw new Error(refused)
@@ -3466,11 +3638,9 @@ export class SessionRegistry {
     // A real message starts a fresh turn — the error taint belongs to the
     // one that died. (The pass's own handle.send bypasses this method.)
     this.erroredTurns.delete(sessionId)
-    // A message moves a cap-held thread on: the reports parked meanwhile ride ahead of it.
-    if (this.releaseCapHold(sessionId)) {
-      const reports = this.takeReports(sessionId)
-      if (reports.text) this.holdNotice(sessionId, reports.text)
-    }
+    // A message moves a held thread on (a cap hold, a stop the host held reports for): the reports parked meanwhile ride ahead of it.
+    const held = this.resumer.holds(sessionId)
+    if (this.releaseCapHold(sessionId) || held) this.carryReports(sessionId)
     // A completed plan that takes input again is open until plan_complete
     // is called anew (one whose build started keeps its mark). A question
     // changes no plan, so it leaves the plan complete.
@@ -3692,116 +3862,130 @@ export class SessionRegistry {
     // Lines the app held for the harness (the notes block after a
     // compaction, a reminder that found no live turn) ride ahead of this
     // message, inside the same send.
-    const notices = this.takeNotices(sessionId)
-    if (notices) out = `${notices}\n\n${out}`
-    // Thread references (M9): each referenced thread becomes a fresh local
-    // digest file; the @thread:<id> token is rewritten to its path (every
-    // harness follows @path). Projectless sessions get the digest inline.
-    // A thread on another host (`@thread:<host>:<id>`, the attachment's
-    // environmentId) is read from its host (thread.read) into the same
-    // file, or named as unreachable.
-    const here = meta.projectId ? this.store.getProject(meta.projectId) : null
-    const threadRefs = attachments?.filter((a) => a.kind === 'thread' && a.sessionId) ?? []
-    // Threads on other hosts are read at once, all of them under ONE budget
-    // (each read has its own link timeout; serial reads once cost 15 s
-    // apiece): a host that does not answer in time names the thread as
-    // unreachable rather than holding the send.
-    const foreignReads = new Map<Attachment, Promise<ForeignThreadRead | null>>()
-    if (this.readForeignThread) {
-      let timer: NodeJS.Timeout | null = null
-      const budget = new Promise<null>((resolve) => {
-        timer = setTimeout(() => resolve(null), FOREIGN_REFS_BUDGET_MS)
-        timer.unref?.()
-      })
-      for (const ref of threadRefs) {
-        if (!ref.environmentId) continue
-        foreignReads.set(ref, Promise.race([this.readForeignThread(meta, ref.environmentId, ref.sessionId!).catch(() => null), budget]))
-      }
-      if (foreignReads.size) await Promise.allSettled([...foreignReads.values()])
-      if (timer) clearTimeout(timer)
-    }
-    for (const ref of threadRefs) {
-      const tokens = [`@thread:${ref.sessionId}`, ...(ref.environmentId ? [`@thread:${ref.environmentId}:${ref.sessionId}`] : [])]
-      const foreign = (await foreignReads.get(ref)) ?? null
-      if (this.closed) return
-      if (foreign) {
-        out = await foreignReference(out, tokens, ref.name, foreign, here?.cwd ?? null)
-        continue
-      }
-      const refMeta = this.store.getSession(ref.sessionId!)
-      if (!refMeta) continue
-      const refProject = refMeta.projectId ? this.store.getProject(refMeta.projectId) : null
-      if (here) {
-        const rel = await writeThreadDigest(this, refMeta, here.cwd)
-        out = replaceTokens(out, tokens, `@${rel} (thread "${refMeta.title}"${refProject ? ` from project "${refProject.name}"` : ''})`)
-      } else {
-        // The rows the cap keeps, read from the log's end; never the whole log.
-        let digest = threadDigestTail(this, refMeta, INLINE_DIGEST_MAX_CHARS)
-        if (digest.length > INLINE_DIGEST_MAX_CHARS) {
-          digest = `_[earlier turns trimmed]_\n\n…${digest.slice(-INLINE_DIGEST_MAX_CHARS)}`
-        }
-        out = inlineReference(out, tokens, refMeta.title, digest)
-      }
-    }
-    this.spans.mark(sessionId, 'prepared')
-    // Thread references are resolved above; appshots expand into the plain
-    // image + text-file pair every harness understands (the persisted event
-    // keeps the appshot itself, so the transcript renders the chip).
-    const sendAttachments = attachments
-      ?.filter((a) => a.kind !== 'thread')
-      .flatMap((a) => {
-        if (a.kind !== 'appshot') return [a]
-        const shot: Attachment = {
-          path: a.path,
-          name: a.name,
-          mime: a.mime ?? 'image/jpeg',
-          kind: 'image'
-        }
-        return a.textPath
-          ? [shot, { path: a.textPath, name: `${a.name} (window text)`, kind: 'file' as const }]
-          : [shot]
-      })
-    const steer = steerId ? { steerId } : undefined
-    this.spans.handoff(sessionId, !!this.limits && (meta.provider === 'claude' || meta.provider === 'codex'))
+    // From here the held notices are taken, and with them the reports whose text they carry (a held thread's):
+    // those leave the disk once this message is delivered, and go back on the list when it is not.
+    let delivered = false
+    let carried: AgentReport[] = []
     try {
-      await handle.send(out, sendAttachments, steer)
-      if (this.closed) return
-      this.spans.mark(sessionId, 'delivered')
-      if (steerId) this.stampSteer(sessionId, steerId, 'sent', { fallback: !handle.confirmsSteers })
-      // A message into a live turn is a steer: a wait_for_agent in flight
-      // there returns on it (orchestration.ts), whoever sent it.
-      if (status === 'running' || status === 'starting' || status === 'waiting') this.resolveSteerWaiters(sessionId, text, opts?.ask)
-    } catch (err) {
-      if (this.closed) return
-      // A steer at a provider that can't take mid-turn input (cursor's
-      // process-per-turn) front-queues instead of erroring the composer.
-      if (err instanceof Error && err.message.includes('still running')) {
-        this.spans.drop(sessionId)
-        this.queueAdd(sessionId, text, retry, true)
-        if (steerId) this.stampSteer(sessionId, steerId, 'queued')
-        return
-      }
-      // The handle's harness is gone (watchdog recovery, stream death) —
-      // boot a fresh one and deliver there; resume keeps the conversation.
-      if (err instanceof Error && err.message.includes('harness gone')) {
-        await this.dropHandle(sessionId)
-        const fresh = await this.handleFor(sessionId).catch((e: unknown) => {
-          if (e instanceof BootStopped) return null
-          throw e
+      const notices = this.takeNotices(sessionId)
+      if (notices) out = `${notices}\n\n${out}`
+      carried = this.takeCarried(sessionId)
+      // Thread references (M9): each referenced thread becomes a fresh local
+      // digest file; the @thread:<id> token is rewritten to its path (every
+      // harness follows @path). Projectless sessions get the digest inline.
+      // A thread on another host (`@thread:<host>:<id>`, the attachment's
+      // environmentId) is read from its host (thread.read) into the same
+      // file, or named as unreachable.
+      const here = meta.projectId ? this.store.getProject(meta.projectId) : null
+      const threadRefs = attachments?.filter((a) => a.kind === 'thread' && a.sessionId) ?? []
+      // Threads on other hosts are read at once, all of them under ONE budget
+      // (each read has its own link timeout; serial reads once cost 15 s
+      // apiece): a host that does not answer in time names the thread as
+      // unreachable rather than holding the send.
+      const foreignReads = new Map<Attachment, Promise<ForeignThreadRead | null>>()
+      if (this.readForeignThread) {
+        let timer: NodeJS.Timeout | null = null
+        const budget = new Promise<null>((resolve) => {
+          timer = setTimeout(() => resolve(null), FOREIGN_REFS_BUDGET_MS)
+          timer.unref?.()
         })
-        if (!fresh) {
-          this.spans.drop(sessionId)
-          if (steerId) this.stampSteer(sessionId, steerId, 'failed', { reason: 'the thread was stopped before its harness started' })
-          return
+        for (const ref of threadRefs) {
+          if (!ref.environmentId) continue
+          foreignReads.set(ref, Promise.race([this.readForeignThread(meta, ref.environmentId, ref.sessionId!).catch(() => null), budget]))
         }
-        await fresh.send(out, sendAttachments, steer)
+        if (foreignReads.size) await Promise.allSettled([...foreignReads.values()])
+        if (timer) clearTimeout(timer)
+      }
+      for (const ref of threadRefs) {
+        const tokens = [`@thread:${ref.sessionId}`, ...(ref.environmentId ? [`@thread:${ref.environmentId}:${ref.sessionId}`] : [])]
+        const foreign = (await foreignReads.get(ref)) ?? null
+        if (this.closed) return
+        if (foreign) {
+          out = await foreignReference(out, tokens, ref.name, foreign, here?.cwd ?? null)
+          continue
+        }
+        const refMeta = this.store.getSession(ref.sessionId!)
+        if (!refMeta) continue
+        const refProject = refMeta.projectId ? this.store.getProject(refMeta.projectId) : null
+        if (here) {
+          const rel = await writeThreadDigest(this, refMeta, here.cwd)
+          out = replaceTokens(out, tokens, `@${rel} (thread "${refMeta.title}"${refProject ? ` from project "${refProject.name}"` : ''})`)
+        } else {
+          // The rows the cap keeps, read from the log's end; never the whole log.
+          let digest = threadDigestTail(this, refMeta, INLINE_DIGEST_MAX_CHARS)
+          if (digest.length > INLINE_DIGEST_MAX_CHARS) {
+            digest = `_[earlier turns trimmed]_\n\n…${digest.slice(-INLINE_DIGEST_MAX_CHARS)}`
+          }
+          out = inlineReference(out, tokens, refMeta.title, digest)
+        }
+      }
+      this.spans.mark(sessionId, 'prepared')
+      // Thread references are resolved above; appshots expand into the plain
+      // image + text-file pair every harness understands (the persisted event
+      // keeps the appshot itself, so the transcript renders the chip).
+      const sendAttachments = attachments
+        ?.filter((a) => a.kind !== 'thread')
+        .flatMap((a) => {
+          if (a.kind !== 'appshot') return [a]
+          const shot: Attachment = {
+            path: a.path,
+            name: a.name,
+            mime: a.mime ?? 'image/jpeg',
+            kind: 'image'
+          }
+          return a.textPath
+            ? [shot, { path: a.textPath, name: `${a.name} (window text)`, kind: 'file' as const }]
+            : [shot]
+        })
+      const steer = steerId ? { steerId } : undefined
+      this.spans.handoff(sessionId, !!this.limits && (meta.provider === 'claude' || meta.provider === 'codex'))
+      try {
+        await handle.send(out, sendAttachments, steer)
+        delivered = true
         if (this.closed) return
         this.spans.mark(sessionId, 'delivered')
-        if (steerId) this.stampSteer(sessionId, steerId, 'sent', { fallback: !fresh.confirmsSteers })
-        return
+        if (steerId) this.stampSteer(sessionId, steerId, 'sent', { fallback: !handle.confirmsSteers })
+        // A message into a live turn is a steer: a wait_for_agent in flight
+        // there returns on it (orchestration.ts), whoever sent it.
+        if (status === 'running' || status === 'starting' || status === 'waiting') this.resolveSteerWaiters(sessionId, text, opts?.ask)
+      } catch (err) {
+        if (this.closed) return
+        // A steer at a provider that can't take mid-turn input (cursor's
+        // process-per-turn) front-queues instead of erroring the composer.
+        if (err instanceof Error && err.message.includes('still running')) {
+          this.spans.drop(sessionId)
+          this.queueAdd(sessionId, text, retry, true)
+          if (steerId) this.stampSteer(sessionId, steerId, 'queued')
+          return
+        }
+        // The handle's harness is gone (watchdog recovery, stream death) —
+        // boot a fresh one and deliver there; resume keeps the conversation.
+        if (err instanceof Error && err.message.includes('harness gone')) {
+          await this.dropHandle(sessionId)
+          const fresh = await this.handleFor(sessionId).catch((e: unknown) => {
+            if (e instanceof BootStopped) return null
+            throw e
+          })
+          if (!fresh) {
+            this.spans.drop(sessionId)
+            if (steerId) this.stampSteer(sessionId, steerId, 'failed', { reason: 'the thread was stopped before its harness started' })
+            return
+          }
+          await fresh.send(out, sendAttachments, steer)
+          delivered = true
+          if (this.closed) return
+          this.spans.mark(sessionId, 'delivered')
+          if (steerId) this.stampSteer(sessionId, steerId, 'sent', { fallback: !fresh.confirmsSteers })
+          return
+        }
+        this.spans.drop(sessionId)
+        throw err
       }
-      this.spans.drop(sessionId)
-      throw err
+    } finally {
+      if (!this.closed) {
+        if (delivered) this.sentReports(sessionId, carried)
+        else this.parkReports(sessionId, carried)
+      }
     }
   }
 
@@ -3900,6 +4084,8 @@ export class SessionRegistry {
 
   async interrupt(sessionId: string): Promise<void> {
     if (this.closed) return
+    // Stopped by hand: the host resumes it no more.
+    this.resumer.halted([sessionId])
     const meta = this.store.getSession(sessionId)
     // Queued: it holds no turn, so a Stop takes it out of the queue, the
     // fleet's Remove from queue. Writing idle here once released its stored
@@ -3993,6 +4179,8 @@ export class SessionRegistry {
       (session) => session.status === 'paused' || session.status === 'queued' || LIVE_STATUSES.has(session.status)
     )
     for (const session of tree) if (session.id !== rootId && session.status !== 'queued') this.quietSettles.add(session.id)
+    // A stopped tree stays stopped: the host resumes none of it.
+    this.resumer.halted(this.sessionTree(rootId).map((session) => session.id))
     await Promise.allSettled(tree.map((session) => this.interrupt(session.id)))
   }
 
@@ -4006,6 +4194,8 @@ export class SessionRegistry {
 
   private async pauseTree(rootId: string): Promise<void> {
     const tree = this.sessionTree(rootId)
+    // A pause is his word on the whole tree, a member at rest on a failure too (a watching master the host was going to resume).
+    this.resumer.halted(tree.map((session) => session.id))
     const live = tree.filter(
       (session) =>
         session.status === 'starting' ||
@@ -4398,7 +4588,10 @@ export class SessionRegistry {
    *  lands now, so the thread's account re-picks for it at once. */
   async tune(
     sessionId: string,
-    patch: { fast?: boolean; ultrafast?: boolean; context1m?: boolean; model?: string }
+    patch: { fast?: boolean; ultrafast?: boolean; context1m?: boolean; model?: string },
+    /** `hold`: the caller continues the thread itself, so what parked waits for that send.
+     *  `still`: asked once the old harness is down, right before the row changes; false changes nothing. */
+    opts: { hold?: boolean; still?: () => boolean } = {}
   ): Promise<void> {
     const meta = this.store.getSession(sessionId)
     if (!meta) throw new Error(`unknown session: ${sessionId}`)
@@ -4414,11 +4607,12 @@ export class SessionRegistry {
     if (!changed) return
     if (LIVE_STATUSES.has(meta.status)) this.pendingReboot.add(sessionId)
     else await this.dropHandle(sessionId)
+    if (opts.still && !opts.still()) return
     const next = this.store.updateSession(sessionId, modelChanged ? { ...rest, model } : rest)
     if (next) this.notifyMeta(next)
     if (modelChanged) {
       this.expectAccount(sessionId, { fresh: true })
-      this.releaseCapHold(sessionId, { drain: true })
+      this.releaseCapHold(sessionId, { drain: !opts.hold })
     }
   }
 
@@ -4781,12 +4975,23 @@ export class SessionRegistry {
    *  it to pick the work back up. Errored subagents continue first, so an
    *  orchestrator wakes to a fleet that is already moving again. `run`
    *  restarts every one of them on another model or effort first. */
-  /** `compactFirst`: the requested thread compacts before its continue (the failure card's Compact and retry). */
-  async continueRun(sessionId: string, reason?: string, run?: RunSettings, opts?: { compactFirst?: boolean }): Promise<void> {
+  /** `compactFirst`: the requested thread compacts before its continue (the failure card's Compact and retry).
+   *  `only`: the host's own resume (limitResume.ts) continues these failed threads and no other: never a sibling whose
+   *  clock still runs, a thread the person stopped, or a root that only waits. */
+  async continueRun(
+    sessionId: string,
+    reason?: string,
+    run?: RunSettings,
+    /** `still`: asked of each target before its harness boots and again before its nudge; false leaves that thread as it is. */
+    opts?: { compactFirst?: boolean; only?: ReadonlySet<string>; still?: (sessionId: string) => boolean }
+  ): Promise<string[]> {
     const tree = this.sessionTree(sessionId)
-    if (tree.length === 0) return
-    const affected = tree.filter((session) => this.canContinueError(session))
-    if (affected.length === 0) return
+    if (tree.length === 0) return []
+    const only = opts?.only
+    // An explicit Continue, whoever pressed it, takes these threads off the host's hands: a host resume in flight sends nothing after it.
+    if (!only) this.resumer.halted(tree.map((session) => session.id))
+    const affected = tree.filter((session) => this.canContinueError(session) && !session.archived && (!only || only.has(session.id)))
+    if (affected.length === 0) return []
 
     const affectedIds = new Set(affected.map((session) => session.id))
     const depth = new Map<string, number>()
@@ -4805,18 +5010,22 @@ export class SessionRegistry {
     // when only its descendants failed, so an orchestrator resumes with its
     // fleet already moving.
     const targets = tree
-      .filter((session) => affectedIds.has(session.id) || session.id === sessionId)
+      .filter((session) => affectedIds.has(session.id) || (!only && session.id === sessionId))
       .sort((a, b) => (depth.get(b.id) ?? 0) - (depth.get(a.id) ?? 0))
     const failures: unknown[] = []
+    // The threads whose nudge went out: a host resume keeps the stop of one that did not get it.
+    const nudged: string[] = []
     for (const target of targets) {
       try {
-        await this.continueErroredSession(
+        const sent = await this.continueErroredSession(
           target.id,
           affected.some((session) => session.parentId === target.id),
           reason,
           run,
-          target.id === sessionId && opts?.compactFirst === true
+          target.id === sessionId && opts?.compactFirst === true,
+          opts?.still
         )
+        if (sent) nudged.push(target.id)
       } catch (error) {
         failures.push(error)
       }
@@ -4824,13 +5033,18 @@ export class SessionRegistry {
     if (failures.length > 0) {
       throw new AggregateError(failures, `failed to continue ${failures.length} session(s)`)
     }
+    return nudged
   }
 
-  async continueAllErrors(): Promise<SessionBatchResult> {
+  async continueAllErrors(by: { owner: boolean } = { owner: true }): Promise<SessionBatchResult> {
     const roots = this.list().filter(
       (session) => !session.parentId && !session.archived && session.treeCanContinue
     )
-    return this.runRootBatch(roots, (root) => this.continueRun(root.id))
+    return this.runRootBatch(roots, (root) => {
+      // A Continue of every tree: a host resume in flight sends nothing after it.
+      this.tookOver(root.id, by)
+      return this.continueRun(root.id).then(() => {})
+    })
   }
 
   /** Pause every root that still has live work. */
@@ -4946,14 +5160,16 @@ export class SessionRegistry {
     }
   }
 
+  /** Answers whether the nudge went out. */
   private async continueErroredSession(
     sessionId: string,
     restartedDescendants: boolean,
     reason = 'a harness error (a session limit or similar) that the user has since fixed',
     run?: RunSettings,
-    compactFirst = false
-  ): Promise<void> {
-    if (this.closed) return
+    compactFirst = false,
+    still?: (sessionId: string) => boolean
+  ): Promise<boolean> {
+    if (this.closed || (still && !still(sessionId))) return false
     const meta = this.store.getSession(sessionId)
     if (
       !meta ||
@@ -4962,39 +5178,56 @@ export class SessionRegistry {
       meta.status === 'paused'
     ) {
       if (meta?.status === 'paused') throw new Error(`session ${sessionId} is manually paused`)
-      return
+      return false
     }
     this.pendingReboot.delete(sessionId)
+    // The failure this continue is for: one that lands while the nudge goes out is a new stop, and keeps its card, its hold and its row.
+    const failed = this.failureGen.get(sessionId) ?? 0
     await this.dropHandle(sessionId, { replacing: true })
-    if (this.closed) return
+    if (this.closed || (still && !still(sessionId))) return false
     const switched = run ? await this.applyRunSettings(sessionId, meta, run) : { handoff: '' }
-    if (this.closed) return
+    if (this.closed) return false
     const handoff = switched.handoff || this.lostNativeHandoff(this.store.getSession(sessionId) ?? meta)
     try {
       void this.armBaseline(sessionId)
       const handle = await this.handleFor(sessionId)
+      // Stopped while the harness booted: it stays up, idle, and nothing is sent.
+      if (still && !still(sessionId)) return false
       this.lastActivity.set(sessionId, Date.now())
       // The cut turn goes on as the turn it was.
       this.nextTurnBy.set(sessionId, this.turnStartedBy(sessionId))
       // The compaction runs as a turn of its own; the continue queues behind it.
       if (compactFirst && handle.compact) await handle.compact()
-      await handle.send(
-        `${handoff ? `${handoff}\n\n` : ''}<continue-run>\nThe previous turn was cut off by ${reason}. ${restartedDescendants ? 'Your failed subagents were restarted first and are picking their work back up. ' : ''}Continue exactly where you left off: check your task list and your last few actions, finish anything half-done, and keep going. If the work was already complete, say so in one short line.\n</continue-run>`
-      )
+      // What parked while the thread was stopped rides in the same send: it wakes once, with all of it.
+      const parked = this.takeReports(sessionId)
+      try {
+        await handle.send(
+          `${handoff ? `${handoff}\n\n` : ''}<continue-run>\nThe previous turn was cut off by ${reason}. ${restartedDescendants ? 'Your failed subagents were restarted first and are picking their work back up. ' : ''}Continue exactly where you left off: check your task list and your last few actions, finish anything half-done, and keep going. If the work was already complete, say so in one short line.\n</continue-run>${parked.text ? `\n\n${parked.text}` : ''}`
+        )
+      } catch (error) {
+        this.parkReports(sessionId, parked.items)
+        throw error
+      }
+      this.sentReports(sessionId, parked.items)
       // The replacement accepted the work. Only now settle the old chips;
-      if (this.closed) return
+      if (this.closed || (this.failureGen.get(sessionId) ?? 0) !== failed) return true
+      // He stopped it while the nudge went out: the failure keeps showing, so its row stays his and what is parked keeps waiting.
+      if (still && !still(sessionId)) return true
       // a boot or send failure leaves the fold true for another retry.
       if (this.storedContinuableError(sessionId)) this.append(sessionId, { type: 'errors-cleared' })
       this.releaseCapHold(sessionId)
       this.erroredTurns.delete(sessionId)
       this.limited.delete(sessionId)
+      return true
     } catch (error) {
-      this.limited.delete(sessionId)
-      if (this.closed) return
+      // A newer failure owns its own switch and status.
+      const same = (this.failureGen.get(sessionId) ?? 0) === failed
+      if (same) this.limited.delete(sessionId)
+      if (this.closed) return false
       // Stopped while the replacement booted: its rows are written already.
-      if (error instanceof BootStopped) return
+      if (error instanceof BootStopped) return false
       const current = this.store.getSession(sessionId)
-      if (current && current.status !== 'paused') {
+      if (same && current && current.status !== 'paused') {
         this.append(sessionId, { type: 'status', status: 'error' })
       }
       throw error
@@ -5376,8 +5609,14 @@ export class SessionRegistry {
     // A failure (never a stop) carries the host's verdict from here on; a
     // driver that already classified keeps its own. A "turn ended:" row
     // the person did not stop is the CLI's own limit or error (turn_ended).
-    if (event.type === 'error' && !event.stopped && !event.failure) {
-      event = { ...event, failure: this.classify(sessionId, event) }
+    if (event.type === 'error' && !event.stopped) {
+      const failure = event.failure ?? this.classify(sessionId, event)
+      // A failure the host can resume by itself is a stop on its books, and the row says what it is owed (limitResume.ts).
+      const owner = this.row(sessionId)
+      this.limitReasons.delete(sessionId)
+      this.failureGen.set(sessionId, (this.failureGen.get(sessionId) ?? 0) + 1)
+      const resume = this.resumer.stopped(sessionId, failure, { limitKnown: !!this.limits && !!owner && pickedProviderOf(owner.provider, owner.model) !== null })
+      event = { ...event, failure: resume ? { ...failure, resume } : failure }
     }
     // The settle that ends a stopped turn: what is parked for the thread
     // (its subagents' reports) waits for its next turn instead of starting one.
@@ -6769,6 +7008,8 @@ export class SessionRegistry {
   private async runTurnPass(sessionId: string, pass: TurnPass): Promise<void> {
     if (this.closed) return
     if (this.isTreePaused(sessionId)) return
+    // Reports whose text rides in the notices this pass takes.
+    let carried: AgentReport[] = []
     try {
       await this.rebootIfStale(sessionId)
       const handle = await this.handleFor(sessionId)
@@ -6847,11 +7088,14 @@ export class SessionRegistry {
           : ''
       void this.armBaseline(sessionId)
       const notices = this.takeNotices(sessionId)
+      carried = this.takeCarried(sessionId)
       await handle.send(
         `${notices ? `${notices}\n\n` : ''}<turn-pass>\nThe turn settled. The completed-turn setting now asks you to:\n${steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}\nThese are the project's own completion settings — they OVERRIDE any branch, worktree, PR, or completion convention a skill or other instruction gave earlier in this thread. If the turn changed nothing to verify, build, or commit, say so in one short line and stop. Never start new feature work in this pass.${unfinished}\n</turn-pass>`
       )
+      this.sentReports(sessionId, carried)
     } catch {
       // Harness refused (gone, mid-restart) — settle back to normal flow.
+      this.parkReports(sessionId, carried)
       this.passActive.delete(sessionId)
       this.drainSettled(sessionId)
     }
@@ -6888,7 +7132,12 @@ export class SessionRegistry {
     if (timer) clearTimeout(timer)
     this.capHolds.delete(sessionId)
     const status = this.store.getSession(sessionId)?.status
-    if (opts.drain && (status === 'idle' || status === 'watching') && !this.isTreePaused(sessionId)) this.drainSettled(sessionId)
+    if (opts.drain && (status === 'idle' || status === 'watching') && !this.isTreePaused(sessionId)) {
+      // A thread the host owes a resume continues its cut turn at the resumer's next look, and what parked rides along
+      // (drainReports holds it till then); any other takes the parked wakes alone.
+      if (this.resumer.owes(sessionId)) this.resumer.kick(0)
+      else this.drainSettled(sessionId)
+    }
     return true
   }
 
@@ -6899,6 +7148,7 @@ export class SessionRegistry {
     const list = this.pendingReports.get(sessionId) ?? []
     list.push(report)
     this.pendingReports.set(sessionId, list)
+    this.saveParked(sessionId)
     const status = this.store.getSession(sessionId)?.status
     if ((status === 'idle' || status === 'watching') && !this.isTreePaused(sessionId)) {
       this.drainSettled(sessionId)
@@ -6923,6 +7173,9 @@ export class SessionRegistry {
     if (!list?.length) return { items: [], text: '' }
     const items = list.splice(0)
     this.pendingReports.delete(sessionId)
+    // Claimed for a send that has not gone out yet: they stay on disk until it has (sentReports), so a restart in
+    // between, however long the message waits for its harness, loses none.
+    this.claimedReports.set(sessionId, [...(this.claimedReports.get(sessionId) ?? []), ...items])
     for (const item of items) {
       if (item.quiet) continue
       this.append(sessionId, {
@@ -6938,10 +7191,51 @@ export class SessionRegistry {
   /** Reports the harness refused (gone, mid-restart) go back to the front of the list for the next settle. */
   private parkReports(sessionId: string, items: AgentReport[]): void {
     if (this.closed) return
-    if (!items.length) return
+    // Only what is still claimed: a send that failed has put its own back already.
+    const claimed = this.claimedReports.get(sessionId) ?? []
+    const back = items.filter((item) => claimed.includes(item))
+    if (!back.length) return
+    const noticed = this.noticeReports.get(sessionId)?.filter((item) => !back.includes(item))
+    if (noticed?.length) this.noticeReports.set(sessionId, noticed)
+    else this.noticeReports.delete(sessionId)
+    const rest = claimed.filter((item) => !back.includes(item))
+    if (rest.length) this.claimedReports.set(sessionId, rest)
+    else this.claimedReports.delete(sessionId)
     const q = this.pendingReports.get(sessionId) ?? []
-    q.unshift(...items)
+    q.unshift(...back)
     this.pendingReports.set(sessionId, q)
+    this.saveParked(sessionId)
+  }
+
+  /** The send these claimed reports rode in went out: they, and no other send's, leave the disk. */
+  private sentReports(sessionId: string, items: readonly AgentReport[]): void {
+    const claimed = this.claimedReports.get(sessionId)
+    if (!claimed || !items.length) return
+    const rest = claimed.filter((item) => !items.includes(item))
+    if (rest.length === claimed.length) return
+    if (rest.length) this.claimedReports.set(sessionId, rest)
+    else this.claimedReports.delete(sessionId)
+    this.saveParked(sessionId)
+  }
+
+  /** The reports whose text sits in the notices just taken: the send that took the notices carries them, whichever it is. */
+  private takeCarried(sessionId: string): AgentReport[] {
+    const carried = this.noticeReports.get(sessionId) ?? []
+    this.noticeReports.delete(sessionId)
+    return carried
+  }
+
+  /** Reports claimed for a message of the person's: their text waits in the held notices, and they go with whichever send takes those. */
+  private carryReports(sessionId: string): void {
+    const reports = this.takeReports(sessionId)
+    if (!reports.text) return
+    this.holdNotice(sessionId, reports.text)
+    this.noticeReports.set(sessionId, [...(this.noticeReports.get(sessionId) ?? []), ...reports.items])
+  }
+
+  /** What is parked for the thread and what a send in flight has claimed, as one row on disk. */
+  private saveParked(sessionId: string): void {
+    this.store.putParkedReports(sessionId, [...(this.claimedReports.get(sessionId) ?? []), ...(this.pendingReports.get(sessionId) ?? [])])
   }
 
   /** On settle with nothing of the person's waiting: send every parked
@@ -6955,6 +7249,8 @@ export class SessionRegistry {
     if (this.capHolds.has(sessionId)) return false
     if (this.draining.has(sessionId)) return false
     if (!this.pendingReports.get(sessionId)?.length && !opts.wake) return false
+    // A thread the host is about to resume takes them in that one send; one whose night is spent, in the person's own message.
+    if (this.resumer.holds(sessionId)) return false
     this.draining.add(sessionId)
     this.stopWatching.delete(sessionId)
     let taken: AgentReport[] = []
@@ -6968,6 +7264,8 @@ export class SessionRegistry {
       this.lastActivity.set(sessionId, Date.now())
       void this.armBaseline(sessionId)
       const notices = this.takeNotices(sessionId)
+      // The notices may hold the text of reports claimed for a message of his: this send carries those too.
+      taken = [...items, ...this.takeCarried(sessionId)]
       // A wake for Away with nothing held (a harness just spawned with the block in its prompt) still says it.
       const body = `${notices ? `${notices}\n\n` : ''}${text}` || (opts.wake ? awayBlock(true, this.isMaster(sessionId)) : '')
       try {
@@ -6981,6 +7279,7 @@ export class SessionRegistry {
         handle = await this.handleFor(sessionId)
         await handle.send(body)
       }
+      this.sentReports(sessionId, taken)
     })()
       .catch(() => {
         this.parkReports(sessionId, taken)
@@ -7006,7 +7305,10 @@ export class SessionRegistry {
     this.notifyQueue(sessionId)
     this.draining.add(sessionId)
     const reports = this.takeReports(sessionId)
-    if (reports.text) this.holdNotice(sessionId, reports.text)
+    if (reports.text) {
+      this.holdNotice(sessionId, reports.text)
+      this.noticeReports.set(sessionId, [...(this.noticeReports.get(sessionId) ?? []), ...reports.items])
+    }
     // A queued message released after the pass finished IS the next pass —
     // the same stamp the board's pass button sends. Without it, send()
     // stamps newPass:false and the message glues onto the finished round.
@@ -7227,8 +7529,7 @@ export class SessionRegistry {
     if (this.closed) return
     this.closed = true
     this.pendingTitles.clear()
-    for (const { timer } of this.limitContinues.values()) clearTimeout(timer)
-    this.limitContinues.clear()
+    this.resumer.close()
     this.limited.clear()
     if (this.providerTicker) clearInterval(this.providerTicker)
     this.providerTicker = null

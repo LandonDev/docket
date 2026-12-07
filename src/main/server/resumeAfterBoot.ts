@@ -55,7 +55,7 @@ export interface BootResumeNotice {
 export interface BootResumerDeps {
   store: Pick<Store, 'listResumeAfterBoot' | 'clearResumeAfterBoot' | 'getSession'>
   registry: Pick<SessionRegistry, 'resumeStopped' | 'resumePending'> &
-    Partial<Pick<SessionRegistry, 'bootResumeRoom' | 'queueResume'>>
+    Partial<Pick<SessionRegistry, 'bootResumeRoom' | 'queueResume' | 'limitOwned'>>
   /** How many harnesses boot at once. */
   width?: number
   /** The pause a worker takes between two of its threads. */
@@ -162,6 +162,15 @@ export class BootResumer {
     const worker = async (): Promise<void> => {
       while (this.next < queue.length) {
         const item = queue[this.next++]!
+        // A thread that had already failed on a usage limit or a cut turn is the limit resumer's (limitResume.ts):
+        // its cap and its clock decide, and that one nudge is all it gets. It waits on `resumePending` until this
+        // resumer has passed the thread over, so the two never race.
+        if (registry.limitOwned?.(item.id)) {
+          result.skipped.push(item.id)
+          store.clearResumeAfterBoot([item.id])
+          registry.resumePending.delete(item.id)
+          continue
+        }
         // A slot under the cap, not counting the threads still waiting here
         // (their rows say running with no harness behind them yet).
         const room = registry.bootResumeRoom?.([item.id, ...queue.slice(this.next).map((q) => q.id)]) ?? Number.POSITIVE_INFINITY

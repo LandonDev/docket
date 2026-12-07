@@ -157,9 +157,9 @@ Read the file a task touches before changing that subject.
   gateway (gateway.ts, gatewayCore.ts, a utility process). A sync push
   adding a profile rebuilds routing and the gateway before the reply.
   The guide covers routing by
-  headroom, usage resets across hosts, Meta keys, failure kinds (failureKind.ts), when threads compact (compaction.ts), the
-  turn's wait words, warm harnesses, GPT-6.2 Sol and Astra in the shared
-  Codex catalog (defaults unchanged), the request shape trace and the codex
+  headroom, usage resets, threads resuming by themselves (limitResume.ts), Meta keys, failure kinds (failureKind.ts),
+  compaction (compaction.ts), wait words, warm harnesses, GPT-6.2 Sol and Astra
+  (defaults unchanged), the request shape trace and the codex
   model-metadata wait. [docs/agents/provider-traffic.md](docs/agents/provider-traffic.md)
 - **The app bridge** — scripts/app-mcp-bridge.mjs, Codex's and Muse's app
   tools; every `app.*` call carries the thread's own `appToken`, checked by

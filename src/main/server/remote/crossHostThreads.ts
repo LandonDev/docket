@@ -145,7 +145,7 @@ export interface CrossHostThreadsDeps {
     | 'lastTurnStopped'
     | 'turnStartedBy'
   > &
-    Partial<Pick<SessionRegistry, 'pauseRun' | 'resumePausedRun' | 'setArchived' | 'setBatchMembership' | 'titleFromTask' | 'stopSubtree' | 'listWorkspaces' | 'delete'>>
+    Partial<Pick<SessionRegistry, 'pauseRun' | 'resumePausedRun' | 'setArchived' | 'setBatchMembership' | 'titleFromTask' | 'stopSubtree' | 'listWorkspaces' | 'delete' | 'resumesItself' | 'onResumeEnded'>>
   /** The saved hosts (remote.environments), by id and name. */
   environments: () => { id: string; name: string }[]
   /** How to send on the link to a host, while it is up: the reply path of a `peer.call` served here. */
@@ -339,14 +339,22 @@ export class CrossHostThreads {
   private readonly lastStatus = new Map<string, SessionStatus>()
   private readonly settleTimers = new Map<string, NodeJS.Timeout>()
   private readonly offMeta: () => void
+  private readonly offResumeEnded: (() => void) | undefined
 
   constructor(private readonly deps: CrossHostThreadsDeps) {
     this.log = deps.log ?? ((line) => console.log(`[cross-host] ${line}`))
     this.offMeta = deps.registry.onMeta((meta) => this.onMeta(meta))
+    // A thread this host stopped resuming by itself: its owner hears the settle that was held back.
+    this.offResumeEnded = deps.registry.onResumeEnded?.((sessionId) => {
+      const owner = this.ownerOf(sessionId)
+      const latest = this.deps.registry.get(sessionId)
+      if (owner && latest && !unsettled(latest.status)) void this.reportSettle(owner, latest)
+    })
   }
 
   close(): void {
     this.offMeta()
+    this.offResumeEnded?.()
     for (const t of this.settleTimers.values()) clearTimeout(t)
     this.settleTimers.clear()
   }
@@ -1017,6 +1025,8 @@ export class CrossHostThreads {
       this.settleTimers.delete(meta.id)
       const latest = this.deps.registry.get(meta.id)
       if (!latest || unsettled(latest.status)) return
+      // Stopped on a usage limit or a cut turn this host resumes by itself: nothing for the owner to do, so no wake (limitResume.ts).
+      if (this.deps.registry.resumesItself?.(meta.id)) return
       void this.reportSettle(owner, latest)
     }, SETTLE_DEBOUNCE_MS)
     timer.unref()

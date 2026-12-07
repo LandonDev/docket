@@ -209,6 +209,29 @@ export function openDb(path: string): DatabaseSync {
       last_user_seq INTEGER,
       shutdown_at   INTEGER
     );
+    -- Threads the host owes a resume (limitResume.ts): a row from the failure
+    -- that stopped the thread (a usage limit, a turn the provider cut) until
+    -- the thread moves again. told: 1 = the host said it resumes it no more,
+    -- 2 = he stopped or paused it himself.
+    CREATE TABLE IF NOT EXISTS limit_stops (
+      session_id TEXT PRIMARY KEY,
+      why        TEXT NOT NULL,
+      stopped_at INTEGER NOT NULL,
+      told       INTEGER NOT NULL DEFAULT 0
+    );
+    -- Every host resume of a root's tree, for the cap of three a night.
+    CREATE TABLE IF NOT EXISTS limit_resumes (
+      root_id TEXT NOT NULL,
+      at      INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS limit_resumes_root ON limit_resumes (root_id, at);
+    -- Reports parked for a thread between turns (sessions.ts pendingReports): its
+    -- children's settles and its batch's wakes, kept so a restart does not lose
+    -- what a held master is owed.
+    CREATE TABLE IF NOT EXISTS parked_reports (
+      session_id TEXT PRIMARY KEY,
+      reports    TEXT NOT NULL
+    );
     -- Given computers on the box (devices/binding.ts, mailbox.ts, farewell.ts;
     -- docs/agents/pc-setup.md): one binding per computer, the queue of letters
     -- to it, the newest verified letter (never swept), and the removals,
@@ -683,6 +706,17 @@ export type SessionRowChange =
   | { id: string; row: SessionMeta | null }
   | { id: string; context: { tokens: number; window: number | null } | null }
 
+/** One row of limit_stops: a thread the host owes a resume (limitResume.ts). */
+export interface LimitStopRow {
+  sessionId: string
+  why: 'limit' | 'cut'
+  stoppedAt: number
+  /** The host gave up on it and said so; the row stays so the thread's meta keeps saying it. */
+  told: boolean
+  /** He stopped or paused it, or took it over: the host resumes it no more, and what is parked for it waits for him. */
+  halted?: boolean
+}
+
 export interface ResumeAfterBootRow {
   sessionId: string
   recordedAt: number
@@ -1135,12 +1169,16 @@ export class Store {
     const delFold = this.stmt(`DELETE FROM session_folds WHERE session_id = ?`)
     const delNotes = this.stmt(`DELETE FROM session_notes WHERE session_id = ?`)
     const delTimeline = this.stmt(`DELETE FROM batch_timeline WHERE master_id = ?`)
+    const delParked = this.stmt(`DELETE FROM parked_reports WHERE session_id = ?`)
+    const delStop = this.stmt(`DELETE FROM limit_stops WHERE session_id = ?`)
     for (const sid of ids) {
       delEvents.run(sid)
       delCold.run(sid)
       delFold.run(sid)
       delNotes.run(sid)
       delTimeline.run(sid)
+      delParked.run(sid)
+      delStop.run(sid)
       del.run(sid)
       this.nextSeq.delete(sid)
       this.coldIds.delete(sid)
@@ -1442,6 +1480,61 @@ export class Store {
   clearResumeAfterBoot(sessionIds: string[]): void {
     const del = this.stmt(`DELETE FROM resume_after_boot WHERE session_id = ?`)
     for (const id of sessionIds) del.run(id)
+  }
+
+  /** A thread stopped on a usage limit or a cut turn (limitResume.ts); a newer stop of the same thread replaces the row. */
+  putLimitStop(row: LimitStopRow): void {
+    this.stmt(`INSERT OR REPLACE INTO limit_stops (session_id, why, stopped_at, told) VALUES (?, ?, ?, ?)`).run(row.sessionId, row.why, row.stoppedAt, row.halted ? 2 : row.told ? 1 : 0)
+  }
+
+  listLimitStops(): LimitStopRow[] {
+    const rows = this.stmt(`SELECT session_id, why, stopped_at, told FROM limit_stops ORDER BY stopped_at, rowid`).all() as unknown as {
+      session_id: string
+      why: string
+      stopped_at: number
+      told: number
+    }[]
+    return rows.map((r) => ({ sessionId: r.session_id, why: r.why === 'limit' ? 'limit' : 'cut', stoppedAt: r.stopped_at, told: r.told === 1, ...(r.told === 2 ? { halted: true } : {}) }))
+  }
+
+  dropLimitStop(sessionId: string): void {
+    this.stmt(`DELETE FROM limit_stops WHERE session_id = ?`).run(sessionId)
+  }
+
+  /** What is parked for a thread, whole; an empty list takes the row away. */
+  putParkedReports(sessionId: string, reports: readonly unknown[]): void {
+    if (reports.length === 0) this.stmt(`DELETE FROM parked_reports WHERE session_id = ?`).run(sessionId)
+    else this.stmt(`INSERT OR REPLACE INTO parked_reports (session_id, reports) VALUES (?, ?)`).run(sessionId, JSON.stringify(reports))
+  }
+
+  /** Every thread's parked reports, for the threads that still exist. */
+  listParkedReports(): { sessionId: string; reports: unknown[] }[] {
+    // A deleted thread's reports go with it.
+    this.stmt(`DELETE FROM parked_reports WHERE session_id NOT IN (SELECT id FROM sessions)`).run()
+    const rows = this.stmt(`SELECT session_id, reports FROM parked_reports`).all() as unknown as { session_id: string; reports: string }[]
+    return rows.flatMap((r) => {
+      try {
+        const reports = JSON.parse(r.reports) as unknown
+        return Array.isArray(reports) && reports.length ? [{ sessionId: r.session_id, reports }] : []
+      } catch {
+        return []
+      }
+    })
+  }
+
+  /** One host resume of a root's tree, counted against the night's cap. */
+  addLimitResume(rootId: string, at: number): void {
+    this.stmt(`INSERT INTO limit_resumes (root_id, at) VALUES (?, ?)`).run(rootId, at)
+  }
+
+  /** The host resumes a root's tree has had since `since`; older rows are swept on the way. */
+  countLimitResumes(rootId: string, since: number): number {
+    this.stmt(`DELETE FROM limit_resumes WHERE at < ?`).run(since)
+    return (this.stmt(`SELECT COUNT(*) AS n FROM limit_resumes WHERE root_id = ?`).get(rootId) as { n: number }).n
+  }
+
+  clearLimitResumes(rootId: string): void {
+    this.stmt(`DELETE FROM limit_resumes WHERE root_id = ?`).run(rootId)
   }
 
   /** Every session, or only the archived / unarchived ones. */

@@ -41,6 +41,7 @@ const ANSWERS: Record<string, Record<string, unknown>> = {
     "admission.set": { ...admission, pinned: 90, cap: 90 },
     "remote.status": status,
     "attachment.settings": { maxBytes: 200 * 1024 * 1024 },
+    "limits.settings": { resume: true, fableFallback: true },
     "doctor.get": { claude: { found: true, version: "2.4.1" } },
     "remote.keys.list": [],
     "remote.sessions.list": [],
@@ -135,7 +136,7 @@ describe("another computer's page", () => {
     // The list it may not read stands as its heading and one line, never as nothing.
     expect(container.querySelector("[data-setting='pc.signIns']")?.textContent).toContain("Listed on a computer that manages the box");
     expect(screen.queryByText("Add…")).toBeNull();
-    expect(requests.filter((r) => r.env === "env_box").map((r) => r.method).sort()).toEqual(["admission.get", "admission.get", "attachment.settings", "doctor.get", "work.get"].sort());
+    expect(requests.filter((r) => r.env === "env_box").map((r) => r.method).sort()).toEqual(["admission.get", "admission.get", "attachment.settings", "doctor.get", "limits.settings", "work.get"].sort());
   });
 
   it("leads to the Work page's switch, and forgets the box after asking, on this Mac alone", async () => {

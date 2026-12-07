@@ -690,9 +690,11 @@ window (or its reset time passing) lifts the saved quota cooldown and cap
 hold; a full report and a dead sign-in stay blocked. An offline host catches
 up when it reconnects. One failed host is one toast with its reason.
 Regular host polls also recover as soon as the provider reports room.
-Parked report and batch wakes resume, but a batch child whose turn failed
-still needs its master to **Continue** it (or the person to **Retry**).
-The host cannot safely replay failed work merely because usage changed.
+A thread whose turn failed on the limit goes on by itself once its model
+has room, three times in twelve hours at most, with the reports that parked for it
+in the same message; a Fable thread goes on as Opus 5.5 when Fable is out
+everywhere. Each computer has the two switches under Settings → Threads
+(agents/provider-traffic.md "Threads resume by themselves").
 Muse has observed windows only: refresh never launches `muse usage` against
 a copy. Meta keys are pay as you go; their key probe gives no quota-refill
 proof, so their request cooldown still follows Retry-After.

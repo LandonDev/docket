@@ -235,22 +235,78 @@ public enum LimitWindow: Codable, Hashable, Sendable {
 }
 
 public struct Failure: Codable, Hashable, Sendable {
+    public struct Limit: Codable, Hashable, Sendable {
+        public let window: LimitWindow?
+        public let resetsAt: Double?
+
+        public init(window: LimitWindow? = nil, resetsAt: Double?) {
+            self.window = window
+            self.resetsAt = resetsAt
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case window, resetsAt
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encodeIfPresent(window, forKey: .window)
+            try container.encode(resetsAt, forKey: .resetsAt)
+        }
+    }
+    public struct Resume: Codable, Hashable, Sendable {
+        public enum State: RawRepresentable, Codable, Hashable, Sendable {
+            case owed
+            case spent
+            /// A value this build does not know; `rawValue` keeps it.
+            case unknown(String)
+
+            public init(rawValue: String) {
+                switch rawValue {
+                case "owed": self = .owed
+                case "spent": self = .spent
+                default: self = .unknown(rawValue)
+                }
+            }
+
+            public var rawValue: String {
+                switch self {
+                case .owed: "owed"
+                case .spent: "spent"
+                case .unknown(let value): value
+                }
+            }
+        }
+
+        public let made: Double
+        public let state: State
+
+        public init(made: Double, state: State) {
+            self.made = made
+            self.state = state
+        }
+    }
+
     public let kind: FailureKind
     public let account: String?
     public let summary: String
     public let cause: String
     public let roomElsewhere: Bool?
+    public let limit: Limit?
+    public let resume: Resume?
 
-    public init(kind: FailureKind, account: String?, summary: String, cause: String, roomElsewhere: Bool? = nil) {
+    public init(kind: FailureKind, account: String?, summary: String, cause: String, roomElsewhere: Bool? = nil, limit: Limit? = nil, resume: Resume? = nil) {
         self.kind = kind
         self.account = account
         self.summary = summary
         self.cause = cause
         self.roomElsewhere = roomElsewhere
+        self.limit = limit
+        self.resume = resume
     }
 
     private enum CodingKeys: String, CodingKey {
-        case kind, account, summary, cause, roomElsewhere
+        case kind, account, summary, cause, roomElsewhere, limit, resume
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -260,6 +316,8 @@ public struct Failure: Codable, Hashable, Sendable {
         try container.encode(summary, forKey: .summary)
         try container.encode(cause, forKey: .cause)
         try container.encodeIfPresent(roomElsewhere, forKey: .roomElsewhere)
+        try container.encodeIfPresent(limit, forKey: .limit)
+        try container.encodeIfPresent(resume, forKey: .resume)
     }
 }
 
