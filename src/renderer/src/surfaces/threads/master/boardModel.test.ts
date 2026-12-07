@@ -9,6 +9,8 @@ import {
   clockOf,
   comingRows,
   DONE_BY,
+  expiryOf,
+  expiryParts,
   isHeading,
   isStale,
   keptLimitRows,
@@ -350,6 +352,56 @@ describe("the list", () => {
       ]);
       expect(comingRows([{ kind: "planned", id: "a", title: "Alone" }, { kind: "planned", id: "b", title: "One", after: ["Storage"] }, { kind: "planned", id: "c", title: "Many", after: ["A", "B", "C", "D"] }]).map((c) => c.cause)).toEqual(["Not started", "After Storage", "After A and 3 more"]);
       expect(comingRows(undefined)).toEqual([]);
+    });
+
+    it("says a check a landing still owes comes after that thread merges, and the end step after the check", () => {
+      const owed = comingRows([
+        { kind: "step", id: "landing:tests", title: "Tests", stepKind: "shell", landing: { after: "Sync engine" } },
+        { kind: "step", id: "landing:shots", title: "Screenshots", stepKind: "shell", landing: { after: "Sync engine" } },
+        { kind: "step", id: "release", title: "Release", stepKind: "release" },
+      ]);
+      expect(owed.map((c) => [c.title, c.cause])).toEqual([
+        ["Tests", "After Sync engine merges"],
+        ["Screenshots", "After Sync engine merges"],
+        ["Release", "After the screenshots"],
+      ]);
+      // Left of a run in hand: after the check that runs now (a row already), or after the merge that began the run.
+      const left = [{ kind: "step" as const, id: "typecheck", title: "Typecheck" }, { kind: "step" as const, id: "landing:tests", title: "Tests", landing: {} }];
+      expect(comingRows(left, new Set(["typecheck"])).map((c) => [c.title, c.cause])).toEqual([["Tests", "After the typecheck"]]);
+      expect(comingRows(left.slice(1)).map((c) => c.cause)).toEqual(["After the last merge"]);
+    });
+
+    it("says Done by only over a time that still stands: one passed two minutes ago is none, for the heading as for its row (the design council, round 7)", () => {
+      // The working thread was due 9:10 and its host has said nothing since; the gate runs and is due 9:12.
+      const due = new Map([["work", { at: NOW }], ["gq", { at: NOW + 30 * 60_000 }]]);
+      const etaOf = (id: string) => due.get(id);
+      const at = (now: number) => {
+        const expired = expiryOf(timed.threads, etaOf, coming, now);
+        const items = boardItems({ ...timed, expired });
+        return { expired, working: items.find((i) => i.key === "h:working")!, waiting: items.find((i) => i.key === "h:waiting")!, row: items.find((i) => i.key === "r:work")! };
+      };
+      // 9:11: inside the two minutes the time still stands, and the word with it.
+      const grace = at(NOW + 60_000);
+      expect(expiryParts(grace.expired)).toEqual({ next: NOW + 2 * 60_000, gone: new Set() });
+      expect(grace.working).toMatchObject({ times: DONE_BY });
+      // 9:12: the thread's time is none. The gate still has one, so the word stays and the row shows nothing.
+      const one = at(NOW + 2 * 60_000);
+      expect(expiryParts(one.expired).gone).toEqual(new Set(["t:work"]));
+      expect(one.working).toMatchObject({ times: DONE_BY });
+      expect(one.row).toMatchObject({ times: true });
+      // 9:15: the gate's has gone too. Nothing under Working has a time: no word, and its rows show their own clocks.
+      const none = at(NOW + 15 * 60_000);
+      expect(expiryParts(none.expired).gone).toEqual(new Set(["c:gate", "t:work"]));
+      expect(none.working).not.toHaveProperty("times");
+      expect(none.row).not.toHaveProperty("times");
+      expect(none.waiting).toMatchObject({ times: DONE_BY });
+      // An hour and a half on every time has passed: no word anywhere, and nothing more to wait for.
+      const late = at(NOW + 90 * 60_000);
+      expect(late.waiting).not.toHaveProperty("times");
+      expect(expiryParts(late.expired).next).toBeNull();
+      // The word is the same from one tick to the next while nothing more passes.
+      expect(expiryOf(timed.threads, etaOf, coming, NOW + 16 * 60_000)).toBe(none.expired);
+      expect(expiryParts(undefined)).toEqual({ next: null, gone: new Set() });
     });
 
     it("leaves out a step that is a row already, and the step after it still comes after it", () => {

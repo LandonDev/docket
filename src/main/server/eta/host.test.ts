@@ -103,6 +103,8 @@ function started(r: Rig, id: string, over: Partial<SessionMeta> = {}): SessionMe
   r.row(id, 1, { type: 'tool-call', callId: 'u0', name: 'TaskUpdate', input: { taskId: '1', status: 'in_progress' } })
   return meta
 }
+/** The events of a turn are told once they are all in (a look for each batch they touched): after this, they are. */
+const flushed = (): Promise<void> => Promise.resolve()
 const minutes = (r: Rig, at: number | undefined): number => Math.round(((at ?? NaN) - r.clock.now) / MIN)
 let renames = 0
 /** The thread renames its open tasks, each ending with its minutes: how it gives or changes its estimates. */
@@ -221,9 +223,11 @@ describe('a thread time on the host', () => {
     const first = r.etas.eta(meta)!
     r.clock.now = first.at + 25 * MIN
     const late = r.etas.eta(meta)!
-    expect(late.late).toBe(25 * MIN)
+    // How much later than first promised the new time is: the number a reader sets beside it.
     expect(late.at).toBeGreaterThan(r.clock.now)
-    expect(r.etas.metaEta('a')).toMatchObject({ late: 25 * MIN, step: 'Build the estimator' })
+    expect(late.late).toBe(late.at - first.at)
+    expect(late.late).toBeGreaterThan(25 * MIN)
+    expect(r.etas.metaEta('a')).toMatchObject({ late: late.late, step: 'Build the estimator' })
   })
 
   it('stops the worked clock at a pause that no row carried, and starts it at the resume', () => {
@@ -464,7 +468,7 @@ describe('a batch on the host', () => {
   })
 
   it('starts a batch step that waits its turn on the gate queue after the runs ahead', () => {
-    const r = rig({ stepQueue: (label) => (label === 'Gate m' ? { ahead: 2 } : null) })
+    const r = rig({ stepQueue: (masterId, stepId) => (masterId === 'm' && stepId === 'gate' ? { ahead: 2 } : null) })
     r.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
     r.meta('a', { masterId: 'm', status: 'done' } as Partial<SessionMeta>)
     r.etas.gateRan(10 * MIN)
@@ -1142,14 +1146,17 @@ describe('a batch on the host', () => {
       r.etas.onThreads((ids) => void rows.push(...ids))
       r.row('a', 2, { type: 'status', status: 'waiting' })
       r.set('a', { status: 'waiting' })
+      await flushed()
       expect(boards.at(-1)?.finish).toBeUndefined()
       expect(finishes.at(-1)).toBeNull()
       // The row that waited for it is refreshed with the change, and a board read (not a forced look) has no time for it.
+      await flushed()
       expect(rows).toContain('q')
       expect(r.etas.board('m').threads.get('q')).toBeNull()
       // He answers and it works again: the times come back the same way.
       r.row('a', 3, { type: 'status', status: 'running' })
       r.set('a', { ...only, status: 'running' })
+      await flushed()
       expect(boards.at(-1)?.finish).toBeDefined()
       expect(finishes.at(-1)).not.toBeNull()
     })
@@ -1264,6 +1271,7 @@ describe('a batch on the host', () => {
         // It asks him something, its harness still up: the slot is held and when it frees is not known.
         r.row('x', 2, { type: 'status', status: 'waiting' })
         r.set('x', { status: 'waiting' })
+        await flushed()
         expect(finishes.at(-1)).toBeNull()
         const stopped = board(r)
         expect(stopped.threads.get('q')).toBeNull()
@@ -1288,7 +1296,7 @@ describe('a batch on the host', () => {
         expect(b.batch.finish!.at).toBe(client.eta!.at)
       })
 
-      it('takes a finish away when a stopped thread will not be taken up again, its state and failure unchanged', () => {
+      it('takes a finish away when a stopped thread will not be taken up again, its state and failure unchanged', async () => {
         const r = rig()
         master(r)
         started(r, 's', { masterId: 'm', title: 'Stopped on a limit' } as Partial<SessionMeta>)
@@ -1301,6 +1309,7 @@ describe('a batch on the host', () => {
         expect(r.etas.batch('m').finish!.at).toBeGreaterThan(r.clock.now + 120 * MIN)
         // The host's one retry is spent: it waits on him now, with the same status and the same kind of failure.
         r.set('s', { status: 'idle', failure: failure('spent') } as unknown as Partial<SessionMeta>)
+        await flushed()
         expect(finishes.at(-1)).toBeNull()
         expect(r.etas.board('m').batch.finish).toBeUndefined()
       })
@@ -1333,9 +1342,14 @@ describe('a batch on the host', () => {
         r.steps.set('m', [step('a', 'shell', 'running', { startedAt: r.clock.now }), step('b', 'shell', 'passed', { startedAt: r.clock.now - 60 * MIN, endedAt: r.clock.now - 55 * MIN })])
         const running = board(r).batch
         expect(running.finish!.at).toBe(running.coming.find((c) => c.id === 'a')!.eta!.at)
-        // B is still to start behind it: nothing on the board says when B ends, so the head says no time.
+        // B is still to start behind it: it is a row of its own, after A's, and the head is its time.
         left.push('b')
-        expect(board(r).batch.finish).toBeUndefined()
+        const both = board(r).batch
+        const b = both.coming.find((c) => c.id === 'landing:b')!
+        expect(b.landing).toEqual({})
+        expect(b.startAt).toBe(both.coming.find((c) => c.id === 'a')!.eta!.at)
+        expect(b.eta!.at).toBe(b.startAt! + 5 * MIN)
+        expect(both.finish!.at).toBe(b.eta!.at)
       })
 
       describe('the second read (Sol, eight more)', () => {
@@ -1462,7 +1476,7 @@ describe('a batch on the host', () => {
           expect(Math.abs(board(r).threads.get('a')!.at - waiting.at)).toBeLessThanOrEqual(2 * MIN)
         })
 
-        it('tells an open board when the merge queue or the checks left move, without a tick', () => {
+        it('tells an open board when the merge queue or the checks left move, without a tick', async () => {
           const left: string[] = []
           const r = rig({ eachLanding: () => ['a', 'b'], landingLeft: () => left })
           master(r)
@@ -1478,11 +1492,12 @@ describe('a batch on the host', () => {
           r.etas.gateRan(13 * MIN)
           r.etas.gateRan(13 * MIN)
           r.etas.waitsChanged()
+          await flushed()
           expect(pushed.at(-1)!.coming[0].startAt).toBe(before.coming[0].startAt! + 5 * MIN)
           expect(pushed.at(-1)!.finish!.at).toBe(before.finish!.at + 5 * MIN)
         })
 
-        it('tells an open board when another run of the checks joins the line of a landing', () => {
+        it('tells an open board when another run of the checks joins the line of a landing', async () => {
           const left: string[] = []
           const r = rig({ eachLanding: () => ['a', 'b'], landingLeft: () => left })
           master(r)
@@ -1503,6 +1518,7 @@ describe('a batch on the host', () => {
           // The engine tells of the line's move; this batch alone is looked at, and its board hears the new start.
           left.push('a', 'b')
           r.etas.waitsChanged('m')
+          await flushed()
           expect(pushed.at(-1)!.coming.find((c) => c.id === 'release')!.startAt).toBe(before + 10 * MIN)
           expect(pushed.at(-1)!.finish!.at).toBe(before + 16 * MIN)
         })
@@ -1541,7 +1557,7 @@ describe('a batch on the host', () => {
       })
 
       describe('the third read (Sol, six more)', () => {
-        it('looks again when a thread of the batch is archived, heard of before or not', () => {
+        it('looks again when a thread of the batch is archived, heard of before or not', async () => {
           const r = rig()
           master(r)
           // Stopped since before the host started: no change of its state was ever pushed here.
@@ -1553,11 +1569,13 @@ describe('a batch on the host', () => {
           const finishes: (number | null)[] = []
           r.etas.onFinish((masterId, eta) => void (masterId === 'm' && finishes.push(eta?.at ?? null)))
           r.set('old', { archived: true })
+          await flushed()
           expect(finishes.at(-1)).toBe(r.etas.board('m').threads.get('a')!.at)
           expect(r.etas.board('m').batch.finish).toBeDefined()
           // Told once: the same archived thread pushed again looks at nothing.
           const told = finishes.length
           r.set('old', { archived: true, title: 'Renamed' })
+          await flushed()
           expect(finishes).toHaveLength(told)
         })
 
@@ -1574,7 +1592,7 @@ describe('a batch on the host', () => {
           // Cap one: the only holder is of this batch and due; an older thread of another batch is ready too.
           const live = new Set(['h'])
           const line: SessionMeta[] = []
-          const r = rig({ slots: () => ({ cap: 1, running: live.size, live }), queued: () => line })
+          const r = rig({ slots: () => ({ cap: 1, running: live.size, live }), line: () => ({ queued: line, closed: false }) })
           master(r)
           started(r, 'h', { masterId: 'm' } as Partial<SessionMeta>)
           estimate(r, 'h', [20, 5, 2])
@@ -1607,6 +1625,457 @@ describe('a batch on the host', () => {
           // The slot the reserved one frees brings the host down to its cap: it opens nothing for the next thread.
           expect(b.threads.get('w')).toBeNull()
           expect(b.batch.finish).toBeUndefined()
+        })
+      })
+
+      describe('round 7 (the design council)', () => {
+        const step = (id: string, kind: string, status: BatchStep['status'], more: Partial<BatchStep> = {}): BatchStep => ({ id, name: id, kind: kind as BatchStep['kind'], status, detail: '', at: null, log: [], ...more })
+        /** A step of this kind seen to run this long, so the host knows how long it takes. */
+        const learn = (r: Rig, id: string, kind: string, took: number): void => {
+          r.steps.set('m', [step(id, kind, 'running', { startedAt: r.clock.now })])
+          r.etas.tick()
+          r.steps.set('m', [step(id, kind, 'passed', { startedAt: r.clock.now, endedAt: r.clock.now + took * MIN })])
+          r.etas.tick()
+          r.steps.set('m', [])
+        }
+
+        it('never revives a time another host gave once its moment has passed, and tells what that host says next as it arrives', async () => {
+          type Answer = { times: Record<string, { at: number; low: number; high: number; asOf: number; basis: { from: 'history'; samples: number } }>; answered: string[] }
+          const asks: ((a: Answer) => void)[] = []
+          const r = rig({ farKnown: () => [{ id: 'mac:x', title: 'The iOS proof', status: 'running' }], farTimes: () => new Promise<Answer>((resolve) => void asks.push(resolve)) })
+          master(r)
+          const said = (at: number): Answer => ({ times: { 'mac:x': { at, low: at - MIN, high: at + 5 * MIN, asOf: r.clock.now, basis: { from: 'history', samples: 3 } } }, answered: ['mac'] })
+          const reply = async (a: Answer): Promise<void> => {
+            asks.shift()!(a)
+            for (let i = 0; i < 4; i++) await Promise.resolve()
+          }
+          r.etas.planThreads(r.metas.get('m')!, { threads: [{ title: 'Write it up', minutes: 20, after: ['The iOS proof'] }] })
+          const pushed: { finish?: { at: number } }[] = []
+          r.etas.onBatch((masterId, eta) => void (masterId === 'm' && pushed.push(eta)))
+          // 9:00: the Mac says its thread is due 9:10. The reply is told as it arrives, with no tick.
+          r.etas.tick()
+          await reply(said(T0 + 10 * MIN))
+          expect(pushed.at(-1)!.finish!.at).toBe(T0 + 30 * MIN)
+          // 9:13: the link is up and an ask is out, but that time has passed. It is no time: no finish a minute
+          // out, and nothing behind it timed from it.
+          r.clock.now = T0 + 13 * MIN
+          const stale = board(r).batch
+          expect(stale.finish).toBeUndefined()
+          expect(stale.coming[0].eta).toBeUndefined()
+          expect(asks).toHaveLength(1)
+          // The Mac answers 9:25: the board hears the new plan then.
+          await reply(said(T0 + 25 * MIN))
+          expect(pushed.at(-1)!.finish!.at).toBe(T0 + 45 * MIN)
+          // And an answer that gives no time takes the finish away as it arrives.
+          r.etas.tick()
+          await reply({ times: {}, answered: ['mac'] })
+          expect(pushed.at(-1)!.finish).toBeUndefined()
+        })
+
+        it('counts a waiter of another batch behind the thread it waits for: the slot that thread frees is its, not a younger thread of this batch', async () => {
+          // Cap one. An outside holder is due; an older outside waiter depends on it; a younger child here is ready.
+          const live = new Set(['h'])
+          const line: SessionMeta[] = []
+          let closed = false
+          const r = rig({ slots: () => ({ cap: 1, running: live.size, live }), line: () => ({ queued: line, closed }) })
+          master(r)
+          const h = started(r, 'h', { title: 'Holds the slot' } as Partial<SessionMeta>)
+          estimate(r, 'h', [4, 1, 1])
+          line.push(r.meta('theirs', { masterId: 'other', status: 'queued', after: 'h', title: 'Waits for the holder', createdAt: T0 + 1 } as Partial<SessionMeta>))
+          await r.etas.ensure('theirs')
+          line.push(r.meta('mine', { masterId: 'm', status: 'queued', title: 'Ready', createdAt: T0 + 2 } as Partial<SessionMeta>))
+          await r.etas.ensure('mine')
+          const freed = r.etas.thread(h)!.at
+          const b = board(r)
+          // The slot the holder frees goes to the older waiter, which is ready just then; mine starts when that one is done.
+          expect(b.threads.get('mine')!.startAt).toBeGreaterThan(freed + 5 * MIN)
+          expect([...b.threads.keys()]).toEqual(['mine'])
+          // With no one ahead it is mine.
+          line.shift()
+          expect(board(r).threads.get('mine')!.startAt).toBe(freed)
+          // The scheduler's own order decides a tie of age, whatever order the threads are listed in.
+          const twin = r.meta('twin', { masterId: 'm', status: 'queued', title: 'Same age', createdAt: T0 + 2 } as Partial<SessionMeta>)
+          await r.etas.ensure('twin')
+          line.unshift(twin)
+          const tie = board(r).threads
+          expect(tie.get('twin')!.startAt).toBe(freed)
+          expect(tie.get('mine')!.startAt).toBe(tie.get('twin')!.at)
+          // While the scheduler admits no one (memory is short), a free slot is no start: no time, and no finish.
+          live.clear()
+          closed = true
+          const shut = board(r)
+          expect(shut.threads.get('mine')).toBeNull()
+          expect(shut.batch.finish).toBeUndefined()
+          closed = false
+          expect(board(r).threads.get('twin')!.startAt).toBe(r.clock.now)
+        })
+
+        it('asks the gate queue for its own run of a step: two batches with one title each queueing Tests are not one', () => {
+          const r = rig({ stepQueue: (masterId, stepId) => (stepId !== 'gate' ? null : masterId === 'm' ? { running: 0 } : { ahead: 1 }) })
+          for (const id of ['m', 'n']) {
+            r.meta(id, { isMaster: true, threadType: 'chat', status: 'watching', title: 'Batch' } as Partial<SessionMeta>)
+            r.meta(`${id}-done`, { masterId: id, status: 'done', title: 'Landed' } as Partial<SessionMeta>)
+            r.steps.set(id, [{ ...gateStep(), status: 'running', startedAt: r.clock.now }])
+          }
+          const [first, second] = [r.etas.batch('m'), r.etas.batch('n')]
+          // The one that runs is due a run from now; the one behind it, a run later.
+          expect(first.coming[0].startAt).toBe(r.clock.now)
+          expect(second.coming[0].startAt).toBeGreaterThan(r.clock.now)
+          expect(second.finish!.at - first.finish!.at).toBe(second.coming[0].startAt! - r.clock.now)
+        })
+
+        it('counts the checks a landing still owes: a row after the last thread to merge, and the batch done after it', async () => {
+          const left: string[] = []
+          const landed = new Set<string>()
+          const r = rig({ eachLanding: () => ['tests'], landingLeft: () => left, lands: (_m, t) => (landed.has(t.id) ? 1 : 0) })
+          master(r)
+          learn(r, 'tests', 'shell', 12)
+          // No end step. The rules run Tests after each landing; it has run before and says Passed.
+          r.steps.set('m', [step('tests', 'shell', 'passed', { startedAt: r.clock.now - 60 * MIN, endedAt: r.clock.now - 48 * MIN })])
+          started(r, 'a', { masterId: 'm', title: 'Conflict screen' } as Partial<SessionMeta>)
+          estimate(r, 'a', [20, 5, 5])
+          const one = board(r)
+          const merges = one.threads.get('a')!.at
+          const owed = one.batch.coming.find((c) => c.id === 'landing:tests')!
+          expect(owed).toMatchObject({ kind: 'step', title: 'tests', landing: { after: 'Conflict screen' }, startAt: merges })
+          // How long the check takes here, by its own runs.
+          const run = owed.eta!.at - merges
+          expect(run).toBeGreaterThanOrEqual(5 * MIN)
+          // The batch is not done when its last thread merges: a run of the check later, as the last row says.
+          expect(one.batch.finish!.at).toBe(merges + run)
+          // A second thread due ten minutes sooner: its run and the last one go one at a time.
+          started(r, 'b', { masterId: 'm', title: 'Offline banner' } as Partial<SessionMeta>)
+          estimate(r, 'b', [12, 4, 4])
+          const two = board(r)
+          const [first, last] = [two.threads.get('b')!.at, two.threads.get('a')!.at]
+          expect(first).toBeLessThan(last)
+          expect(first + run).toBeGreaterThan(last)
+          const row = two.batch.coming.find((c) => c.id === 'landing:tests')!
+          expect(row.landing).toEqual({ after: 'Conflict screen' })
+          expect(row.startAt).toBe(first + run)
+          // The head is that row's own time: two runs after the first landing, to the minute a time is said to.
+          expect(two.batch.finish!.at).toBe(row.eta!.at)
+          expect(Math.abs(row.eta!.at - (first + 2 * run))).toBeLessThanOrEqual(MIN)
+          // The thread that has landed owes none: its run is on the engine's line, and the finish is where it was.
+          landed.add('b')
+          left.push('tests')
+          r.row('b', 3, { type: 'status', status: 'done' })
+          r.set('b', { status: 'done' })
+          const after = board(r).batch
+          expect(after.finish!.at).toBeGreaterThanOrEqual(last + run)
+          expect(after.coming.filter((c) => c.id === 'landing:tests')).toHaveLength(1)
+        })
+
+        it('has no finish, and says why, while a check a landing owes has no known length', () => {
+          const r = rig({ eachLanding: () => ['smoke'], lands: () => 0 })
+          master(r)
+          // A kind of step this host has never seen run.
+          r.steps.set('m', [step('smoke', 'proof', 'pending')])
+          started(r, 'a', { masterId: 'm', title: 'Conflict screen' } as Partial<SessionMeta>)
+          estimate(r, 'a', [20, 5, 5])
+          const b = board(r).batch
+          expect(b.finish).toBeUndefined()
+          expect(b.coming.find((c) => c.id === 'landing:smoke')).toMatchObject({ title: 'smoke', landing: { after: 'Conflict screen' } })
+          expect(b.coming.find((c) => c.id === 'landing:smoke')!.eta).toBeUndefined()
+          expect(b.heldBy).toEqual({ title: 'smoke', more: 0, why: 'no-time' })
+          // A batch that holds its branches for the end owes no check after a landing.
+          const held = rig({ eachLanding: () => ['smoke'], lands: () => null })
+          master(held)
+          held.steps.set('m', [step('smoke', 'proof', 'pending')])
+          started(held, 'a', { masterId: 'm' } as Partial<SessionMeta>)
+          estimate(held, 'a', [20, 5, 5])
+          expect(board(held).batch.finish!.at).toBe(board(held).threads.get('a')!.at)
+        })
+
+        it('counts a day of work that has not begun as a day: planned at 9:00 and unstarted at 11:00, it is not done at 9:00 next day', () => {
+          const r = rig()
+          master(r)
+          r.etas.planThreads(r.metas.get('m')!, { threads: [{ title: 'The long one', minutes: 1440 }, { title: 'Write it up', minutes: 30, after: ['The long one'] }] })
+          const DAY = 1440 * MIN
+          const at = () => {
+            const b = board(r).batch
+            return { long: b.coming[0].eta!.at, next: b.coming[1].startAt!, finish: b.finish!.at }
+          }
+          expect(at().long).toBe(T0 + DAY)
+          // Looked at every half minute for two hours, as the host does.
+          for (let t = T0 + 30_000; t <= T0 + 120 * MIN; t += 30_000) {
+            r.clock.now = t
+            const said = at()
+            // Never more than five minutes short of its whole length, and what waits for it moves with it.
+            expect(said.long).toBeGreaterThanOrEqual(t + DAY - 5 * MIN - 30_000)
+            expect(said.next).toBe(said.long)
+            expect(said.finish).toBe(said.long + 30 * MIN)
+          }
+          expect(at().long).toBeGreaterThanOrEqual(T0 + 120 * MIN + DAY - 5 * MIN)
+        })
+
+        it('tells one forecast as one: the rows that moved leave with the batch own times, once for a burst of events', async () => {
+          const r = rig()
+          master(r)
+          const only = started(r, 'a', { masterId: 'm', title: 'The only thread' } as Partial<SessionMeta>)
+          r.meta('q', { masterId: 'm', status: 'queued', after: 'a', title: 'Waits for it' } as Partial<SessionMeta>)
+          await r.etas.ensure('q')
+          r.steps.set('m', [gateStep()])
+          r.etas.tick()
+          await flushed()
+          const sent: string[] = []
+          r.etas.onThreads((ids, together) => void sent.push(`rows ${together ? 'together' : 'later'} ${[...ids].sort().join(',')}`))
+          r.etas.onBatch((masterId, eta) => void (masterId === 'm' && sent.push(`batch ${eta.finish ? 'timed' : 'untimed'}`)))
+          const looks = vi.spyOn(r.etas as unknown as { outlookOf(id: string): unknown }, 'outlookOf')
+          // A burst in one turn: it asks him something, the queue moves twice, a step's times move.
+          r.row('a', 2, { type: 'status', status: 'waiting' })
+          r.set('a', { status: 'waiting' })
+          r.etas.waitsChanged()
+          r.etas.waitsChanged('m')
+          r.etas.waitsChanged()
+          // Nothing is told inside the turn, and a read in it is of a fresh look, never the kept one.
+          expect(sent.filter((line) => line.startsWith('batch') || line.includes('together'))).toEqual([])
+          expect(r.etas.board('m').batch.finish).toBeUndefined()
+          looks.mockClear()
+          await flushed()
+          // One look for the batch, however many events, and its rows and its own times in the same breath, the rows first.
+          expect(looks).toHaveBeenCalledTimes(1)
+          expect(sent.filter((line) => line.startsWith('batch') || line.includes('together'))).toEqual(['rows together a,q', 'batch untimed'])
+          void only
+        })
+
+        describe('the read of these fixes (Sol, six faults)', () => {
+          type Answer = { times: Record<string, { at: number; low: number; high: number; asOf: number; basis: { from: 'history'; samples: number } }>; answered: string[] }
+
+          it('takes no time from a reply that was out when its host dropped: only a read begun since answers for it', async () => {
+            const far: { id: string; title: string; status: string; down?: boolean }[] = [{ id: 'mac:x', title: 'The iOS proof', status: 'running' }]
+            const asks: ((a: Answer) => void)[] = []
+            const r = rig({ farKnown: () => far, farTimes: () => new Promise<Answer>((resolve) => void asks.push(resolve)) })
+            master(r)
+            const said = (at: number): Answer => ({ times: { 'mac:x': { at, low: at - MIN, high: at + 5 * MIN, asOf: r.clock.now, basis: { from: 'history', samples: 3 } } }, answered: ['mac'] })
+            const reply = async (a: Answer): Promise<void> => {
+              asks.shift()!(a)
+              for (let i = 0; i < 4; i++) await Promise.resolve()
+            }
+            // A read leaves. While it is out the Mac drops and comes back (the read still waits on another host).
+            r.etas.tick()
+            far[0].down = true
+            r.etas.waitsChanged('m')
+            await flushed()
+            delete far[0].down
+            r.etas.waitsChanged('m')
+            await flushed()
+            // Its answer holds what the Mac said before the drop: 9:20. It is not taken.
+            await reply(said(T0 + 20 * MIN))
+            expect(board(r).batch.finish).toBeUndefined()
+            expect(board(r).batch.heldBy).toMatchObject({ title: 'The iOS proof' })
+            // The next read began after the Mac came back: its answer stands.
+            r.etas.tick()
+            await reply(said(T0 + 25 * MIN))
+            expect(board(r).batch.finish!.at).toBe(T0 + 25 * MIN)
+          })
+
+          it('owes the checks again for a thread that landed and is sent back, and not for the rest of the turn it landed in (Sol, three reads)', () => {
+            // The engine says when each thread last landed (0: not yet); the thread's own rows say which turn that was.
+            const landedAt = new Map<string, number>()
+            const r = rig({ eachLanding: () => ['tests'], landingLeft: () => [], lands: (_m, t) => landedAt.get(t.id) ?? 0 })
+            master(r)
+            learn(r, 'tests', 'shell', 12)
+            r.steps.set('m', [step('tests', 'shell', 'passed', { startedAt: r.clock.now - 60 * MIN, endedAt: r.clock.now - 48 * MIN })])
+            started(r, 'a', { masterId: 'm', title: 'Conflict screen' } as Partial<SessionMeta>)
+            estimate(r, 'a', [20, 5, 5])
+            const at = (minute: number): void => void (r.clock.now = T0 + minute * MIN)
+            const owed = () => board(r).batch.coming.find((c) => c.id === 'landing:tests')
+            expect(owed()).toBeDefined()
+            // 9:01: it lands. Its report, a question to him in it and his answer are the same turn: nothing more is owed.
+            at(1)
+            landedAt.set('a', r.clock.now)
+            expect(owed()).toBeUndefined()
+            r.row('a', 2, { type: 'status', status: 'waiting' })
+            r.set('a', { status: 'waiting' })
+            at(2)
+            expect(owed()).toBeUndefined()
+            r.row('a', 2, { type: 'status', status: 'running' })
+            r.set('a', { status: 'running' })
+            expect(owed()).toBeUndefined()
+            // 9:03: the turn ends and it goes on watching a command it left running: still that landing's turn.
+            r.row('a', 3, { type: 'turn-complete' })
+            r.row('a', 3, { type: 'status', status: 'watching' })
+            r.set('a', { status: 'watching' })
+            at(3)
+            expect(owed()).toBeUndefined()
+            r.row('a', 4, { type: 'status', status: 'done' })
+            r.set('a', { status: 'done' })
+            at(4)
+            expect(owed()).toBeUndefined()
+            // 9:09: he sends it back for one more slice. Its second merge is to come, and Tests runs after it.
+            r.row('a', 9, { type: 'user-text', text: 'One more slice.' })
+            r.row('a', 9, { type: 'status', status: 'running' })
+            r.set('a', { status: 'running' })
+            at(9)
+            const again = board(r)
+            const row = again.batch.coming.find((c) => c.id === 'landing:tests')!
+            expect(row).toMatchObject({ landing: { after: 'Conflict screen' }, startAt: again.threads.get('a')!.at })
+            expect(again.batch.finish!.at).toBe(row.eta!.at)
+            expect(again.batch.finish!.at).toBeGreaterThan(again.threads.get('a')!.at)
+            // 9:12: it lands again: that run is the engine's, none is owed.
+            at(12)
+            landedAt.set('a', r.clock.now)
+            expect(owed()).toBeUndefined()
+            // Its turn ends and the next begins with nothing looking in between: the rows alone say so.
+            r.row('a', 13, { type: 'turn-complete' })
+            r.row('a', 13, { type: 'status', status: 'done' })
+            r.row('a', 14, { type: 'user-text', text: 'And one more.' })
+            r.row('a', 14, { type: 'status', status: 'running' })
+            r.set('a', { status: 'running' })
+            at(15)
+            expect(owed()).toMatchObject({ landing: { after: 'Conflict screen' } })
+          })
+
+          it('owes the checks for a thread met already landed and in a later turn, whatever was seen of its landing (Sol, the second read)', () => {
+            // As after a restart: the engine kept when it landed (9:02), and the first look finds it at work again.
+            const r = rig({ eachLanding: () => ['tests'], landingLeft: () => [], lands: (_m, t) => (t.id === 'old' ? Infinity : T0 + 2 * MIN) })
+            master(r)
+            learn(r, 'tests', 'shell', 12)
+            r.steps.set('m', [step('tests', 'shell', 'passed', { startedAt: r.clock.now - 60 * MIN, endedAt: r.clock.now - 48 * MIN })])
+            started(r, 'a', { masterId: 'm', title: 'Conflict screen' } as Partial<SessionMeta>)
+            estimate(r, 'a', [20, 5, 5])
+            r.row('a', 3, { type: 'turn-complete' })
+            r.row('a', 3, { type: 'status', status: 'done' })
+            r.row('a', 9, { type: 'user-text', text: 'One more slice.' })
+            r.row('a', 9, { type: 'status', status: 'running' })
+            r.set('a', { status: 'running' })
+            r.clock.now = T0 + 10 * MIN
+            expect(board(r).batch.coming.find((c) => c.id === 'landing:tests')).toMatchObject({ landing: { after: 'Conflict screen' } })
+            // One still in the turn it landed in owes none; nor does one whose landing is from before the moment was kept.
+            r.row('a', 11, { type: 'turn-complete' })
+            r.row('a', 11, { type: 'status', status: 'done' })
+            r.set('a', { status: 'done' })
+            started(r, 'b', { masterId: 'm', title: 'Offline banner' } as Partial<SessionMeta>)
+            started(r, 'old', { masterId: 'm', title: 'Sync status bar' } as Partial<SessionMeta>)
+            r.clock.now = T0 + 13 * MIN
+            expect(board(r).batch.coming.find((c) => c.id === 'landing:tests')).toBeUndefined()
+          })
+
+          it('times a thread the master will start by the slot it must wait for, with no thread of the batch waiting (Sol, the second read)', () => {
+            // Cap one, and A holds it. Nothing of this batch is queued; the master plans ten minutes for B.
+            const r = rig({ slots: () => ({ cap: 1, running: 1, live: new Set(['a']) }) })
+            master(r)
+            started(r, 'a', { masterId: 'm', title: 'A' } as Partial<SessionMeta>)
+            estimate(r, 'a', [20, 5, 5])
+            r.etas.planThreads(r.metas.get('m')!, { threads: [{ title: 'B', minutes: 10 }] })
+            const look = board(r)
+            const frees = look.threads.get('a')!.at
+            const b = look.batch.coming.find((c) => c.title === 'B')!
+            expect(b.startAt).toBe(frees)
+            expect(b.eta!.at).toBe(frees + 10 * MIN)
+            expect(look.batch.finish!.at).toBe(frees + 10 * MIN)
+          })
+
+          it('tells a row with the head though someone read the board in between (Sol, the second read)', async () => {
+            const r = rig()
+            master(r)
+            started(r, 'a', { masterId: 'm', title: 'The only thread' } as Partial<SessionMeta>)
+            estimate(r, 'a', [20, 10, 5])
+            r.etas.tick()
+            await flushed()
+            const sent: string[] = []
+            r.etas.onThreads((ids, together) => void sent.push(`rows ${together ? 'together' : 'later'} ${[...ids].join(',')}`))
+            r.etas.onBatch((masterId) => void (masterId === 'm' && sent.push('batch')))
+            // Its time moves; a second reader opens the board, which makes a look of its own; then the half-minute look.
+            estimate(r, 'a', [80, 60, 15])
+            r.etas.batch('m')
+            r.etas.tick()
+            expect(sent.slice(0, 2)).toEqual(['rows together a', 'batch'])
+          })
+
+          it('says a check that runs now as running, with its own time, never as what comes then (Sol, the second read)', () => {
+            const r = rig({ eachLanding: () => ['tests'], landingLeft: () => [], lands: () => null })
+            master(r)
+            learn(r, 'tests', 'shell', 12)
+            started(r, 'a', { masterId: 'm', title: 'The only thread' } as Partial<SessionMeta>)
+            estimate(r, 'a', [8, 1, 1])
+            r.steps.set('m', [step('tests', 'shell', 'running', { startedAt: r.clock.now })])
+            const lines = r.etas.linesFor('m').join('\n')
+            expect(lines).toMatch(/- running: tests: done about /)
+            expect(lines).not.toMatch(/then tests/)
+            expect(lines).toMatch(/tests is running, done about /)
+          })
+
+          it('tells the rows a half-minute look moved with the head, not half a second after it', async () => {
+            const r = rig()
+            master(r)
+            started(r, 'a', { masterId: 'm', title: 'The only thread' } as Partial<SessionMeta>)
+            estimate(r, 'a', [20, 10, 5])
+            r.etas.tick()
+            await flushed()
+            const sent: string[] = []
+            r.etas.onThreads((ids, together) => void sent.push(`rows ${together ? 'together' : 'later'} ${[...ids].join(',')}`))
+            r.etas.onBatch((masterId, eta) => void (masterId === 'm' && sent.push(`batch ${String(eta.finish?.at)}`)))
+            // Its time moves just before the look, and the look is the first to see it.
+            estimate(r, 'a', [80, 60, 15])
+            r.etas.tick()
+            const row = r.etas.eta(r.metas.get('a')!)!.at
+            expect(sent.slice(0, 2)).toEqual(['rows together a', `batch ${String(row)}`])
+          })
+
+          it('learns a step by how long it ran, never by how long it waited its turn', () => {
+            const queue = new Map<string, { running: number } | { ahead: number }>()
+            const r = rig({ stepQueue: (_m, id) => queue.get(id) ?? null })
+            master(r)
+            /** How long a shell step is taken to run now, by a pending one's own row. */
+            const usual = (): number => {
+              r.steps.set('m', [step('probe', 'shell', 'pending')])
+              const at = board(r).batch.coming.find((c) => c.id === 'probe')!
+              const took = at.eta!.at - at.startAt!
+              r.steps.set('m', [])
+              return took
+            }
+            const before = usual()
+            expect(before).toBe(5 * MIN)
+            // A shell step begins at 9:00 behind four runs, starts its own at 9:20 and is over at 9:25: the queue
+            // says it ran five minutes, as it ends and before the step is marked over.
+            const began = r.clock.now
+            queue.set('ship', { ahead: 4 })
+            r.steps.set('m', [step('ship', 'shell', 'running', { startedAt: began })])
+            r.etas.tick()
+            r.clock.now = began + 25 * MIN
+            queue.delete('ship')
+            r.etas.stepRan('m/ship', 5 * MIN)
+            r.steps.set('m', [step('ship', 'shell', 'passed', { startedAt: began, endedAt: began + 25 * MIN })])
+            r.etas.tick()
+            r.steps.set('m', [])
+            // Five minutes was learned: twenty-five would have made the next one read eleven.
+            expect(usual()).toBe(5 * MIN)
+            // A step that ran on no queue is learned by its own start and end, as before.
+            const again = r.clock.now
+            r.steps.set('m', [step('long', 'shell', 'running', { startedAt: again })])
+            r.etas.tick()
+            r.clock.now = again + 40 * MIN
+            r.steps.set('m', [step('long', 'shell', 'passed', { startedAt: again, endedAt: again + 40 * MIN })])
+            r.etas.tick()
+            r.steps.set('m', [])
+            expect(usual()).toBeGreaterThan(7 * MIN)
+          })
+        })
+
+        it('looks at a batch within half a second of a row that moves one of its threads: the head never stands over a newer row', async () => {
+          vi.useFakeTimers()
+          try {
+            const r = rig()
+            master(r)
+            started(r, 'a', { masterId: 'm', title: 'The only thread' } as Partial<SessionMeta>)
+            estimate(r, 'a', [20, 10, 5])
+            r.etas.tick()
+            await flushed()
+            const before = board(r)
+            expect(before.batch.finish!.at).toBe(before.threads.get('a')!.at)
+            const pushed: { finish?: { at: number } }[] = []
+            r.etas.onBatch((masterId, eta) => void (masterId === 'm' && pushed.push(eta)))
+            // It says its tasks will take far longer. No tick, no event: the row alone.
+            estimate(r, 'a', [80, 60, 15])
+            await vi.advanceTimersByTimeAsync(500)
+            const row = r.etas.eta(r.metas.get('a')!)!.at
+            expect(row).toBeGreaterThan(before.batch.finish!.at + 20 * MIN)
+            expect(pushed.at(-1)!.finish!.at).toBe(row)
+          } finally {
+            vi.useRealTimers()
+          }
         })
       })
 
@@ -1762,7 +2231,7 @@ describe('a batch on the host', () => {
     expect(sent.slice(1)).toEqual([{ coming: [] }])
   })
 
-  it("tells whoever follows a batch's finish when the time itself is another or goes, and nothing while it holds", () => {
+  it("tells whoever follows a batch's finish when the time itself is another or goes, and nothing while it holds", async () => {
     const r = rig()
     batch(r)
     const told: (number | null)[] = []
@@ -1782,6 +2251,7 @@ describe('a batch on the host', () => {
     // Both threads done: the batch has no finish, and its followers hear so once.
     // Each is told as it happens, with the state change: one done leaves the other's time, both done none.
     for (const id of ['a', 'b']) r.set(id, { status: 'done' })
+    await flushed()
     expect(told.at(-1)).toBeNull()
     const said = told.length
     r.etas.tick()

@@ -135,6 +135,10 @@ export function batchChildren(registry: Pick<SessionRegistry, 'batchChildren'>, 
   return registry.batchChildren(masterId)
 }
 
+/** What names a batch step's run on the gate queue: its master and the step's id. The label it shows ("Tests Batch")
+ *  may be another batch's too. */
+export const stepRunKey = (masterId: string, stepId: string): string => `${masterId}/${stepId}`
+
 /** Whether a thread of this type lands a branch of its own: the land step
  *  counts these; a planning thread has no branch, a chat or research
  *  thread counts only once it landed or holds one, a Work build never
@@ -201,6 +205,8 @@ export interface StoredBatch {
   ranChildren: string[] | null
   branches: Record<string, string>
   subjects: Record<string, string[]>
+  /** when each thread last landed: the checks after each landing are owed again once it works in a later turn (eta/host.ts). A row from before this field has none */
+  landedAt?: Record<string, number>
   holds: Record<string, HeldLanding>
   /** the release this cycle cut: "1.0.N" */
   version: string | null
@@ -751,6 +757,22 @@ export class Batches {
     }
   }
 
+  /**
+   * Whether a thread's result is a landing the checks after each landing then run after: it works toward a
+   * branch of its own (`canLand`) and the batch merges branches as they finish (held for the end, a landing runs
+   * none of them). The answer is when it last landed (the run of that landing is on the line: `landingLeft`),
+   * 0 for one that has not: the checks run after every landing, so a thread that landed and works again in a
+   * later turn owes them again, and whoever counts them needs the moment. Infinity for a landing recorded before
+   * the moment was kept. Null when its result is no such landing.
+   */
+  owesChecks(masterId: string, thread: { id: string; threadType?: string | null; scope?: string | null }): number | null {
+    const row = this.rows.get(masterId)
+    if (!row || row.rules.land === 'all-at-once') return null
+    if (!canLand({ threadType: (thread.threadType ?? null) as SessionMeta['threadType'], scope: (thread.scope ?? undefined) as SessionMeta['scope'] })) return null
+    if (!row.landed.includes(thread.id)) return 0
+    return row.landedAt?.[thread.id] ?? Infinity
+  }
+
   /** The ids of the batch's steps that run after each landing, not at its end: no part of the end's chain of times. */
   eachLanding(masterId: string): string[] {
     return (this.rows.get(masterId)?.rules.steps ?? []).filter((s) => s.when === 'each-landing').map((s) => s.id)
@@ -1180,6 +1202,7 @@ export class Batches {
     // each-landing step keeps its last outcome until it runs again.
     this.reopen(row)
     if (!row.landed.includes(sessionId)) row.landed.push(sessionId)
+    row.landedAt = { ...row.landedAt, [sessionId]: this.now() }
     const members = this.members(masterId)
     this.deps.timeline?.landed(masterId, sessionId, members.find((m) => m.id === sessionId)?.title ?? '')
     row.held = row.held.filter((id) => id !== sessionId)
@@ -2380,7 +2403,10 @@ export class Batches {
         this.waits.set(master.id, w)
         this.detail(row, id, `queued, ${ordinal(w.position)} in line`)
         this.save(row)
-      }
+      },
+      undefined,
+      undefined,
+      stepRunKey(master.id, id)
     )
     if (this.disposed) return closed
     if (deferred) {
@@ -2452,7 +2478,10 @@ export class Batches {
       (w) => {
         this.detail(row, id, `queued, ${ordinal(w.position)} in line`)
         this.save(row)
-      }
+      },
+      undefined,
+      undefined,
+      stepRunKey(master.id, id)
     )
     if (this.disposed) return false
     if (deferred) {
@@ -2718,6 +2747,7 @@ function parseRow(raw: string | null | undefined): StoredBatch | null {
       needs: Array.isArray(v.needs) ? v.needs : [],
       stated: v.stated ?? true,
       below: v.below ?? {},
+      ...(v.landedAt && typeof v.landedAt === 'object' ? { landedAt: v.landedAt } : {}),
       ...(v.jobRules === true ? { jobRules: true as const } : {})
     }
   } catch {

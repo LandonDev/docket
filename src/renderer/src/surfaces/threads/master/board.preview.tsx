@@ -18,7 +18,7 @@ import { Button } from "../../../components/ui/button";
 import { Toggle } from "../../../components/ui/toggle";
 import { setHarnessModels } from "../../../lib/models";
 import { SplitShell } from "../SplitShell";
-import { BOARD_FIXTURE_CLOCK, FIXTURE_BOARD, FIXTURE_ROWS, LARGE_BOARD, LOOK_CLOCK, NIGHT_BOARD, NIGHT_LATE_BOARD, NIGHT_LONG_BOARD, NIGHT_NO_FINISH_BOARD, NIGHT_SEEN_BOARD, NIGHT_UNTIMED_BOARD, SMALL_BOARD, STALE_BOARD, TASK_BAR_ROWS, TASK_BAR_WIDTH_ROWS, WEEKEND_BOARD, WEEKEND_READ_BOARD, fixtureItems, type FixtureBoard, type FixtureRow, type FixtureView } from "./boardFixture";
+import { BOARD_FIXTURE_CLOCK, FIXTURE_BOARD, FIXTURE_ROWS, LARGE_BOARD, LOOK_CLOCK, NIGHT_BOARD, NIGHT_LATE_BOARD, NIGHT_LONG_BOARD, NIGHT_NO_FINISH_BOARD, NIGHT_OWED_BOARD, NIGHT_SEEN_BOARD, NIGHT_UNTIMED_BOARD, SMALL_BOARD, STALE_BOARD, TASK_BAR_ROWS, TASK_BAR_WIDTH_ROWS, WEEKEND_BOARD, WEEKEND_READ_BOARD, fixtureItems, type FixtureBoard, type FixtureRow, type FixtureView } from "./boardFixture";
 import { AccountRow, type AccountPresses } from "./AccountRows";
 import { boardColumns, clockOf, needsLine, type BoardGroupId } from "./boardModel";
 import { FoldLine, GroupHeading, StatusHead, StatusStrip } from "./boardParts";
@@ -212,7 +212,7 @@ function BoardColumn({ board, wide = false, list, foot, loaded = true, failed = 
 /** A stand-in for the master's transcript and composer; `strip` sits in the slot above the composer. */
 function Chat({ strip }: { strip?: ReactNode }) {
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-background">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
       <div className="flex min-h-0 flex-1 flex-col justify-end overflow-hidden px-6 pb-5">
         <div className="mx-auto flex w-full max-w-[768px] flex-col gap-5">
           <div className="max-w-[80%] self-end rounded-2xl bg-muted px-3.5 py-2 text-sm leading-[22px] text-foreground">Split the phone work into threads and start them. Land each as it finishes.</div>
@@ -365,7 +365,7 @@ export function BoardWeekendShort() {
  *  `none` (the host cannot say: the head says what holds the finish, no time on what waits for a thread with none,
  *  nor on the steps), `long` (a finish two days off: the head and the last row in the same words) and `untimed` (a
  *  host that keeps no times). */
-const TIMES_BOARDS = { late: NIGHT_LATE_BOARD, none: NIGHT_NO_FINISH_BOARD, long: NIGHT_LONG_BOARD, untimed: NIGHT_UNTIMED_BOARD };
+const TIMES_BOARDS = { late: NIGHT_LATE_BOARD, none: NIGHT_NO_FINISH_BOARD, long: NIGHT_LONG_BOARD, untimed: NIGHT_UNTIMED_BOARD, owed: NIGHT_OWED_BOARD };
 
 export function BoardTimes({ state = "late", narrow = false, from }: { state?: keyof typeof TIMES_BOARDS; narrow?: boolean; from?: BoardGroupId }) {
   const board = TIMES_BOARDS[state];
@@ -430,7 +430,7 @@ export function BoardFoldedTimes({ state = "plain", width = 800 }: { state?: "pl
   const finish = board.eta?.finish;
   return (
     <div data-board-shot className="flex max-w-full overflow-hidden bg-background" style={{ width, height: 380 }}>
-      <Chat strip={<StatusStrip status={board.status} needs={needsLine(["Drafts offline", "Enter the code Apple sent to your phone"])} now={board.clock ?? LOOK_CLOCK} onShow={noop} unseen finish={finish ? <FinishLine finish={finish} now={board.clock ?? LOOK_CLOCK} /> : undefined} />} />
+      <Chat strip={<StatusStrip status={board.status} needs={needsLine(["Drafts offline", "Enter the code Apple sent to your phone"])} now={board.clock ?? LOOK_CLOCK} onShow={noop} unseen finish={finish ? <FinishLine finish={finish} now={board.clock ?? LOOK_CLOCK} /> : undefined} finishLong={!!finish?.late} />} />
     </div>
   );
 }

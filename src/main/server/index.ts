@@ -307,7 +307,7 @@ import { SKILL_IMPORT_KEY, importSkills } from './skills/import'
 import { skillList, skillRemove, skillWrite, type SkillToolDeps } from './skills/tools'
 import type { SkillInput, SkillMeta } from '@shared/contract-skills'
 import { ProjectPlans, handleProjectPlan } from './projectPlan'
-import { Batches, STALL_CHECK_MS, batchChildren, handleBatch, setBatches } from './batch'
+import { Batches, STALL_CHECK_MS, batchChildren, handleBatch, setBatches, stepRunKey } from './batch'
 import { successorPlan } from './masterSuccessor'
 import { Looks, buildAnswer, electronScale, hisNotesOf, hisRowsOf, pressRefusal, setLooks } from './looks'
 import { NO_MERGE_PREFIX } from './landsNothing'
@@ -315,7 +315,7 @@ import { LOOK_HTML_WIDTH } from '@shared/looks'
 import { cleanDesignSystem, detectDesignSystem } from '@shared/designSystem'
 import { repoFacts } from './designSystemDetect'
 import { hostBoardDigests } from './boardDigest'
-import { Etas, setEtas, TRACK_PAYLOAD_SQL, TRACK_ROWS_MAX, TRACK_ROWS_SQL } from './eta/host'
+import { Etas, etas as etasNow, setEtas, TRACK_PAYLOAD_SQL, TRACK_ROWS_MAX, TRACK_ROWS_SQL } from './eta/host'
 import { hisZone, sayZone, workDeskZone } from './zone'
 import { mastersBrief } from './mastersBrief'
 import { MastersWatch } from './mastersWatch'
@@ -902,6 +902,8 @@ export async function startServer(
         macPorts.linkDown(id)
         keepAwake.peerDown(id)
         mastersWatchRef?.hostsMoved()
+        // A batch with a thread on that host has no time for it now, and none for what rests on it.
+        etasNow()?.waitsChanged()
         given?.onClose(id, code)
         accounts.nudge()
       },
@@ -952,6 +954,7 @@ export async function startServer(
     storeSync.linkUp(id, workspaces)
     runSkillImport()
     void awaySync.linkUp(id)
+    etasNow()?.waitsChanged()
     void sessionMover.settleWith(id)
     relayServer.linkUp(id)
     peerDeploy.linkUp(id)
@@ -2211,7 +2214,11 @@ export async function startServer(
     projectLink: (projectId) => registry.projectLinkFacts(projectId),
     // A batch child on another host landing, or changing state: the engine here (batch.ts) decides and reviews.
     landing: (l) => batchRuns.remoteLanding(l),
-    batchChanged: (masterId) => batchRuns.schedule(masterId),
+    batchChanged: (masterId) => {
+      batchRuns.schedule(masterId)
+      // Its batch's times rest on it: looked at with the change (eta/host.ts).
+      etasNow()?.waitsChanged(masterId)
+    },
     said: (masterId, entry) => batchTimeline.said(masterId, entry),
     // A Work thread's subagent there carries its workspace (work/scope.ts, by way of orchestration.ts).
     workHomeOf: (session) => farWorkHomeOf(scopeFactsOf(registry), session),
@@ -2380,14 +2387,16 @@ export async function startServer(
     onRemoved: (listener) => registry.onRemoved(listener),
     gateAhead: (sessionId) => gateQueue().aheadOf(sessionId),
     gateRunning: (sessionId) => gateQueue().runningFor(sessionId),
-    stepQueue: (label) => gateQueue().stateOf(label),
+    stepQueue: (masterId, stepId) => gateQueue().stateOf(stepRunKey(masterId, stepId)),
     slots: () => {
       const { cap, running } = admission.state()
       return { cap, running, live: registry.scheduler.live() }
     },
     landingLeft: (masterId) => batchRuns.landingLeft(masterId),
     afterMet: (meta) => registry.scheduler.afterState(meta).met,
-    queued: () => registry.listRaw({ archived: false }).filter((s) => s.status === 'queued' && !s.parentId),
+    line: () => registry.scheduler.line(),
+    // A thread marked to land nothing (landsNothing.ts) owes no checks, whatever its type.
+    lands: (masterId, thread) => (store.getSetting(`${NO_MERGE_PREFIX}${thread.id}`) !== null ? null : batchRuns.owesChecks(masterId, thread)),
     steps: (masterId) => batchRuns.stepsOf(masterId),
     openMasters: () => batchRuns.openMasters(),
     fact: (masterId, entry) => batchTimeline.eta(masterId, entry),
@@ -2395,7 +2404,11 @@ export async function startServer(
     zone: () => hisZone(store, () => workDeskZone(db)),
     // A batch's threads on other hosts: known from this host's own record, each timed by its own host over the
     // link. A host out of reach answers none, and its threads then hold the finish open.
-    farKnown: (masterId) => crossHostAgents.batchChildren(masterId).map((r) => ({ id: `${r.environmentId}:${r.sessionId}`, title: r.title, status: r.status, ...(peers.get(r.environmentId)?.connected ? {} : { down: true }) })),
+    farKnown: (masterId) =>
+      crossHostAgents.batchChildren(masterId).map((r) => {
+        const id = `${r.environmentId}:${r.sessionId}`
+        return { id, title: r.title, status: r.status, ...(peers.get(r.environmentId)?.connected ? {} : { down: true }), ...(batchRuns.owesChecks(masterId, { id, threadType: r.threadType, scope: r.work ? 'work' : null }) === 0 ? { lands: true } : {}) }
+      }),
     farTimes: async (masterId) => {
       const times: Record<string, ThreadEta> = {}
       const answered: string[] = []
@@ -2414,6 +2427,8 @@ export async function startServer(
   setEtas(etas)
   const offGateRuns = gateQueue().onRun((run) => {
     etas.gateRan(run.ms)
+    // A batch step's own run: how long it ran, for its length once the step is marked over.
+    if (run.key) etas.stepRan(run.key, run.ms)
     etas.waitsChanged()
   })
   // The merge queue moved, or the checks left after a landing did: the batches' times rest on both.
@@ -2428,7 +2443,12 @@ export async function startServer(
     threadLooks,
     etas
   )
-  etas.onThreads((sessionIds) => boardDigests.waitsMoved(sessionIds))
+  // Rows whose time moved with a batch's forecast go out with it, in the same turn (`together`): never a head over
+  // a row from the look before.
+  etas.onThreads((sessionIds, together) => {
+    boardDigests.waitsMoved(sessionIds)
+    if (together) boardDigests.flush()
+  })
   gateQueue().onChange((owners) => boardDigests.waitsMoved(owners))
   boardDigests.attach()
   registry.onRemoved((sessionIds) => boardDigests.forget(sessionIds))
@@ -2607,7 +2627,12 @@ export async function startServer(
     setSetting: (key, value) => store.setSetting(key, value),
     pids: () => registry.harnessPids(),
     counts: () => registry.scheduler.counts(),
-    onChange: () => registry.scheduler.schedule()
+    // The cap moved, or memory fell under the floor or came back: the scheduler admits more, fewer or none, and
+    // every forecast that counts on a slot here is looked at again.
+    onChange: () => {
+      registry.scheduler.schedule()
+      etasNow()?.waitsChanged()
+    }
   })
   registry.admission = admission
   // Away from computer: the threads read it at spawn, and every flip reaches the running turns.
@@ -5217,6 +5242,8 @@ export async function startServer(
   if (limitWaits.length) registry.limitWaits = limitWaits
   registry.startLimitResumer(Number(process.env.TEMP_CODE_LIMIT_TICK_MS) || undefined)
   registry.scheduler.holdUntil(bootResume)
+  // The boot's hold on every start ends with it: the forecasts that had no start to count on look again.
+  void bootResume.finally(() => etasNow()?.waitsChanged()).catch(() => undefined)
   // A batch's deploy that restarted this process: closed from the trigger's files, then `then` (batch.ts).
   void bootResume.then(() => batchRuns.resumeAfterBoot()).catch((err) => console.log(`[batch] resume: ${err instanceof Error ? err.message : String(err)}`))
   // A question kept open across the restart, on a thread already away: answered now, as the flip would have.

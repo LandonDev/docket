@@ -345,11 +345,12 @@ describe('a batch outlook', () => {
     expect(stuck.coming.map((c) => [c.title, c.eta?.at])).toEqual([['Release', undefined]])
     expect(stuck.finish).toBeUndefined()
     // A check after each landing that runs now, behind an end step with no time (a thread out has none): it
-    // keeps its own time, the end step has none, and a check that is not running is not listed.
+    // keeps its own time, the end step has none, and a check that is not running is not listed. It is listed
+    // ahead of the end step whatever the batch's own order: it runs now.
     const smoke = { id: 'smoke', name: 'Smoke', kind: 'shell', usual: len(4), each: true }
     const held: OutlookChild = { id: 'stuck', title: 'stuck', createdAt: 0, done: false, eta: null }
     const each = outlook({ now: NOW, children: [working('a', 30), held], planned: [], steps: [gate, { ...smoke, startedAt: NOW - MIN }] })
-    expect(each.coming.map((c) => [c.title, !!c.eta])).toEqual([['Gate', false], ['Smoke', true]])
+    expect(each.coming.map((c) => [c.title, !!c.eta])).toEqual([['Smoke', true], ['Gate', false]])
     expect(each.running).toEqual(['smoke'])
     const idle = outlook({ now: NOW, children: [working('a', 30)], planned: [], steps: [smoke, gate] })
     expect(idle.coming.map((c) => c.title)).toEqual(['Gate'])
@@ -461,6 +462,118 @@ describe('a batch outlook', () => {
     expect(outlook({ now: NOW, children: [working('a', 30)], planned: [], steps: [{ id: 's', name: 'Smoke', kind: 'shell', usual: null }] }).finish).toBeUndefined()
     expect(outlook({ now: NOW, children: [working('a', 30)], planned: [{ id: 'p', title: 'Later', whole: null }], steps: [] }).finish).toBeUndefined()
     expect(outlook({ now: NOW, children: [{ id: 'a', title: 'a', createdAt: 0, done: true }], planned: [], steps: [] }).finish).toBeUndefined()
+  })
+
+  it('starts a planned thread when a slot is free for it, never while the host is full (Sol, the read of round 7)', () => {
+    // Cap one. A holds the slot until 9:30. The master will start a ten-minute thread that waits for nothing.
+    const plan = { id: 'p', title: 'B', minutes: 10, whole: len(10) }
+    const full = outlook({ now: NOW, children: [working('a', 30, { holds: true })], planned: [plan], steps: [], slots: { free: 0, others: [] } })
+    const b = full.coming.find((c) => c.id === 'p')!
+    expect(b.startAt).toBe(NOW + 30 * MIN)
+    expect(b.eta!.at).toBe(NOW + 40 * MIN)
+    expect(b.eta!.basis.waits).toEqual([{ kind: 'slot', ms: 30 * MIN }])
+    expect(full.finish!.at).toBe(NOW + 40 * MIN)
+    // With a slot free it starts now; two of them on one free slot go one after the other.
+    const free = outlook({ now: NOW, children: [working('a', 30, { holds: true })], planned: [plan, { ...plan, id: 'q', title: 'C' }], steps: [], slots: { free: 1, others: [] } })
+    expect(free.coming.map((c) => [c.title, c.eta!.at - NOW])).toEqual([['B', 10 * MIN], ['C', 20 * MIN]])
+    // One that waits for A takes the slot A frees, at the moment A is done.
+    const after = outlook({ now: NOW, children: [working('a', 30, { holds: true })], planned: [{ ...plan, after: ['a'] }], steps: [], slots: { free: 0, others: [] } })
+    expect(after.coming[0].startAt).toBe(NOW + 30 * MIN)
+    expect(after.coming[0].eta!.basis.waits).toEqual([{ kind: 'sibling', ms: 30 * MIN }])
+    // The scheduler admits nothing: no slot in sight, and no start.
+    const blind = outlook({ now: NOW, children: [working('a', 30, { holds: true })], planned: [plan], steps: [], slots: { free: 1, others: [], closed: true } })
+    expect(blind.coming[0].eta).toBeUndefined()
+    expect(blind.finish).toBeUndefined()
+    // Nor with the one slot held by a thread that has no time.
+    const held: OutlookChild = { id: 'h', title: 'h', createdAt: 0, done: false, eta: null, holds: true }
+    expect(outlook({ now: NOW, children: [held], planned: [plan], steps: [], slots: { free: 0, others: [] } }).coming[0].eta).toBeUndefined()
+    // A host that says nothing of its slots puts no wait on it, as before.
+    const unsaid = outlook({ now: NOW, children: [working('a', 30)], planned: [plan], steps: [] })
+    expect(unsaid.coming[0].startAt).toBe(NOW)
+  })
+
+  it('places planned threads in the order they are ready, never the order they were named (Sol, the second read)', () => {
+    // One free slot at 9:00. Later (20 min) waits for a thread on another host due 9:30; Ready (10 min) waits
+    // for nothing; Follow (5 min) waits for Ready. Ready and Follow fit before Later needs the slot.
+    const far: OutlookChild = { ...working('mac', 30), far: true }
+    const o = outlook({
+      now: NOW,
+      children: [far],
+      planned: [
+        { id: 'l', title: 'Later', minutes: 20, whole: len(20), after: ['mac'] },
+        { id: 'r', title: 'Ready', minutes: 10, whole: len(10) },
+        { id: 'f', title: 'Follow', minutes: 5, whole: len(5), after: ['Ready'] }
+      ],
+      steps: [],
+      slots: { free: 1, others: [] }
+    })
+    expect(o.coming.map((c) => [c.title, (c.startAt! - NOW) / MIN, (c.eta!.at - NOW) / MIN])).toEqual([['Ready', 0, 10], ['Follow', 10, 15], ['Later', 30, 50]])
+    expect(o.finish!.at).toBe(NOW + 50 * MIN)
+    // A ready one with no length known still takes the slot, and when it frees it is not known: the next has no start.
+    const blank = outlook({ now: NOW, children: [], planned: [{ id: 'x', title: 'No length', whole: null }, { id: 'y', title: 'Ten', minutes: 10, whole: len(10) }], steps: [], slots: { free: 1, others: [] } })
+    expect(blank.coming.map((c) => [c.title, !!c.eta])).toEqual([['No length', false], ['Ten', false]])
+  })
+
+  it('runs a planned thread in the stretch a slot stands free before the thread that has it starts (Sol, the third read)', () => {
+    // 3:01, cap two. A holds one slot until 3:30. Two older threads of another batch both wait for A: neither
+    // starts before 3:30, so the free slot is free until then, and ten minutes of work ready now runs in it.
+    const waiter = (id: string): OutlookChild => ({ id, title: id, createdAt: 0, done: false, outside: true, queued: { after: 'a', whole: len(19) } })
+    const o = outlook({
+      now: NOW,
+      children: [working('a', 30, { holds: true }), waiter('w1'), waiter('w2')],
+      planned: [{ id: 'b', title: 'B', minutes: 10, whole: len(10) }],
+      steps: [],
+      slots: { free: 1, others: [] },
+      line: ['w1', 'w2']
+    })
+    expect(o.coming.map((c) => [c.title, c.startAt! - NOW, c.eta!.at - NOW])).toEqual([['B', 0, 10 * MIN]])
+    expect(o.finish!.at).toBe(NOW + 30 * MIN)
+    // Work too long for the stretch waits for a slot of its own, behind them.
+    const long = outlook({
+      now: NOW,
+      children: [working('a', 30, { holds: true }), waiter('w1'), waiter('w2')],
+      planned: [{ id: 'b', title: 'B', minutes: 45, whole: len(45) }],
+      steps: [],
+      slots: { free: 1, others: [] },
+      line: ['w1', 'w2']
+    })
+    expect(long.coming[0].startAt).toBe(NOW + 49 * MIN)
+  })
+
+  it('ranks planned threads by when all they wait for is done, not by the first of it (Sol, the third read)', () => {
+    // One free slot. Both (20 min) waits for two Mac threads due 3:30, so it is ready a little after; Earlier
+    // (2 min) waits for one due 3:32. Earlier runs first, and Both is not held behind a slot it took too soon.
+    const mac = (id: string, minutes: number): OutlookChild => ({ ...working(id, minutes), far: true })
+    const o = outlook({
+      now: NOW,
+      children: [mac('m1', 30), mac('m2', 30), mac('m3', 32)],
+      planned: [
+        { id: 'both', title: 'Both', minutes: 20, whole: len(20), after: ['m1', 'm2'] },
+        { id: 'early', title: 'Earlier', minutes: 2, whole: len(2), after: ['m3'] }
+      ],
+      steps: [],
+      slots: { free: 1, others: [] }
+    })
+    const [first, second] = o.coming
+    expect([first.title, first.startAt! - NOW, first.eta!.at - NOW]).toEqual(['Earlier', 32 * MIN, 34 * MIN])
+    expect(second.title).toBe('Both')
+    // Both starts when both of its threads are probably done (later than 3:30, since one may run long), and
+    // never waits for Earlier's twenty minutes behind it.
+    expect(second.startAt! - NOW).toBeGreaterThanOrEqual(34 * MIN)
+    expect(second.startAt! - NOW).toBeLessThan(45 * MIN)
+    expect(o.finish!.at).toBe(second.eta!.at)
+  })
+
+  it('keeps a check a landing owes in the list when that landing has no time: no time for it, and no finish (Sol, the second read)', () => {
+    const tests = { id: 'tests', name: 'Tests', kind: 'shell', usual: len(12) }
+    const paused: OutlookChild = { id: 'a', title: 'Sync engine', createdAt: 0, done: false, eta: null, lands: true }
+    const o = outlook({ now: NOW, children: [paused], planned: [], steps: [], landingChecks: [tests] })
+    expect(o.coming).toEqual([{ kind: 'step', id: 'landing:tests', title: 'Tests', stepKind: 'shell', landing: { after: 'Sync engine' } }])
+    expect(o.finish).toBeUndefined()
+    expect(o.held).toEqual(['a'])
+    // With two landings to come and one of them untimed, which is last is not known: the row names none.
+    const two = outlook({ now: NOW, children: [paused, working('b', 30, { lands: true })], planned: [], steps: [], landingChecks: [tests] })
+    expect(two.coming).toEqual([{ kind: 'step', id: 'landing:tests', title: 'Tests', stepKind: 'shell', landing: {} }])
   })
 
   it('never gives a finish in the past', () => {

@@ -68,6 +68,12 @@ export interface Track {
   lastReviewer: number
   /** when the thread last gave or changed an estimate */
   estimatedAt: number
+  /** how many of its turns have ended (`turn-complete`), and the turn the newest message began (the count then):
+   *  a message that reaches it mid-turn, or his answer to its question, begins none */
+  turns: number
+  turn: number
+  /** when its last turns ended, oldest first (the newest `TURN_ENDS_KEPT`): which turn a moment fell in */
+  ends: number[]
 }
 
 /** What a fold may report: a step that ended, a run that ended. */
@@ -78,8 +84,13 @@ export type TrackFact =
   | { fact: 'round'; took: number; at: number }
 
 export function newTrack(): Track {
-  return { todo: newTodoFold(), steps: [], status: 'idle', at: 0, worked: 0, run: null, landing: null, review: null, lastReviewer: 0, estimatedAt: 0 }
+  return { todo: newTodoFold(), steps: [], status: 'idle', at: 0, worked: 0, run: null, landing: null, review: null, lastReviewer: 0, estimatedAt: 0, turns: 0, turn: 0, ends: [] }
 }
+
+const TURN_ENDS_KEPT = 32
+
+/** The turn a moment fell in, by the track's own count: its turns ended, less those that ended after the moment. */
+export const turnAt = (t: Pick<Track, 'turns' | 'ends'>, at: number): number => t.turns - t.ends.filter((end) => end > at).length
 
 /** Reviewers spawned within this long of each other are one round. */
 const ROUND_BURST_MS = 3 * 60_000
@@ -180,6 +191,7 @@ export function foldTrack(t: Track, e: AgentEvent | { type: string; [k: string]:
   const event = e as AgentEvent
   switch (event.type) {
     case 'user-text': {
+      t.turn = t.turns
       const chars = (e as { chars?: unknown }).chars
       const brief = typeof chars === 'number' ? chars : (event.text?.length ?? 0)
       const before = t.todo.list
@@ -216,6 +228,9 @@ export function foldTrack(t: Track, e: AgentEvent | { type: string; [k: string]:
     }
     case 'turn-complete':
       foldTodo(t.todo, event, ts)
+      t.turns++
+      t.ends.push(ts)
+      if (t.ends.length > TURN_ENDS_KEPT) t.ends.shift()
       break
     case 'tool-result': {
       foldTodo(t.todo, event, ts)

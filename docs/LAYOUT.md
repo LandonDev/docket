@@ -2255,8 +2255,9 @@ switch in the head; the diagram below still shows that head.)
   "No finish yet: iPad layout has no estimate", else nothing is drawn; a
   finish whose moment has passed with no new one is not drawn; and the
   line stands for the finish alone on a master with no status), then its
-  age (not drawn in a head under 30rem beside a finish that says more than
-  a time, `finishLong`: it would be cut to a letter) ("Updated 2 min ago", 12px muted,
+  age (not drawn at any width after a finish that ends in muted words, how
+  late it is or why there is none, `finishLong`: two muted facts parted by
+  space alone read as one, and the update's age is in Updates) ("Updated 2 min ago", 12px muted,
   `ageWords`; the word "Updated" gives way under 22rem, and beside a finish
   the age is what yields), then Ask when the status is stale. The
   sentence is the board's largest text, 14px on 22px, and is whole at
@@ -2722,10 +2723,14 @@ switch in the head; the diagram below still shows that head.)
 - **A group's times.** `GroupHeading` takes `times`, one quiet word at the
   heading's end over the rows' clock column, saying what the times under
   it are ("Done by"). Working and Waiting say it once a row under them has
-  a finish time from its host (`boardItems`: a thread's digest `eta`, a
-  running step's or a coming row's). Under the word every row's clock is
+  a finish time from its host that still stands (`boardItems`: a thread's
+  digest `eta`, a running step's or a coming row's; one whose moment
+  passed two minutes ago with no new one is none, `expiryOf`, so a group
+  whose times have all gone says no word and its rows show their own
+  clocks again; the list is laid out again when one more passes, by a
+  timer set for that moment, never each tick). Under the word every row's clock is
   its finish in the foreground, bare ("8:20 AM"; another day "Tue 12:20
-  AM", past six days "Dec 15 9 AM", `rowDue`: the head's own words for
+  AM", past six days "Dec 15, 9 AM", `rowDue`: the head's own words for
   the same instant; a time wider than the column keeps its right edge and
   takes the room from the gap before it, never a second line), or nothing
   for a row with no time: how long it has run
@@ -2753,7 +2758,8 @@ switch in the head; the diagram below still shows that head.)
   master said it will start (a dashed circle; "After Conflict screen",
   "After A and 3 more", "Not started") and each of the batch's own steps
   that is not a row yet (the step's glyph; "When every thread is done",
-  then "After the tests"), on a waiting row's columns: the title, why it
+  then "After the tests"; a check a landing still owes, "After Sync
+  engine merges", `Coming.landing`), on a waiting row's columns: the title, why it
   waits in 12px muted, an empty model column, its finish in the clock
   column. Under 32.5rem the cause goes under the title. It opens nothing:
   no press, no hover fill, no stop for the keyboard. A step that runs or
@@ -2767,7 +2773,9 @@ switch in the head; the diagram below still shows that head.)
   lines in 13px, then when the batch will be done in the head's own words
   ("Done about 9:40 AM", and how late it is; `FinishLine`; the sentence
   keeps 22rem, and with no room beside it the finish and the age go under
-  it together), then its age ("No status yet" before the master wrote one), and under
+  it; the age never takes a line of its own, so where it has no room
+  beside the finish it is not seen, and after a finish that says how late
+  it is it is not drawn), then its age ("No status yet" before the master wrote one), and under
   it, in amber by its word alone, "Needs you" and the
   names of what needs him in the board's order (`needsLine`). A press on
   the strip brings the board back, and in a pane too narrow for both

@@ -47,7 +47,10 @@ export const EtaSchema = z.object({
   high: z.number().int(),
   /** when the host worked it out */
   asOf: z.number().int(),
-  /** the time it last promised has passed with no result: how many ms ago. `at` is then the new estimate */
+  /** the time it promised has passed with no result: `at` is the new estimate, and this how many ms later than
+   *  that promise it is (the slip a reader sets beside the time; never how long the promise is overdue). The
+   *  promise is the plan as last told: the first time shown, or the time a move worth telling put in its place
+   *  before it passed (the timeline says that move, "Now about 9:30 AM"); once passed it stands until the result */
   late: z.number().int().optional(),
   basis: EtaBasisSchema
 })
@@ -111,6 +114,12 @@ export const ComingSchema = z.object({
   /** a step's kind (`BatchStepSpec.kind`) */
   stepKind: z.string().optional(),
   after: z.array(z.string()).optional(),
+  /**
+   * A check the batch's rules run after each landing, still owed: it runs once more after the landing of the
+   * thread named (`after`: the last one to merge), or after a landing already made (no name). Its `id` is the
+   * step's behind `landing:`, since the step itself may be a row already (it ran after an earlier landing).
+   */
+  landing: z.object({ after: z.string().optional() }).optional(),
   startAt: z.number().int().optional(),
   eta: EtaSchema.optional()
 })

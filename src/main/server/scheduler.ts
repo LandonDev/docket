@@ -257,8 +257,9 @@ export class ThreadScheduler {
     }
   }
 
-  private async pass(): Promise<void> {
-    const queued = this.reg
+  /** The threads that wait to start, in the order a pass takes them: by age, then the order they joined, then id. */
+  private ordered(): SessionMeta[] {
+    return this.reg
       .queued()
       .sort(
         (a, b) =>
@@ -266,6 +267,19 @@ export class ThreadScheduler {
           (this.order.get(a.id) ?? Infinity) - (this.order.get(b.id) ?? Infinity) ||
           a.id.localeCompare(b.id)
       )
+  }
+
+  /**
+   * The line as a pass would meet it now, for whoever forecasts starts (eta/host.ts): the waiting threads in
+   * admission order, and whether no thread is admitted at all (the boot's resume holds every start, or memory is
+   * short: a pass then gives out no slot, however many are free).
+   */
+  line(): { queued: SessionMeta[]; closed: boolean } {
+    return { queued: this.ordered(), closed: this.held || (this.reg.memoryLow?.() ?? false) }
+  }
+
+  private async pass(): Promise<void> {
+    const queued = this.ordered()
     const queuedIds = new Set(queued.map((s) => s.id))
     for (const id of this.inFlight) if (!queuedIds.has(id)) this.inFlight.delete(id)
     for (const id of this.order.keys()) if (!queuedIds.has(id)) this.order.delete(id)

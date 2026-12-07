@@ -3066,6 +3066,13 @@ public struct Coming: Codable, Hashable, Sendable {
             }
         }
     }
+    public struct Landing: Codable, Hashable, Sendable {
+        public let after: String?
+
+        public init(after: String? = nil) {
+            self.after = after
+        }
+    }
 
     public let kind: Kind
     public let id: String
@@ -3073,16 +3080,18 @@ public struct Coming: Codable, Hashable, Sendable {
     public let threadType: String?
     public let stepKind: String?
     public let after: [String]?
+    public let landing: Landing?
     public let startAt: Int?
     public let eta: Eta?
 
-    public init(kind: Kind, id: String, title: String, threadType: String? = nil, stepKind: String? = nil, after: [String]? = nil, startAt: Int? = nil, eta: Eta? = nil) {
+    public init(kind: Kind, id: String, title: String, threadType: String? = nil, stepKind: String? = nil, after: [String]? = nil, landing: Landing? = nil, startAt: Int? = nil, eta: Eta? = nil) {
         self.kind = kind
         self.id = id
         self.title = title
         self.threadType = threadType
         self.stepKind = stepKind
         self.after = after
+        self.landing = landing
         self.startAt = startAt
         self.eta = eta
     }

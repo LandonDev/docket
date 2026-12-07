@@ -12,6 +12,14 @@ import type { Outlook } from './outlook'
  */
 export type Plan = Pick<Outlook, 'queued' | 'coming' | 'finish'>
 
+/**
+ * How long a plan may be counted from the moment it last moved. Work that has not begun runs its whole length from
+ * when it starts: counted from an earlier moment it reads short by however long it has stood, which `stands`
+ * bounds only by a tenth of what is left, and a tenth of a day is two hours. Past this the plan is counted from
+ * now, and everything behind it moves with it.
+ */
+export const PLAN_HOLD_MAX_MS = 5 * 60_000
+
 /** Every time a plan shows, by a key of its own. */
 function timesOf(p: Plan): Map<string, number> {
   const out = new Map<string, number>()

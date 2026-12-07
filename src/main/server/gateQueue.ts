@@ -19,6 +19,9 @@ interface Entry {
   onWait?: (w: GateWait) => void
   /** the thread the run is for (a batch child's merge_branch): the board says where it waits */
   owner?: string
+  /** what names this run and no other (a batch's step: its master and the step's id): two batches may each queue a
+   *  run under one label, and whoever asks where a run stands must be answered for its own (`stateOf`) */
+  key?: string
 }
 
 /** A run that left the line before its turn: its signal aborted while it waited, and it ran nothing. */
@@ -30,7 +33,7 @@ export class GateQueue {
   private readonly waiting: Entry[] = []
   private tail: Promise<void> = Promise.resolve()
   private readonly listeners = new Set<(owners: string[]) => void>()
-  private readonly runListeners = new Set<(run: { label: string; owner?: string; ms: number }) => void>()
+  private readonly runListeners = new Set<(run: { label: string; key?: string; owner?: string; ms: number }) => void>()
 
   /** Labels on the queue: the running one first, then the waiters in order. */
   get labels(): string[] {
@@ -52,10 +55,15 @@ export class GateQueue {
     return this.running?.owner === owner && this.runningSince !== null ? Date.now() - this.runningSince : null
   }
 
-  /** Where the run with this label stands: running, for how long; waiting, behind how many; null when it is not on the queue. */
-  stateOf(label: string): { running: number } | { ahead: number } | null {
-    if (this.running?.label === label && this.runningSince !== null) return { running: Date.now() - this.runningSince }
-    const i = this.waiting.findIndex((e) => e.label === label)
+  /**
+   * Where a run stands: running, for how long; waiting, behind how many; null when it is not on the queue. The
+   * run is named by its key (a run given none, by its label): a label is what the line shows, and two runs may
+   * share one.
+   */
+  stateOf(key: string): { running: number } | { ahead: number } | null {
+    const named = (e: Entry): boolean => (e.key ?? e.label) === key
+    if (this.running && named(this.running) && this.runningSince !== null) return { running: Date.now() - this.runningSince }
+    const i = this.waiting.findIndex(named)
     return i < 0 ? null : { ahead: i + (this.running ? 1 : 0) }
   }
 
@@ -65,8 +73,9 @@ export class GateQueue {
     return () => this.listeners.delete(listener)
   }
 
-  /** Hears each run as it ends, with how long it ran (not how long it waited): what a check has been taking here (eta/host.ts). */
-  onRun(listener: (run: { label: string; owner?: string; ms: number }) => void): () => void {
+  /** Hears each run as it ends, with how long it ran (not how long it waited): what a check has been taking here
+   *  (eta/host.ts). `key` is the run's own name where it was given one (a batch step's, batch.ts `stepRunKey`). */
+  onRun(listener: (run: { label: string; key?: string; owner?: string; ms: number }) => void): () => void {
     this.runListeners.add(listener)
     return () => this.runListeners.delete(listener)
   }
@@ -76,9 +85,10 @@ export class GateQueue {
    *  ahead finishes; `owner` names the thread it runs for (`aheadOf`).
    *  `signal` aborting while the run still waits takes it out of the line
    *  at once: it rejects with LeftQueue, those behind move up, and its turn
-   *  runs nothing. A run that has started is not touched. */
-  run<T>(label: string, fn: () => Promise<T>, onWait?: (w: GateWait) => void, owner?: string, signal?: AbortSignal): Promise<T> {
-    const entry: Entry = { label, onWait, ...(owner ? { owner } : {}) }
+   *  runs nothing. A run that has started is not touched. `key` names the
+   *  run for `stateOf`. */
+  run<T>(label: string, fn: () => Promise<T>, onWait?: (w: GateWait) => void, owner?: string, signal?: AbortSignal, key?: string): Promise<T> {
+    const entry: Entry = { label, onWait, ...(owner ? { owner } : {}), ...(key ? { key } : {}) }
     this.waiting.push(entry)
     this.report(entry)
     this.changed(entry)
@@ -90,9 +100,10 @@ export class GateQueue {
       if (leave) signal?.removeEventListener('abort', leave)
       this.waiting.splice(i, 1)
       this.running = entry
-      this.changed(entry)
+      // Its start is in place before anyone is told: whoever asks how long it has run asks of this run.
       const began = Date.now()
       this.runningSince = began
+      this.changed(entry)
       try {
         return await fn()
       } finally {
@@ -100,7 +111,7 @@ export class GateQueue {
         // A listener that throws must not take the run's answer with it.
         for (const l of this.runListeners) {
           try {
-            l({ label, ...(owner ? { owner } : {}), ms: Date.now() - began })
+            l({ label, ...(key ? { key } : {}), ...(owner ? { owner } : {}), ms: Date.now() - began })
           } catch {
             // The run ended either way.
           }

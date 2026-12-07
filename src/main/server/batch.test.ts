@@ -2409,11 +2409,20 @@ describe('Batches: shell steps', () => {
     // The last two threads land back to back: the second's steps queue behind the first's.
     w.set('b', { status: 'idle' })
     expect(b.landingLeft('m')).toEqual([])
+    // A thread that works toward a branch owes a run of those checks for each landing, and the engine says when
+    // it last made one (0: not yet); a chat owes none.
+    expect(b.owesChecks('m', { id: 'a', threadType: 'implementation' })).toBe(0)
+    expect(b.owesChecks('m', { id: 'x', threadType: 'chat' })).toBeNull()
+    expect(b.owesChecks('m', { id: 'x', threadType: 'implementation', scope: 'work' })).toBeNull()
+    expect(b.owesChecks('none', { id: 'a', threadType: 'implementation' })).toBeNull()
     // Whoever follows the line hears each time it moves, with what is left then.
     const line: number[] = []
     b.onTimesMoved((masterId) => void (masterId === 'm' && line.push(b.landingLeft('m').length)))
     b.landed(w.landed('a'))
     b.landed(w.landed('b'))
+    // Once landed the answer is when: the checks are owed again if it works in a later turn.
+    expect(b.owesChecks('m', { id: 'a', threadType: 'implementation' })).toBeGreaterThan(0)
+    expect(b.owesChecks('m', { id: 'a', threadType: 'implementation' })).toBeLessThanOrEqual(Date.now())
     // Each run that joined was told, with its checks still to start.
     expect(line.filter((left) => left > 0)).toEqual([2, 4])
     // What is still to start, as the expected times count it: both runs' checks from the moment each joins the

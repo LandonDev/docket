@@ -4,7 +4,7 @@ import type { SessionMeta } from "../../../lib/tcserver/types";
 import type { RowAgents } from "./agentSummary";
 import { rowAgents } from "./agentSummary";
 import { accountItems } from "./accountModel";
-import { boardGroupOf, boardItems, limitRows, stepRowsOf, waitOf, type BoardItem, type ListThread } from "./boardModel";
+import { boardGroupOf, boardItems, expiryOf, limitRows, stepRowsOf, waitOf, type BoardItem, type ListThread } from "./boardModel";
 import { modelMarkName } from "../ModelMark";
 
 /**
@@ -200,7 +200,9 @@ export function fixtureItems(
   });
   // One mark for the board, as MasterView reads it: a fixture with no seen mark keeps its own last look.
   const looked = board.seen ? Math.max(board.seen.at, board.seen.lookedAt) : board.lookedAt;
-  return boardItems({ threads, needs: board.batch.needs ?? [], limits, steps: stepRowsOf(board.batch.steps), open, lookedAt: looked, account, eta: board.eta });
+  const etas = new Map(board.rows.map((row) => [row.meta.id, row.digest.eta]));
+  const expired = expiryOf(threads, (id) => etas.get(id), board.eta?.coming, board.clock ?? LOOK_CLOCK);
+  return boardItems({ threads, needs: board.batch.needs ?? [], limits, steps: stepRowsOf(board.batch.steps), open, lookedAt: looked, account, eta: board.eta, expired });
 }
 
 const t = at - 5 * 60_000;
@@ -546,11 +548,12 @@ export const NIGHT_BOARD: FixtureBoard = {
 /** The same board on a host that keeps no times: every clock is how long, no word over the column, nothing coming. */
 export const NIGHT_UNTIMED_BOARD: FixtureBoard = { ...NIGHT_BOARD, rows: NIGHT_ROWS.map((row) => ({ ...row, digest: { ...row.digest, eta: undefined } })), eta: undefined };
 /** The same morning when the host cannot say when the batch is done: a thread it cannot time holds a planned one, so
- *  neither it, what waits for it nor the steps have a time, and the head says no finish. */
+ *  neither it, what waits for it nor the steps have a time, and the head says no finish. A thread waiting to start
+ *  has no start in sight either, and it waits for another thread: the head counts it ("iPad layout and 1 more"). */
 export const NIGHT_NO_FINISH_BOARD: FixtureBoard = {
   ...NIGHT_BOARD,
   rows: NIGHT_ROWS.map((row) => (row.meta.id === "ipad" || row.meta.id === "conflict" ? { ...row, digest: { ...row.digest, eta: undefined } } : row)),
-  eta: { heldBy: { title: "iPad layout", more: 0, why: "no-time" }, coming: NIGHT_ETA.coming.map(({ eta: _eta, startAt: _startAt, ...c }) => c) },
+  eta: { heldBy: { title: "iPad layout", more: 1, why: "no-time" }, coming: NIGHT_ETA.coming.map(({ eta: _eta, startAt: _startAt, ...c }) => c) },
 };
 /** The same morning with the finish past the time it first promised, as a host says it: one thread has slipped
  *  (iPad layout, from 9:05 AM to 10:00 AM), the steps that wait for every thread start after it, and the head's finish is
@@ -565,6 +568,21 @@ export const NIGHT_LATE_BOARD: FixtureBoard = {
       { ...NIGHT_ETA.coming[1], startAt: night(10, 0), eta: measured(night(10, 12), 40) },
       { ...NIGHT_ETA.coming[2], startAt: night(10, 12), eta: measured(night(10, 17), 22) },
       { ...NIGHT_ETA.coming[3], startAt: night(10, 17), eta: measured(night(10, 30), 6) },
+    ],
+  },
+};
+/** The same morning for a batch that runs its tests after each landing: the run the last thread to merge still owes
+ *  is a row under Waiting, after that thread and ahead of the end steps, and the finish counts it (9:53, not 9:45). */
+export const NIGHT_OWED_BOARD: FixtureBoard = {
+  ...NIGHT_BOARD,
+  eta: {
+    finish: { ...NIGHT_ETA.finish!, at: night(9, 53), low: night(9, 33), high: night(10, 48) },
+    coming: [
+      NIGHT_ETA.coming[0],
+      { kind: "step", id: "landing:phone", title: "Phone tests", stepKind: "shell", landing: { after: "Release notes" }, startAt: night(9, 15), eta: measured(night(9, 23), 31) },
+      { ...NIGHT_ETA.coming[1], startAt: night(9, 23), eta: measured(night(9, 35), 40) },
+      { ...NIGHT_ETA.coming[2], startAt: night(9, 35), eta: measured(night(9, 40), 22) },
+      { ...NIGHT_ETA.coming[3], startAt: night(9, 40), eta: measured(night(9, 53), 6) },
     ],
   },
 };

@@ -72,7 +72,7 @@ describe("the finish's words", () => {
     expect(finish()!.hasAttribute("data-late")).toBe(true);
     expect(finish()!.className).toContain("text-foreground");
     // What the hover says is a screen reader's too.
-    expect(finish()!.getAttribute("aria-description")).toMatch(/^Late by 20 min\. Likely 3:30 to 4:10 PM\. From 40 finished steps and threads like it, and its pace so far\.$/);
+    expect(finish()!.getAttribute("aria-description")).toMatch(/^20 min later than planned\. Likely 3:30 to 4:10 PM\. From 40 finished steps and threads like it, and its pace so far\.$/);
   });
 });
 

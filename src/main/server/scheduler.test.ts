@@ -510,6 +510,23 @@ describe('the scheduler alone', () => {
     expect(scheduler.focused('anything')).toBe(false)
   })
 
+  it('gives its own line to whoever forecasts starts: the order a pass takes, and whether no one is admitted now', async () => {
+    // Same age: the order they joined decides, then the id; an older thread comes first whatever the list says.
+    const { reg } = fakeRegistry([row('c', 2), row('b', 2), row('a', 1), row('run', 0, 'running')])
+    const open = new ThreadScheduler(reg)
+    expect(open.line()).toEqual({ queued: [expect.objectContaining({ id: 'a' }), expect.objectContaining({ id: 'b' }), expect.objectContaining({ id: 'c' })], closed: false })
+    // Short of memory a pass gives out no slot, however many are free: the line says so.
+    expect(new ThreadScheduler({ ...reg, memoryLow: () => true }).line().closed).toBe(true)
+    // And while the boot's resume holds every start.
+    let done: () => void = () => {}
+    open.holdUntil(new Promise<void>((resolve) => (done = resolve)))
+    expect(open.line().closed).toBe(true)
+    done()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(open.line().closed).toBe(false)
+  })
+
   it('under the memory floor nothing new starts and the line says why', async () => {
     const { reg, started } = fakeRegistry([row('a', 1)])
     const scheduler = new ThreadScheduler({ ...reg, memoryLow: () => true })

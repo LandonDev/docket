@@ -139,6 +139,35 @@ describe('GateQueue', () => {
     expect(ran).toEqual(['c'])
   })
 
+  it('answers for a run by its own key: two runs under one label are two runs, and a run just started says so to whoever is told of it', async () => {
+    const q = new GateQueue()
+    const a = deferred<void>()
+    const b = deferred<void>()
+    // Two masters with the same title each queue Tests: one label, two keys.
+    const heard: unknown[] = []
+    q.onChange(() => heard.push(q.stateOf('n/tests')))
+    const ra = q.run('Tests Batch', () => a.promise, undefined, undefined, undefined, 'm/tests')
+    const rb = q.run('Tests Batch', () => b.promise, undefined, undefined, undefined, 'n/tests')
+    await tick()
+    expect(q.stateOf('m/tests')).toMatchObject({ running: expect.any(Number) })
+    expect(q.stateOf('n/tests')).toEqual({ ahead: 1 })
+    // The label names neither: a run given a key is asked for by it.
+    expect(q.stateOf('Tests Batch')).toBeNull()
+    a.resolve()
+    await ra
+    await tick()
+    // The second run's start was in place when its start was told: it ran no time yet, and was never "not on the queue".
+    const atStart = heard.find((state) => !!state && typeof state === 'object' && 'running' in state) as { running: number }
+    expect(atStart.running).toBeLessThan(20)
+    b.resolve()
+    await rb
+    await tick()
+    // From the moment it joined to the moment it ended, every move told found it on the queue.
+    expect(heard[0]).toBeNull()
+    expect(heard.at(-1)).toBeNull()
+    expect(heard.slice(1, -1)).not.toContain(null)
+  })
+
   it('tells how long each run took once it ends, its wait in line not counted', async () => {
     const q = new GateQueue()
     const runs: { label: string; owner?: string; ms: number }[] = []

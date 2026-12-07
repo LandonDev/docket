@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { basisWords, clockWords, dueAt, dueClock, durationWords, etaHover, etaLine, etaLive, etaMoveWords, etaTitle, etaWords, lateFact, laterWords, lateWords, moveCause, noFinishParts, noFinishWords, rangeWords, statusTimeClash, usualLeft, usualWords } from './etaWords'
+import { basisWords, clockWords, dueAt, dueClock, durationWords, etaHover, etaLine, etaLive, etaMoveWords, etaTitle, etaWords, lateFact, laterWords, moveCause, noFinishParts, noFinishWords, rangeWords, statusTimeClash, usualLeft, usualWords } from './etaWords'
 
 const MIN = 60_000
 const HOUR = 60 * MIN
@@ -25,7 +25,7 @@ describe('etaWords', () => {
     expect(dueClock(NOW - 6 * HOUR + 13 * HOUR + 20 * MIN, NOW - 6 * HOUR, CT)).toBe('10 PM')
     // Past six days, the date, day first as every other day is.
     expect(dueClock(NOW + 6 * 24 * HOUR, NOW, CT)).toBe('Sun 3 PM')
-    expect(dueClock(NOW + 9 * 24 * HOUR, NOW, CT)).toBe('Dec 16 3 PM')
+    expect(dueClock(NOW + 9 * 24 * HOUR, NOW, CT)).toBe('Dec 16, 3 PM')
     // A zone half an hour off the epoch's hours rounds on its own clock: 6:40 PM tomorrow in Kolkata is 7 PM there.
     const kolkata = Date.UTC(2026, 11, 7, 3, 30)
     expect(dueClock(Date.UTC(2026, 11, 8, 13, 10), kolkata, 'Asia/Kolkata')).toBe('Tue 7 PM')
@@ -114,8 +114,8 @@ describe('etaWords', () => {
     expect(noFinishWords({ title: 'iPad layout', more: 0, why: 'no-time' })).toBe('No finish yet: iPad layout has no estimate')
     expect(noFinishWords({ title: 'iPad layout', more: 2, why: 'no-time' })).toBe('No finish yet: iPad layout and 2 more have no estimate')
     expect(noFinishWords({ title: 'Tests', more: 0, why: 'failed' })).toBe('No finish yet: Tests failed')
-    expect(noFinishWords({ title: 'Foundation', more: 0, why: 'missing' })).toBe('No finish yet: nothing here is named Foundation')
-    expect(noFinishWords({ title: 'Foundation', more: 1, why: 'missing' })).toBe('No finish yet: nothing here is named Foundation or 1 more')
+    expect(noFinishWords({ title: 'Foundation', more: 0, why: 'missing' })).toBe('No finish yet: no thread is called Foundation')
+    expect(noFinishWords({ title: 'Foundation', more: 1, why: 'missing' })).toBe('No finish yet: no thread is called Foundation or 1 more')
     expect(noFinishParts({ title: 'Tests', more: 0, why: 'failed' })).toEqual({ lead: 'No finish yet: ', title: 'Tests', tail: ' failed' })
   })
 
@@ -142,6 +142,11 @@ describe('etaWords', () => {
     expect(laterWords({})).toBe('')
     expect(laterWords({ late: 20_000 })).toBe('')
     expect(lateFact({ late: 20 * MIN })).toBe('20 min late')
+    // Sol, round 7: promised 8:45, now due 10:00. The number is the new time less the promise, the same in a line
+    // and in a row: the reader takes it from the time shown and has the plan.
+    const slipped = { at: Date.UTC(2026, 11, 7, 16, 0), late: 75 * MIN }
+    expect(`Done ${etaLine(slipped, Date.UTC(2026, 11, 7, 15, 0), CT)}`).toBe('Done about 10:00 AM, 1 hr 15 min later than planned')
+    expect(lateFact(slipped)).toBe('1 hr 15 min late')
     expect(lateFact({})).toBe('')
     expect(lateFact(null)).toBe('')
   })
@@ -158,7 +163,7 @@ describe('etaWords', () => {
   it('says late first in a hover', () => {
     const eta = { at: NOW + 30 * MIN, low: NOW + 20 * MIN, high: NOW + 75 * MIN, asOf: NOW, basis: { from: 'measured' as const, samples: 12 } }
     expect(etaHover(eta, NOW, CT)).toBe('Likely 3:20 to 4:15 PM. From its last 12 runs.')
-    expect(etaHover({ ...eta, late: 20 * MIN }, NOW, CT)).toBe('Late by 20 min. Likely 3:20 to 4:15 PM. From its last 12 runs.')
+    expect(etaHover({ ...eta, late: 20 * MIN }, NOW, CT)).toBe('20 min later than planned. Likely 3:20 to 4:15 PM. From its last 12 runs.')
   })
 
   it('rounds to five minutes when more than half an hour off, to the minute when nearer', () => {
@@ -169,21 +174,125 @@ describe('etaWords', () => {
   it('names another day one way, day first: the weekday, then the date', () => {
     expect(etaWords(NOW + 18 * HOUR + 15 * MIN, NOW, CT)).toBe('about Tue 9 AM')
     expect(etaWords(NOW + 42 * HOUR + 15 * MIN, NOW, CT)).toBe('about Wed 9 AM')
-    expect(etaWords(NOW + 9 * 24 * HOUR, NOW, CT)).toBe('about Dec 16 3 PM')
+    expect(etaWords(NOW + 9 * 24 * HOUR, NOW, CT)).toBe('about Dec 16, 3 PM')
     // 11:30 PM Central is the same day there, the next day in UTC.
     expect(clockWords(NOW + 8.5 * HOUR, NOW, CT)).toBe('11:30 PM')
     expect(clockWords(NOW + 9.5 * HOUR, NOW, CT)).toBe('Tue 12:30 AM')
-    expect(clockWords(NOW + 9 * 24 * HOUR + 7 * MIN, NOW, CT)).toBe('Dec 16 3:07 PM')
+    expect(clockWords(NOW + 9 * 24 * HOUR + 7 * MIN, NOW, CT)).toBe('Dec 16, 3:07 PM')
   })
 
-  it('never says a time in the past', () => {
+  it('never says a time long past, and says one that has just passed as it was (the design council, round 7)', () => {
     expect(etaWords(NOW - 20 * MIN, NOW, CT)).toBe('about 3:00 PM')
+    // Sol: at 9:11 a held 9:10 read 9:11, a time nobody gave. For the two minutes it still stands it reads 9:10.
+    const nine11 = Date.UTC(2026, 11, 7, 15, 11)
+    const held = Date.UTC(2026, 11, 7, 15, 10)
+    expect(etaLive({ at: held }, nine11)).toBe(true)
+    expect(dueClock(held, nine11, CT)).toBe('9:10 AM')
+    expect(etaWords(held, nine11 + 50_000, CT)).toBe('about 9:10 AM')
+    expect(dueAt(held, nine11, CT)).toBe(held)
+    // Past the two minutes nothing draws it (`etaLive`); whoever asks anyway is never told a time gone by.
+    expect(etaLive({ at: held }, held + 2 * MIN)).toBe(false)
+    expect(dueClock(held, held + 2 * MIN, CT)).toBe('9:12 AM')
+  })
+
+  it('says the day of a time just passed on the day before: at midnight two days do not read as one (Sol, the read of round 7)', () => {
+    // Read at Tuesday 12:00:30 AM. Monday's 11:59 PM still stands for its two minutes; so does tonight's 11:59 PM.
+    const midnight = Date.UTC(2026, 11, 8, 6, 0, 30)
+    const lastNight = Date.UTC(2026, 11, 8, 5, 59)
+    const tonight = Date.UTC(2026, 11, 9, 5, 59)
+    expect(etaLive({ at: lastNight }, midnight)).toBe(true)
+    expect(dueClock(lastNight, midnight, CT)).toBe('Dec 7, 11:59 PM')
+    expect(dueClock(tonight, midnight, CT)).toBe('11:59 PM')
+    expect(rangeWords(lastNight, tonight, midnight, CT)).toBe('Dec 7, 11:59 PM to 11:59 PM')
+    // By its date, not its weekday: next Monday's 11:59 PM reads "Mon 11:59 PM".
+    expect(dueClock(lastNight + 7 * 24 * HOUR, midnight, CT)).toBe('Mon 11:59 PM')
+  })
+
+  it('says a range whose ends round to one instant as that instant, once (Sol, the second read)', () => {
+    // Read at 9:00 AM: 8:59 PM rounds to 9:00 PM by five minutes, 9:00 PM is twelve hours off and reads to the hour.
+    const nine = Date.UTC(2026, 11, 7, 15, 0)
+    expect(rangeWords(nine + 12 * HOUR - MIN, nine + 12 * HOUR, nine, CT)).toBe('9 PM')
+    expect(dueAt(nine + 12 * HOUR - MIN, nine, CT)).toBe(dueAt(nine + 12 * HOUR, nine, CT))
+  })
+
+  it('says which of the two a time is where the clocks change by half an hour (the design council, round 7)', () => {
+    // Sol: Australia/Lord_Howe, April 4, 2027. At 2:00 AM the clocks go back to 1:30 AM, so 1:30 to 2:00 comes
+    // twice. 14:50 UTC is 1:50 AM before the change, 15:10 UTC is 1:40 AM after it: twenty minutes later, read earlier.
+    const LH = 'Australia/Lord_Howe'
+    const read = Date.UTC(2027, 3, 3, 10, 0)
+    const before = Date.UTC(2027, 3, 3, 14, 50)
+    const after = Date.UTC(2027, 3, 3, 15, 10)
+    const [a, b] = [dueClock(before, read, LH), dueClock(after, read, LH)]
+    expect(a).toMatch(/^Sun 1:50 AM \S+/)
+    expect(b).toMatch(/^Sun 1:40 AM \S+/)
+    expect(a.slice(12)).not.toBe(b.slice(12))
+    // The half hour before it comes once, and so does the one after: no zone said.
+    expect(dueClock(Date.UTC(2027, 3, 3, 14, 20), read, LH)).toBe('Sun 1:20 AM')
+    expect(dueClock(Date.UTC(2027, 3, 3, 15, 40), read, LH)).toBe('Sun 2:10 AM')
+  })
+
+  it('says one instant one way and never a later time as an earlier one, in any zone on any night (a generator)', () => {
+    // The plain rules a reader holds a time to, on random instants: every zone with a clock change of its own kind
+    // (an hour, half an hour, at midnight), a zone a quarter hour off the hour, the nights the clocks change, the
+    // minutes round midnight, and times from just passed to ten days off.
+    let seed = 20261207
+    const rand = (): number => {
+      seed = (seed + 0x6d2b79f5) | 0
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+    }
+    const int = (lo: number, hi: number): number => lo + Math.floor(rand() * (hi - lo + 1))
+    const zones = ['America/Chicago', 'Australia/Lord_Howe', 'Asia/Kolkata', 'Asia/Kathmandu', 'Pacific/Chatham', 'America/St_Johns', 'America/Santiago', 'America/Havana', 'Europe/London', 'UTC']
+    // Clock changes of 2027 (UTC): Chicago's two, Lord Howe's two, Santiago's at its midnight, London's, Chatham's.
+    const nights = [Date.UTC(2027, 2, 14, 8), Date.UTC(2027, 10, 7, 7), Date.UTC(2027, 3, 3, 15), Date.UTC(2027, 9, 2, 15, 30), Date.UTC(2027, 3, 4, 3), Date.UTC(2027, 8, 5, 4), Date.UTC(2027, 2, 28, 1), Date.UTC(2027, 9, 31, 1), Date.UTC(2027, 3, 3, 14), Date.UTC(2027, 11, 31, 23, 59)]
+    const spans = [3 * MIN, 3 * MIN, 40 * MIN, 3 * HOUR, 13 * HOUR, 30 * HOUR, 10 * 24 * HOUR]
+    // Half the reads are in the minutes round a midnight of the zone read in (the hour of a UTC day it falls on).
+    const midnights: Record<string, number> = { 'America/Chicago': 6, 'Australia/Lord_Howe': 13.5, 'Asia/Kolkata': 18.5, 'Asia/Kathmandu': 18.25, 'Pacific/Chatham': 10.25, 'America/St_Johns': 3.5, 'America/Santiago': 3, 'America/Havana': 5, 'Europe/London': 0, UTC: 0 }
+    const faults: string[] = []
+    for (let round = 0; round < 400 && faults.length < 5; round++) {
+      const zone = zones[int(0, zones.length - 1)]
+      const now = rand() < 0.5 ? Date.UTC(2027, int(0, 11), int(1, 28)) + midnights[zone] * HOUR + int(-90, 90) * 1_000 : nights[int(0, nights.length - 1)] + int(-30 * 60, 6 * 60) * MIN + int(0, 59) * 1_000
+      const span = spans[int(0, spans.length - 1)]
+      const drawn = Array.from({ length: 40 }, () => now + int(-110, Math.round(span / 1_000)) * 1_000)
+      // And the same clock time a day and a week on from each time near now: where two days could read as one.
+      const near = drawn.filter((at) => Math.abs(at - now) <= 5 * MIN)
+      const times = [...drawn, ...near.map((at) => at + 24 * HOUR), ...near.map((at) => at + 7 * 24 * HOUR)].sort((x, y) => x - y)
+      const said = new Map<string, number>()
+      let last = -Infinity
+      let before: number | undefined
+      for (const at of times) {
+        const words = dueClock(at, now, zone)
+        const instant = dueAt(at, now, zone)
+        const where = `${zone}, read ${new Date(now).toISOString()}, time ${new Date(at).toISOString()}`
+        // One function says it, in a column and in a line; a range of one time is that time.
+        if (etaWords(at, now, zone) !== `about ${words}`) faults.push(`${where}: the line and the column differ`)
+        if (etaLine({ at }, now, zone) !== `about ${words}`) faults.push(`${where}: a row's end says another time`)
+        if (rangeWords(at, at, now, zone) !== words) faults.push(`${where}: a range of one time reads ${rangeWords(at, at, now, zone)}, not ${words}`)
+        // Nor is one instant given two names in a range from the time before it.
+        if (before !== undefined && dueAt(before, now, zone) === instant && / to /.test(rangeWords(before, at, now, zone))) faults.push(`${where}: a range of one instant reads ${rangeWords(before, at, now, zone)}`)
+        before = at
+        // Two instants never read the same, and a later one never reads as an earlier instant.
+        if (said.has(words) && said.get(words) !== instant) faults.push(`${where}: "${words}" is said of two instants`)
+        said.set(words, instant)
+        if (instant < last) faults.push(`${where}: reads earlier than a time before it`)
+        last = instant
+        // What is said is on the minute, never before the time itself has been gone two minutes, and a time just passed is itself.
+        if (instant % MIN !== 0) faults.push(`${where}: not on the minute`)
+        if (instant <= now - 2 * MIN - MIN) faults.push(`${where}: a time long gone is said`)
+        // (To its own minute: the last one of a day is not rounded into the next day.)
+        if (at <= now && at > now - 2 * MIN && Math.abs(instant - at) >= MIN) faults.push(`${where}: a time just passed reads as another`)
+        // Half an hour off or less it is to the minute; never more than half an hour from the time itself.
+        if (Math.abs(instant - Math.max(at, now - 2 * MIN)) > 30 * MIN) faults.push(`${where}: said ${String((instant - at) / MIN)} min off`)
+      }
+    }
+    expect(faults).toEqual([])
   })
 
   it('says a late time with how late and the new time', () => {
-    expect(lateWords(20 * MIN)).toBe('late by 20 min')
-    expect(lateWords(95 * MIN)).toBe('late by 1 hr 35 min')
-    expect(etaLine({ at: NOW + 10 * MIN, late: 20 * MIN }, NOW, CT)).toBe('late by 20 min, now about 3:10 PM')
+    // One number, one wording, the board's own: the new time, then how much later than planned it is.
+    expect(etaLine({ at: NOW + 10 * MIN, late: 20 * MIN }, NOW, CT)).toBe('about 3:10 PM, 20 min later than planned')
+    expect(etaLine({ at: NOW + 60 * MIN, late: 75 * MIN }, NOW, CT)).toBe('about 4:00 PM, 1 hr 15 min later than planned')
     expect(etaLine({ at: NOW + 10 * MIN }, NOW, CT)).toBe('about 3:10 PM')
   })
 

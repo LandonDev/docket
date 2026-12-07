@@ -31,7 +31,7 @@ import { COLUMN_GUTTER_CLASS, chatOf, columnClass, heldRowOf } from "./chatSlots
 import { ArchiveBatchDialog } from "./master/ArchiveBatchDialog";
 import { BatchAddDialog } from "./master/BatchAddDialogs";
 import { updateUnseen, type BatchState, type FeedSeen, type NeedsYou } from "@server/shared/contract-batch";
-import { boardColumns, boardItems, clockOf, isHeading, keptLimitRows, limitRowsOf, limitStopOf, needsLine, openNeeds, runAgainWords, stepRowsOf, stickyHeader, type BoardItem as ListItem, type ComingRow, type LimitRow, type LimitTarget } from "./master/boardModel";
+import { boardColumns, boardItems, clockOf, expiryOf, expiryParts, isHeading, keptLimitRows, limitRowsOf, limitStopOf, needsLine, openNeeds, runAgainWords, stepRowsOf, stickyHeader, type BoardItem as ListItem, type ComingRow, type LimitRow, type LimitTarget } from "./master/boardModel";
 import { accountItems, linesWant, updateTimes, type AccountInput } from "./master/accountModel";
 import { AccountRow, type AccountPresses } from "./master/AccountRows";
 import { useFeedSeen, type RuleSight } from "./master/feedSeen";
@@ -659,6 +659,7 @@ const LiveStrip = memo(function LiveStrip({ holder, needsOf, onShow, held }: { h
       onShow={onShow}
       unseen={!!status && !!seen && updateUnseen(seen, status.at)}
       finish={finish && !held && etaLive(finish, now) ? <FinishLine finish={finish} now={now} /> : undefined}
+      finishLong={!!finish && !!laterWords(finish)}
     />
   );
 });
@@ -1036,11 +1037,22 @@ function MasterBoardView(props: ThreadViewProps) {
   const batchEta = useBatchEta(batch);
   // The batch lists a landing by the thread's id on its own host, and as `<env>:<session>` for one on another.
   const isLanded = useCallback((row: Pick<BoardRowRef, "id" | "environmentId">) => landed.has(row.id) || landed.has(`${row.environmentId}:${row.id}`), [landed]);
+  // The times that have passed with no new one, as a word that changes only when one more does: the list is laid
+  // out again then (a heading may lose its "Done by"), and a timer set for the next of them asks again.
+  const gone = useSyncExternalStore(digests.subscribe, () => expiryOf(layout.rows, (id) => digests.get(id).eta, batchEta?.coming, Date.now()));
+  const nextExpiry = expiryParts(gone).next;
+  // Set again after each wake as well: a clock put back fires it early, with the same moment still ahead.
+  const [woke, expire] = useState(0);
+  useEffect(() => {
+    if (nextExpiry === null) return;
+    const timer = setTimeout(() => expire((n) => n + 1), Math.max(nextExpiry - Date.now(), 0) + 50);
+    return () => clearTimeout(timer);
+  }, [nextExpiry, woke]);
   const items = useMemo<BoardItem[]>(
     // A host that keeps no mark shows no landing as new.
     // While the master's host is out of reach its times are from when it was last heard: none is drawn.
-    () => boardItems({ threads: layout.rows, needs, limits, steps, open: { queue: boardView.queue, landed: boardView.landed }, lookedAt: looked ?? Infinity, account, eta: batchEta, untimed: !!hostHeld, away: (environmentId) => !!hostOf(environmentId)?.offline }),
-    [layout, needs, limits, steps, boardView.queue, boardView.landed, looked, account, batchEta, hostHeld, hostOf],
+    () => boardItems({ threads: layout.rows, needs, limits, steps, open: { queue: boardView.queue, landed: boardView.landed }, lookedAt: looked ?? Infinity, account, eta: batchEta, untimed: !!hostHeld, away: (environmentId) => !!hostOf(environmentId)?.offline, expired: gone }),
+    [layout, needs, limits, steps, boardView.queue, boardView.landed, looked, account, batchEta, hostHeld, hostOf, gone],
   );
   // A wide board's two columns; a narrow one is the one list.
   const columns = useMemo(() => (wide ? boardColumns(items) : null), [wide, items]);

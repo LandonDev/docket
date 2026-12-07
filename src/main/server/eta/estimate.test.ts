@@ -156,18 +156,19 @@ describe('what is shown', () => {
     expect(big.eta.late).toBeUndefined()
   })
 
-  it('says late once the promised time has passed, counts from that promise, and gives a new time never in the past', () => {
+  it('says late once the promised time has passed: how much later than that promise the new time is, never a time in the past', () => {
     const first = settle(undefined, eta(30), 1, NOW)!
     const t1 = NOW + 50 * MIN
     const late = settle(first, { ...eta(62), asOf: t1 }, 1, t1)!
-    expect(late.eta.late).toBe(20 * MIN)
+    // Promised 30 minutes out, now due 62 out: 32 minutes later than planned. Not the 20 the promise is overdue by.
+    expect(late.eta.late).toBe(32 * MIN)
     expect(late.eta.at).toBe(NOW + 62 * MIN)
     expect(late.eta.at).toBeGreaterThan(t1)
     expect(late.promise).toBe(NOW + 30 * MIN)
-    // The second time passes too: it is late by the whole stretch since the first promise.
+    // The second time passes too: the slip is still counted from the first promise.
     const t2 = NOW + 80 * MIN
     const later = settle(late, { ...eta(95), asOf: t2 }, 1, t2)!
-    expect(later.eta.late).toBe(50 * MIN)
+    expect(later.eta.late).toBe(65 * MIN)
     expect(later.eta.at).toBe(NOW + 95 * MIN)
   })
 
@@ -184,7 +185,52 @@ describe('what is shown', () => {
     expect(wentLate).toBeGreaterThanOrEqual(NOW + 30 * MIN)
     expect(wentLate).toBeLessThanOrEqual(NOW + 31 * MIN)
     expect(shown.promise).toBe(NOW + 30 * MIN)
-    expect(shown.eta.late).toBe(15 * MIN)
+    expect(shown.eta.late).toBe(shown.eta.at - shown.promise)
+    expect(shown.eta.late).toBeGreaterThanOrEqual(17 * MIN)
+  })
+
+  it('says the slip the reader sees (the design council, round 7): an 8:45 promise and a 10:00 finish at 9:00 is 1 hr 15 min, not 15', () => {
+    const first = settle(undefined, eta(45), 1, NOW)!
+    const at9 = NOW + 60 * MIN
+    const late = settle(first, { ...eta(120), asOf: at9 }, 1, at9)!
+    expect(late.eta.at).toBe(NOW + 120 * MIN)
+    expect(late.eta.late).toBe(75 * MIN)
+  })
+
+  it('counts a slip from the plan as last told: a move told before the time passed is the plan from then (Sol, the read of round 7)', () => {
+    // 9:00: due 9:15. At 9:05 it moves to 9:30, a move worth a line in the timeline ("Now about 9:30 AM").
+    const first = settle(undefined, eta(15), 1, NOW)!
+    const told = settle(first, { ...eta(30), asOf: NOW + 5 * MIN }, 1, NOW + 5 * MIN)!
+    expect(told.promise).toBe(NOW + 30 * MIN)
+    expect(told.eta.late).toBeUndefined()
+    // 9:31: now due 10:00. Thirty minutes later than the 9:30 he was last told, the time the board showed
+    // until it passed; not forty-five from a 9:15 the timeline already took back.
+    const late = settle(told, { ...eta(60), asOf: NOW + 31 * MIN }, 1, NOW + 31 * MIN)!
+    expect(late.eta.late).toBe(30 * MIN)
+    // Once the plan has passed it stands: a further move is counted from it still.
+    const later = settle(late, { ...eta(90), asOf: NOW + 50 * MIN }, 1, NOW + 50 * MIN)!
+    expect(later.eta.late).toBe(60 * MIN)
+    expect(later.promise).toBe(NOW + 30 * MIN)
+  })
+
+  it('keeps task times in order (the design council, round 7): two due 9:15 and 9:16 that both move to 9:17 never read 9:17 then 9:16', () => {
+    const steps = (a: number, b: number) => [
+      { name: 'Write the rule', status: 'in_progress' as const, at: NOW + a * MIN },
+      { name: 'Tests', status: 'pending' as const, at: NOW + b * MIN }
+    ]
+    const first = settle(undefined, { ...eta(30), steps: steps(15, 16) }, 1, NOW)!
+    // A fresh pass puts both at 9:17: the first moves by two minutes, the second by one, which a hold would keep.
+    const next = settle(first, { ...eta(30), steps: steps(17, 17) }, 1, NOW)!
+    const times = (next.eta as unknown as { steps: { at: number }[] }).steps.map((s) => s.at)
+    expect(times).toEqual([NOW + 17 * MIN, NOW + 17 * MIN])
+    // And through any run of moves, the list reads in order and none ends after the thread's own time.
+    let shown = first
+    for (const [a, b, at] of [[14, 20, 30], [19, 20, 30], [22, 23, 24], [10, 11, 12], [13, 13, 13]] as const) {
+      shown = settle(shown, { ...eta(at), steps: steps(a, b) }, 1, NOW)!
+      const said = (shown.eta as unknown as { steps: { at: number }[] }).steps.map((s) => s.at)
+      expect(said[1]).toBeGreaterThanOrEqual(said[0])
+      expect(said[1]).toBeLessThanOrEqual(shown.eta.at)
+    }
   })
 
   it('holds a time in its last minute too', () => {

@@ -2,6 +2,7 @@ import type { BoardWait, MasterStatus, NeedsYou } from "@server/shared/contract-
 import { statusStale } from "@server/shared/contract-batch";
 import type { BatchEta, Coming, Eta } from "@server/shared/contract-eta";
 import { waitWords } from "@shared/batchWords";
+import { ETA_GRACE_MS, etaLive } from "@shared/etaWords";
 import type { LimitLine, LimitPress } from "@shared/limitStrip";
 import { durationOf } from "@shared/work/duration";
 import { clockTime, minuteAge } from "../../../lib/duration";
@@ -295,7 +296,9 @@ function plannedCause(after: readonly string[] | undefined): string {
 /**
  * The rows for what has not started, in the order the host expects them. A
  * step that runs or has failed is a row of its own already (`skip`): it is
- * left out, and the step after it still says it comes after it.
+ * left out, and the step after it still says it comes after it. A check a
+ * landing still owes (`landing`) says the thread whose merge it follows; one
+ * left of a run in hand comes after the check before it.
  */
 export function comingRows(coming: readonly Coming[] | undefined, skip: ReadonlySet<string> = new Set()): ComingRow[] {
   const rows: ComingRow[] = [];
@@ -306,10 +309,39 @@ export function comingRows(coming: readonly Coming[] | undefined, skip: Readonly
       continue;
     }
     const title = stepWord(c.title);
-    if (!skip.has(c.id)) rows.push({ id: c.id, kind: c.kind, title, cause: before ? afterStep(before) : "When every thread is done", eta: c.eta ?? null });
+    const cause = c.landing?.after ? `After ${c.landing.after} merges` : before ? afterStep(before) : c.landing ? "After the last merge" : "When every thread is done";
+    if (!skip.has(c.id)) rows.push({ id: c.id, kind: c.kind, title, cause, eta: c.eta ?? null });
     before = title;
   }
   return rows;
+}
+
+/**
+ * Which times on the board have passed with no new one (`etaLive`), as one
+ * word that stays the same until one more does: `<when the next one will>|`
+ * then the keys, a thread's `t:<id>`, a thing not started or a step's
+ * `c:<id>`. The list is laid out again when the word changes, never each
+ * tick, and the same check that blanks a row's clock decides whether its
+ * group's heading still says "Done by".
+ */
+export function expiryOf(threads: readonly Pick<ListThread, "id" | "timed">[], etaOf: (id: string) => Pick<Eta, "at"> | null | undefined, coming: readonly Coming[] | undefined, now: number): string {
+  const gone: string[] = [];
+  let next = Infinity;
+  const look = (key: string, eta: Pick<Eta, "at"> | null | undefined): void => {
+    if (!eta) return;
+    if (etaLive(eta, now)) next = Math.min(next, eta.at + ETA_GRACE_MS);
+    else gone.push(key);
+  };
+  for (const row of threads) if (row.timed) look(`t:${row.id}`, etaOf(row.id));
+  for (const c of coming ?? []) look(`c:${c.id}`, c.eta);
+  return `${Number.isFinite(next) ? String(next) : ""}|${gone.sort().join("\u0001")}`;
+}
+
+/** The two halves of `expiryOf`'s word: when the next time will have passed (null: none stands), and the keys of those that have. */
+export function expiryParts(word: string | undefined): { next: number | null; gone: ReadonlySet<string> } {
+  if (!word) return { next: null, gone: new Set() };
+  const cut = word.indexOf("|");
+  return { next: cut > 0 ? Number(word.slice(0, cut)) : null, gone: new Set(word.slice(cut + 1).split("\u0001").filter(Boolean)) };
 }
 
 export type BoardItem<T extends ListThread = ListThread> =
@@ -343,7 +375,8 @@ export type BoardItem<T extends ListThread = ListThread> =
  * the order they will run. Where a row of Working or Waiting has a finish
  * time, the group's heading says "Done by" over the clock column and every
  * row under it shows its finish or nothing: an elapsed time under that word
- * would lie.
+ * would lie. A time whose moment has passed with no new one is none
+ * (`expired`, `expiryOf`): a group whose times have all gone says no word.
  */
 export function boardItems<T extends ListThread>(input: {
   threads: readonly T[];
@@ -361,16 +394,19 @@ export function boardItems<T extends ListThread>(input: {
   untimed?: boolean;
   /** Whether a row's own host is out of reach: its row then says no finish (MasterRow), and is none for the heading. */
   away?: (environmentId: string) => boolean;
+  /** The times that have passed with no new one (`expiryOf`'s word): none of them is a finish in view. */
+  expired?: string;
 }): BoardItem<T>[] {
   const of = (group: BoardGroupId) => input.threads.filter((row) => row.group === group);
   const items: BoardItem<T>[] = [];
   const head = (group: BoardGroupId, times = false) => items.push({ kind: "header", key: `h:${group}`, group, label: BOARD_GROUP_LABEL[group], ...(times ? { times: DONE_BY } : {}) });
   const thread = (row: T, dense: boolean, fresh = false, times = false) => items.push({ kind: "thread", key: `r:${row.key}`, row, dense, fresh, ...(times ? { times } : {}) });
   // A running step's own finish, by its id.
-  const timed = (row: T): boolean => !input.untimed && !!row.timed && !(row.environmentId !== undefined && input.away?.(row.environmentId));
-  const stepTimed = new Set(input.untimed ? [] : (input.eta?.coming ?? []).flatMap((c) => (c.kind === "step" && c.eta ? [c.id] : [])));
+  const { gone } = expiryParts(input.expired);
+  const timed = (row: T): boolean => !input.untimed && !!row.timed && !gone.has(`t:${row.id}`) && !(row.environmentId !== undefined && input.away?.(row.environmentId));
+  const stepTimed = new Set(input.untimed ? [] : (input.eta?.coming ?? []).flatMap((c) => (c.kind === "step" && c.eta && !gone.has(`c:${c.id}`) ? [c.id] : [])));
   const listed = comingRows(input.eta?.coming, new Set([...input.steps.working, ...input.steps.needs, ...(input.steps.settled ?? [])]));
-  const coming = input.untimed ? listed.map((c) => ({ ...c, eta: null })) : listed;
+  const coming = listed.map((c) => (input.untimed || gone.has(`c:${c.id}`) ? { ...c, eta: null } : c));
 
   const needs = of("needs");
   const asking = input.limits.filter((l) => !l.quiet);

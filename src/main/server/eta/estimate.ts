@@ -150,8 +150,11 @@ export interface SettleOpts {
  * The time shown may creep (a step that runs on is re-read every look);
  * the promise does not: it moves only when the estimate moves by enough
  * to be told. So a thread that slips a little at a time still runs past
- * its promise, and from then `late` counts from it while `at` is the fresh
- * estimate. A fresh run, or no estimate, starts clean.
+ * its promise, and from then it is late: `at` is the fresh estimate, and
+ * `late` how much later than the promise that is (the number a reader sets
+ * beside the time: "10:00 AM, 1 hr 15 min later than planned" for a promise
+ * of 8:45, never the 15 minutes the promise is overdue by at 9:00). A fresh
+ * run, or no estimate, starts clean.
  */
 export function settle<E extends Eta>(prev: Shown<E> | undefined, next: E | null, run: number, now: number, opts: SettleOpts = {}): Shown<E> | null {
   if (!next) return null
@@ -171,16 +174,22 @@ export function settle<E extends Eta>(prev: Shown<E> | undefined, next: E | null
     high: kept ? Math.max(prev.eta.high, at) : Math.max(next.high, at),
     asOf: kept ? prev.eta.asOf : next.asOf
   }
-  if (passed && now - prev.promise >= MIN / 2) eta.late = minute(now - prev.promise)
+  if (passed && at - prev.promise >= MIN / 2) eta.late = minute(at - prev.promise)
   else delete eta.late
   const steps = (next as unknown as ThreadEta).steps
   if (steps) {
     const before = (prev.eta as unknown as ThreadEta).steps ?? []
-    // Each step's time holds the same way, by its name, and none ends after the result shown.
+    // Each step's time holds the same way, by its name, and none ends after the result shown. The list is one
+    // run in order: a time held from before that would stand ahead of the task it follows gives way to the fresh
+    // one, and no task is said to end before the one before it (two due 9:15 and 9:16 that both move to 9:17
+    // read 9:17 and 9:17, never 9:17 and then 9:16).
+    let floor = 0
     const held = steps.map((s) => {
       const was = before.find((b) => b.name === s.name)
       if (s.at === undefined) return s
-      return { ...s, at: Math.min(was?.at !== undefined ? hold(was.at, s.at, now) : s.at, at) }
+      const kept = Math.min(was?.at !== undefined ? hold(was.at, s.at, now) : s.at, at)
+      floor = kept >= floor ? kept : Math.min(Math.max(s.at, floor), at)
+      return { ...s, at: floor }
     })
     ;(eta as unknown as ThreadEta).steps = held
     const current = held.find((s) => s.status === 'in_progress')

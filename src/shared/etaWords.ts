@@ -3,7 +3,7 @@ import type { BatchEta, Eta, EtaBasis, EtaMoveWhy, Usual } from './contract-eta'
 /**
  * How an expected time is said (docs/agents/etas.md "The words"): a
  * 12-hour clock in the reader's timezone, "about 3:40 PM"; another day is
- * said day first, "about Tue 9:15 AM", then the date, "about Dec 15 9 AM".
+ * said day first, "about Tue 9:15 AM", then the date, "about Dec 15, 9 AM".
  * One function says a time something is due (`dueClock`), so the board's
  * head, its column, a thread's strip, the Masters page and the menu say one
  * instant in the same words. `zone` is an IANA name; absent, the device's
@@ -28,6 +28,18 @@ function format(zone: string | undefined, key: string, options: Intl.DateTimeFor
 
 const MIN = 60_000
 const HOUR = 60 * MIN
+/** How long a time whose moment has passed still stands (`etaLive`). */
+export const ETA_GRACE_MS = 2 * MIN
+
+/** The zone's offset from UTC at an instant, in ms. */
+function offsetOf(at: number, zone?: string): number {
+  const p = Object.fromEntries(
+    format(zone, 'wall', { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' })
+      .formatToParts(at)
+      .map((x) => [x.type, Number(x.value)])
+  ) as Record<string, number>
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - (at - (at % MIN))
+}
 
 /** The calendar day of `at` in the zone, as days since the epoch. */
 function dayOf(at: number, zone?: string): number {
@@ -52,10 +64,12 @@ const minuteOf = (at: number, zone?: string): number => Number(format(zone, 'min
  * as 11:40 against 11:39 PM kept to the minute), the finer one is kept. The rounding never leaves the time's own
  * local day, and an hour that would (11:37 PM a day off, whose nearest
  * hour is the next day's midnight) keeps its minutes as they are; so does
- * one the zone's clock skips. Never earlier than now.
+ * one the zone's clock skips. A time that has just passed is said as it
+ * was for the two minutes it still stands (`etaLive`: 9:10 at 9:11 reads
+ * 9:10, never 9:11, a time nobody gave); past them, never earlier than now.
  */
 function rounded(at: number, now: number, zone?: string): { at: number; hour: boolean } {
-  const raw = Math.max(at, now)
+  const raw = at > now - ETA_GRACE_MS ? at : Math.max(at, now)
   const ahead = raw - now
   const day = dayOf(raw, zone)
   const floor = raw - (raw % MIN)
@@ -84,28 +98,37 @@ function rounded(at: number, now: number, zone?: string): { at: number; hour: bo
 /** The instant `dueClock` says for a time: the same rounding, for whoever sets one said time against another. */
 export const dueAt = (at: number, now: number, zone?: string): number => rounded(at, now, zone).at
 
-/** The day word and the time of an instant: no day today, the short weekday for the six days after, then the date. */
+/** The day word and the time of an instant: no day today, the short weekday for the six days after, then the date; a day gone by is its date. */
 function parts(at: number, now: number, zone: string | undefined, hour = false): { day: string; time: string } {
   const clock = hour ? format(zone, 'hour', { hour: 'numeric', hour12: true }) : format(zone, 'time', { hour: 'numeric', minute: '2-digit', hour12: true })
   const said = clock.format(at)
-  // The night the clocks go back an hour comes twice: a time in it says which ("1:10 AM CST"), or 1:55 before the
-  // change would read later than 1:10 after it.
-  const twice = said === clock.format(at + HOUR) || said === clock.format(at - HOUR)
+  // The night the clocks go back, a stretch of the clock comes twice: a time in it says which ("1:10 AM CST"), or
+  // 1:55 before the change would read later than 1:10 after it. By the zone's own change, which is not an hour
+  // everywhere (Lord Howe's is half of one): the instant that far off, across the change, reads the same.
+  const here = offsetOf(at, zone)
+  const twice = [at - 3 * HOUR, at + 3 * HOUR].some((near) => {
+    const shift = here - offsetOf(near, zone)
+    return shift !== 0 && said === clock.format(at + shift)
+  })
   const time = twice ? `${said} ${format(zone, 'zone', { hour: 'numeric', timeZoneName: 'short' }).formatToParts(at).find((x) => x.type === 'timeZoneName')?.value ?? ''}`.trim() : said
   const days = dayOf(at, zone) - dayOf(now, zone)
-  const day = days <= 0 ? '' : days < 7 ? format(zone, 'weekday', { weekday: 'short' }).format(at) : format(zone, 'date', { month: 'short', day: 'numeric' }).format(at)
+  // A day gone by is said too, by its date: just past midnight, last night's 11:59 PM still stands for its two
+  // minutes, and bare it would read as tonight's (and by its weekday, as next week's).
+  const day = days === 0 ? '' : days > 0 && days < 7 ? format(zone, 'weekday', { weekday: 'short' }).format(at) : format(zone, 'date', { month: 'short', day: 'numeric' }).format(at)
   return { day, time }
 }
-const joined = (p: { day: string; time: string }): string => (p.day ? `${p.day} ${p.time}` : p.time)
+/** "Tue 9:15 AM"; a date takes a comma, "Dec 15, 10 AM". */
+const lead = (day: string): string => (day ? `${day}${/\d$/.test(day) ? ',' : ''} ` : '')
+const joined = (p: { day: string; time: string }): string => `${lead(p.day)}${p.time}`
 
-/** An instant as it is, to the minute: "3:40 PM"; another day "Tue 9:15 AM", past six days "Dec 14 9:15 AM". */
+/** An instant as it is, to the minute: "3:40 PM"; another day "Tue 9:15 AM", past six days "Dec 14, 9:15 AM". */
 export function clockWords(at: number, now: number, zone?: string): string {
   return joined(parts(at, now, zone))
 }
 
 /**
  * The time something is due, bare: "8:20 AM" today, "Tue 12:20 AM" on
- * another day, "Wed 11 AM" from twelve hours off, "Dec 15 9 AM" past six
+ * another day, "Wed 11 AM" from twelve hours off, "Dec 15, 9 AM" past six
  * days. The one way a finish is said: a column says it as it is (its
  * heading says what the times are), a line says "Done about " before it.
  */
@@ -114,7 +137,7 @@ export function dueClock(at: number, now: number, zone?: string): string {
   return joined(parts(r.at, now, zone, r.hour))
 }
 
-/** "about 3:40 PM". The time is never said earlier than now. */
+/** "about 3:40 PM". */
 export function etaWords(at: number, now: number, zone?: string): string {
   return `about ${dueClock(at, now, zone)}`
 }
@@ -123,10 +146,11 @@ export function etaWords(at: number, now: number, zone?: string): string {
  * Whether a time still stands. One whose moment passed two minutes ago has
  * outlived what it was worked out from (a sleep, a link that fell silent):
  * a host at work says a new one within half a minute, so nothing is drawn
- * for it until the host answers. Short of that a time just passed reads as
- * now (`dueClock`), which a clock a little ahead of its host's also needs.
+ * for it until the host answers. Short of that a time just passed is said
+ * as it was (`dueClock`), which a clock a little ahead of its host's also
+ * needs.
  */
-export const etaLive = (eta: Pick<Eta, 'at'> | null | undefined, now: number): boolean => !!eta && eta.at > now - 2 * MIN
+export const etaLive = (eta: Pick<Eta, 'at'> | null | undefined, now: number): boolean => !!eta && eta.at > now - ETA_GRACE_MS
 
 /** "8 min", "1 hr 20 min", "3 hr"; under a minute, "1 min". */
 export function durationWords(ms: number): string {
@@ -138,10 +162,11 @@ export function durationWords(ms: number): string {
   return m ? `${h} hr ${m} min` : `${h} hr`
 }
 
-/** "late by 20 min". */
-export const lateWords = (late: number): string => `late by ${durationWords(late)}`
-
-/** How far a finish has slipped past the first time shown for it, beside the new time: "45 min later than planned". "" when it has not. */
+/**
+ * How far a finish has slipped, beside the new time: "45 min later than planned". The number is the new time less
+ * the first one promised (`Eta.late`), so the reader can take it from the time shown and have the plan. "" when
+ * it has not slipped.
+ */
 export const laterWords = (eta: Pick<Eta, 'late'>): string => (eta.late && eta.late >= MIN ? `${durationWords(eta.late)} later than planned` : '')
 
 /** The same slip as a row's one fact: "20 min late". "" when it has not slipped. */
@@ -156,29 +181,32 @@ export function noFinishWords(by: NonNullable<BatchEta['heldBy']>): string {
 /** The same phrase in its parts, for a line short of room: the name gives way, what happened to it stays. */
 export function noFinishParts(by: NonNullable<BatchEta['heldBy']>): { lead: string; title: string; tail: string } {
   // A planned thread waits for a name that is no thread of the batch and no other planned one.
-  if (by.why === 'missing') return { lead: 'No finish yet: nothing here is named ', title: by.title, tail: by.more > 0 ? ` or ${by.more} more` : '' }
+  if (by.why === 'missing') return { lead: 'No finish yet: no thread is called ', title: by.title, tail: by.more > 0 ? ` or ${by.more} more` : '' }
   if (by.why === 'failed') return { lead: 'No finish yet: ', title: by.title, tail: ' failed' }
   return { lead: 'No finish yet: ', title: by.title, tail: by.more > 0 ? ` and ${by.more} more have no estimate` : ' has no estimate' }
 }
 
-/** "3:20 to 4:15 PM", "11:40 AM to 1:10 PM", across days "9:15 PM to Tue 12:30 AM", on another day "Tue 9:15 to 11:30 AM". */
+/** "3:20 to 4:15 PM", "11:40 AM to 1:10 PM", across days "9:15 PM to Tue 12:30 AM", on another day "Tue 9:15 to 11:30 AM", "Dec 15, 9:15 to 11:30 AM". */
 export function rangeWords(low: number, high: number, now: number, zone?: string): string {
   const from = rounded(low, now, zone)
   const to = rounded(high, now, zone)
   const a = parts(from.at, now, zone, from.hour)
   const b = parts(to.at, now, zone, to.hour)
+  // Two ends that round to one instant are that instant, said once (8:59 and 9:00 PM twelve hours off are
+  // "9 PM", never "9:00 to 9 PM").
+  if (from.at === to.at) return joined(b)
   if (joined(a) === joined(b)) return joined(a)
   // A time that says its zone (the hour that comes twice) is said whole.
   const plain = (time: string): boolean => /[AP]M$/.test(time)
   if (a.day !== b.day || !plain(a.time) || !plain(b.time)) return `${joined(a)} to ${joined(b)}`
   const sameHalf = a.time.slice(-2) === b.time.slice(-2)
-  return `${a.day ? `${a.day} ` : ''}${sameHalf ? a.time.slice(0, -3) : a.time} to ${b.time}`
+  return `${lead(a.day)}${sameHalf ? a.time.slice(0, -3) : a.time} to ${b.time}`
 }
 
-/** A time for a row's end: "about 3:40 PM", or once it is late "late by 20 min, now about 4:10 PM". */
+/** A time for a row's end: "about 3:40 PM", or once it has slipped "about 4:10 PM, 30 min later than planned": the board's own words. */
 export function etaLine(eta: Pick<Eta, 'at' | 'late'>, now: number, zone?: string): string {
-  const about = etaWords(eta.at, now, zone)
-  return eta.late && eta.late >= MIN ? `${lateWords(eta.late)}, now ${about}` : about
+  const later = laterWords(eta)
+  return `${etaWords(eta.at, now, zone)}${later ? `, ${later}` : ''}`
 }
 
 const WAIT_WORDS: Record<string, (w: NonNullable<EtaBasis['waits']>[number], now: number, zone?: string) => string> = {
@@ -213,10 +241,10 @@ export function etaTitle(eta: Eta, now: number, zone?: string): string {
   return `Likely ${rangeWords(eta.low, eta.high, now, zone)}. ${basisWords(eta.basis, now, zone)}`
 }
 
-/** The hover of a time that may be late: "Late by 20 min. Likely 3:20 to 4:15 PM. From …". */
+/** The hover of a time that may have slipped: "20 min later than planned. Likely 3:20 to 4:15 PM. From …". */
 export function etaHover(eta: Eta, now: number, zone?: string): string {
-  const late = eta.late && eta.late >= MIN ? `L${lateWords(eta.late).slice(1)}. ` : ''
-  return `${late}${etaTitle(eta, now, zone)}`
+  const later = laterWords(eta)
+  return `${later ? `${later}. ` : ''}${etaTitle(eta, now, zone)}`
 }
 
 const WHY_WORDS: Record<EtaMoveWhy, (step?: string) => string> = {

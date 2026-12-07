@@ -110,12 +110,18 @@ describe("the head's finish", () => {
     draw(<StatusHead status={status} now={NOW} />);
     expect(classes(document.querySelector("[data-status-age]"))).toContain("shrink-0");
     cleanup();
-    // A finish that says more than a time has the line in a narrow head: an age cut to a letter says nothing.
+    // A finish that ends in muted words (how late it is, why there is none) has the line at every width: the age
+    // after it would be a second muted fact parted from it by space alone (the design council, round 7).
     draw(<StatusHead status={status} now={NOW} finish={<HeadFinish eta={{ finish: eta(60, { late: 45 * MIN }), coming: [] }} now={NOW} />} finishLong />);
-    expect(classes(document.querySelector("[data-status-age]"))).toContain("@max-[30rem]/head:hidden");
+    expect(document.querySelector("[data-finish-line]")!.textContent).toMatch(/45 min later than planned$/);
+    expect(document.querySelector("[data-status-age]")).toBeNull();
+    cleanup();
+    draw(<StatusHead status={status} now={NOW} finish={<HeadFinish eta={{ heldBy: { title: "iPad layout", more: 0, why: "no-time" }, coming: [] }} now={NOW} />} finishLong />);
+    expect(document.querySelector("[data-no-finish]")).not.toBeNull();
+    expect(document.querySelector("[data-status-age]")).toBeNull();
     cleanup();
     draw(<StatusHead status={status} now={NOW} finish={finish} />);
-    expect(classes(document.querySelector("[data-status-age]"))).not.toContain("@max-[30rem]/head:hidden");
+    expect(document.querySelector("[data-status-age]")).not.toBeNull();
   });
 
   it("says what holds the finish where the finish would stand, muted, when the host says why; nothing from a host that does not", () => {
@@ -132,7 +138,7 @@ describe("the head's finish", () => {
     expect(document.querySelector("[data-no-finish]")!.textContent).toBe("No finish yet: Tests failed");
     cleanup();
     draw(<HeadFinish eta={{ heldBy: { title: "Foundation", more: 0, why: "missing" }, coming: [] }} now={NOW} />);
-    expect(document.querySelector("[data-no-finish]")!.textContent).toBe("No finish yet: nothing here is named Foundation");
+    expect(document.querySelector("[data-no-finish]")!.textContent).toBe("No finish yet: no thread is called Foundation");
     cleanup();
     // A long name gives way before what happened to it does: the name is the part that is cut.
     const long = "The second half of the phone board, with the conflict screen and the retry of failed sends in one pass";
@@ -164,9 +170,11 @@ describe("the head's finish", () => {
     expect(document.querySelector("[data-coming] [data-clock]")!.textContent).toBe("");
     expect(document.querySelector("[data-coming] [data-due]")).toBeNull();
     cleanup();
-    // One that has only just passed still reads as now: the host's next look is on its way.
+    // One that has only just passed is still said, as it was: the host's next look is on its way, and the minute
+    // it is read in is a time nobody gave.
     draw(<HeadFinish eta={{ finish: eta(-1), coming: [] }} now={NOW} />);
-    expect(document.querySelector("[data-finish]")!.textContent).toBe(`Done ${etaWords(NOW, NOW)}`);
+    expect(document.querySelector("[data-finish]")!.textContent).toBe(`Done ${etaWords(NOW - MIN, NOW - MIN)}`);
+    expect(etaWords(NOW - MIN, NOW)).toBe(etaWords(NOW - MIN, NOW - MIN));
   });
 });
 
@@ -186,8 +194,15 @@ describe("the folded strip's finish", () => {
     // The sentence keeps the width that holds it whole: with no room beside it the finish and the age go under it.
     expect(classes(words)).toEqual(expect.arrayContaining(["basis-[22rem]", "flex-1", "line-clamp-2"]));
     expect(classes(words.parentElement)).toContain("flex-wrap");
+    // The age never takes a line of its own: with no room beside the finish it wraps out of the group's one line.
+    expect(classes(line.parentElement)).toEqual(expect.arrayContaining(["flex-wrap", "h-4", "overflow-hidden"]));
     expect(line.querySelector("[data-finish]")!.hasAttribute("aria-description")).toBe(false);
     expect(line.closest("button")).toBe(document.querySelector("[data-strip-press]"));
+    // Told the finish ends in muted words, the strip draws no age after it, as the head does not.
+    cleanup();
+    draw(<StatusStrip status={status} needs="" now={NOW} onShow={() => {}} finish={<FinishLine finish={eta(60, { late: 45 * MIN })} now={NOW} />} finishLong />);
+    expect(document.querySelector("[data-status-strip] [data-finish-line]")).not.toBeNull();
+    expect(document.querySelector("[data-status-strip] [data-status-age]")).toBeNull();
   });
 
   it("is said with no status too, and nothing is drawn with no finish", () => {

@@ -81,8 +81,8 @@ export function StatusHead({
   unseen?: boolean;
   /** When the batch will be done ("Done about 9:40 AM"), ahead of the age. */
   finish?: ReactNode;
-  /** The finish says more than a time (how late it is, or why there is none): in a head under 30rem it has the line,
-   *  and the age, which would be cut to a letter, is not drawn. */
+  /** The finish says more than a time (how late it is, or why there is none): it has the line, and the age is not
+   *  drawn after it (the update's age is still in Updates). */
   finishLong?: boolean;
   /** Watch the head while its update is unseen, until the answer is called (feedSeen.ts). */
   watch?: (el: Element, at: number) => () => void;
@@ -130,8 +130,9 @@ export function StatusHead({
             <div className="mt-1 flex h-5 min-w-0 items-center gap-3">
               {unseen ? <span className="sr-only">Not seen yet</span> : null}
               {finish}
-              {/* Beside a finish the age gives way first: the finish is never cut. */}
-              {status?.line ? <StatusAge status={status} now={now} className={finish ? cn("shrink-[999]", finishLong && "@max-[30rem]/head:hidden") : "shrink-0"} /> : null}
+              {/* Beside a finish the age gives way first: the finish is never cut. After a finish that ends in muted
+                  words it is not drawn at any width: two muted facts parted by space alone read as one. */}
+              {status?.line && !(finish && finishLong) ? <StatusAge status={status} now={now} className={finish ? "shrink-[999]" : "shrink-0"} /> : null}
               {stale && onAsk ? (
                 <HeldTip held={held}>
                   <Tooltip>
@@ -244,8 +245,9 @@ export function FoldLine({ label, open, onToggle, name, lead = "glyph", ref }: {
  * the glyph at its end says so to the pointer. The status is whole on two
  * lines. Ahead of the age comes when the batch will be done, as the head
  * says it (`finish`): folded, "when is it done" stays in sight; in a strip
- * with no room for it beside the sentence it goes under it with the age,
- * so the sentence is never squeezed. It is drawn
+ * with no room for it beside the sentence it goes under it, with the age
+ * where the two fit on one line and alone where they do not, so the
+ * sentence is never squeezed and the age never takes a line. It is drawn
  * whatever it has to say: nothing else can bring the board back.
  */
 export function StatusStrip({
@@ -255,6 +257,7 @@ export function StatusStrip({
   onShow,
   unseen = false,
   finish,
+  finishLong = false,
 }: {
   status: MasterStatus | null;
   needs: string;
@@ -264,6 +267,8 @@ export function StatusStrip({
   unseen?: boolean;
   /** When the batch will be done, ahead of the age, in the head's own words. */
   finish?: ReactNode;
+  /** The finish ends in muted words (how late it is): as in the head, the age is not drawn after it. */
+  finishLong?: boolean;
 }): ReactNode {
   // Always drawn while the board is folded: with the board's header gone, this is the one way back.
   return (
@@ -272,13 +277,14 @@ export function StatusStrip({
         <span className="sr-only">Show the board. {unseen ? "Not seen yet: " : ""}</span>
         {status?.line ? (
           // The sentence keeps the width that holds it whole on two lines: where the finish and the age have no room
-          // beside it they go under it, together.
+          // beside it they go under it. The age gives way where it has no room beside the finish: it would take a
+          // line of its own, so it wraps out of the one line this holds and is not seen.
           <span className={cn("flex min-w-0 items-baseline gap-x-2", finish && "flex-wrap")}>
             <StatusWords text={status.line} size="line" unseen={unseen} className={cn("line-clamp-2 flex-1", finish && "basis-[22rem]")} />
             {finish ? (
-              <span className="flex max-w-full min-w-0 flex-wrap items-baseline gap-x-2" data-strip-times>
+              <span className="flex h-4 max-w-full min-w-0 flex-wrap items-baseline gap-x-2 overflow-hidden" data-strip-times>
                 {finish}
-                <StatusAge status={status} now={now} className="shrink-0" />
+                {finishLong ? null : <StatusAge status={status} now={now} className="shrink-0" />}
               </span>
             ) : (
               <StatusAge status={status} now={now} className="shrink-0" />
