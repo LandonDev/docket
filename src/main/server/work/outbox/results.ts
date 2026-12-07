@@ -161,15 +161,20 @@ export class Results {
     const claimed = this.db.prepare(`UPDATE ${RESULTS_TABLE} SET undone_at = ? WHERE id = ? AND undone_at IS NULL`).run(this.now(), id)
     if (Number(claimed.changes) !== 1) throw new Error(ALREADY_UNDONE)
     try {
-      const { kept, again } = await this.runBack(result.sessionId, result.undo, signal)
+      const { kept, again, unchecked } = await this.runBack(result.sessionId, result.undo, signal)
       // An Undo of many that left some as they are says which, on the row he pressed. One the disk refused for now (a
       // name taken since) keeps the row's Undo for it: pressed again it puts back the rest, and the row never joins a
       // later batch (`partly`).
-      const said = `${result.summary.split(NOT_UNDONE)[0]}${NOT_UNDONE}${kept}`.slice(0, 2000)
-      if (kept && again) this.db.prepare(`UPDATE ${RESULTS_TABLE} SET summary = ?, ref = ?, undone_at = NULL WHERE id = ?`).run(said, JSON.stringify({ ...((result.ref as object | null) ?? {}), partly: true }), id)
-      else if (kept) this.db.prepare(`UPDATE ${RESULTS_TABLE} SET summary = ? WHERE id = ?`).run(said, id)
+      // The row's own words (kept on its ref from the first press), then what went back unchecked (a folder no
+      // identity was read for, said by any press), then what did not go back (this press's alone).
+      const ref = (result.ref as { base?: string; unchecked?: string } | null) ?? {}
+      const base = ref.base ?? result.summary.split(NOT_UNDONE)[0]!
+      const checked = unchecked ?? ref.unchecked ?? null
+      const said = `${base}${checked ? `. ${checked}` : ''}${kept ? `${NOT_UNDONE}${kept}` : ''}`.slice(0, 2000)
+      const nextRef = JSON.stringify({ ...ref, base, ...(checked ? { unchecked: checked } : {}), ...(kept && again ? { partly: true } : {}) })
+      if (kept && again) this.db.prepare(`UPDATE ${RESULTS_TABLE} SET summary = ?, ref = ?, undone_at = NULL WHERE id = ?`).run(said, nextRef, id)
       // Pressed again, it put back the rest: what an earlier press left is no longer said.
-      else if (result.summary.includes(NOT_UNDONE)) this.db.prepare(`UPDATE ${RESULTS_TABLE} SET summary = ? WHERE id = ?`).run(result.summary.split(NOT_UNDONE)[0], id)
+      else if (said !== result.summary) this.db.prepare(`UPDATE ${RESULTS_TABLE} SET summary = ?, ref = ? WHERE id = ?`).run(said, nextRef, id)
     } catch (err) {
       this.db.prepare(`UPDATE ${RESULTS_TABLE} SET undone_at = NULL WHERE id = ?`).run(id)
       throw new Error(`couldn't undo: ${errorText(err)}`)
@@ -186,7 +191,7 @@ export class Results {
    * the tool said so (`structuredContent.notUndone`), else null, and whether its Undo stays for that (`again`: the
    * disk refused it for now).
    */
-  private async runBack(sessionId: string, undo: UndoSpec, signal: AbortSignal): Promise<{ kept: string | null; again: boolean }> {
+  private async runBack(sessionId: string, undo: UndoSpec, signal: AbortSignal): Promise<{ kept: string | null; again: boolean; unchecked: string | null }> {
     const scope = this.ctx.scopeOf(sessionId)
     if (!scope) throw new Error('the thread that wrote it is gone')
     const mod = WORK_MODULES.find((m) => m.id === undo.pillar)
@@ -196,8 +201,9 @@ export class Results {
     if (!parsed.success) throw new Error(`the way back no longer fits ${tool.name}`)
     const answer = await tool.run(parsed.data, { ...this.ctx, scope, sessionId, signal, pressed: true })
     if (answer.isError) throw new Error(answer.content.map((c) => ('text' in c ? c.text : '')).join(' ').trim() || 'it failed')
-    const { notUndone: kept, again } = (answer.structuredContent as { notUndone?: unknown; again?: unknown } | undefined) ?? {}
-    return typeof kept === 'string' && kept ? { kept, again: again === true } : { kept: null, again: false }
+    const { notUndone: kept, again, unchecked } = (answer.structuredContent as { notUndone?: unknown; again?: unknown; unchecked?: unknown } | undefined) ?? {}
+    const said = typeof unchecked === 'string' && unchecked ? unchecked : null
+    return typeof kept === 'string' && kept ? { kept, again: again === true, unchecked: said } : { kept: null, again: false, unchecked: said }
   }
 
   /**

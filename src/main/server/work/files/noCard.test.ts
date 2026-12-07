@@ -196,16 +196,22 @@ describe('a tidy in a place others can open, in a thread he asked', () => {
     expect(readdirSync(general('Old'))).toEqual([])
   })
 
-  it('his Undo leaves a folder whose identity was never read, as it says', async () => {
+  it('his Undo moves back a folder whose identity was never read by its name and kind, as before, and says it could not check', async () => {
     mkdirSync(general('Drafts'))
     await call('files_move', { place: GENERAL, paths: ['Drafts'], name: 'Archive' }, toolCtx(ctx))
-    // As a change from before identities were kept, or one in the Windows VM, left it.
+    // As a change from before identities were kept, or one through a VM helper that cannot say, left it.
     const row = outbox.store.list({ show: 'all' }).find((r) => r.via === 'asked')!
     const result = row.result as { summary: string; ref: { left: { id?: string; from?: string }[] } }
-    for (const l of result.ref.left) delete l.id
+    for (const l of result.ref.left) {
+      delete l.id
+      delete l.from
+    }
     rig.db.prepare('UPDATE work_held_acts SET result = ? WHERE id = ?').run(JSON.stringify(result), row.id)
-    await expect(undoAsSeen(journal()[0]!.id)).rejects.toThrow('Archive cannot be checked as the folder that moved, so it was left as it is.')
-    expect(existsSync(general('Archive'))).toBe(true)
+    const undone = await undoAsSeen(journal()[0]!.id)
+    expect(undone.undoneAt).toBeTruthy()
+    expect(undone.summary).toMatch(/\. Archive moved back; could not check it was the same folder\.$/)
+    expect(undone.summary).not.toContain(NOT_UNDONE)
+    expect(existsSync(general('Drafts')) && !existsSync(general('Archive'))).toBe(true)
   })
 
   it('leaves a file that changed since as it is, and says so on the Result', async () => {

@@ -169,6 +169,24 @@ async function provedOrBack(ctx: WorkCtx, e: GuestEntry, was: string, expect: st
   throw new Error(says)
 }
 
+/**
+ * A thing's identity in the guest, whatever its name: its creation time as the helper reads it (`created`, 100 ns
+ * ticks), which a rename or a move keeps and a thing made in its place does not. Null from a helper built before it
+ * said so: his Undo then goes by name and kind alone, and says so (tools.ts `undoActs`).
+ */
+export function guestIdOf(e: GuestEntry): string | null {
+  const created = (e as GuestEntry & { created?: unknown }).created
+  return typeof created === 'string' && /^[1-9]\d*$/.test(created) ? `vm:${created}` : null
+}
+/** The identity of what lies at a guest path now; null where the helper cannot say (an older one) or nothing is there. */
+export async function guestIdAt(path: string): Promise<string | null> {
+  try {
+    return guestIdOf((await vmCall('files.stat', { path })) as GuestEntry)
+  } catch {
+    return null
+  }
+}
+
 export async function vmRename(ctx: WorkCtx, workspaceId: string, w: VmWhere, name: string, op: string, bound?: VmBound): Promise<FileDone> {
   const dir = dirOf(w.path)
   const to = inDir(dir, name)
@@ -181,7 +199,10 @@ export async function vmRename(ctx: WorkCtx, workspaceId: string, w: VmWhere, na
     return e
   })
   guestSaid(ctx, workspaceId, w.library, [dir])
-  return { entries: [guestEntryOf(ctx, workspaceId, w.library, moved)], refused: [], op }
+  const entry = guestEntryOf(ctx, workspaceId, w.library, moved)
+  const id = guestIdOf(moved)
+  const from = id ? await guestIdAt(dir) : null
+  return { entries: [entry], refused: [], op, ...(id && from ? { ids: { [entry.key]: { id, from } } } : {}) }
 }
 
 /** Carries what hangs on a moved thing (its items, star, recent, tab) to where the guest says it went. The thing has moved already; a fault here is said, not undone in the guest. */
@@ -197,6 +218,8 @@ function carry(ctx: WorkCtx, w: VmWhere, e: GuestEntry, key: string): void {
 /** Move inside one place of the VM: each thing one move into the folder; a taken name is that thing's refused row, and the rest still move. */
 export async function vmMove(ctx: WorkCtx, workspaceId: string, all: readonly VmWhere[], to: VmWhere, op: string, check?: (i: number) => Promise<void>, bound?: VmBound): Promise<FileDone> {
   const done: GuestEntry[] = []
+  /** where each thing in `done` came from */
+  const froms: string[] = []
   const refused: FileDone['refused'] = []
   const changed = new Set<string>([to.path])
   for (const [i, w] of all.entries()) {
@@ -216,6 +239,7 @@ export async function vmMove(ctx: WorkCtx, workspaceId: string, all: readonly Vm
           return e
         })
       )
+      froms.push(w.path)
       changed.add(dirOf(w.path))
     } catch (err) {
       // A lost answer is the whole change's: nothing is said done or refused that is not known.
@@ -224,7 +248,18 @@ export async function vmMove(ctx: WorkCtx, workspaceId: string, all: readonly Vm
     }
   }
   guestSaid(ctx, workspaceId, to.library, changed)
-  return { entries: done.map((e) => guestEntryOf(ctx, workspaceId, to.library, e)), refused, op }
+  const entries = done.map((e) => guestEntryOf(ctx, workspaceId, to.library, e))
+  // Each thing by its identity and the folder it left's, for his Undo (`FileDone.ids`); an older helper says neither.
+  const ids: NonNullable<FileDone['ids']> = {}
+  const fromOf = new Map<string, string | null>()
+  for (const [i, e] of done.entries()) {
+    const id = guestIdOf(e)
+    const dir = dirOf(froms[i]!)
+    if (!fromOf.has(dir)) fromOf.set(dir, id ? await guestIdAt(dir) : null)
+    const from = fromOf.get(dir)
+    if (id && from) ids[entries[i]!.key] = { id, from }
+  }
+  return { entries, refused, op, ...(Object.keys(ids).length ? { ids } : {}) }
 }
 
 /** What a save in the VM answers: as `saveFile` does on this host (save.ts `Saved`). */

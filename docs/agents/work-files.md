@@ -1709,8 +1709,11 @@ anything else. Then:
   The Undo is his alone:
   it reads what each act left from its row (`result.ref.left`: each thing's
   key, name and version, and its identity on its disk with the folder it
-  left's, `id` and `from`, which the writer reads as it renames or moves on
-  a disk: `FileDone.ids`, verbs.ts `idOf`, `dev:ino`) and moves or renames
+  left's, `id` and `from`, which the writer reads as it renames or moves:
+  `FileDone.ids`; `dev:ino` on this host's disks, verbs.ts `idOf`; in the
+  Windows VM the creation time the guest's helper reads in the same listing
+  call, `created`, which a rename or a move keeps and a folder made in its
+  place does not, vmVerbs.ts `guestIdOf`) and moves or renames
   it back through this same door, the way back bound to that thing and that
   folder by identity (the origin's `things[].id` and `intoId`, checked at the
   write by `boundThing` and `boundInto`). It deletes nothing (a folder the
@@ -1718,10 +1721,13 @@ anything else. Then:
   left is left as it is ("B.txt changed since, so it was left as it is."), a
   folder put at that path since, or one made again under the old folder's
   name, is not the one ("Archive is not as it was when this was held, so
-  nothing was done."), a folder whose identity was never read (the Windows
-  VM's, a change from before) is left ("… cannot be checked as the folder
-  that moved"), and a thread's own call for it is refused. A file with no
-  identity read still goes back by its version.
+  nothing was done."): that refusal stands only where an identity was read
+  and now differs. A folder whose identity was never read (a VM helper built
+  before it said `created`, a change made before this build) goes back by
+  its name and kind as before, and the Result says so ("Archive moved back;
+  could not check it was the same folder.", kept on its ref as `unchecked`
+  beside its own words, `base`). A file with no identity read still goes
+  back by its version. A thread's own call for it is refused.
   Not free, and held as below: a delete; a copy, wherever it lands (a new
   file that takes the rights of its new folder); a move off a drive with no
   bin or to another computer (it deletes the originals); a new file; a move

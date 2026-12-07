@@ -13,7 +13,7 @@ import { folderEntry } from './places/folder'
 import { trashAfterMove as trashSource, trashInLibrary } from './trash'
 import { libraryEntry, libraryKey, teamsPlaces, type LibraryPlace } from './places/teams'
 import { admitCaller, ASK_FIRST, locate, NO_WORKSPACE, workspaceHere, type DoorPlace, type WorkspaceRow } from './policy'
-import { isTop, vmMake, vmMove, vmRename, VM_NO_TEMPLATE, type VmBound, type VmWhere } from './vmVerbs'
+import { guestIdAt, isTop, vmMake, vmMove, vmRename, VM_NO_TEMPLATE, type VmBound, type VmWhere } from './vmVerbs'
 import { vmStat } from '../office/vm/files'
 import { accountOfPlace } from './places/drive'
 import { DRIVE_APART } from './driveVerbs'
@@ -145,9 +145,9 @@ export function boundThing(p: { origin?: FileOrigin }, i: number, w: Where, o: {
   const t = p.origin.things[i]
   if (!t) return
   if (t.key !== w.key) throw new Error(notAsNamed(p.origin, basename(w.path)))
-  // His Undo's way back names the very thing the change moved: another put at that path since, or one whose identity
-  // cannot be read (a guest path in the VM), is left as it is.
-  if (t.id !== undefined && (w.vm || idOf(w.path) !== t.id)) throw new Error(notAsNamed(p.origin, basename(w.path)))
+  // His Undo's way back names the very thing the change moved: another put at that path since is left as it is. A
+  // thing in the VM is checked by the guest's word (`boundGuest`).
+  if (t.id !== undefined && !w.vm && idOf(w.path) !== t.id) throw new Error(notAsNamed(p.origin, basename(w.path)))
   // A thing in the Windows VM is a guest path, no path of this disk: its key is checked here, and the guest's own
   // helper answers whether it is there when the verb reaches it (vmVerbs.ts).
   if (w.vm) return
@@ -178,6 +178,18 @@ export async function boundGuest(p: { origin?: FileOrigin }, i: number, w: Where
     now = null
   }
   if (now === null || (!unversioned(t) && now !== t.version)) throw new Error(notAsNamed(p.origin, guestName(w.path)))
+  // His Undo's way back: the guest's identity of it, where it can say one, must be the one the change moved.
+  if (t.id !== undefined) {
+    const id = await guestIdAt(w.path)
+    if (id !== null && id !== t.id) throw new Error(notAsNamed(p.origin, guestName(w.path)))
+  }
+}
+/** `boundInto` in the VM: the folder his Undo goes back into, by the guest's identity of it where it can say one. */
+export async function boundGuestInto(p: { origin?: FileOrigin }, to: Where): Promise<void> {
+  const intoId = p.origin && 'intoId' in p.origin ? p.origin.intoId : undefined
+  if (intoId === undefined) return
+  const id = await guestIdAt(to.path)
+  if (id !== null && id !== intoId) throw new Error(notAsNamed(p.origin, guestName(to.path)))
 }
 const guestName = (path: string): string => path.slice(path.lastIndexOf('\\') + 1)
 /** What a held act (or his Undo) bound each thing to, for the helper's change and the proof of its answer (vmVerbs.ts `VmBound`). */
@@ -190,7 +202,7 @@ export function boundInto(p: { origin?: FileOrigin }, to: Where): void {
   if (p.origin?.from === 'act' && p.origin.into !== undefined && p.origin.into !== to.key) throw new Error(HELD_MOVED(basename(to.path)))
   // His Undo's way back goes only into the folder the things left: one made again under its name since is another.
   const intoId = p.origin && 'intoId' in p.origin ? p.origin.intoId : undefined
-  if (intoId !== undefined && (to.vm || idOf(to.path) !== intoId)) throw new Error(notAsNamed(p.origin, basename(to.path)))
+  if (intoId !== undefined && !to.vm && idOf(to.path) !== intoId) throw new Error(notAsNamed(p.origin, basename(to.path)))
 }
 
 /** A thing's identity on its disk, whatever its name: its device and file number (`FileDone.ids`), or null where it cannot be read. */
@@ -406,6 +418,7 @@ export async function moveVerb(ctx: WorkCtx, by: Caller, p: MoveAsk, method: str
     if (!to.vm || all.some((w) => !w.vm || w.place.id !== to.place.id)) throw new Error('Files in the Windows VM move only within their place.')
     if (blocked.size) throw new Error([...blocked.values()][0]!)
     boundInto(p, to)
+    await boundGuestInto(p, to)
     return runOp(ctx.db, { id: p.op, workspaceId: p.workspaceId, verb: 'move', refs: journalled('move', p) }, async () => {
       // Every thing as held before any moves, and each again just before its own move: one replaced while the ones
       // before it moved is refused, never moved in its place.

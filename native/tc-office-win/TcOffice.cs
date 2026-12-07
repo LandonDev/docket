@@ -1520,8 +1520,11 @@ public static class Guest {
     var isDir = (d.attrs & DIRECTORY) != 0;
     var link = (d.attrs & REPARSE) != 0 && (d.reserved0 == TAG_SYMLINK || d.reserved0 == TAG_MOUNT_POINT);
     var cloud = (d.attrs & (OFFLINE | RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS)) != 0;
+    // `created`: its creation time in 100 ns ticks, as text. A rename or a move keeps it and a thing made in its place gets
+    // its own, so the box's Undo tells the folder it moved from another put at that path since (files/vmVerbs.ts `guestIdOf`).
     return Office.Obj("name", d.name, "path", dir.TrimEnd('\\') + "\\" + d.name, "dir", isDir, "size", isDir ? 0L : ((long)d.sizeHigh << 32) | d.sizeLow,
-      "modified", Ms(((long)d.writtenHigh << 32) | d.writtenLow), "local", isDir || !cloud, "link", link, "pinned", (d.attrs & PINNED) != 0);
+      "modified", Ms(((long)d.writtenHigh << 32) | d.writtenLow), "local", isDir || !cloud, "link", link, "pinned", (d.attrs & PINNED) != 0,
+      "created", (((long)d.createdHigh << 32) | d.createdLow).ToString(System.Globalization.CultureInfo.InvariantCulture));
   }
 
   // Whether OneDrive has the file's bytes as they lie here: true once it marks the placeholder in sync (it has
