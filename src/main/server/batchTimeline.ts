@@ -63,7 +63,7 @@ const LIMITS = new Set<FailureKind>(['rate_limited', 'quota'])
 export const TIMELINE_ROWS_SQL = `(json_extract(payload, '$.type') = 'status-update' AND json_extract(payload, '$.line') != '') OR (json_extract(payload, '$.type') = 'user-text' AND (json_extract(payload, '$.by.kind') = 'owner' OR (json_extract(payload, '$.by.kind') = 'key' AND json_extract(payload, '$.by.owner') = 1)))`
 
 export interface BatchTimelineDeps {
-  store: Pick<Store, 'addBatchFact' | 'hasBatchFact' | 'batchFacts' | 'awayFlips'> & Partial<Pick<Store, 'getSetting' | 'setSetting' | 'batchFactsAfter' | 'lastBatchFactId' | 'statusClock'>>
+  store: Pick<Store, 'addBatchFact' | 'hasBatchFact' | 'batchFacts' | 'awayFlips'> & Partial<Pick<Store, 'getSetting' | 'setSetting' | 'batchFactsAfter' | 'lastBatchFactId' | 'statusClock' | 'settleStatusTimes'>>
   meta(sessionId: string): SessionMeta | null
   /** Every row as it is appended (registry.onEvent): a batch thread's status and decisions become facts. */
   onEvent?(listener: (row: EventRow) => void): () => void
@@ -81,26 +81,11 @@ export const messageLine = (text: string): string => {
   return line.length <= TIMELINE_MESSAGE_CHARS ? line : `${line.slice(0, TIMELINE_MESSAGE_CHARS - 1)}…`
 }
 
-/**
- * The times of status rows as a post is named by them. The host gives each of a thread's statuses its own time as
- * it is posted (`Store.appendEvent`); rows stored before it did can share one, and are told apart here by the order
- * they were written in: of the rows in hand that share a time, each after the first is a millisecond later than the
- * one before it. A page never splits a millisecond (`mergePage`), so the rows that share one are in hand together.
- */
-export function statusTimes(rows: readonly EventRow[]): Map<EventRow, number> {
-  const times = new Map<EventRow, number>()
-  const said = rows.filter((row) => row.event.type === 'status-update').sort((a, b) => a.ts - b.ts || a.seq - b.seq)
-  said.forEach((row, i) => {
-    const before = i > 0 && said[i - 1].ts === row.ts ? (times.get(said[i - 1]) ?? row.ts) + 1 : row.ts
-    times.set(row, before)
-  })
-  return times
-}
-
-/** A master's rows as timeline entries (a row of another type, or a message not his, is none). `at`: the row's time as a post is named by it (`statusTimes`). */
-export function rowEntry(row: EventRow, at: number = row.ts): TimelineEntry | null {
+/** A master's rows as timeline entries (a row of another type, or a message not his, is none). A status is named by
+ *  its row's time, which no other status of the thread shares (`Store.settleStatusTimes`, `appendEvent`). */
+export function rowEntry(row: EventRow): TimelineEntry | null {
   const e = row.event
-  if (e.type === 'status-update') return e.line ? { kind: 'status', at, text: e.line } : null
+  if (e.type === 'status-update') return e.line ? { kind: 'status', at: row.ts, text: e.line } : null
   if (e.type === 'user-text' && e.by && writtenByOwner(e.by)) return { kind: 'message', at: row.ts, text: messageLine(e.text), seq: row.seq }
   return null
 }
@@ -363,6 +348,8 @@ export class BatchTimeline {
   /** One page of the master's timeline, newest first, older than `before`. */
   async page(masterId: string, before?: number, limit = TIMELINE_PAGE): Promise<TimelinePage> {
     const n = Math.max(1, Math.min(TIMELINE_PAGE_MAX, Math.floor(limit)))
+    // Statuses stored with one time, from before the host kept them apart, get times of their own first (once).
+    this.deps.store.settleStatusTimes?.(masterId)
     // The newest page has no upper bound: a status may carry a time ahead of this host's clock (the clock was set
     // back, or two were posted in one millisecond).
     const until = before ?? Number.MAX_SAFE_INTEGER
@@ -371,9 +358,8 @@ export class BatchTimeline {
     const read = async (until: number, since: number, limit: number) => {
       const rows = await this.deps.readMasterRows(masterId, until, limit, since)
       const facts = this.deps.store.batchFacts(masterId, until, since, limit, kind)
-      const times = statusTimes(rows)
       const entries = [
-        ...rows.flatMap((row) => rowEntry(row, times.get(row)) ?? []),
+        ...rows.flatMap((row) => rowEntry(row) ?? []),
         ...facts.flatMap((f): TimelineEntry[] => {
           try {
             const entry = JSON.parse(f.payload) as TimelineEntry
@@ -426,7 +412,7 @@ export class BatchTimeline {
 /** The timeline over this host's registry and store, as server/index.ts wires it. Call `attach()` to follow. */
 export function hostBatchTimeline(
   registry: { get(id: string): SessionMeta | null; onMeta(listener: (meta: SessionMeta) => void): () => void; onEvent?(listener: (row: EventRow) => void): () => void },
-  store: Pick<Store, 'addBatchFact' | 'hasBatchFact' | 'batchFacts' | 'awayFlips' | 'readRows'> & Partial<Pick<Store, 'getSetting' | 'setSetting' | 'batchFactsAfter' | 'lastBatchFactId' | 'statusClock'>>
+  store: Pick<Store, 'addBatchFact' | 'hasBatchFact' | 'batchFacts' | 'awayFlips' | 'readRows'> & Partial<Pick<Store, 'getSetting' | 'setSetting' | 'batchFactsAfter' | 'lastBatchFactId' | 'statusClock' | 'settleStatusTimes'>>
 ): BatchTimeline {
   return new BatchTimeline({
     store,

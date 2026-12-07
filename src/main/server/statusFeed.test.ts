@@ -250,27 +250,55 @@ describe('what he has seen of the account', () => {
     expect(updateUnseen(seen, said[1].at)).toBe(true)
   })
 
-  it('tells apart an old pair of statuses stored with one time, by the order they were written in', async () => {
+  it('gives old statuses stored with one time their own, once and in the store, in the order they were written', async () => {
     const { master } = await batch()
     tick()
     const at = clock
-    // As rows were stored before the host kept a thread's statuses apart: two with one time.
-    const next = store.lastSeq(master) + 1
+    // As rows were stored before the host kept a thread's statuses apart: five with one time, and one a millisecond on.
     store.flushEvents()
-    for (const [i, line] of ['The outbox is done.', 'Search works offline.'].entries()) {
-      db.prepare('INSERT INTO events (session_id, seq, ts, payload) VALUES (?, ?, ?, ?)').run(master, next + i, at, JSON.stringify({ type: 'status-update', line }))
-    }
+    const next = store.lastSeq(master) + 1
+    const lines = ['One.', 'Two.', 'Three.', 'Four.', 'Five.']
+    const insert = db.prepare('INSERT INTO events (session_id, seq, ts, payload) VALUES (?, ?, ?, ?)')
+    lines.forEach((line, i) => insert.run(master, next + i, at, JSON.stringify({ type: 'status-update', line })))
+    insert.run(master, next + 5, at + 1, JSON.stringify({ type: 'status-update', line: 'Six.' }))
     tick()
-    const said = (await timeline.page(master)).entries.filter((e) => e.kind === 'status')
+    // A process that starts on those rows: the head, the timeline and the next post agree on one time a post.
+    const again = new Store(db)
+    const fresh = hostBatchTimeline(registry, again)
+    const head = await hostBoardDigests(registry, again, () => true).status(master)
+    expect(head).toMatchObject({ line: 'Six.', at: at + 5 })
+    const said = (await fresh.page(master)).entries.filter((e) => e.kind === 'status')
     expect(said.map((e) => [e.text, e.at])).toEqual([
-      ['Search works offline.', at + 1],
-      ['The outbox is done.', at]
+      ['Six.', at + 5],
+      ['Five.', at + 4],
+      ['Four.', at + 3],
+      ['Three.', at + 2],
+      ['Two.', at + 1],
+      ['One.', at]
     ])
-    // The head names the newer one by the same time, so the older one is still a post of its own under it.
-    const head = await hostBoardDigests(registry, store, () => true).status(master)
-    expect(head).toMatchObject({ line: 'Search works offline.', at: at + 1 })
-    const seen = timeline.markSeen(master, timeline.seenOf(master).at, [at + 1])
-    expect(updateUnseen(seen, at)).toBe(true)
+    // Reading one marks that one alone.
+    const seen = fresh.markSeen(master, fresh.seenOf(master).at, [at + 4])
+    expect(updateUnseen(seen, at + 3)).toBe(true)
+    expect(updateUnseen(seen, at + 5)).toBe(true)
+    // The next post is later than every one of them, though the clock is behind the newest.
+    vi.setSystemTime(at + 2)
+    const row = again.appendEvent(master, { type: 'status-update', line: 'Seven.' })
+    expect(row.ts).toBe(at + 6)
+  })
+
+  it('a thread whose statuses never shared a time keeps every time as stored', async () => {
+    const { master } = await batch()
+    tick()
+    post(master, 'The outbox is done.')
+    const first = clock
+    tick()
+    post(master, 'Search works offline.')
+    const second = clock
+    store.flushEvents()
+    const again = new Store(db)
+    again.settleStatusTimes(master)
+    const said = (await hostBatchTimeline(registry, again).page(master)).entries.filter((e) => e.kind === 'status')
+    expect(said.map((e) => e.at)).toEqual([second, first])
   })
 
   it('the first status after a restart with the clock set back is later than every one stored', async () => {

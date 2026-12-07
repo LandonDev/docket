@@ -1133,10 +1133,14 @@ row at the top of Needs you (docs/LAYOUT.md "Master").
   by its time: a thread's status rows never share one. `Store.appendEvent`
   gives each a time later than every row the thread has stored
   (`statusClock`, read once from the store, so a restart or a clock set
-  back hands out no time twice), and an old pair stored with one time is
-  told apart by the order it was written in wherever it is read
-  (`statusTimes`: the timeline's page and the board's head). The newest
-  page of the timeline has no upper bound in time. `batch.board` and `batch.timeline` answer
+  back hands out no time twice), and statuses stored with one time before
+  that rule are given times of their own in the store itself, in the
+  order they were written, the first time a process reads or posts for
+  that thread (`Store.settleStatusTimes`: the look for shared times reads
+  the rows' times alone, so a thread with none pays nothing more), so the
+  timeline's page, the board's head and the next post see the same
+  distinct times. The newest page of the timeline has no upper bound in
+  time. `batch.board` and `batch.timeline` answer
   `seen`, and the sockets watching the master hear `board-seen` when `at`
   or the list changes. `batch.board` also answers `past`: whether the
   master's timeline holds a fact (`BatchTimeline.hasPast`), by which a

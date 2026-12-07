@@ -1603,15 +1603,48 @@ export class Store {
   /** The newest time each session's status rows may not go back to: its newest status row's appended by this
    *  process, and before the first, the newest time among the rows it has stored (read once). */
   private readonly lastStatusTs = new Map<string, number>()
+  /** The sessions whose stored status rows this process has looked over (`settleStatusTimes`). */
+  private readonly statusSettled = new Set<string>()
+
+  /**
+   * A post is named by its time, to the timeline, the board's head and the mark of what he has seen of a master, so
+   * no two status rows of one session may share one. New rows never do (`appendEvent`). Rows stored before that rule
+   * could: here, once per session a process, the session's status rows that share a time are given times of their own
+   * in the store itself, in the order they were written (each a millisecond after the one before it, and after any
+   * status that already holds that time), so every reader and the next append see the same distinct times. The look
+   * for shared times reads the rows' times alone; a session with none, which is every session in practice, pays
+   * nothing more.
+   */
+  settleStatusTimes(sessionId: string): void {
+    if (this.statusSettled.has(sessionId)) return
+    this.statusSettled.add(sessionId)
+    this.flushEvents()
+    const table = this.eventsTable(sessionId)
+    const isStatus = `json_extract(payload, '$.type') = 'status-update'`
+    const shared = this.stmt(
+      `SELECT 1 AS found FROM ${table}
+         WHERE session_id = ? AND ts IN (SELECT ts FROM ${table} WHERE session_id = ? GROUP BY ts HAVING COUNT(*) > 1) AND ${isStatus}
+         GROUP BY ts HAVING COUNT(*) > 1 LIMIT 1`
+    ).get(sessionId, sessionId)
+    if (!shared) return
+    const rows = this.stmt(`SELECT seq, ts FROM ${table} WHERE session_id = ? AND ${isStatus} ORDER BY ts, seq`).all(sessionId) as unknown as { seq: number; ts: number }[]
+    const move = this.stmt(`UPDATE ${table} SET ts = ? WHERE session_id = ? AND seq = ?`)
+    let last = -Infinity
+    for (const row of rows) {
+      const ts = Math.max(row.ts, last + 1)
+      if (ts !== row.ts) move.run(ts, sessionId, row.seq)
+      last = ts
+    }
+  }
 
   /**
    * The time a session's posted statuses have reached: no status of its is newer, and its next one is given a
-   * later time whatever the clock says (a restart, or a clock set back, never hands out a time already used). A
-   * post is named by its time to the timeline, the board's head and the mark of what he has seen of a master.
+   * later time whatever the clock says (a restart, or a clock set back, never hands out a time already used).
    */
   statusClock(sessionId: string): number {
     let at = this.lastStatusTs.get(sessionId)
     if (at === undefined) {
+      this.settleStatusTimes(sessionId)
       // Every stored row's time, the status rows' among them: read from the rows' own cells, no payload.
       at = (this.stmt(`SELECT MAX(ts) AS ts FROM ${this.eventsTable(sessionId)} WHERE session_id = ?`).get(sessionId) as { ts: number | null } | undefined)?.ts ?? 0
       for (const row of this.pendingEvents) if (row.sessionId === sessionId && row.ts > at) at = row.ts
