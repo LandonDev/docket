@@ -43,9 +43,14 @@ export const notesMechanicsFor = (session: Pick<SessionMeta, 'scope'>): string =
 
 /** The rule every harness gets about a person's message into its turn,
  *  beside the notes mechanics (orchestration.ts for claude's system
- *  prompt, threads.ts for the others' first message). */
+ *  prompt, threads.ts for the others' first message). Its last sentence
+ *  is what the composer's Ask switch was for, said once to every thread:
+ *  a plain question is answered and starts nothing, in a turn or between
+ *  turns (the host never tries to tell a question from an order). The
+ *  first two sentences were shortened to pay for it: claude.chat with a
+ *  Routing table stood 13 bytes under its budget. */
 export const STEER_MECHANICS = `## A message during your turn
-The person may write into your running turn; it arrives inside <user-steer>. Answer it first in one short line of your own words (what you took from it and what you will do), then carry on with the work it changes.
+The person may write into your running turn, inside <user-steer>. Answer it first in one short line (what you took, what you will do), then carry on. A plain question gets an answer only: start and change nothing.
 Never wait in a foreground loop: wait for a deploy, a release or a log in a background command (Claude Code: run_in_background) and end the turn; its end wakes you.`
 
 /** What the model reads on the result of a call the host moved to the
@@ -57,17 +62,20 @@ export const STEER_MOVED_NOTE =
 
 /** A person's steer as the harness reads it (sessions.ts steerLive): the
  *  text in its tag, then the one-line rule, so a harness that missed
- *  STEER_MECHANICS still answers it before carrying on. */
+ *  STEER_MECHANICS still answers it before carrying on, and still takes a
+ *  plain question as a question. `ask`: a client marked it one (no desktop
+ *  control sets the mark since 2026-12-07; the wire still takes it). */
 export function wrapSteer(text: string, ask = false): string {
   if (ask) return `<user-steer>\n${text}\n</user-steer>\nThe person asks this as a question, into your running turn. Before anything else, answer it; change nothing and start nothing because of it, then carry on.`
-  return `<user-steer>\n${text}\n</user-steer>\nThe person wrote this into your running turn. Before anything else, answer it in one short line of your own words (what you took from it, what you will do), then carry on.`
+  return `<user-steer>\n${text}\n</user-steer>\nThe person wrote this into your running turn. Before anything else, answer it in one short line of your own words (what you took from it, what you will do), then carry on. If it only asks a question, answer it and change nothing for it.`
 }
 
-/** Whether a message marked Ask goes as a question: a typed command (`/compact`, a skill's name) is the
+/** Whether a message a client marked `ask` goes as a question: a typed command (`/compact`, a skill's name) is the
  *  harness's to parse, so it is never wrapped and never reads as one. */
 export const asksQuestion = (text: string, ask: boolean | undefined): boolean => !!ask && !text.trimStart().startsWith('/')
 
-/** A message the person marked as a question (the composer's Ask) as the
+/** A message a client marked as a question (`ask` on the wire: an older
+ *  desktop's Ask switch, the phone if it sets it) as the
  *  harness reads it between turns: the text in its tag, then the one-line
  *  rule. Into a running turn it is `wrapSteer(text, true)`. */
 export function wrapAsk(text: string): string {

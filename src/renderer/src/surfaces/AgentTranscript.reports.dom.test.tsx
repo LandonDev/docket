@@ -38,6 +38,14 @@ Object.defineProperty(HTMLElement.prototype, "clientHeight", {
   },
 });
 
+// A pane wide enough for the message list in its gutter.
+Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+  configurable: true,
+  get(this: HTMLElement) {
+    return this.classList.contains("agent-transcript") ? 1400 : 0;
+  },
+});
+
 import { sessionStore } from "../lib/tcserver/store";
 import { AgentTranscript } from "./AgentTranscript";
 
@@ -113,5 +121,27 @@ describe("a master's thread reports", () => {
     const { container } = render(<AgentTranscript sessionId="t1" blocks={chat()} visible />);
     expect(container.querySelector("[data-report-fold]")).toBeNull();
     expect(container.textContent).toContain("Rail is in.");
+  });
+});
+
+describe("the left list of his messages", () => {
+  const two = (): Block[] => [
+    { id: "u0", role: "user", text: "Land the batch", seq: 1 },
+    said("On it."),
+    { id: "u1", role: "user", text: "And the docs?", seq: 5 },
+    said("The docs are in."),
+  ];
+
+  it("is not drawn in a master thread, whose board already lists them with their times", () => {
+    sessionStore.adopt(meta("m-list", true));
+    const { container } = render(<AgentTranscript sessionId="m-list" blocks={two()} visible />);
+    expect(container.textContent).toContain("And the docs?");
+    expect(container.querySelector("[data-transcript-outline]")).toBeNull();
+  });
+
+  it("is drawn in every other thread as before", () => {
+    sessionStore.adopt(meta("t-list", false));
+    const { container } = render(<AgentTranscript sessionId="t-list" blocks={two()} visible />);
+    expect(container.querySelector("[data-transcript-outline]")).not.toBeNull();
   });
 });

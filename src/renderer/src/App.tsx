@@ -2751,8 +2751,6 @@ export default function App() {
         secondOpinion?: SecondOpinionMeta;
         newPass?: boolean;
         intent?: ComposerIntent;
-        /** The composer's Ask: the message is a question. */
-        ask?: boolean;
         /** A master's Also send to: the other masters these words also go to. */
         alsoTo?: string[];
       },
@@ -2777,8 +2775,8 @@ export default function App() {
       if (isPreparingHandoff(current)) return;
       // A master's Also send to: the same words to each picked master, as his own message there (lib/alsoSend.ts).
       if (options?.alsoTo?.length) {
-        const { alsoTo, ask } = options;
-        void talkChunk.load().then((talk) => talk.alsoSendTold(alsoTo, text, { ask }), () => undefined);
+        const { alsoTo } = options;
+        void talkChunk.load().then((talk) => talk.alsoSendTold(alsoTo, text), () => undefined);
       }
       // A project's draft becomes this thread: its record is done with, so
       // the next New thread starts from the defaults.
@@ -2813,8 +2811,6 @@ export default function App() {
               prompt,
               [...(await serverCommands.toServerAttachments(current.environmentId, prepared, sessionId)), ...derived],
               serverCommands.runSettingsFor(current),
-              false,
-              options?.ask,
             );
           } catch (error: unknown) {
             noteSystem(sessionId, notSentWords(error, registry.environment(current.environmentId)?.name));
@@ -2846,7 +2842,7 @@ export default function App() {
               sessionStore.get(sessionId) ?? current,
               prompt,
               prepared,
-              { ...cards, attachments: derived, ...(options?.ask ? { ask: true } : {}) },
+              { ...cards, attachments: derived },
               { text, attachments: visible },
             );
           } catch (error: unknown) {
@@ -2957,7 +2953,7 @@ export default function App() {
               ? wrapHandoffPrompt(wrap.text, wrap.from, prompt.trim() || CONTINUE_PROMPT)
               : prompt,
             prepared,
-            { ...cards, attachments: derived, ...(options?.ask ? { ask: true } : {}) },
+            { ...cards, attachments: derived },
             { text: visibleText, attachments: visible },
           );
           if (turnGen.current.get(sessionId) !== gen) return;

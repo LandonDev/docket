@@ -978,10 +978,14 @@ ending its turn and being woken over blocking waits.
 
 The chat half of a master (M5, 2026-12-06; the account is
 docs/agents/master-threads.md). Three things keep the chat his and the
-master's. A question is marked as one: the composer's Tell and Ask switch
-sends `ask`, the host wraps the text so the model answers and changes
-nothing and starts nothing, and the bubble says Question (three times a
-master took a question as an order). The threads' reports fold: from the
+master's. A question is answered and starts nothing: every thread is told
+so once in its steer rule, and a master also reads "A question is not a
+go" (three times a master took a question as an order). The switch that
+marked a message a question, Ask, shipped for a day and was removed on
+2026-12-07: pressed, it looked as it did under the pointer, and it went
+back after each send, so it read as doing nothing. In a master thread
+the transcript draws no list of his messages at its left, since the
+board's timeline lists them with their times. The threads' reports fold: from the
 first report after his message, the wake turns read as one line ("14
 reports from threads"), the master's newest closing words and the turn
 under way left in view. And one message can go to several masters: a

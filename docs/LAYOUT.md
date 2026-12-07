@@ -1471,7 +1471,11 @@ surfaces/transcriptOutlineModel.ts), the footer flush with it in every
 placement (below). docs/DESIGN.md "The transcript" has the row metrics and
 the gaps.
 
-The transcript's left side lists the person's own messages
+The transcript's left side lists the person's own messages, in every
+thread but a master (a master's board has a timeline that lists his
+messages with their times, so the transcript draws no second list there:
+AgentTranscript.tsx counts none for a thread whose meta says `isMaster`,
+and the placement is `hidden` at every width)
 (surfaces/TranscriptOutline.tsx, rules in surfaces/transcriptOutlineModel.ts):
 one 28px row per user or handoff message (a steer and an optimistic send
 included; reports, nudges and notices never), its first line in 13px muted

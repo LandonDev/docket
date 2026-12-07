@@ -27,7 +27,7 @@ type PreviewHost = {
   name: string;
   caps?: Hello["caps"];
   refused?: boolean;
-  /** What the host takes beyond the contract (HOST_FEATURES): Tell and Ask unless a page says otherwise. */
+  /** What the host takes beyond the contract (HOST_FEATURES), when a page needs to say. */
   features?: string[];
   answers?: Record<string, (params: unknown) => unknown>;
 };
@@ -46,7 +46,7 @@ export async function addPreviewHost(host: PreviewHost) {
       if (new URL(url).hostname !== host.id + ".preview.invalid") throw new Error("Unseeded preview host");
       queueMicrotask(() => {
         if (host.refused) this.onclose?.({ code: 4401 });
-        else this.receive({ push: "hello", contract: 1, environmentId: host.id, caps: host.caps ?? ["read", "approve"], features: host.features ?? ["ask"], key: { id: "fixture-key", name: "Preview" } });
+        else this.receive({ push: "hello", contract: 1, environmentId: host.id, caps: host.caps ?? ["read", "approve"], ...(host.features ? { features: host.features } : {}), key: { id: "fixture-key", name: "Preview" } });
       });
     }
 

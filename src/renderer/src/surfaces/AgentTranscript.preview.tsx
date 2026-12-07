@@ -57,6 +57,9 @@ const masterChat: Block[] = [
   ...reportTurn(3, "Transcript window", "idle", "The transcript landed."),
   ...reportTurn(4, "Board status line", "idle", "The board landed on its second try."),
   ...reportTurn(5, "Docs sweep", "idle", "All four are in: release-512 is tagged. The board needed a second try for a type error; nothing is left out."),
+  // A second message of his: two would draw the left message list in any other thread; a master's board lists them instead.
+  { id: "mu2", role: "user", text: "Good. Write the release notes from what landed.", startedAt: now + 600_000, durationMs: 38_000 },
+  { id: "ma9", role: "assistant", text: "The notes are written: four changes, each in one line, the board's second try left out as you would not see it." },
 ];
 
 /** jsdom has no layout. Give the window a viewport, then let Chrome lay

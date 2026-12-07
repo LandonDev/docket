@@ -1301,9 +1301,9 @@ describe("a steer's stamp", () => {
     expect(s.blocks[0]).toMatchObject({ steerId: "s1", steer: { state: "sent" } });
   });
 
-  it("a message sent as a question says so from the click, and from the host's row alone", () => {
-    let s = foldOptimisticUser(emptyFold(), "is it deployed?", [], { ask: true });
-    expect(s.blocks[0].ask).toBe(true);
+  it("a message a client marked as a question says so from the host's row, which claims the bubble this window drew", () => {
+    let s = foldOptimisticUser(emptyFold(), "is it deployed?");
+    expect(s.blocks[0].ask).toBeUndefined();
     s = foldEvent(s, rows([{ type: "user-text", text: "is it deployed?", ask: true }])[0], CWD);
     expect(s.blocks).toHaveLength(1);
     expect(s.blocks[0].ask).toBe(true);

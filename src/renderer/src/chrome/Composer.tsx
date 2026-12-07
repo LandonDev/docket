@@ -73,7 +73,7 @@ import { HandoffMiniCard } from './HandoffMiniCard'
 import { ModelPicker } from './ModelPicker'
 import { consumeQuoteRequest, type QuoteRequest } from '../lib/quoteDraft'
 import { loadMidTurnDefault, subscribeMidTurnDefault } from '../lib/settings'
-import { AddMenu, AskSwitch, COMPOSER_SURFACE, ComposerBar, SendButton, useDraftRow } from './ComposerBar'
+import { AddMenu, COMPOSER_SURFACE, ComposerBar, SendButton, useDraftRow } from './ComposerBar'
 import { openBesidePicker } from '../lib/besidePort'
 import { Button } from '../components/ui/button'
 import { Collapsible, CollapsibleContent } from '../components/ui/collapsible'
@@ -201,14 +201,13 @@ type Props = {
   children?: ReactNode
 }
 
-/** What a send carries beside its words: the switch on Ask (the message is a question), and the other masters a
- *  master's message also goes to (their thread ids). */
-/** `command`: the row's Compact queued /compact; none of his words went, so a caller's after-send stays put. */
-export type ComposerExtra = { ask?: boolean; alsoTo?: string[]; command?: boolean }
+/** What a send carries beside its words: the other masters a master's message also goes to (their thread ids).
+ *  `command`: the row's Compact queued /compact; none of his words went, so a caller's after-send stays put. */
+export type ComposerExtra = { alsoTo?: string[]; command?: boolean }
 
-/** What a thread's unsent message carries beside its words, kept while its composer is away (a pane switched,
- *  a tab closed and opened): he comes back to the question he marked and the masters he picked, as to his words. */
-const talkDrafts = new Map<string, { ask: boolean; alsoTo: string[] }>()
+/** The masters picked for a thread's unsent message, kept while its composer is away (a pane switched, a tab
+ *  closed and opened): he comes back to them as to his words. */
+const talkDrafts = new Map<string, string[]>()
 
 const metaIsMaster = (meta: SessionMeta): boolean => !!meta.isMaster
 const AlsoSendMenu = talkChunk.surface('AlsoSendMenu')
@@ -308,15 +307,13 @@ export function Composer({
   // fails, so the first send never files under the place he just left (work/composer/WorkComposerRow.tsx).
   const [filing, setFiling] = useState(false)
   const [fileDrag, setFileDrag] = useState(fileDragSeed)
-  // Tell or Ask, for the next message alone: a send puts it back to Tell.
-  const [ask, setAsk] = useState(() => (sessionId ? talkDrafts.get(sessionId)?.ask : undefined) ?? false)
   // A master's Also send to: the other masters the next message also goes to, cleared by its send.
-  const [alsoTo, setAlsoTo] = useState<string[]>(() => (sessionId ? talkDrafts.get(sessionId)?.alsoTo : undefined) ?? [])
+  const [alsoTo, setAlsoTo] = useState<string[]>(() => (sessionId ? talkDrafts.get(sessionId) : undefined) ?? [])
   useEffect(() => {
     if (!sessionId) return
-    if (ask || alsoTo.length > 0) talkDrafts.set(sessionId, { ask, alsoTo })
+    if (alsoTo.length > 0) talkDrafts.set(sessionId, alsoTo)
     else talkDrafts.delete(sessionId)
-  }, [sessionId, ask, alsoTo])
+  }, [sessionId, alsoTo])
   const reduce = useReducedMotion()
   const midTurnDefault = useSyncExternalStore(subscribeMidTurnDefault, loadMidTurnDefault)
   // A chip alone is a message: Send is live with nothing typed.
@@ -928,10 +925,8 @@ export function Composer({
     // The composer that mounts for the thread next starts from this box.
     if (draft && frameRef.current) recordComposerHandoff(sessionId, frameRef.current.getBoundingClientRect())
     // The chips go as lines of the message; a draft's first one also rides its create (commands.ts ensureCreated).
-    // A typed command is the harness's to parse, never a question (the host's rule too: notesPrompts.ts asksQuestion).
-    const asked = ask && asks.mayAsk && !text.trimStart().startsWith('/')
     const also = isMaster ? alsoTo : []
-    const extra = asked || also.length > 0 ? { ...(asked ? { ask: true } : {}), ...(also.length > 0 ? { alsoTo: also } : {}) } : undefined
+    const extra = also.length > 0 ? { alsoTo: also } : undefined
     const taken = onSubmit((sessionId && chipPort.get()?.send(sessionId, draft, text)) || text, files, intent === 'pause' ? 'send' : intent, extra)
     // Nothing took it: his words stay in the field, with the reason the caller gave, else "Not sent" alone.
     if (taken === false || typeof taken === 'string') {
@@ -943,7 +938,6 @@ export function Composer({
     setUploads({})
     setAttachNote(null)
     setTrigger(null)
-    setAsk(false)
     setAlsoTo([])
     syncHasValue('', [])
   }
@@ -976,12 +970,6 @@ export function Composer({
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
       submit(inputRef.current?.value() ?? '', modKey(e), altOnly(e))
-      return
-    }
-    // ⌘⇧A flips Tell and Ask from the field.
-    if (asks.mayAsk && modKey(e) && e.shiftKey && !e.altKey && (e.code === 'KeyA' || e.key.toLowerCase() === 'a')) {
-      e.preventDefault()
-      setAsk((was) => !was)
     }
   }
 
@@ -1058,18 +1046,6 @@ export function Composer({
     setAlsoTo([])
     inputRef.current?.focus()
   }, [])
-  // Tell or Ask, where the host wraps a question as one; a subagent's composer has none (its parent talks to it).
-  const askOn = ask && asks.mayAsk
-  const askSwitch = asks.mayAsk ? (
-    <AskSwitch
-      ask={ask}
-      onChange={(next, pointer) => {
-        setAsk(next)
-        if (pointer) inputRef.current?.focus()
-      }}
-    />
-  ) : null
-
   /** A press on the row's own padding (not a control, not the field) puts the caret in the field. */
   const focusFromRow = (e: MouseEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget) return
@@ -1208,8 +1184,6 @@ export function Composer({
                       ? 'Add a message, or send…'
                       : handoffCard
                         ? 'Add context, or send to continue…'
-                        : askOn
-                          ? 'Ask a question…'
                         : work
                           ? draft
                             ? 'What should it do?'
@@ -1237,7 +1211,6 @@ export function Composer({
               {/* The key's or the host's own refusal rides Send's tooltip too: typed words hide the field's (D5). */}
               <HeldTip held={blocked ? null : asks.refusal}>
                 <SendButton
-                  ask={askOn}
                   intent={intent}
                   compactable={canCompactFirst}
                   command={commandTyped}
@@ -1270,7 +1243,6 @@ export function Composer({
               meter={
                 <>
                   {draftRow && rowOpen ? null : compactNow}
-                  {askSwitch}
                   {draftRow && rowOpen ? null : meter}
                 </>
               }
@@ -1285,7 +1257,6 @@ export function Composer({
                 accessModes={asks.accessModes}
                 // A draft's mode is the window's until it starts; a thread's goes to its host, held while it is away.
                 accessHeld={isDraft ? null : blocked}
-                ask={askSwitch}
                 model={
                   <ModelPicker
                     quiet

@@ -25,9 +25,6 @@ const MID_TURN = new Set(["running", "starting", "waiting"]);
 /** Why a copy did not go to a thread picked as a master and archived or unpinned since. */
 export const NO_LONGER_A_MASTER = "Couldn't send. It is no longer a master.";
 
-/** Why a question did not go to a master whose host does not yet wrap one. */
-export const ASK_NEEDS_UPDATE = "Couldn't ask. Its computer needs an update first.";
-
 export type AlsoSent = {
   /** Sent: into the open turn, or as a turn of its own. */
   sent: SessionMeta[];
@@ -44,7 +41,7 @@ export type AlsoSent = {
  * any other (idle, watching, stopped, failed) as a turn of its own by
  * `session.send`. No files. One thread failing stops no other.
  */
-export async function alsoSend(ids: readonly string[], text: string, opts: { ask?: boolean } = {}): Promise<AlsoSent> {
+export async function alsoSend(ids: readonly string[], text: string): Promise<AlsoSent> {
   type Miss = AlsoSent["failed"][number];
   const each = await Promise.all(
     ids.map(async (id): Promise<{ sent: SessionMeta } | { held: SessionMeta } | { missed: Miss }> => {
@@ -58,19 +55,15 @@ export async function alsoSend(ids: readonly string[], text: string, opts: { ask
         meta = sessionStore.metaOf(id) ?? meta;
         live = MID_TURN.has(meta.status);
         if (!meta.isMaster || meta.archived) return { missed: { meta, id, words: NO_LONGER_A_MASTER } };
-        // An older host would send the question on as an order: it gets no copy, and the toast says why. Read after
-        // the wait above, which may be what brought its link up.
-        const hello = registry.statusOf(meta.environmentId).lastHello;
-        if (opts.ask && hello && !hello.features?.includes("ask")) return { missed: { meta, id, words: ASK_NEEDS_UPDATE } };
         if (meta.status === "paused") {
-          await serverCommands.queueAdd(id, prompt, [], {}, false, opts.ask);
+          await serverCommands.queueAdd(id, prompt, [], {}, false);
           return { held: meta };
         }
         if (!live) {
-          await serverCommands.sendTo(id, prompt, opts.ask);
+          await serverCommands.sendTo(id, prompt);
           return { sent: meta };
         }
-        const added = await serverCommands.queueAdd(id, prompt, [], {}, true, opts.ask);
+        const added = await serverCommands.queueAdd(id, prompt, [], {}, true);
         if (added.kind === "queued") await serverCommands.queueSteer(id, added.item.id);
         return { sent: meta };
       } catch (error) {
@@ -111,8 +104,8 @@ export function masterPlace(meta: Pick<SessionMeta, "environmentId">): string | 
  * paused thread that holds its copy, and one for each thread that did not
  * take its copy, in the steer's own failure words.
  */
-export async function alsoSendTold(ids: readonly string[], text: string, opts: { ask?: boolean } = {}): Promise<AlsoSent> {
-  const result = await alsoSend(ids, text, opts);
+export async function alsoSendTold(ids: readonly string[], text: string): Promise<AlsoSent> {
+  const result = await alsoSend(ids, text);
   const { loadToast } = await import("../components/ui/toaster");
   const toast = await loadToast();
   if (result.sent.length > 0) toast(alsoSentWords(result.sent));

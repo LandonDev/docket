@@ -432,7 +432,13 @@ describe('the mechanics text', () => {
     expect(wrapped).toMatch(/answer it in one short line of your own words/)
   })
 
-  it('a question is wrapped in its own tag with one line: answer, change nothing, start nothing', () => {
+  it('every thread is told a plain question gets an answer and starts nothing, in its mechanics and on each steer', () => {
+    expect(STEER_MECHANICS).toMatch(/A plain question gets an answer only: start and change nothing\./)
+    // A harness that lost the mechanics to a compaction still reads it on the steer itself, and the work goes on.
+    expect(wrapSteer('is it deployed?')).toMatch(/then carry on\. If it only asks a question, answer it and change nothing for it\.$/)
+  })
+
+  it('a question a client marked is wrapped in its own tag with one line: answer, change nothing, start nothing', () => {
     const asked = wrapAsk('is it deployed?')
     expect(asked).toBe('<user-question>\nis it deployed?\n</user-question>\nThe person asks this as a question. Answer it; change nothing and start nothing.')
     // Into a running turn it stays a steer, and the work under way carries on.

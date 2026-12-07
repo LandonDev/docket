@@ -39,7 +39,7 @@ export const CONTRACT_VERSION = 1
  *  scope's thread defaults in one ask. The `rulesSync.*` features let a follower
  *  move its global Plans or Reviews settings to the box. `ask`: a message
  *  marked as a question (`ask` on `session.send` and `queue.add`) is wrapped
- *  as one; the composer shows Tell and Ask only for a host that lists it.
+ *  as one (kept for a client that still sets the mark; the desktop's own switch is gone).
  *  `rules.standing`: the host keeps a master's standing rules (`ThreadRules.standing`,
  *  `session.create`'s `masterRules`); an older one would take the save and keep nothing. `masters`: `batch.masters`,
  *  every unarchived master in one answer (the Mac's menu bar item).

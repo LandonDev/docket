@@ -691,30 +691,35 @@ this is the short one.
   last; a report never wakes the thread alone while text waits.
   MASTER_MECHANICS prefers ending the turn and being woken to blocking
   waits.
-- **Tell and Ask.** The composer's row under the box carries one two-way
-  switch, a `Toggle` named Ask (chrome/ComposerBar.tsx `AskSwitch`; ⌘⇧A
-  flips it from the field; it goes back to Tell after each send, so a
-  forgotten Ask never mutes the next order; an unsent Ask is kept with the
-  thread's draft while its composer is away, Composer.tsx `talkDrafts`). Ask marks the message a question: `ask` on `session.send`,
-  `queue.add` and a draft's `create.send`, kept on the `user-text` row and
-  on a queued item. The host wraps it (notesPrompts.ts): between turns
-  `wrapAsk`, a `<user-question>` block and one line ("Answer it; change
-  nothing and start nothing."); into a running turn `wrapSteer(text,
-  true)`, the `<user-steer>` block with the question's line, so the work
-  under way carries on, and a `wait_for_agent` or a `merge_branch` it ends
-  says the same in its result (`SteerHeard`, orchestration.ts `steerReport`,
-  mergeReview.ts `letGo`), never "act on it".
-  A typed command (`/compact`, a skill) is never a question
-  (`asksQuestion`). A question starts nothing on the host either: it opens
-  no pass (`newPass` is dropped, a queued one is skipped by the automatic
-  rule), leaves a complete plan complete (`reopenPlan` is not called), and
-  the turn it opens arms no completed-turn pass (`askTurns`; an order into
-  that turn or after it arms as before). A replay of a stored message
-  (`recoverSilence`, a restart's held send) keeps the mark. It works on
-  every provider, idle or busy; no prompt carries a paragraph for it. Under the bubble the line leads with
-  "Question". The switch shows only where the host's hello lists the `ask`
-  feature (capabilities.ts `HOST_FEATURES`, composerAsks.ts `mayAsk`): an
-  older host would send an Ask as a plain message.
+- **A question gets an answer, and starts nothing.** There is no control
+  for it. The composer had a switch named Ask from 2026-12-06 to
+  2026-12-07 (chrome/ComposerBar.tsx `AskSwitch`, ⌘⇧A) and it is gone: it
+  went back to Tell after each send, and pressed it looked almost as it
+  did under the pointer (the toggle's `muted` fill beside the row's 5%
+  hover fill, the word in foreground both ways), so a press seemed to do
+  nothing; he asked what it was for. What it was for is now a rule every
+  thread reads, with no detecting on the host: `STEER_MECHANICS`
+  (notesPrompts.ts) ends "A plain question gets an answer only: start and
+  change nothing.", each steer's wrap ends "If it only asks a question,
+  answer it and change nothing for it." after "then carry on", so the work
+  under way goes on, and a master also reads "A question is not a go:
+  answer it and wait." The rule's first sentences were shortened to fit it
+  inside the prompt budgets. The wire still takes the mark, for an older
+  desktop or a phone that sets it, and it keeps its meaning: `ask` on
+  `session.send`, `queue.add` and a draft's `create.send`, kept on the
+  `user-text` row and on a queued item. The host wraps it (notesPrompts.ts):
+  between turns `wrapAsk`, a `<user-question>` block and one line ("Answer
+  it; change nothing and start nothing."); into a running turn
+  `wrapSteer(text, true)`, and a `wait_for_agent` or a `merge_branch` it
+  ends says the same in its result (`SteerHeard`, orchestration.ts
+  `steerReport`, mergeReview.ts `letGo`), never "act on it". A typed
+  command (`/compact`, a skill) is never a question (`asksQuestion`). A
+  marked question opens no pass, leaves a complete plan complete, and the
+  turn it opens arms no completed-turn pass (`askTurns`); a replay of a
+  stored message keeps the mark. Under the bubble of a row that carries
+  the mark the line leads with "Question". Nothing on the desktop sets
+  `ask`; the hello still lists the `ask` feature (capabilities.ts
+  `HOST_FEATURES`) for a client that does.
 - **A master's chat folds its threads' reports.** Each report wakes a turn
   of the master's own (the `agent-report` row, its calls, its words to
   nobody), and a night of them buried his last message. In a master's
@@ -740,9 +745,7 @@ this is the short one.
   into a paused thread's queue, and to any other (idle, watching, stopped,
   failed) as a turn of its own by `session.send` (commands.ts `sendTo`).
   The thread's state is read again just before its copy goes, and one
-  archived or unpinned since he picked it gets none. The question mark
-  rides along, and a master whose host has answered a hello without the
-  `ask` feature gets no copy of a question. No files:
+  archived or unpinned since he picked it gets none. No files:
   with files in the box and masters picked the message does not go, nothing
   uploads, and the box says why. One toast says where the copies went, one
   for each paused thread that holds its copy ("Queued until it continues"),

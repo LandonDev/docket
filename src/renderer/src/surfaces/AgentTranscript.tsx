@@ -771,7 +771,9 @@ export const AgentTranscript = memo(function AgentTranscript({
   useLayoutEffect(() => {
     mountedRef.current = mounted;
   }, [mounted]);
-  const entryCount = useMemo(() => outlineEntries(turns).length, [turns]);
+  // A master thread draws no message list: the board's timeline beside it already lists his messages with their
+  // times (docs/LAYOUT.md "Chat"), so the list has nothing to count there and stays hidden at every width.
+  const entryCount = useMemo(() => (master ? 0 : outlineEntries(turns).length), [master, turns]);
   const entryCountRef = useRef(entryCount);
   entryCountRef.current = entryCount;
   const rowOf = useCallback((blockId: string) => rowOfBlock().get(blockId), [rowOfBlock]);

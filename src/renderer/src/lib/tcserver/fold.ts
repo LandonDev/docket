@@ -493,8 +493,6 @@ export function foldAll(
 type UserTurnExtra = {
   secondOpinion?: Block["secondOpinion"];
   noteCard?: Block["noteCard"];
-  /** The composer's Ask: the bubble says Question before the host's echo does. */
-  ask?: boolean;
 };
 
 /** Show the user's message the instant they hit send; the echoed
@@ -521,7 +519,6 @@ export function foldOptimisticUser(
     ...(attachments.length > 0 ? { attachments } : {}),
     ...(extra?.secondOpinion ? { secondOpinion: extra.secondOpinion } : {}),
     ...(extra?.noteCard ? { noteCard: extra.noteCard } : {}),
-    ...(extra?.ask ? { ask: true } : {}),
   };
   append(d, block);
   stampTail(d, thread, now);

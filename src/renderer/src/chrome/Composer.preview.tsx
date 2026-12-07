@@ -149,7 +149,7 @@ export function ComposerMenus({ menu }: { menu: "add" | "access" | "type" }) {
 }
 
 /** bun run ui:preview src/renderer/src/chrome/Composer.preview.tsx#TalkComposer --shot --shot-widths 864,400,320,240
- *  Tell and Ask in the row under the box (its fixtures press Ask through the real switch). */
+ *  The row under the box, and a master's Also send to (its fixture picks two through the real submenu). */
 export function TalkComposer(props: ComponentProps<typeof DockedComposerPreview>) {
   return <DockedComposerPreview {...props} />;
 }

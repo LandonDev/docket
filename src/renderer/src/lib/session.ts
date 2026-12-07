@@ -227,7 +227,7 @@ export type Block = {
   steerId?: string;
   /** Where that steer stands, from its last `steer` row (ts: when). */
   steer?: SteerStamp;
-  /** Sent as a question (the composer's Ask): the harness was told to answer and change nothing. */
+  /** Sent marked as a question (`ask` on the host's row, from a client that still sets it; this window sets none): the harness was told to answer and change nothing. */
   ask?: boolean;
   /** Who wrote a user row, by its stamp (events.ts `UserTextBySchema`): the person (his window, a key of his), or a thread or the app
    *  (a task, a report). Absent on a row from before the stamp and on one not echoed yet. */

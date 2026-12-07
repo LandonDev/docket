@@ -87,7 +87,7 @@ export type SessionActions = {
     sessionId: string,
     text: string,
     attachments: Attachment[],
-    options?: { newPass?: boolean; intent?: ComposerIntent; ask?: boolean; alsoTo?: string[] },
+    options?: { newPass?: boolean; intent?: ComposerIntent; alsoTo?: string[] },
   ) => boolean | string | void;
   /** Settles once the host has the Stop (or failed to), so the Stop control stops spinning. */
   onStop: (sessionId: string) => Promise<void> | void;
@@ -206,7 +206,7 @@ export const ThreadComposer = memo(function ThreadComposer({
     ) : null;
   const bound = useMemo(() => boundTo(actions, id), [actions, id]);
   const submit = (text: string, attachments: Attachment[], intent: ComposerIntent, extra?: ComposerExtra) => {
-    const taken = actions.onSubmit(id, text, attachments, { ...(newPass && !extra?.command ? { newPass: true } : {}), intent, ...(extra?.ask ? { ask: true } : {}), ...(extra?.alsoTo?.length ? { alsoTo: extra.alsoTo } : {}) });
+    const taken = actions.onSubmit(id, text, attachments, { ...(newPass && !extra?.command ? { newPass: true } : {}), intent, ...(extra?.alsoTo?.length ? { alsoTo: extra.alsoTo } : {}) });
     if (taken === false || typeof taken === "string") return taken;
     if (!extra?.command) onSent?.();
   };

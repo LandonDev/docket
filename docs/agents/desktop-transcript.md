@@ -64,6 +64,9 @@
   20,000-block live turn reads at most twice its own blocks;
   transcriptRows.tail.test.ts keeps the old path as its oracle and checks
   the seeded 30,000-row thread's rows against it delta by delta.
+- A master thread draws no message list at its left (docs/LAYOUT.md "Chat"): its board's timeline lists his
+  messages, and a jump to one from outside the transcript is `requestTranscriptJump(sessionId, seq)`
+  (lib/transcriptJump.ts), the call a search hit makes.
 - A master's thread reports fold at the row level (docs/agents/master-threads.md
   "A master's chat folds its threads' reports"): `flattenTurns` takes
   `reports: { open(key) }` for a master's transcript alone, finds each turn's

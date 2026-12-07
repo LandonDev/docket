@@ -1,6 +1,6 @@
 // bun run ui:preview src/renderer/src/surfaces/transcript/UserMessage.preview.tsx#SteerLines --shot
 // The line under a bubble in each of its states: a steer's word, what an unread steer is behind with that call's
-// running time, and Question on a message sent as one. The morph between two words is DOM-tested.
+// running time, and Question on a message a client marked as one (no control of this window sets that mark). The morph between two words is DOM-tested.
 import { newSession, type Block, type SteerStamp } from "../../lib/session";
 import { previewCwd, previewNow } from "../../lib/previewHost.preview";
 import { sessionStore } from "../../lib/tcserver/store";

@@ -116,7 +116,7 @@
   answer; with lib/checkpoint.ts it was about 9 kB of the entry), and
   `talkChunk` (surfaces/talk.ts) holds what an unread steer waits for under
   its bubble and a master's Also send to, the first paint keeping the
-  steer's one word, the Tell and Ask switch and the report fold's rule
+  steer's one word and the report fold's rule
   (2026-12-06: the entry stood at 5,134.0 kB of 5,136.0 before M5, whose
   first-paint parts are about 7 kB by a per-module minify; no build was
   run in the lane, so the batch's gate holds the measured number); a code

@@ -6116,23 +6116,16 @@ grows the box upward by 22px while its bottom stays, and the controls stay
 on the bottom line. The rows over and under the box (the slot, the queue's
 heading, the row under the box, the draft row) take the box row's 6px inset,
 so their first glyph sits on `+`'s axis. Under the box, 4px below it, a 24px row holds the model
-at the left and, at the right, Tell and Ask, the context meter and the permission mode,
+at the left and the context meter and the permission mode at the right,
 ghost controls in 12px muted text; it is always there, so nothing moves on
 focus, and at a narrow width it gives way in order (the meter's percent,
 then the model's effort, then the mode's label, then the model's name,
-leaving their glyphs, then Ask while it is off). Tell and Ask is one
-two-way switch, a `Toggle` named Ask (`AskSwitch`, chrome/ComposerBar.tsx):
-off is Tell and shows the muted word alone, since the default needs no
-chip; on, the word is in foreground on the toggle's `muted` fill. Nothing
-slides (it is pressed many times a day, and from the keyboard); the fill
-changes over `--dur-hover`. A press, Space, Enter and ⌘⇧A from the field
-flip it; a pointer's press hands the caret back to the field, a keyboard's
-leaves the focus on the toggle, where its new state is heard. Under 16rem
-it shows only while on. On Ask the empty field reads "Ask a question…" and
-Send's name says so ("Send as a question"); the switch returns to Tell
-after each send, and comes back as he left it when the composer mounts
-again. It is not drawn where the host would send an Ask as a plain
-message. A master's `+` menu ends in
+leaving their glyphs). The row has no control for the kind of message: a
+toggle named Ask stood there for a day (2026-12-06) and was removed. A
+lesson it left: a ghost control's pressed look must differ from its hover
+look by more than a fill a few levels apart, or a press under the pointer
+reads as nothing; and a mode that resets after each send needs a mark that
+outlasts the pointer. A master's `+` menu ends in
 Also send to, a submenu of the other masters by name (so no row moves
 under the pointer while it is open), each a checkbox row that
 stays open on a press (one on another computer says where, muted, at its
@@ -6189,8 +6182,9 @@ with that call's own running time 4px after the words, tabular, in the
 transcript's span words ("4m 12s"), counted up and never toward an end;
 "Answer the question above first" (or "Allow or deny the step above
 first") while a card of his is open, with no time (the wait is his). No
-middle dot parts the words from the time. A message sent as a question
-(the composer's Ask) leads the line with "Question" in medium weight and
+middle dot parts the words from the time. A message whose row the host
+marked a question (`ask`, from a client that sets it; no desktop control
+does) leads the line with "Question" in medium weight and
 the foreground tone, the steer's words muted 4px after it (two facts apart
 by weight and colour, never a dot); with no steer it is the line's one
 word. A message he sent on from another thread (Send to thread…, Report

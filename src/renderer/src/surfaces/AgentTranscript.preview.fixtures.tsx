@@ -7,6 +7,7 @@ export default [
   { name: "The studio is offline", props: { away: true } },
   { name: "Earlier messages on the host", props: { history: true } },
   { name: "A master's thread reports, folded", props: { master: "preview-master-folded" } },
+  { name: "A master's chat in a wide pane: no list of his messages at its left", props: { master: "preview-master-wide", paneWidth: 1320 } },
   {
     name: "A master's thread reports, opened by hand",
     props: { master: "preview-master-open" },
