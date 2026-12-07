@@ -267,7 +267,9 @@ Read the file a task touches before changing that subject.
 - **Keep awake** — the Mac's display held awake while threads work (server/keepAwake.ts); a passwordless screen saver is not a lock (shared/screenState.ts). [docs/box.md](docs/box.md) "Keep awake"
 - **Background work and watching** — background tasks, Watching, Activity
   (watch.ts, lib/activity.ts); a steer backgrounds the command
-  (steerMove.ts).
+  (steerMove.ts); his Stop with a steer waiting answers it once, a press is
+  one press, `/compact` queues as the command, ⌥⏎ compacts then sends
+  (stopSteer.ts; docs/box.md "Stop with a steer waiting, and /compact").
   [docs/agents/background-work-and-watching.md](docs/agents/background-work-and-watching.md)
 - **Review before merge** — `merge_branch`: review, gate, steer. The box keeps global Reviews. [docs/agents/review-before-merge.md](docs/agents/review-before-merge.md)
 - **The desktop transcript** — a viewport window (AgentTranscript.tsx), a
