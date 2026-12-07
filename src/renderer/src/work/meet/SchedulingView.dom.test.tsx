@@ -4,12 +4,12 @@
  * ↑ ↓ between rows; a draft opens the maker and any other poll its report; an empty list is one Empty with its
  * verb. LifeOS is a FakeConvex behind the real seam.
  */
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { workViewNow, workSwitch } from "../../lib/workSwitch";
 import { clockIn, dayIn } from "@shared/work/meet";
 import { meetLayer, placeOf } from "./place";
-import { AT, FULL_LIST, pollRow } from "./samples";
+import { AT, BOOKINGS, FULL_LIST, PAGE, pollRow } from "./samples";
 import { fakeHost, stand, viewProps } from "./stand.test-support";
 
 if (!Element.prototype.getAnimations) Element.prototype.getAnimations = () => [];
@@ -101,6 +101,21 @@ describe("Scheduling", () => {
     render(<View {...viewProps(lifeos)} />);
     fireEvent.click(rows()[5]!);
     expect(placeOf("ws")).toEqual({ poll: null, page: "page_intro", booking: null });
+  });
+
+  it("opens on the row a search hit names (`at`), once, then forgets it", async () => {
+    const { lifeos } = stand({ "meet:list": FULL_LIST, "meet:booking": BOOKINGS.find((b) => b._id === "b_booked"), "meet:page": PAGE, "meet:bookings": BOOKINGS });
+    const { openWorkView } = await import("../../lib/workSwitch");
+    act(() => openWorkView({ workspaceId: "ws", view: "scheduling", at: "booking:b_booked" }));
+    render(<View {...viewProps(lifeos)} />);
+    // The booking is read for its page, whose screen then stands with the booking's sheet open.
+    await waitFor(() => expect(placeOf("ws")).toEqual({ poll: null, page: "page_intro", booking: "b_booked" }));
+    expect(workViewNow()).toEqual({ workspaceId: "ws", view: "scheduling" });
+    expect(await screen.findByRole("heading", { name: "Sam Ortiz" })).toBeTruthy();
+    act(() => openWorkView({ workspaceId: "ws", view: "scheduling", at: "poll:poll_cap" }));
+    await waitFor(() => expect(placeOf("ws")).toEqual({ poll: "poll_cap", page: null, booking: null }));
+    act(() => openWorkView({ workspaceId: "ws", view: "scheduling", at: "page:page_intro" }));
+    await waitFor(() => expect(placeOf("ws")).toEqual({ poll: null, page: "page_intro", booking: null }));
   });
 
   it("names a poll with no title, and says a failed read with Retry", () => {

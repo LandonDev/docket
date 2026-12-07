@@ -10,7 +10,7 @@ import { ItemButton } from "../../components/ui/item";
 import { ROW_PRESS } from "../../components/ui/press";
 import { StatusMark } from "../../components/ui/status";
 import { cn } from "../../lib/cn";
-import { openWorkView } from "../../lib/workSwitch";
+import { openWorkView, useWorkView } from "../../lib/workSwitch";
 import { EmptyState } from "../../surfaces/SurfaceSkeleton";
 import { moveBetweenRows } from "../rowKeys";
 import { BackTitle } from "../shell/BackTitle";
@@ -21,7 +21,7 @@ import type { WorkViewProps } from "../views/registry";
 import { LIST_COLUMN, ROW_BOX, RowWords, SchedulingDrawing, SECTION_HEADING } from "./bones";
 import { meetErrorWords, useBooking, useMeetList } from "./data";
 import { PageHead, PageScreen } from "./PageScreen";
-import { MeetLayers, layersChunk, openMaker, openPageMaker, setPlace, useMeetPlace } from "./place";
+import { MeetLayers, layersChunk, openMaker, openPageMaker, placeFor, setPlace, targetOf, useMeetPlace } from "./place";
 import { PollReport, ReportHead } from "./PollReport";
 
 /**
@@ -80,7 +80,16 @@ export function Kept(props: WorkViewProps) {
 }
 
 export function View(props: WorkViewProps) {
-  const { poll, page, booking } = useMeetPlace(props.workspace.id);
+  const workspaceId = props.workspace.id;
+  const { poll, page, booking } = useMeetPlace(workspaceId);
+  // A row asked for from elsewhere (a search hit's `at`: "poll:", "page:" or "booking:"): taken once, then cleared.
+  const wanted = useWorkView();
+  const ask = wanted?.workspaceId === workspaceId && wanted.view === "scheduling" ? wanted.at : undefined;
+  useEffect(() => {
+    if (!ask) return;
+    setPlace(workspaceId, placeFor(targetOf(ask)));
+    openWorkView({ workspaceId, view: "scheduling" });
+  }, [ask, workspaceId]);
   // A session that cannot read is the frame's to say, with its own press; nothing pulses under it.
   if (!props.lifeos.client && !sessionWaits(props.lifeos)) return null;
   if (poll) return <PollReport {...props} id={poll} />;

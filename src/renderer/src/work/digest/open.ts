@@ -12,8 +12,8 @@ export type Route =
   /** a LifeOS document or sheet, in a Files tab of the job */
   | { to: "file"; workspaceId: string; ref: { at: "lifeos"; table: "docs" | "sheets"; id: string } }
   | { to: "place"; id: string; at?: string }
-  /** meet's Scheduling in a job, on a poll's report when `poll` names one (work/meet/place.ts `openScheduling`) */
-  | { to: "scheduling"; workspaceId: string; poll: string | null }
+  /** meet's Scheduling in a job, on the row `at` names: a poll's report, a page's screen, a booking's sheet on its page (work/meet/place.ts `openScheduling`) */
+  | { to: "scheduling"; workspaceId: string; at: string | null }
   /** `item` is the Outbox's own key for the held item, when the host is known */
   | { to: "outbox"; item?: string }
   | { to: "settings"; section: string }
@@ -45,11 +45,8 @@ export function routeOf(row: Pick<TellRow, "open" | "host"> & { environmentId?: 
   if ("held" in open) return { to: "outbox", item: `${row.environmentId ?? row.host}:${open.held.at}:${open.held.id}` };
   if ("thread" in open) return { to: "thread", sessionId: open.thread };
   if ("view" in open) {
-    if (open.view === "scheduling") {
-      const row = MEET_AT.exec(open.at ?? "");
-      // openScheduling takes a poll alone today: a page's or a booking's id goes here once it takes them (row[1], row[2]).
-      return { to: "scheduling", workspaceId: open.workspaceId, poll: row?.[1] === "poll" ? row[2]! : null };
-    }
+    // A row meet names lands on it (openScheduling reads "poll:", "page:" and "booking:"); anything else, the list.
+    if (open.view === "scheduling") return { to: "scheduling", workspaceId: open.workspaceId, at: open.at && MEET_AT.test(open.at) ? open.at : null };
     const entry = open.view === "docs" ? LIFEOS_ENTRY.exec(open.at ?? "") : null;
     if (entry) return { to: "file", workspaceId: open.workspaceId, ref: { at: "lifeos", table: entry[1] as "docs" | "sheets", id: entry[2]! } };
     const view: OpenWorkView = { workspaceId: open.workspaceId, view: open.view };
@@ -71,7 +68,7 @@ export interface Routes {
   /** false: this build has no such page */
   place(id: string, at?: string): boolean;
   /** false: this window does not list the job */
-  scheduling(workspaceId: string, poll: string | null): boolean;
+  scheduling(workspaceId: string, at: string | null): boolean;
   outbox(item?: string): void;
   settings(section: string): void;
 }
@@ -89,7 +86,7 @@ export function go(route: Route, routes: Routes): boolean {
     case "place":
       return routes.place(route.id, route.at);
     case "scheduling":
-      return routes.scheduling(route.workspaceId, route.poll);
+      return routes.scheduling(route.workspaceId, route.at);
     case "outbox":
       routes.outbox(route.item);
       return true;

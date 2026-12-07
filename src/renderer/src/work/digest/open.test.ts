@@ -45,18 +45,20 @@ describe("routeOf", () => {
 
 describe("a meet tell", () => {
   it("opens Scheduling in its job, on the poll it names", () => {
-    expect(route({ view: "scheduling", workspaceId: "ws", at: "poll:p1" })).toEqual({ to: "scheduling", workspaceId: "ws", poll: "p1" });
+    expect(route({ view: "scheduling", workspaceId: "ws", at: "poll:p1" })).toEqual({ to: "scheduling", workspaceId: "ws", at: "poll:p1" });
   });
-  it("opens Scheduling's list for a page, a booking, or no row named", () => {
-    expect(route({ view: "scheduling", workspaceId: "ws", at: "page:g1" })).toEqual({ to: "scheduling", workspaceId: "ws", poll: null });
-    expect(route({ view: "scheduling", workspaceId: "ws", at: "booking:b1" })).toEqual({ to: "scheduling", workspaceId: "ws", poll: null });
-    expect(route({ view: "scheduling", workspaceId: "ws" })).toEqual({ to: "scheduling", workspaceId: "ws", poll: null });
+  it("opens Scheduling on a page or a booking it names, and on its list for anything else", () => {
+    // A page and a booking land on their row too; an `at` meet does not name, and none, the list.
+    expect(route({ view: "scheduling", workspaceId: "ws", at: "page:g1" })).toEqual({ to: "scheduling", workspaceId: "ws", at: "page:g1" });
+    expect(route({ view: "scheduling", workspaceId: "ws", at: "booking:b1" })).toEqual({ to: "scheduling", workspaceId: "ws", at: "booking:b1" });
+    expect(route({ view: "scheduling", workspaceId: "ws", at: "answer:a1" })).toEqual({ to: "scheduling", workspaceId: "ws", at: null });
+    expect(route({ view: "scheduling", workspaceId: "ws" })).toEqual({ to: "scheduling", workspaceId: "ws", at: null });
   });
   it("runs the window's Scheduling way in, which says when the job is not listed", () => {
     const r = routes();
-    expect(go({ to: "scheduling", workspaceId: "ws", poll: "p1" }, r)).toBe(true);
-    expect(r.scheduling).toHaveBeenCalledWith("ws", "p1");
-    expect(go({ to: "scheduling", workspaceId: "gone", poll: null }, { ...r, scheduling: vi.fn(() => false) })).toBe(false);
+    expect(go({ to: "scheduling", workspaceId: "ws", at: "booking:b1" }, r)).toBe(true);
+    expect(r.scheduling).toHaveBeenCalledWith("ws", "booking:b1");
+    expect(go({ to: "scheduling", workspaceId: "gone", at: null }, { ...r, scheduling: vi.fn(() => false) })).toBe(false);
   });
 });
 

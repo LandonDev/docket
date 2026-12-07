@@ -516,7 +516,8 @@ Microsoft forms' source is. A row is kept when every word asked is in its title
 (a page's slug too). A hit's detail is "Poll, open" or "Booking page, live"; it
 opens `{to: 'view', view: 'scheduling', with: {at: 'poll:<id>' | 'page:<id>'}}`,
 and `at` is a field of `OpenWorkView` (lib/workSwitch.ts) that Scheduling stands
-on, compared like the others so a second row in the same view still opens.
+on (the poll's report or the page's screen, "A tell's way in"), compared like the
+others so a second row in the same view still opens.
 
 **The composer's `@`** (`meetMentions`, same file, on the module's `mentions`)
 puts a chip in the message, never text: chip kind `meet` (`CHIP_KINDS`, noun
@@ -555,12 +556,17 @@ started on one.
 
 A meet tell opens `{view: 'scheduling', workspaceId, at: '<poll|page|booking>:<id>'}`
 (meet/tells.ts). The digest's `routeOf` (src/renderer/src/work/digest/open.ts) turns
-it into its own route, `{to: 'scheduling', workspaceId, poll}`, and DigestHost runs
-it through `openScheduling(workspaceId, poll)` (work/meet/place.ts, loaded on the
-press, so the digest's chunk holds none of meet) after entering the job, as a
-view's route does; a job the window does not list opens nothing. A poll opens its
-report; a page or a booking opens Scheduling's list until `openScheduling` takes
-them: the note in `routeOf` marks where their id goes.
+it into its own route, `{to: 'scheduling', workspaceId, at}` (an `at` meet does not
+name is null), and DigestHost runs it through `openScheduling(workspaceId, at)`
+(work/meet/place.ts, loaded on the press, so the digest's chunk holds none of meet)
+after entering the job, as a view's route does; a job the window does not list
+opens nothing. A poll opens its report, a page its screen, and a booking its page's
+screen with the booking's sheet open (the booking is read for its page).
+
+A search hit opens `{view: 'scheduling', at}` through `openWorkView`
+(`OpenWorkView.at`, compared like the view's other fields, so a second hit in an
+open Scheduling still lands): the view takes it once (`targetOf`, `placeFor`) and
+clears it.
 
 ## A request on the phone
 
