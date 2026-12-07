@@ -308,6 +308,11 @@ export const TOOLS = [
           type: 'boolean',
           description:
             'Start it as a master thread, one that starts and supervises a batch of threads; ask for one only when the work needs a batch. This host only. From a master: a sub-master, whose batch lands only.'
+        },
+        role: {
+          type: 'string',
+          enum: ['planner', 'implementer', 'prototype', 'research', 'computer'],
+          description: "The recipe row when you name no model; default by threadType."
         }
       },
       required: ['threadType', 'provider', 'firstMessage']
@@ -576,7 +581,8 @@ export const TOOLS = [
           }
         },
         then: { type: 'string', enum: ['notify', 'archive-children'], description: "notify: a notice row on this thread and a wake. archive-children: the same, and every done thread of the batch archived." },
-        summary: { type: 'string', description: "One line in your words, e.g. \"Land all seven, gate once, release, then tell me\"." }
+        summary: { type: 'string', description: "One line in your words, e.g. \"Land all seven, gate once, release, then tell me\"." },
+        standing: { type: 'object', description: "His standing rules; the app gives them to every batch thread, never copy them into a brief: { recipe: { planner|implementer|prototype|research|computer: { model, reasoning, context1m, provider? } }, review: { opus, sol: pass scores 0-10, rounds } (0: no reviews), tests: touched|suite, ask: never|interview, lines: [his words] }. Omitted fields and review parts stay; null lets a field follow the master above, or the default. Record a rule he states for the batch and say it back." }
       }
     }
   },

@@ -8,6 +8,8 @@ import type { PreambleStamp } from './events'
 
 export const PREAMBLE_HEADING = '## Project rules'
 export const TASK_HEADING = '## The task'
+/** The heading of a master's standing rules inside a stamp (standingRules.ts standingBlock). */
+export const STANDING_HEADING = "## The master's rules"
 
 /** The variables a preamble may name; substituted once, at start. */
 export interface PreambleVars {
@@ -85,9 +87,12 @@ export function effectivePreamble(
   return normalizePreamble(workspace.preamble)
 }
 
-/** What the harness reads: the rules as their own block, then the task. */
+/** What the harness reads: the rules as their own block, then the task. A
+ *  stamp that is a master's rules alone (no project rules apply) opens with
+ *  its own heading. */
 export function composePreambled(stamp: PreambleStamp, task: string): string {
-  return `${PREAMBLE_HEADING}\n\n${stamp.text}\n\n${TASK_HEADING}\n\n${task}`
+  const rules = stamp.text.startsWith(STANDING_HEADING) ? stamp.text : `${PREAMBLE_HEADING}\n\n${stamp.text}`
+  return `${rules}\n\n${TASK_HEADING}\n\n${task}`
 }
 
 export function stampOf(text: string): PreambleStamp {

@@ -227,6 +227,20 @@ describe('decidePreamble', () => {
     )
     db.close()
   })
+  it("a master's standing rules close the block, stand alone with no project rules, and outlast the spawner's opt-out", () => {
+    const { db, store } = world()
+    const master = "## The master's rules\n\n- Skip Muse."
+    expect(decidePreamble({ store, session: session({}), text: 'go', host: 'box', master })?.text).toBe(`WS Proj on box\n\n${master}`)
+    expect(decidePreamble({ store, session: session({}), text: 'go', host: 'box', work: 'WORK HEAD', master })?.text).toBe(`WORK HEAD\n\nWS Proj on box\n\n${master}`)
+    const alone = decidePreamble({ store, session: session({ projectId: null }), text: 'go', master })
+    expect(alone).toEqual(stampOf(master))
+    // A stamp that is the master's rules alone opens with their own heading, not "Project rules".
+    expect(composePreambled(alone!, 'the task')).toBe(`${master}\n\n${TASK_HEADING}\n\nthe task`)
+    expect(composePreambled(stampOf(`house\n\n${master}`), 'the task')).toBe(`${PREAMBLE_HEADING}\n\nhouse\n\n${master}\n\n${TASK_HEADING}\n\nthe task`)
+    // The spawner's opt-out is of the project's rules alone.
+    expect(decidePreamble({ store, session: session({}), text: 'go', optOut: true, master })).toEqual(stampOf(master))
+    db.close()
+  })
   it('nothing for a thread outside a project, an opt-out, or a project switched off', () => {
     const { db, store } = world()
     expect(decidePreamble({ store, session: session({ projectId: null }), text: 'go' })).toBeNull()

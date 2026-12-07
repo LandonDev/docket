@@ -78,6 +78,8 @@ type Props = {
   quiet?: boolean;
   /** Only these providers, in tabs, favorites and search (a Work thread's: src/shared/work/providers.ts); every one when absent. */
   providers?: readonly HarnessId[];
+  /** Open as it mounts: a row that had no model until a press asked for one (the rules dialog's recipe). */
+  defaultOpen?: boolean;
 };
 
 /** Search ladder across every provider: name prefix, name substring, then
@@ -101,6 +103,7 @@ export function ModelPicker({
   settings,
   quiet = false,
   providers,
+  defaultOpen = false,
 }: Props) {
   const catalogVersion = useSyncExternalStore(
     subscribeModels,
@@ -117,7 +120,7 @@ export function ModelPicker({
     getPickerVisibilitySnapshot,
     getPickerVisibilitySnapshot,
   );
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [tab, setTab] = useState<ModelPickerTab>(() => loadModelPickerTab());
   const [query, setQuery] = useState("");
   const [favorites, setFavorites] = useState(loadFavoriteModels);

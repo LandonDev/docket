@@ -12,6 +12,8 @@ import { FocusSet } from './focus'
 import { GateQueue } from './gateQueue'
 import { runGateStep, type GateRunOptions, type GateRunResult } from './gateRun'
 import type { Landed } from './mergeReview'
+import { MasterRules } from './masterRules'
+import { patchStanding as applyPatch, type EffectiveRules, type StandingPatch } from '@shared/standingRules'
 
 const meta = (id: string, patch: Partial<SessionMeta> = {}): SessionMeta =>
   ({ id, parentId: null, archived: false, createdAt: 1, status: 'idle', title: `T ${id}`, projectId: 'p1', threadType: 'implementation', ...patch }) as SessionMeta
@@ -295,6 +297,59 @@ describe('Batches: the rows and the rules', () => {
     expect(b.rulesTool(w.sessions.get('a')!, { then: 'notify' })).toMatch(/^refused: batch_rules is for a master thread/)
     // A new instance reads them back.
     expect(w.make().rules('m').summary).toBe('Land all, gate, release, deploy')
+  })
+
+  it('batch_rules keeps the standing rules in words, says back what it set, and sets nothing when a field is refused', () => {
+    const w = world()
+    const rules = new MasterRules({
+      getSession: (id) => w.sessions.get(id) ?? null,
+      getSetting: (k) => w.store.getSetting(k),
+      setSetting: (k, v) => w.store.setSetting(k, v),
+      batchChildren: (id) => w.registry.batchChildren(id),
+      hasUserText: () => true,
+      live: () => [],
+      whisper: () => {},
+      whisperLive: async () => false
+    })
+    const patchStanding = (id: string, patch: StandingPatch): EffectiveRules => {
+      const own = applyPatch(w.sessions.get(id)!.threadRules?.standing, patch, rules.inheritedBy(id))
+      rules.change(id, () => w.sessions.set(id, { ...w.sessions.get(id)!, threadRules: own ? { standing: own } : null }))
+      return rules.effectiveOf(id)
+    }
+    const b = w.make({ registry: { ...w.registry, masterRules: rules, patchStanding }, checkPick: (pick) => (pick.model === 'nope' ? 'no provider serves model "nope"' : null) })
+    const master = (): SessionMeta => w.sessions.get('m')!
+    // Read: the steps, then the standing rules as they stand (the defaults).
+    expect(b.rulesTool(master())).toBe('Rules: land as they finish · Gate · Release · then notify. Standing rules: no model recipe · review Opus 9 and Sol 8, 2 rounds · touched tests · asks nothing.')
+    // "Fable plans, Opus builds", "council to 9 and 8, two rounds", and a line of his own.
+    const answer = b.rulesTool(master(), {
+      standing: {
+        recipe: { planner: { model: 'claude-fable-5-2', reasoning: 'high', context1m: true }, implementer: { model: 'claude-opus-5-5', reasoning: 'high', context1m: true } },
+        review: { opus: 9, sol: 8, rounds: 2 },
+        lines: ['Skip Muse in council.']
+      }
+    })
+    expect(answer).toBe(
+      'Standing rules set: planner Fable 5.2 High 1M, implementer Opus 5.5 High 1M · review Opus 9 and Sol 8, 2 rounds · touched tests · asks nothing · 1 line ("Skip Muse in council."). Every new thread of the batch reads them in its first message; the 2 already in it hear what changed at their next turn. app_start_thread fills a call that names no model from the recipe. Do not copy them into a brief. State them to the person.'
+    )
+    expect(master().threadRules?.standing).toEqual({
+      recipe: { planner: { model: 'claude-fable-5-2', reasoning: 'high', context1m: true }, implementer: { model: 'claude-opus-5-5', reasoning: 'high', context1m: true } },
+      review: { opus: 9, sol: 8, rounds: 2 },
+      lines: ['Skip Muse in council.']
+    })
+    // The threads already in the batch owe the change.
+    expect(rules.catchUp('a')).toContain('- Skip Muse in council.')
+    // One part of the bar alone keeps the others; null puts a rule back.
+    expect(b.rulesTool(master(), { standing: { review: { rounds: 3 }, lines: null } })).toMatch(/^Standing rules set: .* review Opus 9 and Sol 8, 3 rounds · touched tests · asks nothing\. Every/)
+    // Steps and standing rules in one call.
+    const both = b.rulesTool(master(), { then: 'archive-children', standing: { tests: 'suite', ask: 'interview' } })
+    expect(both).toMatch(/^Rules set: .*then archive the children\. The app runs the steps .* Standing rules set: .*the whole suite · may ask\./)
+    // A refused field sets nothing: not the steps, not the rules.
+    expect(b.rulesTool(master(), { then: 'notify', standing: { recipe: { research: { model: 'nope' } } } })).toBe('refused: standing.recipe.research: no provider serves model "nope"')
+    expect(b.rulesTool(master(), { then: 'notify', standing: { review: { opus: 12 } } })).toMatch(/^refused: standing\.review\.opus/)
+    expect(b.rules('m').then).toBe('archive-children')
+    expect(rules.effectiveOf('m').recipe.research).toBeUndefined()
+    // A thread that is not a master sets none.
+    expect(b.rulesTool(w.sessions.get('a')!, { standing: { tests: 'suite' } })).toMatch(/^refused: batch_rules is for a master thread/)
   })
 
   it('handleBatch: batch.get, batch.children, batch.setRules (partial) and batch.stopStep', async () => {

@@ -3,6 +3,7 @@ import { ProjectLinkFactsSchema } from './projectLinks'
 import { AGENT_TYPES, REASONING_LEVELS } from './catalog'
 import { ThreadTypeSchema } from './domain'
 import { PermissionPolicySchema, type SessionStatus } from './events'
+import { EffectiveRulesSchema } from './rules'
 
 // Threads on another host (docs/box.md "Threads across hosts"). A thread
 // on either host starts a thread, or spawns a subagent, on the other and
@@ -40,7 +41,8 @@ export const CROSS_HOST_PEER_METHODS = [
   'thread.resume',
   'thread.archive',
   'thread.adopt',
-  'thread.read'
+  'thread.read',
+  'thread.rules'
 ] as const
 export type CrossHostPeerMethod = (typeof CROSS_HOST_PEER_METHODS)[number]
 export const isCrossHostPeerMethod = (m: string): m is CrossHostPeerMethod =>
@@ -201,6 +203,8 @@ export const ThreadStartArgsSchema = z
   workRoot: z.string().max(2_000).optional(),
   /** The master (on the box) whose batch the thread belongs to: the caller when it is a master, the caller's own when it is a batch thread. */
   masterId: z.string().max(64).optional(),
+  /** That master's standing rules as its threads obey them (standingRules.ts): this host keeps them and the thread's first message carries them. */
+  rules: EffectiveRulesSchema.optional(),
   /** The caller's project (shared/projectLinks.ts): the far host finds or creates its linked copy and the thread lands in it. */
   project: ProjectLinkFactsSchema.optional(),
   /** Work's ask of this host (above); absent for a code thread's start. */
@@ -266,7 +270,9 @@ export const ThreadSpawnArgsSchema = z
   /** The caller's project (shared/projectLinks.ts): the child lands in this host's linked copy. */
   project: ProjectLinkFactsSchema.optional(),
   /** A Work thread's subagent (above); absent for a code thread's. */
-  work: ThreadSpawnWorkSchema.optional()
+  work: ThreadSpawnWorkSchema.optional(),
+  /** The standing rules the child obeys, as its parent's host resolved them (standingRules.ts): its first message carries them, since this host holds no row for its parent. */
+  rules: EffectiveRulesSchema.optional()
   })
   .superRefine((args, ctx) => {
     if (args.work && args.task !== '') ctx.addIssue({ code: 'custom', path: ['task'], message: 'a Work spawn leaves task empty' })
@@ -302,8 +308,16 @@ export const ThreadArchiveArgsSchema = z.object({ sessionId: z.string().min(1).m
 export const ThreadAdoptArgsSchema = z.object({
   sessionId: z.string().min(1).max(200),
   /** The master on the caller's host. */
-  masterId: z.string().min(1).max(200)
+  masterId: z.string().min(1).max(200),
+  /** That master's standing rules (standingRules.ts): the adopted thread hears them at its next turn. */
+  rules: EffectiveRulesSchema.optional()
 })
+/** thread.rules: a master on the caller's host changed its standing rules; its threads here hear what changed (masterRules.ts setMirror). */
+export const ThreadRulesArgsSchema = z.object({
+  masterId: z.string().min(1).max(200),
+  rules: EffectiveRulesSchema
+})
+export type ThreadRulesArgs = z.infer<typeof ThreadRulesArgsSchema>
 /**
  * thread.read: an `@thread:<host>:<id>` reference in a message on the
  * caller's host. Any thread here, not only one the caller started: the
@@ -347,7 +361,8 @@ export const THREAD_ARGS_SCHEMAS = {
   'thread.resume': ThreadPauseArgsSchema,
   'thread.archive': ThreadArchiveArgsSchema,
   'thread.adopt': ThreadAdoptArgsSchema,
-  'thread.read': ThreadReadArgsSchema
+  'thread.read': ThreadReadArgsSchema,
+  'thread.rules': ThreadRulesArgsSchema
 } as const satisfies Record<CrossHostPeerMethod, z.ZodType>
 
 export type CrossHostArgs =
@@ -364,6 +379,7 @@ export type CrossHostArgs =
   | ThreadArchiveArgs
   | ThreadAdoptArgs
   | ThreadReadArgs
+  | ThreadRulesArgs
 
 /** `peer.call` params for a thread.* method: the args plus the box thread asking. */
 export interface CrossHostCallParams {
@@ -543,7 +559,8 @@ export const CrossHostRequestSchemas = [
   req('thread.resume', z.object({ caller: CrossHostCallerSchema, args: ThreadPauseArgsSchema })),
   req('thread.archive', z.object({ caller: CrossHostCallerSchema, args: ThreadArchiveArgsSchema })),
   req('thread.adopt', z.object({ caller: CrossHostCallerSchema, args: ThreadAdoptArgsSchema })),
-  req('thread.read', z.object({ caller: CrossHostCallerSchema, args: ThreadReadArgsSchema }))
+  req('thread.read', z.object({ caller: CrossHostCallerSchema, args: ThreadReadArgsSchema })),
+  req('thread.rules', z.object({ caller: CrossHostCallerSchema, args: ThreadRulesArgsSchema }))
 ] as const
 
 /** What thread.adopt answers: the thread as it stands there, for the caller's record. */

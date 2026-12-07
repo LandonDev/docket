@@ -516,7 +516,9 @@ step is the escape hatch, on the same queue with the same telemetry.
 The master writes the list with the `batch_rules` app tool (master only,
 by the flag at harness boot; codex over the bridge as `app.batchRules`;
 with no field it answers the rules as they stand, with fields it sets
-those and keeps the rest; `steps` is always the whole list);
+those and keeps the rest; `steps` is always the whole list; its `standing`
+field keeps the person's standing rules for the batch, which every thread
+of it obeys: docs/agents/master-threads.md "The master's standing rules");
 `MASTER_MECHANICS` says to write the steps that fit the project when it
 opens a batch and to state them to the person in one line. A person sets
 them over `batch.setRules { masterId, rules }` (operate, a partial). A new

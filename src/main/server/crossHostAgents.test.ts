@@ -1,3 +1,4 @@
+import { DEFAULT_STANDING, type EffectiveRules } from '@shared/standingRules'
 import { describe, expect, it } from 'vitest'
 import type { ServerFrame } from '@shared/contract'
 import type { MacBridgePush } from '@shared/contract-macbridge'
@@ -42,6 +43,7 @@ function setup(
     landing?: (l: RemoteLanding) => { hold: boolean }
     projectLink?: (projectId: string) => ProjectLinkFacts | null
     workHomeOf?: ConstructorParameters<typeof CrossHostAgents>[0]['workHomeOf']
+    rulesOf?: ConstructorParameters<typeof CrossHostAgents>[0]['rulesOf']
   } = {}
 ) {
   const calls = new PeerCalls(BOX, () => {})
@@ -105,6 +107,7 @@ function setup(
     landing: opts.landing,
     ...(opts.projectLink ? { projectLink: opts.projectLink } : {}),
     ...(opts.workHomeOf ? { workHomeOf: opts.workHomeOf } : {}),
+    ...(opts.rulesOf ? { rulesOf: opts.rulesOf } : {}),
     batchChanged: (id) => changed.push(id),
     log: () => {}
   })
@@ -261,7 +264,7 @@ describe('CrossHostAgents: start, spawn, supervise', () => {
 const master = { id: 'master-1', title: 'Master', permission: 'auto', cwd: '/srv/agents/work/temp-code', status: 'watching', archived: false, provider: 'claude', isMaster: true, parentId: null, masterId: null } as unknown as SessionMeta
 
 /** A fake box on a link from here: answers thread.* requests the way the box's listener would. */
-function linkedBox(opts: { down?: () => boolean; refuseAdopt?: string } = {}) {
+function linkedBox(opts: { down?: () => boolean; refuseAdopt?: string; refuseRules?: string } = {}) {
   const seen: { method: string; params: { caller: { environmentId: string; sessionId: string }; args: Record<string, unknown> } }[] = []
   const states = new Map<string, { status: string; title: string }>()
   let n = 0
@@ -285,6 +288,9 @@ function linkedBox(opts: { down?: () => boolean; refuseAdopt?: string } = {}) {
         if (opts.refuseAdopt) throw new Error(opts.refuseAdopt)
         states.set(a.sessionId as string, { status: 'running', title: 'Loose on the box' })
         return { ok: true, sessionId: a.sessionId, title: 'Loose on the box', provider: 'codex', model: 'gpt', agentType: 'implementer', threadType: 'chat', status: 'running', cwd: '/x', idleForSeconds: 0, parentSessionId: null }
+      case 'thread.rules':
+        if (opts.refuseRules) throw new Error(opts.refuseRules)
+        return { ok: true, threads: 1 }
       case 'thread.pause':
       case 'thread.resume':
       case 'thread.archive':
@@ -407,6 +413,68 @@ describe('CrossHostAgents: a master\'s batch across hosts', () => {
     expect(agents.batchChildren('master-1')).toEqual([expect.objectContaining({ sessionId: 'loose', title: 'Loose on the box', provider: 'codex', masterId: 'master-1' })])
     const refused = setup({ linked: { [BOX2]: linkedBox({ refuseAdopt: 'it is a subagent' }).request }, parent: master })
     expect((await refused.agents.adopt(master, [encodeAgentId(BOX2, 'sub')])).refused).toEqual([{ sessionId: encodeAgentId(BOX2, 'sub'), why: 'it is a subagent' }])
+  })
+  it("the master's standing rules ride thread.start and thread.adopt, and an edit goes once per change to each host that holds a thread", async () => {
+    const box = linkedBox()
+    let rules: EffectiveRules = { ...DEFAULT_STANDING, lines: ['Use Kobra.'] }
+    const { agents } = setup({ linked: { [BOX2]: box.request }, parent: master, rulesOf: () => rules })
+    await agents.startThread(master, 'box', { threadType: 'implementation', provider: 'claude', firstMessage: 'go', cwd: '/x' })
+    expect(box.seen[0].params.args.rules).toEqual(rules)
+    await agents.adopt(master, [encodeAgentId(BOX2, 'loose')])
+    expect(box.seen.at(-1)).toMatchObject({ method: 'thread.adopt', params: { args: { masterId: 'master-1', rules } } })
+    // The host already holds these rules: nothing to send.
+    await agents.syncRules('master-1')
+    expect(box.seen.filter((x) => x.method === 'thread.rules')).toHaveLength(0)
+    // An edit: one call to the host, in the master's name, and no second one for the same rules.
+    rules = { ...rules, tests: 'suite' }
+    await agents.syncRules('master-1')
+    await agents.syncRules('master-1')
+    const sent = box.seen.filter((x) => x.method === 'thread.rules')
+    expect(sent).toHaveLength(1)
+    expect(sent[0].params).toMatchObject({ caller: { sessionId: 'master-1' }, args: { masterId: 'master-1', rules } })
+    // A refresh that reaches the host sends nothing more either.
+    await agents.refreshBatch('master-1')
+    await new Promise((r) => setTimeout(r, 0))
+    expect(box.seen.filter((x) => x.method === 'thread.rules')).toHaveLength(1)
+  })
+  it('a pass whose rules went stale while it waited sends nothing more: the newer pass has them', async () => {
+    const box = linkedBox()
+    let rules: EffectiveRules = DEFAULT_STANDING
+    const { agents } = setup({ linked: { [BOX2]: box.request }, parent: master, rulesOf: () => rules })
+    await agents.startThread(master, 'box', { threadType: 'chat', provider: 'claude', firstMessage: 'go', cwd: '/x' })
+    rules = { ...rules, tests: 'suite' }
+    const older = agents.syncRules('master-1')
+    // The rules move again before the older pass reaches its host loop's check.
+    rules = { ...rules, ask: 'interview' }
+    await older
+    await agents.syncRules('master-1')
+    const sent = box.seen.filter((x) => x.method === 'thread.rules').map((x) => (x.params.args.rules as EffectiveRules).ask)
+    expect(sent.at(-1)).toBe('interview')
+  })
+  it('a host out of reach hears the edit at the next refresh that reaches it; one that refuses the method is not asked again until the rules change', async () => {
+    const box = linkedBox()
+    const linked: Record<string, LinkRequest | null> = { [BOX2]: box.request }
+    let rules: EffectiveRules = DEFAULT_STANDING
+    const { agents } = setup({ linked, parent: master, rulesOf: () => rules })
+    await agents.startThread(master, 'box', { threadType: 'chat', provider: 'claude', firstMessage: 'go', cwd: '/x' })
+    linked[BOX2] = null
+    rules = { ...rules, ask: 'interview' }
+    await agents.syncRules('master-1')
+    expect(box.seen.filter((x) => x.method === 'thread.rules')).toHaveLength(0)
+    linked[BOX2] = box.request
+    await agents.refreshBatch('master-1')
+    await new Promise((r) => setTimeout(r, 0))
+    expect(box.seen.filter((x) => x.method === 'thread.rules').map((x) => x.params.args.rules)).toEqual([rules])
+    // A host from before thread.rules refuses it: once per change, never in a loop.
+    const old = linkedBox({ refuseRules: 'unknown method thread.rules' })
+    const second = setup({ linked: { [BOX2]: old.request }, parent: master, rulesOf: () => rules })
+    await second.agents.startThread(master, 'box', { threadType: 'chat', provider: 'claude', firstMessage: 'go', cwd: '/x' })
+    rules = { ...rules, tests: 'suite' }
+    await second.agents.syncRules('master-1')
+    await second.agents.syncRules('master-1')
+    await second.agents.refreshBatch('master-1')
+    await new Promise((r) => setTimeout(r, 0))
+    expect(old.seen.filter((x) => x.method === 'thread.rules')).toHaveLength(1)
   })
   it('a landing report from the host reaches the engine with the batch child named; an unknown thread is refused', async () => {
     const box = linkedBox()

@@ -17,6 +17,7 @@ import { FIXTURE_BATCH, FIXTURE_ROWS } from "./master/boardFixture";
 import { NewPassDialog } from "./master/NewPassDialog";
 import { RenameThreadDialog } from "./master/RenameThreadDialog";
 import { RulesDialog } from "./master/RulesDialog";
+import { DEFAULT_STANDING, effectiveStanding } from "@server/shared/standingRules";
 import { previewCwd, seedPreviewThreads } from "./previewThreads";
 
 await selectChunk.load();
@@ -35,6 +36,27 @@ export function NewPass() {
   return <SessionActionsContext.Provider value={{} as SessionActions}><NewPassDialog sessionId={master.id} landed onClose={noop} /></SessionActionsContext.Provider>;
 }
 export function BatchRules() { return <RulesDialog rules={FIXTURE_BATCH.rules} onClose={noop} onSave={done} />; }
+const STANDING = {
+  inherited: DEFAULT_STANDING,
+  effective: effectiveStanding([
+    {
+      recipe: {
+        planner: { provider: "claude", model: "claude-fable-5-2", reasoning: "high", context1m: true },
+        implementer: { provider: "claude", model: "claude-opus-5-5", reasoning: "high", context1m: true },
+        computer: { provider: "codex", model: "gpt-6.2-sol", reasoning: "high" },
+      },
+      lines: ["Skip Muse in council.", "UI threads run /impeccable, /emil-design-eng and /better-ui."],
+    },
+  ]),
+  master,
+  onSave: done,
+} as const;
+/** Both parts, on the standing rules: his recipe, the review bar, and two lines of his own. */
+export function BatchRulesThreads() { return <RulesDialog rules={FIXTURE_BATCH.rules} onSave={done} standing={STANDING} onClose={noop} />; }
+/** Both parts, on the steps: what the board's Edit… opens. */
+export function BatchRulesWhenDone() { return <RulesDialog rules={FIXTURE_BATCH.rules} onSave={done} standing={STANDING} tab="done" onClose={noop} />; }
+/** A master with nothing set: the defaults, and no model for any role. */
+export function BatchRulesUnset() { return <RulesDialog rules={FIXTURE_BATCH.rules} onSave={done} standing={{ ...STANDING, effective: DEFAULT_STANDING }} onClose={noop} />; }
 export function ShellStep() {
   useEffect(() => {
     const open = setTimeout(() => clickPreviewButton("Add a step"), 20);

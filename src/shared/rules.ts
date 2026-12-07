@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { REASONING_LEVELS } from './catalog'
 import type { ModelPolicy, OrchestrationRules, RoutingRule, ThreadRules } from './rulesValues'
+import { REVIEW_ROUNDS_MAX, RULE_ROLES, STANDING_LINES_MAX, STANDING_LINE_CHARS, cleanStanding, type EffectiveRules, type StandingPatch, type StandingRules } from './standingRules'
 
 // The shapes, the defaults and every rule that reads them are plain values in rulesValues.ts, so a reader that only
 // needs those (the window's first paint) carries no zod. This file is the schemas and the parsers over them.
@@ -67,11 +68,57 @@ export const OrchestrationRulesSchema = z.object({
   routing: z.array(RoutingRuleSchema)
 })
 
+const ProviderEnum = z.enum(['claude', 'codex', 'cursor', 'grok', 'opencode', 'pi', 'omp', 'fx', 'muse'])
+
+/** One row of a master's model recipe (standingRules.ts RolePick). */
+export const RolePickSchema = z.object({
+  provider: ProviderEnum.optional(),
+  model: z.string().min(1).max(200),
+  reasoning: ReasoningEnum.optional(),
+  context1m: z.boolean().optional()
+})
+
+const ReviewRuleSchema = z.object({
+  opus: z.number().min(0).max(10),
+  sol: z.number().min(0).max(10),
+  rounds: z.number().int().min(0).max(REVIEW_ROUNDS_MAX)
+})
+const StandingLinesSchema = z.array(z.string().max(STANDING_LINE_CHARS)).max(STANDING_LINES_MAX)
+const roleShape = <T extends z.ZodType>(row: T) => Object.fromEntries(RULE_ROLES.map((r) => [r, row])) as Record<(typeof RULE_ROLES)[number], T>
+
+/** A master's standing rules as stored on its row (standingRules.ts StandingRules). */
+export const StandingRulesSchema = z.object({
+  recipe: z.object(roleShape(RolePickSchema.optional())).optional(),
+  review: ReviewRuleSchema.optional(),
+  tests: z.enum(['touched', 'suite']).optional(),
+  ask: z.enum(['never', 'interview']).optional(),
+  lines: StandingLinesSchema.optional()
+})
+
+/** The rules a thread obeys, whole (standingRules.ts EffectiveRules): what one host tells another of a master it holds. */
+export const EffectiveRulesSchema = z.object({
+  recipe: z.object(roleShape(RolePickSchema.optional())),
+  review: ReviewRuleSchema,
+  tests: z.enum(['touched', 'suite']),
+  ask: z.enum(['never', 'interview']),
+  lines: StandingLinesSchema
+})
+
+/** `batch_rules`' standing fields (standingRules.ts StandingPatch): a field sets, null puts it back. */
+export const StandingPatchSchema = z.object({
+  recipe: z.object(roleShape(RolePickSchema.nullable().optional())).nullable().optional(),
+  review: ReviewRuleSchema.partial().nullable().optional(),
+  tests: z.enum(['touched', 'suite']).nullable().optional(),
+  ask: z.enum(['never', 'interview']).nullable().optional(),
+  lines: StandingLinesSchema.nullable().optional()
+})
+
 /**
  * Per-thread tune, set when an orchestration thread is created: the
  * workspace/global rules stay the DEFAULT, each conduct setting can be
  * overridden for this one run, and free-text instructions ride along
- * into the orchestrator's prompt. Absent keys inherit.
+ * into the orchestrator's prompt. Absent keys inherit. `standing` is a
+ * master's rules for its batch (standingRules.ts).
  */
 export const ThreadRulesSchema = z.object({
   // Spelled out rather than derived from OrchestrationRulesSchema: that
@@ -89,16 +136,25 @@ export const ThreadRulesSchema = z.object({
       maxAgents: z.number().int().min(0).max(200).optional()
     })
     .optional(),
-  instructions: z.string().optional()
+  instructions: z.string().optional(),
+  standing: StandingRulesSchema.optional()
 })
+
+/** A tune with nothing in it is no tune: null, so the row stores none. A master's standing rules are kept clean (standingRules.ts cleanStanding). */
+export function tidyThreadRules(t: ThreadRules | null | undefined): ThreadRules | null {
+  if (!t) return null
+  const hasConduct = t.conduct && Object.keys(t.conduct).length > 0
+  const standing = cleanStanding(t.standing)
+  if (!hasConduct && !t.instructions?.trim() && !standing) return null
+  const { standing: _raw, ...rest } = t
+  return standing ? { ...rest, standing } : rest
+}
 
 /** Parse a stored per-thread tune; invalid or empty → null. */
 export function parseThreadRules(raw: string | null): ThreadRules | null {
   if (!raw) return null
   try {
-    const t = ThreadRulesSchema.parse(JSON.parse(raw))
-    const hasConduct = t.conduct && Object.keys(t.conduct).length > 0
-    return hasConduct || t.instructions?.trim() ? t : null
+    return tidyThreadRules(ThreadRulesSchema.parse(JSON.parse(raw)))
   } catch {
     return null
   }
@@ -120,6 +176,9 @@ const _shapes: [
   Same<z.infer<typeof ModelPolicySchema>, ModelPolicy>,
   Same<z.infer<typeof RoutingRuleSchema>, RoutingRule>,
   Same<z.infer<typeof OrchestrationRulesSchema>, OrchestrationRules>,
-  Same<z.infer<typeof ThreadRulesSchema>, ThreadRules>
-] = [true, true, true, true]
+  Same<z.infer<typeof ThreadRulesSchema>, ThreadRules>,
+  Same<z.infer<typeof StandingRulesSchema>, StandingRules>,
+  Same<z.infer<typeof StandingPatchSchema>, StandingPatch>,
+  Same<z.infer<typeof EffectiveRulesSchema>, EffectiveRules>
+] = [true, true, true, true, true, true, true]
 void _shapes

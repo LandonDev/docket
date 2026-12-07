@@ -27,6 +27,8 @@ import {
   type NeedsYou
 } from '@shared/contract-batch'
 import type { DeployStatus, HostJobStatus, HostLogPush } from '@shared/contract-host'
+import { StandingPatchSchema } from '@shared/rules'
+import { RULE_ROLES, hasStandingPatch, standingLine, type EffectiveRules, type RolePick, type StandingPatch } from '@shared/standingRules'
 import type { SessionMeta } from '@shared/events'
 import { fencedSession, sessionScopeOf } from '@shared/work/ids'
 import { STALE_WATCH_MS } from '@shared/watch'
@@ -296,12 +298,17 @@ export interface BatchesDeps {
     setBatchMembership?(sessionId: string, masterId: string): void
     /** archive: the fleet's own action over many threads, with its resource cleanup */
     batch?(action: SessionBatchAction, ids: readonly string[], options?: { cleanup?: boolean }): Promise<SessionBatchResult>
+    /** the master's standing rules (masterRules.ts): read as its threads obey them, and set by `batch_rules`' standing fields */
+    masterRules?: Pick<SessionRegistry['masterRules'], 'effectiveOf'>
+    patchStanding?(sessionId: string, patch: StandingPatch): EffectiveRules
   }
   store: {
     getSetting(key: string): string | null
     setSetting(key: string, value: string | null): void
     settingsWithPrefix?(prefix: string): Map<string, string>
   }
+  /** Why a recipe row cannot run (no host serves the model, an effort off its ladder), or null (orchestration.ts recipePickProblem). */
+  checkPick?: (pick: RolePick) => string | null
   runGate?: typeof runGateStep
   queue?: GateQueue
   /** the branch a checkout is on; tests pass their own */
@@ -1748,25 +1755,59 @@ export class Batches {
     return `raised ${id}: it shows under Needs you on your board, with a notice to his phone unless he has this thread open. Clear it with ${NEEDS_YOU_TOOL_NAME} {"clear": "${id}"} once it is done.`
   }
 
-  /** `batch_rules`: with no field, the rules as they stand; else set and answer. Never throws. */
-  rulesTool(master: SessionMeta, args: Partial<BatchRules> = {}): string {
+  /**
+   * `batch_rules`: with no field, the rules as they stand; else set and
+   * answer. The step fields are the batch's own row; `standing` (recipe,
+   * review, tests, ask, lines) is the master's standing rules
+   * (masterRules.ts), which every thread of the batch obeys. Nothing is
+   * set unless every field passes. Never throws.
+   */
+  rulesTool(master: SessionMeta, args: Partial<BatchRules> & { standing?: StandingPatch } = {}): string {
     const refused = this.refusal(master, BATCH_RULES_TOOL_NAME)
     if (refused) return refused
-    const patch = Object.fromEntries(Object.entries(args).filter(([, v]) => v !== undefined)) as Partial<BatchRules>
-    if (Object.keys(patch).length === 0) {
+    const { standing = {}, ...patch } = Object.fromEntries(Object.entries(args).filter(([, v]) => v !== undefined && v !== null)) as Partial<BatchRules> & { standing?: StandingPatch }
+    const registry = this.deps.registry
+    const standingNow = (): string => {
+      const rules = registry.masterRules?.effectiveOf(master.id)
+      return rules ? `${standingLine(rules)}${rules.lines.length ? ` (${rules.lines.map((l) => `"${l}"`).join('; ')})` : ''}` : ''
+    }
+    if (Object.keys(patch).length === 0 && !hasStandingPatch(standing)) {
       const rules = this.rules(master.id)
-      return `Rules: ${rulesLine(rules)}${rules.summary ? ` — "${rules.summary}"` : ''}.`
+      const kept = standingNow()
+      return `Rules: ${rulesLine(rules)}${rules.summary ? ` — "${rules.summary}"` : ''}.${kept ? ` Standing rules: ${kept}.` : ''}`
     }
+    const issues = (error: { issues: { path: PropertyKey[]; message: string }[] }): string => `refused: ${error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`
     const parsed = BatchRulesSchema.partial().safeParse(patch)
-    if (!parsed.success) return `refused: ${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`
-    let state: BatchState
-    try {
-      state = this.setRules(master.id, parsed.data, 'thread')
-    } catch (err) {
-      return `refused: ${err instanceof Error ? err.message : String(err)}`
+    if (!parsed.success) return issues(parsed.error)
+    const kept = StandingPatchSchema.safeParse(standing)
+    if (!kept.success) return issues({ issues: kept.error.issues.map((i) => ({ ...i, path: ['standing', ...i.path] })) })
+    if (hasStandingPatch(kept.data)) {
+      if (!registry.patchStanding) return 'refused: standing rules are not available here'
+      for (const role of RULE_ROLES) {
+        const pick = kept.data.recipe?.[role]
+        const why = pick ? this.deps.checkPick?.(pick) : null
+        if (why) return `refused: standing.recipe.${role}: ${why}`
+      }
     }
-    const n = state.pending.length + state.landed.length
-    return `Rules set: ${rulesLine(state.rules)}${state.rules.summary ? ` — "${state.rules.summary}"` : ''}. The app runs the steps when every thread of the batch is done${n ? ` (${n} now)` : ''}. State them to the person.`
+    const said: string[] = []
+    if (Object.keys(patch).length) {
+      let state: BatchState
+      try {
+        state = this.setRules(master.id, parsed.data, 'thread')
+      } catch (err) {
+        return `refused: ${err instanceof Error ? err.message : String(err)}`
+      }
+      const n = state.pending.length + state.landed.length
+      said.push(`Rules set: ${rulesLine(state.rules)}${state.rules.summary ? ` — "${state.rules.summary}"` : ''}. The app runs the steps when every thread of the batch is done${n ? ` (${n} now)` : ''}.`)
+    }
+    if (hasStandingPatch(kept.data)) {
+      registry.patchStanding!(master.id, kept.data)
+      const started = this.members(master.id).length
+      said.push(
+        `Standing rules set: ${standingNow()}. Every new thread of the batch reads them in its first message${started ? `; the ${started} already in it hear what changed at their next turn` : ''}. app_start_thread fills a call that names no model from the recipe. Do not copy them into a brief.`
+      )
+    }
+    return `${said.join(' ')} State them to the person.`
   }
 
   /** The `batch_gate` tool: the gate and release steps now, with children

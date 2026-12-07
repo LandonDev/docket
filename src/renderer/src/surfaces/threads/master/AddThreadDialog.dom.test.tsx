@@ -33,7 +33,7 @@ vi.mock("../../../lib/projectHostChoice", async (importOriginal) => ({
 }));
 vi.mock("../../../chrome/ModelPicker", () => ({ ModelPicker: () => <span /> }));
 
-import { AddThreadDialog, hostChoices } from "./AddThreadDialog";
+import { AddThreadDialog, firstChoice, hostChoices } from "./AddThreadDialog";
 import { tooltipChunk, warmTooltips } from "@renderer/components/ui/tooltip";
 
 const ws = (over: Partial<WorkspaceMeta>): WorkspaceMeta =>
@@ -246,6 +246,46 @@ describe("AddThreadDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     await flush();
     expect(h.startThread.mock.calls[0][0]).toMatchObject({ threadType: "chat", masterId: "m" });
+  });
+
+  it("opens on the master's recipe row for the type and follows the type until he picks a model himself", async () => {
+    const recipe = {
+      planner: { provider: "claude", model: "claude-fable-5-2", reasoning: "max", context1m: true },
+      implementer: { provider: "claude", model: "claude-opus-5-5", reasoning: "xhigh", context1m: true },
+    } as const;
+    const ruled = { ...(master as object), threadRules: { standing: { recipe } } } as never;
+    // The row for a type, the master's own model where the recipe has none.
+    expect(firstChoice(ruled, "implementation", () => null)).toMatchObject({ settings: { effort: "xhigh", context: "1m" } });
+    expect(firstChoice(ruled, "planning", () => null)).toMatchObject({ settings: { effort: "max", context: "1m" } });
+    expect(firstChoice(ruled, "chat", () => null)).toMatchObject({ settings: { effort: "high", context: "200k" } });
+    expect(firstChoice(master, "implementation", () => null)).toMatchObject({ settings: { effort: "high", context: "200k" } });
+    render(<AddThreadDialog master={ruled} siblings={[]} onClose={() => {}} onAdded={() => {}} />);
+    await flush();
+    const effort = () => within(screen.getByRole("group", { name: "Effort" })).getByRole("button", { pressed: true }).textContent;
+    expect(effort()).toBe("Extra high");
+    fireEvent.click(within(screen.getByRole("group", { name: "Type" })).getByRole("button", { name: "Plan" }));
+    expect(effort()).toBe("Max");
+    // His own pick stands from here on, whatever type he turns to.
+    fireEvent.click(within(screen.getByRole("group", { name: "Effort" })).getByRole("button", { name: "Low" }));
+    fireEvent.click(within(screen.getByRole("group", { name: "Type" })).getByRole("button", { name: "Implement" }));
+    expect(effort()).toBe("Low");
+    fireEvent.change(screen.getByLabelText("Brief"), { target: { value: "Build it." } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await flush();
+    expect(h.startThread.mock.calls[0][0]).toMatchObject({ threadType: "implementation", model: "claude-fable-5-2", reasoning: "low", context1m: true });
+    // On the master's own host its row is there to read: nothing rides the create.
+    expect(h.startThread.mock.calls[0][0]).not.toHaveProperty("masterRules");
+  });
+
+  it("a thread added on another host carries the master's standing rules with the create, since that host holds no row for the master", async () => {
+    const ruled = { ...(master as object), threadRules: { standing: { tests: "suite", lines: ["Use Kobra."] } } } as never;
+    render(<AddThreadDialog master={ruled} siblings={[]} onClose={() => {}} onAdded={() => {}} />);
+    await flush();
+    fireEvent.click(hostButton("The box"));
+    fireEvent.change(screen.getByLabelText("Brief"), { target: { value: "Build it there." } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await flush();
+    expect(h.startThread.mock.calls[0][0]).toMatchObject({ environmentId: "box", masterId: "m", masterRules: { tests: "suite", lines: ["Use Kobra."], ask: "never", review: { opus: 9, sol: 8, rounds: 2 } } });
   });
 
   it("wraps Type onto a second line in a narrow window, no type cut, the control never wider than its row", async () => {

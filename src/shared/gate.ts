@@ -172,7 +172,8 @@ export const BATCH_RULES_PARAMS = {
   land: "as-they-finish: merge_branch fast-forwards each thread's branch as it lands. all-at-once: merge_branch answers HELD and records the branch; the app merges them in landing order at the end.",
   steps: "The whole list in order. Each: { id (unique, letters/digits/dots/dashes), name (what the board shows), kind: land | gate | release | publish | deploy | shell, run (shell only: the command line), cwd (shell only: default the project checkout), when: all-done (default) | each-landing (shell only: run again after every landing) }. One step per built-in kind; a list without a land step gets one at the front.",
   then: "notify: a notice row on this thread and a wake. archive-children: the same, and every done thread of the batch archived.",
-  summary: "One line in your words, e.g. \"Land all seven, gate once, release, then tell me\"."
+  summary: "One line in your words, e.g. \"Land all seven, gate once, release, then tell me\".",
+  standing: "His standing rules; the app gives them to every batch thread, never copy them into a brief: { recipe: { planner|implementer|prototype|research|computer: { model, reasoning, context1m, provider? } }, review: { opus, sol: pass scores 0-10, rounds } (0: no reviews), tests: touched|suite, ask: never|interview, lines: [his words] }. Omitted fields and review parts stay; null lets a field follow the master above, or the default. Record a rule he states for the batch and say it back."
 }
 
 export const ADOPT_THREAD_TOOL_NAME = 'adopt_thread'

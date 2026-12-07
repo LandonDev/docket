@@ -2189,7 +2189,51 @@ brought into view even when it moved section meanwhile.
   answer and the `batch` push (each step's log as the lines since the last
   push, `foldBatchPush`; a push past what is held asks `batch.get` for the
   whole state).
-- **Edit** opens the rules (`master/RulesDialog.tsx`, Modal md; the pure
+- **Edit** opens the rules (`master/RulesDialog.tsx` through
+  `master/MasterRulesDialog.tsx`, Modal md, "Batch rules"), as the thread
+  menu's Batch rules… does for a master (`batch-rules`, after Add existing
+  thread…, drawn for a master with no project too; not drawn for a key
+  that may not change a thread's rules). The
+  dialog has two parts under a segmented control, Threads and When done,
+  and one Save; Edit… opens on When done, the menu on Threads. Both parts
+  sit in one box and the hidden one keeps its room (`invisible`, `inert`),
+  so the dialog holds its height from one to the other. From the menu the
+  steps are asked of the host once (`batch.get`) and wait as bones in their
+  part; a host that does not answer leaves Threads alone, with no control.
+  **Threads** is the master's standing rules (`master/standingEdit.ts`, the
+  rows' picker mapping `master/recipePick.ts`): "Model for each role", a
+  short table as the steps are (`Item` xs: Planner, Implementer, Prototype,
+  Research, Mac and computer use), each row ending in the app's model
+  picker with the effort and the window at its foot and a Clear cross, or
+  in a quiet "Set a model" that gives the row the master's own model and
+  opens the picker at once; a model the master's host does not list is
+  named in words with its Clear, never as the nearest model; a row a
+  master above sets has no Clear, and Clear leaves focus on the row's Set a
+  model. Each picker sits in a group named by its role. Then one group of
+  `FieldRow`s: Review rounds (None, 1 to 5, and a larger number the master
+  set), Pass scores (Opus and Sol, two 48px fields that rest while rounds
+  is None; a score that is no number from 0 to 10 marks its field and
+  holds Save), Tests (Touched / Whole suite), Questions to you (Never /
+  Allowed); a Work master has no reviews or tests, and its pickers offer
+  Work's providers alone. Then Standing lines, a textarea, "One per line";
+  past the 24 lines or 500 characters a line the host keeps, the field
+  says which and holds Save. It opens on the rules the threads obey now (a
+  sub-master's on its master's), and Save writes only the fields he
+  changed since it opened, on the master's rules as they stand at the save
+  (`ownAfterEdit`, `session.setThreadRules`; a part of the pass bar alone
+  keeps the others as they stand). Each part is written only when he
+  changed it, field by field: of the steps part only the fields he changed
+  go (`batch.setRules` keeps the rest), and nothing when none did, since
+  every write runs the batch's end again on the host; a change the master
+  made under the open dialog is never written over. A fault on the part
+  out of sight does not grey Save: a press goes to that part and to the
+  field that is wrong; on the part still loading Save rests. When the rules
+  saved and the steps did not, the red line says so and the next Save
+  sends the steps, with whatever he changed on Threads since. Focus opens on the
+  part's own tab, and each tab names its panel. The Threads part is
+  offered only to a host whose hello lists `rules.standing`; another gets
+  the steps alone, under the old title, which sends its list on every
+  Save as before. **When done** (the pure
   moves in `master/rulesEdit.ts`): Branches land (As they finish / All at
   once, shown while a merge step is in the list), then the steps in order,
   one row each: its number, its name in a field, its kind or a shell step's
@@ -2214,7 +2258,7 @@ brought into view even when it moved section meanwhile.
   "Add a thread to <batch>", the brief first (focused; ⌘↩ adds), then one
   `FieldRow` per choice, label left and control right: Type (a
   `ChoiceToggle` of every type, Chat first, Implement chosen, wrapping
-  onto a second line where the dialog is too narrow, every type whole), Model (the app's picker, every catalog model), Effort
+  onto a second line where the dialog is too narrow, every type whole), Model (the app's picker, every catalog model; it opens on the master's recipe row for the type as the chosen host lists it, the master's own model where the recipe has none or the host lacks the row's, and follows the type and the host until he picks one himself: `firstChoice`; on another host the master's standing rules go with the create, `masterRules`), Effort
   (a `ChoiceToggle` of the model's own ladder, whole), Context (200k / 1M,
   Claude only), Host (a `ChoiceToggle` over the master's own host and every saved host whose link is
   open, `linkedHosts`, the master's first, the row hidden with one host;

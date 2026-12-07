@@ -43,6 +43,7 @@ const NEEDS = {
   "session.send": "operate",
   "session.setGoal": "operate",
   "session.setMaster": "operate",
+  "session.setThreadRules": "operate",
   "session.start": "operate",
   "session.stopTask": "operate",
   "session.tune": "operate",

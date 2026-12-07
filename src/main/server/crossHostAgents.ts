@@ -30,6 +30,7 @@ import {
 } from '@shared/contract-crosshost'
 import type { SessionMeta, SessionStatus } from '@shared/events'
 import type { ProjectLinkFacts } from '@shared/projectLinks'
+import type { EffectiveRules } from '@shared/standingRules'
 import { sessionScopeOf } from '@shared/work/ids'
 import { batchMembershipOf, CODE_REPLY_IS_MATERIAL, INTERRUPT_WORDS, taskTitle, type ResolvedSpawn } from './orchestration'
 import type { HostTransport } from './remote/hostLinks'
@@ -173,6 +174,10 @@ export interface CrossHostAgentsDeps {
    * spawns nothing on another host.
    */
   workHomeOf?: (session: SessionMeta) => WorkHome | 'orphan'
+  /** A master's standing rules as its threads obey them (masterRules.ts effectiveOf): sent with a start and an adopt, and again when they change. */
+  rulesOf?: (masterId: string) => EffectiveRules
+  /** The standing rules a subagent of this thread obeys (masterRules.ts rulesFor), sent with a spawn: the far host cannot name the master of a parent it does not hold. */
+  rulesUnder?: (parent: SessionMeta) => EffectiveRules | null
   log?: (line: string) => void
   now?: () => number
 }
@@ -417,12 +422,48 @@ export class CrossHostAgents {
         // leaves the batch instead of holding its end open for ever.
         const answered = new Set(states.map((s) => s.sessionId))
         gone.push(...list.filter((r) => !answered.has(r.sessionId)).map((r) => encodeAgentId(host, r.sessionId)))
+        // The host is in reach: it hears an edit to the rules it missed while it was not.
+        void this.syncRules(masterId, [host])
       } catch {
         unreachable.push(host)
       }
     }
     if (gone.length) this.forgetFromBatch(masterId, gone)
     return { children: this.batchChildren(masterId), unreachable }
+  }
+
+  /** What each host last took of a master's standing rules, as JSON (`<masterId>|<host>`); memory only, since a second send of the same rules changes nothing there. */
+  private readonly rulesSent = new Map<string, string>()
+
+  /**
+   * A master's standing rules told to the hosts that hold threads of its
+   * batch (thread.rules): once per change per host. A host out of reach
+   * hears at the batch's next refresh; one that refuses the method (a build
+   * from before it) is not asked again until the rules change.
+   */
+  async syncRules(masterId: string, only?: readonly string[]): Promise<void> {
+    const rules = this.deps.rulesOf?.(masterId)
+    if (!rules) return
+    const json = JSON.stringify(rules)
+    const hosts = new Map<string, RemoteChildRecord>()
+    for (const rec of this.batchChildren(masterId)) if (!hosts.has(rec.environmentId) && (!only || only.includes(rec.environmentId))) hosts.set(rec.environmentId, rec)
+    for (const [host, rec] of hosts) {
+      // An edit made while this pass waited on a slow host has a pass of its own: this one's rules are stale, and must not land after it.
+      if (JSON.stringify(this.deps.rulesOf?.(masterId)) !== json) return
+      const key = `${masterId}|${host}`
+      if (this.rulesSent.get(key) === json) continue
+      const who = this.batchCaller(masterId, rec)
+      if (!who) continue
+      // Marked before the call: a second change while this one is in flight sends again, the same one does not.
+      this.rulesSent.set(key, json)
+      try {
+        await this.deps.links.call(host, 'thread.rules', { caller: who.caller, args: { masterId, rules } }, CROSS_HOST_CALL_MS)
+      } catch (err) {
+        // Out of reach: the next refresh sends them. Any other refusal stands until the rules change.
+        if (err instanceof PeerOfflineError && this.rulesSent.get(key) === json) this.rulesSent.delete(key)
+        this.log(`rules of ${masterId} not taken by ${host}: ${err instanceof Error ? err.message : String(err)}`)
+      }
+    }
   }
 
   /** Pause, resume or archive the batch's children on other hosts (the master's cascade, `batch.archive`): each on its host, every outcome kept. */
@@ -463,6 +504,7 @@ export class CrossHostAgents {
       return { adopted: [], refused: [...new Set(encodedIds)].map((sessionId) => ({ sessionId, why: 'a Work master takes no thread from another host into its batch' })) }
     const adopted: string[] = []
     const refused: { sessionId: string; why: string }[] = []
+    const rules = this.deps.rulesOf?.(master.id)
     for (const id of new Set(encodedIds)) {
       let decoded: ReturnType<typeof decodeAgentId>
       try {
@@ -478,9 +520,10 @@ export class CrossHostAgents {
         const r = await this.deps.links.call<ThreadAdoptResult>(
           decoded.environmentId,
           'thread.adopt',
-          { caller: this.callerOf(master), args: { sessionId: decoded.sessionId, masterId: master.id } },
+          { caller: this.callerOf(master), args: { sessionId: decoded.sessionId, masterId: master.id, ...(rules ? { rules } : {}) } },
           CROSS_HOST_CALL_MS
         )
+        if (rules) this.rulesSent.set(`${master.id}|${decoded.environmentId}`, JSON.stringify(rules))
         this.record(master.id, {
           environmentId: decoded.environmentId,
           sessionId: r.sessionId,
@@ -564,8 +607,10 @@ export class CrossHostAgents {
     const membership = batchMembershipOf(session)
     const { projectId, ...rest } = args
     const project = this.projectFacts(projectId)
-    const wire: ThreadStartArgs = { ...rest, workRoot: this.deps.workRoot(), ...membership, ...(project ? { project } : {}) }
+    const rules = 'masterId' in membership ? this.deps.rulesOf?.(membership.masterId) : undefined
+    const wire: ThreadStartArgs = { ...rest, workRoot: this.deps.workRoot(), ...membership, ...(rules ? { rules } : {}), ...(project ? { project } : {}) }
     const result = await this.call<ThreadStartResult>(host, session, 'thread.start', wire)
+    if (rules && 'masterId' in membership) this.rulesSent.set(`${membership.masterId}|${host}`, JSON.stringify(rules))
     this.record(session.id, {
       environmentId: host,
       sessionId: result.sessionId,
@@ -607,6 +652,8 @@ export class CrossHostAgents {
     const started: { agentId: string; title: string; cwd: string; host: string; cwdNote?: string }[] = []
     // A Work child lands in that host's workspace for the job, never in a code project.
     const project = home ? null : this.projectFacts(session.projectId)
+    // The standing rules its subagents obey go with each: the far host holds no row for this parent to find them by.
+    const rules = this.deps.rulesUnder?.(session) ?? null
     for (const r of specs) {
       const wire: ThreadSpawnArgs = {
         provider: r.provider,
@@ -622,7 +669,8 @@ export class CrossHostAgents {
         cwd: session.cwd,
         workRoot: this.deps.workRoot(),
         ...(r.preamble ? {} : { preamble: false }),
-        ...(project ? { project } : {})
+        ...(project ? { project } : {}),
+        ...(rules ? { rules } : {})
       }
       const result = await this.call<ThreadStartResult>(host, session, 'thread.spawn', wire)
       this.record(session.id, {

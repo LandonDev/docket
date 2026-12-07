@@ -6,6 +6,7 @@ import {
   Globe,
   Laptop,
   Layers,
+  ListChecks,
   ListPlus,
   Lock,
   Maximize2,
@@ -96,6 +97,7 @@ export const THREAD_MENU_METHODS: Readonly<Record<string, CoreMethod>> = {
   master: "session.setMaster",
   "batch-new": "session.create",
   "batch-adopt": "batch.adopt",
+  "batch-rules": "session.setThreadRules",
   "remove-queue": "session.archive",
   archive: "session.archive",
   delete: "session.delete",
@@ -214,6 +216,9 @@ export function threadMenuRows(facts: ThreadMenuFacts, extra: ThreadMenuExtra = 
       { kind: "item", id: "batch-new", label: "New batch thread…", icon: MessageSquarePlus },
       { kind: "item", id: "batch-adopt", label: "Add existing thread…", icon: ListPlus },
     );
+  // The rules every thread of the batch obeys, and the steps when they are done (master/RulesDialog.tsx): a master
+  // with no project (a Work master in Work Chats) holds them too.
+  if (!facts.parentId && facts.master && !facts.draft) rows.push({ kind: "item", id: "batch-rules", label: "Batch rules…", icon: ListChecks });
   rows.push({ kind: "sep" }, ...facts.moves, { kind: "sep" });
 
   // A queued thread leaves by leaving the queue (the fleet's Stop on a queued root).

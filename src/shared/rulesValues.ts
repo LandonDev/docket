@@ -1,4 +1,5 @@
 import { CATALOG, PROBED_PROVIDERS, REASONING_LEVELS, modelInfo, type ModelInfo, type ProviderId, type Reasoning } from './catalog'
+import type { StandingRules } from './standingRules'
 
 /**
  * The orchestration rules as plain values: their shapes, the defaults, and every rule that reads them. No schema
@@ -68,6 +69,8 @@ export interface OrchestrationRules {
 export interface ThreadRules {
   conduct?: Partial<RulesConduct>
   instructions?: string
+  /** A master's standing rules for its batch (standingRules.ts); absent on every other thread. */
+  standing?: StandingRules
 }
 export type ConductOverride = NonNullable<ThreadRules['conduct']>
 

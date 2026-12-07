@@ -19,6 +19,7 @@ import {
   CATALOG,
   REASONING_LEVELS,
   modelInfo,
+  resolveModel,
   supportsContext1m,
   visibleCatalog,
   type ModelInfo,
@@ -38,6 +39,7 @@ import {
   withProbedDefaults,
   type OrchestrationRules
 } from '@shared/rules'
+import type { RolePick } from '@shared/standingRules'
 import type { EventRow, SessionMeta } from '@shared/events'
 import { awayKindOfSession } from '@shared/away'
 import { plainStatus } from '@shared/statusWords'
@@ -132,6 +134,22 @@ export function hostServing(modelId: string): { name: string; host: string; prov
     const providers = (Object.keys(catalog) as ProviderId[]).filter((p) => view.info(p, modelId))
     if (providers.length) return { name: h.name, host: h.alias ?? h.id, providers }
   }
+  return null
+}
+
+/**
+ * Why a row of a master's model recipe cannot run (standingRules.ts), or
+ * null: a provider here serves the model, or a host in reach does; the
+ * effort is on its ladder; the 1M window is one it offers. `batch_rules`
+ * refuses a row with a reason, so a recipe never names what a start would
+ * then have to drop.
+ */
+export function recipePickProblem(pick: RolePick): string | null {
+  const routed = resolveModel(pick.provider ?? 'claude', pick.model)
+  const info = modelInfo(routed.provider, routed.model)
+  if (!info) return hostServing(pick.model) ? null : `no provider serves model "${pick.model}"`
+  if (pick.reasoning && info.reasoning.length && !info.reasoning.includes(pick.reasoning)) return `${routed.model} supports reasoning ${info.reasoning.join('|')}, not "${pick.reasoning}"`
+  if (pick.context1m && !supportsContext1m(routed.provider, routed.model, info)) return `${routed.model} does not offer the 1M context window`
   return null
 }
 

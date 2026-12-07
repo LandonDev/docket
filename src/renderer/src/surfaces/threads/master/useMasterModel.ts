@@ -311,7 +311,8 @@ export function blockedLine(
   return `${(titleOf(blocked.sessionId) ?? listed)?.trim() || "a thread"} ${blockedReason(blocked.why, host)}`;
 }
 
-export async function setBatchRules(environmentId: string, masterId: string, rules: Rules): Promise<void> {
+/** Set some or all of the batch's rules: the host keeps what a call leaves out. */
+export async function setBatchRules(environmentId: string, masterId: string, rules: Partial<Rules>): Promise<void> {
   const link = registry.link(environmentId);
   if (!link) throw new Error("The master's host is not connected");
   await link.request("batch.setRules", { masterId, rules });

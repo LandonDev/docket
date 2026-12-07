@@ -18,7 +18,7 @@
  */
 import { hostname } from 'node:os'
 import type { PreambleStamp, SessionMeta } from '@shared/events'
-import { effectivePreamble, normalizePreamble, stampOf, substitutePreamble, worktreeSlug } from '@shared/preamble'
+import { STANDING_HEADING, effectivePreamble, normalizePreamble, stampOf, substitutePreamble, worktreeSlug } from '@shared/preamble'
 import type { Store } from './db'
 
 export {
@@ -50,6 +50,13 @@ export interface DecideInput {
    * an opt-out or a parent without rules never drops it.
    */
   work?: string | null
+  /**
+   * The standing rules of the master whose batch the thread is in
+   * (masterRules.ts blockFor), heading and all. They come last, after the
+   * project's text, and stand without it: the spawner's opt-out is of the
+   * project's rules, never of these.
+   */
+  master?: string | null
 }
 
 /**
@@ -59,16 +66,13 @@ export interface DecideInput {
  * thread on this host opened without one (a fleet is all-or-nothing; a
  * parent on another host is unknown here, so its child follows the
  * project). A Work thread always carries its Work preamble (`work`), with
- * the project's text after it.
+ * the project's text after it. A thread of a master's batch carries the
+ * master's standing rules (`master`) last, with or without the others.
  */
 export function decidePreamble(input: DecideInput): PreambleStamp | null {
-  if (input.work) {
-    // The project's own text follows the Work rules when it would have applied by itself.
-    const house = projectPreamble(input)
-    return stampOf(house ? `${input.work}\n\n${house}` : input.work)
-  }
-  const text = projectPreamble(input)
-  return text ? stampOf(text) : null
+  // The project's own text follows the Work rules when it would have applied by itself; the master's rules close the block.
+  const parts = [input.work, projectPreamble(input), input.master].filter(Boolean)
+  return parts.length ? stampOf(parts.join('\n\n')) : null
 }
 
 /** The project's (or its workspace's) preamble text for this thread, substituted; null when none applies. */
@@ -79,7 +83,9 @@ function projectPreamble(input: DecideInput): string | null {
   if (!project) return null
   if (session.parentId) {
     const parent = store.getSession(session.parentId)
-    if (parent && !store.firstUserPreamble(parent.id)) return null
+    // A parent whose stamp is a master's rules alone opened without the project's.
+    const opened = parent ? store.firstUserPreamble(parent.id) : null
+    if (parent && (!opened || opened.text.startsWith(STANDING_HEADING))) return null
   }
   const workspace = store.listWorkspaces().find((w) => w.id === project.workspaceId) ?? null
   const template = effectivePreamble(project, workspace)

@@ -255,6 +255,7 @@ import {
   orchSendToAgent,
   orchSpawnAgent,
   orchWaitForAgent,
+  recipePickProblem,
   setCrossHostAgents,
   setOrchestrationRegistry,
   setPeerCatalogs,
@@ -2164,8 +2165,12 @@ export async function startServer(
     batchChanged: (masterId) => batchRuns.schedule(masterId),
     masterNews: (masterId) => markMasterNews(registry, masterId),
     // A Work thread's subagent there carries its workspace (work/scope.ts, by way of orchestration.ts).
-    workHomeOf: (session) => farWorkHomeOf(scopeFactsOf(registry), session)
+    workHomeOf: (session) => farWorkHomeOf(scopeFactsOf(registry), session),
+    rulesOf: (masterId) => registry.masterRules.effectiveOf(masterId),
+    rulesUnder: (parent) => registry.masterRules.rulesFor({ id: '', parentId: parent.id, masterId: null, isMaster: false })
   })
+  // A master's standing rules changed (masterRules.ts): the hosts that hold threads of its batch hear.
+  registry.masterRules.remote = (masterId) => void crossHostAgents.syncRules(masterId)
   setCrossHostAgents(crossHostAgents)
   setAppCrossHost(crossHostAgents)
   // `@thread:<host>:<id>` references in a message (sessions.ts send).
@@ -2253,6 +2258,7 @@ export async function startServer(
     timeline: batchTimeline,
     // The notifier comes up later in the boot; a needs-you raised before it reaches the board alone.
     needsYou: (masterId, item) => needsNotifier.current?.needsYou(masterId, item.title),
+    checkPick: recipePickProblem,
     deploy: onMac && !hostJobs.deploy.installed() ? peerDeploy : hostJobs.deploy,
     publish: onMac ? localPublish : peerPublish,
     announce: (version) => releaseAnnouncer.announce(version),

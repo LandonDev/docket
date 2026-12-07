@@ -1,6 +1,7 @@
 import { maskGuestAddresses } from '@shared/work/guestChip'
 import { z, type ZodType } from 'zod'
 import { BatchStepSpecSchema, STATUS_MAX_CHARS } from '@shared/contract-batch'
+import { StandingPatchSchema } from '@shared/rules'
 import { NOTE_DECISION_DESCRIPTION, NOTE_DECISION_MAX_CHARS, NOTE_DECISION_PARAMS, NOTE_DECISION_TOOL_NAME } from '@shared/away'
 import {
   createSdkMcpServer,
@@ -13,9 +14,11 @@ import {
   resolveModel,
   supportsContext1m,
   REASONING_LEVELS,
-  type ProviderId
+  type ProviderId,
+  type Reasoning
 } from '@shared/catalog'
 import type { SessionMeta } from '@shared/events'
+import { ROLE_LABEL, RULE_ROLES, fillFromRecipe, pickWords, roleOfStart, type RuleRole } from '@shared/standingRules'
 import { WORK_TOOL_SERVER, workToolId } from '@shared/work/tools'
 import { codeToolsHidden, fencedSession, sessionScopeOf, workspaceKindOf } from '@shared/work/ids'
 import type { WorkspaceMeta } from '@shared/domain'
@@ -574,7 +577,12 @@ export interface StartThreadArgs {
   workspaceId?: string
   /** Born pinned as a master, as `session.create {master: true}` makes one (docs/agents/master-threads.md). */
   master?: boolean
+  /** In a master's batch: the recipe row that picks the model when the call names none (standingRules.ts roleOfStart). */
+  role?: RuleRole
 }
+
+/** app_start_thread's `role`, here and in the bridge (scripts/app-mcp-bridge.mjs). */
+export const ROLE_PARAM_DESCRIPTION = "The recipe row when you name no model; default by threadType."
 
 /** app_start_thread's `master`, here and in the bridge (scripts/app-mcp-bridge.mjs). */
 export const MASTER_PARAM_DESCRIPTION = 'Start it as a master thread, one that starts and supervises a batch of threads; ask for one only when the work needs a batch. This host only. From a master: a sub-master, whose batch lands only.'
@@ -589,7 +597,7 @@ export async function appStartThread(
   reg: SessionRegistry,
   caller: SessionMeta,
   asked: StartThreadArgs
-): Promise<{ threadId: string; title: string; host?: string; cwd?: string; cwdNote?: string; status?: string; typeNote?: string } | string> {
+): Promise<{ threadId: string; title: string; host?: string; cwd?: string; cwdNote?: string; status?: string; typeNote?: string; recipe?: string } | string> {
   // Orchestration threads are retired: a brief or batch file that still names the type gets an implementation thread, and the result says so.
   if (asked.threadType !== 'orchestration') return startThreadAs(reg, caller, asked)
   const started = await startThreadAs(reg, caller, { ...asked, threadType: 'implementation' })
@@ -599,10 +607,56 @@ export async function appStartThread(
 /** What app_start_thread says when it was asked for an orchestration thread. */
 export const ORCHESTRATION_RETIRED = 'Orchestration threads are retired: this started an implementation thread, which has the same spawn tools.'
 
+/**
+ * The start with the recipe of the batch's master laid on it
+ * (masterRules.ts): a call that names no model runs on the row for the
+ * thread's role. One that names something else runs as called, and the
+ * answer says so.
+ */
 async function startThreadAs(
   reg: SessionRegistry,
   caller: SessionMeta,
-  args: StartThreadArgs
+  asked: StartThreadArgs
+): Promise<{ threadId: string; title: string; host?: string; cwd?: string; cwdNote?: string; status?: string; recipe?: string } | string> {
+  const view = hostCatalogView(caller.id, asked.environmentId)
+  if (typeof view === 'string') return view
+  const recipe = recipeFill(reg, caller, asked, view)
+  const started = await startThread(reg, caller, recipe.args, view)
+  return typeof started === 'string' || !recipe.note ? started : { ...started, recipe: recipe.note }
+}
+
+/** A start laid against the recipe of the batch's master: the call as it runs, and what the answer says of the recipe. */
+function recipeFill(reg: SessionRegistry, caller: SessionMeta, asked: StartThreadArgs, view: Exclude<ReturnType<typeof hostCatalogView>, string>): { args: StartThreadArgs; note: string | null } {
+  const membership = batchMembershipOf(reg.get(caller.id) ?? caller)
+  const role = roleOfStart(asked.threadType, asked.role)
+  const row = 'masterId' in membership ? reg.masterRules?.pickFor(membership.masterId, role) : undefined
+  if (!row || !role) return { args: asked, note: null }
+  const fill = fillFromRecipe({ provider: asked.provider, model: asked.model, reasoning: asked.reasoning as Reasoning | undefined, context1m: asked.context1m }, row, role)
+  if (!fill.filled) return { args: asked, note: fill.differs }
+  const routed = resolveModel(fill.call.provider, fill.call.model!, (p, id) => !!view.info(p, id))
+  const info = view.info(routed.provider, routed.model)
+  // A row the host does not serve fills nothing: the call runs as it was made.
+  if (!info) return { args: asked, note: `the master's recipe for ${ROLE_LABEL[role].toLowerCase()} is ${pickWords(row)}, which this host does not serve; started as called` }
+  // What the call named stands as named. Where the row's model cannot take it (an effort off its ladder, the 1M
+  // window on a model without one), the call runs as it was made: the recipe never turns a start into a refusal.
+  const offLadder = !!asked.reasoning && info.reasoning.length > 0 && !info.reasoning.includes(asked.reasoning as Reasoning)
+  if (offLadder || (asked.context1m && !supportsContext1m(routed.provider, routed.model, info)))
+    return { args: asked, note: `the master's recipe for ${ROLE_LABEL[role].toLowerCase()} is ${pickWords(row)}, which does not take the ${offLadder ? `effort ${asked.reasoning}` : '1M window'} this call names; started as called` }
+  // The row's effort and window where the model takes them.
+  const reasoning = asked.reasoning ?? (fill.call.reasoning && (!info.reasoning.length || info.reasoning.includes(fill.call.reasoning)) ? fill.call.reasoning : undefined)
+  const context1m = asked.context1m ?? (fill.call.context1m && supportsContext1m(routed.provider, routed.model, info) ? true : undefined)
+  const { reasoning: _r, context1m: _c, ...rest } = asked
+  return {
+    args: { ...rest, provider: routed.provider, model: routed.model, ...(reasoning ? { reasoning } : {}), ...(context1m === undefined ? {} : { context1m }) },
+    note: fill.differs ?? `${ROLE_LABEL[role].toLowerCase()}: ${[routed.model, reasoning, context1m ? '1M' : null].filter(Boolean).join(' ')}`
+  }
+}
+
+async function startThread(
+  reg: SessionRegistry,
+  caller: SessionMeta,
+  args: StartThreadArgs,
+  view: Exclude<ReturnType<typeof hostCatalogView>, string>
 ): Promise<{ threadId: string; title: string; host?: string; cwd?: string; cwdNote?: string; status?: string } | string> {
   // A thread is a person's choice, whoever starts it: the model policy
   // (shared/rules.ts) governs subagents only. What is checked here is the
@@ -611,8 +665,6 @@ async function startThreadAs(
   // refused), the reasoning is on its ladder, context1m where it is offered.
   // On another host it is that host's catalog (peerCatalogs.ts): the box
   // serves no Muse Code rows, the Mac does.
-  const view = hostCatalogView(caller.id, args.environmentId)
-  if (typeof view === 'string') return view
   const requested = args.model || view.providers[args.provider]?.defaultModel || CATALOG[args.provider].defaultModel
   const { provider, model } = resolveModel(args.provider, requested, (p, id) => !!view.info(p, id))
   const info = view.info(provider, model)
@@ -1143,7 +1195,8 @@ export const BATCH_RULES_SHAPE = {
   land: z.enum(['as-they-finish', 'all-at-once']).optional().describe(BATCH_RULES_PARAMS.land),
   steps: z.array(BatchStepSpecSchema).max(32).optional().describe(BATCH_RULES_PARAMS.steps),
   then: z.enum(['notify', 'archive-children']).optional().describe(BATCH_RULES_PARAMS.then),
-  summary: z.string().optional().describe(BATCH_RULES_PARAMS.summary)
+  summary: z.string().optional().describe(BATCH_RULES_PARAMS.summary),
+  standing: StandingPatchSchema.optional().describe(BATCH_RULES_PARAMS.standing)
 }
 
 export const ADOPT_THREAD_SHAPE = {
@@ -1319,7 +1372,8 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
             .string()
             .optional()
             .describe("A master thread only: the id of a sibling batch thread this one waits for before it starts"),
-          master: z.boolean().optional().describe(MASTER_PARAM_DESCRIPTION)
+          master: z.boolean().optional().describe(MASTER_PARAM_DESCRIPTION),
+          role: z.enum(RULE_ROLES).optional().describe(ROLE_PARAM_DESCRIPTION)
         },
         async (args) => {
           if (!registry) return text('app registry not ready')

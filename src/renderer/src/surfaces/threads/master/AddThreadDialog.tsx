@@ -22,6 +22,9 @@ import { Textarea } from "../../../components/ui/textarea";
 import { THREAD_LABELS, WORK_THREAD_TYPES } from "../threadTypes";
 import { isWorkThread } from "../../../lib/workRow";
 import { linkedHosts } from "./boardActions";
+import { pickerOf } from "./recipePick";
+import { effectiveOf, pickForType } from "./standingEdit";
+import { sessionStore } from "../../../lib/tcserver/store";
 
 /**
  * "Add a thread to <batch>" (docs/LAYOUT.md "Master"): the brief first,
@@ -39,7 +42,26 @@ const NO_AFTER = "";
 export type AddThreadMaster = Pick<
   SessionMeta,
   "id" | "environmentId" | "title" | "cwd" | "projectId" | "workspaceId" | "provider" | "model" | "reasoning" | "context1m" | "scope"
->;
+> &
+  Partial<Pick<SessionMeta, "parentId" | "masterId" | "threadRules">>;
+
+type ModelChoice = { choice: { harness: HarnessId; model: string }; settings: Record<string, string> };
+
+/**
+ * The model the sheet opens on for a type: the row of the master's recipe
+ * for that type's role when it has one this host lists (the same row
+ * app_start_thread fills from), else the master's own model, as before.
+ */
+export function firstChoice(master: AddThreadMaster, type: ThreadType, metaOf: (id: string) => SessionMeta | null | undefined, host = master.environmentId): ModelChoice {
+  const row = pickForType(effectiveOf({ parentId: null, ...master }, metaOf), type);
+  // Against the host the thread will run on: a row that host does not list falls back, one it lists is taken.
+  const picked = row ? pickerOf(row, host, master.provider as HarnessId) : null;
+  if (picked?.listed) return { choice: { harness: picked.harness, model: picked.model.id }, settings: picked.settings };
+  return {
+    choice: { harness: master.provider as HarnessId, model: master.model },
+    settings: mergeModelSettings(resolveModel(master.provider as HarnessId, master.model, host), { effort: master.reasoning, context: master.context1m ? "1m" : "200k" }),
+  };
+}
 
 export type HostChoice = {
   id: string;
@@ -126,17 +148,28 @@ function AddThreadForm({
   const work = isWorkThread(master);
   const types = work ? WORK_THREAD_TYPES : TYPES;
   const [type, setType] = useState<ThreadType>(work ? "chat" : "implementation");
-  const [choice, setChoice] = useState<{ harness: HarnessId; model: string }>({
-    harness: master.provider as HarnessId,
-    model: master.model,
-  });
+  const metaOf = (id: string) => sessionStore.metaOf(id);
+  const [first] = useState(() => firstChoice(master, type, metaOf));
+  const [choice, setChoice] = useState(first.choice);
   const [host, setHost] = useState(master.environmentId);
-  const [settings, setSettings] = useState<Record<string, string>>(() =>
-    mergeModelSettings(resolveModel(choice.harness, choice.model, master.environmentId), {
-      effort: master.reasoning,
-      context: master.context1m ? "1m" : "200k",
-    }),
-  );
+  const [settings, setSettings] = useState(first.settings);
+  // Until he picks a model himself, the choice follows the type and the host: each type has its row in the
+  // master's recipe, and a host lists its own models.
+  const [picked, setPicked] = useState(false);
+  const follow = (nextType: ThreadType, nextHost: string) => {
+    if (picked) return;
+    const next = firstChoice(master, nextType, metaOf, nextHost);
+    setChoice(next.choice);
+    setSettings(next.settings);
+  };
+  const changeType = (next: ThreadType) => {
+    setType(next);
+    follow(next, host);
+  };
+  const changeHost = (next: string) => {
+    setHost(next);
+    follow(type, next);
+  };
   const [after, setAfter] = useState(NO_AFTER);
   const [brief, setBrief] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -206,6 +239,8 @@ function AddThreadForm({
           context1m: contexts ? settings.context === "1m" : undefined,
           ...place,
           masterId: master.id,
+          // On another host the master's standing rules go with the create: that host holds no row to read them from.
+          ...(host === master.environmentId ? {} : { masterRules: effectiveOf({ parentId: null, ...master }, metaOf) }),
           startedBy: master.id,
           ...(after ? { after } : {}),
           queue: true,
@@ -249,7 +284,7 @@ function AddThreadForm({
         </Field>
         <div className="flex flex-col">
           <FieldRow label="Type">
-            <ChoiceToggle label="Type" wrap value={type} options={types.map((t) => ({ value: t, label: THREAD_LABELS[t] }))} onChange={setType} />
+            <ChoiceToggle label="Type" wrap value={type} options={types.map((t) => ({ value: t, label: THREAD_LABELS[t] }))} onChange={changeType} />
           </FieldRow>
           <FieldRow label="Model">
             <span className="flex items-center" data-model-picker>
@@ -258,6 +293,7 @@ function AddThreadForm({
                 model={choice.model}
                 environmentId={host}
                 onChange={(h, m) => {
+                  setPicked(true);
                   setChoice({ harness: h, model: m });
                   setSettings(mergeModelSettings(resolveModel(h, m, host), settings));
                 }}
@@ -266,7 +302,15 @@ function AddThreadForm({
           </FieldRow>
           {efforts.length > 0 && effort ? (
             <FieldRow label="Effort">
-              <ChoiceToggle label="Effort" value={effort} options={efforts} onChange={(r) => setSettings({ ...settings, effort: r })} />
+              <ChoiceToggle
+                label="Effort"
+                value={effort}
+                options={efforts}
+                onChange={(r) => {
+                  setPicked(true);
+                  setSettings({ ...settings, effort: r });
+                }}
+              />
             </FieldRow>
           ) : null}
           {contexts ? (
@@ -275,13 +319,16 @@ function AddThreadForm({
                 label="Context"
                 value={settings.context === "1m" ? "1m" : "200k"}
                 options={contexts.map((o) => ({ value: o.value, label: o.label }))}
-                onChange={(c) => setSettings({ ...settings, context: c })}
+                onChange={(c) => {
+                  setPicked(true);
+                  setSettings({ ...settings, context: c });
+                }}
               />
             </FieldRow>
           ) : null}
           {hosts.length > 1 ? (
             <FieldRow label="Host">
-              <ChoiceToggle label="Host" value={host} options={hostOptions} onChange={setHost} />
+              <ChoiceToggle label="Host" value={host} options={hostOptions} onChange={changeHost} />
             </FieldRow>
           ) : null}
           <FieldRow label="After">

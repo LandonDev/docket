@@ -66,10 +66,11 @@ export type ThreadMenuApi = {
 /** The harnesses that keep a goal (claude /goal, codex thread/goal/set). */
 const GOAL_HARNESSES: ReadonlySet<string> = new Set(["claude", "codex"]);
 
-type Dialog = { kind: "tune" | "delete" | "bridge" | "resources" | "archive" | "rename" | "batch-new" | "batch-adopt"; id: string };
+type Dialog = { kind: "tune" | "delete" | "bridge" | "resources" | "archive" | "rename" | "batch-new" | "batch-adopt" | "batch-rules"; id: string };
 
 // The dialogs a pick opens, through the dialogs chunk: mounted only while open.
 const BatchAddDialog = dialogsChunk.surface("BatchAddDialog");
+const MasterRulesDialog = dialogsChunk.surface("MasterRulesDialog");
 const ThreadResourcesDialog = dialogsChunk.surface("ThreadResourcesDialog");
 const ArchiveThreadDialog = dialogsChunk.surface("ArchiveThreadDialog");
 const MacBridgeRulesDialog = dialogsChunk.surface("MacBridgeRulesDialog");
@@ -213,7 +214,7 @@ export function useThreadMenu(handlers: ThreadMenuHandlers = {}): ThreadMenuApi 
     else if (pick === "stop") quiet(commands.interrupt(id, { subtree: true }), "stop it", id);
     else if (pick === "start-now") quiet(commands.startNow(id), "start it", id);
     else if (pick === "master") quiet(commands.setMaster(id, !masterIds.has(id)), masterIds.has(id) ? "remove it as master" : "make it master", id);
-    else if (pick === "batch-new" || pick === "batch-adopt") setDialog({ kind: pick, id });
+    else if (pick === "batch-new" || pick === "batch-adopt" || pick === "batch-rules") setDialog({ kind: pick, id });
     else if (pick === "mac-bridge") {
       const env = sessionStore.get(id)?.environmentId ?? sessionStore.metaOf(id)?.environmentId;
       if (env) quiet(setThreadBridge(env, id, !bridgeState?.macPeer), "change its Mac bridge", id);
@@ -273,6 +274,8 @@ export function useThreadMenu(handlers: ThreadMenuHandlers = {}): ThreadMenuApi 
     dialogs = (
       <ArchiveThreadDialog sessionId={dialog.id} title={titleOf(dialog.id)} resources={liveResources(dialog.id)} onCancel={close} onArchived={close} />
     );
+  } else if (dialog?.kind === "batch-rules") {
+    dialogs = <MasterRulesDialog masterId={dialog.id} onClose={close} />;
   } else if (dialog?.kind === "batch-new" || dialog?.kind === "batch-adopt") {
     dialogs = <BatchAddDialog masterId={dialog.id} kind={dialog.kind === "batch-new" ? "new" : "adopt"} onClose={close} />;
   } else if (dialog?.kind === "delete") {

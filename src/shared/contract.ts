@@ -49,7 +49,8 @@ import { SessionScopeSchema, WorkspaceKindSchema } from './work/ids'
 import { AGENT_TYPES, REASONING_LEVELS } from './catalog'
 import { AttachmentSchema, PermissionPolicySchema } from './events'
 import { ProjectModeSchema, ThreadTypeSchema } from './domain'
-import { OrchestrationRulesSchema, ThreadRulesSchema } from './rules'
+import { EffectiveRulesSchema, OrchestrationRulesSchema, StandingPatchSchema, ThreadRulesSchema } from './rules'
+import { RULE_ROLES } from './standingRules'
 import { StartOnSchema, ThreadDefaultsSchema } from './defaults'
 import { PlanSettingsSchema } from './plans'
 import { AppshotSettingsSchema } from './appshots'
@@ -113,6 +114,8 @@ export const CreateSessionParams = z.object({
   startedBy: z.string().optional(),
   /** master threads: the master this root thread belongs to */
   masterId: z.string().optional(),
+  /** that master's standing rules as the window read them, when the master lives on another host (the board's add sheet): kept here so the first message carries them (masterRules.ts setMirror; a host whose hello lists `rules.standing`) */
+  masterRules: EffectiveRulesSchema.optional(),
   /** master threads: the sibling a queued thread waits for before it boots */
   after: z.string().optional(),
   /** Queue instead of booting when the host is over its running cap or
@@ -781,7 +784,7 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   z.object({
     id: z.string(),
     method: z.literal('app.batchRules'),
-    params: z.object({ sessionId: z.string(), rules: BatchRulesSchema.partial().optional() })
+    params: z.object({ sessionId: z.string(), rules: BatchRulesSchema.partial().extend({ standing: StandingPatchSchema.optional() }).optional() })
   }),
   // The codex bridge's adopt_thread (batch.ts): an existing root thread joins the master's batch.
   z.object({
@@ -1374,7 +1377,9 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
       /** A master only: the sibling batch thread this one waits for. */
       after: z.string().optional(),
       /** Born pinned as a master (docs/agents/master-threads.md); this host only. */
-      master: z.boolean().optional()
+      master: z.boolean().optional(),
+      /** In a master's batch: the recipe row that picks the model when the call names none (standingRules.ts). */
+      role: z.enum(RULE_ROLES).optional()
     })
   }),
   // Orchestration over WS — the codex bridge's spawn/supervise path. Same

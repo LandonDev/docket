@@ -20,6 +20,7 @@ import {
   orchSendToAgent,
   orchWaitForAgent,
   projectPlanSpawnPrompt,
+  recipePickProblem,
   orchSpawnAgent,
   setCrossHostAgents,
   setOrchestrationRegistry,
@@ -886,4 +887,13 @@ it("toolLine says a computer call in the activity's words, and other tools as be
   expect(toolLine('mcp__app__computer_act', { app: 'TextEdit', action: 'left_click', element: 3 })).toBe('Clicking in TextEdit')
   expect(toolLine('mcp__app__computer_observe', { app: 'TextEdit' })).toBe('Reading TextEdit')
   expect(toolLine('Read', { file_path: '/a/b.ts' })).toBe('Read /a/b.ts')
+})
+
+it('a recipe row is checked before it is kept: a model some provider serves, an effort on its ladder, a window it offers', () => {
+  expect(recipePickProblem({ model: 'claude-opus-5-5', reasoning: 'high', context1m: true })).toBeNull()
+  // A model id names its harness: the row need not name the provider.
+  expect(recipePickProblem({ model: 'gpt-6.2-sol', reasoning: 'high' })).toBeNull()
+  expect(recipePickProblem({ model: 'no-such-model' })).toBe('no provider serves model "no-such-model"')
+  expect(recipePickProblem({ model: 'claude-opus-5-5', reasoning: 'ultra' })).toMatch(/^claude-opus-5-5 supports reasoning .*, not "ultra"$/)
+  expect(recipePickProblem({ model: 'gpt-6.2-sol', context1m: true })).toBe('gpt-6.2-sol does not offer the 1M context window')
 })

@@ -421,6 +421,122 @@ this is the short one.
   group or stops the Mac's publish job. Seam: `TEMP_CODE_GATE_STUB=<json>`
   (rules `{ step, branch?, ok, log? }`) decides a gate or release step
   without spawning.
+- **The master's standing rules** (src/shared/standingRules.ts the shapes
+  and the words, src/main/server/masterRules.ts the host): what he would
+  otherwise type into every brief, kept once on the master and obeyed by
+  every thread of its batch. Five rules: a model `recipe` per role
+  (planner, implementer, prototype, research, computer for the Mac and
+  computer use: `{ provider?, model, reasoning?, context1m? }`); a `review`
+  bar with its round cap (`{ opus, sol, rounds }`, rounds 0 skips reviews);
+  the `tests` scope (`touched` or `suite`); `ask` (`never` or `interview`);
+  and `lines`, his own words, each read as written. Every batch has the
+  defaults until its master says otherwise (`DEFAULT_STANDING`: Opus 9 and
+  Sol 8 in 2 rounds, touched tests, ask never, no recipe).
+  - **Where they live.** On the master's row, `ThreadRules.standing`
+    (`sessions.thread_rules`; the steps stay in the `batch:<id>` row). A
+    save of the tune alone (`session.setThreadRules` from the options
+    dialog or an older client) keeps them; an empty `standing` clears them.
+    A change to them never reboots the master's harness.
+  - **Resolved live, never copied** (`MasterRules.effectiveOf`): a master's
+    rules are the defaults with every master above it laid on, the nearest
+    winning (a recipe row, the bar, the scope, the ask setting and the lines
+    each win when set). A sub-master inherits this way, and an edit on the
+    top master reaches its threads too. A batch thread obeys the master its
+    `masterId` names; a subagent what its root does, or its root's own rules
+    when the root is a master (`masterOf`).
+  - **They reach every thread** in its first message, after the project's
+    rules, under `## The master's rules` (`blockFor`, through
+    `decidePreamble`'s `master` on every start path:
+    [project-preambles.md](project-preambles.md)). A Work thread is told
+    nothing of reviews or tests. The master itself reads no block. The
+    spawner's `preamble: false` is of the project's rules alone: the
+    master's still ride. A kickoff that waited in the queue is sent with the
+    block it was stamped with, and an edit made meanwhile is read after that
+    block and before the task (`sinceStamp`), never ahead of it. The review
+    line always opens "Reviews (/council, /sol-loop)": the review skills
+    read the pass scores and the round cap from a line that starts so.
+  - **The recipe is obeyed, never enforced** (apptools.ts `recipeFill`,
+    `fillFromRecipe`): `app_start_thread` from a master or a batch thread
+    that names no model runs on the row for the thread's role, by
+    `threadType` (planning and project-plan: planner; implementation:
+    implementer; research: research) or the call's own `role` (prototype,
+    computer); a call that names the row's model takes the effort and the
+    window it left out. A call that names another model, effort or window
+    starts as called, and the answer's `recipe` says so; nothing is
+    refused. A row the host does not serve fills nothing, and neither does
+    one that cannot take what the call names (the 1M window on a model
+    without one, an effort off its ladder): the recipe never turns a start
+    that was valid into a refusal. A row names its provider in the words a
+    thread reads wherever the model id alone does not (several providers
+    list it, or none here does: `pickWords`, `muse-wonder-1.0 (provider
+    codex) high`). A batch plan's
+    build runs on the implementer row (planFlow.ts `buildRow`), under a
+    model picked in Start build. The board's add sheet opens on the row for
+    its type and follows the type until he picks a model himself.
+  - **An edit reaches threads already running**, as one block of what
+    changed (`changeLine`), and never starts a turn: into a live turn as a
+    whisper, else ahead of the thread's next message (`catchUp`, from
+    `takeNotices`, the way Away catches up). What a thread last heard is
+    kept only between an edit and the turn that hears it
+    (`rulesHeard:<sessionId>`): no row means it heard the rules as they
+    stand, so edits that cancel out tell it nothing, several edits are one
+    block, and a restart loses none. The row moves only once a live harness
+    took the whisper (`whisperLive`, `heardUpTo`): one it declined stays
+    owed to the next turn, told once. Lines to one thread go one at a time,
+    each worked out from what the last left heard (`deliver`), so a rule a
+    first edit added and a second took away while the first was in flight
+    is taken away in words; a turn that starts while a line is with the
+    harness does not tell it again. A changed recipe is read whole
+    ("the whole list now"), so a role it no longer names has no row.
+    A thread adopted into the batch hears them whole at its next turn. A
+    master whose rules he changed in the dialog hears how they read
+    (`masterEditNotice`).
+  - **Other hosts.** `thread.start` and `thread.adopt` carry the master's
+    effective rules; the far host keeps them (`masterRules:<masterId>`), so
+    the first message there carries them and so does what that thread
+    starts. `thread.spawn` carries the rules its child obeys
+    (`rulesUnder`), since the far host holds no row for the parent: the
+    subagent's first message has them (`blockFor`'s `given`). The board's
+    add sheet on a host that does not hold the master sends them with
+    `session.create` (`masterRules`), kept once the create stands and apart
+    from the host's word (`masterRules.window:<masterId>`, `seedMirror`):
+    read only where the master's own host has sent none, so a window never
+    speaks over the master's host, and a later add's replaces an earlier
+    one's. An edit goes
+    as `thread.rules`, once per change per host (crossHostAgents.ts
+    `syncRules`; a pass whose rules went stale while it waited stops); a
+    host out of reach hears at the batch's next refresh, and one from
+    before the method refuses it once per change. The far host takes
+    `thread.rules` only from the host that owns a thread of that batch
+    there. A host that keeps the rules lists `rules.standing` in its hello
+    (`HOST_FEATURES`); the dialog offers the Threads part only to one that
+    does, since an older one would take the save and keep nothing.
+  - **Set in words or by hand.** The master records what he states through
+    `batch_rules`' `standing` (a field sets, null puts the default back, a
+    part of the bar alone keeps the others), and the answer says back what
+    it set; a recipe row no host serves, an effort off the model's ladder or
+    a window it does not offer is refused (`recipePickProblem`), and a
+    refused field sets nothing. By hand it is the Threads part of the rules
+    dialog (docs/LAYOUT.md "Master"), from the foot's Edit… or the thread
+    menu's Batch rules…; its save lays only the fields he changed since it
+    opened on the master's rules as they stand at the save (`ownAfterEdit`),
+    so what the master set meanwhile, and an override that happens to match
+    the master above, stay. A Work master and a marked one may hold the rules
+    (the dialog, the block, the recipe), but `batch_rules` stays hidden from
+    them, since it writes shell steps: they do not set rules in words.
+  - **For lane F2.** `registry.masterRules.askOf(session)` answers `never`,
+    `interview`, or null outside every batch.
+  - Not done: a subagent that is idle when the rules change, or runs on
+    another host, hears nothing until its parent briefs it again; a whisper
+    Claude took for its next tool call and handed back unread at the turn's
+    end is held in memory, so a restart in that gap loses it; a thread
+    the board added on another host gets the rules with its create but is
+    not registered with the master's host, so no later edit reaches it (the
+    batch engine does not count such a thread either: `batch.adopt` does
+    both); the dialog's pickers list the master's own host's models, so a
+    model only another host serves is set in words; a `rulesHeard` row of
+    a thread that never runs again stays (`MasterRules.forget` is there
+    for a caller).
 - **Step telemetry on the wire.** `BatchState` (`batch.get`, `batch.board`,
   and the pushes, coalesced to four a second while a log streams) carries
   `rules`, `steps`. Sockets watching that master (boardWatch.ts) get
@@ -834,7 +950,13 @@ this is the short one.
   each-landing, adopt, archive, the blocked case, the telemetry, the push
   throttle, the deploy's restart), sessions-master (the watching master,
   the steer, the cascade, the batch following the starter, `setMaster`,
-  archive), sessionBatch, planFlow, projectPreamble, contract-batch, the
+  archive), sessionBatch, planFlow, projectPreamble, contract-batch,
+  standingRules and masterRules (who obeys which, the chain, the block, the
+  net change), masterRules.registry (the proof through the real registry: a
+  child started with no model named runs on the recipe row and reads the
+  rules after the project's; a rule changed mid-batch reaches a running
+  child in its turn and an idle one ahead of its next message, with no turn
+  started; a sub-master; another host), the
   peer publish on both sides (remote/macPublish, remote/peerPublish,
   contract-publish); the renderer's useMasterModel, MasterView.dom,
   GateCard.dom, TabIndicator.dom, ThreadBanners, ThreadHeader,

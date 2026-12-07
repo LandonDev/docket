@@ -131,7 +131,8 @@ describe("threadMenuRows: the master pin", () => {
   it("a master root offers its batch's add rows right after the pin", () => {
     const got = ids(threadMenuRows(facts({ master: true })));
     const at = got.indexOf("master");
-    expect(got.slice(at, at + 3)).toEqual(["master", "batch-new", "batch-adopt"]);
+    expect(got.slice(at, at + 4)).toEqual(["master", "batch-new", "batch-adopt", "batch-rules"]);
+    expect(row(threadMenuRows(facts({ master: true })), "batch-rules")).toMatchObject({ label: "Batch rules…" });
     expect(row(threadMenuRows(facts({ master: true })), "batch-new")).toMatchObject({ label: "New batch thread…" });
     expect(row(threadMenuRows(facts({ master: true })), "batch-adopt")).toMatchObject({ label: "Add existing thread…" });
     expect(row(threadMenuRows(facts({ master: true })), "batch-adopt")).not.toHaveProperty("disabled");
@@ -143,6 +144,15 @@ describe("threadMenuRows: the master pin", () => {
       expect(got).not.toContain("batch-new");
       expect(got).not.toContain("batch-adopt");
     }
+    for (const over of [{}, { master: true, parentId: "root" }, { master: true, draft: true }]) expect(ids(threadMenuRows(facts(over)))).not.toContain("batch-rules");
+    // A master with no project (a Work master in Work Chats) still holds rules for its batch.
+    expect(ids(threadMenuRows(facts({ master: true, projectId: null })))).toContain("batch-rules");
+  });
+
+  it("a key that may not change a thread's rules has no Batch rules row", () => {
+    const got = ids(threadMenuRows(facts({ master: true, may: (method) => method !== "session.setThreadRules" })));
+    expect(got).toContain("batch-new");
+    expect(got).not.toContain("batch-rules");
   });
 });
 

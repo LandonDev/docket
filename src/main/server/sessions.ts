@@ -134,7 +134,8 @@ import {
 } from './git'
 import { gitConfigMtime, githubRepoFromRemote, originRemoteUrl } from './gitRemote'
 import { stopProjectLsp } from './lsp'
-import { explicitModels, parseRules, type OrchestrationRules } from '@shared/rules'
+import { explicitModels, parseRules, tidyThreadRules, type OrchestrationRules, type ThreadRules } from '@shared/rules'
+import { masterEditNotice, patchStanding, sameStanding, type EffectiveRules, type StandingPatch } from '@shared/standingRules'
 import { DEFAULT_THREAD_DEFAULTS, newThreadPermission, parseDefaults, type StartOn, type ThreadDefaults } from '@shared/defaults'
 import type { PlanSettings } from '@shared/plans'
 import {
@@ -196,6 +197,7 @@ import {
 import type { ForeignThreadRead } from './crossHostAgents'
 import { removePages } from './htmlRender'
 import { composePreambled, decidePreamble, normalizePreamble } from './projectPreamble'
+import { MasterRules } from './masterRules'
 import { fencedSession, sessionScopeOf, workspaceKindOf, type ContextChip } from '@shared/work'
 import { batchMayHold, hostOf, linkedWorkspaceName, marked, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workProviderRefusal, WorkRefused, type ScopeFacts } from './work/scope'
 import { composeWorkPreambled, linkPreambleHead, WORK_OWNER_NAME_SETTING, workPreamble } from './work/preamble'
@@ -326,6 +328,8 @@ export type StartWithOpts = RunSettings & {
   attachments?: Attachment[]
   /** `false`: the spawner opted this thread out of the project preamble */
   preamble?: boolean
+  /** The standing rules another host sent with a subagent it spawned here (masterRules.ts blockFor) */
+  standing?: EffectiveRules
   /** Work: the routine run that starts the thread, stamped on its row. The host's to say (work/threads.ts), never a client's: a create param could pass for a routine's run and use its grants. */
   routineRunId?: string
   /** Work: a Work thread on another host starts this one (remote/crossHostThreads.ts, which checked the caller's scope): its preamble reads as a child's, and a master this host does not hold may own it. */
@@ -719,6 +723,9 @@ export function isSettleReport(from: SessionMeta['status'] | undefined, to: Sess
 export const PROVIDER_WAIT_MS = 15_000
 /** A turn at work: the only rows the provider wait is said on. */
 const isWorking = (status: SessionMeta['status'] | undefined): boolean => status === 'running' || status === 'starting'
+
+/** The part of a thread's tune its harness's prompt is built from: a change here boots the harness again; a master's standing rules never do. */
+const promptPart = (t: ThreadRules | null | undefined): string => JSON.stringify([t?.conduct ?? {}, t?.instructions?.trim() ?? ''])
 /** At most one focus boot per thread in this window (focusBoot), kept on the host so a reload or a second window cannot double it. */
 export const FOCUS_BOOT_EVERY_MS = 30_000
 /** Every foreign thread reference of one send resolves inside this, together. */
@@ -1080,6 +1087,8 @@ export class SessionRegistry {
    *  attachmentDir once the server set its context; before that (unit
    *  tests) the mirror alone holds them. */
   readonly notes: ThreadNotes
+  /** Each master's standing rules for its batch (masterRules.ts): who obeys which, and how an edit reaches a thread. */
+  readonly masterRules: MasterRules
   /** Lines from the app to the harness outside any user message, waiting
    *  for the next message when no turn was live to take them (whisper). */
   private notices = new Map<string, string[]>()
@@ -1106,6 +1115,17 @@ export class SessionRegistry {
   private notedDecisions = new Map<string, Set<string>>()
 
   constructor(private store: Store) {
+    this.masterRules = new MasterRules({
+      getSession: (id) => store.getSession(id),
+      getSetting: (key) => store.getSetting(key),
+      setSetting: (key, value) => store.setSetting(key, value),
+      batchChildren: (masterId) => this.batchChildren(masterId),
+      hasUserText: (id) => store.hasUserText(id),
+      live: () =>
+        [...this.handles.keys()].filter((id) => isWorking(store.getSession(id)?.status)),
+      whisper: (id, text) => this.whisper(id, text),
+      whisperLive: (id, text) => this.whisperLive(id, text)
+    })
     this.notes = new ThreadNotes(store, (sessionId) => {
       try {
         return attachmentDir(sessionId)
@@ -2950,6 +2970,8 @@ export class SessionRegistry {
     this.assertBatchScope(thread, masterId)
     const next = this.store.updateSession(sessionId, { masterId, ...(thread.startedBy ? {} : { startedBy: masterId }) })
     if (next) this.notifyMeta(next)
+    // It ran before it joined: at its next turn it hears the master's standing rules whole (masterRules.ts).
+    this.masterRules.adopted(sessionId)
   }
 
   /**
@@ -3183,6 +3205,7 @@ export class SessionRegistry {
       deliverAgentReport: (id, report) => this.deliverAgentReport(id, report),
       hostName: () => this.hostName(),
       workspaceOf: (x) => this.workspaceIdOf(x),
+      buildRow: (masterId) => this.masterRules.pickFor(masterId, 'implementer'),
       log: (line) => console.log(line)
     }
   }
@@ -3512,6 +3535,9 @@ export class SessionRegistry {
     if (meta.masterId && !meta.parentId && !(internal.farWork && stamp)) this.assertBatchScope(meta, meta.masterId, !!internal.linkFrom && !stamped?.linkFrom)
     if (internal.farWork && stamp) this.farWorkStarted.add(id)
     this.store.insertSession(meta)
+    // The board's add on a host that does not hold the master: its standing rules come with the create, once the
+    // create stands, and only where the master's own host has sent none (masterRules.ts seedMirror).
+    if (meta.masterId && params.masterRules) this.masterRules.seedMirror(meta.masterId, params.masterRules)
     if (params.queue) this.queueOptIn.add(id)
     // Born folded: an empty row at seq 0, and a warm task fold so the
     // first append never walks a log.
@@ -3635,6 +3661,8 @@ export class SessionRegistry {
       echoed?: QueuedSendOpts['echoed']
       /** `false`: the spawner opted this thread out of the project preamble */
       preamble?: boolean
+      /** The standing rules another host sent with a subagent it spawned here, whose master this host cannot name (masterRules.ts blockFor) */
+      standing?: EffectiveRules
       /** A person's steer: the user row carries the id, the driver is told it */
       steerId?: string
       /** Into the live turn (Send now on a queued item): wrapped as a steer */
@@ -3847,7 +3875,11 @@ export class SessionRegistry {
     if (this.closed) return
     // What the harness reads of the person's words: a steer in its tag, a question in its own (notesPrompts.ts).
     const said = opts?.steer ? wrapSteer(text, opts.ask) : opts?.ask ? wrapAsk(text) : text
-    let out = stamp ? (sessionScopeOf(meta) === 'work' ? composeWorkPreambled(stamp, said) : composePreambled(stamp, said)) : said
+    // A kickoff that waited in the queue is sent with the block it was stamped with. Its master's rules
+    // may have changed since: what changed is read after that block and before the task, never ahead of it.
+    const since = first && stamp ? this.masterRules.sinceStamp(sessionId) : ''
+    const opening = stamp && since ? { ...stamp, text: `${stamp.text}\n\n${since}` } : stamp
+    let out = opening ? (sessionScopeOf(meta) === 'work' ? composeWorkPreambled(opening, said) : composePreambled(opening, said)) : said
     // A retyped thread re-instructs on its next message: the new type's
     // preamble rides along once, prefaced so the model knows it replaces
     // the instructions the thread opened with.
@@ -4056,14 +4088,16 @@ export class SessionRegistry {
   }
 
   /** The project preamble a thread's first message carries (projectPreamble.ts); a Work thread's opens with the Work preamble, whatever else applies. */
-  private firstStamp(meta: SessionMeta, text: string, opts?: { preamble?: boolean }): PreambleStamp | null {
+  private firstStamp(meta: SessionMeta, text: string, opts?: { preamble?: boolean; standing?: EffectiveRules }): PreambleStamp | null {
     return decidePreamble({
       store: this.store,
       // An untitled thread is about to take its title from the first line.
       session: isPlaceholderTitle(meta) ? { ...meta, title: '' } : meta,
       text,
       optOut: opts?.preamble === false,
-      work: this.workPreambleOf(meta)
+      work: this.workPreambleOf(meta),
+      // A thread of a master's batch reads the master's standing rules after the project's (masterRules.ts).
+      master: this.masterRules.blockFor(meta, opts?.standing)
     })
   }
 
@@ -4864,25 +4898,53 @@ export class SessionRegistry {
    *  the next send boots with the new prompt/rules (resume keeps the
    *  conversation); spawn caps read rules per call and apply at once.
    *  Mid-turn the drop is deferred to the settling status event — a
-   *  disposed streaming handle would mute the rest of the turn. */
+   *  disposed streaming handle would mute the rest of the turn. A master's
+   *  standing rules ride the same row (the rules dialog's save): they
+   *  reboot nothing, and its batch hears what changed (masterRules.ts). */
   async setThreadRules(
     sessionId: string,
     threadRules: SessionMeta['threadRules'] | null
   ): Promise<void> {
-    const status = this.store.getSession(sessionId)?.status
-    if (status && LIVE_STATUSES.has(status)) {
-      this.pendingReboot.add(sessionId)
-    } else {
-      await this.dropHandle(sessionId)
+    const before = this.store.getSession(sessionId)
+    // The conduct and the instructions are in the harness's prompt, so a
+    // change to either boots it again. A master's standing rules are not:
+    // they ride the conversation, and the harness stays up.
+    if (promptPart(before?.threadRules) !== promptPart(threadRules)) {
+      if (before?.status && LIVE_STATUSES.has(before.status)) {
+        this.pendingReboot.add(sessionId)
+      } else {
+        await this.dropHandle(sessionId)
+      }
     }
-    const hasContent =
-      threadRules &&
-      ((threadRules.conduct && Object.keys(threadRules.conduct).length > 0) ||
-        threadRules.instructions?.trim())
-    const next = this.store.updateSession(sessionId, {
-      threadRules: hasContent ? threadRules : null
+    // A master's standing rules stay unless the call names them: the options
+    // dialog and an older client write the tune alone, and must not clear
+    // them. An empty `standing` clears. Read after the wait above, so a save
+    // of the rules that landed meanwhile is the one kept.
+    const standing = threadRules?.standing ?? this.store.getSession(sessionId)?.threadRules?.standing
+    const next = tidyThreadRules(standing ? { ...(threadRules ?? {}), standing } : threadRules)
+    const was = before ? this.masterRules.effectiveOf(sessionId) : null
+    this.writeThreadRules(sessionId, next)
+    // The person changed a master's standing rules from the dialog: the master hears how they read now, with its next message at the latest.
+    const now = this.masterRules.effectiveOf(sessionId)
+    if (was && before?.isMaster && !sameStanding(was, now)) this.whisper(sessionId, masterEditNotice(now))
+  }
+
+  /** `batch_rules`' standing fields from the master itself (batch.ts rulesTool): laid on its own rules, the batch told. Answers the rules as its threads now obey them. */
+  patchStanding(sessionId: string, patch: StandingPatch): EffectiveRules {
+    const master = this.store.getSession(sessionId)
+    if (!master) throw new Error(`unknown session: ${sessionId}`)
+    const standing = patchStanding(master.threadRules?.standing, patch, this.masterRules.inheritedBy(sessionId))
+    const { standing: _was, ...rest } = master.threadRules ?? {}
+    this.writeThreadRules(sessionId, tidyThreadRules(standing ? { ...rest, standing } : rest))
+    return this.masterRules.effectiveOf(sessionId)
+  }
+
+  /** The row's tune written, and every thread whose standing rules moved with it told (masterRules.ts change). */
+  private writeThreadRules(sessionId: string, threadRules: SessionMeta['threadRules'] | null): void {
+    this.masterRules.change(sessionId, () => {
+      const next = this.store.updateSession(sessionId, { threadRules })
+      if (next) this.notifyMeta(next)
     })
-    if (next) this.notifyMeta(next)
   }
 
   /** Change the thread's type mid-conversation. Persists the new identity
@@ -6379,6 +6441,14 @@ export class SessionRegistry {
    *  next real message. It never starts a turn of its own: a line sent as a
    *  message raced the turn's end, ran as a turn, and kept a thread looping
    *  on update_notes (docs/box.md "Thread notes"). */
+  /** A host line into a live turn alone: whether the harness took it. Nothing is held for one it did not (masterRules.ts keeps what is owed). */
+  whisperLive(sessionId: string, text: string): Promise<boolean> {
+    const handle = this.handles.get(sessionId)
+    if (!handle?.whisper || !isWorking(this.store.getSession(sessionId)?.status)) return Promise.resolve(false)
+    this.lastActivity.set(sessionId, Date.now())
+    return handle.whisper(text).catch(() => false)
+  }
+
   whisper(sessionId: string, text: string, stillTrue: () => boolean = () => true): void {
     const status = this.store.getSession(sessionId)?.status
     const handle = this.handles.get(sessionId)
@@ -6840,10 +6910,12 @@ export class SessionRegistry {
     } catch {
       tools = null
     }
+    // A batch thread whose master's standing rules changed since it last heard them hears what changed, once (masterRules.ts).
+    const rules = this.masterRules.catchUp(sessionId)
     const list = this.notices.get(sessionId)
-    if (!list?.length) return [away, tools].filter(Boolean).join('\n\n')
+    if (!list?.length) return [away, tools, rules].filter(Boolean).join('\n\n')
     this.notices.delete(sessionId)
-    return [away, tools, ...list].filter(Boolean).join('\n\n')
+    return [away, tools, rules, ...list].filter(Boolean).join('\n\n')
   }
 
   /**

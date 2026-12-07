@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { modelInfo, resolveModel, supportsContext1m, type ProviderId, type Reasoning } from '@shared/catalog'
+import type { RolePick } from '@shared/standingRules'
 import type { CreateSessionInput } from '@shared/contract'
 import type { AgentEvent, Attachment, SessionMeta } from '@shared/events'
 import type { ThreadRules } from '@shared/rules'
@@ -27,7 +28,8 @@ import { fencedSession, sessionScopeOf, statusOnlyReport } from '@shared/work/id
  * nothing stops the harness while it still speaks — and, with
  * `plans.autoImplement` on, starts the implementation thread: same host,
  * same cwd, the plan's own model, effort and context window unless a
- * `plans.implement*` setting fixes one, the plan file as planPath, the plan
+ * `plans.implement*` setting fixes one (in a master's batch, the recipe's
+ * implementer row when the master has one), the plan file as planPath, the plan
  * thread seeded as a thread reference (its digest, and the notes a thread
  * keeps), titled from the plan's heading. The plan thread records the
  * build in `implementationId`, keeps a `plan-handoff` row pointing at it,
@@ -65,6 +67,8 @@ export interface PlanFlowRegistry {
   hostName(): string
   /** The workspace a thread is in, by its project or its own row (a project thread's row names none). */
   workspaceOf?(session: SessionMeta): string | null
+  /** The implementer row of a master's model recipe (masterRules.ts pickFor), when it has one. */
+  buildRow?(masterId: string): RolePick | undefined
   log?(line: string): void
 }
 
@@ -311,14 +315,17 @@ export async function implementPlan(
   if (!doc) throw new Error(`the plan file ${plan.planPath} is missing or empty`)
   const settings = resolvePlanSettings(reg, plan.projectId)
   const spec = buildSpecFor(plan, settings)
+  // A plan of a master's batch builds on the recipe's implementer row
+  // ("Fable plans, Opus builds"), under a model picked in Start build.
+  const row = !opts.model && plan.masterId ? reg.buildRow?.(plan.masterId) : undefined
   // A fixed model may belong to another provider: the id names its harness.
-  const routed = resolveModel(opts.provider ?? spec.provider, opts.model ?? spec.model)
+  const routed = resolveModel(opts.provider ?? row?.provider ?? spec.provider, opts.model ?? row?.model ?? spec.model)
   const info = modelInfo(routed.provider, routed.model)
-  let reasoning = opts.reasoning ?? spec.reasoning
+  let reasoning = opts.reasoning ?? row?.reasoning ?? spec.reasoning
   if (info && info.reasoning.length && !info.reasoning.includes(reasoning)) {
     reasoning = (info.defaultReasoning ?? info.reasoning[0]) as Reasoning
   }
-  const context1m = (opts.context1m ?? spec.context1m) && supportsContext1m(routed.provider, routed.model)
+  const context1m = (opts.context1m ?? (row ? !!row.context1m : spec.context1m)) && supportsContext1m(routed.provider, routed.model)
   const title = buildTitleFor(plan.title, planHeadingOf(doc))
   if (how === 'auto') autoStarts.add(plan.id)
   try {

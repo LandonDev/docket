@@ -11,7 +11,7 @@ import { StatusMark } from "../../../components/ui/status";
 import { ChevronRight } from "../../../chrome/icons";
 import { cn } from "../../../lib/cn";
 import { useNow } from "../../../lib/duration";
-import { RulesDialog } from "./RulesDialog";
+import { MasterRulesDialog } from "./MasterRulesDialog";
 import { consoleStep, liveSteps, nearBottom, stepDetail, stepState, stepTime, consoleLines, hasConsole, type LiveStep } from "./steps";
 import { blockedLine, type Rules } from "./useMasterModel";
 import { CONSOLE } from "../../../components/ui/console";
@@ -58,7 +58,7 @@ export function BatchFoot({
   /** A host's name by id, for a blocked child out of reach on it. */
   hostName?: (environmentId: string) => string | undefined;
   /** Absent for a key that may not change the rules (batch.setRules): no Edit… (D5). */
-  onSave?: (rules: Rules) => Promise<void>;
+  onSave?: (rules: Partial<Rules>) => Promise<void>;
   /** Absent for a key that may not stop a step (batch.stopStep): no Stop (D5). */
   onStop?: (stepId: string) => Promise<void>;
   /** The master's host away (D5): Edit… and Stop are held, this their tooltip. */
@@ -148,7 +148,7 @@ export function BatchFoot({
         )}
       </Region>
 
-      {editing && onSave ? <RulesDialog rules={rules} onClose={() => setEditing(false)} onSave={onSave} /> : null}
+      {editing && onSave ? <MasterRulesDialog masterId={batch.masterId} rules={rules} onSaveRules={onSave} tab="done" onClose={() => setEditing(false)} /> : null}
     </div>
   );
 }

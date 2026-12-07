@@ -19,6 +19,7 @@ import {
   ThreadCheckArgsSchema,
   ThreadEventsArgsSchema,
   ThreadReadArgsSchema,
+  ThreadRulesArgsSchema,
   ThreadInterruptArgsSchema,
   ThreadListArgsSchema,
   ThreadPauseArgsSchema,
@@ -145,7 +146,7 @@ export interface CrossHostThreadsDeps {
     | 'lastTurnStopped'
     | 'turnStartedBy'
   > &
-    Partial<Pick<SessionRegistry, 'pauseRun' | 'resumePausedRun' | 'setArchived' | 'setBatchMembership' | 'titleFromTask' | 'stopSubtree' | 'listWorkspaces' | 'delete' | 'resumesItself' | 'onResumeEnded'>>
+    Partial<Pick<SessionRegistry, 'pauseRun' | 'resumePausedRun' | 'setArchived' | 'setBatchMembership' | 'titleFromTask' | 'stopSubtree' | 'listWorkspaces' | 'delete' | 'resumesItself' | 'onResumeEnded' | 'masterRules' | 'batchChildren'>>
   /** The saved hosts (remote.environments), by id and name. */
   environments: () => { id: string; name: string }[]
   /** How to send on the link to a host, while it is up: the reply path of a `peer.call` served here. */
@@ -472,6 +473,8 @@ export class CrossHostThreads {
           line(`work call ${start.work.module}.${start.work.verb}`)
           return answer
         }
+        // The master's standing rules come with its thread (masterRules.ts): kept here, so the first message carries them and so does everything the thread starts.
+        if (start.masterId && start.rules) this.deps.registry.masterRules?.setMirror(start.masterId, start.rules)
         const result =
           start.link?.kind === 'code' ? await this.startLinkedCode(caller, start, start.link) : start.work ? await this.startWork(caller, start, start.work) : await this.start(caller, start)
         line(`started ${result.sessionId} in ${result.cwd}${result.cwdNote ? ' (work root)' : ''}${result.scope === 'work' ? ' as a Work thread' : ''}`)
@@ -523,6 +526,15 @@ export class CrossHostThreads {
         line(`read ${a.sessionId}`)
         const result: ThreadReadResult = { sessionId: meta.id, title: meta.title, projectName, digest }
         return result
+      }
+      case 'thread.rules': {
+        // A master on the caller's host changed its standing rules. Taken only from the host
+        // that owns a thread of that batch here: no other host speaks for the master.
+        const a = ThreadRulesArgsSchema.parse(args)
+        const threads = (this.deps.registry.batchChildren?.(a.masterId) ?? []).filter((t) => this.ownerOf(t.id) === caller.environmentId)
+        if (threads.length && this.deps.registry.masterRules) this.deps.registry.masterRules.setMirror(a.masterId, a.rules)
+        line(`rules of ${a.masterId} for ${threads.length} thread${threads.length === 1 ? '' : 's'}`)
+        return { ok: true, threads: threads.length }
       }
       case 'thread.check': {
         const a = ThreadCheckArgsSchema.parse(args)
@@ -610,6 +622,7 @@ export class CrossHostThreads {
                     : null
         if (why) throw new Error(why)
         if (!this.deps.registry.setBatchMembership) throw new Error('this host cannot adopt threads over the link')
+        if (a.rules) this.deps.registry.masterRules?.setMirror(a.masterId, a.rules)
         if (meta!.masterId !== a.masterId) this.deps.registry.setBatchMembership(a.sessionId, a.masterId)
         this.remember(caller, a.sessionId)
         this.lastStatus.set(a.sessionId, meta!.status)
@@ -910,7 +923,7 @@ export class CrossHostThreads {
         parentId: caller.sessionId
       },
       work.task,
-      { farWork: true, by: farBy(caller) }
+      { farWork: true, by: farBy(caller), ...(args.rules ? { standing: args.rules } : {}) }
     )
     const created = this.deps.registry.get(child.id) ?? child
     // The row decides: a child that is not a Work thread here is removed, never left running.
@@ -949,7 +962,7 @@ export class CrossHostThreads {
         parentId: caller.sessionId
       },
       args.task,
-      { preamble: args.preamble !== false, by: farBy(caller) }
+      { preamble: args.preamble !== false, by: farBy(caller), ...(args.rules ? { standing: args.rules } : {}) }
     )
     // The spawner gave no title: write one from the task, here where the model call runs.
     if (args.autoTitle) this.deps.registry.titleFromTask?.(child.id, args.task)

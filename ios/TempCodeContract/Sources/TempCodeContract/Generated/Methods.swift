@@ -392,13 +392,319 @@ public enum Methods {
                         self.maxAgents = maxAgents
                     }
                 }
+                public struct Standing: Codable, Hashable, Sendable {
+                    public struct Recipe: Codable, Hashable, Sendable {
+                        public struct Planner: Codable, Hashable, Sendable {
+                            public let provider: ProviderId?
+                            public let model: String
+                            public let reasoning: Reasoning?
+                            public let context1m: Bool?
+
+                            public init(provider: ProviderId? = nil, model: String, reasoning: Reasoning? = nil, context1m: Bool? = nil) {
+                                self.provider = provider
+                                self.model = model
+                                self.reasoning = reasoning
+                                self.context1m = context1m
+                            }
+                        }
+                        public struct Implementer: Codable, Hashable, Sendable {
+                            public let provider: ProviderId?
+                            public let model: String
+                            public let reasoning: Reasoning?
+                            public let context1m: Bool?
+
+                            public init(provider: ProviderId? = nil, model: String, reasoning: Reasoning? = nil, context1m: Bool? = nil) {
+                                self.provider = provider
+                                self.model = model
+                                self.reasoning = reasoning
+                                self.context1m = context1m
+                            }
+                        }
+                        public struct Prototype: Codable, Hashable, Sendable {
+                            public let provider: ProviderId?
+                            public let model: String
+                            public let reasoning: Reasoning?
+                            public let context1m: Bool?
+
+                            public init(provider: ProviderId? = nil, model: String, reasoning: Reasoning? = nil, context1m: Bool? = nil) {
+                                self.provider = provider
+                                self.model = model
+                                self.reasoning = reasoning
+                                self.context1m = context1m
+                            }
+                        }
+                        public struct Research: Codable, Hashable, Sendable {
+                            public let provider: ProviderId?
+                            public let model: String
+                            public let reasoning: Reasoning?
+                            public let context1m: Bool?
+
+                            public init(provider: ProviderId? = nil, model: String, reasoning: Reasoning? = nil, context1m: Bool? = nil) {
+                                self.provider = provider
+                                self.model = model
+                                self.reasoning = reasoning
+                                self.context1m = context1m
+                            }
+                        }
+                        public struct Computer: Codable, Hashable, Sendable {
+                            public let provider: ProviderId?
+                            public let model: String
+                            public let reasoning: Reasoning?
+                            public let context1m: Bool?
+
+                            public init(provider: ProviderId? = nil, model: String, reasoning: Reasoning? = nil, context1m: Bool? = nil) {
+                                self.provider = provider
+                                self.model = model
+                                self.reasoning = reasoning
+                                self.context1m = context1m
+                            }
+                        }
+
+                        public let planner: Planner?
+                        public let implementer: Implementer?
+                        public let prototype: Prototype?
+                        public let research: Research?
+                        public let computer: Computer?
+
+                        public init(planner: Planner? = nil, implementer: Implementer? = nil, prototype: Prototype? = nil, research: Research? = nil, computer: Computer? = nil) {
+                            self.planner = planner
+                            self.implementer = implementer
+                            self.prototype = prototype
+                            self.research = research
+                            self.computer = computer
+                        }
+                    }
+                    public struct Review: Codable, Hashable, Sendable {
+                        public let opus: Double
+                        public let sol: Double
+                        public let rounds: Int
+
+                        public init(opus: Double, sol: Double, rounds: Int) {
+                            self.opus = opus
+                            self.sol = sol
+                            self.rounds = rounds
+                        }
+                    }
+                    public enum Tests: RawRepresentable, Codable, Hashable, Sendable {
+                        case touched
+                        case suite
+                        /// A value this build does not know; `rawValue` keeps it.
+                        case unknown(String)
+
+                        public init(rawValue: String) {
+                            switch rawValue {
+                            case "touched": self = .touched
+                            case "suite": self = .suite
+                            default: self = .unknown(rawValue)
+                            }
+                        }
+
+                        public var rawValue: String {
+                            switch self {
+                            case .touched: "touched"
+                            case .suite: "suite"
+                            case .unknown(let value): value
+                            }
+                        }
+                    }
+                    public enum Ask: RawRepresentable, Codable, Hashable, Sendable {
+                        case never
+                        case interview
+                        /// A value this build does not know; `rawValue` keeps it.
+                        case unknown(String)
+
+                        public init(rawValue: String) {
+                            switch rawValue {
+                            case "never": self = .never
+                            case "interview": self = .interview
+                            default: self = .unknown(rawValue)
+                            }
+                        }
+
+                        public var rawValue: String {
+                            switch self {
+                            case .never: "never"
+                            case .interview: "interview"
+                            case .unknown(let value): value
+                            }
+                        }
+                    }
+
+                    public let recipe: Recipe?
+                    public let review: Review?
+                    public let tests: Tests?
+                    public let ask: Ask?
+                    public let lines: [String]?
+
+                    public init(recipe: Recipe? = nil, review: Review? = nil, tests: Tests? = nil, ask: Ask? = nil, lines: [String]? = nil) {
+                        self.recipe = recipe
+                        self.review = review
+                        self.tests = tests
+                        self.ask = ask
+                        self.lines = lines
+                    }
+                }
 
                 public let conduct: Conduct?
                 public let instructions: String?
+                public let standing: Standing?
 
-                public init(conduct: Conduct? = nil, instructions: String? = nil) {
+                public init(conduct: Conduct? = nil, instructions: String? = nil, standing: Standing? = nil) {
                     self.conduct = conduct
                     self.instructions = instructions
+                    self.standing = standing
+                }
+            }
+            public struct MasterRules: Codable, Hashable, Sendable {
+                public struct Recipe: Codable, Hashable, Sendable {
+                    public struct Planner: Codable, Hashable, Sendable {
+                        public let provider: ProviderId?
+                        public let model: String
+                        public let reasoning: Reasoning?
+                        public let context1m: Bool?
+
+                        public init(provider: ProviderId? = nil, model: String, reasoning: Reasoning? = nil, context1m: Bool? = nil) {
+                            self.provider = provider
+                            self.model = model
+                            self.reasoning = reasoning
+                            self.context1m = context1m
+                        }
+                    }
+                    public struct Implementer: Codable, Hashable, Sendable {
+                        public let provider: ProviderId?
+                        public let model: String
+                        public let reasoning: Reasoning?
+                        public let context1m: Bool?
+
+                        public init(provider: ProviderId? = nil, model: String, reasoning: Reasoning? = nil, context1m: Bool? = nil) {
+                            self.provider = provider
+                            self.model = model
+                            self.reasoning = reasoning
+                            self.context1m = context1m
+                        }
+                    }
+                    public struct Prototype: Codable, Hashable, Sendable {
+                        public let provider: ProviderId?
+                        public let model: String
+                        public let reasoning: Reasoning?
+                        public let context1m: Bool?
+
+                        public init(provider: ProviderId? = nil, model: String, reasoning: Reasoning? = nil, context1m: Bool? = nil) {
+                            self.provider = provider
+                            self.model = model
+                            self.reasoning = reasoning
+                            self.context1m = context1m
+                        }
+                    }
+                    public struct Research: Codable, Hashable, Sendable {
+                        public let provider: ProviderId?
+                        public let model: String
+                        public let reasoning: Reasoning?
+                        public let context1m: Bool?
+
+                        public init(provider: ProviderId? = nil, model: String, reasoning: Reasoning? = nil, context1m: Bool? = nil) {
+                            self.provider = provider
+                            self.model = model
+                            self.reasoning = reasoning
+                            self.context1m = context1m
+                        }
+                    }
+                    public struct Computer: Codable, Hashable, Sendable {
+                        public let provider: ProviderId?
+                        public let model: String
+                        public let reasoning: Reasoning?
+                        public let context1m: Bool?
+
+                        public init(provider: ProviderId? = nil, model: String, reasoning: Reasoning? = nil, context1m: Bool? = nil) {
+                            self.provider = provider
+                            self.model = model
+                            self.reasoning = reasoning
+                            self.context1m = context1m
+                        }
+                    }
+
+                    public let planner: Planner?
+                    public let implementer: Implementer?
+                    public let prototype: Prototype?
+                    public let research: Research?
+                    public let computer: Computer?
+
+                    public init(planner: Planner? = nil, implementer: Implementer? = nil, prototype: Prototype? = nil, research: Research? = nil, computer: Computer? = nil) {
+                        self.planner = planner
+                        self.implementer = implementer
+                        self.prototype = prototype
+                        self.research = research
+                        self.computer = computer
+                    }
+                }
+                public struct Review: Codable, Hashable, Sendable {
+                    public let opus: Double
+                    public let sol: Double
+                    public let rounds: Int
+
+                    public init(opus: Double, sol: Double, rounds: Int) {
+                        self.opus = opus
+                        self.sol = sol
+                        self.rounds = rounds
+                    }
+                }
+                public enum Tests: RawRepresentable, Codable, Hashable, Sendable {
+                    case touched
+                    case suite
+                    /// A value this build does not know; `rawValue` keeps it.
+                    case unknown(String)
+
+                    public init(rawValue: String) {
+                        switch rawValue {
+                        case "touched": self = .touched
+                        case "suite": self = .suite
+                        default: self = .unknown(rawValue)
+                        }
+                    }
+
+                    public var rawValue: String {
+                        switch self {
+                        case .touched: "touched"
+                        case .suite: "suite"
+                        case .unknown(let value): value
+                        }
+                    }
+                }
+                public enum Ask: RawRepresentable, Codable, Hashable, Sendable {
+                    case never
+                    case interview
+                    /// A value this build does not know; `rawValue` keeps it.
+                    case unknown(String)
+
+                    public init(rawValue: String) {
+                        switch rawValue {
+                        case "never": self = .never
+                        case "interview": self = .interview
+                        default: self = .unknown(rawValue)
+                        }
+                    }
+
+                    public var rawValue: String {
+                        switch self {
+                        case .never: "never"
+                        case .interview: "interview"
+                        case .unknown(let value): value
+                        }
+                    }
+                }
+
+                public let recipe: Recipe
+                public let review: Review
+                public let tests: Tests
+                public let ask: Ask
+                public let lines: [String]
+
+                public init(recipe: Recipe, review: Review, tests: Tests, ask: Ask, lines: [String]) {
+                    self.recipe = recipe
+                    self.review = review
+                    self.tests = tests
+                    self.ask = ask
+                    self.lines = lines
                 }
             }
             public struct Item: Codable, Hashable, Sendable {
@@ -562,6 +868,7 @@ public enum Methods {
             public let goal: String?
             public let startedBy: String?
             public let masterId: String?
+            public let masterRules: MasterRules?
             public let after: String?
             public let queue: Bool?
             public let master: Bool?
@@ -576,7 +883,7 @@ public enum Methods {
             public let about: ContextChip?
             public let fromJob: FromJob?
 
-            public init(id: String? = nil, provider: ProviderId? = nil, model: String? = nil, reasoning: Reasoning? = nil, agentType: AgentType? = nil, cwd: String? = nil, title: String? = nil, parentId: Patch<String>? = nil, projectId: Patch<String>? = nil, workspaceId: Patch<String>? = nil, threadType: Patch<ThreadType>? = nil, planPath: String? = nil, permission: PermissionPolicy? = nil, context1m: Bool? = nil, threadRules: ThreadRules? = nil, goal: String? = nil, startedBy: String? = nil, masterId: String? = nil, after: String? = nil, queue: Bool? = nil, master: Bool? = nil, firstMessage: String? = nil, attachments: [Attachment]? = nil, items: [Item]? = nil, mailAdopt: MailAdopt? = nil, bridge: Bridge? = nil, tune: Tune? = nil, send: Send? = nil, scope: SessionScope? = nil, about: ContextChip? = nil, fromJob: FromJob? = nil) {
+            public init(id: String? = nil, provider: ProviderId? = nil, model: String? = nil, reasoning: Reasoning? = nil, agentType: AgentType? = nil, cwd: String? = nil, title: String? = nil, parentId: Patch<String>? = nil, projectId: Patch<String>? = nil, workspaceId: Patch<String>? = nil, threadType: Patch<ThreadType>? = nil, planPath: String? = nil, permission: PermissionPolicy? = nil, context1m: Bool? = nil, threadRules: ThreadRules? = nil, goal: String? = nil, startedBy: String? = nil, masterId: String? = nil, masterRules: MasterRules? = nil, after: String? = nil, queue: Bool? = nil, master: Bool? = nil, firstMessage: String? = nil, attachments: [Attachment]? = nil, items: [Item]? = nil, mailAdopt: MailAdopt? = nil, bridge: Bridge? = nil, tune: Tune? = nil, send: Send? = nil, scope: SessionScope? = nil, about: ContextChip? = nil, fromJob: FromJob? = nil) {
                 self.id = id
                 self.provider = provider
                 self.model = model
@@ -595,6 +902,7 @@ public enum Methods {
                 self.goal = goal
                 self.startedBy = startedBy
                 self.masterId = masterId
+                self.masterRules = masterRules
                 self.after = after
                 self.queue = queue
                 self.master = master
@@ -2265,13 +2573,167 @@ public enum Methods {
                         self.maxAgents = maxAgents
                     }
                 }
+                public struct Standing: Codable, Hashable, Sendable {
+                    public struct Recipe: Codable, Hashable, Sendable {
+                        public struct Planner: Codable, Hashable, Sendable {
+                            public let provider: ProviderId?
+                            public let model: String
+                            public let reasoning: Reasoning?
+                            public let context1m: Bool?
+
+                            public init(provider: ProviderId? = nil, model: String, reasoning: Reasoning? = nil, context1m: Bool? = nil) {
+                                self.provider = provider
+                                self.model = model
+                                self.reasoning = reasoning
+                                self.context1m = context1m
+                            }
+                        }
+                        public struct Implementer: Codable, Hashable, Sendable {
+                            public let provider: ProviderId?
+                            public let model: String
+                            public let reasoning: Reasoning?
+                            public let context1m: Bool?
+
+                            public init(provider: ProviderId? = nil, model: String, reasoning: Reasoning? = nil, context1m: Bool? = nil) {
+                                self.provider = provider
+                                self.model = model
+                                self.reasoning = reasoning
+                                self.context1m = context1m
+                            }
+                        }
+                        public struct Prototype: Codable, Hashable, Sendable {
+                            public let provider: ProviderId?
+                            public let model: String
+                            public let reasoning: Reasoning?
+                            public let context1m: Bool?
+
+                            public init(provider: ProviderId? = nil, model: String, reasoning: Reasoning? = nil, context1m: Bool? = nil) {
+                                self.provider = provider
+                                self.model = model
+                                self.reasoning = reasoning
+                                self.context1m = context1m
+                            }
+                        }
+                        public struct Research: Codable, Hashable, Sendable {
+                            public let provider: ProviderId?
+                            public let model: String
+                            public let reasoning: Reasoning?
+                            public let context1m: Bool?
+
+                            public init(provider: ProviderId? = nil, model: String, reasoning: Reasoning? = nil, context1m: Bool? = nil) {
+                                self.provider = provider
+                                self.model = model
+                                self.reasoning = reasoning
+                                self.context1m = context1m
+                            }
+                        }
+                        public struct Computer: Codable, Hashable, Sendable {
+                            public let provider: ProviderId?
+                            public let model: String
+                            public let reasoning: Reasoning?
+                            public let context1m: Bool?
+
+                            public init(provider: ProviderId? = nil, model: String, reasoning: Reasoning? = nil, context1m: Bool? = nil) {
+                                self.provider = provider
+                                self.model = model
+                                self.reasoning = reasoning
+                                self.context1m = context1m
+                            }
+                        }
+
+                        public let planner: Planner?
+                        public let implementer: Implementer?
+                        public let prototype: Prototype?
+                        public let research: Research?
+                        public let computer: Computer?
+
+                        public init(planner: Planner? = nil, implementer: Implementer? = nil, prototype: Prototype? = nil, research: Research? = nil, computer: Computer? = nil) {
+                            self.planner = planner
+                            self.implementer = implementer
+                            self.prototype = prototype
+                            self.research = research
+                            self.computer = computer
+                        }
+                    }
+                    public struct Review: Codable, Hashable, Sendable {
+                        public let opus: Double
+                        public let sol: Double
+                        public let rounds: Int
+
+                        public init(opus: Double, sol: Double, rounds: Int) {
+                            self.opus = opus
+                            self.sol = sol
+                            self.rounds = rounds
+                        }
+                    }
+                    public enum Tests: RawRepresentable, Codable, Hashable, Sendable {
+                        case touched
+                        case suite
+                        /// A value this build does not know; `rawValue` keeps it.
+                        case unknown(String)
+
+                        public init(rawValue: String) {
+                            switch rawValue {
+                            case "touched": self = .touched
+                            case "suite": self = .suite
+                            default: self = .unknown(rawValue)
+                            }
+                        }
+
+                        public var rawValue: String {
+                            switch self {
+                            case .touched: "touched"
+                            case .suite: "suite"
+                            case .unknown(let value): value
+                            }
+                        }
+                    }
+                    public enum Ask: RawRepresentable, Codable, Hashable, Sendable {
+                        case never
+                        case interview
+                        /// A value this build does not know; `rawValue` keeps it.
+                        case unknown(String)
+
+                        public init(rawValue: String) {
+                            switch rawValue {
+                            case "never": self = .never
+                            case "interview": self = .interview
+                            default: self = .unknown(rawValue)
+                            }
+                        }
+
+                        public var rawValue: String {
+                            switch self {
+                            case .never: "never"
+                            case .interview: "interview"
+                            case .unknown(let value): value
+                            }
+                        }
+                    }
+
+                    public let recipe: Recipe?
+                    public let review: Review?
+                    public let tests: Tests?
+                    public let ask: Ask?
+                    public let lines: [String]?
+
+                    public init(recipe: Recipe? = nil, review: Review? = nil, tests: Tests? = nil, ask: Ask? = nil, lines: [String]? = nil) {
+                        self.recipe = recipe
+                        self.review = review
+                        self.tests = tests
+                        self.ask = ask
+                        self.lines = lines
+                    }
+                }
 
                 public let conduct: Conduct?
                 public let instructions: String?
+                public let standing: Standing?
 
-                public init(conduct: Conduct? = nil, instructions: String? = nil) {
+                public init(conduct: Conduct? = nil, instructions: String? = nil, standing: Standing? = nil) {
                     self.conduct = conduct
                     self.instructions = instructions
+                    self.standing = standing
                 }
             }
 

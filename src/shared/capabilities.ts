@@ -39,8 +39,10 @@ export const CONTRACT_VERSION = 1
  *  scope's thread defaults in one ask. The `rulesSync.*` features let a follower
  *  move its global Plans or Reviews settings to the box. `ask`: a message
  *  marked as a question (`ask` on `session.send` and `queue.add`) is wrapped
- *  as one; the composer shows Tell and Ask only for a host that lists it. */
-export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'remote.ticket', 'answer.parts', 'ask'] as const
+ *  as one; the composer shows Tell and Ask only for a host that lists it.
+ *  `rules.standing`: the host keeps a master's standing rules (`ThreadRules.standing`,
+ *  `session.create`'s `masterRules`); an older one would take the save and keep nothing. */
+export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing'] as const
 export type HostFeature = (typeof HOST_FEATURES)[number]
 
 /** Every contract method and the capability it needs. A new method without
@@ -461,6 +463,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'thread.archive': 'admin',
   'thread.adopt': 'admin',
   'thread.read': 'admin',
+  'thread.rules': 'admin',
   // The relay (contract-relay.ts): a host's presence and its relayed lanes' frames, over its own link.
   'peer.presence': 'admin',
   'relay.browserEndpoints': 'admin',

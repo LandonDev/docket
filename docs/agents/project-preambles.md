@@ -34,7 +34,18 @@
   the Work preamble first (`decidePreamble`'s `work`, under `## Work
   rules`), which no opt-out, parent or switched-off project drops, and
   which a thread with no project carries too; the project's own text
-  follows it ([work-scope.md](work-scope.md) "The preamble").
+  follows it ([work-scope.md](work-scope.md) "The preamble"). A thread of
+  a master's batch reads the master's standing rules last
+  (`decidePreamble`'s `master`, the block `MasterRules.blockFor` makes under
+  `## The master's rules`: [master-threads.md](master-threads.md) "The
+  master's standing rules"), after the project's text and without it too:
+  with no project rules the block opens the message under its own heading
+  (`composePreambled`). The spawner's `preamble: false` is of the project's
+  rules alone: the master's still ride, and a child of a parent whose stamp
+  is the master's rules alone opens without the project's, as its parent
+  did. They are part of the same stamp, so the transcript folds them
+  with the project rules, and the thread keeps the text it started with: a
+  later edit reaches it as a line, never by rewriting the stamp.
 - Display: the user-text row keeps the person's text as `text` and the
   rules as `preamble: { text, words }` (the stamp), so the transcript shows
   the brief with "Project rules 212 words" (the lead medium) folded above it
