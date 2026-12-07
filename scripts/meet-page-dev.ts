@@ -124,7 +124,7 @@ const POLLS: Record<string, Poll> = {
     slot: 30,
     length: 30,
     place: MEET,
-    gate: { email: 'required', domains: ['purdue.edu'], questions: QUESTIONS },
+    gate: { email: 'required', domains: ['example.edu'], questions: QUESTIONS },
     confirm: 'sent',
     names: true,
     keepDays: 30,
@@ -155,7 +155,7 @@ const POLLS: Record<string, Poll> = {
     slot: 1440,
     length: 1440,
     place: { kind: 'later' },
-    gate: { email: 'required', domains: ['example.com', 'purdue.edu'], questions: [] },
+    gate: { email: 'required', domains: ['example.com', 'example.org'], questions: [] },
     confirm: 'none',
     names: true,
     keepDays: 30,
@@ -544,7 +544,7 @@ const SCENES: Scene[] = [
     path: '/p/w7gate0000000001',
     run: async (t, phone) => {
       await t.until('gate', `!!document.querySelector('form [data-key="name"]')`)
-      await t.type('[data-key="email"]', 'jwells@gmail.com')
+      await t.type('[data-key="email"]', 'jwells@example.net')
       await submit(t, phone)
       await t.until('errors', `document.querySelectorAll('[role="alert"]').length >= 2`)
       await t.eval('window.scrollTo(0, 0)')

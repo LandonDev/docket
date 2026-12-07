@@ -14,7 +14,7 @@ afterEach(cleanup)
 
 const GATE: GateShape = {
   email: 'required',
-  domains: ['purdue.edu'],
+  domains: ['example.edu'],
   questions: [
     { id: 'side', label: 'Which side are you on?', type: 'choice', required: true, options: ['Staff', 'Volunteer'] },
     { id: 'notes', label: 'Anything else?', type: 'long', required: false }
@@ -26,7 +26,7 @@ const draw = (onSubmit: (d: ReturnType<typeof emptyDraft>) => Promise<Refused | 
 describe('the gate', () => {
   it('says the domain rule before a word is typed, and marks what is optional', () => {
     draw(async () => null)
-    expect(screen.getByText('@purdue.edu')).toBeTruthy()
+    expect(screen.getByText('@example.edu')).toBeTruthy()
     expect(screen.getByText('Optional')).toBeTruthy()
     expect(screen.getByText('Landon sees your name.')).toBeTruthy()
   })
@@ -44,11 +44,11 @@ describe('the gate', () => {
   })
 
   it('holds the address to his domains', () => {
-    expect(checkDraft(GATE, { ...emptyDraft(), name: 'A', email: 'a@gmail.com', answers: { side: 'Staff' } }).email).toBe('Use an address at purdue.edu.')
+    expect(checkDraft(GATE, { ...emptyDraft(), name: 'A', email: 'a@example.net', answers: { side: 'Staff' } }).email).toBe('Use an address at example.edu.')
     expect(checkDraft(GATE, { ...emptyDraft(), name: 'A', email: 'jwells', answers: { side: 'Staff' } })).toEqual({})
-    expect(checkDraft({ ...GATE, domains: ['example.com', 'purdue.edu'] }, { ...emptyDraft(), name: 'A', email: 'a@b.org', answers: { side: 'Staff' } }).email).toBe('Use an address at example.com or purdue.edu.')
-    expect(addressOf(GATE, 'jwells')).toBe('jwells@purdue.edu')
-    expect(addressOf(GATE, 'jwells@purdue.edu')).toBe('jwells@purdue.edu')
+    expect(checkDraft({ ...GATE, domains: ['example.com', 'example.edu'] }, { ...emptyDraft(), name: 'A', email: 'a@b.org', answers: { side: 'Staff' } }).email).toBe('Use an address at example.com or example.edu.')
+    expect(addressOf(GATE, 'jwells')).toBe('jwells@example.edu')
+    expect(addressOf(GATE, 'jwells@example.edu')).toBe('jwells@example.edu')
   })
 
   it('lands a refusal that names a field on that field, in its words', async () => {

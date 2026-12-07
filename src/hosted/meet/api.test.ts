@@ -18,8 +18,8 @@ describe('the client', () => {
   })
 
   it('hands a refusal back as a value, its field and its numbers kept', async () => {
-    const f: Fetch = async () => reply(400, { ok: false, code: 'gate', message: 'Use your purdue.edu address.', field: 'email' })
-    expect(await pollApi('x'.repeat(16), f).enter({ name: 'Ada', nonce: 'n' })).toEqual({ ok: false, code: 'gate', message: 'Use your purdue.edu address.', field: 'email', status: 400 })
+    const f: Fetch = async () => reply(400, { ok: false, code: 'gate', message: 'Use your example.edu address.', field: 'email' })
+    expect(await pollApi('x'.repeat(16), f).enter({ name: 'Ada', nonce: 'n' })).toEqual({ ok: false, code: 'gate', message: 'Use your example.edu address.', field: 'email', status: 400 })
     const wrong: Fetch = async () => reply(400, { ok: false, code: 'wrong-code', message: 'That code is not right.', left: 3 })
     expect(await pollApi('x'.repeat(16), wrong).code({ kind: 's', value: 't' }, '123456')).toMatchObject({ ok: false, code: 'wrong-code', left: 3 })
   })
