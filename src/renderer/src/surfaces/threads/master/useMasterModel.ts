@@ -832,8 +832,11 @@ export type BoardLayout = { rows: BoardRowRef[]; groups: BoardGroup[] };
 
 const EMPTY_LAYOUT: BoardLayout = { rows: [], groups: [] };
 
+/** What the limit's row reads of a stand-in: its host's stamp of the limit, and whether it still waits on it. */
+const stampSig = (m: SessionMeta): string => (m.failure?.limit ? JSON.stringify([m.failure.limit, m.failure.resume ?? null, m.canContinue ?? null]) : "");
+
 const refSig = (r: BoardRowRef): string =>
-  [r.key, r.id, r.planId ?? "", r.group, r.wait ?? "", r.at, r.until, r.environmentId, r.override?.status ?? "", r.fallback ? `${r.fallback.title}\u0001${r.fallback.status}` : ""].join("\u0000");
+  [r.key, r.id, r.planId ?? "", r.group, r.wait ?? "", r.at, r.until, r.environmentId, r.override?.status ?? "", r.fallback ? `${r.fallback.title}\u0001${r.fallback.status}\u0001${stampSig(r.fallback)}` : ""].join("\u0000");
 
 /** What the layout reads beyond the metas: each row's digest facts and the batch's word on what blocks its end. */
 export type LayoutFacts = {

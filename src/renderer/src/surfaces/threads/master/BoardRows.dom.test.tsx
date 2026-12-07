@@ -90,6 +90,36 @@ describe("a model's limit", () => {
     expect(fix.disabled).toBe(false);
   });
 
+  it("sets a second way on beside the first when the threads split: both held while either runs", async () => {
+    let finish: () => void = () => {};
+    const resume = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    const opus = vi.fn(async () => {});
+    draw(<LimitRowView limit={LIMIT} clock="18m" fix={{ label: "Resume 1", run: resume }} also={{ label: "Resume 2 as Opus", run: opus }} />);
+    const first = screen.getByRole("button", { name: "Resume 1" }) as HTMLButtonElement;
+    const second = screen.getByRole("button", { name: "Resume 2 as Opus" }) as HTMLButtonElement;
+    expect([first.dataset.variant, second.dataset.variant]).toEqual(["secondary", "ghost"]);
+    expect(second.hasAttribute("data-fix-also")).toBe(true);
+    fireEvent.click(first);
+    expect([first.disabled, second.disabled]).toEqual([true, true]);
+    fireEvent.click(second);
+    expect(opus).not.toHaveBeenCalled();
+    await act(async () => finish());
+    fireEvent.click(second);
+    expect(opus).toHaveBeenCalledTimes(1);
+  });
+
+  it("holds one press for its own hosts and leaves the other free", () => {
+    const resume = vi.fn(async () => {});
+    const opus = vi.fn(async () => {});
+    draw(<LimitRowView limit={LIMIT} clock="18m" fix={{ label: "Resume 1", run: resume, held: "The box is offline" }} also={{ label: "Resume 2 as Opus", run: opus, held: null }} />);
+    const first = screen.getByRole("button", { name: "Resume 1" }) as HTMLButtonElement;
+    const second = screen.getByRole("button", { name: "Resume 2 as Opus" }) as HTMLButtonElement;
+    expect([first.disabled, second.disabled]).toEqual([true, false]);
+    expect([!!first.closest("[data-held]"), !!second.closest("[data-held]")]).toEqual([true, false]);
+    fireEvent.click(second);
+    expect(opus).toHaveBeenCalledTimes(1);
+  });
+
   it("has no press for a key that may not resume, and holds it while the master's host is away", () => {
     draw(<LimitRowView limit={LIMIT} clock="18m" />);
     expect(screen.queryByRole("button")).toBeNull();

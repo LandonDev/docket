@@ -495,6 +495,20 @@ describe("the board's layout", () => {
     expect(layout.rows[0].override).toEqual({ environmentId: "box", status: "waiting" });
     expect(layout.rows[1].fallback).toBe(answered);
   });
+
+  it("a fresh answer whose stand-in carries a new stamp of its limit is a new row, so the limit's row reads it", () => {
+    const stop = (room: boolean) =>
+      ({ kind: "rate_limited", account: "a@x.com", summary: "s", cause: "c.", limit: { window: { model: "Fable" }, resetsAt: 5_000, asOf: 1_000, room, fallback: true }, resume: { made: 3, state: "spent" } }) as SessionMeta["failure"];
+    const out = child("le", "error", { createdAt: 1, canContinue: true, failure: stop(false) });
+    const first = boardLayout("m", [], of([]), [out], []);
+    expect(first.rows[0].wait).toBe("limit");
+    // The same answer again lays nothing out; the host saying the model has room does.
+    expect(boardLayout("m", [], of([]), [{ ...out }], [], first)).toBe(first);
+    const back = { ...out, failure: stop(true) };
+    const second = boardLayout("m", [], of([]), [back], [], first);
+    expect(second).not.toBe(first);
+    expect(second.rows[0].fallback).toBe(back);
+  });
 });
 
 describe("the board's layout with the digests' facts and the batch's blocker", () => {

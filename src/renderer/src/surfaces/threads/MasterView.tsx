@@ -27,9 +27,13 @@ import { COLUMN_GUTTER_CLASS, chatOf, columnClass, heldRowOf } from "./chatSlots
 import { ArchiveBatchDialog } from "./master/ArchiveBatchDialog";
 import { BatchAddDialog } from "./master/BatchAddDialogs";
 import type { NeedsYou } from "@server/shared/contract-batch";
-import { boardItems, clockOf, limitRows, needsLine, openNeeds, stepRowsOf, stickyHeader, type BoardItem as ListItem, type LimitRow } from "./master/boardModel";
+import { boardItems, clockOf, keptLimitRows, limitRowsOf, limitStopOf, needsLine, openNeeds, stepRowsOf, stickyHeader, type BoardItem as ListItem, type LimitRow } from "./master/boardModel";
+import { limitLinesOf, limitPressLabel } from "@server/shared/limitStrip";
+import { limitHostOf, runLimitPressAt } from "../../lib/limitPress";
+import { useSessionMetasWhere } from "../../lib/tcserver/metaSelect";
+import { resetClock } from "../../lib/resetClock";
 import { FoldLine, GroupHeading, StatusHead, StatusStrip, type BoardMode } from "./master/boardParts";
-import { LimitRowView, NeedRow, StepRow } from "./master/BoardRows";
+import { LimitRowView, NeedRow, StepRow, type LimitFix } from "./master/BoardRows";
 import { useBoardView, useLookedAt } from "./master/boardView";
 import { MasterRulesDialog } from "./master/MasterRulesDialog";
 import { taskFoldKey, taskFoldOpen } from "./master/taskFold";
@@ -166,13 +170,33 @@ const LiveNeedRow = memo(function LiveNeedRow({ need, presses }: { need: NeedsYo
 const LiveLimitRow = memo(function LiveLimitRow({ limit, presses, hostOf }: { limit: LimitRow; presses: BatchPresses; hostOf: (environmentId: string) => RowHost | null }) {
   // Resume asks each thread's own host: a key that may not resume on one of them gets no press, and the press is held
   // while one is away (read with the row's render, as a thread row reads its own).
-  const resume = limit.hosts.every((host) => linkMay(host, "session.resume")) ? presses.resume : undefined;
+  // Resume is sent where the store holds each thread: a row with a thread it does not hold, or holds on another host
+  // than the batch lists (it moved), gets no press rather than one sent to the wrong computer.
+  const routed = limit.threads.every((t) => limitHostOf(t.id) === t.environmentId);
+  const resume = routed && limit.hosts.every((host) => linkMay(host, "session.resume")) ? presses.resume : undefined;
   const away = limit.hosts.map(hostOf).find((host) => host?.offline);
   // A thread on the master's own host (`hostOf` names only the others) is held as every press there is.
   const own = limit.hosts.some((host) => !hostOf(host)) ? presses.held : null;
-  const fix = useMemo(() => (resume ? { label: limit.ids.length > 1 ? "Resume all" : "Resume", run: () => resume(limit) } : undefined), [resume, limit]);
+  // A limit the hosts stamped takes the limits strip's presses, each over the threads it would move, on the host the
+  // batch lists each on: only the hosts this key may operate, and of those only the ones that answer now. With none
+  // of them up the press is held and says whose link it waits for; the other press is not. A row with no stamp
+  // keeps Resume. `hostOf` is new when a link opens, drops or changes its key, which reads all of this again.
+  const fixes = useMemo((): LimitFix[] => {
+    if (!limit.targets) return resume ? [{ label: limit.ids.length > 1 ? "Resume all" : "Resume", run: () => resume(limit), held: away ? `${away.name} is offline` : own }] : [];
+    const heldAt = (environmentId: string): string | null => {
+      const host = hostOf(environmentId);
+      return host ? (host.offline ? `${host.name} is offline` : null) : presses.held;
+    };
+    return (["resume", "fallback"] as const).flatMap((press) => {
+      const allowed = limit.targets![press].filter((t) => linkMay(t.environmentId, "session.batch"));
+      if (allowed.length === 0) return [];
+      const up = allowed.filter((t) => !heldAt(t.environmentId));
+      const reach = up.length > 0 ? up : allowed;
+      return [{ label: limitPressLabel(press, reach.length, limit.ids.length), run: () => runLimitPressAt(press, reach), held: up.length > 0 ? null : heldAt(allowed[0].environmentId) }];
+    });
+  }, [resume, limit, hostOf, presses.held, away, own]);
   const now = useBoardNow();
-  return <LimitRowView limit={limit} clock={clockOf(limit.since, now)} fix={fix} held={away ? `${away.name} is offline` : own} />;
+  return <LimitRowView limit={limit} clock={clockOf(limit.since, now)} fix={fixes[0]} also={fixes[1]} />;
 });
 
 /** A group heading is 32px, its words on the last 16px with 4px under them;
@@ -649,20 +673,33 @@ function MasterBoardView(props: ThreadViewProps) {
   const savedScroll = useRef(0);
   const returnTo = useRef<string | null>(null);
 
-  // A model's limit is one row: the threads it holds, by the model they run on.
-  const limits = useMemo(
-    () =>
-      limitRows(
-        layout.rows
-          .filter((r) => r.wait === "limit")
-          .map((r) => {
-            const held = sessionStore.metaOf(r.id) ?? r.fallback;
-            const plan = r.planId ? sessionStore.metaOf(r.planId) : null;
-            return { id: r.id, title: plan?.title || held?.title || "", model: held ? modelMarkName(held.provider, held.model) : "", environmentId: r.environmentId, ...(r.at ? { since: r.at } : {}), ...(r.until ? { until: r.until } : {}) };
-          }),
-      ),
-    [layout],
-  );
+  // A limit is one row, in the limits strip's words and with its presses (`limitLinesOf` over the threads the batch
+  // holds on a limit); a thread whose host stamped no limit keeps the row by the model it runs on. The layout stands
+  // while a host stamps a held thread again (the model has room, the read grew old), so the rows read those threads'
+  // metas too, and theirs alone: another batch's stop wakes nothing here.
+  const heldRows = useMemo(() => layout.rows.filter((r) => r.wait === "limit"), [layout]);
+  const isHeld = useMemo(() => {
+    const ids = new Set(heldRows.map((r) => r.id));
+    return (m: SessionMeta): boolean => ids.has(m.id);
+  }, [heldRows]);
+  const heldMetas = useSessionMetasWhere(isHeld);
+  const limitClock = useSlowClock(usePaneVisible() && heldRows.length > 0);
+  const limitsNow = useMemo(() => {
+    const now = limitClock || Date.now();
+    const stored = new Map(heldMetas.map((m) => [m.id, m]));
+    const stopped: SessionMeta[] = [];
+    const held = heldRows.map((r) => {
+      const { meta, judged, ruled } = limitStopOf(r, stored.get(r.id) ?? null);
+      const plan = r.planId ? sessionStore.metaOf(r.planId) : null;
+      if (judged) stopped.push(judged);
+      return { id: r.id, title: plan?.title || meta?.title || "", model: meta ? modelMarkName(meta.provider, meta.model) : "", environmentId: r.environmentId, ruled, ...(r.at ? { since: r.at } : {}), ...(r.until ? { until: r.until } : {}) };
+    });
+    return limitRowsOf(limitLinesOf(stopped, (at) => resetClock(at, now), now), held);
+  }, [heldRows, heldMetas, limitClock]);
+  // The same row objects until a word, a time or a target changes, whatever stamp or tick asked.
+  const [limitsWere, setLimitsWere] = useState(limitsNow);
+  const limits = keptLimitRows(limitsWere, limitsNow);
+  if (limits !== limitsWere) setLimitsWere(limits);
   const steps = useMemo(() => stepRowsOf(view.steps), [view.steps]);
   // The batch lists a landing by the thread's id on its own host, and as `<env>:<session>` for one on another.
   const isLanded = useCallback((row: Pick<BoardRowRef, "id" | "environmentId">) => landed.has(row.id) || landed.has(`${row.environmentId}:${row.id}`), [landed]);
@@ -900,9 +937,17 @@ function MasterBoardView(props: ThreadViewProps) {
       },
       // Each thread on its own host (the limit's row asks each host's key); the first refusal is said once, the rest still resume.
       resume: async (limit) => {
+        // Asked again at the press, in the one pass that sends: a thread the store has moved since the row drew, or a
+        // key that changed, sends nothing.
+        const what = limit.ids.length > 1 ? `resume ${String(limit.ids.length)} threads` : "resume it";
+        const moved = limit.threads.some((t) => limitHostOf(t.id) !== t.environmentId);
+        if (moved || !limit.threads.every((t) => linkMay(t.environmentId, "session.resume"))) {
+          actionFailed(what, limit.title, new Error(moved ? "a thread moved to another host; try again" : "this computer's key may no longer resume there"));
+          return;
+        }
         const results = await Promise.allSettled(limit.ids.map((id) => commands.resume(id)));
         const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
-        if (failed) actionFailed(limit.ids.length > 1 ? `resume ${String(limit.ids.length)} threads` : "resume it", limit.title, failed.reason);
+        if (failed) actionFailed(what, limit.title, failed.reason);
       },
     };
   }, [masterEnv, masterId, batchTitle, hostHeld, mayStopStep, maySend, mayClearNeed, batch, setChatOpen]);

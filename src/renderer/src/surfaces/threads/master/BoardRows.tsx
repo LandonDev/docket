@@ -15,7 +15,7 @@ import { cn } from "../../../lib/cn";
 import { tallyRender } from "../../../lib/devRenders";
 import { useNow } from "../../../lib/duration";
 import { clockOf, type LimitRow } from "./boardModel";
-import { CLOCK_COLUMN_CLASS, MODEL_COLUMN_CLASS, useBusy } from "./MasterRow";
+import { CLOCK_COLUMN_CLASS, useBusy } from "./MasterRow";
 import { consoleLines, hasConsole, nearBottom, stepDetail, stepState, stepTime, type LiveStep } from "./steps";
 import type { Rules } from "./useMasterModel";
 import { CutTip } from "../../../components/cutTip";
@@ -320,34 +320,46 @@ export const NeedRow = memo(function NeedRow({
 // ── a limit ─────────────────────────────────────────────────────────────
 
 /**
- * A model's usage limit as one row: the model, how many threads wait on it
- * and until when, and its one press at rest. The threads it holds sit under
- * Waiting with the limit as their cause, so the time is said here alone.
+ * A usage limit as one row: what is out and until when, how many threads
+ * stopped on it, and its presses at rest, the limits strip's own (Resume all
+ * while the model has room, Resume as Opus for the Fable threads it has none
+ * for; chrome/LimitStrip.tsx). The threads it holds sit under Waiting with
+ * the limit as their cause, so the time is said here alone.
  */
+/** A press of the limit's row, with why it alone is held. */
+export type LimitFix = { label: string; run: () => Promise<unknown>; held?: string | null };
+
 export const LimitRowView = memo(function LimitRowView({
   limit,
   clock,
   fix,
+  also,
   held = null,
 }: {
   limit: Pick<LimitRow, "key" | "title" | "detail">;
   /** Since the first of its threads stopped. */
   clock: string;
-  /** The press that clears it ("Resume all"); none for a key that may not. */
-  fix?: { label: string; run: () => Promise<unknown> };
+  /** The press that clears it ("Resume all"); none for a key that may not. Its own `held` when no host of its threads answers. */
+  fix?: LimitFix;
+  /** A second way on beside it ("Resume 2 as Opus"), when the threads split. */
+  also?: LimitFix;
+  /** Why every press of the row is held. */
   held?: string | null;
 }) {
   const press = useBusy(fix?.run);
+  const second = useBusy(also?.run);
   return (
     <Item size="xs" className={cn(ROW, "cursor-default")} data-limit={limit.key} data-kind="limit">
       <span className={LEAD}>
         <Clock aria-hidden className="size-4" />
       </span>
       <span className="flex h-5 min-w-0 items-center gap-2">
-        <span className="min-w-16 flex-1 truncate text-[13px] font-medium text-foreground" data-row-title>
-          {limit.title}
-        </span>
-        <span className={MODEL_COLUMN_CLASS} aria-hidden />
+        {/* The title is the fact and ends in the time: it takes the line up to the clock, with no empty model column in its way. */}
+        <CutTip text={limit.title}>
+          <span className="min-w-16 flex-1 truncate text-[13px] font-medium text-foreground" data-row-title>
+            {limit.title}
+          </span>
+        </CutTip>
         <span className={CLOCK_COLUMN_CLASS} data-clock>
           {clock}
         </span>
@@ -360,9 +372,16 @@ export const LimitRowView = memo(function LimitRowView({
           <StatusMark state="waiting" glyph={false} word={false} detail={limit.detail} className={cn("min-w-0 flex-1", TONED)} />
         </CutTip>
         {fix ? (
-          <HeldTip held={held}>
-            <Button variant="secondary" size="xs" className={LINE_BUTTON} onClick={press.press} disabled={press.busy || !!held} aria-busy={press.busy || undefined} data-fix>
+          <HeldTip held={fix.held ?? held}>
+            <Button variant="secondary" size="xs" className={LINE_BUTTON} onClick={press.press} disabled={press.busy || second.busy || !!(fix.held ?? held)} aria-busy={press.busy || undefined} data-fix>
               <BusyLabel busy={press.busy} label={fix.label} />
+            </Button>
+          </HeldTip>
+        ) : null}
+        {also ? (
+          <HeldTip held={also.held ?? held}>
+            <Button variant="ghost" size="xs" className={LINE_BUTTON} onClick={second.press} disabled={press.busy || second.busy || !!(also.held ?? held)} aria-busy={second.busy || undefined} data-fix-also>
+              <BusyLabel busy={second.busy} label={also.label} />
             </Button>
           </HeldTip>
         ) : null}

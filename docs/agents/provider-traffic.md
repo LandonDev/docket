@@ -686,9 +686,19 @@ routed to (aliax-core's `forward`). Two listeners:
   is stopped on a usage limit (`limitOnlyRoots`), and only while a strip
   is mounted in the window (`useStripSeated`): with no foot on screen the
   banner says it. A tree with any other failure stays the banner's.
-  **The board.** A master's limit row reads the same `limitLinesOf` over
-  its batch and presses through `runLimitPress`; `needsHim` false is a
-  limit that asks nothing of him.
+  **The board.** A master's limit row is the same fact: `limitRowsOf`
+  (surfaces/threads/master/boardModel.ts) turns `limitLinesOf` over the
+  threads its batch holds on a limit into rows, "Fable is out until
+  3:10 PM" over "3 threads stopped", and `LiveLimitRow` (MasterView.tsx)
+  offers the strip's presses through `runLimitPressAt`, each to its own
+  threads on the host the batch lists them on: the first as the row's
+  press, a second beside it when the threads split (`LimitRowView`'s
+  `also`), each held only while none of its own hosts answers. The rows
+  read the held threads' metas, so a host's next stamp changes the row
+  though no thread moved, and they are the same objects until a word, a
+  time or a target changes. A held thread whose host stamped no limit
+  keeps the older row by its model, with Resume; one the strip's rule
+  let go (a press has just continued it) is in no row.
   Tests: src/shared/limitStrip.test.ts (the rule and the words),
   sessions-limit-strip.test.ts (the stamps and the two presses over a fake
   gateway: a stale press, room lost while the harness boots, two presses

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { limitLinesOf } from "@shared/limitStrip";
 import {
   ageWords,
   boardGroupOf,
@@ -6,8 +7,11 @@ import {
   causeWords,
   clockOf,
   isStale,
+  keptLimitRows,
   landedFold,
   limitRows,
+  limitRowsOf,
+  limitStopOf,
   needsLine,
   openNeeds,
   stepRowsOf,
@@ -93,6 +97,84 @@ describe("a limit is one row", () => {
 
   it("is none when no thread is held", () => {
     expect(limitRows([])).toEqual([]);
+  });
+
+  it("says a limit the hosts stamped as the rail's limits strip does, with the threads each press would move", () => {
+    const now = new Date(2026, 11, 6, 14, 0).getTime();
+    const until = now + 70 * 60_000;
+    const stop = (id: string, limit: Record<string, unknown>) => ({
+      id,
+      provider: "claude" as const,
+      canContinue: true,
+      failure: { kind: "rate_limited" as const, account: "a@x.com", summary: "s", cause: "c.", limit: { window: { model: "Fable" }, resetsAt: until, asOf: now, room: false, ...limit }, resume: { made: 3, state: "spent" as const } },
+    });
+    const lines = limitLinesOf([stop("a", { fallback: true }), stop("b", { fallback: true }), stop("c", { room: true })], () => "3:10 PM", now);
+    const rows = limitRowsOf(lines, [
+      { id: "a", title: "Inbox swipe", model: "Fable 5.2", environmentId: "box", since: min(18) },
+      { id: "b", title: "Board bones", model: "Fable 5.2", environmentId: "mac", since: min(12) },
+      { id: "c", title: "Rail foot", model: "Fable 5.2", environmentId: "box", since: min(30) },
+      // Its host stamped no limit on the failure: no line covers it, and it keeps the row by its model.
+      { id: "old", title: "Survey", model: "GPT-6.2 Sol", environmentId: "box", since: min(5) },
+    ]);
+    // Each press names its threads on the host the board lists them on.
+    expect(rows.map((r) => [r.key, r.title, r.detail, r.ids, r.targets])).toEqual([
+      [
+        "limit:claude:Fable",
+        "Fable is out until\u00a03:10 PM",
+        "3 threads stopped",
+        ["a", "b", "c"],
+        { resume: [{ id: "c", environmentId: "box" }], fallback: [{ id: "a", environmentId: "box" }, { id: "b", environmentId: "mac" }] },
+      ],
+      ["limit:GPT-6.2 Sol", "GPT-6.2 Sol limit", "Survey waits", ["old"], undefined],
+    ]);
+    expect(rows[0]).toMatchObject({ hosts: ["box", "mac"], since: min(30), until, model: "Fable" });
+    expect(rows.map((r) => r.threads.map((t) => `${t.id}@${t.environmentId}`))).toEqual([["a@box", "b@mac", "c@box"], ["old@box"]]);
+    // Titles and details hold the board's caps.
+    expect(rows[0].title.length).toBeLessThanOrEqual(60);
+    expect(rows[0].detail.length).toBeLessThanOrEqual(80);
+  });
+
+  it("gives no row by its model to a thread the strip's rule let go: one a press has just continued, one that runs again", () => {
+    const held = [
+      { id: "a", title: "Inbox swipe", model: "Fable 5.2", environmentId: "box", ruled: true },
+      { id: "b", title: "Tabs", model: "Fable 5.2", environmentId: "box", ruled: true },
+    ];
+    // No line covers either (the board's word of them is older than their metas), and neither falls back to "Fable 5.2 limit".
+    expect(limitRowsOf([], held)).toEqual([]);
+    expect(limitRowsOf([], [...held, { id: "old", title: "Survey", model: "GPT-6.2 Sol", environmentId: "box" }]).map((r) => r.ids)).toEqual([["old"]]);
+  });
+
+  it("reads a held thread by what the board knows of it: the store's stamp, a stand-in's, and neither once the batch lists it elsewhere", () => {
+    const stamp = { kind: "rate_limited", account: "a@x.com", summary: "s", cause: "c.", limit: { resetsAt: 5_000 } };
+    const m = (over: Record<string, unknown>) => ({ id: "a", environmentId: "mac", status: "error", ...over }) as never;
+    const row = { environmentId: "mac", fallback: null, override: null };
+    // Stamped: the strip's rule judges it and alone decides.
+    const stamped = m({ failure: stamp });
+    expect(limitStopOf(row, stamped)).toEqual({ meta: stamped, judged: stamped, ruled: true });
+    // An older host stamped nothing: judged (and let go), it keeps the row by its model.
+    expect(limitStopOf(row, m({ failure: { ...stamp, limit: undefined } })).ruled).toBe(false);
+    // It runs again though the board's digest is older: no row.
+    expect(limitStopOf(row, m({ status: "running", failure: null })).ruled).toBe(true);
+    // The batch lists it running on the box: the Mac's old stamp is not its state, and it is in no row.
+    expect(limitStopOf({ ...row, environmentId: "box", override: { environmentId: "box", status: "running" } }, stamped)).toEqual({ meta: stamped, judged: null, ruled: true });
+    // Stopped on the box, whose stamp nobody here holds: the row by its model.
+    expect(limitStopOf({ ...row, environmentId: "box", override: { environmentId: "box", status: "error" } }, stamped)).toMatchObject({ judged: null, ruled: false });
+    // Known from the batch's answer alone: a stamped stand-in is judged; one with no failure (a digest's word only) still waits.
+    const standIn = m({ failure: stamp });
+    expect(limitStopOf({ ...row, fallback: standIn }, null)).toEqual({ meta: standIn, judged: standIn, ruled: true });
+    expect(limitStopOf({ ...row, fallback: m({ status: "waiting" }) }, null).ruled).toBe(false);
+    expect(limitStopOf(row, null)).toEqual({ meta: null, judged: null, ruled: false });
+  });
+
+  it("keeps a limit row's object while it says the same, and the list while every row does", () => {
+    const row = (key: string, detail: string) => ({ key, model: "Fable", ids: ["a"], hosts: ["box"], threads: [{ id: "a", environmentId: "box" }], title: "Fable is back", detail, since: null, until: 5_000, targets: { resume: [{ id: "a", environmentId: "box" }], fallback: [] } });
+    const before = [row("limit:x", "1 thread stopped"), row("limit:y", "2 threads stopped")];
+    expect(keptLimitRows(before, [row("limit:x", "1 thread stopped"), row("limit:y", "2 threads stopped")])).toBe(before);
+    const next = keptLimitRows(before, [row("limit:x", "1 thread stopped"), row("limit:y", "3 threads stopped")]);
+    expect(next).not.toBe(before);
+    expect(next[0]).toBe(before[0]);
+    expect(next[1]).not.toBe(before[1]);
+    expect(keptLimitRows(before, [])).toEqual([]);
   });
 });
 

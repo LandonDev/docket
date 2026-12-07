@@ -292,6 +292,7 @@ import { BoardFolded, BoardLarge, BoardLargeLanded, BoardPreview, BoardSmall, Bo
 import { resetBoardViews } from "./master/boardView";
 import { resetTaskFolds } from "./master/taskFold";
 import { clockTime } from "../../lib/duration";
+import { resetClock } from "../../lib/resetClock";
 import { rendererErrorLine } from "../../lib/rendererErrors";
 import { PAUSE_ALL_BODY } from "../../lib/threadBatch";
 import { COLUMN_GUTTER_CLASS, columnClass } from "./chatSlots";
@@ -2873,6 +2874,118 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     await flush();
     expect(link.calls.filter((c) => c.method === "session.resume").map((c) => (c.params as { sessionId: string }).sessionId).sort()).toEqual(["c-a", "c-b"]);
     expect(toasts).toEqual([]);
+  });
+
+  it("a limit its host stamped reads as the rail's limits strip does and presses through session.batch; the host saying the model is back changes the row though no thread moved", async () => {
+    const until = Date.now() + 2 * 3_600_000;
+    const stop = (room: boolean) =>
+      ({ kind: "rate_limited", account: "Personal", summary: "Personal is out of Fable", cause: "", limit: { window: { model: "Fable" }, resetsAt: until, asOf: Date.now(), room, fallback: true }, resume: { made: 3, state: "spent" } }) as SessionMeta["failure"];
+    const stopped = (id: string, title: string, room: boolean, createdAt: number) => meta({ id, title, model: "claude-fable-5-2", status: "error", canContinue: true, failure: stop(room), createdAt });
+    seed([stopped("c-a", "Inbox swipe", false, 1), stopped("c-b", "Tabs", false, 2), meta({ id: "c-run", title: "Home", status: "running", createdAt: 3 })]);
+    link.answers.set("session.batch", { attempted: ["c-a", "c-b"], succeeded: ["c-a", "c-b"], failed: [] });
+    renderView();
+    await flush();
+    await flush();
+    const limit = () => document.querySelector<HTMLElement>("[data-kind='limit']")!;
+    const words = (el: Element | null | undefined) => el?.textContent?.replace(/\u00a0/g, " ");
+    const batches = () => link.calls.filter((c) => c.method === "session.batch").map((c) => c.params);
+    expect(document.querySelectorAll("[data-kind='limit']")).toHaveLength(1);
+    expect(words(limit().querySelector("[data-row-title]"))).toBe(`Fable is out until ${resetClock(until, Date.now())}`);
+    expect(limit().textContent).toContain("2 threads stopped");
+    // Fable has no room: only the way on that moves them, and no session.resume, which a limit stop does not hear.
+    expect([...limit().querySelectorAll("[data-fix], [data-fix-also]")].map((b) => b.textContent)).toEqual(["Resume as Opus"]);
+    fireEvent.click(within(limit()).getByRole("button", { name: "Resume as Opus" }));
+    await flush();
+    expect(batches()).toMatchObject([{ action: "continueAsFallback", ids: ["c-a", "c-b"] }]);
+    expect(link.calls.some((c) => c.method === "session.resume")).toBe(false);
+
+    // The host's next stamp: Fable has room again. The layout is the same; the row is not.
+    for (const m of [stopped("c-a", "Inbox swipe", true, 1), stopped("c-b", "Tabs", true, 2)]) {
+      const { environmentId: _e, ...wire } = m;
+      act(() => link.push({ push: "session", session: wire } as unknown as ServerPush));
+    }
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(words(limit().querySelector("[data-row-title]"))).toBe("Fable is back");
+    expect([...limit().querySelectorAll("[data-fix], [data-fix-also]")].map((b) => b.textContent)).toEqual(["Resume all"]);
+    fireEvent.click(within(limit()).getByRole("button", { name: "Resume all" }));
+    await flush();
+    expect(batches()[1]).toMatchObject({ action: "continueLimit", ids: ["c-a", "c-b"] });
+  });
+
+  it("each press of a stamped limit goes to its own threads on the host the batch lists them on, one the store does not hold included, and is held only while none of its own hosts answers", async () => {
+    const until = Date.now() + 2 * 3_600_000;
+    const stop = (room: boolean) =>
+      ({ kind: "rate_limited", account: "Personal", summary: "Personal is out of Fable", cause: "", limit: { window: { model: "Fable" }, resetsAt: until, asOf: Date.now(), room, fallback: true }, resume: { made: 3, state: "spent" } }) as SessionMeta["failure"];
+    const fable = { model: "claude-fable-5-2", status: "error", canContinue: true } as const;
+    seed([meta({ id: "c-a", title: "Inbox swipe", ...fable, failure: stop(false), createdAt: 1 })]);
+    // The box has room for Fable again and is linked: Resume is its thread's press.
+    seedBox([boxMeta({ id: "b-a", title: "Box tabs", ...fable, failure: stop(true), createdAt: 2 })], true);
+    // A child the batch's answer lists and the store does not hold.
+    const { environmentId: _e, ...wire } = meta({ id: "c-far", title: "Rail foot", ...fable, failure: stop(false), createdAt: 3 });
+    link.boardChildren = [wire];
+    for (const l of [link, boxLink]) l.answers.set("session.batch", { attempted: [], succeeded: [], failed: [] });
+    const limit = () => document.querySelector<HTMLElement>("[data-kind='limit']")!;
+    const fix = () => limit().querySelector<HTMLButtonElement>("[data-fix]")!;
+    const also = () => limit().querySelector<HTMLButtonElement>("[data-fix-also]")!;
+    const batches = (l: typeof link) => l.calls.filter((c) => c.method === "session.batch").map((c) => c.params);
+    const first = renderView();
+    await flush();
+    await flush();
+    expect(document.querySelectorAll("[data-kind='limit']")).toHaveLength(1);
+    expect(limit().textContent).toContain("3 threads stopped");
+    expect([fix().textContent, also().textContent]).toEqual(["Resume 1", "Resume 2 as Opus"]);
+    expect([fix().disabled, also().disabled]).toEqual([false, false]);
+    fireEvent.click(also());
+    await flush();
+    expect(batches(link)).toMatchObject([{ action: "continueAsFallback", ids: ["c-a", "c-far"] }]);
+    expect(batches(boxLink)).toEqual([]);
+    fireEvent.click(fix());
+    await flush();
+    expect(batches(boxLink)).toMatchObject([{ action: "continueLimit", ids: ["b-a"] }]);
+    expect(link.calls.concat(boxLink.calls).some((c) => c.method === "session.resume")).toBe(false);
+    first.unmount();
+
+    // The master's own host away: the press over its threads is held; the box's is not.
+    access.held = "This Mac is not connected";
+    onTestFinished(() => {
+      access.held = null;
+    });
+    renderView();
+    await flush();
+    await flush();
+    expect([fix().disabled, also().disabled]).toEqual([false, true]);
+    expect([!!fix().closest("[data-held]"), !!also().closest("[data-held]")]).toEqual([false, true]);
+  });
+
+  it("a limit row by its model offers no Resume while the store does not hold one of its threads: the press would go where the store says, not where the batch lists it", async () => {
+    const limited = { kind: "rate_limited", account: "Personal", summary: "Personal hit its 5-hour limit", cause: "" } as SessionMeta["failure"];
+    seed([meta({ id: "c-a", title: "Inbox swipe", status: "error", failure: limited, createdAt: 1 })]);
+    const { environmentId: _e, ...wire } = meta({ id: "c-far", title: "Rail foot", status: "error", failure: limited, createdAt: 2 });
+    link.boardChildren = [wire];
+    renderView();
+    await flush();
+    await flush();
+    const limit = document.querySelector<HTMLElement>("[data-kind='limit']")!;
+    expect(limit.textContent).toContain("2 threads wait");
+    expect(limit.querySelector("[data-fix]")).toBeNull();
+  });
+
+  it("Resume on a limit row by its model asks the route again at the press: a thread the store moved since the row drew sends nothing and says so", async () => {
+    const limited = { kind: "rate_limited", account: "Personal", summary: "Personal hit its 5-hour limit", cause: "" } as SessionMeta["failure"];
+    seed([meta({ id: "c-a", title: "Inbox swipe", status: "error", failure: limited, createdAt: 1 })]);
+    renderView();
+    await flush();
+    await flush();
+    const press = within(document.querySelector<HTMLElement>("[data-kind='limit']")!).getByRole("button", { name: "Resume" });
+    // The store now holds the thread on the box; the row on screen still lists it here.
+    const held = sessionStore.metaOf("c-a")!;
+    const metaOf = vi.spyOn(sessionStore, "metaOf").mockImplementation((id) => (id === "c-a" ? { ...held, environmentId: "box" } : null));
+    onTestFinished(() => metaOf.mockRestore());
+    fireEvent.click(press);
+    await flush();
+    metaOf.mockRestore();
+    expect(link.calls.concat(boxLink.calls).some((c) => c.method === "session.resume")).toBe(false);
+    expect(toasts.map((t) => t.description ?? t.message).join(" ")).toContain("A thread moved to another host; try again");
   });
 
   it("a limit over threads on two hosts offers Resume all only where every host's key may resume, and holds it while one of those hosts is away, the master's included", async () => {

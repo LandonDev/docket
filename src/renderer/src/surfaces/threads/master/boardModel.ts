@@ -1,6 +1,7 @@
 import type { BoardWait, MasterStatus, NeedsYou } from "@server/shared/contract-batch";
 import { statusStale } from "@server/shared/contract-batch";
 import { waitWords } from "@shared/batchWords";
+import type { LimitLine, LimitPress } from "@shared/limitStrip";
 import { durationOf } from "@shared/work/duration";
 import { clockTime, minuteAge } from "../../../lib/duration";
 import { groupOf, type GroupedMeta } from "../../../lib/threadGroups";
@@ -95,11 +96,29 @@ export function causeWords(wait: BoardWait, model: string, fallback = "", hostNa
 
 // ── the rows that are not threads ───────────────────────────────────────
 
-/** One thread a limit holds. */
-export type LimitHeld = { id: string; title: string; model: string; environmentId: string; since?: number; until?: number };
+/** One thread a limit holds. `ruled`: its host stamped the limit on its failure, or it has moved on since the board's
+ *  word of it, so the limits strip's rule alone says whether it is in a row. */
+export type LimitHeld = { id: string; title: string; model: string; environmentId: string; since?: number; until?: number; ruled?: boolean };
+
+/** A thread a press moves, on the host the board lists it on. */
+export type LimitTarget = { id: string; environmentId: string };
 
 /** A model's limit as one Needs you row: the threads it holds, since the first stopped, and until when if the host knows. */
-export type LimitRow = { key: string; model: string; ids: string[]; /** The hosts its threads run on: Resume asks each. */ hosts: string[]; title: string; detail: string; since: number | null; until: number | null };
+export type LimitRow = {
+  key: string;
+  model: string;
+  ids: string[];
+  /** The hosts its threads run on: Resume asks each. */
+  hosts: string[];
+  /** Each thread on the host the batch lists it on. */
+  threads: LimitTarget[];
+  title: string;
+  detail: string;
+  since: number | null;
+  until: number | null;
+  /** The threads each of the limits strip's presses would move (`limitLinesOf`); absent on a row whose threads' hosts stamped no limit. */
+  targets?: Record<LimitPress, LimitTarget[]>;
+};
 
 /** The limit rows: one a model, in the order the first thread of each stopped. */
 export function limitRows(held: readonly LimitHeld[]): LimitRow[] {
@@ -115,12 +134,72 @@ export function limitRows(held: readonly LimitHeld[]): LimitRow[] {
       model,
       ids: threads.map((t) => t.id),
       hosts: [...new Set(threads.map((t) => t.environmentId))],
+      threads: threads.map((t) => ({ id: t.id, environmentId: t.environmentId })),
       title: model ? `${model} limit` : "Usage limit",
       detail: until ? `${who} until ${clockTime(until)}` : who,
       since: sinces.length ? Math.min(...sinces) : null,
       until,
     };
   });
+}
+
+/** What the board holds of a thread a limit stops: its row's host and status where they differ from the store's, and its stand-in when the store has none. */
+export type HeldRow = { environmentId: string; fallback: SessionMeta | null; override: { environmentId: string; status: SessionMeta["status"] } | null };
+
+/**
+ * How the limit rows read one held thread. `judged` is the meta the limits strip's rule judges: the store's, else
+ * the stand-in from the batch's answer, and none when the batch lists the thread on another host or as no longer
+ * stopped, since the stamp the store holds is then not its state. `ruled` is whether that rule alone decides: its
+ * host stamped the limit, or it has moved on since the board's word of it. A stand-in with no failure is a child
+ * known by its digest alone, which still waits, so it keeps the row by its model.
+ */
+export function limitStopOf(row: HeldRow, own: SessionMeta | null): { meta: SessionMeta | null; judged: SessionMeta | null; ruled: boolean } {
+  const moved = !!own && !!row.override && (row.override.environmentId !== own.environmentId || row.override.status !== "error");
+  const meta = own ?? row.fallback;
+  if (moved) return { meta, judged: null, ruled: row.override?.status !== "error" };
+  return { meta, judged: meta, ruled: own ? !own.failure || !!own.failure.limit : !!meta?.failure?.limit };
+}
+
+/**
+ * The limit rows as the rail's limits strip says them (src/shared/limitStrip.ts): one row per limit that is out,
+ * "Fable is out until 3:10 PM" over "3 threads stopped", with the threads each press would move, so the board and
+ * the rail say one thing and press one way. `lines` are `limitLinesOf` over the batch's limit-held threads. A held
+ * thread no line covers keeps the row by its model only when its host stamped no limit on the failure (an older
+ * host); one the strip's rule let go (`ruled`: a press has just continued it, it runs again) is in no row.
+ */
+export function limitRowsOf(lines: readonly LimitLine[], held: readonly LimitHeld[]): LimitRow[] {
+  const byId = new Map(held.map((h) => [h.id, h]));
+  const covered = new Set<string>();
+  const at = (ids: readonly string[]): LimitTarget[] => ids.flatMap((id) => (byId.has(id) ? [{ id, environmentId: byId.get(id)!.environmentId }] : []));
+  const rows = lines.map((line): LimitRow => {
+    const threads = line.ids.flatMap((id) => byId.get(id) ?? []);
+    for (const id of line.ids) covered.add(id);
+    const sinces = threads.map((t) => t.since).filter((n): n is number => typeof n === "number");
+    return {
+      key: `limit:${line.key}`,
+      model: line.name,
+      ids: line.ids,
+      hosts: [...new Set(threads.map((t) => t.environmentId))],
+      threads: at(line.ids),
+      title: line.title,
+      detail: line.detail,
+      since: sinces.length ? Math.min(...sinces) : null,
+      until: line.resetsAt,
+      targets: { resume: at(line.presses.resume), fallback: at(line.presses.fallback) },
+    };
+  });
+  return [...rows, ...limitRows(held.filter((h) => !covered.has(h.id) && !h.ruled))];
+}
+
+/** `next` with each row that says what it said before as the object it was, and `before` itself when none changed:
+ *  a stamp or a tick that changes nothing drawn lays nothing out again. */
+export function keptLimitRows(before: LimitRow[], next: LimitRow[]): LimitRow[] {
+  const had = new Map(before.map((r) => [r.key, r]));
+  const rows = next.map((r) => {
+    const was = had.get(r.key);
+    return was && JSON.stringify(was) === JSON.stringify(r) ? was : r;
+  });
+  return rows.length === before.length && rows.every((r, i) => r === before[i]) ? before : rows;
 }
 
 /** A step of the batch that is a row now: the running ones, and the failed ones. */
