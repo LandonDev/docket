@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AnswerRow, Cell, PollReport } from "@shared/work/meet";
-import { answerAt, cellWords, meetingCells, meetingRun, offersMove, csvOf, datesOfWeekday, fileNameOf, fitsWords, gridOf, namesLine, peopleOf, pickTicks, runPassed, runWords, startsIn, tableOf, tsvOf } from "./report";
+import { answerAt, cellWords, meetingCells, meetingRun, offersMove, csvOf, datesOfWeekday, fileNameOf, fitsWords, gridOf, namesLine, peopleOf, pickTicks, runAhead, runWords, startsIn, tableOf, tsvOf } from "./report";
 import { AT, CELLS, DAYS_REPORT, POLL, RANKED, REPORT, ROWS, WEEKLY_REPORT } from "./samples";
 
 const answer = (id: string, name: string, cells: string, over: Partial<AnswerRow> = {}): AnswerRow => ({ _id: id, name, email: `${id}@example.com`, confirmed: true, must: false, cells, answers: {}, at: 0, updatedAt: 0, ...over });
@@ -53,7 +53,7 @@ describe("a best time in words", () => {
     expect(runWords(RANKED[0]!, REPORT)).toEqual({ day: "Tue, Dec 15", span: "11:00 AM to 12:00 PM" });
     expect(fitsWords(RANKED[0]!, REPORT.answers)).toEqual({ fits: "All 4 answers free", lost: null, cant: null });
     expect(fitsWords(RANKED[1]!, REPORT.answers)).toEqual({ fits: "3 of 4 answers free, Priya if needed", lost: null, cant: null });
-    expect(fitsWords(RANKED[2]!, REPORT.answers)).toEqual({ fits: "3 of 4 answers free", lost: null, cant: "Jordan (not confirmed) can't" });
+    expect(fitsWords(RANKED[2]!, REPORT.answers)).toEqual({ fits: "3 of 4 answers free", lost: null, cant: "Jordan\u00a0(not\u00a0confirmed) can't" });
   });
 
   // Every count a best time can carry: none, one of one, some, all of several, and a list of names of every length.
@@ -96,13 +96,19 @@ describe("a best time in words", () => {
 });
 
 describe("a time gone by", () => {
-  it("has passed once its first cell has begun, a days run once its date is behind", () => {
-    expect(runPassed(RANKED[0]!, REPORT, AT(1, 10, 59))).toBe(false);
-    expect(runPassed(RANKED[0]!, REPORT, AT(1, 11))).toBe(true);
+  it("keeps what is left of a times run while the meeting still fits, a days run until its date is behind, a weekly run always", () => {
+    // 11:00 AM to 12:00 PM for a half hour's meeting: whole before 11:00, its second half hour after, gone at 11:30.
+    const run = RANKED[0]!;
+    expect(runAhead(run, REPORT, AT(1, 10, 59))).toBe(run);
+    expect(runAhead(run, REPORT, AT(1, 11, 5))).toMatchObject({ start: ROWS + 5, cells: [ROWS + 5], from: AT(1, 11, 30), free: run.free });
+    expect(runAhead(run, REPORT, AT(1, 11, 30))).toBeNull();
+    // An hour's meeting does not fit the half hour left.
+    expect(runAhead(run, { ...REPORT, poll: { ...POLL, length: 60 } }, AT(1, 11, 5))).toBeNull();
     const days: PollReport = { ...REPORT, poll: { ...POLL, mode: "days" }, cells: [{ i: 0, date: "2026-12-15" }] };
-    expect(runPassed({ cells: [0] }, days, AT(1, 23))).toBe(false);
-    expect(runPassed({ cells: [0] }, days, AT(2, 1))).toBe(true);
-    expect(runPassed({ cells: [0] }, WEEKLY_REPORT, AT(30, 0))).toBe(false);
+    const day = { ...run, start: 0, cells: [0] };
+    expect(runAhead(day, days, AT(1, 23))).toBe(day);
+    expect(runAhead(day, days, AT(2, 1))).toBeNull();
+    expect(runAhead(WEEKLY_REPORT.ranked[0]!, WEEKLY_REPORT, AT(30, 0))).toBe(WEEKLY_REPORT.ranked[0]);
   });
 });
 

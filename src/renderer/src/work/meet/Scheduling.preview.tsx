@@ -8,12 +8,12 @@
 // host), `share-unchecked` (no host found an address and one did not answer), `share-failed` (the poll's read refused,
 // with Retry), `share-gone` (the poll deleted), `report` (a poll's report: best times, the people asked, the grid), `report-person` (a person pressed),
 // `report-cell` (a time pressed), `report-picked`, `report-days`, `report-weekly`, `report-loading`, `pick`, `pick-days`
-// and `pick-weekly` (the Pick dialog of each kind), `pick-teams` (a poll on an Outlook calendar, a Teams meeting),
+// and `pick-weekly` (the Pick dialog of each kind), `pick-teams` (a poll on an Outlook calendar: a Teams meeting, made without a link),
 // `pick-none` (every Invite check cleared: the meeting goes to his calendar alone); a set meeting's report of the other
 // two kinds, `report-picked-days` and `report-picked-weekly`, and its Move: `pick-move` (Move… on the best time that
 // holds the meeting: it opens on the other start), `pick-move-same` (the meeting's own start chosen back: the press
 // off), `pick-move-days` (another hour of the meeting's day), `pick-move-weekly`, `pick-move-none` (a meeting that
-// invites no one); `page-maker`, `page-maker-live`, `hours` (the job's hours dialog),
+// invites no one), `pick-move-off` (every tick of a meeting that invites three cleared: they are told); `page-maker`, `page-maker-live`, `hours` (the job's hours dialog),
 // `length` (Add a length), `mails` (Mails this page sends), `page` (a page's screen), `page-paused`, `page-draft`,
 // `share-page`, `share-page-long` (a 24-character slug, one length's Copy pressed), `share-page-alike` (three 30-minute
 // lengths, two of them alike, named apart), `share-page-90` (30, 60 and 90 minutes: "1 h 30 min" stacks every row), `personal-link`, and a booking's sheet: `booking`, `booking-asked`, `booking-unconfirmed`,
@@ -39,7 +39,7 @@ type State =
   | "maker" | "maker-weekly" | "maker-days" | "maker-errors" | "maker-people" | "maker-draft" | "maker-open" | "question"
   | "share" | "share-qr" | "share-none" | "share-unchecked" | "share-failed" | "share-gone"
   | "report" | "report-person" | "report-cell" | "report-picked" | "report-days" | "report-weekly" | "report-loading" | "pick" | "pick-days" | "pick-weekly" | "pick-teams" | "pick-none"
-  | "report-picked-days" | "report-picked-weekly" | "pick-move" | "pick-move-same" | "pick-move-days" | "pick-move-weekly" | "pick-move-none"
+  | "report-picked-days" | "report-picked-weekly" | "pick-move" | "pick-move-same" | "pick-move-days" | "pick-move-weekly" | "pick-move-none" | "pick-move-off"
   | "page-maker" | "page-maker-live" | "hours" | "length" | "mails" | "page" | "page-paused" | "page-draft" | "share-page" | "share-page-long" | "share-page-alike" | "share-page-90" | "personal-link"
   | "booking" | "booking-asked" | "booking-unconfirmed" | "booking-pending" | "booking-failed" | "booking-clash" | "booking-cancelled"
   | "booking-cancel" | "booking-cancel-held" | "move" | "move-taken" | "move-wait" | "move-none" | "page-maker-outlook";
@@ -62,7 +62,7 @@ export function SchedulingPreview({ state = "full" }: { state?: State }) {
     moving || state.startsWith("report-picked")
       ? { ...kind, poll: { ...kind.poll, state: "picked" as const, picked: { ...setAt, attendees: state === "pick-move-none" ? [] : INVITED } } }
       : state === "pick-teams"
-        ? { ...REPORT, poll: { ...POLL, place: { kind: "video" as const, video: "teams" as const }, target: { ...POLL.target!, route: "outlook" as const } } }
+        ? { ...REPORT, poll: { ...POLL, place: { kind: "video" as const, video: "teams" as const }, target: { account: OUTLOOK_TARGETS.targets[0]!.account, route: "local" as const } } }
         : kind;
   const onReport = state.startsWith("report") || state.startsWith("pick");
   const bookingOf: Partial<Record<State, string>> = { "booking-cancel": "b_booked", "booking-cancel-held": "b_pending", move: "b_booked", "move-taken": "b_booked", "move-wait": "b_booked", "move-none": "b_booked", booking: "b_booked", "booking-asked": "b_asked", "booking-unconfirmed": "b_unconfirmed", "booking-pending": "b_pending", "booking-failed": "b_failed", "booking-clash": "b_clash", "booking-cancelled": "b_cancelled" };
@@ -122,7 +122,7 @@ export function SchedulingPreview({ state = "full" }: { state?: State }) {
     }, 60);
     return () => clearTimeout(t);
   }, [state]);
-  useSteps(state === "maker-errors" ? ERRORS : state === "maker-people" ? PEOPLE_ASKED : state === "question" ? [...PEOPLE_ASKED, press("Add question")] : state === "share-qr" ? QR_SHOWN : state === "pick-none" ? NONE_INVITED : state === "pick-move-same" ? MOVE_SAME : moving ? MOVE : state === "share-page-long" ? COPY_LONG : null, state);
+  useSteps(state === "maker-errors" ? ERRORS : state === "maker-people" ? PEOPLE_ASKED : state === "question" ? [...PEOPLE_ASKED, press("Add question")] : state === "share-qr" ? QR_SHOWN : state === "pick-none" ? NONE_INVITED : state === "pick-move-same" ? MOVE_SAME : state === "pick-move-off" ? [...MOVE, ...NONE_INVITED] : moving ? MOVE : state === "share-page-long" ? COPY_LONG : null, state);
   usePressDrawn(state === "hours" ? ["Edit"] : state === "length" ? ["Add a length"] : state === "mails" ? ["Read"] : state === "personal-link" ? ["Make…"] : state === "booking-cancel" || state === "booking-cancel-held" ? ["Cancel booking"] : state === "move" || state === "move-none" ? ["Move…"] : state === "move-taken" || state === "move-wait" ? ["Move…", "Move"] : null);
   useMenu(state === "menu");
   useClick(state === "report-person" ? '[aria-label^="Sam Ortiz,"]' : state === "report-cell" ? `[data-cell="${16 + 2}"]` : moving ? null : state.startsWith("pick") ? 'button[aria-label^="Pick "]' : null);

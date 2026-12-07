@@ -467,11 +467,20 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
   `pickTicks`: free and if needed with a confirmed address, and those asked who
   have not answered; never anyone who can't, nor an unconfirmed answer (shown,
   off). The invitation as it will go (his title, note, where, the calendar),
-  then Send invites (`meet:pick`, the place's video kind with it, the
-  invitation naming that kind: Google Meet or a Teams link; the dialog's line
-  and its button from one count of the people invited, `pickWords`); a picked poll
-  says the press moves the meeting. The toast follows the calendar op as New
-  event's does (`followPick`, agenda/added.ts `tellAdded`). A wall-clock time is
+  then Send invites (`meet:pick`, the place's video kind with it; the
+  invitation says a Google Meet link is made with the meeting and a Teams
+  meeting is made without a link, since no Outlook carrier makes one; the
+  dialog's line and its button from one count of the people invited,
+  `pickWords`). A picked poll's press moves the meeting (`moveWords`): the
+  line under the title is where it is now ("From …"), and one muted line over
+  the footer is who the calendar tells, those a cleared tick takes off the
+  meeting included (`dropped`: the saved `picked.attendees` not ticked now),
+  or why the press is off on the meeting's own time. A best time is offered
+  as what is left of it (`runAhead`): a times run keeps the cells still ahead
+  while the meeting fits, and a weekly poll's Day keeps today while a start
+  of it is ahead, with only those starts. The toast follows the calendar op
+  as New event's does (`followPick`, agenda/added.ts `tellAdded`), and says
+  under Done when the op came back `video: 'refused'` (`noLink`). A wall-clock time is
   turned into its instant in the poll's zone by `instantIn`, never by today's
   offset.
 

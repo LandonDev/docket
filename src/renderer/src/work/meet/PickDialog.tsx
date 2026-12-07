@@ -1,5 +1,5 @@
 import { useLayoutEffect, useState } from "react";
-import { clockIn, dateIn, dateWords, dayIn, instantIn, spanIn, type PollReport, type Ranked } from "@shared/work/meet";
+import { allDayPick, clockIn, dateIn, dateWords, dayIn, instantIn, spanIn, type PollReport, type Ranked } from "@shared/work/meet";
 import { DialogFooter, ErrorLine } from "../../chrome/ConfirmDialog";
 import { Field, FieldRow } from "../../chrome/DialogField";
 import { Modal, ModalBody, useModalClose } from "../../chrome/Modal";
@@ -24,31 +24,44 @@ import { datesOfWeekday, PERSON_WORDS, pickTicks, startsIn, type Person } from "
 const words = (minute: number): string => clockIn(Date.UTC(2026, 0, 1, 0, minute), "UTC");
 
 /**
- * What the press does, said twice from one count of the people it invites: the dialog's line and its button. No one
+ * What a first pick does, said twice from one count of the people it invites: the dialog's line and its button. No one
  * to invite (none ticked, or no answer with an address) means no invitation goes: the meeting is his calendar's alone.
- * A first pick closes the poll only while it is open: one already closed is not closed again.
+ * It closes the poll only while it is open: one already closed is not closed again.
  */
-export function pickWords(moving: boolean, invited: number, open = true): { line: string; press: string } {
-  if (moving) return invited ? { line: "Moves the meeting and tells everyone invited", press: "Move the meeting" } : { line: "Moves the meeting on your calendar", press: "Move the meeting" };
+export function pickWords(invited: number, open = true): { line: string; press: string } {
   const closes = open ? " and closes the poll" : "";
   return invited ? { line: `Sends the invitation${closes}`, press: "Send invites" } : { line: `Adds the meeting to your calendar${closes}`, press: "Add to calendar" };
 }
 
 /**
- * The toast after the press, from the same move and count as `pickWords`: a move says Moving and Moved, never Adding;
- * people invited hear of it, none means the calendar alone. The calendar is named as the calendar, whichever it is.
+ * What a move says, as a booking's Move does: where the meeting is now under the title, and who the calendar tells on
+ * one line over the footer. It tells everyone the move invites, and everyone it takes off the meeting (`dropped`:
+ * people the saved meeting invited whose tick he cleared), so a move that clears every tick is not a quiet one.
  */
-export function pickTold(moving: boolean, invited: number, title: string): AddedWords {
-  if (!moving) return { ...addedWords(title, invited > 0), queuedNote: "It shows on Agenda once the calendar has it.", refused: "The calendar refused it." };
+export function moveWords(from: string, invited: number, dropped: number): { line: string; told: string; press: string } {
+  const told = invited ? (dropped ? "The calendar's update tells everyone invited, and those taken off it." : "The calendar's update tells everyone invited.") : dropped ? "The calendar tells those taken off it." : "No one is invited, so no one is told.";
+  return { line: `From ${from}`, told, press: "Move the meeting" };
+}
+
+/**
+ * The toast after the press, from the same move and counts as the dialog's words: a move says Moving and Moved, never
+ * Adding; people invited hear of it, and so do those taken off it; none means the calendar alone. The calendar is
+ * named as the calendar, whichever it is. A meeting made without the link its poll asked for says so.
+ */
+export function pickTold(moving: boolean, invited: number, title: string, dropped = 0): AddedWords {
+  if (!moving) return { ...addedWords(title, invited > 0), queuedNote: "It shows on Agenda once the calendar has it.", refused: "The calendar refused it.", noLink: "The calendar made it without a meeting link." };
   return {
     waiting: `Moving ${title}`,
-    done: invited ? `Moved ${title}. Everyone invited is told.` : `Moved ${title}`,
+    done: invited ? `Moved ${title}. Everyone invited is told.` : dropped ? `Moved ${title}. Those taken off it are told.` : `Moved ${title}`,
     failed: `${title} was not moved`,
     queued: `The move of ${title} is queued in LifeOS`,
     queuedNote: "It moves on Agenda once the calendar has it.",
     refused: "The calendar refused it.",
   };
 }
+
+/** Words kept on one line ("Tue, Dec 15", "11:30 AM to 12:00 PM", "all day"): a narrow title breaks between the day and the span, never inside either. */
+const whole = (words: string): string => words.replace(/ /g, "\u00a0");
 
 export function PickDialog({ env, lifeos, report, people, run, onClose }: { env: string; lifeos: LifeosSession; report: PollReport; people: readonly Person[]; run: Ranked; onClose: () => void }) {
   const [pending, setPending] = useState(false);
@@ -73,18 +86,22 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
   // Where the meeting can start: a cell's start in a times poll; a weekly poll's minutes; a days poll's dates.
   const starts = poll.mode === "times" ? startsIn(run, report) : [];
   const minutes = poll.mode === "weekly" ? cells.map((c) => c.minute ?? 0).filter((m) => m + poll.length <= (cells.at(-1)?.minute ?? 0) + poll.slot) : [];
-  // A weekly poll's first meeting: the next dates of its weekday, today only while its time is still ahead.
-  const firstMinute = cells[0]?.minute ?? 540;
-  const weekly = poll.mode === "weekly" ? datesOfWeekday(cells[0]?.weekday ?? 1, today, 9).filter((d) => instantIn(d, firstMinute, zone) > Date.now()).slice(0, 8) : [];
+  // A weekly poll's one meeting: the next dates of its weekday, today while any of its starts is still ahead, and on
+  // each date the starts still ahead (every one of them, on any day but today).
+  const minutesOn = (d: string): number[] => minutes.filter((m) => instantIn(d, m, zone) > Date.now());
+  const weekly = poll.mode === "weekly" ? datesOfWeekday(cells[0]?.weekday ?? 1, today, 9).filter((d) => minutesOn(d).length).slice(0, 8) : [];
   const dates = poll.mode === "days" ? cells.map((c) => c.date!).filter(Boolean) : weekly;
   // A move opens on the first time that is not the meeting's own: the saved span again would move nothing.
   const saved = poll.picked;
   const isSaved = (from: number): boolean => !!saved && from === saved.start && from + poll.length * 60_000 === saved.end;
   const firstStart = starts.find((s) => !isSaved(s)) ?? starts[0];
-  const firstDay = poll.mode === "weekly" ? (dates.flatMap((d) => minutes.map((m) => ({ d, m }))).find(({ d, m }) => !isSaved(instantIn(d, m, zone))) ?? { d: dates[0], m: minutes[0] }) : null;
+  const firstDay = poll.mode === "weekly" ? (dates.flatMap((d) => minutesOn(d).map((m) => ({ d, m }))).find(({ d, m }) => !isSaved(instantIn(d, m, zone))) ?? { d: dates[0], m: minutes[0] }) : null;
   const [start, setStart] = useState(String(firstStart ?? cells[0]?.start ?? 0));
-  const [minute, setMinute] = useState(String(firstDay?.m ?? minutes[0] ?? cells[0]?.minute ?? 540));
+  const [minuteChosen, setMinute] = useState(String(firstDay?.m ?? minutes[0] ?? cells[0]?.minute ?? 540));
   const [date, setDate] = useState(firstDay?.d ?? dates[0] ?? "");
+  // The starts the day chosen still offers; a start chosen for another day that this one no longer has gives way to its first.
+  const offered = poll.mode === "weekly" && minutesOn(date).length ? minutesOn(date) : minutes;
+  const minute = offered.includes(Number(minuteChosen)) ? minuteChosen : String(offered[0] ?? minuteChosen);
   const [time, setTime] = useState(poll.mode === "days" && dates[0] && isSaved(instantIn(dates[0], 540, zone)) ? "10:00" : "09:00");
   const [allDay, setAllDay] = useState(false);
   // His own ticks, kept by person; everyone else's tick is the default for the time chosen (`states`, below).
@@ -107,7 +124,7 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
     from = instantIn(date, minutesOf(time), zone);
     to = from + poll.length * 60_000;
   }
-  const when = poll.mode === "days" && allDay ? `${dateWords(date)}, all day` : `${dayIn(from, zone)}, ${spanIn(from, to, zone)}`;
+  const when = poll.mode === "days" && allDay ? `${whole(dateWords(date))}, ${whole("all day")}` : `${whole(dayIn(from, zone))}, ${whole(spanIn(from, to, zone))}`;
   // Each person's state beside their name speaks for the meeting as chosen (the title's time), never the whole best
   // time around it: the cells the chosen start covers, a weekly poll's minutes, a days poll's day.
   const chosen = run.cells.filter((i) => {
@@ -133,7 +150,10 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
   // The time chosen is the meeting's own: a move there would move nothing, yet tell everyone invited.
   const same = !!saved && from === saved.start && to === saved.end;
   useLayoutEffect(() => onWhen(when), [when, onWhen]);
-  const said = pickWords(moving, attendees.length, poll.state === "open");
+  // Who the saved meeting invites and this one does not: the calendar tells them they are off it.
+  const dropped = (saved?.attendees ?? []).filter((a) => !attendees.includes(a.toLowerCase())).length;
+  const move = saved ? moveWords(allDayPick(poll.mode, saved) ? `${dateWords(dateIn(saved.start, zone))}, all day` : `${dayIn(saved.start, zone)}, ${spanIn(saved.start, saved.end, zone)}`, attendees.length, dropped) : null;
+  const said = move ?? pickWords(attendees.length, poll.state === "open");
   // With no calendar nothing can be added or moved: the dialog says why, under the people, and its line says nothing.
   const line = noCalendar ? "" : said.line;
   useLayoutEffect(() => onLine(line), [line, onLine]);
@@ -146,7 +166,7 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
       .then(
         (made) => {
           setPending(false);
-          followPick(lifeos, made.opId, poll.title, pickTold(moving, attendees.length, poll.title));
+          followPick(lifeos, made.opId, poll.title, pickTold(moving, attendees.length, poll.title, dropped));
           if (close) close(onClose);
           else onClose();
         },
@@ -177,7 +197,7 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
             </Field>
             {minutes.length > 1 ? (
               <Field label="Starts">
-                <ChoiceSelect label="Starts" className="w-full" value={minute} options={minutes.map((m) => ({ value: String(m), label: words(m) }))} onChange={setMinute} />
+                <ChoiceSelect label="Starts" className="w-full" value={minute} options={offered.map((m) => ({ value: String(m), label: words(m) }))} onChange={setMinute} />
               </Field>
             ) : null}
           </div>
@@ -234,7 +254,13 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
           </div>
         </section>
         <Invitation report={report} />
-        {noCalendar ? <ErrorLine error="This poll has no calendar to write to. Give it one in Edit." /> : passed ? <ErrorLine error="That time has passed. Pick a later one." /> : same ? <ErrorLine error="The meeting is already at this time." /> : <ErrorLine error={error} />}
+        {/* Who a move tells, as a booking's Move says it; on the meeting's own time, why the press is off: no fault of his, so no red. */}
+        {move && !noCalendar && !passed ? (
+          <p data-pick-told className="text-xs text-muted-foreground">
+            {same ? "The meeting is already at this time." : move.told}
+          </p>
+        ) : null}
+        {noCalendar ? <ErrorLine error="This poll has no calendar to write to. Give it one in Edit." /> : passed ? <ErrorLine error="That time has passed. Pick a later one." /> : <ErrorLine error={error} />}
       </ModalBody>
       <DialogFooter onCancel={onClose} confirmLabel={said.press} pending={pending} disabled={noCalendar || passed || same} />
     </form>
@@ -245,8 +271,9 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
 function Invitation({ report }: { report: PollReport }) {
   const { poll } = report;
   const place = poll.place;
-  // The link the pick makes is the poll's own kind: a Teams meeting on an Outlook calendar, Google Meet on Google.
-  const where = place.kind === "video" ? (place.video === "teams" ? "A Teams link, made with the meeting" : "A Google Meet link, made with the meeting") : place.kind === "place" ? place.text : place.kind === "phone" ? (place.calls === "me" ? "A phone call: you call them" : "A phone call: they call you") : "Where to follow";
+  // The link the pick makes: Google Meet on a Google calendar. No Outlook carrier makes a Teams link yet (docs/agents/
+  // work-office.md "A Teams meeting"), so a Teams meeting is made without one and the invitation promises none.
+  const where = place.kind === "video" ? (place.video === "teams" ? "A Teams meeting, made without a link" : "A Google Meet link, made with the meeting") : place.kind === "place" ? place.text : place.kind === "phone" ? (place.calls === "me" ? "A phone call: you call them" : "A phone call: they call you") : "Where to follow";
   return (
     <div data-invitation className="rounded-lg bg-card px-3 py-2.5 text-[13px] leading-5">
       <p className="font-medium text-foreground">{poll.title}</p>

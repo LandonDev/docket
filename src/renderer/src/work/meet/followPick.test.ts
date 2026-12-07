@@ -71,6 +71,15 @@ describe("the toast after a pick", () => {
     ]);
   });
 
+  it("says a meeting made without the link its poll asked for, and who a move that invites no one still tells", async () => {
+    expect(await told(false, 3, { status: "done", video: "refused" })).toEqual([
+      ["loading", "Sending invites: Spring planning call"],
+      ["success", "Invites sent: Spring planning call", "The calendar made it without a meeting link."],
+    ]);
+    expect(pickTold(true, 0, "Kickoff", 2).done).toBe("Moved Kickoff. Those taken off it are told.");
+    expect(pickTold(true, 3, "Kickoff", 2).done).toBe("Moved Kickoff. Everyone invited is told.");
+  });
+
   it("names no calendar it may not be when no answer comes", () => {
     expect(pickTold(false, 0, "Kickoff")).toMatchObject({ queued: "Kickoff is queued in LifeOS", queuedNote: "It shows on Agenda once the calendar has it." });
     expect(pickTold(true, 0, "Kickoff")).toMatchObject({ queued: "The move of Kickoff is queued in LifeOS", queuedNote: "It moves on Agenda once the calendar has it." });

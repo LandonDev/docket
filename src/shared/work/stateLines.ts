@@ -137,6 +137,7 @@ export const STATE_LINES: Readonly<Record<string, readonly Line[]>> = {
   // A move is said done only once LifeOS's calendar change is done (agenda/added.ts tellAdded), as an add is.
   [`${R}/meet/PickDialog.tsx`]: [
     ["`Moved ${title}. Everyone invited is told.`", "answer"],
+    ["`Moved ${title}. Those taken off it are told.`", "answer"],
     ["`Moved ${title}`", "answer"],
   ],
   [`${R}/meet/PageMaker.tsx`]: [["`Saved ${title} as a draft`", "answer"]],

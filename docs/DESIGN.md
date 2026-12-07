@@ -5281,7 +5281,11 @@ of each).
   the one ringed, else the first. A best time stays a row while it offers any
   span but the saved one (another start, another hour of a whole day, another
   week); its Move opens on the first such span, and while the span chosen is
-  the saved one the press is off, "The meeting is already at this time." Asked under it: the 32px
+  the saved one the press is off, "The meeting is already at this time." A
+  best time that has begun is offered as what is left of it while the meeting
+  still fits (11:00 AM to 12:00 PM reads 11:30 AM to 12:00 PM at 11:05), and
+  not at all once it does not. Under 32rem the header's fact stands over Best
+  times, except "Set for …", which the Set row under it already says. Asked under it: the 32px
   rows of People's shape, each person where they stand at the time chosen, or
   at the cell ringed on the grid while one is (the best time again once it is
   cleared); a
@@ -5319,16 +5323,25 @@ of each).
 - **Pick** is the small dialog titled with the meeting's time, its one line
   saying what goes and its button saying the same, both from the people it
   invites (none ticked: "Adds the meeting to your calendar" and Add to
-  calendar; a second pick moves the meeting), and so is the toast after it
-  ("Adding …", "Sending invites: …", "Moving …" then "Moved …"): Starts where the
+  calendar), and so is the toast after it ("Adding …", "Sending invites: …",
+  "Moving …" then "Moved …"). A second pick moves the meeting, in a booking's
+  Move's shape: the line under the title says where it is now ("From Tue, Dec
+  15, 11:00 to 11:30 AM"), the press is Move the meeting, and one 12px muted
+  line over the footer says who the calendar tells: everyone invited, those
+  a cleared tick takes off the meeting too, or "No one is invited, so no one
+  is told."; on the meeting's own time that line is the reason the press is
+  off, muted, never an error's red. The title's span never breaks inside a
+  time: narrow, it breaks after the day. Starts where the
   run is longer than the meeting, a days poll's start (All day on Google), a
   weekly poll's Day (the one meeting's date); Invite, a 32px row a person with
   a checkbox and where they stand at the end at the time chosen, not across
   the whole best time, each tick by default from that same time (a tick he
   changed stays his whatever start he chooses; a move keeps the people the
   meeting already invites) (`warning` for a must-attend person who can't); an address not confirmed is muted and off, its name over
-  "says they are …" whole; the invitation as it will go (the link named by the
-  poll's own kind, Google Meet or a Teams meeting) on
+  "says they are …" whole; the invitation as it will go (a Google Meet link
+  named as made with the meeting; a Teams meeting as made without a link,
+  since no carrier makes one yet, and the toast says so of any meeting the
+  calendar made without the link asked for) on
   the `card` fill (his title, his whole note with its line breaks, where, the
   calendar); with no calendar the line under the title says nothing it cannot
   do and the press stays off beside its reason; Send invites.

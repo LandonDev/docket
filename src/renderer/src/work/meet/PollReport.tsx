@@ -22,7 +22,7 @@ import { draftMail, meetErrorWords, meetWrites, saveCsv, useMeetOrigin, usePoll,
 import { HeatGrid, type GridLight } from "./HeatGrid";
 import { PickDialog } from "./PickDialog";
 import { openMaker, openShare, setPlace } from "./place";
-import { answerAt, answerName, cellWords, csvOf, fileNameOf, fitsWords, gridOf, meetingRun, namesLine, offersMove, peopleOf, PERSON_WORDS, runPassed, runWords, tableOf, tsvOf, type Person } from "./report";
+import { answerAt, answerName, cellWords, csvOf, fileNameOf, fitsWords, gridOf, meetingRun, namesLine, offersMove, peopleOf, PERSON_WORDS, runAhead, runWords, tableOf, tsvOf, type Person } from "./report";
 import { useMinute } from "../tasks/minute";
 
 /**
@@ -155,7 +155,6 @@ function ReportRead({ env, workspace, lifeos, id, again }: WorkViewProps & { id:
   );
 }
 
-/** The report's two halves, side by side from 760px of the view and stacked under it. */
 /**
  * Best times, the grid and the people as three parts of one grid: in two columns from 760px (best times over the
  * people at the left, the grid down the right), one column under it, where the grid follows the best times it
@@ -169,8 +168,8 @@ const AT_LEFT_BOTTOM = "flex min-w-0 flex-col gap-6 @[760px]/report:col-start-1 
 export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; workspaceId: string; lifeos: WorkViewProps["lifeos"]; report: Report }) {
   const { poll, answers } = report;
   const now = useMinute();
-  // A time already begun is no time to pick: it is not offered at all.
-  const open = report.ranked.filter((r) => !runPassed(r, report, now));
+  // A time is offered as it stands now: what is left of it while the meeting still fits, and not at all once none does.
+  const open = report.ranked.map((r) => runAhead(r, report, now)).filter((r): r is Ranked => !!r);
   const best = open.slice(0, BEST_SHOWN);
   // The time chosen is kept by its cells, so a new answer that ranks the list again never moves it under him.
   const [runKey, setRunKey] = useState<string | null>(null);
@@ -214,46 +213,47 @@ export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; 
   return (
     <div className="@container/report w-full">
       <div className={COLUMNS}>
-          <section aria-labelledby="best-times" className={AT_LEFT_TOP}>
-            {/* Under 32rem the header has no room for its one fact: it stands here, above what it is about. */}
-            {fact ? <p data-report-fact className="mb-3 text-xs text-muted-foreground tabular-nums @[32rem]/report:hidden">{fact}</p> : null}
-            <h2 id="best-times" className={SECTION_HEADING}>
-              Best times
-            </h2>
-            {rows.length ? (
-              <div role="list" className="-mx-2 flex flex-col gap-0.5">
-                {rows.map((row, k) => (
-                  <BestRow key={row.key} run={row.run} words={row.set ? meeting! : undefined} first={k === 0 && !poll.picked} set={row.set} moving={!!poll.picked} report={report} current={!lit && pressed === null && row.run === current} onSelect={() => (setRunKey(row.key), setPerson(null), setPressed(null))} onPick={() => setPicking(row.run)} />
-                ))}
-              </div>
-            ) : (
-              <p className="text-[13px] leading-5 text-muted-foreground">{!answers.length ? "No answers yet" : report.ranked.length ? "Every time it offered has passed" : "No time fits the meeting yet"}</p>
-            )}
-          </section>
-          <section aria-labelledby="by-time" className={AT_RIGHT} ref={gridAt}>
-            {/* The grid's heading says whose answer it shows once a person is pressed: in one column the people stand
-                below the grid, so the name must stand above it, with an address not confirmed under it. */}
-            <div className="mb-1 flex min-h-6 flex-wrap items-baseline gap-x-2">
-              <h2 id="by-time" data-grid-heading className="text-xs font-medium text-muted-foreground">
-                {lit ? (
-                  <>
-                    <span className="text-foreground">{lit.name}'s</span> answer
-                  </>
-                ) : poll.mode === "days" ? (
-                  "Answers by day"
-                ) : (
-                  "Answers by time"
-                )}
-              </h2>
-              {/* A whole-days grid needs no words beside its heading: "Answers by day" over one row of dates says it. */}
-              {poll.mode === "days" ? null : <span className="text-xs text-muted-foreground">{gridWords(poll)}</span>}
+        <section aria-labelledby="best-times" className={AT_LEFT_TOP}>
+          {/* Under 32rem the header has no room for its one fact: it stands here, above what it is about. A set
+              meeting's own row says it just below, so it is not said twice. */}
+          {fact && !meeting ? <p data-report-fact className="mb-3 text-xs text-muted-foreground tabular-nums @[32rem]/report:hidden">{fact}</p> : null}
+          <h2 id="best-times" className={SECTION_HEADING}>
+            Best times
+          </h2>
+          {rows.length ? (
+            <div role="list" className="-mx-2 flex flex-col gap-0.5">
+              {rows.map((row, k) => (
+                <BestRow key={row.key} run={row.run} words={row.set ? meeting! : undefined} first={k === 0 && !poll.picked} set={row.set} moving={!!poll.picked} report={report} current={!lit && pressed === null && row.run === current} onSelect={() => (setRunKey(row.key), setPerson(null), setPressed(null))} onPick={() => setPicking(row.run)} />
+              ))}
             </div>
-            {lit && lit.email && !lit.confirmed ? <p data-grid-claim className="-mt-1 mb-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">says they are {lit.email}</p> : null}
-            {/* Turning the page leaves a pressed cell behind: its ring, the line under the grid and Asked return to the best time. */}
-            <HeatGrid report={report} grid={grid} light={light} pressed={pressed} onPress={(i) => (setPressed(pressed === i ? null : i), setPerson(null))} follow={current?.cells[0]} onPage={() => setPressed(null)} />
-            <Said report={report} pressed={pressed} person={lit ?? null} />
-          </section>
-          <div className={AT_LEFT_BOTTOM}>
+          ) : (
+            <p className="text-[13px] leading-5 text-muted-foreground">{!answers.length ? "No answers yet" : report.ranked.length ? "Every time it offered has passed" : "No time fits the meeting yet"}</p>
+          )}
+        </section>
+        <section aria-labelledby="by-time" className={AT_RIGHT} ref={gridAt}>
+          {/* The grid's heading says whose answer it shows once a person is pressed: in one column the people stand
+              below the grid, so the name must stand above it, with an address not confirmed under it. */}
+          <div className="mb-1 flex min-h-6 flex-wrap items-baseline gap-x-2">
+            <h2 id="by-time" data-grid-heading className="text-xs font-medium text-muted-foreground">
+              {lit ? (
+                <>
+                  <span className="text-foreground">{lit.name}'s</span> answer
+                </>
+              ) : poll.mode === "days" ? (
+                "Answers by day"
+              ) : (
+                "Answers by time"
+              )}
+            </h2>
+            {/* A whole-days grid needs no words beside its heading: "Answers by day" over one row of dates says it. */}
+            {poll.mode === "days" ? null : <span className="text-xs text-muted-foreground">{gridWords(poll)}</span>}
+          </div>
+          {lit && lit.email && !lit.confirmed ? <p data-grid-claim className="-mt-1 mb-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">says they are {lit.email}</p> : null}
+          {/* Turning the page leaves a pressed cell behind: its ring, the line under the grid and Asked return to the best time. */}
+          <HeatGrid report={report} grid={grid} light={light} pressed={pressed} onPress={(i) => (setPressed(pressed === i ? null : i), setPerson(null))} follow={current?.cells[0]} onPage={() => setPressed(null)} />
+          <Said report={report} pressed={pressed} person={lit ?? null} />
+        </section>
+        <div className={AT_LEFT_BOTTOM}>
           {people.some((p) => p.asked) ? (
             <section aria-labelledby="asked">
               <div className="mb-1 flex h-6 items-center gap-2">
@@ -283,7 +283,7 @@ export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; 
               <PersonRows people={people.filter((p) => !p.asked)} at={speaksFor} pressed={person} onPress={pressPerson} lifeos={lifeos} env={env} />
             </section>
           ) : null}
-          </div>
+        </div>
       </div>
       {picking ? <PickDialog env={env} lifeos={lifeos} report={report} people={people} run={picking} onClose={() => setPicking(null)} /> : null}
     </div>

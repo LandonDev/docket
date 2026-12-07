@@ -6,7 +6,7 @@ import type { ToastApi } from "../../components/ui/toaster";
 const get = makeFunctionReference<"query">("calendarOps:get");
 
 /** LifeOS's own row for a calendar change: `queued` and `sending` until Google has it, then `done` or `failed`. */
-type Op = { status?: string; error?: string } | null | undefined;
+type Op = { status?: string; error?: string; video?: string } | null | undefined;
 /** What of LifeOS's client the watch needs. */
 export interface OpWatcher {
   watchQuery(query: typeof get, args: { id: string }): { onUpdate(cb: () => void): () => void; localQueryResult(): unknown };
@@ -63,6 +63,8 @@ export interface AddedWords {
   queuedNote: string;
   /** a refusal's reason when the calendar gave none */
   refused?: string;
+  /** said under `done` when the calendar made the meeting without the video link asked for */
+  noLink?: string;
 }
 
 /** A new event's words, Agenda's own; a caller with other news (a meeting moved) passes its own `words`. */
@@ -107,7 +109,7 @@ export function tellAdded(client: OpWatcher, toast: ToastApi, op: { id: string; 
     const outcome = outcomeOf(row, w.refused);
     if (outcome.status === "done") {
       stop();
-      toast.success(w.done, { id });
+      toast.success(w.done, { id, ...(row?.video === "refused" && w.noLink ? { description: w.noLink } : {}) });
     } else if (outcome.status === "failed") {
       stop();
       toast.error(w.failed, { id, description: outcome.reason });

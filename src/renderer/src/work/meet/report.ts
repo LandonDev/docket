@@ -121,22 +121,28 @@ export function meetingRun(report: Pick<PollReport, "cells" | "poll" | "answers"
 }
 
 /**
- * Whether a run has begun: a times run by its first cell's start, a days run by its date in the poll's zone. A
- * weekly run is wall-clock times with no date, and never passes.
+ * A best time as it stands at `now`, or null once it has passed. A times run keeps the cells still ahead while the
+ * meeting fits in them, so 11:00 AM to 12:00 PM at 11:05 is 11:30 AM to 12:00 PM, still a time to pick; a days run
+ * passes with its date in the poll's zone; a weekly run is wall-clock times with no date, and never passes.
  */
-export function runPassed(run: Pick<Ranked, "cells">, report: Pick<PollReport, "cells" | "poll">, now: number): boolean {
-  const first = report.cells[run.cells[0] ?? -1];
-  if (!first) return false;
-  if (report.poll.mode === "days") return !!first.date && first.date < dateIn(now, report.poll.zone);
-  if (report.poll.mode === "weekly") return false;
-  return (first.start ?? 0) <= now;
+export function runAhead(run: Ranked, report: Pick<PollReport, "cells" | "poll">, now: number): Ranked | null {
+  const { poll, cells } = report;
+  if (poll.mode === "weekly") return run;
+  if (poll.mode === "days") {
+    const date = cells[run.cells[0] ?? -1]?.date;
+    return date && date < dateIn(now, poll.zone) ? null : run;
+  }
+  const ahead = run.cells.filter((i) => (cells[i]?.start ?? 0) > now);
+  if (ahead.length === run.cells.length) return run;
+  const left = { ...run, start: ahead[0] ?? run.start, cells: ahead, ...(run.from !== undefined && ahead.length ? { from: cells[ahead[0]!]?.start } : {}) };
+  return startsIn(left, report).length ? left : null;
 }
 
 /** A person's first name for a line of names, the whole name when it is one word. */
 export const firstName = (name: string): string => name.trim().split(/\s+/)[0] ?? name;
 
 /** An answer's name in a line of names: an address not confirmed is said with it, wherever the name stands. */
-export const answerName = (a: Pick<AnswerRow, "name" | "confirmed">): string => (a.confirmed ? firstName(a.name) : `${firstName(a.name)} (not confirmed)`);
+export const answerName = (a: Pick<AnswerRow, "name" | "confirmed">): string => (a.confirmed ? firstName(a.name) : `${firstName(a.name)}\u00a0(not\u00a0confirmed)`);
 
 /** "Sam", "Sam and Dana", "Sam, Dana and Priya". */
 export function namesLine(names: readonly string[]): string {
