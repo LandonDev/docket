@@ -202,7 +202,7 @@ import { setSearchDenied } from './search'
 import { CheckpointStore, inHeadMany, listTracked } from './checkpoint'
 import { handleCheckpoint } from './checkpointRpc'
 import { CheckpointTurns } from './checkpointTurns'
-import { startLoopWatch } from './loopWatch'
+import { startLoopWatch, watchdogFor } from './loopWatch'
 import { watchStats } from './treewatch'
 import { watchFailures } from './watchGuard'
 import { folderReader as folderReaderNow } from './work/files/places/winDir'
@@ -795,8 +795,11 @@ export async function startServer(
   configureHostProfiler(logDir)
   setRunningCount(() => registry.runningCount())
   const stopStallMonitor = startStallMonitor()
-  // What the main thread waits in when its loop stops (loopWatch.ts): the stall log's `loop-blocked … in <syscall>` line.
-  const stopLoopWatch = startLoopWatch(recordLoopBlock)
+  // What the main thread waits in when its loop stops (loopWatch.ts): the stall log's `loop-blocked … in <syscall>` line;
+  // and the watchdog: what the main thread does while its loop is still stopped, and on the box's service a restart
+  // by systemd after two minutes of it (`watchdogFor`).
+  const dog = watchdogFor({ prodData: !!options.prodData, headless: isHeadless(), env: process.env })
+  const stopLoopWatch = startLoopWatch(recordLoopBlock, dog ? { watchdog: { file: join(logDir, 'stalls.log'), kill: dog.kill } } : {})
   registry.checkpoints = checkpointTurns
   registry.onEvent((row) => void checkpointTurns.observe(row))
   const offCheckpointEdits = onLiveEdit((push) => void checkpointTurns.liveEdit(push))

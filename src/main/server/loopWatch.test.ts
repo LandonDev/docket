@@ -1,5 +1,10 @@
+import { spawn, spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
-import { blockLine, sampleName, startLoopWatch } from './loopWatch'
+import { blockLine, sampleName, startLoopWatch, watchdogFor } from './loopWatch'
 
 const stops: (() => void)[] = []
 afterEach(() => {
@@ -52,4 +57,101 @@ describe.runIf(process.platform === 'linux')('startLoopWatch', () => {
   it('names a block in JavaScript', async () => {
     expect(await watched('spin')).toMatch(/^loop-blocked \d+ms in JavaScript/)
   })
+})
+
+describe('watchdogFor', () => {
+  const service = { INVOCATION_ID: 'x', TEMP_CODE_HEADLESS: '1' }
+  it('ends the process only on a headless host a service manager restarts', () => {
+    expect(watchdogFor({ prodData: true, headless: true, env: service })).toEqual({ kill: true })
+    // the box's prod data run by hand, not by systemd: nothing would start it again
+    expect(watchdogFor({ prodData: true, headless: true, env: {} })).toEqual({ kill: false })
+  })
+  it('only writes in a desktop app', () => {
+    expect(watchdogFor({ prodData: true, headless: false, env: {} })).toEqual({ kill: false })
+    expect(watchdogFor({ prodData: true, headless: false, env: { INVOCATION_ID: 'x' } })).toEqual({ kill: false })
+  })
+  it('does nothing in a dev, test or proof instance unless asked', () => {
+    expect(watchdogFor({ prodData: false, headless: true, env: service })).toBeNull()
+    expect(watchdogFor({ prodData: true, headless: true, env: { ...service, NODE_ENV: 'test' } })).toBeNull()
+    expect(watchdogFor({ prodData: false, headless: false, env: { TEMP_CODE_LOOP_WATCHDOG: '1' } })).toEqual({ kill: false })
+    expect(watchdogFor({ prodData: false, headless: false, env: { TEMP_CODE_LOOP_WATCHDOG: 'kill' } })).toEqual({ kill: true })
+    expect(watchdogFor({ prodData: true, headless: true, env: { ...service, TEMP_CODE_LOOP_WATCHDOG: '0' } })).toBeNull()
+  })
+})
+
+/**
+ * The watchdog in a child process of its own: one that spins on purpose is named by its stack while it spins and
+ * ended; one held in a syscall is named by what the kernel says; a desktop's only writes; and one stopped by
+ * SIGSTOP for longer than the kill mark is left alone.
+ */
+describe.runIf(process.platform === 'linux')('the watchdog', () => {
+  type Mode = 'spin' | 'read' | 'stop' | 'desktop'
+  const run = async (mode: Mode): Promise<{ lines: string[]; signal: NodeJS.Signals | null; code: number | null; fifo: string }> => {
+    const dir = mkdtempSync(join(tmpdir(), 'loopwatch-'))
+    const file = join(dir, 'stalls.log')
+    const fifo = join(dir, 'pipe')
+    writeFileSync(file, '')
+    spawnSync('mkfifo', [fifo])
+    const child = join(dir, 'child.mjs')
+    writeFileSync(
+      child,
+      `import { openSync, readSync, constants } from 'node:fs'
+const { startLoopWatch } = await import(${JSON.stringify(pathToFileURL(resolve(__dirname, 'loopWatch.ts')).href)})
+const mode = ${JSON.stringify(mode)}
+startLoopWatch(() => {}, { lateMs: 300, watchdog: { file: ${JSON.stringify(file)}, kill: mode !== 'desktop', stackAtMs: [1000, 2000], killAtMs: 4000 } })
+function step(x) { return (x * 7 + 1) % 1000003 }
+function spinOnPurpose() { let x = 0; for (;;) x = step(x) }
+// A read on a pipe nobody writes: the thread waits in the kernel, as on a stuck mount or a locked file.
+function readOnPurpose() { readSync(openSync(${JSON.stringify(fifo)}, constants.O_RDWR), Buffer.alloc(1)) }
+if (mode === 'spin' || mode === 'desktop') setTimeout(spinOnPurpose, 800)
+else if (mode === 'read') setTimeout(readOnPurpose, 800)
+else setTimeout(() => process.exit(0), 7000)
+`
+    )
+    const proc = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', child], { stdio: 'ignore', env: { PATH: process.env.PATH } })
+    if (mode === 'stop') {
+      setTimeout(() => proc.kill('SIGSTOP'), 800)
+      setTimeout(() => proc.kill('SIGCONT'), 5800)
+    }
+    // A desktop's watchdog never ends it: the test does, after the kill mark has long passed.
+    const killer = setTimeout(() => proc.kill('SIGTERM'), mode === 'desktop' ? 7_000 : 20_000)
+    const [code, signal] = await new Promise<[number | null, NodeJS.Signals | null]>((done) => proc.on('exit', (c, s) => done([c, s])))
+    clearTimeout(killer)
+    const lines = readFileSync(file, 'utf8').split('\n').filter(Boolean)
+    rmSync(dir, { recursive: true, force: true })
+    return { lines, signal, code, fifo }
+  }
+
+  it("writes the stuck thread's stack while it spins, then ends it", async () => {
+    const { lines, signal } = await run('spin')
+    expect(signal).toBe('SIGKILL')
+    expect(lines).toHaveLength(3)
+    expect(lines[0]).toMatch(/ loop-stuck 1s in JavaScript: (step|spinOnPurpose) \(child\.mjs:\d+:\d+\)/)
+    expect(lines[0]).toContain('spinOnPurpose')
+    expect(lines[1]).toMatch(/ loop-stuck 2s in JavaScript: .*spinOnPurpose/)
+    expect(lines[2]).toMatch(/ loop-stuck 4s in JavaScript, ending the process for systemd to start it again: .*spinOnPurpose/)
+  }, 30_000)
+
+  it('names a block in the kernel by its state, its call and the file it waits on, then ends it', async () => {
+    const { lines, signal, fifo } = await run('read')
+    expect(signal).toBe('SIGKILL')
+    expect(lines).toHaveLength(3)
+    for (const l of lines) expect(l).toContain(`not in JavaScript`)
+    expect(lines[0]).toMatch(/ loop-stuck 1s not in JavaScript: kernel: state=S \(sleeping\) read\(fd \d+ /)
+    expect(lines[0]).toContain(fifo)
+    expect(lines[2]).toMatch(/ loop-stuck 4s not in JavaScript, ending the process for systemd to start it again: kernel: /)
+  }, 30_000)
+
+  it('only writes in a desktop app, and never ends it', async () => {
+    const { lines, signal } = await run('desktop')
+    expect(signal).toBe('SIGTERM')
+    expect(lines).toHaveLength(2)
+    expect(lines.join('\n')).not.toContain('ending the process')
+  }, 30_000)
+
+  it('leaves a process that was stopped alone', async () => {
+    const { lines, code } = await run('stop')
+    expect(lines.filter((l) => l.includes('loop-stuck'))).toEqual([])
+    expect(code).toBe(0)
+  }, 30_000)
 })

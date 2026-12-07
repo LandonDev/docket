@@ -186,7 +186,8 @@ Read the file a task touches before changing that subject.
   start below the server through `spawnLowered` (childPriority.ts); what a
   window asks on connect and focus waits on no child or queue (heldAnswer.ts,
   box.md "Answers under load"); file trees cost a watch per folder, under a
-  ceiling (treewatch.ts, `watches` in doctor.get).
+  ceiling (treewatch.ts, `watches` in doctor.get); a loop stopped 5 s gets its stack in stalls.log, 120 s a
+  restart (loopWatch.ts `watchdogFor`, box.md "A loop that never comes back").
   [docs/agents/linux-agent-host.md](docs/agents/linux-agent-host.md)
 - **The Windows build** — an NSIS installer and a zip for x64, unsigned, per user with no admin
   (`%LOCALAPPDATA%\Programs\Docket`, an old install `TempCode`; data in `%LOCALAPPDATA%\Docket`); every Windows build

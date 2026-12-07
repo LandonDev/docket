@@ -3541,6 +3541,50 @@ At its source, a throwaway rig may drop its guest's flushes
 disk's scheduler is `none`, so `ionice` does nothing on the box; the io
 controller, `lazytime` and smaller writeback bursts are root's
 (.temp-code/plans/landed/F-box-slow/root-change-disk.md).
+
+### A loop that never comes back: the watchdog
+
+On 2026-12-07 the first boot of release 464 answered its last thread at
+21:05:39Z, 30 s after `boot listening`, and nothing more for 49 minutes:
+no thread event, every hook timed out, and no stall line, since
+`loop-blocked` is written only when the loop comes back. The service stayed
+"active" until a restart by hand. The account is
+.temp-code/plans/landed/F-host-hang-eta.md.
+
+A watchdog now runs in the same worker (loopWatch.ts, `watchdogFor`). While
+one block lasts it writes straight to stalls.log, at 5 s and at 30 s:
+- `loop-stuck <s>s in JavaScript: <frame> < <frame> …`, the main thread's
+  stack. The worker opens the inspector for it (SIGUSR1, on a free
+  127.0.0.1 port set as `process.debugPort`; a message posted to the main
+  thread's inspector from a worker waits for its loop, the inspector's own
+  socket does not), pauses the thread, reads the frames, resumes it and
+  closes the inspector at once (`process._debugEnd()`): the port is open for
+  about a fifth of a second. While it is open any local process that
+  connects to it could run code in the server as its user; it is never
+  opened on Windows, which has no SIGUSR1.
+- `loop-stuck <s>s not in JavaScript: kernel: state=D (disk sleep)
+  fdatasync(fd 37 /srv/…/docket.db-wal) wait=jbd2_log_wait_commit`, when
+  the thread is in a syscall (no port is opened then) or will not pause in
+  2 s: its state from `/proc/<pid>/task/<pid>/stat`, its syscall with an fd
+  argument named by its path, and its kernel wait, all readable without root.
+
+Where it may end the process: only on a headless host that a service
+manager starts again, the box's service (`TEMP_CODE_HEADLESS=1`, headless.ts
+`isHeadless`, and systemd's `INVOCATION_ID`; the unit has `Restart=always`).
+There it writes a last such line at 120 s, `…, ending the process for systemd
+to start it again`, and sends SIGKILL; the boot's resume picks the threads
+up. A desktop app on its prod data (his Mac, a PC) only writes; a dev, test
+or proof instance does nothing. `TEMP_CODE_LOOP_WATCHDOG` overrides: `0`
+none, `1` the lines, `kill` the lines and the exit.
+
+A block is timed on the worker's own monotonic clock. When that clock or the
+wall clock jumps between two of its looks (the machine slept, the process was
+stopped by SIGSTOP or a debugger), nothing before the jump counts; a debugger
+attached before a block began stops the watchdog for that block.
+loopWatch.test.ts proves it on child processes: one that spins on purpose is
+named by its stack twice and killed, one blocked in a read on a pipe is named
+by its state, call and path and killed, a desktop's spin is written twice and
+never ended, and one held by SIGSTOP past the kill mark is left alone.
 ### Work's indexes, and what the host keeps
 
 The tables Work walks grow with every thread, held act and deleted file,
