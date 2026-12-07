@@ -900,7 +900,7 @@ const SCENES: Scene[] = [
     run: async (t, phone) => {
       await fillGate(t, phone, { email: 'jwells', choice: true })
       await submit(t, phone)
-      await t.until('preview code', `/Preview code/.test(document.body.innerText)`)
+      await t.until('preview code', `/Enter the preview code/.test(document.body.innerText)`)
     }
   },
   {
@@ -1178,11 +1178,11 @@ const SCENES: Scene[] = [
   { name: 'd-asked', path: 'BOOKING:dasked', run: (t) => t.until('asked', `/Requested/.test(document.body.innerText)`) },
   { name: 'd-declined', path: 'BOOKING:ddeclined', run: (t) => t.until('declined', `/declined/.test(document.body.innerText)`) },
   { name: 'd-lapsed', path: 'BOOKING:dlapsed', run: (t) => t.until('lapsed', `/did not answer in time/.test(document.body.innerText)`) },
-  { name: 'd-taken', path: 'BOOKING:dtaken', run: (t) => t.until('taken', `/just taken/.test(document.body.innerText)`) },
+  { name: 'd-taken', path: 'BOOKING:dtaken', run: (t) => t.until('taken', `/no longer open/.test(document.body.innerText)`) },
   { name: 'd-cancelled-visitor', path: 'BOOKING:dcancelvisitor', run: (t) => t.until('cancelled', `/You cancelled/.test(document.body.innerText)`) },
   { name: 'd-cancelled-owner', path: 'BOOKING:dcancelowner', run: (t) => t.until('cancelled', `/cancelled this meeting/.test(document.body.innerText)`) },
   { name: 'd-outside', path: 'BOOKING:doutside', run: (t) => t.until('outside', `/were possible until/.test(document.body.innerText)`) },
-  { name: 'd-test', path: 'BOOKING:dtest', run: (t) => t.until('preview', `/This is a Preview/.test(document.body.innerText)`) },
+  { name: 'd-test', path: 'BOOKING:dtest', run: (t) => t.until('preview', `/Preview: no calendar was written/.test(document.body.innerText)`) },
   {
     name: 'd-calendar-menu',
     path: 'BOOKING:dwritten',

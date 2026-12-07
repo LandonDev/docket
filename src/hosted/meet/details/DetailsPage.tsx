@@ -225,7 +225,7 @@ function Details({
         ) : null}
 
         {/* while the calendar is written there is nothing yet to add, move or cancel */}
-        {waiting ? null : live ? (
+        {waiting || (live && b.state === 'asked' && !canChange) ? null : live ? (
           // On a phone the presses fill the column: Add to calendar across it, the two changes side by side under it.
           // A request has no Add to calendar: on a desktop its first press is a ghost, pulled in by its own padding so its
           // words keep the column's edge.
