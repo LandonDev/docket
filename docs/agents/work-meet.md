@@ -142,7 +142,8 @@ LifeOS answers an expected refusal as a value, `{ok: false, code,
 message, …}`, and null for "nothing here" (a draft, a deleted row and an
 unknown id alike). The route hands the value on with its code's status
 (`REFUSAL_STATUS`; a code this build does not know is 400) and null as
-404 `gone`. Its own: `session` 401, `nonce` 409, `range` 400 (a body or a
+404 `gone` (`wait`, 409: the calendar is writing the meeting this moment, and the
+page asks again shortly). Its own: `session` 401, `nonce` 409, `range` 400 (a body or a
 query of the wrong shape, never sent to LifeOS), `rate` 429, and `down`
 503 when LifeOS did not answer (logged by the function's name alone,
 never a visitor's word or an id).

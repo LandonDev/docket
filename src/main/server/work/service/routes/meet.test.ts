@@ -130,7 +130,7 @@ describe('the one road into LifeOS', () => {
   it('every call is GET or POST under /m/, and every refusal code has a status', () => {
     for (const def of CALLS) expect(def.path.source, def.path.source).toMatch(/^\^\\\/m\\\//)
     expect(new Set(CALLS.map((c) => c.method))).toEqual(new Set(['GET', 'POST']))
-    for (const code of ['gate', 'wrong-code', 'code-expired', 'code-locked', 'confirm', 'closed', 'paused', 'ended', 'taken', 'held', 'already', 'full', 'too-late', 'range', 'session', 'capped', 'rate', 'nonce', 'down'])
+    for (const code of ['gate', 'wrong-code', 'code-expired', 'code-locked', 'confirm', 'closed', 'paused', 'ended', 'taken', 'held', 'already', 'full', 'too-late', 'range', 'session', 'capped', 'rate', 'nonce', 'down', 'wait'])
       expect(REFUSAL_STATUS[code], code).toBeGreaterThanOrEqual(400)
   })
 })

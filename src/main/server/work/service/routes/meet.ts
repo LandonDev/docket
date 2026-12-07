@@ -90,6 +90,8 @@ export const REFUSAL_STATUS: Record<string, number> = {
   confirm: 403,
   'too-late': 403,
   taken: 409,
+  /** the calendar is writing the meeting this very moment: the page asks again shortly */
+  wait: 409,
   already: 409,
   nonce: 409,
   closed: 410,
