@@ -8,7 +8,7 @@ import { formatDayHeading, formatTime } from "work-kit/views/lib/format";
 import { CalendarCheck, ChevronDown, ChevronLeft, ChevronRight, Plus, Users } from "../../chrome/icons";
 import { RowsMenu, type MenuRow } from "../../chrome/menuRows";
 import { StatusMark } from "../../components/ui/status";
-import { listNeedsHim } from "@shared/work/meet";
+import { eventMeetOf, listNeedsHim } from "@shared/work/meet";
 import { useMeetList } from "../meet/data";
 import { layersChunk, MeetLayers, openMaker, openPageMaker, openScheduling } from "../meet/place";
 import { Bones, Region } from "../../components/bones";
@@ -512,13 +512,32 @@ export const EventRow = memo(function EventRow({
           </span>
         </span>
       </ContextMenuTrigger>
-      <EventMenu event={event} over={done} onPrepare={onPrepare} clashes={clash} environmentId={environmentId} day={day} />
+      <EventMenu event={event} over={done} onPrepare={onPrepare} clashes={clash} environmentId={environmentId} workspaceId={workspaceId} day={day} />
     </ContextMenu>
   );
 });
 
-function EventMenu({ event, over, onPrepare, clashes = NO_CLASHES, environmentId, day }: { event: AgendaEvent; over: boolean; onPrepare: (event: AgendaEvent) => void; clashes: readonly Clash[] | undefined; environmentId: string; /** the day the row sits under in its list */ day?: number | undefined }) {
+function EventMenu({
+  event,
+  over,
+  onPrepare,
+  clashes = NO_CLASHES,
+  environmentId,
+  workspaceId,
+  day,
+}: {
+  event: AgendaEvent;
+  over: boolean;
+  onPrepare: (event: AgendaEvent) => void;
+  clashes: readonly Clash[] | undefined;
+  environmentId: string;
+  workspaceId?: string | undefined;
+  /** the day the row sits under in its list */
+  day?: number | undefined;
+}) {
   const runPlay = playRunner();
+  // A meeting a poll's pick or a booking made (LifeOS's `events.meet`) is changed there: the menu opens it.
+  const meet = workspaceId ? eventMeetOf(event) : null;
   const jobName = useJobName(environmentId);
   const other = (clash: Clash) => (clash.a.eventId === event._id ? clash.b : clash.a);
   // Two events of one name are told apart by job and time, the time as the row's line says it (with its weekday on another day).
@@ -535,6 +554,9 @@ function EventMenu({ event, over, onPrepare, clashes = NO_CLASHES, environmentId
           {clashes.length === 1 ? "Show clash" : `Show clash with ${named(clash)}`}
         </ContextMenuItem>
       ))}
+      {meet && workspaceId ? (
+        <ContextMenuItem onClick={() => openScheduling(workspaceId, meet.kind === "poll" ? { poll: meet.id } : { booking: meet.id })}>{meet.kind === "poll" ? "Open poll" : "Open booking"}</ContextMenuItem>
+      ) : null}
       {runPlay ? <ContextMenuItem onClick={() => runPlay(eventChip(event))}>Run a play…</ContextMenuItem> : null}
     </ContextMenuContent>
   );

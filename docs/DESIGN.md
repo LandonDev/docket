@@ -5162,6 +5162,17 @@ of each).
   medium over when it goes, its subject and body on the `muted` fill as the
   visitor reads them, then one 12px muted line saying the calendar's own
   invitations tell a booking, a move and a cancel.
+- **The held card** (`meet.publish` in the Outbox) is the host's words in
+  14px on 22px lines, a fact a line 6px apart, in the host's order: a line's
+  own name muted before its words ("Lengths:"), a gate's question indented
+  16px under the gate's line, the address wrapping anywhere. Nothing else.
+- **Today** gives Scheduling a section of its own while something waits:
+  the title as LifeOS words it over one 12px line of what waits ("A request
+  waits for you", "Everyone has answered", "Not on the calendar yet"), with
+  Approve and Decline, or Retry, as the row's verbs. No glyph leads.
+- **A meeting's prep page** shows "From <title>" in the page's section
+  grammar after last time's: each answer a 12px muted label over its 13px
+  text, the heading the way back to the booking or poll.
 - **Motion** is the house's: the sheets, the dialogs, the menus and the toast.
   Nothing in the lists, the month or the grid moves.
 

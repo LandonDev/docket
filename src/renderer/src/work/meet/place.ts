@@ -54,14 +54,35 @@ export function useMeetPlace(workspaceId: string): Place {
 /** What Scheduling opens on: its list, a poll's report, a page's screen, or a booking (its page's screen with its sheet). */
 export type SchedulingTarget = { poll: string } | { page: string } | { booking: string; page?: string } | null;
 
-/** Scheduling, on its list or on what `to` names: the one way in for a press, a tell or a row of another view. */
-export function openScheduling(workspaceId: string, to: SchedulingTarget | string | null = null): void {
-  const target: SchedulingTarget = typeof to === "string" ? { poll: to } : to;
-  setPlace(workspaceId, {
+/**
+ * A tell's `at` (`poll:<id>`, `page:<id>`, `booking:<id>`; work/meet/tells.ts on the host) as a target; a bare id is a
+ * poll's, and anything else is the list.
+ */
+export function targetOf(at: string | null | undefined): SchedulingTarget {
+  if (!at) return null;
+  const cut = at.indexOf(":");
+  if (cut < 0) return { poll: at };
+  const kind = at.slice(0, cut);
+  const id = at.slice(cut + 1);
+  if (!id) return null;
+  if (kind === "poll") return { poll: id };
+  if (kind === "page") return { page: id };
+  if (kind === "booking") return { booking: id };
+  return null;
+}
+
+/** The place a target stands Scheduling on. */
+export function placeFor(target: SchedulingTarget): Place {
+  return {
     poll: target && "poll" in target ? target.poll : null,
     page: target && "page" in target ? (target.page ?? null) : null,
     booking: target && "booking" in target ? target.booking : null,
-  });
+  };
+}
+
+/** Scheduling, on its list or on what `to` names (a target, or a tell's `at`): the one way in for a press, a tell or a row of another view. */
+export function openScheduling(workspaceId: string, to: SchedulingTarget | string | null = null): void {
+  setPlace(workspaceId, placeFor(typeof to === "string" ? targetOf(to) : to));
   openWorkView({ workspaceId, view: "scheduling" });
 }
 

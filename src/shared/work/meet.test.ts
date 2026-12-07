@@ -144,3 +144,12 @@ describe('a booking page in words', () => {
     expect(calendarWords({ state: 'booked', calendar: 'clash' })).toBe('Something else is in the calendar at this time now')
   })
 })
+
+describe('a list LifeOS answered in a stray shape', () => {
+  it('reads as an empty list, never a throw', async () => {
+    const { listOf, listNeedsHim } = await import('./meet')
+    expect(listOf([])).toEqual({ polls: [], pages: [] })
+    expect(listOf(null)).toEqual({ polls: [], pages: [] })
+    expect(listNeedsHim([] as never)).toBe(false)
+  })
+})

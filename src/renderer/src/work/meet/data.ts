@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { makeFunctionReference } from "convex/server";
 import type { SectorKey } from "@shared/work";
-import type { BookingRow, DayHours, MeetList, PageDoc, PageInput, PollDoc, PollInput, PollReport, Rules, Target } from "@shared/work/meet";
+import { listOf, type BookingRow, type DayHours, type MeetList, type PageDoc, type PageInput, type PollDoc, type PollInput, type PollReport, type Rules, type Target } from "@shared/work/meet";
 import { MeetRequestSchemas, type MeetOrigin } from "@shared/contract-work-meet";
 import { registry } from "../../lib/connection";
 import { saveDownload } from "../../lib/native";
@@ -23,7 +23,13 @@ import { sessionWords, useLifeosQuery, type LifeosQuery, type LifeosSession } fr
 
 // ── reads ──────────────────────────────────────────────────────────────
 
-export const useMeetList = (lifeos: LifeosSession, sector: SectorKey): LifeosQuery<MeetList> => useLifeosQuery<MeetList>(lifeos, "meet:list", { sector });
+/** A job's polls and pages, always whole: a stray answer reads as an empty list (`listOf`). */
+export function useMeetList(lifeos: LifeosSession, sector: SectorKey): LifeosQuery<MeetList> {
+  const read = useLifeosQuery<MeetList>(lifeos, "meet:list", { sector });
+  const value = read.status === "ready" ? read.value : undefined;
+  const list = useMemo(() => listOf(value), [value]);
+  return read.status === "ready" ? { ...read, value: list } : read;
+}
 export const usePoll = (lifeos: LifeosSession, id: string): LifeosQuery<PollDoc | null> => useLifeosQuery<PollDoc | null>(lifeos, "meet:poll", { id });
 export const useReport = (lifeos: LifeosSession, id: string): LifeosQuery<PollReport | null> => useLifeosQuery<PollReport | null>(lifeos, "meet:report", { id });
 export const usePeople = (lifeos: LifeosSession, sector: SectorKey): LifeosQuery<DirectoryPerson[]> => useLifeosQuery<DirectoryPerson[]>(lifeos, "people:directory", { sector });
@@ -31,6 +37,9 @@ export const usePage = (lifeos: LifeosSession, id: string): LifeosQuery<PageDoc 
 export const useBookings = (lifeos: LifeosSession, pageId: string): LifeosQuery<BookingRow[]> => useLifeosQuery<BookingRow[]>(lifeos, "meet:bookings", { pageId });
 export const useBooking = (lifeos: LifeosSession, id: string): LifeosQuery<BookingRow | null> => useLifeosQuery<BookingRow | null>(lifeos, "meet:booking", { id });
 /** The job's saved open hours (seven days, Sunday first) and its default rules; LifeOS's defaults while unset. */
+/** What wants him now, for Today and the tells (`meet:attention {}`): Today reads it on its one session for every job. */
+export const ATTENTION = "meet:attention";
+
 export const useHours = (lifeos: LifeosSession, sector: SectorKey): LifeosQuery<{ hours: DayHours[]; rules: Rules }> => useLifeosQuery<{ hours: DayHours[]; rules: Rules }>(lifeos, "meet:hours", { sector });
 
 /**

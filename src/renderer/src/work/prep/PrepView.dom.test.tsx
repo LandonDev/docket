@@ -634,6 +634,23 @@ describe("the body alone", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Staff sync");
     expect(host.asked).toEqual([]);
   });
+
+  it("says what a booking's visitor answered, as text, with the way back to the booking", async () => {
+    const page = { ...facts(), meet: { kind: "booking", id: "b_1", title: "Intro call", answers: [{ label: "Which team are you with?", text: "Ridgeline varsity" }, { label: "Anything else?", text: "<b>Not markup</b>" }] } } as PrepPage;
+    render(<PrepPageBody page={page} faces={new Map()} now={NOW} onRetry={() => {}} onAddPeople={() => {}} />);
+    const section = screen.getByRole("region", { name: "From Intro call" });
+    expect([...section.querySelectorAll("[data-prep-answer]")].map((a) => a.textContent)).toEqual(["Which team are you with?Ridgeline varsity", "Anything else?<b>Not markup</b>"]);
+    expect(section.querySelector("b")).toBeNull();
+    await act(async () => fireEvent.click(within(section).getByRole("button", { name: "From Intro call" })));
+    expect(workViewNow()).toEqual({ workspaceId: "ws", view: "scheduling" });
+    const { placeOf } = await import("../meet/place");
+    expect(placeOf("ws")).toEqual({ poll: null, page: null, booking: "b_1" });
+  });
+
+  it("draws nothing of meeting pickers on a page with no poll or booking behind it", () => {
+    render(<PrepPageBody page={facts()} faces={new Map()} now={NOW} onRetry={() => {}} onAddPeople={() => {}} />);
+    expect(screen.queryByRole("region", { name: /^From / })).toBeNull();
+  });
 });
 
 // ── The brief (P2), prepare ahead (P3) and after the meeting (P4) ──

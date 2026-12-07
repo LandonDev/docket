@@ -19,7 +19,8 @@ import { PageVerbs, PrepPageBody, PrepSkeleton } from "./PrepView";
  * waits), `after-ticked` (two ticked, the one button counting them), `filed`
  * (two of them in LifeOS), `failed` (a filing LifeOS did not
  * take), `recording` (the notes are a recording its thread is still reading),
- * and `loading` and `partial` (the bones; a part that did not load). The two
+ * `booked` (a meeting a booking page made: what the visitor answered), and
+ * `loading` and `partial` (the bones; a part that did not load). The two
  * dialogs' insides stand still in a panel drawn as the app's: `notes`,
  * `notes-typed`, `notes-uploading`, `notes-failed`, `people`, `people-typed`,
  * `people-loading`.
@@ -218,6 +219,20 @@ function DialogPreview({ state }: { state: string }) {
   );
 }
 
+/** `booked`: a meeting a booking page made, with what the visitor answered before they came (`PrepPage.meet`). */
+const BOOKED = {
+  ...FACTS,
+  meet: {
+    kind: "booking",
+    id: "b_1",
+    title: "Intro call",
+    answers: [
+      { label: "Which team are you with?", text: "Ridgeline varsity" },
+      { label: "What would you like to talk about?", text: "Joining the spring league, and whether our JV can scrim on weeknights." },
+    ],
+  },
+} as PrepPage;
+
 export function PrepPreview({ state = "facts" }: { state?: string }) {
   if (state.startsWith("notes") || state.startsWith("people")) return <DialogPreview state={state} />;
   if (state === "loading")
@@ -228,7 +243,7 @@ export function PrepPreview({ state = "facts" }: { state?: string }) {
     );
   const after = state === "after" || state === "after-ticked" || state === "filed" || state === "failed" || state.startsWith("recording");
   const page =
-    state === "recording" ? RECORDED : state === "recording-failed" ? UNREAD : state === "nobody" ? NOBODY : state === "partial" ? { ...FACTS, tasks: [], problems: ["tasks" as const] } : state === "preparing" ? PREPARING : state === "briefed" ? BRIEFED : state === "filed" ? FILED : after ? AFTER : FACTS;
+    state === "recording" ? RECORDED : state === "recording-failed" ? UNREAD : state === "nobody" ? NOBODY : state === "partial" ? { ...FACTS, tasks: [], problems: ["tasks" as const] } : state === "preparing" ? PREPARING : state === "briefed" ? BRIEFED : state === "filed" ? FILED : state === "booked" ? BOOKED : after ? AFTER : FACTS;
   const now = after ? LATER : NOW;
   const verb = headVerb(page, now, { brief: state === "preparing" ? "running" : "idle", follow: state.startsWith("recording") ? "running" : "idle" });
   return (

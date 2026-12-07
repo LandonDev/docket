@@ -7,6 +7,7 @@ import { workPlaceRow } from "../../lib/workPlaces";
 import { Calendar, Mail } from "../icons";
 import { source as messages, waitingRows as chatRows } from "../messages/today";
 import { owedRows, source as money } from "../money/today";
+import { attentionRows, source as meet } from "../meet/today";
 import type { HostItem } from "../outbox/store";
 import { PlaceFrame } from "../places/WorkPlacePage";
 import { readyRow } from "../review/today";
@@ -159,7 +160,7 @@ function modelOf(state: State) {
 }
 
 // What the other pillars add (docs/agents/work-today.md "Adding to Today"), each through its own row maker with made-up
-// values: clashes mark two meetings, Messages and Money bring a section each, the review a row under Also.
+// values: clashes mark two meetings, Messages, Scheduling and Money bring a section each, the review a row under Also.
 const NOON = new Date(2026, 10, 23, 9, 30).getTime();
 const PILLARS = [
   fed(HELD, { rows: HELD_ROWS.slice(0, 1) }),
@@ -191,6 +192,15 @@ const PILLARS = [
       ],
       NOON,
       noop,
+    ),
+  }),
+  fed(meet.section!, {
+    rows: attentionRows(
+      [
+        { key: "booking.asked:b1", kind: "booking.asked", sector: "purdue", title: "Intro call, Tue, Nov 24, 2:00 PM", at: NOON - 3_600_000, by: NOON + 29 * 3_600_000, ref: { table: "meetBookings", id: "b1" } },
+        { key: "poll.complete:p1", kind: "poll.complete", sector: "purdue", title: "Captains check-in", at: NOON - 2 * 3_600_000, ref: { table: "meetPolls", id: "p1" } },
+      ],
+      { workspaceOf: (sector) => job("box", sector), open: noop, decide: async () => {}, retry: async () => {} },
     ),
   }),
   fed(money.section!, {

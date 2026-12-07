@@ -35,6 +35,8 @@ import type { WorkViewProps } from "../views/registry";
 import { registry } from "../../lib/connection";
 import { useMsformsOffered } from "../msforms/offer";
 import { ViewStateLine } from "../views/ViewStateLine";
+import { prepMeetOf } from "@shared/work/meet";
+import { openScheduling } from "../meet/place";
 import { briefPrep, decidePrepTasks, followUpPrep, heldNotes, loadPrep, openNotesDoc, setPrepAhead, usePrep, usePrepHeld } from "./data";
 import {
   addTasksLabel,
@@ -498,6 +500,7 @@ export interface PrepBodyProps {
 export function PrepPageBody({ page, faces, now = Date.now(), verb = null, briefWorking, offer = false, hostHeld = false, onRetry, onAddPeople, onDecide, onOpenDraft, onOpenNotesFile, host, onSetUp, onAhead, onDismissOffer, refreshError = null, failedAtFirst, tickedAtFirst }: PrepBodyProps) {
   const { event, workspaceId, doc } = page;
   const go = (view: string, target: Record<string, unknown>) => openWorkView({ workspaceId, view, ...target });
+  const meet = prepMeetOf(page);
   const openLine = (line: PrepLine) => (line.ref ? () => openRef(workspaceId, line.ref!) : undefined);
   const more = moreWords(page.morePeople);
   const after = doc.after;
@@ -643,6 +646,23 @@ export function PrepPageBody({ page, faces, now = Date.now(), verb = null, brief
             ))}
             {page.last.tasks.map((task) => (
               <TaskRow key={task.id} task={task} line="Still to do" now={now} onOpen={() => go("tasks", { task: task.id })} />
+            ))}
+          </Section>
+        ) : null}
+
+        {meet ? (
+          // The poll or booking that made the meeting: what they answered before they came, as plain text; the heading
+          // goes back to it in Scheduling.
+          <Section
+            label={`From ${meet.title}`}
+            onOpenLabel={() => openScheduling(workspaceId, meet.kind === "poll" ? { poll: meet.id } : { booking: meet.id })}
+            foot={meet.answers.length ? null : <p className="py-1.5 text-[13px] leading-5 text-muted-foreground">No questions answered</p>}
+          >
+            {meet.answers.map((a, i) => (
+              <div key={`${i}:${a.label}`} role="listitem" data-prep-answer className="flex min-w-0 flex-col py-1.5">
+                <span className="text-xs text-muted-foreground">{a.label}</span>
+                <span className="text-[13px] leading-5 break-words whitespace-pre-wrap text-foreground select-text">{a.text}</span>
+              </div>
             ))}
           </Section>
         ) : null}

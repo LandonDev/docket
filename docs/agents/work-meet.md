@@ -235,6 +235,11 @@ it was held, so the thread can say the address it will have.
   `stale` refusal in the gap is out of date too.
 - His own Publish in the maker is `meet:publish` straight from the dialog,
   his press, with no Outbox row.
+- **The card** (`work/meet/act.ts`, `MeetActView.tsx`, the chunk
+  `work-meet-act`): `content` whole and in the host's order, a fact a line,
+  a line's own name ("Lengths:", "Asked:") muted before its words and a
+  gate's question indented under it (`publishLines`); a payload with no
+  words takes the generic view.
 
 ## Methods
 
@@ -270,7 +275,9 @@ host adds a verb. Each opens Scheduling on its row (`open: {view:
 'scheduling', workspaceId, at: 'poll:<id>' | 'page:<id>' | 'booking:<id>'}`),
 and `by` (a request's start, a poll's close) is the deadline the digest
 reads. No new volume control: every kind is in the digest's `meetings`
-group.
+group. The window takes that `at` through `openScheduling(workspaceId, at)`
+(work/meet/place.ts `targetOf`: `poll:`, `page:` or `booking:`, a bare id a
+poll's).
 
 | Kind | When |
 |---|---|
@@ -612,6 +619,25 @@ matcher, with the tell `meet.booking.asked` opening `{held: ref}`. `HeldRef`, wh
 the phone's contract mirrors, would not change: such a row is
 `{at: 'host', id}`.
 
+## Around Docket
+
+- **Today** (`work/meet/today.ts`, one line in `TODAY_SOURCES`): the section
+  Scheduling, order 45, drawn only while it has a row, from `meet:attention`
+  on Today's one session (`useLifeosRows`, so a sector the session lacks is
+  read on another host). Three kinds: a request (Approve and Decline in the
+  row, `meet:decide` through the session that read its sector; the row
+  leaves at once and comes back if LifeOS refuses), a poll everyone has
+  answered (its press opens the report to pick), a calendar write that waits
+  or was refused (Retry, `meet:retry`). Never a booked meeting: Meetings
+  lists those. Requests lead, by the meeting each asks for; a press opens
+  Scheduling in the job's workspace (`goTo`).
+- **Agenda's List**: an event LifeOS marks `meet: {kind, id}` (`eventMeetOf`)
+  has Open booking or Open poll in its row menu, after Show clash.
+- **A meeting's prep page** (`work/prep/PrepView.tsx`): `PrepPage.meet`
+  (`prepMeetOf`) is a section "From <title>" after last time's: each gate
+  answer a 12px label over its text, plain and selectable; its heading goes
+  back to the booking or the poll. A page without it draws nothing.
+
 ## Tests
 
 `src/shared/work/meet.test.ts`, `src/renderer/src/work/meet/*.test.ts(x)` (the
@@ -625,7 +651,9 @@ table, Close and Reopen; `pageModel.test.ts`, `PageMaker.dom.test.tsx`: the
 page's defaults, the address and "taken", hours both ways, a length, Mails,
 Publish; `PageScreen.dom.test.tsx`: the sections, Approve and Decline, the
 switch and Delete, each booking state, Share's lengths and the one-person
-link), `work/agenda/AgendaView.dom.test.tsx` (New's menu, the
+link), `around.dom.test.tsx` (the held card, Today's rows and presses, Agenda's
+Open booking and Open poll, a tell's `at`), `work/prep/PrepView.dom.test.tsx`
+("From <title>"), `work/agenda/AgendaView.dom.test.tsx` (New's menu, the
 Scheduling press and its mark). Previews: `work/meet/Scheduling.preview.tsx`.
 
 `src/main/server/work/service/meetHost.test.ts` (every 404 the host rule

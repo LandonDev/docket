@@ -214,7 +214,7 @@ export interface BookingRow {
 /** What wants him now (`meet:attention`): a row a tell and Today read, his own words and a time only. */
 export interface AttentionRow {
   key: string
-  kind: 'booking.made' | 'booking.asked' | 'calendar.pending' | 'calendar.clash' | 'poll.complete' | 'poll.closing' | 'codes.capped'
+  kind: 'booking.made' | 'booking.asked' | 'booking.changed' | 'calendar.pending' | 'calendar.clash' | 'poll.complete' | 'poll.closing' | 'codes.capped' | 'contact.unconfirmed'
   sector: MeetSector
   title: string
   at: number
@@ -475,9 +475,13 @@ export function pageLine(row: PageRow): string {
 }
 
 /** Whether anything in the list waits on him: Agenda's Scheduling press wears the wait mark while it does. */
-export const listNeedsHim = (list: MeetList | null | undefined): boolean =>
-  // An answer that is not a list (a LifeOS a build behind, a fault's shape) needs nothing of him.
-  !!list && ((Array.isArray(list.polls) && list.polls.some((p) => p.needsHim)) || (Array.isArray(list.pages) && list.pages.some((p) => p.needsHim)))
+export const listNeedsHim = (list: MeetList | null | undefined): boolean => !!list && (listOf(list).polls.some((p) => p.needsHim) || listOf(list).pages.some((p) => p.needsHim))
+
+/** A list whatever LifeOS answered: a stray shape (an older LifeOS, a fault's answer) is an empty one, never a throw. */
+export function listOf(value: unknown): MeetList {
+  const list = value as Partial<MeetList> | null | undefined
+  return { polls: Array.isArray(list?.polls) ? list.polls : [], pages: Array.isArray(list?.pages) ? list.pages : [] }
+}
 
 // ── a booking in words ─────────────────────────────────────────────────
 
@@ -538,4 +542,73 @@ export function hoursWords(hours: readonly DayHours[]): string {
   }
   if (!runs.length) return 'No open hours'
   return runs.map((r) => `${r.from === r.to ? WEEKDAY_SHORT[r.from] : `${WEEKDAY_SHORT[r.from]} to ${WEEKDAY_SHORT[r.to]}`} ${r.words}`).join(', ')
+}
+
+/** What LifeOS puts on an event meet made (`events.meet`): the poll it picked or the booking it is. */
+export interface EventMeet {
+  kind: 'poll' | 'booking'
+  id: string
+}
+
+/** An event's `meet`, where it has a whole one; anything else (an older LifeOS, a stray shape) is none. */
+export function eventMeetOf(event: unknown): EventMeet | null {
+  const meet = (event as { meet?: unknown } | null)?.meet as Partial<EventMeet> | undefined
+  if (!meet || (meet.kind !== 'poll' && meet.kind !== 'booking') || typeof meet.id !== 'string' || !meet.id) return null
+  return { kind: meet.kind, id: meet.id }
+}
+
+/** Where meet made a contact (`people.source`): this job's poll or page, its title then, and when. */
+export interface PersonSource {
+  kind: 'meet'
+  what: 'poll' | 'page'
+  id: string
+  title: string
+  sector: MeetSector
+  at: number
+}
+
+/** A person's `source`, where meet made them; anything else is none. */
+export function personSourceOf(person: unknown): PersonSource | null {
+  const source = (person as { source?: unknown } | null)?.source as Partial<PersonSource> | undefined
+  if (!source || source.kind !== 'meet' || (source.what !== 'poll' && source.what !== 'page')) return null
+  if (typeof source.id !== 'string' || typeof source.title !== 'string' || typeof source.at !== 'number') return null
+  return source as PersonSource
+}
+
+/** A held `meet.publish` (an agent's poll or page waiting for his Publish), as the host writes it. */
+export interface MeetPublishPayload {
+  kind: 'poll' | 'page'
+  id: string
+  sector: MeetSector
+  rev: number
+  title: string
+  /** The poll or page in words, a line each. */
+  content: string[]
+  publicId?: string
+}
+
+/** The lines of a held publish's words; a payload with none (an older host, a stray shape) has none. */
+export function publishLines(payload: unknown): string[] {
+  const content = (payload as { content?: unknown } | null)?.content
+  const lines = Array.isArray(content) ? content : typeof content === 'string' ? content.split('\n') : []
+  return lines.filter((l): l is string => typeof l === 'string' && l.trim() !== '')
+}
+
+/**
+ * What a meeting's prep page carries of the poll or booking that made it (`PrepPage.meet`, gathered by the host):
+ * its title and the gate's answers, each a label over plain text.
+ */
+export interface PrepMeet {
+  kind: 'poll' | 'booking'
+  id: string
+  title: string
+  answers: { label: string; text: string }[]
+}
+
+/** A prep page's `meet`, where it has a whole one; answers with no words are left out. */
+export function prepMeetOf(page: unknown): PrepMeet | null {
+  const meet = (page as { meet?: unknown } | null)?.meet as Partial<PrepMeet> | undefined
+  if (!meet || (meet.kind !== 'poll' && meet.kind !== 'booking') || typeof meet.id !== 'string' || typeof meet.title !== 'string') return null
+  const answers = Array.isArray(meet.answers) ? meet.answers.filter((a) => typeof a?.label === 'string' && typeof a?.text === 'string' && a.text.trim() !== '') : []
+  return { kind: meet.kind, id: meet.id, title: meet.title, answers }
 }

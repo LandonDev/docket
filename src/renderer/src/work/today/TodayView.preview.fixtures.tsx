@@ -17,7 +17,7 @@ export const fixtures = [
   { name: "LifeOS is still connecting on the box", props: { state: "connecting" } },
   { name: "All clear", props: { state: "clear" } },
   { name: "All clear, the day's meetings over", props: { state: "evening" } },
-  { name: "With the other pillars' rows: clashes, Messages, Owed, the review", props: { state: "pillars" } },
+  { name: "With the other pillars' rows: clashes, Messages, Scheduling, Owed, the review", props: { state: "pillars" } },
   { name: "A job with a long name", props: { state: "long-job" } },
   { name: "No jobs yet", props: { state: "no-jobs" } },
   { name: "The held sheet", props: { state: "sheet" } },
