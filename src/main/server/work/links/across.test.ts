@@ -256,6 +256,19 @@ describe('the fence a marked code thread runs inside', () => {
     expect(await start(workThread.id, { workspaceId: project.workspaceId, provider: 'cursor', model: 'auto' })).toMatch(/not offered for Work/)
   })
 
+  it("its worktree is cut from the project branch, never from the work branch his checkout has out", async () => {
+    const { project, workThread } = await setup()
+    const git = (...args: string[]) => execFileSync('git', ['-C', project.cwd, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { encoding: 'utf8' }).trim()
+    const base = git('rev-parse', 'master')
+    git('checkout', '-q', '-b', 'fix-nav')
+    writeFileSync(join(project.cwd, 'nav'), 'unfinished\n')
+    git('add', '.')
+    git('commit', '-q', '-m', 'his unfinished nav')
+    const into = (await start(workThread.id, { workspaceId: project.workspaceId, projectId: project.id })) as { threadId: string }
+    const made = registry.get(into.threadId)!
+    expect(execFileSync('git', ['-C', made.cwd, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()).toBe(base)
+  })
+
   it("its first message opens with the link's head; a Work thread a code thread started says so in its first paragraph", async () => {
     const { job, code, workThread, codeThread } = await setup()
     const into = (await start(workThread.id, { workspaceId: code.id, firstMessage: 'fix the form' })) as { threadId: string }

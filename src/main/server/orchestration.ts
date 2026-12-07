@@ -56,6 +56,7 @@ import { foldTodo, newTodoFold, tallyOf } from './todos'
 import { computerActivity } from '@shared/computer/words'
 import { fencedSession, sessionScopeOf, statusOnlyReport } from '@shared/work/ids'
 import { acrossLink, OUTSIDE_FENCE, OUTSIDE_LINKS, scopeFactsOf, withinFence } from './work/scope'
+import { defaultBranchOf } from './mergeBranch'
 
 // Work's scope rule for the app tools (apptools.ts), which may load nothing under work/ itself. work/scope.ts is
 // the host's own rule, not a pillar: it imports no pillar, not the registry and not the mount (work/scope.test.ts).
@@ -161,16 +162,34 @@ const providerIds = Object.keys(CATALOG) as [ProviderId, ...ProviderId[]]
 
 /** Writing subagents get a git worktree by default so parallel edits
  *  can't collide. Falls back to the parent cwd outside a git repo. */
-export async function worktreeFor(parentCwd: string, sessionTag: string): Promise<string | null> {
+export async function worktreeFor(parentCwd: string, sessionTag: string, startPoint?: string): Promise<string | null> {
   try {
     await execFileP('git', ['-C', parentCwd, 'rev-parse', '--git-dir'])
     const dir = join(homedir(), '.temp-code', 'worktrees', sessionTag)
     mkdirSync(join(homedir(), '.temp-code', 'worktrees'), { recursive: true })
-    await execFileP('git', ['-C', parentCwd, 'worktree', 'add', dir, '-b', `tc/${sessionTag}`])
+    await execFileP('git', ['-C', parentCwd, 'worktree', 'add', dir, '-b', `tc/${sessionTag}`, ...(startPoint ? [startPoint] : [])])
     return dir
   } catch {
     return null
   }
+}
+
+/**
+ * A marked root thread's own worktree (docs/agents/workspace-links.md), cut from the project branch: origin's copy
+ * when this checkout knows one, else the local branch. Never from whatever his checkout has out, whose unpushed
+ * commits on a branch of his would ride its landing. Null: no project branch to cut it from.
+ */
+export async function linkWorktreeFor(cwd: string, branch: string | null, sessionTag: string): Promise<string | null> {
+  const name = branch ?? (await defaultBranchOf(cwd))
+  if (!name) return null
+  for (const ref of [`refs/remotes/origin/${name}`, `refs/heads/${name}`]) {
+    const known = await execFileP('git', ['-C', cwd, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).then(
+      () => true,
+      () => false
+    )
+    if (known) return worktreeFor(cwd, sessionTag, ref)
+  }
+  return null
 }
 
 // ── event-log readers (shared with the transcript mirrors, M8) ─────────

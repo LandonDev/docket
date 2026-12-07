@@ -186,7 +186,7 @@ import {
   threadPreamble
 } from './threads'
 import { computerMechanicsFor } from './apptools'
-import { batchMembershipOf, chatPinsItself, isMasterSession, masterDeclinedKey, masterMechanicsFor, masterPinNotice, notifyParentOfSettle, prototypeLooksLines, settleTargets, worktreeFor } from './orchestration'
+import { batchMembershipOf, chatPinsItself, isMasterSession, linkWorktreeFor, masterDeclinedKey, masterMechanicsFor, masterPinNotice, notifyParentOfSettle, prototypeLooksLines, settleTargets } from './orchestration'
 import { batches } from './batch'
 import { HANDOVER_PREFIX, SUCCESSOR_PREFIX, successorAtFirst, successorCreate, type SuccessorDeps } from './masterSuccessor'
 import { foldTodo, newTodoFold, tallyOf, type TaskTally, type TodoFold } from './todos'
@@ -3632,8 +3632,8 @@ export class SessionRegistry {
     // harnessConfigFiles), so those wait for him (docs/agents/workspace-links.md).
     if (!stamp && linkFrom?.by === 'thread' && project && !params.parentId) {
       // The branch it lands is this one alone (work/links/rule.ts `linkBranch`: `tc/link-<id>`).
-      const own = await worktreeFor(project.cwd, `link-${id}`)
-      if (!own) throw new WorkRefused(`refused: a thread a job's thread starts runs in its own git worktree, and ${project.name} is not a git checkout; nothing was started.`)
+      const own = await linkWorktreeFor(project.cwd, project.branch, `link-${id}`)
+      if (!own) throw new WorkRefused(`refused: a thread a job's thread starts runs in its own git worktree cut from the project branch, and ${project.name} is not a git checkout with one; nothing was started.`)
       cwd = own
     }
     // A code thread the host itself runs in a checkout of its own, whatever its project's folder: a merge's reviewer

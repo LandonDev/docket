@@ -90,8 +90,10 @@ thread inside the fence asks it:
 - Away treats it as a code thread: it follows the Away switch for Code on the host it runs on, for questions and
   approvals, as his own code threads do (`awayKindOfSession` reads the scope alone; the owner's ruling, 2026-11-29).
   Away releases no held item for it, as for any thread;
-- in a project it runs in its own git worktree (`~/.temp-code/worktrees/link-<id>`); a project that is not a git
-  checkout is refused;
+- in a project it runs in its own git worktree (`~/.temp-code/worktrees/link-<id>`), cut from the project branch,
+  origin's copy when the checkout knows one (orchestration.ts `linkWorktreeFor`), never from what his checkout has
+  out, so his unpushed commits on a branch of his never ride its landing; a project that is not a git checkout, or
+  has no project branch, is refused;
 - it starts nothing on another host but a Work thread of a linked job, spawns no subagent there and never moves host;
 - its first message opens with `linkPreambleHead` (work/preamble.ts), which tells it to land with `merge_branch`
   and never to push by hand.
