@@ -443,7 +443,7 @@ describe("Pick", () => {
   it("says a meeting still waiting on the calendar, and that a move of it tells no one of a move", async () => {
     // The first write still waits: LifeOS changes it where it waits, so the invitation goes out once, at the new time.
     const { convex } = body({ ...REPORT, poll: { ...POLL, state: "picked", picked: { start: AT(1, 11), end: AT(1, 11, 30), opId: "op1", attendees: ["sam.ortiz@example.com", "dana.lee@example.com"] } } });
-    convex.answer("calendarOps:get", { status: "queued" });
+    convex.answer("calendarOps:get", { kind: "create", status: "queued" });
     convex.onWrite("meet:pick", () => ({ opId: "op1", eventId: "ev1" }));
     await waitFor(() => expect(best()[0]!.querySelector("[data-best-note]")!.textContent).toBe("Waiting for the calendar"));
     expect(best()[0]!.querySelector("[data-best-note]")!.className).toContain("text-muted-foreground");
@@ -455,15 +455,49 @@ describe("Pick", () => {
     // No guest was ever told of it, so clearing every tick tells no one they are off it.
     expect(told()).toBe("It is not on the calendar yet, so no one is told.");
     picked.follows = [];
-    fireEvent.click(within(dialog).getByRole("button", { name: "Move the meeting" }));
+    // The press is a first pick's, as the toast will be: no one is invited now, so it adds to his calendar.
+    expect(within(dialog).queryByRole("button", { name: "Move the meeting" })).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add to calendar" }));
     await waitFor(() => expect(picked.follows).toHaveLength(1));
     // The toast follows the write that will complete, a first one: Adding, never Moved.
     expect(picked.follows[0]![3]).toEqual(pickTold(false, 0, "Spring planning call"));
   });
 
+  it("keeps a move a move while it waits on the calendar, and says a refused one did not move the meeting", async () => {
+    // The meeting is written and its guests hold it; the last change is a move, still to be sent.
+    const set = { ...REPORT, poll: { ...POLL, state: "picked" as const, picked: { start: AT(1, 11), end: AT(1, 11, 30), opId: "op2", attendees: ["sam.ortiz@example.com", "dana.lee@example.com"] } } };
+    const { convex } = body(set);
+    convex.answer("calendarOps:get", { kind: "update", status: "queued" });
+    convex.onWrite("meet:pick", () => ({ opId: "op2", eventId: "ev1" }));
+    await waitFor(() => expect(best()[0]!.querySelector("[data-best-note]")!.textContent).toBe("The move is waiting for the calendar"));
+    fireEvent.click(within(best()[1]!).getByRole("button", { name: /^Move the meeting to / }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.querySelector("[data-pick-told]")!.textContent).toBe("The calendar's update tells everyone invited.");
+    picked.follows = [];
+    fireEvent.click(within(dialog).getByRole("button", { name: "Move the meeting" }));
+    await waitFor(() => expect(picked.follows).toHaveLength(1));
+    expect(picked.follows[0]![3]).toEqual(pickTold(true, 2, "Spring planning call"));
+    cleanup();
+    // Refused, the meeting is still on the calendar at its earlier time: the row never says it is off it.
+    const refused = body(set);
+    refused.convex.answer("calendarOps:get", { kind: "update", status: "failed", error: "The calendar needs a new sign-in." });
+    refused.convex.onWrite("meet:pick", () => ({ opId: "op2", eventId: "ev1" }));
+    await waitFor(() => expect(best()[0]!.querySelector("[data-best-note]")!.textContent).toBe("The calendar did not move it: The calendar needs a new sign-in."));
+    // The saved time never reached the calendar, so choosing it again sends the move once more.
+    fireEvent.click(within(best()[1]!).getByRole("button", { name: /^Move the meeting to / }));
+    const again = await screen.findByRole("dialog");
+    await act(async () => fireEvent.click(within(again).getByRole("combobox", { name: "Starts" })));
+    const eleven = await screen.findByRole("option", { name: "11:00 AM" });
+    await act(async () => {
+      fireEvent.pointerDown(eleven, { pointerType: "mouse" });
+      fireEvent.click(eleven);
+    });
+    expect((within(again).getByRole("button", { name: "Move the meeting" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it("says a meeting the calendar refused is on no calendar, with its reason", async () => {
     const { convex } = body({ ...REPORT, poll: { ...POLL, state: "picked", picked: { start: AT(1, 11), end: AT(1, 11, 30), opId: "op1" } } });
-    convex.answer("calendarOps:get", { status: "failed", error: "The calendar needs a new sign-in." });
+    convex.answer("calendarOps:get", { kind: "create", status: "failed", error: "The calendar needs a new sign-in." });
     await waitFor(() => expect(best()[0]!.querySelector("[data-best-note]")!.textContent).toBe("Not on the calendar: The calendar needs a new sign-in."));
     expect(best()[0]!.querySelector("[data-best-note]")!.className).toContain("text-destructive");
     cleanup();

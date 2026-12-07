@@ -178,10 +178,16 @@ export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; 
     return run ? [{ key: r.cells.join(","), run }] : [];
   });
   const best = open.slice(0, BEST_SHOWN);
-  // The pick that stands, and where its calendar write stands: waiting, or refused, it is on no calendar yet.
+  // The pick that stands, and where its last calendar change stands: a first write waiting or refused is on no
+  // calendar yet; a move waiting or refused is of a meeting the calendar still holds at its earlier time.
   const saved = setPick(poll);
   const op = useOpStand(lifeos, saved?.opId);
-  const setNote = op.status === "waiting" ? { words: "Waiting for the calendar", failed: false } : op.status === "failed" ? { words: `Not on the calendar: ${op.reason}`, failed: true } : null;
+  const setNote =
+    op.status === "waiting"
+      ? { words: op.first ? "Waiting for the calendar" : "The move is waiting for the calendar", failed: false }
+      : op.status === "failed"
+        ? { words: op.first ? `Not on the calendar: ${op.reason}` : `The calendar did not move it: ${op.reason}`, failed: true }
+        : null;
   // The time chosen is kept by its cells, so a new answer that ranks the list again never moves it under him.
   const [runKey, setRunKey] = useState<string | null>(null);
   const [person, setPerson] = useState<string | null>(null);

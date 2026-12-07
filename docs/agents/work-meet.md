@@ -457,10 +457,15 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
   `goneAt`. A meeting that left his calendar (LifeOS closes the poll and
   notes `goneAt`) is not set: the report says so over Best times, every press
   is Pick, and the next pick makes a new meeting. Where the pick's calendar
-  write stands is `useOpStand` (data.ts, `calendarOps:get` by
-  `picked.opId`): waiting or refused, the Set row says it, and a move of it
+  change stands is `useOpStand` (data.ts, `calendarOps:get` by
+  `picked.opId`, the row's `kind` with its status). A first write (`create`)
+  waiting or refused is on no calendar: the Set row says so, and a move of it
   is said as what LifeOS does, the write changed where it waits, so no one
-  hears of a move and the toast is a first pick's.
+  hears of a move and the press and the toast are a first pick's. A move
+  (`update`) waiting or refused is of a meeting the calendar still holds at
+  its earlier time: the row says the move waits or was not made, and the
+  dialog stays a move's. While either stands, the saved time may be chosen
+  again, which sends it once more.
 - **The heat grid** (`HeatGrid.tsx`): a column a day, a row a slot by LifeOS's
   own cell labels (two rows for a fall-back night's repeated hour; a days
   poll one row, a weekly poll a column a weekday; more than seven days page by
@@ -863,8 +868,19 @@ surfaces over eight rounds, with fixes between rounds; the briefs, every
 review and every round's fixes are in `.temp-code/plans/meet/council/`,
 and the table of scores is in `.temp-code/plans/landed/F-meet.md`.
 Twenty-three surfaces ended at 9 or more from both. The report and Pick
-ended round 8 at 8 from both; its two open findings were bugs, fixed and
-tested after the round and not scored again. The pictures the seats read
+ended round 8 at 8 from both, then had three more rounds alone, with fresh
+seats and pictures of every Move path: round 9 Opus 9, Sol 7; round 10 Opus
+9, Sol 7; round 11, the last, Opus 8, Sol 7. It did not reach the bar. Each
+round's findings were fixed and the next found new ones deeper in (the
+starts left of a best time, who the calendar tells, a meeting gone from the
+calendar, where the calendar write stands). Round 11's two shared findings
+(a move still waiting read as a meeting on no calendar; LifeOS lost a
+guest's removal on a second move before the first was sent) were fixed and
+tested after it and not scored. Three of Sol's findings are open and not
+built: a Retry press for a refused write, a meeting deleted while its poll
+is open again (LifeOS notes `goneAt` only for a picked poll), and a phone
+meeting's "who calls whom" in the event's own words (`r11-fixes-docket.md`).
+The pictures the seats read
 are `.temp-code/plans/meet/shots/hosted/` (the public pages' own harness,
 `scripts/meet-page-dev.ts`) and `shots/renderer/` (`ui:preview` states,
 listed in its `index.md`).

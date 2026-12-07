@@ -157,9 +157,12 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
   // at the start chosen starts ticked, and one who can't then starts unticked.
   // A poll that made its meeting moves it, reopened or not: LifeOS keeps the meeting it made.
   const moving = !!saved;
-  // A meeting the calendar has not made yet is changed where its write waits: no one hears of a move.
+  // Where the meeting's last calendar change stands. Its first write, still waiting or refused, means the calendar
+  // has not made it: LifeOS changes that write where it waits, and no one hears of a move. A move still waiting or
+  // refused is of a meeting the guests already hold: it stays a move, in its words and its toast.
   const op = useOpStand(lifeos, saved?.opId);
-  const unwritten = op.status === "waiting" || op.status === "failed";
+  const unsettled = op.status === "waiting" || op.status === "failed";
+  const unwritten = unsettled && op.first;
   // A move keeps who the meeting already invites, as it was saved: no one is dropped or added because the new time
   // suits them less or more. The state beside each name still says how the new time suits them.
   const invitedBefore = saved?.attendees ? new Set(saved.attendees.map((a) => a.toLowerCase())) : null;
@@ -168,14 +171,15 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
   const attendees = people.filter((p) => ticked(p) && p.email).map((p) => p.email!.toLowerCase());
   const noCalendar = !poll.target;
   const passed = from < Date.now();
-  // The time chosen is the meeting's own: a move there would move nothing, yet tell everyone invited. One not on the
-  // calendar yet has no one to tell, and the same time again sends its write once more.
-  const same = !!saved && !unwritten && from === saved.start && to === saved.end;
+  // The time chosen is the meeting's own: a move there would move nothing, yet tell everyone invited. A change the
+  // calendar has not carried out never put the meeting at that time, so choosing it again sends it once more.
+  const same = !!saved && !unsettled && from === saved.start && to === saved.end;
   useLayoutEffect(() => onWhen(when), [when, onWhen]);
   // Who the saved meeting invites and this one does not: the calendar tells them they are off it.
   const dropped = (saved?.attendees ?? []).filter((a) => !attendees.includes(a.toLowerCase())).length;
   const move = saved ? moveWords(allDayPick(poll.mode, saved) ? `${dateWords(dateIn(saved.start, zone))}, all day` : `${dayIn(saved.start, zone)}, ${spanIn(saved.start, saved.end, zone)}`, attendees.length, dropped, { unwritten, closes: poll.state === "open" }) : null;
-  const said = move ?? pickWords(attendees.length, poll.state === "open");
+  // The press of a meeting not on the calendar yet is a first pick's, as its toast is: the invitation goes out now.
+  const said = move ? (unwritten ? { ...move, press: pickWords(attendees.length).press } : move) : pickWords(attendees.length, poll.state === "open");
   // With no calendar nothing can be added or moved: the dialog says why, under the people, and its line says nothing.
   // On the meeting's own time the title already says where it is: the line under it would say it again.
   const line = noCalendar || same ? "" : said.line;

@@ -106,7 +106,7 @@ export function SchedulingPreview({ state = "full" }: { state?: State }) {
         "meet:slots": { minutes: 30, slots: state === "move-none" ? [] : [AT(1, 10), AT(1, 10, 30), AT(1, 11), AT(1, 14), AT(2, 9), AT(2, 9, 30), AT(3, 15)] },
         "events:range": [],
         // The meeting's calendar write as LifeOS's row says it stands: still queued in the waiting states, else written.
-        "calendarOps:get": state.endsWith("-waiting") ? { status: "queued" } : { status: "done" },
+        "calendarOps:get": state.endsWith("-waiting") ? { kind: "create", status: "queued" } : { status: "done" },
       },
       // A host that does not answer the origin lookup: the preview's host refuses it.
       (method) => (method === "work.meet.origin" && state !== "share-unchecked" ? { origin: state === "share-none" ? null : "https://meet.example.com" } : undefined),
