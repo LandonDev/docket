@@ -19,7 +19,7 @@ vi.mock("../today/open", async (original) => ({ ...(await original<object>()), g
 vi.mock("../today/lifeos", async (original) => ({ ...(await original<object>()), act: async ({ run }: { run: () => Promise<unknown> }) => run() }));
 
 const { View } = await import("./MeetActView");
-const { attentionRows, source, titleTime, waysOf } = await import("./today");
+const { attentionRows, shortWhen, source, titleTime, waysOf } = await import("./today");
 const { TODAY_SOURCES } = await import("../today/sources");
 const { todayNow } = await import("../today/store");
 const { EventRow } = await import("../agenda/AgendaView");
@@ -80,12 +80,20 @@ describe("Scheduling on Today", () => {
     );
     // The time LifeOS words in a title goes to the time column; a poll's is its last answer. Approve ends the row.
     expect(rows.map((r) => [r.key, r.title, r.detail, r.when, r.at, r.acts?.map((a) => a.label) ?? []])).toEqual([
-      ["meet:booking.asked:b1", "Intro call", "A request waits for you", "Tomorrow, 2:00 PM", local(15, 14), ["Decline", "Approve"]],
+      ["meet:booking.asked:b1", "Intro call", "A request waits for you", "Tue 2:00 PM", local(15, 14), ["Decline", "Approve"]],
       ["meet:poll.complete:p1", "Captains check-in", "Everyone has answered", "Sun 4:12 PM", undefined, []],
-      ["meet:calendar.pending:b2", "Intro call", "Not on the calendar yet", "Wed, 11:00 AM", undefined, ["Retry"]],
+      ["meet:calendar.pending:b2", "Intro call", "Not on the calendar yet", "Wed 11:00 AM", undefined, ["Retry"]],
     ]);
     rows[1]!.open();
     expect(ways.open).toHaveBeenCalledWith(purdue, { poll: "p1" });
+  });
+
+  it("says a time short enough for the time column: the clock today, the weekday within a week, else the date", () => {
+    const now = new Date(2026, 11, 14, 10).getTime();
+    expect(shortWhen(new Date(2026, 11, 14, 15).getTime(), now)).toBe("3:00 PM");
+    expect(shortWhen(new Date(2026, 11, 18, 9, 30).getTime(), now)).toBe("Fri 9:30 AM");
+    expect(shortWhen(new Date(2026, 11, 9, 9, 30).getTime(), now)).toBe("Wed 9:30 AM");
+    expect(shortWhen(new Date(2026, 11, 22, 9).getTime(), now)).toBe("Dec 22");
   });
 
   it("reads LifeOS's time back out of a title, and keeps a title with none whole", () => {

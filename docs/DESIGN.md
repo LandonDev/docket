@@ -5152,8 +5152,9 @@ of each).
   the `card` fill (his title, his note, where, the calendar); Send invites.
 - **The page maker** is the poll maker's sheet and grammar: what (Title,
   Address as an input group whose prefix is the host and `/b/`, Note),
-  Lengths (one hairline-ruled box, a row a length, its length over its place
-  and questions on a 12px muted line, with its Edit, then Add a length), Open
+  Lengths (one hairline-ruled box, a row a length, its length and place
+  wrapping over its questions on a 12px muted line, with its Edit, then Add a
+  length), Open
   hours (a segmented choice, the job's or this page's own, over one 13px line
   of the hours, broken only at a comma, with a secondary Edit, then the rules
   three to a row), Busy when (switch rows, each its 13px label over a 12px
@@ -5221,7 +5222,8 @@ of each).
 - **Today** gives Scheduling a section of its own while something waits:
   his page's or poll's title over one 12px line of what waits ("A request
   waits for you", "Everyone has answered", "Not on the calendar yet"), the
-  time LifeOS words after the title in the row's time column ("Tue, 2:00 PM";
+  time LifeOS words after the title in the row's time column, short enough
+  for its 80px ("2:00 PM", "Tue 2:00 PM", "Dec 22";
   a poll's, its last answer), with Decline and Approve, or Retry, as the row's
   verbs, Approve on the edge as on the page. No glyph leads.
 - **A meeting's prep page** shows "From <title>" in the page's section

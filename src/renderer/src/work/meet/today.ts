@@ -1,7 +1,6 @@
 import { useMemo } from "react";
-import { formatTaskDue } from "work-kit/views/lib/format";
 import type { SectorKey } from "@shared/work";
-import { dayTime } from "../../lib/duration";
+import { clockTime } from "../../lib/duration";
 import type { AttentionRow } from "@shared/work/meet";
 import { act, answerOf, useLifeosRows } from "../today/lifeos";
 import { goTo } from "../today/open";
@@ -65,6 +64,21 @@ export function titleTime(title: string, now: number): { title: string; at: numb
   return { title: title.slice(0, m.index), at };
 }
 
+const WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "short" });
+const MONTH_DAY = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+
+/**
+ * A time short enough for Today's 80px time column: "2:00 PM" on `now`'s day, "Tue 2:00 PM" within a week either
+ * way, else "Dec 22".
+ */
+export function shortWhen(at: number, now: number): string {
+  const day = (t: number): number => new Date(t).setHours(0, 0, 0, 0);
+  const apart = Math.round((day(at) - day(now)) / 86_400_000);
+  if (apart === 0) return clockTime(at);
+  if (Math.abs(apart) < 7) return `${WEEKDAY.format(at)} ${clockTime(at)}`;
+  return MONTH_DAY.format(at);
+}
+
 /** LifeOS's rows as Today's: the kinds above alone, of a sector with a job; a request by the time it asks for. */
 export function attentionRows(rows: readonly AttentionRow[], ways: Ways, now = Date.now()): TodayRow[] {
   return rows.flatMap((row): TodayRow[] => {
@@ -75,7 +89,7 @@ export function attentionRows(rows: readonly AttentionRow[], ways: Ways, now = D
     // A booking's time goes to the time column (a request's own instant where LifeOS gives it); a poll's is its last answer.
     const split = titleTime(row.title, now);
     const meetingAt = row.kind === "booking.asked" ? (row.by ?? split.at) : split.at;
-    const when = row.kind === "poll.complete" ? dayTime(row.at, now) : meetingAt !== null ? formatTaskDue(meetingAt, true, now) : undefined;
+    const when = row.kind === "poll.complete" ? shortWhen(row.at, now) : meetingAt !== null ? shortWhen(meetingAt, now) : undefined;
     return [
       {
         key: attentionKey(row),

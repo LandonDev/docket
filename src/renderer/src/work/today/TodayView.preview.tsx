@@ -197,10 +197,11 @@ const PILLARS = [
   fed(meet.section!, {
     rows: attentionRows(
       [
-        { key: "booking.asked:b1", kind: "booking.asked", sector: "purdue", title: "Intro call, Tue, Nov 24, 2:00 PM", at: NOON - 3_600_000, by: NOON + 29 * 3_600_000, ref: { table: "meetBookings", id: "b1" } },
+        { key: "booking.asked:b1", kind: "booking.asked", sector: "purdue", title: "Intro call, Tue, Nov 24, 2:00 PM", at: NOON - 3_600_000, by: new Date(2026, 10, 24, 14).getTime(), ref: { table: "meetBookings", id: "b1" } },
         { key: "poll.complete:p1", kind: "poll.complete", sector: "purdue", title: "Captains check-in", at: NOON - 2 * 3_600_000, ref: { table: "meetPolls", id: "p1" } },
       ],
       { workspaceOf: (sector) => job("box", sector), open: noop, decide: async () => {}, retry: async () => {} },
+      NOON,
     ),
   }),
   fed(money.section!, {
