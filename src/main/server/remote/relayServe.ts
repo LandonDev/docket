@@ -374,6 +374,7 @@ export class RelayServer {
       // A thread its person is looking at on this Mac: the box's webhooks still hear, its phones do not.
       ...(notice.onScreen ? { onScreen: true as const } : {}),
       ...(notice.held ? { held: notice.held } : {}),
+      ...(notice.need ? { need: notice.need } : {}),
       ...(notice.work ? { work: notice.work } : {})
     }
     for (const envId of this.heartbeats.keys()) {

@@ -1,0 +1,119 @@
+import Foundation
+import TempCodeContract
+
+// A master's board on this host: `batch.board` when the board shows, then
+// the `batch-delta`, `board` and `board-status` pushes a watching socket
+// hears (boardWatch.ts). What is held and how a delta folds are
+// Rendering/BoardHeld.swift.
+
+extension EnvironmentClient {
+    /// How often a board on screen asks again: the host keeps a socket
+    /// watching a master for a minute after its `batch.board`, and the
+    /// answer settles anything a push missed (the desktop's BOARD_RENEW_MS).
+    public static let boardRenewSeconds = 45
+
+    /// The master's board as last heard; nil until `batch.board` or a push.
+    public func board(_ masterId: String) -> BoardHeld? { boards[masterId] }
+
+    /// `batch.board` once: the batch's whole state, the master's status and
+    /// each child's digest, and this socket hears the master's pushes for the
+    /// next minute. The board calls it when it shows, on every socket open
+    /// and every 45 s while it shows. A host from before `batch.board`
+    /// answers `batch.get` alone: the board then draws from the metas.
+    /// `far`: a host that holds some of the batch's threads but not the
+    /// master answers for its own; only its digests are kept. True when the
+    /// host answered (the board, or `batch.get` in its place).
+    @discardableResult
+    public func loadBoard(_ masterId: String, far: Bool = false) async -> Bool {
+        guard await socket.isOpen else { return false }
+        do {
+            let answer = try await request(Methods.BatchBoard.self, .init(masterId: masterId))
+            if !far { publishBatch(answer.state) }
+            // The answer is what stands now: pushes still waiting for their window are older.
+            boardPending[masterId] = nil
+            var next = boards[masterId] ?? BoardHeld()
+            next.digests = answer.digests
+            if !far {
+                next.status = answer.status
+                next.children = answer.children
+            }
+            next.loaded = true
+            next.failed = false
+            publishBoard(masterId, next)
+            return true
+        } catch {
+            // A far host that does not know the master has nothing to say of it.
+            if far { return false }
+            let read = await loadBatch(masterId)
+            guard boards[masterId]?.loaded != true else { return read }
+            var next = boards[masterId] ?? BoardHeld()
+            next.failed = true
+            publishBoard(masterId, next)
+            return read
+        }
+    }
+
+    /// The `batch-delta` push: folded onto the newest state this client
+    /// holds (one waiting for its window, else the landed one), then landed
+    /// as the `batch` push is. A gap asks the whole state again.
+    func applyBatchDelta(_ push: BatchDeltaPush.State) {
+        let id = push.masterId
+        let folded = BatchDelta.fold(batchPending[id] ?? batches[id], push)
+        applyBatch(folded.state)
+        // One read repairs a gap: the deltas that arrive while it is out would each start past the log held too.
+        guard folded.gap, !gapReads.contains(id) else { return }
+        gapReads.insert(id)
+        Task { [weak self] in
+            await self?.loadBatch(id)
+            self?.gapReads.remove(id)
+        }
+    }
+
+    /// A change to a board from a push, coalesced as the batch push is: a
+    /// fleet's digests move four times a second each, and the board redraws
+    /// at most twice a second, the newest of a burst always landing.
+    func changeBoard(_ masterId: String, _ change: (inout BoardHeld) -> Void) {
+        var next = boardPending[masterId] ?? boards[masterId] ?? BoardHeld()
+        change(&next)
+        let now = clock.now
+        guard let last = boardLanded[masterId], now - last < Self.batchWindowMs else {
+            publishBoard(masterId, next)
+            return
+        }
+        boardPending[masterId] = next
+        guard boardTimers[masterId] == nil else { return }
+        let delay = min(Self.batchWindowMs, Self.batchWindowMs - (now - last))
+        let clock = clock
+        boardTimers[masterId] = Task { [weak self] in
+            try? await clock.sleep(ms: delay)
+            guard let self else { return }
+            self.boardTimers[masterId] = nil
+            if let pending = self.boardPending.removeValue(forKey: masterId) { self.publishBoard(masterId, pending) }
+        }
+    }
+
+    func publishBoard(_ masterId: String, _ board: BoardHeld) {
+        boardLanded[masterId] = clock.now
+        boardPending[masterId] = nil
+        if boards[masterId] != board { boards[masterId] = board }
+    }
+
+    /// Threads left this host (removed, or moved to another): no board's answer stands in for them any more,
+    /// in what is held or in what waits for its window. The next answer lists who is left.
+    func forgetBoardChildren(_ gone: Set<String>) {
+        func without(_ held: BoardHeld) -> BoardHeld? {
+            guard held.children.contains(where: { gone.contains($0.id) }) || held.digests.keys.contains(where: gone.contains) else { return nil }
+            var next = held
+            next.children.removeAll { gone.contains($0.id) }
+            next.digests = next.digests.filter { !gone.contains($0.key) }
+            return next
+        }
+        for (masterId, held) in boards { if let next = without(held) { boards[masterId] = next } }
+        for (masterId, held) in boardPending { if let next = without(held) { boardPending[masterId] = next } }
+    }
+
+    /// One page of the master's timeline (`batch.timeline`), newest first; `before` asks for the next older one.
+    public func timeline(_ masterId: String, before: Int? = nil) async throws -> BatchTimeline {
+        try await request(Methods.BatchTimeline.self, .init(masterId: masterId, before: before))
+    }
+}

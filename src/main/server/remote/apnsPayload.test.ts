@@ -112,6 +112,12 @@ describe('the rules the fixtures rest on', () => {
     expect(payload.aps.category).toBe('tc.thread')
     expect(notificationPayload(base) as { tc: object }).not.toHaveProperty('tc.held')
   })
+  it("a master's needs-you item rides as tc.need; every other notice has none", () => {
+    const payload = notificationPayload({ ...base, event: 'needs_you', threadId: 'm', kind: 'waiting', need: 'n_7' }) as { aps: Record<string, unknown>; tc: Record<string, unknown> }
+    expect(payload.tc.need).toBe('n_7')
+    expect(payload.aps.category).toBe('tc.thread')
+    expect((notificationPayload(base) as { tc: object }).tc).not.toHaveProperty('need')
+  })
   it('a stopped end ranks with waiting and failed; a working update does not', () => {
     const score = (phase: ApnsActivityUpdate['state']['phase'], event: 'update' | 'end' = 'end') =>
       (activityPayload({ threadId: 't', event, state: { phase, since: 1, ts: 2 }, ts: 2 }, 2_000) as { aps: Record<string, number> }).aps['relevance-score']

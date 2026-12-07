@@ -1683,14 +1683,14 @@ export type ServerPush =
   | { push: 'batch'; state: import('./contract-batch').BatchState }
   // The same change for the sockets watching that master (boardWatch.ts),
   // each step's log as the lines since the last push; a socket that has
-  // asked for a board hears only these. Not in the phone's subset.
+  // asked for a board hears only these.
   | { push: 'batch-delta'; state: import('./contract-batch').BatchPushState }
   // One child's board digest changed (boardDigest.ts), at most every 250 ms
-  // per child; only to the sockets watching its master. Not in the phone's subset.
+  // per child; only to the sockets watching its master.
   | { push: 'board'; masterId: string; sessionId: string; digest: import('./contract-batch').BoardDigest }
   // The master's own status moved (its line, its time, or when the batch
   // last moved; boardDigest.ts), coalesced with the digests; only to the
-  // sockets watching it. Not in the phone's subset.
+  // sockets watching it.
   | { push: 'board-status'; masterId: string; status: import('./contract-batch').MasterStatus | null }
   // A prototype thread's looks changed (looks.ts: a look pinned or replaced, his pick). Every client gets it,
   // as it gets a thread's notes. Not in the phone's subset yet (lane P1).

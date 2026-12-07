@@ -362,6 +362,8 @@ public final class EnvironmentClient {
     public let accounts = HostAccounts()
     /// Each master's batch as last heard (`batch.get` or the `batch` push), by the master's id.
     public internal(set) var batches: [String: BatchState] = [:]
+    /// Each master's board as last heard (`batch.board`, then the `board` and `board-status` pushes), by the master's id.
+    public internal(set) var boards: [String: BoardHeld] = [:]
     /// The shell has been listed at least once in this process.
     public private(set) var hasShell = false
     /// The last thread list did not finish: its first request failed, or a page was lost. `hasShell` is set all the
@@ -415,6 +417,12 @@ public final class EnvironmentClient {
     @ObservationIgnored var batchLanded: [String: Double] = [:]
     @ObservationIgnored var batchPending: [String: BatchState] = [:]
     @ObservationIgnored var batchTimers: [String: Task<Void, Never>] = [:]
+    /// The same for a board's digests and status (Client/Boards.swift).
+    @ObservationIgnored var boardLanded: [String: Double] = [:]
+    @ObservationIgnored var boardPending: [String: BoardHeld] = [:]
+    @ObservationIgnored var boardTimers: [String: Task<Void, Never>] = [:]
+    /// The masters whose batch is being read again after a delta started past the log held.
+    @ObservationIgnored var gapReads: Set<String> = []
     /// The order this device heard of each thread (the list walks in `refreshShell`): every
     /// `sessions`, `session-removed` and `session-moved` push and every `adopt` stamps its ids
     /// with the next count. A `session.list` page or a change-log answer is the host's state when
@@ -1336,6 +1344,12 @@ public final class EnvironmentClient {
             extras.applyPush(push) // iOS 21: devices and the deploy log (Client/HostExtras.swift)
         case .batch(let value):
             applyBatch(value.state) // iOS 16: a master's batch, coalesced (Client/Batches.swift)
+        case .batchDelta(let value):
+            applyBatchDelta(value.state) // a watched master's batch, its step logs as new lines (Client/Boards.swift)
+        case .board(let value):
+            changeBoard(value.masterId) { $0.digests[value.sessionId] = value.digest }
+        case .boardStatus(let value):
+            changeBoard(value.masterId) { $0.status = value.status }
         case .work, .workOutbox, .workOutboxResult, .workOutboxRequest, .workLifeos, .away, .workRules, .workGuests, .workCanvas, .workCanvasFetch, .workRoutines, .workFiles, .workDigest, .workDocs, .workSheets:
             work.applyPush(push) // milestone 46: Work on the phone (Work/Shell/WorkHost.swift)
         case .workMessages, .workMoney, .workPrep, .workClashes, .workReview, .workMsforms, .workSlidesShow, .workRoutinesPlays, .workWinvm:
@@ -1532,6 +1546,7 @@ public final class EnvironmentClient {
             notes[id] = nil // iOS 18: a removed thread's notes go with it
         }
         readMarks.forget(ids)
+        forgetBoardChildren(gone)
         refreshSeen()
         let env = environment.id
         cacheWrites.write { try? await $0.removeSessions(env, ids) }

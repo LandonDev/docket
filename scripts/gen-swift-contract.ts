@@ -40,7 +40,14 @@ import {
   BatchStepSpecSchema,
   BatchTimelineSchema,
   TimelineEntrySchema,
-  BatchStepStatusSchema
+  BatchStepStatusSchema,
+  AwayStretchSchema,
+  BatchBlockedSchema,
+  BatchChildSchema,
+  BoardDigestSchema,
+  BoardWaitSchema,
+  MasterStatusSchema,
+  NeedsYouSchema
 } from '../src/shared/contract-batch'
 import { HostJobSchema } from '../src/shared/contract-host'
 import {
@@ -231,10 +238,18 @@ export const SUBSET: SubsetEntry[] = [
   type('BatchStepSpec', BatchStepSpecSchema),
   type('BatchStep', BatchStepSchema),
   type('BatchRules', BatchRulesSchema),
+  // named so the `batch-delta` push's state shares them with BatchState
+  type('BatchChild', BatchChildSchema),
+  type('BatchBlocked', BatchBlockedSchema),
   type('BatchState', BatchStateSchema),
   type('BatchAdoptResult', BatchAdoptResultSchema),
   type('TimelineEntry', TimelineEntrySchema),
+  type('AwayStretch', AwayStretchSchema),
   type('BatchTimeline', BatchTimelineSchema),
+  type('NeedsYou', NeedsYouSchema),
+  type('BoardWait', BoardWaitSchema),
+  type('BoardDigest', BoardDigestSchema),
+  type('MasterStatus', MasterStatusSchema),
   // notes, the project plan, reviews, plans, resources, the launch mirror
   type('ReviewSettings', ReviewSettingsSchema),
   type('PlanSettings', PlanSettingsSchema),
@@ -355,6 +370,8 @@ export const SUBSET: SubsetEntry[] = [
   method('project.setAccounts', z.null()),
   method('workspace.setAccounts', z.null()),
   method('batch.get', BatchStateSchema),
+  method('batch.board', W.BatchBoardSchema),
+  method('batch.clearNeed', BatchStateSchema),
   method('batch.children', W.BatchChildrenSchema),
   method('batch.timeline', BatchTimelineSchema),
   method('batch.setRules', BatchStateSchema),

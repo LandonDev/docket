@@ -97,6 +97,7 @@ export function notice(value: unknown): Notice {
     ...(v.choices === 'run-skip' ? { choices: 'run-skip' as const } : {}),
     ...(v.hostName === undefined ? {} : { hostName: str(v.hostName, 'hostName', 80) }),
     ...(v.held === undefined ? {} : { held: heldRef(v.held) }),
+    ...(v.need === undefined ? {} : { need: str(v.need, 'need', 200) }),
     ...(v.work === undefined ? {} : { work: workNotice(v.work) })
   }
 }

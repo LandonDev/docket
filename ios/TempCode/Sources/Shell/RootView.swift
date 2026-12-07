@@ -626,12 +626,21 @@ struct RootView: View {
             if client.hasShell || !client.currentSessions.isEmpty { break }
             try? await Task.sleep(for: .milliseconds(100))
         }
-        // A shell listed before its threads would leave a thread route on Home: wait up to 5 s for the named one.
-        if route == "thread", let needle = model.launchThread {
+        // A shell listed before its threads would leave a thread or a notice on Home: wait for the named one.
+        let needle: String?
+        switch route {
+        case "thread": needle = model.launchThread
+        case "notification": needle = TestHooks.notification?.split(separator: "|", maxSplits: 2).first.map(String.init)
+        default: needle = nil
+        }
+        if let needle {
             for _ in 0..<50 where !client.currentSessions.contains(where: { $0.parentId == nil && $0.title.localizedCaseInsensitiveContains(needle) }) {
                 try? await Task.sleep(for: .milliseconds(100))
             }
+            // The compact split's first sidebar write can undo an open while it settles.
+            try? await Task.sleep(for: .seconds(ShellPose.foldSettle))
         }
+        guard !Task.isCancelled, !routed else { return }
         routed = true
         let environmentId = client.environment.id
         // Work's routes open in the Work tab, as a tap on its rows would.
@@ -838,12 +847,18 @@ struct RootView: View {
         case "notification":
             // The proof's tap: a payload shaped like the hub's, through the delegate's one route.
             guard let hook = TestHooks.notification else { return }
-            let parts = hook.split(separator: "|", maxSplits: 1).map(String.init)
+            let parts = hook.split(separator: "|", maxSplits: 2).map(String.init)
             let candidates = client.currentSessions.filter { $0.parentId == nil }
             guard let session = candidates.first(where: { $0.title.localizedCaseInsensitiveContains(parts[0]) }) else { return }
             var tc: [AnyHashable: Any] = ["event": "needs_you", "hostId": "box", "environmentId": environmentId, "threadId": session.id, "ts": 0]
             if parts.count > 1, let seq = Int(parts[1]) { tc["seq"] = seq }
-            PushDelegate.route(["aps": ["alert": ["title": session.title]], "tc": tc])
+            var alert: [AnyHashable: Any] = ["title": session.title]
+            // A third part is the notice's words: what a master raised (kind `waiting`), which opens its board at that row.
+            if parts.count > 2 {
+                tc["kind"] = "waiting"
+                alert["body"] = parts[2]
+            }
+            PushDelegate.route(["aps": ["alert": alert], "tc": tc])
         default:
             break
         }

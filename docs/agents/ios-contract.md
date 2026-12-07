@@ -15,7 +15,14 @@
   `bun --preload ./scripts/lib/electron-stub.ts scripts/capture-swift-fixtures.ts`).
   The capture reads a scratch deploy directory, never the machine's own log.
   The package README has the subset policy and what L2
-  (the socket actor) builds on it. The subset covers the master, notes,
+  (the socket actor) builds on it. The master's board (lane M7) added
+  `batch.board` (`BatchBoardSchema` in wireSchemas.ts, a `Reads` pin of
+  `BatchBoard`), `batch.clearNeed` and the three pushes a socket watching
+  a master hears, `batch-delta`, `board` and `board-status`, with
+  `BoardDigest`, `BoardWait`, `MasterStatus`, `NeedsYou`, `AwayStretch`,
+  `BatchChild` and `BatchBlocked` named (the last two so `batch-delta`'s
+  state shares them with `BatchState`; `BatchBlockedSchema` is the inline
+  object lifted out, the wire unchanged). The subset covers the master, notes,
   project-plan, review, plans, resources, devices, deploy, Mac bridge and
   accounts methods and their pushes (`notes`, `batch`, `resources`,
   `boot-resume`, `accounts`, `host.devices`, `host-log`, `macBridge.held`);

@@ -16,7 +16,7 @@ private func rows(_ metas: [SessionMeta], remote: [MasterBoard.RemoteChild] = []
             meta("paused", status: .paused, createdAt: 4, masterId: "m"),
             meta("stopped", status: .stopped, createdAt: 5, masterId: "m")
         ]
-        let far = MasterBoard.RemoteChild(child: BatchState.Children(sessionId: "f", environmentId: "env_mac", title: "Far", status: "running", threadType: nil, provider: "claude", model: "m"), meta: nil)
+        let far = MasterBoard.RemoteChild(child: BatchChild(sessionId: "f", environmentId: "env_mac", title: "Far", status: "running", threadType: nil, provider: "claude", model: "m"), meta: nil)
         let all = rows(metas, remote: [far])
         #expect(BoardActions.doneRows(all).map(\.key) == ["idle", "done"])
         #expect(BoardActions.pausedRows(all).map(\.key) == ["paused"])

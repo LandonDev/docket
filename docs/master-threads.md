@@ -1026,7 +1026,8 @@ docs/agents/away-from-computer.md "The night, for a master").
 
 Lane M1 of the Docket Philosophy batch (.temp-code/plans/docket-philosophy/COMMON.md):
 the host side. The board (M4), the phone (M7), the menu bar (D5), Away (F3) and
-the review scores (M6) build on this wire. The desktop board reads all of it:
+the review scores (M6) build on this wire. The phone's board reads it too
+(docs/agents/ios-client.md "The master's board"). The desktop board reads all of it:
 the status heads the board, the timeline is its second reading, a
 `wait` puts a row under Waiting with its cause, and a needs-you item is a
 row at the top of Needs you (docs/LAYOUT.md "Master").
@@ -1144,7 +1145,12 @@ row at the top of Needs you (docs/LAYOUT.md "Master").
   expiresAt? }`), so `batch.get`, `batch.board` and the `batch` push carry
   them; an expired one leaves at the host's next read, and a client hides
   it at once. A raise sends one `needs_you` notice to his phone
-  (`Notifier.needsYou`), unless he has the master open on a screen. He
+  (`Notifier.needsYou`), unless he has the master open on a screen. The
+  notice carries the item's id (`Notice.need`, `tc.need` in the APNs
+  payload, the relay's notice and the hub's): the phone's tap opens the
+  master's board at that row. The hub drops fields it does not name, so
+  until infra/hub is deployed with `need` a hub-sent notice has none and
+  the phone matches the item by the notice's words. He
   clears one himself with `batch.clearNeed { masterId, id }` (operate; the
   board's Dismiss, `Batches.clearNeed`), which answers the batch's state;
   an id that is not open changes nothing.

@@ -1,6 +1,12 @@
 import LifeKit
 import SwiftUI
 import TempCodeClient
+import struct TempCodeClient.ChatDetail
+import struct TempCodeClient.ChatFile
+import struct TempCodeClient.ChatMessage
+import struct TempCodeClient.ChatReplyState
+import struct TempCodeClient.ChatRoute
+import struct TempCodeClient.ChatWho
 import TempCodeContract
 
 /// LifeOS's chat as LifeKit reads it (docs/agents/work-messages.md "The phone"): `chats:list` per sector, one

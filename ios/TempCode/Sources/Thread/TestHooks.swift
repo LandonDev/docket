@@ -32,7 +32,8 @@ enum TestHooks {
     /// account menu sheet, `composer` focuses the chat field (the keyboard
     /// up; an operate key). With `TC_TEST_ROUTE=thread` in the unfolded
     /// portrait pose, `sidebar` shows the overlay sidebar over the thread. On a master's board, `rules`, `add-thread`,
-    /// `adopt` and `archive-done` open that sheet once the batch has landed.
+    /// `adopt` and `archive-done` open that sheet once the batch has landed, and `timeline` opens the board on its
+    /// Timeline page.
     static let open = env["TC_TEST_OPEN"].flatMap { $0.isEmpty ? nil : $0 }
     /// With `TC_TEST_ROUTE=thread`: `shown` or `hidden`, the split's sidebar
     /// for the shot (tiled beside the thread unfolded, over it in portrait),
@@ -83,7 +84,8 @@ enum TestHooks {
     /// Actions, in the list above: `batch:pause|batch:resume|batch:stop|batch:archive` on Home run the host-scope
     /// batch without the sheet; `archive-remove` and `remove-resources` on a thread.
     static let sheet = env["TC_TEST_SHEET"].flatMap { $0.isEmpty ? nil : $0 }
-    /// With `TC_TEST_ROUTE=notification`: "title part|seq", a payload the delegate routes like a tap.
+    /// With `TC_TEST_ROUTE=notification`: "title part|seq", a payload the delegate routes like a tap;
+    /// "title part|seq|words" is a master's needs-you item of those words.
     static let notification = env["TC_TEST_NOTIFICATION"].flatMap { $0.isEmpty ? nil : $0 }
     /// With `TC_TEST_ROUTE=payload`: a whole APNs payload as JSON (`aps` and `tc`), routed like a tap on it.
     static let payload = env["TC_TEST_PAYLOAD"].flatMap { $0.isEmpty ? nil : $0 }

@@ -224,7 +224,11 @@ describe('the subset', () => {
     const types = files['Types.swift']
     for (const name of ['BatchStepSpec', 'BatchStep', 'BatchRules', 'BatchState', 'BatchAdoptResult', 'ThreadResource', 'HostDevicesReport', 'AccountsSnapshot', 'ReviewFinding'])
       expect(types).toContain(`public struct ${name}: Codable`)
-    expect(types).toContain('public let blocked: Blocked?')
+    // named once, so the `batch-delta` push's state shares them with BatchState
+    expect(types).toContain('public let blocked: BatchBlocked?')
+    expect(types).toContain('public let children: [BatchChild]?')
+    expect(files['ServerPush.swift']).toContain('public let blocked: BatchBlocked?')
+    expect(files['ServerPush.swift']).not.toContain('public struct Blocked')
     expect(types).toContain('public let progress: Progress?')
     expect(types).toContain('public let providers: Providers')
     expect(types).toContain('case confirmed')

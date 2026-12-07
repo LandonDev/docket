@@ -80,7 +80,9 @@ describe("the boards and sheets", () => {
     "Thread/BoardOutcomes.swift",
     "Thread/FleetStyles.swift",
     "Thread/Master/MasterView.swift",
-    "Thread/Master/MasterRows.swift",
+    "Thread/Master/BoardRows.swift",
+    "Thread/Master/BoardHead.swift",
+    "Thread/Master/BoardTimelineView.swift",
   ];
 
   it("put no needs-you wash behind a row: the mark is the one loud thing", () => {
@@ -108,7 +110,7 @@ describe("taste round 1", () => {
   });
 
   it("drops the type word a master row's glyph already says", () => {
-    expect(read("Thread/Master/MasterRows.swift")).not.toMatch(/MasterBoard\.typeWord/);
+    expect(read("Thread/Master/BoardRows.swift")).not.toMatch(/MasterBoard\.typeWord/);
   });
 
   it("lets the needs-you ring carry the state: a waiting agent's line reads muted", () => {
@@ -196,5 +198,21 @@ describe("council round 1", () => {
   it("lets a focused field show the accent edge", () => {
     expect(read("Thread/Master/AddThreadSheet.swift")).toMatch(/\.tcField\(focused: focused\)/);
     expect((read("Thread/Master/RulesSheet.swift").match(/\.tcField\(focused: field == \.\w+\)/g) ?? []).length).toBe(4);
+  });
+});
+
+describe("the master's timeline", () => {
+  const words = block(read("Thread/Master/BoardTimelineView.swift"), "private var words");
+
+  const row = (kind: string) => {
+    const start = words.indexOf(`case .${kind}(`);
+    return words.slice(start, words.indexOf("case .", start + 1));
+  };
+
+  it("lets facts and messages wrap without cutting their accessibility text", () => {
+    expect(row("you")).toContain(".lineLimit(typeSize.isAccessibilitySize ? nil : 2)");
+    // A fact is two lines at most: its word and title on two, or on one with its reason under them.
+    expect(row("fact")).toContain(".lineLimit(typeSize.isAccessibilitySize ? nil : note == nil ? 2 : 1)");
+    expect(row("fact")).toContain(".lineLimit(typeSize.isAccessibilitySize ? nil : 1)");
   });
 });

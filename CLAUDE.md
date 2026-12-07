@@ -288,7 +288,7 @@ Read the file a task touches before changing that subject.
   stats worker. [docs/agents/shape-that-scales.md](docs/agents/shape-that-scales.md)
 - **The iOS contract** — `bun run gen:swift` makes `ios/TempCodeContract` from zod; never edit Generated/.
   [docs/agents/ios-contract.md](docs/agents/ios-contract.md)
-- **The iOS client** — ios/TempCodeClient, ios/TempCode, docs/IOS-DESIGN.md, the look (the kit in Design/,
+- **The iOS client** — ios/TempCodeClient, ios/TempCode, docs/IOS-DESIGN.md, the master's board (`MasterBoard`, `batch.board`), the look (the kit in Design/,
   `gen:ios-tokens`, `gen:ios-icons`, the look guard), Work, sim proofs. [docs/agents/ios-client.md](docs/agents/ios-client.md)
 - **The iPad** — the desk from 1,000 pt (`DeskSides`, Sources/Desk/), `TC_PAD` proofs. [docs/agents/ipad-layout.md](docs/agents/ipad-layout.md)
 - **Read and unread** — the host owns a thread's read mark

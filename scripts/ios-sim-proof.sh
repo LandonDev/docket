@@ -146,6 +146,9 @@
 #           then, with TC_TEST_PAIR_LINK_SECOND (the test server's second host),
 #           both hosts paired: Home's one row for the linked project with both
 #           hosts' threads and their glyphs, and Thread A with its host chip.
+#   master  A master's board alone (features shoots its Threads page): the Threads page, the Timeline page
+#           (TC_TEST_OPEN=timeline) and a needs-you notice tapped (TC_TEST_NOTIFICATION with the
+#           item's words), light and dark, then both pages at the accessibility size.
 #   glass   The chrome the Liquid Glass pass touched: a chat thread with the
 #           keyboard down (read key) and up (re-paired with the acting key,
 #           TC_TEST_OPEN=composer), a running, a paused, a queued and a stopped thread,
@@ -1104,6 +1107,26 @@ page_set() {
 # menu, the resources sheet, a queued and a stopped root, a paused master,
 # the gate row opened, and Home's fleet switch confirm; light and dark, then
 # the busiest at the accessibility size.
+# A master's board on the test server's seeded batch: its Threads page (the status head, Needs you, Working,
+# Waiting, Landed), its Timeline page, and a needs-you notice tapped while the Timeline page shows, which brings the board's Threads page forward at its row.
+master_shots() {
+  local mode=$1
+  shot "master-board-$mode" thread "Ship the stats pipeline" board
+  shot "master-timeline-$mode" thread "Ship the stats pipeline" board timeline
+  TC_NOTIFY="Ship the stats pipeline|0|Press Publish once the gate passes" shot "master-need-push-$mode" notification "" "" timeline 14
+}
+# The board alone, light and dark, then both pages at the accessibility size.
+master_set() {
+  for mode in light dark; do
+    appearance "$mode"
+    master_shots "$mode"
+  done
+  appearance light
+  xcrun simctl ui "$TC_SIM_UDID" content_size "$A11Y_SIZE" >/dev/null
+  shot master-board-a11y thread "Ship the stats pipeline" board
+  shot master-timeline-a11y thread "Ship the stats pipeline" board timeline
+  xcrun simctl ui "$TC_SIM_UDID" content_size large >/dev/null
+}
 features_set() {
   for mode in light dark; do
     appearance "$mode"
@@ -2813,6 +2836,7 @@ case "$SET" in
   box-actions) box_actions_set ;;
   push) push_set ;;
   features) features_set ;;
+  master) master_set ;;
   retarget) retarget_set ;;
   markup) markup_set ;;
   glass) glass_set ;;

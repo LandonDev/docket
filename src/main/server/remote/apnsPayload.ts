@@ -34,6 +34,8 @@ export interface ApnsNotice {
   hostName?: string
   /** An act held for the owner's press: `tc.held`, the item the phone's tap opens. Its category stays Open alone: nothing sends from the lock screen. */
   held?: HeldRef
+  /** A master's needs-you item: `tc.need`, the board row the phone's tap opens at. */
+  need?: string
   /** A notice of Work's with no thread: `tc.work`, what the phone's tap opens (the digest, or a tell's target). */
   work?: NoticeWork
   ts: number
@@ -106,6 +108,7 @@ export function notificationPayload(notice: ApnsNotice): unknown {
       ...(notice.requestId === undefined ? {} : { requestId: notice.requestId }),
       ...(notice.hostName === undefined ? {} : { host: notice.hostName }),
       ...(notice.held === undefined ? {} : { held: notice.held }),
+      ...(notice.need === undefined ? {} : { need: notice.need }),
       ...(notice.work === undefined ? {} : { work: notice.work }),
       ts: notice.ts
     }

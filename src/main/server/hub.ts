@@ -19,6 +19,8 @@ export interface HubEvent {
   choices?: 'run-skip'
   /** An act held for the owner's press: the phone's tap opens this item (`tc.held`). */
   held?: import('../../shared/work/acts').HeldRef
+  /** A master's needs-you item: the phone's tap opens the board at that row (`tc.need`). */
+  need?: string
   /** A notice of Work's with no thread (`tc.work`): the hub of today drops it, and its tap opens the app alone. */
   work?: import('../../shared/work/tell').NoticeWork
   /** This host's name: the payload's `tc.host`, which the phone adds to the subtitle when several hosts are paired. */
@@ -283,6 +285,7 @@ export function startHub(options: HubOptions, dependencies: Dependencies = {}): 
           ...(event.choices === undefined ? {} : { choices: event.choices }),
           ...(event.hostName === undefined ? {} : { hostName: event.hostName }),
           ...(event.held === undefined ? {} : { held: event.held }),
+          ...(event.need === undefined ? {} : { need: event.need }),
           ...(event.work === undefined ? {} : { work: event.work })
         },
         'notify',

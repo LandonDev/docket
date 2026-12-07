@@ -561,6 +561,7 @@ const has = (id: string): boolean => server.registry.get(id) !== null
 if (!has('ios-master')) {
   await make('ios-master', { projectId: project.id, threadType: 'chat', title: 'Ship the stats pipeline' })
   say('ios-master', 'Run the stats batch to the end.', 'Four threads, landing as they finish.')
+  ;(server.store as unknown as { db: DatabaseSync }).db.prepare('UPDATE sessions SET created_at = ? WHERE id = ?').run(Date.now() - 27 * 3_600_000, 'ios-master')
   server.registry.setMaster('ios-master', true)
 }
 if (!has('ios-queued')) {
@@ -1353,7 +1354,23 @@ server.store.updateSession('ios-master-plan', { planCompletedAt: Date.now() - 60
 await make('ios-master-research', { projectId: project.id, threadType: 'research', agentType: 'explorer', title: 'Which rollups are read?', masterId: THREAD_MASTER, startedBy: THREAD_MASTER })
 say('ios-master-research', 'Which rollups does the dashboard read?', 'Seven of the twelve.')
 const MASTER_CHILDREN = { landed: ['ios-master-impl-a', 'ios-master-research'], pending: ['ios-master-impl-b', 'ios-master-plan', THREAD_QUEUED] }
-server.batches.seedRow(batchRowMidRun(THREAD_MASTER, MASTER_CHILDREN, Date.now()))
+// One thing the master raised, seeded on the row itself: the tool would send a notice to whatever phone this
+// process's environment names.
+server.batches.seedRow({ ...batchRowMidRun(THREAD_MASTER, MASTER_CHILDREN, Date.now()), needs: [{ id: 'n-publish', title: 'Press Publish once the gate passes', detail: 'Settings, This Mac, Publish', at: Date.now() - 4 * 60_000 }] })
+// The board's head and its timeline: the master's status in its own words, and a night of facts written with
+// their own times, as the engine and the Away switch would have written them.
+server.registry.notes.write(THREAD_MASTER, ['## State', '', 'Two branches landed and the gate is on its tests.', ''].join('\n'))
+const boardNow = Date.now()
+const boardFact = (masterId: string, ago: number, entry: Record<string, unknown> & { kind: string; sessionId?: string }): void =>
+  server.store.addBatchFact(masterId, boardNow - ago, entry.kind, entry.sessionId ?? null, JSON.stringify({ ...entry, at: boardNow - ago }))
+const HOUR = 3_600_000
+boardFact(THREAD_MASTER, 26 * HOUR, { kind: 'step', stepId: 'gate', title: 'Gate', stepStatus: 'failed', text: 'typecheck: src/rollup.ts(41,7): error TS2322' })
+boardFact(THREAD_MASTER, 25 * HOUR, { kind: 'limited', sessionId: 'ios-master-impl-b', title: 'Backfill the March rollups', text: 'Usage cap' })
+boardFact('', 7 * HOUR, { kind: 'away', text: 'code', on: true })
+boardFact(THREAD_MASTER, 6 * HOUR, { kind: 'landed', sessionId: 'ios-master-research', title: 'Which rollups are read?' })
+boardFact(THREAD_MASTER, 5 * HOUR, { kind: 'errored', sessionId: 'ios-master-impl-b', title: 'Backfill the March rollups', text: 'The network dropped' })
+boardFact(THREAD_MASTER, 3 * HOUR, { kind: 'landed', sessionId: 'ios-master-impl-a', title: 'Rebuild the rollup writer' })
+boardFact(THREAD_MASTER, 2 * HOUR, { kind: 'step', stepId: 'gate', title: 'Gate', stepStatus: 'passed', text: 'passed in 4m 12s' })
 // Seeded running rows have no harness: the liveness sweep would flip them to
 // `stopped` after 20 s and block the batch. The proofs assume they stay running.
 const sweep = server.registry as unknown as { livenessTimer?: ReturnType<typeof setInterval> | null }

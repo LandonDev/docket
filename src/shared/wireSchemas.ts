@@ -54,7 +54,7 @@ import { PLAY_TAKES, ROUTINE_KINDS, ROUTINE_RUN_STATES, RoutineEndsSchema, Routi
 import type { DraftEdit, EditOp, HouseRule, RuleProposal, RulesPage, VoiceFacts } from './contract-work-rules'
 import { GUEST_ROLES, type GuestLinkRow } from './contract-work-guests'
 import type { AccountPins, AccountProvider, AccountsSnapshot } from './accounts'
-import { BatchStateSchema } from './contract-batch'
+import { BatchPushStateSchema, BatchStateSchema, BoardDigestSchema, MasterStatusSchema, type BatchBoard } from './contract-batch'
 import { ComputerHistoryCallSchema, ComputerServiceStateSchema, ComputerSessionRowSchema, PREVIEW_END_REASONS, type ComputerSessionsAnswer } from './contract-computer'
 import { VIDEO_REFUSALS, type VideoOpenAnswer } from './contract-video'
 import type { DeployStatus, HostJobPhase, HostJobStatus } from './contract-host'
@@ -663,6 +663,13 @@ export const SessionBatchResultSchema = z.object({
 export const SessionStartedSchema = z.object({ started: z.boolean() })
 export const BatchChildrenSchema = z.object({ children: z.array(SessionMetaSchema) })
 export const BatchStoppedSchema = z.object({ stopped: z.boolean() })
+/** What `batch.board` answers (contract-batch.ts `BatchBoard`): the phone's board reads it as the desktop's does. */
+export const BatchBoardSchema = z.object({
+  children: z.array(SessionMetaSchema),
+  digests: z.record(z.string(), BoardDigestSchema),
+  state: BatchStateSchema,
+  status: MasterStatusSchema.nullable().optional()
+})
 
 
 // thread resources (contract-resources.ts); a port's forwards (contract-ports.ts)
@@ -1167,6 +1174,10 @@ export const BootResumePushSchema = push('boot-resume', { count: z.number().int(
 /** The whole accounts snapshot, to every socket, whenever it rebuilds (index.ts); headroom changes at most every 5 s. */
 export const AccountsPushSchema = push('accounts', { snapshot: AccountsSnapshotSchema })
 export const BatchPushSchema = push('batch', { state: BatchStateSchema })
+// The pushes a socket watching a master's board hears (boardWatch.ts): the phone's board is one.
+export const BatchDeltaPushSchema = push('batch-delta', { state: BatchPushStateSchema })
+export const BoardPushSchema = push('board', { masterId: z.string(), sessionId: z.string(), digest: BoardDigestSchema })
+export const BoardStatusPushSchema = push('board-status', { masterId: z.string(), status: MasterStatusSchema.nullable() })
 export const ResourcesPushSchema = push('resources', {
   sessionId: z.string(),
   resources: z.array(ThreadResourceSchema)
@@ -2305,6 +2316,9 @@ export const RemotePushSchema = z.discriminatedUnion('push', [
   SessionRemovedPushSchema,
   SessionMovedPushSchema,
   BatchPushSchema,
+  BatchDeltaPushSchema,
+  BoardPushSchema,
+  BoardStatusPushSchema,
   BootResumePushSchema,
   ResourcesPushSchema,
   AccountsPushSchema,
@@ -2442,6 +2456,10 @@ export type WireSchemaPins = [
   Expect<Mirror<typeof MacBridgeThreadStateSchema, MacBridgeThreadState>>,
   Expect<Mirror<typeof NotesPushSchema, PushOf<'notes'>>>,
   Expect<Mirror<typeof BatchPushSchema, PushOf<'batch'>>>,
+  Expect<Mirror<typeof BatchDeltaPushSchema, PushOf<'batch-delta'>>>,
+  Expect<Mirror<typeof BoardPushSchema, PushOf<'board'>>>,
+  Expect<Mirror<typeof BoardStatusPushSchema, PushOf<'board-status'>>>,
+  Expect<Reads<typeof BatchBoardSchema, BatchBoard>>,
   Expect<Mirror<typeof BootResumePushSchema, PushOf<'boot-resume'>>>,
   Expect<Mirror<typeof HostDevicesPushSchema, PushOf<'host.devices'>>>,
   Expect<Mirror<typeof HostLogPushSchema, PushOf<'host-log'>>>,

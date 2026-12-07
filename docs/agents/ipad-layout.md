@@ -103,6 +103,12 @@ belong to the phone and the desk must not change them for it:
   alone),
   `Design/Tokens.swift` (`Surface.hover`), `Design/Lists.swift`
   (`MeasuredHeaderInset`: a section header steps in by the measure's extra).
+- `Thread/Master/**`: the master's board has no desk branch. In the desk it is the hero column beside the chat (or the
+  Board page where two panes do not fit), the phone's own view at the column's width: the head's three lines, the
+  four groups, the Threads | Timeline switch (the desktop's side-by-side reading at 1,040 px is not taken: the
+  column is the thread's, shared with the chat). A wider column only lets more rows keep their one line and more
+  titles their model mark. A needs-you row's Reply and a notice's row choose a segment through the thread
+  screen, which in two panes shows both. Proven with `TC_PAD=13l TC_PROOF_SET=master`.
 - `Thread/ThreadScreen.swift`: `PanelBeside` round the thread, the pane
   beside the chat, the Panel button, `cue`, `openEdit(seq:)`, the pager's
   settle; `Thread/TranscriptView.swift` (the rows' measure),

@@ -1037,7 +1037,7 @@ struct ThreadScreen: View {
             }
         case .board:
             if kind == .master {
-                MasterView(client: client, sessionId: sessionId, session: session, held: held, onScreen: onScreen)
+                MasterView(client: client, sessionId: sessionId, session: session, onScreen: onScreen, onReply: { select(.chat) }, onShow: { select(.board) })
             } else {
                 ImplementationBoardView(client: client, sessionId: sessionId, session: session, held: held, onScreen: onScreen, document: model.document)
             }

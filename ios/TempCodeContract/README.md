@@ -95,7 +95,8 @@ socket only: `mac.*`, `macBridge.policy.*`, `macBridge.decide`,
 | `session.notes.get`, `session.notes.set` | `ThreadNotesDoc` | read, operate |
 | `queue.list`, `queue.add`, `queue.remove`, `queue.update`, `queue.reorder`, `queue.steer` | `[QueuedMessage]`, none | read, operate |
 | `batch.get`, `batch.children` | `BatchState`, `{ children: [SessionMeta] }` | read |
-| `batch.setRules`, `batch.stopStep`, `batch.adopt`, `batch.archive` | `BatchState`, `{ stopped }`, `BatchAdoptResult`, `SessionBatchResult` | operate |
+| `batch.board`, `batch.timeline` | `{ children, digests: [String: BoardDigest], state: BatchState, status: MasterStatus? }` (and the socket hears the master's board pushes for a minute), `BatchTimeline` | read |
+| `batch.setRules`, `batch.stopStep`, `batch.adopt`, `batch.archive`, `batch.clearNeed` | `BatchState`, `{ stopped }`, `BatchAdoptResult`, `SessionBatchResult`, `BatchState` | operate |
 | `projectPlan.get`, `projectPlan.linkOf` | `ProjectPlanState?`, `MilestoneLink?` | read |
 | `projectPlan.pin`, `projectPlan.tick`, `projectPlan.link` | `ProjectPlanState?`, `ProjectPlanTickAnswer` (`{ ticked, state }`), none | operate |
 | `review.get` | `ReviewScope` | read |
@@ -120,7 +121,10 @@ socket only: `mac.*`, `macBridge.policy.*`, `macBridge.decide`,
 The pushes (`ServerPush`, one case each, `.unknown(JSONValue)` for the rest):
 `hello`, `workspaces`, `projects`, `events`, `sessions`, `live-edits`,
 `builds`, `queue`, `session-removed`, `session-moved`, `notes` (`{ sessionId,
-doc }`), `batch` (`{ state: BatchState }`), `resources` (`{ sessionId,
+doc }`), `batch` (`{ state: BatchState }`), `batch-delta` (the same state
+with each step's log as `{ from, lines }`, to a socket watching that
+master), `board` (`{ masterId, sessionId, digest }`) and `board-status`
+(`{ masterId, status }`), `resources` (`{ sessionId,
 resources }`), `boot-resume` (`{ count, at }`, once per boot and after
 hello), `accounts` (`{ snapshot }`), `host.devices` (`{ report }`, to a
 socket with a watch), `host-log` (`{ job, append?, reset?, status }`, to a

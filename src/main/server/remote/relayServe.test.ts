@@ -414,6 +414,12 @@ describe('RelayServer', () => {
     const outbox = relayed.requests.filter((r) => r.method === 'relay.notice').slice(6)
     expect(outbox.map((r) => (r.params as { notice: { held?: unknown } }).notice.held)).toEqual([{ at: 'host', id: 'h9' }, { at: 'host', id: 'h9' }])
     expect(RelayNoticeSchema.parse((outbox[0].params as { notice: unknown }).notice)).toMatchObject({ held: { at: 'host', id: 'h9' } })
+    // A master's needs-you item keeps its id on the way through the box: the phone opens the board at its row.
+    relayed.server.onNotice({ ...notice, kind: 'waiting', requestId: undefined, need: 'n_7' })
+    await tick()
+    const raised = relayed.requests.filter((r) => r.method === 'relay.notice').slice(8)
+    expect(raised.map((r) => (r.params as { notice: { need?: string } }).notice.need)).toEqual(['n_7', 'n_7'])
+    expect(RelayNoticeSchema.parse((raised[0].params as { notice: unknown }).notice)).toMatchObject({ need: 'n_7' })
   })
 
   it("a notice of Work's has no thread and goes through whole: a Mac's interrupt and a Mac's digest both pass the box's schema with what a tap opens", async () => {

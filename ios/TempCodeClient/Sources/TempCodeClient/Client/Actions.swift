@@ -613,6 +613,12 @@ extension EnvironmentClient {
         try await acting(.operate) { try await self.request(Methods.BatchStopStep.self, .init(masterId: masterId, stepId: stepId)).stopped }
     }
 
+    /// Clear a needs-you item himself (`batch.clearNeed`, the board's Dismiss); the answer lands as the batch's state.
+    public func clearNeed(_ masterId: String, id: String) async throws {
+        let state = try await acting(.operate) { try await self.request(Methods.BatchClearNeed.self, .init(masterId: masterId, id: id)) }
+        publishBatch(state)
+    }
+
     /// Bring existing root threads into the batch; refusals come back with their reasons.
     @discardableResult
     public func adoptIntoBatch(_ masterId: String, _ sessionIds: [String]) async throws -> BatchAdoptResult {

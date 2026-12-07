@@ -2,14 +2,23 @@ import Foundation
 import TempCodeContract
 
 // The master board's selectors (the desktop's surfaces/threads/master/
-// useMasterModel.ts, rowBody.ts, steps.ts, rulesEdit.ts, boardActions.ts),
-// pure over the wire's `BatchState` and `SessionMeta`, so the phone's board
-// draws exactly what the desktop's does and every rule is tested without a
-// host. Nothing here knows a step by name.
+// useMasterModel.ts, steps.ts, rulesEdit.ts, boardActions.ts), pure over the
+// wire's `BatchState` and `SessionMeta`, so the phone's board draws exactly
+// what the desktop's does and every rule is tested without a host. Nothing
+// here knows a step by name. The groups, the folds and a row's line are
+// BoardModel.swift; the timeline is BoardTimeline.swift.
 
 // MARK: - the board
 
 public enum MasterBoard {
+    /// The metas the board's rows are made from: this device's session list, and the board answer's children
+    /// for the ones the list does not hold (a long batch outruns the list). The list's metas are the live ones.
+    public static func metas(listed: [SessionMeta], answered: [SessionMeta]) -> [SessionMeta] {
+        guard !answered.isEmpty else { return listed }
+        let held = Set(listed.map(\.id))
+        return listed + answered.filter { !held.contains($0.id) }
+    }
+
     /// Unarchived root threads carrying this master's id, oldest first (masterChildrenOf).
     public static func children(of masterId: String, in metas: [SessionMeta]) -> [SessionMeta] {
         metas
@@ -19,10 +28,10 @@ public enum MasterBoard {
 
     /// A child on another host, from `BatchState.children`, with its host's meta when that host is paired.
     public struct RemoteChild: Hashable, Sendable {
-        public let child: BatchState.Children
+        public let child: BatchChild
         public let meta: SessionMeta?
 
-        public init(child: BatchState.Children, meta: SessionMeta?) {
+        public init(child: BatchChild, meta: SessionMeta?) {
             self.child = child
             self.meta = meta
         }
@@ -111,7 +120,9 @@ public enum MasterBoard {
         var taken = Set<String>()
         var rows: [Row] = []
         for child in children {
-            let plan = planOf(child)
+            // A plan that started several builds lends its row to the first (children come oldest first); each
+            // later build is a row of its own, so no two rows share a key.
+            let plan = planOf(child).flatMap { taken.contains($0.id) ? nil : $0 }
             if let plan { taken.insert(plan.id) }
             rows.append(.local(child, plan: plan))
         }
@@ -125,58 +136,6 @@ public enum MasterBoard {
         (state.children ?? [])
             .filter { $0.environmentId != localHost }
             .map { RemoteChild(child: $0, meta: metaOf($0.environmentId, $0.sessionId)) }
-    }
-
-    // MARK: groups
-
-    public enum Group: String, CaseIterable, Sendable {
-        case needsYou, running, queued, done
-
-        public var label: String {
-            switch self {
-            case .needsYou: "Needs you"
-            case .running: StatusWord.working
-            case .queued: "Queued"
-            case .done: "Done"
-            }
-        }
-    }
-
-    /// waiting, error → needsYou; starting, running, watching, paused → running; queued → queued; else done.
-    public static func group(of status: SessionStatus) -> Group {
-        switch status {
-        case .waiting, .error: .needsYou
-        case .starting, .running, .watching, .paused: .running
-        case .queued: .queued
-        default: .done
-        }
-    }
-
-    public struct Section: Hashable, Sendable, Identifiable {
-        public let id: Group
-        public let rows: [Row]
-
-        public init(id: Group, rows: [Row]) {
-            self.id = id
-            self.rows = rows
-        }
-    }
-
-    /// In Group order, oldest first within one; an empty group is not returned.
-    public static func sections(_ rows: [Row]) -> [Section] {
-        var byGroup: [Group: [Row]] = [:]
-        for row in rows { byGroup[group(of: row.status), default: []].append(row) }
-        return Group.allCases.compactMap { group in
-            guard let list = byGroup[group], !list.isEmpty else { return nil }
-            return Section(id: group, rows: list)
-        }
-    }
-
-    public static func counts(_ rows: [Row]) -> [Group: Int] {
-        var out: [Group: Int] = [:]
-        for group in Group.allCases { out[group] = 0 }
-        for row in rows { out[group(of: row.status), default: 0] += 1 }
-        return out
     }
 
     // MARK: agents
@@ -368,53 +327,6 @@ public enum MasterBoard {
         }
     }
 
-    /// A remote row whose host is away: "Out of reach on <host>", destructive tone; else nil.
-    public static func remoteLine(_ row: Row, hostName: String?) -> WhatLine? {
-        guard row.environmentId != nil, row.linkDown else { return nil }
-        return WhatLine(text: "Out of reach on \(hostName ?? "another host")", tone: .danger)
-    }
-
-    // MARK: the body under a row
-
-    public enum Body: Hashable, Sendable {
-        case tasks([TodoItem])
-        case summary(String)
-    }
-
-    /// rowBody.ts: implementation → .tasks when the fold has any; research/
-    /// orchestration → .summary from the notes' State line when given, else
-    /// the latest assistant line, never equal to `what`; chat/plan → nil.
-    public static func body(_ type: ThreadType?, todos: [TodoItem], items: [ThreadEntry], notesState: String? = nil, what: String?) -> Body? {
-        switch type {
-        case .implementation?:
-            return todos.isEmpty ? nil : .tasks(todos)
-        case .research?, .orchestration?:
-            let text = summaryLine(notesState: notesState, items: items)
-            guard !text.isEmpty, text != (what ?? "") else { return nil }
-            return .summary(text)
-        default:
-            return nil
-        }
-    }
-
-    /// The first line of the notes' State section with its bullet stripped, else the thread's latest words.
-    static func summaryLine(notesState: String?, items: [ThreadEntry]) -> String {
-        if let notesState {
-            for raw in notesState.split(whereSeparator: \.isNewline) {
-                var line = raw.trimmingCharacters(in: .whitespaces)
-                if line.isEmpty { continue }
-                if line.hasPrefix("- ") || line.hasPrefix("* ") { line = String(line.dropFirst(2)).trimmingCharacters(in: .whitespaces) }
-                if !line.isEmpty { return line }
-            }
-        }
-        return Fleet.lastAssistantLine(items)
-    }
-
-    /// Open while the thread works or needs the person; folded once it sits in Done.
-    public static func tasksOpenByDefault(_ status: SessionStatus) -> Bool {
-        group(of: status) != .done
-    }
-
     public struct Tally: Hashable, Sendable {
         public let done: Int
         public let total: Int
@@ -425,27 +337,6 @@ public enum MasterBoard {
         }
 
         public var text: String { "\(done)/\(total)" }
-    }
-
-    /// From the fold's todos; before the fold is loaded, from the host's `SessionMeta.tasks`; nil before any list.
-    public static func tally(todos: [TodoItem], tasks: SessionMeta.Tasks?) -> Tally? {
-        if !todos.isEmpty { return Tally(done: todos.count { $0.status == .completed }, total: todos.count) }
-        if let tasks, tasks.total > 0 { return Tally(done: tasks.done, total: tasks.total) }
-        return nil
-    }
-
-    // MARK: the foot's lines
-
-    /// "2 of 10 landed".
-    public static func mergedLine(landed: Int, pending: Int) -> String {
-        "\(landed) of \(landed + pending) landed"
-    }
-
-    /// The foot's one line for the rules: the master's own line when it has one ("Land as they finish, gate
-    /// once, release, then the smoke test"), else the rules in a sentence. Never both: they say one thing.
-    public static func footLine(_ rules: BatchRules) -> String {
-        let summary = rules.summary?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return summary.isEmpty ? rulesSentence(rules) : summary
     }
 
     /// The rules as one plain sentence from the master's step list.
@@ -472,25 +363,6 @@ public enum MasterBoard {
         return "\(parts.dropLast().joined(separator: ", ")) and \(parts[parts.count - 1])"
     }
 
-    /// "Blocked: <title> errored" / "Blocked: a thread stopped" / "Blocked: <title> failed" / "Blocked: <title> paused" /
-    /// "Blocked: <title> ended its turn without completing" / "Blocked: <title> was stopped" /
-    /// "Blocked: <title> is out of reach on <host>"; nil when nothing blocks.
-    public static func blockedLine(_ state: BatchState, titleOf: (String) -> String?, hostName: (String) -> String?) -> String? {
-        guard let blocked = state.blocked else { return nil }
-        let who = titleOf(blocked.sessionId).flatMap { $0.isEmpty ? nil : $0 } ?? "a thread"
-        switch blocked.why {
-        case .errored: return "Blocked: \(who) errored"
-        case .stopped: return "Blocked: \(who) stopped"
-        case .failed: return "Blocked: \(who) failed"
-        case .paused: return "Blocked: \(who) paused"
-        case .noTurn: return "Blocked: \(who) ended its turn without completing"
-        case .interrupted: return "Blocked: \(who) was stopped"
-        case .unreachable:
-            let host = blocked.environmentId.flatMap(hostName) ?? "another host"
-            return "Blocked: \(who) is out of reach on \(host)"
-        case .unknown(let why): return "Blocked: \(who) \(why)"
-        }
-    }
 }
 
 extension BatchState {

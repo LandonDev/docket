@@ -8,6 +8,15 @@ import TempCodeContract
         .agentSpawned(AgentSpawnedEvent(childSessionId: child, environmentId: environmentId))
     }
 
+    @Test func `a master status update advances the cursor without a chat row`() {
+        let fold = ThreadFold.fold(rows([
+            user("go"),
+            .statusUpdate(StatusUpdateEvent(line: "Gate is running.")),
+        ]))
+        #expect(fold.items.count == 1)
+        #expect(fold.lastSeq == 2)
+    }
+
     @Test func `a spawn lands on its spawn_agent call, the newest with room in the turn`() {
         let fold = ThreadFold.fold(rows([
             user("go"),

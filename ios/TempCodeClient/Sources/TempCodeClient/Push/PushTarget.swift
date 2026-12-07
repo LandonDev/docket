@@ -7,7 +7,8 @@ import TempCodeContract
 /// A notice of Work's (`tc.work`, docs/agents/work-digest.md "The phone") has
 /// no thread of its own: the day's digest opens the Digest, a tell that
 /// cannot wait opens its target where the phone has a route for it
-/// (`DigestModel.route`, the one rule a Digest row's press shares).
+/// (`DigestModel.route`, the one rule a Digest row's press shares). A
+/// master's needs-you item (`tc.need`) opens the master's board at its row.
 public struct PushTarget: Sendable, Hashable {
     /// Empty for a notice of Work's that names no host.
     public var environmentId: String
@@ -25,6 +26,20 @@ public struct PushTarget: Sendable, Hashable {
     public var request: String?
     /// A host went down or came back (`host_down`, `host_up`): no thread, so the tap opens Hosts.
     public var hostEvent = false
+    /// A master's needs-you item: the tap opens the master's board at its row (`MasterBoard.needRow`).
+    public var need: Need?
+
+    /// The item a needs-you notice is of: its id (`tc.need`), and the notice's own words, which are the item's
+    /// title, for a notice that came through a hub from before the id.
+    public struct Need: Sendable, Hashable {
+        public var id: String?
+        public var words: String?
+
+        public init(id: String?, words: String?) {
+            self.id = id
+            self.words = words
+        }
+    }
 
     public init(environmentId: String, sessionId: String, seq: Int? = nil, held: String? = nil, work: Bool = false, tell: Route? = nil) {
         self.environmentId = environmentId
@@ -51,6 +66,12 @@ public struct PushTarget: Sendable, Hashable {
             return
         }
         self.init(environmentId: environmentId, sessionId: sessionId, seq: PushTarget.int(tc["seq"]), held: PushTarget.held(tc["held"]))
+        // What a master raised goes out as `needs_you` of kind `waiting` (notifier.ts `needsYou`), its title the body.
+        guard held == nil, tc["event"] as? String == "needs_you", tc["kind"] as? String == "waiting" else { return }
+        let id = (tc["need"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        let alert = (userInfo["aps"] as? [AnyHashable: Any])?["alert"] as? [AnyHashable: Any]
+        let words = (alert?["body"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        if id != nil || words != nil { need = Need(id: id, words: words) }
     }
 
     /// `tc.work`: `{key, digest}` opens the Digest; `{key, tell, by?, open?}` opens what the tell
@@ -85,7 +106,8 @@ public struct PushTarget: Sendable, Hashable {
         if hostEvent { return .hosts }
         if !environmentId.isEmpty {
             if let held { return .outboxItem(environmentId: environmentId, ref: held) }
-            if !sessionId.isEmpty { return .thread(environmentId: environmentId, sessionId: sessionId, seq: seq) }
+            // A named needs-you item opens the master on its board, so no row of the chat is the landing.
+            if !sessionId.isEmpty { return .thread(environmentId: environmentId, sessionId: sessionId, seq: need?.id == nil ? seq : nil) }
         }
         return .place(.digest)
     }

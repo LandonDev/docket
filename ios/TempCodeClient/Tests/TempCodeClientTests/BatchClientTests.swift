@@ -112,7 +112,7 @@ private final class BatchRig {
         let sent = try #require(await rig.request(fake, "batch.get"))
         #expect(sent.params == .object(["masterId": .string("m")]))
         fake.answer(id: sent.id, result: json(batchState("loaded")))
-        await load.value
+        #expect(await load.value)
         #expect(rig.client.batchState("m")?.rules.summary == "loaded")
     }
 
@@ -171,5 +171,243 @@ private final class BatchRig {
         let plain = try batchFields(ThreadDraft.batch(brief: "x", type: .implementation, master: master, provider: .claude, model: "m", reasoning: nil, context1m: false, after: nil).params)
         #expect(plain["context1m"] == nil)
         #expect(plain["after"] == nil)
+    }
+}
+
+/// A master's board over the socket: `batch.board`, then the pushes a watching socket hears.
+@MainActor
+@Suite struct BoardClientTests {
+    private func status(_ line: String, at: Int = 10) -> MasterStatus {
+        MasterStatus(line: line, at: at, movedAt: nil, stale: false)
+    }
+
+    private func delta(from: Int, lines: [String]) -> BatchDeltaPush.State {
+        let empty = BatchState.empty(masterId: "m")
+        let step = BatchDeltaPush.State.Step(id: "gate", name: "Gate", kind: .gate, status: .running, detail: "", at: nil, startedAt: 5, log: .init(from: from, lines: lines))
+        return BatchDeltaPush.State(masterId: "m", rules: empty.rules, landed: [], pending: [], held: [], blocked: nil, finishedAt: nil, steps: [step])
+    }
+
+    @Test("loadBoard asks batch.board and keeps the state, the status and each child's digest") func loads() async throws {
+        let rig = try BatchRig()
+        let fake = await rig.open()
+        let load = Task { await rig.client.loadBoard("m") }
+        let sent = try #require(await rig.request(fake, "batch.board"))
+        #expect(sent.params == .object(["masterId": .string("m")]))
+        let answer = Methods.BatchBoard.Output(children: [meta("a", masterId: "m")], digests: ["a": BoardDigest(state: "Round 2", since: 7)], state: batchState("loaded"), status: status("Two lanes left."))
+        fake.answer(id: sent.id, result: json(answer))
+        #expect(await load.value)
+        #expect(rig.client.batchState("m")?.rules.summary == "loaded")
+        let board = try #require(rig.client.board("m"))
+        #expect(board.loaded)
+        #expect(!board.failed)
+        #expect(board.status?.line == "Two lanes left.")
+        #expect(board.digests["a"]?.state == "Round 2")
+        #expect(board.children.map(\.id) == ["a"])
+    }
+
+    @Test("a far host's answer gives its digests alone: never the batch's state or the master's status") func loadsFar() async throws {
+        let rig = try BatchRig()
+        let fake = await rig.open()
+        let load = Task { await rig.client.loadBoard("m", far: true) }
+        let sent = try #require(await rig.request(fake, "batch.board"))
+        fake.answer(id: sent.id, result: json(Methods.BatchBoard.Output(children: [], digests: ["f": BoardDigest(state: "Far work")], state: batchState("not the batch"), status: nil)))
+        #expect(await load.value)
+        #expect(rig.client.batchState("m") == nil)
+        #expect(rig.client.board("m")?.digests["f"]?.state == "Far work")
+    }
+
+    @Test("a child that left the host is no longer drawn from the board's answer") func forgetsARemovedChild() async throws {
+        let rig = try BatchRig()
+        let fake = await rig.open()
+        let load = Task { await rig.client.loadBoard("m") }
+        let sent = try #require(await rig.request(fake, "batch.board"))
+        let answer = Methods.BatchBoard.Output(children: [meta("a", masterId: "m"), meta("b", masterId: "m")], digests: ["a": BoardDigest(state: "A"), "b": BoardDigest(state: "B")], state: batchState("loaded"), status: nil)
+        fake.answer(id: sent.id, result: json(answer))
+        #expect(await load.value)
+        // A push for the one that stays waits in its window when the removal lands.
+        rig.client.changeBoard("m") { $0.digests["b"] = BoardDigest(state: "B2") }
+        rig.client.forget(["a"])
+        #expect(rig.client.board("m")?.children.map(\.id) == ["b"])
+        #expect(rig.client.board("m")?.digests["a"] == nil)
+        #expect(rig.client.boardPending["m"]?.children.map(\.id) == ["b"])
+        #expect(MasterBoard.children(of: "m", in: MasterBoard.metas(listed: rig.client.listedSessions, answered: rig.client.board("m")?.children ?? [])).map(\.id) == ["b"])
+    }
+
+    @Test("a host from before batch.board answers batch.get in its place: the batch is read, the head has no status") func loadsFromAnOlderHost() async throws {
+        let rig = try BatchRig()
+        let fake = await rig.open()
+        let load = Task { await rig.client.loadBoard("m") }
+        let board = try #require(await rig.request(fake, "batch.board"))
+        fake.refuse(id: board.id, error: "unknown method: batch.board")
+        let sent = try #require(await rig.request(fake, "batch.get"))
+        fake.answer(id: sent.id, result: json(batchState("older host")))
+        #expect(await load.value)
+        #expect(rig.client.batchState("m")?.rules.summary == "older host")
+        #expect(rig.client.board("m")?.failed == true)
+        #expect(rig.client.board("m")?.loaded == false)
+    }
+
+    @Test("with the socket shut nothing is asked and the read says so") func loadsNothingOffline() async throws {
+        let rig = try BatchRig()
+        #expect(await rig.client.loadBoard("m") == false)
+        #expect(rig.client.board("m") == nil)
+    }
+
+    @Test("the board and board-status pushes land on the board held; a burst lands once, as its newest") func pushes() async throws {
+        let rig = try BatchRig()
+        rig.client.changeBoard("m") { $0.status = status("first") }
+        #expect(rig.client.board("m")?.status?.line == "first")
+        await rig.clock.advance(ms: 100)
+        rig.client.changeBoard("m") { $0.digests["a"] = BoardDigest(state: "one") }
+        rig.client.changeBoard("m") { $0.digests["a"] = BoardDigest(state: "two") }
+        rig.client.changeBoard("m") { $0.status = status("second", at: 20) }
+        #expect(rig.client.board("m")?.digests["a"] == nil)
+        #expect(await rig.wait { rig.clock.pendingSleeps == 1 })
+        let timer = try #require(rig.client.boardTimers["m"])
+        await rig.clock.advance(ms: 400)
+        await timer.value
+        #expect(rig.client.board("m")?.digests["a"]?.state == "two")
+        #expect(rig.client.board("m")?.status?.line == "second")
+    }
+
+    @Test("the pushes decode off the wire and reach the board") func pushesOffTheWire() async throws {
+        let rig = try BatchRig()
+        let fake = await rig.open()
+        fake.deliver(json(ServerPush.boardStatus(BoardStatusPush(masterId: "m", status: status("Round 2 is in.")))))
+        #expect(await rig.wait { rig.client.board("m")?.status?.line == "Round 2 is in." })
+        fake.deliver(json(ServerPush.batchDelta(BatchDeltaPush(state: delta(from: 0, lines: ["one"])))))
+        #expect(await rig.wait { rig.client.batchState("m")?.steps.first?.log == ["one"] })
+    }
+
+    @Test("a delta that starts past the log held asks batch.get for the whole state, once however many follow") func deltaGap() async throws {
+        let rig = try BatchRig()
+        let fake = await rig.open()
+        rig.client.applyBatchDelta(delta(from: 0, lines: ["one"]))
+        #expect(rig.client.batchState("m")?.steps.first?.log == ["one"])
+        await rig.clock.advance(ms: 600)
+        rig.client.applyBatchDelta(delta(from: 9, lines: ["ten"]))
+        rig.client.applyBatchDelta(delta(from: 10, lines: ["eleven"]))
+        let sent = try #require(await rig.request(fake, "batch.get"))
+        #expect(fake.sentRequests.filter { $0.method == "batch.get" }.count == 1)
+        fake.answer(id: sent.id, result: json(batchState("whole")))
+        #expect(await rig.wait { rig.client.batchState("m")?.rules.summary == "whole" })
+    }
+
+    @Test("Dismiss sends batch.clearNeed and keeps the host's answer; a read key is refused before the wire") func clearsANeed() async throws {
+        let rig = try BatchRig()
+        let fake = await rig.open()
+        let clear = Task { try await rig.client.clearNeed("m", id: "n1") }
+        let sent = try #require(await rig.request(fake, "batch.clearNeed"))
+        #expect(sent.params == .object(["masterId": .string("m"), "id": .string("n1")]))
+        fake.answer(id: sent.id, result: json(batchState("cleared")))
+        try await clear.value
+        #expect(rig.client.batchState("m")?.rules.summary == "cleared")
+        let read = try BatchRig(caps: [.read])
+        await #expect(throws: ActionError.blocked(.readOnly)) { try await read.client.clearNeed("m", id: "n1") }
+    }
+
+    @Test("a timeline page is asked with its cursor") func timelinePage() async throws {
+        let rig = try BatchRig()
+        let fake = await rig.open()
+        let read = Task { try await rig.client.timeline("m", before: 500) }
+        let sent = try #require(await rig.request(fake, "batch.timeline"))
+        #expect(sent.params == .object(["masterId": .string("m"), "before": .number(500)]))
+        fake.answer(id: sent.id, result: #"{"entries":[{"kind":"status","at":400,"text":"Round 1."}],"before":null}"#)
+        let page = try await read.value
+        #expect(page.entries.map(\.at) == [400])
+        #expect(page.before == nil)
+    }
+
+    @Test("the timeline's first read pages back while too few lines show; the list's end reads one more") func timelineReader() async throws {
+        let rig = try BatchRig()
+        let fake = await rig.open()
+        let reader = BoardTimelineReader()
+        let first = Task { await reader.refresh(rig.client, masterId: "m", shownAt: nil, now: 10_000) }
+        let head = try #require(await rig.request(fake, "batch.timeline"))
+        #expect(head.params == .object(["masterId": .string("m")]))
+        // A page of nothing the timeline draws (threads starting), with more behind it.
+        fake.answer(id: head.id, result: #"{"entries":[{"kind":"started","at":900,"sessionId":"a","title":"A"}],"before":900}"#)
+        #expect(await rig.wait { fake.sentRequests.filter { $0.method == "batch.timeline" }.count == 2 })
+        let older = fake.sentRequests.filter { $0.method == "batch.timeline" }[1]
+        #expect(older.params == .object(["masterId": .string("m"), "before": .number(900)]))
+        fake.answer(id: older.id, result: #"{"entries":[{"kind":"status","at":800,"text":"Round 1."}],"before":null}"#)
+        await first.value
+        #expect(reader.pages.entries.map(\.at) == [900, 800])
+        #expect(!reader.pages.hasOlder)
+        #expect(!reader.failed)
+        // At the start of the timeline the list's end asks nothing.
+        await reader.older(rig.client, masterId: "m")
+        #expect(fake.sentRequests.filter { $0.method == "batch.timeline" }.count == 2)
+    }
+
+    @Test("an older page that fails is not asked again until he retries; a head read asked for mid-read runs after it") func timelineReaderRetry() async throws {
+        let rig = try BatchRig()
+        let fake = await rig.open()
+        let reader = BoardTimelineReader()
+        let first = Task { await reader.refresh(rig.client, masterId: "m", shownAt: nil, now: 10_000) }
+        let head = try #require(await rig.request(fake, "batch.timeline"))
+        // Enough lines to end the first fill, with more behind them.
+        let entries = (0..<BoardTimeline.fill).map { #"{"kind":"status","at":\#(900 - $0),"text":"s\#($0)"}"# }.joined(separator: ",")
+        // A second head read asked for while the first is out runs once it ends.
+        await reader.refresh(rig.client, masterId: "m", shownAt: nil, now: 10_000)
+        fake.answer(id: head.id, result: #"{"entries":[\#(entries)],"before":800}"#)
+        #expect(await rig.wait { fake.sentRequests.filter { $0.method == "batch.timeline" }.count == 2 })
+        fake.answer(id: fake.sentRequests.filter { $0.method == "batch.timeline" }[1].id, result: #"{"entries":[],"before":800}"#)
+        await first.value
+        #expect(!reader.busy)
+        let older = Task { await reader.older(rig.client, masterId: "m") }
+        #expect(await rig.wait { fake.sentRequests.filter { $0.method == "batch.timeline" }.count == 3 })
+        fake.refuse(id: fake.sentRequests.filter { $0.method == "batch.timeline" }[2].id, error: "busy")
+        await older.value
+        #expect(reader.olderFailed)
+        #expect(reader.pages.before == 800)
+        // The foot coming on screen again asks nothing; his Retry does.
+        await reader.older(rig.client, masterId: "m")
+        #expect(fake.sentRequests.filter { $0.method == "batch.timeline" }.count == 3)
+        let retry = Task { await reader.older(rig.client, masterId: "m", retry: true) }
+        #expect(await rig.wait { fake.sentRequests.filter { $0.method == "batch.timeline" }.count == 4 })
+        fake.answer(id: fake.sentRequests.filter { $0.method == "batch.timeline" }[3].id, result: #"{"entries":[{"kind":"status","at":100,"text":"first"}],"before":null}"#)
+        await retry.value
+        #expect(!reader.olderFailed)
+        #expect(!reader.pages.hasOlder)
+    }
+
+    @Test("a head read asked for while an older page is out runs when the page lands") func timelineHeadDuringOlder() async throws {
+        let rig = try BatchRig()
+        let fake = await rig.open()
+        let reader = BoardTimelineReader()
+        func asked() -> [(id: String, method: String, params: JSONValue)] { fake.sentRequests.filter { $0.method == "batch.timeline" } }
+        let first = Task { await reader.refresh(rig.client, masterId: "m", shownAt: nil, now: 10_000) }
+        let head = try #require(await rig.request(fake, "batch.timeline"))
+        let entries = (0..<BoardTimeline.fill).map { #"{"kind":"status","at":\#(900 - $0),"text":"s\#($0)"}"# }.joined(separator: ",")
+        fake.answer(id: head.id, result: #"{"entries":[\#(entries)],"before":800}"#)
+        await first.value
+        let older = Task { await reader.older(rig.client, masterId: "m") }
+        #expect(await rig.wait { asked().count == 2 })
+        // The batch moved while the older page is out.
+        await reader.refresh(rig.client, masterId: "m", shownAt: nil, now: 10_000)
+        #expect(asked().count == 2)
+        fake.answer(id: asked()[1].id, result: #"{"entries":[{"kind":"status","at":700,"text":"older"}],"before":null}"#)
+        #expect(await rig.wait { asked().count == 3 })
+        #expect(asked()[2].params == .object(["masterId": .string("m")]))
+        // The head page again: one new landing over an entry already held.
+        fake.answer(id: asked()[2].id, result: #"{"entries":[{"kind":"landed","at":950,"sessionId":"a","title":"A"},{"kind":"status","at":900,"text":"s0"}],"before":880}"#)
+        await older.value
+        #expect(reader.pages.entries.first?.at == 950)
+        #expect(reader.pages.entries.last?.at == 700)
+        #expect(!reader.pages.hasOlder)
+        #expect(!reader.busy)
+    }
+
+    @Test("a first read that fails says so; one that fails after an answer keeps what is held") func timelineReaderFailure() async throws {
+        let rig = try BatchRig()
+        let fake = await rig.open()
+        let reader = BoardTimelineReader()
+        let first = Task { await reader.refresh(rig.client, masterId: "m", shownAt: nil, now: 1) }
+        let sent = try #require(await rig.request(fake, "batch.timeline"))
+        fake.refuse(id: sent.id, error: "unknown master")
+        await first.value
+        #expect(reader.failed)
+        #expect(!reader.pages.read)
     }
 }

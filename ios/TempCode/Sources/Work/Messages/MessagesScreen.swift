@@ -1,6 +1,7 @@
 import LifeKit
 import SwiftUI
 import TempCodeClient
+import enum TempCodeClient.ChatSource
 import TempCodeContract
 
 /// Messages for every job: a place of the Work tab (docs/IOS-DESIGN.md "Work on the phone", ### Messages). One row a

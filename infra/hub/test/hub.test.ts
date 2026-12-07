@@ -813,6 +813,10 @@ describe('the APNs payloads match the shared fixtures', () => {
     expect(heldSent.tc.held).toEqual({ at: 'lifeos', table: 'outbox', id: 'ob_1' })
     expect(heldSent.aps.category).toBe('tc.thread')
     expect((await callWith(hubEnv, '/v1/notify', 'POST', { ...apnsNotice, held: { at: 'mars', id: 'x' } }, auth)).status).toBe(400)
+    // A master's needs-you item: its id rides as tc.need, the board row the tap opens at.
+    await callWith(hubEnv, '/v1/notify', 'POST', { ...apnsNotice, kind: 'waiting', need: 'n_7' }, auth)
+    expect(JSON.parse(fetch.mock.calls.at(-1)![1]!.body as string).tc.need).toBe('n_7')
+    expect((await callWith(hubEnv, '/v1/notify', 'POST', { ...apnsNotice, need: '' }, auth)).status).toBe(400)
     await callWith(hubEnv, `/v1/hosts/box/activities/thread-1/k1`, 'PUT', { token: TOKEN, bundleId: 'dev.landon.tempcode.ios', environment: 'production' }, auth)
     const update = { hostId: 'box', threadId: 'thread-1', event: 'update', state: { phase: 'working', since: 1000, ts: 5000, done: 2, total: 4, unit: 'threads' }, ts: 5000 }
     expect(await (await callWith(hubEnv, '/v1/activity', 'POST', update, auth)).json()).toEqual({ delivered: 1, failed: 0 })

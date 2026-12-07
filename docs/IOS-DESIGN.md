@@ -2153,70 +2153,144 @@ while open; Done dismisses.
 ### Master: the batch is the hero
 
 A pinned master (`isMaster`, any type) opens on **Board**, Chat second,
-from the first open: the board and its + Thread are the way in even before
-the first child exists. `Sources/Thread/Master/` draws it from the client
-package's `Rendering/Batch.swift` (`MasterBoard`, `BatchSteps`, `RulesEdit`,
-`BoardActions`) and the batch state the client keeps (`Client/Batches.swift`).
+from the first open: the board is the way in even before the first child
+exists. `Sources/Thread/Master/` draws it (MasterView, BoardHead, BoardRows,
+BoardTimelineView) from the client package's `Rendering/BoardModel.swift`,
+`BoardTimeline.swift` and `Batch.swift` (`MasterBoard`, `BoardTimeline`,
+`BatchSteps`, `RulesEdit`, `BoardActions`) and what the client keeps
+(`Client/Batches.swift`, `Client/Boards.swift`). It is the desktop's board
+(docs/LAYOUT.md "Master") cut to a phone's width, under his rule: keep it
+short. A row is one or two lines, the head three, and nothing the desktop
+left off comes back here.
 
-- **The bar**, 44 pt under the segment control with no rule under it, the
-  first heading's own 24 pt below, flat, since it sits in the
-  content: **+ Thread** (a small secondary button over a menu: New thread…,
-  Add existing thread…) on the left, the batch's **⋯** as a bare glyph on
-  the right (Pause all, Resume all, Archive done…, Archive
-  all…). The navigation bar's ⋯ stays the thread's own. A switch with
-  nothing to act on is disabled, never hidden; a key that cannot operate
-  reads the reason as each menu's last line.
-- **The rows**, one plain list (`tcList`) in four groups under the kit's section
-  headers with counts: Needs you (waiting, failed), Working (starting,
-  running, watching, paused), Queued, Done. Each row: the fleet's status
-  mark in the 14 pt column, the type glyph (no type word: the glyph says
-  it, and VoiceOver reads its label), the title in the title step and the
-  task tally at the right (a chevron folds an implementation's tasks), then
-  the activity line (the host's `activity`, the question, "Paused",
-  "Stopped", "Landed 12:08 PM", the app's one clock time) with the model
-  mark at its right while both fit on one line, else the model on the next
-  line, so the reason keeps its words: provider glyph, short model name,
-  effort and "1M" quieter. A row with nothing on its activity line sets the
-  model beside the title, one line. At an accessibility size the model
-  mark drops the host first, then the effort, and its groups wrap. A plan and the build it started are one row under the
-  plan's title. A queued child reads the host's reason, "Waiting for <sibling>". A
-  child on another host names the host in its model mark and reads "Out of
-  reach on <host>" in red while that host is away. Rows are bare, with no
-  rules and no wash on a waiting one. Settled rows drop to the
-  regular weight and muted words; a row dim or out of reach reads muted,
-  never at half strength. A row whose thread has live
-  subagents lists them under the activity line, one 28 pt line each: the
-  agent status mark, the role's glyph (`MetaGlyph`), the title in
-  muted, what it is doing in muted (waiting in warning, failed in
-  destructive) and the host's glyph; the person's first, at most three,
-  then one muted line "2 more, 3 done" (warning when one past the
-  cap waits). Each line pushes the agent's thread screen (on its host for a
-  far child). A far child's agents come from its own host's sessions; a
-  thread whose agents all settled has no lines. The client package's
-  `MasterBoard.rowAgentLines` builds every row's from one parent index per
-  host each render.
-- **The body** under a row: an implementation's tasks (a ringed check in
-  faint, the spinner in `foreground`, the rest muted), open while it works or needs you, folded once it is done; a
-  research or orchestration thread's one summary line (its notes' State,
-  else its latest words, never a repeat of the activity line); chat and
-  plan rows carry nothing more.
-- **A tap** pushes the child's own thread screen with its type's segments;
-  Back returns to the board where it was. A long press is the kit's menu
-  with the batch's rows in its slot: Start now and Remove from queue on a
-  queued child, Pause and Stop on a working one, Resume on a paused or
-  stopped one. A far child has no menu here: its host acts on it.
-- **The foot** is the list's last section, "When the threads are done"
-  with Edit: one line for the rules, the master's own when it has one, else
-  the rules as one sentence ("Branches land as they finish, then Gate and
-  Smoke test. Then you are notified."), never both (`MasterBoard.footLine`), what
-  blocks the end in red, then the steps in the master's order, each a row
-  with its mark (the status table's: check, spinner, the failed ring, dashed ring), name, a shell step's
-  command in mono, its time. The console opens under the running step, or a
-  failed one until Hide: the progress count and label, a 2 pt bar, then the
-  newest lines in mono one step down, in a field that grows to 220 pt and
-  then scrolls inside; it follows the tail until the person scrolls up, and
-  a line arriving never animates. Stop sits on a running shell or publish
-  step (`batch.stopStep`); a gate or release runs to its end.
+- **The head**, under the segment control with no rule under it, three
+  lines at the default text size. The master's **status** in its own words
+  in the title step, two lines at most (the host holds it to 140
+  characters; a tap shows a longer one whole; at an accessibility size it
+  is never cut). Then one line: its **age** in the stamp step ("just now",
+  "12m ago", "1h 10m ago"; a stale one in whole hours or days, "11h ago",
+  "3d ago"), the **Threads | Timeline** switch (the kit's
+  segmented control, as wide as its words) and the batch's **⋯** as a bare
+  glyph in a 44 pt touch, the glyph on the text edge where every clock
+  ends. Once the batch has moved past a status older than
+  ten minutes the age reads amber and **Ask** stands beside it (a small
+  secondary button): it sends the master his message for a fresh status.
+  The rule is ticked on the phone from the host's two times, so it turns
+  with the clock. Before the first answer the sentence is bones; with no
+  status, "No status yet" in muted; when no read answered, "Couldn't load
+  the batch" in red with Retry. At a large text size the age takes its own
+  line over the switch. The ⋯ holds New thread…, Add existing thread…,
+  Pause all, Resume all, Archive done…, Archive all… and When done… (the
+  rules sheet); a row with nothing to act on is disabled, never hidden, and
+  a key that cannot operate reads the reason as the menu's last line. There
+  is no bar of its own and no foot.
+- **Threads**, one plain list (`tcList`) in four groups under the kit's
+  section headers, with no counts, an empty group not drawn: **Needs you**
+  (what the master raised, a question or an approval, a failed or stopped
+  thread, the thread that blocks the batch's end, a model's limit, a failed
+  step), **Working** (a running step, then the threads at work, watching or
+  paused), **Waiting** (a thread in the gate queue, behind a sibling, for a
+  slot, on a limit or on a host out of reach) and **Landed** (the rest).
+  The rule is the desktop's (`MasterBoard.group`, `wait`).
+- **One leading column**, the type glyph's 20 pt, on every row of the
+  board, so every title stands on one edge: a thread's type glyph on its
+  first line and its status mark on its second, a step's terminal glyph and
+  then its mark the same way, a request's mark, a fold's chevron.
+- **A live row** (Needs you, Working) is two lines: the type glyph (a crown
+  for a master in the batch) and the title in the title step, medium, with
+  its clock in the stamp step at the row's end (its time in its state,
+  "14m"); then the fleet's status mark and its line in the meta step (the
+  state's own word when it has nothing else to say): the question or the approval in `foreground`, "Failed" and the
+  failure in `destructive`, "Stopped", "Paused" or "Watching" as a medium
+  word before a muted detail, and while it works its own status line (the
+  first line under its notes' State, which a review's round and score
+  ride), else the task in hand, else its activity. A task thread's tally
+  ("3/7") ends the line. The mark is the one amber thing on a waiting row;
+  its words are never amber. The model mark (provider glyph and short
+  name) stands beside the title only while the whole title fits: the
+  title's words come first. A child on another host carries that host's
+  glyph after its title. A stopped thread shows **Resume** at the row's
+  end (under its words at an accessibility size, where the clock also goes
+  under the title once both no longer fit one line); every other verb is in
+  the row's menu. A subagent that waits on him
+  is one line under its thread's row (the amber mark, its title, what it
+  asks) and opens the agent's own thread; working subagents are not
+  listed: they are in the thread.
+- **A row that waits or landed** is one line read down the list as
+  columns, with no status mark (the heading says the state): the type
+  glyph, the title, its cause right after it in muted ("In the gate queue
+  behind 2", "Waiting for Rollup writer", "Fable 5.2 limit", "Waiting on
+  the link to Mac"; a landed thread's "Not landed" or a research thread's
+  summary) and its clock at the row's end (a landing's time today, its day
+  before). On a wide list (an iPad's board) the causes start on one edge, 240 pt
+  from the title's (`MasterLayout.causeEdge`; a longer title pushes its
+  own); on a phone the cause goes under the title. The words sit at the top of the row's 44 pt, so a heading is
+  as far from a one-line row as from a two-line one. A landing since his
+  last look reads in `foreground` medium; one he has seen, muted, its glyph
+  too. His last
+  look is kept on the phone per computer and master (`BoardLooks`), read
+  when the rows come on screen and written when they leave or the app goes
+  to the background.
+- **The folds**: Waiting shows the rows with a cause, then the queue's next
+  three over "57 more in the queue"; Landed shows what is new to him over
+  "64 earlier" once more than three are seen. A fold is a row with a
+  chevron that turns; opened, its rows follow it. Kept per master for the
+  app's run, with the page.
+- **The rows that are not threads.** What the master raised: the amber
+  mark, the title (what he must do) and its detail under it while the title
+  fits one line, a long title alone on two, and a small muted reply glyph
+  at its end. A tap brings the master's chat forward to answer; a swipe or
+  a long press dismisses it (`batch.clearNeed`). At an accessibility size
+  the title and the detail both wrap: where to press is never cut. A
+  model's limit: "Fable 5.2 limit", "3 threads wait until 10:00 PM",
+  Resume all (under the words and on their edge at an accessibility size,
+  where they wrap; Resume and Run again likewise).
+  A step of the batch is drawn as a thread's row is: the terminal glyph,
+  its name, a small chevron that says its log opens, and its elapsed time;
+  then its mark and its line. Under Working while it runs (how far it is,
+  else "Running"; Stop, a ghost word at the line's end, on a shell step or
+  a publish), under Needs you once it failed (what failed in red, under
+  "Failed" unless the words already say so: "Tests failed", never "Failed
+  Tests failed"; Run again, which sends the master his message; no host
+  call runs a step for the board). The Stop word ends at the clock's edge
+  and adds no height. A tap on its name opens the step's console under its
+  row: the progress count and label, a 2 pt bar, then the
+  newest lines in mono in a field that grows to 220 pt and then scrolls
+  inside, following the tail until he scrolls up. A pending or passed step
+  is not on the board; the timeline says it passed.
+- **Timeline**, the board's second page: what happened, newest first, under
+  day headings ("Today", "Yesterday", "Fri, Dec 4"). Each line leads with
+  its time in the stamp step, the app's one clock (12-hour in his locale,
+  in the phone's zone), in a 60 pt column. A status is the master's
+  sentence in the title step, two lines at most; a fact is a medium word
+  and a muted detail in the meta step, in rows 32 pt tall at least:
+  "Landed", "Gate passed", "Failed" in `destructive`, "Limit" in `warning`,
+  and "You" for his own message. A thread's fact names the thread after its
+  word, and the host's reason, a sentence of its own, stands under them
+  ("Failed Rollup writer" over "The turn ran out of usage"); a gate's
+  failing part follows on the line ("Gate failed in typecheck"). A fact is
+  two lines at most; its thread says the rest. At an accessibility size
+  the time stands over its words and nothing is cut. "You left" is a heading-step label with a hairline to the row's
+  end where he turned Away on; what happened since is above it, and it
+  leaves twelve hours after he is back. A thread starting and a step
+  beginning are left out, and the status the head shows is not said again.
+  A fact of a thread the board still lists opens that thread. Older pages
+  come as the list's end comes on screen (a small spinner row); the first
+  read goes on until twenty lines show or four pages are spent. Bones
+  before the first page; "Nothing has happened yet"; "Couldn't load the
+  timeline" with Retry.
+- **A tap** on a thread's row pushes the child's own thread screen with its
+  type's segments; Back returns to the board where it was. A long press is
+  the kit's menu with the batch's rows in its slot: Start now and Remove
+  from queue on a queued child, Pause and Stop on a working one, Resume on
+  a paused or stopped one. A far child has no menu here: its host acts on
+  it.
+- **A notice for a needs-you item** opens the master with its board
+  forward, on Threads, at that item's row, which holds a neutral fill
+  (`Surface.muted`) for three seconds. The item is named by the push
+  (`tc.need`); a notice that came without the id is matched by its words,
+  which are the item's title. An item already cleared opens the board
+  alone.
 - **The sheets**, all system sheets at `Radius.sheet`: Rules (large, titled
   "Rules": how branches land, the steps renamed in place, each over what it
   does unless that is its name again, reordered behind Edit, swiped away, a
@@ -2229,9 +2303,16 @@ package's `Rendering/Batch.swift` (`MasterBoard`, `BatchSteps`, `RulesEdit`,
 - **The pin**: "Make master thread" / "Not the master" in a root thread's
   menu (the thread screen's ⋯ after Pin, Home's row menus) for an admin key;
   any other key sees it disabled with the `noAdmin` line.
-- **Data**: `batch.get` on appear, on every socket open and every 5 s while
-  the board shows; the `batch` push between, which the client lands at most
-  twice a second (the newest of a burst always lands). Nothing animates on
+- **Data**: `batch.board` when the board shows, on every socket open and
+  every 45 s while it shows (the desktop's rhythm): the batch's state, the
+  master's status and a digest a child. Between them the pushes a watching
+  socket hears: `batch-delta` (the state, each step's log as its new
+  lines; a gap asks `batch.get`), `board` (one child's digest) and
+  `board-status`, each landed at most twice a second, the newest of a
+  burst always. A child on another paired host is read from that host's
+  own `batch.board`. A row no longer opens its child's transcript to say
+  what it waits on: the digest says it. `batch.timeline` is read when the
+  Timeline page shows and again when the batch moves. Nothing animates on
   the first paint.
 
 ## Settings
@@ -5333,6 +5414,7 @@ else; the host sends what that row needs and the clock ticks on the device.
 | Island minimal | 16 pt, never scaled: the type glyph in its tint while working, else the status mark (the needs-you mark in warning, the ring with a bang in destructive, the check circle in success, the two bars and the square muted) |
 | Island expanded | glyph, title, timer on the top row; the status line and the tally below; keyline in the type's tint; every presentation deep-links to the thread and the row |
 | Notification | title the thread's title, subtitle the project (else the workspace), body one line: "Run bun test?", "Which database?", "Plan ready to approve", "Needs you", "Done in 12m, 2 tasks left", "Ready to build", "Batch done: 3 landed, gate passed in 4m 12s", "Batch stopped: gate failed at vitest", "Failed: <the host's summary, else the first line>", "Stopped unexpectedly", "No output for 12m"; nothing for a thread the person is looking at on the Mac, a batch thread's finish or a plan whose build started. Grouped per thread; relevance needs-you 1, failed 0.8, stuck 0.6, finished 0.4; sound only for needs-you and failed; time-sensitive only for needs-you; Approve and Deny on an approval (Approve asks for the unlock; category `tc.approval`), Run now and Skip on a computer step held for the Mac (`tc.run-skip`, the same two actions, Run now asking for the unlock, a refusal "Not run: …"; the categories are the client package's `PushCategories`); a refusal answers one notice saying why. No emoji, no exclamation marks |
+| A master's needs-you item | the host's `needs_you` of kind `waiting` with the item's id as `tc.need`: a tap opens the master with its board forward at that row (`PushTarget.need`, `MasterBoard.needRow`); a notice with no id is matched by its words, the item's title |
 | A host's own notice | `host_down` and `host_up` name no thread: a tap opens Hosts, where the host's row says its state (`PushTarget.hostEvent`); a tap for a thread on a host forgotten since opens "Thread Not Here" in the detail, never a blank column |
 | The host in the subtitle | the host does not know how many hosts a phone pairs with, so the phone decides: the alert is `mutable-content` with the host's name under `tc.host`, and the notification service extension appends it ("temp-code on box", under the name he gave the host when the directory holds one for the notice's `tc.environmentId`) only when two or more hosts are paired, from the App Group directory the app publishes (`HostDirectory.subtitle`) |
 | In the foreground | nothing for the thread on screen; a thread whose Live Activity is live gets the list only, unless it needs you |

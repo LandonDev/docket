@@ -13,11 +13,13 @@ extension EnvironmentClient {
     /// The master's batch as last heard; nil until `batch.get` or the push.
     public func batchState(_ masterId: String) -> BatchState? { batches[masterId] }
 
-    /// `batch.get` once. The board calls it on appear, on every socket open
-    /// and every 5 s while it shows (the desktop's floor under the push).
-    public func loadBatch(_ masterId: String) async {
-        guard await socket.isOpen, let state = try? await request(Methods.BatchGet.self, .init(masterId: masterId)) else { return }
+    /// `batch.get` once: the whole state, for a host from before `batch.board` and after a delta started past
+    /// the log held (Client/Boards.swift). True when the host answered.
+    @discardableResult
+    public func loadBatch(_ masterId: String) async -> Bool {
+        guard await socket.isOpen, let state = try? await request(Methods.BatchGet.self, .init(masterId: masterId)) else { return false }
         publishBatch(state)
+        return true
     }
 
     /// The push, coalesced: the first state in a window lands at once, the

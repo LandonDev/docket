@@ -3,17 +3,6 @@ import Testing
 import TempCodeContract
 @testable import TempCodeClient
 
-/// The council's round 4 on the phone (surface 12).
-@Suite struct BoardFootLineTests {
-    @Test func `the master's own line, else the rules sentence, never both`() {
-        let rules = BatchRules(land: .asTheyFinish, steps: [], then: .notify)
-        #expect(MasterBoard.footLine(rules) == MasterBoard.rulesSentence(rules))
-        let said = BatchRules(land: .asTheyFinish, steps: [], then: .notify, summary: "Land as they finish, gate once, release, then the smoke test")
-        #expect(MasterBoard.footLine(said) == "Land as they finish, gate once, release, then the smoke test")
-        #expect(MasterBoard.footLine(BatchRules(land: .asTheyFinish, steps: [], then: .notify, summary: "  ")) == MasterBoard.rulesSentence(rules))
-    }
-}
-
 /// At the accessibility sizes a finding's file and line sit above its summary.
 @Suite struct FindingLayoutTests {
     @Test func `stacked at accessibility sizes, beside the summary otherwise`() {

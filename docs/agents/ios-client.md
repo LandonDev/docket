@@ -636,18 +636,71 @@
   only, with the reason on a lesser key. DEBUG
   hooks: `TC_TEST_ACTION=start-now|resume|pause|queue:<text>` beside the L4 ones.
   A master opens on its Board (`ios/TempCode/Sources/Thread/Master/**`:
-  MasterView with its bar, MasterRows, BatchFoot and StepConsole, the
+  MasterView, BoardHead, BoardRows, BoardTimelineView and StepConsole, the
   Rules, add, adopt and archive sheets, MasterPinButton for an operate key)
   over the client package's `Rendering/Batch.swift` (`MasterBoard`,
   `BatchSteps`, `RulesEdit`, `BoardActions`), `Client/ThreadBatch.swift` (the fleet switches' rule)
-  and `Client/Batches.swift` (each master's `BatchState`, the `batch` push
-  landed at most twice a second, `batch.get` every 5 s while the board
-  shows); the SUBSET carries the batch types, the push and `batch.get`,
+  and `Client/Batches.swift` (each master's `BatchState`); the SUBSET carries
+  the batch types, the pushes and `batch.get`, `batch.board`,
+  `batch.timeline`, `batch.clearNeed`,
   `batch.setRules`, `batch.stopStep`, `batch.adopt`, `batch.archive`,
   `session.setMaster` and `session.batch` (docs/IOS-DESIGN.md "Master: the
   batch is the hero"). DEBUG hooks `TC_TEST_OPEN=rules|add-thread|adopt|
-  archive-done` and `TC_TEST_ACTION=stop-step|set-master`; the test server
-  seeds the batch under `ios-master` with a streaming shell step.
+  archive-done|timeline` and `TC_TEST_ACTION=stop-step|set-master`; the test server
+  seeds the batch under `ios-master` with a streaming shell step, a status,
+  one needs-you item and a night of timeline facts.
+  **The master's board** (lane M7 of the Docket Philosophy batch,
+  2026-12-07; the desktop's is docs/LAYOUT.md "Master", the wire
+  docs/master-threads.md "The status, the timeline and what waits on
+  him"). The rules are pure and ported from the desktop's master/
+  boardModel.ts, rowBody.ts and timelineModel.ts, so the two boards sort
+  one batch the same way:
+  `Rendering/BoardModel.swift` (an extension of `MasterBoard`: `Group`
+  needs, working, waiting, landed; `wait` and `group`; `place`, a row with
+  its digest, its cause and when it settled; `limitRows`, `stepRows`,
+  `openNeeds`; `waitingFold` and `landedFold`; `sections`, the list with
+  its folds; `line`, a row's words by its group; `tally`, `verb`, `clock`,
+  `landedWhen`; the head's `isStale` and `ageWords` (`coarse` for a stale
+  one: whole hours or days); `needRow`; `stepFailure` and
+  `stepFailureLine` (no "Failed" before words that say it);
+  `waitingAgents`; `BoardLooks`, his last look in
+  UserDefaults under `docket.board.looked.<computer>.<master>`),
+  `Rendering/BoardTimeline.swift` (`Pages`, `withHead`, `withOlder`,
+  `wantsMore`; `lines` with the "You left" mark and the head's status left
+  out, a fact's reason as its `note`; `dayLabel`, `days`) and `Rendering/BoardHeld.swift` (`BoardHeld`:
+  the status and a digest a child; `BatchDelta.fold`, the desktop's
+  `foldBatchPush`). `Client/Boards.swift` reads `batch.board`
+  (`loadBoard`, and `far:` for a paired host that holds rows but not the
+  master) and lands the `batch-delta`, `board` and `board-status` pushes,
+  coalesced as the `batch` push is; a delta past the log held asks
+  `batch.get`, once however many follow. The answer's `children` stand in
+  for a child this phone's session list does not hold (`MasterBoard.metas`).
+  An answer and a push that cross on the wire are applied as they reach the
+  main actor, not in receive order (the wire carries no revision): the next
+  push or the next read, 45 s at most, settles it. A socket whose thread on screen is the master has always
+  been sent `batch-delta` in place of `batch` (boardWatch.ts): the phone
+  now reads it. `Client/BoardTimelineReader.swift` pages `batch.timeline`.
+  `Push/PushTarget.swift` reads `tc.need` and the notice's words;
+  `NavigationRouter.pendingNeed` keeps it until the master's board has read
+  its batch for that tap (never from what it held before), then `MasterView`
+  asks the thread screen for the Board segment (`onShow`), turns to Threads
+  and marks the row. A named item that is gone still opens Threads; a
+  notice with no id is a board's only when its words are an open item's
+  title, so a master's own question stays the chat's. What the phone leaves
+  out, by his rule ("keep the master view short"): the model beside a
+  title that does not fit, a row's working subagents (one that waits on
+  him is listed), a task list under a row, the foot. Words the phone
+  sends the master as his own message: `MasterBoard.askStatus` (Ask, on a
+  stale status) and `runAgainWords` (a failed step), through `queue.add`.
+  Tests: BoardModelTests, BoardTimelineTests, BoardClientTests (in
+  BatchClientTests.swift) and PushTargetTests; the pure three run on the
+  box in a scratch package (memory note "Box pure Swift tests"). Proof:
+  `TC_PROOF_SET=master` (scripts/ios-sim-proof.sh: the board, its
+  Timeline, a tapped needs-you notice, light and dark, both pages at the
+  accessibility size); under `TC_PAD` the same set draws the desk's.
+  Not on the phone yet: the limit strip's rows by what is out and "Resume
+  as Opus" (src/shared/limitStrip.ts, lane F4), a prototype's looks, the
+  Masters page (lane P1; .temp-code/plans/docket-philosophy/m7-notes.md).
   The host's own rows
   (`Thread/NoticeRows.swift`: review and gate cards, batch, account-gone and
   plan-handoff lines; `FailureCard.swift`; `PreambleRow.swift`) draw from the

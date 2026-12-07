@@ -62,6 +62,7 @@ export function notificationPayload(notice: Notice): unknown {
       ...(notice.requestId === undefined ? {} : { requestId: notice.requestId }),
       ...(notice.hostName === undefined ? {} : { host: notice.hostName }),
       ...(notice.held === undefined ? {} : { held: notice.held }),
+      ...(notice.need === undefined ? {} : { need: notice.need }),
       ...(notice.work === undefined ? {} : { work: notice.work }),
       ts: notice.ts
     }

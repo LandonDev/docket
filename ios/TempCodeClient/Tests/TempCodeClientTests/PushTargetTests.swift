@@ -5,6 +5,23 @@ import TempCodeContract
 
 @Suite("PushTarget")
 struct PushTargetTests {
+    @Test func `a master's needs-you notice names its item, and opens the master with no chat row to land on`() throws {
+        let named: [AnyHashable: Any] = ["aps": ["alert": ["title": "Release 40", "body": "Press Publish"]], "tc": ["event": "needs_you", "kind": "waiting", "environmentId": "env_box", "threadId": "m", "seq": 42, "need": "n_7"]]
+        let target = try #require(PushTarget(userInfo: named))
+        #expect(target.need == PushTarget.Need(id: "n_7", words: "Press Publish"))
+        #expect(target.route == .thread(environmentId: "env_box", sessionId: "m", seq: nil))
+        // Through a hub from before the id: the notice's words are the item's title, and the chat row stays the landing
+        // until the board finds the item.
+        let old: [AnyHashable: Any] = ["aps": ["alert": ["title": "Release 40", "body": "Press Publish"]], "tc": ["event": "needs_you", "kind": "waiting", "environmentId": "env_box", "threadId": "m", "seq": 42]]
+        let words = try #require(PushTarget(userInfo: old))
+        #expect(words.need == PushTarget.Need(id: nil, words: "Press Publish"))
+        #expect(words.route == .thread(environmentId: "env_box", sessionId: "m", seq: 42))
+        // An approval, a finish and a held act are no item of a board.
+        #expect(PushTarget(userInfo: ["aps": ["alert": ["body": "rm -rf build"]], "tc": ["event": "needs_you", "kind": "approval", "environmentId": "env_box", "threadId": "s1"]])?.need == nil)
+        #expect(PushTarget(userInfo: ["aps": ["alert": ["body": "Done in 12m"]], "tc": ["event": "finished", "kind": "finished", "environmentId": "env_box", "threadId": "s1"]])?.need == nil)
+        #expect(PushTarget(userInfo: ["aps": ["alert": ["body": "Held"]], "tc": ["event": "needs_you", "kind": "waiting", "environmentId": "env_box", "threadId": "s1", "held": ["at": "host", "id": "h2"]]])?.need == nil)
+    }
+
     @Test func readsTheHubPayloadAndTheActivityURL() {
         let payload: [AnyHashable: Any] = ["aps": ["alert": ["title": "t"]], "tc": ["event": "needs_you", "hostId": "box", "environmentId": "env_box", "threadId": "s1", "seq": 42, "ts": 1]]
         #expect(PushTarget(userInfo: payload) == PushTarget(environmentId: "env_box", sessionId: "s1", seq: 42))

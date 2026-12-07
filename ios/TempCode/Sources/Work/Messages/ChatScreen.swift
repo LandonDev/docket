@@ -1,6 +1,11 @@
 import LifeKit
 import SwiftUI
 import TempCodeClient
+import struct TempCodeClient.ChatDetail
+import struct TempCodeClient.ChatFile
+import struct TempCodeClient.ChatMessage
+import struct TempCodeClient.ChatReplyState
+import struct TempCodeClient.ChatWho
 import TempCodeContract
 import UIKit
 

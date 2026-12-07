@@ -62,6 +62,8 @@ export interface Notice {
    * client offers Send from a lock screen; it opens the item.
    */
   held?: { at: 'host'; id: string } | { at: 'lifeos'; table: 'outbox' | 'calendarOps'; id: string }
+  /** A master's needs-you item (batch.ts `needs_you`): its id, so the phone's tap opens the board at that row (`tc.need`). */
+  need?: string
   /**
    * A notice of Work's with no thread (docs/agents/work-digest.md): the
    * day's digest, or a tell that cannot wait. The Live Activity and the
@@ -511,8 +513,8 @@ export class Notifier {
   }
 
   /** A master raised a thing only he can do (batch.ts needs_you): one notice, whatever the thread is doing. */
-  needsYou(threadId: string, title: string): void {
-    this.emit(threadId, 'needs_you', 'waiting', cut(title, BODY_CHARS), this.threads.get(threadId)?.lastRowSeq ?? 0)
+  needsYou(threadId: string, title: string, need?: string): void {
+    this.emit(threadId, 'needs_you', 'waiting', cut(title, BODY_CHARS), this.threads.get(threadId)?.lastRowSeq ?? 0, {}, undefined, need)
   }
 
   /** Working threads silent past the limit (and nothing told us since) get one `stuck`. */
@@ -615,7 +617,8 @@ export class Notifier {
     body: string,
     seq: number,
     prompt: Pick<Notice, 'requestId' | 'choices'> = {},
-    held?: Notice['held']
+    held?: Notice['held'],
+    need?: string
   ): void {
     const meta = this.options.registry.get(id)
     if (!meta) return
@@ -638,7 +641,8 @@ export class Notifier {
       ...(prompt.choices ? { choices: prompt.choices } : {}),
       ...(hostName ? { hostName: cut(oneLine(hostName), 80) } : {}),
       ...(this.options.onScreen?.(id) ? { onScreen: true as const } : {}),
-      ...(held ? { held } : {})
+      ...(held ? { held } : {}),
+      ...(need ? { need } : {})
     }
     const go = (): void => {
       this.log(`${event} ${id} "${notice.title}": ${body}${notice.onScreen ? ' (on screen)' : ''}`)

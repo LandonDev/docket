@@ -3,18 +3,30 @@ import TempCodeClient
 import TempCodeContract
 
 /// The pieces the master board shares (docs/IOS-DESIGN.md "Master: the batch
-/// is the hero"): its lengths, a step's mark, the model mark at a row's right,
-/// the pin in a root thread's menu and the body transition. Every color, radius, step and duration is the design kit's.
+/// is the hero"): its lengths, a step's mark, the model mark beside a row's
+/// title, the pin in a root thread's menu and the console's transition. Every color, radius, step and duration is the design kit's.
 
 enum MasterLayout {
     /// The running step's console grows with its lines up to this, then scrolls inside.
     static let consoleMaxHeight: CGFloat = 220
     static let consoleMinHeight: CGFloat = 60
     static let consolePadding: CGFloat = 10
-    /// The board's bar under the segment control: + Thread and the batch's ⋯.
-    static let barHeight: CGFloat = 44
-    /// The foot's step rows have a mark and no type glyph: the fleet's inset.
-    static let stepInset: CGFloat = FleetLayout.textInset
+    /// A step's console starts at its row's text: past the row's leading column.
+    static let stepInset: CGFloat = Layout.textEdge + Layout.glyphWidth + Layout.rowGap
+    /// The head: the sentence, 8 pt, then its one line of controls.
+    static let headGap: CGFloat = 8
+    static let headTop: CGFloat = 10
+    /// Between a row's two lines.
+    static let lineGap: CGFloat = 2
+    /// Where a waiting or landed row's cause starts after its title on a wide list (an iPad's board); a phone's
+    /// row is narrower than this and a cause, so there it goes under the title.
+    static let causeEdge: CGFloat = 240
+    /// The timeline's time column, wide enough for "12:08 PM" in the stamp step.
+    static let timeColumn: CGFloat = 60
+    /// How often the rows' clocks and the status's age are read again, in seconds.
+    static let tick: Double = 30
+    /// How long the row a notice opened keeps its wash.
+    static let markHold: Duration = .seconds(3)
 }
 
 /// A step's state in the mark column, the desktop's status table: a check
@@ -136,12 +148,5 @@ extension AnyTransition {
         reduced
             ? .opacity
             : .asymmetric(insertion: AnyTransition.opacity.combined(with: .move(edge: .top)).animation(Motion.expand), removal: AnyTransition.opacity.animation(Motion.collapse))
-    }
-
-    /// A row body opening under its row: fades in on the kit's expand timing, out on collapse.
-    static func expandBody(reduced: Bool) -> AnyTransition {
-        reduced
-            ? .opacity
-            : .asymmetric(insertion: .opacity.animation(Motion.expandContent), removal: .opacity.animation(Motion.collapse))
     }
 }

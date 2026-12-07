@@ -483,6 +483,13 @@ describe("a master's batch", () => {
     notifier.start()
     notifier.needsYou('m', 'Type the code 4821 on the sign-in page')
     expect(notices).toEqual([expect.objectContaining({ event: 'needs_you', kind: 'waiting', threadId: 'm', title: 'Release 40', body: 'Type the code 4821 on the sign-in page' })])
+    expect(notices[0]).not.toHaveProperty('need')
+  })
+  it("the notice names its item, so the phone's tap opens the board at that row", () => {
+    reg.add('m', { title: 'Release 40', isMaster: true, status: 'running' })
+    notifier.start()
+    notifier.needsYou('m', 'Press Publish', 'n_7')
+    expect(notices).toEqual([expect.objectContaining({ event: 'needs_you', threadId: 'm', body: 'Press Publish', need: 'n_7' })])
   })
   const gate = (ok: boolean, step: 'gate' | 'release' = 'gate') => ({ step, branch: 'master', ok, log: ok ? '✓ vitest 12s' : '✗ vitest 12s failed', at: 1 })
   it('says the batch is done once the master is between turns, and stays quiet on a thread that is not a master', () => {

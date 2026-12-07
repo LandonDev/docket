@@ -658,6 +658,19 @@ would have shown as "Key refused".
   read key reads `.readOnly` before the wire. `ThreadDraft.batch` builds the board's
   add sheet draft: the master's project, directory and access, `masterId`
   and `startedBy` the master, `after` and `context1m` when chosen.
+- **A master's board** (`Client/Boards.swift`, `Rendering/BoardHeld.swift`).
+  `board(_:)` is the master's status and a digest a child as last heard;
+  `loadBoard(_:)` asks `batch.board`, which also answers the batch's whole
+  state and makes the socket hear the master's `batch-delta`, `board` and
+  `board-status` pushes for a minute (`far: true` keeps a paired host's
+  digests alone). A delta is folded onto the newest state held
+  (`BatchDelta.fold`: new log lines appended, an overlap dropped, the
+  newest 200 kept) and a delta past the log held asks `batch.get`; digest
+  and status pushes land at most once per 500 ms, newest last.
+  `clearNeed` needs operate. `timeline(_:before:)` reads one page of
+  `batch.timeline`; `BoardTimelineReader` holds the pages for the board's
+  Timeline. The rules that draw the board are `Rendering/BoardModel.swift`
+  and `Rendering/BoardTimeline.swift`, pure and tested without a socket.
 
 The test server (scripts/ios-client-test-server.ts) stands in for the
 registry's action methods: each is recorded (`GET /actions`, `POST

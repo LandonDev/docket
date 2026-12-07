@@ -197,6 +197,8 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   'projectPlan.get': 'link',
   'projectPlan.linkOf': 'link',
   'batch.get': 'link',
+  // a Mac's master on the phone's board: the answer, and the relayed lane then hears that master's board pushes
+  'batch.board': 'link',
   'batch.children': 'link',
   'batch.timeline': 'link',
   'looks.get': 'link',
@@ -382,6 +384,8 @@ export const RelayNoticeSchema = z.object({
   onScreen: z.literal(true).optional(),
   /** An act held for the owner's press: the phone's tap opens this item in the Outbox (never a Send of its own). */
   held: HeldRefSchema.optional(),
+  /** A master's needs-you item: the phone's tap opens the board at that row. */
+  need: z.string().min(1).max(200).optional(),
   /** A notice of Work's with no thread (the day's digest, or a tell that cannot wait): what the phone's tap opens. */
   work: NoticeWorkSchema.optional()
 })

@@ -38,6 +38,12 @@ describe('the iOS test server seeds', () => {
     for (const id of ['ios-queued', 'ios-stopped', 'ios-master', 'ios-master-paused', 'ios-project-plan', 'ios-notes-five', 'ios-notes-two', 'ios-notices', 'ios-failures', 'ios-preamble', 'ios-resources', 'ios-pinned-account', 'ios-meta', 'ios-xhost', 'ios-computer-held', 'ios-computer-confirm', 'ios-computer-away'])
       expect(ids.has(id), id).toBe(true)
   })
+  it('creates the master before the oldest seeded timeline fact', () => {
+    const masterAge = source.match(/UPDATE sessions SET created_at.*\.run\(Date\.now\(\) - (\d+) \* 3_600_000, 'ios-master'\)/)
+    const factAges = [...source.matchAll(/^boardFact\((?:THREAD_MASTER|'')\s*, (\d+) \* HOUR/gm)].map((match) => Number(match[1]))
+    expect(factAges.length).toBeGreaterThan(0)
+    expect(Number(masterAge?.[1])).toBeGreaterThan(Math.max(...factAges))
+  })
   it('/ask raises a held computer step on Run now and Skip', () => {
     expect(source).toMatch(/body\.kind === 'run-skip'[\s\S]{0,400}runSkipAsk\(requestId, requestId\)/)
   })

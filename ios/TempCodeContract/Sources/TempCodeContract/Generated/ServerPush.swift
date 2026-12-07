@@ -141,6 +141,164 @@ public struct BatchPush: Codable, Hashable, Sendable {
     }
 }
 
+public struct BatchDeltaPush: Codable, Hashable, Sendable {
+    public struct State: Codable, Hashable, Sendable {
+        public struct Step: Codable, Hashable, Sendable {
+            public struct Progress: Codable, Hashable, Sendable {
+                public let done: Int
+                public let total: Int
+                public let label: String?
+
+                public init(done: Int, total: Int, label: String? = nil) {
+                    self.done = done
+                    self.total = total
+                    self.label = label
+                }
+            }
+            public struct Log: Codable, Hashable, Sendable {
+                public let from: Int
+                public let lines: [String]
+
+                public init(from: Int, lines: [String]) {
+                    self.from = from
+                    self.lines = lines
+                }
+            }
+
+            public let id: String
+            public let name: String
+            public let kind: BatchStepKind
+            public let status: BatchStepStatus
+            public let detail: String
+            public let at: Int?
+            public let startedAt: Int?
+            public let endedAt: Int?
+            public let progress: Progress?
+            public let logCount: Int?
+            public let log: Log
+
+            public init(id: String, name: String, kind: BatchStepKind, status: BatchStepStatus, detail: String, at: Int?, startedAt: Int? = nil, endedAt: Int? = nil, progress: Progress? = nil, logCount: Int? = nil, log: Log) {
+                self.id = id
+                self.name = name
+                self.kind = kind
+                self.status = status
+                self.detail = detail
+                self.at = at
+                self.startedAt = startedAt
+                self.endedAt = endedAt
+                self.progress = progress
+                self.logCount = logCount
+                self.log = log
+            }
+
+            private enum CodingKeys: String, CodingKey {
+                case id, name, kind, status, detail, at, startedAt, endedAt, progress, logCount, log
+            }
+
+            public func encode(to encoder: any Encoder) throws {
+                var container = encoder.container(keyedBy: CodingKeys.self)
+                try container.encode(id, forKey: .id)
+                try container.encode(name, forKey: .name)
+                try container.encode(kind, forKey: .kind)
+                try container.encode(status, forKey: .status)
+                try container.encode(detail, forKey: .detail)
+                try container.encode(at, forKey: .at)
+                try container.encodeIfPresent(startedAt, forKey: .startedAt)
+                try container.encodeIfPresent(endedAt, forKey: .endedAt)
+                try container.encodeIfPresent(progress, forKey: .progress)
+                try container.encodeIfPresent(logCount, forKey: .logCount)
+                try container.encode(log, forKey: .log)
+            }
+        }
+
+        public let masterId: String
+        public let rules: BatchRules
+        public let landed: [String]
+        public let pending: [String]
+        public let held: [String]
+        public let blocked: BatchBlocked?
+        public let done: [String]?
+        public let finishedAt: Int?
+        public let children: [BatchChild]?
+        public let needs: [NeedsYou]?
+        public let landedCount: Int?
+        public let steps: [Step]
+
+        public init(masterId: String, rules: BatchRules, landed: [String], pending: [String], held: [String], blocked: BatchBlocked?, done: [String]? = nil, finishedAt: Int?, children: [BatchChild]? = nil, needs: [NeedsYou]? = nil, landedCount: Int? = nil, steps: [Step]) {
+            self.masterId = masterId
+            self.rules = rules
+            self.landed = landed
+            self.pending = pending
+            self.held = held
+            self.blocked = blocked
+            self.done = done
+            self.finishedAt = finishedAt
+            self.children = children
+            self.needs = needs
+            self.landedCount = landedCount
+            self.steps = steps
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case masterId, rules, landed, pending, held, blocked, done, finishedAt, children, needs, landedCount, steps
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(masterId, forKey: .masterId)
+            try container.encode(rules, forKey: .rules)
+            try container.encode(landed, forKey: .landed)
+            try container.encode(pending, forKey: .pending)
+            try container.encode(held, forKey: .held)
+            try container.encode(blocked, forKey: .blocked)
+            try container.encodeIfPresent(done, forKey: .done)
+            try container.encode(finishedAt, forKey: .finishedAt)
+            try container.encodeIfPresent(children, forKey: .children)
+            try container.encodeIfPresent(needs, forKey: .needs)
+            try container.encodeIfPresent(landedCount, forKey: .landedCount)
+            try container.encode(steps, forKey: .steps)
+        }
+    }
+
+    public let state: State
+
+    public init(state: State) {
+        self.state = state
+    }
+}
+
+public struct BoardPush: Codable, Hashable, Sendable {
+    public let masterId: String
+    public let sessionId: String
+    public let digest: BoardDigest
+
+    public init(masterId: String, sessionId: String, digest: BoardDigest) {
+        self.masterId = masterId
+        self.sessionId = sessionId
+        self.digest = digest
+    }
+}
+
+public struct BoardStatusPush: Codable, Hashable, Sendable {
+    public let masterId: String
+    public let status: MasterStatus?
+
+    public init(masterId: String, status: MasterStatus?) {
+        self.masterId = masterId
+        self.status = status
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case masterId, status
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(masterId, forKey: .masterId)
+        try container.encode(status, forKey: .status)
+    }
+}
+
 public struct BootResumePush: Codable, Hashable, Sendable {
     public let count: Int
     public let at: Int
@@ -529,6 +687,9 @@ public enum ServerPush: Codable, Hashable, Sendable {
     case sessionRemoved(SessionRemovedPush)
     case sessionMoved(SessionMovedPush)
     case batch(BatchPush)
+    case batchDelta(BatchDeltaPush)
+    case board(BoardPush)
+    case boardStatus(BoardStatusPush)
     case bootResume(BootResumePush)
     case resources(ResourcesPush)
     case accounts(AccountsPush)
@@ -584,6 +745,9 @@ public enum ServerPush: Codable, Hashable, Sendable {
         case "session-removed": self = .sessionRemoved(try SessionRemovedPush(from: decoder))
         case "session-moved": self = .sessionMoved(try SessionMovedPush(from: decoder))
         case "batch": self = .batch(try BatchPush(from: decoder))
+        case "batch-delta": self = .batchDelta(try BatchDeltaPush(from: decoder))
+        case "board": self = .board(try BoardPush(from: decoder))
+        case "board-status": self = .boardStatus(try BoardStatusPush(from: decoder))
         case "boot-resume": self = .bootResume(try BootResumePush(from: decoder))
         case "resources": self = .resources(try ResourcesPush(from: decoder))
         case "accounts": self = .accounts(try AccountsPush(from: decoder))
@@ -635,6 +799,9 @@ public enum ServerPush: Codable, Hashable, Sendable {
         case .sessionRemoved(let value): try Self.encode(tag: "session-removed", value, to: encoder)
         case .sessionMoved(let value): try Self.encode(tag: "session-moved", value, to: encoder)
         case .batch(let value): try Self.encode(tag: "batch", value, to: encoder)
+        case .batchDelta(let value): try Self.encode(tag: "batch-delta", value, to: encoder)
+        case .board(let value): try Self.encode(tag: "board", value, to: encoder)
+        case .boardStatus(let value): try Self.encode(tag: "board-status", value, to: encoder)
         case .bootResume(let value): try Self.encode(tag: "boot-resume", value, to: encoder)
         case .resources(let value): try Self.encode(tag: "resources", value, to: encoder)
         case .accounts(let value): try Self.encode(tag: "accounts", value, to: encoder)

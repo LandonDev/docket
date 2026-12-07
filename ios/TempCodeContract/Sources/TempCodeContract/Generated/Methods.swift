@@ -1390,6 +1390,48 @@ public enum Methods {
         public typealias Output = BatchState
     }
 
+    public enum BatchBoard: ContractMethod {
+        public static let name = "batch.board"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let masterId: String
+
+            public init(masterId: String) {
+                self.masterId = masterId
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public let children: [SessionMeta]
+            public let digests: [String: BoardDigest]
+            public let state: BatchState
+            public let status: MasterStatus?
+
+            public init(children: [SessionMeta], digests: [String: BoardDigest], state: BatchState, status: MasterStatus? = nil) {
+                self.children = children
+                self.digests = digests
+                self.state = state
+                self.status = status
+            }
+        }
+    }
+
+    public enum BatchClearNeed: ContractMethod {
+        public static let name = "batch.clearNeed"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let masterId: String
+            public let id: String
+
+            public init(masterId: String, id: String) {
+                self.masterId = masterId
+                self.id = id
+            }
+        }
+
+        public typealias Output = BatchState
+    }
+
     public enum BatchChildren: ContractMethod {
         public static let name = "batch.children"
 

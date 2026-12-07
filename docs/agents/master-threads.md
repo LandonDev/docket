@@ -572,8 +572,10 @@ this is the short one.
   and the pushes, coalesced to four a second while a log streams) carries
   `rules`, `steps`. Sockets watching that master (boardWatch.ts) get
   `batch-delta`, each step's log as `{ from, lines }` since the last push;
-  a socket that never asked `batch.board` (the phone's `BatchPush`) gets
-  the whole state as `batch`. `steps` is the list
+  a socket that never asked `batch.board` gets
+  the whole state as `batch`. The phone's board asks `batch.board` and
+  folds the deltas as the desktop does (`BatchDelta.fold`,
+  ios/TempCodeClient Rendering/BoardHeld.swift). `steps` is the list
   in order, each `{ id, name, kind }` with `status` pending | running |
   passed | failed | skipped, `detail`, `startedAt`, `endedAt`, `progress
   { done, total, label? }` (land: branches merged of total; gate: the
@@ -799,7 +801,7 @@ this is the short one.
   stretch away (`AwayStretch`). Away on wakes a watching master with the
   night order (`AWAY_NIGHT`); Away off asks it for a fresh status
   (`STATUS_BACK_LINE`). `needs_you` raises at most five items
-  onto `BatchState.needs` with a phone notice unless he has the master open; the bridge lists it to a
+  onto `BatchState.needs` with a phone notice unless he has the master open (the notice names the item, `Notice.need` → `tc.need`, and its tap opens the phone's board at that row); the bridge lists it to a
   master alone (`MASTER_TOOLS`, `TEMP_CODE_MASTER`); he clears one with
   `batch.clearNeed { masterId, id }` (operate, the board's Dismiss).
   The board's Run again on a failed step is his message to the master
@@ -926,15 +928,15 @@ this is the short one.
   (`rowStatus`), and the host's glyph, no role glyph; the whole tree by
   the parentId chain, archived ones out, a far child's from its host's
   rows, the person's first (waiting, failed, working, then paused or
-  queued), at most three, then one quiet "2 more" (the live ones past the cap; the phone still counts the settled); agents that all
+  queued), at most three, then one quiet "2 more" (the live ones past the cap; the phone's board lists only an agent that waits on him); agents that all
   settled show nothing. A line opens the agent in the board's place like
   a row (`underRow` keeps it open) (`master/agentSummary.ts`: the session
   store keeps a parent index and reports changed ids with their old and
   new ancestor chains once per flush; only affected rows rebuild their
   summaries, and a row re-renders only when its own lines changed.
   Summaries and digests prune children that leave the board; the phone's
-  `MasterBoard.rowAgentLines` the same, each line a link to the agent's
-  thread screen, the tail "2 more, 3 done"). A row's click puts the
+  `MasterBoard.waitingAgents` reads the same tree, each line a link to the
+  agent's thread screen). A row's click puts the
   child's full view in the whole pane with one Back control
   (`master/ChildPane.tsx`, given the row's host; Escape and ⌘↩ outside
   the composer go back; the board keeps its scroll; the header is Back and
@@ -981,8 +983,10 @@ this is the short one.
   strip offers Start now (`session.start`) and a stopped root Resume; the
   fleet switches sit in the host's and the project's menus
   (ios/TempCode/Sources/Shell/FleetSwitches.swift over the client package's
-  ThreadBatch.swift); a master opens on its Board segment ("The iOS
-  client" below).
+  ThreadBatch.swift); a master opens on its Board segment, the same four
+  groups, status head and timeline on a phone's width
+  ([ios-client.md](ios-client.md) "The master's board", docs/IOS-DESIGN.md
+  "Master: the batch is the hero").
 - **The rail houses the batch under the master's row** the way subagents
   sit under a root (`batchHome`, `railMasters` in lib/workspaceSessions.ts):
   each unarchived root carrying the master's id is a `batch` row (apart

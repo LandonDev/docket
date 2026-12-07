@@ -3,8 +3,8 @@ import Testing
 import TempCodeContract
 @testable import TempCodeClient
 
-private func child(_ id: String, environmentId: String = "env_mac", title: String = "Far thread", status: String = "running", threadType: String? = "implementation", seenAt: Double? = nil, linkDown: Bool? = nil) -> BatchState.Children {
-    BatchState.Children(sessionId: id, environmentId: environmentId, title: title, status: status, threadType: threadType, provider: "codex", model: "gpt-6.1-sol", seenAt: seenAt, linkDown: linkDown)
+private func child(_ id: String, environmentId: String = "env_mac", title: String = "Far thread", status: String = "running", threadType: String? = "implementation", seenAt: Double? = nil, linkDown: Bool? = nil) -> BatchChild {
+    BatchChild(sessionId: id, environmentId: environmentId, title: title, status: status, threadType: threadType, provider: "codex", model: "gpt-6.1-sol", seenAt: seenAt, linkDown: linkDown)
 }
 
 private func spec(_ id: String, _ kind: BatchStepKind, name: String? = nil, run: String? = nil) -> BatchStepSpec {
@@ -34,6 +34,15 @@ private func plain(_ text: String?) -> String? { text?.replacingOccurrences(of: 
         #expect(MasterBoard.children(of: "m", in: metas).map(\.id) == ["a", "b"])
     }
 
+    @Test("a child the session list does not hold is drawn from the board's answer; the list's own meta wins") func answeredChildren() {
+        let listed = [meta("a", status: .running, createdAt: 10, masterId: "m")]
+        let answered = [meta("a", status: .idle, createdAt: 10, masterId: "m"), meta("b", status: .queued, createdAt: 20, masterId: "m")]
+        let all = MasterBoard.metas(listed: listed, answered: answered)
+        #expect(MasterBoard.children(of: "m", in: all).map(\.id) == ["a", "b"])
+        #expect(all.first { $0.id == "a" }?.status == .running)
+        #expect(MasterBoard.metas(listed: listed, answered: []).map(\.id) == ["a"])
+    }
+
     @Test("a build takes its plan's row and title; the plan is never a second row") func foldsAPlanAndItsBuild() {
         let plan = meta("plan", createdAt: 5, title: "Pricing survey", threadType: .planning, masterId: "m")
         let build = meta("build", createdAt: 30, title: "Implement it", threadType: .implementation, masterId: "m", planThreadId: "plan")
@@ -44,6 +53,17 @@ private func plain(_ text: String?) -> String? { text?.replacingOccurrences(of: 
         #expect(rows[0].sessionId == "build")
         #expect(rows[0].plan?.id == "plan")
         #expect(rows[0].createdAt == 5)
+    }
+
+    @Test("a plan that started two builds lends its row to the first; the later build is its own row") func twoBuildsOfOnePlan() {
+        let plan = meta("plan", createdAt: 5, title: "Pricing survey", threadType: .planning, masterId: "m")
+        let first = meta("b1", createdAt: 30, title: "Implement it", threadType: .implementation, masterId: "m", planThreadId: "plan")
+        let second = meta("b2", createdAt: 40, title: "Implement it again", threadType: .implementation, masterId: "m", planThreadId: "plan")
+        let rows = MasterBoard.foldRows(children: [plan, first, second], all: [plan, first, second], masterId: "m")
+        #expect(rows.map(\.key) == ["plan", "b2"])
+        #expect(rows.map(\.sessionId) == ["b1", "b2"])
+        #expect(rows.map(\.title) == ["Pricing survey", "Implement it again"])
+        #expect(Set(rows.map(\.id)).count == rows.count)
     }
 
     @Test("an archived plan still lends its title; a plan in another batch does not fold") func archivedAndForeignPlans() {
@@ -80,25 +100,6 @@ private func plain(_ text: String?) -> String? { text?.replacingOccurrences(of: 
         #expect(remote[0].title == "Paired title")
         #expect(remote[1].meta == nil)
         #expect(remote[1].title == "Far thread")
-    }
-}
-
-@Suite struct MasterBoardGroupTests {
-    @Test("every status lands in its group") func groups() {
-        #expect(MasterBoard.group(of: .waiting) == .needsYou)
-        #expect(MasterBoard.group(of: .error) == .needsYou)
-        for status: SessionStatus in [.starting, .running, .watching, .paused] { #expect(MasterBoard.group(of: status) == .running) }
-        #expect(MasterBoard.group(of: .queued) == .queued)
-        for status: SessionStatus in [.idle, .done, .stopped, .unknown("later")] { #expect(MasterBoard.group(of: status) == .done) }
-        #expect(MasterBoard.Group.allCases.map(\.label) == ["Needs you", "Working", "Queued", "Done"])
-    }
-
-    @Test("sections keep the group order and drop empty ones; counts count every group") func sectionsAndCounts() {
-        let metas = [meta("d", status: .idle, createdAt: 1, masterId: "m"), meta("w", status: .waiting, createdAt: 2, masterId: "m"), meta("r", status: .running, createdAt: 3, masterId: "m")]
-        let rows = MasterBoard.foldRows(children: metas, all: metas, masterId: "m")
-        #expect(MasterBoard.sections(rows).map(\.id) == [.needsYou, .running, .done])
-        let counts = MasterBoard.counts(rows)
-        #expect(counts[.needsYou] == 1 && counts[.running] == 1 && counts[.queued] == 0 && counts[.done] == 1)
     }
 }
 
@@ -142,57 +143,12 @@ private func plain(_ text: String?) -> String? { text?.replacingOccurrences(of: 
         #expect(MasterBoard.WhatLine(text: "Watching", tone: .muted, detail: "3 subagents").line == Fleet.Line("Watching", tone: .muted, detail: "3 subagents"))
     }
 
-    @Test("a far row whose host is away reads out of reach") func remoteLine() {
-        let away = MasterBoard.foldRows(children: [], all: [], masterId: "m", remote: [MasterBoard.RemoteChild(child: child("f", linkDown: true), meta: nil)])[0]
-        let near = MasterBoard.foldRows(children: [], all: [], masterId: "m", remote: [MasterBoard.RemoteChild(child: child("f"), meta: nil)])[0]
-        #expect(MasterBoard.remoteLine(away, hostName: "Mac") == MasterBoard.WhatLine(text: "Out of reach on Mac", tone: .danger))
-        #expect(MasterBoard.remoteLine(near, hostName: "Mac") == nil)
-    }
-
-    @Test("the body by type: tasks, a summary that never repeats the what line, nothing for chat") func body() {
-        let todos = [TodoItem(content: "a", status: .completed)]
-        let said = [item(textItem(1, "The comparison is half done."))]
-        #expect(MasterBoard.body(.implementation, todos: todos, items: [], what: nil) == .tasks(todos))
-        #expect(MasterBoard.body(.implementation, todos: [], items: [], what: nil) == nil)
-        #expect(MasterBoard.body(.research, todos: [], items: [], notesState: "- Two stores left\n", what: nil) == .summary("Two stores left"))
-        #expect(MasterBoard.body(.research, todos: [], items: [], notesState: "- Two stores left", what: "Two stores left") == nil)
-        #expect(MasterBoard.body(.orchestration, todos: [], items: said, what: nil) == .summary("The comparison is half done."))
-        #expect(MasterBoard.body(.chat, todos: todos, items: said, what: nil) == nil)
-        #expect(MasterBoard.body(.planning, todos: todos, items: said, what: nil) == nil)
-    }
-
-    @Test("tasks open while the thread works; the tally reads the fold, then the host") func tally() {
-        #expect(MasterBoard.tasksOpenByDefault(.running))
-        #expect(MasterBoard.tasksOpenByDefault(.waiting))
-        #expect(!MasterBoard.tasksOpenByDefault(.idle))
-        let todos = [TodoItem(content: "a", status: .completed), TodoItem(content: "b", status: .inProgress), TodoItem(content: "c", status: .pending)]
-        #expect(MasterBoard.tally(todos: todos, tasks: SessionMeta.Tasks(done: 9, total: 9))?.text == "1/3")
-        #expect(MasterBoard.tally(todos: [], tasks: SessionMeta.Tasks(done: 2, total: 5))?.text == "2/5")
-        #expect(MasterBoard.tally(todos: [], tasks: nil) == nil)
-        #expect(MasterBoard.mergedLine(landed: 2, pending: 8) == "2 of 10 landed")
-    }
-
     @Test("the rules read as one sentence") func rulesSentence() {
         let land = spec("land", .land)
         #expect(MasterBoard.rulesSentence(BatchRules(land: .asTheyFinish, steps: [land, spec("gate", .gate), spec("release", .release), spec("deploy", .deploy, name: "Deploy to the box")], then: .notify)) == "Branches land as they finish, then Gate, Release and Deploy to the box. Then you are notified.")
         #expect(MasterBoard.rulesSentence(BatchRules(land: .allAtOnce, steps: [land, spec("gate", .gate)], then: .notify)) == "Branches land together once every thread is done, then Gate. Then you are notified.")
         #expect(MasterBoard.rulesSentence(BatchRules(land: .asTheyFinish, steps: [], then: .archiveChildren)) == "The branches are left unmerged, nothing runs after. Then the threads are archived.")
         #expect(MasterBoard.rulesSentence(BatchRules(land: .asTheyFinish, steps: [land, spec("smoke", .shell, name: "  "), spec("gate", .gate)], then: .notify)) == "Branches land as they finish, then smoke and Gate. Then you are notified.")
-    }
-
-    @Test("what blocks the end") func blockedLine() {
-        func state(_ blocked: BatchState.Blocked?) -> BatchState {
-            let e = BatchState.empty(masterId: "m")
-            return BatchState(masterId: "m", rules: e.rules, steps: e.steps, landed: [], pending: [], held: [], blocked: blocked, finishedAt: nil)
-        }
-        let titles = ["a": "Live strip", "env_mac:f": "Far build"]
-        #expect(MasterBoard.blockedLine(state(nil), titleOf: { titles[$0] }, hostName: { _ in nil }) == nil)
-        #expect(MasterBoard.blockedLine(state(.init(sessionId: "a", why: .errored)), titleOf: { titles[$0] }, hostName: { _ in nil }) == "Blocked: Live strip errored")
-        #expect(MasterBoard.blockedLine(state(.init(sessionId: "zz", why: .stopped)), titleOf: { titles[$0] }, hostName: { _ in nil }) == "Blocked: a thread stopped")
-        #expect(MasterBoard.blockedLine(state(.init(sessionId: "a", why: .failed)), titleOf: { titles[$0] }, hostName: { _ in nil }) == "Blocked: Live strip failed")
-        #expect(MasterBoard.blockedLine(state(.init(sessionId: "a", why: .paused)), titleOf: { titles[$0] }, hostName: { _ in nil }) == "Blocked: Live strip paused")
-        #expect(MasterBoard.blockedLine(state(.init(sessionId: "a", why: .noTurn)), titleOf: { titles[$0] }, hostName: { _ in nil }) == "Blocked: Live strip ended its turn without completing")
-        #expect(MasterBoard.blockedLine(state(.init(sessionId: "env_mac:f", why: .unreachable, environmentId: "env_mac")), titleOf: { titles[$0] }, hostName: { $0 == "env_mac" ? "Mac" : nil }) == "Blocked: Far build is out of reach on Mac")
     }
 
     @Test("the empty batch is the default rules with three pending steps") func emptyBatch() {

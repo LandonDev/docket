@@ -27,6 +27,8 @@ export interface Notice {
   hostName?: string
   /** An act held for the owner's press: `tc.held`, the item the phone's tap opens (ids only; the category stays Open). */
   held?: HeldRef
+  /** A master's needs-you item: `tc.need`, the board row the phone's tap opens at. */
+  need?: string
   /** What a tap on a Work notice opens, as in src/shared/work/tell.ts. */
   work?: NoticeWork
 }

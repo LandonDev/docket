@@ -210,6 +210,14 @@ export const BatchChildSchema = z.object({
 })
 export type BatchChild = z.infer<typeof BatchChildSchema>
 
+/** The child that blocks a batch's end, with why. */
+export const BatchBlockedSchema = z.object({
+  sessionId: z.string(),
+  why: z.enum(['errored', 'stopped', 'failed', 'unreachable', 'paused', 'no-turn', 'interrupted']),
+  /** `unreachable`: the host the child lives on */
+  environmentId: z.string().optional()
+})
+
 /** What `batch.get` answers. */
 export const BatchStateSchema = z.object({
   masterId: z.string(),
@@ -223,14 +231,7 @@ export const BatchStateSchema = z.object({
   /** under `all-at-once`: children whose merge_branch was held, their branch recorded, in landing order */
   held: z.array(z.string()),
   /** the child that blocks the batch's end (errored, stopped, idle on a failed turn, or on a host out of reach), with why; null when nothing blocks */
-  blocked: z
-    .object({
-      sessionId: z.string(),
-      why: z.enum(['errored', 'stopped', 'failed', 'unreachable', 'paused', 'no-turn', 'interrupted']),
-      /** `unreachable`: the host the child lives on */
-      environmentId: z.string().optional()
-    })
-    .nullable(),
+  blocked: BatchBlockedSchema.nullable(),
   /** the children the host counts done (done, or idle on a completed turn
    *  with no failure; a complete plan only once its build exists; a far
    *  child as `<env>:<session>`): what Archive done archives (additive: an
