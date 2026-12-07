@@ -737,7 +737,7 @@ export class Tab {
     await this.send('Input.insertText', { text })
   }
   async key(key: string, o: { shift?: boolean } = {}): Promise<void> {
-    const codes: Record<string, [string, number, string?]> = { ArrowUp: ['ArrowUp', 38], ArrowDown: ['ArrowDown', 40], ArrowLeft: ['ArrowLeft', 37], ArrowRight: ['ArrowRight', 39], ' ': ['Space', 32, ' '], Enter: ['Enter', 13, '\r'], Tab: ['Tab', 9], Shift: ['ShiftLeft', 16] }
+    const codes: Record<string, [string, number, string?]> = { ArrowUp: ['ArrowUp', 38], ArrowDown: ['ArrowDown', 40], ArrowLeft: ['ArrowLeft', 37], ArrowRight: ['ArrowRight', 39], ' ': ['Space', 32, ' '], Enter: ['Enter', 13, '\r'], Tab: ['Tab', 9], Shift: ['ShiftLeft', 16], Escape: ['Escape', 27] }
     const [code, vk, text] = codes[key]!
     const modifiers = o.shift ? 8 : 0
     await this.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key, code, windowsVirtualKeyCode: vk, modifiers, ...(text ? { text } : {}) })
@@ -1405,6 +1405,82 @@ async function check(port: number): Promise<void> {
       const second = await t.eval<boolean>(`document.querySelector('${tile(6, 4)}').getAttribute('aria-pressed') === 'true'`)
       prove('a second finger is ignored', !second)
       prove('no page error', t.errors.length === 0, t.errors[0] ?? '')
+      await t.send('Page.close').catch(() => {})
+      t.close()
+    }
+    // a booking on touch: the press, the sheet on the bottom edge, the hold and its release, Book handing over in place
+    {
+      const t = await Tab.open(chrome.debug)
+      await t.size(390, 'light')
+      await t.send('Storage.clearDataForOrigin', { origin: `http://127.0.0.1:${port}`, storageTypes: 'local_storage,session_storage' })
+      await t.go(`http://127.0.0.1:${port}/b/intro/call30`)
+      await bookGate(t, true)
+      const first = `document.querySelectorAll('section[data-day]')[0].querySelectorAll('[data-start]')[0]`
+      const start = await t.eval<string>(`${first}.dataset.start`)
+      await t.eval(`${first}.setAttribute('data-press', '')`)
+      const h = await t.eval<number>(`Math.round(document.querySelector('[data-press]').getBoundingClientRect().height)`)
+      prove('on touch a time is a 44px button', h === 44, `${h}px`)
+      const holds = holdLog.length
+      await t.tap('[data-press]')
+      await t.until('the sheet', `!!document.querySelector('[data-meet-sheet]')`)
+      await sleep(500)
+      prove('a tap on a time fills it and raises the sheet', await t.eval<boolean>(`document.querySelector('[data-press]').getAttribute('aria-pressed') === 'true' && document.querySelector('[data-meet-sheet]').closest('[role="dialog"]') !== null || document.querySelector('[data-meet-sheet]').getAttribute('role') === 'dialog'`))
+      const edge = await t.eval<{ bottom: number; width: number; vh: number; vw: number }>(`(() => { const r = document.querySelector('[data-meet-sheet]').getBoundingClientRect(); return { bottom: Math.round(r.bottom), width: Math.round(r.width), vh: innerHeight, vw: innerWidth } })()`)
+      // the kit's bottom sheet floats on a 12px inset (sheet.tsx): seated on the bottom edge, across the column
+      prove('on a phone the sheet sits on the bottom edge', Math.abs(edge.bottom - (edge.vh - 12)) <= 1 && Math.abs(edge.width - (edge.vw - 24)) <= 1, `bottom ${edge.bottom}/${edge.vh}, width ${edge.width}/${edge.vw}`)
+      await t.until('held', `/Held for you until/.test(document.body.innerText)`)
+      prove('opening the sheet holds the time', holdLog.slice(holds).includes(`hold ${start}`))
+      await t.eval(`[...document.querySelectorAll('[data-meet-sheet] button')].find((b) => b.textContent === 'Back').setAttribute('data-back', '')`)
+      await t.tap('[data-back]')
+      await t.until('closed', `!document.querySelector('[data-meet-sheet]')`)
+      await sleep(200)
+      prove('Back closes the sheet and lets the hold go', holdLog.slice(holds).includes('release') && (await t.eval<string>(`document.querySelector('[data-press]').getAttribute('aria-pressed')`)) === 'false')
+      await t.eval('window.__stay = 1')
+      await t.tap('[data-press]')
+      await t.until('held', `/Held for you until/.test(document.body.innerText)`)
+      await t.eval(`[...document.querySelectorAll('[data-meet-sheet] button')].find((b) => b.textContent === 'Book').setAttribute('data-book', '')`)
+      await t.tap('[data-book]')
+      await t.until('the booking page', `location.pathname.startsWith('/d/')`)
+      prove('Book hands over to the booking’s page without a reload, the key in the fragment', await t.eval<boolean>(`window.__stay === 1 && /^#k=[A-Za-z0-9_-]{43}$/.test(location.hash) && !/k=/.test(location.search)`))
+      await t.until('booked', `/You’re booked/.test(document.body.innerText)`, 12_000)
+      prove('the booking reads as booked once the calendar is written', true)
+      prove('no page error on the booking', t.errors.length === 0, t.errors[0] ?? '')
+      await t.send('Page.close').catch(() => {})
+      t.close()
+    }
+    // a booking by mouse and keys: the press scales, Enter opens the dialog in the middle, Escape lets it go
+    {
+      const t = await Tab.open(chrome.debug)
+      await t.size(1280, 'light')
+      await t.send('Storage.clearDataForOrigin', { origin: `http://127.0.0.1:${port}`, storageTypes: 'local_storage,session_storage' })
+      await t.go(`http://127.0.0.1:${port}/b/intro/call30`)
+      await bookGate(t, false)
+      const first = `document.querySelectorAll('section[data-day]')[0].querySelectorAll('[data-start]')[0]`
+      await t.eval(`${first}.setAttribute('data-press', '')`)
+      const box = await t.box('[data-press]')
+      await t.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x + box.w / 2, y: box.y + box.h / 2 })
+      await t.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: box.x + box.w / 2, y: box.y + box.h / 2, button: 'left', clickCount: 1 })
+      await sleep(250)
+      const scale = await t.eval<string>(`getComputedStyle(document.querySelector('[data-press]')).scale`)
+      await t.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box.x + box.w / 2, y: box.y + box.h / 2, button: 'left', clickCount: 1 })
+      prove('a pressed time scales to 0.97', scale === '0.97', scale)
+      await t.until('the dialog', `!!document.querySelector('[data-meet-sheet]')`)
+      await t.key('Escape')
+      await t.until('closed', `!document.querySelector('[data-meet-sheet]')`)
+      await sleep(300)
+      prove('Escape closes the dialog and gives the focus back to the time', await t.eval<boolean>(`document.activeElement === document.querySelector('[data-press]')`))
+      const holds = holdLog.length
+      await t.key('Enter')
+      await t.until('the dialog', `!!document.querySelector('[data-meet-sheet]')`)
+      await sleep(400)
+      const mid = await t.eval<{ dx: number; dy: number }>(`(() => { const r = document.querySelector('[data-meet-sheet]').getBoundingClientRect(); return { dx: Math.round(r.x + r.width / 2 - innerWidth / 2), dy: Math.round(r.y + r.height / 2 - innerHeight / 2) } })()`)
+      prove('on a desktop Enter opens a dialog in the middle', Math.abs(mid.dx) <= 2 && Math.abs(mid.dy) <= 60, `${mid.dx}, ${mid.dy}`)
+      await t.until('held', `/Held for you until/.test(document.body.innerText)`)
+      await t.key('Escape')
+      await t.until('closed', `!document.querySelector('[data-meet-sheet]')`)
+      await sleep(200)
+      prove('Escape lets the hold go', holdLog.slice(holds).includes('release'))
+      prove('no page error by keys', t.errors.length === 0, t.errors[0] ?? '')
       await t.send('Page.close').catch(() => {})
       t.close()
     }
