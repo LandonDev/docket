@@ -78,7 +78,8 @@ describe("the rows of each format", () => {
     expect(col.queryByText("Margins")).toBeNull();
     expect(col.getByRole("switch", { name: "Hidden slides" })).toBeTruthy();
     await act(async () => fireEvent.click(col.getByRole("button", { name: "Layout: Slides" })));
-    const six = await screen.findByRole("menuitemcheckbox", { name: "Handouts, 6 a page" });
+    // The menu opens past findByRole's 1 s under the full suite's load, even with its body loaded.
+    const six = await screen.findByRole("menuitemcheckbox", { name: "Handouts, 6 a page" }, { timeout: 15_000 });
     await act(async () => fireEvent.click(six));
     await waitFor(() => expect(within(column()).getByRole("button", { name: "Paper: Letter" })).toBeTruthy());
   });

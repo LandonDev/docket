@@ -212,7 +212,8 @@ describe("a draft whose editing view fails", () => {
     expect(screen.getByText("Cc Sam Ortiz")).toBeTruthy();
     expect(container.querySelector("[data-canvas-failed]")).toBeNull();
     expect(container.querySelector("input, textarea, [contenteditable=true]")).toBeNull();
-    expect(lines.at(-1)).toMatchObject({ tone: "failed", word: "Couldn't open the draft to edit", detail: "Something in this viewer failed. Retry, or close the tab and open it again.", action: { label: "Retry" } });
+    // The state line is set once the failed view has settled, a beat after the read-only words draw.
+    await waitFor(() => expect(lines.at(-1)).toMatchObject({ tone: "failed", word: "Couldn't open the draft to edit", detail: "Something in this viewer failed. Retry, or close the tab and open it again.", action: { label: "Retry" } }));
     expect(container.textContent).not.toContain("Cannot read");
     // Retry tries the editing view again: once it draws, the line goes.
     lifeos.mailboxThrows = null;
