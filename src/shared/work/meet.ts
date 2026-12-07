@@ -360,4 +360,6 @@ export function pageLine(row: PageRow): string {
 }
 
 /** Whether anything in the list waits on him: Agenda's Scheduling press wears the wait mark while it does. */
-export const listNeedsHim = (list: MeetList | null | undefined): boolean => !!list && (list.polls.some((p) => p.needsHim) || list.pages.some((p) => p.needsHim))
+export const listNeedsHim = (list: MeetList | null | undefined): boolean =>
+  // An answer that is not a list (a LifeOS a build behind, a fault's shape) needs nothing of him.
+  !!list && ((Array.isArray(list.polls) && list.polls.some((p) => p.needsHim)) || (Array.isArray(list.pages) && list.pages.some((p) => p.needsHim)))

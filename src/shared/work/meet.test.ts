@@ -103,6 +103,8 @@ describe("a booking page's row", () => {
   it('makes the list need him while any row does', () => {
     expect(listNeedsHim({ polls: [poll()], pages: [page()] })).toBe(false)
     expect(listNeedsHim({ polls: [poll()], pages: [page({ needsHim: true })] })).toBe(true)
+    // An answer that is not a list (a LifeOS a build behind, a fault's shape) needs nothing of him and breaks nothing.
+    for (const odd of [null, undefined, {}, [], 'error', { polls: null, pages: 5 }]) expect(listNeedsHim(odd as never)).toBe(false)
     expect(listNeedsHim(null)).toBe(false)
   })
 })
