@@ -1192,8 +1192,8 @@ the computer holds already use) until the wait ends: "Waking the Windows VM"
 (browser/box/index.ts). A call past `LONG_CALL_MS` (15 s) with nothing said
 reads "Waiting on <what it uses> since 3:04 PM" (`longLine`: the Windows VM,
 the box browser, Office, Files, … by the tool's name, never the name itself;
-his zone, set on the host: a device in another zone reads the host's time;
-saying it on the device would need the time as a number on every reader of
+his LifeOS zone, worded on the host: a device in another zone reads that zone's
+time; saying it in the device's zone would need the time as a number on every reader of
 the tool hold line, the phone's included). The row clears when the call ends,
 unless another call of the thread has put its own line there; a computer
 step's line a Work wait covered is put back while that step still waits.
