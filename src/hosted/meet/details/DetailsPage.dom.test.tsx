@@ -75,8 +75,9 @@ describe('a booking’s words', () => {
 
   it('says an invitation that went is being updated, not that none was sent, while a change is written', () => {
     const updating = booking({ calendar: 'pending', onCalendar: true })
-    expect(statusOf(updating, 'Landon', false).line).toBe('The invitation hasn’t been updated yet.')
-    expect(statusOf(updating, 'Landon', false, true).line).toBe('The invitation hasn’t been updated yet. The new time will follow in the calendar.')
+    // what is true however the update ends: the time on this page is the one to keep
+    expect(statusOf(updating, 'Landon', false).line).toBe('The invitation hasn’t been updated yet. Use the time shown here.')
+    expect(statusOf(updating, 'Landon', false, true).line).toBe('The invitation hasn’t been updated yet. Use the new time shown here.')
     // with no word of the calendar, today's words
     expect(statusOf(booking({ calendar: 'pending' }), 'Landon', false, true).line).toBe('The calendar invitation hasn’t been sent yet.')
   })
@@ -289,11 +290,56 @@ describe('a booking’s page', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Reschedule' }))
     fireEvent.click(await screen.findByRole('button', { name: /, \d{1,2}:\d{2}\s[AP]M$/ }))
     await act(async () => fireEvent.click(await screen.findByRole('button', { name: 'Move here' })))
-    expect(await screen.findByText('The invitation hasn’t been updated yet. The new time will follow in the calendar.')).toBeTruthy()
+    expect(await screen.findByText('The invitation hasn’t been updated yet. Use the new time shown here.')).toBeTruthy()
     // the notice names the zone the new time was picked in
     const notice = await screen.findByText(/^Moved to /)
     expect(notice.textContent!.endsWith(` ${zoneLong(detectZone(), later, 'en-US')}.`)).toBe(true)
     expect(await screen.findByText('The invitation went to jwells@example.com.')).toBeTruthy()
+  })
+
+  it('keeps the moved words true once the watch ends with the update still unwritten', async () => {
+    const later = START + 86_400_000
+    let start = START
+    let calendar: BookingFront['calendar'] = 'written'
+    route = (path, init) => {
+      if (path === `/m/booking/${ID}`) return { status: 200, body: booking({ start, end: start + 1_800_000, calendar, onCalendar: true }) }
+      if (path.startsWith(`/m/booking/${ID}/slots`)) return { status: 200, body: { minutes: 30, slots: [later] } }
+      if (path === `/m/booking/${ID}/move`) return (start = JSON.parse(String(init.body)).start), (calendar = 'pending'), { status: 200, body: { ok: true } }
+      return undefined
+    }
+    render(<DetailsPage id={ID} every={10} within={60} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Reschedule' }))
+    fireEvent.click(await screen.findByRole('button', { name: /, \d{1,2}:\d{2}\s[AP]M$/ }))
+    await act(async () => fireEvent.click(await screen.findByRole('button', { name: 'Move here' })))
+    expect(await screen.findByText('The invitation hasn’t been updated yet. Use the new time shown here.')).toBeTruthy()
+    await act(() => new Promise((ok) => setTimeout(ok, 120)))
+    const asked = calls.length
+    await act(() => new Promise((ok) => setTimeout(ok, 60)))
+    // the watch has ended: no more asking, and the words still hold
+    expect(calls.length).toBe(asked)
+    expect(screen.getByText('The invitation hasn’t been updated yet. Use the new time shown here.')).toBeTruthy()
+  })
+
+  it('checks a week past the loaded days in Move, never calling it empty', async () => {
+    // the one open time sits near the end of the first 31 days; the next stretch is still being read
+    const near = Date.now() + 29 * 86_400_000
+    route = (path) => {
+      if (path === `/m/booking/${ID}`) return { status: 200, body: booking() }
+      if (path.startsWith(`/m/booking/${ID}/slots`)) {
+        const from = Number(/from=(\d+)/.exec(path)![1])
+        return from <= Date.now() ? { status: 200, body: { minutes: 30, slots: [near] } } : new Promise<Answer>(() => {})
+      }
+      return undefined
+    }
+    render(<DetailsPage id={ID} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Reschedule' }))
+    await screen.findByRole('button', { name: /, \d{1,2}:\d{2}\s[AP]M$/ })
+    // the strip opens on that time's week; the next is past the days read
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Later week' })))
+    expect(await screen.findByText(/^Checking the week of [A-Z][a-z]+ \d{1,2}…$/)).toBeTruthy()
+    expect(screen.queryByText(/^Nothing is open/)).toBeNull()
+    // no day of that week is called empty to a reader
+    expect(screen.queryAllByRole('button', { name: /, nothing open$/ }).filter((b) => !(b as HTMLButtonElement).disabled)).toHaveLength(0)
   })
 
   it('says no join link yet, and where to get one, while the calendar is pending', async () => {

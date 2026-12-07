@@ -17,6 +17,11 @@ import { addDays, nextOpen, weekOf, weekStart, type Day } from './times'
  */
 
 export type More = { loading: boolean; through: number; done: boolean; failed?: string | null }
+/** The strip's line: the words seen, the next open time for a reader alone, Try again after a failed read, and the day
+ * the strip marks (`day`) or the week it shows (`week`) the line belongs to. */
+type Said = { seen: string; heard?: string; retry?: boolean; day?: string; week?: string }
+/** A day or a week pressed in the strip; `back`, a week reached by Earlier week. */
+type Ask = { date: string; week: boolean; back?: boolean }
 
 export function OpenTimes({
   days,
@@ -50,13 +55,24 @@ export function OpenTimes({
   const strip = useRef<HTMLDivElement>(null)
   const [week, setWeek] = useState(() => weekStart(days[0]?.date ?? today, firstDay))
   const [current, setCurrent] = useState<string | null>(days[0]?.date ?? null)
-  // what the strip says of a day with nothing: the words seen, and the next open time for a reader alone (the list
-  // already shows it, that day lit in the strip)
-  const [said, setSaid] = useState<{ seen: string; heard?: string; retry?: boolean } | null>(null)
-  // a day or a week with nothing, asked past the loaded range: the strip's line waits on the fetch, then says what it found
-  const [asking, setAsking] = useState<{ date: string; week: boolean } | null>(null)
+  // The strip's one line, and what it belongs to: the day the strip marks (`day`) or the week it shows (`week`). When
+  // the strip leaves that, the line goes, so it never speaks of a day no longer in view.
+  const [said, setSaid] = useState<Said | null>(null)
+  const saidRef = useRef<Said | null>(null)
+  const say = (line: Said | null) => {
+    saidRef.current = line
+    setSaid(line)
+  }
+  // a day or a week pressed whose dates the service has not answered for yet: settled when the fetch lands
+  const [asking, setAsking] = useState<Ask | null>(null)
+  // a reveal's own scroll: the strip does not follow the days it passes on the way
+  const guided = useRef<{ date: string; until: number } | null>(null)
+  // Look further pressed on the empty month: when times come, the focus goes to the first
+  const fromCard = useRef(false)
   const open = useMemo(() => new Set(days.map((d) => d.date)), [days])
   const throughDate = wallOf(zone, more.through).date
+  /** The service has answered for this date: from today to the day the loaded range ends in, that day not whole. */
+  const answered = (date: string) => date >= today && date < throughDate
   const tomorrow = weekOf(today)[1]
 
   // The strip follows the list: the day at the top of the list is the day it marks.
@@ -70,8 +86,18 @@ export function OpenTimes({
         for (const s of sections)
           if (s.getBoundingClientRect().bottom > edge) {
             const date = s.dataset.day!
+            const g = guided.current
+            if (g && date !== g.date && performance.now() < g.until) return
+            guided.current = null
+            const wk = weekStart(date, firstDay)
             setCurrent(date)
-            setWeek(weekStart(date, firstDay))
+            setWeek(wk)
+            const line = saidRef.current
+            if (line && (line.day ? line.day !== date : line.week !== wk)) {
+              saidRef.current = null
+              setSaid(null)
+              setAsking(null)
+            }
             return
           }
       })
@@ -94,10 +120,9 @@ export function OpenTimes({
   }, [more.done, more.loading, more.failed, onMore, days.length])
 
   const reveal = (date: string) => {
-    // the visitor moved on: a further look still out no longer moves the list when it ends
-    setAsking(null)
     const section = list.current?.querySelector<HTMLElement>(`[data-day="${date}"]`)
     if (!section) return
+    guided.current = { date, until: performance.now() + 1200 }
     const top = section.getBoundingClientRect().top + window.scrollY - (strip.current?.offsetHeight ?? 0) - 8
     window.scrollTo({ top, behavior: reducedMotion() ? 'auto' : 'smooth' })
     setCurrent(date)
@@ -107,75 +132,70 @@ export function OpenTimes({
   const long = (date: string) => dayWords(date, locale).long
   const firstTime = (d: Day) => timeWords(d.slots[0]!, zone, clock, locale)
 
-  /** A day with nothing open: said, and the next day that has a time is shown. */
-  const nothingOn = (date: string) => {
+  /**
+   * A day or a week pressed, said by what the service has answered (docs/DESIGN.md "The week strip's states"): one
+   * with a time is shown with no line; one answered and empty says so and shows the next day with a time (going back,
+   * the closest earlier); one not yet answered is "Checking …" while it is read, and "Couldn't check …" with Try again
+   * when that failed. `landed`: the fetch it waited on has ended.
+   */
+  const resolve = (a: Ask, landed = false) => {
+    const dates = a.week ? weekOf(a.date) : [a.date]
+    const name = a.week ? `the week of ${dayWords(a.date, locale).monthDay}` : long(a.date)
+    const inView = { week: weekStart(a.date, firstDay) }
+    const fetch = (seen: string, failed: string) => {
+      setAsking(a)
+      if (landed && more.failed) return say({ seen: failed, retry: true, ...inView })
+      say({ seen, ...inView })
+      if (!more.loading) onMore()
+    }
+    const showing = (seen: string, d: Day) => {
+      setAsking(null)
+      say({ seen: `${seen} Showing ${long(d.date)}.`, heard: `Its first open time is ${firstTime(d)}.`, day: d.date })
+      reveal(d.date)
+    }
+    const first = dates.find((d) => open.has(d))
+    if (first) {
+      setAsking(null)
+      say(null)
+      return reveal(first)
+    }
+    if (dates.some((d) => d >= throughDate)) return fetch(`Checking ${name}…`, `Couldn’t check ${name}.`)
+    const nothing = a.week ? `Nothing is open in ${name}` : `Nothing is open on ${name}`
+    if (a.back) {
+      // going back past an empty week goes to the closest earlier day with a time, never forward to the week just left
+      const before = days.filter((d) => d.date < a.date).at(-1)
+      if (before) return showing(`${nothing}.`, before)
+      setAsking(null)
+      return say({ seen: `${nothing}.`, ...inView })
+    }
+    const next = nextOpen(days, addDays(dates.at(-1)!, 1))
+    if (next) return showing(`${nothing}.`, next)
+    if (!more.done) return fetch(`${nothing}. Looking further.`, `${nothing}. Later times did not load.`)
     setAsking(null)
-    const next = nextOpen(days, date)
-    if (next) {
-      // why the strip's mark moved, said where it is seen: the day asked for, and the day shown in its place
-      setSaid({ seen: `Nothing is open on ${long(date)}. Showing ${long(next.date)}.`, heard: `Its first open time is ${firstTime(next)}.` })
-      reveal(next.date)
-    } else if (!more.done) {
-      setSaid({ seen: `Nothing is open on ${long(date)}. Looking further.` })
-      setAsking({ date, week: false })
-      onMore()
-    } else setSaid({ seen: `Nothing is open on ${long(date)}, nor after it through ${long(throughDate)}.` })
+    say({ seen: `${nothing}, nor after it through ${long(throughDate)}.`, ...inView })
   }
   const toWeek = (start: string, back = false) => {
-    setAsking(null)
     setWeek(start)
-    const first = weekOf(start).find((d) => open.has(d))
-    if (first) {
-      setSaid(null)
-      reveal(first)
-      return
-    }
-    // going back past an empty week goes to the closest earlier day with a time, never forward to the week just left
-    if (back) {
-      const before = days.filter((d) => d.date < start).at(-1)
-      if (before) {
-        setSaid({ seen: `Nothing is open that week. Showing ${long(before.date)}.`, heard: `Its first open time is ${firstTime(before)}.` })
-        reveal(before.date)
-      } else setSaid({ seen: 'Nothing is open that week.' })
-      return
-    }
-    const next = nextOpen(days, start)
-    if (next) {
-      // the same rule as a day with nothing: the next open day is shown, and said
-      setSaid({ seen: `Nothing is open that week. Showing ${long(next.date)}.`, heard: `Its first open time is ${firstTime(next)}.` })
-      reveal(next.date)
-      return
-    }
-    setSaid({ seen: more.done ? `Nothing is open that week, nor after it through ${long(throughDate)}.` : 'Nothing is open that week. Looking further.' })
-    if (!more.done) {
-      setAsking({ date: start, week: true })
-      onMore()
-    }
+    resolve({ date: start, week: true, back })
   }
 
-  // The fetch a day or a week asked for has ended: the first open day it found is shown and named; an empty stretch is
-  // said as far as it was searched; a failure is said with Try again, where the visitor is looking.
+  // The fetch a pressed day or week waited on has landed: the line says what is true now.
   useEffect(() => {
-    if (!asking) return
-    const what = asking.week ? 'that week' : `on ${long(asking.date)}`
-    // Try again pressed: the line looks further again
-    if (more.loading) return setSaid((s) => (s?.retry ? { seen: `Nothing is open ${what}. Looking further.` } : s))
-    const next = nextOpen(days, asking.date)
-    if (next) {
-      setAsking(null)
-      setSaid({ seen: `Nothing is open ${what}. Showing ${long(next.date)}.`, heard: `Its first open time is ${firstTime(next)}.` })
-      reveal(next.date)
-    } else if (more.failed) setSaid({ seen: `Nothing is open ${what}. Later times did not load.`, retry: true })
-    else {
-      setAsking(null)
-      setSaid({ seen: `Nothing is open ${what}, nor after it through ${long(throughDate)}.` })
-    }
+    if (asking && !more.loading) resolve(asking, true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asking, more.loading, more.failed, days])
+
+  // Times came after Look further on the empty month: the list replaces the card, and the focus goes to its first time.
+  useEffect(() => {
+    if (!fromCard.current || !days.length) return
+    fromCard.current = false
+    list.current?.querySelector<HTMLButtonElement>('[data-start]')?.focus()
+  }, [days.length])
   const firstWeek = weekStart(today, firstDay)
 
-  // Nothing open at all: the page's one empty state, no strip of dead days over it.
-  if (!days.length && more.done && !more.loading)
+  // Nothing open at all: the page's one empty state, no strip of dead days over it. It stays while Look further works,
+  // its press turning in place, so the focus stays on it.
+  if (!days.length && more.done)
     return (
       <div className="flex min-w-0 flex-col">
         {note ? <p className="text-sm leading-[22px] text-foreground">{note}</p> : null}
@@ -185,8 +205,8 @@ export function OpenTimes({
           // a Look further that failed says so here, where it was pressed, and its press tries again
           line={more.failed ? <span className="text-destructive">{more.failed}</span> : undefined}
           action={
-            <Button variant="secondary" className={BIG} onClick={onMore}>
-              {more.failed ? 'Try again' : 'Look further'}
+            <Button variant="secondary" className={BIG} disabled={more.loading} focusableWhenDisabled onClick={() => ((fromCard.current = true), onMore())}>
+              <BusyLabel busy={more.loading} label={more.failed ? 'Try again' : 'Look further'} busyLabel="Looking further" />
             </Button>
           }
         />
@@ -210,8 +230,9 @@ export function OpenTimes({
                 variant="ghost"
                 disabled={past}
                 aria-current={current === date ? 'date' : undefined}
-                aria-label={`${w.long}${has ? '' : ', nothing open'}`}
-                onClick={() => (has ? reveal(date) : nothingOn(date))}
+                // "nothing open" only where the service has answered: a day past the loaded range is not yet known
+                aria-label={`${w.long}${has || !answered(date) ? '' : ', nothing open'}`}
+                onClick={() => resolve({ date, week: false })}
                 className="h-13 w-full max-w-12 flex-col gap-0 justify-self-center px-0 text-[11px] leading-[14px] font-normal text-muted-foreground aria-[current=date]:bg-muted disabled:opacity-40 pointer-coarse:h-14"
               >
                 <span aria-hidden>{w.weekday.slice(0, 1)}</span>
@@ -233,7 +254,7 @@ export function OpenTimes({
           {said?.retry ? (
             <>
               {' '}
-              <InlinePress onClick={onMore}>Try again</InlinePress>
+              <InlinePress onClick={() => asking && resolve(asking)}>Try again</InlinePress>
             </>
           ) : null}
         </p>
@@ -271,20 +292,20 @@ export function OpenTimes({
         })}
       </div>
       <div ref={end} className="mt-6 flex flex-col items-start gap-2">
-        {/* a failure the strip's line says, with its Try again, is said there alone */}
-        {more.failed && said?.retry ? null : more.failed ? (
+        {/* a read the strip's line speaks of, under way or failed with its Try again, is said there alone */}
+        {(more.failed && said?.retry) || (more.loading && asking) ? null : more.failed ? (
           <Quiet className="text-[13px] leading-5 text-destructive">
             {more.failed} <InlinePress onClick={onMore}>Try again</InlinePress>
-          </Quiet>
-        ) : more.done ? (
-          <Quiet className="text-[13px] leading-5">
-            Nothing more is open through <span className="whitespace-nowrap">{long(throughDate)}.</span> <InlinePress onClick={onMore}>Look further</InlinePress>
           </Quiet>
         ) : more.loading ? (
           <span className="inline-flex items-center gap-2 text-[13px] leading-5 text-muted-foreground">
             <Spinner aria-hidden className="size-3.5" />
             Finding later times
           </span>
+        ) : more.done ? (
+          <Quiet className="text-[13px] leading-5">
+            Nothing more is open through <span className="whitespace-nowrap">{long(throughDate)}.</span> <InlinePress onClick={onMore}>Look further</InlinePress>
+          </Quiet>
         ) : (
           <Button variant="outline" className={cn(BIG, 'w-full')} onClick={onMore}>
             <BusyLabel busy={false} label="Later times" />

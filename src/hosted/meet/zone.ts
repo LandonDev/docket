@@ -156,14 +156,15 @@ const utcDay = (date: string) => {
 }
 
 /** A calendar day's words: its short weekday, the day's number, its short month, and the whole of it for a reader. */
-export function dayWords(date: string, locale: string): { weekday: string; day: string; month: string; long: string } {
+export function dayWords(date: string, locale: string): { weekday: string; day: string; month: string; long: string; monthDay: string } {
   const at = utcDay(date)
   const short = format(locale, { timeZone: 'UTC', weekday: 'short' }).format(at)
   return {
     weekday: short,
     day: String(Number(date.slice(8))),
     month: format(locale, { timeZone: 'UTC', month: 'short' }).format(at),
-    long: format(locale, { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' }).format(at)
+    long: format(locale, { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' }).format(at),
+    monthDay: format(locale, { timeZone: 'UTC', month: 'long', day: 'numeric' }).format(at)
   }
 }
 

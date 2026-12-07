@@ -23,9 +23,9 @@ const MORE: More = { loading: false, through: Date.parse('2027-01-13T05:00:00Z')
 
 /** The list with a stand-in loader, as the pages hold it: a further look is in flight until `later` answers (null: it
  * failed). */
-function Live({ later }: { later: () => Promise<number[] | null> }) {
-  const [slots, setSlots] = useState(SLOTS)
-  const [more, setMore] = useState<More>({ ...MORE, done: false })
+function Live({ later, first = SLOTS, done = false }: { later: () => Promise<number[] | null>; first?: number[]; done?: boolean }) {
+  const [slots, setSlots] = useState(first)
+  const [more, setMore] = useState<More>({ ...MORE, done })
   const onMore = async () => {
     setMore((m) => ({ ...m, loading: true, failed: null }))
     const got = await later()
@@ -35,7 +35,14 @@ function Live({ later }: { later: () => Promise<number[] | null> }) {
   }
   return <OpenTimes days={daysOf(slots, ZONE)} zone={ZONE} clock="h12" locale="en-US" firstDay={0} today="2026-12-13" picked={null} onPick={() => {}} more={more} onMore={() => void onMore()} />
 }
+const JAN12 = Date.parse('2027-01-12T15:00:00Z')
+const JAN18 = Date.parse('2027-01-18T15:00:00Z')
 const JAN20 = Date.parse('2027-01-20T15:00:00Z')
+/** Every promise `later` hands out, to answer in turn. */
+const loader = () => {
+  const answers: ((got: number[] | null) => void)[] = []
+  return { answers, later: () => new Promise<number[] | null>((ok) => answers.push(ok)) }
+}
 const lineOf = (re: RegExp) => screen.getByText((_, el) => el?.tagName === 'P' && re.test(el.textContent ?? ''))
 
 function draw(o: { picked?: number | null; more?: More; slots?: number[] } = {}) {
@@ -84,9 +91,9 @@ describe('the open times', () => {
     let answer!: (got: number[] | null) => void
     render(<Live later={() => new Promise((ok) => (answer = ok))} />)
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Later week' })))
-    expect(lineOf(/^Nothing is open that week\. Looking further\.$/)).toBeTruthy()
+    expect(lineOf(/^Nothing is open in the week of December 20\. Looking further\.$/)).toBeTruthy()
     await act(async () => answer([]))
-    expect(lineOf(/^Nothing is open that week, nor after it through Saturday, February 13\.$/)).toBeTruthy()
+    expect(lineOf(/^Nothing is open in the week of December 20, nor after it through Saturday, February 13\.$/)).toBeTruthy()
   })
 
   it('says a failed further look at the strip, with Try again, and then what it found', async () => {
@@ -104,12 +111,86 @@ describe('the open times', () => {
     expect(lineOf(/^Nothing is open on Saturday, December 19\. Showing Wednesday, January 20\./)).toBeTruthy()
   })
 
-  it('says a failed Look further on an empty month where it was pressed, and tries again', () => {
-    const { onMore } = draw({ slots: [], more: { ...MORE, done: false, failed: 'Times did not load.' } })
+  it('keeps the empty month’s card while Look further works, its press busy and focused, and says a failure there', async () => {
+    const { answers, later } = loader()
+    render(<Live first={[]} done later={later} />)
+    const press = screen.getByRole('button', { name: 'Look further' })
+    press.focus()
+    await act(async () => fireEvent.click(press))
+    // the card stays, its press turning in place with the focus on it; no strip of unread days in its place
+    expect(screen.getByText('Nothing is open in the next 31 days')).toBeTruthy()
+    expect(press.textContent).toBe('Looking further')
+    expect(press.getAttribute('aria-disabled')).toBe('true')
+    expect(document.activeElement).toBe(press)
+    expect(screen.queryByRole('button', { name: 'Later week' })).toBeNull()
+    await act(async () => answers[0]!(null))
     expect(screen.getByText('Times did not load.')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
-    expect(onMore).toHaveBeenCalled()
-    expect(screen.queryByRole('button', { name: 'Look further' })).toBeNull()
+    expect(press.textContent).toBe('Try again')
+    expect(document.activeElement).toBe(press)
+    await act(async () => fireEvent.click(press))
+    await act(async () => answers[1]!([JAN20]))
+    // times came: the list takes the card's place, and the focus its first time
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Wednesday, January 20, 10:00 AM' }))
+  })
+
+  it('checks a week past the loaded days, never calling it empty, and shows a time found on Try again with no line', async () => {
+    const { answers, later } = loader()
+    render(<Live first={[...SLOTS, JAN12]} later={later} />)
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Later week' })))
+    expect(lineOf(/^Nothing is open in the week of December 20\. Showing Tuesday, January 12\./)).toBeTruthy()
+    // the week of January 17 is past the loaded days, which end on January 13
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Later week' })))
+    expect(lineOf(/^Checking the week of January 17…$/)).toBeTruthy()
+    // the read is said once, at the strip
+    expect(screen.queryByText('Finding later times')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Monday, January 18' })).toBeTruthy()
+    expect(screen.queryByText(/Nothing is open in the week of January 17/)).toBeNull()
+    await act(async () => answers[0]!(null))
+    expect(lineOf(/^Couldn’t check the week of January 17\. Try again$/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Monday, January 18' })).toBeTruthy()
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Try again' })))
+    expect(lineOf(/^Checking the week of January 17…$/)).toBeTruthy()
+    await act(async () => answers[1]!([JAN18]))
+    // the week has a time: it is shown, and the line has nothing to explain
+    expect(screen.queryByText(/week of January 17/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Monday, January 18' }).getAttribute('aria-current')).toBe('date')
+  })
+
+  it('checks a day past the loaded days, then names what is true', async () => {
+    const { answers, later } = loader()
+    render(<Live first={[...SLOTS, JAN12]} later={later} />)
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Later week' })))
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Thursday, January 14' })))
+    expect(lineOf(/^Checking Thursday, January 14…$/)).toBeTruthy()
+    await act(async () => answers[0]!([]))
+    expect(lineOf(/^Nothing is open on Thursday, January 14, nor after it through Saturday, February 13\.$/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Thursday, January 14, nothing open' })).toBeTruthy()
+  })
+
+  it('drops the line when a day with times is pressed, or the list moves off the day it names', async () => {
+    vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => (f(0), 1))
+    draw({ slots: [...SLOTS, Date.parse('2026-12-17T15:00:00Z')] })
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Tuesday, December 15, nothing open' })))
+    expect(lineOf(/^Nothing is open on Tuesday, December 15\. Showing Wednesday, December 16\./)).toBeTruthy()
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Monday, December 14' })))
+    expect(screen.queryByText(/Nothing is open/)).toBeNull()
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Tuesday, December 15, nothing open' })))
+    // the list scrolls: the day at its top is Thursday, not the Wednesday the line names
+    // the strip ends 50px down; the days before Thursday have gone up behind it
+    const rect = Element.prototype.getBoundingClientRect
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      const day = (this as HTMLElement).dataset.day
+      return { top: 0, bottom: day === undefined ? 50 : day < '2026-12-17' ? -10 : 200 } as DOMRect
+    }
+    try {
+      await act(async () => window.dispatchEvent(new Event('scroll')))
+      await act(() => new Promise((ok) => setTimeout(ok, 1_300)))
+      await act(async () => window.dispatchEvent(new Event('scroll')))
+    } finally {
+      Element.prototype.getBoundingClientRect = rect
+    }
+    expect(screen.queryByText(/Nothing is open/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Thursday, December 17' }).getAttribute('aria-current')).toBe('date')
   })
 
   it('says how far the list reaches, and an empty month is the page’s one empty state', () => {
@@ -128,9 +209,9 @@ describe('the open times', () => {
     // Monday the 14th, then nothing until Wednesday, January 6
     draw({ slots: [SLOTS[0]!, Date.parse('2027-01-06T19:00:00Z')] })
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Later week' })))
-    expect(screen.getByText('Nothing is open that week. Showing Wednesday, January 6.')).toBeTruthy()
+    expect(screen.getByText('Nothing is open in the week of December 20. Showing Wednesday, January 6.')).toBeTruthy()
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Earlier week' })))
-    expect(screen.getByText('Nothing is open that week. Showing Monday, December 14.')).toBeTruthy()
+    expect(screen.getByText('Nothing is open in the week of December 27. Showing Monday, December 14.')).toBeTruthy()
   })
 })
 

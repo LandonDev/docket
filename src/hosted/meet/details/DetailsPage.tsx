@@ -308,7 +308,8 @@ export function statusOf(b: BookingFront, who: string, waiting: boolean, moved =
       if (!b.who.confirmed) return { title: 'You’re booked', line: unconfirmed, glyph: 'tick' }
       if (b.state === 'booked' && b.calendar === 'written') return { title: 'You’re booked', line: b.who.email ? `The invitation went to ${b.who.email}.` : 'The invitation is in the calendar.', glyph: 'tick' }
       // a meeting already in the calendar whose change is being written: its invitation went, and is being updated
-      if (b.onCalendar) return { title: 'You’re booked', line: moved ? 'The invitation hasn’t been updated yet. The new time will follow in the calendar.' : 'The invitation hasn’t been updated yet.', glyph: 'tick' }
+      // the update may yet fail, and a copy added by hand never changes: the page's own time is the one to keep
+      if (b.onCalendar) return { title: 'You’re booked', line: `The invitation hasn’t been updated yet. Use the ${moved ? 'new ' : ''}time shown here.`, glyph: 'tick' }
       // pending covers a write still on its way and one that failed or clashed: what is known is that none went yet
       return { title: 'You’re booked', line: 'The calendar invitation hasn’t been sent yet.', glyph: 'tick' }
     case 'asked':

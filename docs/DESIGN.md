@@ -5556,21 +5556,23 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   11px muted over the date 15/22, a 4px dot under a day that has a time
   (weight and colour are never the only sign), the day the list is on in
   `muted` (48px at most, so on a desktop it is a pill, not a slab). A day
-  with none, or a week, says so in one 13/20 line under the strip with the
-  day shown in its place, so the strip's mark moving makes sense ("Nothing
-  is open on Sunday, December 6. Showing Wednesday, December 9."), its first
-  time said to a reader, and the list goes there; going back past an empty
-  week goes to the closest earlier day with a time, never forward again.
-  Past the loaded days the line says "Looking further." while more load,
-  then names the first open day found and goes there, or says how far it
-  looked ("Nothing is open that week, nor after it through Saturday,
-  February 13."); a load that failed says so on that line with Try again,
-  and the foot holds back its own. More days load as the
+  or a week pressed is said in one 13/20 line under the strip by what the
+  service has answered for (the table below): a day or week with
+  a time is shown with no line; one answered and empty says so with the day
+  shown in its place, so the strip's mark moving makes sense ("Nothing is
+  open on Sunday, December 6. Showing Wednesday, December 9."), its first
+  time said to a reader; going back past an empty week goes to the closest
+  earlier day with a time, never forward again. The line belongs to the day
+  the strip marks, or to the week it shows when it names no day, and goes
+  when the strip leaves it or a day with times is pressed; the strip does
+  not follow the days a reveal's own scroll passes. More days load as the
   list nears its end, or on Later times; the foot says how far they reach,
   the date kept whole, with Look further. With nothing open at all there is
   no strip: the page's one `Empty`, "Nothing is open in the next 31 days",
-  Look further its press, set at the column's start; a Look further that
-  failed says why in red there, its press Try again. `?t=` opens on that
+  Look further its press, set at the column's start. While it works the
+  card stays and its press turns in place ("Looking further"), the focus
+  kept on it; a Look further that failed says why in red there, its press
+  Try again; times found take the card's place, the focus on the first. `?t=` opens on that
   time with its sheet raised, the time and its day's heading brought up
   clear of it under the strip on a phone
   (the ranges up to it read, past a quiet month too, a year at the most), or
@@ -5578,6 +5580,19 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   10:30 AM is no longer open.", its year when it is more than 11 months off). A time the service calls
   taken leaves the list at once. On a phone a time pressed low on the
   screen is first brought up under the strip, so the sheet never covers it.
+
+  **The week strip's states.** A date is answered from today to the day the
+  loaded times end in (that day not whole); "nothing open" is said, in words
+  or in a day's reader name, of answered dates alone. The Move list's strip
+  is the same.
+
+  | A pressed day or week | The line under the strip | A day's reader name |
+  | --- | --- | --- |
+  | Answered, with times | none; the list goes to its first day | "Tuesday, January 12" |
+  | Answered and empty | "Nothing is open on Tuesday, December 15. Showing Wednesday, December 16." (a week: "Nothing is open in the week of December 20. …"); with nothing later loaded, "… Looking further." until the read lands, then the day found or "…, nor after it through Saturday, February 13." | "Tuesday, December 15, nothing open" |
+  | Not yet answered | "Checking the week of January 17…" while it is read; then the row its answer puts it in | "Monday, January 18" |
+  | The read failed | "Couldn’t check the week of January 17. Try again" (answered and empty: "… Later times did not load. Try again"); the list's foot holds back its own failure line | "Monday, January 18" |
+
 - **The confirm sheet**: a press on a time fills it with `primary` and
   raises the sheet, which holds the time for five minutes. On a phone it is
   the kit's bottom sheet, seated 12px in from the edges; on a desktop the
@@ -5610,9 +5625,9 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   `primary` disc (while the calendar is pending, "The calendar invitation
   hasn’t been sent yet.", or for a meeting already in the calendar whose
   change is being written, `onCalendar`, "The invitation hasn’t been
-  updated yet.", after a move with "The new time will follow in the
-  calendar."; after a move the page asks again until the update is
-  written), "Booking your time" with a spinner on `muted`, "Requested"
+  updated yet. Use the time shown here.", "the new time" after a move: the
+  update may fail, and a copy added by hand never changes; after a move the
+  page asks again until the update is written), "Booking your time" with a spinner on `muted`, "Requested"
   with an hourglass on `muted` ("Landon confirms or declines. You'll hear by
   mail at …, and on this page."); his Preview says "Preview: no calendar was
   written and no mail was sent."; a declined, lapsed, taken or cancelled one
