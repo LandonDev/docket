@@ -495,6 +495,16 @@ scratch clock); paused; deleted. Pictures in `proofs/book/`. There is no
 picture of the wait itself: headless Chromium holds a capture until the
 spinner stops.
 
+## A person's page
+
+`person_page` (work/lifeos/people.ts) has a section "Meetings set up": the
+person's bookings ("Booked <page>, <time>, <state>") and the polls they
+answered ("Answered the poll <title>, <time>, <state>"), from `byPerson`
+(meet/host.ts) called with the thread as a `model` caller, so Purdue's withhold
+applies: a routine's thread there reads the withhold's sentence in that section
+and the rest of the page still reads. Only his own titles, times and states:
+`byPerson` carries no visitor's word. A Work Chat, which has no job, lists none.
+
 ## Tests
 
 `src/shared/work/meet.test.ts`, `src/renderer/src/work/meet/*.test.ts(x)` (the

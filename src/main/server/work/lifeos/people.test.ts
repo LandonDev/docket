@@ -151,4 +151,60 @@ describe('person_page', () => {
     const quiet = { ...page, mail: [], coming: [], tasks: [], shared: [], person: { ...page.person, notes: '', phones: [] }, lastAt: undefined }
     expect(pageText(quiet, [], 'purdue', 'America/Chicago')).toBe('# Maya Chen (person p_maya, purdue)\nAddresses: maya@school.edu\n\nNothing live with them in purdue.')
   })
+
+  it('lists the meetings set up with them: bookings and polls answered, his titles, times and states', () => {
+    const quiet = { ...page, mail: [], coming: [], recent: [], tasks: [], shared: [], person: { ...page.person, notes: '', phones: [] }, lastAt: undefined }
+    const text = pageText(quiet, [], 'purdue', 'America/Chicago', [], {
+      bookings: [{ id: 'b1', pageId: 'g1', title: 'Office hours', start: Date.UTC(2026, 10, 25, 15, 0), end: Date.UTC(2026, 10, 25, 15, 30), state: 'booked' }],
+      polls: [{ id: 'p1', title: 'Spring planning', at: Date.UTC(2026, 10, 20, 16, 0), state: 'open' }]
+    })
+    expect(text).toContain(
+      '## Meetings set up\n- Booked Office hours, 2026-11-25 9:00 AM Central, booked (booking b1)\n- Answered the poll Spring planning, 2026-11-20 10:00 AM Central, open (poll p1)'
+    )
+    expect(text).not.toContain('Nothing live')
+    expect(pageText(quiet, [], 'purdue', 'America/Chicago', [], { bookings: [], polls: [] })).not.toContain('Meetings set up')
+  })
+
+  it('says the withhold in its own section and reads the rest of the page', () => {
+    const text = pageText(page, [], 'purdue', 'America/Chicago', [], { withheld: 'refused: withheld.' })
+    expect(text).toContain('## Meetings set up\nrefused: withheld.')
+    expect(text).toContain('## Asked for by them')
+  })
+})
+
+describe("person_page's meetings, through the meet pillar", () => {
+  const withWorkspace = (routine: boolean, meetAnswer: unknown) => {
+    db.exec('CREATE TABLE workspaces (id TEXT PRIMARY KEY, kind TEXT, sector TEXT)')
+    db.prepare("INSERT INTO workspaces (id, kind, sector) VALUES ('ws', 'work', 'purdue')").run()
+    const query = async (fn: string, args: Record<string, unknown>) => {
+      asked.push({ fn, args })
+      if (fn === 'people:directory') return people
+      if (fn === 'people:page') return page
+      if (fn === 'meetPeople:byPerson') return meetAnswer
+      return null
+    }
+    ctx = { ...ctx, lifeos: { owner: () => ({ query, mutation: query }) }, scopeOf: () => ({ routineRunId: routine ? 'run1' : null }) } as unknown as WorkCtx
+  }
+
+  it("asks for this workspace's sector with their addresses, and lists what comes back", async () => {
+    withWorkspace(false, { bookings: [{ _id: 'b1', pageId: 'g1', title: 'Office hours', start: Date.UTC(2026, 10, 25, 15, 0), end: 0, state: 'booked' }], polls: [] })
+    const { text } = await run({ person: 'Maya' })
+    expect(asked.find((a) => a.fn === 'meetPeople:byPerson')?.args).toEqual({ sector: 'purdue', emails: ['maya@school.edu'] })
+    expect(text).toContain('## Meetings set up\n- Booked Office hours, 2026-11-25 9:00 AM Central, booked (booking b1)')
+  })
+
+  it("tells a routine's thread in Purdue the withhold, reads nothing of meet, and still answers the page", async () => {
+    withWorkspace(true, { bookings: [{ _id: 'b1', pageId: 'g1', title: 'Secret', start: 0, end: 0, state: 'booked' }], polls: [] })
+    const { text, isError } = await run({ person: 'Maya' })
+    expect(isError).toBe(false)
+    expect(asked.some((a) => a.fn === 'meetPeople:byPerson')).toBe(false)
+    expect(text).toContain("## Meetings set up\nrefused: a routine's thread does not read Purdue answers")
+    expect(text).toContain('# Maya Chen (person p_maya, purdue)')
+    expect(text).not.toContain('Secret')
+  })
+
+  it('names the meetings in its description, beside the forms answered', () => {
+    expect(personPageTool.description).toContain('Microsoft forms they answered')
+    expect(personPageTool.description).toContain('meetings set up with them')
+  })
 })

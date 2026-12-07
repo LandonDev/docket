@@ -3,6 +3,7 @@ import { workText, type SectorKey, type WorkToolResult } from '@shared/work'
 import { dayOf, hisZone, timeIn } from '../clock'
 import type { ToolCtx, WorkCtx, WorkTool } from '../modules'
 import { GUEST_LINKS_TABLE } from '../guests/store'
+import type { MeetByPerson } from '@shared/contract-work-meet'
 
 /**
  * A person's page for a thread (docs/agents/work-people.md "For agents"): the
@@ -80,8 +81,21 @@ const NOUN = { docs: 'document', sheets: 'sheet', projects: 'project' } as const
 /** A Microsoft form of the job the person answered (msforms/people.ts `byPerson`). */
 export type AnsweredForm = { formId: string; title: string; at: number | null; tenant?: string }
 
+/**
+ * The meetings set up with the person in this job (meet/host.ts `byPerson`): their bookings and the polls they
+ * answered, his own titles, times and states only; or the withhold's sentence when a routine's thread asks Purdue's.
+ */
+export type MeetingsSetUp = MeetByPerson | { withheld: string }
+
 /** The page as words, each thing with the id LifeOS's own tools take. */
-export function pageText(page: Page, links: readonly HeldLink[], sector: string, zone: string, answered: readonly AnsweredForm[] = []): string {
+export function pageText(
+  page: Page,
+  links: readonly HeldLink[],
+  sector: string,
+  zone: string,
+  answered: readonly AnsweredForm[] = [],
+  meetings: MeetingsSetUp = { bookings: [], polls: [] }
+): string {
   // LifeOS all-day events carry the calendar date as UTC midnight.
   const when = (at: number, allDay?: boolean): string => allDay ? dayOf('UTC', at) : `${dayOf(zone, at)} ${timeIn(zone, at, 'named')}`
   const { person } = page
@@ -105,9 +119,19 @@ export function pageText(page: Page, links: readonly HeldLink[], sector: string,
     })
   )
   section('Answered', answered.map((f) => `- ${f.title}${f.at !== null ? `, ${when(f.at)}` : ''} (Microsoft form ${f.formId})`))
+  section(
+    'Meetings set up',
+    'withheld' in meetings
+      ? [meetings.withheld]
+      : [
+          ...meetings.bookings.map((b) => `- Booked ${b.title}, ${when(b.start)}, ${b.state} (booking ${b.id})`),
+          ...meetings.polls.map((p) => `- Answered the poll ${p.title}, ${when(p.at)}, ${p.state} (poll ${p.id})`)
+        ]
+  )
   section('Earlier events', page.recent.map((e) => `- ${e.title}, ${when(e.startsAt, e.allDay)} (event ${e._id})`))
   // No "last heard from": read as the owner, its time may be a message of another sector.
-  if (!page.mail.length && !page.coming.length && !page.recent.length && !page.tasks.length && !page.shared.length && !answered.length) out.push('', `Nothing live with them in ${sector}.`)
+  const met = 'withheld' in meetings || meetings.bookings.length + meetings.polls.length > 0
+  if (!page.mail.length && !page.coming.length && !page.recent.length && !page.tasks.length && !page.shared.length && !answered.length && !met) out.push('', `Nothing live with them in ${sector}.`)
   return out.join('\n')
 }
 
@@ -128,12 +152,31 @@ async function answeredBy(ctx: ToolCtx, emails: readonly string[]): Promise<Answ
   }
 }
 
+/**
+ * The meetings set up with the person, through the meet pillar's own reach and withhold: a routine's thread in
+ * Purdue is told the withhold's sentence and reads the rest of the page. A Work Chat has no job, and a LifeOS
+ * that cannot answer lists none.
+ */
+async function meetingsWith(ctx: ToolCtx, emails: readonly string[]): Promise<MeetingsSetUp> {
+  const none = { bookings: [], polls: [] }
+  if (!ctx.scope.workspaceId || !emails.length) return none
+  const { byPerson } = await import('../meet/host')
+  const { MeetError } = await import('../meet/reach')
+  const { MEET_WITHHELD_WORDS } = await import('../meet/withhold')
+  try {
+    return await byPerson(ctx, { kind: 'model', caps: [], sessionId: ctx.sessionId }, { workspaceId: ctx.scope.workspaceId, emails: emails.slice(0, 50) })
+  } catch (err) {
+    if (err instanceof MeetError && err.message === MEET_WITHHELD_WORDS) return { withheld: MEET_WITHHELD_WORDS }
+    return none
+  }
+}
+
 const fail = (text: string): WorkToolResult => ({ ...workText(text), isError: true })
 
 export const personPageTool: WorkTool = {
   name: 'person_page',
   description:
-    "One person's page in this workspace's LifeOS sector: who they are (addresses, numbers, notes), then what is live with them here: recent mail threads, coming and recent events they attend, open tasks they asked for or that wait on them, and the owner's documents, sheets and projects shared with them by guest link. Name them by their person id (from list_people), an address, or their name. Read-only.",
+    "One person's page in this workspace's LifeOS sector: who they are (addresses, numbers, notes), then what is live with them here: recent mail threads, coming and recent events they attend, open tasks they asked for or that wait on them, the owner's documents, sheets and projects shared with them by guest link, the job's Microsoft forms they answered, and the meetings set up with them (their bookings and the polls they answered: titles, times and states, never what they typed). Name them by their person id (from list_people), an address, or their name. Read-only.",
   input: z.object({
     person: z.string().min(1).max(200).describe('Their LifeOS person id, one of their addresses, or their name.'),
     sector: z.string().min(1).max(40).optional().describe("Only in a Work Chat, which reads every sector: the sector to read. A workspace's thread reads its own.")
@@ -156,7 +199,8 @@ export const personPageTool: WorkTool = {
       const links = linksNamed(heldLinks(ctx), found.person.name, Date.now())
       const page = await owner.query<Page | null>('people:page', { id: found.person._id, sector, shared: links.slice(0, 50).map((l) => ({ table: l.table, id: l.id })) })
       if (!page) return fail(`No one in ${sector}'s people is ${a.person}. Check the name, or find them with work_search, and ask again.`)
-      return workText(pageText(page, links, sector, hisZone(ctx), await answeredBy(ctx, page.person.emails)))
+      const [answered, meetings] = await Promise.all([answeredBy(ctx, page.person.emails), meetingsWith(ctx, page.person.emails)])
+      return workText(pageText(page, links, sector, hisZone(ctx), answered, meetings))
     } catch (err) {
       return fail(`LifeOS did not answer: ${err instanceof Error ? err.message : String(err)}`)
     }
