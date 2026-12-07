@@ -8,7 +8,8 @@
 // host), `share-unchecked` (no host found an address and one did not answer), `share-failed` (the poll's read refused,
 // with Retry), `share-gone` (the poll deleted), `report` (a poll's report: best times, the people asked, the grid), `report-person` (a person pressed),
 // `report-cell` (a time pressed), `report-picked`, `report-days`, `report-weekly`, `report-loading`, `pick`, `pick-days`
-// and `pick-weekly` (the Pick dialog of each kind), `pick-teams` (a poll on an Outlook calendar, a Teams meeting); `page-maker`, `page-maker-live`, `hours` (the job's hours dialog),
+// and `pick-weekly` (the Pick dialog of each kind), `pick-teams` (a poll on an Outlook calendar, a Teams meeting),
+// `pick-none` (every Invite check cleared: the meeting goes to his calendar alone); `page-maker`, `page-maker-live`, `hours` (the job's hours dialog),
 // `length` (Add a length), `mails` (Mails this page sends), `page` (a page's screen), `page-paused`, `page-draft`,
 // `share-page`, `personal-link`, and a booking's sheet: `booking`, `booking-asked`, `booking-unconfirmed`,
 // `booking-pending`, `booking-failed`, `booking-clash`, `booking-cancelled`; `booking-cancel` (Cancel booking's
@@ -31,7 +32,7 @@ type State =
   | "full" | "empty" | "loading" | "agenda" | "menu"
   | "maker" | "maker-weekly" | "maker-days" | "maker-errors" | "maker-people" | "maker-draft" | "maker-open" | "question"
   | "share" | "share-qr" | "share-none" | "share-unchecked" | "share-failed" | "share-gone"
-  | "report" | "report-person" | "report-cell" | "report-picked" | "report-days" | "report-weekly" | "report-loading" | "pick" | "pick-days" | "pick-weekly" | "pick-teams"
+  | "report" | "report-person" | "report-cell" | "report-picked" | "report-days" | "report-weekly" | "report-loading" | "pick" | "pick-days" | "pick-weekly" | "pick-teams" | "pick-none"
   | "page-maker" | "page-maker-live" | "hours" | "length" | "mails" | "page" | "page-paused" | "page-draft" | "share-page" | "personal-link"
   | "booking" | "booking-asked" | "booking-unconfirmed" | "booking-pending" | "booking-failed" | "booking-clash" | "booking-cancelled"
   | "booking-cancel" | "booking-cancel-held" | "move" | "move-taken" | "move-wait" | "move-none" | "page-maker-outlook";
@@ -104,7 +105,7 @@ export function SchedulingPreview({ state = "full" }: { state?: State }) {
     }, 60);
     return () => clearTimeout(t);
   }, [state]);
-  useSteps(state === "maker-errors" ? ERRORS : state === "maker-people" ? PEOPLE_ASKED : state === "question" ? [...PEOPLE_ASKED, press("Add question")] : state === "share-qr" ? QR_SHOWN : null, state);
+  useSteps(state === "maker-errors" ? ERRORS : state === "maker-people" ? PEOPLE_ASKED : state === "question" ? [...PEOPLE_ASKED, press("Add question")] : state === "share-qr" ? QR_SHOWN : state === "pick-none" ? NONE_INVITED : null, state);
   usePressDrawn(state === "hours" ? ["Edit"] : state === "length" ? ["Add a length"] : state === "mails" ? ["Read"] : state === "personal-link" ? ["Make…"] : state === "booking-cancel" || state === "booking-cancel-held" ? ["Cancel booking"] : state === "move" || state === "move-none" ? ["Move…"] : state === "move-taken" || state === "move-wait" ? ["Move…", "Move"] : null);
   useMenu(state === "menu");
   useClick(state === "report-person" ? '[aria-label^="Sam Ortiz,"]' : state === "report-cell" ? `[data-cell="${16 + 2}"]` : state.startsWith("pick") ? 'button[aria-label^="Pick "]' : null);
@@ -193,6 +194,16 @@ const PEOPLE_ASKED: Step[] = [
 const QR_SHOWN: Step[] = [
   { find: () => drawn('[aria-label="QR code"]') },
   { find: () => drawn('img[alt^="QR code"]'), act: (img) => img.style.removeProperty("opacity") },
+];
+
+/** Pick open, then every Invite check cleared, as his presses would. */
+const NONE_INVITED: Step[] = [
+  {
+    find: () => drawn('[data-meet-pick] [data-slot="checkbox"][data-checked]'),
+    act: () => {
+      for (const box of document.querySelectorAll<HTMLElement>('[data-meet-pick] [data-slot="checkbox"][data-checked]')) if (!box.closest("[data-portal-copy]")) box.click();
+    },
+  },
 ];
 
 /** Runs a state's steps in order, each the moment what it waits for is drawn. */
