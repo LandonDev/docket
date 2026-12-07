@@ -63,6 +63,12 @@ describe('a thread he asked', () => {
     expect(askedUp(get, (id) => id === 'run-child', 'run-child')).toBe(false)
   })
 
+  it('is a thread a pillar started once he writes in it; never one whose line leaves this host (work-outbox.md)', () => {
+    const he = (id: string): boolean => id === 'pillar' || id === 'orphan'
+    expect(askedUp(get, he, 'pillar')).toBe(true)
+    expect(askedUp(get, he, 'orphan')).toBe(false)
+  })
+
   it('is not a thread whose line cannot be followed', () => {
     expect(askedUp(get, wrote, 'orphan')).toBe(false)
     expect(askedUp(get, wrote, 'not-here')).toBe(false)

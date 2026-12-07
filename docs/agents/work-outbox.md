@@ -39,9 +39,10 @@ with no card, when two things are both true:
   where a drag or a page's Move to lands).
 - **He asked the thread for the job** (`ctx.threads.asked`, `askedUp` in
   work/scope.ts): he wrote in the thread himself, or in a thread above it by
-  parent or starter. A routine's run and everything below it, a thread a
-  pillar started, and a thread whose line leaves this host were not asked,
-  whoever writes in them later.
+  parent or starter. A routine's run and everything below it, and a thread
+  whose line leaves this host (no one here can say no routine's run stands
+  above it), were not asked, whoever writes in them later. A thread a
+  pillar started is not asked until he writes in it.
 
 Such an act still gets its row. `Outbox.hold` claims it at once (decided by
 `asked`, via `asked`) and runs it through the claim and run a press makes, so
