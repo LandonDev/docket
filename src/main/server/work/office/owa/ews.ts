@@ -284,7 +284,7 @@ export function calendarView(from: string, to: string): { action: string; body: 
       ItemShape: {
         __type: T('ItemResponseShape'),
         BaseShape: 'IdOnly',
-        AdditionalProperties: ['item:Subject', 'calendar:Start', 'calendar:End', 'calendar:Location', 'calendar:Organizer', 'calendar:MyResponseType', 'calendar:UID', 'calendar:LegacyFreeBusyStatus'].map(field)
+        AdditionalProperties: ['item:Subject', 'calendar:Start', 'calendar:End', 'calendar:Location', 'calendar:Organizer', 'calendar:MyResponseType', 'calendar:UID', 'calendar:LegacyFreeBusyStatus', 'calendar:IsAllDayEvent'].map(field)
       },
       ParentFolderIds: [folder('calendar')],
       Traversal: 'Shallow',
@@ -341,6 +341,7 @@ export interface Item {
   LegacyFreeBusyStatus?: string
   /** `LegacyFreeBusyStatus` as Outlook on the web's JSON answers it (live, 2026-12-07) */
   FreeBusyType?: string
+  IsAllDayEvent?: boolean
   CalendarItemType?: string
   RequiredAttendees?: { Mailbox?: Mailbox }[]
   OptionalAttendees?: { Mailbox?: Mailbox }[]
@@ -421,7 +422,8 @@ export function busyList(answer: unknown): BusyItem[] {
     uid: i.UID ?? '',
     start: i.Start ?? '',
     end: i.End ?? '',
-    status: SHOWS[i.FreeBusyType ?? i.LegacyFreeBusyStatus ?? ''] ?? 'unknown'
+    status: SHOWS[i.FreeBusyType ?? i.LegacyFreeBusyStatus ?? ''] ?? 'unknown',
+    allDay: i.IsAllDayEvent === true
   }))
 }
 

@@ -787,6 +787,21 @@ calendar through this route. What the route carries for them:
   `SendMeetingCancellations: SendToNone`; someone else's meeting leaves his
   calendar and its organiser is not told (LifeOS's `decline` tells them).
   Gone already, at the read or at the cancel, is done.
+- **his busy time, reported.** LifeOS reads no Outlook calendar of its own,
+  so a booking page on Outlook would offer times only his Outlook knows are
+  taken (the first real booking, Dec 7: an invitation he had not answered,
+  11:00 to 12:00, shown Tentative, took noon's five minutes of room). So every
+  `BUSY_MS` (15 minutes) the route reads the calendar from a day back to 62
+  days on (`busyIn`) and sends it as `calendarOps:localBusy {host, account,
+  from, to, blocks}`: each item's start and end as instants, how it shows
+  (working elsewhere and not said as busy), all day or not
+  (`calendar:IsAllDayEvent`), and Outlook's id; never a title, person or
+  place (`reportBusy`, `busyBlocks`). Only a carrier with `busyIn` reports
+  (the box's), on its own timer after the first beat; a read that fails is
+  logged and tried at the next turn. LifeOS keeps one row an account
+  (`outlookBusy`) and counts it in every page's and poll's open times under
+  that page's rules (tentative, all day, sectors), passing by a booking's
+  own meeting by its Outlook id.
 - **the live check.** A create, or an update that moves, whose
   `payload.meet.check` is set first reads the calendar (`busyIn`:
   `FindItem` with a `CalendarPageView` under `Paging`, asking

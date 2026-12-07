@@ -38,6 +38,14 @@ export const PUMP_MS = 20_000
  * before this one takes it and says why in words.
  */
 export const LEAVE_MS = 120_000
+/**
+ * How often his Outlook calendar is reported to LifeOS as busy time (`calendarOps:localBusy`), and over how long: LifeOS
+ * reads no Outlook calendar of its own, so a booking page on Outlook offers its open times from this. The live check
+ * before each write stays the last word.
+ */
+export const BUSY_MS = 15 * 60_000
+export const BUSY_AHEAD_MS = 62 * 86_400_000
+const DAY_MS = 86_400_000
 
 export function ensureRouteTables(db: DatabaseSync): void {
   db.exec(`CREATE TABLE IF NOT EXISTS work_office_journal (
@@ -154,6 +162,7 @@ const ANSWERS: Partial<Record<LocalOp['kind'], EventAnswer>> = { accept: 'accept
 export class OutlookRoute {
   readonly state: RouteState = { accounts: [], beatAt: null, error: null }
   private busy = false
+  private busyAt = -Infinity
   /** a wake came while a pass ran: one more pass after it */
   private again = false
 
@@ -183,6 +192,28 @@ export class OutlookRoute {
     } catch (err) {
       this.state.error = errorText(err)
       throw err
+    }
+  }
+
+  /**
+   * His Outlook calendar as busy time, every `BUSY_MS`, for LifeOS's open times: each item's start, end, how it shows,
+   * all day or not, and Outlook's id, never a title, person or place. Only an Outlook that can read the calendar
+   * (`busyIn`: the box's), for the accounts the last beat found; a read or a report that fails is said in the log and
+   * tried at the next turn.
+   */
+  async reportBusy(): Promise<void> {
+    const { carrier, lifeos, host, log } = this.deps
+    const accounts = this.state.accounts
+    if (!carrier.busyIn || !accounts.length || this.now - this.busyAt < BUSY_MS) return
+    this.busyAt = this.now
+    const from = this.now - DAY_MS
+    const to = this.now + BUSY_AHEAD_MS
+    try {
+      const items = await carrier.busyIn(new Date(from).toISOString(), new Date(to).toISOString())
+      const blocks = busyBlocks(items)
+      for (const account of accounts) await lifeos().mutation('calendarOps:localBusy', { host, account, from, to, blocks })
+    } catch (err) {
+      log(`office route: reporting Outlook's busy time: ${errorText(err)}`)
     }
   }
 
@@ -377,10 +408,12 @@ export class OutlookRoute {
     const tick = (fn: () => Promise<void>, what: string) => () => void fn().catch((err) => this.deps.log(`office route: ${what}: ${errorText(err)}`))
     const beat = tick(() => this.beat(), 'reporting accounts')
     const pump = tick(() => this.pump(), 'sending')
+    const busy = tick(() => this.reportBusy(), 'reporting busy time')
     void this.beat()
       .then(() => this.pump())
+      .then(() => this.reportBusy())
       .catch((err) => this.deps.log(`office route: ${errorText(err)}`))
-    const timers = [setInterval(beat, BEAT_MS), setInterval(pump, PUMP_MS)]
+    const timers = [setInterval(beat, BEAT_MS), setInterval(pump, PUMP_MS), setInterval(busy, BUSY_MS)]
     for (const t of timers) t.unref?.()
     // No `now` in the watch: LifeOS reads its own clock each time the query runs again, so mail sent after the watch began is in it.
     const { watch, host } = this.deps
@@ -403,6 +436,16 @@ export function checkSpan(op: LocalOp): { from: number; to: number } | null {
   const from = meet.span?.start ?? startsAt
   const to = meet.span?.end ?? endsAt
   return from === undefined || to === undefined ? null : { from, to }
+}
+
+const BUSY_WORD: Record<BusyItem['status'], 'busy' | 'free' | 'tentative' | 'oof'> = { free: 'free', tentative: 'tentative', busy: 'busy', oof: 'oof', elsewhere: 'busy', unknown: 'busy' }
+
+/** Outlook's items as LifeOS's busy blocks: instants, how each shows (working elsewhere and not said read as busy, as `takes` reads them), all day. */
+export function busyBlocks(items: readonly BusyItem[]): { start: number; end: number; busy: 'busy' | 'free' | 'tentative' | 'oof'; allDay: boolean; id: string }[] {
+  return items.flatMap((i) => {
+    const [start, end] = [Date.parse(i.start), Date.parse(i.end)]
+    return Number.isNaN(start) || Number.isNaN(end) || end <= start ? [] : [{ start, end, busy: BUSY_WORD[i.status], allDay: i.allDay ?? false, id: i.id }]
+  })
 }
 
 /** Whether an item takes time in the span: it overlaps it (touching does not) and is not shown as free. One that does not say how it shows takes it. */

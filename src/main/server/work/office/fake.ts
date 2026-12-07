@@ -17,7 +17,7 @@ import { OfficeError, type BusyItem, type CalendarEvent, type EventChange, type 
  */
 
 /** An event on the fake's calendar: how it shows (busy unless said), and its UID when it has one. */
-export type FakeEvent = CalendarEvent & { status?: FreeBusy; uid?: string; quiet?: boolean; joinUrl?: string }
+export type FakeEvent = CalendarEvent & { status?: FreeBusy; uid?: string; quiet?: boolean; joinUrl?: string; allDay?: boolean }
 
 /** The verbs that reach Outlook: refused while the fake's Outlook is down. */
 const OUTLOOK_VERBS = new Set(['listMail', 'readMail', 'draftMail', 'sendMail', 'events', 'createEvent', 'createTeamsEvent', 'answerEvent', 'eventByUid', 'updateEvent', 'cancelEvent', 'busyIn'])
@@ -244,9 +244,9 @@ export class FakeOffice implements OfficeCarrier {
   }
 
   /** Time taken on the calendar, as the live check sees it: busy unless `status` says otherwise. Answers its id. */
-  addBusy(e: { start: string; end: string; status?: FreeBusy; subject?: string; id?: string; uid?: string }): string {
+  addBusy(e: { start: string; end: string; status?: FreeBusy; subject?: string; id?: string; uid?: string; allDay?: boolean }): string {
     const id = e.id ?? this.nextId()
-    this.calendar.push({ id, subject: e.subject ?? 'Busy', start: e.start, end: e.end, location: '', organizer: this.addresses[0] ?? '', attendees: [], response: '', status: e.status ?? 'busy', ...(e.uid ? { uid: e.uid } : {}) })
+    this.calendar.push({ id, subject: e.subject ?? 'Busy', start: e.start, end: e.end, location: '', organizer: this.addresses[0] ?? '', attendees: [], response: '', status: e.status ?? 'busy', ...(e.uid ? { uid: e.uid } : {}), ...(e.allDay ? { allDay: true } : {}) })
     return id
   }
 
@@ -330,7 +330,7 @@ export class FakeOffice implements OfficeCarrier {
     const [a, b] = [Date.parse(from), Date.parse(to)]
     return this.calendar
       .filter((e) => Date.parse(e.start) < b && a < Date.parse(e.end))
-      .map((e) => ({ id: e.id, uid: e.uid ?? '', start: e.start, end: e.end, status: e.status ?? 'busy' }))
+      .map((e) => ({ id: e.id, uid: e.uid ?? '', start: e.start, end: e.end, status: e.status ?? 'busy', allDay: e.allDay ?? false }))
   }
 
   async answerEvent(id: string, answer: string) {

@@ -153,6 +153,8 @@ export interface BusyItem {
   start: string
   end: string
   status: FreeBusy
+  /** a day item (Outlook's `IsAllDayEvent`); absent where the carrier does not say */
+  allDay?: boolean
 }
 
 /** What a carrier that cannot make a meeting without sending its invitations answers a quiet one, having made nothing. */

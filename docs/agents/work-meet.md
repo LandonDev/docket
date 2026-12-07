@@ -788,6 +788,13 @@ cancels and meet's checked writes"):
   fails the meeting is still made, without it, and says `video: 'refused'`
   ("the link will follow"). A move and a cancel keep or take the link with the
   event ("A Teams meeting" in work-office.md).
+- **his busy time**: LifeOS reads no Outlook calendar, so the box's route
+  reports his Outlook calendar as busy time every 15 minutes
+  (`calendarOps:localBusy`, times and how each shows alone), and LifeOS counts
+  it in open times by the page's rules (`outlookBusy`, `busyIn` in LifeOS's
+  lib/meet/busy.ts). The live check before each write stays the last word: a
+  time taken in the 15 minutes between reports is still refused, as the first
+  real booking was (work-office.md "his busy time, reported").
 - **who carries it**: the box's Outlook on the web. The Mac and Windows
   leave a move, a cancel, a checked booking or a Teams meeting two minutes for the box,
   then fail it with `wait: 'unsupported'`; a sign-in that ended fails it
@@ -844,12 +851,13 @@ page, a bot key cannot approve, his Approve books it without inviting an
 unconfirmed address, Decline frees the time, one he leaves lapses on the
 scratch clock); paused; deleted. Pictures in `proofs/book/`.
 
-`-- --outlook` is a page on his Outlook calendar, sixteen steps, carried by
+`-- --outlook` is a page on his Outlook calendar, seventeen steps, carried by
 the real `OutlookRoute` (office/route.ts) over `FakeOffice`, with LifeOS's
 stand-in as its LifeOS: the job's Outlook calendar is a target that makes a
 Teams link and no Meet link, and its page's length is a Teams meeting; the
 booking's act asks for Teams; the confirm code leaves
-through the carrier to the visitor alone; with no computer present for a
+through the carrier to the visitor alone; a time his Outlook shows as
+tentative is no longer offered once the route reports it; with no computer present for a
 minute the booking stays booked and reads pending with its reason, and the
 visitor is told the invitation will follow; a computer comes and the route
 checks the calendar live (`busyIn`) and writes the meeting with its Teams link,

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import type { LifeosClient } from '../lifeos/ctx'
 import { OfficeError, QUIET_REFUSED, type OfficeCarrier } from './carrier'
 import { FakeOffice } from './fake'
-import { ensureRouteTables, LEAVE_MS, OutlookRoute, type LocalOp } from './route'
+import { BUSY_AHEAD_MS, BUSY_MS, busyBlocks, ensureRouteTables, LEAVE_MS, OutlookRoute, type LocalOp } from './route'
 
 /**
  * LifeOS's Outlook route on this host, against a LifeOS in memory that
@@ -619,5 +619,57 @@ describe("LifeOS's Outlook route: woken by LifeOS", () => {
     await r.pump()
     expect(reads).toBe(2)
     expect(mutations().filter(([fn]) => fn === 'outbox:localSent').map(([, a]) => a.id)).toEqual(['m1', 'code2'])
+  })
+
+  it("reports his Outlook calendar to LifeOS as busy time, times alone, every 15 minutes, and only from an Outlook that reads it", async () => {
+    // The first real booking (Dec 7): an invitation he had not answered, 11:00 to 12:00 Central, shown Tentative, that LifeOS's
+    // agenda never held, so the page offered noon and the live check took it back. LifeOS now counts what the box reads.
+    const at = (h: number, m = 0) => Date.UTC(2026, 11, 8, h, m)
+    office.addBusy({ start: '2026-12-08T17:00:00Z', end: '2026-12-08T18:00:00Z', status: 'tentative' })
+    office.addBusy({ start: '2026-12-08T06:00:00Z', end: '2026-12-09T06:00:00Z', status: 'free', allDay: true })
+    let clock = at(12)
+    const logged: string[] = []
+    const r = new OutlookRoute({ db, lifeos: () => lifeos, carrier: office, host: 'env_box', log: (l) => logged.push(l), now: () => clock })
+    await r.beat()
+    await r.reportBusy()
+    const reports = () => mutations().filter(([fn]) => fn === 'calendarOps:localBusy')
+    expect(office.log.filter((l) => l.verb === 'busyIn').map((l) => l.args)).toEqual([[new Date(at(12) - 86_400_000).toISOString(), new Date(at(12) + BUSY_AHEAD_MS).toISOString()]])
+    expect(reports()).toHaveLength(1)
+    const [, sent] = reports()[0]!
+    expect(Object.keys(sent).sort()).toEqual(['account', 'blocks', 'from', 'host', 'to'])
+    expect(sent).toMatchObject({ host: 'env_box', account: 'owner@purdue.example', from: at(12) - 86_400_000, to: at(12) + BUSY_AHEAD_MS })
+    expect(sent.blocks).toEqual([
+      { start: Date.UTC(2026, 11, 8, 17), end: Date.UTC(2026, 11, 8, 18), busy: 'tentative', allDay: false, id: expect.any(String) },
+      { start: Date.UTC(2026, 11, 8, 6), end: Date.UTC(2026, 11, 9, 6), busy: 'free', allDay: true, id: expect.any(String) }
+    ])
+    // not again within 15 minutes; again after
+    clock += BUSY_MS - 1
+    await r.reportBusy()
+    expect(reports()).toHaveLength(1)
+    clock += 1
+    await r.reportBusy()
+    expect(reports()).toHaveLength(2)
+    // a read that fails is said and tried at the next turn; the beat itself goes on
+    clock += BUSY_MS
+    office.failNext = { verb: 'busyIn', error: new OfficeError('Outlook on the web is not signed in on the box.', 'needs-consent') }
+    await r.reportBusy()
+    expect(logged.at(-1)).toMatch(/reporting Outlook's busy time: Outlook on the web is not signed in/)
+    expect(r.state.error).toBeNull()
+    // the Mac's and Windows' Outlook cannot read the calendar: nothing is reported
+    calls = []
+    const lacking = new Proxy(office, { get: (t, k) => (k === 'busyIn' ? undefined : Reflect.get(t, k, t)) }) as OfficeCarrier
+    const mac = new OutlookRoute({ db, lifeos: () => lifeos, carrier: lacking, host: 'env_mac', log: () => {}, now: () => clock })
+    await mac.beat()
+    await mac.reportBusy()
+    expect(reports()).toEqual([])
+  })
+
+  it('reads working elsewhere and an unsaid status as busy, as the live check does, and drops times it cannot read', () => {
+    const item = (status: string, start = '2026-12-08T17:00:00Z', end = '2026-12-08T18:00:00Z') => ({ id: status, uid: '', start, end, status }) as never
+    expect(busyBlocks([item('elsewhere'), item('unknown'), item('oof'), item('busy', 'later', 'x'), item('busy', '2026-12-08T18:00:00Z', '2026-12-08T18:00:00Z')]).map((b) => [b.id, b.busy])).toEqual([
+      ['elsewhere', 'busy'],
+      ['unknown', 'busy'],
+      ['oof', 'oof']
+    ])
   })
 })

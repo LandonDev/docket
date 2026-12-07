@@ -41,10 +41,12 @@ describe('the request bodies', () => {
     expect(b.CalendarView).toBeUndefined()
     expect(b.Paging).toEqual({ __type: T('CalendarPageView'), StartDate: '2026-12-08T14:45:00.000Z', EndDate: '2026-12-08T15:45:00.000Z', MaxEntriesReturned: 500 })
     expect(b.ItemShape.AdditionalProperties).toContainEqual({ __type: T('PropertyUri'), FieldURI: 'calendar:LegacyFreeBusyStatus' })
+    expect(b.ItemShape.AdditionalProperties).toContainEqual({ __type: T('PropertyUri'), FieldURI: 'calendar:IsAllDayEvent' })
     const item = (id: string, status?: string) => ({ __type: T('CalendarItem'), ItemId: { Id: id }, UID: `u-${id}`, Start: '2026-12-08T15:00:00-05:00', End: '2026-12-08T16:00:00-05:00', ...(status ? { LegacyFreeBusyStatus: status } : {}) })
     const answer = ok([], { RootFolder: { Items: ['Free', 'Tentative', 'Busy', 'OOF', 'WorkingElsewhere', 'NoData', undefined].map((s, i) => item(`e${i}`, s)) } })
     expect(ews.busyList(answer).map((i) => i.status)).toEqual(['free', 'tentative', 'busy', 'oof', 'elsewhere', 'unknown', 'unknown'])
-    expect(ews.busyList(answer)[2]).toEqual({ id: 'e2', uid: 'u-e2', start: '2026-12-08T15:00:00-05:00', end: '2026-12-08T16:00:00-05:00', status: 'busy' })
+    expect(ews.busyList(answer)[2]).toEqual({ id: 'e2', uid: 'u-e2', start: '2026-12-08T15:00:00-05:00', end: '2026-12-08T16:00:00-05:00', status: 'busy', allDay: false })
+    expect(ews.busyList(ok([], { RootFolder: { Items: [{ ...item('d1', 'Free'), IsAllDayEvent: true }] } }))[0]!.allDay).toBe(true)
     // the names Outlook on the web's JSON answers live: FreeBusyType, and ResponseType for his part
     const live = ok([], { RootFolder: { Items: [{ __type: T('CalendarItem'), ItemId: { Id: 'l1' }, UID: 'u-l1', Start: '2026-12-08T15:00:00Z', End: '2026-12-08T16:00:00Z', FreeBusyType: 'Tentative', ResponseType: 'NoResponseReceived' }] } })
     expect(ews.busyList(live)[0]!.status).toBe('tentative')
@@ -222,7 +224,7 @@ describe('the carrier, against a recorded page', () => {
   it('reads busy time over the span the route asks, and fails plainly when the page cannot be reached', async () => {
     const p = recordedPage()
     p.answer('FindItem', ok([], { RootFolder: { Items: [{ __type: T('CalendarItem'), ItemId: { Id: 'x1' }, UID: 'U1', Start: '2026-12-08T15:00:00Z', End: '2026-12-08T16:00:00Z', LegacyFreeBusyStatus: 'Tentative' }] } }))
-    expect(await p.carrier.busyIn('2026-12-08T14:45:00.000Z', '2026-12-08T15:45:00.000Z')).toEqual([{ id: 'x1', uid: 'U1', start: '2026-12-08T15:00:00Z', end: '2026-12-08T16:00:00Z', status: 'tentative' }])
+    expect(await p.carrier.busyIn('2026-12-08T14:45:00.000Z', '2026-12-08T15:45:00.000Z')).toEqual([{ id: 'x1', uid: 'U1', start: '2026-12-08T15:00:00Z', end: '2026-12-08T16:00:00Z', status: 'tentative', allDay: false }])
     expect((p.sent[0]!.body.Paging as { StartDate: string }).StartDate).toBe('2026-12-08T14:45:00.000Z')
     const none = new OwaCarrier({ page: () => null, marker: () => null, running: () => false, hasSignIn: () => false })
     await expect(none.busyIn('2026-12-08T14:45:00.000Z', '2026-12-08T15:45:00.000Z')).rejects.toMatchObject({ code: 'not-installed' })

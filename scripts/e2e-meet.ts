@@ -686,6 +686,16 @@ async function outlookLeg(lifeos: Standin, service: RunningService, debug: numbe
   await toTimes(v1)
   const open1 = await offered(v1)
 
+  // ── his Outlook's busy time reaches the page: LifeOS reads no Outlook calendar, so the box reports it ──
+  const slotsNow = (from: number, to: number): Promise<number[]> =>
+    v1.eval(`(async () => { const k = Object.keys(sessionStorage).find((x) => x.startsWith('tc-meet:s:')); const t = JSON.parse(sessionStorage.getItem(k)).token; const r = await fetch('/m/page/${slug}/slots?type=talk&from=${from}&to=${to}', { headers: { authorization: 'Bearer s:' + t } }); return (await r.json()).slots ?? [] })()`)
+  const held = open1[1]!
+  const before = await slotsNow(open1[0]!, open1[0]! + 12 * 3_600_000)
+  office.addBusy({ start: new Date(held).toISOString(), end: new Date(held + 30 * 60_000).toISOString(), status: 'tentative' })
+  await route.reportBusy()
+  const after = await slotsNow(open1[0]!, open1[0]! + 12 * 3_600_000)
+  p.step("a time his Outlook shows as tentative, once the box reports it, is no longer offered", before.includes(held) && !after.includes(held) && after.includes(open1[0]!))
+
   // ── no computer takes the write: the booking stands, and reads pending ──
   await book(v1, open1[0]!, 'Book', false)
   await onDetails(v1)
