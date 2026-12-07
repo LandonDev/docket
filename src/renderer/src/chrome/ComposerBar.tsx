@@ -12,7 +12,7 @@ import { Kbd } from "../components/ui/kbd";
 import { Toggle } from "../components/ui/toggle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 import { cn } from "../lib/cn";
-import { composerActionHint, composerActionLabel, type ComposerIntent } from "../lib/composerAction";
+import { compactFirstHint, composerActionHint, composerActionLabel, type ComposerIntent } from "../lib/composerAction";
 import { ROW_CONTROL } from "./composerRow";
 import { SwapIcon } from "../motion/IconSwap";
 import { sessionStore } from "../lib/tcserver/store";
@@ -219,17 +219,20 @@ export function useDraftRow(sessionId: string | undefined, shell = false): boole
   );
 }
 
-const GLYPH = { send: ArrowUp, queue: ListPlus, steer: CornerDownRight, pause: Pause } as const;
+const GLYPH = { send: ArrowUp, queue: ListPlus, steer: CornerDownRight, pause: Pause, compact: ArrowUp } as const;
 
 /**
  * The composer's one primary: its glyph is what Enter would do (send,
  * queue, steer, or pause when the box is empty mid-turn), swapping through
  * `SwapIcon` on a change; disabled and enabled ease their opacity. Its
- * tooltip names the intent and, mid-turn, the other key.
+ * tooltip names the intent and, mid-turn, the other key; on a thread that
+ * can compact, ⌥⏎ too.
  */
 export function SendButton({
   intent,
   disabled,
+  compactable = false,
+  command = false,
   onSubmit,
   onPause,
   ask = false,
@@ -238,6 +241,10 @@ export function SendButton({
   ask?: boolean;
   intent: ComposerIntent;
   disabled: boolean;
+  /** The thread can compact: the tooltip names ⌥⏎ (Compact, then send). */
+  compactable?: boolean;
+  /** The box holds /compact: both Enters queue it, so no other key is named. */
+  command?: boolean;
   /** Send, queue or steer with what is in the box; `invert` is ⌘click. */
   onSubmit: (invert: boolean) => void;
   onPause: () => void;
@@ -247,7 +254,9 @@ export function SendButton({
   const [side, setSide] = useState({ intent, swapped: false });
   if (side.intent !== intent) setSide({ intent, swapped: !side.swapped });
   const label = ask && intent !== "pause" ? `${composerActionLabel(intent)} as a question` : composerActionLabel(intent);
-  const hint = composerActionHint(intent);
+  const hints = [command ? undefined : composerActionHint(intent), !command && intent !== "pause" && compactable ? compactFirstHint() : undefined].filter(
+    (h): h is { keys: string; verb: string } => !!h,
+  );
   const Glyph = GLYPH[intent];
   const glyph = <Glyph className="size-4" />;
   const onClick = (e: MouseEvent<HTMLButtonElement>) => {
@@ -276,12 +285,12 @@ export function SendButton({
       </TooltipTrigger>
       <TooltipContent className="flex-col items-start gap-0.5">
         <span>{label}</span>
-        {hint ? (
-          <span className="flex items-center gap-1 font-normal text-background/60">
+        {hints.map((hint) => (
+          <span key={hint.verb} className="flex items-center gap-1 font-normal text-background/60">
             <Kbd>{hint.keys}</Kbd>
             {hint.verb}
           </span>
-        ) : null}
+        ))}
       </TooltipContent>
     </Tooltip>
   );

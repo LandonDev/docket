@@ -85,6 +85,11 @@ export class CallsInFlight {
     return wait
   }
 
+  /** The calls open in the thread's turn now, asked or not. */
+  openIds(threadId: string): string[] {
+    return [...(this.open.get(threadId)?.keys() ?? [])]
+  }
+
   forget(threadId: string): void {
     this.open.delete(threadId)
     this.held.delete(threadId)

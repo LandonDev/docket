@@ -4232,8 +4232,8 @@ export async function startServer(
             computer?.sessions.cancel(req.params.sessionId, 'interrupt')
             // A box thread's computer calls waiting their turn answer cancelled (the one out on its Mac went with the Mac work above).
             computerBridge?.cancel(req.params.sessionId)
-            if (req.params.subtree) await registry.stopSubtree(req.params.sessionId)
-            else await registry.stopRun(req.params.sessionId)
+            if (req.params.subtree) await registry.stopSubtree(req.params.sessionId, { person: true })
+            else await registry.stopRun(req.params.sessionId, { person: true })
             sendFrame({ id: req.id, ok: true, result: null })
             break
           case 'session.pause':

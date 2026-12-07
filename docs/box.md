@@ -606,6 +606,80 @@ approval, a replaced harness),
 processGuard.test.ts (spare in both orders, a refusal), claude-tasks.test.ts
 (Watching, the note), muse.test.ts.
 
+### Stop with a steer waiting, and /compact
+
+**One Stop is one Stop.** Stop's request answers before the turn it ends
+has settled, so the button is free again while the CLI lets go of a long
+call. A second press then landed on whatever the CLI started next: on
+Claude, the steer the stopped turn held, whose own turn died in under a
+second with `error_during_execution … result_type=user` and `stopped:
+true` and no output. The box's rows showed it 14 times in 19 such steers,
+and he sent the same words again 16 times (.temp-code/reports/0ZpYEARoPO6d.md §2.4;
+session 45383ed7, seqs 73842–73860). One interrupt alone does not do it
+(probed on CLI 2.1.311: the steer ran next and answered). Now a press while
+the stop is still ending (5 s), or within 2 s of the settle of a stop that
+sent a steer again, is the same press and never reaches the harness
+(`isStopEcho`, src/main/server/stopSteer.ts). This is his Stop alone
+(`session.interrupt` and the facade, `{ person: true }` on the thread he
+pressed it on, a subagent's own view included); archive, delete, a master's `interrupt_agent` and the members of
+a stopped tree stop outright: their harness drops what waits in it too,
+and those steers read Not delivered, so nothing starts after the stop.
+
+**A steer the stop held is answered once.** With a steer unread (sent and
+not yet read), the Claude driver interrupts with
+`cancel_queued` (`interruptHeld`; CLI capability
+`interrupt_cancel_queued_v1`), so the CLI runs none of it, and the host puts
+the steers it cancelled at the front of the queue with their user rows
+already written: the stop's settle sends them as a fresh turn (Queued, then
+Sent, then Received under the bubble), one answer and no second send from
+him. The queue holds still until the receipt lands (`awaitingReceipt`, 5 s
+at most; Send now and a new steer wait too), so nothing older goes first; a
+receipt later than that is still applied, and a thread archived meanwhile
+gets nothing again. The CLI silently drops a later message under a uuid it cancelled, so
+the driver sends it under a fresh uuid and stamps Received by the steer's
+own id (`cancelledSteers` in drivers/claude.ts). Only unread steers go
+again; one the CLI kept runs there, and one the model read is never sent
+twice (`steersToAnswer`). Other harnesses stop as before. Stop with a steer
+waiting means "answer me now": `keepRunningForSteer` moves the running
+shell command or subagent to the background (`backgroundRunning` with no
+floor, "A steer moves the running call aside") and the turn goes on, the
+model reading the steer at once and the job running to its end. A command
+too young for the CLI to list as a task (about 3 s) is left to the steer's
+own move at the 5 s floor; a steer the model has read and not yet answered
+is answered, the Stop doing nothing more until it has said something. With
+nothing to move (an app tool, a computer call), the Stop ends the call and
+the steer goes again after it. Stop with no steer waiting
+ends the work, as before.
+
+**/compact waits its turn as the command.** As a steer it went in wrapped,
+so the CLI read it as words and compacted nothing. The host never steers a
+message that is `/compact` (alone or with instructions,
+`isCompactCommand`, src/shared/compactCommand.ts), nor Send now on a queued
+one while the turn runs or waits on him, and no message steers past one
+waiting in the queue; when it runs it goes alone, with the held lines
+waiting for the message after it. Claude's CLI gets the words, instructions
+and all; Codex is asked to compact (`handle.compact`, which takes none);
+Muse keeps the words as before, since its compaction opens no turn to
+settle. A steer that reached the harness by Send now, files and all, is
+answered after a Stop as one from the composer is. The composer reads
+Queue for it mid-turn.
+
+**Compact, then send** is ⌥⏎ (Alt+Enter) in the composer, on a Claude or
+Codex thread: `/compact` and then the message go to the queue; the host
+starts a queued `/compact` on a settled thread (idle, watching, failed or
+stopped), nothing steers or goes by Send now into a compaction the queue
+released or past one still waiting (`commandTurns`), so the message is
+always the turn after it; mid-turn the composer reads Queue while one
+waits. A compaction that fails, or that the harness refuses ("compaction
+did not start: …"), lets the message go next, even one that arrives after
+the failure. A pending
+harness switch takes the plain send path.
+The Send button's tooltip names the key. A steer sent while the thread
+compacts is read after it; `steerAfterCompacting` (lib/contextUsage.ts) is
+the bubble's state for saying so. Proof: `bun run script:e2e-stop-steer`;
+unit: stopSteer.test.ts, sessions-stop-steer.test.ts,
+composerAction.test.ts, Composer.compact.dom.test.tsx.
+
 ### Surviving a restart: threads mid-turn come back
 
 `box-update` (and any `systemctl stop`) ends the service with SIGTERM to the

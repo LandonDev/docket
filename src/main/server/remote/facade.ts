@@ -882,7 +882,7 @@ export async function sendMessage(
       if (live) {
         // Front of the queue first, so the settle after the stop drains it before anything older.
         reg.queueAdd(meta.id, input.text, { by }, true)
-        await reg.stopRun(meta.id)
+        await reg.stopRun(meta.id, { person: true })
         delivered = 'interrupted'
       } else {
         await reg.send(meta.id, input.text, { by })
@@ -1088,7 +1088,7 @@ export async function stopSession(
 ): Promise<{ ok: true; session: string; status: FacadeStatus; state: SessionMeta['status'] }> {
   const reg = ctx.registry
   const meta = sessionOf(reg, input.session)
-  await reg.stopRun(meta.id)
+  await reg.stopRun(meta.id, { person: true })
   const now = reg.get(meta.id) ?? meta
   return { ok: true, session: meta.id, status: collapseStatus(now.status), state: now.status }
 }

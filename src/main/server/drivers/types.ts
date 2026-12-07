@@ -111,6 +111,11 @@ export interface DriverHandle {
    *  holds it for the next real message. Absent, the registry always holds. */
   whisper?: (text: string) => Promise<boolean>
   interrupt: () => void
+  /** Stop the turn and cancel every steer still waiting in the harness, so
+   *  none runs into the turn after (claude: interrupt with cancel_queued).
+   *  Resolves to the steer ids it cancelled; the registry sends them again
+   *  as a fresh turn (stopSteer.ts). Absent: interrupt() alone. */
+  interruptHeld?: () => Promise<string[]>
   /** Stop one background task by the CLI's id (claude's query.stopTask);
    *  its settle arrives as the usual task notification. */
   stopTask?: (taskId: string) => Promise<void>

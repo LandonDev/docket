@@ -154,6 +154,7 @@ import {
 } from "./lib/handoff";
 import { isEditTool } from "./lib/harness/preview";
 import type { ComposerIntent } from "./lib/composerAction";
+import { COMPACT_COMMAND } from "@shared/compactCommand";
 import { notifyDirsChanged } from "./lib/fileTree";
 import { nudgeWatchedFiles } from "./lib/fileWatch";
 import type { EditorNavigation, OpenFileFn, OpenFileOptions } from "./lib/search";
@@ -2761,12 +2762,18 @@ export default function App() {
       // or goes into the running one. Programmatic callers steer, as before.
       const paused = current.status === "paused";
       const midTurn = (current.busy || paused) && !pendingSwitch;
-      if (midTurn && (options?.intent === "queue" || paused)) {
+      // Compact, then send (⌥⏎): the command and then his message, both
+      // through the queue (the host starts the command on a settled thread),
+      // so the message is always the turn after the compaction. A pending
+      // harness switch takes the plain send path.
+      const compactFirst = options?.intent === "compact" && !pendingSwitch;
+      if ((midTurn && (options?.intent === "queue" || paused)) || compactFirst) {
         void (async () => {
           try {
             const prepared = await prepareAttachments(current.environmentId, attachments);
             const prompt = await preparePrompt(current.environmentId, harnessText);
             const derived = await deriveMentionAttachments(text, workCwd);
+            if (compactFirst) await serverCommands.queueAdd(sessionId, COMPACT_COMMAND, [], serverCommands.runSettingsFor(current));
             await serverCommands.queueAdd(
               sessionId,
               prompt,

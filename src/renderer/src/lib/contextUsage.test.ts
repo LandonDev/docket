@@ -9,6 +9,7 @@ import {
   dropContextWindow,
   formatTokens,
   isCompacting,
+  steerAfterCompacting,
   mergeContextUsage,
 } from "./contextUsage";
 
@@ -151,5 +152,17 @@ describe("isCompacting", () => {
     expect(isCompacting({ thread: { compacting: false } })).toBe(false);
     expect(isCompacting({ thread: {} })).toBe(false);
     expect(isCompacting(undefined)).toBe(false);
+  });
+});
+
+describe("steerAfterCompacting", () => {
+  const compacting = { thread: { compacting: true } };
+  it("is a steer at sent while the thread compacts", () => {
+    expect(steerAfterCompacting({ state: "sent" }, compacting)).toBe(true);
+  });
+  it("is not once read, nor when nothing compacts", () => {
+    expect(steerAfterCompacting({ state: "received" }, compacting)).toBe(false);
+    expect(steerAfterCompacting({ state: "sent" }, { thread: {} })).toBe(false);
+    expect(steerAfterCompacting(undefined, compacting)).toBe(false);
   });
 });

@@ -1,4 +1,5 @@
-import { modKey } from '../lib/keys'
+import { altOnly, modKey } from '../lib/keys'
+import { isCompactCommand } from '@shared/compactCommand'
 import { composerOnScreen } from '../lib/shownSubagent'
 import { registry } from '../lib/connection'
 import { environmentOfCwd, hostOfCwd } from '../lib/tcserver/projects'
@@ -77,7 +78,7 @@ import { Button } from '../components/ui/button'
 import { Collapsible, CollapsibleContent } from '../components/ui/collapsible'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../components/ui/tooltip'
 import { X } from './icons'
-import { decideComposerAction, type ComposerIntent } from '../lib/composerAction'
+import { COMPACTING_HARNESSES, decideComposerAction, type ComposerIntent } from '../lib/composerAction'
 import {
   ComposerInput,
   NO_TOKENS,
@@ -287,6 +288,13 @@ export function Composer({
   const [hasValue, setHasValue] = useState(
     () => (initialDraft ?? '').trim().length > 0 || !!inboxCard || !!noteCard || !!handoffCard
   )
+  /** The box holds /compact: mid-turn it waits its turn as the command, never steers in as words. */
+  const [commandTyped, setCommandTyped] = useState(() => isCompactCommand(initialDraft ?? ''))
+  /** A /compact waits in the thread's queue (Compact, then send): mid-turn the next message waits behind it too. */
+  const compactQueued = useSyncExternalStore(
+    (l: () => void) => sessionStore.onQueueChange(l),
+    () => (sessionId ? sessionStore.queueOf(sessionId).some((m) => isCompactCommand(m.text)) : false)
+  )
   const [attachments, setAttachments] = useState<Attachment[]>([])
   /** Files on their way to the thread's host (lib/attachmentUpload.ts), by attachment id. */
   const [uploads, setUploads] = useState<Record<string, UploadProgress & { failed?: boolean }>>(() => initialAttachmentStatus?.uploads ?? {})
@@ -317,6 +325,7 @@ export function Composer({
     paused,
     hasText: sendable,
     invert: false,
+    command: commandTyped || compactQueued,
     midTurnDefault
   })
   // The `/` or `@` token under the caret; Escape parks its key in
@@ -374,6 +383,11 @@ export function Composer({
   const attachmentsSupported = harnessSupportsAttachments(harness)
   const isDraft = !sessionId || sessionStore.isDraft(sessionId)
   const asks = useComposerAsks(environmentId, harness, isDraft)
+  // ⌥⏎ compacts, then sends, idle or mid-turn: on a thread (never a draft) whose harness compacts, for a key that may.
+  const isThread = useSessionMetaValue(sessionId, () => true) ?? false
+  // A pending harness switch sends the plain way (App.tsx), so the key is off then.
+  const switchPending = useSyncExternalStore(sessionStore.subscribe, () => !!(sessionId && sessionStore.get(sessionId)?.pendingSwitch))
+  const canCompactFirst = isThread && !switchPending && COMPACTING_HARNESSES.has(harness) && asks.mayCompact && !blocked
   // The caller's reason (the host away, said by the line over the box) wins; the key's or the host's own is said in the field.
   const refused = blocked ?? asks.refusal
   const fieldRefusal = blocked ? (blockedSaid ? null : blocked) : asks.refusal
@@ -536,6 +550,7 @@ export function Composer({
 
   const syncHasValue = useCallback(
     (text: string, files: Attachment[]) => {
+      setCommandTyped(isCompactCommand(text))
       setHasValue(
         text.trim().length > 0 || files.length > 0 || !!inboxCard || !!noteCard || !!handoffCard
       )
@@ -837,7 +852,7 @@ export function Composer({
     }
   }, [admitAttachments, attachFailed, attachmentsSupported, enabled])
 
-  const submit = (value: string, invert = false) => {
+  const submit = (value: string, invert = false, compactFirst = false) => {
     if (refused || filing || uploadingRef.current) return
     const text = composeInboxMessage(inboxCard, value)
     const files = attachments
@@ -851,13 +866,13 @@ export function Composer({
     // memory) is uploaded there first; the text and chips stay put until
     // every file landed, and a failure stays here on its chip.
     if (sessionId && files.some((file) => needsUpload(file, environmentId))) {
-      void uploadThenSubmit(sessionId, invert)
+      void uploadThenSubmit(sessionId, invert, compactFirst)
       return
     }
-    finishSubmit(text, files, invert)
+    finishSubmit(text, files, invert, compactFirst)
   }
 
-  const uploadThenSubmit = async (threadId: string, invert: boolean) => {
+  const uploadThenSubmit = async (threadId: string, invert: boolean, compactFirst: boolean) => {
     uploadingRef.current = true
     setUploading(true)
     setAttachNote(null)
@@ -880,7 +895,7 @@ export function Composer({
           })
         }
       })
-      finishSubmit(composeInboxMessage(inboxCard, inputRef.current?.value() ?? ''), files, invert)
+      finishSubmit(composeInboxMessage(inboxCard, inputRef.current?.value() ?? ''), files, invert, compactFirst)
     } catch (error) {
       if (error instanceof AttachmentUploadError) {
         const id = error.fileId
@@ -893,12 +908,15 @@ export function Composer({
     }
   }
 
-  const finishSubmit = (text: string, files: Attachment[], invert: boolean) => {
+  const finishSubmit = (text: string, files: Attachment[], invert: boolean, compactFirst = false) => {
     const intent = decideComposerAction({
       busy,
       paused,
       hasText: true,
       invert,
+      command: isCompactCommand(text) || compactQueued,
+      // /compact typed and ⌥⏎ is the command once, never twice.
+      compactFirst: compactFirst && canCompactFirst && !isCompactCommand(text),
       midTurnDefault
     })
     // The bubble slides in from where the prompt sat; the field clears on
@@ -955,7 +973,7 @@ export function Composer({
 
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
-      submit(inputRef.current?.value() ?? '', modKey(e))
+      submit(inputRef.current?.value() ?? '', modKey(e), altOnly(e))
       return
     }
     // ⌘⇧A flips Tell and Ask from the field.
@@ -1208,6 +1226,8 @@ export function Composer({
                 <SendButton
                   ask={askOn}
                   intent={intent}
+                  compactable={canCompactFirst}
+                  command={commandTyped}
                   disabled={!!refused || filing || uploading || (intent !== 'pause' && !sendable)}
                   onSubmit={(invert) => submit(inputRef.current?.value() ?? '', invert)}
                   onPause={() => onPause?.()}

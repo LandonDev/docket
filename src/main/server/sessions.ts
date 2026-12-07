@@ -9,6 +9,8 @@ import { NOTES_STREAK_LIMIT, statusChange } from '@shared/notes'
 import { fitLine, STATUS_MAX_CHARS } from '@shared/contract-batch'
 import { addonTitle } from '@shared/addonNames'
 import { contextThrashRow, isThrashing, recentCompactions } from '@shared/contextThrash'
+import { isStopEcho, steersToAnswer, type HeldSteer } from './stopSteer'
+import { isCompactCommand } from '@shared/compactCommand'
 import {
   isCommitCall,
   isNoteDecisionCall,
@@ -88,6 +90,10 @@ const APP_WROTE: UserTextBy = { kind: 'app' }
 const PHASE_STATUSES = new Set<SessionMeta['status']>(['starting', 'running', 'waiting'])
 /** The statuses that end a person's Stop (the turn settled, or a new one
  *  starts); `running` and `waiting` keep it. */
+/** How long after the floor a Stop left to the steer's own move checks that the move happened. */
+const MOVE_CHECK_MS = 3_000
+/** How long a person's Stop holds the queue for the harness's cancel receipt (interruptHeld). */
+const RECEIPT_WAIT_MS = 5_000
 const STOP_CLEARING_STATUSES = new Set<SessionMeta['status']>(['idle', 'error', 'watching', 'stopped', 'done', 'starting'])
 /** Thrown to everyone waiting on a boot the person stopped: the rows are
  *  written, the handle is down, and nothing is to be sent. */
@@ -858,6 +864,27 @@ export class SessionRegistry {
   private readonly movingCalls = new Map<string, Promise<boolean>>()
   /** The steers each harness took: only its own unread ones move its calls, never those a harness before it left unread. */
   private readonly steersTaken = new WeakMap<DriverHandle, Set<string>>()
+  /** A live steer's words and writer, by steer id, so a Stop that cancels it
+   *  in the harness can send it again (stopSteer.ts); `seenAt` is the
+   *  thread's output count when the model was shown it. Dropped once a turn
+   *  that read it settles. */
+  private readonly steerWords = new Map<string, { sessionId: string; text: string; by: UserTextBy; attachments?: Attachment[]; seenAt?: number }>()
+  /** Each thread's assistant output so far (text and calls), a count: a steer read with none since is unanswered. */
+  private readonly outputs = new Map<string, number>()
+  /** Steers a Stop's receipt has yet to answer for, and those it sent again (once each, ever). */
+  private readonly receiptSteers = new Set<string>()
+  private readonly replayed = new Set<string>()
+  /** A person's Stop waiting on the harness's cancel receipt: the queue holds still until it lands. */
+  private readonly awaitingReceipt = new Set<string>()
+  /** Stops that sent a held steer again: their settle starts the echo window (isStopEcho). */
+  private readonly stopAnswered = new Set<string>()
+  /** Threads whose released /compact ended in an error: the next message queued there goes, once. */
+  private readonly compactionFailed = new Set<string>()
+  /** Threads whose turn is a /compact the queue released: nothing steers into it; it ends at the settle. */
+  private readonly commandTurns = new Set<string>()
+  /** When a person's Stop last reached the harness, and when that stopped turn settled (isStopEcho). */
+  private readonly stopPressedAt = new Map<string, number>()
+  private readonly stopSettledAt = new Map<string, number>()
   /** Masters the person stopped while they watched: idle for real (no slot) until the next turn starts. */
   private readonly stopWatching = new Set<string>()
   /** The user row (its seq) the first-output watchdog re-queued once; a second silence on it fails the turn. */
@@ -3707,6 +3734,8 @@ export class SessionRegistry {
     this.stopWatching.delete(sessionId)
     // A new turn is never the old stop.
     this.stopping.delete(sessionId)
+    this.stopAnswered.delete(sessionId)
+    this.compactionFailed.delete(sessionId)
     this.stopBooting.delete(sessionId)
     this.quietSettles.delete(sessionId)
     // A paused tree accepts no harness input. User work stays ordered in the
@@ -3955,10 +3984,12 @@ export class SessionRegistry {
     // those leave the disk once this message is delivered, and go back on the list when it is not.
     let delivered = false
     let carried: AgentReport[] = []
+    const command = isCompactCommand(text)
     try {
-      const notices = this.takeNotices(sessionId)
+      // /compact is the command alone: the held lines (and the reports they carry) wait for the turn after it.
+      const notices = command ? '' : this.takeNotices(sessionId)
       if (notices) out = `${notices}\n\n${out}`
-      carried = this.takeCarried(sessionId)
+      if (!command) carried = this.takeCarried(sessionId)
       // Thread references (M9): each referenced thread becomes a fresh local
       // digest file; the @thread:<id> token is rewritten to its path (every
       // harness follows @path). Projectless sessions get the digest inline.
@@ -4031,8 +4062,17 @@ export class SessionRegistry {
       let inTurn = midTurn && handle === heldAtEntry
       const steer = steerId ? { steerId, notInTurn: () => (inTurn = false) } : undefined
       this.spans.handoff(sessionId, !!this.limits && (meta.provider === 'claude' || meta.provider === 'codex'))
+      // /compact runs as the command: Claude's CLI reads it leading the
+      // message, with any instructions after it; Codex is asked to compact
+      // (it takes no instructions). Muse's compaction opens no turn to settle,
+      // so it keeps the words as before.
+      if (command) out = text.trim()
+      const deliver = (h: DriverHandle): Promise<void> =>
+        command && meta.provider === 'codex' && h.compact ? h.compact() : h.send(out, sendAttachments, steer)
+      // Kept before the harness has it: a Stop while the send is in flight finds it.
+      if (steerId && !this.steerWords.has(steerId)) this.steerWords.set(steerId, { sessionId, text, by: opts?.by ?? APP_WROTE, ...(opts?.attachments?.length ? { attachments: opts.attachments } : {}) })
       try {
-        await handle.send(out, sendAttachments, steer)
+        await deliver(handle)
         delivered = true
         if (this.closed) return
         this.spans.mark(sessionId, 'delivered')
@@ -4068,7 +4108,7 @@ export class SessionRegistry {
             if (steerId) this.stampSteer(sessionId, steerId, 'failed', { reason: 'the thread was stopped before its harness started' })
             return
           }
-          await fresh.send(out, sendAttachments, steer)
+          await deliver(fresh)
           delivered = true
           if (this.closed) return
           this.spans.mark(sessionId, 'delivered')
@@ -4183,7 +4223,10 @@ export class SessionRegistry {
     }
   }
 
-  async interrupt(sessionId: string): Promise<void> {
+  /** `person`: his own Stop (the composer's, a menu's, the phone's), the
+   *  one that answers a held steer; archive, delete and supervision stop
+   *  outright. */
+  async interrupt(sessionId: string, opts: { person?: boolean } = {}): Promise<void> {
     if (this.closed) return
     // Stopped by hand: the host resumes it no more.
     this.resumer.halted([sessionId])
@@ -4228,9 +4271,73 @@ export class SessionRegistry {
       return
     }
     const handle = this.handles.get(sessionId)
-    if (handle) {
+    if (handle && !opts.person) {
       this.stopping.add(sessionId)
-      handle.interrupt()
+      if (!handle.interruptHeld) {
+        handle.interrupt()
+        return
+      }
+      // Stopped outright: a steer waiting in the harness must not start a turn after the stop. It is said, not sent.
+      // Never waited on: archive and delete go on whether the harness answers or not.
+      void handle.interruptHeld().then(
+        (cancelled) => {
+          if (this.closed) return
+          for (const id of cancelled) {
+            if (this.steers.get(sessionId)?.has(id)) this.stampSteer(sessionId, id, 'failed', { reason: 'the thread was stopped before it read this' })
+          }
+        },
+        () => {}
+      )
+      return
+    }
+    if (handle) {
+      // One Stop is one Stop: a press while the stop is still ending, or
+      // just after it settled into the turn that answers his steer, would
+      // land on that turn and kill it with no output.
+      const now = Date.now()
+      const pressedAt = this.stopPressedAt.get(sessionId)
+      const settledAt = this.stopSettledAt.get(sessionId)
+      if (isStopEcho(now, { stopping: this.stopping.has(sessionId), pressedAt, settledAt })) return
+      this.stopPressedAt.set(sessionId, now)
+      this.stopSettledAt.delete(sessionId)
+      this.stopping.add(sessionId)
+      const held = this.heldSteers(sessionId)
+      const outputs = this.outputs.get(sessionId) ?? 0
+      const unanswered = held.filter((s) => s.state === 'sent' || s.seenAt === outputs)
+      const unread = held.filter((s) => s.state === 'sent')
+      // Read and not yet answered: the model is answering it now, and "answer me now" holds. Once it has said something, a Stop stops.
+      if (unanswered.length && !unread.length) {
+        this.stopping.delete(sessionId)
+        return
+      }
+      const answers = unread.length > 0 && !!handle.interruptHeld
+      // A steer waits: the harness drops it with the turn, and the host
+      // sends it again as a fresh turn once the stop settles. Nothing else
+      // in the queue goes ahead of it while the receipt is on its way.
+      if (answers) this.awaitingReceipt.add(sessionId)
+      if (unread.length && (await this.keepRunningForSteer(sessionId, unread))) {
+        this.awaitingReceipt.delete(sessionId)
+        this.stopping.delete(sessionId)
+        // The turn may have settled meanwhile, its drain held for the receipt: it moves now.
+        this.drainIfSettled(sessionId, false)
+        return
+      }
+      // Until the receipt is applied, these steers wait on it: no other turn's first output stamps them read.
+      for (const s of unread) this.receiptSteers.add(s.id)
+      if (!answers || !handle.interruptHeld) {
+        handle.interrupt()
+        return
+      }
+      const receipt = handle.interruptHeld().catch((): string[] => [])
+      // The queue waits 5 s at most for a CLI slow to answer; a receipt that comes later is still applied.
+      const timeout = new Promise<null>((r) => setTimeout(() => r(null), RECEIPT_WAIT_MS))
+      const cancelled = await Promise.race([receipt, timeout])
+      this.awaitingReceipt.delete(sessionId)
+      if (cancelled) this.applyReceipt(sessionId, unread, cancelled)
+      else {
+        this.drainIfSettled(sessionId, false)
+        void receipt.then((late) => this.applyReceipt(sessionId, unread, late))
+      }
       return
     }
     // The harness is still booting (an eager boot, a send's, a Continue's):
@@ -4252,6 +4359,91 @@ export class SessionRegistry {
     }
   }
 
+  /** The person's steers the open turn holds: sent and not read, or read with their words still kept. */
+  private heldSteers(sessionId: string): HeldSteer[] {
+    const out: HeldSteer[] = []
+    for (const [id, words] of this.steerWords) {
+      if (words.sessionId !== sessionId) continue
+      // No stamp yet: handed to the harness and on its way, so as good as sent.
+      const state = this.steers.get(sessionId)?.get(id)?.state ?? 'sent'
+      if (state === 'sent' || state === 'received') out.push({ id, state, text: words.text, by: words.by, attachments: words.attachments, seenAt: words.seenAt })
+    }
+    return out
+  }
+
+  /** Stop with a steer waiting means "answer me now": the running shell
+   *  command or subagent moves to the background (backgroundRunning, floor
+   *  0) and the model reads the steer at once; true when one moved. With
+   *  nothing to move, the Stop ends the turn and the steer goes again after
+   *  it (answerAfterStop). */
+  private async keepRunningForSteer(sessionId: string, unread: HeldSteer[]): Promise<boolean> {
+    const handle = this.handles.get(sessionId)
+    if (!handle?.backgroundCall) return false
+    // A command too young for the harness to list as a task (claude: about 3 s in): the steer's own timer moves it at the floor.
+    const wait = this.callsInFlight.nextDue(sessionId, Date.now())
+    if (wait !== null && wait > 0) {
+      const calls = this.callsInFlight.openIds(sessionId)
+      this.armSteerMove(sessionId)
+      if (this.steerMoveTimers.has(sessionId)) {
+        // The harness may still refuse that move: then the call runs on, the steer unread, and the Stop is carried out.
+        const check = setTimeout(() => {
+          if (this.closed || this.handles.get(sessionId) !== handle) return
+          const stillOpen = this.callsInFlight.openIds(sessionId).some((c) => calls.includes(c))
+          const stillUnread = unread.some((s) => this.steers.get(sessionId)?.get(s.id)?.state === 'sent')
+          if (stillOpen && stillUnread) void this.interrupt(sessionId, { person: true }).catch(() => {})
+        }, wait + MOVE_CHECK_MS)
+        check.unref?.()
+        return true
+      }
+    }
+    return (await this.backgroundRunning(sessionId, { floorMs: 0, again: true })).length > 0
+  }
+
+  /** A Stop's receipt landed: the cancelled steers go back (never onto an
+   *  archived thread), and if the stop already settled the queue moves. */
+  private applyReceipt(sessionId: string, unread: HeldSteer[], cancelled: readonly string[]): void {
+    if (this.closed) return
+    const meta = this.store.getSession(sessionId)
+    // Each cancelled steer goes back once, whatever later receipts list again.
+    const fresh = (id: string): boolean => !this.replayed.has(id) && (this.steers.get(sessionId)?.get(id)?.state ?? 'sent') === 'sent'
+    const answered = meta && !meta.archived ? steersToAnswer(unread, cancelled).filter((s) => fresh(s.id)) : []
+    for (const s of unread) this.receiptSteers.delete(s.id)
+    for (const s of answered) this.replayed.add(s.id)
+    this.answerAfterStop(sessionId, answered)
+    this.drainIfSettled(sessionId, answered.length > 0)
+  }
+
+  /** The stop settled first (idle, watching, or an error when the stream threw and steers wait): what waits goes now. */
+  private drainIfSettled(sessionId: string, answered: boolean): void {
+    const status = this.store.getSession(sessionId)?.status
+    const settled = status === 'idle' || status === 'watching' || (status === 'error' && answered)
+    if (settled && !this.isTreePaused(sessionId)) this.drainQueue(sessionId)
+  }
+
+  /** The steers a Stop cancelled in the harness go to the front of the
+   *  queue, their user rows already written: the stop's settle sends the
+   *  first as a fresh turn, so one answer and no resend from him. */
+  private answerAfterStop(sessionId: string, steers: HeldSteer[]): void {
+    if (!steers.length) return
+    // A press just after the stop settles is aimed at the stopped turn, not this one (isStopEcho).
+    if (this.stopping.has(sessionId)) this.stopAnswered.add(sessionId)
+    else this.stopSettledAt.set(sessionId, Date.now())
+    const items = steers.map(
+      (s): QueuedMessage => ({
+        id: nanoid(10),
+        text: s.text,
+        ts: Date.now(),
+        echoed: { first: false },
+        steerId: s.id,
+        ...(s.by ? { by: s.by } : {}),
+        ...(s.attachments?.length ? { attachments: s.attachments } : {})
+      })
+    )
+    this.queues.set(sessionId, [...items, ...(this.queues.get(sessionId) ?? [])])
+    this.notifyQueue(sessionId)
+    for (const s of steers) this.stampSteer(sessionId, s.id, 'queued')
+  }
+
   /** A queued thread leaves the queue unstarted: archived, as the fleet's
    *  Remove from queue does, its stored message kept for a restore. Never
    *  through setArchived, whose tree stop would come back here. */
@@ -4264,29 +4456,30 @@ export class SessionRegistry {
 
   /** User-facing hard Stop ends every active or paused member of the visible
    *  root tree. Agent supervision still uses interrupt() for one child. */
-  async stopRun(sessionId: string): Promise<void> {
-    await this.stopTree(this.rootSessionOf(sessionId))
+  async stopRun(sessionId: string, opts: { person?: boolean } = {}): Promise<void> {
+    await this.stopTree(this.rootSessionOf(sessionId), opts, sessionId)
   }
 
   /** Stop one thread and what it started (its subagents), never its parent:
    *  a menu's Stop on a subagent, and a master's interrupt_agent on a batch
    *  thread, whose subagents would otherwise report back and wake it. */
-  async stopSubtree(sessionId: string): Promise<void> {
-    await this.stopTree(sessionId)
+  async stopSubtree(sessionId: string, opts: { person?: boolean } = {}): Promise<void> {
+    await this.stopTree(sessionId, opts)
   }
 
   /** Interrupt every live member of the subtree at rootId — Stop semantics
    *  for flows (delete, archive) that act on the given thread, not the
    *  visible root. A queued member leaves the queue, so nothing of a
    *  stopped or archived tree starts later. */
-  private async stopTree(rootId: string): Promise<void> {
+  private async stopTree(rootId: string, opts: { person?: boolean } = {}, pressed = rootId): Promise<void> {
     const tree = this.sessionTree(rootId).filter(
       (session) => session.status === 'paused' || session.status === 'queued' || LIVE_STATUSES.has(session.status)
     )
     for (const session of tree) if (session.id !== rootId && session.status !== 'queued') this.quietSettles.add(session.id)
     // A stopped tree stays stopped: the host resumes none of it.
     this.resumer.halted(this.sessionTree(rootId).map((session) => session.id))
-    await Promise.allSettled(tree.map((session) => this.interrupt(session.id)))
+    // His Stop answers a steer on the thread he pressed it on; the rest of the tree stops outright.
+    await Promise.allSettled(tree.map((session) => this.interrupt(session.id, session.id === pressed ? opts : {})))
   }
 
   /** Pause a visible root and every live descendant. State lands before any
@@ -5902,6 +6095,7 @@ export class SessionRegistry {
     }
     // What the running turn did, for the post-commit reminder: a shell
     // call that commits or merges, and whether update_notes ran.
+    if (event.type === 'tool-call' || event.type === 'assistant-text') this.outputs.set(sessionId, (this.outputs.get(sessionId) ?? 0) + 1)
     if (event.type === 'tool-call') {
       if (isNotesCall(event.name)) this.turnNoted.add(sessionId)
       else if (isCommitCall(event.name, event.input)) this.turnCommitted.add(sessionId)
@@ -5935,7 +6129,18 @@ export class SessionRegistry {
     if (event.type === 'status') {
       // The stop outlives a question's or an approval's `running` cleanup
       // and a `waiting`: the CLI's result still has to arrive.
-      if (STOP_CLEARING_STATUSES.has(event.status)) this.stopping.delete(sessionId)
+      // A compaction that failed still lets the message behind it go (an error settle drains nothing else).
+      if ((event.status === 'idle' || event.status === 'watching' || event.status === 'error' || event.status === 'stopped') && this.commandTurns.delete(sessionId) && event.status === 'error') {
+        this.compactionFailed.add(sessionId)
+        queueMicrotask(() => this.drainQueue(sessionId))
+      }
+      if (STOP_CLEARING_STATUSES.has(event.status) && this.stopping.delete(sessionId)) {
+        if (this.stopAnswered.delete(sessionId) && event.status !== 'starting') {
+          this.stopSettledAt.set(sessionId, Date.now())
+          // A stopped turn that settles as an error (the stream threw) drains nothing on its own: the steers go anyway.
+          if (event.status === 'error') setTimeout(() => this.drainQueue(sessionId), 0)
+        }
+      }
       // A settle ends the turn's phase with it, and any tool hold.
       if (!PHASE_STATUSES.has(event.status)) {
         this.phases.delete(sessionId)
@@ -6536,6 +6741,7 @@ export class SessionRegistry {
     }
     if (!ask) this.askTurns.delete(sessionId)
     this.append(sessionId, { type: 'user-text', text, steerId, ...(ask ? { ask: true } : {}), by })
+    this.steerWords.set(steerId, { sessionId, text, by })
     const again: QueuedSendOpts = { echoed: { first: false }, steerId, by, ...(ask ? { ask: true } : {}) }
     const turn = this.steerEra.get(sessionId)
     const deliver = async (): Promise<void> => {
@@ -6671,6 +6877,8 @@ export class SessionRegistry {
     if (prev?.state === state && state !== 'failed') return
     if (state === 'received' || state === 'failed') this.hisSteers.delete(steerId)
     byId.set(steerId, { state, fallback: opts.fallback ?? false })
+    const words = this.steerWords.get(steerId)
+    if (words && state === 'received') words.seenAt = this.outputs.get(sessionId) ?? 0
     this.append(sessionId, {
       type: 'steer',
       steerId,
@@ -6696,7 +6904,10 @@ export class SessionRegistry {
 
   /** A turn settled: any steer it still holds at sent waits for the next turn's first output. */
   private steersSettled(sessionId: string): void {
-    for (const s of this.steers.get(sessionId)?.values() ?? []) if (s.state === 'sent') s.fallback = true
+    for (const [id, s] of this.steers.get(sessionId) ?? []) {
+      if (s.state === 'sent' && !this.receiptSteers.has(id)) s.fallback = true
+      else if (s.state === 'received') this.steerWords.delete(id)
+    }
   }
 
   /** A compaction finished: four inside ten minutes on a running turn is a
@@ -7302,7 +7513,7 @@ export class SessionRegistry {
     // Queue or Steer, his message into a thread that waits on a question answers the card (answerByMessage). With
     // files it goes into the turn the card held, as Send now does; with no harness behind the card it is the next
     // turn, ahead of what was queued before it.
-    const card = front || rest.echoed ? null : this.answerByMessage(sessionId, text, { by: rest.by, files: !!rest.attachments?.length, ask: rest.ask, provider: rest.provider, model: rest.model })
+    const card = front || rest.echoed || isCompactCommand(text) ? null : this.answerByMessage(sessionId, text, { by: rest.by, files: !!rest.attachments?.length, ask: rest.ask, provider: rest.provider, model: rest.model })
     if (card === 'answered') return { kind: 'steered', id: item.id }
     if (card === 'steer') {
       const steerId = randomUUID()
@@ -7315,7 +7526,12 @@ export class SessionRegistry {
       return { kind: 'steered', id: item.id }
     }
     if (card === 'stale') front = true
-    if (!front && !rest.attachments?.length && (steer || this.isMaster(sessionId)) && this.steerLive(sessionId, text, rest.by, rest.ask)) {
+    // A command (/compact) is never steered in, nor answers a card: as words in a running turn it compacts nothing.
+    // Nor does a message steer past one waiting in the queue: it is the turn after the compaction.
+    const queuedCommand = this.commandTurns.has(sessionId) || (this.queues.get(sessionId)?.some((m) => isCompactCommand(m.text)) ?? false)
+    // Nor while a Stop waits on its receipt: a steer in flight then could be cancelled unseen.
+    const steerable = !front && !rest.attachments?.length && !isCompactCommand(text) && !queuedCommand && !this.awaitingReceipt.has(sessionId)
+    if (steerable && (steer || this.isMaster(sessionId)) && this.steerLive(sessionId, text, rest.by, rest.ask)) {
       return { kind: 'steered', id: item.id }
     }
     const q = this.queues.get(sessionId) ?? []
@@ -7325,8 +7541,13 @@ export class SessionRegistry {
     this.notifyQueue(sessionId)
     // The turn may have settled while the user was typing; a watching
     // thread's harness is idle behind its background work and takes a turn.
+    // A /compact also starts on a thread that failed or stopped ("Compact,
+    // then send" there), its message the turn after it.
     const status = this.store.getSession(sessionId)?.status
-    if ((status === 'idle' || status === 'watching') && !this.isTreePaused(sessionId)) {
+    // So does the message of "Compact, then send" whose compaction failed before it arrived.
+    const afterFailure = status === 'error' || status === 'stopped'
+    const settled = status === 'idle' || status === 'watching' || (afterFailure && (isCompactCommand(text) || this.compactionFailed.delete(sessionId)))
+    if (settled && !this.isTreePaused(sessionId)) {
       this.drainQueue(sessionId)
     }
     return { kind: 'queued', item }
@@ -7391,6 +7612,13 @@ export class SessionRegistry {
     const q = this.queues.get(sessionId) ?? []
     const item = q.find((m) => m.id === messageId)
     if (!item) return
+    const status = this.store.getSession(sessionId)?.status
+    // A queued /compact runs when the turn ends; as a steer it would compact nothing.
+    if ((status === 'running' || status === 'starting' || status === 'waiting') && isCompactCommand(item.text)) return
+    // Nothing goes into a compaction the queue released, nor past one still waiting: it is the turn after.
+    // Nor ahead of the steers a Stop is about to send again.
+    if (this.commandTurns.has(sessionId) || this.awaitingReceipt.has(sessionId)) return
+    if (q.slice(0, q.indexOf(item)).some((m) => isCompactCommand(m.text))) return
     this.queues.set(
       sessionId,
       q.filter((m) => m.id !== messageId)
@@ -7400,7 +7628,6 @@ export class SessionRegistry {
     // harness reads the text wrapped like the composer's steer. A turn
     // waiting on a card of the person's is live too: the harness holds the
     // text until they answer, and the bubble says so (steerWait.ts).
-    const status = this.store.getSession(sessionId)?.status
     const live = (status === 'running' || status === 'starting' || status === 'waiting') && this.handles.has(sessionId)
     const steerId = item.steerId ?? (live ? randomUUID() : undefined)
     const opts = { ...item, ...(steerId ? { steerId } : {}), ...(live ? { steer: true } : {}) }
@@ -7591,6 +7818,7 @@ export class SessionRegistry {
    *  text waits, and a report never wakes the thread without it. */
   private drainSettled(sessionId: string): void {
     if (this.closed) return
+    if (this.awaitingReceipt.has(sessionId)) return
     if ((this.queues.get(sessionId)?.length ?? 0) > 0) this.drainQueue(sessionId)
     else this.drainReports(sessionId)
   }
@@ -7726,6 +7954,7 @@ export class SessionRegistry {
    *  turn of the app's own. */
   private drainQueue(sessionId: string): void {
     if (this.closed) return
+    if (this.awaitingReceipt.has(sessionId)) return
     if (this.isTreePaused(sessionId)) return
     if (this.draining.has(sessionId)) return
     const q = this.queues.get(sessionId)
@@ -7733,6 +7962,7 @@ export class SessionRegistry {
     const item = q.shift()!
     this.notifyQueue(sessionId)
     this.draining.add(sessionId)
+    if (isCompactCommand(item.text)) this.commandTurns.add(sessionId)
     const reports = this.takeReports(sessionId)
     if (reports.text) {
       this.holdNotice(sessionId, reports.text)
@@ -7751,12 +7981,22 @@ export class SessionRegistry {
       tally.done === tally.total &&
       // A question opens no pass: it is answered, and nothing is started.
       !asksQuestion(item.text, item.ask)
+    const command = isCompactCommand(item.text)
     void this.send(sessionId, item.text, newPass ? { ...item, newPass: true } : item)
-      .catch(() => {
+      .catch((err: unknown) => {
         if (this.closed) return
+        this.parkReports(sessionId, reports.items)
+        // A compaction the harness refused is said, never retried: the message behind it goes next.
+        if (command) {
+          this.commandTurns.delete(sessionId)
+          this.append(sessionId, { type: 'error', message: `compaction did not start: ${err instanceof Error ? err.message : String(err)}` })
+          // The row is settled, so the message behind it, queued now or later, goes.
+          if (isWorking(this.row(sessionId)?.status)) this.append(sessionId, { type: 'status', status: 'idle' })
+          setTimeout(() => this.drainQueue(sessionId), 0)
+          return
+        }
         q.unshift(item)
         this.notifyQueue(sessionId)
-        this.parkReports(sessionId, reports.items)
       })
       .finally(() => this.draining.delete(sessionId))
   }

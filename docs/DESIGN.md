@@ -830,7 +830,8 @@ age a half-minute clock refreshes, a banner's or an Activity row's, is whole
 minutes, `minuteAge`); nothing above the composer
 repeats the working line, and no banner repeats the slot. A person's Stop
 idles the thread, the slot empties and the transcript's Stopped line says
-so once. A first response is said in the transcript's working line, never
+so once; a steer the stop held then goes in as the next turn, its bubble
+already there. A first response is said in the transcript's working line, never
 above the composer: Sending from the click until the host echoes the
 message, then the host's word for the wait (Starting the CLI, Initializing,
 Waiting for the provider, a retry, "Waiting for the provider, 25s"), then

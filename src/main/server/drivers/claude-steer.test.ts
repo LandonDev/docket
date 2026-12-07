@@ -86,3 +86,10 @@ it("a send into an open turn announces nothing: the CLI reads it at its next req
   state.working = false
   expect(announcesSend(state)).toBe(true)
 })
+
+it('a steer sent again after a Stop cancelled it rides a fresh uuid and is stamped by its own id', () => {
+  // The CLI drops a message under a uuid it cancelled (interruptHeld); the host's resend keeps the steer's id.
+  state.steers.set('fresh', { afterResult: true, as: 's1' })
+  handleMessage(ctx, state, status(['fresh']))
+  expect(steers()).toEqual([{ type: 'steer', steerId: 's1', state: 'received', how: 'next-turn' }])
+})

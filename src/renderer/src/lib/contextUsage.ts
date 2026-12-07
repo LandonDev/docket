@@ -51,6 +51,13 @@ export function isCompacting(session: { thread?: unknown } | null | undefined): 
   return (session?.thread as { compacting?: boolean } | undefined)?.compacting === true;
 }
 
+/** A steer the model has not read while its thread compacts: it is read
+ *  after the compaction. The state for the bubble's wait line; lane M5
+ *  owns the words ("after compacting"). */
+export function steerAfterCompacting(stamp: { state: string } | null | undefined, session: { thread?: unknown } | null | undefined): boolean {
+  return stamp?.state === "sent" && isCompacting(session);
+}
+
 /** Compact token count for chrome: 980, 176K, 1.2M. */
 export function formatTokens(count: number): string {
   if (!Number.isFinite(count) || count < 0) return "0";

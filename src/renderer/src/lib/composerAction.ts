@@ -1,8 +1,10 @@
 import { keyHint } from "./keys";
 import type { MidTurnDefault } from "./settings";
+import type { HarnessId } from "./session";
 
-/** What the composer's one button (and Enter) does right now. */
-export type ComposerIntent = "send" | "queue" | "steer" | "pause";
+/** What the composer's one button (and Enter) does right now; ⌥⏎ is
+ *  "compact": compact first, then send the box as the turn after. */
+export type ComposerIntent = "send" | "queue" | "steer" | "pause" | "compact";
 
 export type ComposerState = {
   /** A turn is running (or starting, or waiting on the user). */
@@ -13,17 +15,25 @@ export type ComposerState = {
   hasText: boolean;
   /** ⌘Enter / ⌘click: do the other mid-turn action. */
   invert: boolean;
+  /** The box holds a command that runs between turns (/compact): mid-turn it waits its turn, never steers. */
+  command?: boolean;
+  /** ⌥Enter on a thread that can compact: compact, then send. */
+  compactFirst?: boolean;
   midTurnDefault: MidTurnDefault;
 };
 
 /**
- * Paused → queue (it goes on resume). Running with text → the settings
- * default, ⌘ inverts it. Running with an empty box → pause. Idle → send.
+ * ⌥ with text on a thread that can compact → compact. Paused → queue (it
+ * goes on resume). Running with text → the settings default, ⌘ inverts
+ * it; a command such as /compact always queues. Running with an empty box
+ * → pause. Idle → send.
  */
 export function decideComposerAction(state: ComposerState): ComposerIntent {
+  if (state.compactFirst && state.hasText) return "compact";
   if (state.paused) return "queue";
   if (!state.busy) return "send";
   if (!state.hasText) return "pause";
+  if (state.command) return "queue";
   const queue = (state.midTurnDefault === "queue") !== state.invert;
   return queue ? "queue" : "steer";
 }
@@ -38,6 +48,8 @@ export function composerActionLabel(intent: ComposerIntent): string {
       return "Steer";
     case "pause":
       return "Pause";
+    case "compact":
+      return "Compact, then send";
   }
 }
 
@@ -51,3 +63,11 @@ export function composerActionHint(
   if (intent === "steer") return { keys: keyHint("mod+enter", mac), verb: "queues" };
   return undefined;
 }
+
+/** The tooltip's line on a thread that can compact: ⌥⏎ compacts before it sends. */
+export function compactFirstHint(mac?: boolean): { keys: string; verb: string } {
+  return { keys: keyHint("alt+enter", mac), verb: "compacts first" };
+}
+
+/** The harnesses whose compaction runs as a turn the queue waits behind: ⌥⏎ is theirs alone (Muse's opens no turn). */
+export const COMPACTING_HARNESSES: ReadonlySet<HarnessId> = new Set<HarnessId>(["claude", "codex"]);

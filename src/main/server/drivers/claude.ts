@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { ChildProcess } from 'node:child_process'
 import {
   query,
@@ -257,9 +258,12 @@ export interface StreamState {
   settleTimer: NodeJS.Timeout | null
   /** the last status this driver emitted was 'watching' */
   watching: boolean
-  /** steers pushed and not yet read by the model, id → whether a result
-   *  came since the push (it then runs as a turn of its own) */
-  steers: Map<string, { afterResult: boolean }>
+  /** steers pushed and not yet read by the model, uuid → whether a result
+   *  came since the push (it then runs as a turn of its own), and the
+   *  steer id it stands for when the uuid is a fresh one */
+  steers: Map<string, { afterResult: boolean; as?: string }>
+  /** Steer ids the CLI cancelled at a Stop (interruptHeld): it drops a later message under the same uuid, so one sent again goes under a fresh uuid, stamped by its own id. */
+  cancelledSteers: Set<string>
   /** host lines (DriverHandle.whisper) waiting for the open turn's next
    *  tool result, where the PostToolUse hook hands them to the model */
   pendingWhispers: string[]
@@ -299,6 +303,7 @@ export function newStreamState(): StreamState {
     noticeTurn: false,
     noticeResult: null,
     steers: new Map(),
+    cancelledSteers: new Set(),
     pendingWhispers: []
   }
 }
@@ -385,7 +390,7 @@ export function readSteers(ctx: DriverCtx, state: StreamState, msg: SDKMessage):
     const steer = state.steers.get(id)
     if (!steer) continue
     state.steers.delete(id)
-    ctx.emit({ type: 'steer', steerId: id, state: 'received', how: steer.afterResult ? 'next-turn' : 'in-turn' })
+    ctx.emit({ type: 'steer', steerId: steer.as ?? id, state: 'received', how: steer.afterResult ? 'next-turn' : 'in-turn' })
   }
 }
 
@@ -2274,16 +2279,30 @@ export const claudeDriver: HarnessDriver = {
         // The harness only runs a LEADING /command natively; mid-message
         // and additional skill references get expanded server-side.
         const expanded = await expandSlashRefs('claude', session.cwd, text)
-        if (opts?.steerId) state.steers.set(opts.steerId, { afterResult: !midTurn })
+        const steerId = opts?.steerId
+        const uuid = steerId && state.cancelledSteers.delete(steerId) ? randomUUID() : steerId
+        if (steerId && uuid) state.steers.set(uuid, { afterResult: !midTurn, ...(uuid !== steerId ? { as: steerId } : {}) })
         if (!midTurn) {
           state.lastTurn = { text: expanded, ...(attachments?.length ? { attachments } : {}) }
           state.resent = false
         }
-        input.push(expanded, attachments, opts?.steerId)
+        input.push(expanded, attachments, uuid)
         if (announces) state.sentAt = Date.now()
       },
       interrupt(): void {
         void q.interrupt()
+      },
+      async interruptHeld(): Promise<string[]> {
+        // The SDK's typing has no options yet; its runtime passes cancel_queued
+        // (CLI capability interrupt_cancel_queued_v1). An older CLI ignores it
+        // and lists nothing cancelled: its steers run as today.
+        const receipt = await (q.interrupt as (o: { cancelQueued: boolean }) => ReturnType<typeof q.interrupt>)({ cancelQueued: true }).catch(() => undefined)
+        const cancelled = receipt?.cancelled ?? []
+        for (const id of cancelled) {
+          state.steers.delete(id)
+          state.cancelledSteers.add(id)
+        }
+        return cancelled
       },
       async stopTask(taskId: string): Promise<void> {
         if (dead) throw new Error('harness gone')

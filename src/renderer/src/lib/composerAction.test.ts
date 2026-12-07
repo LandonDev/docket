@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { composerActionHint, decideComposerAction } from "./composerAction";
+import { compactFirstHint, composerActionHint, decideComposerAction } from "./composerAction";
 
 const base = { busy: false, paused: false, hasText: true, invert: false, midTurnDefault: "queue" as const };
 
@@ -32,5 +32,20 @@ describe("decideComposerAction", () => {
     expect(composerActionHint("pause", true)).toBeUndefined();
     expect(composerActionHint("queue", true)).toEqual({ keys: "⌘⏎", verb: "steers" });
     expect(composerActionHint("steer", false)).toEqual({ keys: "Ctrl+Enter", verb: "queues" });
+  });
+
+  it("/compact typed mid-turn waits its turn, whatever the default or ⌘", () => {
+    const command = { ...base, busy: true, command: true };
+    expect(decideComposerAction({ ...command, midTurnDefault: "steer" })).toBe("queue");
+    expect(decideComposerAction({ ...command, midTurnDefault: "queue", invert: true })).toBe("queue");
+    expect(decideComposerAction({ ...base, command: true })).toBe("send");
+  });
+
+  it("⌥⏎ compacts, then sends, idle or mid-turn; never with an empty box", () => {
+    expect(decideComposerAction({ ...base, compactFirst: true })).toBe("compact");
+    expect(decideComposerAction({ ...base, busy: true, compactFirst: true })).toBe("compact");
+    expect(decideComposerAction({ ...base, busy: true, hasText: false, compactFirst: true })).toBe("pause");
+    expect(compactFirstHint(true)).toEqual({ keys: "⌥⏎", verb: "compacts first" });
+    expect(compactFirstHint(false)).toEqual({ keys: "Alt+Enter", verb: "compacts first" });
   });
 });
