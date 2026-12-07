@@ -90,7 +90,7 @@ describe('a poll’s page', () => {
     draw()
     const g = await screen.findByRole('grid', { name: 'Your times' })
     expect(g.getAttribute('aria-readonly')).toBe('true')
-    expect(screen.getByText(/^Landon picked /)).toBeTruthy()
+    expect(screen.getByText(/^Landon picked /).textContent).toMatch(/\d{1,2}:\d{2}\u00a0to\u00a0\d{1,2}:\d{2}\u00a0[AP]M\.$/)
     expect(screen.getAllByRole('button', { name: /the time picked$/ })).toHaveLength(1)
   })
 

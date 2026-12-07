@@ -65,7 +65,8 @@ export function pickedWords(grid: PollGrid, zone: string, lang: string): string 
   if (!p) return null
   const locale = pageLocale(lang)
   if ('date' in p) return dayShort(p.date, locale)
-  return `${dateWords(p.start, zone, locale, p.start)}, ${spanWords(p.start, p.end, zone, clockOf(lang), locale)}`
+  // the span reads as one: it never breaks across two lines
+  return `${dateWords(p.start, zone, locale, p.start)}, ${spanWords(p.start, p.end, zone, clockOf(lang), locale).replace(/ /g, '\u00a0')}`
 }
 
 /** The page range a page of columns covers: "Dec 14 to 20", "Dec 28 to Jan 3". */
