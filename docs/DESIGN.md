@@ -5174,7 +5174,7 @@ of each).
   day ("Today", then the date), and "Over or fell through". A row is 44px: the
   time in a 112px 12px muted tabular column (80px under 26rem; the day over it
   where no heading says it), the name in 13px, an address not confirmed on a
-  12px muted line under it, then one 12px line that wraps to two rather than
+  12px muted line under it, then one 12px line that wraps, whole, rather than
   cut, in `warning` when it waits on him or on the calendar (a write that
   waits or was refused says LifeOS's reason, lower-cased after the colon, no
   stop); a request's Decline (ghost) and Approve (secondary), or a stuck

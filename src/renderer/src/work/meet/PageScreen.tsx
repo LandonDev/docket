@@ -276,7 +276,7 @@ function BookingRowView({ booking: b, zone, withDay, quiet, lifeos, env, onOpen 
         <span className={cn("truncate text-[13px] leading-5", quiet ? "text-muted-foreground" : "text-foreground")}>{who}</span>
         {/* The claim and the line are what he acts on: they wrap rather than cut. */}
         {!b.who.confirmed && b.who.email ? <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">says they are {b.who.email}</span> : null}
-        <span className={cn("line-clamp-2 text-xs text-pretty", line.warn ? "text-warning" : "text-muted-foreground")}>{line.text}</span>
+        <span className={cn("text-xs text-pretty", line.warn ? "text-warning" : "text-muted-foreground")}>{line.text}</span>
       </span>
       {b.state === "asked" ? (
         <span className="relative ms-auto flex shrink-0 items-center gap-1">
