@@ -876,18 +876,22 @@ surfaces over eight rounds, with fixes between rounds; the briefs, every
 review and every round's fixes are in `.temp-code/plans/meet/council/`,
 and the table of scores is in `.temp-code/plans/landed/F-meet.md`.
 Twenty-three surfaces ended at 9 or more from both. The report and Pick
-ended round 8 at 8 from both, then had three more rounds alone, with fresh
-seats and pictures of every Move path: round 9 Opus 9, Sol 7; round 10 Opus
-9, Sol 7; round 11, the last, Opus 8, Sol 7. It did not reach the bar. Each
-round's findings were fixed and the next found new ones deeper in (the
-starts left of a best time, who the calendar tells, a meeting gone from the
-calendar, where the calendar write stands). Round 11's two shared findings
-(a move still waiting read as a meeting on no calendar; LifeOS lost a
-guest's removal on a second move before the first was sent) were fixed and
-tested after it and not scored. Three of Sol's findings are open and not
-built: a Retry press for a refused write, a meeting deleted while its poll
-is open again (LifeOS notes `goneAt` only for a picked poll), and a phone
-meeting's "who calls whom" in the event's own words (`r11-fixes-docket.md`).
+ended round 8 at 8 from both, then had four more rounds alone, with fresh
+seats and pictures of every path after a pick: round 9 Opus 9, Sol 7; round
+10 Opus 9, Sol 7; round 11 Opus 8, Sol 7; round 12, the one final scoring
+after one fix pass, Opus 8, Sol 8. It did not reach the bar, and nothing was
+fixed after round 12. Each round's findings were fixed and the next found
+new ones deeper in (the starts left of a best time, who the calendar tells,
+a meeting gone from the calendar, where the calendar write stands, Retry).
+Open from the final scoring, each in `landed/F-meet.md` "For the owner":
+Retry sends the pick again, so it closes a poll he has opened again without
+saying so (both seats; `calendarOps:send` would re-send the refused write
+alone); a waiting or refused move shows the asked-for time as Set and as the
+dialog's From, and a sync after a refusal can make Retry send the old time;
+after a second move made before the first went out, the told line and the
+toast count only the guests unticked that time; and a Move pressed before
+LifeOS has answered can show the wrong kind in the toast for a moment
+(`council/r12-opus-docket.md`, `r12-sol-docket.md`, `r12-fixes-docket.md`).
 The pictures the seats read
 are `.temp-code/plans/meet/shots/hosted/` (the public pages' own harness,
 `scripts/meet-page-dev.ts`) and `shots/renderer/` (`ui:preview` states,
