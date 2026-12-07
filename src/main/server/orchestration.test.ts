@@ -744,7 +744,7 @@ it('the master block rides the mechanics only for the pinned thread', () => {
   expect(mechanicsFor(parent)).not.toContain(MASTER_MECHANICS)
   pinParentAsMaster()
   expect(mechanicsFor(parent)).toContain(MASTER_MECHANICS)
-  expect(MASTER_MECHANICS).toContain('never edit code yourself')
+  expect(MASTER_MECHANICS).toContain('While a batch thread is live you do not edit code')
 })
 
 it('a master takes a question for a question and does what its tools can do', () => {

@@ -522,6 +522,25 @@ describe('Batches: the end of the batch', () => {
     expect(w.reports[0].text).toContain('The batch is done: nothing landed, gate passed in 1m 12s, release-277 tagged in 0s.')
   })
 
+  it('steps nobody wrote are skipped when no thread can land and nothing landed; a landing the row keeps still gets them, its thread archived or not', async () => {
+    const research = [meta('m'), meta('r', { masterId: 'm', createdAt: 2, threadType: 'research' })]
+    const w = world({ children: research })
+    const b = w.make()
+    await b.review('m')
+    expect(w.runs).toHaveLength(0)
+    expect(steps(b.get('m'))).toEqual({ land: ['passed', 'nothing landed'], gate: ['skipped', 'nothing landed'], release: ['skipped', 'nothing landed'] })
+    expect(w.reports[0].text).toContain('The batch is done: nothing landed.')
+    expect(b.open('m')).toBe(false)
+    // An implementation thread landed and was archived while the research ran: the row keeps the landing, so the steps run.
+    const w2 = world({ children: [...research.slice(0, 1), meta('r', { masterId: 'm', createdAt: 2, threadType: 'research', status: 'running' }), meta('a', { masterId: 'm', createdAt: 3 })] })
+    const b2 = w2.make()
+    b2.landed(w2.landed('a', 'feat-a', ['a: one']))
+    w2.set('a', { archived: true })
+    w2.set('r', { status: 'idle' })
+    await b2.review('m')
+    expect(w2.runs.map((r) => r.step)).toEqual(['gate', 'release'])
+  })
+
   it('children that landed on their own (never through merge_branch) still get the gate and the release; deploy without a release step before it is skipped as needing one', async () => {
     const w = world()
     const b = w.make()
@@ -588,6 +607,14 @@ describe('Batches: the end of the batch', () => {
     expect(steps(state).land).toEqual(['passed', '2 of 2 landed'])
     expect(w.rows.b.map((e) => (e as { message?: string }).message)).toEqual(['Merged by the batch: feat-b → master at abcdef1234, pushed'])
     expect(w.runs.map((r) => r.notes ?? r.step)).toEqual(['gate', 'T m; b: two; a: one'])
+    // The end is the end for what it merged itself: the review it leaves behind runs nothing again.
+    await flush()
+    await b.review('m')
+    expect(w.runs).toHaveLength(2)
+    expect(b.open('m')).toBe(false)
+    // A branch held from outside the pass still arms the next one.
+    b.hold(w.sessions.get('a')!, { cwd: '/repo', branch: 'feat-a2', target: 'master', push: true, subjects: ['a: again'] })
+    expect(b.open('m')).toBe(true)
 
     const w2 = world()
     const b2 = w2.make()

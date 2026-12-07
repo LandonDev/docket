@@ -135,6 +135,7 @@ import type { CrossHostAgents } from './crossHostAgents'
 import type { ProjectPlans } from './projectPlan'
 import {
   batchMembershipOf,
+  chatPinsItself,
   hostCatalogView,
   hostParamDescription,
   hostServing,
@@ -575,7 +576,7 @@ export interface StartThreadArgs {
 }
 
 /** app_start_thread's `master`, here and in the bridge (scripts/app-mcp-bridge.mjs). */
-export const MASTER_PARAM_DESCRIPTION = 'Start it as a master thread, one that starts and supervises a batch of threads; ask for one only when the work needs a batch. This host only.'
+export const MASTER_PARAM_DESCRIPTION = 'Start it as a master thread, one that starts and supervises a batch of threads; ask for one only when the work needs a batch. This host only. From a master: a sub-master, whose batch lands only.'
 
 /** Why a master stays on this host: thread.start to another host carries no pin. */
 export const MASTER_HERE_ONLY = 'refused: a master starts on this host only; leave environmentId out, or start a plain thread there.'
@@ -655,6 +656,8 @@ async function startThreadAs(
   if (args.environmentId?.trim()) {
     if (!crossHost) return 'refused: threads on other hosts are not available here'
     if (args.seedThreadIds?.length) return 'refused: seedThreadIds cannot ride to another host; put what the thread needs into firstMessage.'
+    // A code chat that starts a thread is a master from that start (sessions.ts selfPin), told once the far host took it.
+    const pin = reg.selfPin(caller.id)
     const callerNow = reg.get(caller.id) ?? caller
     // The project whose link facts ride along: the one named when this host
     // has it, else the caller's own (projectLinks.ts on the far host).
@@ -677,8 +680,10 @@ async function startThreadAs(
           ? { firstMessage: '', projectId: null, work: { kind: 'start' as const, message: args.firstMessage, ...workHomeOf(home) } }
           : { firstMessage: args.firstMessage, projectId: sent?.id ?? null })
       })
+      pin?.started()
       return started
     } catch (err) {
+      pin?.refused()
       const why = err instanceof Error ? err.message : String(err)
       return work ? `refused: that host did not take the thread as a Work thread (${why.replace(/\s+/g, ' ').trim().slice(0, 200)}). It runs a build from before Work, has Work off, or has no Work workspace for this job; nothing was started.` : `refused: ${why}`
     }
@@ -697,6 +702,11 @@ async function startThreadAs(
     caller.planPath
       ? caller.planPath
       : undefined)
+  // A code chat that starts a thread is a master from that start (sessions.ts
+  // selfPin): pinned before the create, so the thread carries its id, and
+  // told only once the start went through. Asked to start a master, it hands
+  // the batch over and stays a chat.
+  const pin = args.master ? null : reg.selfPin(caller.id)
   // Fresh read: the caller's CURRENT permission is what the new thread
   // inherits — it can never grant itself more than the user granted.
   const callerNow = reg.get(caller.id) ?? caller
@@ -743,10 +753,13 @@ async function startThreadAs(
       }
     )
   } catch (err) {
+    // Only a start that left the chat no batch thread takes the pin back (sessions.ts selfPin).
+    pin?.refused()
     // Work's refusal is the tool's answer; anything else is a fault as before.
     if (err instanceof WorkRefused) return err.message
     throw err
   }
+  pin?.started()
   const created = reg.get(thread.id) ?? thread
   // Held by `after` or the host's running cap (scheduler.ts): say why, in the words list_agents uses.
   const detail = created.status === 'queued' ? reg.queuedDetail(thread.id) : null
@@ -1146,6 +1159,15 @@ export const ARCHIVE_THREADS_SHAPE = {
   threadIds: z.array(z.string()).max(100).optional().describe(ARCHIVE_THREADS_PARAMS.threadIds)
 }
 
+/** The batch tools a thread's `app` server lists at its spawn: a master's
+ *  (one whose batch came from a job, a Work master or a marked code one,
+ *  has no early gate and no deploy watch), and every one for a code chat
+ *  that may yet pin itself, which lists them deferred (appToolsMcp). */
+export function batchToolsFor(t: { master: boolean; fenced: boolean; mayPin: boolean }): string[] {
+  if (!t.master && !t.mayPin) return []
+  return [BATCH_RULES_TOOL_NAME, ...(t.master && t.fenced ? [] : [BATCH_GATE_TOOL_NAME, DEPLOY_WATCH_TOOL_NAME]), ADOPT_THREAD_TOOL_NAME, ARCHIVE_THREADS_TOOL_NAME, NEEDS_YOU_TOOL_NAME]
+}
+
 /** A master thread (the pin on its row), which alone gets the batch tools. */
 export function isMaster(session: SessionMeta): boolean {
   return isMasterSession(session)
@@ -1181,6 +1203,9 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
   // A Work thread gets none of the code tools: no merge, no plan, no batch gate. Its scope was stamped at create, so the row says it.
   // A marked code thread keeps them, inside the rest of the fence: it lands its own branch (docs/agents/workspace-links.md).
   const work = codeToolsHidden(session)
+  const master = isMaster(session)
+  const batchTools = batchToolsFor({ master, fenced: fencedSession(session), mayPin: chatPinsItself(session) })
+  const batchTool = <T extends { _meta?: Record<string, unknown> }>(def: T): T => (master ? def : deferredTool(def))
   const server = createSdkMcpServer({
     name: 'app',
     version: '0.1.0',
@@ -1341,54 +1366,69 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
             })
           ]),
       // batch_rules, batch_gate, deploy_watch, adopt_thread, archive_threads and needs_you
-      // only on a master thread (batch.ts): what the app does when the batch is done,
+      // on a master thread (batch.ts): what the app does when the batch is done,
       // the gate and release run early, a deploy's end reported, an existing thread brought into the
-      // batch, and threads taken out of it. A Work master keeps the two that
+      // batch, and threads taken out of it. A Work master keeps the ones that
       // manage its threads and its batch's rules, for the code threads it
       // started across a link (the land step alone, batch.ts); the gate is
-      // a code batch's.
-      ...(isMaster(session)
+      // a code batch's. A code chat that is no master yet lists them all
+      // deferred: it pins itself mid-turn by starting a thread (sessions.ts
+      // selfPin), and the tool set is fixed at spawn; each call still checks
+      // the pin (batch.ts refusal).
+      ...(batchTools.includes(BATCH_RULES_TOOL_NAME)
         ? [
-            tool(BATCH_RULES_TOOL_NAME, BATCH_RULES_TOOL_DESCRIPTION, BATCH_RULES_SHAPE, async (args) => {
-              const b = batches()
-              const live = registry?.get(session.id) ?? session
-              return text(b ? b.rulesTool(live, args) : 'refused: batches are not available here')
-            })
+            batchTool(
+              tool(BATCH_RULES_TOOL_NAME, BATCH_RULES_TOOL_DESCRIPTION, BATCH_RULES_SHAPE, async (args) => {
+                const b = batches()
+                const live = registry?.get(session.id) ?? session
+                return text(b ? b.rulesTool(live, args) : 'refused: batches are not available here')
+              })
+            )
           ]
         : []),
       // batch_gate never for a master whose batch came from a job (a Work master, a marked code master): its
       // steps run at the batch's end as he listed them, never early on a thread's word with notes it wrote.
-      ...(isMaster(session) && !fencedSession(session)
+      ...(batchTools.includes(BATCH_GATE_TOOL_NAME)
         ? [
-            tool(BATCH_GATE_TOOL_NAME, BATCH_GATE_TOOL_DESCRIPTION, BATCH_GATE_SHAPE, async (args) => {
-              const b = batches()
-              const live = registry?.get(session.id) ?? session
-              return text(b ? await b.gate(live, args) : 'refused: batches are not available here')
-            }),
-            tool(DEPLOY_WATCH_TOOL_NAME, DEPLOY_WATCH_TOOL_DESCRIPTION, {}, async () => {
-              const b = batches()
-              const live = registry?.get(session.id) ?? session
-              return text(b ? await b.deployWatchTool(live) : 'refused: batches are not available here')
-            })
+            batchTool(
+              tool(BATCH_GATE_TOOL_NAME, BATCH_GATE_TOOL_DESCRIPTION, BATCH_GATE_SHAPE, async (args) => {
+                const b = batches()
+                const live = registry?.get(session.id) ?? session
+                return text(b ? await b.gate(live, args) : 'refused: batches are not available here')
+              })
+            ),
+            batchTool(
+              tool(DEPLOY_WATCH_TOOL_NAME, DEPLOY_WATCH_TOOL_DESCRIPTION, {}, async () => {
+                const b = batches()
+                const live = registry?.get(session.id) ?? session
+                return text(b ? await b.deployWatchTool(live) : 'refused: batches are not available here')
+              })
+            )
           ]
         : []),
-      ...(isMaster(session)
+      ...(batchTools.includes(ADOPT_THREAD_TOOL_NAME)
         ? [
-            tool(ADOPT_THREAD_TOOL_NAME, ADOPT_THREAD_TOOL_DESCRIPTION, ADOPT_THREAD_SHAPE, async (args) => {
-              const b = batches()
-              const live = registry?.get(session.id) ?? session
-              return text(b ? await b.adoptTool(live, args) : 'refused: batches are not available here')
-            }),
-            tool(ARCHIVE_THREADS_TOOL_NAME, ARCHIVE_THREADS_TOOL_DESCRIPTION, ARCHIVE_THREADS_SHAPE, async (args) => {
-              const b = batches()
-              const live = registry?.get(session.id) ?? session
-              return text(b ? await b.archiveTool(live, args) : 'refused: batches are not available here')
-            }),
-            tool(NEEDS_YOU_TOOL_NAME, NEEDS_YOU_TOOL_DESCRIPTION, NEEDS_YOU_SHAPE, async (args) => {
-              const b = batches()
-              const live = registry?.get(session.id) ?? session
-              return text(b ? b.needsYouTool(live, args) : 'refused: batches are not available here')
-            })
+            batchTool(
+              tool(ADOPT_THREAD_TOOL_NAME, ADOPT_THREAD_TOOL_DESCRIPTION, ADOPT_THREAD_SHAPE, async (args) => {
+                const b = batches()
+                const live = registry?.get(session.id) ?? session
+                return text(b ? await b.adoptTool(live, args) : 'refused: batches are not available here')
+              })
+            ),
+            batchTool(
+              tool(ARCHIVE_THREADS_TOOL_NAME, ARCHIVE_THREADS_TOOL_DESCRIPTION, ARCHIVE_THREADS_SHAPE, async (args) => {
+                const b = batches()
+                const live = registry?.get(session.id) ?? session
+                return text(b ? await b.archiveTool(live, args) : 'refused: batches are not available here')
+              })
+            ),
+            batchTool(
+              tool(NEEDS_YOU_TOOL_NAME, NEEDS_YOU_TOOL_DESCRIPTION, NEEDS_YOU_SHAPE, async (args) => {
+                const b = batches()
+                const live = registry?.get(session.id) ?? session
+                return text(b ? b.needsYouTool(live, args) : 'refused: batches are not available here')
+              })
+            )
           ]
         : []),
       // report_findings only for the reviewer thread of a run, never a Work thread: the handle

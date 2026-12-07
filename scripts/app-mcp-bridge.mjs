@@ -307,7 +307,7 @@ export const TOOLS = [
         master: {
           type: 'boolean',
           description:
-            'Start it as a master thread, one that starts and supervises a batch of threads; ask for one only when the work needs a batch. This host only.'
+            'Start it as a master thread, one that starts and supervises a batch of threads; ask for one only when the work needs a batch. This host only. From a master: a sub-master, whose batch lands only.'
         }
       },
       required: ['threadType', 'provider', 'firstMessage']

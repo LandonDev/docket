@@ -16,7 +16,7 @@ vi.mock("./ThreadHostChip", () => ({ useThreadHost: () => ({ host: null }) }));
 vi.mock("../lib/masterThread", () => ({ useMasterIds: () => new Set<string>() }));
 vi.mock("./AgentsCue", () => ({ AgentsCue: () => null }));
 vi.mock("./ComputerCue", () => ({ ComputerCue: () => null }));
-vi.mock("./NewThreadChooser", () => ({ NewThreadChooser: () => null }));
+vi.mock("./NewThreadButton", () => ({ NewThreadButton: () => null }));
 vi.mock("./ProjectPlanChip", () => ({ ProjectPlanChip: () => <span data-testid="plan-chip" /> }));
 vi.mock("./ThreadHeaderStrip", () => ({
   ThreadHeaderStrip: ({ end, crumb, model }: { end: ReactNode; crumb?: ReactNode; model: { live: unknown[]; dormant: unknown[]; heading?: { id: string } | null } }) => (

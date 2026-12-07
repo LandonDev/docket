@@ -109,7 +109,7 @@ import {
   type NoteComposerCard
 } from '../lib/notes'
 import { ThreadTypeChip } from './ThreadTypeChip'
-import { MasterCheck } from './MasterCheck'
+import { DraftOptions, DraftType } from './DraftType'
 import { DraftTitleField } from './DraftTitleField'
 import { useSlashCommands } from '../lib/tcserver/slashCommands'
 import { readCopiedMessage } from '../lib/copyMessage'
@@ -1430,8 +1430,14 @@ export function DraftRow({
           )}
           {sessionId && enabled ? <DraftHostPicker sessionId={sessionId} onClose={onClose} /> : null}
           {work ? null : <BranchPicker cwd={cwd} branch={branch} enabled={enabled && !busy} needsRepo={needsBranch(threadType)} onChange={onBranchChange} onClose={onClose} />}
-          {threadType && onThreadTypeChange ? <ThreadTypeChip value={threadType} onChange={onThreadTypeChange} onClose={onClose} work={work} /> : null}
-          {threadType === 'chat' && master !== undefined && onMasterChange ? <MasterCheck checked={master} onChange={onMasterChange} /> : null}
+          {!threadType || !onThreadTypeChange ? null : !work && master !== undefined && onMasterChange ? (
+            <DraftType sessionId={sessionId} threadType={threadType} master={master} onThreadTypeChange={onThreadTypeChange} onMasterChange={onMasterChange} onClose={onClose} />
+          ) : (
+            <>
+              <ThreadTypeChip value={threadType} onChange={onThreadTypeChange} onClose={onClose} work={work} />
+              {draft && !work && sessionId ? <DraftOptions sessionId={sessionId} threadType={threadType} onClose={onClose} /> : null}
+            </>
+          )}
           {draftTitle !== undefined && onDraftTitleChange ? <DraftTitleField value={draftTitle} onChange={onDraftTitleChange} onDone={onClose} /> : null}
         </div>
       </CollapsibleContent>

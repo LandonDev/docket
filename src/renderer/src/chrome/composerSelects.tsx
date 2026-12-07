@@ -7,7 +7,7 @@ import { THREAD_LABELS, threadHintFor, threadTypesFor } from "../surfaces/thread
 import { TypeGlyph } from "../surfaces/threads/TypeGlyph";
 import { ACCESS_ICONS, AccessValue, accessTriggerClass, type AccessPickerProps } from "./AccessPicker";
 import { ROW_SELECT_TRIGGER, type RowSelectProps } from "./ModelSettings";
-import { THREAD_TYPE_TRIGGER, ThreadTypeValue, type ThreadTypeChipProps } from "./ThreadTypeChip";
+import { ThreadTypeValue, typeChipClass, typeChipLabel, type ThreadTypeChipProps } from "./ThreadTypeChip";
 
 /**
  * The composer's selects on Base UI's select, in the select chunk
@@ -74,15 +74,17 @@ export function AccessPickerSelect({ value: stored, onChange, onClose, quiet = f
   );
 }
 
-const typeItems = (work: boolean) => threadTypesFor(work).map((type) => ({ value: type, label: THREAD_LABELS[type] }));
-const TYPE_ITEMS = typeItems(false);
-const WORK_TYPE_ITEMS = typeItems(true);
+const typeItems = (types: readonly ThreadType[]) => types.map((type) => ({ value: type, label: THREAD_LABELS[type] }));
+const TYPE_ITEMS = typeItems(threadTypesFor(false));
+const WORK_TYPE_ITEMS = typeItems(threadTypesFor(true));
 
-export function ThreadTypeSelect({ value, onChange, onClose, defaultOpen, work = false }: ThreadTypeChipProps & Opens) {
+export function ThreadTypeSelect({ value, onChange, onClose, defaultOpen, work = false, types }: ThreadTypeChipProps & Opens) {
+  const offered = types ?? threadTypesFor(work);
   return (
     <Select
-      items={work ? WORK_TYPE_ITEMS : TYPE_ITEMS}
-      value={value}
+      items={types ? typeItems(types) : work ? WORK_TYPE_ITEMS : TYPE_ITEMS}
+      // A value the list does not hold (a chat, beside the draft's other types) is no item's: nothing reads chosen.
+      value={offered.includes(value) ? value : null}
       defaultOpen={defaultOpen}
       onValueChange={(next) => {
         if (next !== null && next !== value) onChange(next as ThreadType);
@@ -91,14 +93,14 @@ export function ThreadTypeSelect({ value, onChange, onClose, defaultOpen, work =
         if (!open) onClose?.();
       }}
     >
-      <SelectTrigger size="sm" aria-label="Thread type" data-thread-type-picker className={THREAD_TYPE_TRIGGER}>
+      <SelectTrigger size="sm" aria-label={typeChipLabel(types, value)} data-thread-type-picker className={typeChipClass({ value, types })}>
         <SelectValue>
-          <ThreadTypeValue value={value} />
+          <ThreadTypeValue value={value} types={types} />
         </SelectValue>
       </SelectTrigger>
       {/* The composer takes the focus back itself, so the trigger must not. */}
       <SelectContent align="start" data-thread-type-picker finalFocus={onClose ? false : undefined} className="w-72 p-1">
-        {threadTypesFor(work).map((type) => (
+        {offered.map((type) => (
           <SelectItem key={type} value={type} label={THREAD_LABELS[type]} className="items-start py-1.5">
             <TypeGlyph type={type} className="mt-0.5 size-3.5" />
             <span className="flex min-w-0 flex-col gap-0.5">

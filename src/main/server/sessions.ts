@@ -166,7 +166,7 @@ import {
   threadPreamble
 } from './threads'
 import { computerMechanicsFor } from './apptools'
-import { MASTER_MECHANICS, batchMembershipOf, isMasterSession, masterPinNotice, notifyParentOfSettle, settleTargets, worktreeFor } from './orchestration'
+import { batchMembershipOf, chatPinsItself, isMasterSession, masterDeclinedKey, masterMechanicsFor, masterPinNotice, notifyParentOfSettle, settleTargets, worktreeFor } from './orchestration'
 import { batches } from './batch'
 import { foldTodo, newTodoFold, tallyOf, type TaskTally, type TodoFold } from './todos'
 import { liveDiffOnStatus } from './livediff'
@@ -892,6 +892,11 @@ export class SessionRegistry {
    *  (events drop, the thread wedges on "working"), so the drop waits
    *  for the settling status event. */
   private pendingReboot = new Set<string>()
+  /** Handles that sat through a pin or an unpin mid-turn (setMaster): put
+   *  down at the next turn start, but never while the thread's own
+   *  background tasks live on that process. Until then the notice in the
+   *  conversation and the rules asked at each call carry the change. */
+  private pinMoved = new Set<string>()
   /** Disk-writing tool calls in flight per session (callId → closedAt,
    *  null while open). The live change stream asks which watching session
    *  was actually writing when a file changed — ownership at the source,
@@ -2619,39 +2624,110 @@ export class SessionRegistry {
 
   /** Pin a root thread as a master (CLAUDE.md "Master threads"), or unpin
    *  it. Several per project may be; a subagent never. Clients hear it as
-   *  the thread's meta; its harness reads the pin at its next spawn. */
+   *  the thread's meta; its harness reads the pin at its next spawn. This
+   *  is the person's act (a chat pinning itself is selfPin), and his unpin
+   *  is remembered, so that chat does not pin itself again. */
   setMaster(sessionId: string, master: boolean): void {
     const thread = this.store.getSession(sessionId)
     if (!thread) throw new Error(`unknown session: ${sessionId}`)
     if (thread.parentId) throw new Error(`session ${sessionId} is a subagent; only a root thread can be a master`)
     if (!!thread.isMaster === master) return
     const next = this.store.updateSession(sessionId, { isMaster: master })
+    this.store.setSetting(masterDeclinedKey(sessionId), master ? null : '1')
     if (next) this.notifyMeta(next)
-    // The harness's prompt and tool set were built at its spawn
-    // (mechanicsFor, the editing tools denied to a master), and the harness
-    // boots eagerly at create, before any pin. Pinned or unpinned once
-    // booted with no turn running, the thread loses its handle, so its next
-    // send spawns a harness that knows what it is (the master block and the
-    // editing tools off, or neither); pinned while it boots, or pinned or
-    // unpinned mid-turn, it hears the change in the conversation (into the
-    // live turn, else ahead of its next message) and the next spawn carries
-    // it. A pin that undoes a held unpin, or the reverse, withdraws the
-    // stale line. Without this the master's model was never told what a
-    // batch thread is and called an adopted thread "not part of my batch"
-    // (V1 M4).
+    this.heardPin(thread, master)
+  }
+
+  /** The harness's prompt and tool set were built at its spawn
+   *  (mechanicsFor, the batch tools), and the harness boots eagerly at
+   *  create, before any pin. Pinned or unpinned once booted with no turn
+   *  running, the thread loses its handle, so its next send spawns a
+   *  harness that knows what it is; pinned while it boots, or pinned or
+   *  unpinned mid-turn (a chat that pins itself always is), it hears the
+   *  change in the conversation (into the live turn, else ahead of its
+   *  next message), and a handle that sat through the change is put down
+   *  at its next turn start (pinMoved), so that turn's harness carries it.
+   *  A pin that undoes a held unpin, or the reverse, withdraws the stale
+   *  line. Without this the master's model was never told what a batch
+   *  thread is and called an adopted thread "not part of my batch" (V1
+   *  M4). `thread` is the row before the change. */
+  private heardPin(thread: SessionMeta, master: boolean, opts: { self?: boolean } = {}): void {
+    const sessionId = thread.id
     const booted = this.handles.has(sessionId)
     const up = booted || this.starting.has(sessionId)
-    this.dropNotice(sessionId, masterPinNotice(!master, fencedSession(thread)))
+    this.dropNotices(sessionId, master ? (t) => t.startsWith('<master-unpinned>') : (t) => t.startsWith('<master-pinned>'))
     // Unpinned, a master watching its batch has nothing to watch: idle.
     const unwatched = !master && thread.status === 'watching'
     if (unwatched) this.append(sessionId, { type: 'status', status: 'idle' })
     const dropped = booted && (thread.status === 'idle' || unwatched)
     if (dropped) void this.dropHandle(sessionId)
+    else if (booted) this.pinMoved.add(sessionId)
     // Codex and Muse resume their own session and never read a prompt again: once past their first message (which carries the
     // master block itself), they hear the change in the conversation, held for the next message when no turn runs.
     const resumes = thread.provider !== 'claude' && this.store.hasUserText(sessionId)
-    if ((up && !dropped) || resumes) this.whisper(sessionId, masterPinNotice(master, fencedSession(thread)))
+    if ((up && !dropped) || resumes)
+      this.whisper(
+        sessionId,
+        // The batch tools are behind tool search only on a harness that listed them deferred: a chat that could pin itself (apptools.ts batchToolsFor).
+        masterPinNotice(master, { self: opts.self, deferred: thread.provider === 'claude' && chatPinsItself(thread), mechanics: masterMechanicsFor(thread) })
+      )
   }
+
+  /** A code chat that starts a thread is a master from that start
+   *  (docs/master-threads.md "A chat pins itself"): since November every
+   *  chat that started a thread was one, pinned by hand. Called by
+   *  app_start_thread before the create, so the new thread carries the
+   *  chat's id; the pin is on the row at once, told to the thread only
+   *  once the start went through (`started`), and taken back when it did not
+   *  (`refused`), so a refused start leaves a chat a chat. Null when the
+   *  rule does not hold: a Work chat or a marked one, a chat that is itself
+   *  in a batch (its starts follow that batch), one with no project (a
+   *  batch runs its steps on a project), and one he unpinned. */
+  selfPin(sessionId: string): { started(): void; refused(): void } | null {
+    let pending = this.selfPins.get(sessionId)
+    const thread = pending?.thread ?? this.store.getSession(sessionId)
+    if (!thread) return null
+    if (!pending) {
+      if (!chatPinsItself(thread) || this.store.getSetting(masterDeclinedKey(sessionId))) return null
+      this.store.updateSession(sessionId, { isMaster: true })
+      this.selfPins.set(sessionId, (pending = { thread, out: 0, told: false }))
+    }
+    // Starts of one turn share the pin: the first to go through tells it, and it is taken back only when all of them failed.
+    const pin = pending
+    pin.out++
+    // His own unpin while a start was under way stands: nothing is told, and nothing is taken back twice.
+    const still = (): SessionMeta | null => {
+      const now = this.store.getSession(sessionId)
+      return now?.isMaster && !this.store.getSetting(masterDeclinedKey(sessionId)) ? now : null
+    }
+    const tell = (): void => {
+      const now = still()
+      if (!now || pin.told) return
+      pin.told = true
+      this.notifyMeta(now)
+      this.heardPin(thread, true, { self: true })
+    }
+    const settled = (): void => {
+      if (--pin.out === 0 && this.selfPins.get(sessionId) === pin) this.selfPins.delete(sessionId)
+    }
+    return {
+      started: () => {
+        tell()
+        settled()
+      },
+      refused: () => {
+        settled()
+        if (pin.told || pin.out > 0 || !still()) return
+        // A batch thread exists all the same (one made that failed its first turn): the chat is its master.
+        if ((batches()?.members(sessionId).length ?? this.batchChildren(sessionId).length) > 0) return tell()
+        // Another push of this row may have carried the pin while the start was under way: the clients hear it is gone.
+        const back = this.store.updateSession(sessionId, { isMaster: false })
+        if (back) this.notifyMeta(back)
+      }
+    }
+  }
+  /** A chat's pin while the starts that set it are still out (selfPin): the row before the pin, how many starts are out, whether the thread was told. */
+  private selfPins = new Map<string, { thread: SessionMeta; out: number; told: boolean }>()
 
   /** An existing root thread joins a master's batch (batch.ts adopt): its
    *  masterId, and its startedBy when it had none. */
@@ -3553,7 +3629,7 @@ export class SessionRegistry {
       // whatever its type (a subagent's threadPreamble is null); claude reads it in its system prompt
       if (meta.provider !== 'claude') parts.push(computerMechanicsFor(meta))
       // A Codex or Muse master reads the master block here; claude reads it in its system prompt (mechanicsFor).
-      if (meta.provider !== 'claude' && isMasterSession(meta)) parts.push(MASTER_MECHANICS)
+      if (meta.provider !== 'claude' && isMasterSession(meta)) parts.push(masterMechanicsFor(meta))
       // Planning and research threads WRITE their planPath file (plan /
       // report) — only executing types read it as a brief. A subagent's
       // planPath is its findings file (a research explorer's angle file),
@@ -4637,6 +4713,7 @@ export class SessionRegistry {
     const root = all.find((s) => s.id === sessionId)
     const ids = this.store.deleteSessionTree(sessionId)
     this.store.clearResumeAfterBoot(ids)
+    this.store.setSetting(masterDeclinedKey(sessionId), null)
     for (const id of ids) {
       await this.dropHandle(id)
       this.stopping.delete(id)
@@ -4938,6 +5015,7 @@ export class SessionRegistry {
     // The process takes its calls with it: nothing of them is left to move for a steer.
     this.callsInFlight.forget(sessionId)
     this.disarmSteerMove(sessionId)
+    this.pinMoved.delete(sessionId)
     if (handle) await handle.dispose().catch(() => {})
     if (handle || inflight) this.scheduler.schedule()
     // The process took its background tasks with it: a watching row has
@@ -4964,6 +5042,7 @@ export class SessionRegistry {
   private staleHandle(sessionId: string): boolean {
     if (!this.handles.has(sessionId)) return false
     if (this.pendingReboot.has(sessionId)) return true
+    if (this.pinMoved.has(sessionId) && !this.watching.get(sessionId)?.length) return true
     const owed = this.handles.get(sessionId)?.needsReboot?.()
     if (owed) {
       console.log(`[sessions] ${sessionId}: a fresh harness for this turn (${owed})`)
@@ -4998,6 +5077,7 @@ export class SessionRegistry {
     if (this.closed) return
     if (!this.staleHandle(sessionId)) return
     this.pendingReboot.delete(sessionId)
+    this.pinMoved.delete(sessionId)
     await this.dropHandle(sessionId, { replacing: true })
   }
 
@@ -5318,11 +5398,10 @@ export class SessionRegistry {
       // A tune saved mid-turn waits here: the turn has settled, so the
       // harness can now reboot with the new rules (resume keeps the
       // conversation).
-      if (
-        (event.status === 'idle' || event.status === 'error') &&
-        this.pendingReboot.delete(sessionId)
-      ) {
-        void this.dropHandle(sessionId)
+      // A pin that landed mid-turn waits here too (pinMoved).
+      if (event.status === 'idle' || event.status === 'error') {
+        const owed = this.pendingReboot.delete(sessionId)
+        if (this.pinMoved.delete(sessionId) || owed) void this.dropHandle(sessionId)
       }
     }
     // The task fold is taken before the insert, so a warm-up it starts
@@ -6237,9 +6316,9 @@ export class SessionRegistry {
     this.notices.set(sessionId, list)
   }
 
-  /** A held line withdrawn (a pin notice its unpin cancels). */
-  private dropNotice(sessionId: string, text: string): void {
-    const kept = (this.notices.get(sessionId) ?? []).filter((t) => t !== text)
+  /** Held lines withdrawn (a pin notice its unpin cancels). */
+  private dropNotices(sessionId: string, gone: (text: string) => boolean): void {
+    const kept = (this.notices.get(sessionId) ?? []).filter((t) => !gone(t))
     if (kept.length) this.notices.set(sessionId, kept)
     else this.notices.delete(sessionId)
   }

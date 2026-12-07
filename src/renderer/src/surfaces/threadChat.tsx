@@ -241,7 +241,8 @@ export const ThreadComposer = memo(function ThreadComposer({
       onGesture={() => askOnGesture(session)}
       {...bound}
       threadType={session.parentId ? null : (session.threadType ?? "chat")}
-      master={sessionStore.isDraft(id) ? !!session.draftMaster : undefined}
+      // Master is offered where a batch can run: a draft in a project (a batch's steps run on one).
+      master={sessionStore.isDraft(id) && session.projectId ? !!session.draftMaster : undefined}
       onMasterChange={(on) => setDraftMaster(id, on)}
       draftTitle={sessionStore.isDraft(id) ? (session.draftTitle ?? "") : undefined}
       onDraftTitleChange={(title) => setDraftTitle(id, title)}
@@ -265,7 +266,7 @@ export const ThreadComposer = memo(function ThreadComposer({
   );
 });
 
-/** An unsent draft's "Master thread" pick; the project's draft record follows it. */
+/** An unsent draft's Master pick; the project's draft record follows it. */
 function setDraftMaster(id: string, on: boolean): void {
   sessionStore.mutate((prev) => prev.map((s) => (s.id === id ? { ...s, draftMaster: on } : s)));
 }

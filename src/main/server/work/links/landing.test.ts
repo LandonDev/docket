@@ -13,7 +13,7 @@ import { GateQueue } from '../../gateQueue'
 import type { GateRunResult } from '../../gateRun'
 import { MergeReviews, setMergeReviews } from '../../mergeReview'
 import { cancelMirrors } from '../../mirror'
-import { CODE_REPLY_IS_MATERIAL, JOB_MASTER_NOTE, masterPinNotice, mechanicsFor, setOrchestrationRegistry } from '../../orchestration'
+import { CODE_REPLY_IS_MATERIAL, JOB_MASTER_NOTE, masterMechanicsFor, masterPinNotice, mechanicsFor, setOrchestrationRegistry } from '../../orchestration'
 import { SessionRegistry } from '../../sessions'
 import { linkPreambleHead } from '../preamble'
 import { batchMayHold, marked, scopeFactsOf, setLinkSource } from '../scope'
@@ -217,8 +217,8 @@ describe("the Work master's batch", () => {
     const his = await registry.startWith({ threadType: 'chat', projectId: project.id, master: true }, 'his own batch')
     expect(mechanicsFor(registry.get(his.id)!)).not.toContain('Your batch came from a job')
     // Pinned while its harness is up, it hears the same in the conversation.
-    expect(masterPinNotice(true, true)).toContain(JOB_MASTER_NOTE)
-    expect(masterPinNotice(true)).not.toContain('Your batch came from a job')
+    expect(masterPinNotice(true, { mechanics: masterMechanicsFor(registry.get(master.id)!) })).toContain(JOB_MASTER_NOTE)
+    expect(masterPinNotice(true, { mechanics: masterMechanicsFor(registry.get(his.id)!) })).not.toContain('Your batch came from a job')
     expect(JOB_MASTER_NOTE).toContain("a Work master's batch always lands as they finish")
   })
 

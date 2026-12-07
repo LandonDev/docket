@@ -10,9 +10,15 @@ this is the short one.
   never admin), a subagent refused, answered as the
   thread's meta push; the row is disabled on an unsent draft with "Send a
   message first" as its tooltip, since the host pins only a thread it knows).
-  A new chat is born pinned instead: an unsent chat draft's composer
-  offers "Master thread" in its draft row (chrome/MasterCheck.tsx, the
-  box from the select chunk, kept on the draft's record as `master`), and
+  **Master is shown as a type; in the data it stays this pin.** New
+  thread opens a chat draft at once (chrome/NewThreadButton.tsx: no list
+  of types), and an unsent code draft's row offers Chat | Master as a 24px
+  segmented switch with every other type behind the one control after it
+  (chrome/DraftType.tsx; `DRAFT_CHOICES`, `OTHER_THREAD_TYPES` in
+  surfaces/threads/threadTypes.ts, where a lane adds a choice; a research
+  draft's options sit after its type and leave with it; a draft with no
+  project offers no Master). Master is a chat born pinned: the
+  pick is kept on the draft's record as `master`, and
   its first send passes `session.create { master: true }` (operate, like
   any create; only `permission: 'auto'` raises it to approve through
   `requiredCapability`, and a create that names none is held to `edits` for
@@ -33,13 +39,51 @@ this is the short one.
   `masterPinNotice` into one mid-turn or still booting, the next spawn
   carrying the change), `registry.isMaster(id)` in the registry,
   `isMasterThread` (lib/masterThread.ts) in the renderer. The master's
-  prompt carries `MASTER_MECHANICS` through `mechanicsFor`, and the claude
-  driver denies it Edit, MultiEdit, Write and NotebookEdit: it steers, the
-  batch edits.
+  prompt carries `MASTER_MECHANICS` through `mechanicsFor`.
+- **A chat pins itself.** The first `app_start_thread` from a code chat
+  pins it before the create (`SessionRegistry.selfPin`, the rule
+  `chatPinsItself` in orchestration.ts; told on `started`, taken back on
+  `refused` when the chat has no batch thread), so the new thread carries its id:
+  a root chat with a project, no master of its own, not a Work chat or a
+  marked thread. A chat in a batch keeps handing its starts to that batch;
+  one asked for `master: true` hands the batch to the new master and stays
+  a chat; a start across a workspace link pins nothing. The turn hears
+  `<master-pinned>` (`masterPinNotice { self }`) with the mechanics, and on
+  Claude where its batch tools are: a chat that may pin itself lists
+  `batch_rules`, `batch_gate`, `adopt_thread` and `archive_threads`
+  deferred at its spawn (`batchToolsFor`), each still checking the pin at
+  the call. A handle that sat through a pin or an unpin mid-turn is put
+  down at its next turn start (`pinMoved`), never while its own background
+  tasks live, so that turn's harness is a master's. "Remove as master"
+  stays his and is remembered (`master-declined:<id>` in settings): that
+  chat does not pin itself again until he pins it. Steps nobody wrote
+  (`StoredBatch.stated` false) are skipped as "nothing landed" at the end
+  of a batch with no thread that lands a branch and no landing on its row,
+  so a chat that starts one research thread gates and releases nothing.
+- **The master edits until a thread is live.** The claude driver no
+  longer denies a master Edit, MultiEdit, Write and NotebookEdit at its
+  spawn. A PreToolUse hook asks at each of those calls
+  (`masterEditRefusal`, batch.ts) and refuses while the batch has a thread
+  that is queued, starting, running, waiting, watching or paused
+  (`Batches.liveChild`), here or on another host, or a sub-master whose
+  own batch is open or red; with none live the tools are the master's again. Asked per call because a chat becomes a master
+  mid-turn and the tool set is fixed at spawn. The shell is not held.
+- **Sub-masters.** A master in another master's batch (`isSubMaster`:
+  the pin and a `masterId`) starts with steps of land alone
+  (`SUB_MASTER_BATCH_RULES`, `startingRulesFor` where the row is first
+  made) and reads one more line (`SUB_MASTER_MECHANICS`): the batch above
+  runs the gate and the release once, and it writes such a step only when
+  its master tells it to. It is one thread of the batch above: its settles
+  wake that master as any batch thread's do, it counts as done there only
+  when its own batch has closed with no red step that stops its end (`subOpen`), and a
+  landing in its batch is kept on every row above in the same project
+  (`landedBelow`, `StoredBatch.below`): the end steps above reopen, the
+  release notes above carry its subjects, an early `batch_gate` counts it.
+  The top board's drawing of the row is not built yet.
 - **A thread starts a master too.** `app_start_thread { master: true }`
   (apptools.ts; the bridge declares it for Codex and Muse) passes
   `master: true` to the create, so the new root thread is pinned before its
-  eager boot, as his "Master thread" box makes one; it shows and unpins in
+  eager boot, as his Master pick on a draft makes one; it shows and unpins in
   his window as his own do. Any thread that may start a thread may start
   one, in the same places: in its own workspace (a Work thread's is a Work
   master) and across a workspace link (a Work thread's is a marked code

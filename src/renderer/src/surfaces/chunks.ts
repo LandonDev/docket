@@ -63,8 +63,8 @@ export const setupHostChunk = defineChunk("setupHost", () => import("./setup/Set
 /** The accounts a failure card's Pick another account lists (chrome/AccountsList.tsx). */
 export const accountsChunk = defineChunk("accounts", () => import("../chrome/AccountsList"));
 
-/** A thread's per-run options (chrome/ThreadTune.tsx, with the page rows it draws): the New thread chooser's tune
- *  view, warmed as the chooser opens, and the thread menu's Options… dialog. */
+/** A thread's per-run options (chrome/ThreadTune.tsx, with the page rows it draws): the thread menu's Options…
+ *  dialog, and a research draft's own (chrome/DraftType.tsx), warmed as the pointer reaches its glyph. */
 export const threadTuneChunk = defineChunk("threadTune", () => import("../chrome/ThreadTune"));
 
 /** A workspace's threads beside the rail, opened from its row's mark (chrome/WorkspaceThreadsPopover.tsx). */

@@ -1,0 +1,143 @@
+import { useState } from "react";
+import type { ThreadRules } from "@server/shared/rules";
+import type { ThreadType } from "../lib/tcserver/types";
+import { Button } from "../components/ui/button";
+import { Tabs, TabsIndicator, TabsList, TabsTrigger, TABS_PILL_TRIGGER } from "../components/ui/tabs";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
+import { cn } from "../lib/cn";
+import { sessionStore, useSession } from "../lib/tcserver/store";
+import { threadTuneChunk } from "../surfaces/chunks";
+import { DRAFT_CHOICES, OTHER_THREAD_TYPES, THREAD_LABELS, draftChoiceOf } from "../surfaces/threads/threadTypes";
+import { ROW_CONTROL } from "./composerRow";
+import { SlidersHorizontal } from "./icons";
+import { ThreadTypeChip } from "./ThreadTypeChip";
+
+const TuneDialog = threadTuneChunk.surface("TuneDialog");
+
+/** The draft types with per-run options (chrome/ThreadTune.tsx), set before the first send. */
+const TUNABLE: ReadonlySet<ThreadType> = new Set(["research"]);
+
+/**
+ * What an unsent code draft will be, in the composer's draft row: Chat or
+ * Master as the choice he sees (the 24px segmented switch, its pill
+ * gliding), and every other type behind the one control after it. Master
+ * is a chat whose first send creates it pinned (`session.create { master }`),
+ * so a pick sets the draft's type and its pin together; a type from the
+ * other control leaves the switch with nothing chosen and names itself
+ * there, with its options after it when it has any. A pick hands the focus
+ * back to the composer through `onClose`, as the row's pickers do, so he
+ * picks and types.
+ */
+export function DraftType({
+  sessionId,
+  threadType,
+  master,
+  onThreadTypeChange,
+  onMasterChange,
+  onClose,
+}: {
+  /** The draft, for the options of a type that has any. */
+  sessionId?: string;
+  threadType: ThreadType;
+  master: boolean;
+  onThreadTypeChange: (type: ThreadType) => void;
+  onMasterChange: (master: boolean) => void;
+  onClose?: () => void;
+}) {
+  return (
+    <>
+      <Tabs
+        data-draft-type
+        value={draftChoiceOf(threadType, master)}
+        onValueChange={(next) => {
+          const choice = DRAFT_CHOICES.find((each) => each.id === next);
+          if (!choice) return;
+          if (choice.type !== threadType) onThreadTypeChange(choice.type);
+          if (choice.master !== master) onMasterChange(choice.master);
+          onClose?.();
+        }}
+        className="shrink-0 gap-0"
+      >
+        <TabsList aria-label="Thread type" className="relative p-0.5 group-data-[orientation=horizontal]/tabs:h-6">
+          <TabsIndicator />
+          {DRAFT_CHOICES.map((choice) => (
+            <TabsTrigger key={choice.id} value={choice.id} className={`${TABS_PILL_TRIGGER} px-2 text-xs`}>
+              {choice.label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
+      <ThreadTypeChip
+        value={threadType}
+        types={OTHER_THREAD_TYPES}
+        onChange={(type) => {
+          onThreadTypeChange(type);
+          // One state a draft: a pin left behind would come back with the next chat.
+          if (master) onMasterChange(false);
+        }}
+        onClose={onClose}
+      />
+      {sessionId ? <DraftOptions sessionId={sessionId} threadType={threadType} onClose={onClose} /> : null}
+    </>
+  );
+}
+
+/**
+ * A research draft's options, after its type (the switch's row, and the
+ * plain type select of a draft with no project): the per-run rules its first
+ * send carries (the thread's menu holds them once it exists, but a draft
+ * has no chip to open one from). The glyph reads in the foreground while
+ * the draft holds any.
+ */
+export function DraftOptions({ sessionId, threadType, onClose }: { sessionId: string; threadType: ThreadType; onClose?: () => void }) {
+  const session = useSession(sessionId);
+  const [open, setOpen] = useState(false);
+  if (!session || !TUNABLE.has(threadType)) return null;
+  const label = `${THREAD_LABELS[threadType]} options`;
+  const close = () => {
+    setOpen(false);
+    onClose?.();
+  };
+  return (
+    <>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label={label}
+              data-draft-options
+              className={cn(ROW_CONTROL, "shrink-0", session.threadRules && "text-foreground")}
+              onPointerEnter={() => threadTuneChunk.preload()}
+              onFocus={() => threadTuneChunk.preload()}
+              onClick={() => setOpen(true)}
+            />
+          }
+        >
+          <SlidersHorizontal />
+        </TooltipTrigger>
+        <TooltipContent>{label}</TooltipContent>
+      </Tooltip>
+      {open ? (
+        <TuneDialog
+          environmentId={session.environmentId}
+          title={label}
+          thread={session.draftTitle?.trim() || "New thread"}
+          initial={session.threadRules}
+          workspaceId={session.workspaceId ?? null}
+          onCancel={close}
+          onSave={(rules) => {
+            close();
+            setDraftRules(sessionId, rules);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** An unsent draft's per-run rules; the project's draft record follows them. */
+function setDraftRules(id: string, threadRules: ThreadRules | null): void {
+  sessionStore.mutate((prev) => prev.map((s) => (s.id === id ? { ...s, threadRules } : s)));
+}

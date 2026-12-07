@@ -1001,12 +1001,13 @@ before the host's meta lands (`chipThreadsOf` in chrome/ShellTitleBar.tsx).
   its clear width, `--fade-clear-start`/`--fade-clear-end`). The shelf scrolls on its own, with no arrows: an edge
 that hides chips fades over 24px (`useOverflowEdges`, `OVERFLOW_FADE`).
 - **New thread.** The "+" right after the live row, outside its tablist so
-  it never scrolls away (chrome/NewThreadChooser.tsx), is a ghost icon
+  it never scrolls away (chrome/NewThreadButton.tsx), is a ghost icon
   button (with no live chip the live row keeps only its left 6px, so "+"
   centres on the shelf's glyph column, 20px in), or "New thread" in words
-  on an empty strip, opening a `Popover`
-  of `Item` rows, one per thread type, each with its tinted `TypeGlyph`;
-  Research keeps an options button whose tune view swaps in place with Back.
+  on an empty strip. A press opens the place's draft at once, a chat when
+  new and as he left it when he had set it: no list of types stands
+  between the press and the composer, and the type is picked in the
+  draft's own row.
   Orchestration is retired and offered nowhere on the desktop (`STARTABLE_THREAD_TYPES`); the phone's pickers follow in their own lane.
 
 File and terminal tabs (chrome/SurfaceTabs.tsx) take the chip's shape on a
@@ -1156,15 +1157,26 @@ made at the click (`archiveEmptyThreads`).
 
 Under the row under the box, 4px below it with the same 6px inset (its
 pickers' 14px glyphs on the model's and `+`'s axis), one more quiet row (`DraftRow`) holds
-project, host, branch and type (chrome/ThreadTypeChip.tsx: the type's tinted
-glyph 4px from its name in the row's 24px box, the select's 28px `sm`
-stepped down, each item the same glyph over its hint) on the shell's
-new-thread screen and until a thread's first message; an unsent chat draft
-adds "Master thread" after the type (chrome/MasterCheck.tsx: a 14px
-checkbox and its 12px muted words, the label the hit area with the type
-chip's hover fill), whose tick creates the thread pinned as a master
-(`session.create { master: true }`) and lives on the draft's record;
-another type, or a thread that exists, has none. The project picker
+project, host, branch and type on the shell's
+new-thread screen and until a thread's first message. An unsent code
+draft's type is a choice he sees (chrome/DraftType.tsx): Chat | Master,
+the 24px segmented switch (a `muted` track, 12px labels, the gliding
+pill), then one control for every other type (chrome/ThreadTypeChip.tsx
+with `types`: "Other" in the row's muted 12px and the select's chevron;
+holding a type it reads that type's tinted glyph 4px from its name, in
+`foreground`, and the switch holds no choice; under 24rem the name goes
+and the glyph stays; each item the glyph over its hint), and after a research draft's type a 24px `SlidersHorizontal` glyph,
+"Research options", that opens the options dialog and reads in
+`foreground` while the draft holds any. Master is a chat whose first send
+creates the thread pinned (`session.create { master: true }`); the pick
+lives on the draft's record, and a pick on the switch hands the focus
+back to the field. A draft with no project offers no Master (a batch runs
+its steps on a project) and keeps its research options after the plain
+select; a draft's options leave with its type. Under 24rem the branch's
+word goes and its glyph stays, as the host's name and a held type's do. A
+Work draft, a draft with no project and a thread that exists keep the plain
+type select (the type's glyph and name in the row's 24px box, the
+select's 28px `sm` stepped down). The project picker
 (chrome/CwdPicker.tsx) names the folder in the row's 12px sans, "Home" for
 the home folder, its path in the tooltip alone. Last in the row, on a
 draft of any type, "Name this thread" (chrome/DraftTitleField.tsx): one

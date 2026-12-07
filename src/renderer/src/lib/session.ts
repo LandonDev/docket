@@ -429,7 +429,7 @@ export type Session = {
   masterId?: string | null;
   /** This root thread is a master: it runs a batch of root threads (CLAUDE.md "Master threads"). */
   isMaster?: boolean;
-  /** An unsent chat draft's "Master thread" pick: its first send creates it pinned (`session.create { master }`). */
+  /** An unsent chat draft's Master pick (chrome/DraftType.tsx): its first send creates it pinned (`session.create { master }`). */
   draftMaster?: boolean;
   /** An unsent draft's name, typed in the draft row: its first send creates the thread with it as the title (`session.create { title }`), which the host keeps over its generated one. */
   draftTitle?: string;

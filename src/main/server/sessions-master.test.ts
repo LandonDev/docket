@@ -4,10 +4,10 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { openDb, Store } from './db'
 import { SessionRegistry } from './sessions'
-import { Batches, setBatches } from './batch'
+import { Batches, masterEditRefusal, setBatches, SUB_MASTER_BATCH_RULES, type StoredBatch } from './batch'
 import { cancelMirrors } from './mirror'
-import { orchCheckAgent, orchListAgents, orchSendToAgent, orchWaitForAgent, setOrchestrationRegistry, isMasterSession, mechanicsFor, MASTER_MECHANICS } from './orchestration'
-import { appStartThread } from './apptools'
+import { orchCheckAgent, orchListAgents, orchSendToAgent, orchWaitForAgent, setOrchestrationRegistry, isMasterSession, mechanicsFor, MASTER_MECHANICS, MASTER_TOOLS_DEFERRED, SUB_MASTER_MECHANICS, chatPinsItself } from './orchestration'
+import { appStartThread, batchToolsFor } from './apptools'
 import { writeFileSync } from 'node:fs'
 import type { DriverCtx, DriverHandle, SendOpts } from './drivers/types'
 import { wrapAsk, wrapSteer } from './notesPrompts'
@@ -679,6 +679,442 @@ describe('the batch follows the starter', () => {
     const sub = await registry.create({ cwd: root, provider: 'claude', parentId: t.id, title: 'Sub' })
     expect(() => registry.setMaster(sub.id, true)).toThrow(/subagent/)
     expect(() => registry.setMaster('nope', true)).toThrow(/unknown session/)
+  })
+})
+
+/** A code chat in a project, one turn in and still running: where a chat calls app_start_thread from. */
+async function chatMidTurn(provider: 'claude' | 'codex' = 'claude'): Promise<{ projectId: string; chat: string }> {
+  const ws = await registry.createWorkspace(root, 'ws')
+  const project = await registry.createProject(ws.id, 'P', 'local')
+  const chat = await registry.create({ cwd: root, provider, projectId: project.id, threadType: 'chat', title: 'Chat' })
+  await registry.send(chat.id, 'fix the two bugs, one thread each')
+  await settle()
+  return { projectId: project.id, chat: chat.id }
+}
+const startFrom = (id: string, over: Partial<Parameters<typeof appStartThread>[2]> = {}): ReturnType<typeof appStartThread> =>
+  appStartThread(registry, registry.get(id)!, { threadType: 'implementation', provider: 'claude', model: 'claude-haiku-5-5', firstMessage: 'fix it', ...over })
+
+describe('a chat pins itself (docs/master-threads.md)', () => {
+  it("a code chat's first app_start_thread pins it: the thread carries its id, the turn hears <master-pinned> with where its batch tools are, and its next turn boots a master's harness", async () => {
+    const { chat } = await chatMidTurn()
+    expect(registry.isMaster(chat)).toBe(false)
+    const started = await startFrom(chat)
+    expect(typeof started).toBe('object')
+    const child = registry.get((started as { threadId: string }).threadId)!
+    expect(registry.isMaster(chat)).toBe(true)
+    expect(child).toMatchObject({ masterId: chat, startedBy: chat })
+    await settle()
+    // Into the live turn, never a message of its own; the harness it runs on listed the batch tools deferred.
+    expect(sends.get(chat)).toHaveLength(1)
+    const heard = whispers.get(chat)?.at(-1) ?? ''
+    expect(heard).toContain('<master-pinned>')
+    expect(heard).toContain('This chat started a thread, so it is now a master thread')
+    expect(heard).toContain(MASTER_MECHANICS)
+    expect(heard).toContain(MASTER_TOOLS_DEFERRED)
+    // A second start pins nothing again and says nothing more.
+    const said = whispers.get(chat)!.length
+    await startFrom(chat, { title: 'Second' })
+    await settle()
+    expect(whispers.get(chat)).toHaveLength(said)
+    // The turn ends over a live batch: watching, on the harness that sat through the pin; the wake boots one spawned as a master.
+    expect(spawnedWith.get(chat)?.isMaster ?? false).toBe(false)
+    idle(chat)
+    await settle()
+    expect(status(chat)).toBe('watching')
+    await registry.send(chat, 'how is it going?')
+    await settle()
+    expect(spawns.get(chat)).toBe(2)
+    expect(spawnedWith.get(chat)?.isMaster).toBe(true)
+    expect(mechanicsFor(spawnedWith.get(chat)!)).toContain(MASTER_MECHANICS)
+  })
+
+  it('Remove as master stays his: a chat he unpinned does not pin itself again, and his own pin clears that', async () => {
+    const { chat } = await chatMidTurn()
+    await startFrom(chat)
+    expect(registry.isMaster(chat)).toBe(true)
+    registry.setMaster(chat, false)
+    const later = await startFrom(chat, { title: 'Later' })
+    expect(registry.isMaster(chat)).toBe(false)
+    expect(registry.get((later as { threadId: string }).threadId)?.masterId ?? null).toBe(null)
+    registry.setMaster(chat, true)
+    registry.setMaster(chat, false)
+    expect(registry.selfPin(chat)).toBe(null)
+    registry.setMaster(chat, true)
+    expect(registry.isMaster(chat)).toBe(true)
+    // The mark goes with the thread.
+    registry.setMaster(chat, false)
+    expect(store.getSetting(`master-declined:${chat}`)).toBe('1')
+    await registry.delete(chat)
+    expect(store.getSetting(`master-declined:${chat}`) ?? null).toBe(null)
+  })
+
+  it('a start that is refused leaves a chat a chat: no pin, no notice; the retry that goes through pins it', async () => {
+    const { chat } = await chatMidTurn()
+    const pushed: boolean[] = []
+    const off = registry.onMeta((m) => {
+      if (m.id === chat) pushed.push(!!m.isMaster)
+    })
+    const refuse = vi.spyOn(registry, 'startWith').mockRejectedValueOnce(new Error('the first message was refused'))
+    await expect(startFrom(chat)).rejects.toThrow(/refused/)
+    refuse.mockRestore()
+    await settle()
+    expect(registry.isMaster(chat)).toBe(false)
+    expect(whispers.get(chat) ?? []).toEqual([])
+    // Whatever push carried the pin while the start was under way, the last one takes it back.
+    expect(pushed.at(-1) ?? false).toBe(false)
+    expect(registry.batchChildren(chat)).toEqual([])
+    const started = await startFrom(chat)
+    await settle()
+    expect(registry.isMaster(chat)).toBe(true)
+    expect(registry.get((started as { threadId: string }).threadId)?.masterId).toBe(chat)
+    expect(whispers.get(chat)?.at(-1)).toContain('<master-pinned>')
+    expect(pushed).toContain(true)
+    off()
+  })
+
+  it('a thread that was made and then failed its first turn is a batch thread all the same: the chat is its master', async () => {
+    const { chat } = await chatMidTurn()
+    knobs.sendError = 'the harness would not take it'
+    await expect(startFrom(chat)).rejects.toThrow(/would not take it/)
+    knobs.sendError = null
+    await settle()
+    expect(registry.batchChildren(chat)).toHaveLength(1)
+    expect(registry.isMaster(chat)).toBe(true)
+    expect(whispers.get(chat)?.at(-1)).toContain('<master-pinned>')
+  })
+
+  it('starts of one turn share the pin: one refused takes it from none that went through, in either order, and it is told once', async () => {
+    const { chat } = await chatMidTurn()
+    // The first start is still out (a far host thinking it over) while the second goes through, then the first is refused.
+    const first = registry.selfPin(chat)!
+    const second = await startFrom(chat, { title: 'Went through' })
+    expect(registry.get((second as { threadId: string }).threadId)?.masterId).toBe(chat)
+    first.refused()
+    await settle()
+    expect(registry.isMaster(chat)).toBe(true)
+    expect((whispers.get(chat) ?? []).filter((t) => t.includes('<master-pinned>'))).toHaveLength(1)
+
+    // The other order, both on far hosts (no thread of the batch on this one): the first is refused while the second is still out.
+    const other = await registry.create({ cwd: root, provider: 'claude', projectId: registry.get(chat)!.projectId, threadType: 'chat', title: 'Other chat' })
+    await registry.send(other.id, 'two threads on the Mac')
+    await settle()
+    const a = registry.selfPin(other.id)!
+    const b = registry.selfPin(other.id)!
+    a.refused()
+    expect(registry.isMaster(other.id)).toBe(true)
+    b.started()
+    await settle()
+    expect(registry.isMaster(other.id)).toBe(true)
+    expect((whispers.get(other.id) ?? []).filter((t) => t.includes('<master-pinned>'))).toHaveLength(1)
+    // And when every one of them is refused, the chat is a chat again.
+    const third = await registry.create({ cwd: root, provider: 'claude', projectId: registry.get(chat)!.projectId, threadType: 'chat', title: 'Third chat' })
+    const c = registry.selfPin(third.id)!
+    const d = registry.selfPin(third.id)!
+    c.refused()
+    d.refused()
+    expect(registry.isMaster(third.id)).toBe(false)
+    expect(registry.selfPin(third.id)).not.toBe(null)
+  })
+
+  it("his own unpin while the start was under way stands: the start's end tells nothing and takes nothing back", async () => {
+    const { chat } = await chatMidTurn()
+    const pin = registry.selfPin(chat)!
+    expect(registry.isMaster(chat)).toBe(true)
+    registry.setMaster(chat, false)
+    pin.started()
+    await settle()
+    expect(registry.isMaster(chat)).toBe(false)
+    expect((whispers.get(chat) ?? []).some((t) => t.includes('This chat started a thread'))).toBe(false)
+  })
+
+  it("the pin never costs the chat its own background work: the harness that sat through it stays until that work is done", async () => {
+    const { chat } = await chatMidTurn()
+    await startFrom(chat)
+    emit(chat, { type: 'background-tasks', tasks: ['bun run build'], items: [{ id: 't1', label: 'bun run build', kind: 'shell', startedAt: 1 }] } as AgentEvent)
+    emit(chat, { type: 'status', status: 'watching' })
+    await settle()
+    await registry.send(chat, 'how is it going?')
+    await settle()
+    // Still the first harness: a fresh one would have taken the build with it.
+    expect(spawns.get(chat)).toBe(1)
+    // The task ends and the turn settles: the next turn boots a master's harness.
+    emit(chat, { type: 'background-tasks', tasks: [], items: [] } as AgentEvent)
+    emit(chat, { type: 'status', status: 'watching' })
+    await settle()
+    await registry.send(chat, 'and now?')
+    await settle()
+    expect(spawns.get(chat)).toBe(2)
+    expect(spawnedWith.get(chat)?.isMaster).toBe(true)
+  })
+
+  it('a hand pin mid-turn on a harness that never listed the batch tools says nothing of tool search', async () => {
+    const t = await registry.create({ cwd: root, provider: 'claude', threadType: 'implementation', title: 'Impl' })
+    await registry.send(t.id, 'go')
+    await settle()
+    registry.setMaster(t.id, true)
+    await settle()
+    expect(whispers.get(t.id)?.at(-1)).toContain('<master-pinned>')
+    expect(whispers.get(t.id)?.at(-1)).not.toContain(MASTER_TOOLS_DEFERRED)
+  })
+
+  it('who never pins itself: a Work chat, a marked code thread, a chat in a batch, a chat with no project, another type, a subagent', async () => {
+    const chat = { threadType: 'chat', parentId: null, isMaster: false, masterId: null, projectId: 'p' } as const
+    expect(chatPinsItself(chat)).toBe(true)
+    expect(chatPinsItself({ ...chat, scope: 'work' })).toBe(false)
+    expect(chatPinsItself({ ...chat, linkFrom: { by: 'thread' } as SessionMeta['linkFrom'] })).toBe(false)
+    expect(chatPinsItself({ ...chat, masterId: 'm' })).toBe(false)
+    expect(chatPinsItself({ ...chat, projectId: null })).toBe(false)
+    expect(chatPinsItself({ ...chat, threadType: 'implementation' })).toBe(false)
+    expect(chatPinsItself({ ...chat, parentId: 'x' })).toBe(false)
+    expect(chatPinsItself({ ...chat, isMaster: true })).toBe(false)
+    // On the registry: an implementation thread's start leaves it what it was, and a batch chat's start follows its batch.
+    const { master } = await pinnedMaster()
+    const impl = await registry.create({ cwd: root, provider: 'claude', projectId: registry.get(master)!.projectId, threadType: 'implementation', title: 'Impl' })
+    await startFrom(impl.id)
+    expect(registry.isMaster(impl.id)).toBe(false)
+    const inBatch = await registry.create({ cwd: root, provider: 'claude', projectId: registry.get(master)!.projectId, threadType: 'chat', masterId: master, title: 'Batch chat' })
+    const fromBatch = await startFrom(inBatch.id)
+    expect(registry.isMaster(inBatch.id)).toBe(false)
+    expect(registry.get((fromBatch as { threadId: string }).threadId)?.masterId).toBe(master)
+  })
+
+  it('asked to start a master, a chat stays a chat: the new thread is a top master with the default steps, in no batch', async () => {
+    const { chat } = await chatMidTurn()
+    const started = await startFrom(chat, { threadType: 'chat', master: true, title: 'Runs the batch' })
+    const made = registry.get((started as { threadId: string }).threadId)!
+    expect(registry.isMaster(chat)).toBe(false)
+    expect(made).toMatchObject({ isMaster: true, masterId: null, startedBy: chat })
+    expect(batches.get(made.id).steps.map((s) => s.kind)).toEqual(['land', 'gate', 'release'])
+  })
+
+  it('the batch tools a harness lists: a master\'s own, every one deferred for a chat that may pin itself, none for any other thread', () => {
+    const all = ['batch_rules', 'batch_gate', 'deploy_watch', 'adopt_thread', 'archive_threads', 'needs_you']
+    expect(batchToolsFor({ master: true, fenced: false, mayPin: false })).toEqual(all)
+    // A master whose batch came from a job has no early gate and no deploy watch.
+    expect(batchToolsFor({ master: true, fenced: true, mayPin: false })).toEqual(['batch_rules', 'adopt_thread', 'archive_threads', 'needs_you'])
+    expect(batchToolsFor({ master: false, fenced: false, mayPin: true })).toEqual(all)
+    expect(batchToolsFor({ master: false, fenced: false, mayPin: false })).toEqual([])
+    // The notice names every one of them for tool search.
+    for (const name of all) expect(MASTER_TOOLS_DEFERRED).toContain(`mcp__app__${name}`)
+  })
+
+  it('a Codex chat pins itself too and hears it with no word of tool search: its bridge lists every tool', async () => {
+    const { chat } = await chatMidTurn('codex')
+    await startFrom(chat)
+    await settle()
+    expect(registry.isMaster(chat)).toBe(true)
+    const heard = whispers.get(chat)?.at(-1) ?? ''
+    expect(heard).toContain('<master-pinned>')
+    expect(heard).not.toContain(MASTER_TOOLS_DEFERRED)
+  })
+})
+
+describe('the master edits until a thread is live', () => {
+  it('no refusal for a thread that is no master, nor for a master with no thread or none live; a live, queued or paused thread refuses, and the tools come back when it is done', async () => {
+    const { projectId, master } = await pinnedMaster()
+    const plain = await registry.create({ cwd: root, provider: 'claude', title: 'Plain' })
+    expect(masterEditRefusal(plain)).toBe(null)
+    expect(masterEditRefusal(registry.get(master)!)).toBe(null)
+    const a = await child(projectId, master, 'A')
+    expect(status(a)).toBe('running')
+    expect(masterEditRefusal(registry.get(master)!)).toMatch(/Batch thread "A" \(.+\) is live, and while one is the master does not edit/)
+    expect(batches.liveChild(master)?.id).toBe(a)
+    finish(a)
+    await settle()
+    expect(batches.liveChild(master)).toBe(null)
+    expect(masterEditRefusal(registry.get(master)!)).toBe(null)
+    // Read off the live row: a harness spawned before the pin is held to the rule the moment the thread is a master.
+    const stale = { ...registry.get(master)!, isMaster: false }
+    const b = await child(projectId, master, 'B')
+    expect(masterEditRefusal(stale)).toContain('"B"')
+    store.updateSession(b, { status: 'paused' })
+    expect(masterEditRefusal(stale)).toContain('"B"')
+    store.updateSession(b, { status: 'queued' })
+    expect(masterEditRefusal(stale)).toContain('"B"')
+    store.updateSession(b, { status: 'error' })
+    expect(masterEditRefusal(stale)).toBe(null)
+  })
+
+  it('the master block says so, and the pin notice with it', () => {
+    expect(MASTER_MECHANICS).toContain('While a batch thread is live you do not edit code')
+    expect(MASTER_MECHANICS).toContain('with none live, a small fix is yours')
+    expect(MASTER_MECHANICS).not.toContain('never edit code yourself')
+  })
+})
+
+describe('sub-masters (docs/master-threads.md)', () => {
+  /** A master started by the master, one turn in. */
+  async function subMaster(master: string): Promise<string> {
+    const started = await startFrom(master, { threadType: 'chat', master: true, title: 'Sub', firstMessage: 'run the side quest' })
+    await settle()
+    return (started as { threadId: string }).threadId
+  }
+
+  it("a master a master starts is a thread of its batch whose own steps are land alone; a top master's stay land, gate, release", async () => {
+    const { master } = await pinnedMaster()
+    const sub = await subMaster(master)
+    expect(registry.get(sub)).toMatchObject({ isMaster: true, masterId: master, startedBy: master })
+    expect(batches.get(sub).rules).toEqual(SUB_MASTER_BATCH_RULES)
+    expect(batches.get(sub).steps.map((s) => s.kind)).toEqual(['land'])
+    expect(batches.get(master).steps.map((s) => s.kind)).toEqual(['land', 'gate', 'release'])
+    // It reads the sub-master's line with the master block; the top master does not.
+    expect(mechanicsFor(registry.get(sub)!)).toContain(SUB_MASTER_MECHANICS)
+    expect(mechanicsFor(registry.get(master)!)).not.toContain(SUB_MASTER_MECHANICS)
+    // Its master may still say so: the rules are its to set when told.
+    expect(batches.rulesTool(registry.get(sub)!, { steps: [{ id: 'land', name: 'Land', kind: 'land' }, { id: 'gate', name: 'Gate', kind: 'gate' }] })).toContain('Rules set')
+  })
+
+  it("its settles and its status reach the top master as a batch thread's do, and the batch above ends only when its own batch has", async () => {
+    const { master } = await pinnedMaster()
+    const sub = await subMaster(master)
+    const leaf = await child('p', sub, 'Leaf')
+    idle(master)
+    await settle()
+    expect(status(master)).toBe('watching')
+    // The sub-master's turn ends over its live thread: watching, and the top master hears that settle.
+    finish(sub)
+    await settle()
+    expect(status(sub)).toBe('watching')
+    const report = sends.get(master)?.at(-1) ?? ''
+    expect(report).toContain('<subagent-report>')
+    expect(report).toContain(`batch thread "Sub" (${sub}, chat) settled with status watching`)
+    const rows = JSON.parse(await orchListAgents(registry.get(master)!)) as { agentId: string; kind: string; status: string }[]
+    expect(rows.find((r) => r.agentId === sub)).toMatchObject({ kind: 'thread', status: 'watching' })
+    idle(master)
+    await settle()
+    // He stops the sub-master: idle over an open batch. The batch above does not count it done.
+    store.updateSession(sub, { status: 'idle' })
+    expect(batches.open(sub)).toBe(true)
+    expect(batches.get(master).done).not.toContain(sub)
+    expect(batches.open(master)).toBe(true)
+    void leaf
+  })
+
+  it("a landing in a sub-master's batch reopens the end of the batch above, and its subjects reach that batch's release notes", async () => {
+    const { master } = await pinnedMaster()
+    const sub = await subMaster(master)
+    const leaf = await child('p', sub, 'Leaf')
+    const own = await child('p', master, 'Own')
+    const rowOf = (id: string): StoredBatch => (batches as unknown as { row(id: string): StoredBatch }).row(id)
+    batches.landed({ session: registry.get(own)!, branch: 'own', target: 'master', sha: 'a'.repeat(40), subjects: ['Own work'] })
+    // As after the top batch's end ran: nothing armed, the gate passed.
+    const above = rowOf(master)
+    above.armed = false
+    above.steps.find((s) => s.kind === 'gate')!.status = 'passed'
+    batches.landed({ session: registry.get(leaf)!, branch: 'leaf', target: 'master', sha: 'b'.repeat(40), subjects: ['Leaf work'] })
+    expect(batches.get(sub).landed).toEqual([leaf])
+    expect(batches.get(master).landed).toEqual([own])
+    expect(rowOf(master).armed).toBe(true)
+    expect(batches.get(master).steps.find((s) => s.kind === 'gate')?.status).toBe('pending')
+    // The row above keeps the landing itself, so the notes outlast an archived sub-master and an early gate counts it.
+    expect(rowOf(master).below).toEqual({ [leaf]: ['Leaf work'] })
+    await registry.setArchived(sub, true)
+    const notes = batches.notes(registry.get(master)!, rowOf(master))
+    expect(notes).toContain('Own work')
+    expect(notes).toContain('Leaf work')
+  })
+
+  it("a sub-master of another project keeps its landings to itself: the batch above gates its own checkout", async () => {
+    const { master } = await pinnedMaster()
+    const ws = registry.listWorkspaces()[0]!
+    const other = await registry.createProject(ws.id, 'Q', 'local')
+    const started = await startFrom(master, { threadType: 'chat', master: true, title: 'Elsewhere', projectId: other.id, firstMessage: 'run it there' })
+    const sub = (started as { threadId: string }).threadId
+    await settle()
+    const leaf = await child('q', sub, 'Leaf')
+    batches.landed({ session: registry.get(leaf)!, branch: 'leaf', target: 'master', sha: 'b'.repeat(40), subjects: ['Leaf work'] })
+    const above = (batches as unknown as { row(id: string): StoredBatch }).row(master)
+    expect(above.below).toEqual({})
+    expect(batches.get(sub).landed).toEqual([leaf])
+  })
+
+  it("an early gate above counts a landing from below only once it is in this checkout: one pushed on another host does not admit it", async () => {
+    const { master } = await pinnedMaster()
+    const rowOf = (id: string): StoredBatch => (batches as unknown as { row(id: string): StoredBatch }).row(id)
+    rowOf(master).below = { 'env_1gP-MhkVVRaMwHbVCysYow:farleaf': ['Far work'] }
+    expect(await batches.gate(registry.get(master)!)).toMatch(/^refused: nothing has landed yet/)
+    rowOf(master).below = { 'env_1gP-MhkVVRaMwHbVCysYow:farleaf': ['Far work'], 'near-leaf': ['Near work'] }
+    expect(await batches.gate(registry.get(master)!)).not.toMatch(/nothing has landed/)
+  })
+
+  it("a red each-landing step of a sub-master's is a report, not a stop: its closed batch is done above", async () => {
+    const { master } = await pinnedMaster()
+    const sub = await subMaster(master)
+    batches.setRules(sub, { steps: [{ id: 'land', name: 'Land', kind: 'land' }, { id: 'smoke', name: 'Smoke', kind: 'shell', run: 'false', when: 'each-landing' }] })
+    const leaf = await child('p', sub, 'Leaf')
+    finish(leaf)
+    finish(sub)
+    await settle(80)
+    const row = (batches as unknown as { row(id: string): StoredBatch }).row(sub)
+    row.steps.find((s) => s.id === 'smoke')!.status = 'failed'
+    // Its thread's settle and its batch's done report each woke it: those turns end too.
+    for (let i = 0; i < 4 && status(sub) === 'running'; i++) {
+      finish(sub)
+      await settle(60)
+    }
+    expect(status(sub)).toBe('idle')
+    expect(batches.open(sub)).toBe(false)
+    expect(batches.get(master).done).toContain(sub)
+  })
+
+  it("a sub-master stopped on a red step is not done above, and its master does not edit over it", async () => {
+    const { master } = await pinnedMaster()
+    const sub = await subMaster(master)
+    const leaf = await child('p', sub, 'Leaf')
+    finish(leaf)
+    finish(sub)
+    await settle(60)
+    // As after its land step failed (a held merge that would not go in): the engine disarmed, every thread idle.
+    const row = (batches as unknown as { row(id: string): StoredBatch }).row(sub)
+    row.armed = false
+    row.steps.find((s) => s.kind === 'land')!.status = 'failed'
+    store.updateSession(sub, { status: 'idle' })
+    expect(batches.open(sub)).toBe(false)
+    expect(batches.get(master).done).not.toContain(sub)
+    expect(batches.liveChild(master)?.id).toBe(sub)
+    expect(masterEditRefusal(registry.get(master)!)).toContain('"Sub"')
+  })
+})
+
+describe('a batch where nothing can land', () => {
+  it('a chat that pinned itself by starting a research thread runs no gate and no release when it ends: the steps are skipped and the batch is done', async () => {
+    let gates = 0
+    batches.dispose()
+    batches = new Batches({ registry, store, runGate: async () => (gates++, { ok: true, log: 'stub', ms: 1, exitCode: 0 }), branchOf: async () => 'master' })
+    batches.attach()
+    setBatches(batches)
+    const { chat } = await chatMidTurn()
+    const started = await startFrom(chat, { threadType: 'research', firstMessage: 'look into it' })
+    const research = (started as { threadId: string }).threadId
+    await settle()
+    idle(chat)
+    await settle()
+    expect(status(chat)).toBe('watching')
+    finish(research)
+    await settle(80)
+    expect(gates).toBe(0)
+    const state = batches.get(chat)
+    expect(state.steps.map((s) => [s.kind, s.status])).toEqual([['land', 'passed'], ['gate', 'skipped'], ['release', 'skipped']])
+    expect(state.steps.find((s) => s.kind === 'gate')?.detail).toBe('nothing landed')
+    expect(state.finishedAt).not.toBe(null)
+    expect(sends.get(chat)?.some((t) => t.includes('The batch is done: nothing landed.'))).toBe(true)
+  })
+
+  it('an implementation thread still counts, landed or not: the steps run', async () => {
+    let gates = 0
+    batches.dispose()
+    batches = new Batches({ registry, store, runGate: async () => (gates++, { ok: true, log: 'stub', ms: 1, exitCode: 0 }), branchOf: async () => 'master' })
+    batches.attach()
+    setBatches(batches)
+    const { chat } = await chatMidTurn()
+    const started = await startFrom(chat)
+    const impl = (started as { threadId: string }).threadId
+    await settle()
+    idle(chat)
+    await settle()
+    finish(impl)
+    await settle(80)
+    expect(gates).toBeGreaterThan(0)
   })
 })
 

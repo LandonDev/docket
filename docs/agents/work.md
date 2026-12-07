@@ -331,7 +331,7 @@ Settings → Work.
   thread), and the row renders again only when the scope's archived ids
   change; it reckons them again only when a change touches an archived
   thread, so a push for a live thread costs it nothing (`archivedWatch`). Work Chats' title bar New thread starts a Work Chat on the host a
-  Work Chat goes to (`chooserPlace` in chrome/NewThreadChooser.tsx, `workHome`).
+  Work Chat goes to (`newThreadHost` in chrome/NewThreadButton.tsx, `workHome`).
 - **A view registers** in `src/renderer/src/work/views/registry.ts`: the
   milestone fills its own `work/<pillar>/view.ts` (mail, tasks, agenda,
   docs) and nothing else. The view's chunk exports `View` and, optionally,

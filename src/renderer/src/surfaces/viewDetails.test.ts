@@ -31,10 +31,6 @@ describe("thread views and pages", () => {
     expect(tune).toContain("<ModalBody>");
     expect(tune).toContain('<DialogFooter onCancel={onCancel} confirmLabel="Save"');
     expect(read("surfaces/threads/StartBuildDialog.tsx")).not.toContain("-mx-4 -my-3");
-    const chooser = read("chrome/NewThreadChooser.tsx");
-    expect(chooser).toContain('<div className="flex items-center gap-1 px-2 pt-2">');
-    expect(chooser).toContain('<div className="px-2 py-3">');
-    expect(chooser).toContain('<div className="flex justify-end px-2 pb-2">');
   });
 
   it("the inbox's and the notes' sashes take the keyboard through useSashKeys", () => {

@@ -44,23 +44,31 @@ is "Make master thread" / "Remove as master" on the thread's context menu
 (the rail row and the tab) and the RPC `session.setMaster { sessionId,
 master }` (operate, as any start or steer is: a key that can start
 threads can make one a master; a subagent is refused). Clients hear it as the thread's
-meta push. A new chat can be born a master: while the composer shows an
-unsent chat draft, its draft row offers "Master thread"
-(chrome/MasterCheck.tsx; the pick lives on the project's draft record as
+meta push. Master is shown as a type and stays the pin in the data (the
+study of his use, .temp-code/reports/kUJ41M4con-7.md: of the 85 threads
+he typed since November 84 were chats and 37 became masters, so the list
+of types asked a question he had answered). New thread opens a chat draft
+at once (chrome/NewThreadButton.tsx), and while the composer shows an
+unsent code draft its draft row offers Chat | Master, a 24px segmented
+switch, with every other type behind the one control after it
+(chrome/DraftType.tsx; the pick lives on the project's draft record as
 `master`, so it survives a reload until the send), and the first send
 creates the thread with `session.create { master: true }` (operate, like
 `session.setMaster`; only `permission: 'auto'` raises a create, to
 approve, and a subagent is refused). The flag is set before the eager boot, so the first
 spawn carries the master block and the batch tools with no pin notice.
-Another type never offers it, nor does a thread that exists (its menu
-does); the phone's New thread sheet has no such pick yet. The harness's prompt and tool set were built at its spawn, and
+A thread that exists is pinned from its menu; the phone's New thread
+sheet has no such pick yet. The harness's prompt and tool set were built at its spawn, and
 the harness boots eagerly at create, before any pin: pinned or unpinned
 once booted with no turn running (a watching master unpinned idles first),
 the thread loses its handle and its next send spawns a harness that knows
-what it is (the master block in the prompt and the editing tools off, or
+what it is (the master block in the prompt and the batch tools, or
 neither); pinned while it boots, or pinned or unpinned mid-turn, it hears
 the change in the conversation (`masterPinNotice`, into the live turn or
-ahead of its next message) and the next spawn carries it. V1's M4 saw a
+ahead of its next message), and a handle that sat through the change
+mid-turn is put down at its next turn start (`pinMoved`), so that
+turn's harness carries it; never while the thread's own background tasks
+live on that process, which a fresh harness would take with it. V1's M4 saw a
 master call an adopted thread
 "not part of my batch": its prompt had never said what a batch thread
 is. The master's tab reads one muted "Master" after its title;
@@ -76,8 +84,9 @@ closures the driver builds hold that first meta; the batch tools are
 attached at spawn (after the driver's own awaits) and the supervision
 tools check the caller on every call, so a thread pinned a moment after
 it was made still gets `batch_rules` and still supervises its batch. A
-thread pinned long after its harness booted gets the tools at its next
-spawn (a Continue, a restart), as the edit denial below.
+thread pinned mid-turn gets the tools whole at its next turn start (a
+handle that sat through a pin is put down then); a chat that may pin
+itself lists them deferred from its spawn ("A chat pins itself" below).
 
 A master is an orchestrator under the one rule that still asks, the
 subagent model policy: `policyRoleOf(session, master)` in
@@ -89,9 +98,106 @@ orchestration.ts reads the flag, so a master may `spawn_agent` Fable
 where a chat may not. Its prompt carries `MASTER_MECHANICS` through
 `mechanicsFor` (a Codex or Muse master reads it in its first message, and a
 pin after that rides the conversation ahead of its next message: those
-harnesses resume their own session and never read a prompt again), and the claude driver denies it Edit, MultiEdit, Write
-and NotebookEdit, as it does an orchestrator without self-edit: the
-master steers, the batch edits.
+harnesses resume their own session and never read a prompt again).
+
+### A chat pins itself
+
+Since November no plain chat started a root thread: every chat that
+started threads was a master, pinned by hand, and 15 of 51 masters acted
+as one from their first message. So the first `app_start_thread` from a
+code chat sets the pin (`SessionRegistry.selfPin`, called in
+`startThreadAs` before the create, so the new thread carries the chat's
+id and its settles reach it; the row is pinned at once, the chat is told
+only when a start went through (`started`), and the starts of one turn
+share the pin: it is taken back only when every one of them failed and
+the chat has no batch thread (`refused`; a thread made that failed its
+first turn keeps the chat a master and tells it), so a refused start
+leaves a chat a chat). `chatPinsItself` (orchestration.ts) is the
+rule: a root chat with a project that is no master and in no batch. Left
+out: a Work chat and a marked code thread (none ever started a root, and
+their batch tools are hidden); a chat that is itself a batch thread (the
+batch follows the starter, so its starts stay in the batch above it); a
+chat with no project (a batch runs its steps on one); a chat asked to
+start a master (`master: true`: it hands the batch to that master and
+stays a chat, or the new master would be born a sub-master that lands
+only); a start across a workspace link. The pin lands mid-turn, so the
+chat hears `<master-pinned>` in that turn, saying it started a thread and
+is a master for it, with `MASTER_MECHANICS` and a line that steps are
+for threads that will land code. Two things make the pinned
+turn work. Its tool set was fixed at spawn, so every chat that may pin
+itself lists the four batch tools deferred behind tool search
+(`batchToolsFor`; four names in its prompt, no descriptions), the notice
+tells a Claude chat how to load them, and each call checks the pin as
+before. And its next turn starts on a fresh harness (`pinMoved`),
+whose prompt carries the master block and whose batch tools are listed
+whole. Codex and Muse list every tool through the bridge, so they hear
+the notice alone. "Remove as master" stays his: the unpin is remembered
+(`master-declined:<id>`, gone with the thread), and that chat does not
+pin itself at its next start; his own pin clears it. It starts with the
+steps any master has (land, gate, release), one default for every top
+master. But steps nobody wrote do not run on a batch that cannot land:
+while the rules are the ones the row started with (`StoredBatch.stated`
+is false until `batch_rules` or `batch.setRules`), no thread of the batch
+lands a branch and the row holds no landing of its own or from below (a
+landed thread archived since still counts), the end skips every step
+after land as "nothing landed" and reports done. So a chat that asks for
+one research thread never gates or releases the project on its way out.
+Steps a master or the person wrote run as written, as they always did.
+
+### The master edits until a thread is live
+
+A master was denied Edit, MultiEdit, Write and NotebookEdit at its spawn,
+yet 13 of 51 masters committed code through the shell: the small fix
+between batches is real work. With the pin automatic, a chat would lose
+its editing tools by starting a research thread. So the rule now is that
+a master keeps them until its batch has a live thread. The tool set
+cannot change mid-turn, and a chat becomes a master mid-turn, so the
+driver denies nothing at spawn and asks at each editing call
+(`masterEditRefusal`, a PreToolUse hook, which fires in every permission
+mode): refused while a batch thread is queued, starting, running,
+waiting, watching or paused (`Batches.liveChild`, threads on other hosts
+too; a sub-master whose own batch is open or stopped on a red step
+counts, whatever its status), with the thread named and the way to send it
+the change; allowed when none is, so the tools come back when the batch is quiet with no
+respawn. The row is read live, so a harness spawned before the pin is
+held to the rule the moment the thread is a master. The shell is not
+held: nothing could tell an edit from a build. An old orchestration
+thread without self-edit still loses the tools at spawn, by its conduct
+rule.
+
+### Sub-masters
+
+He asked whether masters could start masters, to make master "just a
+type of thread". They could already (the next paragraph); what was
+missing is that a master inside a batch behaved as a top one, and would
+gate and release the project from the middle of someone else's batch. A
+sub-master is a master with a `masterId` (`isSubMaster`). Its batch row
+starts with land alone (`SUB_MASTER_BATCH_RULES`, chosen by
+`startingRulesFor` when the row is first made; a top master's stays land,
+gate, release), and its prompt adds `SUB_MASTER_MECHANICS`: the batch
+above runs the gate and the release once, and it writes such a step only
+when its master tells it to. That is a default and a sentence, not a
+refusal: `batch_rules` still takes whatever it is given, so its master
+says so in words. To the batch above it is one batch thread: its settles
+wake that master (running to watching says what it watches), it shows in
+`list_agents` and on the board with its status, and it is done there only
+when its own batch has closed and no step that stops its end is red
+(`subOpen`: one he stopped idles over an open batch, and one whose merge
+failed is idle with a failed land step; the end above must run on
+neither; a red each-landing step is a report and holds nothing). A landing in its
+batch records in its own row, and every batch above in the same project
+keeps it too (`landedBelow` writes `StoredBatch.below`, the landing
+thread's id to its subjects): the end steps above reopen, since the
+project head moved for them, the release notes above carry the subjects
+even after the sub-master is archived, and an early `batch_gate` above
+counts it as a landing once it is in this checkout (one pushed on another
+host reaches it at that batch's own end). A sub-master or a thread of
+another project keeps its landings to itself: a batch gates and releases
+its own checkout. A landing that arrives while a batch's end or early
+gate runs arms the row and finds the review shut, so the end of that run
+looks again; what the end merges itself (the held branches) arms nothing,
+and a branch held from outside it still does. What the
+top board draws for the row is lane M4's.
 
 A thread can start a master as well: `app_start_thread { master: true }`
 passes `master: true` to the same create, so the new thread is pinned
@@ -108,7 +214,10 @@ master, which has `batch_rules` for a list of the land step alone; a
 marked code master has `batch_rules` and `merge_branch`, no `batch_gate`,
 and only the person writes its steps: agents/workspace-links.md "A batch
 that came from a job"), the scope of the batch (`batchMayHold`). A master may start masters because he can nest them by
-hand; the running cap and the queue bound how many run. No tool pins or
+hand; the running cap and the queue bound how many run, and one started
+by a master is a sub-master ("Sub-masters" above). On another host it is
+still refused (`MASTER_HERE_ONLY`), and the tool's `master` text says
+"This host only". No tool pins or
 unpins a thread that exists: that stays `session.setMaster`, his alone.
 The tool's own words tell a model what a master is for, so it asks for
 one only when the work needs a batch.
@@ -1049,8 +1158,14 @@ None of the proofs that boot harnesses are in the release gate.
   step runs to its end.
 - `each-landing` is for shell steps; a gate on every landing is a shell
   step that runs it.
-- A thread pinned long after its harness booted gets the batch tools and
-  the edit denial at its next spawn.
+- A thread pinned mid-turn gets the batch tools whole at its next turn
+  start; a chat that pins itself finds them behind tool search in the turn
+  of the pin. The edit rule is asked at each call, so it never waits.
+- The edit rule holds Edit, MultiEdit, Write and NotebookEdit on Claude
+  alone; the shell is not held, and a Codex or Muse master has the rule in
+  words only.
+- A sub-master's "land only" is its starting steps and a line of prompt;
+  `batch_rules` refuses it nothing.
 - The publish step's progress counts the script's phases and the deploy
   step's box-update's stages; a line neither script prints as such adds
   nothing to the count.

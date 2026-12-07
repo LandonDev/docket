@@ -34,11 +34,6 @@ export const THREAD_LABELS: Record<ThreadType, string> = {
   research: "Research",
 };
 
-/** What the new-thread chooser calls a type when its row is an action, not a noun. */
-export const THREAD_START_LABELS: Partial<Record<ThreadType, string>> = {
-  "project-plan": "Plan the project…",
-};
-
 /** Each type's tint class, written out whole so Tailwind generates it. */
 const TYPE_TINTS: Record<ThreadType, string> = {
   chat: "text-type-chat",
@@ -94,6 +89,27 @@ export const STARTABLE_THREAD_TYPES: readonly ThreadType[] = THREAD_TYPES.filter
 
 /** The types a picker offers: a Work thread's two, else every startable one. */
 export const threadTypesFor = (work: boolean): readonly ThreadType[] => (work ? WORK_THREAD_TYPES : STARTABLE_THREAD_TYPES);
+
+/**
+ * What a new code draft offers at a glance (chrome/DraftType.tsx): he types
+ * chats and little else, and a third of them run a batch. Master is a chat
+ * born pinned (`session.create { master }`), said as a type; in the data it
+ * stays the pin. A choice names the thread type it starts and whether the
+ * thread is born a master. Every other startable type sits behind the one
+ * control beside them (`OTHER_THREAD_TYPES`).
+ */
+export const DRAFT_CHOICES = [
+  { id: "chat", label: "Chat", type: "chat", master: false },
+  { id: "master", label: "Master", type: "chat", master: true },
+] as const satisfies readonly { id: string; label: string; type: ThreadType; master: boolean }[];
+export type DraftChoice = (typeof DRAFT_CHOICES)[number];
+
+/** The choice a draft's type and pin make, or null for a type behind the other control. */
+export const draftChoiceOf = (type: ThreadType, master: boolean): DraftChoice["id"] | null =>
+  DRAFT_CHOICES.find((choice) => choice.type === type && choice.master === (type === "chat" && master))?.id ?? null;
+
+/** The startable types no draft choice starts: the rare case, behind one control. */
+export const OTHER_THREAD_TYPES: readonly ThreadType[] = STARTABLE_THREAD_TYPES.filter((type) => !DRAFT_CHOICES.some((choice) => choice.type === type));
 
 const WORK_CHAT_HINT = "Ask questions, talk a task through";
 

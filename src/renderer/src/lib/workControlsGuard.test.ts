@@ -35,7 +35,7 @@ vi.mock("../chrome/ThreadHostChip", () => ({ useThreadHost: () => ({ host: null 
 vi.mock("./masterThread", async (original) => ({ ...(await original<typeof import("./masterThread")>()), useMasterIds: () => new Set<string>() }));
 vi.mock("../chrome/AgentsCue", marker("AgentsCue", "agents-cue"));
 vi.mock("../chrome/ComputerCue", marker("ComputerCue", "computer-cue"));
-vi.mock("../chrome/NewThreadChooser", marker("NewThreadChooser", "new-thread"));
+vi.mock("../chrome/NewThreadButton", marker("NewThreadButton", "new-thread"));
 vi.mock("../chrome/ProjectPlanChip", marker("ProjectPlanChip", "plan-chip"));
 vi.mock("../chrome/ThreadHeaderStrip", async () => {
   const { createElement: h } = await import("react");

@@ -2675,7 +2675,8 @@ export default function App() {
         ? resolveModel("claude")
         : null;
     const patch = (s: Session): Session => {
-      const next = { ...s, threadType };
+      // A draft's per-run options are its type's: they do not follow it to another type (a research draft's rules never ride a chat).
+      const next = { ...s, threadType, ...(sessionStore.metaOf(sessionId) || !s.threadRules || s.threadType === threadType ? {} : { threadRules: null }) };
       return resolved
         ? withHarnessChoice(next, "claude", resolved.id, preferredModelSettings(resolved, s.modelSettings))
         : next;
@@ -3119,15 +3120,14 @@ export default function App() {
     [onOpenApprovalSession],
   );
 
-  const onHeaderNew = useCallback(
-    (threadType: ThreadType, threadRules: ThreadRules | null) => {
-      shell.closeViews();
-      // The project's one draft, retyped; nothing reaches the host before
-      // the first send, whose create carries the type and the rules.
-      openProjectDraft({}, { placement: "tab", focus: true, threadType, threadRules });
-    },
-    [openProjectDraft],
-  );
+  const onHeaderNew = useCallback(() => {
+    shell.closeViews();
+    // The project's one draft, at once: a chat when new, and as he left it
+    // when he had set it (its type, its Master pick, its options). He picks
+    // a type in the draft itself. Nothing reaches the host before the first
+    // send, whose create carries the type.
+    openProjectDraft({}, { placement: "tab", focus: true });
+  }, [openProjectDraft]);
   const onHeaderSetRules = useCallback((sessionId: string, threadRules: ThreadRules | null) => {
     setSessions((prev) => prev.map((s) => (s.id === sessionId ? { ...s, threadRules } : s)));
     void serverCommands.setThreadRules(sessionId, threadRules).catch(() => undefined);

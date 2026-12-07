@@ -1,7 +1,7 @@
 // Fixtures for `bun run ui:preview src/renderer/src/chrome/ThreadHeaderStrip.preview.tsx#ThreadHeaderStripOnBar`. Arrow scrolling and keyboard focus need interaction.
 import { registry } from "../lib/connection/registry";
 import type { EnvironmentStatus } from "../lib/connection/types";
-import { NewThreadChooser } from "./NewThreadChooser";
+import { NewThreadButton } from "./NewThreadButton";
 import type { ChipThread, StripChip } from "./ThreadHeaderStrip";
 import { ThreadMenu } from "./ThreadMenu";
 
@@ -114,7 +114,7 @@ export default [
           chip("m", "Release batch", { status: "watching" }, { threadType: "orchestration" }),
         ],
       },
-      trailing: <NewThreadChooser workspaceId={null} empty={false} onStart={() => {}} />,
+      trailing: <NewThreadButton workspaceId={null} empty={false} onStart={() => {}} />,
     },
   },
   {
@@ -157,7 +157,7 @@ export default [
           chip("s5", "Why is the build slow on the box this week", { live: false }, { threadType: "research", environmentId: "env_box" }),
         ],
       },
-      trailing: <NewThreadChooser workspaceId={null} empty={false} onStart={() => {}} />,
+      trailing: <NewThreadButton workspaceId={null} empty={false} onStart={() => {}} />,
     },
   },
   {
@@ -173,7 +173,7 @@ export default [
           chip("q3", "Plan the iPhone Duo shell", { live: false, status: "done" }, { threadType: "planning" }),
         ],
       },
-      trailing: <NewThreadChooser workspaceId={null} empty={false} onStart={() => {}} />,
+      trailing: <NewThreadButton workspaceId={null} empty={false} onStart={() => {}} />,
     },
   },
   {
@@ -187,7 +187,7 @@ export default [
           chip(`f${i}`, `Settled thread ${i + 1}`, { live: false }, { threadType: (["chat", "planning", "implementation", "research"] as const)[i % 4] }),
         ),
       },
-      trailing: <NewThreadChooser workspaceId={null} empty={false} onStart={() => {}} />,
+      trailing: <NewThreadButton workspaceId={null} empty={false} onStart={() => {}} />,
     },
   },
   {
@@ -203,7 +203,7 @@ export default [
           chip(`o${i}`, `Thread number ${i + 1}`, i % 3 === 0 ? { status: "running" } : {}),
         ),
       },
-      trailing: <NewThreadChooser workspaceId={null} empty={false} onStart={() => {}} />,
+      trailing: <NewThreadButton workspaceId={null} empty={false} onStart={() => {}} />,
     },
   },
   {
@@ -220,7 +220,7 @@ export default [
           chip("w", "Typecheck the renderer", { status: "running" }, { threadType: "implementation", activity: "typecheck" }),
         ],
       },
-      trailing: <NewThreadChooser workspaceId={null} empty={false} onStart={() => {}} />,
+      trailing: <NewThreadButton workspaceId={null} empty={false} onStart={() => {}} />,
     },
   },
   {
@@ -228,7 +228,7 @@ export default [
     props: {
       ...common,
       model: { activeId: null, live: [], dormant: [] },
-      trailing: <NewThreadChooser workspaceId={null} empty onStart={() => {}} />,
+      trailing: <NewThreadButton workspaceId={null} empty onStart={() => {}} />,
     },
   },
   {
@@ -244,7 +244,7 @@ export default [
         heading: chip("h", "Why the rail flickers on wake", {}, { projectId: null }),
         list: [],
       },
-      trailing: <NewThreadChooser workspaceId={null} empty={false} onStart={() => {}} />,
+      trailing: <NewThreadButton workspaceId={null} empty={false} onStart={() => {}} />,
     },
   },
   {
@@ -252,7 +252,7 @@ export default [
     props: {
       ...common,
       model: { activeId: null, live: [], dormant: [], heading: null, list: [] },
-      trailing: <NewThreadChooser workspaceId={null} empty onStart={() => {}} />,
+      trailing: <NewThreadButton workspaceId={null} empty onStart={() => {}} />,
     },
   },
 ];

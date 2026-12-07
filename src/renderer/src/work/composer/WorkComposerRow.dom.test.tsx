@@ -22,7 +22,6 @@ vi.mock("../../chrome/ContextMeter", () => ({
   ContextMeter: (props: { tokens?: boolean }) => <span data-testid="context-meter" data-tokens={props.tokens ? "" : undefined} />,
 }));
 vi.mock("../../chrome/ThreadTypeChip", () => ({ ThreadTypeChip: () => <span data-testid="type-chip" /> }));
-vi.mock("../../chrome/MasterCheck", () => ({ MasterCheck: () => <span data-testid="master" /> }));
 vi.mock("../../chrome/DraftTitleField", () => ({ DraftTitleField: () => <span data-testid="name-field" /> }));
 vi.mock("../../chrome/DraftHostPicker", () => ({ DraftHostPicker: () => <span data-testid="host-picker" /> }));
 vi.mock("../../chrome/CwdPicker", () => ({ CwdPicker: () => null }));
@@ -143,7 +142,7 @@ describe("a Work draft's composer", () => {
     expect(field(view).outerHTML).toContain("What should it do?");
     expect(view.container.outerHTML).not.toContain("How can I help you today?");
     await filing();
-    for (const id of ["type-chip", "master", "name-field", "host-picker", "context-meter", "code-access"]) expect(screen.queryByTestId(id)).toBeNull();
+    for (const id of ["type-chip", "name-field", "host-picker", "context-meter", "code-access"]) expect(screen.queryByTestId(id)).toBeNull();
     expect(screen.getByRole("button", { name: "Thread settings" })).toBeTruthy();
   });
 

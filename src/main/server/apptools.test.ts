@@ -83,6 +83,7 @@ const caller = {
 const fakeRegistry = {
   get: (id: string) => (id === caller.id ? caller : null),
   getProject: () => null,
+  selfPin: () => null,
   startWith: async (params: Record<string, unknown>, text: string) => {
     if (refuse) throw new Error(refuse)
     created.push({ ...params, firstMessage: text })

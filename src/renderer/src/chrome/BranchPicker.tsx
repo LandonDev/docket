@@ -263,7 +263,8 @@ export function BranchPicker({
         ) : (
           <TruncateTip text={label}>
             {/* Mono only for a real branch name: "No repo" is words. */}
-            <span className={cn("truncate text-xs", current && "font-mono")}>{label}</span>
+            {/* In a narrow draft row the word gives way and the glyph stays, as the host's and the type's do; the tooltip names it. */}
+            <span className={cn("truncate text-xs @max-[24rem]/draft-row:hidden", current && "font-mono")}>{label}</span>
           </TruncateTip>
         )}
       </Region>

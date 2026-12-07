@@ -44,6 +44,7 @@ import { branchOf, fastForwardFromOrigin, fastForwardMerge, fetchFastForward, re
 import type { Landed } from './mergeReview'
 import type { SessionBatchAction } from './sessionBatch'
 import type { SessionRegistry } from './sessions'
+import { isMasterSession, isSubMaster } from './orchestration'
 
 /**
  * A master thread's batch (contract-batch.ts): the steps its children
@@ -201,7 +202,23 @@ export interface StoredBatch {
   needs: NeedsYou[]
   /** a batch that came from a job, its rules made under that rule (`jobMaster`): a row without it is from before and is put right once */
   jobRules?: true
+  /** the master or the person wrote these rules (batch_rules, batch.setRules); false while they are the ones the row started with. A row from before this field reads as stated. */
+  stated: boolean
+  /** what the batches under this one landed (a sub-master's, and those under it): the landing thread's id to its subjects. The row keeps them, so they outlast an archived sub-master. */
+  below: Record<string, string[]>
 }
+
+/** A sub-master's rules until it or its master writes others: land only.
+ *  A master in another master's batch never gates or releases on its own;
+ *  the batch above it runs those once (docs/master-threads.md "Sub-masters"). */
+export const SUB_MASTER_BATCH_RULES: BatchRules = { land: 'as-they-finish', steps: [DEFAULT_BATCH_STEPS[0]], then: 'notify' }
+
+/** The rules a master's batch starts with: a sub-master's land only, else the default (land, gate, release). */
+export const startingRulesFor = (master: Pick<SessionMeta, 'id' | 'parentId' | 'isMaster' | 'masterId'> | null | undefined): BatchRules =>
+  master && isSubMaster(master) ? SUB_MASTER_BATCH_RULES : DEFAULT_BATCH_RULES
+
+/** A batch thread at work or yet to start: while a master has one, its editing tools refuse it (masterEditRefusal). */
+const AT_WORK = new Set<SessionMeta['status']>(['queued', 'starting', 'running', 'waiting', 'watching', 'paused'])
 
 /** The row nobody has run: every step pending, nothing landed (a proof's seed starts from this). */
 export const freshRow = (masterId: string, rules: BatchRules = DEFAULT_BATCH_RULES): StoredBatch => ({
@@ -216,7 +233,9 @@ export const freshRow = (masterId: string, rules: BatchRules = DEFAULT_BATCH_RUL
   deployWatch: null,
   leftOut: 0,
   stallToldAt: null,
-  needs: []
+  needs: [],
+  stated: false,
+  below: {}
 })
 
 /** The outcome of the Mac's publish job (remote/peerPublish.ts). */
@@ -583,6 +602,7 @@ export class Batches {
     const problem = stepsProblem(next.steps) ?? (job ? jobBatchProblem(job, next, row.rules.steps, by) : null)
     if (problem) throw new Error(problem)
     row.rules = next
+    row.stated = true
     row.steps = reconcileSteps(row.steps, withLandStep(next.steps))
     row.armed = true
     this.save(row)
@@ -612,6 +632,14 @@ export class Batches {
   /** The batch's steps as held, without building the state (boardDigest.ts: a step's time moves the batch). */
   stepsOf(masterId: string): readonly BatchStep[] {
     return this.rows.get(masterId)?.steps ?? []
+  }
+
+  /** A batch thread at work or yet to start (queued, starting, running,
+   *  waiting, watching or paused), here or on another host, or a
+   *  sub-master he stopped over a batch still open; null when none is.
+   *  While one is, the master does not edit (masterEditRefusal). */
+  liveChild(masterId: string): BatchMember | null {
+    return this.members(masterId).find((m) => AT_WORK.has(m.status) || (!!m.local && isSubMaster(m.local) && this.subOpen(m.local.id))) ?? null
   }
 
   /** Pause or Resume on the master reaching the batch's children on other hosts (sessions.ts cascadeBatch runs the local ones). */
@@ -800,7 +828,7 @@ export class Batches {
     if (!row) {
       row = parseRow(this.deps.store.getSetting(`${ROW_PREFIX}${masterId}`)) ?? undefined
       stored = !!row
-      row ??= freshRow(masterId, this.jobMaster(masterId) ? JOB_BATCH_RULES : DEFAULT_BATCH_RULES)
+      row ??= freshRow(masterId, this.jobMaster(masterId) ? JOB_BATCH_RULES : startingRulesFor(this.deps.registry.get(masterId)))
       this.rows.set(masterId, row)
     }
     if (!row.jobRules) this.jobRow(row, stored)
@@ -1001,20 +1029,14 @@ export class Batches {
     this.schedule(masterId)
   }
 
-  private record(row: StoredBatch, sessionId: string, branch: string, subjects: string[]): void {
+  private record(row: StoredBatch, sessionId: string, branch: string, subjects: string[], arm = true): void {
     const masterId = row.masterId
     const land = this.landId(row)
     // A landing after the end, after a red step, or after any end step ran:
     // the steps after land run again on the new head. What landed before
     // stays landed (it is on the branch); only the steps reopen. An
     // each-landing step keeps its last outcome until it runs again.
-    const endSteps = this.specs(row).filter((s) => s.kind !== 'land' && s.when !== 'each-landing')
-    if ((row.finishedAt || endSteps.some((s) => this.step(row, s.id).status !== 'pending')) && !this.gating.has(masterId)) {
-      for (const s of endSteps) this.reset(row, s.id)
-      row.finishedAt = null
-      row.version = null
-      row.deployRef = null
-    }
+    this.reopen(row)
     if (!row.landed.includes(sessionId)) row.landed.push(sessionId)
     const members = this.members(masterId)
     this.deps.timeline?.landed(masterId, sessionId, members.find((m) => m.id === sessionId)?.title ?? '')
@@ -1022,11 +1044,44 @@ export class Batches {
     delete row.holds[sessionId]
     row.branches[sessionId] = branch
     row.subjects[sessionId] = subjects
-    row.armed = true
+    if (arm) row.armed = true
     if (this.step(row, land).status !== 'running') this.begin(row, land, '')
     this.logLine(row, land, `${branch} landed${isRemoteAgentId(sessionId) ? ` on ${this.hostName(sessionId)}` : ''}`)
     this.progress(row, land, { done: row.landed.length, total: Math.max(members.length, row.landed.length) })
     this.detail(row, land, this.landDetail(row))
+    this.landedBelow(masterId, sessionId, subjects)
+  }
+
+  /** The end steps back to pending after a landing, unless they are running now. */
+  private reopen(row: StoredBatch): void {
+    const endSteps = this.specs(row).filter((s) => s.kind !== 'land' && s.when !== 'each-landing')
+    if ((row.finishedAt || endSteps.some((s) => this.step(row, s.id).status !== 'pending')) && !this.gating.has(row.masterId)) {
+      for (const s of endSteps) this.reset(row, s.id)
+      row.finishedAt = null
+      row.version = null
+      row.deployRef = null
+    }
+  }
+
+  /** A sub-master's batch landed a branch: the project head moved for the
+   *  batch above too, so its row keeps the landing (its notes, its early
+   *  gate) and its end steps run again once every thread is done. Only
+   *  within one project: a batch gates and releases its own checkout. */
+  private landedBelow(masterId: string, sessionId: string, subjects: string[], seen = new Set<string>()): void {
+    const master = this.deps.registry.get(masterId)
+    if (!master || !isSubMaster(master) || seen.has(masterId)) return
+    seen.add(masterId)
+    const top = this.deps.registry.get(master.masterId!)
+    const leaf = this.deps.registry.get(sessionId)
+    // A leaf that names another project landed in another checkout (one with none took its master's).
+    if (!top || top.projectId !== master.projectId || (leaf?.projectId && leaf.projectId !== top.projectId)) return
+    const above = this.row(top.id)
+    this.reopen(above)
+    above.below[sessionId] = subjects
+    above.armed = true
+    this.save(above)
+    this.schedule(top.id)
+    this.landedBelow(top.id, sessionId, subjects, seen)
   }
 
   /** The name of the host an encoded id lives on, for the log. */
@@ -1129,11 +1184,31 @@ export class Batches {
     if (s.threadType === 'planning' && s.planCompletedAt && !s.implementationId) return false
     // A landing still in flight (a steer took its call away and the turn ended): the branch is not in yet.
     if (this.deps.landing?.(s.id)) return false
+    // A sub-master is done when its own batch is: one he stopped idles over an open batch, and the batch above must not end on it.
+    if (isSubMaster(s) && this.subOpen(s.id)) return false
     if (DONE.has(s.status)) return true
     if (s.status !== 'idle' || s.failure) return false
     if ((s.background?.agents.length ?? 0) > 0) return false
     return this.deps.registry.hasCompletedTurn?.(s.id) ?? true
   }
+
+  /** A sub-master's own batch is not finished: still open, or stopped on a
+   *  red step (a merge that failed, a step of its own). The batch above
+   *  does not end on it, and its master does not edit over it. */
+  private subOpen(masterId: string): boolean {
+    // Two masters naming each other would ask in a circle.
+    if (this.asking.has(masterId)) return false
+    this.asking.add(masterId)
+    try {
+      const row = this.row(masterId)
+      // A red each-landing step is a report, never a stop: the end ran past it.
+      const stops = new Set(this.specs(row).filter((spec) => spec.when !== 'each-landing').map((spec) => spec.id))
+      return this.open(masterId) || row.steps.some((step) => step.status === 'failed' && stops.has(step.id))
+    } finally {
+      this.asking.delete(masterId)
+    }
+  }
+  private readonly asking = new Set<string>()
 
   private memberDone(m: BatchMember): boolean {
     return m.local ? this.done(m.local) : REMOTE_DONE.has(m.status)
@@ -1268,7 +1343,8 @@ export class Batches {
           this.logLine(row, land, `✗ ${h.branch}: ${why}`)
           return this.fail(master, row, land, `The batch's merge of ${h.branch} failed: ${why}. Rebase it on a child and call merge_branch there again; the batch finishes once every thread is done.`)
         }
-        this.record(row, id, h.branch, h.subjects)
+        // This pass is the end for what it merges itself: only a landing or a hold from outside it arms another.
+        this.record(row, id, h.branch, h.subjects, false)
         if (!h.host) this.deps.registry.append(id, { type: 'notice', kind: 'batch', message: `Merged by the batch: ${h.branch} → ${h.target} at ${result.sha.slice(0, 10)}${result.pushed ? ', pushed' : ''}` })
         else this.logLine(row, land, `${h.branch} merged from origin at ${result.sha.slice(0, 10)}`)
         this.save(row)
@@ -1290,6 +1366,20 @@ export class Batches {
       this.progress(row, land, { done: row.landed.length, total: Math.max(this.landers(row, members).length, row.landed.length) })
       this.end(row, land, 'passed', this.landDetail(row, row.leftOut))
       this.save(row)
+      // Nobody wrote these steps (they are the ones the row started with),
+      // no thread of the batch lands a branch (a research thread, a plan
+      // with no build, a chat) and nothing landed here or below (a landed
+      // thread archived since still counts: the row keeps it): a chat
+      // that pinned itself by starting a research thread must not gate or
+      // release the project on its way out. Steps a master or the person
+      // wrote run as written, and an implementation thread always counts,
+      // landed or not (below).
+      if (!row.stated && row.landed.length === 0 && row.held.length === 0 && this.landers(row, members).length === 0 && Object.keys(row.below).length === 0) {
+        for (const spec of this.specs(row)) if (spec.kind !== 'land' && spec.when !== 'each-landing') this.end(row, spec.id, 'skipped', 'nothing landed')
+        this.save(row)
+        await this.thenPhase(master, row)
+        return
+      }
       const outcome = await this.runSteps(master, row, project, target, 0)
       if (outcome === 'handed-off') {
         handedOff = true
@@ -1298,7 +1388,11 @@ export class Batches {
       if (outcome === 'failed') return
       await this.thenPhase(master, row)
     } finally {
-      if (!handedOff) this.gating.delete(master.id)
+      if (!handedOff) {
+        this.gating.delete(master.id)
+        // A landing that came while the end ran armed the batch and found the review shut: look again.
+        if (row.armed) this.schedule(master.id)
+      }
     }
   }
 
@@ -1570,7 +1664,7 @@ export class Batches {
       const text = `${s.detail}${took}`
       return s.kind === 'gate' ? `gate ${text}` : s.kind === 'shell' ? `${s.name} ${text}` : text
     }
-    const line = [this.landDetail(row, row.leftOut), ...row.steps.filter((s) => s.kind !== 'land').map(outcome)].filter(Boolean).join(', ')
+    const line = [...new Set([this.landDetail(row, row.leftOut), ...row.steps.filter((s) => s.kind !== 'land').map(outcome)].filter(Boolean))].join(', ')
     this.deps.registry.append(master.id, { type: 'notice', kind: 'batch', message: `Batch done: ${line}` })
     if (row.rules.then === 'archive-children') {
       for (const s of children) if (this.done(s)) await this.deps.registry.setArchived?.(s.id, true)
@@ -1686,7 +1780,8 @@ export class Batches {
         ? `Already running, nothing new started: ${this.runWords(row, ['gate', 'release'])}. The <batch-report> comes when it ends; end your turn.`
         : `The batch's own steps are running, nothing new started: ${this.runWords(row)}.`
     }
-    if (row.landed.length === 0) return `refused: nothing has landed yet; children land through merge_branch first`
+    // A landing from below counts once it is in this checkout: one pushed on another host reaches it at that batch's own end.
+    if (row.landed.length === 0 && !Object.keys(row.below).some((id) => !isRemoteAgentId(id))) return `refused: nothing has landed yet; children land through merge_branch first`
     const gateSpec = this.byKind(row, 'gate')
     if (!gateSpec) return `refused: the batch's steps name no gate; add one with ${BATCH_RULES_TOOL_NAME}`
     const releaseSpec = this.byKind(row, 'release')
@@ -1987,9 +2082,9 @@ export class Batches {
       )
   }
 
-  /** The release's notes: the master's title, then the landed children's subjects (boundNotes). */
+  /** The release's notes: the master's title, then the landed children's subjects (boundNotes), and those the batches under it landed. */
   notes(master: SessionMeta, row: StoredBatch): string {
-    return boundNotes(master.title, row.landed.flatMap((id) => row.subjects[id] ?? []))
+    return boundNotes(master.title, [...row.landed.flatMap((id) => row.subjects[id] ?? []), ...Object.values(row.below).flat()])
   }
 
   // ── the stall watch ──────────────────────────────────────────────────
@@ -2136,6 +2231,8 @@ function parseRow(raw: string | null | undefined): StoredBatch | null {
       leftOut: v.leftOut ?? 0,
       stallToldAt: typeof v.stallToldAt === 'number' ? v.stallToldAt : null,
       needs: Array.isArray(v.needs) ? v.needs : [],
+      stated: v.stated ?? true,
+      below: v.below ?? {},
       ...(v.jobRules === true ? { jobRules: true as const } : {})
     }
   } catch {
@@ -2251,6 +2348,17 @@ export async function handleBatch(
 
 /** Set by server/index.ts at boot; the app tools read it. */
 let current: Batches | null = null
+/** Why a master may not edit right now, or null (drivers/claude.ts asks at
+ *  each editing call): a master keeps its editing tools until its batch has
+ *  a live thread, and has them back when none is. */
+export function masterEditRefusal(session: Pick<SessionMeta, 'id' | 'parentId' | 'isMaster'>): string | null {
+  if (!isMasterSession(session)) return null
+  const live = current?.liveChild(session.id)
+  return live
+    ? `Batch thread "${live.title}" (${live.id}) is live, and while one is the master does not edit: send the change to a thread (send_to_agent) or start one for it. The editing tools are yours again when no batch thread is live.`
+    : null
+}
+
 export function setBatches(b: Batches | null): void {
   current = b
 }

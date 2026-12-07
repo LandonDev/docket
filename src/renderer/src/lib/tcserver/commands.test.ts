@@ -450,18 +450,20 @@ describe("a new thread's first send on a host that folds a draft whole (create.d
 });
 
 describe("thread commands", () => {
-  it("a chat draft ticked Master thread is created pinned; any other type or an unticked chat is not", async () => {
-    const chat = { ...newSession("local", "claude", "/repo"), draftMaster: true };
+  it("a chat draft picked as Master in a project is created pinned; any other type, a plain chat or a draft with no project is not", async () => {
+    const chat = { ...newSession("local", "claude", "/repo", undefined, undefined, { projectId: "p1" }), draftMaster: true };
     sessionStore.mutate([chat]);
     await send(chat, "run the batch", [], undefined, undefined);
     expect(link.of("session.create")[0]).toMatchObject({ threadType: "chat", master: true });
-    const plan = { ...newSession("local", "claude", "/repo", undefined, undefined, { threadType: "planning" }), draftMaster: true };
-    const plain = newSession("local", "claude", "/repo");
-    sessionStore.mutate([plan, plain]);
+    const plan = { ...newSession("local", "claude", "/repo", undefined, undefined, { projectId: "p1", threadType: "planning" }), draftMaster: true };
+    const plain = newSession("local", "claude", "/repo", undefined, undefined, { projectId: "p1" });
+    // A batch runs its steps on a project: a loose draft's pick pins nothing.
+    const loose = { ...newSession("local", "claude", "/repo"), draftMaster: true };
+    sessionStore.mutate([plan, plain, loose]);
     await send(plan, "plan it", [], undefined, undefined);
     await send(plain, "hello", [], undefined, undefined);
-    expect(link.of("session.create")[1]).not.toHaveProperty("master");
-    expect(link.of("session.create")[2]).not.toHaveProperty("master");
+    await send(loose, "hello", [], undefined, undefined);
+    for (const n of [1, 2, 3]) expect(link.of("session.create")[n]).not.toHaveProperty("master");
   });
 
   it("startThread passes master through to session.create", async () => {

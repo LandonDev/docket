@@ -3821,7 +3821,7 @@ box's right edge, ghost controls in 12px muted text (`ROW_CONTROL`).
   and chips stay. Picking a project with no mirror opens it first (`work.project.open`): the trigger shows its name
   with a 12px spinner just after it until it lands; the field keeps taking words but Send waits until the move
   lands or fails. A failure says so in a toast in plain words, and the control names the old place again. A Work Chat's draft reads "Work Chats" and its menu lists the
-  jobs. There is no type picker, Master thread, name field, host picker or context meter.
+  jobs. There is no type choice (Chat | Master and its other types), name field, host picker or context meter.
 - **The thread** asks "Reply, or steer the work". At its row's right end, without a press: the context meter (the code
   row's `ContextMeter`: the 14px ring, then the tokens of the window, "312K of 1M", where code says the percent; amber
   from 90% of the way to the thread's compaction point, src/shared/compaction.ts; the spinner while it compacts; its

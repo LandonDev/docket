@@ -273,8 +273,8 @@ async function createDraft(session: Session, first?: FirstSend): Promise<{ meta:
     agentType: agentTypeFor(session.threadType),
     ...(session.planPath ? { planPath: session.planPath } : {}),
     ...(session.threadRules ? { threadRules: session.threadRules } : {}),
-    // A chat draft ticked "Master thread" is born pinned, so its first spawn is a master's.
-    ...(session.draftMaster && (session.threadType ?? "chat") === "chat" ? { master: true } : {}),
+    // A chat draft picked as Master is born pinned, so its first spawn is a master's.
+    ...(session.draftMaster && session.projectId && (session.threadType ?? "chat") === "chat" ? { master: true } : {}),
     // A name typed in the draft row is the thread's title, kept over the generated one.
     ...(draftTitleOf(session) ? { title: draftTitleOf(session) } : {}),
     projectId: session.projectId ?? null,

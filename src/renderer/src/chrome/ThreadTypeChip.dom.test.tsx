@@ -35,7 +35,8 @@ describe("ThreadTypeChip", () => {
   it("lists every type with its hint", async () => {
     render(<ThreadTypeChip value="chat" onChange={() => {}} />);
     await open();
-    expect(await screen.findAllByRole("option")).toHaveLength(6);
+    // Every startable type: orchestration is retired and offered nowhere.
+    expect(await screen.findAllByRole("option")).toHaveLength(5);
     expect(screen.getByRole("option", { name: /^Research/ }).textContent).toContain(
       "Investigate with parallel explorers, produce a cited report",
     );
@@ -82,6 +83,45 @@ describe("ThreadTypeChip", () => {
     });
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("ThreadTypeChip holding only some types (the draft row's other types)", () => {
+  const some = ["planning", "implementation", "research"] as const;
+
+  it("reads Other, muted, while the value is none of them, and lists them alone with nothing chosen", async () => {
+    render(<ThreadTypeChip value="chat" types={some} onChange={() => {}} />);
+    const trigger = screen.getByRole("combobox", { name: "Other thread types" });
+    expect(trigger.textContent).toBe("Other");
+    expect(trigger.querySelector("svg[data-type-glyph]")).toBeNull();
+    expect(trigger.className.split(" ")).not.toContain("text-foreground");
+    await act(async () => {
+      fireEvent.click(trigger);
+    });
+    const options = await screen.findAllByRole("option");
+    expect(options.map((o) => o.querySelector("svg[data-type-glyph]")?.getAttribute("data-type-glyph"))).toEqual(["planning", "implementation", "research"]);
+    for (const option of options) expect(option.getAttribute("aria-selected")).not.toBe("true");
+  });
+
+  it("names the type it holds, with its glyph, in the foreground", () => {
+    render(<ThreadTypeChip value="research" types={some} onChange={() => {}} />);
+    // A reader hears the type it holds, not only that others exist.
+    const trigger = screen.getByRole("combobox", { name: "Thread type: Research" });
+    expect(trigger.textContent).toBe("Research");
+    // In a narrow row the name gives way and the glyph stays.
+    expect(trigger.querySelector("span.\\@max-\\[24rem\\]\\/draft-row\\:hidden")?.textContent).toBe("Research");
+    expect(trigger.querySelector("svg[data-type-glyph]")?.getAttribute("data-type-glyph")).toBe("research");
+    expect(trigger.className.split(" ")).toContain("text-foreground");
+  });
+
+  it("hands back the type picked from it", async () => {
+    const onChange = vi.fn();
+    render(<ThreadTypeChip value="chat" types={some} onChange={onChange} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("combobox", { name: "Other thread types" }));
+    });
+    await choose(/^Implement/);
+    expect(onChange).toHaveBeenCalledWith("implementation");
   });
 });
 

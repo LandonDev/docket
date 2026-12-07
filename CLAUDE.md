@@ -300,7 +300,9 @@ Read the file a task touches before changing that subject.
   (docs/PROJECT-PLAN.md). [docs/agents/plans-project-plan.md](docs/agents/plans-project-plan.md)
 - **Master threads** — a master's batch, queue and cap,
   steps engine (`batch_gate`, `deploy_watch` report later), board, status, timeline, Tell and Ask,
-  Also send to; orchestration threads retired. [docs/agents/master-threads.md](docs/agents/master-threads.md)
+  Also send to; orchestration threads retired; Master shown as a type in a draft (chrome/DraftType.tsx),
+  still the pin; a code chat pins itself at its first `app_start_thread` (`selfPin`); a master edits until
+  a batch thread is live (`masterEditRefusal`); a sub-master lands only. [docs/agents/master-threads.md](docs/agents/master-threads.md)
 - **Work editors** — what the document, sheet and deck kinds share: who hears a key (`data-editor-keys`,
   `MenuState.editing`), File → Print… and Export… as one `work:command` event a kind's Body answers
   (`useWorkCommands`), the Preview contract (`work/formats/preview.ts`, `previewProblems`), Print (`printOut.ts`), a file's

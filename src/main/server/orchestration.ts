@@ -507,6 +507,17 @@ const text = (t: string): { content: [{ type: 'text'; text: string }] } => ({
 // both thin wrappers, so every provider spawns and supervises subagents
 // the same way — never by shelling out to another CLI.
 
+/** May this thread pin itself as a master by starting a thread
+ *  (sessions.ts selfPin)? A code chat at the root, with a project, that is
+ *  no master and in no batch. A Work chat and a marked code thread are left
+ *  out: none ever started a root, and their batch tools are hidden. */
+export function chatPinsItself(thread: Pick<SessionMeta, 'parentId' | 'threadType' | 'isMaster' | 'masterId' | 'projectId' | 'scope' | 'linkFrom'>): boolean {
+  return thread.threadType === 'chat' && !thread.parentId && !thread.isMaster && !thread.masterId && !!thread.projectId && !fencedSession(thread)
+}
+
+/** The setting that remembers his "Remove as master" on a thread: it does not pin itself again. */
+export const masterDeclinedKey = (sessionId: string): string => `master-declined:${sessionId}`
+
 /** Is this session a master thread (CLAUDE.md "Master threads")? The pin
  *  lives on the thread's row (`isMaster`, `session.setMaster`); several
  *  threads of one project may be; a subagent never is. The row is read
@@ -1593,8 +1604,8 @@ of the batch (the done ones, all, or by id). You never delete a thread:
 deleting is the person's, from the board; asked to, archive and say so.
 You are woken by a <subagent-report> when a batch thread settles,
 including when it waits on a question you can relay or answer with
-answer_agent. You never edit code yourself: the editing tools are off for
-you; the threads do the work.
+answer_agent. While a batch thread is live you do not edit code (the
+tools refuse); with none live, a small fix is yours.
 
 When you open a batch, call batch_rules with the whole list of steps the
 app runs when the last thread is done, written for THIS project: the
@@ -1636,14 +1647,40 @@ decisions under "Decisions made while you were away".`
  */
 export const JOB_MASTER_NOTE = `Your batch came from a job, so two things above differ. You write no steps: the list is the land step alone, a Work master's always, and on a code master only the person adds more, from the board. batch_rules sets what follows and the summary; a Work master's batch always lands as they finish. batch_gate is not yours. A Work master's code threads are those it starts with app_start_thread and a linked workspaceId (app_linked_workspaces); each lands its own branch with merge_branch.`
 
+/** A sub-master's one more line: a master in another master's batch
+ *  (docs/master-threads.md "Sub-masters"). */
+export const SUB_MASTER_MECHANICS = `You are a sub-master: one thread of your master's batch, which hears your
+settles as it hears any batch thread's. Your steps start as land alone:
+your master's batch runs the gate and the release once. Write a gate,
+release, publish or deploy step only when your master tells you to.`
+
+/** A sub-master: a master that is itself a thread of another master's batch. */
+export const isSubMaster = (session: Pick<SessionMeta, 'id' | 'parentId' | 'isMaster' | 'masterId'>): boolean =>
+  !!session.isMaster && !session.parentId && !!session.masterId && session.masterId !== session.id
+
+/** The master block a thread reads: the mechanics, the note of a batch that came from a job, and a sub-master's line. */
+export function masterMechanicsFor(session: Pick<SessionMeta, 'id' | 'parentId' | 'isMaster' | 'masterId' | 'scope' | 'linkFrom'>): string {
+  const live = registry?.get(session.id) ?? session
+  return `${MASTER_MECHANICS}${fencedSession(live) ? `\n\n${JOB_MASTER_NOTE}` : ''}${isSubMaster({ ...live, isMaster: true }) ? `\n\n${SUB_MASTER_MECHANICS}` : ''}`
+}
+
+/** Where a chat that pinned itself mid-turn finds its batch tools until its next turn boots a master's harness (claude: they are listed deferred on an unpinned root, apptools.ts). */
+export const MASTER_TOOLS_DEFERRED =
+  'Your batch tools are behind tool search until your next turn: load them with ToolSearch (select:mcp__app__batch_rules,mcp__app__batch_gate,mcp__app__deploy_watch,mcp__app__adopt_thread,mcp__app__archive_threads,mcp__app__needs_you).'
+
 /** What a thread hears when it is pinned as a master, or unpinned, while
  *  its harness is up: the harness's prompt was built at its spawn
  *  (mechanicsFor), so until the next spawn carries the change the
  *  mechanics ride the conversation, into the live turn or ahead of the
- *  next message (sessions.ts setMaster). */
-export function masterPinNotice(master: boolean, job = false): string {
+ *  next message (sessions.ts setMaster). `self`: the chat pinned itself by
+ *  starting a thread (apptools.ts); `deferred`: its batch tools were listed
+ *  deferred at its spawn. */
+export function masterPinNotice(master: boolean, opts: { self?: boolean; deferred?: boolean; mechanics?: string } = {}): string {
+  const why = opts.self
+    ? 'This chat started a thread, so it is now a master thread and that thread is its batch (the person can remove the pin). Write steps with batch_rules only when your threads will land code: a thread that only reads or plans needs none.'
+    : "This thread was just pinned as its project's master thread."
   return master
-    ? `<master-pinned>\nThis thread was just pinned as its project's master thread. From here on:\n\n${MASTER_MECHANICS}${job ? `\n\n${JOB_MASTER_NOTE}` : ''}\n</master-pinned>`
+    ? `<master-pinned>\n${why} From here on:\n\n${opts.mechanics ?? MASTER_MECHANICS}${opts.deferred ? `\n\n${MASTER_TOOLS_DEFERRED}` : ''}\n</master-pinned>`
     : '<master-unpinned>\nThis thread is no longer a master thread: it has no batch, the batch tools refuse it, and it works as an ordinary thread again.\n</master-unpinned>'
 }
 
@@ -1658,7 +1695,7 @@ export function mechanicsFor(session: SessionMeta): string {
   // His Routing table reaches every spawner, but only once he saved one: the built-in rows name older models.
   const routing = saved ? `\n\n${routingText(rules, role)}` : ''
   const base = `${orchestratorMechanics(rules, role, notesMechanicsFor(session))}\n\n${awayMechanics(awayNow(session))}${computer ? `\n\n${computer}` : ''}${routing}`
-  return isMasterSession(session) ? `${base}\n\n${MASTER_MECHANICS}${fencedSession(session) ? `\n\n${JOB_MASTER_NOTE}` : ''}` : base
+  return isMasterSession(session) ? `${base}\n\n${masterMechanicsFor(session)}` : base
 }
 
 /** Is the person away right now for this thread's kind (away.ts, on the registry; Work by its row's scope, else Code)? A spawn reads it into its mechanics. */

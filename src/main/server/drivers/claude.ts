@@ -31,13 +31,13 @@ import {
   projectPlanSpawnPrompt,
   researchSpawnPrompt,
   ORCHESTRATOR_TOOLS,
-  isMasterSession,
   orchestratorMcp,
   orchestratorPrompt,
   researchWriteRoots,
   rulesFor
 } from '../orchestration'
 import { APP_TOOLS, appToolsMcp, computerMechanicsFor, releaseAppTools, withWorkTools } from '../apptools'
+import { masterEditRefusal } from '../batch'
 import { macToolsHooks, withMacTools } from '../macTools'
 import { computerHooks } from '../computer/mcp'
 import { mayUseFarDesktop } from '../work/scope'
@@ -55,7 +55,7 @@ import { ROUTED_OAUTH, claudeSkillRootFor, claudeSkillsGeneration } from '../ski
 import { claudeFastFor, noteClaudeInit } from './claudeTiers'
 import { guardInstanceEnv, unwrapBashCommand, wrapBashCommand } from '../processGuard'
 
-/** The editing tools an orchestrator without self-edit, or a master, loses. */
+/** The editing tools: an orchestrator without self-edit loses them, and a master is refused them while a batch thread is live. */
 const EDIT_TOOLS = ['Edit', 'MultiEdit', 'Write', 'NotebookEdit']
 // Test override of the CLI's autoCompactWindow, clamped to what it accepts
 // (100k arms compaction at ~67k; CLAUDE_AUTOCOMPACT_PCT_OVERRIDE in the
@@ -1887,9 +1887,16 @@ export const claudeDriver: HarnessDriver = {
 
     const writeRoots = researchWriteRoots(session)
     const webTools = permittedWebTools(session.permission)
-    // A project's master thread (CLAUDE.md "Master threads") steers its
-    // batch and never edits code itself, whatever the conduct rules say.
-    const master = isMasterSession(session)
+    // A master thread (docs/master-threads.md "The master edits until a
+    // thread is live") keeps its editing tools until its batch has a live
+    // thread. The tool set is fixed at spawn and a chat becomes a master
+    // mid-turn, so the rule is asked at each editing call (a PreToolUse
+    // hook: hooks fire in every permission mode), never read here.
+    const masterEditHook = async (): Promise<HookJSONOutput> => {
+      const why = masterEditRefusal(session)
+      if (!why) return { continue: true }
+      return { continue: true, hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } }
+    }
     // COMPUTER_MECHANICS for a thread with no typed prompt; a typed one reads it through mechanicsFor
     const computer = computerMechanicsFor(session)
     const options: Options = {
@@ -1935,6 +1942,7 @@ export const claudeDriver: HarnessDriver = {
       hooks: {
         PreToolUse: [
           { matcher: 'AskUserQuestion', hooks: [askUserQuestionHook] },
+          { matcher: EDIT_TOOLS.join('|'), hooks: [masterEditHook] },
           { matcher: 'Edit|Write|MultiEdit|NotebookEdit|Bash', hooks: [baselineHook] },
           ...(session.permission === 'auto' ? [{ matcher: 'Bash', hooks: [guardHook] }] : [])
         ],
@@ -1959,7 +1967,7 @@ export const claudeDriver: HarnessDriver = {
               // Task → Agent in the Fable-era CLI; deny both spellings.
               'Task',
               'Agent',
-              ...(conduct.selfEdit && !master ? [] : EDIT_TOOLS),
+              ...(conduct.selfEdit ? [] : EDIT_TOOLS),
               ...(conduct.selfShell ? [] : ['Bash'])
             ]
             return {
@@ -1993,9 +2001,8 @@ export const claudeDriver: HarnessDriver = {
               allowedTools: [...ORCHESTRATOR_TOOLS, ...APP_TOOLS, ...webTools],
               // Native subagent lanes are invisible to the user — the whole
               // point of spawn_agent is a visible, steerable session. The
-              // tool is Task in older CLIs, Agent in the Fable era. A
-              // project's master never edits code itself: its batch does.
-              disallowedTools: ['Task', 'Agent', ...(master ? EDIT_TOOLS : [])],
+              // tool is Task in older CLIs, Agent in the Fable era.
+              disallowedTools: ['Task', 'Agent'],
               systemPrompt: {
                 type: 'preset' as const,
                 preset: 'claude_code' as const,

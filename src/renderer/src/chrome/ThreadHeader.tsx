@@ -6,7 +6,7 @@ import type { ReadyMap } from "../lib/threadStripModel";
 import { TooltipProvider } from "../components/ui/tooltip";
 import { AgentsCue } from "./AgentsCue";
 import { ComputerCue } from "./ComputerCue";
-import { NewThreadChooser } from "./NewThreadChooser";
+import { NewThreadButton } from "./NewThreadButton";
 import { OpenBesideButton } from "./OpenBesideButton";
 import { ProjectPlanChip } from "./ProjectPlanChip";
 import {
@@ -62,7 +62,7 @@ export type ThreadHeaderProps = {
   onDelete: (id: string) => void;
   onSetRules: (id: string, rules: ThreadRules | null) => void;
   onRestore: (id: string) => void;
-  onNew: (threadType: ThreadType, tune: ThreadRules | null) => void;
+  onNew: () => void;
   onPauseAll: () => Promise<unknown>;
   onToggleRail: () => void;
   /** The thread menu's Type rows (App's onThreadTypeChange). */
@@ -171,7 +171,7 @@ export function ThreadHeader({
         stripRef={stripRef}
         overflow={overflow}
         onScrollBy={onScrollBy}
-        trailing={<NewThreadChooser workspaceId={workspaceId} empty={empty} onStart={onNew} />}
+        trailing={<NewThreadButton workspaceId={workspaceId} empty={empty} onStart={onNew} />}
         end={
           // Its own TooltipProvider: the strip's rows each have theirs, so no
           // provider sits around a scroller (the lazy one remounts what it wraps).
