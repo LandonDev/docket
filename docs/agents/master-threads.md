@@ -696,6 +696,28 @@ this is the short one.
   last; a report never wakes the thread alone while text waits.
   MASTER_MECHANICS prefers ending the turn and being woken to blocking
   waits.
+- **A master's message is its master's word.** `send_to_agent` from a
+  master to its batch thread (and `thread.send` from a master on another
+  host) reaches the thread's harness inside `<master-message from="…">`,
+  with one line after it: the master wrote it, Docket delivered it, no
+  tool returned it, and it is an order to act on as on his own message
+  (src/shared/threadWord.ts `wrapThreadWord`; into a running turn it also
+  asks for a one-line answer first). A parent's follow-up to its subagent,
+  and a message from the thread that started one across hosts, goes in
+  `<parent-message>` the same way. The first message is the brief and is
+  never wrapped; the transcript keeps the bare words with the who-sent-it
+  stamp. A batch thread's own first message names the tag in its standing
+  block (`MASTER_WORD_RULE`, `standingBlock { batch: true }`; a subagent
+  reads no such line), and a `wait_for_agent` the message ends answers
+  `{ status: 'steered', from: 'your master', message, note }` with the
+  note saying it is the master's order (`steerNote`), never "the person
+  sent a message". Why: on 2026-12-07 a batch thread twice took its
+  master's order for text a tool returned and ignored it; the bare words
+  had come beside a tool result (Claude Code sets a mid-turn message
+  there) and again as a wait's answer that called them the person's.
+  Whose word a message is comes from the row's writer and the reader's
+  own row (`wordFrom`, sessions.ts): the reader's `masterId`, else its
+  parent or starter. Proof: threadWord.registry.test.ts.
 - **A question gets an answer, and starts nothing.** There is no control
   for it. The composer had a switch named Ask from 2026-12-06 to
   2026-12-07 (chrome/ComposerBar.tsx `AskSwitch`, ⌘⇧A) and it is gone: it

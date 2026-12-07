@@ -41,6 +41,7 @@ import {
   type OrchestrationRules
 } from '@shared/rules'
 import type { RolePick } from '@shared/standingRules'
+import { steerNote } from '@shared/threadWord'
 import type { EventRow, SessionMeta } from '@shared/events'
 import { lookLetter, looksOfRound, newestRound, showingCount, type LooksDoc } from '@shared/looks'
 import { looks } from './looks'
@@ -1207,14 +1208,9 @@ async function waitForAgent(
   const steered = (v: unknown): v is { [STEERED]: SteerHeard } => !!v && typeof v === 'object' && STEERED in v
   const wasAborted = (v: unknown): v is { [ABORTED]: true } => !!v && typeof v === 'object' && ABORTED in v
   // A question (the composer's Ask) is answered, never acted on: the note says what its wrap says (notesPrompts.ts).
-  const steerReport = ({ text, ask }: SteerHeard): string =>
-    JSON.stringify({
-      status: 'steered',
-      message: text,
-      note: ask
-        ? 'the person asked a question into your turn; answer it, change nothing and start nothing because of it, then wait_for_agent again for the agents still running'
-        : 'the person sent a message into your turn; act on it (a plain question: answer it, change nothing), then wait_for_agent again for the agents still running'
-    })
+  // Whose message it is leads the answer: a master's order read as "the person sent" was once taken for a tool's text.
+  const steerReport = ({ text, ask, from }: SteerHeard): string =>
+    JSON.stringify({ status: 'steered', ...(from ? { from: from === 'master' ? 'your master' : 'the thread that started you' } : {}), message: text, note: steerNote(from, ask) })
   try {
     if (args.mode === 'all' && all.length > 1) {
       const both = await raced(

@@ -152,7 +152,7 @@ export class MasterRules {
     const rules = this.rulesFor(session) ?? given
     if (!rules) return null
     this.setHeard(session.id, null)
-    return standingBlock(rules, { work: isWork(session) })
+    return standingBlock(rules, { work: isWork(session), batch: !session.parentId && !!session.masterId })
   }
 
   /**

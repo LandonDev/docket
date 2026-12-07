@@ -1,5 +1,6 @@
 import { CATALOG, type ProviderId, type Reasoning } from './catalog'
 import { STANDING_HEADING } from './preamble'
+import { MASTER_WORD_RULE } from './threadWord'
 
 export { STANDING_HEADING }
 
@@ -345,10 +346,12 @@ const PARTS: Part[] = ['recipe', 'review', 'tests', 'ask']
  * rules (projectPreamble.ts): the heading, one line on whose they are, then
  * a line per rule and his own lines as written.
  */
-export function standingBlock(rules: EffectiveRules, opts: { work?: boolean } = {}): string {
+export function standingBlock(rules: EffectiveRules, opts: { work?: boolean; batch?: boolean } = {}): string {
   const said = sentences(rules, !!opts.work)
   const lines = [...PARTS.flatMap((p) => (said[p] ? [said[p]!] : [])), ...rules.lines]
-  return `${STANDING_HEADING}\n\nYour batch's master thread holds these for the person. They bind you and every thread or subagent you start (the app gives them to each: never copy them into a brief), and win where the project's rules differ.\n${lines.map((l) => `- ${l}`).join('\n')}`
+  // A batch thread itself is the one its master writes to (threadWord.ts): its subagents hear from their parent.
+  const word = opts.batch ? `\n\n${MASTER_WORD_RULE}` : ''
+  return `${STANDING_HEADING}\n\nYour batch's master thread holds these for the person. They bind you and every thread or subagent you start (the app gives them to each: never copy them into a brief), and win where the project's rules differ.\n${lines.map((l) => `- ${l}`).join('\n')}${word}`
 }
 
 /**

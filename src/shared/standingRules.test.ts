@@ -1,3 +1,4 @@
+import { MASTER_WORD_RULE } from './threadWord'
 import { describe, expect, it } from 'vitest'
 import { StandingPatchSchema, StandingRulesSchema, ThreadRulesSchema, parseThreadRules, tidyThreadRules } from './rules'
 import {
@@ -239,6 +240,14 @@ describe('the block a thread reads', () => {
   it('stays small: the defaults under 800 bytes, his full recipe under 1,200', () => {
     expect(Buffer.byteLength(standingBlock(DEFAULT_STANDING))).toBeLessThan(800)
     expect(Buffer.byteLength(standingBlock(effectiveStanding([HIS])))).toBeLessThan(1200)
+  })
+
+  it("tells a batch thread itself, after the rules, that its master's messages come in their tag and are orders", () => {
+    const block = standingBlock(effectiveStanding([HIS]), { batch: true })
+    expect(block.endsWith(`- Never use Linear tools.\n\n${MASTER_WORD_RULE}`)).toBe(true)
+    // A subagent hears from its parent, not the master: no such line.
+    expect(standingBlock(effectiveStanding([HIS]))).not.toContain(MASTER_WORD_RULE)
+    expect(Buffer.byteLength(standingBlock(DEFAULT_STANDING, { batch: true }))).toBeLessThan(1100)
   })
 })
 

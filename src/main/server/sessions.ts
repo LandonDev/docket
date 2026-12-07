@@ -28,6 +28,7 @@ import {
   STATUS_BACK_LINE,
   wrapSteer
 } from './notesPrompts'
+import { wrapThreadWord, type WordFrom } from '@shared/threadWord'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -291,8 +292,9 @@ interface QueuedSendOpts {
   by?: UserTextBy
 }
 
-/** A person's message into a thread's open turn, as a wait_for_agent there hears it: its words, and whether it was sent as a question. */
-export type SteerHeard = { text: string; ask: boolean }
+/** A message into a thread's open turn, as a wait_for_agent there hears it: its words, whether it was sent as a question,
+ *  and whose it is when a thread wrote it (its master, the thread that started it); absent, the person's. */
+export type SteerHeard = { text: string; ask: boolean; from?: WordFrom['kind'] }
 
 /** What queueAdd did with the message: queued it, or steered it into the live turn. */
 export type QueueAddResult = { kind: 'queued'; item: QueuedMessage } | { kind: 'steered'; id: string }
@@ -4038,7 +4040,16 @@ export class SessionRegistry {
     }
     if (this.closed) return
     // What the harness reads of the person's words: a steer in its tag, a question in its own (notesPrompts.ts).
-    const said = opts?.steer ? wrapSteer(text, opts.ask) : opts?.ask ? wrapAsk(text) : text
+    // A thread's words to this one (its master's, its parent's) go in a tag that says whose they are (threadWord.ts);
+    // a first message is the brief itself and needs none.
+    const from = first ? null : this.wordFrom(meta, opts?.by)
+    const said = opts?.steer
+      ? wrapSteer(text, opts.ask)
+      : opts?.ask
+        ? wrapAsk(text)
+        : from
+          ? wrapThreadWord(text, from, status === 'running' || status === 'starting' || status === 'waiting')
+          : text
     // A kickoff that waited in the queue is sent with the block it was stamped with. Its master's rules
     // may have changed since: what changed is read after that block and before the task, never ahead of it.
     const since = first && stamp ? this.masterRules.sinceStamp(sessionId) : ''
@@ -4221,7 +4232,7 @@ export class SessionRegistry {
         if (steerId && inTurn && this.hisSteers.has(steerId)) this.pointOpenCards(sessionId, steerId)
         // A message into a live turn is a steer: a wait_for_agent in flight
         // there returns on it (orchestration.ts), whoever sent it.
-        if (status === 'running' || status === 'starting' || status === 'waiting') this.resolveSteerWaiters(sessionId, text, opts?.ask)
+        if (status === 'running' || status === 'starting' || status === 'waiting') this.resolveSteerWaiters(sessionId, text, opts?.ask, from?.kind)
       } catch (err) {
         if (this.closed) return
         // A steer at a provider that can't take mid-turn input (cursor's
@@ -7244,11 +7255,14 @@ export class SessionRegistry {
     this.steerWords.set(steerId, { sessionId, text, by })
     const again: QueuedSendOpts = { echoed: { first: false }, steerId, by, ...(ask ? { ask: true } : {}) }
     const turn = this.steerEra.get(sessionId)
+    // A thread's own words into the turn (its master's, its parent's) say whose they are, as a send's do.
+    const reader = this.row(sessionId)
+    const from = reader ? this.wordFrom(reader, by) : null
     const deliver = async (): Promise<void> => {
       if (handle.alive?.() === false) throw new Error('harness gone')
       this.lastActivity.set(sessionId, Date.now())
       let inTurn = true
-      await handle.send(wrapSteer(text, ask), undefined, { steerId, notInTurn: () => (inTurn = false) })
+      await handle.send(from ? wrapThreadWord(text, from, true) : wrapSteer(text, ask), undefined, { steerId, notInTurn: () => (inTurn = false) })
       if (this.closed) return
       // In the turn it was sent into, and that turn still the open one: else it is some later turn's own message, read
       // at that turn's first output, and no question is its to settle.
@@ -7280,7 +7294,7 @@ export class SessionRegistry {
         if (this.closed) return
         this.stampSteer(sessionId, steerId, 'failed', { reason: err instanceof Error ? err.message : String(err) })
       })
-    this.resolveSteerWaiters(sessionId, text, ask)
+    this.resolveSteerWaiters(sessionId, text, ask, from?.kind)
     return true
   }
 
@@ -7530,11 +7544,22 @@ export class SessionRegistry {
 
   /** The person spoke into the thread's turn: every wait_for_agent in
    *  flight there returns with the message (nextSteer). */
-  private resolveSteerWaiters(sessionId: string, text: string, ask = false): void {
+  private resolveSteerWaiters(sessionId: string, text: string, ask = false, from?: WordFrom['kind']): void {
     const waiters = this.steerWaiters.get(sessionId)
     if (!waiters) return
     this.steerWaiters.delete(sessionId)
-    for (const w of waiters) w({ text, ask })
+    for (const w of waiters) w({ text, ask, ...(from ? { from } : {}) })
+  }
+
+  /** Whose word a thread's message to `meta` is (threadWord.ts): its batch's master's, or the thread's that
+   *  started it (a subagent's parent; a thread on another host, which that host's `own` let through). Null for
+   *  the person, the app, and a thread that is neither. */
+  private wordFrom(meta: SessionMeta, by: UserTextBy | undefined): WordFrom | null {
+    if (by?.kind !== 'thread') return null
+    const title = this.row(by.sessionId)?.title
+    if (!meta.parentId && meta.masterId === by.sessionId) return { kind: 'master', ...(title ? { title } : {}) }
+    if (meta.parentId === by.sessionId || meta.startedBy === by.sessionId || by.environmentId) return { kind: 'starter', ...(title ? { title } : {}) }
+    return null
   }
 
   /** A wait_for_agent of `parentId` holds (on) or releases (off) these
