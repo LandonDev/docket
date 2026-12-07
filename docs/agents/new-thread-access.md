@@ -20,8 +20,9 @@ carries a fallback of its own. The table of every path and what it did before is
 - **The window** (`newThreadAccess`, lib/session.ts; the workspace store answers through
   `setNewThreadAccess`): every draft built by `newSession`/`newDefaultSession` shows his defaults for
   its host and workspace (the project's workspace for a project thread), else the built-in. The
-  composer shows that live on an unsent draft he did not pick (threadChat.tsx `useShownAccess`), so a
-  draft made before the defaults loaded catches up.
+  composer shows that live on an unsent draft he did not pick (lib/shownAccess.ts `useShownAccess`,
+  read in the store's snapshot: the built renderer's React Compiler froze it when it was read in the
+  hook's body), so a draft made before the defaults loaded catches up.
 - **A draft sends no access unless he picked it** (`accessPicked`, set by the composer's picker;
   `accessParams`, carried by `ensureCreated`). The host then decides from its own copy of his
   defaults: right host, right workspace, whatever the window had loaded. A remembered draft
@@ -117,9 +118,14 @@ A new thread's provider, model and effort follow the same shape as its access. H
   Before this, draft adoption kept the draft's own values, so a dock draft made on the built-in kept
   showing Auto-accept edits on a thread the host had made at Full access (commands.test.ts runs the
   writes `onSubmit` makes after the create).
-- **What the window has heard**: it reads his defaults when a link opens and after its own save
-  (workspaces.ts `refresh`, `loadDefaults`). `defaults.set` from another client sends no push, so
-  until this window reconnects, an unpicked draft shows (but never sends) the defaults it last read.
+- **What the window has heard**: it reads his defaults when a link opens, after its own save, and
+  again on each `workspaces` push (workspaces.ts `refresh`, `readDefaults`). A host sends that push
+  whenever a synced setting changes (`setSyncedSetting`), from any client or from following the box
+  (remote/rulesSync.ts), so an unpicked draft shows the host's current defaults about a second after
+  the host has them; a burst of pushes reads once more after the read that is out (`reread`). A read
+  that fails keeps the last answer and marks it stale (`useThreadDefaultsStale`). The
+  host still decides from its own copy at the create: a desktop that has not yet followed a change
+  made on the box starts the thread at its old defaults, and the label says the same.
 - **Picked on purpose**: a second opinion and a hand-off (he chose the harness and model in the
   menu), the Mail chat's move off Muse (MailDock.tsx `onClaude`, a rule of the product, kept over a re-seed). Start
   build's dialog sends the model it shows (the plan thread's, by the product's rule) to

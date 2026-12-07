@@ -181,6 +181,8 @@ class WorkspaceStore {
   private state: WorkspaceCatalog = EMPTY;
   private listeners = new Set<() => void>();
   private links = new Map<string, { link: Link; detach: (() => void)[] }>();
+  /** Hosts with a re-read out, each with the workspaces of a push that came meanwhile (null: none came). */
+  private rereads = new Map<string, string[] | null>();
   /** Writes made to each scope's defaults, by scope: a read that started before the newest write is not stored when
    *  it lands, so an answer older than a save never puts the set it replaced back. */
   private defaultsWrites = new Map<string, number>();
@@ -245,6 +247,7 @@ class WorkspaceStore {
     this.links.clear();
     this.iconRequests.clear();
     this.defaultsWrites.clear();
+    this.rereads.clear();
     this.set(EMPTY);
   }
 
@@ -299,10 +302,32 @@ class WorkspaceStore {
       workspaces.map((w) => ({ ...w, environmentId })),
       projects.map((p) => ({ ...p, environmentId })),
     );
-    const ids = workspaces.map((w) => w.id);
-    // One ask for every scope where the host takes it (its hello lists `defaults.list`), else one a scope.
+    await this.readDefaults(link, workspaces.map((w) => w.id));
+  }
+
+  /** Every scope's thread defaults on one host: one ask where the host takes it (its hello lists `defaults.list`),
+   *  else one a scope. */
+  private async readDefaults(link: Link, ids: string[]): Promise<void> {
+    const environmentId = link.environmentId;
     if (registry.statusOf(environmentId).lastHello?.features?.includes("defaults.list")) await this.loadAllDefaults(link, ids);
     else await Promise.all([null, ...ids].map((id) => this.loadDefaults(environmentId, id)));
+  }
+
+  /** Read a host's defaults again after its push. A burst of pushes (a sync pull sends several) makes one read while
+   *  one is out, of the newest push's workspaces, never one a push. */
+  private reread(environmentId: string, ids: string[]): void {
+    if (this.rereads.has(environmentId)) {
+      this.rereads.set(environmentId, ids);
+      return;
+    }
+    const link = this.links.get(environmentId)?.link;
+    if (!link) return;
+    this.rereads.set(environmentId, null);
+    void this.readDefaults(link, ids).finally(() => {
+      const again = this.rereads.get(environmentId);
+      this.rereads.delete(environmentId);
+      if (again) this.reread(environmentId, again);
+    });
   }
 
   /** Every scope's defaults on a host in one `defaults.list`; a scope it did not answer, or a failed ask, is read alone. */
@@ -477,6 +502,9 @@ class WorkspaceStore {
   private onPush(push: ServerPush, environmentId: string): void {
     if (push.push === "workspaces") {
       this.merge(environmentId, push.workspaces.map((w) => ({ ...w, environmentId })));
+      // The host re-sends its workspaces when a synced setting changes (its thread defaults followed the box,
+      // remote/rulesSync.ts), and says nothing else: read the defaults again, or a new draft shows the old access.
+      this.reread(environmentId, push.workspaces.map((w) => w.id));
     } else if (push.push === "projects") {
       this.merge(environmentId, undefined, push.projects.map((p) => ({ ...p, environmentId })));
     }

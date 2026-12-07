@@ -326,6 +326,35 @@ describe("thread defaults", () => {
     expect(workspaceStore.defaultsFor("local", "w2")).toEqual(set());
   });
 
+  it("re-reads its defaults on the host's workspaces push, which is how a host says a synced setting changed", async () => {
+    workspaceStore.attach(link);
+    await tick();
+    await tick();
+    expect(workspaceStore.defaultsFor("local", null)?.permission).toBe("edits");
+    // The host's copy changes behind the window: it followed the box (remote/rulesSync.ts) and re-sent its workspaces.
+    link.stored.set("", set({ permission: "auto" }));
+    link.push({ push: "workspaces", workspaces: link.workspaces });
+    await tick();
+    await tick();
+    expect(workspaceStore.defaultsFor("local", null)?.permission).toBe("auto");
+    expect(workspaceStore.defaultsFor("local", "w1")?.permission).toBe("auto");
+  });
+
+  it("a burst of pushes reads its defaults once more after the read that is out, never once a push", async () => {
+    workspaceStore.attach(link);
+    await tick();
+    await tick();
+    link.calls.length = 0;
+    link.push({ push: "workspaces", workspaces: link.workspaces });
+    link.stored.set("", set({ permission: "auto" }));
+    link.push({ push: "workspaces", workspaces: link.workspaces });
+    link.push({ push: "workspaces", workspaces: link.workspaces });
+    for (let i = 0; i < 6; i++) await tick();
+    const globalReads = link.calls.filter((c) => c.method === "defaults.get" && (c.params as { workspaceId: string | null }).workspaceId === null);
+    expect(globalReads).toHaveLength(2);
+    expect(workspaceStore.defaultsFor("local", null)?.permission).toBe("auto");
+  });
+
   it("a global change reaches every workspace without its own override", async () => {
     link.stored.set("w2", set({ provider: "cursor" }));
     workspaceStore.attach(link);

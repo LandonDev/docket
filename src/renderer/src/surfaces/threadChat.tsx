@@ -37,7 +37,6 @@ import type { RecentProject } from "../lib/recents";
 import type { OpenFileFn } from "../lib/search";
 import {
   sameComposerChrome,
-  newThreadAccess,
   sameSessionChrome,
   sessionDisplayTitle,
   sessionWorkCwd,
@@ -50,7 +49,7 @@ import {
 } from "../lib/session";
 import * as serverCommands from "../lib/tcserver/commands";
 import { sessionStore, useQueue } from "../lib/tcserver/store";
-import { useWorkspaceCatalog } from "../lib/tcserver/workspaces";
+import { useShownAccess } from "../lib/shownAccess";
 import type { ThreadType } from "../lib/tcserver/types";
 import type { DraftPlace } from "../lib/projectDrafts";
 import { AgentTranscript, type JumpState } from "./AgentTranscript";
@@ -157,12 +156,6 @@ type ThreadComposerProps = {
  *  review strip. Memoized: handed the session as `useThreadChat` keeps it
  *  (`sameComposerChrome`), it skips every streamed delta and every meta push
  *  that moves only what it does not draw. */
-/** The access a composer shows: an unsent draft he did not pick shows his defaults as they load (lib/session.ts `newThreadAccess`). */
-function useShownAccess(session: Session): RuntimeMode {
-  useWorkspaceCatalog();
-  const unpicked = !session.accessPicked && sessionStore.isDraft(session.id) && !sessionStore.isProvisional(session.id);
-  return unpicked ? newThreadAccess(session.environmentId, session) : session.runtimeMode;
-}
 
 export const ThreadComposer = memo(function ThreadComposer({
   session,
