@@ -1536,7 +1536,8 @@ const NIGHT_POSTS: [number, string][] = [
   [5.1 * HOUR, 'The iPad layout failed once on the simulator and is running again.'],
   [4 * HOUR, 'Sync conflicts now ask which copy to keep.'],
   [2.75 * HOUR, 'Search offline is running its tests; the conflict screen waits its turn to merge.'],
-  [90 * MIN, 'Three threads are done; offline writes should finish within the hour.'],
+  // Under an hour: the list says its age, not its clock time.
+  [40 * MIN, 'Three threads are done; offline writes should finish within the hour.'],
   [25 * MIN, 'Offline writes are nearly done; the tests and the release come after.']
 ]
 const NIGHT_LOOKED = 8 * HOUR

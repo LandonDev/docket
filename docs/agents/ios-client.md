@@ -705,7 +705,8 @@
   then Working, Waiting and Landed. Every rule is a twin of a desktop file,
   named in its header, with that file's test cases ported so the two
   cannot drift:
-  `Rendering/BoardAccount.swift` (master/accountModel.ts: `items`, the
+  `Rendering/BoardAccount.swift` (master/accountModel.ts: `items`, `timeWords` (a line's age under an hour, its
+  clock time after), the
   Updates section's rows from `batch.timeline`; `said`, a thread line;
   `linesWant`, `updateTimes`, `newestUpdate`, `unseenCount`, the rule's and
   the folds' words, `stepWord`: the stored "Gate" is "Tests"),

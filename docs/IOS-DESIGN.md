@@ -2505,7 +2505,13 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
   `batch.timeline`'s pages; Landon: "the benefit of master is it should
   know everything and be able to be the gatekeeper to me"). Each of the
   master's own updates is `time | sentence`: its time in the stamp step in
-  a 60 pt column (the app's one clock, in the phone's zone), the sentence
+  a 68 pt column, **its age while it is under an hour old** ("just now",
+  "4 min ago", the head's words for an age) **and its clock time after**
+  ("12:08 PM": the app's one clock, in the phone's zone;
+  `BoardAccount.timeWords`), read again at the board's half-minute tick;
+  the column holds the widest of them, so a time that changes its words
+  moves nothing beside it. A thread's line and his own message say their
+  time the same way. Then the sentence
   in the title step, three lines at most (a status of the cap's hundred
   characters is whole); the update the head shows is not said again. **An
   update he has not seen is medium weight in `foreground`; one he has seen

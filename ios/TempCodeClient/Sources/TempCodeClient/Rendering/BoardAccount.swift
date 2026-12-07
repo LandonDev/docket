@@ -180,8 +180,21 @@ public enum BoardAccount {
     /// The press for older pages: above the rule, what is new to him still on the host; inside Earlier, the history's.
     public static func olderWords(unseen: Bool) -> String { unseen ? "Load older updates" : "Older" }
 
-    /// A press on his message lands on it in the chat.
-    public static func jumpLabel(time: String, text: String) -> String { "Go to your message of \(time): \(text)" }
+    /// A press on his message lands on it in the chat. `time` is the row's own words, an age or a clock time ("from 4 min ago", "from 10:38 PM").
+    public static func jumpLabel(time: String, text: String) -> String { "Go to your message from \(time): \(text)" }
+
+    /// How long a line of the account says its age before it says its clock time: an hour (accountModel.ts
+    /// `STAMP_AGO_MS`).
+    public static let agoMs = 60 * 60_000
+
+    /// A line's time in the list (accountModel.ts `stampWords`; Landon, 2026-12-07: "x time ago if under an hour
+    /// or the time if before that"):
+    /// under an hour its age in the head's words ("just now", "4 min ago", `MasterBoard.agoWords`), which is what
+    /// he asks of something fresh; older, its clock time (`clock`: the app's one clock), which is what places it
+    /// in his day. A time ahead of this clock (the host's runs fast) reads "just now".
+    public static func timeWords(at: Int, now: Int, clock: (Int) -> String) -> String {
+        now - at < agoMs ? MasterBoard.agoWords(ms: now - at) : clock(at)
+    }
 
     /// "You last looked at 10:41 PM", "… yesterday at 10:41 PM", "… Fri, Dec 4 at 10:41 PM"; "New to you" before he ever
     /// looked; no words after a look that did not reach what stands above the rule.

@@ -21,8 +21,8 @@ enum MasterLayout {
     /// Where a waiting or landed row's cause starts after its title on a wide list (an iPad's board); a phone's
     /// row is narrower than this and a cause, so there it goes under the title.
     static let causeEdge: CGFloat = 240
-    /// The timeline's time column, wide enough for "12:08 PM" in the stamp step.
-    static let timeColumn: CGFloat = 60
+    /// The account's time column, wide enough for "59 min ago" and "12:08 PM" in the stamp step.
+    static let timeColumn: CGFloat = 68
     /// How often the rows' clocks and the status's age are read again, in seconds.
     static let tick: Double = 30
     /// How long the row a notice opened keeps its wash.

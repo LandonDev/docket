@@ -465,7 +465,22 @@ private func line(_ kind: TimelineEntry.Kind, title: String? = nil, text: String
         #expect(BoardAccount.unseenWords(lookedAt: 5, never: false, day: "yesterday") { _ in "10:41 PM" } == "New since yesterday at 10:41 PM")
         #expect(BoardAccount.unseenWords(lookedAt: 0, never: true, day: "") { _ in "" } == "New to you")
         #expect(BoardAccount.unseenWords(lookedAt: 0, never: false, day: "") { _ in "" } == "Show unseen")
-        #expect(BoardAccount.jumpLabel(time: "10:38 PM", text: "Go.") == "Go to your message of 10:38 PM: Go.")
+        #expect(BoardAccount.jumpLabel(time: "10:38 PM", text: "Go.") == "Go to your message from 10:38 PM: Go.")
+        #expect(BoardAccount.jumpLabel(time: "4 min ago", text: "Go.") == "Go to your message from 4 min ago: Go.")
+    }
+
+    @Test("a line under an hour old says its age in the head's words, an older one its clock time") func timeWords() {
+        let now = 10 * 60 * 60_000
+        func words(_ ago: Int) -> String { BoardAccount.timeWords(at: now - ago, now: now) { _ in "9:12 AM" } }
+        #expect(words(20_000) == "just now")
+        #expect(words(60_000) == "1 min ago")
+        #expect(words(4 * 60_000 + 59_000) == "4 min ago")
+        #expect(words(59 * 60_000 + 59_000) == "59 min ago")
+        // From the hour on, where it stands in his day.
+        #expect(words(60 * 60_000) == "9:12 AM")
+        #expect(words(5 * 60 * 60_000) == "9:12 AM")
+        // The host's clock ahead of the phone's.
+        #expect(words(-45_000) == "just now")
     }
 
     @Test("a day heading's key names its label and the row under it") func dayKey() {

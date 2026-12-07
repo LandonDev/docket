@@ -40,7 +40,7 @@ struct BoardAccountRow: View {
                     .multilineTextAlignment(.leading)
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel(unseen ? "\(BoardAccount.unseenLabel). \(MasterBoard.clockTime(at)). \(text)" : "\(MasterBoard.clockTime(at)). \(text)")
+            .accessibilityLabel(unseen ? "\(BoardAccount.unseenLabel). \(time(at)). \(text)" : "\(time(at)). \(text)")
             .modifier(SeenWatch(at: unseen ? at : nil, feed: feed))
             .accessibilityIdentifier(unseen ? "board-update-unseen" : "board-update")
         case .said(_, let at, let who, let text, let mark, let sessionId):
@@ -73,7 +73,7 @@ struct BoardAccountRow: View {
                 }
             }
             .buttonStyle(.pressableStatic)
-            .accessibilityLabel(BoardAccount.jumpLabel(time: MasterBoard.clockTime(at), text: text))
+            .accessibilityLabel(BoardAccount.jumpLabel(time: time(at), text: text))
         case .day(_, let label):
             Text(label)
                 .textStep(.heading)
@@ -124,8 +124,11 @@ struct BoardAccountRow: View {
         let large = typeSize.isAccessibilitySize
         let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: MasterLayout.lineGap)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Layout.rowGap))
         return layout {
-            Text(at > 0 ? MasterBoard.clockTime(at) : "12:08 PM")
+            // Its age under an hour, its clock time after; the column is as wide as the widest of them, so a
+            // time that changes its words moves nothing beside it.
+            Text(at > 0 ? time(at) : "12:08 PM")
                 .textStep(.stamp)
+                .monospacedDigit()
                 .lineLimit(1)
                 .frame(width: large ? nil : timeColumn, alignment: .leading)
             words()
@@ -136,6 +139,11 @@ struct BoardAccountRow: View {
         .padding(.vertical, quiet ? Layout.rowVertical / 2 : Layout.rowVertical)
         .frame(minHeight: quiet ? ButtonMetrics.small : nil)
         .contentShape(Rectangle())
+    }
+
+    /// A line's time as the list says it (`BoardAccount.timeWords`), read again at each of the board's ticks.
+    private func time(_ at: Int) -> String {
+        BoardAccount.timeWords(at: at, now: now) { MasterBoard.clockTime($0) }
     }
 
     @ViewBuilder
