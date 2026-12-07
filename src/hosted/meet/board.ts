@@ -26,6 +26,8 @@ export type Shown = Board & {
   names: string[]
   /** a days board's date number at a place, offered or not */
   face?: (col: number, row: number) => string | null
+  /** a days board's month over a later month's first day */
+  month?: (col: number, row: number) => string | null
 }
 
 const sizeOf = (cells: Cell[]) => cells.reduce((n, c) => Math.max(n, c.i + 1), 0)
@@ -115,11 +117,8 @@ export function daysBoard(cells: Cell[], locale: string, firstDay: number): Show
   const from = startOf(dayAt(dates[0]!))
   const weeks = Math.floor((startOf(dayAt(dates[dates.length - 1]!)) - from) / (7 * DAY)) + 1
   const monthOf = (t: number) => new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' }).format(t)
-  const rows: Row[] = Array.from({ length: weeks }, (_, w) => {
-    const days = Array.from({ length: 7 }, (_, d) => from + (w * 7 + d) * DAY)
-    const first = days.find((t) => new Date(t).getUTCDate() === 1)
-    return { key: isoOf(days[0]!), label: w === 0 ? monthOf(days.find((t) => isoOf(t) >= dates[0]!) ?? days[0]!) : first !== undefined ? monthOf(first) : '', lead: true }
-  })
+  const opening = monthOf(dayAt(dates[0]!))
+  const rows: Row[] = Array.from({ length: weeks }, (_, w) => ({ key: isoOf(from + w * 7 * DAY), label: w === 0 ? opening : '', lead: true }))
   const columns: Column[] = Array.from({ length: 7 }, (_, d) => {
     const t = from + d * DAY
     return { key: String((firstDay + d) % 7), top: new Intl.DateTimeFormat(locale, { weekday: 'narrow', timeZone: 'UTC' }).format(t), long: new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' }).format(t) }
@@ -128,6 +127,12 @@ export function daysBoard(cells: Cell[], locale: string, firstDay: number): Show
   const rowOfDate = (date: string) => isoOf(startOf(dayAt(date)))
   const shown = placed('days', cells, columns, rows, (c) => (c.date ? colOfDate(c.date) : null), (c) => (c.date ? rowOfDate(c.date) : null), (c) => dayShort(c.date!, locale))
   shown.face = (col, row) => (col < 0 || row < 0 || col > 6 || row >= weeks ? null : String(new Date(from + (row * 7 + col) * DAY).getUTCDate()))
+  shown.month = (col, row) => {
+    if (col < 0 || row < 0 || col > 6 || row >= weeks) return null
+    const t = from + (row * 7 + col) * DAY
+    // the first of a month the gutter does not already name
+    return new Date(t).getUTCDate() === 1 && !(isoOf(t) <= dates[0]! && monthOf(t) === opening) && t > dayAt(dates[0]!) ? monthOf(t) : null
+  }
   return shown
 }
 

@@ -105,14 +105,15 @@ describe('a poll’s page', () => {
     const first = g.querySelector<HTMLElement>('[data-i="0"]')!
     expect(first.getAttribute('aria-label')).toMatch(/, 2 of 3 free, 1 if needed$/)
     fireEvent.click(first, { detail: 1 })
-    expect(await screen.findByText(/: Sam Ortiz and you are free\. Dana Reyes if needed\.$/)).toBeTruthy()
+    // the time in weight, then who, each name whole
+    expect((await screen.findByText(/Sam\sOrtiz and you are free\. Dana\sReyes if needed\.$/)).textContent).toContain('\u00a0')
   })
 
   it('shows only a count when he turned names off', async () => {
     keepToken(ID, 'tok', Date.now())
     route = (path) => (path === `/m/poll/${ID}` ? { status: 200, body: OPEN } : path === `/m/poll/${ID}/grid` ? { status: 200, body: grid({ group: { count: 3 } }) } : undefined)
     draw()
-    expect(await screen.findByText('3 others have answered.', {}, { timeout: 5000 })).toBeTruthy()
+    expect(await screen.findByText('3 others have answered', {}, { timeout: 5000 })).toBeTruthy()
     expect(screen.queryByRole('tab')).toBeNull()
   })
 

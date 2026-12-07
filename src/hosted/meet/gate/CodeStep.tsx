@@ -126,7 +126,7 @@ export function CodeStep({
           <InlinePress onClick={sendAgain} disabled={sending}>
             {sending ? 'Trying' : 'Try again'}
           </InlinePress>{' '}
-          in a few minutes, or {backPress}.
+          later, or {backPress}.
         </Quiet>
       </div>
     )
@@ -159,16 +159,37 @@ export function CodeStep({
       />
       {problem ? (
         <Problem id={`${id}-line`} className="mt-2">
-          {problem}
+          {stuck ? (
+            // the way on is in the line itself: a new code, once its wait is over
+            <>
+              {problem.replace(/ Send a new one\.$/, '')}{' '}
+              {wait > 0 ? (
+                <span className="text-muted-foreground">
+                  A new one can be sent in <span className="tabular-nums">{clock(wait)}</span>.
+                </span>
+              ) : (
+                <InlinePress onClick={sendAgain} disabled={sending}>
+                  {sending ? 'Sending' : 'Send a new one'}
+                </InlinePress>
+              )}
+            </>
+          ) : (
+            problem
+          )}
         </Problem>
       ) : told ? (
         <p role="status" className="mt-2 text-[13px] leading-5 text-muted-foreground">
           {told}
         </p>
       ) : null}
-      <Button type="submit" className={cn(BIG, 'mt-6 w-full')} disabled={busy || stuck}>
-        <BusyLabel busy={busy} label="Continue" />
-      </Button>
+      {stuck ? null : (
+        <Button type="submit" className={cn(BIG, 'mt-6 w-full')} disabled={busy}>
+          <BusyLabel busy={busy} label="Continue" />
+        </Button>
+      )}
+      {stuck ? (
+        <Quiet className="mt-4 text-[13px] leading-5">Or {backPress}.</Quiet>
+      ) : (
       <Quiet className="mt-4 text-[13px] leading-5">
         {wait > 0 ? (
           <>
@@ -180,6 +201,7 @@ export function CodeStep({
           </>
         )}
       </Quiet>
+      )}
     </form>
   )
 }

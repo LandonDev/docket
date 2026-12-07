@@ -43,15 +43,19 @@ describe('the code step', () => {
     expect(field().getAttribute('aria-invalid')).toBe('true')
   })
 
-  it('says an expired code and a locked one, and holds the field until a new code is sent', async () => {
-    draw({ check: async () => no('code-expired', { status: 410 }) })
+  it('says an expired code and a locked one, holds the field, and puts the way on in the line', async () => {
+    let t = 1_000_000
+    draw({ check: async () => no('code-expired', { status: 410 }), now: () => t })
     await type('000000')
-    expect(screen.getByRole('alert').textContent).toBe('That code has expired. Send a new one.')
+    expect(screen.getByRole('alert').textContent).toBe('That code has expired. A new one can be sent in 0:30.')
     expect(field().disabled).toBe(true)
+    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull()
     cleanup()
-    draw({ check: async () => no('code-locked', { status: 429 }) })
+    draw({ check: async () => no('code-locked', { status: 429 }), now: () => t })
+    t += RESEND_MS
     await type('999999')
-    expect(screen.getByRole('alert').textContent).toBe('Too many wrong codes. Send a new one.')
+    expect(screen.getByRole('alert').textContent).toBe('Too many wrong codes. Send a new one')
+    expect(screen.getByRole('button', { name: 'Send a new one' })).toBeTruthy()
   })
 
   it('waits before Send it again, then sends and says so', async () => {

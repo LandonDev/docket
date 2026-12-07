@@ -819,9 +819,9 @@ async function check(port: number): Promise<void> {
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail ? `: ${detail}` : ''}`)
   }
   const painted = (t: Tab) => t.eval<number[]>(`[...document.querySelectorAll('[role="grid"] [aria-pressed="true"]')].map((b) => Number(b.dataset.i)).sort((a, b) => a - b)`)
-  const enter = async (t: Tab, phone: boolean, id: string) => {
+  const enter = async (t: Tab, phone: boolean, id: string, email?: string) => {
     await t.go(`http://127.0.0.1:${port}/p/${id}`)
-    await fillGate(t, phone)
+    await fillGate(t, phone, email ? { email } : {})
     await submit(t, phone)
     await toGrid(t)
   }
@@ -878,7 +878,8 @@ async function check(port: number): Promise<void> {
     {
       const t = await Tab.open(chrome.debug)
       await t.size(390, 'light')
-      await enter(t, true, id)
+      // a week of eight hours: a page with room to scroll
+      await enter(t, true, 'unconfirmed00001', 'jwells@example.com')
       await t.box(tile(0, 2))
       const y0 = await t.eval<number>('scrollY')
       await sweep(t, tile(0, 2), tile(2, 6), true)

@@ -69,7 +69,7 @@ export function pickedWords(grid: PollGrid, zone: string, lang: string): string 
 }
 
 /** The page range a page of columns covers: "Dec 14 to 20", "Dec 28 to Jan 3". */
-function rangeWords(shown: Shown, page: number, locale: string): string {
+export function rangeWords(shown: Shown, page: number, locale: string): string {
   const cols = shown.columns.slice(page * PAGE, page * PAGE + PAGE)
   if (!cols.length || shown.kind !== 'times') return ''
   const a = cols[0]!.key
@@ -131,6 +131,8 @@ export function GridView({
   const [closed, setClosed] = useState(grid.state !== 'open')
   const [picked, setPicked] = useState<number | null>(null)
   const touched = useRef(grid.me.sent)
+  // the hint stands until the first stroke ends
+  const [stroked, setStroked] = useState(false)
 
   const saver = useMemo(
     () =>
@@ -181,6 +183,7 @@ export function GridView({
     setCells(next)
     if (end) {
       touched.current = true
+      setStroked(true)
       saver.change(next)
     }
   }
@@ -241,8 +244,9 @@ export function GridView({
 
   const pages = pagesOf(shown)
   const coarse = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches
-  const who = picked !== null && heat ? whoWords(picked, grid, cells, mineCounts, shown) : null
+  const who = picked !== null && heat ? whoOf(picked, grid, cells, mineCounts) : null
   const picks = grid.picked ? pickedWords(grid, zone, lang) : null
+  const unit = grid.mode === 'days' ? 'day' : 'time'
 
   return (
     <div className="flex flex-1 flex-col">
@@ -253,62 +257,61 @@ export function GridView({
             <p className="mt-5 text-sm leading-[22px] text-foreground">
               {grid.state === 'picked' && picks ? `${firstName(grid.owner.name)} picked ${picks}.` : 'This poll is closed.'} <span className="text-muted-foreground">Your answer as it was saved is below.</span>
             </p>
+          ) : unconfirmed ? (
+            <Quiet className="mt-4 text-[13px] leading-5">We could not confirm your address, so no invitation will be mailed to it.</Quiet>
           ) : null}
-          {grid.mode !== 'days' ? (
-            <div className="mt-6 flex flex-col gap-2">
-              <ZonePicker zone={zone} his={grid.zone} at={at} locale={locale} onChange={setZone} />
-              <Quiet className="text-[13px] leading-5">{hisZoneLine(grid.owner.name, grid.zone, zone, at, locale)}</Quiet>
-            </div>
-          ) : null}
-          {people ? (
-            <Tabs value={view} onValueChange={(v) => (setView(v as 'mine' | 'all'), setPicked(null))} className="mt-6">
-              <TabsList className="relative w-full pointer-coarse:h-11 md:w-fit">
-                <TabsIndicator />
-                <TabsTrigger value="mine" className={cn(TABS_PILL_TRIGGER, 'px-3')}>
-                  Mine
-                </TabsTrigger>
-                <TabsTrigger value="all" className={cn(TABS_PILL_TRIGGER, 'px-3')}>
-                  Everyone
-                </TabsTrigger>
-              </TabsList>
-            </Tabs>
-          ) : grid.group.count > 0 ? (
-            <Quiet className="mt-6 text-[13px] leading-5">
-              {grid.group.count} {grid.group.count === 1 ? 'other has' : 'others have'} answered.
-            </Quiet>
-          ) : null}
+          {/* The zone and the switch to everyone's answers (or how many gave one) share a row on a phone, his zone under
+              them; in a desktop's narrow side the switch goes under his zone, so the zone's name is never cut. */}
+          <div className={cn('mt-6 grid items-center gap-x-2 gap-y-2', grid.mode !== 'days' && (people || grid.group.count > 0) ? 'grid-cols-[minmax(0,1fr)_auto] md:grid-cols-1' : 'grid-cols-1')}>
+            {grid.mode !== 'days' ? (
+              <span className="flex min-w-0">
+                <ZonePicker zone={zone} his={grid.zone} at={at} locale={locale} onChange={setZone} />
+              </span>
+            ) : null}
+            {people ? (
+              <Tabs value={view} onValueChange={(v) => (setView(v as 'mine' | 'all'), setPicked(null))} className="md:order-last md:mt-3">
+                <TabsList className={cn('relative pointer-coarse:h-11', grid.mode === 'days' && 'w-full md:w-fit')}>
+                  <TabsIndicator />
+                  <TabsTrigger value="mine" className={cn(TABS_PILL_TRIGGER, 'px-3')}>
+                    Mine
+                  </TabsTrigger>
+                  <TabsTrigger value="all" className={cn(TABS_PILL_TRIGGER, 'px-3')}>
+                    Everyone
+                  </TabsTrigger>
+                </TabsList>
+              </Tabs>
+            ) : grid.group.count > 0 ? (
+              <Quiet className="text-[13px] leading-5 md:order-last md:mt-3">
+                {grid.group.count} {grid.group.count === 1 ? 'other has' : 'others have'} answered
+              </Quiet>
+            ) : null}
+            {grid.mode !== 'days' ? <Quiet className="col-span-full text-[13px] leading-5 md:col-span-1">{hisZoneLine(grid.owner.name, grid.zone, zone, at, locale)}</Quiet> : null}
+          </div>
           {view === 'mine' && !closed ? (
-            <div className="mt-4 flex flex-col gap-1">
-              <RadioGroup<Brush> value={brush} onValueChange={(v) => setBrush(v)} aria-label="Paint as" className="flex-row gap-5">
-                <RadioChoice value="1" label={<Swatch mark="1">Free</Swatch>} className="min-h-8 items-center pointer-coarse:min-h-11" />
-                <RadioChoice value="2" label={<Swatch mark="2">If needed</Swatch>} className="min-h-8 items-center pointer-coarse:min-h-11" />
-              </RadioGroup>
-              <Quiet className="text-[13px] leading-5">{`${coarse ? 'Tap' : 'Click'} a ${grid.mode === 'days' ? 'day' : 'time'}, or ${coarse ? 'hold and drag' : 'drag'} across several.`}</Quiet>
+            <div className="mt-5 flex flex-col gap-2">
+              <Brush value={brush} onChange={setBrush} />
+              {stroked || grid.me.sent ? null : <Quiet className="text-[13px] leading-5">{`${coarse ? 'Tap' : 'Click'} a ${unit}, or ${coarse ? 'hold and drag' : 'drag'} across several.`}</Quiet>}
             </div>
           ) : null}
           {view === 'all' && heat ? (
-            <div className="mt-4 flex flex-col gap-3">
+            <div className="mt-5 flex flex-col gap-3">
               <Legend of={heat.of} />
-              <p aria-live="polite" className="min-h-10 text-[13px] leading-5 text-muted-foreground">
-                {who ?? (heat.of ? `${coarse ? 'Tap' : 'Click'} a ${grid.mode === 'days' ? 'day' : 'time'} to see who is free then.` : 'No one has answered yet.')}
+              <p aria-live="polite" className="min-h-10 text-[13px] leading-5 text-pretty text-muted-foreground">
+                {who ? (
+                  <>
+                    <span className="font-medium text-foreground">{shown.names[picked!]}</span> {who}
+                  </>
+                ) : heat.of ? (
+                  `${coarse ? 'Tap' : 'Click'} a ${unit} to see who is free then.`
+                ) : (
+                  'No one has answered yet.'
+                )}
               </p>
             </div>
           ) : null}
         </aside>
-        <section aria-label="Times" className="mt-6 flex min-w-0 flex-col md:mt-0">
-          {pages > 1 ? (
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <Button variant="ghost" size="icon" className="pointer-coarse:size-11" aria-label="Earlier days" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>
-                <ChevronLeft />
-              </Button>
-              <span className="text-sm leading-5 font-medium tabular-nums" aria-live="polite">
-                {rangeWords(shown, page, locale)}
-              </span>
-              <Button variant="ghost" size="icon" className="pointer-coarse:size-11" aria-label="Later days" disabled={page >= pages - 1} onClick={() => setPage((p) => p + 1)}>
-                <ChevronRight />
-              </Button>
-            </div>
-          ) : null}
+        <section aria-label="Times" className="mg-frame mt-6 flex min-w-0 flex-col md:mt-0" style={{ ['--cols' as string]: String(pages > 1 ? PAGE : Math.min(PAGE, shown.cols)) }}>
+          {pages > 1 ? <Pager page={page} pages={pages} words={rangeWords(shown, page, locale)} onPage={setPage} /> : null}
           <PaintGrid
             shown={shown}
             cells={cells}
@@ -321,26 +324,67 @@ export function GridView({
             onPaint={paint}
             picked={picked}
             onPick={setPicked}
+            span={pages > 1 ? PAGE : undefined}
             label={heat ? 'Everyone’s times' : 'Your times'}
           />
         </section>
       </Column>
       {closed ? null : (
-      <footer className="mp-foot sticky bottom-0 z-10 border-t border-border bg-background px-4 pt-3">
-        <div className="mx-auto flex w-full max-w-5xl items-center gap-3 md:px-8">
-          <div className="min-w-0 flex-1">
-            <SaveLine state={save} unconfirmed={unconfirmed} />
+        <footer className="mp-foot sticky bottom-0 z-10 border-t border-border bg-background px-4 pt-3">
+          <div className="mx-auto flex w-full max-w-5xl items-center gap-3 md:justify-end md:px-8">
+            {/* the answer's state beside the press it is about */}
+            <div className="min-w-0 flex-1 md:flex-none">
+              <SaveLine state={save} />
+            </div>
+            <span className="sr-only" aria-live="polite">
+              {said}
+            </span>
+            <Button className={cn(BIG, 'min-w-24')} disabled={done} onClick={finish}>
+              <BusyLabel busy={done} label="Done" />
+            </Button>
           </div>
-          <span className="sr-only" aria-live="polite">
-            {said}
-          </span>
-          <Button className={cn(BIG, 'min-w-24')} disabled={done} onClick={finish}>
-            <BusyLabel busy={done} label="Done" />
-          </Button>
-        </div>
-      </footer>
+        </footer>
       )}
     </div>
+  )
+}
+
+/** Two arrows round a page's range of days: a longer poll pages by week and never scrolls sideways. */
+export function Pager({ page, pages, words, onPage }: { page: number; pages: number; words: string; onPage: (page: number) => void }) {
+  return (
+    <div className="mb-2 flex items-center justify-between gap-2">
+      <Button variant="ghost" size="icon" className="pointer-coarse:size-11" aria-label="Earlier days" disabled={page === 0} onClick={() => onPage(page - 1)}>
+        <ChevronLeft />
+      </Button>
+      <span className="text-sm leading-5 font-medium tabular-nums" aria-live="polite">
+        {words}
+      </span>
+      <Button variant="ghost" size="icon" className="pointer-coarse:size-11" aria-label="Later days" disabled={page >= pages - 1} onClick={() => onPage(page + 1)}>
+        <ChevronRight />
+      </Button>
+    </div>
+  )
+}
+
+/** The brush, Free or If needed: one segmented row of two radios, each its swatch and its word. */
+function Brush({ value, onChange }: { value: Brush; onChange: (b: Brush) => void }) {
+  return (
+    <RadioGroup<Brush>
+      value={value}
+      onValueChange={(v) => onChange(v)}
+      aria-label="Paint as"
+      className="w-full flex-row gap-0 rounded-lg bg-muted p-0.5 md:w-fit"
+    >
+      {(['1', '2'] as const).map((mark) => (
+        <RadioChoice
+          key={mark}
+          value={mark}
+          label={<Swatch mark={mark}>{mark === '1' ? 'Free' : 'If needed'}</Swatch>}
+          // the radio's dot stays for readers and keys; the segment it sits in shows the choice
+          className="relative h-8 flex-1 items-center justify-center gap-0 rounded-md px-3 py-0 text-muted-foreground transition-[background-color,color] duration-(--dur-hover) has-data-checked:bg-background has-data-checked:text-foreground has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-accent pointer-coarse:h-10 md:flex-none [&>span:first-child]:sr-only"
+        />
+      ))}
+    </RadioGroup>
   )
 }
 
@@ -369,26 +413,27 @@ function Legend({ of }: { of: number }) {
   )
 }
 
-/** Who is free at a cell, by name: the press on Everyone's grid. */
-function whoWords(i: number, grid: PollGrid, mine: string, mineCounts: boolean, shown: Shown): string {
+/** Who is free at a cell, by name, for the press on everyone's grid: "Sam Ortiz and you are free. Dana Reyes if needed." */
+export function whoOf(i: number, grid: PollGrid, mine: string, mineCounts: boolean): string {
   const free: string[] = []
   const maybe: string[] = []
+  // a name never splits across two lines
+  const whole = (name: string) => name.replace(/ /g, '\u00a0')
   for (const p of grid.group.people ?? []) {
-    if (p.cells[i] === '1') free.push(p.name)
-    else if (p.cells[i] === '2') maybe.push(p.name)
+    if (p.cells[i] === '1') free.push(whole(p.name))
+    else if (p.cells[i] === '2') maybe.push(whole(p.name))
   }
   if (mineCounts) {
     if (mine[i] === '1') free.push('you')
     else if (mine[i] === '2') maybe.push('you')
   }
-  const name = shown.names[i]
   const head = free.length ? `${listOf(free, 'and')} ${free.length === 1 && free[0] !== 'you' ? 'is' : 'are'} free.` : 'No one is free then.'
   const tail = maybe.length ? ` ${listOf(maybe, 'and')} if needed.` : ''
-  return `${name}: ${head}${tail}`
+  return `${head}${tail}`
 }
 
 /** The foot's word on the answer: saving, saved, or not saved and trying again. */
-function SaveLine({ state, unconfirmed }: { state: SaveState; unconfirmed?: boolean }) {
+function SaveLine({ state }: { state: SaveState }) {
   if (state.at === 'saving')
     return (
       <span className="inline-flex items-center gap-2 text-[13px] leading-5 text-muted-foreground">
@@ -405,6 +450,5 @@ function SaveLine({ state, unconfirmed }: { state: SaveState; unconfirmed?: bool
         <span className="truncate">Saved</span>
       </span>
     )
-  if (unconfirmed) return <span className="text-[13px] leading-5 text-muted-foreground">Your address was not confirmed.</span>
   return null
 }

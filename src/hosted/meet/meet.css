@@ -66,7 +66,11 @@ body,
     --tile: 2.75rem;
   }
 }
-/* A short week does not stretch its tiles across a desktop: a column is at most 6rem. */
+/* A short week does not stretch its tiles across a desktop: a column is at most 6rem; the pager above a paged poll
+   keeps the grid's width (`.mg-frame`, a week's seven columns on every page). */
+.mg-frame {
+  max-width: calc(2.25rem + var(--cols) * (6rem + 4px));
+}
 [data-meet-grid] {
   max-width: calc(var(--gutter) + var(--cols) * (6rem + var(--gap)));
 }
@@ -127,10 +131,17 @@ body,
   margin-inline: auto;
   border-radius: 999px;
 }
-/* The time he picked, on a visitor's own answer: ringed in the accent. */
 .mg-tile[data-picked] {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  display: grid;
+  place-items: center;
+}
+/* A later month's first day names its month over its number. */
+.mg-month {
+  display: block;
+  font-size: 11px;
+  line-height: 12px;
+  font-weight: 400;
+  opacity: 0.8;
 }
 .mg-tile[data-mark="1"],
 .mg-swatch[data-mark="1"] {
@@ -146,7 +157,7 @@ body,
 }
 /* He is busy then and offers only his free time: not offered, a hairline where a tile would be. */
 .mg-tile[data-off] {
-  background: transparent;
+  background: repeating-linear-gradient(135deg, var(--border) 0 1px, transparent 1px 6px);
   box-shadow: inset 0 0 0 1px var(--border);
   color: var(--faint-foreground);
 }
@@ -167,18 +178,20 @@ body,
   }
 }
 
-/* Everyone's answers: the neutral series (the foreground mixed into the page, aliax/charts/palette.ts) in five even
-   shades, 14% to 70%, so a date's number on a days board reads at 4.5:1 or more on every shade in both themes: the
-   foreground's ink on the first three, the page's on the last two. A shade's count is in each tile's name and a press
-   names who, never the colour alone. */
-:is(.mg-tile, .mg-swatch)[data-heat="1"] { background: color-mix(in oklab, var(--foreground) 14%, var(--background)); }
-:is(.mg-tile, .mg-swatch)[data-heat="2"] { background: color-mix(in oklab, var(--foreground) 28%, var(--background)); }
+/* Everyone's answers: the neutral series (the foreground mixed into the page, aliax/charts/palette.ts) in five
+   shades, 20%, 31%, 42%, 56% and 70%: the first apart from an empty tile in both themes, and a date's number on a days
+   board at 4.5:1 or more on each, the foreground's ink on the first three and the page's on the last two. A shade's
+   count is in each tile's name and a press names who, never the colour alone. */
+:is(.mg-tile, .mg-swatch)[data-heat="1"] { background: color-mix(in oklab, var(--foreground) 20%, var(--background)); }
+:is(.mg-tile, .mg-swatch)[data-heat="2"] { background: color-mix(in oklab, var(--foreground) 31%, var(--background)); }
 :is(.mg-tile, .mg-swatch)[data-heat="3"] { background: color-mix(in oklab, var(--foreground) 42%, var(--background)); }
 :is(.mg-tile, .mg-swatch)[data-heat="4"] { background: color-mix(in oklab, var(--foreground) 56%, var(--background)); color: var(--background); }
 :is(.mg-tile, .mg-swatch)[data-heat="5"] { background: color-mix(in oklab, var(--foreground) 70%, var(--background)); color: var(--background); }
-.mg-tile[data-heat][aria-current="true"] {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+/* A tile pressed on everyone's grid, and the time he picked: a ring inside the tile, a hair of the page between it
+   and the fill, so it never reaches a neighbour or hides under the day row. */
+.mg-tile[data-heat][aria-current="true"],
+.mg-tile[data-picked] {
+  box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 0 3px var(--background);
 }
 .mg-swatch {
   flex: none;
@@ -257,4 +270,21 @@ body,
 /* The page's foot stays on the screen's bottom edge, above a phone's home bar. */
 .mp-foot {
   padding-bottom: max(16px, env(safe-area-inset-bottom));
+}
+
+/* A field that is wrong keeps one colour while focused: its ring takes the red of its border. */
+.focus-field:is([aria-invalid="true"], :has([aria-invalid="true"])):focus-within {
+  border-color: var(--destructive);
+  box-shadow: inset 0 0 0 0.5px var(--destructive);
+}
+
+/* The one red press on a public page (Remove your answer?): in dark its fill is a light red, so its words take the
+   page's dark ink there to read at 4.5:1; light keeps white on its deep red. */
+[role="alertdialog"] [data-variant="destructive"] {
+  color: light-dark(var(--destructive-foreground), var(--background));
+}
+
+/* A choice's ring on a stranger's form reads at 3:1 in both themes, not the app's quieter edge. */
+[data-meet-choice] [data-slot="radio-group-item"]:not([data-checked]) {
+  border-color: color-mix(in oklab, var(--muted-foreground) 80%, var(--background));
 }

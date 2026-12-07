@@ -33,8 +33,20 @@ export function PageBones({ label = 'Loading' }: { label?: string }) {
   return (
     <Bones label={label}>
       <Column>
-        <Head owner={{ name: 'Landon Hale', face: false }} job="Purdue Esports" title="Spring LAN planning call" note="Half an hour to settle the venue and the bracket." />
-        <div className="mt-8 flex flex-col gap-4">
+        <Head
+          owner={{ name: 'Landon Hale', face: false }}
+          job="Purdue Esports"
+          title="Spring LAN planning call"
+          note="Half an hour to settle the venue and the bracket."
+          facts={
+            <>
+              <span>30 min</span>
+              <span>Google Meet</span>
+              <span>Closes Fri Dec 11</span>
+            </>
+          }
+        />
+        <div className="mt-8 flex flex-col gap-5">
           <div className="flex flex-col gap-1.5">
             <span className="text-sm leading-5 font-medium">Name</span>
             <div className={`${FIELD} border border-input`} />

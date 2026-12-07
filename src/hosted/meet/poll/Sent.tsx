@@ -113,7 +113,7 @@ export function Sent({
   const given = givenWords(grid, shown, cells)
   const email = grid.me.email
   const next = email && grid.me.confirmed ? `When ${who} picks a time, the invitation goes to ${email}.` : returnKey ? `When ${who} picks a time, your link shows it.` : `${who} picks a time and lets everyone know.`
-  const until = grid.closesAt ? ` until the poll closes on ${dateWords(grid.closesAt, zone, locale, Date.now())}` : ' while the poll is open'
+  const until = grid.closesAt ? `until the poll closes on ${dateWords(grid.closesAt, zone, locale, Date.now())}` : 'while the poll is open'
 
   const forget = async () => {
     setRemoving(true)
@@ -152,7 +152,7 @@ export function Sent({
         {closed ? null : (
           <Quiet className="mt-4 text-[13px] leading-5" >
             <span data-rise="" style={{ ['--rise' as string]: 3 }} className="block">
-              {returnKey ? 'Your link brings you back' : 'This page brings you back'} to change your times{until}, or to <InlinePress onClick={() => setAsking(true)}>remove your answer</InlinePress>.
+              You can change your times {until}, or <InlinePress onClick={() => setAsking(true)}>remove your answer</InlinePress>.
             </span>
           </Quiet>
         )}

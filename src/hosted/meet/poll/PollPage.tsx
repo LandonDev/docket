@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Loaded } from '@renderer/components/bones'
+import { Bones, Loaded } from '@renderer/components/bones'
 import { Button } from '@renderer/components/ui/button'
 import { faceUrl, pollApi, type Auth, type Refused } from '../api'
 import { BIG, Column, Ending, Fact, Head, Nothing, Unreachable } from '../frame'
@@ -11,7 +11,7 @@ import { PageBones } from '../MeetApp'
 import type { Entered, OpenFront, PollFront, PollGrid } from '../wire'
 import { dateWords, detectZone, firstName, knownZone, pageLocale, zoneLong } from '../zone'
 import { pagesOf } from '../board'
-import { boardOf, GridView, pickedWords, SAMPLE_GRID } from './GridView'
+import { boardOf, GridView, Pager, pickedWords, rangeWords, SAMPLE_GRID } from './GridView'
 import { MeetingFacts } from './facts'
 import { PaintGrid } from './PaintGrid'
 
@@ -34,6 +34,10 @@ type Step =
   | { at: 'forgotten'; title: string }
 
 const lang = () => navigator.language || 'en-US'
+const noop = () => {}
+const ID_SAMPLE = 'sample0000000000'
+/** The bones' grid asks nothing: its client is never called. */
+const SAMPLE_API = pollApi(ID_SAMPLE)
 
 /** The service takes a gate's nonce only once it is 1.2 s old (no person fills a form faster): the page waits out the rest. */
 export const NONCE_AGE_MS = 1_300
@@ -138,7 +142,14 @@ export function PollPage({ id, preview }: { id: string; preview: string | null }
     void openGrid(front, auth, { unconfirmed: e.confirm === 'unavailable' }).then((lost) => lost && setStep({ at: 'gate', front, draft, notice: lost.message }))
   }
 
-  if (step.at === 'loading') return <PageBones label="Loading the poll" />
+  if (step.at === 'loading')
+    return returnKey ? (
+      <Bones label="Loading your times" className="flex-1">
+        <GridView id={ID_SAMPLE} api={SAMPLE_API} auth={{ kind: 's', value: '' }} grid={SAMPLE_GRID} returnKey={null} onKey={noop} onLost={noop} onConfirm={noop} onForgotten={noop} />
+      </Bones>
+    ) : (
+      <PageBones label="Loading the poll" />
+    )
   if (step.at === 'unreachable') return <Unreachable retrying={step.retrying} onRetry={() => void load(true)} />
   if (step.at === 'gone') return <Nothing title="There is no poll here" line="Check the address you were sent, or ask for it again." />
   if (step.at === 'forgotten')
@@ -146,7 +157,6 @@ export function PollPage({ id, preview }: { id: string; preview: string | null }
       <Column className="justify-center">
         <Ending
           title="Your answer is removed"
-          line="Nothing you entered is kept."
           action={
             <Button variant="secondary" className={BIG} onClick={() => (setKey(null), void load())}>
               Answer again
@@ -239,7 +249,7 @@ function Ended({ front, grid, id }: { front: Exclude<PollFront, OpenFront>; grid
   const who = firstName(front.owner.name)
   const zone = knownZone(detectZone()) ? detectZone() : (grid?.zone ?? 'UTC')
   const picked = grid ? pickedWords(grid, zone, lang()) : null
-  const line = front.state === 'picked' ? (picked ? `${who} picked ${picked}.` : `${who} picked a time.`) : 'It no longer takes answers.'
+  const line = picked ? `${who} picked ${picked}.` : `${who} picked a time.`
   const shown = useMemo(() => (grid ? boardOf(grid, zone, lang()) : null), [grid, zone])
   const off = useMemo(() => new Set(grid?.cells.filter((c) => c.off).map((c) => c.i) ?? []), [grid])
   const [page, setPage] = useState(() => {
@@ -256,27 +266,25 @@ function Ended({ front, grid, id }: { front: Exclude<PollFront, OpenFront>; grid
   }, [grid])
   return (
     <Column wide={!!grid}>
-      <Head owner={front.owner} job={front.job} face={faceUrl('p', id)} title={front.title} />
-      <p className="mt-5 text-sm leading-[22px] text-foreground">
-        {front.state === 'picked' ? line : 'This poll is closed.'} {front.state === 'closed' ? <span className="text-muted-foreground">{line}</span> : null}
-      </p>
+      <Head
+        owner={front.owner}
+        job={front.job}
+        face={faceUrl('p', id)}
+        title={front.title}
+        // where and how long, once a time is picked: when alone is half of what a visitor needs
+        facts={front.state === 'picked' && grid ? <MeetingFacts length={grid.length} place={grid.place} owner={grid.owner.name} /> : undefined}
+      />
+      <p className="mt-5 text-sm leading-[22px] text-foreground">{front.state === 'picked' ? line : 'This poll is closed.'}</p>
       {grid && shown ? (
         <section aria-label="Your answer" className="mt-8 flex flex-col">
           <h2 className="mb-3 text-[13px] leading-5 text-muted-foreground">
             <span className="font-medium text-foreground">Your answer</span>
             {grid.mode === 'days' ? null : <>, in {zoneLong(zone, Date.now(), pageLocale(lang()))}</>}
           </h2>
-          {pagesOf(shown) > 1 ? (
-            <div className="mb-2 flex gap-2">
-              <Button variant="outline" size="sm" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>
-                Earlier days
-              </Button>
-              <Button variant="outline" size="sm" disabled={page >= pagesOf(shown) - 1} onClick={() => setPage((p) => p + 1)}>
-                Later days
-              </Button>
-            </div>
-          ) : null}
-          <PaintGrid shown={shown} cells={grid.me.cells} off={(i) => off.has(i)} brush="1" readOnly page={page} onPage={setPage} onPaint={() => {}} marked={marked} label="Your times" />
+          <div className="mg-frame flex flex-col" style={{ ['--cols' as string]: String(Math.min(7, shown.cols)) }}>
+            {pagesOf(shown) > 1 ? <Pager page={page} pages={pagesOf(shown)} words={rangeWords(shown, page, pageLocale(lang()))} onPage={setPage} /> : null}
+            <PaintGrid shown={shown} cells={grid.me.cells} off={(i) => off.has(i)} brush="1" readOnly page={page} onPage={setPage} onPaint={() => {}} marked={marked} span={pagesOf(shown) > 1 ? 7 : undefined} label="Your times" />
+          </div>
         </section>
       ) : null}
     </Column>

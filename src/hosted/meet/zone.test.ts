@@ -138,9 +138,13 @@ describe('words', () => {
 
   it('reads the wall clock and the closing day', () => {
     expect(wallOf(HIS, nine)).toEqual({ date: '2026-12-14', minute: 540, weekday: 1 })
-    expect(dateWords(at('2026-12-11T18:00:00Z'), HIS, 'en-US', nine)).toBe('Fri, Dec 11')
-    expect(dateWords(at('2027-01-08T18:00:00Z'), HIS, 'en-US', nine)).toBe('Fri, Jan 8, 2027')
+    expect(dateWords(at('2026-12-11T18:00:00Z'), HIS, 'en-US', nine)).toBe('Fri Dec 11')
+    expect(dateWords(at('2027-01-08T18:00:00Z'), HIS, 'en-US', nine)).toBe('Fri Jan 8')
+    expect(dateWords(at('2027-12-10T18:00:00Z'), HIS, 'en-US', nine)).toBe('Fri Dec 10 2027')
     expect(zoneLong('America/New_York', nine, 'en-US')).toBe('Eastern Time')
+    expect(zoneLong('Europe/Berlin', nine, 'en-US')).toBe('Central European Time')
+    // the data's country name for a zone with no everyday one: the city's time
+    expect(zoneLong('Europe/London', nine, 'en-US')).toBe('London time')
   })
 
   it('offers every zone, his and the visitor’s among them', () => {
@@ -171,8 +175,10 @@ describe('the other boards', () => {
     expect(board.pos[0]).toEqual({ col: 1, row: 0 })
     expect(board.pos[3]).toEqual({ col: 1, row: 3 })
     expect(board.face!(0, 0)).toBe('13')
-    // Jan 1 is a Friday in the third week
-    expect(board.lines.map((r) => r.label)).toEqual(['Dec', '', 'Jan', ''])
+    // the month once, in the gutter; a later month's first day says its month in its own place (Jan 1, a Friday)
+    expect(board.lines.map((r) => r.label)).toEqual(['Dec', '', '', ''])
+    expect(board.month!(5, 2)).toBe('Jan')
+    expect(board.month!(1, 3)).toBeNull()
     expect(board.at(2, 1)).toBe(2)
     expect(board.at(3, 1)).toBe(-1)
   })

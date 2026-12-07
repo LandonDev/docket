@@ -43,6 +43,7 @@ export function PaintGrid({
   picked,
   onPick,
   marked,
+  span,
   label
 }: {
   shown: Shown
@@ -61,6 +62,8 @@ export function PaintGrid({
   onPick?: (i: number) => void
   /** cells ringed as the time he picked */
   marked?: ReadonlySet<number>
+  /** columns the template holds: a paged poll keeps a week's seven on every page, so its columns never change width */
+  span?: number
   label: string
 }) {
   const root = useRef<HTMLDivElement>(null)
@@ -234,7 +237,7 @@ export function PaintGrid({
       data-kind={shown.kind}
       data-painting={painting || undefined}
       data-still={still || undefined}
-      style={{ ['--cols' as string]: String(cols.length) }}
+      style={{ ['--cols' as string]: String(Math.max(span ?? 0, cols.length)) }}
       className="w-full"
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -249,7 +252,8 @@ export function PaintGrid({
         </div>
         {cols.map((c) => (
           <div key={c.key} role="columnheader" aria-label={c.long} className="flex flex-col items-center">
-            <span aria-hidden className={cn('text-[11px] leading-[14px] text-muted-foreground', days && 'text-xs leading-4')}>
+            {/* a weekday with no date under it (a weekly poll) carries the date's weight in its place */}
+            <span aria-hidden className={cn(c.bottom || days ? 'text-[11px] leading-[14px] text-muted-foreground' : 'text-sm leading-5 font-medium text-foreground', days && 'text-xs leading-4')}>
               {c.top}
             </span>
             {c.bottom ? (
@@ -271,9 +275,15 @@ export function PaintGrid({
               const i = shown.at(col, row)
               if (i < 0) {
                 const face = shown.face?.(col, row)
+                const month = shown.month?.(col, row)
                 return (
                   <div key={col} role="gridcell" className={face ? 'mg-blank' : undefined} aria-hidden={face ? true : undefined}>
-                    {face}
+                    {face ? (
+                      <span className="flex flex-col items-center leading-none">
+                        {month ? <span className="mg-month">{month}</span> : null}
+                        {face}
+                      </span>
+                    ) : null}
                   </div>
                 )
               }
@@ -313,7 +323,16 @@ export function PaintGrid({
                       else if (!readOnly && !isOff) onPaint(tap(cells, i, brush, paintable), true)
                     }}
                   >
-                    {days ? <span aria-hidden>{shown.face?.(col, row)}</span> : null}
+                    {days ? (
+                      <span aria-hidden className="flex flex-col items-center leading-none">
+                        {shown.month?.(col, row) ? <span className="mg-month">{shown.month(col, row)}</span> : null}
+                        {shown.face?.(col, row)}
+                      </span>
+                    ) : marked?.has(i) ? (
+                      <svg viewBox="0 0 24 24" aria-hidden className="size-3 fill-none stroke-current" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M5 12.5l4.5 4.5L19 7.5" />
+                      </svg>
+                    ) : null}
                   </button>
                 </div>
               )

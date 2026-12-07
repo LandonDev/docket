@@ -5144,7 +5144,8 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   muted under it; then the title 18/26 semibold at -0.01em, 20px down, his
   note 14/22 muted at 60ch, and the facts as one 13/20 line of 14px muted
   glyphs 6px from their words, 16px apart ("30 min", "Google Meet",
-  "Closes Fri, Dec 11"). His Preview (`#t=` in the address) draws one 32px
+  "Closes Fri Dec 11"; a day is written one way on these pages, "Mon Dec
+  14", its year only when it is more than 11 months off). His Preview (`#t=` in the address) draws one 32px
   `card` line over everything, 12px muted: "Preview: nothing you do here is
   real". A page that opens nothing, that ended or that did not load is the
   page's one `Empty`: "There is no poll here", "This poll is closed.", "This
@@ -5165,8 +5166,12 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   line on who sees the answers and how long they are kept.
 - **The code step**: one 56px field, its digits 24px tabular at 0.3em, that
   takes a paste and the phone's offer; "No mail yet? Send it again, or use
-  another address." with a 30-second wait counted in its place; a wrong,
-  an expired and a locked code each one red line.
+  another address." with a 30-second wait counted in its place; a wrong
+  code is one red line with the tries left; an expired or a locked one holds
+  the field, takes Continue away and puts the way on in its line ("Too many
+  wrong codes. Send a new one", the wait counted there until it opens). An
+  address that could not be confirmed is said once in the side, quietly,
+  with what it means: no invitation is mailed to it.
 - **The grid** (paint the week): a column a day, a tile a slot, 24px under a
   mouse and 32px on touch, 4px between columns, 2px between tiles and 6px
   above an hour, labelled in a 36px gutter by 11px muted tabular hours. Seven
@@ -5175,21 +5180,33 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   column is at most 6rem. The day row is sticky: the weekday 11px muted over
   the date 14/20 medium. A tile is `muted` unpainted, `primary` free and
   `primary` at 40% over the page if needed; a time he does not offer is a
-  hairline box; the time he picked, on a visitor's own answer, is ringed 2px
-  in `accent`. A days poll is its weeks, a row a week, each day a 36px circle
-  (44px on touch) holding its number, the month in the gutter where it
-  begins, the days not offered a muted number with no fill. The brush is a
-  radio group, Free and If needed, each with its 16 by 12px swatch; Mine and
-  Everyone is the segmented `Tabs`, its pill gliding.
+  hairline box with a quiet 135° hatch of `border`; the time he picked, on a
+  visitor's own answer, is ringed inside the tile (2px of `accent`, a hair of
+  the page between it and the fill) with a check in its middle. A weekly
+  poll's weekdays, with no date under them, take the date's 14/20 medium. A
+  days poll is its weeks, a row a week, each day a 36px circle (44px on
+  touch) holding its number, the opening month in the gutter, a later
+  month's first day naming its month 11px over its number, the days not
+  offered a muted number with no fill. The brush is a radio group drawn as
+  one segmented row on `muted`, the chosen segment on `background` (the
+  radios' dots kept for readers and keys, unseen), Free and If needed each
+  its 16 by 12px swatch and its word; Mine and Everyone is the segmented
+  `Tabs`, its pill gliding. On a phone the zone picker and that switch (or
+  "3 others have answered") share one row so the grid starts high; in a
+  desktop's side the switch goes under his zone, so the zone's name is never
+  cut. "Tap a time, or hold and drag across several." stands until the first
+  stroke ends.
 - **Everyone's answers** lie on the same tiles as the neutral series' ramp:
-  the foreground over the page in five even shades, 14% to 70%, the steps
-  spread so everyone free is always the darkest; a date's number takes the
+  the foreground over the page in five shades, 20%, 31%, 42%, 56% and 70%,
+  the first apart from an empty tile in both themes and the steps spread so
+  everyone free is always the darkest; a date's number takes the
   foreground's ink on the first three and the page's on the last two, 4.5:1
   on each in both themes. A legend says "0" to "6 free" over the drawn
-  shades; a press names who is free there (names only, "you" among them) in
-  a 13/20 muted line, and rings the tile in `accent`; with names off there
-  is no ramp, only "3 others have answered." A shade is never told by colour
-  alone: each tile's name holds its count.
+  shades; a press rings the tile inside, as the picked time is, and names
+  who is free there in one 13/20 line, the time in medium foreground, then
+  the names in muted (names only, "you" among them, a name never split);
+  with names off there is no ramp, only "3 others have answered". A shade is
+  never told by colour alone: each tile's name holds its count.
 - **The paint's motion.** Nothing transitions on a tile under the finger. A
   finger held 140ms paints (one that moves 10px first scrolls); its first
   tile dips once, `scale 0.86 → 1` over `--dur-base` on `--ease-out`, with an
@@ -5200,9 +5217,10 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   `--stagger-step` apart. Reduced motion keeps the fades and colour and drops
   the dip, the settle, the draw and the rise.
 - **The foot**, sticky on the page's bottom edge over a hairline: the
-  answer's state at its start, 13/20 muted ("Saving" with the spinner,
-  "Saved" with a check, "Not saved yet. Trying again." in red), said once in
-  a polite region per save; Done, the primary press, at its end.
+  answer's state, 13/20 muted ("Saving" with the spinner, "Saved" with a
+  check, "Not saved yet. Trying again." in red), said once in a polite region
+  per save, then Done, the primary press; on a phone the state at the
+  foot's start, on a desktop beside Done at its end, 12px before it.
 - **Time.** Every time is the visitor's, on their 12 or 24 hour habit, their
   zone found and changed in one picker under the facts, his named under it
   in 13/20 muted ("Landon is on Central Time, an hour behind."); a day

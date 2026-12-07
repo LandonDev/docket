@@ -142,7 +142,7 @@ export function Gate({
     if (q.type === 'long') return <Textarea {...props} value={v} rows={3} maxLength={2000} onChange={(e) => answer(q.id, e.target.value)} className="min-h-24 px-3 py-2 text-sm pointer-coarse:text-base" />
     if (q.type === 'choice')
       return (
-        <RadioGroup<string> data-key={q.id} value={v} onValueChange={(next) => answer(q.id, next)} aria-labelledby={`${props.id}-label`} aria-describedby={props['aria-describedby']} aria-invalid={props['aria-invalid']} className="gap-0.5">
+        <RadioGroup<string> data-key={q.id} data-meet-choice="" value={v} onValueChange={(next) => answer(q.id, next)} aria-labelledby={`${props.id}-label`} aria-describedby={props['aria-describedby']} aria-invalid={props['aria-invalid']} className="gap-0.5">
           {(q.options ?? []).map((o) => (
             <RadioChoice key={o} value={o} label={<span className="text-sm leading-5 pointer-coarse:text-[15px]">{o}</span>} className="min-h-8 items-center py-1.5 pointer-coarse:min-h-11" />
           ))}
@@ -151,7 +151,7 @@ export function Gate({
     if (q.type === 'dropdown')
       return (
         <Select<string> value={v || null} onValueChange={(next) => answer(q.id, next ?? '')}>
-          <SelectTrigger {...props} className={cn(FIELD, 'w-full ps-3')} aria-labelledby={`${props.id}-label`}>
+          <SelectTrigger {...props} className={cn(FIELD, 'w-full ps-3 data-[size=default]:h-9 pointer-coarse:data-[size=default]:h-11')} aria-labelledby={`${props.id}-label`}>
             <SelectValue placeholder="Choose" />
           </SelectTrigger>
           <SelectContent>

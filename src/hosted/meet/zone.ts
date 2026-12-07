@@ -93,17 +93,24 @@ export function zoneShort(zone: string, at: number, locale: string): string {
   return format(locale, { timeZone: zone, timeZoneName: 'short' }).formatToParts(at).find((p) => p.type === 'timeZoneName')?.value ?? zone
 }
 
-/** The zone's everyday name ("Central Time"); a zone with no generic name gives its long one. */
-export function zoneLong(zone: string, at: number, locale: string): string {
-  for (const style of ['longGeneric', 'long'] as const) {
-    try {
-      const name = format(locale, { timeZone: zone, timeZoneName: style }).formatToParts(at).find((p) => p.type === 'timeZoneName')?.value
-      if (name) return name
-    } catch {
-      // an engine without the generic style
-    }
+const nameOf = (zone: string, at: number, locale: string, style: 'longGeneric' | 'long'): string | null => {
+  try {
+    return format(locale, { timeZone: zone, timeZoneName: style }).formatToParts(at).find((p) => p.type === 'timeZoneName')?.value ?? null
+  } catch {
+    return null // an engine without the generic style
   }
-  return zone
+}
+
+/**
+ * The zone's everyday name ("Central Time"). Where a zone has none the data names its country ("United Kingdom
+ * Time", which no one says): then its city's ("London time").
+ */
+export function zoneLong(zone: string, at: number, locale: string): string {
+  const generic = nameOf(zone, at, locale, 'longGeneric')
+  const long = nameOf(zone, at, locale, 'long')
+  const stem = generic?.replace(/ Time$/, '')
+  if (generic && long && stem && stem !== generic && !long.startsWith(stem)) return `${zone.split('/').pop()!.replace(/_/g, ' ')} time`
+  return generic ?? long ?? zone
 }
 
 /** A time of day as the visitor reads it: "10:00 AM" or "10:00"; a repeated hour adds its zone's short name. */
@@ -158,10 +165,14 @@ export function dayShort(date: string, locale: string): string {
     .join(' ')
 }
 
-/** A day near now as words: "Fri, Dec 11", with the year only when it is not this one. */
+/** A day as words, written as a cell's day is ("Fri Dec 11"), with the year only when it is more than 11 months off. */
 export function dateWords(at: number, zone: string, locale: string, now: number): string {
-  const sameYear = wallOf(zone, at).date.slice(0, 4) === wallOf(zone, now).date.slice(0, 4)
-  return format(locale, { timeZone: zone, weekday: 'short', month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) }).format(at)
+  const near = Math.abs(at - now) < 335 * 86_400_000
+  return format(locale, { timeZone: zone, weekday: 'short', month: 'short', day: 'numeric', ...(near ? {} : { year: 'numeric' }) })
+    .formatToParts(at)
+    .filter((p) => p.type !== 'literal')
+    .map((p) => p.value)
+    .join(' ')
 }
 
 /** A stretch of time in words: "an hour", "2 hours", "30 minutes", "5 hours 30 minutes". */
