@@ -114,8 +114,11 @@ export function appView(block: Block, titleOf: TitleOf, live = isLive(block)): A
   switch (short) {
     case "update_notes":
       return { label: tense("Updated", "Updating"), detail: "the notes", phrase: `${tense("updated", "updating")} the notes` };
-    case "post_status":
+    case "post_status": {
+      // The host's answer says whether a status was posted: the line it already had and a refusal post nothing.
+      if (!live && /\b(?:not posted|refused):/.test(block.tool?.detail ?? "")) return { label: "Status", detail: "not posted", phrase: "posted no status" };
       return { label: tense("Posted", "Posting"), detail: "a status", phrase: `${tense("posted", "posting")} a status` };
+    }
     case "batch_rules":
       return { label: tense("Set", "Setting"), detail: "the batch steps", phrase: `${tense("set", "setting")} the batch steps` };
     case "merge_branch": {

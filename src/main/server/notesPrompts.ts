@@ -93,7 +93,7 @@ This window is close to compaction. If the notes are behind what you know, bring
 /** Sent after a code thread's turn that committed or merged without updating the notes; never to a Work
  *  thread (sessions.ts counts no commit for one). */
 export const NOTES_REMINDER_COMMIT = `<notes-reminder reason="commit">
-The turn that just ended committed or merged work but did not update the notes. Call ${UPDATE_NOTES_TOOL_NAME} now — State (what landed, what remains), Pointers (branch, commit, files), Decisions if any — then stop. Do not start new work in this turn.
+The turn that just ended committed or merged work but did not update the notes. Call ${UPDATE_NOTES_TOOL_NAME} now — State (keep its first line, your status; under it what is done and what remains), Pointers (branch, commit, files), Decisions if any — then stop. Do not start new work in this turn.
 </notes-reminder>`
 
 /** Whispered once to a master whose status went stale (boardDigest.ts tellStale): read at its next wake, never a turn of its own.

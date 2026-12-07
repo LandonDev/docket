@@ -124,6 +124,14 @@ describe('a posted status', () => {
     expect(statusChange(text, next)).toBe('The search box filters as you type.')
   })
 
+  it('replaces the line the status is read from, not a bare marker above it', () => {
+    const text = applyNoteEdit(emptyNotes(), { section: 'State', content: '- [ ]\n- Reading the code\n- Branch: search' })
+    expect(stateLine(text)).toBe('Reading the code')
+    const next = withStateLine(text, 'The search box filters as you type.')
+    expect(stateLine(next)).toBe('The search box filters as you type.')
+    expect(sectionBody(next, 'State')).toBe('- [ ]\nThe search box filters as you type.\n- Branch: search')
+  })
+
   it('starts State in notes that have none, and in a file with no headings', () => {
     expect(sectionBody(withStateLine(emptyNotes(), 'Starting.'), 'State')).toBe('Starting.')
     expect(stateLine(withStateLine('', 'Starting.'))).toBe('Starting.')

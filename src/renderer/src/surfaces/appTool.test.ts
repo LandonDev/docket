@@ -135,6 +135,10 @@ describe("appView", () => {
       detail: "a status",
       phrase: "posted a status",
     });
+    // The line it already had, or a refusal, posted nothing: the row says so.
+    for (const answer of ["not posted: that is already your status.", "refused: that is 190 characters; a status is one sentence of at most 140."])
+      expect(appView(call("mcp__app__post_status", { status: "x" }, answer), titleOf)).toEqual({ label: "Status", detail: "not posted", phrase: "posted no status" });
+    expect(appView(call("mcp__app__post_status", { status: "x" }, "posted"), titleOf)).toMatchObject({ label: "Posted" });
     expect(appView(call("app.batch_rules", { steps: [] }), titleOf)).toEqual({
       label: "Set",
       detail: "the batch steps",

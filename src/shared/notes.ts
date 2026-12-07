@@ -162,7 +162,8 @@ export function withStateLine(text: string, line: string): string {
   if (!state) parsed.sections.push({ heading: 'State', body: line })
   else {
     const lines = state.body.split('\n')
-    const first = lines.findIndex((l) => l.trim())
+    // The line `stateLine` reads: a bare marker above it (an empty checkbox) is not the status.
+    const first = lines.findIndex((l) => cleanLine(l))
     if (first < 0) state.body = line
     else {
       lines[first] = line
@@ -177,14 +178,19 @@ export function withStateLine(text: string, line: string): string {
 export function stateLine(text: string): string | null {
   const body = sectionBody(text, 'State')
   for (const raw of body.split('\n')) {
-    const line = raw
-      .replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '')
-      .replace(/^\[[ xX]\]\s*/, '')
-      .replace(/^\*\*(.+?)\*\*:?\s*/, '$1: ')
-      .trim()
+    const line = cleanLine(raw)
     if (line) return line
   }
   return null
+}
+
+/** One line of State without its list, checkbox and bold-label markers; '' when nothing is left. */
+function cleanLine(raw: string): string {
+  return raw
+    .replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '')
+    .replace(/^\[[ xX]\]\s*/, '')
+    .replace(/^\*\*(.+?)\*\*:?\s*/, '$1: ')
+    .trim()
 }
 
 /** The notes without their empty headings: what a prompt or a digest
