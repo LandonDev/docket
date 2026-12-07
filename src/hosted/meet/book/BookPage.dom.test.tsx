@@ -118,7 +118,9 @@ describe('a booking page', () => {
     at(`/b/intro/call30?t=${SLOTS[0]! + 600_000}`)
     route = service()
     render(<BookPage slug="intro" type="call30" />)
-    expect(await screen.findByText('That time is no longer open.', undefined, { timeout: 3000 })).toBeTruthy()
+    const line = await screen.findByText(/ is no longer open\.$/, undefined, { timeout: 3000 })
+    // the time is named, in the zone the list is read in; a month keeps its day, and an hour its AM, on one line
+    expect(line.textContent).toMatch(/^[A-Z][a-z]+day, [A-Z][a-z]+\u00a0\d{1,2} at \d{1,2}:\d{2}[\u00a0\u202f][AP]M is no longer open\.$/)
     expect(calls.some((c) => c.path === '/m/page/intro/hold')).toBe(false)
   })
 
@@ -136,7 +138,7 @@ describe('a booking page', () => {
     at(`/b/intro/call30#i=${'u'.repeat(43)}`)
     route = service()
     render(<BookPage slug="intro" type="call30" />)
-    expect(await screen.findByText('This link was already used.', undefined, { timeout: 4000 })).toBeTruthy()
+    expect(await screen.findByText('This personal link was already used. Fill in the few lines below to book.', undefined, { timeout: 4000 })).toBeTruthy()
     expect(screen.getByLabelText('Name')).toBeTruthy()
   })
 })

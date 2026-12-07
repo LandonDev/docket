@@ -198,7 +198,7 @@ describe('the booking flow against the service', () => {
       return undefined
     }
     render(<BookPage slug="intro" type="call30" />)
-    expect(await screen.findByText('That time is no longer open.', undefined, { timeout: 3000 })).toBeTruthy()
+    expect(await screen.findByText(/ is no longer open\.$/, undefined, { timeout: 3000 })).toBeTruthy()
     expect(calls.filter((c) => c.path.startsWith('/m/page/intro/slots')).length).toBe(1)
   })
 

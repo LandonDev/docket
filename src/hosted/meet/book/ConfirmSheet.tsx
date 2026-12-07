@@ -8,7 +8,7 @@ import { BIG, Problem, Quiet } from '../frame'
 import { checkAnswers, QuestionField } from '../gate/Gate'
 import { MeetingFacts } from '../poll/facts'
 import type { Booked, Hold, Owner, PageType } from '../wire'
-import { dateWords, dayWords, firstName, offsetAt, spanWords, timeWords, wallOf, zoneLong, type Clock } from '../zone'
+import { dateWords, dayWords, detectZone, firstName, offsetAt, spanWords, timeWords, wallOf, zoneLong, zoneShort, type Clock } from '../zone'
 import { newIdem } from './times'
 
 /**
@@ -189,7 +189,7 @@ export function ConfirmSheet({
     body = phase.next.length ? (
       <div role="group" aria-label="The next open times" className="mt-4 grid grid-cols-3 gap-2">
         {phase.next.map((s) => (
-          <Button key={s} variant="outline" onClick={() => onPick(s)} className="h-14 flex-col gap-0 rounded-lg border-input font-normal tabular-nums transition-[background-color,scale] duration-(--dur-fast) active:scale-[0.97] motion-reduce:active:scale-100">
+          <Button key={s} variant="outline" onClick={() => onPick(s)} className="h-14 flex-col gap-0 rounded-lg border-(--meet-edge) font-normal tabular-nums transition-[background-color,scale] duration-(--dur-fast) active:scale-[0.97] motion-reduce:active:scale-100">
             <span className="text-sm leading-5">{timeWords(s, zone, clock, locale)}</span>
             <span className="text-[11px] leading-[14px] text-muted-foreground">{dateWords(s, zone, locale, s)}</span>
           </Button>
@@ -198,6 +198,8 @@ export function ConfirmSheet({
     ) : null
   } else {
     title = words?.day
+    // nothing can be booked from here (too many held, a hold refused): the time, its place and why, and no field to fill
+    const stopped = phase.at === 'many' || phase.at === 'failed'
     body = (
       <>
         <div className="mt-1 text-[15px] leading-[22px] text-foreground tabular-nums">
@@ -215,13 +217,13 @@ export function ConfirmSheet({
           <p className="mt-3 text-[13px] leading-5 text-muted-foreground">
             Moving from {dateWords(run.from, zone, locale, run.from)}, {timeWords(run.from, zone, clock, locale)}
           </p>
-        ) : who ? (
+        ) : who && !stopped ? (
           <p className="mt-3 text-[13px] leading-5 text-muted-foreground">
             Booking as <span className="text-foreground">{who.name}</span>
             {who.email ? `, ${who.email}` : ''}
           </p>
         ) : null}
-        {run.kind === 'book' && type.questions.length ? (
+        {run.kind === 'book' && type.questions.length && !stopped ? (
           <div className="mt-5 flex flex-col gap-4">
             {type.questions.map((q) => (
               <QuestionField
@@ -244,7 +246,11 @@ export function ConfirmSheet({
               This time is booked, but its page could not be opened here.
             </p>
           ) : phase.at === 'held' ? (
-            <Quiet className="text-[13px] leading-5">Held for you until {timeWords(phase.until, zone, clock, locale)}.</Quiet>
+            <Quiet className="text-[13px] leading-5">
+              {/* read against the phone's own clock: the zone is named when the list is read in another */}
+              Held for you until {timeWords(phase.until, zone, clock, locale)}
+              {zone !== detectZone() ? ` ${zoneShort(zone, phase.until, locale)}` : ''}.
+            </Quiet>
           ) : phase.at === 'holding' ? (
             <Quiet className="text-[13px] leading-5">Holding this time for you.</Quiet>
           ) : phase.at === 'lapsed' ? (
@@ -271,7 +277,12 @@ export function ConfirmSheet({
   )
   // one way out, named Back in every state; Book only where it can do something
   const actions =
-    phase.at === 'taken' || phase.at === 'many' || phase.at === 'orphan' ? (
+    phase.at === 'many' || phase.at === 'failed' ? (
+      // the one way out, across the row
+      <Button variant="outline" className={cn(BIG, 'flex-1 border-(--meet-edge)')} onClick={onClose}>
+        Back
+      </Button>
+    ) : phase.at === 'taken' || phase.at === 'orphan' ? (
       back
     ) : phase.at === 'lapsed' ? (
       <>

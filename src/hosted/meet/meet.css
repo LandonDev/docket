@@ -228,8 +228,9 @@ body,
 @keyframes mg-still {
 }
 
-/* Sent: the one authored moment, on arrival only. The tick's disc settles in, its mark draws over 320ms, the words rise
-   6px behind it. Reduced motion keeps the fades and drops the movement. */
+/* Sent and a booking that went through: the one authored moment, on arrival only. The tick's disc settles in, its mark
+   draws over 320ms, the words rise 6px behind it, never hidden: a word is on the page from the first frame, only its
+   place moves. Reduced motion keeps the disc's fade and moves nothing. */
 .mp-tick-mark {
   stroke-dasharray: 24;
   stroke-dashoffset: 0;
@@ -244,10 +245,12 @@ body,
   animation: mp-rise var(--dur-slow) var(--ease-out) backwards;
   animation-delay: calc(var(--dur-fast) + var(--rise, 0) * var(--stagger-step));
 }
-:where([data-motion="reduced"]) [data-arrived] .mp-tick,
-:where([data-motion="reduced"]) [data-arrived] [data-rise] {
+:where([data-motion="reduced"]) [data-arrived] .mp-tick {
   animation-name: mp-fade;
   animation-duration: var(--dur-fast);
+}
+:where([data-motion="reduced"]) [data-arrived] [data-rise] {
+  animation-name: mg-still;
 }
 :where([data-motion="reduced"]) [data-arrived] .mp-tick-mark {
   animation-name: mg-still;
@@ -269,7 +272,6 @@ body,
 }
 @keyframes mp-rise {
   from {
-    opacity: 0;
     translate: 0 6px;
   }
 }

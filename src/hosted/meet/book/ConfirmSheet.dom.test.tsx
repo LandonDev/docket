@@ -86,13 +86,15 @@ describe('the confirm sheet', () => {
     draw(run)
     expect(await screen.findByText('Too many times are held right now. Try again in a few minutes.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Book' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy()
+    // nothing to fill where nothing can be booked; Back is the one way out, across the row
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Back' }).getAttribute('data-variant')).toBe('outline')
   })
 
   it('says a hold that ran out and holds the time again on its press', async () => {
-    const run = booking({ hold: vi.fn(async () => held(Date.now() + 30)) })
+    const run = booking({ hold: vi.fn(async () => held(Date.now() + 300)) })
     const { props } = draw(run)
-    expect(await screen.findByText('Your hold on this time ran out. It may still be open.')).toBeTruthy()
+    expect(await screen.findByText('Your hold on this time ran out. It may still be open.', undefined, { timeout: 2000 })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Hold it again' }))
     expect(props.onPick).toHaveBeenCalledWith(START)
   })

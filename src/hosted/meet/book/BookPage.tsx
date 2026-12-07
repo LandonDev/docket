@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@renderer/components/ui/button'
 import { faceUrl, pageApi, type Auth, type Refused } from '../api'
-import { Column, Head, InlinePress, Nothing, Quiet, Unreachable, useWide } from '../frame'
+import { BackPress, Column, Head, Nothing, Quiet, Unreachable, useWide } from '../frame'
 import { CodeStep } from '../gate/CodeStep'
 import { addressOf, emptyDraft, Gate, keptLine, type Draft } from '../gate/Gate'
 import { ChevronRight } from '../icons'
@@ -12,10 +12,10 @@ import { firstDayOf } from '../board'
 import { MeetingFacts, placeWords } from '../poll/facts'
 import { ZonePicker } from '../poll/ZonePicker'
 import type { Entered, LiveFront, PageFront, PageType } from '../wire'
-import { clockOf, detectZone, firstName, hisZoneLine, knownZone, lengthWords, pageLocale, wallOf } from '../zone'
+import { clockOf, detectZone, firstName, hisZoneLine, knownZone, lengthWords, momentWords, pageLocale, wallOf } from '../zone'
 import { durationOf } from '@shared/work/duration'
 import { ConfirmSheet } from './ConfirmSheet'
-import { OpenTimes, TimesPending } from './OpenTimes'
+import { clearOfSheet, OpenTimes, TimesPending } from './OpenTimes'
 import { daysOf } from './times'
 import { useOpenTimes } from './useOpenTimes'
 
@@ -79,7 +79,7 @@ export function BookPage({ slug, type: typeId, preview }: { slug: string; type?:
         if (r.code === 'network' || r.code === 'down' || r.code === 'server') return setStep({ at: 'unreachable', retrying: false })
         if (r.code === 'paused' || r.code === 'ended' || r.code === 'closed') return void load()
         // a used or lapsed link is the gate's own refusal: the plain gate with one quiet line; anything else in its words
-        return setStep({ at: 'gate', front, draft: emptyDraft(), notice: r.code === 'gate' ? 'This link was already used.' : r.message })
+        return setStep({ at: 'gate', front, draft: emptyDraft(), notice: r.code === 'gate' ? 'This personal link was already used. Fill in the few lines below to book.' : r.message })
       }
       setStep({ at: 'gate', front, draft: emptyDraft() })
     },
@@ -131,7 +131,7 @@ export function BookPage({ slug, type: typeId, preview }: { slug: string; type?:
 
   if (step.at === 'loading') return <PageBones label="Loading the booking page" />
   if (step.at === 'unreachable') return <Unreachable retrying={step.retrying} onRetry={() => void load(true)} />
-  if (step.at === 'gone') return <Nothing title="There is no booking page here" line="Check the address you were sent, or ask for it again." />
+  if (step.at === 'gone') return <Nothing title="There is no booking page here" line="Check the link you were sent, or ask for it again." />
   const face = faceUrl('b', slug)
   if (step.at === 'stopped')
     return (
@@ -153,11 +153,12 @@ export function BookPage({ slug, type: typeId, preview }: { slug: string; type?:
     )
 
   const facts = <MeetingFacts length={type.minutes} place={type.place} owner={front.owner.name} />
+  // a step back up the page's way, as quiet as Move's "‹ Your booking": never the loudest thing over the times
   const other =
     front.types.length > 1 ? (
-      <Quiet className="mt-2 text-[13px] leading-5">
-        <InlinePress onClick={() => go(`/b/${slug}${location.search}${location.hash}`)}>Choose another length</InlinePress>
-      </Quiet>
+      <BackPress className="mt-2" onClick={() => go(`/b/${slug}${location.search}${location.hash}`)}>
+        Choose another length
+      </BackPress>
     ) : null
 
   if (step.at === 'gate' || step.at === 'code')
@@ -251,7 +252,8 @@ function Times({ slug, front, type, auth, api, facts, other, onLost }: { slug: s
   const [zone, setZone] = useState(() => (knownZone(detectZone()) ? detectZone() : front.zone))
   const [now] = useState(() => Date.now())
   const [picked, setPicked] = useState<number | null>(null)
-  const [note, setNote] = useState<string | null>(null)
+  // a `?t=` time no longer open, named in the zone the list is read in
+  const [gone, setGone] = useState<number | null>(null)
   const read = useCallback((from: number, to: number) => api.slots(auth, type.id, from, to), [api, auth, type.id])
   const { slots, more, loadMore, forget } = useOpenTimes(read, now, onLost)
   // `?t=` in the address: that time, its sheet raised, if it is still open; else a word that it is not.
@@ -266,10 +268,15 @@ function Times({ slug, front, type, auth, api, facts, other, onLost }: { slug: s
     } else if (t < more.through || more.done || t > now + YEAR_MS) {
       // past an empty stretch, or more than a year out, it is not walked to: one range at a time is all a visit asks
       asked.current = null
-      setNote('That time is no longer open.')
+      setGone(t)
     } else if (!more.loading && !more.failed) void loadMore()
   }, [slots, more.through, more.done, more.loading, more.failed, loadMore, now])
 
+  // on a phone a press under the sheet's rise is brought up clear of it first: the time chosen stays in view
+  const pick = (start: number) => {
+    if (!wide) clearOfSheet(start)
+    setPicked(start)
+  }
   const days = useMemo(() => daysOf(slots ?? [], zone), [slots, zone])
   const today = wallOf(zone, now).date
   const at = (slots ?? [])[0] ?? now
@@ -293,7 +300,7 @@ function Times({ slug, front, type, auth, api, facts, other, onLost }: { slug: s
           {slots === null ? (
             <TimesPending failed={more.failed} onRetry={() => void loadMore()} />
           ) : (
-            <OpenTimes days={days} zone={zone} clock={clock} locale={locale} firstDay={firstDay} today={today} picked={picked} onPick={setPicked} more={more} onMore={() => void loadMore()} note={note} />
+            <OpenTimes days={days} zone={zone} clock={clock} locale={locale} firstDay={firstDay} today={today} picked={picked} onPick={pick} more={more} onMore={() => void loadMore()} note={gone === null ? null : `${momentWords(gone, zone, clock, locale)} is no longer open.`} />
           )}
         </section>
       </Column>

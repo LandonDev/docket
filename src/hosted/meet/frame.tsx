@@ -10,6 +10,7 @@ import { Avatar } from '@renderer/components/ui/avatar'
 import { BusyLabel, Button } from '@renderer/components/ui/button'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from '@renderer/components/ui/empty'
 import { cn } from '@renderer/lib/cn'
+import { ChevronLeft } from './icons'
 import type { Owner } from './wire'
 
 /** A field on a public page: 36px and 14px words under a mouse; 44px and 16px on touch (`pointer: coarse`), where iOS zooms into anything smaller. */
@@ -72,15 +73,17 @@ export function Fact({ icon, children }: { icon: ReactNode; children: ReactNode 
 
 /** The page's one empty state: a page that opens nothing, a page that ended, a page that did not load. */
 export function Ending({ title, line, action, children, side }: { title: string; line?: ReactNode; action?: ReactNode; children?: ReactNode; side?: boolean }) {
-  // `side`: in a desktop's second column it starts at the column's edge, on the side's title line, not centred apart
-  const start = side && 'md:mx-0 md:items-start md:pt-0 md:text-start'
+  // `side`: under a page's own head it starts at the column's edge, as every line above it does (on a desktop, on the
+  // side's title line), not centred apart
+  const start = side && 'mx-0 items-start pt-2 text-start md:pt-0'
   return (
     <Empty className={cn('max-w-[30rem] flex-none px-0 py-10', start)}>
-      <EmptyHeader className={cn(side && 'md:items-start')}>
+      {/* the line takes the measure it is given: no early break to balance it */}
+      <EmptyHeader className={cn('max-w-none', side && 'items-start')}>
         <EmptyTitle className="text-base leading-6 font-semibold tracking-[-0.01em]">{title}</EmptyTitle>
-        {line ? <EmptyDescription className="text-sm leading-[22px]">{line}</EmptyDescription> : null}
+        {line ? <EmptyDescription className="text-sm leading-[22px] text-pretty">{line}</EmptyDescription> : null}
       </EmptyHeader>
-      {action ? <EmptyContent className={cn(side && 'md:items-start')}>{action}</EmptyContent> : null}
+      {action ? <EmptyContent className={cn(side && 'items-start')}>{action}</EmptyContent> : null}
       {children}
     </Empty>
   )
@@ -92,7 +95,7 @@ export function Unreachable({ retrying, onRetry }: { retrying: boolean; onRetry:
     <div className="flex flex-1 flex-col items-center justify-center px-4">
       <Ending
         title="This page cannot be reached right now"
-        line="Check the connection, then try again."
+        line="Check your connection, or try again in a minute."
         action={
           <Button variant="secondary" className={BIG} disabled={retrying} onClick={onRetry}>
             <BusyLabel busy={retrying} label="Retry" busyLabel="Retrying" />
@@ -133,6 +136,17 @@ export function Problem({ id, children, className }: { id?: string; children: Re
 /** A quiet line under a form: who sees what, how long it is kept, a way back. */
 export function Quiet({ children, className }: { children: ReactNode; className?: string }) {
   return <p className={cn('text-xs leading-[18px] text-pretty text-muted-foreground', className)}>{children}</p>
+}
+
+/** A step back up the page's way (‹ Your booking, ‹ Choose another length): a muted ghost press pulled in by its own
+ * padding so its chevron keeps the column's edge, 44px tall under a finger. */
+export function BackPress({ onClick, children, className }: { onClick: () => void; children: ReactNode; className?: string }) {
+  return (
+    <Button variant="ghost" size="sm" className={cn('-ms-3 w-fit gap-1 text-muted-foreground pointer-coarse:h-11', className)} onClick={onClick}>
+      <ChevronLeft aria-hidden className="size-3.5" />
+      {children}
+    </Button>
+  )
 }
 
 /** An inline press in a quiet line: the link's words, underlined. Under a finger it answers over 44px of height (an

@@ -46,10 +46,9 @@ describe('the open times', () => {
     draw()
     const tuesday = screen.getByRole('button', { name: 'Tuesday, December 15, nothing open' })
     await act(async () => fireEvent.click(tuesday))
-    // seen: the day alone (the list shows the next); heard: the next open time too
-    const line = screen.getByText('Nothing is open on Tuesday, December 15.')
-    expect(line.textContent).toBe('Nothing is open on Tuesday, December 15. The next open time is Wednesday, December 16, 2:00 PM.')
-    expect(line.querySelector('.sr-only')?.textContent).toBe(' The next open time is Wednesday, December 16, 2:00 PM.')
+    // seen: the day asked for and the day shown in its place, so the strip's mark moving makes sense; heard: its first time
+    const line = screen.getByText('Nothing is open on Tuesday, December 15. Showing Wednesday, December 16.')
+    expect(line.querySelector('.sr-only')?.textContent).toBe(' Its first open time is 2:00 PM.')
     expect(screen.getByRole('button', { name: 'Monday, December 14' }).getAttribute('aria-current')).toBeNull()
   })
 

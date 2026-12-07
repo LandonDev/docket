@@ -219,7 +219,7 @@ export function Gate({
 export function QuestionField({ q, id, value, error, onChange }: { q: GateQuestion; id: string; value: string; error?: string; onChange: (value: string) => void }) {
   const props = { id, 'data-key': q.id, 'aria-invalid': error ? true : undefined, 'aria-describedby': error ? `${id}-line` : undefined }
   let control
-  if (q.type === 'long') control = <Textarea {...props} value={value} rows={3} maxLength={2000} onChange={(e) => onChange(e.target.value)} className="min-h-24 px-3 py-2 text-sm pointer-coarse:text-base" />
+  if (q.type === 'long') control = <Textarea {...props} value={value} rows={3} maxLength={2000} onChange={(e) => onChange(e.target.value)} className="min-h-24 resize-none px-3 py-2 text-sm pointer-coarse:text-base" />
   else if (q.type === 'choice')
     control = (
       <RadioGroup<string> data-key={q.id} data-meet-choice="" value={value} onValueChange={(next) => onChange(next)} aria-labelledby={`${id}-label`} aria-describedby={props['aria-describedby']} aria-invalid={props['aria-invalid']} className="gap-0.5 pointer-coarse:-mt-3">

@@ -107,7 +107,8 @@ export function OpenTimes({
   const nothingOn = (date: string) => {
     const next = nextOpen(days, date)
     if (next) {
-      setSaid({ seen: `Nothing is open on ${long(date)}.`, heard: `The next open time is ${long(next.date)}, ${firstTime(next)}.` })
+      // why the strip's mark moved, said where it is seen: the day asked for, and the day shown in its place
+      setSaid({ seen: `Nothing is open on ${long(date)}. Showing ${long(next.date)}.`, heard: `Its first open time is ${firstTime(next)}.` })
       reveal(next.date)
     } else if (!more.done) {
       setSaid({ seen: `Nothing is open on ${long(date)}. Looking further.` })
@@ -123,7 +124,13 @@ export function OpenTimes({
       return
     }
     const next = nextOpen(days, start)
-    setSaid(next ? { seen: 'Nothing is open that week.', heard: `The next open time is ${long(next.date)}, ${firstTime(next)}.` } : { seen: more.done ? `Nothing is open that week, nor after it through ${long(throughDate)}.` : 'Nothing is open that week. Looking further.' })
+    if (next) {
+      // the same rule as a day with nothing: the next open day is shown, and said
+      setSaid({ seen: `Nothing is open that week. Showing ${long(next.date)}.`, heard: `Its first open time is ${firstTime(next)}.` })
+      reveal(next.date)
+      return
+    }
+    setSaid({ seen: more.done ? `Nothing is open that week, nor after it through ${long(throughDate)}.` : 'Nothing is open that week. Looking further.' })
     if (!next && !more.done) onMore()
   }
   const firstWeek = weekStart(today, firstDay)
@@ -147,7 +154,7 @@ export function OpenTimes({
 
   return (
     <div className="flex min-w-0 flex-col">
-      <div ref={strip} className="sticky top-0 z-10 -mx-1 bg-background px-1 pt-1 pb-2">
+      <div ref={strip} data-meet-strip="" className="sticky top-0 z-10 -mx-1 bg-background px-1 pt-1 pb-2">
         <div className="grid grid-cols-[2rem_repeat(7,minmax(0,1fr))_2rem] items-center gap-0.5 pointer-coarse:grid-cols-[2.75rem_repeat(7,minmax(0,1fr))_2.75rem]">
           <Button variant="ghost" size="icon" className="size-8 pointer-coarse:size-11" aria-label="Earlier week" disabled={week <= firstWeek} onClick={() => toWeek(addDays(week, -7))}>
             <ChevronLeft />
@@ -184,7 +191,7 @@ export function OpenTimes({
           {said?.heard ? <span className="sr-only"> {said.heard}</span> : null}
         </p>
       </div>
-      {note ? <p className="mt-3 text-sm leading-[22px] text-foreground">{note}</p> : null}
+      {note ? <p className="mt-3 mb-4 text-sm leading-[22px] text-foreground">{note}</p> : null}
       <div ref={list} className="flex flex-col">
         {days.map((d) => {
           const w = dayWords(d.date, locale)
@@ -205,7 +212,7 @@ export function OpenTimes({
                       aria-label={`${w.long}, ${words}`}
                       data-start={s}
                       onClick={() => onPick(s)}
-                      className="h-11 rounded-lg border-input text-[15px] font-normal tabular-nums transition-[background-color,border-color,color,scale] duration-(--dur-fast) active:scale-[0.97] aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:font-medium aria-pressed:text-primary-foreground motion-reduce:active:scale-100"
+                      className="h-11 rounded-lg border-(--meet-edge) text-[15px] font-normal tabular-nums transition-[background-color,border-color,color,scale] duration-(--dur-fast) active:scale-[0.97] aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:font-medium aria-pressed:text-primary-foreground motion-reduce:active:scale-100"
                     >
                       {words}
                     </Button>
@@ -240,6 +247,20 @@ export function OpenTimes({
   )
 }
 
+
+/**
+ * On a phone, a time pressed low on the screen is brought up under the strip before the sheet rises over the bottom of
+ * it, so the time chosen stays in view; one high enough is left where it is. At once, since the sheet then holds the
+ * page still.
+ */
+export function clearOfSheet(start: number): void {
+  const el = document.querySelector<HTMLElement>(`[data-start="${start}"]`)
+  if (!el) return
+  const top = el.getBoundingClientRect().top
+  const strip = document.querySelector<HTMLElement>('[data-meet-strip]')?.offsetHeight ?? 0
+  if (top < window.innerHeight * 0.3) return
+  window.scrollTo({ top: window.scrollY + top - strip - 12, behavior: 'auto' })
+}
 
 /** The open times while their first stretch loads (bones of the strip and two days), or when it failed (Retry). */
 export function TimesPending({ failed, onRetry }: { failed?: string | null; onRetry: () => void }) {

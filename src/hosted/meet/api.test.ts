@@ -205,6 +205,10 @@ describe('a wait while the calendar writes', () => {
     const run = vi.fn(async () => wait)
     expect(await patiently(run, { gap: 0 })).toMatchObject({ code: 'wait' })
     expect(run).toHaveBeenCalledTimes(6)
+    // stopped between tries: nothing more is sent
+    const kept = vi.fn(async () => wait)
+    expect(await patiently(kept, { gap: 0, stopped: () => true })).toMatchObject({ code: 'wait' })
+    expect(kept).toHaveBeenCalledTimes(1)
     const gone = vi.fn(async (): Promise<Result<never>> => ({ ok: false, code: 'too-late', message: 'Too late.', status: 409 }))
     await patiently(gone, { gap: 0 })
     expect(gone).toHaveBeenCalledTimes(1)
