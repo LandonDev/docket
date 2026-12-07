@@ -931,7 +931,8 @@ async function hold(ctx: ToolCtx, workspaceId: string, a: Asked, things: FileEnt
     if (!keep.length) return ran
     // Some went; the rest this disk could move only as a copy and a removal. Those wait for his own press as an item
     // of their own: nothing lets it go but that press, the job's automatic approval included (`waits`).
-    const rest = await hold(ctx, workspaceId, { ...a, paths: keep.map((i) => a.paths[i]!), request: { ...a.request, refs: keep.map((i) => a.request.refs[i]!) } }, keep.map((i) => things[i]!), { mustPress: true })
+    // Each kept thing keeps its own identity (`ids` go by the order of the refs): his press moves that very thing.
+    const rest = await hold(ctx, workspaceId, { ...a, paths: keep.map((i) => a.paths[i]!), request: { ...a.request, refs: keep.map((i) => a.request.refs[i]!) }, ...(a.ids ? { ids: keep.map((i) => a.ids![i]) } : {}) }, keep.map((i) => things[i]!), { mustPress: true })
     const waits = (rest.structuredContent as { held?: unknown } | undefined)?.held
     const rested = keep.map((i) => things[i]!.name)
     // The rest could not be held either (a name taken since): said, never dropped.

@@ -439,6 +439,10 @@ describe('a disk that can move a thing only as a copy and a removal', () => {
     expect(undone.summary).toContain(`${NOT_UNDONE}B.txt now needs your press to go back`)
     expect(waiting()).toHaveLength(1)
     expect((waiting()[0]!.payload as { things: { name: string }[] }).things.map((x) => x.name)).toEqual(['B.txt'])
+    // His press on that card moves B.txt itself back: the card is bound to B's identity, not A's (Sol R2-S4).
+    writeSeams.across = false
+    expect(await outbox.send(waiting()[0]!.ref)).toMatchObject({ state: 'sent', decidedBy: 'owner' })
+    expect(readFileSync(general('B.txt'), 'utf8') === 'B.txt' && !existsSync(general('Budgets', 'B.txt'))).toBe(true)
   })
 
   it('his Undo keeps the same bound: a way back that would copy and remove waits for his press', async () => {
