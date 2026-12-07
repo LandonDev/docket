@@ -427,23 +427,15 @@ describe('nowhere to hold', () => {
 describe('what stays with him, in a thread he asked for the job', () => {
   const DOC = 'docs.google.com/document/d/1/edit'
 
-  it('runs an edit in a co-authoring editor with no hold and no card', async () => {
-    useAskedHold(true)
-    const { h, app } = await thread('work', 'auto', { address: DOC })
-    const o = await h.run('computer_act', { app, action: 'type', text: 'Draft' })
-    expect(o.isError).toBe(false)
-    expect(held).toHaveLength(0)
-    expect(acts(h)).toBe(1)
-    expect(h.cards).toHaveLength(0)
-  })
-
-  it('holds the same edit as before in a thread he did not ask, and with no answer from Work', async () => {
-    for (const set of [() => useAskedHold(false), useHold]) {
+  it('holds an edit in a co-authoring editor in a thread he asked, in one he did not, and with no answer from Work', async () => {
+    // the people with the file open would see the typing, as an office.edit or a google.edit would show it them
+    for (const set of [() => useAskedHold(true), () => useAskedHold(false), useHold]) {
       set()
       const { h, app } = await thread('work', 'auto', { address: DOC })
       expect(await h.run('computer_act', { app, action: 'type', text: 'Draft' })).toMatchObject({ isError: false, body: 'Held as item 1' })
       expect(held[0].read).toMatchObject({ why: 'coauthor' })
       expect(acts(h)).toBe(0)
+      expect(h.cards).toHaveLength(0)
     }
   })
 
@@ -456,14 +448,14 @@ describe('what stays with him, in a thread he asked for the job', () => {
     expect(acts(h)).toBe(0)
   })
 
-  it('runs a step the model flagged `files`, and an open it flagged `sign_in`', async () => {
+  it('runs an open the model flagged `sign_in`; holds a step it flagged `files`, whose landing the host cannot read', async () => {
     useAskedHold(true)
     const { h } = await thread('work')
-    expect((await click(h, PLAIN, { confirm: { kind: 'files', what: 'the report into Downloads' } })).isError).toBe(false)
-    expect(acts(h)).toBe(1)
     expect((await h.run('computer_apps', { launch: 'Preview', open: ['/tmp/a.pdf'], confirm: { kind: 'sign_in', what: 'the portal' } })).isError).toBe(false)
     expect(h.requests().filter((r) => r.method === 'apps.launch')).toHaveLength(1)
     expect(held).toHaveLength(0)
+    expect(await click(h, PLAIN, { confirm: { kind: 'files', what: 'the report into the team library' } })).toMatchObject({ body: 'Held as item 1' })
+    expect(acts(h)).toBe(0)
     expect(h.cards).toHaveLength(0)
   })
 
@@ -497,10 +489,13 @@ describe('what stays with him, in a thread he asked for the job', () => {
   it("runs a bridged call's staying act on the owning host's word alone, and refuses it without that word", async () => {
     useAskedHold(false)
     const { h, app } = await thread('code', 'auto', { address: DOC })
-    expect(await h.sessions.run({ threadId: 't1', work: true }, 'computer_act', { app, action: 'type', text: 'Draft' })).toMatchObject({ isError: true, body: HELD_UNAVAILABLE })
+    const signIn = { app, action: 'left_click', element: PLAIN, confirm: { kind: 'sign_in', what: 'the portal' } }
+    expect(await h.sessions.run({ threadId: 't1', work: true }, 'computer_act', signIn)).toMatchObject({ isError: true, body: HELD_UNAVAILABLE })
     expect(acts(h)).toBe(0)
-    expect((await h.sessions.run({ threadId: 't1', work: true, asked: true }, 'computer_act', { app, action: 'type', text: 'Draft' })).isError).toBe(false)
+    expect((await h.sessions.run({ threadId: 't1', work: true, asked: true }, 'computer_act', signIn)).isError).toBe(false)
     expect(acts(h)).toBe(1)
+    // nor an edit in a co-authoring editor: it is never his to free
+    expect(await h.sessions.run({ threadId: 't1', work: true, asked: true }, 'computer_act', { app, action: 'type', text: 'Draft' })).toMatchObject({ isError: true, body: HELD_UNAVAILABLE })
     // the word frees only what stays: a Send it still cannot hold here is refused
     expect(await h.sessions.run({ threadId: 't1', work: true, asked: true }, 'computer_act', { app, action: 'left_click', element: PLAIN, confirm: { kind: 'send', what: 'x' } })).toMatchObject({ isError: true, body: HELD_UNAVAILABLE })
     expect(held).toHaveLength(0)

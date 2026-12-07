@@ -59,8 +59,9 @@ describe('fileActStays', () => {
 })
 
 describe('computerActStays', () => {
-  it('an edit in a co-authoring editor stays', () => {
-    expect(computerActStays({ why: 'coauthor' }, null)).toBe(true)
+  it('an edit in a co-authoring editor waits: the people with the file open would see it, as office.edit', () => {
+    expect(computerActStays({ why: 'coauthor' }, null)).toBe(false)
+    expect(computerActStays({ why: 'coauthor' }, 'sign_in')).toBe(false)
   })
 
   it('a control that sends, a key that sends, a console step and a page outward control wait', () => {
@@ -69,20 +70,14 @@ describe('computerActStays', () => {
     expect(computerActStays({ why: 'control', kind: 'access' }, null)).toBe(false)
   })
 
-  it('a flag his words may approve ahead stays; a send, a delete, an upload and the rest wait', () => {
-    for (const kind of ['sign_in', 'site_permission', 'warning', 'files']) expect(computerActStays(null, kind)).toBe(true)
-    for (const kind of ['delete', 'send', 'pay', 'subscribe', 'account', 'access', 'install', 'captcha', 'security', 'medical', 'upload', 'personal_data', 'password']) expect(computerActStays(null, kind)).toBe(false)
-  })
-
-  it('an edit with an outward step in the same call waits: typing then Send, a page’s Delete button', () => {
-    expect(computerActStays({ why: 'coauthor', outward: true }, null)).toBe(false)
-    expect(computerActStays({ why: 'coauthor', outward: true }, 'files')).toBe(false)
+  it('a flag his words may approve ahead stays; a move, a send, a delete, an upload and the rest wait', () => {
+    for (const kind of ['sign_in', 'site_permission', 'warning']) expect(computerActStays(null, kind)).toBe(true)
+    for (const kind of ['files', 'delete', 'send', 'pay', 'subscribe', 'account', 'access', 'install', 'captcha', 'security', 'medical', 'upload', 'personal_data', 'password']) expect(computerActStays(null, kind)).toBe(false)
   })
 
   it('the screen wins over the flag: a Send the model flagged as a sign-in waits', () => {
     expect(computerActStays({ why: 'control' }, 'sign_in')).toBe(false)
-    expect(computerActStays({ why: 'coauthor' }, 'delete')).toBe(false)
-    expect(computerActStays({ why: 'coauthor' }, 'files')).toBe(true)
+    expect(computerActStays({ why: 'coauthor', outward: true }, 'warning')).toBe(false)
   })
 
   it('a call that was neither read nor flagged is not the hold’s to judge', () => {

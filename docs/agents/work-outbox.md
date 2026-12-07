@@ -32,10 +32,11 @@ with no card, when two things are both true:
   The writer holds that line too: with no card it makes the one rename or
   changes nothing (`origin.inPlace`, work-files.md "Agents"), and a change
   it refuses so waits for his press (`PRESS_AFTER_ALL`).
-  `computerActStays`: an edit in a co-authoring
-  editor, and a flag of kind `sign_in`, `site_permission`, `warning` or
-  `files`; never a call that also holds an outward step (a Send after the
-  typing, a page's Delete button: the read's `outward`).
+  `computerActStays`: a flag of kind `sign_in`, `site_permission` or
+  `warning` on a call the screen does not read as outward. Never an edit in
+  a co-authoring editor (the people with the file open would see it, as an
+  `office.edit` would show it them), and never `files` (the host cannot read
+  where a drag or a page's Move to lands).
 - **He asked the thread for the job** (`ctx.threads.asked`, `askedUp` in
   work/scope.ts): he wrote in the thread himself, or in a thread above it by
   parent or starter. A routine's run and everything below it, a thread a
@@ -1088,14 +1089,14 @@ stale.
 
 **What stays with him.** In a thread he asked for the job (he wrote in it,
 or above it), a step that only puts his own things in order runs with no
-hold, as a step the host never read as outward runs: an edit in a
-co-authoring editor, and a step the model flagged `sign_in`,
-`site_permission`, `warning` or `files` (`computerActStays`,
+hold, as a step the host never read as outward runs: a step the model
+flagged `sign_in`, `site_permission` or `warning` (`computerActStays`,
 `shared/work/leaves.ts`; `ComputerHold.asked`, which Work sets to
-`ctx.threads.asked`). A control that sends, posts, publishes, shares, pays,
-deletes or removes, a page's own outward control, every step in a console
-and every other flag wait for his press as before, and a flag never frees
-a step the screen reads as outward. A thread he did not ask, a routine's
+`ctx.threads.asked`). Every step the screen reads waits for his press: a
+control that sends, posts, publishes, shares, pays, deletes or removes, a
+page's own outward control, every step in a console and an edit in a
+co-authoring editor (below), and so does every other flag, `files` among
+them; a flag never frees a step the screen reads. A thread he did not ask, a routine's
 run among them, holds all of it as before. Away answers such a step as it
 answers a plain one. A box thread's call on the Mac carries the box's
 answer as `hold.asked`; an older Mac drops it and holds as before.

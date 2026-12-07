@@ -50,18 +50,20 @@ export function fileActStays(payload: unknown): boolean {
 /**
  * The model's flags that stay with him (src/shared/computer/policy.ts `CONFIRM_KINDS`): the ones his own words may
  * approve ahead and that send nothing. An upload and personal data go to someone else, so they wait as a send does.
+ * Not `files`: the host cannot read where a drag or a page's Move to lands, and a move into another place shows the
+ * thing to other people, which `files_move` holds.
  */
-export const COMPUTER_FLAGS_STAY: readonly string[] = ['sign_in', 'site_permission', 'warning', 'files']
+export const COMPUTER_FLAGS_STAY: readonly string[] = ['sign_in', 'site_permission', 'warning']
 
 /**
  * A computer act the hold would keep that stays with him. `read` is the host's own reading of the screen
- * (src/shared/computer/outward.ts `OutwardRead`), `flag` the model's. Only an edit in a co-authoring editor and a
- * flag of `COMPUTER_FLAGS_STAY` stay; a control that sends, posts, publishes, shares, pays, deletes or removes, a
- * page's own outward control and every step in a console wait for his press, whatever the model flagged.
+ * (src/shared/computer/outward.ts `OutwardRead`), `flag` the model's. Only a flag of `COMPUTER_FLAGS_STAY` on a call
+ * the screen does not read as outward stays. Every call the screen reads waits for his press: a control that sends,
+ * posts, publishes, shares, pays, deletes or removes, a page's own outward control, every step in a console, and
+ * typing in a co-authoring editor, which reaches the people who have that file open as `office.edit` and
+ * `google.edit` would (his ruling of 2026-11-23: an agent's change to a file others can open is held).
  */
 export function computerActStays(read: { why?: string; kind?: string; outward?: boolean } | null | undefined, flag: string | null | undefined): boolean {
-  // An edit with an outward step in the same call (a Send after the typing, a page's Delete button) waits as that step does.
-  if (read && (read.why !== 'coauthor' || read.kind || read.outward)) return false
-  if (flag && !COMPUTER_FLAGS_STAY.includes(flag)) return false
-  return !!read || !!flag
+  if (read) return false
+  return !!flag && COMPUTER_FLAGS_STAY.includes(flag)
 }
