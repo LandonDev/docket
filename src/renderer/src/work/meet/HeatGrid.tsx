@@ -40,17 +40,16 @@ const DAYS_A_PAGE = 7;
  */
 export const BUSY_HATCH = "bg-[repeating-linear-gradient(135deg,color-mix(in_oklab,var(--foreground)_26%,transparent)_0_1.5px,transparent_1.5px_6px)]";
 
-export function HeatGrid({ report, grid, light, pressed, onPress }: { report: PollReport; grid: Grid; light: GridLight; pressed: number | null; onPress: (cell: number) => void }) {
+export function HeatGrid({ report, grid, light, pressed, onPress, follow, onPage }: { report: PollReport; grid: Grid; light: GridLight; pressed: number | null; onPress: (cell: number) => void; /** the first cell of the best time chosen, whose page the grid turns to */ follow?: number; /** a press of Earlier or Later days */ onPage?: () => void }) {
   const { answers, poll, busy } = report;
   const total = answers.length;
   const pages = Math.max(1, Math.ceil(grid.columns.length / DAYS_A_PAGE));
-  // The page follows the time chosen: a best time on a later week turns to it, and a press of Earlier or Later days
-  // holds until another time is chosen.
+  // The page follows the best time chosen: one on a later week turns to it, and a press of Earlier or Later days holds
+  // until another is chosen. A cell pressed or cleared, or a person pressed, never moves it.
   const pageOf = (cell: number | undefined): number => {
     const at = cell === undefined ? -1 : grid.columns.findIndex((c) => c.cells.includes(cell));
     return at < 0 ? 0 : Math.floor(at / DAYS_A_PAGE);
   };
-  const follow = light?.kind === "run" ? light.cells[0] : undefined;
   const [page, setPage] = useState(() => pageOf(follow));
   const [followed, setFollowed] = useState(follow);
   if (followed !== follow) {
@@ -79,7 +78,7 @@ export function HeatGrid({ report, grid, light, pressed, onPress }: { report: Po
       return { className: "ring-1 ring-border ring-inset", words: "not free" };
     }
     const { free, ifNeeded } = countAt(answers, i);
-    const words = `${free} of ${total} free${ifNeeded ? `, ${ifNeeded} if needed` : ""}`;
+    const words = total === 0 ? "no answers yet" : `${free} of ${total} free${ifNeeded ? `, ${ifNeeded} if needed` : ""}`;
     if (free === 0) return { className: "ring-1 ring-border ring-inset", words };
     const { step, steps } = stepFor(free, total);
     return { className: "", style: { backgroundColor: ramp(step, steps) }, words };
@@ -107,12 +106,12 @@ export function HeatGrid({ report, grid, light, pressed, onPress }: { report: Po
         <div className="mb-2 flex h-6 items-center gap-1">
           <span className="flex-1 text-xs text-muted-foreground tabular-nums">{range}</span>
           <Tip label="Earlier days">
-            <Button variant="ghost" size="icon-xs" aria-label="Earlier days" disabled={page === 0} onClick={() => setPage(page - 1)}>
+            <Button variant="ghost" size="icon-xs" aria-label="Earlier days" disabled={page === 0} onClick={() => (setPage(page - 1), onPage?.())}>
               <ChevronLeft />
             </Button>
           </Tip>
           <Tip label="Later days">
-            <Button variant="ghost" size="icon-xs" aria-label="Later days" disabled={page >= pages - 1} onClick={() => setPage(page + 1)}>
+            <Button variant="ghost" size="icon-xs" aria-label="Later days" disabled={page >= pages - 1} onClick={() => (setPage(page + 1), onPage?.())}>
               <ChevronRight />
             </Button>
           </Tip>
@@ -187,7 +186,7 @@ export function HeatGrid({ report, grid, light, pressed, onPress }: { report: Po
 const SHORT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 const shortDate = (date: string): string => SHORT.format(Date.parse(`${date}T12:00:00Z`));
 
-/** What the fills mean: the ramp's steps numbered from none to all, or a person's three, and the hatch only when a cell in the grid is hatched. */
+/** What the fills mean: the ramp's steps numbered from none to all (none while no one has answered), or a person's three, and the hatch only when a cell in the grid is hatched. */
 function Legend({ total, person, hatched }: { total: number; person: AnswerRow | null; hatched: boolean }) {
   const swatch = "inline-block h-2.5 w-4 rounded-[3px]";
   return (
@@ -207,7 +206,8 @@ function Legend({ total, person, hatched }: { total: number; person: AnswerRow |
             Not free
           </span>
         </>
-      ) : (
+      ) : total === 0 ? null : (
+        // No answers, no ramp to read: every cell is empty, and saying "0 to 0 free" would key nothing.
         <span className="inline-flex items-center gap-1" aria-label={`Lighter to darker: none to all ${total} free`}>
           0
           <i aria-hidden className={cn(swatch, "ms-0.5 ring-1 ring-border ring-inset")} />

@@ -127,6 +127,7 @@ export const STATE_LINES: Readonly<Record<string, readonly Line[]>> = {
   ],
   [`${R}/meet/ShareDialog.tsx`]: [
     ["Copied", "local"],
+    ["Copied", "local"],
     ["Done", "local"],
     ["Copied", "local"],
     ["Done", "local"],

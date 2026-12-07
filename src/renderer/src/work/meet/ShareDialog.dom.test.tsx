@@ -14,7 +14,7 @@ const mail = vi.hoisted(() => ({ drafts: [] as { draft: unknown; workspaceId?: s
 vi.mock("../mail/mailto", async (original) => ({ ...(await original<object>()), writeMail: (draft: unknown, workspaceId?: string) => void mail.drafts.push({ draft, workspaceId }) }));
 vi.mock("qrcode", () => ({ default: { toDataURL: async () => "data:image/png;base64,AAAA" } }));
 
-const { ShareDialog, inviteMail } = await import("./ShareDialog");
+const { ShareDialog, inviteMail, mailWords } = await import("./ShareDialog");
 
 beforeEach(() => {
   vi.setSystemTime(new Date(2026, 11, 14, 10));
@@ -44,16 +44,16 @@ describe("sharing a poll", () => {
     await waitFor(() => expect(words()).toBeTruthy());
     vi.useRealTimers();
     vi.useFakeTimers({ now: new Date(2026, 11, 14, 10) });
-    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy the poll's address" }));
     await act(async () => {});
-    expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copied the poll's address" })).toBeTruthy();
     await act(async () => void vi.advanceTimersByTime(1000));
-    fireEvent.click(screen.getByRole("button", { name: "Copied" }));
+    fireEvent.click(screen.getByRole("button", { name: "Copied the poll's address" }));
     await act(async () => {});
     await act(async () => void vi.advanceTimersByTime(1000));
-    expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copied the poll's address" })).toBeTruthy();
     await act(async () => void vi.advanceTimersByTime(600));
-    expect(screen.getByRole("button", { name: "Copy" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy the poll's address" })).toBeTruthy();
   });
 
   it("offers no mail asking people to mark their times once the poll takes no answers", async () => {
@@ -79,9 +79,9 @@ describe("sharing a poll", () => {
       ["p", PART],
       ["k3Vq8xTz2LmN4cRw", PART],
     ]);
-    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy the poll's address" }));
     expect(write).toHaveBeenCalledWith("https://meet.example.com/p/k3Vq8xTz2LmN4cRw");
-    expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Copied the poll's address" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "QR code" }));
     expect((await screen.findByRole("img", { name: "QR code for https://meet.example.com/p/k3Vq8xTz2LmN4cRw" })).getAttribute("src")).toContain("data:image/png");
   });
@@ -110,7 +110,7 @@ describe("sharing a poll", () => {
   it("offers no link, no QR and no mail while no host has a public origin", async () => {
     const { host } = share(null);
     expect(await screen.findByText("No computer has a public address for meeting pages.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Cop(y|ied) / })).toBeNull();
     expect(screen.queryByRole("button", { name: "QR code" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Draft mail" })).toBeNull();
     expect(host.asked.map((a) => a.method)).toEqual(["work.meet.origin"]);
@@ -156,6 +156,14 @@ describe("sharing a poll", () => {
     found({ origin: "https://meet.example.com" });
     await waitFor(() => expect(words()).toBe("meet.example.com/p/k3Vq8xTz2LmN4cRw"));
     expect(screen.getByRole("heading", { name: "Share" })).toBeTruthy();
+  });
+
+  it.each([
+    [1, "Mail Dana Lee"],
+    [2, "Mail the 2 people asked"],
+    [50, "Mail the 50 people asked"],
+  ])("says the mail line for %i asked as \"%s\"", (n, words) => {
+    expect(mailWords(Array.from({ length: n }, (_, i) => ({ name: i ? `Person ${i}` : "Dana Lee" })))).toBe(words);
   });
 
   it("writes the mail from his title and the address, never a visitor's words", () => {

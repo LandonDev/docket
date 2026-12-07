@@ -16,7 +16,7 @@ import { QrCode } from "../icons";
 import { refreshLifeos, type LifeosSession } from "../shell/lifeos";
 import { ChoiceCombobox } from "../../components/choice-combobox";
 import { draftMail, LIVE, meetErrorWords, meetWrites, useMeetOrigin, useMeetOriginRead, usePage, usePeople, usePoll } from "./data";
-import { lengthFormOf, lengthNames, minutesWords } from "./pageModel";
+import { lengthFormOf, lengthNames, nameFitsColumn } from "./pageModel";
 
 /**
  * After Publish, and Share on a poll's report (docs/agents/work-meet.md "Sharing"): the poll's address with Copy, its
@@ -34,6 +34,9 @@ export interface ShareDialogProps {
   path: string | null;
   onClose: () => void;
 }
+
+/** The mail line's words: one person by name, more by their count. */
+export const mailWords = (invitees: readonly { name: string }[]): string => (invitees.length === 1 ? `Mail ${invitees[0]!.name}` : `Mail the ${invitees.length} people asked`);
 
 /** The mail to the people asked: his title as the subject, the address and the close day in the body, nothing a visitor wrote. */
 export function inviteMail(doc: Pick<PollDoc, "title" | "invitees" | "closesAt" | "zone">, address: string, now = Date.now()): { to: string[]; subject: string; body: string } {
@@ -186,7 +189,7 @@ function Body({ env, workspaceId, lifeos, poll, path, onClose, origin: originRea
               {/* The address as guests' links draw theirs (work/guests/Share.tsx), its scheme left to Copy: the words, Copy, the QR. */}
               <div data-meet-address className="flex min-h-9 min-w-0 items-center gap-1 rounded-lg border border-input py-1 ps-3 pe-1">
                 <Breakable address={address} />
-                <Button variant="ghost" size="xs" onClick={copy}>
+                <Button variant="ghost" size="xs" aria-label={`${copied ? "Copied" : "Copy"} the poll's address`} onClick={copy}>
                   <SwapIcon swapped={copied} from={<Copy />} to={<Check />} />
                   <CopyWord copied={copied} />
                 </Button>
@@ -206,7 +209,7 @@ function Body({ env, workspaceId, lifeos, poll, path, onClose, origin: originRea
         {address && doc && people > 0 && doc.state === "open" ? (
           <div data-meet-mail className="flex min-w-0 items-center gap-3">
             <div className="min-w-0 flex-1">
-              <p className="truncate text-[13px] leading-5 text-foreground">{people === 1 ? `Mail ${doc.invitees[0]!.name}` : `Mail the ${people} people asked`}</p>
+              <p className="truncate text-[13px] leading-5 text-foreground">{mailWords(doc.invitees)}</p>
               <p className="text-xs text-muted-foreground">Opens a draft in Mail</p>
             </div>
             <Button
@@ -262,12 +265,13 @@ function AddressRow({ label, what, address, stacked = false }: { label?: string;
 }
 
 /**
- * Each length's address, named as the maker names it (`lengthNames`): two of the same minutes say their places, and
- * then every row puts its address under its name, so the longer names never squeeze a column.
+
+
  */
 function LengthRows({ origin, doc }: { origin: string; doc: PageDoc }) {
   const names = lengthNames(doc.types.map(lengthFormOf));
-  const stacked = names.some((n, i) => n !== minutesWords(doc.types[i]!.minutes));
+  // Side by side only while every name fits the name column; one longer ("1 h 30 min", a place) stacks every row alike.
+  const stacked = !names.every(nameFitsColumn);
   return doc.types.map((t, i) => <AddressRow key={t.id} label={names[i]} stacked={stacked} address={pageAddress(origin, doc.slug, t.id)} />);
 }
 
@@ -275,11 +279,13 @@ function LengthRows({ origin, doc }: { origin: string; doc: PageDoc }) {
 export function SharePageDialog({ env, sector, lifeos, page, onClose }: { env: string; workspaceId: string; sector: ShareDialogProps["sector"]; lifeos: LifeosSession; page: string; onClose: () => void }) {
   const [making, setMaking] = useState(false);
   const [round, setRound] = useState(0);
+  // A failed read of the people is asked again from scratch: Retry wakes the session, then the picker reads anew.
+  const [peopleRound, setPeopleRound] = useState(0);
   const origin = useMeetOriginRead(env);
   const [missing, setMissing] = useState<string | null>(null);
   return (
     <Modal onClose={onClose} title={making ? "A link for one person" : (missing ?? "Share")} size="sm" data-meet-share-page="">
-      {making ? <PersonalLink env={env} lifeos={lifeos} sector={sector} page={page} onBack={() => setMaking(false)} /> : <PageBody key={round} env={env} lifeos={lifeos} page={page} origin={origin} onPersonal={() => setMaking(true)} onClose={onClose} again={() => setRound((n) => n + 1)} onMissing={setMissing} />}
+      {making ? <PersonalLink key={peopleRound} env={env} lifeos={lifeos} sector={sector} page={page} onBack={() => setMaking(false)} again={() => setPeopleRound((n) => n + 1)} /> : <PageBody key={round} env={env} lifeos={lifeos} page={page} origin={origin} onPersonal={() => setMaking(true)} onClose={onClose} again={() => setRound((n) => n + 1)} onMissing={setMissing} />}
     </Modal>
   );
 }
@@ -333,7 +339,7 @@ function PageBody({ env, lifeos, page, origin: originRead, onPersonal, onClose, 
  * A link for one person (`meet:personalLink`): he picks someone of the job's People; the secret is made here (32
  * random bytes) and the address shown once, his alone to copy. It skips the questions, works once and lasts 14 days.
  */
-function PersonalLink({ env, lifeos, sector, page, onBack }: { env: string; lifeos: LifeosSession; sector: ShareDialogProps["sector"]; page: string; onBack: () => void }) {
+function PersonalLink({ env, lifeos, sector, page, onBack, again }: { env: string; lifeos: LifeosSession; sector: ShareDialogProps["sector"]; page: string; onBack: () => void; again: () => void }) {
   const people = usePeople(lifeos, sector);
   const read = usePage(lifeos, page);
   const origin = useMeetOrigin(env);
@@ -371,8 +377,17 @@ function PersonalLink({ env, lifeos, sector, page, onBack }: { env: string; life
           </>
         ) : (
           <Field label="For">
-            {/* Before a pick the trigger says what it wants: a value no option has is shown as its own words. */}
-            <ChoiceCombobox label="For" className="w-full" value={person || "Pick someone in this job"} options={rows.map((p) => ({ value: p._id, label: `${p.name}, ${p.emails[0]}` }))} onChange={setPerson} />
+            {/* While the people are read, their bones; a read LifeOS refused, its reason with Retry; no one with an
+                address, that line; else the picker, whose trigger says what it wants before a pick. */}
+            <Region loading={people.status === "loading"} label="Reading the people" bones={<Bone className="h-8 w-full rounded-lg" />}>
+              {people.status === "failed" ? (
+                <NoAddress missing={{ title: "", line: meetErrorWords(people.error, "LifeOS did not answer"), retry: "read" }} origin={NO_ORIGIN} env={env} again={again} />
+              ) : rows.length ? (
+                <ChoiceCombobox label="For" className="w-full" value={person || "Pick someone in this job"} options={rows.map((p) => ({ value: p._id, label: `${p.name}, ${p.emails[0]}` }))} onChange={setPerson} />
+              ) : people.status === "ready" ? (
+                <p data-meet-nobody className="text-[13px] leading-5 text-muted-foreground">No one in this job has an email address</p>
+              ) : null}
+            </Region>
           </Field>
         )}
         {error ? <p className="text-xs text-destructive">{error}</p> : null}
@@ -381,6 +396,9 @@ function PersonalLink({ env, lifeos, sector, page, onBack }: { env: string; life
     </>
   );
 }
+
+/** No hosts to ask: the picker's Retry asks LifeOS again, never the hosts. */
+const NO_ORIGIN: OriginRead = { origin: null, unchecked: false, again: () => {} };
 
 /** The address as a QR code, drawn here from the link alone, with Copy picture under it. */
 function Qr({ link }: { link: string }) {

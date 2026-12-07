@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Calendar } from "./data";
-import { checkPage, hoursFault, lengthId, newLength, pageConfirms, pageDefaults, pageFormOf, pageInputOf, withTitle, type PageForm } from "./pageModel";
+import { checkPage, hoursFault, lengthId, lengthNames, nameFitsColumn, newLength, pageConfirms, pageDefaults, type PageForm, pageFormOf, pageInputOf, withTitle } from "./pageModel";
 import { targetKey } from "./model";
 import { PAGE } from "./samples";
 
@@ -93,5 +93,39 @@ describe("what the page maker saves", () => {
     expect(form.changeUntil).toBe(720);
     expect(form.slugSet).toBe(true);
     expect(pageInputOf(form, PAGE.zone, [GOOGLE]).types).toEqual(PAGE.types);
+  });
+});
+
+describe("a length's name in Share", () => {
+  const at = (minutes: number, where: "meet" | "place" | "later" = "meet", placeText = "") => ({ ...newLength(minutes, [], ["meet"]), where, placeText });
+  it.each([
+    ["minutes alone while no two share them", [at(15), at(30), at(60)], ["15 min", "30 min", "1 hour"]],
+    ["the longest and shortest the tools take", [at(5), at(480)], ["5 min", "8 hours"]],
+    ["a length not a whole hour", [at(30), at(60), at(90)], ["30 min", "1 hour", "1 h 30 min"]],
+    ["two of one length by their places", [at(30, "meet"), at(30, "place", "Room 204")], ["30 min, Google Meet", "30 min, Room 204"]],
+    ["two alike by their number in the maker's order", [at(30), at(30, "place", "Room 204"), at(30)], ["30 min, Google Meet (1)", "30 min, Room 204", "30 min, Google Meet (2)"]],
+    [
+      "a place that ends in a number, by every length's own number",
+      [at(30, "place", "Room 204"), at(30, "place", "Room 204"), at(30, "place", "Room 204 (1)"), at(60)],
+      ["30 min (1), Room 204", "30 min (2), Room 204", "30 min (3), Room 204 (1)", "1 hour"],
+    ],
+    ["a place left empty as the maker says it", [at(45, "place", ""), at(45, "later")], ["45 min, In person", "45 min, Place to follow"]],
+  ])("names %s", (_, lengths, names) => {
+    const got = lengthNames(lengths);
+    expect(got).toEqual(names);
+    expect(new Set(got).size).toBe(got.length);
+  });
+
+  it.each([
+    ["5 min", true],
+    ["45 min", true],
+    ["1 hour", true],
+    ["2 hours", true],
+    ["8 hours", true],
+    ["1 h 30 min", false],
+    ["2 h 5 min", false],
+    ["30 min, Google Meet", false],
+  ])("fits the name column: %s %s", (name, fits) => {
+    expect(nameFitsColumn(name)).toBe(fits);
   });
 });

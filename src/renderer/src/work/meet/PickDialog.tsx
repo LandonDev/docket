@@ -37,13 +37,14 @@ export function pickWords(moving: boolean, invited: number): { line: string; pre
  * people invited hear of it, none means the calendar alone. The calendar is named as the calendar, whichever it is.
  */
 export function pickTold(moving: boolean, invited: number, title: string): AddedWords {
-  if (!moving) return { ...addedWords(title, invited > 0), queuedNote: "It shows on Agenda once the calendar has it." };
+  if (!moving) return { ...addedWords(title, invited > 0), queuedNote: "It shows on Agenda once the calendar has it.", refused: "The calendar refused it." };
   return {
     waiting: `Moving ${title}`,
     done: invited ? `Moved ${title}. Everyone invited is told.` : `Moved ${title}`,
     failed: `${title} was not moved`,
     queued: `The move of ${title} is queued in LifeOS`,
     queuedNote: "It moves on Agenda once the calendar has it.",
+    refused: "The calendar refused it.",
   };
 }
 
@@ -79,7 +80,8 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
   const [date, setDate] = useState(dates[0] ?? "");
   const [time, setTime] = useState("09:00");
   const [allDay, setAllDay] = useState(false);
-  const [ticked, setTicked] = useState(() => new Map([...pickTicks(people, run.cells)].map(([key, t]) => [key, t.ticked])));
+  // His own ticks, kept by person; everyone else's tick is the default for the time chosen (`states`, below).
+  const [mine, setMine] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const [error, setError] = useState<string | null>(null);
 
   // The meeting's span, as the dialog's choices make it.
@@ -109,7 +111,10 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
     return c.date === date;
   });
   const states = pickTicks(people, chosen.length ? chosen : run.cells);
-  const attendees = people.filter((p) => ticked.get(p.key) && p.email).map((p) => p.email!.toLowerCase());
+  // A tick he made stands; any other follows the same cells as the state beside the name, so a must-attend person free
+  // at the start chosen starts ticked, and one who can't then starts unticked.
+  const ticked = (key: string): boolean => mine.get(key) ?? states.get(key)?.ticked ?? false;
+  const attendees = people.filter((p) => ticked(p.key) && p.email).map((p) => p.email!.toLowerCase());
   // A poll that made its meeting moves it, reopened or not: LifeOS keeps the meeting it made.
   const moving = !!poll.picked;
   const noCalendar = !poll.target;
@@ -196,7 +201,7 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
               const reason = !p.email ? "Gave no address" : null;
               return (
                 <label key={p.key} data-invite={p.email ?? p.key} className={cn("flex min-h-8 min-w-0 gap-2.5 rounded-md px-2 text-[13px]", claim ? "items-start py-1.5" : "items-center", reason || claim ? "text-muted-foreground" : "text-foreground hover:bg-foreground/5")}>
-                  <Checkbox className={claim ? "mt-0.5" : undefined} checked={!!ticked.get(p.key)} disabled={!!(reason || claim)} aria-label={p.name} onCheckedChange={(on) => setTicked((t) => new Map(t).set(p.key, !!on))} />
+                  <Checkbox className={claim ? "mt-0.5" : undefined} checked={ticked(p.key)} disabled={!!(reason || claim)} aria-label={p.name} onCheckedChange={(on) => setMine((t) => new Map(t).set(p.key, !!on))} />
                   {claim ? (
                     <span className="flex min-w-0 flex-col leading-5">
                       <span className="min-w-0 truncate">{p.name}</span>

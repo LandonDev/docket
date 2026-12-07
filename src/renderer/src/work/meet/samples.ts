@@ -149,7 +149,7 @@ export const DAYS_REPORT: PollReport = (() => {
   const answers = ANSWERS.map((a, k) => ({ ...a, cells: marks[k]! }));
   const run = (i: number, free: string[], ifNeeded: string[], cant: string[]): Ranked => ({ start: i, cells: [i], date: dates[i], free, ifNeeded, cant, lostMust: cant.filter((id) => id === "a_sam" || id === "a_dana"), mine: false });
   return {
-    poll: { ...POLL, _id: "poll_days", title: "Spring LAN load-in", mode: "days", dates, window: undefined, length: 120, onlyFree: false },
+    poll: { ...POLL, _id: "poll_days", title: "Spring LAN load-in", note: "Two hours to set up the hall before the spring LAN.", mode: "days", dates, window: undefined, length: 120, onlyFree: false },
     cells,
     busy: "00000",
     answers,

@@ -86,9 +86,42 @@ describe("the best times", () => {
     expect(best()[0]!.querySelector('[aria-pressed="true"]')).not.toBeNull();
   });
 
+  it.each([
+    [15, "Central Time, 15 min slots"],
+    [30, "Central Time, 30 min slots"],
+    [60, "Central Time, 1 hour slots"],
+  ] as const)("says a %i-minute grid's slots as the maker does: \"%s\"", (slot, words) => {
+    body({ ...REPORT, poll: { ...POLL, slot } });
+    expect(document.querySelector("[data-grid-heading]")!.nextElementSibling!.textContent).toBe(words);
+  });
+
+  it("leaves a pressed cell behind when the page turns, and stays on the page he turned to", () => {
+    // Ten days, two rows a day: the best time is on the second page, Wed Dec 23.
+    const dates = Array.from({ length: 10 }, (_, d) => `2026-12-${String(14 + d)}`);
+    const cells = dates.flatMap((date, d) => [0, 1].map((r) => ({ i: d * 2 + r, start: AT(d, 9, r * 30), end: AT(d, 9, r * 30 + 30), date, minute: 540 + r * 30, label: r ? "9:30 AM" : "9:00 AM" })));
+    const sam = { ...REPORT.answers[0]!, cells: `${"0".repeat(18)}11` };
+    const run = { start: 18, cells: [18, 19], from: AT(9, 9), to: AT(9, 10), free: ["a_sam"], ifNeeded: [], cant: [], lostMust: [], mine: false };
+    body({ ...REPORT, poll: { ...POLL, dates }, cells, busy: "0".repeat(20), answers: [sam], ranked: [run] });
+    const range = () => document.querySelector("[data-heat-grid]")!.firstElementChild!.textContent;
+    const sams = () => screen.getByRole("button", { name: /^Sam Ortiz,/ }).getAttribute("aria-label");
+    expect(range()).toBe("Dec 21 to Dec 23");
+    // A cell on that page pressed: Asked speaks for it.
+    fireEvent.click(cell(16));
+    expect(sams()).toBe("Sam Ortiz, Can't");
+    expect(document.querySelector("[data-said]")!.textContent).toContain("No one free.");
+    // Earlier days: the cell is left behind, and Asked and the line return to the best time; the page stays.
+    fireEvent.click(screen.getByRole("button", { name: "Earlier days" }));
+    expect(range()).toBe("Dec 14 to Dec 20");
+    expect(document.querySelector("[data-said]")!.textContent).toBe("");
+    expect(sams()).toBe("Sam Ortiz, Free");
+  });
+
   it("says when nothing has been answered", () => {
     body({ ...REPORT, answers: [], ranked: [] });
     expect(screen.getByText("No answers yet")).toBeTruthy();
+    // No ramp to key and no count to say: the legend keeps only the hatch, each cell says no one has answered.
+    expect(document.querySelector("[data-heat-legend]")!.textContent).toBe("You are busy, in any job");
+    expect(cell(ROWS + 4).getAttribute("aria-label")).toBe("Tue, Dec 15, 11:00 AM, no answers yet");
   });
 });
 
@@ -213,24 +246,42 @@ describe("Pick", () => {
     expect(picked.follows[0]![3]).toEqual(pickTold(false, 0, "Spring planning call"));
   });
 
-  it("says each person's state for the start chosen, not the whole best time around it", async () => {
+  it("says each person's state and ticks them by default for the start chosen, keeping his own ticks", async () => {
     // Tue 11:30 AM to 12:30 PM: Dana, who must attend, is free at 11:30 alone.
     const run = { start: 5, cells: [ROWS + 5, ROWS + 6], from: AT(1, 11, 30), to: AT(1, 12, 30), free: ["a_sam", "a_priya", "a_jordan"], ifNeeded: [], cant: ["a_dana"], lostMust: ["a_dana"], mine: false };
-    body({ ...REPORT, ranked: [run] });
+    const { convex } = body({ ...REPORT, ranked: [run] });
+    convex.onWrite("meet:pick", () => ({ opId: "op1", eventId: "ev1" }));
     fireEvent.click(screen.getAllByRole("button", { name: /^Pick / })[0]!);
     const dialog = await screen.findByRole("dialog");
     const dana = () => dialog.querySelector('[data-invite="dana.lee@example.com"]')!.textContent;
-    // The first start, 11:30: free then, whatever 12:00 holds.
+    const tick = (name: string) => within(dialog).getByRole("checkbox", { name });
+    const on = (name: string) => tick(name).getAttribute("aria-checked") === "true";
+    const startAt = async (clock: string) => {
+      await act(async () => fireEvent.click(within(dialog).getByRole("combobox", { name: "Starts" })));
+      const option = await screen.findByRole("option", { name: clock });
+      await act(async () => {
+        fireEvent.pointerDown(option, { pointerType: "mouse" });
+        fireEvent.click(option);
+      });
+    };
+    // The first start, 11:30: free then, whatever 12:00 holds, and so ticked: the tick and the words read one time.
     expect(within(dialog).getByRole("heading", { name: /11:30 AM/ })).toBeTruthy();
     expect(dana()).toBe("Dana LeeFree");
-    // 12:00: she can't, and must attend.
-    await act(async () => fireEvent.click(within(dialog).getByRole("combobox", { name: "Starts" })));
-    const noon = await screen.findByRole("option", { name: "12:00 PM" });
-    await act(async () => {
-      fireEvent.pointerDown(noon, { pointerType: "mouse" });
-      fireEvent.click(noon);
-    });
+    expect(on("Dana Lee")).toBe(true);
+    // 12:00: she can't, and must attend; her default tick follows.
+    await startAt("12:00 PM");
     expect(dana()).toBe("Dana LeeCan't, must attend");
+    expect(on("Dana Lee")).toBe(false);
+    // His own ticks stand whatever start he chooses: Sam off, Dana on.
+    fireEvent.click(tick("Sam Ortiz"));
+    fireEvent.click(tick("Dana Lee"));
+    await startAt("11:30 AM");
+    await startAt("12:00 PM");
+    expect([on("Sam Ortiz"), on("Dana Lee"), on("Priya Raman")]).toEqual([false, true, true]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Send invites" }));
+    await waitFor(() => expect(writesOf(convex, "meet:pick")).toHaveLength(1));
+    // Those asked who have not answered are invited by default too; Sam, whom he unticked, is not.
+    expect(writesOf(convex, "meet:pick")[0]!.attendees).toEqual(["dana.lee@example.com", "priya@example.com", "jordan.wells@example.com", "tom.beck@example.com", "maya.chen@example.com"]);
   });
 
   it("says in the dialog when LifeOS does not move the meeting, in a move's words", async () => {
@@ -356,6 +407,16 @@ describe("Pick", () => {
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Moves the meeting and tells everyone invited")).toBeTruthy();
     expect(within(dialog).getByRole("button", { name: "Move the meeting" })).toBeTruthy();
+  });
+
+  it("rings the set time by default, not the best, so Asked speaks for the meeting that is set", () => {
+    // The meeting is set for Tue 10:00 AM, the second best time: Priya is only free if needed then.
+    body({ ...REPORT, poll: { ...POLL, state: "picked", picked: { start: AT(1, 10), end: AT(1, 10, 30) } } });
+    const rows = best();
+    expect(rows[1]!.querySelector("[data-best-set]")!.textContent).toBe("Set");
+    expect(rows[1]!.querySelector('[aria-pressed="true"]')).not.toBeNull();
+    expect(rows[0]!.querySelector('[aria-pressed="true"]')).toBeNull();
+    expect(screen.getByRole("button", { name: /^Priya Raman,/ }).getAttribute("aria-label")).toBe("Priya Raman, If needed");
   });
 
   it("follows a move with no one invited in a move's words, never Adding", async () => {

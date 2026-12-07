@@ -56,6 +56,30 @@ describe("a best time in words", () => {
     expect(fitsWords(RANKED[2]!, REPORT.answers)).toEqual({ fits: "3 of 4 answers free", lost: null, cant: "Jordan (not confirmed) can't" });
   });
 
+  // Every count a best time can carry: none, one of one, some, all of several, and a list of names of every length.
+  it.each([
+    [["a_sam"], 1, "The one answer is free"],
+    [[], 1, "No one free"],
+    [[], 4, "No one free"],
+    [["a_sam"], 4, "1 of 4 answers free"],
+    [["a_sam", "a_dana", "a_priya"], 4, "3 of 4 answers free"],
+    [["a_sam", "a_dana", "a_priya", "a_jordan"], 4, "All 4 answers free"],
+    [["a_sam", "a_dana"], 2, "All 2 answers free"],
+  ])("says free %j of %i answers as \"%s\"", (free, total, words) => {
+    const answers = REPORT.answers.slice(0, total);
+    expect(fitsWords({ ...RANKED[0]!, free, ifNeeded: [], cant: [], lostMust: [], mine: false }, answers).fits).toBe(words);
+  });
+
+  it.each([
+    [[], ""],
+    [["Sam"], "Sam"],
+    [["Sam", "Dana"], "Sam and Dana"],
+    [["Sam", "Dana", "Priya"], "Sam, Dana and Priya"],
+    [["Sam", "Dana", "Priya", "Jordan (not confirmed)"], "Sam, Dana, Priya and Jordan (not confirmed)"],
+  ])("lists %j as \"%s\"", (names, words) => {
+    expect(namesLine(names)).toBe(words);
+  });
+
   it("names a must-attend person a time loses apart from the rest", () => {
     expect(fitsWords(RANKED[3]!, REPORT.answers).lost).toBe("Dana must attend and can't");
     expect(fitsWords(RANKED[4]!, REPORT.answers)).toEqual({ fits: "1 of 4 answers free", lost: "Sam and Dana must attend and can't", cant: "Priya can't" });

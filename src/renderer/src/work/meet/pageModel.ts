@@ -1,5 +1,4 @@
-import type { DayHours, Gate, PageDoc, PageInput, PageMode, PageType, Place, Rules, Target } from "@shared/work/meet";
-import { dateIn, SLUG, slugOf } from "@shared/work/meet";
+import { dateIn, minutesWords, SLUG, slugOf, type DayHours, type Gate, type PageDoc, type PageInput, type PageMode, type PageType, type Place, type Rules, type Target } from "@shared/work/meet";
 import type { MeetSector } from "@shared/work/meet";
 import type { Calendar } from "./data";
 import { endOfDay, fitWhere, targetKey, type Where } from "./model";
@@ -206,7 +205,6 @@ export function checkPage(form: PageForm, today: string, publish: boolean): Page
 
 // ── the choices' words ────────────────────────────────────────────────
 
-const minutesWords = (m: number): string => (m === 0 ? "None" : m < 60 ? `${m} min` : m % 1440 === 0 ? `${m / 1440} day${m === 1440 ? "" : "s"}` : m % 60 === 0 ? `${m / 60} hour${m === 60 ? "" : "s"}` : `${Math.floor(m / 60)} h ${m % 60} min`);
 const choices = (values: readonly number[], words: (m: number) => string = minutesWords) => values.map((v) => ({ value: String(v), label: words(v) }));
 
 export const BUFFER_CHOICES = choices([0, 5, 10, 15, 30, 45, 60]);
@@ -220,24 +218,32 @@ export const CAP_CHOICES = [{ value: "0", label: "No limit" }, ...[5, 10, 20, 50
 export const LENGTH_MINUTES = [15, 20, 30, 45, 60, 90, 120];
 export { minutesWords };
 
+/** Where a length meets, as the maker's line says it: "Google Meet", "Room 204", "Phone call, you call them". */
+function whereWords(l: LengthForm): string {
+  return l.where === "meet" ? "Google Meet" : l.where === "teams" ? "Teams meeting" : l.where === "place" ? l.placeText.trim() || "In person" : l.where === "phone" ? (l.calls === "me" ? "Phone call, you call them" : "Phone call, they call you") : "Place to follow";
+}
+
 /** "30 min, Google Meet": a length's line. */
 export function lengthLine(l: LengthForm): string {
-  const where = l.where === "meet" ? "Google Meet" : l.where === "teams" ? "Teams meeting" : l.where === "place" ? l.placeText.trim() || "In person" : l.where === "phone" ? (l.calls === "me" ? "Phone call, you call them" : "Phone call, they call you") : "Place to follow";
-  return `${minutesWords(l.minutes)}, ${where}`;
+  return `${minutesWords(l.minutes)}, ${whereWords(l)}`;
 }
 
 /**
  * Each length's name in Share, never two alike, for its row and its Copy press: its minutes alone ("30 min"), or with
  * its place in the maker's words when another length has the same minutes ("30 min, Google Meet"). Two that still
- * read alike take their number in the maker's order ("30 min, Google Meet (2)").
+ * read alike take their number in the maker's order ("30 min, Google Meet (2)"). A place that itself ends in a number
+ * could still tie ("Room 204 (1)"): then every length of those minutes leads with its own number ("30 min (3), Room
+ * 204 (1)").
  */
 export function lengthNames(lengths: readonly LengthForm[]): string[] {
   const base = lengths.map((l) => (lengths.some((o) => o !== l && o.minutes === l.minutes) ? lengthLine(l) : minutesWords(l.minutes)));
-  return base.map((name, i) => {
-    if (base.filter((n) => n === name).length < 2) return name;
-    return `${name} (${base.slice(0, i + 1).filter((n) => n === name).length})`;
-  });
+  const numbered = base.map((name, i) => (base.filter((n) => n === name).length < 2 ? name : `${name} (${base.slice(0, i + 1).filter((n) => n === name).length})`));
+  const tied = new Set(lengths.filter((_, i) => numbered.indexOf(numbered[i]!) !== i).map((l) => l.minutes));
+  return lengths.map((l, i) => (tied.has(l.minutes) ? `${minutesWords(l.minutes)} (${lengths.slice(0, i + 1).filter((o) => o.minutes === l.minutes).length}), ${whereWords(l)}` : numbered[i]!));
 }
+
+/** Whether a length's name fits Share's 48px name column at 12px: "45 min", "1 hour", "8 hours"; "1 h 30 min" and a name with its place do not. */
+export const nameFitsColumn = (name: string): boolean => name.length <= 7 && /^\d+ (min|hours?)$/.test(name);
 
 /** The sectors as LifeOS names them, for "Busy when". */
 export const SECTORS: readonly MeetSector[] = ["cosmic", "hypixel", "purdue", "ref", "unify", "life"];

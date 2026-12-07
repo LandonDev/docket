@@ -16,9 +16,9 @@ export interface OpWatcher {
 export type OpOutcome = { status: "pending" } | { status: "done" } | { status: "failed"; reason: string };
 
 /** The row's status as an outcome, read the same by the toast and a mail chat card. */
-export function outcomeOf(row: Op): OpOutcome {
+export function outcomeOf(row: Op, refused = "Google refused it."): OpOutcome {
   if (row?.status === "done") return { status: "done" };
-  if (row?.status === "failed") return { status: "failed", reason: row.error || "Google refused it." };
+  if (row?.status === "failed") return { status: "failed", reason: row.error || refused };
   return { status: "pending" };
 }
 
@@ -61,6 +61,8 @@ export interface AddedWords {
   failed: string;
   queued: string;
   queuedNote: string;
+  /** a refusal's reason when the calendar gave none */
+  refused?: string;
 }
 
 /** A new event's words, Agenda's own; a caller with other news (a meeting moved) passes its own `words`. */
@@ -102,7 +104,7 @@ export function tellAdded(client: OpWatcher, toast: ToastApi, op: { id: string; 
       // The row could not be read (LifeOS refused the query): the wait's own line says where the event stands.
       return;
     }
-    const outcome = outcomeOf(row);
+    const outcome = outcomeOf(row, w.refused);
     if (outcome.status === "done") {
       stop();
       toast.success(w.done, { id });

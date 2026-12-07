@@ -282,6 +282,21 @@ describe("sharing a booking page", () => {
     expect(screen.queryByText("Straight to one length")).toBeNull();
   });
 
+  it("puts every address under its name when one name is wider than the name column: a page of 30, 60 and 90 minutes", async () => {
+    const meet = { kind: "video" as const, video: "meet" as const };
+    const types = [30, 60, 90].map((minutes) => ({ id: `${minutes}-min`, minutes, place: meet, questions: [] }));
+    const { lifeos } = stand({ "meet:page": { ...PAGE, types } });
+    render(<SharePageDialog env="box" workspaceId="ws" sector="purdue" lifeos={lifeos} page="page_intro" onClose={() => {}} />);
+    await waitFor(() => expect(addresses()).toHaveLength(4));
+    const rows = [...document.querySelectorAll<HTMLElement>("[data-meet-address]")].slice(1);
+    expect(rows.map((r) => r.getAttribute("data-meet-address"))).toEqual(["30 min", "1 hour", "1 h 30 min"]);
+    // "1 h 30 min" never wraps in a 48px column: no row keeps one, all three alike.
+    for (const row of rows) {
+      expect(row.className).toMatch(/(^| )flex-wrap( |$)/);
+      expect(row.querySelector("span.text-xs")!.className).not.toContain("w-12");
+    }
+  });
+
   it("names lengths by their minutes alone while no two share them", async () => {
     const { lifeos } = stand({ "meet:page": PAGE });
     render(<SharePageDialog env="box" workspaceId="ws" sector="purdue" lifeos={lifeos} page="page_intro" onClose={() => {}} />);
@@ -298,6 +313,28 @@ describe("sharing a booking page", () => {
     render(<SharePageDialog env="box" workspaceId="ws" sector="purdue" lifeos={lifeos} page="page_intro" onClose={() => {}} />);
     await waitFor(() => expect(addresses()[0]).toBe("meet.example.com/b/intro-call"));
     expect(document.querySelector("[data-meet-personal]")).toBeNull();
+  });
+
+  it("says the person picker's own states: no one with an address, and a read LifeOS refused, with Retry", async () => {
+    LIVE.personalLink = true;
+    const nobody = stand({ "meet:page": PAGE, "people:directory": [{ _id: "p_x", name: "Sam Ortiz", emails: [] }] });
+    render(<SharePageDialog env="box" workspaceId="ws" sector="purdue" lifeos={nobody.lifeos} page="page_intro" onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Make…" }));
+    expect(await screen.findByText("No one in this job has an email address")).toBeTruthy();
+    expect(screen.queryByRole("combobox", { name: "For" })).toBeNull();
+    expect((screen.getByRole("button", { name: "Make the link" }) as HTMLButtonElement).disabled).toBe(true);
+    cleanup();
+    const refused = stand({
+      "meet:page": PAGE,
+      "people:directory": () => {
+        throw new Error("LifeOS is not answering");
+      },
+    });
+    render(<SharePageDialog env="box" workspaceId="ws" sector="purdue" lifeos={refused.lifeos} page="page_intro" onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Make…" }));
+    const line = await waitFor(() => document.querySelector<HTMLElement>('[data-meet-missing="read"]')!);
+    expect(line.textContent).toBe("LifeOS is not answeringRetry");
+    expect(screen.queryByText("No one in this job has an email address")).toBeNull();
   });
 
   it("makes a link for one person with a secret made here, shown once", async () => {

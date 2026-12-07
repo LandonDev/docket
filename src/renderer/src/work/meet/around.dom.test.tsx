@@ -52,16 +52,28 @@ describe("the held publish", () => {
     for (const p of shown) expect(p.className).toContain("text-pretty");
   });
 
-  it('draws a number\'s "-minute" with a non-breaking hyphen, and leaves the address as written', () => {
-    const content = ["When: Dec 14 to 16, 9:00 AM to 5:00 PM, 30-minute slots, Central Time.", "Changes: they may move or cancel until 12 hours before.", "Closes: Fri, Dec 18, 5:00 PM; answers kept 30 days after.", "Address: meet.example.com/b/check-in-30-minute"];
+  it("keeps every time whole with its unit, and leaves the address as written", () => {
+    const content = [
+      "When: Dec 14 to 16, 9:00 AM to 5:00 PM, 30 min slots, Central Time.",
+      "Length: 1 h 30 min, to be said later.",
+      "Rules: 15 min free before and after, at least 1 day ahead, up to 30 days ahead, at most 4 a day, Central Time.",
+      "Changes: they may move or cancel until 12 hours before.",
+      "Closes: Fri, Dec 18, 5:00 PM; answers kept 30 days after.",
+      "Address: meet.example.com/b/check-in-30-min",
+    ];
     const { container } = render(<View item={held({ kind: "poll", id: "poll_1", sector: "purdue", rev: 1, title: "Kickoff", content })} env="box" />);
     const shown = [...container.querySelectorAll('[data-slot="act-payload"] p')].map((p) => p.textContent);
-    expect(shown[0]).toBe("When: Dec 14 to 16, 9:00 AM to 5:00 PM, 30\u2011minute slots, Central Time.");
-    // A number keeps its unit on its line.
-    expect(shown[1]).toBe("Changes: they may move or cancel until 12\u00a0hours before.");
-    expect(shown[2]).toBe("Closes: Fri, Dec 18, 5:00 PM; answers kept 30\u00a0days after.");
-    expect(shown[3]).toBe("Address: meet.example.com/b/check-in-30-minute");
+    const N = "\u00a0";
+    expect(shown).toEqual([
+      `When: Dec 14 to 16, 9:00 AM to 5:00 PM, 30${N}min slots, Central Time.`,
+      `Length: 1${N}h${N}30${N}min, to be said later.`,
+      `Rules: 15${N}min free before and after, at least 1${N}day ahead, up to 30${N}days ahead, at most 4${N}a${N}day, Central Time.`,
+      `Changes: they may move or cancel until 12${N}hours before.`,
+      `Closes: Fri, Dec 18, 5:00 PM; answers kept 30${N}days after.`,
+      "Address: meet.example.com/b/check-in-30-min",
+    ]);
   });
+
 
   it("draws the whole held item as the Outbox does: what Publish does, then the words that say who may answer and whether a booking waits", async () => {
     const { ItemInPlace } = await import("../outbox/HeldDetail");

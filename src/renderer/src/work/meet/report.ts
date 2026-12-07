@@ -110,7 +110,8 @@ export function fitsWords(run: Ranked, answers: readonly AnswerRow[]): { fits: s
   const named = (ids: readonly string[]) => namesLine(ids.map((id) => name.get(id) ?? "Someone"));
   // Counted against the answers there are, never the people asked ("3 of 6 answered" is the Asked line's own count).
   const total = answers.length;
-  let fits = run.free.length === total && total > 1 ? `All ${total} answers free` : run.free.length === 0 ? "No one free" : `${run.free.length} of ${total} answers free`;
+  // One answer is "the one answer", never "1 of 1 answers"; all of several are "All 4"; none is "No one".
+  let fits = run.free.length === 0 ? "No one free" : total === 1 ? "The one answer is free" : run.free.length === total ? `All ${total} answers free` : `${run.free.length} of ${total} answers free`;
   if (run.ifNeeded.length) fits += `, ${named(run.ifNeeded)} if needed`;
   if (run.mine) fits += ", but you are busy";
   const lostIds = new Set(run.lostMust);

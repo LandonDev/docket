@@ -5249,8 +5249,13 @@ of each).
   address under its page's, each named by its minutes ("30 min"), with its
   place when two share the minutes ("30 min, Google Meet") and its number in
   the maker's order when the place is the same too ("30 min, Google Meet
-  (2)"); with such names, or in a dialog under 20rem wide, a length's address
-  goes under its name, the row's whole width, with Copy at the name's end.
+  (2)"). Once any name is wider than the 48px name column (a place, or a
+  length not a whole hour, "1 h 30 min"), or in a dialog under 20rem wide,
+  every length's address goes under its name, the row's whole width, with Copy
+  at the name's end, so no name ever wraps in the column. The one-person
+  link's picker shows its bones while the people are read, LifeOS's reason
+  with Retry if the read fails, and "No one in this job has an email address"
+  when no one does.
   With no address, the title says why and one 13px muted line under it: no
   origin on any host that answered ("No address to share yet"), a host that
   did not answer ("The address could not be checked", Retry asking the hosts
@@ -5269,7 +5274,8 @@ of each).
   person it loses in `warning`; the chosen time sits on `muted`. The first
   time's Pick is the page's one primary button; the others are secondary and
   show on the row's hover or focus. Once a time is set its row says Set, no
-  press, and every other row's press reads Move…. Asked under it: the 32px
+  press, and every other row's press reads Move…; until he chooses a time the
+  one ringed is the set one, else the first. Asked under it: the 32px
   rows of People's shape, each person where they stand at the time chosen, or
   at the cell ringed on the grid while one is (the best time again once it is
   cleared); a
@@ -5294,11 +5300,15 @@ of each).
   1.5px line every 6px at 135 degrees). A person pressed shows theirs: `primary`
   free, `primary` at 35% if needed, a ring where not. A time chosen or a cell
   pressed is ringed in `accent`. The legend under it numbers the ramp from 0 to
-  all and names the hatch, the hatch only when a cell in the grid is hatched;
+  all (no ramp while no one has answered, each cell then "no answers yet") and
+  names the hatch, the hatch only when a cell in the grid is hatched;
   the steps are never told apart by colour alone: each cell names its count to
   a reader, and a press names the people in one 13px line under the legend,
   the time first with a colon ("Tue, Dec 15, 10:00 AM: Sam, Dana free."). One tab stop; the arrows move. More than seven days
-  page by week.
+  page by week: the page follows the best time chosen, and turning it leaves a
+  pressed cell behind. A best time's count reads "All 4 answers free", "3 of 4
+  answers free", "No one free", or with a single answer "The one answer is
+  free"; the grid's slots are said as the maker says them ("1 hour slots").
 - **Pick** is the small dialog titled with the meeting's time, its one line
   saying what goes and its button saying the same, both from the people it
   invites (none ticked: "Adds the meeting to your calendar" and Add to
@@ -5307,7 +5317,9 @@ of each).
   run is longer than the meeting, a days poll's start (All day on Google), a
   weekly poll's Day (the one meeting's date); Invite, a 32px row a person with
   a checkbox and where they stand at the end at the time chosen, not across
-  the whole best time (`warning` for a must-attend person who can't); an address not confirmed is muted and off, its name over
+  the whole best time, each tick by default from that same time (a tick he
+  changed stays his whatever start he chooses) (`warning` for a must-attend
+  person who can't); an address not confirmed is muted and off, its name over
   "says they are …" whole; the invitation as it will go (the link named by the
   poll's own kind, Google Meet or a Teams meeting) on
   the `card` fill (his title, his note, where, the calendar); Send invites.
@@ -5389,7 +5401,7 @@ of each).
   its words, and saying required or optional, the address without its scheme,
   as Share draws it, each line wrapping evenly (`text-pretty`) and anywhere
   when it must, a note's line breaks kept, a number's "-minute" with a
-  non-breaking hyphen and a number on one line with its unit ("12 hours").
+  non-breaking hyphen and a time on one line with its unit ("12 hours", "1 h 30 min"), every time in the makers' words.
   Above it the Outbox draws the kind's one sentence, which says only what
   Publish does ("Opens the poll's link to visitors.", `publishEffect`): who
   may answer, what mail goes and whether a booking waits for him are the

@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import { clockIn, closesWords, dateIn, dayIn, minuteIn, pollAddress, weekdayOf, zoneWords, type AnswerRow, type PollDoc, type PollReport as Report, type Ranked } from "@shared/work/meet";
+import { clockIn, closesWords, dateIn, dayIn, minuteIn, minutesWords, pollAddress, weekdayOf, zoneWords, type AnswerRow, type PollDoc, type PollReport as Report, type Ranked } from "@shared/work/meet";
 import { confirmAction } from "../../chrome/ConfirmDialog";
 import { Copy, CopyPlus, MoreHorizontal, Pencil, Star, Trash2 } from "../../chrome/icons";
 import { RowsMenu, type MenuRow } from "../../chrome/menuRows";
@@ -179,7 +179,10 @@ export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; 
   const [picking, setPicking] = useState<Ranked | null>(null);
   const grid = useMemo(() => gridOf(report.cells, poll), [report.cells, poll]);
   const people = useMemo(() => peopleOf(report), [report]);
-  const current = best.find((r) => r.cells.join(",") === runKey) ?? best[0] ?? null;
+  // The run that holds the meeting a pick made: it says Set, and every other best time moves the meeting.
+  const setRun = poll.picked ? (best.find((r) => holds(r, report, poll.picked!.start)) ?? null) : null;
+  // The time the grid rings and Asked speaks for until he chooses one: the meeting's own once it is set, else the best.
+  const current = best.find((r) => r.cells.join(",") === runKey) ?? setRun ?? best[0] ?? null;
   const lit = person ? people.find((p) => p.key === person)?.answer : null;
   const light: GridLight = lit ? { kind: "person", answer: lit } : current && pressed === null ? { kind: "run", cells: current.cells } : null;
   // What the people's states speak for: the cell ringed on the grid while one is, else the best time chosen.
@@ -188,8 +191,6 @@ export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; 
   const address = origin ? pollAddress(origin, poll.publicId) : null;
   const waiting = people.filter((p) => p.asked && !p.answer);
   const fact = standWords(poll, now);
-  // The run that holds the meeting a pick made: it says Set, and every other best time moves the meeting.
-  const setRun = poll.picked ? (best.find((r) => holds(r, report, poll.picked!.start)) ?? null) : null;
   const gridAt = useRef<HTMLElement>(null);
   // A person pressed lights the grid: in one column it stands above the people, so it is brought into view.
   const pressPerson = (key: string): void => {
@@ -244,7 +245,8 @@ export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; 
               {poll.mode === "days" ? null : <span className="text-xs text-muted-foreground">{gridWords(poll)}</span>}
             </div>
             {lit && lit.email && !lit.confirmed ? <p data-grid-claim className="-mt-1 mb-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">says they are {lit.email}</p> : null}
-            <HeatGrid report={report} grid={grid} light={light} pressed={pressed} onPress={(i) => (setPressed(pressed === i ? null : i), setPerson(null))} />
+            {/* Turning the page leaves a pressed cell behind: its ring, the line under the grid and Asked return to the best time. */}
+            <HeatGrid report={report} grid={grid} light={light} pressed={pressed} onPress={(i) => (setPressed(pressed === i ? null : i), setPerson(null))} follow={current?.cells[0]} onPage={() => setPressed(null)} />
             <Said report={report} pressed={pressed} person={lit ?? null} />
           </section>
           <div className={AT_LEFT_BOTTOM}>
@@ -286,7 +288,7 @@ export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; 
 
 /** "Central Time, 30 min slots": the zone the grid's times are in, and its step. */
 function gridWords(poll: Pick<PollDoc, "zone" | "slot">): string {
-  return `${zoneWords(poll.zone)}, ${poll.slot} min slots`;
+  return `${zoneWords(poll.zone)}, ${minutesWords(poll.slot)} slots`;
 }
 
 /** Whether a run's time holds an instant (the start of the meeting a pick made). */

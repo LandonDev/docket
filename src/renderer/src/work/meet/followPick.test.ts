@@ -22,15 +22,15 @@ function lifeos(): { session: LifeosSession; set(row: unknown): void } {
 }
 
 const toaster = () => {
-  const said: [string, string][] = [];
-  const say = (how: string) => (words: string) => void said.push([how, words]);
+  const said: string[][] = [];
+  const say = (how: string) => (words: string, o?: { description?: string }) => void said.push(o?.description ? [how, words, o.description] : [how, words]);
   return { said, load: async () => ({ loading: say("loading"), success: say("success"), error: say("error"), message: say("message") }) as never };
 };
 
 const settle = () => new Promise((done) => setTimeout(done, 0));
 
 describe("the toast after a pick", () => {
-  async function told(moving: boolean, invited: number, end: unknown): Promise<[string, string][]> {
+  async function told(moving: boolean, invited: number, end: unknown): Promise<string[][]> {
     const row = lifeos();
     const toast = toaster();
     followPick(row.session, "op1", "Spring planning call", pickTold(moving, invited, "Spring planning call"), toast.load);
@@ -62,7 +62,12 @@ describe("the toast after a pick", () => {
     ]);
     expect(await told(true, 0, { status: "failed", error: "The calendar refused the change." })).toEqual([
       ["loading", "Moving Spring planning call"],
-      ["error", "Spring planning call was not moved"],
+      ["error", "Spring planning call was not moved", "The calendar refused the change."],
+    ]);
+    // A refusal with no reason of its own names the calendar, never Google: the poll may be on Outlook.
+    expect(await told(false, 0, { status: "failed" })).toEqual([
+      ["loading", "Adding Spring planning call"],
+      ["error", "Spring planning call was not added", "The calendar refused it."],
     ]);
   });
 

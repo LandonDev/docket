@@ -12,7 +12,7 @@
 // `pick-none` (every Invite check cleared: the meeting goes to his calendar alone); `page-maker`, `page-maker-live`, `hours` (the job's hours dialog),
 // `length` (Add a length), `mails` (Mails this page sends), `page` (a page's screen), `page-paused`, `page-draft`,
 // `share-page`, `share-page-long` (a 24-character slug, one length's Copy pressed), `share-page-alike` (three 30-minute
-// lengths, two of them alike, named apart), `personal-link`, and a booking's sheet: `booking`, `booking-asked`, `booking-unconfirmed`,
+// lengths, two of them alike, named apart), `share-page-90` (30, 60 and 90 minutes: "1 h 30 min" stacks every row), `personal-link`, and a booking's sheet: `booking`, `booking-asked`, `booking-unconfirmed`,
 // `booking-pending`, `booking-failed`, `booking-clash`, `booking-cancelled`; `booking-cancel` (Cancel booking's
 // confirm), `booking-cancel-held` (its confirm for a booking that never reached the calendar), `move` (Move over the page's open times), `move-taken` and `move-wait` (its two refusals), `move-none`
 // (nothing open), and `page-maker-outlook` (a job whose calendar is Outlook's: Teams links alone). Rendered by
@@ -35,7 +35,7 @@ type State =
   | "maker" | "maker-weekly" | "maker-days" | "maker-errors" | "maker-people" | "maker-draft" | "maker-open" | "question"
   | "share" | "share-qr" | "share-none" | "share-unchecked" | "share-failed" | "share-gone"
   | "report" | "report-person" | "report-cell" | "report-picked" | "report-days" | "report-weekly" | "report-loading" | "pick" | "pick-days" | "pick-weekly" | "pick-teams" | "pick-none"
-  | "page-maker" | "page-maker-live" | "hours" | "length" | "mails" | "page" | "page-paused" | "page-draft" | "share-page" | "share-page-long" | "share-page-alike" | "personal-link"
+  | "page-maker" | "page-maker-live" | "hours" | "length" | "mails" | "page" | "page-paused" | "page-draft" | "share-page" | "share-page-long" | "share-page-alike" | "share-page-90" | "personal-link"
   | "booking" | "booking-asked" | "booking-unconfirmed" | "booking-pending" | "booking-failed" | "booking-clash" | "booking-cancelled"
   | "booking-cancel" | "booking-cancel-held" | "move" | "move-taken" | "move-wait" | "move-none" | "page-maker-outlook";
 
@@ -57,8 +57,8 @@ export function SchedulingPreview({ state = "full" }: { state?: State }) {
             : REPORT;
   const onReport = state.startsWith("report") || state.startsWith("pick");
   const bookingOf: Partial<Record<State, string>> = { "booking-cancel": "b_booked", "booking-cancel-held": "b_pending", move: "b_booked", "move-taken": "b_booked", "move-wait": "b_booked", "move-none": "b_booked", booking: "b_booked", "booking-asked": "b_asked", "booking-unconfirmed": "b_unconfirmed", "booking-pending": "b_pending", "booking-failed": "b_failed", "booking-clash": "b_clash", "booking-cancelled": "b_cancelled" };
-  const onPage = state.startsWith("page") && state !== "page-maker" && state !== "page-maker-outlook" ? true : state.startsWith("booking") || state.startsWith("move") || state === "share-page" || state === "share-page-long" || state === "share-page-alike" || state === "personal-link";
-  const pageDoc = state === "page-paused" ? { ...PAGE, state: "paused" as const } : state === "page-draft" ? { ...PAGE, state: "draft" as const } : state === "share-page-long" ? { ...PAGE, slug: "weekend-coaching-windows" } : state === "share-page-alike" ? { ...PAGE, types: ALIKE } : PAGE;
+  const onPage = state.startsWith("page") && state !== "page-maker" && state !== "page-maker-outlook" ? true : state.startsWith("booking") || state.startsWith("move") || state === "share-page" || state === "share-page-long" || state === "share-page-alike" || state === "share-page-90" || state === "personal-link";
+  const pageDoc = state === "page-paused" ? { ...PAGE, state: "paused" as const } : state === "page-draft" ? { ...PAGE, state: "draft" as const } : state === "share-page-long" ? { ...PAGE, slug: "weekend-coaching-windows" } : state === "share-page-alike" ? { ...PAGE, types: ALIKE } : state === "share-page-90" ? { ...PAGE, types: NINETY } : PAGE;
   if (!ready) {
     ready = true;
     void layersChunk.load();
@@ -109,7 +109,7 @@ export function SchedulingPreview({ state = "full" }: { state?: State }) {
       if (state === "share-failed" || state === "share-gone") meetLayer.set({ workspaceId: JOB.id, kind: "share", poll: POLL._id });
       if (state === "page-maker" || state === "page-maker-outlook" || state === "hours" || state === "length" || state === "mails") meetLayer.set({ workspaceId: JOB.id, kind: "page-maker" });
       if (state === "page-maker-live") meetLayer.set({ workspaceId: JOB.id, kind: "page-maker", page: PAGE._id });
-      if (state === "share-page" || state === "share-page-long" || state === "share-page-alike" || state === "personal-link") meetLayer.set({ workspaceId: JOB.id, kind: "share-page", page: PAGE._id });
+      if (state === "share-page" || state === "share-page-long" || state === "share-page-alike" || state === "share-page-90" || state === "personal-link") meetLayer.set({ workspaceId: JOB.id, kind: "share-page", page: PAGE._id });
     }, 60);
     return () => clearTimeout(t);
   }, [state]);
@@ -124,6 +124,8 @@ export function SchedulingPreview({ state = "full" }: { state?: State }) {
     <>
       <ViewAt view={agenda ? "agenda" : "scheduling"} height={height} />
       {state === "booking-cancel" || state === "booking-cancel-held" ? <ConfirmHost /> : null}
+      {/* Pick at 400px is taller than the tool's 640px frame for a dialog drawn alone: that frame grows to hold it. */}
+      {state.startsWith("pick") ? <style>{".preview-portal[data-preview-window]{min-height:800px}"}</style> : null}
     </>
   );
 }
@@ -211,6 +213,9 @@ const ALIKE = [
   { id: "30-min-3", minutes: 30, place: { kind: "video" as const, video: "meet" as const }, questions: [] },
   { id: "60-min", minutes: 60, place: { kind: "video" as const, video: "meet" as const }, questions: [] },
 ];
+
+/** Half an hour, an hour and an hour and a half: a name wider than the name column. */
+const NINETY = [30, 60, 90].map((minutes) => ({ id: `${minutes}-min`, minutes, place: { kind: "video" as const, video: "meet" as const }, questions: [] }));
 
 /** One length's Copy pressed, so its row reads Copied beside the long slug. */
 const COPY_LONG: Step[] = [{ find: () => drawn('[aria-label="Copy the address for 30 min"]') }];

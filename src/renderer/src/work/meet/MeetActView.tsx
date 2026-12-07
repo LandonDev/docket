@@ -15,9 +15,14 @@ import { cn } from "../../lib/cn";
 /** "Length: 30 minutes, …" → its name and its words, a note's line breaks and all; a sentence has no name. */
 const NAMED = /^([A-Z][A-Za-z' ]{0,20}): (.+)$/s;
 
-/** A number's "-minute" never breaks at its hyphen ("30‑minute slots"), nor a number from its unit ("12 hours"): drawn
- *  with a non-breaking hyphen and space, the words unchanged. Never in the address, a value he may select and copy. */
-const whole = (words: string): string => words.replace(/(\d)-minute\b/g, "$1\u2011minute").replace(/(\d) (minutes?|hours?|days?)\b/g, "$1\u00a0$2");
+/** A time never breaks from its unit ("12 hours", "30 min", "1 h 30 min", "4 a day" whole), nor a number's "-minute" at its
+ *  hyphen: drawn with non-breaking spaces and hyphen, the words unchanged. Never in the address, a value he may copy. */
+const whole = (words: string): string =>
+  words
+    .replace(/(\d+) h (\d+) min\b/g, "$1\u00a0h\u00a0$2\u00a0min")
+    .replace(/(\d)-minute\b/g, "$1\u2011minute")
+    .replace(/(\d) (min|minutes?|hours?|days?)\b/g, "$1\u00a0$2")
+    .replace(/(\d) a day\b/g, "$1\u00a0a\u00a0day");
 
 export function View(props: ActViewProps) {
   const lines = publishLines(props.item.payload);
