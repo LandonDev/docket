@@ -1,0 +1,196 @@
+/**
+ * "New master from this…" (docs/agents/master-threads.md "A master's
+ * successor"). He never reuses a master across releases: each Update N
+ * master opened with "read the previous master" and the last one's rules
+ * pasted again. A successor is a new master in the same workspace and host
+ * that starts with the old one's standing rules (masterRules.ts), its batch
+ * steps, its notes as the seed (a `thread:` attachment, whose digest carries
+ * `## Notes`), and its folder: a worktree project named for the release gets
+ * the next name. Its first message says where the old one's transcript is
+ * and whether it still runs; the old one is archived as the new one starts
+ * when its batch has closed.
+ *
+ * One rule for both ways in: a window's draft (`session.create { successor }`,
+ * after `session.successorPlan` filled the sheet) and a thread's
+ * `app_start_thread { master: true, from }`.
+ */
+import { join } from 'node:path'
+import type { Attachment, SessionMeta } from '@shared/events'
+import type { ProjectMeta } from '@shared/domain'
+import type { BatchRules } from '@shared/contract-batch'
+import { SUCCESSOR_FOLDER_MAX, type CreateSessionInput, type SuccessorPick, type SuccessorPlan } from '@shared/contract'
+import { SUCCESSOR_HEADING } from '@shared/preamble'
+import { mirrorRelPath } from './mirror'
+import { effectiveStanding, standingLine, type EffectiveRules } from '@shared/standingRules'
+
+/** Where a successor's block waits for its first message (sessions.ts firstStamp). */
+export const SUCCESSOR_PREFIX = 'successor:'
+/** A master that started its own successor: archived when the turn that asked ends (sessions.ts). */
+export const HANDOVER_PREFIX = 'successor-handover:'
+
+export interface SuccessorDeps {
+  getSession(id: string): SessionMeta | null
+  getProject(id: string): ProjectMeta | null
+  listProjects(): ProjectMeta[]
+  createProject(workspaceId: string, name: string, mode: 'worktree'): Promise<ProjectMeta>
+  /** The batch's rules, and whether the master or he wrote them (StoredBatch.stated): defaults nobody wrote carry nothing. */
+  batchRules(masterId: string): { rules: BatchRules; stated: boolean } | null
+  setBatchRules(masterId: string, rules: Partial<BatchRules>): void
+  /** Batches.open: children exist and the end has not run on them all done. */
+  batchOpen(masterId: string): boolean
+  hasNotes(sessionId: string): boolean
+  setArchived(sessionId: string, archived: boolean): Promise<void>
+  getSetting(key: string): string | null
+  setSetting(key: string, value: string | null): void
+}
+
+/** The name after this one: its last number plus one ("Update 39 Master" → "Update 40 Master"); null when it has none. */
+export function nextName(name: string): string | null {
+  const m = /^(.*?)(\d+)(\D*)$/.exec(name)
+  if (!m) return null
+  const n = String(Number(m[2]) + 1).padStart(m[2].length, '0')
+  return `${m[1]}${n}${m[3]}`
+}
+
+/** A successor's title when none is given: the next name, else the old title with a 2, so the two never share one. */
+export const nextTitle = (title: string): string => nextName(title) ?? `${title} 2`
+
+/** A master the person or a thread may start from: a root master on this host. */
+export function successorRefusal(from: SessionMeta | null): string | null {
+  if (!from) return 'refused: unknown master; app_list_threads shows the ids.'
+  if (!from.isMaster || from.parentId) return `refused: "${from.title}" is not a master thread; only a master has a successor.`
+  // A master a job's thread started across a link is the job's: its successor starts there, with the link's mark.
+  if (from.linkFrom?.by === 'thread') return `refused: "${from.title}" was started by a job's thread; start its successor from that job.`
+  return null
+}
+
+/** What the sheet opens on: the next title, the next folder when the old one lives in a worktree project, what there is to carry. */
+export function successorPlan(deps: SuccessorDeps, fromId: string): SuccessorPlan | string {
+  const from = deps.getSession(fromId)
+  const refused = successorRefusal(from)
+  if (refused) return refused
+  const project = from!.projectId ? deps.getProject(from!.projectId) : null
+  const batch = deps.batchRules(from!.id)
+  return {
+    title: nextTitle(from!.title),
+    // Only a worktree project has a folder of its own to follow: a checkout project's next master runs where it did.
+    folder: project?.mode === 'worktree' ? (nextName(project.name) ?? `${project.name} 2`).slice(0, SUCCESSOR_FOLDER_MAX).trim() : null,
+    carry: {
+      rules: !!from!.threadRules?.standing,
+      steps: !!batch?.stated,
+      notes: deps.hasNotes(from!.id)
+    },
+    open: stillRuns(deps, from!)
+  }
+}
+
+/** The old master keeps going while its batch is open or it has work (a turn, a paused one, or background work it watches): then it stays and the new one is told. */
+function stillRuns(deps: Pick<SuccessorDeps, 'batchOpen'>, from: SessionMeta): boolean {
+  return deps.batchOpen(from.id) || ['running', 'starting', 'waiting', 'queued', 'paused', 'watching'].includes(from.status)
+}
+
+/** The seed a successor's first message carries: the old master's digest, notes and all. */
+export function seedOf(from: Pick<SessionMeta, 'id' | 'title'>): Attachment {
+  return { path: `thread:${from.id}`, name: from.title, kind: 'thread', sessionId: from.id }
+}
+
+/** The create a pick makes: pinned, in the old project or a new worktree project beside it, titled, with the old rules. */
+export async function successorCreate(
+  deps: SuccessorDeps,
+  pick: SuccessorPick,
+  raw: CreateSessionInput
+): Promise<{ raw: CreateSessionInput; from: SessionMeta; started(created: SessionMeta): void }> {
+  const from = deps.getSession(pick.fromId)
+  const refused = successorRefusal(from)
+  if (refused) throw new Error(refused)
+  const old = from!.projectId ? deps.getProject(from!.projectId) : null
+  const folder = pick.folder?.trim()
+  if (folder && old?.mode !== 'worktree') throw new Error(`refused: "${from!.title}" runs in a checkout, not a worktree project; leave folder out and it runs there.`)
+  // A worktree project of that name already in the workspace (made by hand, or by an earlier successor) is the folder.
+  const same = folder ? deps.listProjects().find((p) => p.workspaceId === old!.workspaceId && p.mode === 'worktree' && !p.archived && p.name === folder) : null
+  const project = folder ? (same ?? (await deps.createProject(old!.workspaceId, folder, 'worktree'))) : old
+  const standing = pick.rules !== false ? from!.threadRules?.standing : undefined
+  // It takes the old one's place: in the batch above when that one was a sub-master, else in none, whoever starts it.
+  const { successor: _pick, masterId: _master, after: _after, ...rest } = raw
+  const made: CreateSessionInput = {
+    ...rest,
+    master: true,
+    parentId: null,
+    ...(from!.masterId ? { masterId: from!.masterId } : {}),
+    projectId: project?.id ?? null,
+    ...(project ? {} : { cwd: from!.cwd, workspaceId: from!.workspaceId ?? null }),
+    title: raw.title?.trim() || nextTitle(from!.title),
+    ...(standing ? { threadRules: { ...(raw.threadRules ?? {}), standing } } : {})
+  }
+  return {
+    raw: made,
+    from: from!,
+    started(created) {
+      const batch = pick.steps !== false ? deps.batchRules(from!.id) : null
+      if (batch?.stated) deps.setBatchRules(created.id, { land: batch.rules.land, steps: batch.rules.steps, then: batch.rules.then })
+      // The rest waits for the first message, so a create that never sends archives nothing (successorAtFirst).
+      deps.setSetting(SUCCESSOR_PREFIX + created.id, JSON.stringify({ fromId: from!.id, notes: pick.notes !== false, rules: !!standing } satisfies Pending))
+    }
+  }
+}
+
+type Pending = { fromId: string; notes: boolean; rules?: boolean }
+
+/**
+ * At a successor's first message (sessions.ts send): the block its stamp ends with, the old master's digest as a seed
+ * when its notes were ticked, and the old master to archive once the message is stored, when it no longer runs. Read
+ * once: the pending row is cleared. Null for any other thread.
+ */
+export function successorAtFirst(deps: SuccessorDeps, sessionId: string): { block: string; seed: Attachment | null; archive: string | null; handover: string | null } | null {
+  const raw = deps.getSetting(SUCCESSOR_PREFIX + sessionId)
+  if (!raw) return null
+  deps.setSetting(SUCCESSOR_PREFIX + sessionId, null)
+  let pending: Pending
+  try {
+    pending = JSON.parse(raw) as Pending
+  } catch {
+    return null
+  }
+  const from = deps.getSession(pending.fromId)
+  if (!from) return null
+  // A master that started its own successor is in the turn that asked: that turn is not work it keeps. It hands over,
+  // and is archived when the turn ends (sessions.ts), unless its batch is open or it has other work.
+  const self = deps.getSession(sessionId)?.startedBy === from.id
+  const runs = self ? deps.batchOpen(from.id) || ['paused', 'watching'].includes(from.status) : stillRuns(deps, from)
+  const fate: Fate = runs ? 'runs' : self ? 'handover' : 'archived'
+  const project = from.projectId ? deps.getProject(from.projectId) : null
+  // The rules as the new master holds them now (an edit since the create included), not as the old one does.
+  const own = deps.getSession(sessionId)?.threadRules?.standing
+  const rules = pending.rules && own ? effectiveStanding([own]) : null
+  return {
+    block: successorBlock(from, project, { fate, seeded: pending.notes, rules }),
+    seed: pending.notes ? seedOf(from) : null,
+    archive: fate === 'archived' && !from.archived ? from.id : null,
+    handover: fate === 'handover' ? from.id : null
+  }
+}
+
+type Fate = 'runs' | 'handover' | 'archived'
+
+/** What the new master reads first: who it follows, where that one's transcript and last report are, the rules it carried, and what became of it. */
+export function successorBlock(
+  from: SessionMeta,
+  project: Pick<ProjectMeta, 'cwd'> | null,
+  facts: { fate: Fate; seeded: boolean; rules?: EffectiveRules | null }
+): string {
+  // The file is named for the title when the mirror last ran; app_read_thread reads it by id, whatever it is called.
+  const where = project
+    ? `Its transcript is ${join(project.cwd, mirrorRelPath(from))}, its last report the ## Outcome at the top; app_read_thread ${from.id} reads it too.`
+    : `app_read_thread ${from.id} reads its transcript and last report.`
+  const notes = facts.seeded ? ' Its notes are attached.' : ''
+  const rules = facts.rules
+    ? `\nIts standing rules came with you, and every thread you start reads them: ${standingLine(facts.rules)}.${facts.rules.lines.length ? ` The lines: ${facts.rules.lines.map((l) => `"${l}"`).join('; ')}.` : ''}`
+    : ''
+  const state =
+    facts.fate === 'runs'
+      ? `"${from.title}" is still running: leave its threads to it.`
+      : facts.fate === 'handover'
+        ? `"${from.title}" handed this work to you; it is archived when its turn ends.`
+        : `"${from.title}" was archived as you started; its batch had closed.`
+  return `${SUCCESSOR_HEADING}\n\nYou follow "${from.title}" (${from.id}), the person's previous master for this work. ${where}${notes}${rules}\n${state}`
+}

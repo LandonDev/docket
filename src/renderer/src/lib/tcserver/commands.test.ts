@@ -26,6 +26,7 @@ import {
   retype,
   afterCreate,
   send,
+  SUCCESSOR_MOVED,
   startThread,
   steer,
   toServerAttachments,
@@ -464,6 +465,24 @@ describe("thread commands", () => {
     await send(plain, "hello", [], undefined, undefined);
     await send(loose, "hello", [], undefined, undefined);
     for (const n of [1, 2, 3]) expect(link.of("session.create")[n]).not.toHaveProperty("master");
+  });
+
+  it("a successor draft sends its pick with the pin, and drops it once he switched the draft back to Chat", async () => {
+    const pick = { fromId: "m39", folder: "Update 40" };
+    const next = { ...newSession("local", "claude", "/repo", undefined, undefined, { projectId: "p1" }), draftMaster: true, draftSuccessor: pick };
+    const chat = { ...newSession("local", "claude", "/repo", undefined, undefined, { projectId: "p1" }), draftSuccessor: pick };
+    sessionStore.mutate([next, chat]);
+    await send(next, "Start Update 40.", [], undefined, undefined);
+    await send(chat, "hello", [], undefined, undefined);
+    expect(link.of("session.create")[0]).toMatchObject({ master: true, successor: pick });
+    expect(link.of("session.create")[1]).not.toHaveProperty("successor");
+  });
+
+  it("a successor draft moved off the old master's host does not send", async () => {
+    const moved = { ...newSession("local", "claude", "/repo", undefined, undefined, { projectId: "p1" }), draftMaster: true, draftSuccessor: { fromId: "m39" }, draftSuccessorHost: "box" };
+    sessionStore.mutate([moved]);
+    await expect(send(moved, "Start Update 40.", [], undefined, undefined)).rejects.toThrow(SUCCESSOR_MOVED);
+    expect(link.of("session.create")).toHaveLength(0);
   });
 
   it("startThread passes master through to session.create", async () => {

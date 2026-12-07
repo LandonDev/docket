@@ -27,8 +27,10 @@ export const PROMPT_BUDGET = {
    * Raised from 32 KiB on 2026-12-06 for deploy_watch, after trimming batch_gate's text to make most of the room.
    * The set with the Mac's and the add-ons' tools raised from 40 KiB the same day for batch_rules' `standing` and
    * app_start_thread's `role` (a master's standing rules, 650 bytes in one field and one enum): it stood 400 bytes under.
+   * The base set raised by 512 bytes on 2026-12-07 for app_start_thread's `from` (a master's successor), 130 bytes:
+   * it stood 2 bytes under.
    */
-  'bridge.tools': 33_792,
+  'bridge.tools': 34_304,
   'bridge.tools.macAndAddons': 41_984,
   /** What the host wraps around a codex thread's first message (threads.ts threadPreamble) and the house preamble (projectPreamble.ts). */
   'firstMessage.codex.implementation': 5_120,

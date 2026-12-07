@@ -229,6 +229,7 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   // steering a Mac thread's batch, plan, review, resources and routing (both hosts gate the caps)
   'session.reroute': 'link',
   'session.setMaster': 'link',
+  'session.successorPlan': 'link',
   // a Mac thread read on the phone is read on the Mac
   'session.markRead': 'link',
   'session.markUnread': 'link',

@@ -137,6 +137,7 @@ import { localComputerPlatform } from '@shared/computer/descriptions'
 import { skillList, skillRemove, skillWrite, type SkillToolDeps } from './skills/tools'
 import type { CrossHostAgents } from './crossHostAgents'
 import type { ProjectPlans } from './projectPlan'
+import { successorPlan, successorRefusal } from './masterSuccessor'
 import {
   batchMembershipOf,
   chatPinsItself,
@@ -604,6 +605,8 @@ export interface StartThreadArgs {
   workspaceId?: string
   /** Born pinned as a master, as `session.create {master: true}` makes one (docs/agents/master-threads.md). */
   master?: boolean
+  /** With `master`: a successor of this master, as "New master from this…" makes one (masterSuccessor.ts). */
+  from?: string
   /** In a master's batch: the recipe row that picks the model when the call names none (standingRules.ts roleOfStart). */
   role?: RuleRole
 }
@@ -613,6 +616,9 @@ export const ROLE_PARAM_DESCRIPTION = "The recipe row when you name no model; de
 
 /** app_start_thread's `master`, here and in the bridge (scripts/app-mcp-bridge.mjs). */
 export const MASTER_PARAM_DESCRIPTION = 'Start it as a master thread, one that starts and supervises a batch of threads; ask for one only when the work needs a batch. This host only. From a master: a sub-master, whose batch lands only.'
+
+/** app_start_thread's `from`, here and in the bridge (scripts/app-mcp-bridge.mjs). */
+export const FROM_PARAM_DESCRIPTION = "With master: the master this one follows, taking its rules, steps, notes and next folder."
 
 /** Why a master stays on this host: thread.start to another host carries no pin. */
 export const MASTER_HERE_ONLY = 'refused: a master starts on this host only; leave environmentId out, or start a plain thread there.'
@@ -709,7 +715,17 @@ async function startThread(
   if (args.context1m && !supportsContext1m(provider, model, info)) {
     return `refused: ${model} does not offer the 1M context window — only Claude models do. Start the thread without context1m, or pick a Claude model.`
   }
+  if (args.from && !args.master) return 'refused: from names the master this one follows; pass master: true with it.'
   if (args.master && args.environmentId?.trim()) return MASTER_HERE_ONLY
+  if (args.from) {
+    if (args.workspaceId) return 'refused: a successor starts where the master it follows ran; leave workspaceId out.'
+    const from = reg.get(args.from)
+    const refused = successorRefusal(from)
+    if (refused) return refused
+    if (!withinFence(scopeFactsOf(reg), reg.get(caller.id) ?? caller, from!)) return `refused: master "${args.from}" ${OUTSIDE_FENCE}. Nothing was started.`
+    // A successor archives the old master: a thread may follow only a master of its own kind, never one across a link.
+    if (sessionScopeOf(reg.get(caller.id) ?? caller) !== sessionScopeOf(from!)) return `refused: "${from!.title}" is ${sessionScopeOf(from!) === 'work' ? 'a Work master' : 'a code master'} and this thread is not; start its successor from its own side.`
+  }
   // Across a workspace link (docs/agents/workspace-links.md): a Work thread into a linked code workspace, a code thread into a linked job.
   if (args.workspaceId) return startAcrossLink(reg, caller, args, { provider, model, reasoning })
   // Scope follows the starter (work/scope.ts): what a Work thread starts is a
@@ -768,7 +784,8 @@ async function startThread(
       return work ? `refused: that host did not take the thread as a Work thread (${why.replace(/\s+/g, ' ').trim().slice(0, 200)}). It runs a build from before Work, has Work off, or has no Work workspace for this job; nothing was started.` : `refused: ${why}`
     }
   }
-  const seeds = (args.seedThreadIds ?? []).map((id) => reg.get(id))
+  // A successor's own seed (the old master's digest) is added at its first message (masterSuccessor.ts successorAtFirst).
+  const seeds = (args.seedThreadIds ?? []).filter((id) => id !== args.from).map((id) => reg.get(id))
   if (seeds.some((s) => !s)) {
     return `refused: seedThreadIds contains an unknown thread id. app_list_threads shows valid ids.`
   }
@@ -792,7 +809,9 @@ async function startThread(
   // Fresh read: the caller's CURRENT permission is what the new thread
   // inherits — it can never grant itself more than the user granted.
   const callerNow = reg.get(caller.id) ?? caller
-  const membership = batchMembershipOf(callerNow)
+  const membership = batchMembershipOf(args.from ? null : callerNow)
+  // A successor carries everything, its next folder too (masterSuccessor.ts successorPlan).
+  const plan = args.from ? successorPlan(reg.successorDeps(), args.from) : null
   // The thread and its first message are one step (startWith): a refused
   // message leaves no titled thread without its brief.
   let thread: SessionMeta
@@ -811,6 +830,7 @@ async function startThread(
         parentId: null,
         // Pinned before the eager boot, so its first spawn is a master's.
         ...(args.master ? { master: true } : {}),
+        ...(plan && typeof plan !== 'string' ? { successor: { fromId: args.from!, ...(plan.folder ? { folder: plan.folder } : {}) } } : {}),
         // The caller hears when a plan it started completes (planFlow.ts).
         startedBy: caller.id,
         // The batch follows the starter (orchestration.ts batchMembershipOf): a
@@ -1405,6 +1425,7 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
             .optional()
             .describe("A master thread only: the id of a sibling batch thread this one waits for before it starts"),
           master: z.boolean().optional().describe(MASTER_PARAM_DESCRIPTION),
+          from: z.string().optional().describe(FROM_PARAM_DESCRIPTION),
           role: z.enum(RULE_ROLES).optional().describe(ROLE_PARAM_DESCRIPTION)
         },
         async (args) => {

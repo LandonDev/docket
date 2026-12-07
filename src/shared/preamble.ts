@@ -10,6 +10,10 @@ export const PREAMBLE_HEADING = '## Project rules'
 export const TASK_HEADING = '## The task'
 /** The heading of a master's standing rules inside a stamp (standingRules.ts standingBlock). */
 export const STANDING_HEADING = "## The master's rules"
+/** A successor master's first block (masterSuccessor.ts): the master it follows. */
+export const SUCCESSOR_HEADING = '## The master before you'
+/** A stamp that opens with its own heading, not under the project's rules. */
+export const ownHeaded = (text: string): boolean => text.startsWith(STANDING_HEADING) || text.startsWith(SUCCESSOR_HEADING)
 
 /** The variables a preamble may name; substituted once, at start. */
 export interface PreambleVars {
@@ -91,7 +95,7 @@ export function effectivePreamble(
  *  stamp that is a master's rules alone (no project rules apply) opens with
  *  its own heading. */
 export function composePreambled(stamp: PreambleStamp, task: string): string {
-  const rules = stamp.text.startsWith(STANDING_HEADING) ? stamp.text : `${PREAMBLE_HEADING}\n\n${stamp.text}`
+  const rules = ownHeaded(stamp.text) ? stamp.text : `${PREAMBLE_HEADING}\n\n${stamp.text}`
   return `${rules}\n\n${TASK_HEADING}\n\n${task}`
 }
 

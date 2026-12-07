@@ -12,6 +12,7 @@ import {
   resolveModel,
 } from "./models";
 import type { ThreadRules } from "@server/shared/rules";
+import type { SuccessorPick } from "@server/shared/contract";
 import type { AgentType, PermissionPolicy, SessionStatus, ThreadType } from "./tcserver/types";
 import type { BackgroundWork, Failure } from "@server/shared/events";
 import type { ThreadState } from "./tcserver/todos";
@@ -436,6 +437,10 @@ export type Session = {
   isMaster?: boolean;
   /** An unsent chat draft's Master pick (chrome/DraftType.tsx): its first send creates it pinned (`session.create { master }`). */
   draftMaster?: boolean;
+  /** An unsent master draft opened by New master from this… (lib/successorDraft.ts): its first send makes the old master's successor (`session.create { successor }`). */
+  draftSuccessor?: SuccessorPick;
+  /** The host of the master it follows: the only one its first send may go to. */
+  draftSuccessorHost?: string;
   /** An unsent draft's name, typed in the draft row: its first send creates the thread with it as the title (`session.create { title }`), which the host keeps over its generated one. */
   draftTitle?: string;
   /** A queued thread's sibling: the session it waits for before it boots. */

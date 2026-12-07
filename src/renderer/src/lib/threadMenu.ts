@@ -1,6 +1,7 @@
 import { tidy, type MenuRow } from "../chrome/menuRows";
 import {
   Archive,
+  ArrowTurnForward,
   Blocks,
   FoldVertical,
   Globe,
@@ -39,6 +40,8 @@ import type { CoreMethod } from "./linkMayCore";
 
 export type ThreadMenuFacts = {
   status: SessionStatus;
+  /** A job's thread started it across a link: its successor starts from the job (masterSuccessor.ts successorRefusal). */
+  jobStarted?: boolean;
   /** Rename opens RenameThreadDialog (no inline edit where the menu opened), so it ends in "…". */
   renameDialog?: boolean;
   treeHasLiveWork?: boolean;
@@ -98,6 +101,7 @@ export const THREAD_MENU_METHODS: Readonly<Record<string, CoreMethod>> = {
   "batch-new": "session.create",
   "batch-adopt": "batch.adopt",
   "batch-rules": "session.setThreadRules",
+  "master-next": "session.create",
   "remove-queue": "session.archive",
   archive: "session.archive",
   delete: "session.delete",
@@ -219,6 +223,8 @@ export function threadMenuRows(facts: ThreadMenuFacts, extra: ThreadMenuExtra = 
   // The rules every thread of the batch obeys, and the steps when they are done (master/RulesDialog.tsx): a master
   // with no project (a Work master in Work Chats) holds them too.
   if (!facts.parentId && facts.master && !facts.draft) rows.push({ kind: "item", id: "batch-rules", label: "Batch rules…", icon: ListChecks });
+  // The next master for the same work (master/NewMasterDialog.tsx): its rules, steps, notes and folder carried over.
+  if (facts.projectId && !facts.parentId && facts.master && !facts.draft && !facts.jobStarted) rows.push({ kind: "item", id: "master-next", label: "New master from this…", icon: ArrowTurnForward });
   rows.push({ kind: "sep" }, ...facts.moves, { kind: "sep" });
 
   // A queued thread leaves by leaving the queue (the fleet's Stop on a queued root).

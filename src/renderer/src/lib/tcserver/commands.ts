@@ -244,6 +244,9 @@ async function foldOf(session: Session, environmentId: string, first: FirstSend 
   };
 }
 
+/** Why a successor draft moved to another computer does not send. */
+export const SUCCESSOR_MOVED = "This master follows one on another computer. Move it back there to send it.";
+
 /**
  * The draft made a thread, once. With `first`, and a host that can, the create carries the first message and the
  * steps between the create and the message, and the host runs them all (`sent`: nothing is left to send). A must step
@@ -259,6 +262,9 @@ async function createDraft(session: Session, first?: FirstSend): Promise<{ meta:
   // A tab opened on an id whose meta has not come is a thread that exists
   // somewhere, never a draft: creating it would mint a second one.
   if (sessionStore.isProvisional(session.id)) throw new Error("This thread is still loading");
+  // A successor goes to the old master's host alone: elsewhere there is no master for it to follow.
+  if (session.draftMaster && session.draftSuccessor && session.draftSuccessorHost && session.environmentId !== session.draftSuccessorHost)
+    throw new Error(SUCCESSOR_MOVED);
   const link = await linkOfSession(session);
   const fold = await foldOf(session, link.environmentId, first);
   // What the draft's first send was about (lib/contextChips.ts): the host links the thread to it.
@@ -275,6 +281,8 @@ async function createDraft(session: Session, first?: FirstSend): Promise<{ meta:
     ...(session.threadRules ? { threadRules: session.threadRules } : {}),
     // A chat draft picked as Master is born pinned, so its first spawn is a master's.
     ...(session.draftMaster && session.projectId && (session.threadType ?? "chat") === "chat" ? { master: true } : {}),
+    // New master from this…: the old master's successor, which the host makes from the pick (masterSuccessor.ts).
+    ...(session.draftMaster && session.draftSuccessor && (session.threadType ?? "chat") === "chat" ? { successor: session.draftSuccessor } : {}),
     // A name typed in the draft row is the thread's title, kept over the generated one.
     ...(draftTitleOf(session) ? { title: draftTitleOf(session) } : {}),
     projectId: session.projectId ?? null,

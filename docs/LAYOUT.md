@@ -2367,6 +2367,23 @@ more shows both side by side.
   off while a step has no name or a shell step no command; it is
   `batch.setRules` with the whole list, the board takes the change from
   the `batch` push.
+- **New master from this…** (thread menu, rail row and tab of a sent
+  master root in a project; `master-next`, after Batch rules…; not drawn for
+  a key that may not start threads) opens `master/NewMasterDialog.tsx`, the
+  default form Modal titled "New master". The host's answer
+  (`session.successorPlan`) fills it, and its bones wait in the form's shape
+  until then. Its subtitle says what becomes of the old master ("Update 39
+  Master is archived when this one starts." or "… keeps running."), as
+  bones while the host reads. The body (`ModalBody`): Title (the next name), Folder (the next worktree
+  name, only when the old master runs in a worktree project; "Leave empty to
+  stay in the old folder."), and "Carry over" with a `CheckRow` for each of Standing
+  rules, Batch steps and Notes that the old master has, all ticked. Not
+  drawn on a master a job's thread started. A host
+  that cannot answer leaves its error line and Continue disabled. Continue
+  opens a master draft of its own (never the project's draft) in the old
+  master's project on its host, titled, its composer focused for his kickoff
+  line (`successorDraftPort`, lib/successorDraft.ts); nothing is made until
+  he sends it.
 - **New batch thread…** opens the add sheet (Modal md, `master/AddThreadDialog.tsx`):
   "Add a thread to <batch>", the brief first (focused; ⌘↩ adds), then one
   `FieldRow` per choice, label left and control right: Type (a

@@ -18,7 +18,7 @@
  */
 import { hostname } from 'node:os'
 import type { PreambleStamp, SessionMeta } from '@shared/events'
-import { STANDING_HEADING, effectivePreamble, normalizePreamble, stampOf, substitutePreamble, worktreeSlug } from '@shared/preamble'
+import { effectivePreamble, ownHeaded, normalizePreamble, stampOf, substitutePreamble, worktreeSlug } from '@shared/preamble'
 import type { Store } from './db'
 
 export {
@@ -57,6 +57,8 @@ export interface DecideInput {
    * project's rules, never of these.
    */
   master?: string | null
+  /** A successor master's block (masterSuccessor.ts successorBlock): the master it follows. It comes last and stands alone too. */
+  successor?: string | null
 }
 
 /**
@@ -71,7 +73,7 @@ export interface DecideInput {
  */
 export function decidePreamble(input: DecideInput): PreambleStamp | null {
   // The project's own text follows the Work rules when it would have applied by itself; the master's rules close the block.
-  const parts = [input.work, projectPreamble(input), input.master].filter(Boolean)
+  const parts = [input.work, projectPreamble(input), input.master, input.successor].filter(Boolean)
   return parts.length ? stampOf(parts.join('\n\n')) : null
 }
 
@@ -85,7 +87,7 @@ function projectPreamble(input: DecideInput): string | null {
     const parent = store.getSession(session.parentId)
     // A parent whose stamp is a master's rules alone opened without the project's.
     const opened = parent ? store.firstUserPreamble(parent.id) : null
-    if (parent && (!opened || opened.text.startsWith(STANDING_HEADING))) return null
+    if (parent && (!opened || ownHeaded(opened.text))) return null
   }
   const workspace = store.listWorkspaces().find((w) => w.id === project.workspaceId) ?? null
   const template = effectivePreamble(project, workspace)

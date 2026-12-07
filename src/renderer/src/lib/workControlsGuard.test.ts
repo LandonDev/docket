@@ -65,7 +65,7 @@ const WORK = {
 const SHARED = {
   threadMenu: [
     "open", "new-pass", "start-now", "side", "close-tab", "rename", "type", "type:chat", "type:research", "tune", "goal", "resume", "pause",
-    "compact", "killBackground", "stop", "mac-bridge", "mac-bridge-rules", "resources", "master", "batch-new", "batch-adopt", "batch-rules", "move:box",
+    "compact", "killBackground", "stop", "mac-bridge", "mac-bridge-rules", "resources", "master", "batch-new", "batch-adopt", "batch-rules", "master-next", "move:box",
     "remove-queue", "archive", "delete",
   ],
   header: ["new-thread", "agents-cue", "computer-cue", "thread-menu", "pause-all", "recent", "archived", "panel"],

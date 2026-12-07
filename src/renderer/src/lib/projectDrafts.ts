@@ -1,6 +1,7 @@
 import { createStore } from "zustand/vanilla";
 import { WORK_CHATS } from "./tcserver/workspaces";
 import type { ThreadRules } from "@server/shared/rules";
+import type { SuccessorPick } from "@server/shared/contract";
 import type { ComposerSegment } from "./composerText";
 import { HARNESS_LABEL, newThreadAccess, withNewThreadModel, type Attachment, type HarnessId, type RuntimeMode, type Session } from "./session";
 import { stripScopeKey } from "./threadHeaderModel";
@@ -46,6 +47,9 @@ export type DraftRecord = DraftPlace & {
   threadRules: ThreadRules | null;
   /** A chat draft's "Master thread" pick (Session.draftMaster). */
   master?: boolean;
+  /** New master from this…: what the master draft carries from the old one (Session.draftSuccessor). */
+  successor?: SuccessorPick;
+  successorHost?: string;
   /** The name typed in the draft row (Session.draftTitle); the first send makes it the thread's title. */
   title?: string;
   /** "work": a Work Chat's draft (Session.scope), whose first send asks for Work. */
@@ -252,6 +256,7 @@ export function draftPicks(session: Session): DraftPatch {
     threadType: session.threadType ?? "chat",
     threadRules: session.threadRules ?? null,
     master: !!session.draftMaster,
+    ...(session.draftSuccessor ? { successor: session.draftSuccessor, successorHost: session.draftSuccessorHost } : {}),
     title: session.draftTitle ?? "",
     ...(session.scope === "work" ? { scope: "work" as const } : {}),
   };
@@ -282,6 +287,7 @@ export function sessionFromDraft(record: DraftRecord, place: DraftPlace | null, 
     threadType: record.threadType,
     ...(record.threadRules ? { threadRules: record.threadRules } : {}),
     ...(record.master ? { draftMaster: true } : {}),
+    ...(record.successor ? { draftSuccessor: record.successor, draftSuccessorHost: record.successorHost } : {}),
     ...(record.title ? { draftTitle: record.title } : {}),
     // A Work Chat's draft stays one: outside every workspace, it asks for Work at its first send.
     ...(record.scope === "work" && !where.projectId && !where.workspaceId ? { scope: "work" as const } : {}),

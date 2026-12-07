@@ -26,7 +26,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import { CONTRACT_VERSION, METHOD_CAPABILITY } from '../src/shared/capabilities'
-import { ClientRequestSchema } from '../src/shared/contract'
+import { ClientRequestSchema, SuccessorPlanSchema } from '../src/shared/contract'
 import { RevealAnswerSchema, RevealTargetSchema } from '../src/shared/contract-work-reveal'
 import { SearchHitSchema, SearchOpenSchema } from '../src/shared/contract-work-search'
 import { ReviewBodySchema } from '../src/shared/contract-work-review'
@@ -341,6 +341,7 @@ export const SUBSET: SubsetEntry[] = [
   method('review.override', W.ReviewOverrideAnswerSchema),
   // master threads, the queue, the launch mirror, notes
   method('session.setMaster', z.null()),
+  method('session.successorPlan', SuccessorPlanSchema),
   // read marks: the host owns a thread's read mark (SessionMeta.readAt)
   method('session.markRead', z.null()),
   method('session.markUnread', z.null()),

@@ -320,6 +320,7 @@ import { ProjectTerminalDock } from "./surfaces/ProjectTerminalDock";
 import { aliaxChunk, awayReturnChunk, computersChunk, dialogsChunk, fullWindowChunk, popOutChunk, inboxChunk, notesChunk, pickersChunk, releaseNotesChunk, searchChunk, settingsChunk, setupHostChunk, terminalChunk, threadBannersChunk, workDigestChunk, workOutboxChunk, workSearchChunk, besideChunk, workPlacesChunk, workShellChunk, workClashChunk, talkChunk } from "./surfaces/chunks";
 import { beginRevealNavigation, cancelRevealReads, prepareRevealReads } from "./lib/revealRead";
 import { OnceOnSlot } from "./chrome/OnceOnSlot";
+import { planSuccessorDraft, successorDraftKey, successorDraftPort } from "./lib/successorDraft";
 import { choose, openWorkView, stillChosen, useKeptFrames, useWorkOn, useWorkView, workDockPort, workHome, workEnterPort, workFilePort, workOpenPort, workStartPort, workSwitch } from "./lib/workSwitch";
 import { warmWorkPlacesAtIdle, workPlaceLabel } from "./lib/workPlaces";
 import { returnOf } from "./lib/workReturn";
@@ -2296,6 +2297,37 @@ export default function App() {
     });
     return () => workStartPort.set(null);
   }, [openProjectDraft]);
+  // New master from this… opens a master draft of its own (lib/successorDraft.ts) on the old master's host and in its
+  // project, titled and carrying the pick, its composer focused for his kickoff line.
+  useEffect(() => {
+    successorDraftPort.set(({ environmentId, projectId, title, pick }) => {
+      const catalog = workspaceStore.getSnapshot();
+      const where = catalog.projects.find((p) => p.id === projectId && p.environmentId === environmentId);
+      if (!where) return;
+      shell.closeViews();
+      project.selectProject(projectId);
+      const key = successorDraftKey(draftKeyOf({ projectId, environmentId, workspaceId: where.workspaceId ?? null }, catalog), pick.fromId);
+      const record = projectDrafts.get(key);
+      const marks = { draftMaster: true, draftTitle: title, draftSuccessor: pick, draftSuccessorHost: environmentId } as const;
+      const plan = planSuccessorDraft({ recordId: record?.id, sent: (id) => !!sessionStore.metaOf(id), inPane: (id) => openSessionIds(workspaceTabsStore.getState().tabs).has(id) });
+      if (plan === "focus") {
+        setSessions((prev) => prev.map((s) => (s.id === record!.id ? { ...s, ...marks } : s)));
+        const tabId = workspaceActions.focusSession(record!.id);
+        if (tabId) activateTab(tabId);
+        setComposerFocused(true);
+        return;
+      }
+      const base = plan === "rebuild" ? sessionFromDraft(record!, null) : newDefaultSession(environmentId, where.cwd, { projectId, workspaceId: where.workspaceId ?? null, threadType: "chat", threadRules: null });
+      const session: Session = { ...base, threadType: "chat", ...marks };
+      projectDrafts.put(key, plan === "seed" ? { ...draftPicks(session), segments: [], attachments: [] } : draftPicks(session));
+      setSessions((prev) => [...prev.filter((s) => s.id !== session.id), session]);
+      const next = newTab(session.id);
+      appendTab(next, session.cwd);
+      setActiveTabId(next.id);
+      setComposerFocused(true);
+    });
+    return () => successorDraftPort.set(null);
+  }, [activateTab, appendTab]);
   // A page of Work's enters a workspace here, as a press on its rail row does (work/today/open.ts `goTo`).
   useEffect(() => {
     workEnterPort.set(onSelectProject);

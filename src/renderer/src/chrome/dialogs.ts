@@ -14,6 +14,7 @@ export { ThreadDefaultsDialog } from "./ThreadDefaultsDialog";
 export { PreambleDialog } from "./PreambleDialog";
 export { BatchAddDialog } from "../surfaces/threads/master/BatchAddDialogs";
 export { MasterRulesDialog } from "../surfaces/threads/master/MasterRulesDialog";
+export { NewMasterDialog } from "../surfaces/threads/master/NewMasterDialog";
 // A thread menu's dialogs (chrome/useThreadMenu.tsx).
 export { ArchiveThreadDialog, ThreadResourcesDialog } from "./ThreadResourcesDialog";
 export { MacBridgeRulesDialog } from "./MacBridgeRulesDialog";

@@ -31,7 +31,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
-import { CreateSessionParams, type CreateSessionInput } from '@shared/contract'
+import { CreateSessionParams, SuccessorPickSchema, type CreateSessionInput } from '@shared/contract'
 import { COMPACTING_WORDS, providerWaitWords, retryWords, thenYourMessage } from '@shared/statusWords'
 import { computerActivity } from '@shared/computer/words'
 import type { SessionBatchResult } from '@shared/contract'
@@ -183,6 +183,7 @@ import {
 import { computerMechanicsFor } from './apptools'
 import { batchMembershipOf, chatPinsItself, isMasterSession, masterDeclinedKey, masterMechanicsFor, masterPinNotice, notifyParentOfSettle, settleTargets, worktreeFor } from './orchestration'
 import { batches } from './batch'
+import { HANDOVER_PREFIX, SUCCESSOR_PREFIX, successorAtFirst, successorCreate, type SuccessorDeps } from './masterSuccessor'
 import { foldTodo, newTodoFold, tallyOf, type TaskTally, type TodoFold } from './todos'
 import { liveDiffOnStatus } from './livediff'
 import { recordSendSpan, timed, whenLoopIdle, yieldUntilIdle } from './stalls'
@@ -3496,11 +3497,15 @@ export class SessionRegistry {
   }
 
   async create(raw: CreateSessionInput, internal: { handoff?: boolean; routineRunId?: string; farWork?: boolean; ceiling?: SessionMeta['permission']; eager?: boolean; linkFrom?: LinkFrom } = {}): Promise<SessionMeta> {
-    const params = CreateSessionParams.parse(raw)
+    if (raw.id && this.store.getSession(raw.id)) throw new Error(`session id already taken: ${raw.id}`)
+    // "New master from this…": pinned, in the old project or the next folder, with the old rules (masterSuccessor.ts).
+    const successor = raw.successor ? await successorCreate(this.successorDeps(), SuccessorPickSchema.parse(raw.successor), raw) : null
+    const params = CreateSessionParams.parse(successor ? successor.raw : raw)
     const now = Date.now()
     if (params.id && this.store.getSession(params.id)) throw new Error(`session id already taken: ${params.id}`)
     if (params.master && params.parentId) throw new Error('only a root thread can be a master')
-    const membership = batchMembershipOf(params.startedBy ? this.store.getSession(params.startedBy) : null)
+    // A successor takes the old master's place, never a seat in the starter's batch (masterSuccessor.ts).
+    const membership = batchMembershipOf(successor || !params.startedBy ? null : this.store.getSession(params.startedBy))
     const id = params.id ?? nanoid(12)
     const project = params.projectId ? this.store.getProject(params.projectId) : null
     // One-off chats: a workspace chat runs at the workspace root, a fully
@@ -3644,6 +3649,8 @@ export class SessionRegistry {
     // The account the thread will spend from, shown before its first spawn.
     this.expectAccount(id)
     const created = this.store.getSession(id) ?? meta
+    // Its steps now; its block, its seed and the old master's archive at its first message (successorAtFirst).
+    if (successor) successor.started(created)
     if (params.parentId) {
       this.append(params.parentId, { type: 'agent-spawned', childSessionId: created.id })
     }
@@ -3817,8 +3824,12 @@ export class SessionRegistry {
       // stores it: a thread started under a paused parent lists with its
       // brief, and a restart before the resume keeps it.
       if (!opts?.echoed && !this.store.hasUserText(sessionId)) {
-        this.storeUserRow(sessionId, meta, text, this.firstStamp(meta, text, opts), opts, onStored)
-        this.queueAdd(sessionId, text, { ...opts, echoed: { first: true } })
+        // A successor's first message held here carries its seed and block as any first message does.
+        const successor = this.takeSuccessor(sessionId)
+        const held = successor?.seed ? { ...opts, attachments: [...(opts?.attachments ?? []), successor.seed] } : opts
+        this.storeUserRow(sessionId, meta, text, this.firstStamp(meta, text, { ...held, ...(successor ? { successor: successor.block } : {}) }), held, onStored)
+        this.archiveFollowed(successor)
+        this.queueAdd(sessionId, text, { ...held, echoed: { first: true } })
       } else this.queueAdd(sessionId, text, opts)
       return
     }
@@ -3873,6 +3884,10 @@ export class SessionRegistry {
     // The visible transcript carries only what the user typed; thread-type
     // preambles ride along on the first message, provider-agnostic.
     const first = opts?.echoed ? opts.echoed.first : !this.store.hasUserText(sessionId)
+    // A successor master's first message: the old master's digest rides as a file and its block closes the stamp
+    // (masterSuccessor.ts); a retry of a queued one carries both already.
+    const successor = first && !opts?.echoed ? this.takeSuccessor(sessionId) : null
+    if (successor?.seed) opts = { ...opts, attachments: [...(opts?.attachments ?? []), successor.seed] }
     this.notesReminderSent.delete(sessionId)
     this.notesStreaks.delete(sessionId)
     this.compactionTimes.delete(sessionId)
@@ -3881,13 +3896,15 @@ export class SessionRegistry {
     // every thread started in a project, on every start path — all of them
     // end here. A retry of an echoed send reads the stamp its row already
     // carries, so the harness gets the same text the transcript shows.
-    const stamp = !first ? null : opts?.echoed ? this.store.firstUserPreamble(sessionId) : this.firstStamp(meta, text, opts)
+    const stamp = !first ? null : opts?.echoed ? this.store.firstUserPreamble(sessionId) : this.firstStamp(meta, text, { ...opts, ...(successor ? { successor: successor.block } : {}) })
     // What the user sees moves NOW: the user row and a 'starting' status
     // land before the harness boots and before the undo baseline is taken,
     // so busySince anchors to the send and the header chip goes live at
     // once. A message that waited minutes here once sat behind a slow
     // checkpoint status on the store's per-session chain.
     if (!opts?.echoed) this.storeUserRow(sessionId, meta, text, first ? stamp : undefined, opts, onStored)
+    // The old master is archived once its successor's first message is on record, when its batch has closed.
+    this.archiveFollowed(successor)
     // The queue (scheduler.ts) holds a send here for two reasons: a first
     // message on a thread that opted in (`queue: true`, or a master's
     // child) whose `after` sibling has not settled, and the running cap
@@ -4200,7 +4217,7 @@ export class SessionRegistry {
   }
 
   /** The project preamble a thread's first message carries (projectPreamble.ts); a Work thread's opens with the Work preamble, whatever else applies. */
-  private firstStamp(meta: SessionMeta, text: string, opts?: { preamble?: boolean; standing?: EffectiveRules }): PreambleStamp | null {
+  private firstStamp(meta: SessionMeta, text: string, opts?: { preamble?: boolean; standing?: EffectiveRules; successor?: string }): PreambleStamp | null {
     return decidePreamble({
       store: this.store,
       // An untitled thread is about to take its title from the first line.
@@ -4209,8 +4226,43 @@ export class SessionRegistry {
       optOut: opts?.preamble === false,
       work: this.workPreambleOf(meta),
       // A thread of a master's batch reads the master's standing rules after the project's (masterRules.ts).
-      master: this.masterRules.blockFor(meta, opts?.standing)
+      master: this.masterRules.blockFor(meta, opts?.standing),
+      // A successor master reads who it follows and where that one's transcript is (masterSuccessor.ts).
+      successor: opts?.successor ?? null
     })
+  }
+
+  /** A successor master's first message: the old master's seed and block, read once (masterSuccessor.ts successorAtFirst). */
+  private takeSuccessor(sessionId: string): ReturnType<typeof successorAtFirst> {
+    return successorAtFirst(this.successorDeps(), sessionId)
+  }
+
+  /** The old master archived once its successor's first message is on record, when its batch has closed; one that
+   *  started its own successor is archived when the turn that asked ends (HANDOVER_PREFIX, the status hook). */
+  private archiveFollowed(successor: ReturnType<typeof successorAtFirst>): void {
+    const id = successor?.archive
+    if (id) void this.setArchived(id, true).catch((err: unknown) => console.error(`[successor] archive of ${id} failed:`, err))
+    if (successor?.handover) this.store.setSetting(HANDOVER_PREFIX + successor.handover, '1')
+  }
+
+  /** What "New master from this…" reads and writes (masterSuccessor.ts). */
+  successorDeps(): SuccessorDeps {
+    return {
+      getSession: (id) => this.store.getSession(id),
+      getProject: (id) => this.store.getProject(id),
+      listProjects: () => this.store.listProjects(),
+      createProject: (workspaceId, name, mode) => this.createProject(workspaceId, name, mode),
+      batchRules: (id) => {
+        const b = batches()
+        return b ? { rules: b.rules(id), stated: b.stated(id) } : null
+      },
+      setBatchRules: (id, rules) => void batches()?.setRules(id, rules, 'person'),
+      batchOpen: (id) => batches()?.open(id) ?? false,
+      hasNotes: (id) => !!this.notes.read(id).text.trim(),
+      setArchived: (id, archived) => this.setArchived(id, archived),
+      getSetting: (key) => this.store.getSetting(key),
+      setSetting: (key, value) => this.store.setSetting(key, value)
+    }
   }
 
   /** What the Work modules add to a Work thread's preamble, in module order; set by Work (work/threads.ts). Unset, the fixed head stands alone. */
@@ -5504,6 +5556,9 @@ export class SessionRegistry {
     const ids = this.store.deleteSessionTree(sessionId)
     this.store.clearResumeAfterBoot(ids)
     this.store.setSetting(masterDeclinedKey(sessionId), null)
+    // A successor deleted before its first message leaves no pick for a later thread of the same id.
+    this.store.setSetting(SUCCESSOR_PREFIX + sessionId, null)
+    this.store.setSetting(HANDOVER_PREFIX + sessionId, null)
     for (const id of ids) {
       await this.dropHandle(id)
       this.stopping.delete(id)
@@ -6641,6 +6696,15 @@ export class SessionRegistry {
       }
       // Live change stream (M22): watchers follow running sessions.
       if (next) liveDiffOnStatus(this, next, cur?.status)
+      // A master that handed its work to a successor: the turn that asked has settled, so the mark is spent. It is
+      // archived only when that turn ends idle with nothing after it (no queued message, parked report or pass) and
+      // its batch is still closed; read before the settle below releases what waits.
+      if ((event.status === 'idle' || event.status === 'watching' || event.status === 'error') && this.store.getSetting(HANDOVER_PREFIX + sessionId)) {
+        this.store.setSetting(HANDOVER_PREFIX + sessionId, null)
+        const quiet = !(this.queues.get(sessionId)?.length) && !(this.pendingReports.get(sessionId)?.length) && !this.passPending.has(sessionId)
+        if (event.status === 'idle' && quiet && !batches()?.open(sessionId))
+          void this.setArchived(sessionId, true).catch((err: unknown) => console.error(`[successor] archive of ${sessionId} failed:`, err))
+      }
       // A settled turn runs the pending completed-turn pass first; only a
       // fully settled session (pass included) releases queued messages. A
       // settle into watching (background tasks live, or a master's open

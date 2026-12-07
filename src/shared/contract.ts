@@ -84,6 +84,32 @@ const ProjectCleanupSchema = z.object({
 const providerEnum = z.enum(['claude', 'codex', 'cursor', 'grok', 'opencode', 'pi', 'omp', 'fx', 'muse'])
 const reasoningEnum = z.enum(REASONING_LEVELS)
 
+/** The longest folder name a successor's new worktree project takes. */
+export const SUCCESSOR_FOLDER_MAX = 80
+
+/** "New master from this…": what a successor master takes from the old one (src/main/server/masterSuccessor.ts). Each carry defaults on. */
+export const SuccessorPickSchema = z.object({
+  fromId: z.string().min(1),
+  rules: z.boolean().optional(),
+  steps: z.boolean().optional(),
+  notes: z.boolean().optional(),
+  /** A new worktree project of this name beside the old one's; omitted, the new master runs in the old project. */
+  folder: z.string().min(1).max(SUCCESSOR_FOLDER_MAX).optional()
+})
+export type SuccessorPick = z.infer<typeof SuccessorPickSchema>
+
+/** `session.successorPlan`'s answer: what the sheet opens on. */
+export const SuccessorPlanSchema = z.object({
+  title: z.string(),
+  /** The next folder's name when the old master runs in a worktree project; null when it runs in a checkout. */
+  folder: z.string().nullable(),
+  /** What the old master has to carry. */
+  carry: z.object({ rules: z.boolean(), steps: z.boolean(), notes: z.boolean() }),
+  /** Its batch is open or its turn runs: it stays when the new one starts. */
+  open: z.boolean()
+})
+export type SuccessorPlan = z.infer<typeof SuccessorPlanSchema>
+
 export const CreateSessionParams = z.object({
   id: z.string().regex(/^[A-Za-z0-9_-]+$/).optional(),
   // provider/model/reasoning/permission omitted → the server fills them
@@ -161,7 +187,9 @@ export const CreateSessionParams = z.object({
   /** Work: what the thread is about (a task, a mail, an event or a selection); the host links it in LifeOS. */
   about: ContextChipSchema.optional(),
   /** His own create from a job into a code workspace it is linked to (Open a code thread…): the thread is listed with the job, not marked (docs/agents/workspace-links.md). */
-  fromJob: z.object({ host: z.string().min(1).max(200), workspaceId: z.string().min(1).max(200) }).optional()
+  fromJob: z.object({ host: z.string().min(1).max(200), workspaceId: z.string().min(1).max(200) }).optional(),
+  /** "New master from this…": a master that follows this one, with what it carries (masterSuccessor.ts). Makes it a master. */
+  successor: SuccessorPickSchema.optional()
 })
 export type CreateSessionParams = z.infer<typeof CreateSessionParams>
 /** Pre-parse shape (defaults still optional) — what callers construct. */
@@ -399,6 +427,12 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
     id: z.string(),
     method: z.literal('session.setMaster'),
     params: z.object({ sessionId: z.string(), master: z.boolean() })
+  }),
+  // "New master from this…": the sheet's suggestion (SuccessorPlan); the start is `session.create { successor }`.
+  z.object({
+    id: z.string(),
+    method: z.literal('session.successorPlan'),
+    params: z.object({ sessionId: z.string() })
   }),
   z.object({
     id: z.string(),
@@ -1407,6 +1441,8 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
       after: z.string().optional(),
       /** Born pinned as a master (docs/agents/master-threads.md); this host only. */
       master: z.boolean().optional(),
+      /** With master: a successor of this master, carrying its rules, steps, notes and folder (masterSuccessor.ts). */
+      from: z.string().optional(),
       /** In a master's batch: the recipe row that picks the model when the call names none (standingRules.ts). */
       role: z.enum(RULE_ROLES).optional()
     })

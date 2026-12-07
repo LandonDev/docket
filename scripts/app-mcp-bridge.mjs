@@ -309,6 +309,11 @@ export const TOOLS = [
           description:
             'Start it as a master thread, one that starts and supervises a batch of threads; ask for one only when the work needs a batch. This host only. From a master: a sub-master, whose batch lands only.'
         },
+        from: {
+          type: 'string',
+          description:
+            "With master: the master this one follows, taking its rules, steps, notes and next folder."
+        },
         role: {
           type: 'string',
           enum: ['planner', 'implementer', 'prototype', 'research', 'computer'],

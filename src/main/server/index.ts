@@ -303,6 +303,7 @@ import { skillList, skillRemove, skillWrite, type SkillToolDeps } from './skills
 import type { SkillInput, SkillMeta } from '@shared/contract-skills'
 import { ProjectPlans, handleProjectPlan } from './projectPlan'
 import { Batches, STALL_CHECK_MS, batchChildren, handleBatch, setBatches } from './batch'
+import { successorPlan } from './masterSuccessor'
 import { markMasterNews, watchMasterNews } from './masterNews'
 import { hostBoardDigests } from './boardDigest'
 import { mastersBrief } from './mastersBrief'
@@ -3608,6 +3609,12 @@ export async function startServer(
             registry.setMaster(req.params.sessionId, req.params.master)
             sendFrame({ id: req.id, ok: true, result: null })
             break
+          case 'session.successorPlan': {
+            const plan = successorPlan(registry.successorDeps(), req.params.sessionId)
+            if (typeof plan === 'string') throw new Error(plan)
+            sendFrame({ id: req.id, ok: true, result: plan })
+            break
+          }
           case 'session.markRead':
             registry.markRead(req.params.items)
             sendFrame({ id: req.id, ok: true, result: null })

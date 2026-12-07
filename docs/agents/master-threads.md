@@ -104,6 +104,24 @@ this is the short one.
   `session.setMaster` stays his. Proof: `bun run script:e2e-master-start`
   (a Work thread asked in words starts a master, which starts one thread and
   reads its answer); tests in work/links/masterStart.test.ts.
+- **A successor master.** "New master from this…" (thread menu, rail row,
+  tab; master/NewMasterDialog.tsx) and `app_start_thread { master: true,
+  from }` start the next master for the same work (masterSuccessor.ts):
+  the old one's standing rules, its steps when someone wrote them, its notes
+  as a `thread:` seed, and its folder (a worktree project gets the next
+  name, `nextName`). `session.successorPlan` fills the dialog; Continue
+  opens a master draft whose first send is `session.create { successor }`.
+  The first message's stamp ends with `## The master before you`: the old
+  transcript's path, its report (the `## Outcome`), and whether it still
+  runs, and the rules it carried in one line. The old master is archived
+  once that first message is stored, when its batch has closed and it has
+  no work (a paused turn and watched background work count); else it
+  stays. A master that starts its own successor is archived when its turn
+  ends. A worktree project of the folder's name is reused.
+  The draft is its own (`#successor:<old id>` on the project's key, the old
+  master's host). The new one joins no starter's batch; a master a job
+  started, or one of the other scope, is refused. Tests: masterSuccessor.test.ts, .registry.test.ts,
+  NewMasterDialog.dom.test.tsx.
 - **Subagents have titles.** `spawn_agent` (and each batch entry, and the
   codex bridge's `app.spawnAgent`) takes `title`, 3 to 6 plain words the
   transcript, the rail and the Agents list name the agent by; the

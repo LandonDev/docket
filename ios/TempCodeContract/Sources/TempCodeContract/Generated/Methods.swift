@@ -849,6 +849,21 @@ public enum Methods {
                     self.workspaceId = workspaceId
                 }
             }
+            public struct Successor: Codable, Hashable, Sendable {
+                public let fromId: String
+                public let rules: Bool?
+                public let steps: Bool?
+                public let notes: Bool?
+                public let folder: String?
+
+                public init(fromId: String, rules: Bool? = nil, steps: Bool? = nil, notes: Bool? = nil, folder: String? = nil) {
+                    self.fromId = fromId
+                    self.rules = rules
+                    self.steps = steps
+                    self.notes = notes
+                    self.folder = folder
+                }
+            }
 
             public let id: String?
             public let provider: ProviderId?
@@ -882,8 +897,9 @@ public enum Methods {
             public let scope: SessionScope?
             public let about: ContextChip?
             public let fromJob: FromJob?
+            public let successor: Successor?
 
-            public init(id: String? = nil, provider: ProviderId? = nil, model: String? = nil, reasoning: Reasoning? = nil, agentType: AgentType? = nil, cwd: String? = nil, title: String? = nil, parentId: Patch<String>? = nil, projectId: Patch<String>? = nil, workspaceId: Patch<String>? = nil, threadType: Patch<ThreadType>? = nil, planPath: String? = nil, permission: PermissionPolicy? = nil, context1m: Bool? = nil, threadRules: ThreadRules? = nil, goal: String? = nil, startedBy: String? = nil, masterId: String? = nil, masterRules: MasterRules? = nil, after: String? = nil, queue: Bool? = nil, master: Bool? = nil, firstMessage: String? = nil, attachments: [Attachment]? = nil, items: [Item]? = nil, mailAdopt: MailAdopt? = nil, bridge: Bridge? = nil, tune: Tune? = nil, send: Send? = nil, scope: SessionScope? = nil, about: ContextChip? = nil, fromJob: FromJob? = nil) {
+            public init(id: String? = nil, provider: ProviderId? = nil, model: String? = nil, reasoning: Reasoning? = nil, agentType: AgentType? = nil, cwd: String? = nil, title: String? = nil, parentId: Patch<String>? = nil, projectId: Patch<String>? = nil, workspaceId: Patch<String>? = nil, threadType: Patch<ThreadType>? = nil, planPath: String? = nil, permission: PermissionPolicy? = nil, context1m: Bool? = nil, threadRules: ThreadRules? = nil, goal: String? = nil, startedBy: String? = nil, masterId: String? = nil, masterRules: MasterRules? = nil, after: String? = nil, queue: Bool? = nil, master: Bool? = nil, firstMessage: String? = nil, attachments: [Attachment]? = nil, items: [Item]? = nil, mailAdopt: MailAdopt? = nil, bridge: Bridge? = nil, tune: Tune? = nil, send: Send? = nil, scope: SessionScope? = nil, about: ContextChip? = nil, fromJob: FromJob? = nil, successor: Successor? = nil) {
                 self.id = id
                 self.provider = provider
                 self.model = model
@@ -916,6 +932,7 @@ public enum Methods {
                 self.scope = scope
                 self.about = about
                 self.fromJob = fromJob
+                self.successor = successor
             }
         }
 
@@ -1066,6 +1083,56 @@ public enum Methods {
         }
 
         public typealias Output = NoOutput
+    }
+
+    public enum SessionSuccessorPlan: ContractMethod {
+        public static let name = "session.successorPlan"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let sessionId: String
+
+            public init(sessionId: String) {
+                self.sessionId = sessionId
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public struct Carry: Codable, Hashable, Sendable {
+                public let rules: Bool
+                public let steps: Bool
+                public let notes: Bool
+
+                public init(rules: Bool, steps: Bool, notes: Bool) {
+                    self.rules = rules
+                    self.steps = steps
+                    self.notes = notes
+                }
+            }
+
+            public let title: String
+            public let folder: String?
+            public let carry: Carry
+            public let open: Bool
+
+            public init(title: String, folder: String?, carry: Carry, open: Bool) {
+                self.title = title
+                self.folder = folder
+                self.carry = carry
+                self.open = open
+            }
+
+            private enum CodingKeys: String, CodingKey {
+                case title, folder, carry, open
+            }
+
+            public func encode(to encoder: any Encoder) throws {
+                var container = encoder.container(keyedBy: CodingKeys.self)
+                try container.encode(title, forKey: .title)
+                try container.encode(folder, forKey: .folder)
+                try container.encode(carry, forKey: .carry)
+                try container.encode(open, forKey: .open)
+            }
+        }
     }
 
     public enum SessionMarkRead: ContractMethod {

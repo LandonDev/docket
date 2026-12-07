@@ -222,6 +222,65 @@ unpins a thread that exists: that stays `session.setMaster`, his alone.
 The tool's own words tell a model what a master is for, so it asks for
 one only when the work needs a batch.
 
+### A successor master
+
+He never reuses a master across releases. All seven game-update masters
+opened with "read the previous Update N master", Update 39's brief
+repeated Update 38's spawn rules word for word, and "Stability and Bug
+Fixes" was replaced one minute after its third compaction with the same
+2,858-character list pasted in. "New master from this…" on a master's
+thread menu, rail row and tab starts the next one without that typing
+(src/main/server/masterSuccessor.ts; the dialog in docs/LAYOUT.md
+"Master").
+
+- **What it carries.** The old master's standing rules (`ThreadRules.standing`
+  copied to the new row), its batch steps when someone wrote them
+  (`StoredBatch.stated`: defaults nobody wrote carry nothing), its notes as
+  the seed (a `thread:` attachment on the first message, whose digest holds
+  `## Notes`), and its folder. Each update master lives in a worktree
+  project named for its release ("Update 39", `~/.temp-code/worktrees/update-39`),
+  so the next is offered by `nextName` (the last number plus one): a new
+  worktree project in the same workspace. A master in a checkout project
+  has no folder to follow and runs where it did. The title is the next
+  name too, or the old title with " 2" (`nextTitle`, both ways in). A
+  worktree project of that name already in the workspace is used, never a
+  second one.
+- **What the new master reads first.** Its first message's stamp ends with
+  `## The master before you` (`successorBlock`, built at that message by
+  `successorAtFirst` from the pick kept under `successor:<id>`): the old title and
+  id, the absolute path of its transcript with its last report as the
+  `## Outcome` at the top and `app_read_thread <id>` as the way in by id
+  (the file is named for the title the mirror last saw), the standing rules
+  it carried in one line with his own lines quoted (the master reads no
+  rules block of its own), and what became of the old master. A stamp that is this block alone
+  opens with its own heading (`ownHeaded`), as the standing rules do.
+- **The old master.** It is archived once the new one's first message is
+  stored, when its batch has closed (`Batches.open` false) and it has no
+  work (a turn running, waiting, queued or paused, or background work it
+  is watching). Else it stays, and the block says it is still running and
+  to leave its threads to it. A master that starts its own successor
+  through the tool hands over: the turn that asked is not counted, and it
+  is archived when that turn ends idle with nothing waiting after it (a
+  queued message, a parked report, a pass) and its batch still closed
+  (`successor-handover:<id>`, spent at that settle whatever it is). A create that is
+  never sent archives nothing; the seed rides that first message too, on
+  every start path.
+- **The new master's place.** It joins no batch of whoever started it: a
+  successor takes the old one's place, in the batch above when the old one
+  was a sub-master, else in none.
+- **Two ways in.** The window: `session.successorPlan { sessionId }` (read)
+  fills the dialog; Continue opens a master draft whose first send is
+  `session.create { master, successor: { fromId, rules?, steps?, notes?, folder? } }`
+  (a carry left out is on; the dialog sends `false` for one it did not
+  offer); the draft is its own (`<project key>#successor:<old id>`, on the
+  old master's host), so his unsent words for the project stay where they
+  were. A thread: `app_start_thread { master: true, from: <masterId> }`
+  carries all of it and takes the next folder; `from` without `master`,
+  with `workspaceId`, on another host, from a Work thread to a code master
+  or back, or naming a thread that is not a master is refused in words. A
+  master a job's thread started across a link is refused both ways: its
+  successor starts from the job.
+
 Why not a new thread type? An orchestration thread is one run: its
 children are subagents, its view the fleet board, archived when done. A
 master lives as long as the project and its children are proper threads.

@@ -608,6 +608,11 @@ export class Batches {
     return [...local, ...remote]
   }
 
+  /** Whether the master or he wrote the rules (StoredBatch.stated): a successor carries only steps someone wrote (masterSuccessor.ts). */
+  stated(masterId: string): boolean {
+    return this.row(masterId).stated
+  }
+
   /** The rules as they stand. */
   rules(masterId: string): BatchRules {
     const row = this.row(masterId)
