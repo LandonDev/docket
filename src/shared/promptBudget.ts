@@ -13,6 +13,7 @@ export const PROMPT_BUDGET = {
   'claude.implementation': 9_216,
   'claude.orchestration': 11_264,
   'claude.research': 10_240,
+  'claude.prototype': 9_216,
   'claude.master': 12_288,
   'claude.subagent': 9_216,
   'claude.implementation.away': 11_264,
@@ -35,6 +36,8 @@ export const PROMPT_BUDGET = {
   /** What the host wraps around a codex thread's first message (threads.ts threadPreamble) and the house preamble (projectPreamble.ts). */
   'firstMessage.codex.implementation': 5_120,
   'firstMessage.codex.chat': 3_072,
+  /** A prototype's first message (threads.ts): measured 3,293 on 2026-12-06. */
+  'firstMessage.codex.prototype': 4_096,
   'firstMessage.housePreamble': 2_048
 } as const satisfies Record<string, number>
 

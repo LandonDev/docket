@@ -5,6 +5,7 @@ import type { SessionMeta } from '@shared/events'
 import { GATE_TEXT_TAIL, gateLine, logTail, type GateNotice, type GateStep, gateFailureDetail } from '@shared/gate'
 import {
   MERGE_BRANCH_TOOL_NAME,
+  PROTOTYPE_NO_MERGE,
   REPORT_FINDINGS_TOOL_NAME,
   ReportFindingsSchema,
   reviewLine,
@@ -419,12 +420,24 @@ export class MergeReviews {
    *  aborting, or the turn ending any other way, cancels the landing
    *  before its merge. A call while a landing is in flight joins it. */
   mergeBranch(session: SessionMeta, args: { branch?: string; push?: boolean }, signal?: AbortSignal): Promise<string> {
+    // A prototype shows looks and never lands, nor does a subagent it spawned (docs/agents/prototype-threads.md).
+    if (this.underPrototype(session)) return Promise.resolve(PROTOTYPE_NO_MERGE)
     const flying = this.flights.get(session.id)
     if (!flying) return this.attend(session, this.begin(session, args), signal, false)
     const asked = args.branch?.trim() || undefined
     // Another branch than the one landing is refused before it counts as a call on that landing.
     if (asked && flying.branch && asked !== flying.branch) return Promise.resolve(this.otherBranch(flying, asked))
     return this.attend(session, flying, signal, true, asked)
+  }
+
+  /** Whether the thread is a prototype, or sits under one. */
+  private underPrototype(session: SessionMeta): boolean {
+    let at: SessionMeta | null = session
+    for (let hops = 0; at && hops < 16; hops++) {
+      if (at.threadType === 'prototype') return true
+      at = at.parentId ? this.deps.registry.get(at.parentId) : null
+    }
+    return false
   }
 
   private otherBranch(flight: Flight, asked: string): string {

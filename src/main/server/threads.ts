@@ -154,6 +154,16 @@ const WORK_BUILD_OPENING = (questions: string): string => `You are running an IM
 The moment that look gives you the shape — and BEFORE any work, any subagent, or any skill — create the todo list covering the whole job with whichever task-list tool this session has: TaskCreate (one call per task, TaskUpdate to move status), TodoWrite, or update_plan. If one errors as unavailable, use the one that exists — never proceed without a list. Refine it as you learn. Even a one-step job gets a list — the view cannot render your work without it.
 Questions are the exception here, not the method. Reserve them for genuine blockers: a request too underspecified to break into tasks (say so and suggest a planning thread rather than guessing), a destructive step, missing access — or genuine confusion. ${questions}`
 
+/**
+ * Where a prototype finds the design system it must build from. The seam for
+ * the workspace's design-system setting (lane C4, the prototyping suite): once
+ * a workspace names its library, this says that one; until then the thread
+ * looks for it in the repo and among its add-ons.
+ */
+export function designSystemNote(_session: SessionMeta): string {
+  return "find the design system this workspace builds with before you draw anything: the repo's own docs (a docs/DESIGN.md, a components README, a tokens file) and any add-on that serves its component library (Kobra, HeroUI and the like)."
+}
+
 /** T3 Code's "Showing visuals" instruction: when a page says more than prose. */
 export const SHOWING_VISUALS = `Showing visuals: when a chart, table, diagram, image collage, or mockup would say more than prose, build a self-contained HTML page, check it with html_preview, then publish it with html_render before your final reply. The reader sees the page above that reply, so don't announce or restate it; add only what it doesn't say.`
 
@@ -245,6 +255,17 @@ ${questions}
 ${spawnNote(session)}
 ${app}`
     }
+    case 'prototype':
+      return `You are running a PROTOTYPE thread: you show the user several looks of one thing so he can pick one. Your deliverable is looks pinned with pin_look. Nothing from this thread lands.
+Design system first: ${designSystemNote(session)} Build every look from its components and tokens only; a look that hand-rolls a component the library has is wrong.
+Build several looks (the number the brief names, else three to five) that differ in a way he can see. Real code by default: make ONE scratch branch in its own git worktree, cut from the project branch, and build every look there, never in the project's own checkout. Plain mock pictures only when the brief asks for mocks or the repo cannot run the thing.
+A look is a live page first and a picture second. Where the repo has a dev server or a preview command (a \`ui:preview\` script, Storybook), run it from the worktree and give each look an address of its own; take a picture of each look too. Where it has none, pictures alone (html_preview makes one from a page).
+Pin each look with pin_look: a short title, one line on what sets it apart, the picture's path, the live address when there is one, and the scratch branch. Pinned looks sit at the top of this thread and on its master's board; a look you did not pin was not shown. When he asks for another round ("round 2 mocks"), pass newRound: true with its first look: earlier rounds stay.
+Then stop: say in a line or two how the looks differ and which you would pick. Never merge, push or open a PR from here; merge_branch refuses this thread. When he picks a look ("build B"), call build_look with it: the app starts an implementation thread seeded with that look, its branch and his notes. Do not build the pick here, and do not ask what to do next.
+Run a review (/sol-loop, /council) only when the brief or the master's rules ask for one.
+Ask a question only when the brief does not say what to prototype. ${questions}
+${spawnNote(session)}
+${app}`
     case 'orchestration':
       // claude orchestrators carry the mechanics + user rules in their
       // system prompt; other harnesses get the same text as a preamble

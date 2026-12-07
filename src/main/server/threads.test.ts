@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import type { SessionMeta } from '@shared/events'
 import { setAppBridge } from './apptools'
-import { threadPreamble } from './threads'
+import { designSystemNote, threadPreamble } from './threads'
 
 const session = (threadType: SessionMeta['threadType']): SessionMeta =>
   ({
@@ -254,4 +254,29 @@ it("a Work thread's project context names no branch, plan files or merges; a cod
   expect(text).toContain('(a decision, a document or file finished, an approach abandoned)')
   expect(text).not.toContain('plan-*.md')
   expect(text).not.toMatch(CODE_WORDS)
+})
+
+it('a prototype builds looks from the design system on a scratch branch, pins them, and never lands or reviews unasked', () => {
+  const text = threadPreamble(session('prototype')) ?? ''
+  expect(text).toContain('You are running a PROTOTYPE thread')
+  // The library first: the seam the workspace's design-system setting will fill (lane C4).
+  expect(text).toContain(`Design system first: ${designSystemNote(session('prototype'))}`)
+  expect(text).toContain('a look that hand-rolls a component the library has is wrong')
+  // Real code by default, on one scratch branch in its own worktree; pictures where the repo runs nothing.
+  expect(text).toContain('ONE scratch branch in its own git worktree')
+  expect(text).toContain("never in the project's own checkout")
+  expect(text).toContain('A look is a live page first and a picture second')
+  expect(text).toContain('`ui:preview`')
+  // Looks are pinned, in rounds that stay.
+  expect(text).toContain('pin_look')
+  expect(text).toContain('newRound: true')
+  expect(text).toContain('earlier rounds stay')
+  // It never lands, hands the pick over, and reviews only when asked.
+  expect(text).toContain('Never merge, push or open a PR from here; merge_branch refuses this thread')
+  expect(text).toContain('build_look')
+  expect(text).toContain("only when the brief or the master's rules ask for one")
+  // No landing note, even where the project reviews before merge.
+  expect(text).not.toContain('Merging: this project reviews every merge')
+  // It spawns as every code thread does.
+  expect(text).toContain('spawn_agent')
 })

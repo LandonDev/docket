@@ -9,7 +9,7 @@ import { PROMPT_BUDGET, type PromptPart } from '@shared/promptBudget'
 import { openDb, Store } from './db'
 import { SessionRegistry } from './sessions'
 import { DEFAULT_RULES } from '@shared/rules'
-import { chatSpawnPrompt, implementerSpawnPrompt, orchestratorPrompt, planningSpawnPrompt, researchSpawnPrompt, setOrchestrationRegistry } from './orchestration'
+import { chatSpawnPrompt, implementerSpawnPrompt, orchestratorPrompt, planningSpawnPrompt, prototypeSpawnPrompt, researchSpawnPrompt, setOrchestrationRegistry } from './orchestration'
 import { appToolsMcp, setAppToolsRegistry } from './apptools'
 import { threadPreamble } from './threads'
 import { HOUSE_PREAMBLE } from './projectPreamble'
@@ -56,12 +56,15 @@ beforeAll(async () => {
   const child = await make({ threadType: 'implementation', parentId: impl.id })
   const codexImpl = await make({ provider: 'codex', model: 'gpt-6.1-sol', threadType: 'implementation' })
   const codexChat = await make({ provider: 'codex', model: 'gpt-6.1-sol', threadType: 'chat' })
+  const proto = await make({ threadType: 'prototype' })
+  const codexProto = await make({ provider: 'codex', model: 'gpt-6.1-sol', threadType: 'prototype' })
 
   measured.set('claude.chat', bytes(chatSpawnPrompt(chat)))
   measured.set('claude.planning', bytes(planningSpawnPrompt(planning)))
   measured.set('claude.implementation', bytes(implementerSpawnPrompt(impl)))
   measured.set('claude.orchestration', bytes(orchestratorPrompt(orch)))
   measured.set('claude.research', bytes(researchSpawnPrompt(research)))
+  measured.set('claude.prototype', bytes(prototypeSpawnPrompt(proto)))
   measured.set('claude.master', bytes(chatSpawnPrompt(registry.get(master.id)!)))
   measured.set('claude.subagent', bytes(implementerSpawnPrompt(child)))
   ;(registry as unknown as { away: { on: () => boolean } | null }).away = { on: () => true }
@@ -81,6 +84,7 @@ beforeAll(async () => {
 
   measured.set('firstMessage.codex.implementation', bytes(threadPreamble(codexImpl) ?? ''))
   measured.set('firstMessage.codex.chat', bytes(threadPreamble(codexChat) ?? ''))
+  measured.set('firstMessage.codex.prototype', bytes(threadPreamble(codexProto) ?? ''))
   measured.set('firstMessage.housePreamble', bytes(HOUSE_PREAMBLE))
 
   // Saved rules put his Routing table into every claude spawner's mechanics: the parts that carry it stay inside their budgets.

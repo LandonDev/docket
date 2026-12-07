@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
-import { DEFAULT_REVIEW_SETTINGS, type ReviewSettings } from '@shared/review'
+import { DEFAULT_REVIEW_SETTINGS, PROTOTYPE_NO_MERGE, type ReviewSettings } from '@shared/review'
 import { MergeRefusal, type MergeBundle } from './mergeBranch'
 import { GateQueue } from './gateQueue'
 import type { GateRunOptions, GateRunResult } from './gateRun'
@@ -242,6 +242,23 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.useRealTimers()
+})
+
+describe('merge_branch from a prototype thread', () => {
+  it('refuses in one line that says why, starts no landing, and refuses a subagent under it too', async () => {
+    const { git, calls } = fakeGit()
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, runGate: green, git })
+    const proto = reg.add({ cwd: '/wt', threadType: 'prototype' })
+    const text = await reviews.mergeBranch(proto, {})
+    expect(text).toBe(PROTOTYPE_NO_MERGE)
+    expect(text.split('\n')).toHaveLength(1)
+    expect(text).toMatch(/^refused: a prototype thread shows looks and never lands/)
+    const child = reg.add({ cwd: '/wt', threadType: null, parentId: proto.id })
+    expect(await reviews.mergeBranch(child, { branch: 'feature' })).toBe(PROTOTYPE_NO_MERGE)
+    expect(calls).toEqual([])
+    expect(reviews.landing(proto.id)).toBeNull()
+    expect(reg.notices(proto.id)).toEqual([])
+  })
 })
 
 describe('merge_branch without a review', () => {
