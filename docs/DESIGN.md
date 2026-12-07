@@ -5309,15 +5309,16 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   since the list goes there and lights it. More days load as the list nears
   its end, or on Later times; the foot says how far they reach, with Look
   further. With nothing open at all there is no strip: the page's one
-  `Empty`, "Nothing is open in the next 31 days", Look further its press.
+  `Empty`, "Nothing is open in the next 31 days", Look further its press,
+  set at the column's start on a desktop.
   `?t=` opens on that time with its sheet raised (loading further when it
   lies past the first 31 days), or says "That time is no longer open." over
   the list. A time the service calls taken leaves the list at once.
 - **The confirm sheet**: a press on a time fills it with `primary` and
   raises the sheet, which holds the time for five minutes. On a phone it is
-  the kit's bottom sheet, seated 12px in from the edges, that takes the
-  focus itself so no field raises the keyboard over it; on a desktop the
-  kit's dialog, `sm`, in the middle. It reads top down: the day as its title
+  the kit's bottom sheet, seated 12px in from the edges; on a desktop the
+  kit's dialog, `sm`, in the middle. Either takes the focus itself, so no
+  field raises a phone's keyboard over it or draws a ring away from Book. It reads top down: the day as its title
   (18/26 semibold), the time 15/22 with the zone muted, his clock 13/20
   muted when it differs, the place (the span already says the length),
   "Booking as" the visitor, the length's own questions, then one 13/20 line
@@ -5327,7 +5328,8 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   button at the same width. A time just taken is its title alone over the
   next three as 56px presses, the time over its day ("Mon Dec 7"), and Back;
   a hold that ran out says it may still be open and offers to hold it
-  again; too many held is the service's words in red and Back alone.
+  again; too many held says "Another tab is holding a time. Close it, or
+  try again in a few minutes." in red, with Back alone.
   Closing lets the hold go; leaving while Book is in flight does not.
   Moving a booking uses the same sheet, "Move here", with no hold and its
   line, saying what it leaves instead ("Moving from Thu Dec 10, 12:30 PM").
@@ -5339,7 +5341,7 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   has no glyph and no line, its title saying it all. Under a hairline an
   88px term column, What, When and Where (who it is with leads the page, so
   it is not said again): the meeting's name, the time in the visitor's clock
-  with his under it (balanced, so his zone never wraps alone), the meeting's
+  with his under it ("for Landon, Central Time" kept whole), the meeting's
   link as a real link once made ("The link will follow." before), who calls
   whom on a phone. While the calendar is still written the page shows these
   alone; the presses come with the answer. Then the presses: on a desktop
