@@ -268,6 +268,8 @@ function transcriptHandoff(rows: EventRow[]): string {
   return `<conversation-handoff>\nYou are taking over an ongoing conversation from another assistant. The transcript so far:\n\n${body}\n\nContinue seamlessly — do not re-introduce yourself or revisit settled questions.\n</conversation-handoff>`
 }
 type RemovedListener = (sessionIds: string[]) => void
+/** Whose tool hold a line is: a computer step's (computer/rpc.ts) or a Work call's wait (work/waiting.ts). */
+export type ToolHoldSlot = 'computer' | 'work'
 type MovedListener = (rootId: string, sessionIds: string[], to: string) => void
 type QueueListener = (sessionId: string, items: QueuedMessage[]) => void
 
@@ -933,8 +935,9 @@ export class SessionRegistry {
   private providerTicker: NodeJS.Timeout | null = null
   /** The agent ids a live wait_for_agent of each thread covers, with how many waits name each (setAwaiting). */
   private readonly awaiting = new Map<string, Map<string, number>>()
-  /** A tool call held before it runs, per thread (computer/schedule.ts: "Waiting for the Mac to be free"); setToolHold. */
-  private readonly toolHolds = new Map<string, string>()
+  /** A tool call held before it runs, per thread and per hold (computer/schedule.ts: "Waiting for the Mac to be free";
+   *  Work's waiting.ts: "Waking the Windows VM"), newest last; setToolHold. */
+  private readonly toolHolds = new Map<string, Map<ToolHoldSlot, string>>()
   /** The shell commands each thread's open turn waits on, as rows of what it runs (runItems.ts). */
   private readonly runsInFlight = new RunsInFlight()
   /** The tasks of each thread that ended a short while ago (runItems.ts). */
@@ -7740,17 +7743,34 @@ export class SessionRegistry {
   /** A tool call of the thread is held before it runs (a computer step waiting
    *  for the Mac or the clipboard): its line is the live row's status detail
    *  until null, a settle or the thread's removal. */
-  setToolHold(sessionId: string, line: string | null): void {
+  setToolHold(sessionId: string, line: string | null, slot: ToolHoldSlot = 'computer'): void {
     const meta = this.row(sessionId)
-    if (line === null ? !this.toolHolds.delete(sessionId) : !meta || this.toolHolds.get(sessionId) === line) return
-    if (line !== null) this.toolHolds.set(sessionId, line)
+    const holds = this.toolHolds.get(sessionId)
+    // Each hold has its own slot: one ending clears its own line, never another's still live (a Work wait under a
+    // computer step's, or over it). The row says the newest.
+    if (line === null) {
+      if (!holds?.delete(slot)) return
+      if (!holds.size) this.toolHolds.delete(sessionId)
+    } else {
+      if (!meta || holds?.get(slot) === line) return
+      const now = holds ?? new Map<ToolHoldSlot, string>()
+      now.delete(slot)
+      now.set(slot, line)
+      this.toolHolds.set(sessionId, now)
+    }
     if (meta) this.notifyMeta(meta)
+  }
+
+  /** The newest live tool hold's line of a thread, whatever its turn. */
+  private toolHoldLine(sessionId: string): string | undefined {
+    const holds = this.toolHolds.get(sessionId)
+    return holds ? [...holds.values()].at(-1) : undefined
   }
 
   /** The thread's tool hold line while its turn is live (orchestration.ts: check_agent and list_agents say it), else null. */
   toolHoldOf(sessionId: string): string | null {
     const status = this.row(sessionId)?.status
-    return status === 'running' || status === 'starting' ? (this.toolHolds.get(sessionId) ?? null) : null
+    return status === 'running' || status === 'starting' ? (this.toolHoldLine(sessionId) ?? null) : null
   }
 
   /** The next steer into a thread's turn (orchestration.ts: a wait_for_agent
@@ -8928,7 +8948,7 @@ export class SessionRegistry {
     // message", never a wait of its own.
     const live = session.status === 'running' || session.status === 'starting'
     const held = live && this.steerUnread(session.id)
-    const hold = live ? this.toolHolds.get(session.id) : undefined
+    const hold = live ? this.toolHoldLine(session.id) : undefined
     if (hold) {
       const said = held ? thenYourMessage(hold) : hold
       return { activity: said, statusDetail: said }

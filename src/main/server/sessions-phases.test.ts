@@ -392,6 +392,28 @@ it("a held tool call is the live row's words, before its call and the provider w
   expect(registry.get(id)?.statusDetail).toBe('Waiting for the provider, then your message')
 })
 
+it("each hold has its own slot: a computer step ending leaves a Work call's wait still live on the row (Sol R2-S6)", async () => {
+  const { inToolCall, waitingOn } = await import('./work/waiting')
+  const id = await live()
+  const row = { hold: (line: string | null) => registry.setToolHold(id, line, 'work') }
+  // a computer step waits for the Mac; a Work call of the thread then waits for the VM over it
+  registry.setToolHold(id, 'Waiting for the Mac to be free')
+  await inToolCall({ key: id, row, long: () => 'long' }, async () => {
+    const done = waitingOn('Waking the Windows VM')
+    expect(registry.get(id)?.statusDetail).toBe('Waking the Windows VM')
+    // the Mac comes free while the VM still wakes: the row keeps the VM's line
+    registry.setToolHold(id, null)
+    expect(registry.get(id)?.statusDetail).toBe('Waking the Windows VM')
+    expect(registry.toolHoldOf(id)).toBe('Waking the Windows VM')
+    // and the computer waits again under it, then the Work wait ends: the computer's line is back
+    registry.setToolHold(id, 'Waiting for the Mac to be free')
+    done()
+    expect(registry.get(id)?.statusDetail).toBe('Waiting for the Mac to be free')
+  })
+  registry.setToolHold(id, null)
+  expect(registry.toolHoldOf(id)).toBeNull()
+})
+
 it('a settle clears a tool hold, and a hold on a row at rest says nothing', async () => {
   const id = await live()
   const pushes: (string | null | undefined)[] = []

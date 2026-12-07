@@ -8,10 +8,8 @@ import { AsyncLocalStorage } from 'node:async_hooks'
  */
 
 export interface CallRow {
-  /** the thread's row line: a line, or null to clear it */
+  /** the thread's row line for Work's waits, a slot of its own beside a computer hold's: a line, or null to clear it */
   hold(line: string | null): void
-  /** the row's line now (a computer hold may have set its own) */
-  held(): string | null
 }
 
 interface Call {
@@ -21,12 +19,11 @@ interface Call {
   waits: string[]
 }
 
-/** One thread's row: its live calls, oldest first, the line they put there last, and the line they put theirs over. */
+/** One thread's row: its live calls, oldest first, and the line they put there last. */
 interface Row {
   row: CallRow
   calls: Call[]
   shown: string | null
-  under: string | null
 }
 
 const scope = new AsyncLocalStorage<{ call: Call; row: Row }>()
@@ -56,21 +53,15 @@ export const longLine = (tool: string, since: string): string => `Waiting on ${u
 
 /**
  * The thread's row says the newest wait of its newest call that has one, else the long line of the newest that ran
- * long. Overlapping calls share it, so one ending never clears a line another still holds. A line another hold put
- * there (a computer step waiting for the Mac) is cleared by none of them: one a Work line covered is put back when
- * the Work line ends. It is still that hold's while the Work line stands, since a computer hold that ends writes null
- * over whatever the row says.
+ * long. Overlapping calls share it, so one ending never clears a line another still holds. Another hold's line (a
+ * computer step waiting for the Mac) is in a slot of its own (sessions.ts `setToolHold`): neither clears the other's.
  */
 function show(r: Row): void {
   let line: string | null = null
   for (let i = r.calls.length - 1; i >= 0 && line === null; i--) line = r.calls[i]!.waits.at(-1) ?? null
   for (let i = r.calls.length - 1; i >= 0 && line === null; i--) line = r.calls[i]!.long
   if (line === r.shown) return
-  if (line !== null) {
-    const now = r.row.held()
-    if (r.shown === null || now !== r.shown) r.under = now
-    r.row.hold(line)
-  } else if (r.shown !== null && r.row.held() === r.shown) r.row.hold(r.under)
+  r.row.hold(line)
   r.shown = line
 }
 
@@ -79,7 +70,7 @@ function show(r: Row): void {
  * with nothing said, `long()`. The row clears once no call of the thread holds a line.
  */
 export async function inToolCall<T>(o: { key: string; row: CallRow; long: () => string; longMs?: number }, run: () => Promise<T>): Promise<T> {
-  const r = rows.get(o.key) ?? { row: o.row, calls: [], shown: null, under: null }
+  const r = rows.get(o.key) ?? { row: o.row, calls: [], shown: null }
   r.row = o.row
   rows.set(o.key, r)
   const call: Call = { long: null, waits: [] }

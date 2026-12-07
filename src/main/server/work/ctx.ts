@@ -526,10 +526,7 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
       const toolCtx: ToolCtx = { ...ctx, scope: mounted.scope, sessionId: session.id, signal: AbortSignal.any([signal, period.signal]), touch }
       // A guest link's address never reaches a thread, whatever a tool read (a sent mail, a pasted note): its chip does.
       // What the call waits for shows on the thread's row while it runs (waiting.ts); the registry holds the line.
-      const row = {
-        hold: (line: string | null) => deps.registry.setToolHold?.(session.id, line),
-        held: () => deps.registry.toolHoldOf?.(session.id) ?? null
-      }
+      const row = { hold: (line: string | null) => deps.registry.setToolHold?.(session.id, line, 'work') }
       const since = Date.now()
       try {
         return maskDeep(await inToolCall({ key: session.id, row, long: () => longLine(name, timeIn(hisZone(ctx), since)) }, () => tool.run(parsed.data, toolCtx)))

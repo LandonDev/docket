@@ -11,8 +11,7 @@ const rowOf = () => {
       hold: (l: string | null) => {
         line = l
         seen.push(l)
-      },
-      held: () => line
+      }
     }
   }
 }
@@ -56,35 +55,6 @@ describe('a Work call says what it waits for on its row', () => {
     expect(r.now()).toBe('Waiting on Office since 3:04 PM')
     release()
     await call
-    expect(r.now()).toBe(null)
-  })
-
-  it('leaves a line another call of the thread put there', async () => {
-    const r = rowOf()
-    await inToolCall({ key: 't1', row: r.row, long: () => 'long' }, async () => {
-      waitingOn('Waking the Windows VM')
-      r.row.hold('Waiting for the Mac to be free')
-    })
-    expect(r.now()).toBe('Waiting for the Mac to be free')
-  })
-
-  it("puts back a computer step's line that a Work wait covered, while that step still waits (Opus R1-O16)", async () => {
-    const r = rowOf()
-    // a computer step of the thread waits for the Mac
-    r.row.hold('Waiting for the Mac to be free')
-    await inToolCall({ key: 't1', row: r.row, long: () => 'long' }, async () => {
-      await waitingWhile('Waking the Windows VM', async () => {
-        expect(r.now()).toBe('Waking the Windows VM')
-      })
-      expect(r.now()).toBe('Waiting for the Mac to be free')
-    })
-    expect(r.now()).toBe('Waiting for the Mac to be free')
-    // a step that ended under the Work line wrote null over it: nothing stale comes back
-    await inToolCall({ key: 't1', row: r.row, long: () => 'long' }, async () => {
-      const done = waitingOn('Waking the Windows VM')
-      r.row.hold(null)
-      done()
-    })
     expect(r.now()).toBe(null)
   })
 
