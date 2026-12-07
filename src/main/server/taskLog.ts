@@ -1,4 +1,4 @@
-import { stat } from 'node:fs/promises'
+import { realpath, stat } from 'node:fs/promises'
 import type { TaskLog } from '@shared/contract'
 import type { BackgroundTask, EndedTask } from '@shared/events'
 import { readTail } from './portLog'
@@ -27,8 +27,12 @@ export interface TaskLogDeps {
   ownFile: (sessionId: string, task: BackgroundTask | EndedTask) => string | null
   /** The host's keep of a running call's streamed output, null when it has none. */
   keep: (callId: string, from: number | undefined) => { data: string; next: number; lastAt: number } | null
-  fileOfCall: (callId: string) => string | null
-  fileOfTask: (taskId: string) => string | null
+  /** Whether a log, at its real path, may be read for this thread: under its folder or a temp folder. */
+  readable: (sessionId: string, realPath: string) => boolean
+  /** The output file a call of THIS thread named in its transcript. */
+  fileOfCall: (sessionId: string, callId: string) => string | null
+  /** The output file of a task the thread no longer lists (one that ended a while ago), when it is still on disk. */
+  fileOfTask: (sessionId: string, taskId: string) => string | null
   /** The call's tool-result output, null when it has none yet. */
   callOutput: (sessionId: string, callId: string) => string | null
 }
@@ -39,6 +43,8 @@ async function readFile(path: string, from: number | undefined): Promise<TaskLog
   return { source: 'file', ...(await readTail(path, from)), lastAt: Math.round(st.mtimeMs) }
 }
 
+const NONE: TaskLog = { source: 'none', data: '', next: 0 }
+
 export async function readTaskLog(
   deps: TaskLogDeps,
   sessionId: string,
@@ -48,16 +54,22 @@ export async function readTaskLog(
 ): Promise<TaskLog> {
   const task = deps.task(sessionId, taskId)
   const logs = task ? deps.logs(sessionId, task) : []
-  if (source !== undefined && source < logs.length) return (await readFile(logs[source], from)) ?? { source: 'none', data: '', next: 0 }
+  if (source !== undefined && source < logs.length) {
+    // A log is read where it really is: a link under an allowed folder that points outside it is not read.
+    const real = await realpath(logs[source]).catch(() => null)
+    return (real && deps.readable(sessionId, real) ? await readFile(real, from) : null) ?? NONE
+  }
+  // The index after the logs is the item's own output (the wire's last source); one past that names nothing.
+  if (source !== undefined && source > logs.length) return NONE
   const callId = task?.callId
-  // Its own output: the harness's file for it, else a file its call named (an older row), else the keep of what it streams.
-  const own = (task ? deps.ownFile(sessionId, task) : null) ?? deps.fileOfTask(taskId) ?? (callId && !logs.length ? deps.fileOfCall(callId) : null)
+  // Its own output: the harness's file for it, else one the thread's own transcript named, else the keep of what it streams.
+  const own = (task ? deps.ownFile(sessionId, task) : null) ?? deps.fileOfTask(sessionId, taskId) ?? (callId && !logs.length ? deps.fileOfCall(sessionId, callId) : null)
   const file = own ? await readFile(own, from) : null
   if (file) return file
   const kept = callId ? deps.keep(callId, from) : null
   if (kept) return { source: 'live', data: kept.data, next: kept.next, lastAt: kept.lastAt }
   const output = callId ? deps.callOutput(sessionId, callId) : null
-  if (output === null) return { source: 'none', data: '', next: 0 }
+  if (output === null) return NONE
   const at = from === undefined || from > output.length ? 0 : from
   return { source: 'transcript', data: output.slice(at), next: output.length }
 }

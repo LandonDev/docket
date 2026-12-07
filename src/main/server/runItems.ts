@@ -69,6 +69,19 @@ export class RunsInFlight {
     return false
   }
 
+  /** Whether this event takes a row away: the result of a command old enough to be one, or a settle with one open. */
+  closesRow(threadId: string, event: AgentEvent, now: number, floorMs = RUN_ROW_FLOOR_MS): boolean {
+    if (this.held.has(threadId)) return false
+    const runs = this.open.get(threadId)
+    if (!runs?.size) return false
+    const old = (run: OpenRun): boolean => now - run.startedAt >= floorMs
+    if (event.type === 'tool-result') {
+      const run = runs.get(event.callId)
+      return !!run && old(run)
+    }
+    return event.type === 'status' && event.status !== 'running' && event.status !== 'waiting' && event.status !== 'starting' && [...runs.values()].some(old)
+  }
+
   /** The thread's open commands old enough to be rows, oldest first; `floorMs` 0 gives every one. */
   items(threadId: string, now: number, floorMs = RUN_ROW_FLOOR_MS): BackgroundTask[] {
     if (this.held.has(threadId)) return []
@@ -89,7 +102,16 @@ export class RunsInFlight {
     this.open.delete(threadId)
     this.held.delete(threadId)
   }
+
+  /** Every harness is gone, and its calls with it. */
+  clear(): void {
+    this.open.clear()
+    this.held.clear()
+  }
 }
+
+/** How long a task the live list dropped is remembered for the settle that says how it ended. */
+export const DROPPED_KEEP_MS = 60_000
 
 /** A task's settle status as the list says it ended. */
 export function outcomeOf(status: string): EndedTask['outcome'] {
@@ -101,6 +123,30 @@ export function outcomeOf(status: string): EndedTask['outcome'] {
 /** The tasks that ended a short while ago, per thread, newest first. */
 export class EndedRuns {
   private readonly ended = new Map<string, EndedTask[]>()
+  /** Tasks a thread's live list just dropped, by id: a harness often takes a task off its list a moment before it
+   *  says how it ended. */
+  private readonly gone = new Map<string, Map<string, { task: BackgroundTask; at: number }>>()
+
+  /** The live list dropped these tasks. */
+  dropped(threadId: string, tasks: readonly BackgroundTask[], now: number): void {
+    let gone = this.gone.get(threadId)
+    for (const [id, entry] of gone ?? []) if (now - entry.at >= DROPPED_KEEP_MS) gone!.delete(id)
+    if (tasks.length) {
+      if (!gone) this.gone.set(threadId, (gone = new Map()))
+      for (const task of tasks) gone.set(task.id, { task, at: now })
+    }
+    if (gone && gone.size === 0) this.gone.delete(threadId)
+  }
+
+  /** A task the live list dropped within the last minute, taken out of the memory; null for any other. */
+  takeDropped(threadId: string, taskId: string, now: number): BackgroundTask | null {
+    const gone = this.gone.get(threadId)
+    const entry = gone?.get(taskId)
+    if (!entry) return null
+    gone!.delete(taskId)
+    if (gone!.size === 0) this.gone.delete(threadId)
+    return now - entry.at < DROPPED_KEEP_MS ? entry.task : null
+  }
 
   /** A task of the thread settled: keep what was known of it and how it ended. */
   note(threadId: string, task: BackgroundTask, status: string, now: number): void {
@@ -134,5 +180,6 @@ export class EndedRuns {
 
   forget(threadId: string): void {
     this.ended.delete(threadId)
+    this.gone.delete(threadId)
   }
 }

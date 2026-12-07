@@ -7,6 +7,7 @@ import {
   countOf,
   endedWords,
   headItem,
+  isServer,
   isCommandLabel,
   isWaiter,
   landingWords,
@@ -144,6 +145,18 @@ describe('isWaiter', () => {
     expect(isWaiter({ label: 'Wait for the gate to finish' })).toBe(true)
     expect(isWaiter({ label: 'x', command: 'tail -f /tmp/a.log' })).toBe(true)
     expect(isWaiter({ label: 'Run the commit-tier gate', command: 'bun run gate > /tmp/gate.log' })).toBe(false)
+  })
+})
+
+describe('isServer', () => {
+  it('knows a server by what it does or the port it names, never by the bare word', () => {
+    expect(isServer({ label: 'Serve the marked build on :3066' })).toBe(true)
+    expect(isServer({ label: "Run the tracker's fixture dev server on port 3137, capped" })).toBe(true)
+    expect(isServer({ label: 'x', command: 'cd web && bun run dev' })).toBe(true)
+    expect(isServer({ label: 'x', command: 'next dev --port 3047 > /tmp/s.log' })).toBe(true)
+    expect(isServer({ label: 'Build the server' })).toBe(false)
+    expect(isServer({ label: 'Restart the rig bridge', command: './bridge.sh restart' })).toBe(false)
+    expect(isServer({ label: 'Run the whole suite', command: 'bunx vitest run' })).toBe(false)
   })
 })
 

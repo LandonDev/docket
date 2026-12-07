@@ -1,11 +1,13 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { openDb, Store } from './db'
 import { SessionRegistry, watchLine } from './sessions'
+import { wireRuns } from './runWiring'
+import { readTaskLog } from './taskLog'
 import type { DriverCtx } from './drivers/types'
-import type { AgentEvent, BackgroundTask, BackgroundWork } from '../../shared/events'
+import type { AgentEvent, BackgroundTask, BackgroundWork, SessionMeta } from '../../shared/events'
 
 /**
  * The 'watching' status through the registry: a fake claude driver whose
@@ -562,10 +564,38 @@ it("a command the open turn waits on is a row once it is ten seconds old, named 
   // The watch looks at it from its first second, and says the row is one more at the next tick.
   expect(registry.liveRuns().map((r) => r.id)).toEqual(['call:c1'])
   expect(registry.runTick(Date.now())).toEqual({ changed: [id], more: true })
+  // Its result takes the row away with a push of its own: the model may think for a while before anything else moves.
+  const pushed: (SessionMeta['background'] | null)[] = []
+  const off = registry.onMeta((m) => {
+    if (m.id === id) pushed.push(m.background ?? null)
+  })
   emit(id, { type: 'tool-result', callId: 'c1', output: 'ok', isError: false })
+  off()
+  expect(pushed.at(-1)).toBeNull()
   expect(registry.get(id)?.background ?? null).toBeNull()
   expect(registry.get(id)?.busyWith ?? null).toBeNull()
   vi.useRealTimers()
+})
+
+it('a task the harness takes off its list before it says how it ended is still kept, and said at once', async () => {
+  const id = await live()
+  const items: BackgroundTask[] = [{ id: 't1', label: 'Run the gate', kind: 'shell', startedAt: 5, command: 'bun run gate' }]
+  emit(id, { type: 'background-tasks', tasks: ['Run the gate'], items })
+  emit(id, { type: 'status', status: 'watching' })
+  // claude's task_updated (and muse) drop the task from the live list first, then the settle names it.
+  emit(id, { type: 'background-tasks', tasks: [], items: [] })
+  expect(registry.get(id)?.background?.ended ?? []).toEqual([])
+  const pushed: number[] = []
+  const off = registry.onMeta((m) => {
+    if (m.id === id) pushed.push(m.background?.ended?.length ?? 0)
+  })
+  emit(id, { type: 'background-task', taskId: 't1', description: 'Run the gate', status: 'completed' })
+  off()
+  expect(pushed.at(-1)).toBe(1)
+  expect(registry.get(id)?.background?.ended?.[0]).toMatchObject({ id: 't1', label: 'Run the gate', outcome: 'finished', command: 'bun run gate' })
+  // A settle that names a task nobody listed keeps nothing.
+  emit(id, { type: 'background-task', taskId: 'never', description: 'x', status: 'failed' })
+  expect(registry.get(id)?.background?.ended).toHaveLength(1)
 })
 
 it('a command the harness moves to the background keeps its start, and is never listed twice', async () => {
@@ -650,4 +680,40 @@ it("the watch's life and log names ride on each row, and a quiet item leads the 
   expect(meta.background?.tasks[0]).not.toHaveProperty('life')
   expect(meta.busyWith).toEqual({ line: 'Building the phone app and 1 more', since: 9, item: 't2', quietSince: 60 })
   registry.runLifeOf = null
+})
+
+it("the watch joined to the registry reads stored rows: a meta read never loops, and a task's file shows as its life and its log", async () => {
+  const id = await live()
+  const file = join(root, 't1.output')
+  const wired = wireRuns({
+    registry,
+    row: (sid) => store.getSession(sid),
+    fileOfCall: () => null,
+    fileOfTask: (_s, taskId) => (taskId === 't1' ? file : null),
+    serves: () => false
+  })
+  const items: BackgroundTask[] = [
+    { id: 'm1', label: 'Tail the deploy log', kind: 'monitor', startedAt: Date.now() - 2_000 },
+    { id: 't1', label: 'Run the suite', kind: 'shell', startedAt: Date.now() - 1_000, command: 'bunx vitest run' }
+  ]
+  emit(id, { type: 'background-tasks', tasks: items.map((t) => t.label), items })
+  emit(id, { type: 'status', status: 'watching' })
+  // m1 names no file in the transcript: the watch looks for the CLI's own by the thread's stored row. Reading the
+  // decorated meta there would ask the watch again, without end.
+  expect(() => registry.get(id)).not.toThrow()
+  expect(registry.get(id)?.background?.tasks.map((t) => t.sources)).toEqual([['Output'], ['Output']])
+  await writeFile(file, 'test 3 of 9\n')
+  await wired.runWatch.tick()
+  const t1 = registry.get(id)!.background!.tasks.find((t) => t.id === 't1')!
+  expect(t1.life?.lastOutputAt).toBeGreaterThan(0)
+  expect(t1.life?.count).toEqual({ done: 3, total: 9 })
+  expect(await readTaskLog(wired.taskLogDeps, id, 't1', undefined)).toMatchObject({ source: 'file', data: 'test 3 of 9\n' })
+  // A harness that streams and writes no file: the keep is the call's output while it runs, and goes at its result.
+  emit(id, { type: 'status', status: 'running' })
+  emit(id, { type: 'tool-call', callId: 'c7', name: 'shell', input: { command: 'bun run build' } })
+  registry.runOutput?.(id, 'c7', 'bundling\n')
+  expect(await readTaskLog(wired.taskLogDeps, id, 'call:c7', undefined)).toMatchObject({ source: 'live', data: 'bundling\n' })
+  emit(id, { type: 'tool-result', callId: 'c7', output: 'bundling\ndone\n', isError: false })
+  expect(wired.runOutputs.has('c7')).toBe(false)
+  wired.runWatch.dispose()
 })

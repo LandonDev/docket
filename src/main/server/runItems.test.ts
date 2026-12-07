@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AgentEvent, BackgroundTask } from '@shared/events'
-import { ENDED_KEEP_MS, EndedRuns, RUN_ROW_FLOOR_MS, RunsInFlight, outcomeOf, shellInput } from './runItems'
+import { DROPPED_KEEP_MS, ENDED_KEEP_MS, EndedRuns, RUN_ROW_FLOOR_MS, RunsInFlight, outcomeOf, shellInput } from './runItems'
 
 const call = (callId: string, input: unknown, over: object = {}): AgentEvent => ({ type: 'tool-call', callId, name: 'Bash', input, ...over }) as AgentEvent
 const result = (callId: string): AgentEvent => ({ type: 'tool-result', callId, output: '', isError: false }) as AgentEvent
@@ -53,6 +53,17 @@ describe('RunsInFlight', () => {
     expect(runs.items('t', 90_000, 0)[0].startedAt).toBe(90_000)
   })
 
+  it('says when an event takes a row away: the result of a command old enough to be one, or a settle', () => {
+    const runs = new RunsInFlight()
+    runs.observe('t', call('c1', { command: 'a' }), 0)
+    expect(runs.closesRow('t', result('c1'), RUN_ROW_FLOOR_MS - 1)).toBe(false)
+    expect(runs.closesRow('t', result('c1'), RUN_ROW_FLOOR_MS)).toBe(true)
+    expect(runs.closesRow('t', result('other'), RUN_ROW_FLOOR_MS)).toBe(false)
+    expect(runs.closesRow('t', status('idle'), RUN_ROW_FLOOR_MS)).toBe(true)
+    expect(runs.closesRow('t', status('running'), RUN_ROW_FLOOR_MS)).toBe(false)
+    expect(runs.closesRow('nobody', result('c1'), RUN_ROW_FLOOR_MS)).toBe(false)
+  })
+
   it('reads a codex command', () => {
     const runs = new RunsInFlight()
     runs.observe('t', { type: 'tool-call', callId: 'i1', name: 'shell', input: { command: "/bin/bash -lc 'bun run build'", cwd: '/x' } } as AgentEvent, 0)
@@ -88,6 +99,16 @@ describe('EndedRuns', () => {
     expect(ended.list('t', 2_000 + ENDED_KEEP_MS).map((t) => t.id)).toEqual(['d', 'c'])
     expect(ended.list('t', 4_000 + ENDED_KEEP_MS)).toEqual([])
     expect(ended.threads()).toEqual([])
+  })
+
+  it('remembers for a minute a task the live list dropped, for the settle that says how it ended', () => {
+    const ended = new EndedRuns()
+    ended.dropped('t', [task('a'), task('b')], 1_000)
+    expect(ended.takeDropped('t', 'a', 2_000)?.id).toBe('a')
+    // Taken once.
+    expect(ended.takeDropped('t', 'a', 2_000)).toBeNull()
+    expect(ended.takeDropped('t', 'b', 1_000 + DROPPED_KEEP_MS)).toBeNull()
+    expect(ended.takeDropped('other', 'a', 2_000)).toBeNull()
   })
 
   it('reads a settle status', () => {

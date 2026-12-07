@@ -1,4 +1,4 @@
-import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
@@ -17,6 +17,7 @@ const task: BackgroundTask = { id: 't1', label: 'serve', kind: 'shell', startedA
 const deps = (over: Partial<TaskLogDeps> = {}): TaskLogDeps => ({
   task: () => task,
   logs: () => [],
+  readable: () => true,
   ownFile: () => null,
   keep: () => null,
   fileOfCall: () => null,
@@ -29,7 +30,7 @@ it('reads the file its call named, then from the offset', async () => {
   const file = join(dir, 'tasks', 't1.output')
   await mkdir(join(dir, 'tasks'))
   await writeFile(file, 'one\n')
-  const d = deps({ fileOfCall: (id) => (id === 'c1' ? file : null) })
+  const d = deps({ fileOfCall: (_s, id) => (id === 'c1' ? file : null) })
   const first = await readTaskLog(d, 's1', 't1', undefined)
   expect(first).toMatchObject({ source: 'file', data: 'one\n', next: 4 })
   expect(first.lastAt).toBeGreaterThan(0)
@@ -41,7 +42,7 @@ it('reads the file its call named, then from the offset', async () => {
 it('finds the file by task id when the task left the list', async () => {
   const file = join(dir, 't9.output')
   await writeFile(file, 'done\n')
-  const d = deps({ task: () => null, fileOfTask: (id) => (id === 't9' ? file : null) })
+  const d = deps({ task: () => null, fileOfTask: (_s, id) => (id === 't9' ? file : null) })
   expect(await readTaskLog(d, 's1', 't9', undefined)).toMatchObject({ source: 'file', data: 'done\n', next: 5 })
 })
 
@@ -60,9 +61,11 @@ it('reads a log its command names by its place in the sources, and its own outpu
   await writeFile(own, 'EXIT 0\n')
   const d = deps({ logs: () => [log], ownFile: () => own })
   expect(await readTaskLog(d, 's1', 't1', undefined, 0)).toMatchObject({ source: 'file', data: 'ok a.test.ts\n' })
-  // Past the logs (the wire's last source, "Output") and with no source named: its own output.
+  // The index after the logs (the wire's last source, "Output") and no index at all: its own output.
   expect(await readTaskLog(d, 's1', 't1', undefined, 1)).toMatchObject({ source: 'file', data: 'EXIT 0\n' })
   expect(await readTaskLog(d, 's1', 't1', undefined)).toMatchObject({ source: 'file', data: 'EXIT 0\n' })
+  // One past that names nothing.
+  expect(await readTaskLog(d, 's1', 't1', undefined, 2)).toEqual({ source: 'none', data: '', next: 0 })
 })
 
 it('says none for a named log that is not there yet, never another file', async () => {
@@ -74,4 +77,15 @@ it("reads the host's keep of a running call that writes no file", async () => {
   const d = deps({ keep: (id, from) => (id === 'c1' ? { data: from ? '' : 'line 1\n', next: 7, lastAt: 42 } : null), callOutput: () => 'whole' })
   expect(await readTaskLog(d, 's1', 't1', undefined)).toEqual({ source: 'live', data: 'line 1\n', next: 7, lastAt: 42 })
   expect(await readTaskLog(d, 's1', 't1', 7)).toEqual({ source: 'live', data: '', next: 7, lastAt: 42 })
+})
+
+it('reads a named log where it really is: a link that points outside the allowed folders is not read', async () => {
+  const secret = join(dir, 'secret.txt')
+  const link = join(dir, 'run.log')
+  await writeFile(secret, 'token\n')
+  await symlink(secret, link)
+  const real = await realpath(secret)
+  const d = deps({ logs: () => [link], readable: (_s, path) => path !== real })
+  expect(await readTaskLog(d, 's1', 't1', undefined, 0)).toEqual({ source: 'none', data: '', next: 0 })
+  expect(await readTaskLog(deps({ logs: () => [link] }), 's1', 't1', undefined, 0)).toMatchObject({ source: 'file', data: 'token\n' })
 })

@@ -309,17 +309,17 @@ export class PortSweep {
   }
 
   /** The output file a shell call named (portLog.ts reads it when the process no longer points there). */
-  fileOfCall(callId: string): string | null {
+  fileOfCall(callId: string, sessionId?: string): string | null {
     let found: string | null = null
-    for (const [path, ref] of this.files) if (ref.callId === callId) found = path
+    for (const [path, ref] of this.files) if (ref.callId === callId && (sessionId === undefined || ref.sessionId === sessionId)) found = path
     return found
   }
 
   /** The output file the CLI named for a background task (`…/tasks/<taskId>.output`), as a call's text noted it. */
-  fileOfTask(taskId: string): string | null {
+  fileOfTask(taskId: string, sessionId?: string): string | null {
     const tail = `/tasks/${taskId}.output`
     let found: string | null = null
-    for (const path of this.files.keys()) if (path.endsWith(tail)) found = path
+    for (const [path, ref] of this.files) if (path.endsWith(tail) && (sessionId === undefined || ref.sessionId === sessionId)) found = path
     return found
   }
 

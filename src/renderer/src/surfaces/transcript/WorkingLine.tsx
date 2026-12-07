@@ -13,6 +13,10 @@ import { DISCLOSURE_CHEVRON } from "../../components/ui/disclosure";
 import { cn } from "../../lib/cn";
 import { DUR, EASE_SWAP_CSS, FADE_OUT, SPRING_LAYOUT } from "../../lib/ease";
 import { useHeldPhase, useHeldWord } from "../../lib/heldWord";
+import type { Busy } from "@server/shared/events";
+import { quietWords } from "@shared/runWords";
+import { usePaneVisible } from "../../hooks/paneVisibility";
+import { useSlowClock } from "../../lib/turnClock";
 import type { Block } from "../../lib/session";
 import { useLiveEdits } from "../../lib/tcserver/store";
 import type { TitleOf } from "../../lib/threadMentions";
@@ -86,6 +90,8 @@ export function TurnLine({
   cwd,
   titleOf,
   waitOn,
+  busy,
+  onOpenActivity,
   closing,
 }: {
   live: boolean;
@@ -98,6 +104,11 @@ export function TurnLine({
   cwd?: string;
   titleOf?: TitleOf;
   waitOn?: string | null;
+  /** The host's one line while the turn is held by one thing (`busyWith`): a landing's stage, a long command by its
+   *  label and since when it has been quiet, a command that never started. */
+  busy?: Busy | null;
+  /** Opens the Activity section, where a long command's output is: the line's press, once the command is a row there. */
+  onOpenActivity?: () => void;
   closing: Closing | null;
 }) {
   const reduce = useReducedMotion() === true;
@@ -106,12 +117,15 @@ export function TurnLine({
   const running = useComputerRow(useTranscriptHost() ?? "", sessionId)?.running;
   const computerWords = running?.words;
   const computerHeld = running?.held === true;
+  const busyLine = busy?.line;
+  const busyItem = busy?.item;
+  const busyUnstarted = busy?.notStarted === true;
   const next = useMemo(
     () =>
       draining
         ? DRAINING
-        : workingPhase(turn, activity, { cwd, titleOf, waitOn, computer: computerWords ? { words: computerWords, held: computerHeld } : null }),
-    [draining, turn, activity, cwd, titleOf, waitOn, computerWords, computerHeld],
+        : workingPhase(turn, activity, { cwd, titleOf, waitOn, computer: computerWords ? { words: computerWords, held: computerHeld } : null, busy: busyLine ? { line: busyLine, item: busyItem, notStarted: busyUnstarted } : null }),
+    [draining, turn, activity, cwd, titleOf, waitOn, computerWords, computerHeld, busyLine, busyItem, busyUnstarted],
   );
   const phase = useHeldPhase(next, samePhase);
   // Live once in this mount: the line stays, and a pending closing ("Worked") is drawn.
@@ -169,8 +183,15 @@ export function TurnLine({
 
   if (!everLive && !shownClosing) return null;
 
+  // The command is a row in Activity (the host names it): the line opens its live output there, which shows the
+  // command too, in place of the body under the line.
+  const followed = !!call && !!onOpenActivity && !!busyItem && busyItem === `call:${call.block.tool?.callId ?? ""}`;
   const toggle = () => {
     if (!call) return;
+    if (followed) {
+      onOpenActivity?.();
+      return;
+    }
     const open = !bodyOpen;
     setOpenId(open ? call.block.id : null);
     setOpenedLive(call.block.id, open);
@@ -188,8 +209,8 @@ export function TurnLine({
         {hasBody ? (
           <Button
             variant="ghost"
-            aria-label={phase.words}
-            aria-expanded={bodyOpen}
+            aria-label={followed ? `${phase.words}, open its output` : phase.words}
+            aria-expanded={followed ? undefined : bodyOpen}
             onClick={toggle}
             className="absolute inset-0 h-auto rounded-md hover:bg-transparent active:bg-transparent aria-expanded:bg-transparent"
           />
@@ -207,6 +228,7 @@ export function TurnLine({
             {saying ? (
               <span className="flex min-w-0 items-center gap-1">
                 <PhaseWords phase={phase} live={live} />
+                {live && busy?.quietSince !== undefined && phase.call ? <QuietFact since={busy.quietSince} never={busy.neverPrinted === true} /> : null}
                 {edit && (adds || dels) ? <Counts added={adds} removed={dels} /> : null}
                 {hasBody ? (
                   <ChevronRight
@@ -251,6 +273,19 @@ export function TurnLine({
   );
 }
 
+/** The one amber fact of a line: what it names has gone quiet past what is normal for it (", no output for 11m"),
+ *  in whole minutes on the half-minute clock. */
+function QuietFact({ since, never }: { since: number; never: boolean }) {
+  const shown = usePaneVisible();
+  const now = useSlowClock(shown);
+  const words = now > 0 ? quietWords({ quietSince: since, ...(never ? {} : { lastOutputAt: since }) }, now) : null;
+  return words ? (
+    <span data-slot="quiet-fact" className="-ms-1 shrink-0 text-warning">
+      , {words}
+    </span>
+  ) : null;
+}
+
 /** The phase's words in the shimmer: one call's (or the wait's) verb muted
  *  and object in foreground; a thought's Thinking with its block's seconds
  *  after it, outside the shimmer, so the tick re-runs nothing. */
@@ -269,7 +304,7 @@ function PhaseWords({ phase, live }: { phase: WorkingPhase; live: boolean }) {
   if (told) {
     return (
       <WorkingText words={phase.words}>
-        {told.verb}
+        {phase.alarm ? <span className="text-warning">{told.verb}</span> : told.verb}
         {told.object ? (
           <>
             {" "}

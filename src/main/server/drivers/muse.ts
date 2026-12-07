@@ -159,6 +159,9 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
     watchSettle.unref?.()
   }
   const toolOutput = new Map<string, string>()
+  /** The call id a running tool item's row goes by (the translator's `callId ?? itemId`), by item: a piece of its
+   *  live output is handed to the host under that id, which its row and its result carry. */
+  const itemCalls = new Map<string, string>()
   const steers = new Map<string, string>()
   const approvals = new Map<string, { request: ApprovalRequestParams; allow?: boolean; decided: Set<string> }>()
   const questions = new Map<string, { request: UserInputRequestParams; requestId: string }>()
@@ -281,6 +284,7 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
     const events = foldItem(phase, item, toolOutput.get(item.itemId) ?? '')
     for (const ev of events) {
       if (ev.type === 'tool.started' || ev.type === 'message.delta') ctx.mark?.('first-content')
+      if (ev.type === 'tool.started') itemCalls.set(item.itemId, ev.callId)
       if (ev.type === 'tool.started' && movable(item)) {
         const command = commandOf(item)
         callItems.set(ev.callId, { itemId: item.itemId, label: (command?.trim().split('\n')[0] ?? ev.title ?? 'background task').slice(0, 60), kind: item.kind === 'subagent' ? 'agent' : 'shell', ...(command ? { command } : {}) })
@@ -291,6 +295,7 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
     }
     if (phase === 'completed') {
       toolOutput.delete(item.itemId)
+      itemCalls.delete(item.itemId)
       const task = movedTasks.get(item.itemId)
       if (task) {
         movedTasks.delete(item.itemId)
@@ -314,7 +319,8 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
     if (params.field === 'output' || params.field === undefined) {
       toolOutput.set(params.itemId, (toolOutput.get(params.itemId) ?? '') + params.delta)
       // The same piece for a reader of the running call (runOutput.ts): the row gets the whole of it with the result.
-      if (params.delta) ctx.observeRun?.({ callId: params.itemId, output: params.delta })
+      const callId = itemCalls.get(params.itemId)
+      if (params.delta && callId) ctx.observeRun?.({ callId, output: params.delta })
     }
   }
 

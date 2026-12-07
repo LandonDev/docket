@@ -561,7 +561,7 @@ export class MergeReviews {
         // it answers it, and with none left the thread is told another way.
         flight.outcome = outcome
         this.flights.delete(session.id)
-        this.deps.registry.setLanding?.(session.id, null)
+        this.sayLanding(session.id, null)
         named()
         const tree = flight.reviewTree
         if (tree) void this.oneAtATime(tree.trees, () => this.git.dropTree(tree.cwd, tree.dir)).catch(() => {})
@@ -689,7 +689,16 @@ export class MergeReviews {
   private stage(flight: Flight, stage: Stage): void {
     flight.stage = stage
     const since = 'since' in stage ? stage.since : this.now()
-    this.deps.registry.setLanding?.(flight.sessionId, landingWords({ name: stage.at, ...(stage.at === 'queue' ? { ahead: stage.ahead.length } : {}) }), since)
+    this.sayLanding(flight.sessionId, landingWords({ name: stage.at, ...(stage.at === 'queue' ? { ahead: stage.ahead.length } : {}) }), since)
+  }
+
+  /** Tell the thread's line; a fault there is logged and never the landing's (the queue and the end go on). */
+  private sayLanding(sessionId: string, line: string | null, since?: number): void {
+    try {
+      this.deps.registry.setLanding?.(sessionId, line, since)
+    } catch (err) {
+      console.error(`[landing] ${sessionId}: could not say the landing's stage`, err)
+    }
   }
 
   /** Where the landing stands, in words. */

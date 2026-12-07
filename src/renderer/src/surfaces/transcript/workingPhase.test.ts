@@ -37,6 +37,24 @@ describe("workingPhase", () => {
     expect(workingPhase([user(), thought("Hm.")], "Waiting for the provider").key).toBe("thought:t");
   });
 
+  it("says the host's line for the one call the turn is held by, the call kept so its body still opens", () => {
+    const call = bash("b1", "NODE_ENV=test bunx vitest run");
+    const long = workingPhase([user(), call], null, { cwd: CWD, busy: { line: "Running the whole suite on the key-code fix", item: "call:b1" } });
+    expect(long).toEqual({ key: "call:b1", words: "Running the whole suite on the key-code fix", call: { block: call, verb: "Running", object: "the whole suite on the key-code fix" } });
+    // A landing: its stage, the comma after the lead gone (the lead's weight parts it).
+    const landing = workingPhase([user(), call], null, { cwd: CWD, busy: { line: "Landing, behind 2 in the queue" } });
+    expect(landing.call).toMatchObject({ verb: "Landing", object: "behind 2 in the queue" });
+    // A command that never started: its lead is the alarm.
+    const unstarted = workingPhase([user(), call], null, { cwd: CWD, busy: { line: "Not started Read the run's final reply", item: "call:b1", notStarted: true } });
+    expect(unstarted).toMatchObject({ words: "Not started Read the run's final reply", alarm: true, call: { verb: "Not started", object: "Read the run's final reply" } });
+  });
+
+  it("keeps its own words when the host's line names another call, or when several run", () => {
+    const call = bash("b1", "npm test");
+    expect(workingPhase([user(), call], null, { cwd: CWD, busy: { line: "Running the build", item: "call:other" } }).words).not.toBe("Running the build");
+    expect(workingPhase([user(), call, bash("b2", "npm run lint")], null, { cwd: CWD, busy: { line: "Running the build", item: "call:b1" } }).key).toBe("calls");
+  });
+
   it("tells one running call by its verb and object, in the present tense", () => {
     const phase = workingPhase([user(), read("r1", "src/format.ts")], null, { cwd: CWD });
     expect(phase.key).toBe("call:r1");

@@ -331,6 +331,8 @@ function usePanelFacts(session: Session, state: PanelState, inPane: boolean): Pa
   // A draft in a Work workspace is Work before the host stamps it.
   const work = useWorkSession(session);
   const results = resultsListed(useResults(session.environmentId, session.id, work && !session.parentId));
+  // The rows the section draws: what just ended is not drawn yet, so it keeps no section open.
+  const activityShown = activity.filter((row) => !row.ended).length;
   // The rows that outlast the open turn: only these make Activity the section shown first.
   const activityHeld = activity.filter((row) => !row.foreground && !row.ended).length;
   const facts = useMemo<PanelFacts>(
@@ -341,7 +343,7 @@ function usePanelFacts(session: Session, state: PanelState, inPane: boolean): Pa
       checkout: !!project?.cwd || !!workspace,
       agents: agents.length,
       // The rows A6 joins: background tasks, a batch, the thread's dev servers and Mac bridge calls.
-      activity: activity.length,
+      activity: activityShown,
       activityHeld,
       // A live session this desktop can draw, or steps this Mac kept (lib/computerSection.ts). While the first
       // read of a thread left on Computer is out, the section holds (it draws its own loading rows): the panel
@@ -352,7 +354,7 @@ function usePanelFacts(session: Session, state: PanelState, inPane: boolean): Pa
       debug: DEBUG_SECTION || state.debug,
       work,
     }),
-    [session, work, project, workspace, agents.length, activity.length, activityHeld, computer.exists, computer.loading, computer.live, results, state.section, state.debug, inPane],
+    [session, work, project, workspace, agents.length, activityShown, activityHeld, computer.exists, computer.loading, computer.live, results, state.section, state.debug, inPane],
   );
   return { facts, project, workspace };
 }

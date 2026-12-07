@@ -267,6 +267,59 @@ describe("the thinking line", () => {
   });
 });
 
+describe("a turn held by one long command", () => {
+  const held = (busyWith: object, onOpenActivity?: () => void) => {
+    const blocks = [user, bash("b1")];
+    const state = { status: "running", busy: true, blocks, busyWith } as unknown as TurnSession;
+    return (
+      <TranscriptSessionContext.Provider value="s1">
+        <TurnStateContext.Provider value={state}>
+          <TurnEnd turn={turnOf(blocks)} cwd={CWD} harnessOf={() => undefined} turnState={state} liveState={false} onOpenActivity={onOpenActivity} />
+        </TurnStateContext.Provider>
+      </TranscriptSessionContext.Provider>
+    );
+  };
+
+  it("says the host's line for it, and its press opens the output in Activity, never the body under the line", async () => {
+    const open = vi.fn();
+    const view = render(held({ line: "Running the whole suite on the key-code fix", since: Date.now() - 5 * 60_000, item: "call:b1" }, open));
+    await hold();
+    expect(label(view.container)).toBe("Running the whole suite on the key-code fix");
+    const button = lineEl(view.container)!.querySelector("button")!;
+    expect(button.getAttribute("aria-label")).toBe("Running the whole suite on the key-code fix, open its output");
+    expect(button.hasAttribute("aria-expanded")).toBe(false);
+    fireEvent.click(button);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(view.container.querySelector("[data-row-body]")?.closest("[data-open]")).toBeFalsy();
+  });
+
+  it("says in amber only that it has gone quiet, in whole minutes", async () => {
+    const view = render(held({ line: "Running the phone build", since: Date.now() - 45 * 60_000, item: "call:b1", quietSince: Date.now() - 11 * 60_000 }));
+    await hold();
+    const amber = lineEl(view.container)!.querySelectorAll(".text-warning");
+    expect(amber).toHaveLength(1);
+    expect(amber[0].textContent).toBe(", no output for 11m");
+  });
+
+  it("says a command that never started with its lead in amber", async () => {
+    const view = render(held({ line: "Not started Read the run's final reply", since: Date.now() - 23 * 60_000, item: "call:b1", notStarted: true }));
+    await hold();
+    expect(label(view.container)).toBe("Not started Read the run's final reply");
+    expect(lineEl(view.container)!.querySelector(".text-warning")?.textContent).toBe("Not started");
+  });
+
+  it("keeps the body under the line for a call that is no row in Activity (a landing's stage)", async () => {
+    const open = vi.fn();
+    const view = render(held({ line: "Landing, behind 2 in the queue", since: Date.now() - 60_000 }, open));
+    await hold();
+    expect(label(view.container)).toBe("Landing, behind 2 in the queue");
+    const button = lineEl(view.container)!.querySelector("button")!;
+    fireEvent.click(button);
+    expect(open).not.toHaveBeenCalled();
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+  });
+});
+
 describe("the line never unmounts once live: transitions, not cuts", () => {
   const content = (c: HTMLElement) => lineEl(c)?.querySelector<HTMLElement>(":scope > [data-slot=collapsible-content], :scope > div");
 

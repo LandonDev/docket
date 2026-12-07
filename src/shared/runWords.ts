@@ -250,7 +250,9 @@ export function isWaiter(item: { label: string; command?: string }): boolean {
 
 /** Whether an item serves: it prints as it starts and then sits silent for as long as it is up. */
 export function isServer(item: { label: string; command?: string }): boolean {
-  if (runPhrase(item.label).lead === 'Serving' || /\b(?:dev[- ]?server|server|preview|watcher|bridge)\b/i.test(item.label)) return true
+  // By its label: it serves, or it is a server on a port ("Run the tracker's fixture dev server on port 3137").
+  // "Build the server" builds one and is no server.
+  if (runPhrase(item.label).lead === 'Serving' || (/\bserver\b/i.test(item.label) && /\bport\s+\d{2,5}\b|:\d{4,5}\b/i.test(item.label))) return true
   const command = item.command ? plainCommand(item.command) : ''
   return /\b(?:next|vite|astro|nuxt|remix)\s+(?:dev|start|preview)\b|\b(?:run|bun|npm|pnpm|yarn)\s+(?:run\s+)?(?:dev|serve|start|preview)\b|\bhttp\.server\b|\bserve\s+-/.test(command)
 }

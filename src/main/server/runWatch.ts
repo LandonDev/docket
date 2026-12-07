@@ -198,10 +198,21 @@ export class RunWatch {
         const k = key(item)
         liveKeys.add(k)
         let w = this.watched.get(k)
-        // The own file is known a few seconds into a call: adopt again until the item has one.
-        if (!w || (!w.own && this.deps.ownFile(item))) {
+        // The own file is known a few seconds into a call, and the command of a background task only at the turn's
+        // end (the Stop hook): read the item again when either arrives. What was seen of a file still in use is kept;
+        // a file no longer its life (a waiter's own output, once its command says what it watches) is dropped, and
+        // with it the growth that was read from it.
+        if (!w || (!w.own && this.deps.ownFile(item)) || w.item.command !== item.command) {
           const fresh = this.adopt(item)
-          if (w) Object.assign(fresh, { seenFiles: w.seenFiles, lastGrowthAt: w.lastGrowthAt, longestGapMs: w.longestGapMs, lastGrown: w.lastGrown, count: w.count, countAt: w.countAt, told: w.told, toldKey: w.toldKey })
+          if (w) {
+            const same = fresh.life.length === w.life.length && fresh.life.every((path) => w!.life.includes(path))
+            for (const path of fresh.life) {
+              const seen = w.seenFiles.get(path)
+              if (seen) fresh.seenFiles.set(path, seen)
+            }
+            Object.assign(fresh, { told: w.told, toldKey: w.toldKey, countAt: w.countAt })
+            if (same) Object.assign(fresh, { lastGrowthAt: w.lastGrowthAt, longestGapMs: w.longestGapMs, lastGrown: w.lastGrown, count: w.count })
+          }
           this.watched.set(k, (w = fresh))
         }
         w.item = item
@@ -229,7 +240,8 @@ export class RunWatch {
       // Growth is a file that got longer or was written again since the last look; on the first look, one written since the item began.
       const grew = prev ? st.size !== prev.size || st.mtimeMs > prev.mtimeMs : st.size > 0 && st.mtimeMs >= w.item.startedAt
       if (!grew) continue
-      const at = Math.min(now, Math.max(st.mtimeMs, w.item.startedAt))
+      // A file's time has a fraction of a millisecond; the wire carries whole ones.
+      const at = Math.round(Math.min(now, Math.max(st.mtimeMs, w.item.startedAt)))
       if (grewAt === undefined || at > grewAt) {
         grewAt = at
         w.lastGrown = path
@@ -240,7 +252,8 @@ export class RunWatch {
       w.lastGrowthAt = Math.max(w.lastGrowthAt ?? 0, grewAt)
       if (w.lastGrown) {
         const text = await this.deps.tail(w.lastGrown, COUNT_TAIL_BYTES).catch(() => '')
-        w.count = countOf(text) ?? undefined
+        // The count its tool printed last stays until it prints another: plain lines after it say nothing of it.
+        w.count = countOf(text) ?? w.count
       }
     }
     const seen: RunSeen = { startedAt: w.item.startedAt, hasFile: w.life.length > 0, waiterAlone: w.waiterAlone, lastGrowthAt: w.lastGrowthAt, longestGapMs: w.longestGapMs }

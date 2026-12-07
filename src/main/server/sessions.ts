@@ -5557,6 +5557,7 @@ export class SessionRegistry {
       this.pendingGoals.delete(id)
       this.liveContexts.delete(id)
       this.toolHolds.delete(id)
+      this.forgetRuns(id)
     }
     for (const l of this.movedListeners) l(rootId, ids, to)
     for (const l of this.removedListeners) l(ids)
@@ -5627,6 +5628,7 @@ export class SessionRegistry {
       this.pendingGoals.delete(id)
       this.liveContexts.delete(id)
       this.toolHolds.delete(id)
+      this.forgetRuns(id)
       this.notices.delete(id)
       this.notesReminded.delete(id)
       this.turnCommitted.delete(id)
@@ -6642,11 +6644,25 @@ export class SessionRegistry {
     // The calls a steer may move aside; one the model starts with a steer still unread is timed from here.
     this.callsInFlight.observe(sessionId, event, row.ts)
     // The commands the open turn waits on, as rows of what it runs; a task that settled, kept a while with how it ended.
+    // A row that leaves (its command returned) or an ending that arrives is said at once, not at the next push.
+    let runsMoved = this.runsInFlight.closesRow(sessionId, event, row.ts)
     if (this.runsInFlight.observe(sessionId, event, row.ts)) this.runsMoved?.()
     if (event.type === 'background-task') {
-      const task = this.watching.get(sessionId)?.find((t) => t.id === event.taskId)
-      if (task) this.endedRuns.note(sessionId, task, event.status, row.ts)
-    } else if (event.type === 'background-tasks') this.runsMoved?.()
+      // The harness often drops a task from its live list just before it says how it ended (claude's task_updated,
+      // muse): what the list dropped a moment ago is still known here.
+      const task = this.watching.get(sessionId)?.find((t) => t.id === event.taskId) ?? this.endedRuns.takeDropped(sessionId, event.taskId, row.ts)
+      if (task) {
+        this.endedRuns.note(sessionId, task, event.status, row.ts)
+        this.runsMoved?.()
+        runsMoved = true
+      }
+    } else if (event.type === 'background-tasks') {
+      if (event.items) {
+        const next = new Set(event.items.map((t) => t.id))
+        this.endedRuns.dropped(sessionId, (this.watching.get(sessionId) ?? []).filter((t) => !next.has(t.id)), row.ts)
+      }
+      this.runsMoved?.()
+    }
     if (event.type === 'status' && event.status !== 'running' && event.status !== 'waiting' && event.status !== 'starting') {
       this.landings.delete(sessionId)
       this.awaitSince.delete(sessionId)
@@ -6706,7 +6722,7 @@ export class SessionRegistry {
     ) {
       this.watching.delete(sessionId)
     }
-    if ((actMoved || tasksMoved || goalMoved || recoveryMoved || failureMoved || watchMoved) && event.type !== 'status') {
+    if ((actMoved || tasksMoved || goalMoved || recoveryMoved || failureMoved || watchMoved || runsMoved) && event.type !== 'status') {
       const meta = this.row(sessionId)
       if (meta) this.notifyMeta(meta)
     }
@@ -7536,6 +7552,16 @@ export class SessionRegistry {
 
   /** A piece of a running call's live output, for the host's keep; set by the host (runOutput.ts). */
   runOutput: ((sessionId: string, callId: string, text: string) => void) | null = null
+
+  /** A thread left this host: nothing of what it ran is kept. */
+  private forgetRuns(sessionId: string): void {
+    this.runsInFlight.forget(sessionId)
+    this.endedRuns.forget(sessionId)
+    this.callTasks.delete(sessionId)
+    this.landings.delete(sessionId)
+    this.awaitSince.delete(sessionId)
+    this.runRows.delete(sessionId)
+  }
 
   /** The task a harness started for a call of the thread, when it said so. */
   taskOfCall(sessionId: string, callId: string): string | null {
@@ -8835,6 +8861,9 @@ export class SessionRegistry {
     for (const id of [...this.pendingApprovals.keys()]) this.denyPendingApprovals(id)
     await Promise.allSettled([...this.handles.values()].map((h) => h.dispose()))
     this.handles.clear()
+    // The harnesses took their calls with them.
+    this.runsInFlight.clear()
+    this.callTasks.clear()
   }
 }
 

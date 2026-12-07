@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -27,6 +28,20 @@ export function claudeTaskDirs(cwd: string, sessionId: string | null, uid: numbe
   const slug = cwd.replace(/[^a-zA-Z0-9]/g, '-')
   const roots = [process.env.CLAUDE_CODE_TMPDIR, '/tmp', tmpdir(), '/private/tmp'].filter((r): r is string => !!r)
   return [...new Set(roots)].map((root) => join(root, `claude-${uid}`, slug, sessionId, 'tasks'))
+}
+
+/** A task id as the CLI makes one: letters and digits. Anything else (a path, a `cron:` id) names no file. */
+const TASK_ID = /^[A-Za-z0-9_-]{1,64}$/
+
+/** The file the CLI writes a task's output to, when it is on disk: null for an id that is no task's, a thread with
+ *  no native session, or a file that is gone. */
+export function claudeTaskFile(meta: { cwd: string; nativeId: string | null } | null | undefined, taskId: string, exists: (path: string) => boolean = existsSync): string | null {
+  if (!meta || !TASK_ID.test(taskId)) return null
+  for (const dir of claudeTaskDirs(meta.cwd, meta.nativeId)) {
+    const path = join(dir, `${taskId}.output`)
+    if (exists(path)) return path
+  }
+  return null
 }
 
 const KEEP = 'keep:'

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { RunLifeSchema } from '@shared/events'
 import { COUNT_REFRESH_MS, LAST_OUTPUT_REFRESH_MS, RunWatch, readableLog, resolveLogPath, type RunWatchDeps, type WatchedItem } from './runWatch'
 
 const MIN = 60_000
@@ -171,6 +172,45 @@ describe('RunWatch', () => {
     r.write(OWN, 'test 90 of 800\n')
     await r.at(5_000 + COUNT_REFRESH_MS)
     expect(r.watch.lifeOf(item)?.count).toEqual({ done: 90, total: 800 })
+  })
+
+  it("puts whole milliseconds on the wire, whatever fraction a file's time has", async () => {
+    const item = shell()
+    const r = rig([item])
+    r.files.set(OWN, { size: 10, mtimeMs: 1_234.567 })
+    await r.at(5_000)
+    await r.at(1_234 + 11 * MIN)
+    const life = r.watch.lifeOf(item)!
+    expect(RunLifeSchema.safeParse(life).success).toBe(true)
+    expect(life).toEqual({ lastOutputAt: 1_235, quietSince: 1_235 })
+  })
+
+  it('keeps the count a tool printed last when plain lines follow it', async () => {
+    const item = shell()
+    const r = rig([item])
+    r.clock.now = 1_000
+    r.write(OWN, '[79 / 94] TempCodeClientTests-product\n')
+    await r.at(5_000)
+    r.clock.now = 30_000
+    r.write(OWN, 'linking\nstill linking\nand more\nand more\nand more\nand more\nand more\n')
+    await r.at(30_000)
+    expect(r.watch.lifeOf(item)?.count).toEqual({ done: 79, total: 94 })
+  })
+
+  it("reads an item again when its command arrives late: a wait loop's life is then the file it watches", async () => {
+    const before = shell({ id: 'w1', label: 'Wait for the gate to finish' })
+    const items = [before]
+    const r = rig(items, { ownFile: () => '/tmp/claude/tasks/w1.output' })
+    r.clock.now = 1_000
+    r.write('/tmp/claude/tasks/w1.output')
+    await r.at(5_000)
+    expect(r.watch.lifeOf(before)).toEqual({ lastOutputAt: 1_000 })
+    // The turn's end names its command: it only waits, and its own output said nothing of the gate.
+    const after = { ...before, command: 'until grep -q "^EXIT" /tmp/p/gate.log; do sleep 20; done' }
+    items[0] = after
+    await r.at(10_000)
+    expect(r.watch.sourcesOf(after)).toEqual([{ name: 'gate.log', path: '/tmp/p/gate.log' }])
+    expect(r.watch.lifeOf(after)).toEqual({ watches: 'gate.log' })
   })
 
   it('forgets an item that is gone, and says the threads its clock rider names', async () => {

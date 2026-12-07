@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Connection } from '@muse-code/sdk'
 import type { AgentEvent, SessionMeta } from '@shared/events'
-import type { DriverCtx, DriverHandle } from './types'
+import type { DriverCtx, RunSignal, DriverHandle } from './types'
 
 // A shell wrapper stands in for the muse launcher: `muse serve` becomes the
 // fake host (harness/museFakeServe.mjs) under this test runner's node.
@@ -62,7 +62,8 @@ afterEach(async () => {
 describe('the muse driver over the fake host', () => {
   it('starts a session with the profile, the mode and the bridge, then runs a turn with text, thinking and a tool call', async () => {
     const mcpTiming = vi.fn()
-    const t = ctxFor({}, { mcpTiming })
+    const runs: RunSignal[] = []
+    const t = ctxFor({}, { mcpTiming, observeRun: (signal) => runs.push(signal) })
     const h = await museDriver.start(t.ctx)
     handles.push(h)
     expect(t.nativeIds).toEqual(['sess-1'])
@@ -76,6 +77,10 @@ describe('the muse driver over the fake host', () => {
     const calls = of(t.events, 'tool-call')
     expect(calls[0]).toMatchObject({ callId: 'call-1', name: 'Bash', input: { command: 'ls -la' } })
     expect(of(t.events, 'tool-result')[0]).toMatchObject({ callId: 'call-1', output: 'total 0\ndrwxr-xr-x .\n', isError: false })
+    // The command's output as it printed went to the host under the id its row and its result carry, never the item's.
+    expect(runs.length).toBeGreaterThan(0)
+    expect(runs.every((r) => r.callId === 'call-1')).toBe(true)
+    expect(runs.map((r) => ('output' in r ? r.output : '')).join('')).toBe('total 0\ndrwxr-xr-x .\n')
     const phases = of(t.events, 'phase').map((e) => e.phase)
     expect(phases.slice(0, 5)).toEqual(['cli-starting', 'initializing', null, 'waiting-provider', null])
     expect(phases.at(-1)).toBeNull()

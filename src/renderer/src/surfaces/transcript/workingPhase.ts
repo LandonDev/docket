@@ -1,5 +1,6 @@
 // UI-16: what the live turn's working line says, pure.
 import { computerPhrase, liftIn } from "@shared/computer/words";
+import { leadOf } from "@shared/runWords";
 import { groupPhrase } from "../../lib/groupPhrase";
 import { inputOf } from "../../lib/toolDetails";
 import type { Block } from "../../lib/session";
@@ -28,6 +29,8 @@ export type WorkingPhase = {
   call?: { block: Block; verb: string; object: string };
   /** The wait on agents, drawn like a call: "Waiting on" muted, what it waits on in foreground. */
   wait?: { verb: string; object: string };
+  /** The call never started (the host's word): its lead, "Not started", is drawn in amber. */
+  alarm?: boolean;
   /** A thought with words streaming: its block, whose `startedAt` the
    *  seconds count from and whose text the column under the line draws
    *  (`thoughtLines`). A thought with no words yet is the plain `thinking`. */
@@ -36,6 +39,9 @@ export type WorkingPhase = {
 
 /** The wait's verb, as `waitLine` (shared/watch.ts) words it. */
 const WAIT_VERB = "Waiting on";
+
+/** The host's one line while the turn is held by one thing (`SessionMeta.busyWith`). */
+export type HostBusy = { line: string; item?: string; notStarted?: boolean };
 
 /** The host's words for the thread's running computer call (its session row's `running`). */
 export type ComputerRunning = { words: string; held?: boolean } | null | undefined;
@@ -69,6 +75,8 @@ function started(turn: Block[]): boolean {
  * come, keyed by its words up to the first comma so "25 s" becoming "30 s"
  * is drawn in place; the wait on agents (`waitOn`, `waitSubject`'s words:
  * an agent's title or "2 subagents"), said as "Waiting on" and its object;
+ * the one running call the host says the turn is held by, in the host's
+ * words (`busy`: a landing's stage, a long command by its label);
  * the running calls (`toldByWorkingLine`), one by its verb and object
  * ("Reading format.ts"), several by the group's present-tense phrase; a
  * thought streaming with words, as Thinking with its block's seconds and its
@@ -79,7 +87,7 @@ function started(turn: Block[]): boolean {
 export function workingPhase(
   turn: Block[],
   activity: string | null | undefined,
-  { cwd, titleOf, waitOn, computer }: { cwd?: string; titleOf?: TitleOf; waitOn?: string | null; computer?: ComputerRunning } = {},
+  { cwd, titleOf, waitOn, computer, busy }: { cwd?: string; titleOf?: TitleOf; waitOn?: string | null; computer?: ComputerRunning; busy?: HostBusy | null } = {},
 ): WorkingPhase {
   const last = turn[turn.length - 1];
   if (last?.role === "user" && last.pending) return { key: "sending", words: "Sending" };
@@ -88,6 +96,12 @@ export function workingPhase(
   const calls = turn.filter(toldByWorkingLine);
   if (calls.length === 1 && computerCallOf(calls[0])) return computerCall(calls[0], computer);
   if (calls.length === 1) {
+    // The host's line for the one call the turn is held by: a landing's stage ("Landing" then "behind 2 in the
+    // queue"), a long command by its label ("Running" then "the whole suite on the key-code fix"), a command that
+    // never started. The call keeps its place on the line, so its body still opens.
+    const told = busy && (!busy.item || busy.item === `call:${calls[0].tool?.callId ?? ""}`) ? leadOf(busy.line) : null;
+    if (told?.lead && busy)
+      return { key: `call:${calls[0].id}`, words: busy.line, call: { block: calls[0], verb: told.lead, object: told.about }, ...(busy.notStarted ? { alarm: true } : {}) };
     const { verb, object } = actionOf(calls[0], cwd, null, true);
     return { key: `call:${calls[0].id}`, words: [verb, object].filter(Boolean).join(" "), call: { block: calls[0], verb, object } };
   }
