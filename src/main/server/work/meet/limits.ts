@@ -26,9 +26,9 @@ const L = MEET_LIMITS
 
 /**
  * The most lines a card's words take (words.ts `pageWords`, the longer of the two): the note, each length over its
- * questions, the rules, the gate over its questions, then booking, changes, mail, ends and the address.
+ * questions, the rules, the gate over its questions, then the calendar, booking, changes, mail, ends and the address.
  */
-export const CARD_LINES = 1 + L.lengths * (1 + L.questions) + 1 + (1 + L.questions) + 5
+export const CARD_LINES = 1 + L.lengths * (1 + L.questions) + 1 + (1 + L.questions) + 6
 
 /**
  * The longest line a card's words hold: a poll's Asked, every person by name and address, with room for each one's

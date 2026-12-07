@@ -238,6 +238,11 @@ Share read: "30 min", "1 hour", "1 h 30 min", "1 day", "7 days"), every count
 with its noun one or many (`countWords`: "1 booking", "10,000 bookings"), and
 a rule of none is left out rather than said ("Rules: up to 30 days ahead,
 Central Time." for a page with no buffer and no notice; `rulesWords`). A page
+says its calendar as it was saved (`calendarWords`): the account, a value
+("Calendar: esports@example.com"), or "Calendar: none chosen." with what that
+means ("A booking makes no meeting.", "You choose one before you pick the
+time."); a page with none then says "Booking: guests book right away." and its
+own mail alone, never "your calendar". A page
 gives each length a line ("Length: 30 min, …") with the
 questions asked of those who pick it indented under it, as the gate's are
 (`questionLines`: words, kind, "required" or "optional", choices); the gate

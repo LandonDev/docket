@@ -1,5 +1,5 @@
 import type { SectorKey } from '@shared/work'
-import type { PageState, PollDoc, PollInput, Place, Gate, GateQuestion } from '@shared/work/meet'
+import type { PageState, PollDoc, PollInput, Place, Gate, GateQuestion, Target } from '@shared/work/meet'
 import { MEET_HOST } from '@shared/publicHosts'
 import type { ToolCtx, WorkCtx } from '../modules'
 import { meetOrigin } from './origin'
@@ -29,6 +29,8 @@ export interface PageDoc {
   gate: Gate
   confirmEmail: boolean
   limits: { endsAt?: number; maxBookings?: number }
+  /** the calendar a booking is written to; null while none is chosen, when a booking makes no meeting */
+  target: Target | null
   zone: string
   state: PageState
   rev: number

@@ -87,6 +87,12 @@ export function rulesWords(r: Pick<PageDoc['rules'], 'before' | 'after' | 'notic
   return rules.filter(Boolean).join(', ')
 }
 
+/**
+ * The calendar a meeting is made on, as it was saved: its account, a value; or, with none chosen, what that means for
+ * this thing ("a booking makes no meeting", "you choose one before you pick the time").
+ */
+const calendarWords = (target: { account: string } | null | undefined, none: string): string => (target ? `Calendar: ${target.account}` : `Calendar: none chosen. ${none}`)
+
 /** The address as Share draws it: its scheme left to Copy. */
 const addressWords = (address: string): string => `Address: ${address.replace(/^https?:\/\//, '')}`
 
@@ -96,6 +102,7 @@ export function pollWords(poll: PollInput, o: { address?: string } = {}): string
     ...(poll.note ? [`Note: ${poll.note}`] : []),
     `When: ${whenWords(poll)}${poll.mode === 'days' ? '' : `, ${zoneWords(poll.zone)}`}.`,
     `Meeting: ${minutesWords(poll.length)}, ${placeWords(poll.place)}.`,
+    calendarWords(poll.target, 'You choose one before you pick the time.'),
     poll.invitees.length ? `Asked: ${poll.invitees.map((p) => `${p.name} (${p.email}${p.must ? ', must attend' : ''})`).join(', ')}${poll.anyone ? '; anyone with the link may also answer.' : '; only they may answer.'}` : 'Asked: anyone with the link.',
     ...gateWords(poll.gate, poll.confirmEmail, 'answer'),
     `Offers: ${poll.onlyFree ? 'only times you are free' : 'every time in the window'}; ${poll.showNames ? "people see each other's names, never addresses" : 'people see only their own answer'}.`,
@@ -107,7 +114,7 @@ export function pollWords(poll: PollInput, o: { address?: string } = {}): string
 }
 
 /** A booking page in words: what the held card shows him. Every line of words ends with a stop. */
-export function pageWords(page: Pick<PageDoc, 'title' | 'note' | 'slug' | 'types' | 'rules' | 'mode' | 'change' | 'remind' | 'gate' | 'confirmEmail' | 'limits' | 'zone'>, o: { address?: string } = {}): string[] {
+export function pageWords(page: Pick<PageDoc, 'title' | 'note' | 'slug' | 'types' | 'rules' | 'mode' | 'change' | 'remind' | 'gate' | 'confirmEmail' | 'limits' | 'zone' | 'target'>, o: { address?: string } = {}): string[] {
   const mails = [mailsCode(page.gate, page.confirmEmail) ? 'a confirmation code' : null, page.remind ? `a reminder ${minutesWords(page.remind)} before` : null].filter(Boolean)
   return [
     ...(page.note ? [`Note: ${page.note}`] : []),
@@ -115,10 +122,13 @@ export function pageWords(page: Pick<PageDoc, 'title' | 'note' | 'slug' | 'types
     ...page.types.flatMap((t) => [`Length: ${minutesWords(t.minutes)}, ${placeWords(t.place)}.`, ...questionLines(t.questions)]),
     `Rules: ${rulesWords(page.rules, page.zone)}.`,
     ...gateWords(page.gate, page.confirmEmail, 'book'),
+    // The calendar as saved: with none, a booking makes no meeting, and nothing here says otherwise.
+    calendarWords(page.target, 'A booking makes no meeting.'),
     // A calendar write can wait: the card promises the send, never a meeting already on the calendar.
-    page.mode === 'instant' ? 'Booking: guests book right away. Docket sends the booking to your calendar.' : 'Booking: each one is a request you approve or decline.',
+    page.mode === 'instant' ? `Booking: guests book right away.${page.target ? ' Docket sends the booking to your calendar.' : ''}` : 'Booking: each one is a request you approve or decline.',
     `Changes: ${page.change.allowed ? `they may move or cancel ${page.change.untilMinutes > 0 ? `until ${minutesWords(page.change.untilMinutes)} before` : 'until it starts'}` : 'they may not move or cancel by themselves'}.`,
-    `Mail: ${mails.length ? mails.join(', and ') : 'none of its own'}. Your calendar sends invites, updates and cancellations.`,
+    // The page's own mail as it is set; the calendar's sentence only when a calendar is chosen to send it.
+    page.target ? `Mail: ${mails.length ? mails.join(', and ') : 'none of its own'}. Your calendar sends invites, updates and cancellations.` : `Mail: ${mails.length ? mails.join(', and ') : 'none'}.`,
     // Whichever comes first ends it: a day, a number of bookings, or both.
     ...(page.limits.endsAt || page.limits.maxBookings ? [`Ends: ${[page.limits.endsAt ? `on ${dayIn(page.limits.endsAt, page.zone)}` : '', page.limits.maxBookings ? `after ${countWords(page.limits.maxBookings, 'booking')}` : ''].filter(Boolean).join(' or ')}.`] : []),
     ...(o.address ? [addressWords(o.address)] : [])
