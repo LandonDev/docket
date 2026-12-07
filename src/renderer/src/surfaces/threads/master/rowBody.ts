@@ -9,7 +9,7 @@ import { showingWords } from "@shared/looks";
 import { lineFact, olderWatchLine, type LineFact } from "@shared/runWords";
 import { watchPhrase } from "@shared/watch";
 import { clockTime } from "../../../lib/duration";
-import { clockShort } from "@shared/etaWords";
+import { dueClock, etaLive, lateFact } from "@shared/etaWords";
 import { minutesIn, stripEstimate } from "@shared/estimate";
 import { causeWords, clockOf, landedWhen, type BoardGroupId } from "./boardModel";
 
@@ -194,10 +194,17 @@ export function boardLine(
  * since the thread may be stuck) is said whichever line the row shows. The quieter facts ("428 of 1471", "last
  * output 4m ago") belong to the line of what it runs, so they are said only when that is the row's line (`busy`): a
  * thread that posted a status of its own has said where it stands.
+ *
+ * Between the two comes the finish that has slipped ("20 min late", muted, from the time its clock shows: `eta`,
+ * passed only where the row's clock is its finish): a row has one fact, the amber one first, then how late it is,
+ * then the command's count or sign of life.
  */
-export function rowFact(meta: Partial<Pick<SessionMeta, "busyWith">>, now: number, busy: boolean): LineFact | null {
+export function rowFact(meta: Partial<Pick<SessionMeta, "busyWith">>, now: number, busy: boolean, eta?: BoardDigest["eta"] | null): LineFact | null {
   const fact = lineFact(meta.busyWith, now);
-  return fact && (fact.warn || busy) ? fact : null;
+  if (fact?.warn) return fact;
+  const late = eta && etaLive(eta, now) ? lateFact(eta) : "";
+  if (late) return { text: late, warn: false };
+  return fact && busy ? fact : null;
 }
 
 /** A bar row's shape, one rule for the row and for the list's first guess at
@@ -218,10 +225,12 @@ export function barShape(
   return { bar, said, status: bar !== null && (!open || (!said && line.detail !== "")) };
 }
 
-/** A Working or Waiting row's finish as its clock says it, in this device's zone: "8:20 AM", another day "Wed 8 AM".
- *  "" with no time from the host: under a heading that says "Done by" a row says its finish or nothing. */
+/** A Working or Waiting row's finish as its clock says it, in this device's zone: "8:20 AM", another day
+ *  "Tue 12:20 AM", the head's own words for the same instant (etaWords.ts `dueClock`). "" with no time from the
+ *  host, and for one whose moment has passed with no new one (`etaLive`): under a heading that says "Done by" a
+ *  row says its finish or nothing. */
 export function rowDue(digest: Pick<BoardDigest, "eta">, now: number, zone?: string): string {
-  return digest.eta ? clockShort(digest.eta.at, now, zone) : "";
+  return etaLive(digest.eta, now) ? dueClock(digest.eta!.at, now, zone) : "";
 }
 
 /**
@@ -237,14 +246,16 @@ export function taskDues(todos: readonly TodoItem[], eta: BoardDigest["eta"], no
   const none = todos.map(() => undefined);
   const steps = eta?.steps ?? [];
   const open = todos.filter((t) => t.status !== "completed");
-  if (!steps.length || open.length !== steps.length + (eta?.more ?? 0)) return none;
+  // A time that has outlived its moment says nothing of its steps either.
+  if (!etaLive(eta, now) || !steps.length || open.length !== steps.length + (eta?.more ?? 0)) return none;
   const same = steps.every((step, i) => step.name === stripEstimate(open[i].content).trim() && (step.minutes ?? null) === minutesIn(open[i].content) && step.status === open[i].status);
   if (!same) return none;
   let next = 0;
   return todos.map((t) => {
     if (t.status === "completed") return undefined;
     const step = steps[next++];
-    return step?.at !== undefined ? clockShort(step.at, now, zone) : undefined;
+    // A step's own time that has passed with no new one says nothing, whatever the thread's finish.
+    return step?.at !== undefined && etaLive({ at: step.at }, now) ? dueClock(step.at, now, zone) : undefined;
   });
 }
 

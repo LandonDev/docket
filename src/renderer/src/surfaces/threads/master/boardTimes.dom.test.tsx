@@ -3,19 +3,20 @@
  *  column, a step's, each open task's, and the rows for what has not started. */
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render } from "@testing-library/react";
+import { computeAccessibleName } from "dom-accessibility-api";
 import type { BoardDigest } from "@server/shared/contract-batch";
 import type { Eta } from "@server/shared/contract-eta";
-import { clockShort, etaWords } from "@shared/etaWords";
+import { dueClock, etaWords } from "@shared/etaWords";
 import { TooltipProvider } from "../../../components/ui/tooltip";
 import type { TodoItem } from "../../../lib/tcserver/todos";
 import type { SessionMeta } from "../../../lib/tcserver/types";
 import { wireMeta } from "../../../test/fakeMetaLink";
 import { comingRows } from "./boardModel";
-import { StatusHead } from "./boardParts";
-import { ComingRowView, HeadFinish } from "./boardTimes";
+import { StatusHead, StatusStrip } from "./boardParts";
+import { ComingRowView, FinishLine, HeadFinish } from "./boardTimes";
 import { StepRow } from "./BoardRows";
 import { MasterRowView } from "./MasterRow";
-import { rowDue } from "./rowBody";
+import { rowDue, taskDues } from "./rowBody";
 import type { LiveStep } from "./steps";
 
 afterEach(cleanup);
@@ -29,43 +30,174 @@ const menu = { rowsFor: () => [], onPick: () => {}, onOpenChange: () => {} };
 const meta = (over: Partial<SessionMeta> = {}) => ({ ...wireMeta("c1"), environmentId: "local", status: "running", activity: "Editing", ...over }) as SessionMeta;
 
 describe("the head's finish", () => {
+  const head = (finish: Eta) => draw(<HeadFinish eta={{ finish, coming: [] }} now={NOW} />);
+
   it("says Done and the time on this device's clock, the time in medium weight, in the foreground and never cut", () => {
-    draw(<HeadFinish finish={eta(153)} now={NOW} />);
+    head(eta(153));
     const finish = document.querySelector("[data-finish]")!;
     expect(finish.textContent).toBe(`Done ${etaWords(NOW + 153 * MIN, NOW)}`);
     expect(finish.textContent).toMatch(/^Done about \d{1,2}:\d\d [AP]M$/);
     expect(finish.querySelector(".font-medium")?.textContent).toBe(etaWords(NOW + 153 * MIN, NOW).replace(/^about /, ""));
-    expect(classes(finish)).toEqual(expect.arrayContaining(["shrink-0", "whitespace-nowrap", "text-foreground", "tabular-nums"]));
+    expect(classes(finish)).toEqual(expect.arrayContaining(["shrink-0", "whitespace-nowrap", "text-foreground"]));
+    expect(classes(finish.parentElement)).toContain("tabular-nums");
     expect(finish.hasAttribute("data-late")).toBe(false);
+    expect(document.querySelector("[data-finish-late]")).toBeNull();
   });
 
-  it("is the same ink when it is late: no amber, the mark alone for whoever asks", () => {
-    draw(<HeadFinish finish={eta(60, { late: 45 * MIN })} now={NOW} />);
+  it("says how far it has slipped in words after the time, muted: the same ink, no amber, and the words cut before the time is", () => {
+    head(eta(60, { late: 45 * MIN }));
     const finish = document.querySelector("[data-finish]")!;
     expect(finish.hasAttribute("data-late")).toBe(true);
     expect(finish.className).not.toContain("warning");
     expect(classes(finish)).toContain("text-foreground");
-    // What the hover says is a screen reader's too: late first, then the range and what the time rests on.
-    expect(finish.getAttribute("aria-description")).toMatch(/^Late by 45 min\. Likely .+ to .+\. From 40 finished steps and threads like it, and its pace so far\.$/);
+    const late = document.querySelector("[data-finish-late]")!;
+    expect(late.previousElementSibling).toBe(finish);
+    expect(finish.parentElement!.textContent).toBe(`Done ${etaWords(NOW + 60 * MIN, NOW)}, 45 min later than planned`);
+    expect(classes(late)).toEqual(expect.arrayContaining(["text-muted-foreground", "truncate", "min-w-0"]));
+    expect(late.className).not.toMatch(/warning|destructive/);
+    cleanup();
+    head(eta(60, { late: 80 * MIN }));
+    expect(document.querySelector("[data-finish-late]")!.textContent).toBe(", 1 hr 20 min later than planned");
+    // The hover keeps the range and what the time rests on: how late is on the line, said once.
+    expect(document.querySelector("[data-finish]")!.getAttribute("aria-description")).toMatch(/^Likely .+ to .+\. From 40 finished steps and threads like it, and its pace so far\.$/);
+  });
+
+  it("is the same instant in the same words as the last row under it (the design council, round 6)", () => {
+    // Opus's table, read at 11:50 PM on Monday, December 7, and Sol's instant, Tuesday 11:35 PM read that Monday.
+    const late = new Date(2026, 11, 7, 23, 50).getTime();
+    const table: [number, number, string][] = [
+      [late, new Date(2026, 11, 8, 0, 20).getTime(), "Tue 12:20 AM"],
+      [late, new Date(2026, 11, 8, 1, 40).getTime(), "Tue 1:40 AM"],
+      [late, new Date(2026, 11, 8, 2, 25).getTime(), "Tue 2:25 AM"],
+      [late, new Date(2026, 11, 9, 11, 10).getTime(), "Wed 11 AM"],
+      [NOW, new Date(2026, 11, 8, 23, 35).getTime(), "Tue 11:35 PM"],
+    ];
+    for (const [now, at, column] of table) {
+      const time: Eta = { at, low: at - 10 * MIN, high: at + 30 * MIN, asOf: now, basis: { from: "history", samples: 40 } };
+      const [last] = comingRows([{ kind: "step", id: "release", title: "Release", stepKind: "release", eta: time }]);
+      draw(
+        <>
+          <HeadFinish eta={{ finish: time, coming: [] }} now={now} />
+          <ComingRowView coming={last} now={now} />
+        </>,
+      );
+      const said = document.querySelector("[data-coming] [data-clock]")!.textContent!.replace(/^Done by /, "");
+      expect(said).toBe(column);
+      expect(document.querySelector("[data-finish]")!.textContent).toBe(`Done about ${said}`);
+      // A thread row's clock says it the same way.
+      expect(rowDue({ eta: time }, now)).toBe(column);
+      cleanup();
+    }
   });
 
   it("stands first on the head's second line, with the age giving way before it; with no status it has the line alone", () => {
     const status = { line: "Four of nine are done.", at: NOW - 2 * MIN, movedAt: null, stale: false };
-    draw(<StatusHead status={status} now={NOW} finish={<HeadFinish finish={eta(60)} now={NOW} />} />);
-    const finish = document.querySelector("[data-finish]")!;
+    const finish = <HeadFinish eta={{ finish: eta(60), coming: [] }} now={NOW} />;
+    draw(<StatusHead status={status} now={NOW} finish={finish} />);
+    const line = document.querySelector("[data-finish-line]")!;
     const age = document.querySelector("[data-status-age]")!;
-    expect(finish.parentElement).toBe(age.parentElement);
-    expect(finish.parentElement!.firstElementChild).toBe(finish);
-    expect(classes(age)).toContain("shrink");
+    expect(line.parentElement).toBe(age.parentElement);
+    expect(line.parentElement!.firstElementChild).toBe(line);
+    expect(line.firstElementChild).toBe(document.querySelector("[data-finish]"));
+    expect(classes(age)).toContain("shrink-[999]");
     expect(classes(age)).not.toContain("shrink-0");
     cleanup();
-    draw(<StatusHead status={null} now={NOW} finish={<HeadFinish finish={eta(60)} now={NOW} />} />);
+    draw(<StatusHead status={null} now={NOW} finish={finish} />);
     expect(document.querySelector("[data-finish]")).not.toBeNull();
     expect(document.querySelector("[data-status-age]")).toBeNull();
     cleanup();
     // With no finish the age keeps its width, as before.
     draw(<StatusHead status={status} now={NOW} />);
     expect(classes(document.querySelector("[data-status-age]"))).toContain("shrink-0");
+    cleanup();
+    // A finish that says more than a time has the line in a narrow head: an age cut to a letter says nothing.
+    draw(<StatusHead status={status} now={NOW} finish={<HeadFinish eta={{ finish: eta(60, { late: 45 * MIN }), coming: [] }} now={NOW} />} finishLong />);
+    expect(classes(document.querySelector("[data-status-age]"))).toContain("@max-[30rem]/head:hidden");
+    cleanup();
+    draw(<StatusHead status={status} now={NOW} finish={finish} />);
+    expect(classes(document.querySelector("[data-status-age]"))).not.toContain("@max-[30rem]/head:hidden");
+  });
+
+  it("says what holds the finish where the finish would stand, muted, when the host says why; nothing from a host that does not", () => {
+    draw(<HeadFinish eta={{ heldBy: { title: "iPad layout", more: 0, why: "no-time" }, coming: [] }} now={NOW} />);
+    const none = document.querySelector("[data-no-finish]")!;
+    expect(none.textContent).toBe("No finish yet: iPad layout has no estimate");
+    expect(classes(none)).toEqual(expect.arrayContaining(["text-muted-foreground", "min-w-0"]));
+    expect(document.querySelector("[data-finish]")).toBeNull();
+    cleanup();
+    draw(<HeadFinish eta={{ heldBy: { title: "iPad layout", more: 2, why: "no-time" }, coming: [] }} now={NOW} />);
+    expect(document.querySelector("[data-no-finish]")!.textContent).toBe("No finish yet: iPad layout and 2 more have no estimate");
+    cleanup();
+    draw(<HeadFinish eta={{ heldBy: { title: "Tests", more: 0, why: "failed" }, coming: [] }} now={NOW} />);
+    expect(document.querySelector("[data-no-finish]")!.textContent).toBe("No finish yet: Tests failed");
+    cleanup();
+    draw(<HeadFinish eta={{ heldBy: { title: "Foundation", more: 0, why: "missing" }, coming: [] }} now={NOW} />);
+    expect(document.querySelector("[data-no-finish]")!.textContent).toBe("No finish yet: nothing here is named Foundation");
+    cleanup();
+    // A long name gives way before what happened to it does: the name is the part that is cut.
+    const long = "The second half of the phone board, with the conflict screen and the retry of failed sends in one pass";
+    draw(<HeadFinish eta={{ heldBy: { title: long, more: 0, why: "failed" }, coming: [] }} now={NOW} />);
+    const [lead, name, tail] = [...document.querySelector("[data-no-finish]")!.children];
+    expect([lead.textContent, name.textContent, tail.textContent]).toEqual(["No finish yet: ", long, " failed"]);
+    expect(classes(lead)).toContain("shrink-0");
+    expect(classes(tail)).toContain("shrink-0");
+    expect(classes(name)).toEqual(expect.arrayContaining(["min-w-0", "truncate"]));
+    cleanup();
+    // An older host's answer has no reason: the head stays bare.
+    const { container } = draw(<HeadFinish eta={{ coming: [] }} now={NOW} />);
+    expect(container.textContent).toBe("");
+  });
+
+  it("draws no time for an estimate whose moment has passed with no new one, in the head, a row, a task and a thing not started", () => {
+    // Sol: a 9:15 estimate that outlived a sleep until 9:30 read "Done about 9:30 AM".
+    const stale = eta(-15);
+    const { container } = draw(<HeadFinish eta={{ finish: stale, coming: [] }} now={NOW} />);
+    expect(container.textContent).toBe("");
+    expect(rowDue({ eta: stale }, NOW)).toBe("");
+    expect(taskDues([{ content: "Tests", status: "in_progress" }], { ...stale, steps: [{ name: "Tests", status: "in_progress", at: NOW - 15 * MIN }] }, NOW)).toEqual([undefined]);
+    // A task's own time that has passed says nothing while the thread's finish still stands (a 6:57 task at 7:12).
+    const live = { ...eta(30), steps: [{ name: "Tests", status: "in_progress" as const, at: NOW - 15 * MIN }, { name: "Merge", status: "pending" as const, at: NOW + 30 * MIN }] };
+    expect(taskDues([{ content: "Tests", status: "in_progress" }, { content: "Merge", status: "pending" }], live, NOW)).toEqual([undefined, dueClock(NOW + 30 * MIN, NOW)]);
+    cleanup();
+    const [gone] = comingRows([{ kind: "step", id: "release", title: "Release", stepKind: "release", eta: stale }]);
+    draw(<ComingRowView coming={gone} now={NOW} />);
+    expect(document.querySelector("[data-coming] [data-clock]")!.textContent).toBe("");
+    expect(document.querySelector("[data-coming] [data-due]")).toBeNull();
+    cleanup();
+    // One that has only just passed still reads as now: the host's next look is on its way.
+    draw(<HeadFinish eta={{ finish: eta(-1), coming: [] }} now={NOW} />);
+    expect(document.querySelector("[data-finish]")!.textContent).toBe(`Done ${etaWords(NOW, NOW)}`);
+  });
+});
+
+describe("the folded strip's finish", () => {
+  const status = { line: "Four of nine are done.", at: NOW - 2 * MIN, movedAt: null, stale: false };
+
+  it("stands ahead of the age on the strip's first line, in the head's own words, and takes no hover of its own inside the press", () => {
+    draw(<StatusStrip status={status} needs="" now={NOW} onShow={() => {}} finish={<FinishLine finish={eta(60, { late: 45 * MIN })} now={NOW} />} />);
+    const line = document.querySelector("[data-status-strip] [data-finish-line]")!;
+    const age = document.querySelector("[data-status-strip] [data-status-age]")!;
+    const words = document.querySelector("[data-status-strip] [data-status-words]")!;
+    // The finish and the age are one group after the sentence: beside it, or under it together.
+    expect(words.nextElementSibling).toBe(line.parentElement);
+    expect(line.parentElement!.hasAttribute("data-strip-times")).toBe(true);
+    expect(line.nextElementSibling).toBe(age);
+    expect(line.textContent).toBe(`Done ${etaWords(NOW + 60 * MIN, NOW)}, 45 min later than planned`);
+    // The sentence keeps the width that holds it whole: with no room beside it the finish and the age go under it.
+    expect(classes(words)).toEqual(expect.arrayContaining(["basis-[22rem]", "flex-1", "line-clamp-2"]));
+    expect(classes(words.parentElement)).toContain("flex-wrap");
+    expect(line.querySelector("[data-finish]")!.hasAttribute("aria-description")).toBe(false);
+    expect(line.closest("button")).toBe(document.querySelector("[data-strip-press]"));
+  });
+
+  it("is said with no status too, and nothing is drawn with no finish", () => {
+    draw(<StatusStrip status={null} needs="" now={NOW} onShow={() => {}} finish={<FinishLine finish={eta(60)} now={NOW} />} />);
+    expect(document.querySelector("[data-status-strip] [data-finish]")!.textContent).toBe(`Done ${etaWords(NOW + 60 * MIN, NOW)}`);
+    cleanup();
+    draw(<StatusStrip status={status} needs="" now={NOW} onShow={() => {}} />);
+    expect(document.querySelector("[data-status-strip] [data-finish]")).toBeNull();
+    // With no finish the line is as it was: one row, the sentence taking what the age leaves.
+    expect(classes(document.querySelector("[data-status-strip] [data-status-words]")!.parentElement)).not.toContain("flex-wrap");
   });
 });
 
@@ -76,7 +208,7 @@ describe("a row's clock under Done by", () => {
   it("is the row's finish, bare, in the foreground, said as Done by to a screen reader", () => {
     view({ eta: eta(68) }, true);
     const clock = document.querySelector("[data-clock]")!;
-    expect(clock.textContent).toBe(`Done by ${clockShort(NOW + 68 * MIN, NOW)}`);
+    expect(clock.textContent).toBe(`Done by ${dueClock(NOW + 68 * MIN, NOW)}`);
     expect(clock.querySelector(".sr-only")?.textContent).toBe("Done by ");
     expect(clock.hasAttribute("data-due")).toBe(true);
     expect(classes(clock)).toEqual(expect.arrayContaining(["w-16", "shrink-0", "tabular-nums", "text-foreground", "justify-end"]));
@@ -85,6 +217,83 @@ describe("a row's clock under Done by", () => {
   it("is empty, with nothing said, for a row its host gave no time", () => {
     view({}, true);
     expect(document.querySelector("[data-clock]")!.textContent).toBe("");
+  });
+
+  it("says a finish that has slipped as the row's one fact after its line, muted, with the clock in the same ink", () => {
+    const late: BoardDigest = { state: "Two columns work in landscape; portrait is next.", eta: eta(68, { late: 20 * MIN }) };
+    const row = (m: SessionMeta, due = true) =>
+      draw(<MasterRowView meta={m} digest={late} agents={null} landed={false} host={null} hostGlyph={() => null} onOpen={() => {}} menu={menu} group="working" clock={due ? rowDue(late, NOW) : "41m"} due={due} now={NOW} />);
+    row(meta());
+    const fact = document.querySelector("[data-line-fact]")!;
+    expect(fact.textContent).toBe("20 min late");
+    expect(classes(fact)).toContain("text-muted-foreground");
+    expect(fact.className).not.toMatch(/warning|destructive/);
+    // The clock is the revised time, in the foreground as every finish is, with no word of its own.
+    const clock = document.querySelector("[data-clock]")!;
+    expect(clock.textContent).toBe(`Done by ${dueClock(NOW + 68 * MIN, NOW)}`);
+    expect(classes(clock)).toContain("text-foreground");
+    expect(clock.hasAttribute("aria-description")).toBe(false);
+    // The row's name for a reader says it with the line.
+    expect(document.querySelector("[data-row-status] [aria-label]")?.getAttribute("aria-label")).toBe("Working: Two columns work in landscape; portrait is next, 20 min late");
+    cleanup();
+    // Before the command's count or sign of life.
+    row(meta({ busyWith: { line: "Running the tests", since: NOW - 5 * MIN, item: "t1", lastOutputAt: NOW - 20_000, count: { done: 14, total: 40 } } }));
+    expect(document.querySelector("[data-line-fact]")!.textContent).toBe("20 min late");
+    cleanup();
+    // Where the row's clock is no finish (its heading says nothing over it), no lateness is said either.
+    row(meta(), false);
+    expect(document.querySelector("[data-line-fact]")).toBeNull();
+  });
+
+  it("says the slip once in the row's name, whichever shape the row has", () => {
+    const late: BoardDigest = { state: "Running tests", eta: eta(68, { late: 20 * MIN }), todos: [{ content: "Tests", status: "in_progress" }, { content: "Merge", status: "pending" }] };
+    for (const tasksOpen of [false, true]) {
+      draw(<MasterRowView meta={meta()} digest={late} agents={null} landed={false} host={null} hostGlyph={() => null} onOpen={() => {}} menu={menu} group="working" clock={rowDue(late, NOW)} due now={NOW} tasksOpen={tasksOpen} />);
+      const name = computeAccessibleName(document.querySelector("[data-group='working']")!);
+      expect(name.match(/20 min late/g)).toHaveLength(1);
+      // The words on screen are the eye's: the label says them to a reader.
+      expect(document.querySelector("[data-line-fact]")!.getAttribute("aria-hidden")).toBe("true");
+      cleanup();
+    }
+  });
+
+  it("says a Waiting row's slip after its cause, and mutes its clock when its command has gone quiet", () => {
+    // A thread waiting to merge, twenty minutes past the time first shown for it.
+    const late: BoardDigest = { wait: { kind: "gate-queue", ahead: 1 }, eta: eta(13, { late: 20 * MIN }) };
+    const waiting = (m: SessionMeta) =>
+      draw(<MasterRowView meta={m} digest={late} agents={null} landed={false} host={null} hostGlyph={() => null} onOpen={() => {}} menu={menu} group="waiting" dense clock={rowDue(late, NOW)} due now={NOW} />);
+    waiting(meta());
+    const fact = document.querySelector("[data-line-fact]")!;
+    expect(fact.textContent).toBe("20 min late");
+    expect(classes(fact)).toContain("text-muted-foreground");
+    expect(fact.previousElementSibling).toBe(document.querySelector("[data-row-status]"));
+    expect(classes(document.querySelector("[data-clock]"))).toContain("text-foreground");
+    expect(computeAccessibleName(document.querySelector("[data-group='waiting']")!).match(/20 min late/g)).toHaveLength(1);
+    cleanup();
+    // Its command has printed nothing for eleven minutes: the amber fact, and a clock that is no fact to read.
+    waiting(meta({ busyWith: { line: "Running the merge tests", since: NOW - 32 * MIN, item: "t1", quietSince: NOW - 11 * MIN, lastOutputAt: NOW - 11 * MIN } }));
+    expect(document.querySelector("[data-line-fact]")!.textContent).toBe("no output for 11m");
+    const clock = document.querySelector("[data-clock]")!;
+    expect(clock.hasAttribute("data-unsure")).toBe(true);
+    expect(classes(clock)).not.toContain("text-foreground");
+    cleanup();
+    // On time and alive, the row is as it was: its cause alone.
+    draw(<MasterRowView meta={meta()} digest={{ wait: { kind: "gate-queue", ahead: 1 }, eta: eta(13) }} agents={null} landed={false} host={null} hostGlyph={() => null} onOpen={() => {}} menu={menu} group="waiting" dense clock="7:25 AM" due now={NOW} />);
+    expect(document.querySelector("[data-line-fact]")).toBeNull();
+  });
+
+  it("puts the amber quiet fact first, and mutes the clock of a thread that may be stuck", () => {
+    const late: BoardDigest = { state: "Large files stall on cellular; trying smaller pieces.", eta: eta(53, { late: 25 * MIN }) };
+    const quiet = meta({ busyWith: { line: "Running the upload test", since: NOW - 32 * MIN, item: "t1", quietSince: NOW - 11 * MIN, lastOutputAt: NOW - 11 * MIN } });
+    draw(<MasterRowView meta={quiet} digest={late} agents={null} landed={false} host={null} hostGlyph={() => null} onOpen={() => {}} menu={menu} group="working" clock={rowDue(late, NOW)} due now={NOW} />);
+    const fact = document.querySelector("[data-line-fact]")!;
+    expect(fact.textContent).toBe("no output for 11m");
+    expect(classes(fact)).toContain("text-warning");
+    const clock = document.querySelector("[data-clock]")!;
+    expect(clock.textContent).toBe(`Done by ${dueClock(NOW + 53 * MIN, NOW)}`);
+    expect(clock.hasAttribute("data-unsure")).toBe(true);
+    expect(classes(clock)).toContain("text-muted-foreground");
+    expect(classes(clock)).not.toContain("text-foreground");
   });
 
   it("is how long, muted, where the heading says nothing over it", () => {
@@ -112,7 +321,7 @@ describe("a row's clock under Done by", () => {
     draw(<MasterRowView meta={meta()} digest={digest} agents={null} landed={false} host={null} hostGlyph={() => null} onOpen={() => {}} menu={menu} group="working" clock={rowDue(digest, NOW)} due now={NOW} tasksOpen />);
     const rows = [...document.querySelectorAll("[data-task-fold] li")];
     expect(rows.map((li) => li.querySelector(".task-label")?.textContent)).toEqual(["Read the brief", "Write the rule", "Tests", "Merge"]);
-    expect(rows.map((li) => li.querySelector("[data-task-due]")?.textContent ?? null)).toEqual([null, `Done by ${clockShort(NOW + 23 * MIN, NOW)}`, `Done by ${clockShort(NOW + 38 * MIN, NOW)}`, null]);
+    expect(rows.map((li) => li.querySelector("[data-task-due]")?.textContent ?? null)).toEqual([null, `Done by ${dueClock(NOW + 23 * MIN, NOW)}`, `Done by ${dueClock(NOW + 38 * MIN, NOW)}`, null]);
     expect(classes(rows[1].querySelector("[data-task-due]"))).toContain("text-foreground");
     expect(classes(rows[2].querySelector("[data-task-due]"))).toContain("text-muted-foreground");
     // The row's own line names the task in hand without its minutes.
@@ -160,7 +369,7 @@ describe("a thing that has not started", () => {
     expect(row().getAttribute("data-coming")).toBe("planned");
     expect(row().querySelector("[data-row-title]")?.textContent).toBe("Release notes");
     expect(row().querySelector("[data-row-status]")?.textContent).toBe("After Conflict screen");
-    expect(row().querySelector("[data-clock]")?.textContent).toBe(`Done by ${clockShort(NOW + 123 * MIN, NOW)}`);
+    expect(row().querySelector("[data-clock]")?.textContent).toBe(`Done by ${dueClock(NOW + 123 * MIN, NOW)}`);
     expect(classes(row().querySelector("[data-clock]"))).toEqual(expect.arrayContaining(["w-16", "text-foreground"]));
     expect(row().querySelector("button, a, [tabindex], [role='button']")).toBeNull();
   });

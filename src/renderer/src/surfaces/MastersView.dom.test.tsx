@@ -76,6 +76,26 @@ describe("the Masters page", () => {
     expect(second.querySelector("[data-row-finish]")).toBeNull();
   });
 
+  it("says how far a finish has slipped after it, muted, as the board's head does, and no finish once its moment has passed", () => {
+    const two = fixture("Two masters").props;
+    const with_ = (eta: (was: NonNullable<(typeof two.rows)[number]["eta"]>) => NonNullable<(typeof two.rows)[number]["eta"]>) => ({ ...two, rows: two.rows.map((row) => (row.eta ? { ...row, eta: eta(row.eta) } : row)) });
+    render(<MastersPage {...with_((eta) => ({ ...eta, late: 45 * 60_000 }))} />);
+    const [first] = masters();
+    expect(first.querySelector("[data-row-finish]")!.textContent).toBe("Done about 3:10 AM");
+    const late = first.querySelector("[data-finish-late]")!;
+    expect(late.textContent).toBe(", 45 min later than planned");
+    expect(late.className).toContain("text-muted-foreground");
+    expect(late.className).not.toMatch(/warning|destructive|hidden/);
+    // With no room beside the status the finish goes under it, whole: the slip is on screen at every width.
+    expect(first.querySelector("[data-row-line]")!.parentElement!.className).toContain("flex-wrap");
+    expect(within(first).getByRole("button", { name: /, Done about 3:10 AM, 45 min later than planned, 4 min ago$/ })).toBeTruthy();
+    cleanup();
+    // A time from before a sleep: nothing is said until the host answers.
+    render(<MastersPage {...with_((eta) => ({ ...eta, at: FIXTURE_NOW - 15 * 60_000 }))} />);
+    expect(masters()[0].querySelector("[data-row-finish]")).toBeNull();
+    expect(within(masters()[0]).getByRole("button").getAttribute("aria-label") ?? "").not.toContain("Done about");
+  });
+
   it("says no finish for a master on a host out of reach: its time is from when it was last heard", () => {
     render(<MastersPage {...fixture("A host out of reach").props} />);
     expect(masters().find((m) => m.dataset.master === "mac1")!.querySelector("[data-row-finish]")).toBeNull();

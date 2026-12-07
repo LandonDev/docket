@@ -173,6 +173,15 @@ describe("rowStatus", () => {
     // Not started, nothing running, or no clock: none.
     expect(rowFact(busy({ notStarted: true, quietSince: at - 11 * 60_000 }), at, true)).toBeNull();
     expect(rowFact({}, at, true)).toBeNull();
+    // A finish that has slipped comes between them: after the amber fact, before the count or the sign of life,
+    // and only where the row's clock is its finish (`eta` passed) and that time still stands.
+    const late = { at: at + 40 * 60_000, low: at, high: at + 80 * 60_000, asOf: at, late: 20 * 60_000, basis: { from: "history" as const, samples: 9 } };
+    expect(rowFact({}, at, false, late)).toEqual({ text: "20 min late", warn: false });
+    expect(rowFact(counting, at, true, late)).toEqual({ text: "20 min late", warn: false });
+    expect(rowFact(busy({ quietSince: at - 11 * 60_000, lastOutputAt: at - 11 * 60_000 }), at, true, late)).toEqual({ text: "no output for 11m", warn: true });
+    expect(rowFact(counting, at, true, { ...late, late: undefined })).toEqual({ text: "14 of 40", warn: false });
+    expect(rowFact(counting, at, true, null)).toEqual({ text: "14 of 40", warn: false });
+    expect(rowFact({}, at, false, { ...late, at: at - 15 * 60_000 })).toBeNull();
     expect(rowFact(counting, 0, true)).toBeNull();
   });
 

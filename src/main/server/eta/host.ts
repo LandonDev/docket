@@ -661,12 +661,17 @@ export class Etas {
     // A name two live threads could each be meant by is not lost: it stays unresolved, and no landing answers it.
     const listed = [...input.map((c) => c.title), ...planned.map((p) => p.title)]
     const lost = [...new Set(planned.flatMap((p) => p.after ?? []))].filter((name) => !listed.some((title) => sameTitle(title, name)))
+    // The names more than one archived landing could be meant by: which is not known, and that is no missing name.
+    const unsure: string[] = []
     if (lost.length) {
       const archived = this.deps.archived?.(masterId) ?? []
       for (const [n, name] of lost.entries()) {
         const pick = archived[matchTitle(archived.map((a) => a.title), name)]
         // Two archived landings under the same words could each be meant: neither is taken.
-        if (!pick || archived.some((a) => a !== pick && sameWords(a.title, pick.title))) continue
+        if (!pick || archived.some((a) => a !== pick && sameWords(a.title, pick.title))) {
+          if (archived.some((a) => sameTitle(a.title, name))) unsure.push(name)
+          continue
+        }
         // One entry a name: two plans may each name the same landing in their own words.
         input.push({ id: `${pick.id}#${n}`, title: pick.title, createdAt: 0, done: true, only: name })
       }
@@ -675,7 +680,7 @@ export class Etas {
     // report, never a stop: the end runs past it (batch.ts).
     const ends = batchSteps.filter((s) => !eachLanding.has(s.id))
     const stuck = ends.some((s) => s.status === 'failed') && ends.some((s) => s.status === 'pending' || s.status === 'failed')
-    const out = outlook({ now, children: input, planned, steps, stuck, slots: this.slotsFor(children) })
+    const out = outlook({ now, children: input, planned, steps, stuck, slots: this.slotsFor(children), ...(unsure.length ? { unsure } : {}) })
     for (const c of children) {
       if (c.status !== 'queued') continue
       const q = out.queued[c.id]
@@ -741,10 +746,44 @@ export class Etas {
     const kept = this.looks.get(masterId)
     if (kept && !fresh && now - kept.at < 1_000 && now >= kept.at) return kept
     const look = this.outlookOf(masterId)
-    const next = { at: now, look, batch: this.settleBatch(masterId, look.out) }
+    const settled = this.settleBatch(masterId, look.out)
+    const heldBy = settled.finish ? undefined : this.heldBy(masterId, look, settled)
+    const next = { at: now, look, batch: heldBy ? { ...settled, heldBy } : settled }
     // Kept only for a master: an id that names none costs a look each ask and holds nothing.
     if (look.children.length || this.planned.has(masterId) || this.finishes.has(masterId)) this.looks.set(masterId, next)
     return next
+  }
+
+  /**
+   * What holds a batch's finish open, for its head to say in a phrase, and only where it is known for sure: the
+   * threads at the root of it by name (one out with no time: stopped, failed, waiting on him, out of reach, or
+   * too new to judge); else the threads waiting to start with no start in sight, less any that waits behind
+   * another of them; else the names planned threads wait for that nothing answers to; else the planned threads
+   * with no length of their own; a failed end step; a step nothing is known of. Each cause is counted once, and
+   * what merely waits behind one is not another. Undefined when nothing is left to do, and when the cause is one
+   * the outlook cannot name (a name two threads could be meant by, planned threads that wait on each other):
+   * a wrong reason is worse than none.
+   */
+  private heldBy(masterId: string, look: ReturnType<Etas['outlookOf']>, batch: BatchEta): BatchEta['heldBy'] {
+    const queued = new Map(look.children.filter((c) => c.status === 'queued').map((c) => [c.id, c]))
+    const held = new Set(look.out.held)
+    const named = (ids: readonly string[]): string[] => ids.flatMap((id) => look.names.get(id) ?? [])
+    const roots = named(look.out.held.filter((id) => !queued.has(id)))
+    // A waiter behind another waiter with no start has none for that reason alone.
+    const waiting = named(look.out.held.filter((id) => queued.has(id) && !(queued.get(id)!.after && held.has(queued.get(id)!.after!))))
+    const none = roots.length ? roots : waiting
+    if (none.length) return { title: none[0], more: none.length - 1, why: 'no-time' }
+    if (look.out.missing.length) return { title: look.out.missing[0], more: look.out.missing.length - 1, why: 'missing' }
+    const blank = batch.coming.filter((c) => c.kind === 'planned' && look.out.lengthless.includes(c.id))
+    if (blank.length) return { title: blank[0].title, more: blank.length - 1, why: 'no-time' }
+    // A planned thread with no time left unexplained: its cause has no sure name.
+    if (batch.coming.some((c) => c.kind === 'planned' && !c.eta)) return undefined
+    // The outlook's own test (`stuck`): an end step that failed holds everything behind it.
+    const each = new Set(this.deps.eachLanding?.(masterId) ?? [])
+    const failed = (this.deps.steps?.(masterId) ?? []).find((s) => !each.has(s.id) && s.status === 'failed')
+    if (failed) return { title: failed.name, more: 0, why: 'failed' }
+    const steps = batch.coming.filter((c) => c.kind === 'step' && !c.eta)
+    return steps.length ? { title: steps[0].title, more: steps.length - 1, why: 'no-time' } : undefined
   }
 
   /** The batch's outlook as shown: its finish held steady and late like a thread's. */
@@ -970,7 +1009,7 @@ export class Etas {
     const zone = this.deps.zone?.()
     const shown = `${etaLine(eta, now, zone)}${zoneNote(zone, now)}`
     const what = caller.isMaster ? 'the batch done' : 'your result'
-    const clash = statusTimeClash(line, eta, zone)
+    const clash = statusTimeClash(line, eta, zone, now)
     if (clash) return ` But it names ${clockWords(clash.said, now, zone)}, and the board shows ${what} ${shown}: post it again with the board's time, or say why yours differs.`
     return ` The board shows ${what} ${shown}.`
   }

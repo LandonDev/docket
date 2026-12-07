@@ -91,6 +91,14 @@ describe("the strip above the composer", () => {
     expect(finish()!.compareDocumentPosition(document.querySelector("button")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it("says nothing for a time whose moment has passed with no new one: an estimate from before a sleep is no time", async () => {
+    const now = Date.now();
+    host({ eta: eta(now, -15) });
+    render(<WorkingStrip session={session({ id: "t1", status: "running", busySince: now - 92_000 })} onStop={() => {}} onResume={() => {}} />);
+    await settle();
+    expect(finish()).toBeNull();
+  });
+
   it("says nothing when the host has no time or cannot answer, and never asks for a subagent or a master", async () => {
     const now = Date.now();
     const none = host({ eta: null });

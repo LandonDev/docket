@@ -296,9 +296,48 @@ a clock time he can read off the board. Read this before changing
   host's
   own. Only text for an agent or a notice uses it.
 
-- **The words** (`src/shared/etaWords.ts`). `etaWords`: "about 3:40 PM",
-  to five minutes when more than half an hour off; another day "about 9:15
-  AM tomorrow", then the weekday, then the date; never a time in the past.
+- **The words** (`src/shared/etaWords.ts`). One function says a time
+  something is due, `dueClock`, so the head, the column, a thread's strip,
+  the Masters page and the menu say one instant in the same words (the
+  design owner's ruling, round 6: the column once rounded any time on a
+  later calendar day to the hour and worded it unlike the head, "Tue 12
+  AM" under "about 12:20 AM tomorrow"). It rounds by how far off the time
+  is, never by the calendar: to the minute within half an hour, to five
+  minutes beyond, to the hour only from twelve hours off ("Wed 11 AM",
+  said with no minutes). A later time never reads earlier than a nearer
+  one: where the coarser rounding would fall behind the last time the
+  finer one says (9:41:01 against 9:41 half an hour off; 9:20 PM against
+  9:19 PM twelve hours off), or run ahead of the first one said past
+  twelve hours (11:38 PM as 11:40 over 11:39 PM), the finer one is kept
+  (`dueAt` is the instant said, and a test walks forty hours of it from a
+  spread of moments). Rounding never leaves the
+  time's own local day: 11:37 PM a day off stays "Tue 11:37 PM", minutes
+  as they are, where the nearest hour is the next day's midnight; an hour
+  the zone's clock skips keeps its minutes too. The board's own words are
+  never a clash with a status that repeats them (`statusTimeClash` takes
+  the reader's `now` and sets clock against clock: "Wed 11 AM" for 11:29
+  agrees, and so does "Sun 3 AM" for 1:40 AM on the night the clocks go
+  forward; a time named that night is read as the clock ran, and a day
+  the status names must be the board's). In the hour that comes twice
+  the night the clocks go back, a time says which it is ("Sun 1:10 AM
+  CST"). Another day is said day first with the short weekday, "Tue 12:20
+  AM"; past six days the date, "Dec 15 9 AM"; today has no day word and
+  nothing says "tomorrow". `etaWords` is "about " before it; never a time
+  in the past. `clockWords` says an instant as it is, to the minute, with
+  the same day words (a limit's reset, the time a moved time was).
+  A finish that has slipped past the first time shown for it says so in
+  words, never in a colour (amber is for what needs him): `laterWords`
+  after the time in a line ("Done about 10:30 AM, 45 min later than
+  planned"), `lateFact` as a row's one fact ("20 min late").
+  `noFinishWords` says why a batch with work left has none ("No finish
+  yet: iPad layout has no estimate", from `BatchEta.heldBy`; "nothing
+  here is named Foundation" where a planned thread waits for a name that
+  is no thread of the batch; `noFinishParts` keeps the name apart so a
+  long one is cut before what happened to it). `etaLive`
+  is whether a time still stands: one whose moment passed two minutes ago
+  outlived what it was worked out from (a sleep, a silent link), and is
+  drawn nowhere until the host answers; short of that a time just passed
+  reads as now.
   `etaLine`: with "late by 20 min, now" before it. `rangeWords`,
   `basisWords` and `etaTitle` for the hover; `etaMoveWords` for the
   timeline; `usualWords` and `usualLeft` for a running command.
@@ -425,13 +464,39 @@ a clock time he can read off the board. Read this before changing
 - **What he sees** (2026-12-07, drawn in the places the status lane left;
   docs/LAYOUT.md "Master" has the board's account). Every time is said on
   the reading device's own clock, in the foreground, and a late one in the
-  same ink: its hover says by how much, the range and what it rests on
-  (`etaHover`). With no time nothing is drawn.
+  same ink, with how late in muted words beside it. A time's hover says
+  the range and what it rests on (`etaTitle`). With no time nothing is
+  drawn, and a time whose moment has passed with no new one is no time
+  (`etaLive`, in the head, a row, a task, a thing not started, the strip,
+  the Masters page and the menu).
   The board's head: "Done about 9:40 AM" first on its second line, the time
-  in medium weight (`HeadFinish`, master/boardTimes.tsx; `FinishWords` is
-  the words everywhere). A row of Working or Waiting: its finish in the
-  clock column, bare ("8:20 AM"; another day "Wed 9 AM", then "Dec 16":
-  `clockShort`), under one word at the group's heading, "Done by". The word
+  in medium weight, then ", 45 min later than planned" once it has slipped
+  (`HeadFinish`, `FinishLine`, master/boardTimes.tsx; `FinishWords` and
+  `FinishLate` are the words everywhere). With no finish on a host that
+  says why, the same place says what holds it, muted: "No finish yet:
+  iPad layout has no estimate" (the thread at the root of it by name,
+  "and 2 more" for others out with no time, each cause counted once and
+  never what merely waits behind it; "Tests failed" for a step; "nothing
+  here is named Foundation" for a plan's missing prerequisite; and no
+  reason at all where the cause has no sure name, a name two threads
+  could be meant by or plans that wait on each other, since a wrong
+  reason is worse than none; the host's `heldBy`, eta/host.ts). The board folded, its strip above the
+  composer says the finish ahead of the age in the same words (`LiveStrip`;
+  with no room beside the status sentence the two go under it). A row of Working or
+  Waiting: its finish in the clock column, bare ("8:20 AM"; another day
+  "Tue 12:20 AM", `dueClock`: the head's finish and the last row under it
+  are the same instant in the same words), under one word at the group's
+  heading, "Done by". A row whose finish has slipped says "20 min late"
+  as its one fact after its line, muted (`rowFact`: the amber quiet fact
+  first, then how late, then the command's count or sign of life; it is in
+  the row's name for a reader, and on no hover, since the clock gives way
+  to the row's presses; the words on screen are hidden from a reader, so
+  the name says them once). A Waiting row whose clock is its finish (a
+  thread waiting to merge) says the quiet fact or the slip after its
+  cause the same way. A row whose command has gone quiet keeps its
+  clock in the column's muted ink (`DUE_UNSURE_CLASS`), in either group:
+  it may well be later, and the host does not move it sooner. A task's
+  own time that has passed says nothing while its thread's finish stands. The word
   shows only over a group with a finish under it, and every row under it
   says its finish or nothing: how long a row has run under that word would
   lie (`boardItems`' `times`; a host that keeps no times draws the board as
@@ -455,7 +520,8 @@ a clock time he can read off the board. Read this before changing
   a subagent, nor for a master, whose batch's finish is its board's head.
   The Masters page: the finish ahead of the status's age on a working
   master's row; the menu bar: "Done about 9:40 AM." before the master's
-  line (`finishOf`, mastersRules.ts: only while the master works and its
+  line; both with how late after it, as the head says it (on a narrow
+  Masters page the finish goes under the status, whole; `finishOf`, mastersRules.ts: only while the master works and its
   turn has not failed; never beside what landed, a failure or a thread that
   blocks it; nothing for a host out of reach).
   Nothing stale: while the master's host is out of reach the board draws no
@@ -600,8 +666,8 @@ a clock time he can read off the board. Read this before changing
   session (`BoardDigests.dropTimes`).
   One case is left as the batch engine has it: a thread that completed a
   turn, was taken up again and then stopped by him reads as done there,
-  and so here. Left as it is, for the status lane's council: a row's own late words are behind no hover (the row's
-  clock gives way to its presses on hover; the thread's strip says them),
-  and a time wider than the 64px column at a larger text size is not
-  measured.
+  and so here. A time wider than the 64px column at a larger text size
+  is not measured. A thread's own strip says how late it is in its hover
+  alone, as before: the ruling names the head, the rows, the Masters page
+  and the menu.
 

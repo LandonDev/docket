@@ -4,7 +4,7 @@ import type { SessionMeta } from './events'
 import { anyNeeds } from './mastersRules'
 import type { Eta } from './contract-eta'
 import { finishOf } from './mastersRules'
-import { MENU_LINE_MAX, ackMaster, adoptBrief, ageWords, blockedOf, briefOfBatch, briefOfMeta, dropDirect, foldMasterPush, landedOf, masterFailure, masterLive, masterRows, mergeThreads, needWords, needsHim, needsOf, nextExpiry, reconcileThreads, trayMenu, type HeldMaster, type MastersByHost } from './mastersMenu'
+import { MENU_LINE_MAX, ackMaster, adoptBrief, ageWords, blockedOf, briefOfBatch, briefOfMeta, dropDirect, finishWords, foldMasterPush, landedOf, masterFailure, masterLive, masterRows, mergeThreads, needWords, needsHim, needsOf, nextExpiry, reconcileThreads, trayMenu, type HeldMaster, type MastersByHost } from './mastersMenu'
 
 const NOW = 1_800_000_000_000
 const MIN = 60_000
@@ -141,6 +141,18 @@ describe("a batch's finish in a master's brief", () => {
     expect(long.length).toBeLessThanOrEqual(MENU_LINE_MAX)
     expect(long.startsWith('Done\u00A0about\u00A03:40\u00A0AM. word')).toBe(true)
     expect(long.endsWith(AGO4)).toBe(true)
+  })
+
+  it('says how far it has slipped in the head own words, another day day first, and nothing once its moment has passed', () => {
+    expect(finishWords(eta(100, { late: 45 * MIN }), NOW, CT)).toBe('Done about 3:40 AM, 45 min later than planned')
+    expect(finishWords(eta(100), NOW, CT)).toBe('Done about 3:40 AM')
+    const lone = (over: Partial<Eta>, minutes = 100): string => masterRows(hostsOf(brief({ eta: eta(minutes, over), line: null, lineAt: null, status: 'running' })), NOW, CT)[0].says
+    expect(lone({ late: 45 * MIN })).toBe('Done about 3:40 AM, 45 min later than planned'.replace(/ /g, '\u00A0'))
+    // 2:00 AM Friday and twenty-three hours: the hour alone from twelve hours off, the day first.
+    expect(finishWords(eta(23 * 60), NOW, CT)).toBe('Done about Sat 1 AM')
+    // A 1:45 AM estimate that outlived a sleep until 2:00 AM is no time: the row says its state, never "Done about 2:00 AM".
+    expect(lone({}, -15)).not.toContain('Done')
+    expect(lone({}, -1)).toContain('Done')
   })
 
   it('is not said where the row says what he must do or a failure, nor for a master at rest', () => {

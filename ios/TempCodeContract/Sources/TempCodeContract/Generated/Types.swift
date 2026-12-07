@@ -3089,11 +3089,51 @@ public struct Coming: Codable, Hashable, Sendable {
 }
 
 public struct BatchEta: Codable, Hashable, Sendable {
+    public struct HeldBy: Codable, Hashable, Sendable {
+        public enum Why: RawRepresentable, Codable, Hashable, Sendable {
+            case noTime
+            case failed
+            case missing
+            /// A value this build does not know; `rawValue` keeps it.
+            case unknown(String)
+
+            public init(rawValue: String) {
+                switch rawValue {
+                case "no-time": self = .noTime
+                case "failed": self = .failed
+                case "missing": self = .missing
+                default: self = .unknown(rawValue)
+                }
+            }
+
+            public var rawValue: String {
+                switch self {
+                case .noTime: "no-time"
+                case .failed: "failed"
+                case .missing: "missing"
+                case .unknown(let value): value
+                }
+            }
+        }
+
+        public let title: String
+        public let more: Int
+        public let why: Why
+
+        public init(title: String, more: Int, why: Why) {
+            self.title = title
+            self.more = more
+            self.why = why
+        }
+    }
+
     public let finish: Eta?
+    public let heldBy: HeldBy?
     public let coming: [Coming]
 
-    public init(finish: Eta? = nil, coming: [Coming]) {
+    public init(finish: Eta? = nil, heldBy: HeldBy? = nil, coming: [Coming]) {
         self.finish = finish
+        self.heldBy = heldBy
         self.coming = coming
     }
 }

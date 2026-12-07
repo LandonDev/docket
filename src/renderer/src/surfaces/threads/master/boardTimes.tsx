@@ -1,6 +1,6 @@
-import type { Eta } from "@server/shared/contract-eta";
-import { clockShort, etaHover } from "@shared/etaWords";
-import { FinishWords } from "../../../components/finishWords";
+import type { BatchEta, Eta } from "@server/shared/contract-eta";
+import { dueClock, etaHover, etaLive, etaTitle, noFinishParts, noFinishWords } from "@shared/etaWords";
+import { FinishLate, FinishWords } from "../../../components/finishWords";
 import { CircleDashed, Terminal } from "../../../chrome/icons";
 import { CutTip } from "../../../components/cutTip";
 import { Item } from "../../../components/ui/item";
@@ -13,26 +13,67 @@ import { CLOCK_COLUMN_CLASS, DUE_CLOCK_CLASS, MODEL_COLUMN_CLASS, TITLE_COLUMN_C
  * The board's expected times (docs/agents/etas.md "What he sees"): when the
  * whole batch will be done, in the head, and a row for each thing that has
  * not started. Every time is the host's instant said on a 12-hour clock in
- * this device's own zone (src/shared/etaWords.ts). A time that is late is
- * the same ink: the hover says by how much, the range and what the time
- * rests on. With no time from the host nothing is said: a wrong time is
- * worse than none.
+ * this device's own zone (src/shared/etaWords.ts), in one way (`dueClock`):
+ * the head's finish and the last row under it are the same instant in the
+ * same words. A finish that has slipped is the same ink, and says by how
+ * much in words after it. The hover says the range and what the time rests
+ * on. With no time from the host nothing is said, and a time whose moment
+ * has passed with no new one is no time (`etaLive`): a wrong time is worse
+ * than none.
  */
 
-/** A time's hover: late first, then the range it likely falls in and what it rests on. */
+/** A time's hover: the range it likely falls in and what it rests on. */
 const HOVER = "max-w-72 text-pretty";
 
-/** The head's finish, first on its second line: "Done about 9:40 AM", the time in medium weight, never cut. */
-export function HeadFinish({ finish, now }: { finish: Eta; now: number }) {
-  const hover = etaHover(finish, now);
+/**
+ * The batch's finish as a line says it, ahead of the update's age in the
+ * head and in the folded strip: "Done about 9:40 AM", the time in medium
+ * weight and never cut, then how far it has slipped (", 45 min later than
+ * planned", muted, cut first). `tip`: the hover with the range, where the
+ * line is not itself a press.
+ */
+export function FinishLine({ finish, now, tip = false }: { finish: Eta; now: number; tip?: boolean }) {
+  const hover = etaTitle(finish, now);
+  const time = "shrink-0 whitespace-nowrap text-foreground";
   return (
-    <Tooltip>
-      {/* The range and what the time rests on are a screen reader's too: a hover is the pointer's alone. */}
-      <TooltipTrigger render={<span className="shrink-0 text-xs whitespace-nowrap text-foreground tabular-nums" aria-description={hover} data-finish data-late={finish.late ? true : undefined} />}>
-        <FinishWords at={finish.at} now={now} />
-      </TooltipTrigger>
-      <TooltipContent className={HOVER}>{hover}</TooltipContent>
-    </Tooltip>
+    <span className="flex min-w-0 items-baseline text-xs tabular-nums" data-finish-line>
+      {tip ? (
+        <Tooltip>
+          {/* The range and what the time rests on are a screen reader's too: a hover is the pointer's alone. */}
+          <TooltipTrigger render={<span className={time} aria-description={hover} data-finish data-late={finish.late ? true : undefined} />}>
+            <FinishWords at={finish.at} now={now} />
+          </TooltipTrigger>
+          <TooltipContent className={HOVER}>{hover}</TooltipContent>
+        </Tooltip>
+      ) : (
+        <span className={time} data-finish data-late={finish.late ? true : undefined}>
+          <FinishWords at={finish.at} now={now} />
+        </span>
+      )}
+      <FinishLate eta={finish} />
+    </span>
+  );
+}
+
+/**
+ * What the head says of when the batch is done, first on its second line:
+ * its finish; with none on a host that says why, what holds it, in one
+ * muted phrase where the finish would stand ("No finish yet: iPad layout
+ * has no estimate"); else nothing.
+ */
+export function HeadFinish({ eta, now }: { eta: BatchEta; now: number }) {
+  if (eta.finish) return etaLive(eta.finish, now) ? <FinishLine finish={eta.finish} now={now} tip /> : null;
+  if (!eta.heldBy) return null;
+  const { lead, title, tail } = noFinishParts(eta.heldBy);
+  return (
+    // A long name gives way, never what happened to it; cut, the whole phrase is its tooltip.
+    <span className="flex min-w-0 text-xs whitespace-pre text-muted-foreground" data-no-finish>
+      <span className="shrink-0">{lead}</span>
+      <CutTip text={noFinishWords(eta.heldBy)}>
+        <span className="min-w-0 truncate">{title}</span>
+      </CutTip>
+      {tail ? <span className="shrink-0">{tail}</span> : null}
+    </span>
   );
 }
 
@@ -45,7 +86,8 @@ export function HeadFinish({ finish, now }: { finish: Eta; now: number }) {
  * waiting thread's does.
  */
 export function ComingRowView({ coming, now }: { coming: ComingRow; now: number }) {
-  const due = coming.eta ? clockShort(coming.eta.at, now) : "";
+  const eta = etaLive(coming.eta, now) ? coming.eta : undefined;
+  const due = eta ? dueClock(eta.at, now) : "";
   return (
     // A waiting thread row's own box (Item, as MasterRow lays it out), so the glyphs, the titles and the lines stand
     // under each other at every width.
@@ -70,13 +112,13 @@ export function ComingRowView({ coming, now }: { coming: ComingRow; now: number 
           </span>
         </CutTip>
         <span className={MODEL_COLUMN_CLASS} />
-        {coming.eta ? (
+        {eta ? (
           <Tooltip>
-            <TooltipTrigger render={<span className={cn(CLOCK_COLUMN_CLASS, DUE_CLOCK_CLASS)} aria-description={etaHover(coming.eta, now)} data-clock data-due />}>
+            <TooltipTrigger render={<span className={cn(CLOCK_COLUMN_CLASS, DUE_CLOCK_CLASS)} aria-description={etaHover(eta, now)} data-clock data-due />}>
               <span className="sr-only">{DONE_BY} </span>
               {due}
             </TooltipTrigger>
-            <TooltipContent className={HOVER}>{etaHover(coming.eta, now)}</TooltipContent>
+            <TooltipContent className={HOVER}>{etaHover(eta, now)}</TooltipContent>
           </Tooltip>
         ) : (
           <span className={CLOCK_COLUMN_CLASS} data-clock />

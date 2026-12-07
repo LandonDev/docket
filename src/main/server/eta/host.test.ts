@@ -904,6 +904,90 @@ describe('a batch on the host', () => {
     expect(r.etas.batch('m').coming.find((c) => c.kind === 'planned')!.startAt).toBe(eta.at)
   })
 
+  describe('why a batch has no finish (the design council, round 6)', () => {
+    const master = (r: Rig): void => void r.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
+    /** The board's answer from a look made now (an answer within a second of the last look reads that look). */
+    const board = (r: Rig) => (r.etas.batch('m'), r.etas.board('m'))
+    const gateStep = (): BatchStep => ({ id: 'gate', name: 'Gate', kind: 'gate', status: 'pending', detail: '', at: null, log: [] })
+
+    it('says what holds the finish open, by name: the thread at the root of it, a failed step, and nothing with nothing left', () => {
+      const r = rig({ slots: () => ({ cap: 4, running: 0 }) })
+      master(r)
+      // One thread waits on him (no time), one waits to start after it, one works with a time of its own.
+      r.meta('ipad', { masterId: 'm', status: 'waiting', title: 'iPad layout' } as Partial<SessionMeta>)
+      r.meta('q', { masterId: 'm', status: 'queued', after: 'ipad', title: 'Conflict screen' } as Partial<SessionMeta>)
+      started(r, 'a', { masterId: 'm', title: 'Search offline' } as Partial<SessionMeta>)
+      estimate(r, 'a', [40, 15, 5])
+      const held = board(r).batch
+      expect(held.finish).toBeUndefined()
+      // The root alone is named: what waits behind it has no time for the same reason.
+      expect(held.heldBy).toEqual({ title: 'iPad layout', more: 0, why: 'no-time' })
+      // A second thread out with no time is counted.
+      r.meta('b', { masterId: 'm', status: 'paused', title: 'Sync status bar' } as Partial<SessionMeta>)
+      expect(board(r).batch.heldBy).toEqual({ title: 'iPad layout', more: 1, why: 'no-time' })
+      // With every thread timed again, a finish stands and no reason is said.
+      r.set('ipad', { status: 'done' })
+      r.set('b', { status: 'done' })
+      const timed = board(r).batch
+      expect(timed.finish).toBeDefined()
+      expect(timed.heldBy).toBeUndefined()
+      // A failed end step holds it by its own name.
+      r.steps.set('m', [{ ...gateStep(), status: 'failed' }, { id: 'release', name: 'Release', kind: 'release', status: 'pending', detail: '', at: null, log: [] }])
+      const stuck = board(r).batch
+      expect(stuck.finish).toBeUndefined()
+      expect(stuck.heldBy).toEqual({ title: 'Gate', more: 0, why: 'failed' })
+    })
+
+    it('names the missing prerequisite of a plan, once, where the planned threads have their own minutes', () => {
+      const r = rig()
+      master(r)
+      // iPad layout waits for a Foundation that is no thread here; Sync status waits for iPad layout.
+      r.etas.planThreads(r.metas.get('m')!, { threads: [{ title: 'iPad layout', minutes: 60, after: ['Foundation'] }, { title: 'Sync status', minutes: 30, after: ['iPad layout'] }] })
+      const b = board(r).batch
+      expect(b.finish).toBeUndefined()
+      expect(b.heldBy).toEqual({ title: 'Foundation', more: 0, why: 'missing' })
+      // Two names nothing answers to are two causes; the same name written twice is one.
+      const plan = (threads: { title: string; minutes: number; after?: string[] }[]) => {
+        r.etas.planThreads(r.metas.get('m')!, { threads })
+        return board(r).batch.heldBy
+      }
+      expect(plan([{ title: 'iPad layout', minutes: 60, after: ['Foundation', 'Fixtures'] }])).toEqual({ title: 'Foundation', more: 1, why: 'missing' })
+      expect(plan([{ title: 'iPad layout', minutes: 60, after: ['Foundation'] }, { title: 'Phone layout', minutes: 60, after: ['foundation'] }])).toEqual({ title: 'Foundation', more: 0, why: 'missing' })
+    })
+
+    it('says no reason where the cause has no sure name: a name two threads could be meant by, plans that wait on each other', () => {
+      const r = rig()
+      master(r)
+      r.meta('fi', { masterId: 'm', status: 'done', title: 'Foundation for iPad' } as Partial<SessionMeta>)
+      r.meta('fa', { masterId: 'm', status: 'done', title: 'Foundation for Android' } as Partial<SessionMeta>)
+      r.etas.planThreads(r.metas.get('m')!, { threads: [{ title: 'iPad layout', minutes: 60, after: ['Foundation'] }] })
+      const two = board(r).batch
+      expect(two.finish).toBeUndefined()
+      expect(two.heldBy).toBeUndefined()
+      r.etas.planThreads(r.metas.get('m')!, { threads: [{ title: 'iPad layout', minutes: 60, after: ['Sync status'] }, { title: 'Sync status', minutes: 30, after: ['iPad layout'] }] })
+      const ring = board(r).batch
+      expect(ring.finish).toBeUndefined()
+      expect(ring.heldBy).toBeUndefined()
+    })
+
+    it('calls no name missing that two archived landings of the batch could each be meant by', () => {
+      const r = rig({ archived: () => [{ id: 'a1', title: 'Foundation' }, { id: 'a2', title: 'foundation' }] })
+      master(r)
+      r.etas.planThreads(r.metas.get('m')!, { threads: [{ title: 'iPad layout', minutes: 60, after: ['Foundation'] }] })
+      const b = board(r).batch
+      expect(b.finish).toBeUndefined()
+      expect(b.heldBy).toBeUndefined()
+    })
+
+    it('counts a thread waiting behind another with no start as no second cause', () => {
+      // One slot, held by work outside the batch that has no time: Foundation waits for it, iPad layout for Foundation.
+      const r = rig({ slots: () => ({ cap: 1, running: 1 }) })
+      master(r)
+      r.meta('f', { masterId: 'm', status: 'queued', title: 'Foundation', createdAt: T0 + 1 } as Partial<SessionMeta>)
+      r.meta('i', { masterId: 'm', status: 'queued', after: 'f', title: 'iPad layout', createdAt: T0 + 2 } as Partial<SessionMeta>)
+      expect(board(r).batch.heldBy).toEqual({ title: 'Foundation', more: 0, why: 'no-time' })
+    })
+  })
   it("tells a board that read a batch's times of its close, though no push ever reached it", () => {
     const open = ['m']
     const r = rig({ openMasters: () => open })

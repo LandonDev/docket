@@ -22,8 +22,8 @@ import { BOARD_FIXTURE_CLOCK, FIXTURE_BOARD, FIXTURE_ROWS, LARGE_BOARD, LOOK_CLO
 import { AccountRow, type AccountPresses } from "./AccountRows";
 import { boardColumns, clockOf, needsLine, type BoardGroupId } from "./boardModel";
 import { FoldLine, GroupHeading, StatusHead, StatusStrip } from "./boardParts";
-import { ComingRowView, HeadFinish } from "./boardTimes";
-import { clockShort } from "@shared/etaWords";
+import { ComingRowView, FinishLine, HeadFinish } from "./boardTimes";
+import { dueClock } from "@shared/etaWords";
 import { LimitRowView, NeedRow, StepRow } from "./BoardRows";
 import { MasterRowView, type SelectedAs } from "./MasterRow";
 import { SelectionBar } from "./SelectionBar";
@@ -144,7 +144,7 @@ export function BoardPreview({
           if (item.kind === "step") {
             const step = steps.find((s) => s.id === item.stepId);
             const at = shown.eta?.coming.find((c) => c.kind === "step" && c.id === item.stepId)?.eta?.at;
-            return step ? <StepRow key={item.key} step={step} rules={shown.batch.rules} clock={now} due={item.times ? (at ? clockShort(at, now) : "") : undefined} onStop={access === "read" ? undefined : never} onRerun={access === "read" ? undefined : never} held={held} /> : null;
+            return step ? <StepRow key={item.key} step={step} rules={shown.batch.rules} clock={now} due={item.times ? (at ? dueClock(at, now) : "") : undefined} onStop={access === "read" ? undefined : never} onRerun={access === "read" ? undefined : never} held={held} /> : null;
           }
           if (item.kind === "coming") return <ComingRowView key={item.key} coming={item.coming} now={now} />;
           const { row } = item.row;
@@ -193,7 +193,7 @@ function BoardColumn({ board, wide = false, list, foot, loaded = true, failed = 
   const unseen = !!board.status && !!board.seen && updateUnseen(board.seen, board.status.at);
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <StatusHead status={board.status} now={now} finish={board.eta?.finish ? <HeadFinish finish={board.eta.finish} now={now} /> : undefined} unseen={unseen} onShowUnseen={backlog ? noop : undefined} onAsk={access === "read" ? undefined : never} held={access === "held" ? "This Mac is not connected" : null} loaded={loaded} failed={failed} onRetry={never} />
+      <StatusHead status={board.status} now={now} finish={board.eta?.finish || board.eta?.heldBy ? <HeadFinish eta={board.eta} now={now} /> : undefined} finishLong={!!board.eta && (board.eta.finish ? !!board.eta.finish.late : !!board.eta.heldBy)} unseen={unseen} onShowUnseen={backlog ? noop : undefined} onAsk={access === "read" ? undefined : never} held={access === "held" ? "This Mac is not connected" : null} loaded={loaded} failed={failed} onRetry={never} />
       <div className="relative flex min-h-0 min-w-0 flex-1">
         {wide ? (
           <div className="flex w-1/2 max-w-[min(760px,calc(100%-528px))] min-w-[480px] shrink-0 flex-col border-r border-border" data-board-column="his">
@@ -361,8 +361,10 @@ export function BoardWeekendShort() {
 }
 
 /** The board's times in the three states that are not the plain one, each at the board's half and in a 400px pane:
- *  `late` (the finish past its promise: the same ink), `none` (the host cannot say: no finish, no time on what waits
- *  for a thread with none, nor on the steps), `long` (a finish two days off) and `untimed` (a host that keeps no times). */
+ *  `late` (the finish past its promise: the same ink, how late in words after it, and the row that slipped says so),
+ *  `none` (the host cannot say: the head says what holds the finish, no time on what waits for a thread with none,
+ *  nor on the steps), `long` (a finish two days off: the head and the last row in the same words) and `untimed` (a
+ *  host that keeps no times). */
 const TIMES_BOARDS = { late: NIGHT_LATE_BOARD, none: NIGHT_NO_FINISH_BOARD, long: NIGHT_LONG_BOARD, untimed: NIGHT_UNTIMED_BOARD };
 
 export function BoardTimes({ state = "late", narrow = false, from }: { state?: keyof typeof TIMES_BOARDS; narrow?: boolean; from?: BoardGroupId }) {
@@ -417,6 +419,18 @@ export function BoardFolded() {
   return (
     <div data-board-shot className="flex max-w-full overflow-hidden bg-background" style={{ width: 800, height: 380 }}>
       <Chat strip={<StatusStrip status={SMALL_BOARD.status} needs={names} now={LOOK_CLOCK} onShow={noop} unseen />} />
+    </div>
+  );
+}
+
+/** A night board folded away, on time and late, at the chat's full width and in a narrow pane: the strip says when
+ *  the batch is done ahead of the age, as the head does; with no room beside the sentence it goes under it. */
+export function BoardFoldedTimes({ state = "plain", width = 800 }: { state?: "plain" | "late"; width?: number }) {
+  const board = state === "late" ? NIGHT_LATE_BOARD : NIGHT_BOARD;
+  const finish = board.eta?.finish;
+  return (
+    <div data-board-shot className="flex max-w-full overflow-hidden bg-background" style={{ width, height: 380 }}>
+      <Chat strip={<StatusStrip status={board.status} needs={needsLine(["Drafts offline", "Enter the code Apple sent to your phone"])} now={board.clock ?? LOOK_CLOCK} onShow={noop} unseen finish={finish ? <FinishLine finish={finish} now={board.clock ?? LOOK_CLOCK} /> : undefined} />} />
     </div>
   );
 }

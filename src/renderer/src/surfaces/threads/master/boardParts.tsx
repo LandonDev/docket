@@ -66,6 +66,7 @@ export function StatusHead({
   now,
   unseen = false,
   finish,
+  finishLong = false,
   watch,
   onShowUnseen,
   onAsk,
@@ -80,6 +81,9 @@ export function StatusHead({
   unseen?: boolean;
   /** When the batch will be done ("Done about 9:40 AM"), ahead of the age. */
   finish?: ReactNode;
+  /** The finish says more than a time (how late it is, or why there is none): in a head under 30rem it has the line,
+   *  and the age, which would be cut to a letter, is not drawn. */
+  finishLong?: boolean;
   /** Watch the head while its update is unseen, until the answer is called (feedSeen.ts). */
   watch?: (el: Element, at: number) => () => void;
   /** Bring what he has not seen under the head into view; passed only while it is off screen or folded. */
@@ -127,7 +131,7 @@ export function StatusHead({
               {unseen ? <span className="sr-only">Not seen yet</span> : null}
               {finish}
               {/* Beside a finish the age gives way first: the finish is never cut. */}
-              {status?.line ? <StatusAge status={status} now={now} className={finish ? "shrink" : "shrink-0"} /> : null}
+              {status?.line ? <StatusAge status={status} now={now} className={finish ? cn("shrink-[999]", finishLong && "@max-[30rem]/head:hidden") : "shrink-0"} /> : null}
               {stale && onAsk ? (
                 <HeldTip held={held}>
                   <Tooltip>
@@ -238,22 +242,53 @@ export function FoldLine({ label, open, onToggle, name, lead = "glyph", ref }: {
  * needs him by name, in amber by its word alone. The whole strip is one
  * press that brings the board back, and the one stop the keyboard makes;
  * the glyph at its end says so to the pointer. The status is whole on two
- * lines. It is drawn whatever it has to say: nothing else can bring the
- * board back.
+ * lines. Ahead of the age comes when the batch will be done, as the head
+ * says it (`finish`): folded, "when is it done" stays in sight; in a strip
+ * with no room for it beside the sentence it goes under it with the age,
+ * so the sentence is never squeezed. It is drawn
+ * whatever it has to say: nothing else can bring the board back.
  */
-export function StatusStrip({ status, needs, now, onShow, unseen = false }: { status: MasterStatus | null; needs: string; now: number; onShow: () => void; /** The master said something he has not seen. */ unseen?: boolean }): ReactNode {
+export function StatusStrip({
+  status,
+  needs,
+  now,
+  onShow,
+  unseen = false,
+  finish,
+}: {
+  status: MasterStatus | null;
+  needs: string;
+  now: number;
+  onShow: () => void;
+  /** The master said something he has not seen. */
+  unseen?: boolean;
+  /** When the batch will be done, ahead of the age, in the head's own words. */
+  finish?: ReactNode;
+}): ReactNode {
   // Always drawn while the board is folded: with the board's header gone, this is the one way back.
   return (
     <div className="mb-1 flex items-start gap-1" data-status-strip>
       <ItemButton size="xs" onClick={onShow} className={cn("-ms-1.5 min-w-0 flex-1 flex-col flex-nowrap items-stretch gap-0.5 rounded-md border-0 px-1.5 py-1", ROW_PRESS)} data-strip-press>
         <span className="sr-only">Show the board. {unseen ? "Not seen yet: " : ""}</span>
         {status?.line ? (
-          <span className="flex min-w-0 items-baseline gap-2">
-            <StatusWords text={status.line} size="line" unseen={unseen} className="line-clamp-2 flex-1" />
-            <StatusAge status={status} now={now} className="shrink-0" />
+          // The sentence keeps the width that holds it whole on two lines: where the finish and the age have no room
+          // beside it they go under it, together.
+          <span className={cn("flex min-w-0 items-baseline gap-x-2", finish && "flex-wrap")}>
+            <StatusWords text={status.line} size="line" unseen={unseen} className={cn("line-clamp-2 flex-1", finish && "basis-[22rem]")} />
+            {finish ? (
+              <span className="flex max-w-full min-w-0 flex-wrap items-baseline gap-x-2" data-strip-times>
+                {finish}
+                <StatusAge status={status} now={now} className="shrink-0" />
+              </span>
+            ) : (
+              <StatusAge status={status} now={now} className="shrink-0" />
+            )}
           </span>
         ) : (
-          <StatusWords text="No status yet" size="line" className="text-muted-foreground" />
+          <span className="flex min-w-0 items-baseline gap-2">
+            <StatusWords text="No status yet" size="line" className="flex-1 text-muted-foreground" />
+            {finish}
+          </span>
         )}
         {needs ? <StatusMark state="waiting" detail={needs} className="h-4 min-w-0" data-strip-needs /> : null}
       </ItemButton>

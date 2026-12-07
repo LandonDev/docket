@@ -332,8 +332,8 @@ describe("a line under the updates", () => {
     // The batch's own names no thread; with no known cause the time before is said.
     expect(of({ eta: moved + HOUR, was: moved + HOUR / 2 })![1]).toMatch(/^The batch is now due about \d{1,2}:\d\d [AP]M \(was \d{1,2}:\d\d [AP]M\)$/);
     expect(of({ eta: moved + HOUR, was: moved + HOUR / 2 })![0]).toBe("");
-    // Said as it stood when it moved: read a day later, a time the next morning is still "tomorrow".
-    expect(of({ sessionId: "o", title: "Outbox", eta: moved + 18 * HOUR, why: "more-work" })![1]).toMatch(/^Now about \d{1,2}:\d\d [AP]M tomorrow: work was added$/);
+    // Said as it stood when it moved, another day by its weekday, which reads right whenever the line is read.
+    expect(of({ sessionId: "o", title: "Outbox", eta: moved + 18 * HOUR, why: "more-work" })![1]).toMatch(/^Now about (Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2}(:\d\d)? [AP]M: work was added$/);
     // An entry with no time says nothing.
     expect(of({ sessionId: "o", title: "Outbox", text: "it moved" })).toBeNull();
   });

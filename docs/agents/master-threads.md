@@ -1146,7 +1146,9 @@ stuck. It is no second board.
 - **A row** is the master's title and its workspace, then its status in
   its own words with that status's age ("4 min ago", `ageWords`). A master
   at work whose host can say when its batch will be done says so ahead of
-  the age, as its board's head does ("Done about 9:40 AM", `PageRow.eta`
+  the age, as its board's head does ("Done about 9:40 AM", then how late
+  it is in muted words, which go under the status with the finish where
+  a narrow page has no room beside it; not one whose moment has passed with no new one; `PageRow.eta`
   from `finishOf`: never beside what landed, a failure or a thread that
   blocks it, and not for a host out of reach, whose time is from when it
   was last heard). With no

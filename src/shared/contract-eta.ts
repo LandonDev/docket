@@ -120,6 +120,13 @@ export type Coming = z.infer<typeof ComingSchema>
 export const BatchEtaSchema = z.object({
   /** when the batch is done: its slowest path through the running threads, the ones waiting behind them, the planned ones and its steps. Absent with no basis */
   finish: EtaSchema.optional(),
+  /**
+   * Why there is no finish, where the host knows what holds it: the first thing with no time by name and how many
+   * more there are (`no-time`), a step that failed (`failed`), or a name a planned thread waits for that is no
+   * thread of the batch (`missing`: the title is that name). Absent with a finish, with nothing left to do, and
+   * from a host that does not say.
+   */
+  heldBy: z.object({ title: z.string(), more: z.number().int(), why: z.enum(['no-time', 'failed', 'missing']) }).optional(),
   coming: z.array(ComingSchema)
 })
 export type BatchEta = z.infer<typeof BatchEtaSchema>

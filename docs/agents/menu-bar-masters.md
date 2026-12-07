@@ -95,8 +95,11 @@ the same names. The page's own rule is src/shared/mastersPage.ts
   Queued), else "Waiting on its batch". A master at work whose host can
   say when its batch will be done leads its status with it, on this Mac's
   clock: "Done about 9:40 AM. Landing the last three lanes (4 min ago)",
-  and with no status says the finish alone (`finishOf`, `finishWords`,
-  mastersRules.ts; never on a row that says a need or a failure).
+  and with no status says the finish alone. A finish that has slipped
+  says by how much, as the board's head does ("Done about 10:30 AM, 45
+  min later than planned"), and one whose moment has passed with no new
+  one is not said (`finishOf` in mastersRules.ts, `finishWords`,
+  etaWords.ts `etaLive`; never on a row that says a need or a failure).
 
 ## Where the masters come from: pushes, never a poll
 

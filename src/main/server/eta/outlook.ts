@@ -68,6 +68,8 @@ export interface OutlookInput {
   stuck?: boolean
   /** the host's slots: how many are free now, and when each thread working here outside this batch is due. Absent: none free, and only this batch's threads free one */
   slots?: { free: number; others: readonly number[] }
+  /** names a planned thread waits for that more than one thing the outlook was not given could be meant by (two archived landings): not known, and not missing */
+  unsure?: readonly string[]
 }
 
 export interface Outlook extends BatchEta {
@@ -75,6 +77,10 @@ export interface Outlook extends BatchEta {
   queued: Record<string, { startAt: number; eta: Eta; wait: EtaWait }>
   /** the threads still out that have no time: they hold the finish open */
   held: string[]
+  /** the names planned threads wait for that nothing answers to: no thread of the batch and no other planned one holds the name, not even one of several it could mean */
+  missing: string[]
+  /** the planned threads with no length of their own (nothing like them has finished here, and no minutes from the master) */
+  lengthless: string[]
   /** when every thread, planned ones too, is done, from this same look (the steps follow it); absent with none out */
   threadsAt?: number
   /** the steps that run now */
@@ -239,6 +245,8 @@ export function outlook(input: OutlookInput): Outlook {
   const coming: Coming[] = []
   const plannedOut = new Map<string, Out>()
   const unknown = new Set<string>()
+  const missing: string[] = []
+  const lengthless: string[] = []
   let pending = [...input.planned]
   while (pending.length) {
     const next: typeof pending = []
@@ -263,13 +271,20 @@ export function outlook(input: OutlookInput): Outlook {
           if (o) waits.push(`planned:${other.id}`)
           else if (unknown.has(other.id)) start = null
           else wait = true
-        } else start = null
+        } else {
+          start = null
+          // No thread and no entry could be meant by it, as against a name two could: then which is not known.
+          const answers = [...pool.map((c) => c.title), ...input.planned.filter((x) => x.id !== p.id).map((x) => x.title)]
+          const unsure = input.unsure?.some((u) => sameWords(u, name)) ?? false
+          if (!unsure && !answers.some((title) => sameTitle(title, name)) && !missing.some((m) => sameWords(m, name))) missing.push(name)
+        }
       }
       if (wait) {
         next.push(p)
         continue
       }
       const entry: Coming = { kind: 'planned', id: p.id, title: p.title, ...(p.threadType ? { threadType: p.threadType } : {}), ...(p.after?.length ? { after: p.after } : {}) }
+      if (!p.whole) lengthless.push(p.id)
       if (p.whole && start !== null) {
         // Each thing it waits for once, and none that another of them already waits for (a thread and the one after it).
         const direct = [...new Set(waits)].filter((id, _i, all) => !all.some((other) => other !== id && behindOf(id, other)))
@@ -385,5 +400,5 @@ export function outlook(input: OutlookInput): Outlook {
         asOf: now,
         basis: { from: measuredOnly ? 'measured' : 'history', samples }
       }
-  return { ...(finish ? { finish } : {}), coming, queued, held, ...(threadsAt !== undefined ? { threadsAt } : {}), running: runningSteps }
+  return { ...(finish ? { finish } : {}), coming, queued, held, missing, lengthless, ...(threadsAt !== undefined ? { threadsAt } : {}), running: runningSteps }
 }

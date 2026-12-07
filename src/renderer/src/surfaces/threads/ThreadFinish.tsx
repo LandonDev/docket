@@ -1,5 +1,5 @@
 import type { ThreadEta } from "@server/shared/contract-eta";
-import { clockShort, etaHover } from "@shared/etaWords";
+import { dueClock, etaHover, etaLive } from "@shared/etaWords";
 import { FinishWords } from "../../components/finishWords";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip";
 import { useThreadEta } from "../../lib/threadEta";
@@ -16,7 +16,8 @@ const STEPS_SHOWN = 6;
  */
 /** The hover's words: the range and what the time rests on, then each step left with when it should end. */
 export function FinishHover({ eta, now }: { eta: ThreadEta; now: number }) {
-  const steps = (eta.steps ?? []).filter((s) => s.at !== undefined);
+  // A step whose own time has passed with no new one is not listed with a time.
+  const steps = (eta.steps ?? []).filter((s) => s.at !== undefined && etaLive({ at: s.at }, now));
   const more = (eta.steps?.length ?? 0) - Math.min(steps.length, STEPS_SHOWN) + (eta.more ?? 0);
   return (
     <span className="flex flex-col gap-1.5">
@@ -27,7 +28,7 @@ export function FinishHover({ eta, now }: { eta: ThreadEta; now: number }) {
             // A list's own order names a step: two tasks may share a name.
             <span key={i} className="contents">
               <span className="truncate">{step.name}</span>
-              <span className="text-right tabular-nums">{clockShort(step.at!, now)}</span>
+              <span className="text-right tabular-nums">{dueClock(step.at!, now)}</span>
             </span>
           ))}
           {more > 0 ? <span className="col-span-2">and {more} more</span> : null}
@@ -43,7 +44,9 @@ export function FinishHover({ eta, now }: { eta: ThreadEta; now: number }) {
  */
 export function StripFinish({ sessionId, environmentId, on, tally, now }: { sessionId: string; environmentId: string | undefined; on: boolean; tally: string; now: number }) {
   const eta = useThreadEta(sessionId, environmentId, on, tally);
-  return eta ? <ThreadFinish eta={eta} now={now || Date.now()} /> : null;
+  const at = now || Date.now();
+  // A time that outlived its moment (a sleep, a silent link) is no time: nothing until the host answers again.
+  return eta && etaLive(eta, at) ? <ThreadFinish eta={eta} now={at} /> : null;
 }
 
 export function ThreadFinish({ eta, now }: { eta: ThreadEta; now: number }) {

@@ -465,7 +465,8 @@ const NIGHT_ROWS: FixtureRow[] = [
   }),
   nightRow("search", "Search offline", { ...OPUS, status: "running" }, { since: night(4, 12), state: "The index is stored on the phone; wiring the search box to it.", stateAt: night(7, 1), todos: todos(3, 5, ["Read the brief", "Store the index", "Build the index", "Wire the search box", "Tests"]), eta: due(night(7, 40)) }),
   // What it runs has printed nothing for eleven minutes: its own status stays, and the row ends in the one amber fact.
-  // It is also past the time it last promised: the same ink on the board, the words on hover.
+  // It is also past the time it last promised: a row has one fact, and the amber one comes first. Its clock is
+  // muted, since a thread that may be stuck may well be later.
   nightRow(
     "files",
     "Attachments offline",
@@ -549,11 +550,25 @@ export const NIGHT_UNTIMED_BOARD: FixtureBoard = { ...NIGHT_BOARD, rows: NIGHT_R
 export const NIGHT_NO_FINISH_BOARD: FixtureBoard = {
   ...NIGHT_BOARD,
   rows: NIGHT_ROWS.map((row) => (row.meta.id === "ipad" || row.meta.id === "conflict" ? { ...row, digest: { ...row.digest, eta: undefined } } : row)),
-  eta: { coming: NIGHT_ETA.coming.map(({ eta: _eta, startAt: _startAt, ...c }) => c) },
+  eta: { heldBy: { title: "iPad layout", more: 0, why: "no-time" }, coming: NIGHT_ETA.coming.map(({ eta: _eta, startAt: _startAt, ...c }) => c) },
 };
-/** The same morning with the finish past the time it last promised. */
-export const NIGHT_LATE_BOARD: FixtureBoard = { ...NIGHT_BOARD, eta: { ...NIGHT_ETA, finish: { ...NIGHT_ETA.finish!, at: night(10, 30), low: night(10, 5), high: night(11, 40), late: 45 * MIN } } };
-/** A finish on another day: the head says the day, a row's clock the day and the hour. */
+/** The same morning with the finish past the time it first promised, as a host says it: one thread has slipped
+ *  (iPad layout, from 9:05 to 10:00), the steps that wait for every thread start after it, and the head's finish is
+ *  the last of them, 45 minutes later than 9:45. The row says how late it is; the head says how late the batch is. */
+export const NIGHT_LATE_BOARD: FixtureBoard = {
+  ...NIGHT_BOARD,
+  rows: NIGHT_ROWS.map((row) => (row.meta.id === "ipad" ? { ...row, digest: { ...row.digest, eta: due(night(10, 0), { late: 55 * MIN }) } } : row)),
+  eta: {
+    finish: { ...NIGHT_ETA.finish!, at: night(10, 30), low: night(10, 5), high: night(11, 40), late: 45 * MIN },
+    coming: [
+      NIGHT_ETA.coming[0],
+      { ...NIGHT_ETA.coming[1], startAt: night(10, 0), eta: measured(night(10, 12), 40) },
+      { ...NIGHT_ETA.coming[2], startAt: night(10, 12), eta: measured(night(10, 17), 22) },
+      { ...NIGHT_ETA.coming[3], startAt: night(10, 17), eta: measured(night(10, 30), 6) },
+    ],
+  },
+};
+/** A finish on another day: the head and the last row say the same instant in the same words, day first. */
 export const NIGHT_LONG_BOARD: FixtureBoard = {
   ...NIGHT_BOARD,
   rows: NIGHT_ROWS.map((row) => (row.meta.id === "ipad" ? { ...row, digest: { ...row.digest, eta: due(night(7, 12) + 26 * 60 * MIN) } } : row)),

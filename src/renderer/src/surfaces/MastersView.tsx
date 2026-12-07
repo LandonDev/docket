@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ageWords, finishWords } from "@shared/mastersMenu";
-import { FinishWords } from "../components/finishWords";
+import { FinishLate, FinishWords } from "../components/finishWords";
+import { etaLive, laterWords } from "@shared/etaWords";
 import { pageRows, type PageNeed, type PageRow, type PageSub } from "@shared/mastersPage";
 import { heldOf, type MastersState } from "@shared/mastersRules";
 import { BusyLabel, Button } from "@renderer/components/ui/button";
@@ -211,7 +212,9 @@ const MasterBlock = memo(function MasterBlock({ row, now, host, hostOf, stop, pr
   const projectId = useId();
   const when = host.down ? noLink(host) : row.at !== null ? ageWords(now - row.at) : "";
   // A host out of reach says its rows as last heard: a finish from then would be a wrong time.
-  const finish = row.eta && !host.down ? row.eta : null;
+  // One whose moment has passed with no new one is no time either.
+  const finish = row.eta && !host.down && etaLive(row.eta, now) ? row.eta : null;
+  const slipped = !!finish && !!laterWords(finish);
   const said = [row.title, MARK_WORD[row.mark], row.line, finish ? finishWords(finish, now) : "", when].filter(Boolean).join(", ");
   return (
     // A master with lines under it stands 8px further from the next: the lines are its own.
@@ -233,14 +236,18 @@ const MasterBlock = memo(function MasterBlock({ row, now, host, hostOf, stop, pr
           <span id={projectId} className="flex h-5 min-w-0 items-center">
             {project?.(row)}
           </span>
-          <span aria-hidden className="col-span-2 flex min-w-0 items-baseline gap-3 @max-[30rem]/masters:gap-2">
-            <span data-row-line className="min-w-0 flex-1 truncate text-xs leading-4 text-muted-foreground">
+          {/* A finish that says how late it is has no room beside the status in a narrow page: it goes under it, whole. */}
+          <span aria-hidden className={cn("col-span-2 flex min-w-0 items-baseline gap-3 @max-[30rem]/masters:gap-2", slipped && "flex-wrap")}>
+            <span data-row-line className={cn("min-w-0 flex-1 truncate text-xs leading-4 text-muted-foreground", slipped && "basis-[14rem]")}>
               {row.line}
             </span>
             {/* When its batch will be done, ahead of the status's age, as the board's head says it. */}
             {finish ? (
-              <span data-row-finish className="shrink-0 text-xs leading-4 whitespace-nowrap text-foreground tabular-nums">
-                <FinishWords at={finish.at} now={now} />
+              <span className="flex max-w-full min-w-0 items-baseline text-xs leading-4 tabular-nums">
+                <span data-row-finish className="shrink-0 whitespace-nowrap text-foreground">
+                  <FinishWords at={finish.at} now={now} />
+                </span>
+                <FinishLate eta={finish} />
               </span>
             ) : null}
             {when ? (

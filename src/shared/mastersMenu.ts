@@ -3,7 +3,7 @@ import type { SessionMeta } from './events'
 import { stateLine } from './notes'
 import { durationOf } from './work/duration'
 import type { Eta } from './contract-eta'
-import { etaWords } from './etaWords'
+import { etaLive, etaWords, laterWords } from './etaWords'
 import { finishOf, masterLive, needWords, needsOf, openNeeds, stateWords, stepToken, threadOut, turnToken, unread, type HeldMaster, type HeldThread, type MastersByHost } from './mastersRules'
 
 export { finishOf, masterLive, needWords, needsOf, nextExpiry, stateWords, threadOut, unread, type HeldMaster, type HeldThread, type MasterNeed, type MastersByHost } from './mastersRules'
@@ -313,7 +313,10 @@ export function foldMasterPush(hosts: MastersByHost, from: string, push: MasterP
 
 /** "Done about 9:40 AM", on the reading computer's own clock (etaWords.ts). Here and not with the rules a first
  *  paint reads (mastersRules.ts): the time's words stay out of it. */
-export const finishWords = (eta: Pick<Eta, 'at'>, now: number, zone?: string): string => `Done ${etaWords(eta.at, now, zone)}`
+export function finishWords(eta: Pick<Eta, 'at' | 'late'>, now: number, zone?: string): string {
+  const later = laterWords(eta)
+  return `Done ${etaWords(eta.at, now, zone)}${later ? `, ${later}` : ''}`
+}
 
 /** "just now", "38 min ago", "1 hr 10 min ago", "3 days ago": how old a status line is. */
 export function ageWords(ms: number): string {
@@ -354,7 +357,9 @@ function rowOf(hostId: string, brief: HeldMaster, now: number, zone?: string, aw
   if (need === null && !masterLive(brief)) return null
   // A master at work says when its batch will be done first, then its own status and that status's age. One on a
   // host out of reach says none: its finish is from when it was last heard.
-  const finish = away ? null : finishOf(brief)
+  const due = away ? null : finishOf(brief)
+  // One whose moment has passed with no new one is no time (etaWords.ts `etaLive`).
+  const finish = due && etaLive(due, now) ? due : null
   const done = finish ? finishWords(finish, now, zone).replace(/ /g, NBSP) : ''
   const says =
     need ??

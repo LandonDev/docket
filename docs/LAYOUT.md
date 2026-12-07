@@ -2248,10 +2248,15 @@ switch in the head; the diagram below still shows that head.)
   one quiet 20px line: first `finish`, when the batch will be done ("Done
   about 9:40 AM" in the foreground, the time in medium weight, never cut:
   `HeadFinish` in `master/boardTimes.tsx`, from `BatchBoard.eta.finish` and
-  the `board-eta` push; a late one is the same ink, its hover saying by how
-  much, the range and what the time rests on; nothing is drawn while the
-  host can give no finish, and the line then stands for the finish alone on
-  a master with no status), then its age ("Updated 2 min ago", 12px muted,
+  the `board-eta` push; a late one is the same ink, then how late in muted
+  words, ", 45 min later than planned", which are cut before the time is;
+  its hover says the range and what the time rests on; with no finish on a
+  host that says why, the place says what holds it in one muted phrase,
+  "No finish yet: iPad layout has no estimate", else nothing is drawn; a
+  finish whose moment has passed with no new one is not drawn; and the
+  line stands for the finish alone on a master with no status), then its
+  age (not drawn in a head under 30rem beside a finish that says more than
+  a time, `finishLong`: it would be cut to a letter) ("Updated 2 min ago", 12px muted,
   `ageWords`; the word "Updated" gives way under 22rem, and beside a finish
   the age is what yields), then Ask when the status is stale. The
   sentence is the board's largest text, 14px on 22px, and is whole at
@@ -2719,9 +2724,11 @@ switch in the head; the diagram below still shows that head.)
   it are ("Done by"). Working and Waiting say it once a row under them has
   a finish time from its host (`boardItems`: a thread's digest `eta`, a
   running step's or a coming row's). Under the word every row's clock is
-  its finish in the foreground, bare ("8:20 AM"; another day "Wed 9 AM",
-  then "Dec 16", `rowDue`; a time a few pixels wider than the column keeps
-  its right edge), or nothing for a row with no time: how long it has run
+  its finish in the foreground, bare ("8:20 AM"; another day "Tue 12:20
+  AM", past six days "Dec 15 9 AM", `rowDue`: the head's own words for
+  the same instant; a time wider than the column keeps its right edge and
+  takes the room from the gap before it, never a second line), or nothing
+  for a row with no time: how long it has run
   would lie under that word. A running step's row says its finish the same
   way, and a limit that clears by itself says no time of its own there.
   The word needs a finish in view: a row behind the queue's closed fold is
@@ -2729,6 +2736,13 @@ switch in the head; the diagram below still shows that head.)
   while the master's host is out of reach (its times are from when it was
   last heard), the heading says nothing and every clock is the time in its
   state, as before; a row of another host out of reach says no finish.
+  A row whose finish has slipped past the first time shown says so as its
+  one fact after its line, muted, "20 min late" (`rowFact`, after the
+  amber quiet fact and before the command's count; no colour, since amber
+  is for what needs him), and a row whose command has gone quiet keeps its
+  clock muted (`data-unsure`): two signals on one row do not disagree. A
+  Waiting row whose clock is its finish says either after its cause. The
+  fact on screen is hidden from a reader: the row's name says it once.
   A working row's open task list ends each task not done with when it
   should end, in the same column (the one in hand in the foreground, the
   rest muted; `taskDues`), and names its tasks without the minutes a thread
@@ -2750,8 +2764,11 @@ switch in the head; the diagram below still shows that head.)
   away. The chat then takes the pane with no board header, and a strip
   above its composer stands in for the board (`StatusStrip` in
   `master/boardParts.tsx`, the chat's `topSlot`): the status whole on two
-  lines in 13px with its age ("No status yet" before the master wrote
-  one), and under it, in amber by its word alone, "Needs you" and the
+  lines in 13px, then when the batch will be done in the head's own words
+  ("Done about 9:40 AM", and how late it is; `FinishLine`; the sentence
+  keeps 22rem, and with no room beside it the finish and the age go under
+  it together), then its age ("No status yet" before the master wrote one), and under
+  it, in amber by its word alone, "Needs you" and the
   names of what needs him in the board's order (`needsLine`). A press on
   the strip brings the board back, and in a pane too narrow for both
   (under `NARROW_FOLD`) folds the chat that would lie over it; the strip

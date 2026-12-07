@@ -41,8 +41,8 @@ import { limitHostOf, runLimitPressAt } from "../../lib/limitPress";
 import { useSessionMetasWhere } from "../../lib/tcserver/metaSelect";
 import { resetClock } from "../../lib/resetClock";
 import { FoldLine, GroupHeading, StatusHead, StatusStrip } from "./master/boardParts";
-import { ComingRowView, HeadFinish } from "./master/boardTimes";
-import { clockShort } from "@shared/etaWords";
+import { ComingRowView, FinishLine, HeadFinish } from "./master/boardTimes";
+import { dueClock, etaLive, laterWords } from "@shared/etaWords";
 import { LimitRowView, NeedRow, StepRow, type LimitFix } from "./master/BoardRows";
 import { EACH_FIELD, EACH_TITLE, ORDER_ANOTHER, ORDER_END_REVIEW, anotherWords, eachLabel, eachWords, endReviewWords, endReviewsBody, limitMenuRow, limitPressOf, orderMenuRows, rowOrders, withOrders, type EachKind, type OrderThread } from "./master/boardOrders";
 import { NO_SELECTION, pick as pickRow, pickAll, prune, selectedWords, selectionCounts, selectionScope, stepFrom, type PickHow, type Selection } from "./master/boardSelection";
@@ -198,7 +198,7 @@ const useBoardNow = (): number => useSlowClock(usePaneVisible()) || Date.now();
 function useStepDue(holder: BatchHolder, stepId: string, times: boolean): string | undefined {
   const at = useSyncExternalStore(holder.subscribeEta, () => (times ? (holder.etaOf()?.coming.find((c) => c.kind === "step" && c.id === stepId)?.eta?.at ?? 0) : 0));
   const now = useBoardNow();
-  return times ? (at ? clockShort(at, now) : "") : undefined;
+  return times ? (etaLive({ at }, now) ? dueClock(at, now) : "") : undefined;
 }
 
 const LiveStepRow = memo(function LiveStepRow({ holder, stepId, presses, times = false }: { holder: BatchHolder; stepId: string; presses: BatchPresses; /** The group's clock column holds finish times. */ times?: boolean }) {
@@ -607,8 +607,8 @@ const LiveHead = memo(function LiveHead({
 }) {
   const status = useMasterStatus(holder);
   // The master's host out of reach: its finish is from when it was last heard, and is not said.
-  const finish = useBatchEta(holder)?.finish;
-  const shown = held ? undefined : finish;
+  const eta = useBatchEta(holder);
+  const shown = held ? null : eta;
   const { loaded, failed } = useSyncExternalStore(holder.subscribe, holder.answered);
   const inSight = useSyncExternalStore(sight.subscribe, sight.get);
   const now = useBoardNow();
@@ -616,7 +616,8 @@ const LiveHead = memo(function LiveHead({
     <StatusHead
       status={status}
       now={now}
-      finish={shown ? <HeadFinish finish={shown} now={now} /> : undefined}
+      finish={shown && (shown.finish ? etaLive(shown.finish, now) : shown.heldBy) ? <HeadFinish eta={shown} now={now} /> : undefined}
+      finishLong={!!shown && (shown.finish ? !!laterWords(shown.finish) : !!shown.heldBy)}
       unseen={!!status && !!seen && updateUnseen(seen, status.at)}
       watch={watch}
       onShowUnseen={inSight && !folded ? undefined : onShowUnseen}
@@ -629,9 +630,10 @@ const LiveHead = memo(function LiveHead({
   );
 });
 
-/** The folded board's stand-in above the composer, on the status and what needs him alone. */
-const LiveStrip = memo(function LiveStrip({ holder, needsOf, onShow }: { holder: BatchHolder; needsOf: () => string; onShow: () => void }) {
+/** The folded board's stand-in above the composer, on the status, the finish and what needs him alone. */
+const LiveStrip = memo(function LiveStrip({ holder, needsOf, onShow, held }: { holder: BatchHolder; needsOf: () => string; onShow: () => void; /** The master's host out of reach: its finish is not said. */ held: boolean }) {
   const status = useMasterStatus(holder);
+  const finish = useBatchEta(holder)?.finish;
   // Folded, the board draws no split: the strip reads by the host's own mark, as it stands.
   const seen = useHostSeen(holder);
   // The names are the threads' titles in the store and the steps' in the batch: read with both, so a rename shows
@@ -649,7 +651,16 @@ const LiveStrip = memo(function LiveStrip({ holder, needsOf, onShow }: { holder:
   );
   const needs = useSyncExternalStore(subscribe, needsOf);
   const now = useBoardNow();
-  return <StatusStrip status={status} needs={needs} now={now} onShow={onShow} unseen={!!status && !!seen && updateUnseen(seen, status.at)} />;
+  return (
+    <StatusStrip
+      status={status}
+      needs={needs}
+      now={now}
+      onShow={onShow}
+      unseen={!!status && !!seen && updateUnseen(seen, status.at)}
+      finish={finish && !held && etaLive(finish, now) ? <FinishLine finish={finish} now={now} /> : undefined}
+    />
+  );
 });
 
 /** From this width the board is two columns: what is for him, and the work. */
@@ -1553,7 +1564,7 @@ function MasterBoardView(props: ThreadViewProps) {
   }, [items, needsById, batch]);
   // The chat's slots only when the pane hands new render functions, or the board folds: a board push renders no chat column, footer, transcript or composer.
   const { renderSlots, renderChat } = props;
-  const strip = useMemo(() => (hasBoard && !showBoard ? <LiveStrip holder={batch} needsOf={needsNames} onShow={showTheBoard} /> : undefined), [hasBoard, showBoard, batch, needsNames, showTheBoard]);
+  const strip = useMemo(() => (hasBoard && !showBoard ? <LiveStrip holder={batch} needsOf={needsNames} onShow={showTheBoard} held={!!hostHeld} /> : undefined), [hasBoard, showBoard, batch, needsNames, showTheBoard, hostHeld]);
   const chat = useMemo(() => chatOf({ renderSlots, renderChat }, strip ? { topSlot: strip } : undefined), [renderSlots, renderChat, strip]);
   // A row, or a subagent opened from a row's agent lines (it lives on its own host).
   const openHost = shownHost;

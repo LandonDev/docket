@@ -223,9 +223,12 @@ const YIELDS = yields("");
 /** The model's column and the clock's: one width each on every row, so the marks and the times stand under each other. */
 export const MODEL_COLUMN_CLASS = "flex w-32 shrink-0 items-center @max-[26rem]:hidden";
 export const CLOCK_COLUMN_CLASS = "w-16 shrink-0 text-right text-xs whitespace-nowrap text-muted-foreground tabular-nums";
-/** The clock as a finish time, a fact he reads: in the foreground. A time on another day ("Wed 10 AM") can be a few
- *  pixels wider than the column: it keeps the column's right edge and takes them from the gap before it. */
+/** The clock as a finish time, a fact he reads: in the foreground. A time on another day ("Tue 12:20 AM") is wider
+ *  than the column: it keeps the column's right edge and takes the room from the gap before it, never a second line. */
 export const DUE_CLOCK_CLASS = "flex justify-end text-foreground";
+/** The finish of a thread whose command has gone quiet (the row's amber fact): it may well be later, so it stays
+ *  the column's muted ink and is no fact to read against the others. */
+export const DUE_UNSURE_CLASS = "flex justify-end";
 /** A dense row's title column: 32% of the pane, so the causes after it read down as one column. */
 export const TITLE_COLUMN_CLASS = "w-[max(132px,32cqw)] shrink-0";
 /** Amber and red say their detail in the state's tone; every other detail is muted. */
@@ -348,11 +351,15 @@ export function MasterRowView({
   // The word the glyph stands for and the detail, as one name for readers.
   // A busy thread's line is whole, with no state word before it.
   const lineSaid = line.word === false && state === "watching" ? statusText(state, detail) : plainStatus(line.word || STATUS_WORD[state], detail);
-  // Whether the thread is alive, in one fact after the line: amber when what it runs has gone quiet too long.
-  const fact = group === "working" && !dense ? rowFact(meta, now, !!detail && detail === meta.busyWith?.line.trim()) : null;
+  // Whether the thread is alive, in one fact after the line: amber when what it runs has gone quiet too long; then
+  // how far its finish has slipped. A Waiting row whose clock is its finish says the same two after its cause (a
+  // thread waiting to merge may be late, or stuck); the command's count is a Working row's alone.
+  const finish = due && !host?.offline ? digest.eta : null;
+  const fact = dense ? (group === "waiting" && due ? rowFact(meta, now, false, finish) : null) : group === "working" ? rowFact(meta, now, !!detail && detail === meta.busyWith?.line.trim(), finish) : null;
   const statusLabel = fact ? `${lineSaid}, ${fact.text}` : lineSaid;
+  // Said once to a reader: the row's label holds the fact, so the words on screen are the eye's alone.
   const quietMark = fact ? (
-    <span className={cn("shrink-0 text-xs leading-4 tabular-nums", fact.warn ? "text-warning" : "text-muted-foreground")} data-line-fact data-quiet={fact.warn || undefined}>
+    <span aria-hidden className={cn("shrink-0 text-xs leading-4 tabular-nums", fact.warn ? "text-warning" : "text-muted-foreground")} data-line-fact data-quiet={fact.warn || undefined}>
       {fact.text}
     </span>
   ) : null;
@@ -417,7 +424,7 @@ export function MasterRowView({
       <span className={MODEL_COLUMN_CLASS} data-model-column>
         <ModelMark meta={meta} effort />
       </span>
-      <span className={cn(CLOCK_COLUMN_CLASS, YIELDS, ask && "leading-5", due && DUE_CLOCK_CLASS)} data-clock data-due={due || undefined}>
+      <span className={cn(CLOCK_COLUMN_CLASS, YIELDS, ask && "leading-5", due && (fact?.warn ? DUE_UNSURE_CLASS : DUE_CLOCK_CLASS))} data-clock data-due={due || undefined} data-unsure={(due && fact?.warn) || undefined}>
         {due && clock ? <span className="sr-only">{DONE_BY} </span> : null}
         {clock}
       </span>
@@ -501,16 +508,29 @@ export function MasterRowView({
             {titleText}
             {hostGlyph(meta.environmentId, host?.offline ? `${host.name} is offline` : undefined)}
           </span>
-          {detail ? (
+          {detail && fact ? (
+            // The fact follows the cause's words and goes under the title with them in a narrow pane.
+            <span className="flex min-w-0 flex-1 items-center gap-2 @max-[32.5rem]:order-last @max-[32.5rem]:basis-full @max-[32.5rem]:pb-1">
+              <CutTip text={detail}>
+                <span className={cn("min-w-0 truncate text-xs text-muted-foreground", WHOLE_TEXT)} data-row-status aria-label={statusLabel}>
+                  {detail}
+                </span>
+              </CutTip>
+              {quietMark}
+            </span>
+          ) : detail ? (
             <CutTip text={detail}>
               <span className={cn("min-w-0 flex-1 truncate text-xs text-muted-foreground @max-[32.5rem]:order-last @max-[32.5rem]:basis-full @max-[32.5rem]:pb-1", WHOLE_TEXT)} data-row-status aria-label={statusLabel}>
                 {detail}
               </span>
             </CutTip>
           ) : (
-            <span className="sr-only" data-row-status>
-              {statusLabel}
-            </span>
+            <>
+              <span className="sr-only" data-row-status>
+                {statusLabel}
+              </span>
+              {quietMark}
+            </>
           )}
           {ends}
         </span>

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { clockShort, etaWords } from "@shared/etaWords";
+import { dueClock, etaWords } from "@shared/etaWords";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
@@ -2884,7 +2884,7 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     await flush();
     const finish = () => head().querySelector("[data-finish]");
     const clockOf = (sel: string) => document.querySelector(`${sel} [data-clock]`)?.textContent;
-    const said = (minutes: number) => `Done by ${clockShort(t + minutes * 60_000, Date.now())}`;
+    const said = (minutes: number) => `Done by ${dueClock(t + minutes * 60_000, Date.now())}`;
     expect(finish()?.textContent).toBe(`Done ${etaWords(t + 100 * 60_000, Date.now())}`);
     // Ahead of the age, on its line.
     expect(finish()!.compareDocumentPosition(head().querySelector("[data-status-age]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

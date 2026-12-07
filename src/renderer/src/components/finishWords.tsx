@@ -1,4 +1,6 @@
-import { etaWords } from "@shared/etaWords";
+import type { Eta } from "@server/shared/contract-eta";
+import { etaWords, laterWords } from "@shared/etaWords";
+import { cn } from "../lib/cn";
 
 /**
  * "Done about 9:40 AM", the time in medium weight: when a batch or a thread
@@ -13,4 +15,19 @@ export function FinishWords({ at, now }: { at: number; now: number }) {
       Done {about} <span className="font-medium">{time.join(" ")}</span>
     </>
   );
+}
+
+/**
+ * A finish that has slipped, after its time: ", 45 min later than planned",
+ * muted, in words and never in a colour (amber is for what needs him).
+ * Nothing when it has not slipped. Where the line is short of room these
+ * words are cut before the time is.
+ */
+export function FinishLate({ eta, className }: { eta: Pick<Eta, "late">; className?: string }) {
+  const later = laterWords(eta);
+  return later ? (
+    <span className={cn("min-w-0 truncate text-muted-foreground", className)} data-finish-late>
+      , {later}
+    </span>
+  ) : null;
 }

@@ -1,12 +1,14 @@
-import type { Eta, EtaBasis, EtaMoveWhy, Usual } from './contract-eta'
+import type { BatchEta, Eta, EtaBasis, EtaMoveWhy, Usual } from './contract-eta'
 
 /**
  * How an expected time is said (docs/agents/etas.md "The words"): a
- * 12-hour clock in the reader's timezone, "about 3:40 PM"; another day
- * "about 9:15 AM tomorrow", then the weekday, then the date. `zone` is an
- * IANA name; absent, the device's own. A window passes none; the host
- * passes his (the zone his desktop last reported), since its own clock
- * runs elsewhere.
+ * 12-hour clock in the reader's timezone, "about 3:40 PM"; another day is
+ * said day first, "about Tue 9:15 AM", then the date, "about Dec 15 9 AM".
+ * One function says a time something is due (`dueClock`), so the board's
+ * head, its column, a thread's strip, the Masters page and the menu say one
+ * instant in the same words. `zone` is an IANA name; absent, the device's
+ * own. A window passes none; the host passes his (the zone his desktop last
+ * reported), since its own clock runs elsewhere.
  */
 
 const formats = new Map<string, Intl.DateTimeFormat>()
@@ -37,52 +39,94 @@ function dayOf(at: number, zone?: string): number {
   return Math.round(Date.UTC(p.year, p.month - 1, p.day) / 86_400_000)
 }
 
-/** A time more than half an hour off is said to the nearest five minutes; a nearer one to the minute. */
-export function roundEta(at: number, now: number): number {
-  const step = at - now > 30 * MIN ? 5 * MIN : MIN
-  return Math.round(at / step) * step
+const minuteOf = (at: number, zone?: string): number => Number(format(zone, 'minute', { minute: 'numeric' }).format(at))
+
+/**
+ * A time something is due, rounded by how far off it is and never by the
+ * calendar: to the minute within half an hour, to five minutes beyond, to
+ * the hour only from twelve hours off (`hour`: said with no minutes).
+ * A later time never reads earlier than a nearer one: where the coarser
+ * rounding would fall behind the last time the finer one says (9:41:01
+ * against 9:41 half an hour off; 9:20 PM against 9:19 PM twelve hours
+ * off), or run ahead of the first time said past twelve hours (11:38 PM
+ * as 11:40 against 11:39 PM kept to the minute), the finer one is kept. The rounding never leaves the time's own
+ * local day, and an hour that would (11:37 PM a day off, whose nearest
+ * hour is the next day's midnight) keeps its minutes as they are; so does
+ * one the zone's clock skips. Never earlier than now.
+ */
+function rounded(at: number, now: number, zone?: string): { at: number; hour: boolean } {
+  const raw = Math.max(at, now)
+  const ahead = raw - now
+  const day = dayOf(raw, zone)
+  const floor = raw - (raw % MIN)
+  const toMinute = (): number => {
+    const one = Math.round(raw / MIN) * MIN
+    return dayOf(one, zone) === day ? one : floor
+  }
+  if (ahead <= 30 * MIN) return { at: toMinute(), hour: false }
+  const toFive = (): number => {
+    const five = Math.round(raw / (5 * MIN)) * 5 * MIN
+    return five >= Math.round((now + 30 * MIN) / MIN) * MIN && dayOf(five, zone) === day ? five : toMinute()
+  }
+  // Short of twelve hours a time is never said as one past them: what is said there may be to the minute.
+  if (ahead < 12 * HOUR) {
+    // Never said as a time past the first one said twelve hours off (which may be to the minute, short of midnight).
+    const five = toFive()
+    return { at: five <= now + 12 * HOUR || five <= rounded(now + 12 * HOUR, now, zone).at ? five : toMinute(), hour: false }
+  }
+  // The whole hour of the zone's own clock (an offset of half an hour is no whole hour of the epoch's).
+  const minutes = minuteOf(floor, zone)
+  const hour = minutes >= 30 ? floor + (60 - minutes) * MIN : floor - minutes * MIN
+  if (minuteOf(hour, zone) !== 0 || dayOf(hour, zone) !== day) return { at: toMinute(), hour: false }
+  return hour >= Math.round((now + 12 * HOUR) / (5 * MIN)) * 5 * MIN ? { at: hour, hour: true } : { at: toFive(), hour: false }
 }
 
-/** "3:40 PM"; another day "9:15 AM tomorrow", "9:15 AM Wed", "9:15 AM Dec 14". */
-export function clockWords(at: number, now: number, zone?: string): string {
-  const time = format(zone, 'time', { hour: 'numeric', minute: '2-digit', hour12: true }).format(at)
+/** The instant `dueClock` says for a time: the same rounding, for whoever sets one said time against another. */
+export const dueAt = (at: number, now: number, zone?: string): number => rounded(at, now, zone).at
+
+/** The day word and the time of an instant: no day today, the short weekday for the six days after, then the date. */
+function parts(at: number, now: number, zone: string | undefined, hour = false): { day: string; time: string } {
+  const clock = hour ? format(zone, 'hour', { hour: 'numeric', hour12: true }) : format(zone, 'time', { hour: 'numeric', minute: '2-digit', hour12: true })
+  const said = clock.format(at)
+  // The night the clocks go back an hour comes twice: a time in it says which ("1:10 AM CST"), or 1:55 before the
+  // change would read later than 1:10 after it.
+  const twice = said === clock.format(at + HOUR) || said === clock.format(at - HOUR)
+  const time = twice ? `${said} ${format(zone, 'zone', { hour: 'numeric', timeZoneName: 'short' }).formatToParts(at).find((x) => x.type === 'timeZoneName')?.value ?? ''}`.trim() : said
   const days = dayOf(at, zone) - dayOf(now, zone)
-  if (days <= 0) return time
-  if (days === 1) return `${time} tomorrow`
-  if (days < 7) return `${time} ${format(zone, 'weekday', { weekday: 'short' }).format(at)}`
-  return `${time} ${format(zone, 'date', { month: 'short', day: 'numeric' }).format(at)}`
+  const day = days <= 0 ? '' : days < 7 ? format(zone, 'weekday', { weekday: 'short' }).format(at) : format(zone, 'date', { month: 'short', day: 'numeric' }).format(at)
+  return { day, time }
+}
+const joined = (p: { day: string; time: string }): string => (p.day ? `${p.day} ${p.time}` : p.time)
+
+/** An instant as it is, to the minute: "3:40 PM"; another day "Tue 9:15 AM", past six days "Dec 14 9:15 AM". */
+export function clockWords(at: number, now: number, zone?: string): string {
+  return joined(parts(at, now, zone))
 }
 
 /**
- * A time for a column of times, with no "about" (the column's heading says
- * what they are): "8:20 AM" today, and for another day the day with the
- * hour alone, "Wed 8 AM", then "Dec 16", since a time a day off is known no
- * nearer and a column is narrow. Never earlier than now.
+ * The time something is due, bare: "8:20 AM" today, "Tue 12:20 AM" on
+ * another day, "Wed 11 AM" from twelve hours off, "Dec 15 9 AM" past six
+ * days. The one way a finish is said: a column says it as it is (its
+ * heading says what the times are), a line says "Done about " before it.
  */
-export function clockShort(at: number, now: number, zone?: string): string {
-  const raw = Math.max(at, now)
-  const t = roundEta(raw, now)
-  if (dayOf(t, zone) <= dayOf(now, zone)) return format(zone, 'time', { hour: 'numeric', minute: '2-digit', hour12: true }).format(t)
-  // The instant itself, rounded once, to the nearest whole hour of the zone's own clock (an offset of half an
-  // hour is no whole hour of the epoch's), and said by the day that hour falls on: half past eleven at night is
-  // midnight of the next day. Where the nearer hour is none on that clock (the clocks change), the other is taken.
-  const minuteOf = (x: number): number => Number(format(zone, 'minute', { minute: 'numeric' }).format(x))
-  const floor = raw - (raw % MIN)
-  const minutes = minuteOf(floor)
-  const down = floor - minutes * MIN
-  const up = floor + (60 - minutes) * MIN
-  const hour = (minutes >= 30 ? [up, down] : [down, up]).find((x) => minuteOf(x) === 0)
-  const date = (x: number): string => format(zone, 'date', { month: 'short', day: 'numeric' }).format(x)
-  if (hour === undefined) return date(raw)
-  if (dayOf(hour, zone) - dayOf(now, zone) >= 7) return date(hour)
-  // Rounded down into today (a clock change): the day still says which.
-  return `${format(zone, 'weekday', { weekday: 'short' }).format(hour)} ${format(zone, 'hour', { hour: 'numeric', hour12: true }).format(hour)}`
+export function dueClock(at: number, now: number, zone?: string): string {
+  const r = rounded(at, now, zone)
+  return joined(parts(r.at, now, zone, r.hour))
 }
 
 /** "about 3:40 PM". The time is never said earlier than now. */
 export function etaWords(at: number, now: number, zone?: string): string {
-  return `about ${clockWords(roundEta(Math.max(at, now), now), now, zone)}`
+  return `about ${dueClock(at, now, zone)}`
 }
+
+/**
+ * Whether a time still stands. One whose moment passed two minutes ago has
+ * outlived what it was worked out from (a sleep, a link that fell silent):
+ * a host at work says a new one within half a minute, so nothing is drawn
+ * for it until the host answers. Short of that a time just passed reads as
+ * now (`dueClock`), which a clock a little ahead of its host's also needs.
+ */
+export const etaLive = (eta: Pick<Eta, 'at'> | null | undefined, now: number): boolean => !!eta && eta.at > now - 2 * MIN
 
 /** "8 min", "1 hr 20 min", "3 hr"; under a minute, "1 min". */
 export function durationWords(ms: number): string {
@@ -97,13 +141,38 @@ export function durationWords(ms: number): string {
 /** "late by 20 min". */
 export const lateWords = (late: number): string => `late by ${durationWords(late)}`
 
-/** "3:20 to 4:15 PM", "11:40 AM to 1:10 PM", across days "9:15 PM to 12:30 AM tomorrow". */
+/** How far a finish has slipped past the first time shown for it, beside the new time: "45 min later than planned". "" when it has not. */
+export const laterWords = (eta: Pick<Eta, 'late'>): string => (eta.late && eta.late >= MIN ? `${durationWords(eta.late)} later than planned` : '')
+
+/** The same slip as a row's one fact: "20 min late". "" when it has not slipped. */
+export const lateFact = (eta: Pick<Eta, 'late'> | null | undefined): string => (eta?.late && eta.late >= MIN ? `${durationWords(eta.late)} late` : '')
+
+/** Why a batch with work left has no finish, where the finish would stand: "No finish yet: iPad layout has no estimate". */
+export function noFinishWords(by: NonNullable<BatchEta['heldBy']>): string {
+  const { lead, title, tail } = noFinishParts(by)
+  return `${lead}${title}${tail}`
+}
+
+/** The same phrase in its parts, for a line short of room: the name gives way, what happened to it stays. */
+export function noFinishParts(by: NonNullable<BatchEta['heldBy']>): { lead: string; title: string; tail: string } {
+  // A planned thread waits for a name that is no thread of the batch and no other planned one.
+  if (by.why === 'missing') return { lead: 'No finish yet: nothing here is named ', title: by.title, tail: by.more > 0 ? ` or ${by.more} more` : '' }
+  if (by.why === 'failed') return { lead: 'No finish yet: ', title: by.title, tail: ' failed' }
+  return { lead: 'No finish yet: ', title: by.title, tail: by.more > 0 ? ` and ${by.more} more have no estimate` : ' has no estimate' }
+}
+
+/** "3:20 to 4:15 PM", "11:40 AM to 1:10 PM", across days "9:15 PM to Tue 12:30 AM", on another day "Tue 9:15 to 11:30 AM". */
 export function rangeWords(low: number, high: number, now: number, zone?: string): string {
-  const a = clockWords(roundEta(Math.max(low, now), now), now, zone)
-  const b = clockWords(roundEta(Math.max(high, now), now), now, zone)
-  if (a === b) return a
-  const sameHalf = a.slice(-3) === b.slice(-3) && !/[a-z]$/.test(b) && dayOf(low, zone) === dayOf(high, zone)
-  return `${sameHalf ? a.slice(0, -3) : a} to ${b}`
+  const from = rounded(low, now, zone)
+  const to = rounded(high, now, zone)
+  const a = parts(from.at, now, zone, from.hour)
+  const b = parts(to.at, now, zone, to.hour)
+  if (joined(a) === joined(b)) return joined(a)
+  // A time that says its zone (the hour that comes twice) is said whole.
+  const plain = (time: string): boolean => /[AP]M$/.test(time)
+  if (a.day !== b.day || !plain(a.time) || !plain(b.time)) return `${joined(a)} to ${joined(b)}`
+  const sameHalf = a.time.slice(-2) === b.time.slice(-2)
+  return `${a.day ? `${a.day} ` : ''}${sameHalf ? a.time.slice(0, -3) : a.time} to ${b.time}`
 }
 
 /** A time for a row's end: "about 3:40 PM", or once it is late "late by 20 min, now about 4:10 PM". */
@@ -178,7 +247,9 @@ export function etaMoveWords(move: { eta: number; was?: number; why?: EtaMoveWhy
   const head = `Now ${etaWords(move.eta, Math.min(now, move.eta), zone)}`
   const why = move.why ?? 'other'
   if (why !== 'other') return `${head}: ${move.text || moveCause(why)}`
-  return move.was !== undefined ? `${head} (was ${clockWords(roundEta(move.was, Math.min(now, move.was)), now, zone)})` : head
+  if (move.was === undefined) return head
+  const was = rounded(move.was, Math.min(now, move.was), zone)
+  return `${head} (was ${joined(parts(was.at, now, zone, was.hour))})`
 }
 
 /** "usually 8 min". */
@@ -196,30 +267,55 @@ export function usualLeft(usual: Pick<Usual, 'median' | 'high'>, elapsed: number
 }
 
 const CLOCK = /\b(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*([ap])\.?m\b\.?/gi
+const DAY_BEFORE = /\b(mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,?\s*$/i
 
 /**
  * A clock time in a status sentence that disagrees with the host's: the
  * first time named ("done by 3 PM", "about 4:10 pm") read in the zone, on
- * the day that puts it nearest the host's finish, and set against the
- * host's range (widened by a quarter of an hour either side). Null when
- * the sentence names no time, the host has none, or they agree.
+ * the day the sentence names before it ("Wed 11 AM"), else on the day that
+ * puts it nearest the host's finish, and set against the host's range
+ * (widened by a quarter of an hour either side). Null when the sentence
+ * names no time, the host has none, or they agree.
  */
-export function statusTimeClash(line: string, finish: Pick<Eta, 'at' | 'low' | 'high'> | null | undefined, zone?: string): { said: number; host: number } | null {
+export function statusTimeClash(line: string, finish: Pick<Eta, 'at' | 'low' | 'high'> | null | undefined, zone?: string, now?: number): { said: number; host: number } | null {
   if (!finish) return null
   CLOCK.lastIndex = 0
   const m = CLOCK.exec(line)
   if (!m) return null
   const hour = (Number(m[1]) % 12) + (m[3].toLowerCase() === 'p' ? 12 : 0)
   const minute = Number(m[2] ?? 0)
-  // The wall clock of the zone at the host's finish, and the named time on that day and the days either side.
-  const p = Object.fromEntries(
-    format(zone, 'wall', { hourCycle: 'h23', hour: 'numeric', minute: 'numeric' })
-      .formatToParts(finish.at)
-      .map((x) => [x.type, Number(x.value)])
-  ) as Record<string, number>
-  const offset = (hour - (p.hour % 24)) * HOUR + (minute - p.minute) * MIN
-  let said = finish.at + offset
-  for (const day of [-1, 1]) if (Math.abs(finish.at + offset + day * 24 * HOUR - finish.at) < Math.abs(said - finish.at)) said = finish.at + offset + day * 24 * HOUR
+  const named = DAY_BEFORE.exec(line.slice(0, m.index))?.[1].toLowerCase()
+  const wall = (at: number): { hour: number; minute: number; day: string } => {
+    const p = Object.fromEntries(format(zone, 'wallday', { hourCycle: 'h23', hour: 'numeric', minute: 'numeric', weekday: 'short' }).formatToParts(at).map((x) => [x.type, x.value])) as Record<string, string>
+    return { hour: Number(p.hour) % 24, minute: Number(p.minute), day: (p.weekday ?? '').toLowerCase() }
+  }
+  // The instant the zone's own clock reads the named time, nearest a first guess: the guess is set right by what
+  // that clock says there, so a night the clocks change is read as the clock ran (3:05 AM is ten minutes after
+  // 1:55 AM the night an hour is skipped).
+  const read = (guess: number): number => {
+    let at = guess
+    for (let i = 0; i < 3; i++) {
+      const w = wall(at)
+      let off = (hour - w.hour) * 60 + (minute - w.minute)
+      if (off > 720) off -= 1440
+      if (off < -720) off += 1440
+      if (off === 0) break
+      at += off * MIN
+    }
+    return at
+  }
+  // The named time on the finish's day and the days around it: the one on the named day, else the nearest.
+  const days = named ? [-3, -2, -1, 0, 1, 2, 3] : [-1, 0, 1]
+  const tries = days.map((d) => read(finish.at + d * 24 * HOUR)).filter((at) => !named || wall(at).day === named)
+  if (!tries.length) return null
+  const said = tries.reduce((best, at) => (Math.abs(at - finish.at) < Math.abs(best - finish.at) ? at : best))
+  // The board's own words for the finish are never a clash: a time a day off is said to the hour ("Wed 11 AM" for
+  // 11:29), and a thread that repeats it agrees with the board. Clock against clock, and day against day where
+  // the sentence names one.
+  if (now !== undefined) {
+    const shown = wall(rounded(finish.at, now, zone).at)
+    if (shown.hour === hour && shown.minute === minute && (!named || named === shown.day)) return null
+  }
   const slack = 15 * MIN
   return said >= finish.low - slack && said <= finish.high + slack ? null : { said, host: finish.at }
 }
