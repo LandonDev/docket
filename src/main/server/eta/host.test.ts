@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import type { BatchStep } from '@shared/contract-batch'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
-import { commandHead, Etas, type EtasDeps } from './host'
+import { commandHead, Etas, marksOf, type EtasDeps } from './host'
 
 const MIN = 60_000
 /** Monday 2026-12-07, 3:00 PM Central. */
@@ -525,7 +525,7 @@ describe('a batch on the host', () => {
       batch(r)
       const before = r.etas.batch('m').finish!.at
       const answer = r.etas.planThreads(r.metas.get('m')!, { threads: [{ title: 'The phone board', type: 'implementation', minutes: 240, after: ['The estimates'] }] })
-      expect(answer.split('\n')[0]).toMatch(/^noted: 1 planned thread\. The batch is expected done about .+ Central\.$/)
+      expect(answer.split('\n')[0]).toMatch(/^noted: 1 planned thread\. The batch is expected done about .+ Central: every thread by about .+ [AP]M\.$/)
       expect(answer.split('\n')[1]).toMatch(/^- The phone board: starts about .+, done about .+$/)
       const coming = r.etas.batch('m').coming
       expect(coming).toHaveLength(1)
@@ -564,6 +564,102 @@ describe('a batch on the host', () => {
       const answer = r.etas.planThreads(r.metas.get('m')!, { threads: [{ title: 'The phone board', minutes: 60, after: ['A thread nobody named'] }] })
       expect(answer).toContain('The batch has no finish time yet.')
       expect(answer).toContain('- The phone board: no time yet: it waits for "A thread nobody named", which names no thread of this batch and no planned one')
+    })
+
+    it("keeps a master's minutes as it gave them, and says what the finish is made of so the answer adds up", () => {
+      const r = rig()
+      batch(r)
+      r.steps.set('m', [{ id: 'gate', name: 'Gate', kind: 'gate', status: 'pending', detail: '', at: null, log: [] }])
+      // The master's own case: a chain, each far longer than threads of its type usually run.
+      const answer = r.etas.planThreads(r.metas.get('m')!, {
+        threads: [
+          { title: 'P2 the phone half', minutes: 300, after: ['The status feed', 'The estimates'] },
+          { title: 'R1 first review pass', minutes: 600, after: ['P2 the phone half'] },
+          { title: 'R2 second review pass', minutes: 1440, after: ['R1 first review pass'] },
+          { title: 'Z1 docs sweep', minutes: 120, after: ['R2 second review pass'] }
+        ]
+      })
+      const coming = r.etas.batch('m').coming
+      const of = (title: string) => coming.find((c) => c.title.startsWith(title))!
+      for (const [title, mins] of [['P2', 300], ['R1', 600], ['R2', 1440], ['Z1', 120]] as const) expect(Math.round((of(title).eta!.at - of(title).startAt!) / MIN)).toBe(mins)
+      expect(of('R1').startAt).toBe(of('P2').eta!.at)
+      // The threads are all done when the last of the chain is, then the gate: 12 minutes.
+      const finish = r.etas.batch('m').finish!
+      expect(of('Gate').startAt).toBe(of('Z1').eta!.at)
+      expect(finish.at - of('Z1').eta!.at).toBe(12 * MIN)
+      expect(answer.split('\n')[0]).toMatch(/^noted: 4 planned threads\. The batch is expected done about .+ Central: every thread by about .+, then Gate \(12 min\)\.$/)
+      // A thread that starts under one of them keeps the master's minutes until it has a list of its own.
+      const p2 = r.meta('p2', { masterId: 'm', status: 'queued', after: 'a', title: 'P2 the phone half' } as Partial<SessionMeta>)
+      r.set('p2', {})
+      const eta = r.etas.eta(p2)!
+      expect(Math.round((eta.at - eta.startAt!) / MIN)).toBe(300)
+    })
+
+    it("corrects a master's minutes by how such minutes have run here, once three have been judged, and by nothing else", () => {
+      const r = rig()
+      batch(r)
+      // Steps' own ratios say nothing of a master's minutes.
+      const sample = (key: string, value: number): void => (r.etas as unknown as { sample(key: string, value: number): void }).sample(key, value)
+      for (let i = 0; i < 30; i++) sample('ratio/build/opus', 0.1)
+      const length = (etas = r.etas): number => { etas.planThreads(r.metas.get('m')!, { threads: [{ title: 'Later', type: 'implementation', minutes: 100 }] }); const c = etas.batch('m').coming[0]; return Math.round((c.eta!.at - c.startAt!) / MIN) }
+      expect(length()).toBe(100)
+      sample('planRatio/implementation', 2)
+      sample('planRatio/implementation', 2)
+      expect(length()).toBe(100)
+      sample('planRatio/implementation', 2)
+      expect(length()).toBe(200)
+      // After a restart three months on, the three still count as judged though together they weigh under one: the correction stands.
+      r.clock.now += 90 * 24 * 3_600_000
+      const later = rig({ now: () => r.clock.now, children: () => [...r.metas.values()].filter((m) => m.masterId === 'm') }, r.db)
+      expect(length(later.etas)).toBe(200)
+      // Samples kept under the first key, in the step ratios' tree, are read under their own.
+      const old = new DatabaseSync(':memory:')
+      old.exec(`CREATE TABLE eta_samples (at INTEGER NOT NULL, key TEXT NOT NULL, value REAL NOT NULL)`)
+      for (let i = 0; i < 3; i++) old.prepare(`INSERT INTO eta_samples VALUES (?, 'ratio/thread/implementation', 3)`).run(T0)
+      const moved = rig({}, old)
+      expect(moved.etas.model.get('planRatio/implementation')?.n).toBeCloseTo(3, 1)
+      expect(moved.etas.model.get('ratio/thread/implementation')).toBeUndefined()
+    })
+
+    it('never holds a finish before the time its own threads are all done', async () => {
+      const at = (min: number) => ({ at: T0 + min * MIN, low: T0 + min * MIN - 30 * MIN, high: T0 + min * MIN + 60 * MIN, asOf: T0, basis: { from: 'history' as const, samples: 3 } })
+      let times: Record<string, ReturnType<typeof at>> = { 'mac:x': at(600) }
+      const r = rig({ farKnown: () => [{ id: 'mac:x', title: 'The iOS proof', status: 'running' }], farTimes: async () => times })
+      r.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
+      const tick = async (): Promise<void> => { r.etas.tick(); await Promise.resolve(); await Promise.resolve() }
+      await tick()
+      const first = r.etas.batch('m').finish!.at
+      // Its host moves it twenty minutes out: inside what a shown finish is held over, yet the batch cannot be done before it.
+      times = { 'mac:x': at(620) }
+      await tick()
+      const next = r.etas.batch('m').finish!.at
+      expect(next).toBeGreaterThan(first)
+      expect(next).toBeGreaterThanOrEqual(T0 + 620 * MIN)
+    })
+
+    it('says which of its steps runs and which is left once its threads are done', () => {
+      const r = rig({ stepQueue: () => ({ running: 60_000 }) })
+      r.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
+      r.meta('a', { masterId: 'm', status: 'done' } as Partial<SessionMeta>)
+      r.steps.set('m', [
+        { id: 'gate', name: 'Gate', kind: 'gate', status: 'running', startedAt: r.clock.now - MIN, detail: '', at: null, log: [] },
+        { id: 'publish', name: 'Publish', kind: 'publish', status: 'pending', detail: '', at: null, log: [] }
+      ])
+      expect(r.etas.linesFor('m').at(-1)).toMatch(/: its threads are done; running: Gate; left: Publish\. Likely /)
+    })
+
+    it('never says a finish before its own parts when the master changes a plan: the time and its breakdown are one look', () => {
+      const r = rig()
+      batch(r)
+      r.steps.set('m', [{ id: 'gate', name: 'Gate', kind: 'gate', status: 'pending', detail: '', at: null, log: [] }])
+      const m = r.metas.get('m')!
+      r.etas.planThreads(m, { threads: [{ title: 'Later', minutes: 300, after: ['The estimates'] }] })
+      // Twenty minutes more: within what a shown finish is held over, and the breakdown must still add up.
+      const answer = r.etas.planThreads(m, { threads: [{ title: 'Later', minutes: 320, after: ['The estimates'] }] })
+      const b = r.etas.batch('m')
+      const gate = b.coming.find((c) => c.kind === 'step')!
+      expect(b.finish!.at).toBeGreaterThanOrEqual(gate.eta!.at)
+      expect(answer.split('\n')[0]).toMatch(/then Gate \(12 min\)\.$/)
     })
 
     it('skips an entry whose thread already runs, and an empty list clears it', () => {
@@ -606,39 +702,59 @@ describe('a batch on the host', () => {
     expect(lines).toHaveLength(4)
     expect(lines[0]).toMatch(/^- The (status feed|estimates): on "Build the estimator", done about .+ [AP]M$/)
     expect(lines[2]).toMatch(/^- not started: Docs sweep: done about /)
-    expect(lines[3]).toMatch(/^The batch is expected done about .+ Central \(likely .+\): the board shows this time\.$/)
+    expect(lines[3]).toMatch(/^The batch is expected done about .+ Central: every thread by about .+\. Likely .+; the board shows this time\.$/)
     expect(r.etas.lineFor(r.metas.get('a')!)).toMatch(/^about .+ Central$/)
   })
 
-  it('judges the answers it gave along a run when the run ends, each counted by the stretch it stood for', () => {
+  it('judges, when a run ends, the answers it gave nearest a quarter, half and three quarters of the run, each alike', () => {
     const r = rig()
     const meta = started(r, 'a')
-    const n = (key: string): number => r.etas.model.get(key)?.n ?? 0
-    const before = n('calib/list/a') + n('calib/list/b') + n('calib/list/c')
-    // Looked at one minute in, then ninety minutes in; the run ends at two hours.
-    r.etas.eta(meta)
-    r.clock.now = T0 + 90 * MIN
-    r.etas.eta(meta)
+    const n = (tree: string): number => ['a', 'b', 'c'].reduce((sum, k) => sum + (r.etas.model.get(`${tree}/list/${k}`)?.n ?? 0), 0)
+    const before = n('calib')
+    // Looked at every five minutes of a run that ends at two hours.
+    for (let minute = 5; minute < 120; minute += 5) {
+      r.clock.now = T0 + minute * MIN
+      r.etas.eta(meta)
+    }
     for (const id of ['1', '2', '3']) r.row('a', 119, { type: 'tool-call', callId: `d${id}`, name: 'TaskUpdate', input: { taskId: id, status: 'completed' } })
     r.row('a', 120, { type: 'status', status: 'idle' })
-    // The first answer stood for 89 minutes of the run, the second for 30: weights in half hours.
-    expect(n('calib/list/a') + n('calib/list/b') + n('calib/list/c') - before).toBeCloseTo(89 / 30 + 30 / 30, 1)
-    const kept = r.db.prepare(`SELECT key, weight FROM eta_samples WHERE key LIKE 'calib/%' ORDER BY rowid`).all() as { key: string; weight: number }[]
-    expect(kept.map((k) => Math.round(k.weight * 10) / 10)).toEqual([3, 1])
-    // Each answer also says which side of it the truth fell on.
-    expect((r.db.prepare(`SELECT count(*) AS c FROM eta_samples WHERE key LIKE 'calibUp/%' OR key LIKE 'calibDown/%'`).get() as { c: number }).c).toBe(2)
-    // Kept across a restart with their weights.
+    // Three answers judged, one a mark, and each says which side of it the truth fell on.
+    expect(n('calib') - before).toBe(3)
+    const kept = r.db.prepare(`SELECT key FROM eta_samples WHERE key LIKE 'calib%' ORDER BY rowid`).all() as { key: string }[]
+    expect(kept.filter((k) => k.key.startsWith('calib/'))).toHaveLength(3)
+    expect(kept.filter((k) => /^calib(Up|Down)\/list\/[abc]\/w(0|15|60)$/.test(k.key))).toHaveLength(3)
+    // Kept across a restart.
     const again = rig({}, r.db)
-    expect((again.etas.model.get('calib/list/a')?.n ?? 0) + (again.etas.model.get('calib/list/b')?.n ?? 0) + (again.etas.model.get('calib/list/c')?.n ?? 0) - before).toBeCloseTo(89 / 30 + 1, 0)
+    expect(['a', 'b', 'c'].reduce((sum, k) => sum + (again.etas.model.get(`calib/list/${k}`)?.n ?? 0), 0) - before).toBeCloseTo(3, 0)
   })
 
-  it('opens a samples table made before samples had a weight', () => {
-    const db = new DatabaseSync(':memory:')
-    db.exec(`CREATE TABLE eta_samples (at INTEGER NOT NULL, key TEXT NOT NULL, value REAL NOT NULL); INSERT INTO eta_samples VALUES (${T0}, 'gate', 600000)`)
-    const r = rig({}, db)
-    expect(r.etas.model.get('gate')?.n).toBeCloseTo(1, 1)
-    r.etas.gateRan(9 * MIN)
-    expect((db.prepare(`SELECT count(*) AS c FROM eta_samples WHERE weight = 1`).get() as { c: number }).c).toBe(2)
+  it('judges three answers of a six-minute run read every half minute, and none of a run under five minutes', () => {
+    const n = (r: Rig): number => ['a', 'b', 'c'].reduce((sum, k) => sum + (r.etas.model.get(`calib/list/${k}`)?.n ?? 0), 0)
+    const play = (minutes: number): number => {
+      const r = rig()
+      const meta = started(r, 'a')
+      const before = n(r)
+      for (let s = 90; s < minutes * 60; s += 30) {
+        r.clock.now = T0 + s * 1_000
+        r.etas.eta(meta)
+      }
+      for (const id of ['1', '2', '3']) r.row('a', minutes - 0.1, { type: 'tool-call', callId: `d${id}`, name: 'TaskUpdate', input: { taskId: id, status: 'completed' } })
+      r.row('a', minutes, { type: 'status', status: 'idle' })
+      return n(r) - before
+    }
+    expect(play(6)).toBe(3)
+    // Eight minutes: the read at exactly two minutes is kept.
+    expect(play(8)).toBe(3)
+    expect(play(4)).toBe(0)
+  })
+
+  it('picks the answer nearest each mark, once, and none where no answer lies near', () => {
+    const shots = [2, 10, 29, 31, 62, 88].map((m) => ({ worked: m * MIN }))
+    expect(marksOf(shots, 120 * MIN).map((s) => s.worked / MIN)).toEqual([29, 62, 88])
+    // A run looked at once, early: nothing near half or three quarters, and one answer is never judged twice.
+    expect(marksOf([{ worked: 10 * MIN }], 40 * MIN).map((s) => s.worked / MIN)).toEqual([10])
+    expect(marksOf([{ worked: 10 * MIN }], 300 * MIN)).toEqual([])
+    expect(marksOf([], 60 * MIN)).toEqual([])
   })
 
   it('says so in a time whose review has no round limit', () => {
@@ -675,8 +791,8 @@ describe('a batch on the host', () => {
     r.etas.eta(meta)
     r.row('a', 210, { type: 'tool-call', callId: 'n2', name: 'TaskUpdate', input: { taskId: '1', status: 'completed' } })
     r.row('a', 211, { type: 'status', status: 'idle' })
-    // One answer judged, the new run's, standing for its last eight minutes: nothing of the ninety-minute one.
-    expect(n() - before).toBeCloseTo(8 / 30, 1)
+    // One answer judged, the new run's (three minutes into its eleven): nothing of the ninety-minute one.
+    expect(n() - before).toBe(1)
   })
 
   it('learns how long a batch step takes from one it saw end', () => {

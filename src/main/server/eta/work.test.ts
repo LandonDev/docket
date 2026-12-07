@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Model } from './model'
 import type { TrackStep } from './track'
-import { calibKey, calibrate, fitBlend, lookWeight, RANGE_DOWN_Z, RANGE_UP_Z, runKey, workLeft, type BlendRow, type WorkFacts } from './work'
+import { calibKey, calibrate, fitBlend, NO_LIMIT_ROUNDS, RANGE_DOWN_Z, RANGE_UP_Z, runKey, workLeft, type BlendRow, type WorkFacts } from './work'
 
 const MIN = 60_000
 
@@ -144,48 +144,74 @@ describe('the work left', () => {
   describe('the range', () => {
     const f = facts([step('Build a', 'in_progress', { began: 0 }), step('Build b', 'pending'), step('Build c', 'pending')], 4 * MIN)
 
-    it('is drawn wider on the near side than the far: any minute now stays inside', () => {
+    it('is drawn from the spread of the misses, each side by its own count of spreads', () => {
       const m = taught()
       for (let i = 0; i < 60; i++) m.add(calibKey(f), i % 2 ? 2 : 0.5)
       const w = workLeft(f, m)!
       const sd = Math.log(2) * Math.sqrt(60 / 59)
       expect(Math.log(w.high / w.left)).toBeCloseTo(RANGE_UP_Z * sd, 2)
       expect(Math.log(w.left / w.low)).toBeCloseTo(RANGE_DOWN_Z * sd, 2)
-      expect(RANGE_DOWN_Z).toBeGreaterThan(RANGE_UP_Z)
     })
 
     it('takes each side from how far the truth has fallen on that side', () => {
       const m = taught()
-      const add = (key: string, value: number, weight: number): void => m.add(key, value, weight)
+      const add = (key: string, value: number): void => m.add(key, value)
       // The reading has been right in the middle, but when the truth ran over it ran far over.
       for (let i = 0; i < 40; i++) {
-        calibrate(add, calibKey(f), { raw: 10 * MIN, left: 10 * MIN }, 60 * MIN, 1)
-        calibrate(add, calibKey(f), { raw: 10 * MIN, left: 10 * MIN }, 8 * MIN, 1)
-        calibrate(add, calibKey(f), { raw: 10 * MIN, left: 10 * MIN }, 12.5 * MIN, 1)
+        calibrate(add, calibKey(f), { raw: 10 * MIN, left: 10 * MIN, worked: 4 * MIN }, 60 * MIN)
+        calibrate(add, calibKey(f), { raw: 10 * MIN, left: 10 * MIN, worked: 4 * MIN }, 8 * MIN)
+        calibrate(add, calibKey(f), { raw: 10 * MIN, left: 10 * MIN, worked: 4 * MIN }, 12.5 * MIN)
       }
       const w = workLeft(f, m)!
       expect(Math.log(w.high / w.left)).toBeGreaterThan(2 * Math.log(w.left / w.low) * (RANGE_UP_Z / RANGE_DOWN_Z))
     })
 
-    it('counts an answer by the stretch of the run it stood for', () => {
+    it('keeps each side by how long the thread has worked, and reads every band together where its own has too few', () => {
       const m = taught()
-      const add = (key: string, value: number, weight: number): void => m.add(key, value, weight)
-      // One answer that stood for four hours of a long run, twenty that each stood for a minute of short ones.
-      calibrate(add, 'calib/list/a', { raw: 10 * MIN, left: 10 * MIN }, 40 * MIN, lookWeight(240 * MIN))
-      for (let i = 0; i < 20; i++) calibrate(add, 'calib/list/a', { raw: 10 * MIN, left: 10 * MIN }, 10 * MIN, lookWeight(MIN))
-      // The long one outweighs them: the bucket leans late.
-      expect(m.get('calib/list/a')!.mean).toBeGreaterThan(Math.log(4) * 0.8)
-      expect(lookWeight(30 * MIN)).toBe(1)
-      expect(lookWeight(100 * 3_600_000)).toBe(16)
-      expect(lookWeight(-5)).toBe(0)
+      const add = (key: string, value: number): void => m.add(key, value)
+      const key = calibKey(f)
+      // Threads a few minutes in have missed by little; threads over an hour in, at the same share of their list, by a lot.
+      for (let i = 0; i < 40; i++) {
+        calibrate(add, key, { raw: 10 * MIN, left: 10 * MIN, worked: 4 * MIN }, 12 * MIN)
+        calibrate(add, key, { raw: 10 * MIN, left: 10 * MIN, worked: 90 * MIN }, 80 * MIN)
+      }
+      const far = (worked: number): number => { const w = workLeft({ ...f, worked }, m)!; return Math.log(w.high / w.left) }
+      expect(far(90 * MIN)).toBeGreaterThan(far(4 * MIN) * 3)
+      // No thread of this bucket was ever judged between fifteen minutes and an hour in: every band together stands in.
+      expect(far(30 * MIN)).toBeGreaterThan(far(4 * MIN))
+      expect(far(30 * MIN)).toBeLessThan(far(90 * MIN))
+      expect(m.get('calibUp/list/a/w0')?.n).toBe(40)
+      expect(m.get('calibUp/list/a/w60')?.n).toBe(40)
+      expect(m.get('calibUp/list/a')?.n).toBe(80)
+      // The lean is the bucket's alone: the side keys are a tree of their own.
+      expect(m.get(key)?.n).toBe(80)
     })
 
-    it('says how far the far end is to be widened for a review with no round limit, and leaves the range itself alone', () => {
+    it('keeps what a no-limit review adds out of the lean a bucket learns, so it is never counted twice', () => {
+      const m = taught()
+      const add = (key: string, value: number): void => m.add(key, value)
+      // Thirty exact answers: a reading of forty minutes, forty more added for the review, and eighty it was.
+      for (let i = 0; i < 30; i++) calibrate(add, 'calib/list/a', { raw: 40 * MIN, left: 80 * MIN, worked: 4 * MIN, more: 40 * MIN }, 80 * MIN)
+      expect(m.get('calib/list/a')!.mean).toBeCloseTo(0, 5)
+      // The range is judged around the time as it was shown: exact answers fall on it.
+      expect(m.get('calibUp/list/a/w0')!.mean).toBeCloseTo(0, 5)
+      // A truth shorter than the addition alone leaves nothing to judge the reading by: the lean is not moved, the range still is.
+      for (let i = 0; i < 20; i++) calibrate(add, 'calib/list/a', { raw: 40 * MIN, left: 80 * MIN, worked: 4 * MIN, more: 40 * MIN }, 30 * MIN)
+      expect(m.get('calib/list/a')!.n).toBe(30)
+      expect(m.get('calibDown/list/a/w0')!.n).toBe(20)
+    })
+
+    it('counts a review with no round limit in the time, and says how far the far end is to be widened for it', () => {
       const m = taught()
       for (let i = 0; i < 30; i++) m.add('review-round', (18 + (i % 5)) * MIN)
       const plain = workLeft(f, m)!
       const open = workLeft({ ...f, noLimit: true }, m)!
-      expect([open.left, open.low, open.high]).toEqual([plain.left, plain.low, plain.high])
+      // The time takes two usual rounds more (twenty minutes each here); the near end stays, the far end moves with the time.
+      expect(open.left - plain.left).toBeCloseTo(NO_LIMIT_ROUNDS * 20 * MIN, -5)
+      expect(open.more).toBe(open.left - plain.left)
+      expect(open.raw).toBe(plain.raw)
+      expect(open.low).toBe(plain.low)
+      expect(open.high - plain.high).toBe(open.left - plain.left)
       // Four long rounds: over an hour at twenty minutes a round.
       expect(open.allowance).toBeGreaterThan(80 * MIN)
       expect(plain.allowance).toBeUndefined()
@@ -218,22 +244,6 @@ describe('fitBlend', () => {
     expect(blend.listed[3]).toBeCloseTo(0.5, 1)
     expect(blend.bare[3]).toBeCloseTo(1, 1)
     expect(blend.sd.listed).toBeLessThan(0.1)
-  })
-
-  it('weighs each row: the fit follows the rows that count for more', () => {
-    // Two kinds of rows at the same reading: light ones whose truth is the reading, heavy ones whose truth is four times it.
-    const rows: BlendRow[] = []
-    for (let i = 0; i < 300; i++) {
-      const a = 1 + (i % 9) * 0.3
-      const features = [1, 0, a, a, 0, 0, 0, 0, 0, 0]
-      rows.push({ listed: true, features, truth: Math.exp(a) * MIN, weight: 1 })
-      rows.push({ listed: true, features, truth: 4 * Math.exp(a) * MIN, weight: 9 })
-      rows.push({ listed: false, features: [1, 0, 0, a, 0, 0, 0, 0, 0, 0], truth: Math.exp(a) * MIN })
-    }
-    const blend = fitBlend(rows)!
-    // The constant sits near ln 4 times nine tenths, not at half of it.
-    expect(blend.listed[0]).toBeGreaterThan(Math.log(4) * 0.8)
-    expect(blend.bare[0]).toBeCloseTo(0, 1)
   })
 
   it('fits nothing from too few rows', () => {

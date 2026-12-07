@@ -3,6 +3,7 @@ import type { SessionMeta } from '@shared/events'
 import { setAppBridge } from './apptools'
 import { designSystemPointer, type DesignSystem } from '@shared/designSystem'
 import { designSystemNote, threadPreamble } from './threads'
+import { CATALOG, type ProviderId } from '@shared/catalog'
 
 const session = (threadType: SessionMeta['threadType']): SessionMeta =>
   ({
@@ -348,4 +349,22 @@ it('a long docs list names the first two alone', () => {
   const many = { ...DESIGN, docs: ['a.md', 'b.md', 'c.md', 'd.md', 'e.md'] }
   expect(designSystemPointer(many)).toContain('(a.md and b.md; the kobra add-on)')
   expect(designSystemNote(session('prototype'), many)).toContain('written in a.md and b.md, and')
+})
+
+it("every build thread's first message asks for its minutes at the end of each task's name, on every harness, with a plan or without, in code and in Work", () => {
+  const line = 'End each task\'s name with your estimate of its minutes, as in "Fix the parser (40m)", and rename it when what is left changes'
+  setAppBridge({ port: 1, scriptPath: '/x', command: 'node', env: {} })
+  try {
+    for (const provider of Object.keys(CATALOG) as ProviderId[]) {
+      for (const planPath of ['/tmp/plan.md', null]) {
+        const build = { ...session('implementation'), provider, planPath } as SessionMeta
+        expect(threadPreamble(build) ?? '', `${provider}, ${planPath ? 'from a plan' : 'from scratch'}`).toContain(line)
+        expect(threadPreamble({ ...build, scope: 'work' } as SessionMeta) ?? '', `${provider}, a Work build`).toContain(line)
+      }
+    }
+  } finally {
+    setAppBridge(null)
+  }
+  // The other types keep no task list for him to read a time off.
+  for (const type of ['chat', 'planning', 'research'] as const) expect(threadPreamble(session(type)) ?? '').not.toContain('estimate of its minutes')
 })

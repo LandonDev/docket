@@ -316,7 +316,7 @@ import { cleanDesignSystem, detectDesignSystem } from '@shared/designSystem'
 import { repoFacts } from './designSystemDetect'
 import { hostBoardDigests } from './boardDigest'
 import { Etas, setEtas, TRACK_PAYLOAD_SQL, TRACK_ROWS_MAX, TRACK_ROWS_SQL } from './eta/host'
-import { hisZone, sayZone } from './zone'
+import { hisZone, sayZone, workDeskZone } from './zone'
 import { mastersBrief } from './mastersBrief'
 import { MastersWatch } from './mastersWatch'
 import type { MasterBriefs } from '@shared/contract-batch'
@@ -2380,7 +2380,7 @@ export async function startServer(
     openMasters: () => batchRuns.openMasters(),
     fact: (masterId, entry) => batchTimeline.eta(masterId, entry),
     whisper: (masterId, line) => registry.whisper(masterId, line),
-    zone: () => hisZone(store),
+    zone: () => hisZone(store, () => workDeskZone(db)),
     // A batch's threads on other hosts: known from this host's own record, each timed by its own host over the
     // link. A host out of reach answers none, and its threads then hold the finish open.
     farKnown: (masterId) => crossHostAgents.batchChildren(masterId).map((r) => ({ id: `${r.environmentId}:${r.sessionId}`, title: r.title, status: r.status })),

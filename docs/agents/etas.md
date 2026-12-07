@@ -61,7 +61,7 @@ a clock time he can read off the board. Read this before changing
   (what a step took over what the thread said it would),
   `run/<type>/<family>/<size>` (a thread with a list of that size),
   `runAll/<type>/<family>/<brief>` (any thread of that type, by its brief's
-  length: read for one with no list yet), `ratio/thread/<type>` (a thread's
+  length: read for one with no list yet), `planRatio/<type>` (a thread's
   length over what its master said), `landing`, `gate` (one check on this
   host), `bstep/<kind>` (a batch step), `command/<first words>` (a shell
   command of 20 s or more), `calib/<bucket>` (how the answer has missed),
@@ -89,36 +89,37 @@ a clock time he can read off the board. Read this before changing
   `calib/none/early|on`), by the mean of the misses, so it leans late,
   where the truth lies.
 
-- **Every look is counted by the stretch of a run it stands for**
-  (`lookWeight`, `calibrate`; the blend's rows the same). A look at a board
-  lands on a long run in proportion to its length: of the threads running
-  at any moment, most of the hours belong to the long ones. The first fit
-  sampled each run at fractions of its own length, which counted an hour of
-  a four-hour run as little as five minutes of a twenty-minute one; at a
-  look at a random moment it said 0.62 of the truth, early most of the
-  time. Now a mark of the replay counts for its run's length (eight hours
-  at most), and on the host each answer remembered along a run
-  (`Etas.shoot`, each half again as far in as the last, as it was shown:
-  held, and past the gate's floor) counts for the stretch to the next one;
-  `eta_samples.weight` keeps it. The answers are kept by run: those of a
-  run given up with steps open are dropped when the next run begins. A
-  bucket's weight is half hours of looked-at run, not a count of looks.
+- **Every answer judged counts alike** (`calibrate`). The replay judges
+  each finished run at a quarter, half and three quarters of its length;
+  the host remembers the answers it gave along a run (`Etas.shoot`: each a
+  fifth again as far in as the last, as it was shown, held and past the
+  gate's floor) and at the clean end of a run of five minutes or more
+  judges the one nearest each of those marks (`marksOf`, within a fifth of
+  the mark), so the host learns as the seed did. The answers are kept by run: those of a run given up with
+  steps open are dropped when the next run begins.
 
-- **The range** (`RANGE_UP_Z` 1.4, `RANGE_DOWN_Z` 2, each a count of
-  spreads of the misses on that side: `calibUp`, `calibDown`). It is meant
-  to hold the truth 8 times in 10 at a quarter, half and three quarters of
-  the way through a run alike, whether runs are counted each alike or by
-  their length; at a look at any moment it holds about 9 in 10. The near
-  side is the wider: at an equal state a thread may be a quarter into a
-  long run or nearly done with a short one, so "any minute now" stays
-  inside. A review with **no round limit** (`reviewAsk`: its brief, its
-  batch's rules in the preamble, or a later message says "no limit")
-  widens the far end by four long rounds, and the hover says so
-  (`EtaBasis.noLimit`): of loops that passed two rounds, half ran two more
-  and one in four ran four more. The time itself stays put: no brief in
-  the history says what a no-limit loop takes. The widening is kept apart
-  from the range's spread (`WorkLeft.allowance`, added last in `threadEta`,
-  past any wait; `EtaBasis.noLimit` carries it in ms): a batch reading a
+- **The range** (`RANGE_UP_Z` 1.6, `RANGE_DOWN_Z` 1.7, each a count of
+  spreads of the answer's misses on that side: `calibUp/<bucket>/<band>`,
+  `calibDown/<bucket>/<band>`, the band how long the thread has worked,
+  under 15 min, under an hour, or more; a band with under ten misses reads
+  every band together). It is meant to hold the truth 8 times in 10 in
+  each of six cells: a quarter, half and three quarters of the way through
+  a run, for every run and for runs of an hour or more. The two widths are
+  the least that do over the whole history. It is wide: in the middle the
+  far end is 12 to 13 times the near end, about a third of the time below
+  it and four times above. That is the doubt there is: nothing a thread
+  shows tells a quarter of a long run from the end of a short one. Keeping
+  the sides by worked band is what narrowed it (from 16 times, and from 19
+  to 27 times in the rework that was undone). A review with **no round
+  limit** (`reviewAsk`: its brief, its batch's rules in the preamble, or a
+  later message says so) widens the far end by four long rounds, and the
+  hover says so: of loops that passed two rounds, half ran two more and
+  one in four ran four more. The time itself takes two usual rounds more
+  (`NO_LIMIT_ROUNDS`, about 40 min): what a loop that has passed two rounds
+  runs on in the middle. No brief in the history says what a no-limit loop
+  takes, so it is no more than that. The widening is kept apart from
+  the range's spread (`WorkLeft.allowance`, added last in `threadEta`, past
+  any wait; `EtaBasis.noLimit` carries it in ms): a batch reading a
   thread's spread takes it off (`spreadOf`), since it is not doubt about
   the time. "No limit" counts only in a message that speaks of a review or
   of rounds; a later message that names a rule ("stop after 2 rounds")
@@ -192,7 +193,19 @@ a clock time he can read off the board. Read this before changing
   else the only one that holds the title or is held by it as whole words;
   where two could be meant neither goes; a thread takes one entry, once),
   so nothing shows twice, and the
-  thread keeps the master's minutes until it has a list of its own. An
+  thread keeps the master's minutes until it has a list of its own. **A
+  master's minutes stand** (`masterLength`): they are corrected only by how
+  such minutes have run on this host (`planRatio/<type>`, once three have
+  been judged), never pulled toward what threads of the type usually take:
+  a master that says a day means a day. (The first build weighed them a
+  third against the type's usual length: 300 minutes read as 55.) A chain
+  of entries adds up: each starts when what it waits for ends, one that
+  waits for several starts when all are probably done (`allDone`), and only
+  the ends of chains are counted in the finish, each with the doubt of its
+  whole chain. The tool's answer says what the finish is made of
+  (`finishWords`: every thread by a time, then the batch's steps and how
+  long they take; and, where "every thread" is later than the last one's
+  own time, that one of several is likely to run long). An
   entry that waits for a name matching no thread and no other entry, or
   for a thread with no time, or in a ring with other entries, shows with no
   time, and the tool's answer says which name matched nothing. `BatchEta.coming` is the planned threads, then the
@@ -241,7 +254,11 @@ a clock time he can read off the board. Read this before changing
   zone with `session.focus` when a thread is in focus; the host keeps the
   newest as the `owner.zone` setting, taken from this machine's own window
   or from his paired desktop's key (admin, and no device's), never from a
-  key that may merely operate. `hisZone` is that, else the host's
+  key that may merely operate. `hisZone` is that; else the zone
+  his desktop told Work's digest (`workDeskZone`, `work_digest_settings`:
+  a host deployed while he is away, or a desktop whose build is from
+  before it sent one, has heard nothing on `session.focus` yet); else the
+  host's
   own. Only text for an agent or a notice uses it.
 
 - **The words** (`src/shared/etaWords.ts`). `etaWords`: "about 3:40 PM",
@@ -268,38 +285,71 @@ a clock time he can read off the board. Read this before changing
 - **How far off it is** (`eta/replay.ts`, `eta/replay.test.ts`). Finished
   threads are played in the order they ran; at a quarter, half and three
   quarters of each one's working time the estimator is asked what is left,
-  knowing only what it had learned from the threads before, and the blend
-  is fitted again every 250 threads on those before. History holds no
-  estimates of a thread's own, so this measures the floor: a thread that
-  names no minutes. A thread teaches the model only once it has ended (one
-  that began before another and ended after it is unknown to the other's
-  answers), and only runs that came to a clean end, every step done, are
-  scored, as only those teach the host. On the box's 5,205 finished threads
-  (2026-12-07), over the 3,992 such runs of five minutes or more after the
-  first 30% (`bun scripts/eta-replay.ts`; `--unweighted` plays the first
-  fit under the same measure):
+  knowing only what it had learned from threads that had ended before this
+  one began (one that began before another and ended after it is unknown
+  to all of the other's answers), and the blend is fitted again every 250
+  threads on the rows in hand. Only runs that came to a clean end, every step done, are scored,
+  as only those teach the host. History holds no estimates of a thread's
+  own, so this measures the floor: a thread that names no minutes. On the
+  box's 5,205 finished threads (2026-12-07), over the 3,992 such runs of
+  five minutes or more after the first 30% (`bun scripts/eta-replay.ts`),
+  the middle miss as a share of the run's whole length:
 
-  | | first fit | now |
-  |---|---|---|
-  | The three marks, runs counted by length: said/true | 0.60 | 1.15 |
-  | the same: off by a factor of, in the middle | 2.07 | 1.89 |
-  | Runs of an hour or more, a quarter in | 51% (57 min) | 32% (37 min) |
-  | half way | 24% (26 min) | 17% (23 min) |
-  | three quarters | 11% (14 min) | 41% (52 min) |
-  | Every run alike, a quarter in | 39% (11 min) | 31% (9 min) |
-  | half way | 20% (6 min) | 36% (11 min) |
-  | three quarters | 24% (7 min) | 70% (22 min) |
-  | Truth inside the range at the three marks | 73%, 91%, 74% | 95%, 97%, 84% (by length 87%, 97%, 95%) |
+  | | first fit | by length (undone) | now |
+  |---|---|---|---|
+  | Every run, a quarter in | 39% (11 min) | 31% (9 min) | 39% (11 min) |
+  | half way | 20% (6 min) | 36% (11 min) | 20% (6 min) |
+  | three quarters | 24% (7 min) | 70% (22 min) | 24% (7 min) |
+  | Runs of an hour or more, a quarter in | 51% (57 min) | 32% (37 min) | 51% (57 min) |
+  | half way | 24% (26 min) | 17% (23 min) | 24% (26 min) |
+  | three quarters | 11% (14 min) | 41% (51 min) | 11% (14 min) |
+  | Range holds the truth, every run | not measured so | 95%, 97%, 84% | 88%, 97%, 84% |
+  | runs of an hour or more | not measured so | 92%, 98%, 98% | 82%, 98%, 94% |
+  | Range's middle width, far end over near | not measured so | 19, 21, 27 times | 12, 13, 13 times |
+  | the same in minutes, every run | not measured so | 80, 114, 153 | 41, 58, 68 |
 
-  The percentages are the middle miss as a share of the run's whole
-  length. Counted by length, the three marks stand for a look at a random
-  moment, as far as three marks tell it. The change is where the estimate
-  sits, not how much it knows: it was early by hours a quarter into a long
-  run and close near its end; it is now right in the middle at the moment
-  he looks, closer through the first half of a long run, and late near the
-  end of any run, a short one most of all. The test holds the newest 300
-  threads to floors for the marks by length, the long runs, every run and
-  the range.
+  The time is the first fit's again. The test holds the newest 300 threads
+  to floors for all six cells, the range's hold in each, and its width.
+
+- **A known limit: early in a long run the time is short by about half.**
+  A quarter of the way into a run of an hour or more, the middle miss is
+  51% of the run's length (57 min), and the time said is a third of the
+  truth in the middle (said/true 0.32); half way it is 24% (26 min); at
+  three quarters, 11% (14 min). It is not a fault to tune away. Nothing a
+  thread shows by then tells a long run from a short one near its end: the
+  task list does not grow, and what makes a run long (review rounds,
+  messages into it) comes later ("What does not foretell a long run"). A
+  fit that leans late for it was tried and undone: it read 70% at three
+  quarters of every run ("Two fits"). The one early signal is the thread's
+  own minutes in its task names, which no history yet holds; each is kept
+  with what the step truly took (`ratio/<kind>/<family>`), so the host can
+  learn to read them. Until the replay shows that with estimates in the
+  history, change nothing here: measure first (`bun scripts/eta-replay.ts`,
+  all six cells), and take no change that makes any cell worse.
+
+- **Two fits, and why the time is the first** (measured 2026-12-07). The
+  first fit counts every finished run alike. A second counted each look by
+  the stretch of run it stood for, as a look at a random moment meets
+  them: it was right a quarter of the way into a long run and far late
+  near the end of every run. Each is good where the other is not, and to
+  use each where it is right one must know how far along a thread is. It
+  cannot be known from what a thread shows: the share of tasks done is
+  0.38 in the middle a quarter of the way in (0.11 to 0.80 for eight runs
+  in ten) and 0.73 at three quarters (0.50 to 0.90), and a long run is
+  mostly one whose list is nearly done while its review goes on. A gate
+  between the two fits by tasks done, the last step, the landing begun,
+  an open review and the time worked, fitted on the first two thirds of
+  the history to hold every cell near the better fit and scored on the
+  rest, read 37%, 29%, 50% for every run and 38%, 17%, 21% for long runs,
+  where the first fit there read 40%, 21%, 30% and 49%, 20%, 12%. Told the
+  true mark, the same gate reaches all six, which is the proof of what is
+  missing. A fixed mix trades the same way: a fifth of the way to the
+  second fit gives 37%, 20%, 31% and 48%, 20%, 13%. So there is one dial,
+  early accuracy in long runs against late accuracy in every run, and it
+  is set where no cell is worse than the first fit, since "when is this
+  done?" is asked near the end. Counted by length the first fit says 0.60
+  of the truth: at a look at a random moment a time is more often early
+  than late, and the range's far side and the late mark carry that.
 
 - **What does not foretell a long run** (measured 2026-12-07, left out).
   The task list does not grow: its greatest size over its size a quarter
@@ -318,6 +368,19 @@ a clock time he can read off the board. Read this before changing
   `merge_branch`, 18 at the ninth decile. What would tell a long run early
   is what the thread knows and the list does not: its own minutes, and
   from the review skills the score against the bar.
+
+- **A thread's own minutes, as of 2026-12-07.** The line that asks for
+  them is in every build thread's first message, on every harness, from a
+  plan or from scratch, in code and in Work (threads.test.ts holds it). The
+  box ran release 458 that day, from before the line: the threads then
+  running were not sent it and no task of theirs carried minutes. Given
+  the line, a Claude Opus 5.5 thread (TaskCreate) and a GPT-6.2 Sol thread
+  (update_plan) each ended every task's name with its minutes; their rows,
+  read by the host's own cut (`TRACK_ROWS_SQL`) and folded, gave each step
+  its estimate and, at its end, a `ratio/<kind>/<family>` sample of what it
+  took over what was said. Muse could not be tried: the box has no Meta
+  key. A step is counted as five seconds at least, so a one-minute
+  estimate for a two-second step teaches a ratio of a twelfth.
 
 - **Nothing here throws into the registry.** The row, meta and removal
   listeners and the tick are guarded (`Etas.attach`); a failure is one
@@ -353,3 +416,50 @@ a clock time he can read off the board. Read this before changing
   shown; the replay teaches a thread only at its end and scores clean runs
   only; the three-mark measure is named as such and a test fits the blend
   through a refit. Declined: a count of looks beside a bucket's weight.
+  The master then refused the by-length fit itself (four of six cells
+  worse than the first fit) and it was taken out: "Two fits" above.
+
+- **The third change's review** (2026-12-07, GPT-6.2 Sol: 7, one blocker).
+  Fixed and read again: the answers remembered along a run were spaced a
+  minute apart at least, so a six-minute run gave one mark where the
+  replay judges three (a quarter of a minute now); a run under five
+  minutes taught the host where the replay leaves it out. Also fixed: the
+  harness test reads the provider catalog; the long runs' range has its
+  own width floor. Declined: asserting the line in a delivered kickoff
+  beside the preamble test.
+
+- **A field report, the same day** (release 459, the master's first
+  `plan_threads`). Three faults fixed: its minutes were not kept (above);
+  the answer's finish stood hours past its last thread with nothing said
+  between (a chain was counted as so many independent threads, any of
+  which might run long; and the steps were not listed); and the times were
+  said on the box's clock, since the host had heard no zone on
+  `session.focus` (the setting is kept in the database and survives a
+  restart; it had never been set). A no-limit review now counts in the
+  time, not only the range.
+
+- **The field fixes' review** (2026-12-07, GPT-6.2 Sol, the read of the
+  final diff: 6, two blockers; fixed, then read once more). A finish held
+  from an earlier look could stand before a step of the present one, and
+  the answer's breakdown mixed the two: the breakdown is now one look's
+  (`Outlook.threadsAt`, `running`), set against the finish shown, and a
+  held finish never stands before what comes before it (`settleBatch`).
+  What a no-limit review adds to the time was learned again by the
+  bucket's lean: it is taken off the truth there (`WorkLeft.more`,
+  `calibrate`). Also: a waiter that takes a thread's slot is counted with
+  that thread as one path; a thing waited for is counted once, and not
+  beside the one that follows it (`behindOf`); a master's minutes are
+  corrected once three have been judged, however much those samples weigh
+  after a restart (`Etas.judged`); samples kept under the first key
+  (`ratio/thread/…`) are read as `planRatio/…`. Declined: holding Work's
+  kept zone to the owner's desktop alone before the ETA text may fall back
+  to it; Work already says every time to its own agents in that zone on
+  the same trust (`work.digest.here`, operate).
+  The read after those fixes (7) named one blocker more: a held finish
+  could still stand before the time its own threads are all done (a far
+  thread's time moving out); `settleBatch` now counts `threadsAt` too.
+  With it: a waiter keeps its sibling when a later slot sets its start;
+  the steps running and those left are said apart; three judged minutes
+  stand however little they weigh; a truth shorter than the no-limit
+  addition teaches the lean nothing. These last fixes have tests and were
+  not read.

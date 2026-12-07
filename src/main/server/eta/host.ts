@@ -10,15 +10,15 @@ import {
   type ThreadEta,
   type Usual
 } from '@shared/contract-eta'
-import { clockWords, etaLine, etaMoveWords, etaWords, moveCause, rangeWords, statusTimeClash } from '@shared/etaWords'
+import { clockWords, durationWords, etaLine, etaMoveWords, etaWords, moveCause, rangeWords, statusTimeClash } from '@shared/etaWords'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import { moved, settle, threadEta, whyMoved, type Glance, type KnownWaits, type Shown, type Told } from './estimate'
 import { ESTIMATE_MAX_MINUTES, familyOf, kindOf } from './kinds'
-import { Model, phiInv, type Stats } from './model'
+import { leftOf, Model, phiInv, type Stats } from './model'
 import { matchTitle, outlook, sameTitle, type Length, type Outlook, type OutlookChild } from './outlook'
-import { factsOf, learn } from './replay'
+import { factsOf, learn, REPLAY_MIN_MS } from './replay'
 import { foldReviewer, foldTrack, isWorking, newTrack, REVIEW_ASK_SQL, workedAt, type Track, type TrackFact } from './track'
-import { calibKey, calibrate, lookWeight, runKey, workLeft, type Blend, type WorkFacts } from './work'
+import { calibKey, calibrate, runKey, workLeft, type Blend, type WorkFacts } from './work'
 import seed from './seed.json'
 
 /**
@@ -111,6 +111,8 @@ interface Shot {
   raw: number
   /** the answer as it was shown, after correction */
   left: number
+  /** what was added to the reading for a review with no round limit */
+  more?: number
   key: string
 }
 
@@ -138,6 +140,8 @@ export class Etas {
   /** the times of each batch's threads on other hosts, as their hosts last answered */
   private readonly farTimes = new Map<string, Record<string, ThreadEta>>()
   private samplesSince = 0
+  /** how many samples each key has had on this host, whatever they weigh now (a sample's weight fades; that it was judged does not) */
+  private readonly judged = new Map<string, number>()
   /** the threads that have taken a planned entry's place, `<masterId>:<thread id>` → the entry's title: each takes one, once */
   private readonly bound = new Map<string, string>()
   /** when each batch's all-at-once landing pass was first seen running with every thread done */
@@ -159,12 +163,14 @@ export class Etas {
       CREATE INDEX IF NOT EXISTS eta_samples_at ON eta_samples(at);
       CREATE TABLE IF NOT EXISTS eta_planned (master_id TEXT PRIMARY KEY, json TEXT NOT NULL);
     `)
-    // A sample's weight, added after the table (the database only gains defaulted columns).
-    const columns = deps.db.prepare(`PRAGMA table_info(eta_samples)`).all() as unknown as { name: string }[]
-    if (!columns.some((c) => c.name === 'weight')) deps.db.exec(`ALTER TABLE eta_samples ADD COLUMN weight REAL NOT NULL DEFAULT 1`)
     const now = this.now()
-    const rows = deps.db.prepare(`SELECT at, key, value, weight FROM eta_samples ORDER BY at DESC LIMIT ${SAMPLES_KEPT}`).all() as unknown as { at: number; key: string; value: number; weight: number }[]
-    for (const r of rows.reverse()) this.model.add(r.key, r.value, r.weight * Math.pow(0.5, Math.max(now - r.at, 0) / SAMPLE_HALF_LIFE_MS))
+    const rows = deps.db.prepare(`SELECT at, key, value FROM eta_samples ORDER BY at DESC LIMIT ${SAMPLES_KEPT}`).all() as unknown as { at: number; key: string; value: number }[]
+    for (const r of rows.reverse()) {
+      // A master's minutes were first kept under the step ratios' tree: read under their own.
+      const key = r.key.replace(/^ratio\/thread\//, 'planRatio/')
+      this.model.add(key, r.value, Math.pow(0.5, Math.max(now - r.at, 0) / SAMPLE_HALF_LIFE_MS))
+      this.judged.set(key, (this.judged.get(key) ?? 0) + 1)
+    }
     for (const r of deps.db.prepare(`SELECT master_id, json FROM eta_planned`).all() as unknown as { master_id: string; json: string }[]) {
       try {
         this.planned.set(r.master_id, JSON.parse(r.json) as Planned[])
@@ -328,20 +334,16 @@ export class Etas {
     for (const fact of facts) {
       this.teach(fact, ctx)
       if (fact.fact !== 'run') continue
-      // What the answers given along this run missed by.
-      // What the answers given along this run missed by, each counted by the stretch of the run it stood for (to the
-      // next answer, or the end): a look at a random moment lands on a long stretch in proportion.
       const kept = this.shots.get(sessionId)
-      // Only the answers given in this very run are judged by its end: one left by a run that was given up is not.
-      if (fact.clean && kept?.run === fact.startedAt) {
-        const shots = kept.shots
-        shots.forEach((shot, i) => {
-          const span = (shots[i + 1]?.worked ?? fact.took) - shot.worked
-          calibrate((key, value, weight) => this.sample(key, value, weight), shot.key, shot, fact.took - shot.worked, lookWeight(span))
-        })
+      // What the answers given along this run missed by: those nearest a quarter, half and three quarters of its
+      // length, each alike, and only of a run of five minutes or more, as the replay judges a finished run
+      // (replay.ts). Only the answers given in this very run count: one left by a run that was given up is not
+      // judged by the next one's end.
+      if (fact.clean && fact.took >= REPLAY_MIN_MS && kept?.run === fact.startedAt) {
+        for (const shot of marksOf(kept.shots, fact.took)) calibrate((key, value) => this.sample(key, value), shot.key, shot, fact.took - shot.worked)
       }
       const minutes = this.plannedMinutes.get(sessionId)
-      if (fact.clean && minutes) this.sample(`ratio/thread/${ctx.type}`, Math.max(fact.took, 5_000) / (minutes * MIN))
+      if (fact.clean && minutes) this.sample(`planRatio/${ctx.type}`, Math.max(fact.took, 5_000) / (minutes * MIN))
       if (fact.clean) {
         this.shots.delete(sessionId)
         this.shown.delete(sessionId)
@@ -359,11 +361,12 @@ export class Etas {
   }
 
   /** One sample into the model and onto disk. */
-  private sample(key: string, value: number, weight = 1): void {
-    if (!(value > 0) || !Number.isFinite(value) || !(weight > 0)) return
-    this.model.add(key, value, weight)
+  private sample(key: string, value: number): void {
+    if (!(value > 0) || !Number.isFinite(value)) return
+    this.model.add(key, value)
+    this.judged.set(key, (this.judged.get(key) ?? 0) + 1)
     try {
-      this.deps.db.prepare(`INSERT INTO eta_samples (at, key, value, weight) VALUES (?, ?, ?, ?)`).run(this.now(), key, value, weight)
+      this.deps.db.prepare(`INSERT INTO eta_samples (at, key, value) VALUES (?, ?, ?)`).run(this.now(), key, value)
       if (++this.samplesSince >= 2_000) {
         this.samplesSince = 0
         this.prune()
@@ -483,7 +486,7 @@ export class Etas {
     let work = workLeft(queued ? { ...facts, worked: 0, steps: [] } : facts, this.model, this.blend)
     // A master's own minutes for a thread it planned stand in until the thread has a list of its own.
     const minutes = this.plannedMinutes.get(meta.id)
-    if (work && minutes && !facts.steps.length) work = weighMinutes(work, minutes * MIN * (this.model.read(`ratio/thread/${facts.type}`)?.median ?? 1), facts.worked)
+    if (work && minutes && !facts.steps.length) work = byMinutes(work, this.masterLength(facts.type, minutes), facts.worked)
     const working = isWorking(meta.status)
     const gateAhead = working ? (this.deps.gateAhead?.(meta.id) ?? 0) : 0
     const gateRunning = working ? (this.deps.gateRunning?.(meta.id) ?? null) : null
@@ -499,7 +502,7 @@ export class Etas {
     else this.shown.delete(meta.id)
     // The answer is remembered as it was shown (held, and past the gate's floor): that is what the range is judged
     // around. One shown for a thread at rest on a limit counts a wait, not work, and is not remembered.
-    if (work && settled && track.run && isWorking(meta.status)) this.shoot(meta.id, track.run.startedAt, facts, { raw: work.raw, left: Math.max(settled.eta.at - now, MIN) })
+    if (work && settled && track.run && isWorking(meta.status)) this.shoot(meta.id, track.run.startedAt, facts, { raw: work.raw, left: Math.max(settled.eta.at - now, MIN), ...(work.more ? { more: work.more } : {}) })
     return settled?.eta ?? null
   }
 
@@ -520,16 +523,18 @@ export class Etas {
   }
 
   /** A few answers along a run are remembered, each further on than the last, and judged when the run ends. */
-  private shoot(sessionId: string, run: number, facts: WorkFacts, work: { raw: number; left: number }): void {
+  private shoot(sessionId: string, run: number, facts: WorkFacts, work: { raw: number; left: number; more?: number }): void {
     let kept = this.shots.get(sessionId)
     // A new run starts its own: what a run that was given up left behind goes.
     if (kept?.run !== run) {
       kept = { run, shots: [] }
       this.shots.set(sessionId, kept)
     }
+    // Each a fifth again as far in as the last, or a quarter of a minute on, whichever is more: one lies within a
+    // fifth of any mark of a run of five minutes or of two days.
     const last = kept.shots[kept.shots.length - 1]
-    if (kept.shots.length >= 16 || (last && facts.worked < last.worked * 1.5 + 2 * MIN)) return
-    kept.shots.push({ worked: facts.worked, raw: work.raw, left: work.left, key: calibKey(facts) })
+    if (kept.shots.length >= SHOTS_MAX || (last && facts.worked < Math.max(last.worked * 1.2, last.worked + 15_000))) return
+    kept.shots.push({ worked: facts.worked, raw: work.raw, left: work.left, ...(work.more ? { more: work.more } : {}), key: calibKey(facts) })
   }
 
   // ── a batch's outlook ───────────────────────────────────────────────
@@ -628,17 +633,28 @@ export class Etas {
     const brief = this.tracks.get(meta.id)?.run?.brief ?? 2_000
     const whole = this.wholeOf(meta, brief)
     const minutes = this.plannedMinutes.get(meta.id)
-    if (!minutes) return whole
-    return blendLength(whole, minutes * MIN * (this.model.read(`ratio/thread/${meta.threadType ?? 'chat'}`)?.median ?? 1), this.model.read(`ratio/thread/${meta.threadType ?? 'chat'}`)?.n ?? 0)
+    return minutes ? this.masterLength(meta.threadType ?? 'chat', minutes) : whole
+  }
+
+  /**
+   * A master's own minutes for a thread it named: they stand. They are corrected only by how such minutes have run
+   * on this host (`planRatio/<type>`: a thread's true length over what its master said), once three have been
+   * judged; never pulled toward what threads of the type usually take, since a master that says a day means a day.
+   */
+  private masterLength(type: string, minutes: number): Length {
+    const ratio = this.model.get(`planRatio/${type}`)
+    const count = this.judged.get(`planRatio/${type}`) ?? 0
+    const judged = ratio && count >= 3 ? ratio : null
+    // Three judged stand however little they weigh after a long rest; their spread is read only while they weigh enough to have one.
+    const sd = judged && judged.n > 1.5 ? Math.min(Math.max(Math.sqrt(judged.m2 / (judged.n - 1)), 0.3), 1) : MASTER_SD
+    return { median: minutes * MIN * (judged ? Math.exp(judged.mean) : 1), sd, n: judged ? count : 0 }
   }
 
   private plannedLength(p: PlannedThread): Length | null {
     const type = p.threadType ?? 'implementation'
     const read = this.model.read(`runAll/${type}`)
     const whole = read ? { median: read.median, sd: read.sd, n: read.n } : null
-    if (!p.minutes) return whole
-    const ratio = this.model.read(`ratio/thread/${type}`)
-    return blendLength(whole, p.minutes * MIN * (ratio?.median ?? 1), ratio?.n ?? 0)
+    return p.minutes ? this.masterLength(type, p.minutes) : whole
   }
 
   /** One look at a batch, kept for a second: a board answer asks for every row's time and the batch's at once. */
@@ -678,7 +694,11 @@ export class Etas {
 
   private settleBatch(masterId: string, out: Outlook): BatchEta {
     const now = this.now()
-    const settled = settle(this.finishes.get(masterId), out.finish ?? null, 0, now)
+    let settled = settle(this.finishes.get(masterId), out.finish ?? null, 0, now)
+    // A finish held from an earlier look must not stand before what this look says comes before it (its threads
+    // all done, a step, a planned thread): then the fresh one is shown, and the promise stays where it was.
+    const last = Math.max(out.threadsAt ?? 0, ...out.coming.flatMap((c) => (c.eta ? [c.eta.at] : [])))
+    if (settled && out.finish && settled.eta.at < last) settled = { ...settled, eta: { ...settled.eta, at: out.finish.at, low: Math.min(out.finish.low, out.finish.at), high: Math.max(out.finish.high, out.finish.at), asOf: out.finish.asOf } }
     if (settled) this.finishes.set(masterId, settled)
     else this.finishes.delete(masterId)
     return { ...(settled ? { finish: settled.eta } : {}), coming: out.coming }
@@ -886,7 +906,7 @@ export class Etas {
       })
     }
     this.setPlanned(caller.id, next)
-    const batch = this.batch(caller.id)
+    const { look, batch } = this.look(caller.id, true)
     const zone = this.deps.zone?.()
     // A name an entry waits for that matches no thread and no other entry leaves it with no time: the master is told which.
     const names = [...started, ...next.map((p) => p.title)]
@@ -899,10 +919,34 @@ export class Etas {
         return `- ${c.title}: no time yet${unknown.length ? `: it waits for ${unknown.map((n) => `"${n}"`).join(', ')}, which ${unknown.length === 1 ? 'names' : 'name'} no thread of this batch and no planned one (use its title as it stands)` : ': what it waits for has no time'}`
       })
     const skipped = (args.threads as unknown[]).length - next.length
-    return [
-      `noted: ${next.length} planned thread${next.length === 1 ? '' : 's'}${skipped ? ` (${skipped} already started)` : ''}. ${batch.finish ? `The batch is expected done ${etaLine(batch.finish, now, zone)}${zoneNote(zone, now)}.` : 'The batch has no finish time yet.'}`,
-      ...lines
-    ].join('\n')
+    return [`noted: ${next.length} planned thread${next.length === 1 ? '' : 's'}${skipped ? ` (${skipped} already started)` : ''}. ${this.finishWords(look, batch, now, zone)}`, ...lines].join('\n')
+  }
+
+  /**
+   * The batch's finish said with what it is made of, so its parts add up for a reader: when every thread is
+   * done, then the batch's own steps. With several threads out, "every thread" is later than the last one's own
+   * time, since one of them is likely to run long, and the sentence says so.
+   */
+  private finishWords(look: ReturnType<Etas['outlookOf']>, batch: BatchEta, now: number, zone?: string): string {
+    if (!batch.finish) return 'The batch has no finish time yet.'
+    const head = `The batch is expected done ${etaLine(batch.finish, now, zone)}${zoneNote(zone, now)}`
+    // The breakdown is this look's own: when its threads are done and how long its steps then take, set against
+    // the finish shown (which may be held from a look before), so the parts always add up to the time said.
+    const fresh = look.out
+    const steps = batch.coming.filter((c) => c.kind === 'step' && c.eta)
+    if (fresh.threadsAt === undefined || !fresh.finish) {
+      const names = (running: boolean): string => steps.filter((c) => fresh.running.includes(c.id) === running).map((c) => c.title).join(', ')
+      const parts = [names(true) && `running: ${names(true)}`, names(false) && `left: ${names(false)}`].filter(Boolean)
+      return parts.length ? `${head}: its threads are done; ${parts.join('; ')}.` : `${head}.`
+    }
+    const stepsLen = Math.max(fresh.finish.at - fresh.threadsAt, 0)
+    const threadsAt = Math.max(batch.finish.at - stepsLen, now)
+    const own = [...[...look.times.values()].flatMap((eta) => (eta ? [eta.at] : [])), ...batch.coming.flatMap((c) => (c.kind === 'planned' && c.eta ? [c.eta.at] : []))]
+    const out = own.length
+    const last = own.length ? Math.max(...own) : threadsAt
+    const long = out > 1 && threadsAt - last >= 10 * MIN ? ` (later than the last one's own time, ${clockWords(last, now, zone)}: with ${out} still to finish, one is likely to run long)` : ''
+    const then = steps.length ? `, then ${steps.map((c) => c.title).join(', ')} (${durationWords(stepsLen)})` : ''
+    return `${head}: every thread by ${etaWords(threadsAt, now, zone)}${long}${then}.`
   }
 
   /** The list is written before it is shown: a write that fails leaves what was. */
@@ -960,7 +1004,7 @@ export class Etas {
     })
     if (out.length > most) lines.push(`- and ${out.length - most} more (list_agents has each one's time)`)
     for (const c of batch.coming.slice(0, most)) lines.push(`- ${c.kind === 'planned' ? 'not started: ' : 'then '}${c.title}${c.eta ? `: done ${etaWords(c.eta.at, now, zone)}` : ''}`)
-    if (batch.finish) lines.push(`The batch is expected done ${etaLine(batch.finish, now, zone)}${zoneNote(zone, now)} (likely ${rangeWords(batch.finish.low, batch.finish.high, now, zone)}): the board shows this time.`)
+    if (batch.finish) lines.push(`${this.finishWords(look, batch, now, zone)} Likely ${rangeWords(batch.finish.low, batch.finish.high, now, zone)}; the board shows this time.`)
     return lines
   }
 
@@ -979,6 +1023,23 @@ export class Etas {
   }
 }
 
+/** The most answers remembered along one run. */
+const SHOTS_MAX = 48
+/** The marks of a finished run its answers are judged at: the replay's (replay.ts REPLAY_POINTS). */
+const MARKS = [0.25, 0.5, 0.75] as const
+
+/** Of the answers given along a run that worked `took`, the one nearest each mark, when one lies within a fifth of it: each once. */
+export function marksOf<S extends { worked: number }>(shots: readonly S[], took: number): S[] {
+  const out = new Set<S>()
+  for (const mark of MARKS) {
+    const at = mark * took
+    let best: S | null = null
+    for (const shot of shots) if (!best || Math.abs(shot.worked - at) < Math.abs(best.worked - at)) best = shot
+    if (best && Math.abs(best.worked - at) <= 0.2 * at) out.add(best)
+  }
+  return [...out]
+}
+
 const TRACKED = new Set<AgentEvent['type']>(['status', 'turn-complete', 'user-text', 'status-update', 'agent-spawned', 'tool-call', 'tool-result'])
 
 /** The zone's short name after a time an agent reads ("Central"), so it never takes it for its own clock. */
@@ -992,19 +1053,14 @@ function zoneNote(zone: string | undefined, now: number): string {
   }
 }
 
-/** A master's minutes for a thread against what threads like it have run: the minutes count for more as such minutes prove out. */
-function blendLength(whole: Length | null, minutes: number, judged: number): Length {
-  if (!whole) return { median: minutes, sd: 1, n: judged }
-  const w = (2 + judged) / (6 + judged)
-  return { median: Math.exp(Math.log(minutes) * w + Math.log(whole.median) * (1 - w)), sd: Math.max(whole.sd * (1 - w * 0.5), 0.5), n: Math.max(whole.n, judged) }
-}
+/** The spread taken for a master's minutes before any have been judged (of logs: about half as long to twice as long, 8 times in 10). */
+const MASTER_SD = 0.6
 
-/** The same for a thread that has begun but has no list yet: the master's minutes less what it has worked, never under a minute. */
-function weighMinutes<T extends { left: number; raw: number; low: number; high: number }>(work: T, minutes: number, worked: number): T {
-  const left = Math.max(minutes - worked, MIN)
-  const mid = Math.exp((Math.log(left) + Math.log(Math.max(work.left, MIN))) / 2)
-  const scale = mid / Math.max(work.left, 1)
-  return { ...work, left: mid, low: work.low * scale, high: work.high * scale }
+/** A thread that has begun under a master's minutes and has no list of its own yet: what is left of those minutes, never nothing, with the range it had kept in proportion. */
+function byMinutes<T extends { left: number; raw: number; low: number; high: number }>(work: T, said: Length, worked: number): T {
+  const left = Math.max(leftOf(said.median, said.sd, worked), MIN)
+  const scale = left / Math.max(work.left, 1)
+  return { ...work, left, low: work.low * scale, high: work.high * scale }
 }
 
 /**

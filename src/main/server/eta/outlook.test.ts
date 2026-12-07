@@ -139,6 +139,30 @@ describe('a batch outlook', () => {
     expect(minutes(o.finish?.at)).toBe(34)
   })
 
+  it('counts a thread and the waiter that takes its slot as one path: the finish is the waiter own time', () => {
+    const o = outlook({ now: NOW, children: [working('a', 60), { id: 'w', title: 'w', createdAt: 1, done: false, queued: { after: null, whole: len(10) } }], planned: [], steps: [] })
+    expect(minutes(o.queued.w.eta.at)).toBe(70)
+    expect(minutes(o.finish?.at)).toBe(70)
+    expect(o.threadsAt).toBe(o.finish?.at)
+  })
+
+  it('keeps a waiter behind its sibling even when a later slot sets its start', () => {
+    // One slot, held by `other` until 80; `w` waits for its sibling `a` (due at 60) and starts when the slot frees.
+    const kids = [working('a', 60, { far: true }), working('other', 80), { id: 'w', title: 'w', createdAt: 1, done: false, queued: { after: 'a', whole: len(10) } }]
+    const start = (after: string[]): number => minutes(outlook({ now: NOW, children: kids, planned: [{ id: 'p', title: 'p', after, whole: len(30) }], steps: [] }).coming[0].startAt)
+    // Waiting for the waiter is waiting for its sibling too: naming both changes nothing.
+    expect(start(['w', 'a'])).toBe(start(['w']))
+    expect(start(['w'])).toBe(90)
+  })
+
+  it('counts a thing waited for once, however often it is named, and not beside the one that follows it', () => {
+    const start = (after: string[]): number => minutes(outlook({ now: NOW, children: [working('a', 60)], planned: [{ id: 'b', title: 'b', after: ['a'], whole: len(30) }, { id: 'p', title: 'p', after, whole: len(30) }], steps: [] }).coming.find((c) => c.id === 'p')!.startAt)
+    expect(outlook({ now: NOW, children: [working('a', 60)], planned: [{ id: 'p', title: 'p', after: ['a', 'a'], whole: len(30) }], steps: [] }).coming[0].startAt).toBe(NOW + 60 * MIN)
+    // b follows a: waiting for both is waiting for b.
+    expect(start(['a', 'b'])).toBe(start(['b']))
+    expect(start(['b'])).toBe(90)
+  })
+
   it('counts the host: a slot free now starts a waiter now, another batch thread frees one when it is due, and with neither there is no time', () => {
     const waiter = (id: string, createdAt: number): OutlookChild => ({ id, title: id, createdAt, done: false, queued: { after: null, whole: len(30) } })
     const kids = [waiter('w1', 1), waiter('w2', 2)]
@@ -208,13 +232,36 @@ describe('a batch outlook', () => {
       ],
       steps: []
     })
-    expect(o.coming.map((c) => [c.kind, c.title, minutes(c.startAt), minutes(c.eta?.at)])).toEqual([
-      ['planned', 'The estimates', 0, 45],
-      ['planned', 'The phone board', 60, 150]
-    ])
+    const [first, second] = o.coming
+    expect([first.kind, first.title, minutes(first.startAt), minutes(first.eta?.at)]).toEqual(['planned', 'The estimates', 0, 45])
+    // It waits for two things, due at 45 and 60: it starts when both are done, later than the later one's own time.
+    expect(second.title).toBe('The phone board')
+    expect(minutes(second.startAt)).toBeGreaterThan(60)
+    expect(minutes(second.startAt)).toBeLessThan(90)
+    expect(minutes(second.eta?.at) - minutes(second.startAt)).toBe(90)
     expect(o.coming[1].after).toEqual(['S1 status feed', 'The estimates'])
     expect(o.coming[1].eta?.basis.from).toBe('estimates')
-    expect(minutes(o.finish?.at)).toBeGreaterThanOrEqual(150)
+    expect(minutes(o.finish?.at)).toBeGreaterThanOrEqual(minutes(second.eta?.at))
+  })
+
+  it('adds a chain of planned threads up: the finish is the end of the last, not a guess at which of them runs long', () => {
+    // The master's own case: four in a chain behind the threads now out, 300, 600, 1,440 and 120 minutes.
+    const chain = [
+      { id: 'p2', title: 'P2', after: ['S1', 'T1'], minutes: 300, whole: len(300, 0.6, 0) },
+      { id: 'r1', title: 'R1', after: ['P2'], minutes: 600, whole: len(600, 0.6, 0) },
+      { id: 'r2', title: 'R2', after: ['R1'], minutes: 1440, whole: len(1440, 0.6, 0) },
+      { id: 'z1', title: 'Z1', after: ['R2'], minutes: 120, whole: len(120, 0.6, 0) }
+    ]
+    const o = outlook({ now: NOW, children: [working('S1', 150), working('T1', 60)], planned: chain, steps: [] })
+    const by = new Map(o.coming.map((c) => [c.id, c]))
+    // Each runs its own minutes from when the one before it ends.
+    for (const [id, mins] of [['p2', 300], ['r1', 600], ['r2', 1440], ['z1', 120]] as const) expect(minutes(by.get(id)!.eta!.at) - minutes(by.get(id)!.startAt)).toBe(mins)
+    expect(minutes(by.get('r1')!.startAt)).toBe(minutes(by.get('p2')!.eta!.at))
+    expect(minutes(by.get('z1')!.startAt)).toBe(minutes(by.get('r2')!.eta!.at))
+    // The batch is done when the chain's last thread is: the parts of the answer add up.
+    expect(minutes(o.finish?.at)).toBe(minutes(by.get('z1')!.eta!.at))
+    // And the doubt of the whole chain is in the range, not just the last link's.
+    expect(minutes(o.finish?.high) - minutes(o.finish?.at)).toBeGreaterThan(300)
   })
 
   it('runs the batch steps after the last thread, one after another, each with a time', () => {

@@ -25,10 +25,28 @@ export function knownZone(zone: unknown): zone is string {
 
 const hostZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 
-/** The zone his desktop last reported; this host's own until one has. */
-export function hisZone(store: Pick<Store, 'getSetting'>): string {
+/**
+ * The zone his desktop last reported; this host's own until one has. Kept in the database, so a restart forgets
+ * nothing. `other` is another place the host has heard his desktop's zone (Work's digest keeps one, `workDeskZone`):
+ * read when `session.focus` has not said it yet, as on a host deployed while he was away, or a desktop whose
+ * build is from before it sent one.
+ */
+export function hisZone(store: Pick<Store, 'getSetting'>, other?: () => string | null): string {
   const kept = store.getSetting(ZONE_KEY)
-  return knownZone(kept) ? kept : hostZone()
+  if (knownZone(kept)) return kept
+  const heard = other?.() ?? null
+  return knownZone(heard) ? heard : hostZone()
+}
+
+/** The zone his desktop told Work's digest (`work.digest.here`, kept in `work_digest_settings`); null where Work never heard one. */
+export function workDeskZone(db: { prepare(sql: string): { get(...args: unknown[]): unknown } }): string | null {
+  try {
+    const row = db.prepare(`SELECT value FROM work_digest_settings WHERE key = 'zone'`).get() as { value?: unknown } | undefined
+    return typeof row?.value === 'string' ? row.value : null
+  } catch {
+    // The table is Work's: a host that never opened Work has none.
+    return null
+  }
 }
 
 /** His desktop says its zone; true when it changed what is kept. A name the runtime does not know is ignored. */

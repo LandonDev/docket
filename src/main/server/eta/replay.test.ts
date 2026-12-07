@@ -4,7 +4,7 @@ import { gunzipSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
 import { stripEstimate } from './kinds'
 import { Model, type Stats } from './model'
-import { momentOf, replay, summarize, type Trace } from './replay'
+import { replay, summarize, type Trace } from './replay'
 import type { Blend } from './work'
 
 /**
@@ -42,57 +42,42 @@ describe('the replay', () => {
     expect(longQuarter.runs).toBeGreaterThan(150)
   })
 
-  it('is right in the middle over the three marks, each run counted by its length', () => {
-    // Measured on 2026-12-07: said/true 1.15, off by a factor of 1.80 in the middle, 33 minutes. The first fit, which
-    // counted every run's marks alike, said 0.60 of the truth so counted: early most of the time.
-    const moment = momentOf(shots)
-    expect(moment.bias).toBeGreaterThan(0.8)
-    expect(moment.bias).toBeLessThan(1.45)
-    expect(moment.factor).toBeLessThan(2.05)
-    expect(moment.medianMinutes).toBeLessThan(40)
+  it('holds every run, each counted alike, at each mark', () => {
+    // Measured on 2026-12-07: 41.4% (17 min), 20.5% (8 min) and 24.7% (12 min) of the run.
+    expect(quarter.medianShare).toBeLessThan(0.46)
+    expect(half.medianShare).toBeLessThan(0.24)
+    expect(three.medianShare).toBeLessThan(0.29)
+    expect(quarter.medianMinutes).toBeLessThan(20)
+    expect(half.medianMinutes).toBeLessThan(10)
+    expect(three.medianMinutes).toBeLessThan(15)
   })
 
   it('holds the long runs, an hour or more, to their own floor at each mark', () => {
-    // Measured: 29.1% (34 min), 17.0% (20 min) and 41.9% (52 min) of the run. The first fit read 51%, 24% and 11% on
-    // the whole history: it was early by hours a quarter of the way in and close near the end; this one is closer
-    // through the first half and late near the end. Nothing visible at an equal state tells the two apart.
-    expect(longQuarter.medianShare).toBeLessThan(0.34)
-    expect(longHalf.medianShare).toBeLessThan(0.21)
-    expect(longThree.medianShare).toBeLessThan(0.47)
-    expect(longQuarter.medianMinutes).toBeLessThan(40)
-    expect(longHalf.medianMinutes).toBeLessThan(24)
-    expect(longThree.medianMinutes).toBeLessThan(58)
-    const moment = momentOf(long)
-    expect(moment.bias).toBeGreaterThan(0.75)
-    expect(moment.bias).toBeLessThan(1.3)
+    // Measured: 46.0% (53 min), 19.3% (21 min) and 12.5% (17 min). A quarter of the way into a long run the time is
+    // early by most of an hour: nothing a thread shows by then tells a long run from a short one near its end, and a
+    // fit that leans late for it (tried, and undone) reads 65% at three quarters of every run.
+    expect(longQuarter.medianShare).toBeLessThan(0.51)
+    expect(longHalf.medianShare).toBeLessThan(0.23)
+    expect(longThree.medianShare).toBeLessThan(0.16)
+    expect(longQuarter.medianMinutes).toBeLessThan(60)
+    expect(longHalf.medianMinutes).toBeLessThan(25)
+    expect(longThree.medianMinutes).toBeLessThan(21)
   })
 
-  it('holds every run, each counted alike, at each mark', () => {
-    // Measured: 26.2% (11 min), 34.2% (16 min) and 68.8% (32 min). A short run near its end reads late: the cost of
-    // being right at the moment he looks, where long runs are most of what is running.
-    expect(quarter.medianShare).toBeLessThan(0.31)
-    expect(half.medianShare).toBeLessThan(0.39)
-    expect(three.medianShare).toBeLessThan(0.74)
-    expect(quarter.medianMinutes).toBeLessThan(13)
-    expect(half.medianMinutes).toBeLessThan(19)
-    expect(three.medianMinutes).toBeLessThan(36)
+  it('gives a range that holds the truth 8 times in 10 in each of the six cells, and no wider than it has been', () => {
+    // Measured: every run 92%, 97%, 88%; long runs 91%, 99%, 94% (the whole history, where the two widths were
+    // set: 88%, 97%, 84% and 82%, 98%, 94%). Its middle width: the far end 14 times the near end.
+    for (const row of [quarter, half, three, longQuarter, longHalf, longThree]) expect(row.inRange).toBeGreaterThanOrEqual(0.8)
+    // Long runs: 15 times at each mark.
+    for (const row of [quarter, half, three]) expect(row.widthFactor).toBeLessThan(16)
+    for (const row of [longQuarter, longHalf, longThree]) expect(row.widthFactor).toBeLessThan(17)
   })
 
-  it('gives a range that holds the truth 8 times in 10 at every mark, runs counted alike and by their length', () => {
-    // Measured: alike 97%, 98%, 91%; by length 92%, 100%, 97%; long runs 96%, 100%, 99% and 90%, 100%, 100%.
-    for (const row of [quarter, half, three, longQuarter, longHalf, longThree]) {
-      expect(row.inRange).toBeGreaterThanOrEqual(0.8)
-      expect(row.inRangeByLength).toBeGreaterThanOrEqual(0.8)
-    }
-  })
-
-  it('fits the blend again as threads end, on rows that each count for their run length, and never on a thread still out', () => {
+  it('fits the blend again as threads end, and never on a thread still out', () => {
     const some = fixture.traces.slice(0, 150)
     const { rows, blend } = replay(some, new Model(fixture.before.stats, false), { blend: null, refit: 50 })
     expect(blend?.listed.length).toBeGreaterThan(0)
     expect(rows.length).toBeGreaterThan(300)
-    expect(rows.some((r) => (r.weight ?? 1) > 4)).toBe(true)
-    expect(rows.some((r) => (r.weight ?? 1) < 1)).toBe(true)
     // A thread teaches only once it has ended: one that began before another and ended after it is unknown to it.
     const long: Trace = { model: 'claude-opus-5-5', type: 'implementation', createdAt: 0, reviews: [], events: run(0, 240) }
     const short: Trace = { model: 'claude-opus-5-5', type: 'implementation', createdAt: 10 * 60_000, reviews: [], events: run(10, 30) }

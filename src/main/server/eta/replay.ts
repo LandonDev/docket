@@ -1,7 +1,7 @@
 import { familyOf } from './kinds'
 import type { Model } from './model'
 import { foldReviewer, foldTrack, isWorking, newTrack, workedAt, type Track, type TrackFact } from './track'
-import { calibKey, calibrate, fitBlend, lookWeight, ratioKey, runKey, stepKey, workLeft, type Blend, type BlendRow, type WorkFacts } from './work'
+import { calibKey, calibrate, fitBlend, ratioKey, runKey, stepKey, workLeft, type Blend, type BlendRow, type WorkFacts } from './work'
 
 /**
  * The measure (docs/agents/etas.md "How far off it is"): finished threads
@@ -86,8 +86,7 @@ export function scoreThread(
   trace: Trace,
   model: Model,
   blend: Blend | null,
-  points: readonly number[] = REPLAY_POINTS,
-  weigh = true
+  points: readonly number[] = REPLAY_POINTS
 ): { shots: ReplayShot[]; endedAt: number; teach: () => void } {
   const ctx = { type: trace.type ?? 'chat', family: familyOf(trace.model) }
   // First pass: where each run ended and how long it worked.
@@ -114,7 +113,7 @@ export function scoreThread(
   const scored = ends.filter((r) => r.clean && r.took >= REPLAY_MIN_MS)
   const pending = new Map<number, number[]>(scored.map((r) => [r.startedAt, points.map((p) => p * r.took)]))
   const totals = new Map(scored.map((r) => [r.startedAt, r.took]))
-  const judged: { key: string; raw: number; left: number; truth: number; total: number }[] = []
+  const judged: { key: string; raw: number; left: number; worked: number; more?: number; truth: number }[] = []
   for (const [ts, e] of trace.events) {
     while (revs.length && revs[0][0] <= ts) foldReviewer(t, revs.shift()![0])
     const targets = t.run ? pending.get(t.run.startedAt) : undefined
@@ -128,7 +127,7 @@ export function scoreThread(
       if (!est) continue
       const truth = total - target
       shots.push({ point: target / total, total, truth, said: est.left, low: est.low, high: est.high, listed: f.steps.length > 0, features: est.features, asks: !!t.run?.asks })
-      if (REPLAY_POINTS.some((p) => Math.abs(p - target / total) < 1e-6)) judged.push({ key: calibKey(f), raw: est.raw, left: est.left, truth, total })
+      if (REPLAY_POINTS.some((p) => Math.abs(p - target / total) < 1e-6)) judged.push({ key: calibKey(f), raw: est.raw, left: est.left, worked: f.worked, ...(est.more ? { more: est.more } : {}), truth })
     }
     foldTrack(t, e, ts)
   }
@@ -136,14 +135,17 @@ export function scoreThread(
     shots,
     endedAt: trace.events.length ? trace.events[trace.events.length - 1][0] : trace.createdAt,
     teach: () => {
-      // Each mark stands for a stretch of its run: weighed by the run's length (or each alike, the first fit's way).
-      for (const j of judged) calibrate((key, value, weight) => model.add(key, value, weight), j.key, j, j.truth, weigh ? lookWeight(j.total) : 1)
+      // Each mark of each run counts alike.
+      for (const j of judged) calibrate((key, value) => model.add(key, value), j.key, j, j.truth)
       for (const f of facts) learn(model, f, ctx)
     }
   }
 }
 
-export const rowOf = (shot: ReplayShot, weigh = true): BlendRow => ({ listed: shot.listed, features: shot.features, truth: shot.truth, weight: weigh ? lookWeight(shot.total) : 1 })
+export const rowOf = (shot: ReplayShot): BlendRow => ({ listed: shot.listed, features: shot.features, truth: shot.truth })
+
+/** How much a run counts for when runs are counted by their length, as he meets them at a look at a random moment: its length, eight hours at most. Only the measures below use it: nothing is fitted by it. */
+const byLength = (total: number): number => Math.min(total, 8 * 3_600_000)
 
 export interface ReplayRow {
   point: number
@@ -160,6 +162,9 @@ export interface ReplayRow {
   /** the same share and middle with each run counted by its length, as he meets them */
   inRangeByLength: number
   biasByLength: number
+  /** the range's middle width: its far end over its near end, and the minutes between them */
+  widthFactor: number
+  widthMinutes: number
 }
 
 /** The three marks of every run taken together, each counted by its run's length: what a look at a random moment meets, as far as three marks tell it. */
@@ -186,7 +191,7 @@ function weighedMiddle(pairs: readonly [number, number][]): number {
 }
 
 export function momentOf(shots: readonly ReplayShot[]): MomentRow {
-  const w = (s: ReplayShot): number => lookWeight(s.total)
+  const w = (s: ReplayShot): number => byLength(s.total)
   const all = shots.reduce((sum, s) => sum + w(s), 0)
   return {
     looks: shots.length,
@@ -215,8 +220,10 @@ export function summarize(shots: readonly ReplayShot[], points: readonly number[
       within25: at.filter((s, i) => miss[i] <= 0.25 * s.total).length / Math.max(at.length, 1),
       inRange: at.filter((s) => s.truth >= s.low && s.truth <= s.high).length / Math.max(at.length, 1),
       bias: middle(at.map((s) => s.said / Math.max(s.truth, 1))),
-      inRangeByLength: at.filter((s) => s.truth >= s.low && s.truth <= s.high).reduce((sum, s) => sum + lookWeight(s.total), 0) / Math.max(at.reduce((sum, s) => sum + lookWeight(s.total), 0), 1e-9),
-      biasByLength: weighedMiddle(at.map((s) => [s.said / Math.max(s.truth, 1), lookWeight(s.total)]))
+      inRangeByLength: at.filter((s) => s.truth >= s.low && s.truth <= s.high).reduce((sum, s) => sum + byLength(s.total), 0) / Math.max(at.reduce((sum, s) => sum + byLength(s.total), 0), 1e-9),
+      biasByLength: weighedMiddle(at.map((s) => [s.said / Math.max(s.truth, 1), byLength(s.total)])),
+      widthFactor: middle(at.map((s) => s.high / Math.max(s.low, 1))),
+      widthMinutes: middle(at.map((s) => (s.high - s.low) / 60_000))
     }
   })
 }
@@ -232,10 +239,9 @@ export function summarize(shots: readonly ReplayShot[], points: readonly number[
 export function replay(
   traces: readonly Trace[],
   model: Model,
-  opts: { blend?: Blend | null; refit?: number; weigh?: boolean; onThread?: (i: number, shots: ReplayShot[], blend: Blend | null) => void } = {}
+  opts: { blend?: Blend | null; refit?: number; onThread?: (i: number, shots: ReplayShot[], blend: Blend | null) => void } = {}
 ): { shots: ReplayShot[]; rows: BlendRow[]; blend: Blend | null } {
   let blend = opts.blend ?? null
-  const weigh = opts.weigh ?? true
   const rows: BlendRow[] = []
   const shots: ReplayShot[] = []
   const ordered = [...traces].sort((a, b) => a.createdAt - b.createdAt)
@@ -253,10 +259,10 @@ export function replay(
     settle(trace.createdAt)
     if (opts.refit && i > 0 && i % opts.refit === 0) blend = fitBlend(rows) ?? blend
     opts.onThread?.(i, [], blend)
-    const got = scoreThread(trace, model, blend, opts.refit ? [...new Set([...REPLAY_POINTS, ...FIT_POINTS])].sort((a, b) => a - b) : REPLAY_POINTS, weigh)
+    const got = scoreThread(trace, model, blend, opts.refit ? [...new Set([...REPLAY_POINTS, ...FIT_POINTS])].sort((a, b) => a - b) : REPLAY_POINTS)
     const scored = got.shots.filter((s) => REPLAY_POINTS.some((p) => Math.abs(p - s.point) < 1e-6))
     shots.push(...scored)
-    out.push({ endedAt: got.endedAt, teach: got.teach, rows: opts.refit ? got.shots.filter((s) => FIT_POINTS.some((p) => Math.abs(p - s.point) < 1e-6)).map((s) => rowOf(s, weigh)) : [] })
+    out.push({ endedAt: got.endedAt, teach: got.teach, rows: opts.refit ? got.shots.filter((s) => FIT_POINTS.some((p) => Math.abs(p - s.point) < 1e-6)).map(rowOf) : [] })
     opts.onThread?.(i, scored, blend)
   })
   settle(Infinity)

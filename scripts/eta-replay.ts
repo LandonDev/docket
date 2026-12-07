@@ -38,10 +38,10 @@ const traces: Trace[] = readFileSync(tracesPath, 'utf8')
 
 const table = (title: string, shots: readonly ReplayShot[]): void => {
   console.log(`\n${title}`)
-  console.log('point  runs   miss/length  miss min  within 25%  in range  said/true | by length: in range  said/true')
+  console.log('point  runs   miss/length  miss min  in range  range far/near  range min  said/true | by length: in range  said/true')
   for (const r of summarize(shots)) {
     console.log(
-      `${String(r.point * 100).padStart(3)}%  ${String(r.runs).padStart(5)}  ${(r.medianShare * 100).toFixed(1).padStart(9)}%  ${r.medianMinutes.toFixed(1).padStart(8)}  ${(r.within25 * 100).toFixed(0).padStart(9)}%  ${(r.inRange * 100).toFixed(0).padStart(7)}%  ${r.bias.toFixed(2).padStart(9)} | ${(r.inRangeByLength * 100).toFixed(0).padStart(18)}%  ${r.biasByLength.toFixed(2).padStart(9)}`
+      `${String(r.point * 100).padStart(3)}%  ${String(r.runs).padStart(5)}  ${(r.medianShare * 100).toFixed(1).padStart(9)}%  ${r.medianMinutes.toFixed(1).padStart(8)}  ${(r.inRange * 100).toFixed(0).padStart(7)}%  ${`x${r.widthFactor.toFixed(1)}`.padStart(14)}  ${r.widthMinutes.toFixed(0).padStart(9)}  ${r.bias.toFixed(2).padStart(9)} | ${(r.inRangeByLength * 100).toFixed(0).padStart(18)}%  ${r.biasByLength.toFixed(2).padStart(9)}`
     )
   }
   const m = momentOf(shots)
@@ -50,8 +50,6 @@ const table = (title: string, shots: readonly ReplayShot[]): void => {
   )
 }
 
-/** --unweighted plays the first fit's way (every run's marks alike), for the before of a before-and-after. */
-const weigh = !process.argv.includes('--unweighted')
 const model = new Model()
 const burn = Math.floor(traces.length * 0.3)
 const cut = traces.length - FIXTURE_THREADS
@@ -60,7 +58,6 @@ const scored: ReplayShot[] = []
 const late: ReplayShot[] = []
 const { rows } = replay(traces, model, {
   refit: REFIT,
-  weigh,
   onThread: (i, shots, blend) => {
     if (i === cut && !before) before = { stats: model.dump(), blend }
     if (i >= burn) scored.push(...shots)
@@ -75,8 +72,7 @@ table('Runs of an hour or more', scored.filter((s) => s.total >= 3_600_000))
 table('Runs that ask for a review', scored.filter((s) => s.asks))
 table(`The newest ${FIXTURE_THREADS} threads (the fixture)`, late)
 
-if (write && !weigh) console.log('\n--unweighted writes nothing')
-if (write && weigh) {
+if (write) {
   const dir = join(import.meta.dir, '../src/main/server/eta')
   const blend = fitBlend(rows)
   writeFileSync(join(dir, 'seed.json'), `${JSON.stringify({ madeAt: new Date().toISOString().slice(0, 10), threads: traces.length, blend, stats: model.dump() })}\n`)
