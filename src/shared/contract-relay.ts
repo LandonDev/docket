@@ -200,6 +200,8 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   // a Mac's master on the phone's board: the answer, and the relayed lane then hears that master's board pushes
   'batch.board': 'link',
   'batch.children': 'link',
+  // the phone's Masters page: a Mac reached through the box tells its own masters
+  'batch.masters': 'link',
   'batch.timeline': 'link',
   'eta.get': 'link',
   'eta.board': 'link',
@@ -302,6 +304,9 @@ export const RELAY_NOT_CARRIED: readonly ClientRequest['method'][] = [
   // Away is one state the hosts keep in step themselves (remote/awaySync.ts): the phone reads and sets it on each lane's own host.
   'away.get',
   'away.set',
+  // The one set of thread defaults lives on the box and every computer follows it (RulesSync): the phone writes the
+  // report's master on a host it is paired with itself, never through another's relay.
+  'defaults.set',
   'video.open',
   'video.close',
   'video.paste',

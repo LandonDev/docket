@@ -369,7 +369,7 @@ public struct ThreadFold: Sendable, Hashable {
         case .userText(let event):
             stoppedClose = nil
             board.beginTurn(ts: row.ts, lastTs: items.last?.ts, newPass: event.newPass)
-            append(.user(UserTurn(seq: row.seq, ts: row.ts, text: event.text, attachments: event.attachments ?? [], model: event.model, reasoning: event.reasoning, completedTs: nil, costUsd: nil, preamble: event.preamble, steerId: event.steerId)))
+            append(.user(UserTurn(seq: row.seq, ts: row.ts, text: event.text, attachments: event.attachments ?? [], model: event.model, reasoning: event.reasoning, completedTs: nil, costUsd: nil, preamble: event.preamble, steerId: event.steerId, wroteBy: ForwardSource.wrote(event.by))))
         case .steer(let event):
             // The last row per steer wins; one whose user row is not loaded changes nothing.
             if let index = steerIndex(event.steerId), case .user(var turn) = items[index].item {
@@ -445,6 +445,7 @@ public struct ThreadFold: Sendable, Hashable {
             if let index = questionIndex[event.requestId], case .question(var question) = items[index].item {
                 question.answers = event.answers
                 question.resolved = true
+                question.via = event.via
                 set(index, .question(question))
             }
         case .approvalRequest(let event):

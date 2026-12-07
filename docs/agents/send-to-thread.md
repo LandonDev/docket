@@ -40,6 +40,18 @@ as one press.
 Anything may open the picker through `openSendToThread` (`lib/sendToThreadPort.ts`), which the first paint holds
 and which imports nothing; App mounts the chunk.
 
+## On the phone
+
+The same menu, picker and bubble on the iPhone and the iPad (docs/agents/ios-client.md "Send to thread on the
+phone"). A long press on his bubble or a thread's settled reply offers Copy Message, Send to thread… and Report to
+Docket…; the closing line's menu sends the whole reply as Copy Answer takes it. The picker is one sheet
+(Thread/ForwardSheet.swift), the rules the client package's Rendering/Forward.swift (`ForwardTargets`,
+`ForwardSend`, `ForwardText`, ported with their cases). Report to Docket reads `reportTo` with `defaults.get`; the
+first pick is written with `defaults.set` where the phone's key may change settings (admin, on a host paired
+directly), else it is kept for that one report. After Send the sheet closes and the phone's one toast says where it
+went. A forward the host stamped as his reads as on the desktop: "From <thread>", the quote cut to four lines, his
+line; Copy takes the plain words. The thread's name is words, not a chip: the phone opens no thread from the bubble.
+
 ## The host method
 
 `session.forward`, asked of the **receiving** thread's host (`src/main/server/forward.ts`):
@@ -58,7 +70,7 @@ and which imports nothing; App mounts the chunk.
   recorded writer.
 - `text` beside `seq` is a whole reply of several rows, which then goes as given with `seq` its last row.
 - A thread on another host comes with `text`, `title`, `wrote` and `work`, carried by the window that holds both.
-- The phone calls the same method (lane P1 draws its menu): a row by `sessionId` and `seq` needs nothing else.
+- The phone calls the same method: a row by `sessionId` and `seq` needs nothing else (see "On the phone").
 - A host lists the feature `forward` in its hello; the desktop says "Its computer needs an update first" for one
   that does not.
 
@@ -138,7 +150,6 @@ Docket's defaults" clears the set and this with it; the next report asks again.
 
 ## Left
 
-- The phone's menu item and picker are lane P1's.
 - A message with files sends its words alone.
 - His line goes first in the text, so a line that starts with `/` reads to the harness as a typed command (on
   Codex `/goal …` sets the goal and the message is not delivered).

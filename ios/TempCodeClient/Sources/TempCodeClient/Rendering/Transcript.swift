@@ -35,6 +35,9 @@ public struct UserTurn: Sendable, Hashable {
     public var steerId: String? = nil
     /// Where that steer stands, from its last `steer` row.
     public var steer: SteerStamp? = nil
+    /// Who the host stamped as its writer (the row's `by`): his, a thread's, or nil for a row from before the stamp.
+    /// Only his reads as a forward (send-to-thread.md).
+    public var wroteBy: Forwarded.Wrote? = nil
 }
 
 /// Where a steer stands under its bubble: the desktop's steerWords.ts.
@@ -144,6 +147,20 @@ public struct QuestionItem: Sendable, Hashable {
     public var request: QuestionRequestEvent
     public var answers: [[String]]?
     public var resolved: Bool
+    /// How it was settled when not by a pick on the card: `message` once a message of his answered it.
+    public var via: String?
+
+    public init(seq: Int, ts: Int, request: QuestionRequestEvent, answers: [[String]]?, resolved: Bool, via: String? = nil) {
+        self.seq = seq
+        self.ts = ts
+        self.request = request
+        self.answers = answers
+        self.resolved = resolved
+        self.via = via
+    }
+
+    /// His message answered it: the card is one line, and the message's own row holds the words.
+    public var answeredByMessage: Bool { resolved && via == Questions.viaMessage }
 }
 
 public struct ApprovalItem: Sendable, Hashable {

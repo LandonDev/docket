@@ -263,8 +263,9 @@ recommended**: one press sends the set, each question he has not answered
 taking its marked option and each he has keeping his own
 (`recommendedAnswers`; never the free-form row, and never an option nobody
 recommended, so a set with one unmarked question has no such button). An
-answered line names an option without its mark. The phone's card does not
-have the button yet.
+answered line names an option without its mark. The phone's card has the
+same button by the same rule (ios/TempCodeClient `Rendering/Questions.swift`),
+and reads a card his message answered as one line.
 
 Proof: `bun run script:e2e-question-waits` (about 13 minutes: a real
 thread's question open after eleven minutes, Away then answering it with the

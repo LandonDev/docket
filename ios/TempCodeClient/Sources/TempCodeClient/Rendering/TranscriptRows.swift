@@ -377,6 +377,8 @@ public struct TurnEnd: Hashable, Sendable {
     public var completedTs: Int?
     /// The turn's assistant prose joined by blank lines: what Copy answer copies.
     public var answer: String
+    /// The last of those rows: a whole reply sent on goes with its words and this row (`ForwardSource.whole`).
+    public var answerSeq: Int?
     /// The person stopped it: its stopped error row, which draws nothing, landed.
     public var stopped: Bool
     /// An approval undecided or a question unanswered: the card says so, the line folds away.
@@ -391,8 +393,9 @@ public struct TurnEnd: Hashable, Sendable {
     /// line, the one time a closed line may.
     public var resumed: Bool
 
-    public init(userSeq: Int, userKey: Int? = nil, open: Bool = false, durationMs: Int?, completedTs: Int?, answer: String, stopped: Bool = false, awaitsUser: Bool = false, turn: [ThreadEntry] = [], last: Bool = false, resumed: Bool = false) {
+    public init(userSeq: Int, userKey: Int? = nil, open: Bool = false, durationMs: Int?, completedTs: Int?, answer: String, answerSeq: Int? = nil, stopped: Bool = false, awaitsUser: Bool = false, turn: [ThreadEntry] = [], last: Bool = false, resumed: Bool = false) {
         self.userSeq = userSeq
+        self.answerSeq = answerSeq
         self.userKey = userKey ?? userSeq
         self.open = open
         self.durationMs = durationMs
@@ -604,6 +607,7 @@ public enum TranscriptRows {
         var opener: UserTurn?
         var openerKey = 0
         var answer: [String] = []
+        var answerSeq: Int?
         var stopped = false
         var awaits = false
         /// Where the open turn's rows start: its groups are the ones that may work.
@@ -661,7 +665,10 @@ public enum TranscriptRows {
                 continue
             }
             flushRun()
-            if case .assistant(let block) = entry.item { answer.append(block.text) }
+            if case .assistant(let block) = entry.item {
+                answer.append(block.text)
+                answerSeq = block.seq
+            }
             rows.append(.item(entry))
         }
         flushRun()
@@ -683,9 +690,9 @@ public enum TranscriptRows {
         if let opener {
             let joined = answer.joined(separator: "\n\n")
             if open {
-                rows.append(.turnEnd(TurnEnd(userSeq: opener.seq, userKey: openerKey, open: true, durationMs: nil, completedTs: nil, answer: joined, stopped: stopped, awaitsUser: awaits, turn: Array(turn), resumed: opener.downMs > 0)))
+                rows.append(.turnEnd(TurnEnd(userSeq: opener.seq, userKey: openerKey, open: true, durationMs: nil, completedTs: nil, answer: joined, answerSeq: answerSeq, stopped: stopped, awaitsUser: awaits, turn: Array(turn), resumed: opener.downMs > 0)))
             } else if opener.seq >= 0, let completedTs = opener.completedTs {
-                rows.append(.turnEnd(TurnEnd(userSeq: opener.seq, userKey: openerKey, durationMs: max(0, completedTs - opener.ts - opener.downMs), completedTs: completedTs, answer: joined, stopped: stopped)))
+                rows.append(.turnEnd(TurnEnd(userSeq: opener.seq, userKey: openerKey, durationMs: max(0, completedTs - opener.ts - opener.downMs), completedTs: completedTs, answer: joined, answerSeq: answerSeq, stopped: stopped)))
             }
         }
         return groupKeys

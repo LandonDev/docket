@@ -241,6 +241,36 @@ struct RelayedHostsTests {
         #expect(rig.carrier?.environment.name == "tempcode-box")
     }
 
+    @Test @MainActor func `a relayed host is asked batch.masters like any other, and its word of its threads settles the box's master`() async throws {
+        let rig = try RelayRig()
+        let carrier = await rig.openCarrier(hosts: [presenceJSON()])
+        #expect(await rig.wait { rig.mac != nil })
+        let lane = await rig.sockets.socket(1)
+        lane.deliver(rig.helloJSON(environmentId: RelayRig.macId, via: RelayRig.carrierId, presence: presenceJSON()))
+        Task { await rig.answer(lane) }
+        #expect(await rig.wait { rig.mac?.status.transport == .open })
+        func asks(_ fake: FakeWebSocket) -> [String] { fake.sentRequests.filter { $0.method == "batch.masters" }.map(\.id) }
+        // The box's master records a thread on the Mac waiting on him, from before the Mac went away.
+        let master = MasterBrief(id: "m1", title: "Release", status: "idle", line: nil, lineAt: nil, needs: [], failedStep: nil, threads: [.init(id: "c1", title: "Sign the build", status: "waiting", host: RelayRig.macId)], failure: nil, updatedAt: 1, readAt: 1)
+        #expect(await rig.wait { !asks(carrier).isEmpty })
+        carrier.answer(id: asks(carrier)[0], result: json(MasterBriefs(masters: [master], out: [])))
+        #expect(await rig.wait { rig.carrier?.masters.answered == true })
+        #expect(MastersPage.pageRows(rig.registry.mastersByHost, now: 10).first?.needs.map(\.key) == ["thread:env_mac:c1"])
+        // The relayed Mac is asked on its own lane; it no longer names c1: the master's need leaves.
+        #expect(await rig.wait { !asks(lane).isEmpty })
+        lane.answer(id: asks(lane)[0], result: json(MasterBriefs(masters: [], out: [])))
+        #expect(await rig.wait { rig.mac?.masters.answered == true })
+        // (at rest with nothing for him, the master is not listed at all)
+        #expect(MastersPage.pageRows(rig.registry.mastersByHost, now: 10).flatMap(\.needs).isEmpty)
+        #expect(!MastersPage.anyNeeds(rig.registry.mastersByHost, now: 10))
+        // Asked again, it names a thread that now waits: the need is back, under the box's master.
+        let again = Task { await rig.mac?.loadMasters() }
+        #expect(await rig.wait { asks(lane).count == 2 })
+        lane.answer(id: asks(lane)[1], result: json(MasterBriefs(masters: [], out: [.init(id: "c2", title: "Notarize", status: "waiting", masterId: "m1")])))
+        _ = await again.value
+        #expect(MastersPage.pageRows(rig.registry.mastersByHost, now: 10).first?.needs.map(\.key) == ["thread:env_mac:c2"])
+    }
+
     @Test @MainActor func `a presence push moves the state and the socket follows`() async throws {
         let rig = try RelayRig()
         let carrier = await rig.openCarrier(hosts: [presenceJSON()])

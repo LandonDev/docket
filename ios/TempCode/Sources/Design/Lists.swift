@@ -135,7 +135,7 @@ private struct TitleModifier: ViewModifier {
             content
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: forceLeading ? .topBarLeading : titlePlacement(ground)) { TitleText(title: title) }
+                    ToolbarItem(placement: forceLeading ? .topBarLeading : titlePlacement(ground)) { TitleText(title: title, centred: !forceLeading && ground == .popover) }
                         .sharedBackgroundVisibility(.hidden)
                 }
         } else {
@@ -181,13 +181,15 @@ private struct TitleMenuModifier<M: View>: ViewModifier {
 /// The title recipe as an item: `headline` semibold, tracked, one line.
 private struct TitleText: View {
     let title: String
+    /// Centred in a sheet's bar: the bar gives it the room between Cancel and the verb, and a long one ends in "…" there.
+    var centred = false
 
     var body: some View {
         Text(title)
             .textStep(.screen)
             .lineLimit(1)
             // The bar gives a leading item only its content's ideal width when it asks for it: without this the title was cut to "H…".
-            .fixedSize(horizontal: true, vertical: false)
+            .fixedSize(horizontal: !centred, vertical: false)
             .layoutPriority(1)
             .accessibilityHidden(true)
     }

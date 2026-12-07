@@ -567,7 +567,8 @@ export const BatchRequestSchemas = [
   // → BatchBoard: the board in one answer; the socket hears the master's `board` and `batch` pushes for BOARD_WATCH_MS.
   request('batch.board', z.object({ masterId: z.string() })),
   // → MasterBriefs: every unarchived master of this host, for the Mac's menu bar item (a host whose hello lists
-  //   `masters`). Asked on a main process's own peer link alone: not relayed, and not in the phone's contract.
+  //   `masters`) and the phone's Masters page, which asks each host it holds a socket to, one reached through a relay
+  //   on its own lane; a host older than the read refuses it, and its masters are then not listed.
   request('batch.masters', z.object({}).optional()),
   // → { children: SessionMeta[] }: the root threads carrying this masterId, unarchived.
   request('batch.children', z.object({ masterId: z.string() })),

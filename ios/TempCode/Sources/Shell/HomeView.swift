@@ -49,13 +49,14 @@ struct HomeView: View {
                 let workspaces = home.entries.filter { !$0.isChats }
                 List {
                     hostLines(home.hosts)
+                    HomeLimitStrip()
                     AwayEndNote()
-                    if !chats.isEmpty {
-                        Section {
-                            ForEach(chats) { entry in
-                                WorkspaceEntryRow(entry: entry, hint: hints[entry.id])
-                                    .launchRow(entry) // the launch's first and first cached row on screen (Perf/LaunchFrames.swift)
-                            }
+                    Section {
+                        // Masters first: what needs him comes before what he may read (the desktop rail's order).
+                        MastersEntryRow()
+                        ForEach(chats) { entry in
+                            WorkspaceEntryRow(entry: entry, hint: hints[entry.id])
+                                .launchRow(entry) // the launch's first and first cached row on screen (Perf/LaunchFrames.swift)
                         }
                     }
                     Section {
@@ -186,6 +187,10 @@ struct HomeView: View {
             // New thread: the workspace's chat draft in its shell.
             launched = true
             presenter.compose(client, workspace, nil)
+        } else if TestHooks.sheet == "new-thread", !launched {
+            // The New thread sheet itself (a prefilled brief opens it): its list of what a thread can be.
+            launched = true
+            presenter.target = NewThreadTarget(client: client, workspace: workspace, project: nil)
         } else if let sheet = TestHooks.sheet, sheet.hasPrefix("fleet:"), let action = TestHooks.batchAction(String(sheet.dropFirst(6))), !launched {
             // The fleet confirm for the shot, host scope (thread iOS 20).
             launched = true
@@ -198,6 +203,46 @@ struct HomeView: View {
             launched = true
             presenter.compose(client, workspace, nil, type: .chat)
         }
+    }
+}
+
+/// Home's Masters row (Shell/MastersScreen.swift): the desktop rail's star, its name, and the needs-you mark at the
+/// trailing edge only while some master needs him (`MastersPage.anyNeeds`), with no count. Always there, as the
+/// desktop's rail row is; the page says when no master is at work.
+struct MastersEntryRow: View {
+    @Environment(AppModel.self) private var model
+    @Environment(ShellNavigator.self) private var navigator
+    @ScaledMetric(relativeTo: .subheadline) private var icon: CGFloat = Layout.glyphWidth
+
+    /// The detail is the Masters page (an iPad's alone; read only there).
+    private var marked: Bool { DeskDevice.pad && navigator.detailRoot == .masters }
+
+    var body: some View {
+        let needs = MastersPage.anyNeeds(model.registry.mastersForShell, now: Int(Date().timeIntervalSince1970 * 1000))
+        Button { navigator.open(.masters) } label: {
+            HStack(alignment: .top, spacing: Layout.rowGap) {
+                Glyph(.star)
+                    .foregroundStyle(.secondary)
+                    .frame(width: icon, height: icon)
+                Text("Masters")
+                    .textStep(.title)
+                    .lineLimit(1)
+                Spacer(minLength: Layout.rowGap)
+                if needs {
+                    RailMark(status: .needsYou(count: 1))
+                        .frame(height: icon)
+                        .accessibilityLabel("A master needs you")
+                }
+            }
+            .padding(.vertical, Layout.rowVertical)
+            .frame(minHeight: Layout.rowHeight)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressable)
+        .deskRow("masters", selected: marked)
+        .tcRow(DeskDevice.pad ? .selected(marked) : .plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("home-masters")
     }
 }
 

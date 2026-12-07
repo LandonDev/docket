@@ -1066,6 +1066,15 @@ describe('scripts/lib/pad_check.py', { timeout: 60_000 }, () => {
     expect(fails('11p', with_(split, { 'measure.left': '0' }))).toContain('measure.left: 0 want 16')
   })
 
+  it('two-pane: a chat\'s rows sit in the chat\'s column, trailing the thread\'s hero', () => {
+    // The 13-inch on its side with the list standing: 1,056 of body, the board's 527 and the chat's 528.
+    const two = with_(good('13l'), { 'panel.wanted': '1', 'panel.offered': '0', 'panel.shown': '0', 'panel.width': '0', 'detail.width': '1056', columns: '527,0,528', 'measure.left': '544', 'measure.right': '1040', 'dock.left': '528', 'dock.right': '1056' })
+    const held = judge('13l', { s: two })
+    expect(held.status, held.out).toBe(0)
+    expect(fails('13l', with_(two, { 'measure.left': '144', 'measure.right': '912' }))).toContain('PAD FAIL shot-light measure.left: 144 want 544')
+    expect(fails('13l', with_(two, { columns: '527,0,wide' }))).toContain("PAD FAIL shot-light columns: '527,0,wide' want hero,gap,chat in whole points")
+  })
+
   it('beside: ThreadPose.besideColumns where besideFits, the chat giving way to keep the pane', () => {
     // The 13-inch on its side, a wide route (the list away), the panel open: 1,056 of body, a 420 chat.
     const wide = with_(good('13l'), { 'sidebar.wanted': '0', 'sidebar.shown': '0', 'detail.width': '1056', beside: 'file', 'item.ready': '1', 'beside.width': '635.5', 'chat.width': '420', 'measure.left': '652', 'measure.right': '1040', 'dock.left': '636', 'dock.right': '1056' })

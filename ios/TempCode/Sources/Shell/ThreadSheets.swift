@@ -92,47 +92,76 @@ extension PermissionPolicy {
     }
 }
 
-/// One thread type as a row of the list: the glyph tinted, the label in the
-/// row's step, the desktop's hint muted under it. The list draws the check.
+extension ThreadChoices.Pick {
+    /// Master is said as a type: its own word, hint and mark over the chat it is.
+    var label: String { master ? "Master" : type.label }
+    var hint: String { master ? "Start and supervise a batch of threads" : type.hint }
+    var icon: Icon { master ? .crown : type.icon }
+    /// The crown is a mark and no type's glyph: muted, as on a board's row.
+    var tint: Color { master ? Ink.muted : type.tint }
+}
+
+/// One thread type with its tinted glyph, title, and hint. A choice on the New thread
+/// sheet also draws its check on the title's line.
 struct ThreadTypeRow: View {
-    let type: ThreadType
+    let pick: ThreadChoices.Pick
+    let checked: Bool?
+    @ScaledMetric(relativeTo: .subheadline) private var glyphWidth = Layout.glyphWidth
+
+    init(type: ThreadType) {
+        self.init(pick: ThreadChoices.Pick(type: type))
+    }
+
+    init(pick: ThreadChoices.Pick, checked: Bool? = nil) {
+        self.pick = pick
+        self.checked = checked
+    }
 
     var body: some View {
-        HStack(spacing: Layout.rowGap) {
-            TypeGlyph(type: type)
+        HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
+            Glyph(pick.icon, label: pick.label)
+                .foregroundStyle(pick.tint)
+                .frame(width: glyphWidth)
             VStack(alignment: .leading, spacing: 2) {
-                Text(type.label)
+                Text(pick.label)
                     .textStep(.title)
-                Text(type.hint)
+                Text(pick.hint)
                     .textStep(.meta)
                     .lineLimit(2)
             }
             Spacer(minLength: 0)
+            if let checked {
+                Glyph(.checkmark)
+                    .foregroundStyle(Ink.foreground)
+                    .opacity(checked ? 1 : 0)
+                    .accessibilityHidden(true)
+            }
         }
         .padding(.vertical, Layout.rowVertical)
         .accessibilityElement(children: .combine)
     }
 }
 
-/// The type list: a section of ThreadTypeRows with the system's
-/// check on the chosen one (an inline picker, so the rows highlight and
-/// read as a list and not as buttons).
+/// The row draws the check with its title so both marks share the first baseline.
 private struct ThreadTypeList: View {
-    let types: [ThreadType]
-    @Binding var type: ThreadType
+    let picks: [ThreadChoices.Pick]
+    @Binding var pick: ThreadChoices.Pick
 
     var body: some View {
         Section {
-            Picker("Type", selection: $type) {
-                ForEach(types, id: \.rawValue) { candidate in
-                    ThreadTypeRow(type: candidate)
-                        .tag(candidate)
-                        .tcRow()
+            ForEach(picks) { candidate in
+                let chosen = candidate == pick
+                Button {
+                    pick = candidate
+                } label: {
+                    ThreadTypeRow(pick: candidate, checked: chosen)
+                        .frame(minHeight: Layout.rowHeight)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.pressable)
+                .accessibilityAddTraits(chosen ? .isSelected : [])
+                .tcRow()
             }
-            .pickerStyle(.inline)
-            .labelsHidden()
-            .tcRow()
         }
     }
 }
@@ -153,16 +182,15 @@ private struct SheetFooter: View {
 
 // MARK: - Start a build
 
-/// The plan header's Start: Implementation or Orchestration, who builds it
-/// and how hard it thinks, then `plan.implement` starts the build the way
-/// the desktop does (the host picks the title, the seed and the project's
-/// plan settings), and the build is pushed.
+/// The plan header's Start: who builds it and how hard it thinks, then
+/// `plan.implement` starts an implementation thread the way the desktop does
+/// (the host picks the title, the seed and the project's plan settings), and
+/// the build is pushed.
 struct StartBuildSheet: View {
     let client: EnvironmentClient
     let plan: SessionMeta
     let onStarted: (SessionMeta) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var type: ThreadType = .implementation
     @State private var choice: CatalogChoice
     @State private var busy = false
     @State private var error: String?
@@ -177,7 +205,6 @@ struct StartBuildSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                ThreadTypeList(types: [.implementation, .orchestration], type: $type)
                 Section {
                     ModelReasoningRows(client: client, choice: choice)
                         .tcRow(.ruled)
@@ -214,7 +241,7 @@ struct StartBuildSheet: View {
         error = nil
         defer { busy = false }
         do {
-            let built = try await client.implementPlan(plan.id, type: type, provider: choice.key.provider, model: choice.key.model, reasoning: choice.reasoning)
+            let built = try await client.implementPlan(plan.id, type: .implementation, provider: choice.key.provider, model: choice.key.model, reasoning: choice.reasoning)
             dismiss()
             onStarted(built)
         } catch {
@@ -225,7 +252,8 @@ struct StartBuildSheet: View {
 
 // MARK: - New thread
 
-/// A thread from a workspace or a project: the type, the project (or none
+/// A thread from a workspace or a project: what it will be (the draft's
+/// choices: Chat, Master and Prototype, then the other types), the project (or none
 /// for a chat in the workspace), the model and reasoning the host offers,
 /// and the access policy when the key may grant it. Created, then pushed.
 /// Opened prefilled (the Inbox's "Start a thread from an issue": the
@@ -238,7 +266,7 @@ struct NewThreadSheet: View {
     let workspace: WorkspaceMeta
     let onCreated: (SessionMeta) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var type: ThreadType = .chat
+    @State private var pick = ThreadChoices.chat
     @State private var projectId: String?
     @State private var permission: PermissionPolicy = .edits
     @State private var choice: CatalogChoice
@@ -258,7 +286,7 @@ struct NewThreadSheet: View {
         self.onCreated = onCreated
         prefilled = title != nil || message != nil
         _projectId = State(initialValue: project?.id)
-        _type = State(initialValue: project == nil ? .chat : .implementation)
+        _pick = State(initialValue: ThreadChoices.Pick(type: project == nil ? .chat : .implementation))
         _choice = State(initialValue: CatalogChoice(provider: .claude, model: "", reasoning: nil))
         _title = State(initialValue: title ?? "")
         _message = State(initialValue: message ?? "")
@@ -268,14 +296,14 @@ struct NewThreadSheet: View {
         client.projects.filter { $0.workspaceId == workspace.id && !$0.archived }
     }
 
-    static let types: [ThreadType] = [.chat, .planning, .projectPlan, .implementation, .orchestration, .research]
+    static let picks = ThreadChoices.first + ThreadChoices.others
     /// The desktop's DRAFT_TITLE_MAX.
     static let titleMax = 80
 
     var body: some View {
         NavigationStack {
             List {
-                ThreadTypeList(types: Self.types, type: $type)
+                ThreadTypeList(picks: Self.picks, pick: $pick)
                 Section {
                     Picker("Project", selection: $projectId) {
                         Text("None").tag(String?.none)
@@ -344,7 +372,8 @@ struct NewThreadSheet: View {
         error = nil
         defer { busy = false }
         let policy: PermissionPolicy? = client.environment.allows(.approve) ? permission : nil
-        let draft = ThreadDraft.thread(type: type, workspaceId: workspace.id, projectId: projectId, provider: choice.key.provider, model: choice.key.model, reasoning: choice.reasoning, permission: policy, title: title, brief: prefilled ? message : nil)
+        var draft = ThreadDraft.thread(type: pick.type, workspaceId: workspace.id, projectId: projectId, provider: choice.key.provider, model: choice.key.model, reasoning: choice.reasoning, permission: policy, title: title, brief: prefilled ? message : nil)
+        draft.master = pick.master ? true : nil
         do {
             let created = try await client.createThread(draft)
             dismiss()

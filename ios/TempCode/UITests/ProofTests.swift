@@ -39,6 +39,50 @@ final class ProofTests: XCTestCase {
     }
 
     @MainActor
+    func testMasterSelectionKeepsTheDraftAndLeavesTheLastRowReachable() throws {
+        let env = ProcessInfo.processInfo.environment
+        let link = try XCTUnwrap(env["TC_TEST_PAIR_LINK"])
+        let app = XCUIApplication()
+        app.launchEnvironment = [
+            "TC_TEST_PAIR_LINK": link,
+            "TC_TEST_PAIR_NAME": env["TC_TEST_PAIR_NAME"] ?? "Local test server",
+            "TC_TEST_ROUTE": "home",
+        ]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["ios-workspace"].waitForExistence(timeout: 60))
+
+        let draft = "Keep this draft"
+        app.launchEnvironment = [
+            "TC_TEST_ROUTE": "thread",
+            "TC_TEST_THREAD": "Run the billing batch",
+            "TC_TEST_SEGMENT": "board",
+            "TC_TEST_OPEN": "select",
+            "TC_TEST_ACTION": "draft:\(draft)",
+        ]
+        app.launch()
+
+        let done = app.buttons["Done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertFalse(app.textViews.firstMatch.isHittable)
+        XCTAssertFalse(app.textFields.firstMatch.isHittable)
+
+        let last = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == %@ OR label BEGINSWITH %@", "master-row-ios-orders-done", "Currency table")
+        ).firstMatch
+        for _ in 0..<3 {
+            if last.isHittable && last.frame.maxY <= done.frame.minY { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(last.isHittable)
+        XCTAssertLessThanOrEqual(last.frame.maxY, done.frame.minY)
+
+        done.tap()
+        let field = app.textViews.firstMatch.exists ? app.textViews.firstMatch : app.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertEqual(field.value as? String, draft)
+    }
+
+    @MainActor
     private func keep(_ app: XCUIApplication, _ name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name

@@ -6,7 +6,8 @@ import TempCodeContract
 /// is `targets`, what the confirm says is `confirm`, what the toast says is
 /// `toast`. Subagents follow their parent: only roots are selected, and the
 /// host acts on trees. The phone has no "everywhere": each host's menu is
-/// that host, so a scope is the host or one of its projects.
+/// that host, so a scope is the host, one of its projects, or the threads he
+/// selected on a master's board.
 public enum BatchAction: String, CaseIterable, Sendable, Hashable {
     case pause, resume, stop, archiveDone
 
@@ -26,6 +27,30 @@ public enum BatchScope: Sendable, Hashable {
     case host(name: String)
     /// Roots placed in the project.
     case project(id: String, name: String, cwd: String)
+    /// The threads he selected on a master's board, by id, fixed at his
+    /// press. Archive done takes the ones their host counts done
+    /// (`BatchState.done` of `masterId`'s batch, read again each time the
+    /// selection is made: `BatchSelection.done`), so a row that landed this
+    /// minute goes and one that lands while the confirm shows is counted.
+    case threads(ids: [String], masterId: String)
+}
+
+/// What a press over a selection named, as its confirm counted it: the
+/// threads, and which of them it counted as waiting in the queue ("Stop 2
+/// running threads and remove 1 from the queue?").
+public struct BatchShown: Sendable, Hashable {
+    public var ids: [String]
+    public var queued: [String]
+
+    public init(ids: [String], queued: [String] = []) {
+        self.ids = ids
+        self.queued = queued
+    }
+
+    /// The targets a confirm counted.
+    public init(_ targets: [SessionMeta]) {
+        self.init(ids: targets.map(\.id), queued: targets.filter(ThreadBatch.isQueued).map(\.id))
+    }
 }
 
 /// What `targets` needs beside the metas: the scope and the seen marks the
@@ -38,12 +63,21 @@ public struct BatchSelection: Sendable, Hashable {
     public var floor: Int
     /// Clock milliseconds.
     public var now: Int
+    /// For a selection of threads: the ones their host counts done now. nil for every other scope.
+    public var done: [String]?
+    /// For a selection of threads: what his press named (what the confirm
+    /// counted, or what the menu counted for a Resume). The press acts on no
+    /// other thread, and on a named one only as the confirm said it would,
+    /// whatever started or settled since. nil: no such bound.
+    public var shown: BatchShown?
 
-    public init(scope: BatchScope, seen: [String: SeenMark] = [:], floor: Int = 0, now: Int) {
+    public init(scope: BatchScope, seen: [String: SeenMark] = [:], floor: Int = 0, now: Int, done: [String]? = nil, shown: BatchShown? = nil) {
         self.scope = scope
         self.seen = seen
         self.floor = floor
         self.now = now
+        self.done = done
+        self.shown = shown
     }
 }
 
@@ -146,7 +180,25 @@ public enum ThreadBatch {
         case .project(let id, _, let cwd):
             if m.projectId == id { return true }
             return m.projectId == nil && m.workspaceId == nil && trim(m.cwd) == trim(cwd)
+        case .threads(let ids, _):
+            return ids.contains(m.id)
         }
+    }
+
+    /// The selected threads their host counts done (`BatchState.done`,
+    /// batch.ts's rule: done, or idle on a completed turn with no failure).
+    /// An older host sends no list: then done or idle, less the child the
+    /// batch's `blocked` names. A stopped or errored thread stays either way.
+    public static func done(ids: [String], metas: [SessionMeta], state: BatchState?) -> [String] {
+        if let listed = state?.done { return ids.filter(listed.contains) }
+        let blocked = state?.blocked?.sessionId
+        let settled = Set(metas.filter { ($0.status == .idle || $0.status == .done) && $0.id != blocked }.map(\.id))
+        return ids.filter(settled.contains)
+    }
+
+    /// Settled, with nothing live or held under it: what an archive may take without stopping anything.
+    static func atRest(_ m: SessionMeta) -> Bool {
+        (m.status == .idle || m.status == .done) && m.treeHasLiveWork != true && m.treeHasPaused != true
     }
 
     private static func trim(_ path: String) -> String {
@@ -157,11 +209,20 @@ public enum ThreadBatch {
 
     /// The roots the action would touch right now, in the order given.
     public static func targets(_ action: BatchAction, _ metas: [SessionMeta], _ sel: BatchSelection) -> [SessionMeta] {
-        metas.filter { m in
-            m.parentId == nil
-                && !m.archived
-                && inScope(m, sel.scope)
-                && qualifies(action, m, seenAt: sel.seen[m.id]?.at ?? sel.floor, now: sel.now)
+        // A selection archives the threads its host counts done: the host's word, not the list's guess.
+        var done: [String]?
+        if action == .archiveDone, case .threads = sel.scope { done = sel.done ?? [] }
+        return metas.filter { m in
+            guard m.parentId == nil, !m.archived, inScope(m, sel.scope) else { return false }
+            if let shown = sel.shown {
+                // A press reaches only what it named: a thread that came to qualify after the confirm counted is left.
+                guard shown.ids.contains(m.id) else { return false }
+                // Stop does to a thread what the confirm said: out of the queue, or its turn stopped. One the
+                // confirm counted in the queue that has started since is not interrupted, and the other way round.
+                if action == .stop, isQueued(m) != shown.queued.contains(m.id) { return false }
+            }
+            if let done { return done.contains(m.id) && atRest(m) }
+            return qualifies(action, m, seenAt: sel.seen[m.id]?.at ?? sel.floor, now: sel.now)
         }
     }
 
@@ -198,6 +259,8 @@ public enum ThreadBatch {
         switch scope {
         case .host(let name): "on \(name)"
         case .project(_, let name, _): "in \(name)"
+        // He picked them himself: the count says which.
+        case .threads: ""
         }
     }
 
@@ -224,10 +287,16 @@ public enum ThreadBatch {
     /// Stop and Archive done remove from the queue rather than stop or archive.
     public static func confirm(_ action: BatchAction, count: Int, scope: BatchScope, resources: Int? = nil, queued: Int = 0) -> BatchConfirmCopy {
         let v = verb(action)
-        let whereClause = scopePhrase(scope)
+        let phrase = scopePhrase(scope)
+        // A scope with no words of its own leaves no space before the question mark.
+        let whereClause = phrase.isEmpty ? "" : " \(phrase)"
+        var picked = false
+        if case .threads = scope { picked = true }
+        // The board's own word for a thread its host counts done.
+        let noun = picked && action == .archiveDone ? "done" : v.noun
         if count == 0 {
             return BatchConfirmCopy(
-                title: "Nothing to \(v.imperative.lowercased()) \(whereClause)",
+                title: "Nothing to \(v.imperative.lowercased())\(whereClause)",
                 body: nil,
                 confirmLabel: v.imperative,
                 danger: false,
@@ -238,11 +307,11 @@ public enum ThreadBatch {
         let removal: String? = queued > 0 ? "remove \(queued) from the queue" : nil
         let title: String
         if removal != nil, acting == 0 {
-            title = "Remove \(queued) \(threads(queued)) from the queue \(whereClause)?"
+            title = "Remove \(queued) \(threads(queued)) from the queue\(whereClause)?"
         } else if let removal {
-            title = "\(v.imperative) \(acting) \(v.noun) \(threads(acting)) and \(removal) \(whereClause)?"
+            title = "\(v.imperative) \(acting) \(noun) \(threads(acting)) and \(removal)\(whereClause)?"
         } else {
-            title = "\(v.imperative) \(count) \(v.noun) \(threads(count)) \(whereClause)?"
+            title = "\(v.imperative) \(count) \(noun) \(threads(count))\(whereClause)?"
         }
         let body: String?
         if removal != nil, acting == 0 {
@@ -254,7 +323,7 @@ public enum ThreadBatch {
             case .stop:
                 body = "Their turns end now. A stopped thread keeps its history and takes a new message." + (removal != nil ? " A queued thread leaves the queue for the archive list." : "")
             case .archiveDone, .resume:
-                body = "Idle 10 minutes, read, waiting on nothing." + (removal != nil ? " A queued thread leaves the queue with them." : "")
+                body = (picked ? "The master stays." : "Idle 10 minutes, read, waiting on nothing.") + (removal != nil ? " A queued thread leaves the queue with them." : "")
             }
         }
         var cleanup: String?
@@ -288,23 +357,69 @@ extension EnvironmentClient {
     /// The fleet switch: one `session.batch` over what qualifies now; the
     /// answer folded into a toast. A call that fails as a whole names every
     /// target; a key that cannot act is refused before the wire.
-    public func batch(_ action: BatchAction, selection: BatchSelection, cleanup: Bool = false) async throws -> BatchToast {
+    public func batch(_ action: BatchAction, selection: BatchSelection, cleanup: Bool = false, metas: [SessionMeta]? = nil) async throws -> BatchToast {
         if let block = operateBlock { throw ActionError.blocked(block) }
-        let targets = ThreadBatch.targets(action, currentSessions, selection)
+        let targets = ThreadBatch.targets(action, metas ?? currentSessions, selection)
         guard !targets.isEmpty else { return ThreadBatch.toast(action, succeeded: 0, failed: []) }
         let titleOf = Dictionary(targets.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+        // A Stop he confirmed over picked threads goes as two orders: `unqueue` for the threads the confirm
+        // counted in the queue, which the host takes out only while each still waits (one that started in
+        // between is left running and answered as failed), and `stop` for the rest. `unqueue` is an action
+        // of its own, so a host or relay from before it refuses it and stops no turn.
+        let waiting: [SessionMeta] = action == .stop ? selection.shown.map { shown in targets.filter { shown.queued.contains($0.id) } } ?? [] : []
+        let rest = targets.filter { target in !waiting.contains { $0.id == target.id } }
+        var succeeded = 0
+        var failed: [BatchFailure] = []
+        for (wire, part) in [(Methods.SessionBatch.Params.Action.unqueue, waiting), (action.wire, rest)] where !part.isEmpty {
+            do {
+                let result = try await request(Methods.SessionBatch.self, .init(action: wire, ids: part.map(\.id), cleanup: cleanup ? true : nil))
+                succeeded += result.succeeded.count
+                failed += result.failed.map { BatchFailure(sessionId: $0.sessionId, title: titleOf[$0.sessionId] ?? $0.sessionId, error: $0.error) }
+            } catch {
+                let wrapped = ActionError.wrap(error)
+                failed += part.map { BatchFailure(sessionId: $0.id, title: $0.title, error: wrapped.message) }
+            }
+        }
+        return ThreadBatch.toast(action, succeeded: succeeded, failed: failed)
+    }
+
+    /// The fleet switch over a scope. A selection of threads is acted on as
+    /// its batch stands on THIS connection: the board is asked first
+    /// (`batch.board` answers the batch's state and its unarchived threads'
+    /// metas), and the targets are judged on that answer alone, never on
+    /// what the phone held from before a reconnect: a thread that started a
+    /// turn while the phone was away is not archived as done, and one the
+    /// batch no longer answers (archived elsewhere) is not acted on from
+    /// the list's old row. `shown` is what his press named (the confirm's
+    /// count): the fresh answer can only take threads out of it, never add
+    /// one, and a thread the confirm counted in the queue is not stopped
+    /// mid-turn: the phone drops one that has started by this read, and
+    /// sends the rest as `unqueue`, which the host takes out of the queue
+    /// only while each still waits with no start in flight (one that
+    /// started is answered as failed, left running). A read that does not
+    /// come back acts on nothing.
+    public func batch(_ action: BatchAction, scope: BatchScope, cleanup: Bool = false, shown: BatchShown? = nil) async throws -> BatchToast {
+        guard case .threads(let ids, let masterId) = scope else { return try await batch(action, selection: batchSelection(scope), cleanup: cleanup) }
+        if let block = operateBlock { throw ActionError.blocked(block) }
         do {
-            let result = try await request(Methods.SessionBatch.self, .init(action: action.wire, ids: targets.map(\.id), cleanup: cleanup ? true : nil))
-            let failed = result.failed.map { BatchFailure(sessionId: $0.sessionId, title: titleOf[$0.sessionId] ?? $0.sessionId, error: $0.error) }
-            return ThreadBatch.toast(action, succeeded: result.succeeded.count, failed: failed)
+            let answer = try await request(Methods.BatchBoard.self, .init(masterId: masterId))
+            let metas = answer.children
+            var selection = batchSelection(scope)
+            selection.done = ThreadBatch.done(ids: ids, metas: metas, state: answer.state)
+            selection.shown = shown
+            return try await batch(action, selection: selection, cleanup: cleanup, metas: metas)
         } catch {
-            let wrapped = ActionError.wrap(error)
-            return ThreadBatch.toast(action, succeeded: 0, failed: targets.map { BatchFailure(sessionId: $0.id, title: $0.title, error: wrapped.message) })
+            throw ActionError.wrap(error)
         }
     }
 
-    /// The selection for a scope on this host, as the menus and the sheet read it.
+    /// The selection for a scope on this host, as the menus and the sheet
+    /// read it. For a selection of threads the batch's done list is read
+    /// here, so the confirm's count and its press both see the batch as it
+    /// stands then.
     public func batchSelection(_ scope: BatchScope, now: Date = Date()) -> BatchSelection {
-        BatchSelection(scope: scope, seen: seen, floor: Int(environment.addedAt), now: Int(now.timeIntervalSince1970 * 1000))
+        var done: [String]?
+        if case .threads(let ids, let masterId) = scope { done = ThreadBatch.done(ids: ids, metas: currentSessions, state: batchState(masterId)) }
+        return BatchSelection(scope: scope, seen: seen, floor: Int(environment.addedAt), now: Int(now.timeIntervalSince1970 * 1000), done: done)
     }
 }

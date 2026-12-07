@@ -188,11 +188,18 @@ export async function seedWork(ready: WorkSeedReady, repo: string): Promise<{ pu
         payload: { addonId: 'billing-gone', addon: 'Billing desk', tool: 'send_mail', words: 'Send mail', arguments: { to: 'office@riveradental.com', subject: 'Invoice 1042 is 14 days past due', text: 'A reminder that invoice 1042 for $1,850.00 was due on November 4.' } }
       }
     ]
-    // The post's held call in the thread's transcript, and two Results the thread wrote (one with a way back).
+    // The post's held call in the thread's transcript, and three Results the thread wrote (two with a way back).
     const transcript = [{ sessionId: t1.id, heldId: 'm46-post', tool: 'mcp__app__purdue-mail__echo' }]
     const results = [
       { id: 'm46-r1', sessionId: t1.id, workspaceId: purdue.id, kind: 'cells', summary: 'Added Dietary needs', account: 'Spring LAN registration', undo: { pillar: 'forms', verb: 'remove_field', args: { id: 'f1' } } },
-      { id: 'm46-r2', sessionId: t1.id, workspaceId: purdue.id, kind: 'doc', summary: 'Changed the date to April 10', account: 'LAN poster' }
+      { id: 'm46-r2', sessionId: t1.id, workspaceId: purdue.id, kind: 'doc', summary: 'Changed the date to April 10', account: 'LAN poster' },
+      // A batch that ran with no card, one row with one Undo for its five acts (work/outbox/results.ts `batched`, files/tools.ts `batchOf`).
+      {
+        id: 'm46-r3', sessionId: t1.id, workspaceId: purdue.id, kind: 'file.act',
+        summary: "Moved 20 things and made 1 folder in Esports Staff, General; each moved thing takes its new folder's permissions",
+        ref: { batch: ['m46-b1', 'm46-b2', 'm46-b3', 'm46-b4', 'm46-b5'], last: now - 5 * 60_000 },
+        undo: { pillar: 'files', verb: 'files_undo', args: { acts: ['m46-b1', 'm46-b2', 'm46-b3', 'm46-b4', 'm46-b5'] }, label: 'Undo all' }
+      }
     ]
     const written = await fetch(`${ready.controlUrl}/work-held`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rows, transcript, results }) })
     if (!written.ok) throw new Error(`work seed: /work-held answered ${written.status}: ${await written.text()}`)

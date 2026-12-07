@@ -5,9 +5,12 @@ import type { SessionMeta } from '@shared/events'
  *  `continueLimit` and `continueAsFallback` are the limits strip's presses
  *  (src/shared/limitStrip.ts): the given threads stopped on a usage limit
  *  go on, as they are or as Opus 5.5. */
-export type SessionBatchAction = 'pause' | 'resume' | 'stop' | 'archive' | 'continueLimit' | 'continueAsFallback'
+export type SessionBatchAction = 'pause' | 'resume' | 'stop' | 'unqueue' | 'archive' | 'continueLimit' | 'continueAsFallback'
 
-export const SESSION_BATCH_ACTIONS: readonly SessionBatchAction[] = ['pause', 'resume', 'stop', 'archive', 'continueLimit', 'continueAsFallback']
+export const SESSION_BATCH_ACTIONS: readonly SessionBatchAction[] = ['pause', 'resume', 'stop', 'unqueue', 'archive', 'continueLimit', 'continueAsFallback']
+
+/** Why `unqueue` (a Stop confirmed as "remove from the queue") left a thread alone: it started first. */
+export const QUEUE_LEFT_BEHIND = 'It started before it could leave the queue, so it was left running'
 
 /** How many per-session calls run at once. */
 export const SESSION_BATCH_WIDTH = 4

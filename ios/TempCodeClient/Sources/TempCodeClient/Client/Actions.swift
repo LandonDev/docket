@@ -172,7 +172,7 @@ public struct PendingTurn: Sendable, Hashable, Identifiable {
     /// below every persisted row, under its own key.
     public var entry: ThreadEntry {
         let seq = key ?? -100_000
-        return ThreadEntry(item: .user(UserTurn(seq: seq, ts: sentAt, text: text, attachments: [], model: nil, reasoning: nil, completedTs: nil, costUsd: nil)), key: seq)
+        return ThreadEntry(item: .user(UserTurn(seq: seq, ts: sentAt, text: text, attachments: [], model: nil, reasoning: nil, completedTs: nil, costUsd: nil, wroteBy: .person)), key: seq)
     }
 
     /// The old shape, for callers that number pending turns by index.
@@ -495,6 +495,22 @@ extension EnvironmentClient {
         }
     }
 
+    /// One message of another thread into `params.sessionId` as his own (`session.forward`, operate), asked of this,
+    /// the receiving thread's host: it lands as anything he types does, a steer, a paused thread's queue, or a turn.
+    public func forward(_ params: Methods.SessionForward.Params) async throws -> Methods.SessionForward.Output.Kind {
+        try await acting(.operate) { try await self.request(Methods.SessionForward.self, params).kind }
+    }
+
+    /// The global thread defaults (`defaults.get`, read): Report to Docket's master rides them.
+    public func globalDefaults() async throws -> ThreadDefaults {
+        try await acting(.read) { try await self.request(Methods.DefaultsGet.self, .init(workspaceId: .clear)).defaults }
+    }
+
+    /// The global thread defaults written whole (`defaults.set`, admin); a follower forwards it to the set's home.
+    public func setGlobalDefaults(_ defaults: ThreadDefaults) async throws {
+        try await act(.admin) { try await self.request(Methods.DefaultsSet.self, .init(workspaceId: .clear, defaults: defaults)) }
+    }
+
     /// The thread's permission mode (`session.permission`, approve): the row
     /// under the composer; the `sessions` push carries the new mode back.
     public func setPermission(_ sessionId: String, _ permission: PermissionPolicy) async throws {
@@ -642,6 +658,19 @@ extension EnvironmentClient {
     /// Pin a root thread as a master, or unpin it; any key that steers threads (operate). The meta push says the rest.
     public func setMaster(_ sessionId: String, _ master: Bool) async throws {
         try await act(.operate) { try await self.request(Methods.SessionSetMaster.self, .init(sessionId: sessionId, master: master)) }
+    }
+
+    /// New master from this…: what the host suggests for the master that follows this one (`session.successorPlan`).
+    public func successorPlan(_ masterId: String) async throws -> SuccessorPlan {
+        try await acting(.read) { try await self.request(Methods.SessionSuccessorPlan.self, .init(sessionId: masterId)) }
+    }
+
+    /// Start the successor (`session.create { master, successor, firstMessage }`, operate), its meta adopted so its
+    /// screen can open before the `sessions` push.
+    public func createSuccessor(_ params: Methods.SessionCreate.Params) async throws -> SessionMeta {
+        let meta = try await acting(.operate) { try await self.request(Methods.SessionCreate.self, params) }
+        adopt(meta)
+        return meta
     }
 
     /// The host's catalog, fetched once per session and kept; `refresh` asks the host to re-probe.

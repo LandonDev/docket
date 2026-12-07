@@ -706,6 +706,12 @@ routed to (aliax-core's `forward`). Two listeners:
   drawn for it. A thread a limit holds has the press for itself in its
   row's menu too (master/boardOrders.ts `limitMenuRow`: the row's own
   target for that thread, through `runLimitPressAt`).
+  **The phone.** The rule and the words are ported word for word
+  (ios/TempCodeClient `Rendering/LimitStrip.swift` and `LimitResume.swift`,
+  with the same test cases), so the phone says a limit as the rail does:
+  Home's top lists every paired computer's limits as one set, a master's
+  board its batch's, and both press through one `session.batch` a host
+  (docs/agents/ios-client.md "The rest of the phone").
   Tests: src/shared/limitStrip.test.ts (the rule and the words),
   sessions-limit-strip.test.ts (the stamps and the two presses over a fake
   gateway: a stale press, room lost while the harness boots, two presses

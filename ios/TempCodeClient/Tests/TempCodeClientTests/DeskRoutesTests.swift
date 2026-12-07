@@ -128,7 +128,7 @@ private func folded(_ events: [AgentEvent]) -> ThreadState {
     }
 
     @Test func `every other kind has the segments it had, in the desk too`() {
-        let kinds: [ThreadKind] = [.subagent, .master, .chat, .planning, .projectPlan, .implementation, .research, .other("x")]
+        let kinds: [ThreadKind] = [.subagent, .master, .chat, .planning, .projectPlan, .implementation, .research, .prototype, .other("x")]
         for kind in kinds {
             for items in [false, true] {
                 #expect(ThreadSegment.segments(for: kind, hasItems: items, frame: .desk) == ThreadSegment.segments(for: kind, hasItems: items))

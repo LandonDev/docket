@@ -115,6 +115,8 @@ struct AwayReviewSheet: View {
     /// Hosts whose writes did not come back: named under Written with Try Again, which reads them alone.
     @State private var unread: [String] = []
     @State private var undoing: Set<String> = []
+    /// A batch's Undo the host refused because it grew since it was drawn: its words, on its row until he presses again.
+    @State private var refused: [String: String] = [:]
 
     var body: some View {
         let clients = model.registry.ordered
@@ -179,10 +181,15 @@ struct AwayReviewSheet: View {
                                     if let account = row.result.account {
                                         Text(account).textStep(.meta).lineLimit(1)
                                     }
+                                    if let line = refused[row.result.id] {
+                                        Text(line)
+                                            .textStep(.meta, tint: Tint.destructiveText)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
                                 }
                                 Spacer(minLength: 8)
-                                if row.result.undoneAt != nil {
-                                    Text("Undone").textStep(.stamp)
+                                if let word = ResultRules.undoneWord(row.result) {
+                                    Text(word).textStep(.stamp)
                                 } else if row.result.undo != nil {
                                     Button(row.result.undo?.label ?? "Undo") { Task { await undo(row) } }
                                         .tcButton(.secondary, size: .small)
@@ -323,6 +330,7 @@ struct AwayReviewSheet: View {
     private func undo(_ row: (environmentId: String, result: WorkResult)) async {
         guard let client = model.registry.client(row.environmentId) else { return }
         undoing.insert(row.result.id)
+        refused[row.result.id] = nil
         defer { undoing.remove(row.result.id) }
         // Undo acts outward again: the link and the owner's check first, under the key frozen before it.
         let key = PressGates.key(client.environment, revoked: client.work.keyRevoked)
@@ -333,7 +341,12 @@ struct AwayReviewSheet: View {
             let undone = try await client.work.undo(row.result, key: key)
             if let index = written.firstIndex(where: { $0.result.id == undone.id }) { written[index].result = undone }
         } catch {
-            FleetToastCenter.shared.post(message: "Not undone: \(ActionError.wrap(error).message)")
+            let message = ActionError.wrap(error).message
+            // A batch that grew since it was drawn: said on its row, and that host's writes read again so he sees what it holds now.
+            guard let line = ResultRules.onRow(message) else { return FleetToastCenter.shared.post(message: "Not undone: \(message)") }
+            refused[row.result.id] = line
+            written.removeAll { $0.environmentId == row.environmentId }
+            await read([row.environmentId], ends: AwayEnds.ended(model.registry.ordered))
         }
     }
 }

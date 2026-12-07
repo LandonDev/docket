@@ -60,10 +60,9 @@ private func rows(_ metas: [SessionMeta], remote: [MasterBoard.RemoteChild] = []
         #expect(BoardActions.adoptCandidates(metas, master: meta("loose", isMaster: true)).isEmpty)
     }
 
-    @Test("After lists every child oldest first; the add sheet's types and the 1M rule") func addSheet() {
+    @Test("After lists every child oldest first; the 1M rule") func addSheet() {
         let metas = [meta("b", createdAt: 2, masterId: "m"), meta("a", createdAt: 1, masterId: "m")]
         #expect(BoardActions.afterChoices(rows(metas)).map(\.key) == ["a", "b"])
-        #expect(BoardActions.addTypes == [.implementation, .planning, .orchestration, .research, .projectPlan])
         let big = ModelInfo(id: "claude-fable-5-1", label: "Fable", reasoning: [], context: 1_000_000)
         let small = ModelInfo(id: "claude-haiku-5-5", label: "Haiku", reasoning: [], context: 200_000)
         #expect(BoardActions.supportsContext1m(provider: .claude, model: big))

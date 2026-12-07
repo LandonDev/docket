@@ -173,9 +173,11 @@ private func fields(_ value: some Encodable) throws -> [String: JSONValue] {
         #expect(brief.contains("Dependencies: 1"))
         #expect(brief.contains("Done when: e2e passes"))
         #expect(brief.contains("plan ONLY this milestone"))
-        let orch = ProjectPlan.orchestrationBrief(planPath: "/p/.temp-code/plans/project.md", milestone: m)
-        #expect(orch.contains("Orchestrate milestone 2"))
-        #expect(orch.contains("split this one milestone across subagents"))
+        let build = ProjectPlan.buildBrief(planPath: "/p/.temp-code/plans/project.md", milestone: m)
+        #expect(build.hasPrefix("Build milestone 2 of the project plan at /p/.temp-code/plans/project.md: \"API\"."))
+        #expect(build.contains("then build this one milestone and land it"))
+        #expect(ProjectPlan.buildLabel(next: 3) == "Build milestone 3")
+        #expect(ProjectPlan.buildLabel(next: nil) == "Build the next milestone")
         #expect(ProjectPlan.threadTitle(m) == "M2 · API")
     }
 
@@ -213,17 +215,18 @@ private func fields(_ value: some Encodable) throws -> [String: JSONValue] {
         #expect(params["planPath"] == nil)
     }
 
-    @Test func `an orchestration thread for a milestone carries the plan file and the done-when as its goal`() throws {
+    @Test func `a milestone's build is an implementation thread with the done-when as its goal and no plan path`() throws {
         let m = try #require(ProjectPlan.milestone(2, in: doc))
-        let draft = try #require(ThreadDraft.milestone(from: planThread(), milestone: m, kind: .orchestration, provider: .claude, model: "claude-opus-5-5", reasoning: nil))
-        #expect(draft.threadType == .orchestration)
-        #expect(draft.planPath == "/repo/.temp-code/plans/project.md")
+        let draft = try #require(ThreadDraft.milestone(from: planThread(), milestone: m, kind: .build, provider: .claude, model: "claude-opus-5-5", reasoning: nil))
+        #expect(draft.threadType == .implementation)
+        #expect(draft.planPath == nil)
         #expect(draft.goal == "e2e passes")
         #expect(draft.title == "M2 · API")
-        #expect(draft.brief == ProjectPlan.orchestrationBrief(planPath: "/repo/.temp-code/plans/project.md", milestone: m))
+        #expect(draft.brief == ProjectPlan.buildBrief(planPath: "/repo/.temp-code/plans/project.md", milestone: m))
         let params = try fields(draft.params)
-        #expect(params["agentType"] == .string("orchestrator"))
-        #expect(params["planPath"] == .string("/repo/.temp-code/plans/project.md"))
+        #expect(params["threadType"] == .string("implementation"))
+        #expect(params["agentType"] == .string("implementer"))
+        #expect(params["planPath"] == nil)
         #expect(params["goal"] == .string("e2e passes"))
         #expect(params["reasoning"] == nil)
     }
@@ -231,6 +234,6 @@ private func fields(_ value: some Encodable) throws -> [String: JSONValue] {
     @Test func `no draft without a plan file or a project`() throws {
         let m = try #require(ProjectPlan.milestone(2, in: doc))
         #expect(ThreadDraft.milestone(from: planThread(planPath: nil), milestone: m, kind: .planning, provider: .claude, model: "m", reasoning: nil) == nil)
-        #expect(ThreadDraft.milestone(from: planThread(projectId: nil), milestone: m, kind: .orchestration, provider: .claude, model: "m", reasoning: nil) == nil)
+        #expect(ThreadDraft.milestone(from: planThread(projectId: nil), milestone: m, kind: .build, provider: .claude, model: "m", reasoning: nil) == nil)
     }
 }

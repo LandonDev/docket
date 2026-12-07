@@ -64,7 +64,8 @@ struct AgentsButton: View {
 /// The ellipsis menu, its items in `ThreadMenuItem.items`' order: the
 /// reason a lesser key cannot act (first, when there is one), Rename, then
 /// in a project's shell "Account…" (the account chip's sheet, since the shell
-/// has no subtitle for the chip), Pin, the master pin, slot (d) for the
+/// has no subtitle for the chip), Pin, the master pin (with New master from
+/// this… under it on a pinned master), slot (d) for the
 /// fleet switches and Resources (thread 20), then a divider and Archive
 /// (roots). A subagent's menu has the block line and Rename only. Failures
 /// go to `onFailure` and the screen's "Couldn't do that" alert.
@@ -77,6 +78,8 @@ struct ThreadMenu: View {
     /// iPad panel: a way into a panel section (`PanelCue`); true when the desk's panel took it, else the menu opens
     /// its own sheet as it does on the phone.
     var onCue: ((PanelCue.Way) -> Bool)? = nil
+    /// New master from this… on a pinned master: the screen opens its sheet (`NewMasterSheet`).
+    var onNewMaster: (() -> Void)? = nil
     /// The iPad proof's `sheet` notes are written in the desk alone.
     @Environment(\.shellFrame) private var frame
     /// Slot (d), thread 20: the Resources sheet and the archive prompt the menu opens.
@@ -85,6 +88,9 @@ struct ThreadMenu: View {
     @State private var showAccount = false
     /// A Work thread's Results (milestone 46).
     @State private var showResults = false
+
+    /// The shell's navigator, for the Prototypes page a prototype's menu pushes.
+    @Environment(ShellNavigator.self) private var navigator: ShellNavigator?
 
     private var block: ActionBlock? { client.operateBlock }
     private var root: Bool { session.parentId == nil }
@@ -99,12 +105,22 @@ struct ThreadMenu: View {
                 case .account:
                     Button { showAccount = true } label: { Label("Account…", icon: .personCropCircle) }
                 case .pin: pinItem
-                case .master: MasterPinButton(client: client, session: session, onFailure: onFailure)
+                case .master:
+                    MasterPinButton(client: client, session: session, onFailure: onFailure)
+                    if let onNewMaster, MasterSuccessor.offered(session, mayCreate: client.environment.allows(.operate)) {
+                        Button(action: onNewMaster) { Label(MasterSuccessor.menuLabel, icon: .arrowshapeTurnUpRight) }
+                            .disabled(block != nil)
+                    }
                 case .fleet: fleetSection
                 case .resources: resourcesItem
                 case .archive:
                     Divider()
                     archiveItem
+                }
+            }
+            if root, session.threadType == .prototype, let projectId = session.projectId, let navigator {
+                Button { navigator.detailStack.append(Route.prototypes(environmentId: client.environment.id, projectId: projectId)) } label: {
+                    Label("Prototypes", icon: .rectangleSplit3x1)
                 }
             }
             if root, session.scope == .work {

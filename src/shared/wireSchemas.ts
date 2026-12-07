@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { StartOnSchema } from './defaults'
 import { DesignSystemSchema } from './designSystem'
+import { ThreadLooksSchema } from './looks'
 import { SectorKeySchema, SessionScopeSchema, WorkspaceKindSchema } from './work/ids'
 import { WorkSettingsSchema } from './work/scope'
 import { PillarIdSchema } from './work/ids'
@@ -1172,6 +1173,8 @@ export const ThreadNotesDocSchema = z.object({
   path: z.string().nullable()
 })
 export const NotesPushSchema = push('notes', { sessionId: z.string(), doc: ThreadNotesDocSchema })
+/** A prototype's looks moved (a look pinned, a pick, a note): every client follows (looks.ts). */
+export const LooksPushSchema = push('looks', { sessionId: z.string(), looks: ThreadLooksSchema })
 export const SessionRemovedPushSchema = push('session-removed', { sessionIds: z.array(z.string()) })
 export const SessionMovedPushSchema = push('session-moved', { id: z.string(), sessionIds: z.array(z.string()), to: z.string() })
 export const BootResumePushSchema = push('boot-resume', { count: z.number().int(), at: z.number().int() })
@@ -2317,6 +2320,7 @@ export const RemotePushSchema = z.discriminatedUnion('push', [
   BuildsPushSchema,
   QueuePushSchema,
   NotesPushSchema,
+  LooksPushSchema,
   SessionRemovedPushSchema,
   SessionMovedPushSchema,
   BatchPushSchema,
@@ -2459,6 +2463,7 @@ export type WireSchemaPins = [
   Expect<Mirror<typeof DeployStatusSchema, DeployStatus>>,
   Expect<Mirror<typeof MacBridgeThreadStateSchema, MacBridgeThreadState>>,
   Expect<Mirror<typeof NotesPushSchema, PushOf<'notes'>>>,
+  Expect<Mirror<typeof LooksPushSchema, PushOf<'looks'>>>,
   Expect<Mirror<typeof BatchPushSchema, PushOf<'batch'>>>,
   Expect<Mirror<typeof BatchDeltaPushSchema, PushOf<'batch-delta'>>>,
   Expect<Mirror<typeof BoardPushSchema, PushOf<'board'>>>,

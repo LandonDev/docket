@@ -61,7 +61,9 @@ final class FleetSwitches {
     /// A menu picked an action: resume runs at once, the rest wait for the confirm.
     func request(_ action: BatchAction, client: EnvironmentClient, scope: BatchScope) {
         guard ThreadBatch.needsConfirm(action) else {
-            Task { await run(action, client: client, scope: scope) }
+            // No confirm (a Resume): the press names what the menu counted, as a confirm's would.
+            let shown = BatchShown(ThreadBatch.targets(action, client.listedSessions, client.batchSelection(scope)))
+            Task { await run(action, client: client, scope: scope, shown: shown) }
             return
         }
         pending = PendingBatch(client: client, action: action, scope: scope)
@@ -74,10 +76,14 @@ final class FleetSwitches {
     /// The confirm's OK, or a resume: the action over what qualifies now, the
     /// answer as the toast. A refusal before the wire (a read key, a link
     /// down) is the toast's line too.
-    func run(_ action: BatchAction, client: EnvironmentClient, scope: BatchScope, cleanup: Bool = false) async {
+    ///
+    /// `shown`: what the press named (the confirm's count). Over a selection
+    /// the action reaches no thread outside it, and stops no turn of a
+    /// thread the confirm counted in the queue.
+    func run(_ action: BatchAction, client: EnvironmentClient, scope: BatchScope, cleanup: Bool = false, shown: BatchShown? = nil) async {
         let toast: BatchToast
         do {
-            toast = try await client.batch(action, selection: client.batchSelection(scope), cleanup: cleanup)
+            toast = try await client.batch(action, scope: scope, cleanup: cleanup, shown: shown)
         } catch {
             let message = ActionError.wrap(error).message
             toast = BatchToast(headline: message, succeeded: 0, failed: [])
@@ -242,7 +248,9 @@ struct FleetConfirmSheet: View {
                     confirmedAt += 1
                     let cleanup = copy.cleanup != nil && cleanup
                     dismiss()
-                    Task { await FleetSwitches.shared.run(pending.action, client: client, scope: pending.scope, cleanup: cleanup) }
+                    // What the sheet counted at this press is what the action may reach.
+                    let shown = BatchShown(targets)
+                    Task { await FleetSwitches.shared.run(pending.action, client: client, scope: pending.scope, cleanup: cleanup, shown: shown) }
                 }
                 .padding(.top, 16)
             }

@@ -55,15 +55,17 @@ extension MasterBoard {
     /// Which group a thread sits in. A question or an approval is his alone.
     /// A thread stopped on a limit only waits: the limit's own row asks him.
     /// A failed or stopped thread, and the one the batch says blocks its end,
-    /// need a press nobody else will make. Then whatever only waits (the gate
-    /// queue, a sibling, a slot, a host out of reach), then what works, then
-    /// the rest.
-    public static func group(status: SessionStatus, agentsOut: Bool = false, wait: BoardWait.Kind?, blocked: Bool) -> Group {
+    /// need a press nobody else will make; so does a prototype showing looks,
+    /// whose pick is his (docs/agents/prototype-threads.md). Then whatever
+    /// only waits (the gate queue, a sibling, a slot, a host out of reach),
+    /// then what works, then the rest.
+    /// `preview`: a root prototype watching no more than the preview it left running has stopped (`LookRules.watchesPreview`).
+    public static func group(status: SessionStatus, agentsOut: Bool = false, wait: BoardWait.Kind?, blocked: Bool, showing: Bool = false, preview: Bool = false) -> Group {
         if status == .waiting { return .needs }
         if wait == .limit { return .waiting }
-        if status == .error || status == .stopped || blocked { return .needs }
+        if status == .error || status == .stopped || blocked || showing { return .needs }
         if wait != nil || status == .queued { return .waiting }
-        return runs(status, agentsOut: agentsOut) ? .working : .landed
+        return runs(status, agentsOut: agentsOut) && !preview ? .working : .landed
     }
 
     /// A row that waits in the queue for nothing but its turn: the fold's tail.
@@ -160,38 +162,137 @@ extension MasterBoard {
             if let b = state.blocked, b.sessionId == row.sessionId || b.sessionId == row.batchKey, b.why != .unreachable {
                 blocked = blockedReason(b.why, host: b.environmentId.flatMap(hostName))
             }
-            let group = group(status: row.status, agentsOut: row.meta?.background?.agents.isEmpty == false, wait: wait?.kind, blocked: blocked != nil)
+            let group = group(status: row.status, agentsOut: row.meta?.background?.agents.isEmpty == false, wait: wait?.kind, blocked: blocked != nil, showing: digest?.looks?.showing == true, preview: row.meta.map(LookRules.watchesPreview) ?? false)
             return Placed(row: row, group: group, wait: wait, digest: digest, blocked: blocked, landed: landed.contains(row.batchKey), at: digest?.since ?? row.meta?.updatedAt ?? row.createdAt)
         }
     }
 
     // MARK: the rows that are not threads
 
-    /// A model's limit as one Needs you row: the threads it holds, and until when if the host knows.
+    /// A limit that is out as one row: what is out and until when over how
+    /// many threads it stopped, in the limits strip's words
+    /// (`LimitStrip.lines`), with the threads each press would move. A row
+    /// that asks him sits under Needs you; one its host clears by itself
+    /// with no press on offer (`quiet`) heads Waiting. The threads
+    /// themselves sit under Waiting.
     public struct LimitRow: Hashable, Sendable, Identifiable {
-        public var id: String { "limit:\(model)" }
+        /// `limit:<provider>:<what is out>`; `limit:<model>` for a row an older host's threads keep.
+        public let id: String
+        /// What is out ("Fable", "5-hour"); the model's short name on an older host's row.
         public let model: String
-        /// The threads it holds, as rows: Resume asks each one's own host.
+        /// The threads it holds, as rows.
         public let rows: [Row]
         public let title: String
         public let detail: String
         public let until: Int?
+        /// The threads each of the strip's presses moves, each on its own
+        /// host; nil on a row whose threads' hosts stamped no limit (an older
+        /// host), whose one press resumes each thread by itself.
+        public let targets: [LimitStrip.Press: [Row]]?
+        /// Its host resumes every thread by itself and no press is offered: it asks nothing of him.
+        public let quiet: Bool
 
-        public init(model: String, rows: [Row], title: String, detail: String, until: Int?) {
+        public init(id: String, model: String, rows: [Row], title: String, detail: String, until: Int?, targets: [LimitStrip.Press: [Row]]? = nil, quiet: Bool = false) {
+            self.id = id
             self.model = model
             self.rows = rows
             self.title = title
             self.detail = detail
             self.until = until
+            self.targets = targets
+            self.quiet = quiet
+        }
+
+        /// One of the row's presses: its words and the threads it moves.
+        public struct Press: Hashable, Sendable, Identifiable {
+            public var id: LimitStrip.Press { press }
+            public let press: LimitStrip.Press
+            public let label: String
+            public let rows: [Row]
+            /// No thread of the press can be moved from here now (a read key, a host away): drawn off.
+            public let off: Bool
+        }
+
+        /// The presses on offer, Resume first: the strip's two where its
+        /// rule read the threads ("Resume all", "Resume 2", "Resume as
+        /// Opus"), none on a quiet row, and the one old Resume all where no
+        /// host stamped the limit.
+        public var presses: [Press] { presses(able: { _ in true }) }
+
+        /// The presses as this phone can send them. `able` says whether a
+        /// thread's own host takes the press from here now. A press reaches
+        /// and counts only the threads that can be moved (the desktop's
+        /// rule: the label and the send name one set, so "Resume all" never
+        /// stands over a press that leaves a host's threads behind); with
+        /// none it keeps its words and is drawn off.
+        public func presses(able: (Row) -> Bool) -> [Press] {
+            func press(_ kind: LimitStrip.Press, _ moved: [Row]) -> Press {
+                let reach = moved.filter(able)
+                let sent = reach.isEmpty ? moved : reach
+                return Press(press: kind, label: LimitStrip.pressLabel(kind, count: sent.count, total: rows.count), rows: sent, off: reach.isEmpty)
+            }
+            guard let targets else { return quiet ? [] : [press(.resume, rows)] }
+            return LimitStrip.Press.allCases.compactMap { kind in
+                guard let moved = targets[kind], !moved.isEmpty else { return nil }
+                return press(kind, moved)
+            }
         }
     }
 
-    /// The limit rows: one a model, in the order the first thread of each
-    /// stopped. "Fable 5.2 limit", "3 threads wait until 10:00 PM".
-    public static func limitRows(_ threads: [Placed], time: (Int) -> String) -> [LimitRow] {
+    /// One thread a limit holds, as the limit rows read it: the meta the
+    /// strip's rule judges, and whether that rule alone decides (`ruled`: its
+    /// host stamped the limit on the failure, or it has moved on since the
+    /// board's word of it). A row with no meta is known by its digest alone,
+    /// which still waits, so it keeps the row by its model.
+    static func limitStop(_ row: Row) -> (stopped: LimitResume.Stopped?, ruled: Bool) {
+        guard let meta = row.meta else { return (nil, false) }
+        var stopped = LimitResume.Stopped(meta)
+        // One batch may hold two threads of one id on two hosts: a row's key tells them apart.
+        stopped.id = row.key
+        return (stopped, meta.failure == nil || meta.failure?.limit != nil)
+    }
+
+    /// The limit rows as the limits strip says them (the desktop's
+    /// `limitRowsOf`): one row per limit that is out, "Fable is out until
+    /// 3:10 PM" over "3 threads stopped", so the board, the rail and the
+    /// phone say one thing and press one way. A held thread no line covers
+    /// keeps the old row by its model ("Fable 5.2 limit", "3 threads wait
+    /// until 10:00 PM") only when its host stamped no limit on the failure;
+    /// one the strip's rule let go (a press has just continued it) is in no
+    /// row. `time` prints the old row's clock, `clock` a reset's.
+    public static func limitRows(_ threads: [Placed], time: (Int) -> String, clock: (Int) -> String, now: Int) -> [LimitRow] {
+        let held = threads.filter { $0.wait?.kind == .limit }
+        let read = held.map { limitStop($0.row) }
+        var byKey: [String: Row] = [:]
+        for placed in held where byKey[placed.row.key] == nil { byKey[placed.row.key] = placed.row }
+        func rows(_ ids: [String]) -> [Row] { ids.compactMap { byKey[$0] } }
+        var covered = Set<String>()
+        let said = LimitStrip.lines(read.compactMap(\.stopped), clock: clock, now: now).map { line in
+            covered.formUnion(line.ids)
+            let asks = line.needsHim || !line.resume.isEmpty || !line.fallback.isEmpty
+            return LimitRow(
+                id: "limit:\(line.key)",
+                model: line.name,
+                rows: rows(line.ids),
+                title: line.title,
+                detail: line.detail,
+                until: line.resetsAt,
+                targets: [.resume: rows(line.resume), .fallback: rows(line.fallback)],
+                // A way on he may take (Resume as Opus while the host waits for Fable) keeps the row where he looks for one.
+                quiet: !asks
+            )
+        }
+        let old = zip(held, read).filter { !covered.contains($0.0.row.key) && !$0.1.ruled }.map(\.0)
+        return said + modelLimitRows(old, time: time)
+    }
+
+    /// The rows of threads whose hosts stamped no limit: one a model, in the
+    /// order the first thread of each stopped. "Fable 5.2 limit", "3 threads
+    /// wait until 10:00 PM".
+    static func modelLimitRows(_ held: [Placed], time: (Int) -> String) -> [LimitRow] {
         var order: [String] = []
         var by: [String: [Placed]] = [:]
-        for placed in threads where placed.wait?.kind == .limit {
+        for placed in held {
             let model = ModelName.short(placed.row.model)
             if by[model] == nil { order.append(model) }
             by[model, default: []].append(placed)
@@ -201,7 +302,7 @@ extension MasterBoard {
             let until = held.compactMap { $0.wait?.until ?? $0.row.meta?.failure?.limit?.resetsAt.map { Int($0) } }.min()
             let first = held.first?.row.title ?? ""
             let who = held.count == 1 ? "\(first.isEmpty ? "A thread" : first) waits" : "\(held.count) threads wait"
-            return LimitRow(model: model, rows: held.map(\.row), title: model.isEmpty ? "Usage limit" : "\(model) limit", detail: until.map { "\(who) until \(time($0))" } ?? who, until: until)
+            return LimitRow(id: "limit:\(model)", model: model, rows: held.map(\.row), title: model.isEmpty ? "Usage limit" : "\(model) limit", detail: until.map { "\(who) until \(time($0))" } ?? who, until: until)
         }
     }
 
@@ -317,7 +418,7 @@ extension MasterBoard {
         case step(BatchSteps.LiveStep)
         case fold(Fold, count: Int, open: Bool)
 
-        /// Stable across renders: `r:<row key>`, `n:<need id>`, `limit:<model>`, `s:<step id>`, `f:queue`, `f:landed`.
+        /// Stable across renders: `r:<row key>`, `n:<need id>`, `limit:<what is out>`, `s:<step id>`, `f:queue`, `f:landed`.
         public var id: String {
             switch self {
             case .thread(let placed, _, _): "r:\(placed.id)"
@@ -341,24 +442,28 @@ extension MasterBoard {
 
     /// The board's list, top to bottom, a group with nothing in it left out.
     /// Needs you: what the master raised, the threads that wait on him, each
-    /// limit, each failed step. Working: the running steps first (they keep
-    /// their place while threads come and go), then the threads. Waiting and
-    /// Landed fold (`waitingFold`, `landedFold`); an opened fold lists its
-    /// rows after its line.
+    /// limit that asks him, each failed step. Working: the running steps
+    /// first (they keep their place while threads come and go), then the
+    /// threads. Waiting: first each limit its host clears by itself
+    /// (`quiet`), the cause its threads wait on, then the threads. Waiting
+    /// and Landed fold (`waitingFold`, `landedFold`); an opened fold lists
+    /// its rows after its line.
     public static func sections(threads: [Placed], needs: [NeedsYou], limits: [LimitRow], steps: (working: [BatchSteps.LiveStep], needs: [BatchSteps.LiveStep]), open: Opened, lookedAt: Int) -> [Section] {
         func of(_ group: Group) -> [Placed] { threads.filter { $0.group == group } }
         var out: [Section] = []
 
-        let top = needs.map(Item.need) + of(.needs).map { .thread($0, dense: false, fresh: false) } + limits.map(Item.limit) + steps.needs.map(Item.step)
+        let asking = limits.filter { !$0.quiet }
+        let quiet = limits.filter(\.quiet)
+        let top = needs.map(Item.need) + of(.needs).map { .thread($0, dense: false, fresh: false) } + asking.map(Item.limit) + steps.needs.map(Item.step)
         if !top.isEmpty { out.append(Section(id: .needs, items: top)) }
 
         let working = steps.working.map(Item.step) + of(.working).map { .thread($0, dense: false, fresh: false) }
         if !working.isEmpty { out.append(Section(id: .working, items: working)) }
 
         let waiting = of(.waiting)
-        if !waiting.isEmpty {
+        if !waiting.isEmpty || !quiet.isEmpty {
             let fold = waitingFold(waiting)
-            var items = fold.shown.map { Item.thread($0, dense: true, fresh: false) }
+            var items = quiet.map(Item.limit) + fold.shown.map { Item.thread($0, dense: true, fresh: false) }
             if !fold.rest.isEmpty {
                 items.append(.fold(.queue, count: fold.rest.count, open: open.queue))
                 if open.queue { items += fold.rest.map { .thread($0, dense: true, fresh: false) } }
@@ -527,8 +632,12 @@ extension MasterBoard {
     /// thread's own status line, under Watching or Paused where it is not
     /// plain work. Waiting: the cause alone (`causeWords`). Landed: nothing,
     /// the clock says when; a research thread says its summary, a thread
-    /// whose branch the batch never landed "Not landed". A master's line is
-    /// its own status wherever it is not asking him something.
+    /// whose branch the batch never landed "Not landed", a prototype the look
+    /// he picked ("Picked Two modes"). A prototype showing looks says how many
+    /// ("Showing you 4 looks", the pictures under the line), toned as a
+    /// question is: the row draws its words in foreground beside the amber
+    /// mark. A master's line is its own status
+    /// wherever it is not asking him something.
     public static func line(_ placed: Placed, hostName: String? = nil, time: (Int) -> String) -> BoardLine {
         let status = rowStatus(placed, time: time)
         let own = placed.row.meta?.isMaster == true ? (summaryLine(placed.digest) ?? "") : ""
@@ -540,15 +649,21 @@ extension MasterBoard {
             // "Landed 9:31 PM" is the clock's to say; what is left is a summary, or nothing. A thread that works toward
             // a branch and settled without the batch landing it says so: under this heading its time would read as a landing.
             let tallied = placed.row.threadType.map(tallyTypes.contains) ?? false
-            let detail = !own.isEmpty ? own : placed.landed ? "" : !status.detail.isEmpty ? status.detail : tallied ? notLanded : ""
+            let picked = placed.digest?.looks?.picked.map { "Picked \($0)" } ?? ""
+            let detail = !own.isEmpty ? own : !picked.isEmpty ? picked : placed.landed ? "" : !status.detail.isEmpty ? status.detail : tallied ? notLanded : ""
             return BoardLine(state: .done, word: nil, detail: detail, toned: false)
         case .needs:
             switch status.state {
             case .waiting: return BoardLine(state: .waiting, word: nil, detail: status.detail, toned: true)
             case .failed: return BoardLine(state: .failed, word: StatusWord.failed, detail: status.detail, toned: true)
             case .stopped, .paused: return BoardLine(state: status.state, word: status.state.word, detail: status.detail, toned: false)
-            // Settled, yet the batch cannot end for it: his to move, so it reads as Needs you does.
-            default: return BoardLine(state: .waiting, word: nil, detail: status.detail, toned: true)
+            default:
+                // A prototype showing looks: the pick is his, and the row says how many wait on it.
+                if let looks = placed.digest?.looks, looks.showing {
+                    return BoardLine(state: .waiting, word: nil, detail: LookRules.showingWords(looks.count), toned: true)
+                }
+                // Settled, yet the batch cannot end for it: his to move, so it reads as Needs you does.
+                return BoardLine(state: .waiting, word: nil, detail: status.detail, toned: true)
             }
         case .working:
             // A master watching its batch is at its plain work: its own line needs no word before it.

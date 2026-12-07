@@ -102,6 +102,86 @@ private func ids(_ action: BatchAction, _ metas: [SessionMeta], _ sel: BatchSele
         #expect(Set(counts.keys) == Set(BatchAction.allCases))
     }
 
+    @Test func `a selection of threads reaches those threads alone, and archives the ones their host counts done`() {
+        let metas = [
+            meta("run", status: .running),
+            meta("paused", status: .paused),
+            meta("landed", status: .idle, updatedAt: now),
+            meta("idle", status: .idle, updatedAt: now),
+            meta("busy-done", status: .idle, treeHasLiveWork: true),
+            meta("other", status: .running),
+            meta("child", parentId: "run", status: .running)
+        ]
+        let picked = BatchScope.threads(ids: ["run", "paused", "landed", "idle", "busy-done", "child"], masterId: "m")
+        func chosen(done: [String]?) -> BatchSelection { BatchSelection(scope: picked, floor: now, now: now, done: done) }
+        // A root idle over live work counts as running, as on the desktop (threadBatch.ts hasRunningTurn).
+        #expect(ids(.pause, metas, chosen(done: [])) == ["run", "busy-done"])
+        #expect(ids(.stop, metas, chosen(done: [])) == ["run", "busy-done"])
+        #expect(ids(.resume, metas, chosen(done: [])) == ["paused"])
+        // The host's word, not the list's guess: a row that landed this minute goes, one still at work under it stays.
+        #expect(ids(.archiveDone, metas, chosen(done: ["landed", "busy-done"])) == ["landed"])
+        // The list is read each time the selection is made: a thread that lands while the confirm shows is counted.
+        #expect(ids(.archiveDone, metas, chosen(done: ["landed", "idle"])) == ["landed", "idle"])
+        // With no word from the host yet, nothing is archived on a guess.
+        #expect(ids(.archiveDone, metas, chosen(done: nil)).isEmpty)
+    }
+
+    @Test func `the done threads of a selection are the host's list, else done or idle less the one that blocks the batch`() {
+        let metas = [meta("a", status: .idle), meta("b", status: .running), meta("c", status: .done), meta("d", status: .idle)]
+        let empty = BatchState.empty(masterId: "m")
+        func state(done: [String]? = nil, blocked: String? = nil) -> BatchState {
+            BatchState(masterId: "m", rules: empty.rules, steps: empty.steps, landed: [], pending: [], held: [], blocked: blocked.map { BatchBlocked(sessionId: $0, why: .noTurn) }, done: done, finishedAt: nil)
+        }
+        // `a`, idle on a turn it never completed, is not in the host's list.
+        #expect(ThreadBatch.done(ids: ["a", "b", "c"], metas: metas, state: state(done: ["c", "d"])) == ["c"])
+        // An older host sends no list.
+        #expect(ThreadBatch.done(ids: ["a", "b", "c"], metas: metas, state: state()) == ["a", "c"])
+        #expect(ThreadBatch.done(ids: ["a", "b", "c"], metas: metas, state: state(blocked: "a")) == ["c"])
+        #expect(ThreadBatch.done(ids: ["a", "b", "c"], metas: metas, state: nil) == ["a", "c"])
+    }
+
+    @Test func `a selection is judged on the batch's own answer: a thread that started a turn while the phone was away is not archived`() {
+        // The phone's list still says idle; the batch, read on this connection, says it runs.
+        // `c` was archived elsewhere: the batch no longer answers it, and the list's old running row is not used.
+        let answered = [meta("a", status: .running, updatedAt: now), meta("b", status: .idle, updatedAt: now)]
+        let picked = BatchScope.threads(ids: ["a", "b", "c"], masterId: "m")
+        // Even were the old done list to name it, a thread at work is not at rest and is left.
+        #expect(ids(.archiveDone, answered, BatchSelection(scope: picked, floor: now, now: now, done: ["a", "b"])) == ["b"])
+        #expect(ids(.stop, answered, BatchSelection(scope: picked, floor: now, now: now, done: [])) == ["a"])
+    }
+
+    @Test func `a press reaches only the threads it named: one that started after the confirm counted is left`() {
+        // The confirm said "Stop 1 running thread?" with `a` running and `b` idle; `b` started before the fresh read.
+        let fresh = [meta("a", status: .running, updatedAt: now), meta("b", status: .running, updatedAt: now)]
+        let picked = BatchScope.threads(ids: ["a", "b"], masterId: "m")
+        #expect(ids(.stop, fresh, BatchSelection(scope: picked, floor: now, now: now, done: [], shown: BatchShown(ids: ["a"]))) == ["a"])
+        // The fresh answer takes a named thread out when it no longer qualifies; it never adds one.
+        let settled = [meta("a", status: .idle, updatedAt: now), meta("b", status: .running, updatedAt: now)]
+        #expect(ids(.stop, settled, BatchSelection(scope: picked, floor: now, now: now, done: [], shown: BatchShown(ids: ["a"]))).isEmpty)
+        #expect(ids(.archiveDone, settled, BatchSelection(scope: picked, floor: now, now: now, done: ["a"], shown: BatchShown(ids: []))).isEmpty)
+        // "Remove 1 thread from the queue?": it started before the fresh read, and its turn is not stopped.
+        let counted = BatchShown([meta("a", status: .queued, updatedAt: now)])
+        #expect(counted == BatchShown(ids: ["a"], queued: ["a"]))
+        #expect(ids(.stop, fresh, BatchSelection(scope: picked, floor: now, now: now, done: [], shown: counted)).isEmpty)
+        // Still in the queue, it leaves it; counted as running and now back in the queue, it is left.
+        let waiting = [meta("a", status: .queued, updatedAt: now)]
+        #expect(ids(.stop, waiting, BatchSelection(scope: picked, floor: now, now: now, done: [], shown: counted)) == ["a"])
+        #expect(ids(.stop, waiting, BatchSelection(scope: picked, floor: now, now: now, done: [], shown: BatchShown(ids: ["a"]))).isEmpty)
+        // With no bound (a host or project scope) the rule is as it was.
+        #expect(ids(.stop, fresh, BatchSelection(scope: picked, floor: now, now: now, done: [])) == ["a", "b"])
+    }
+
+    @Test func `the confirm over a selection names no place: he picked them himself`() {
+        let picked = BatchScope.threads(ids: ["a", "b"], masterId: "m")
+        #expect(ThreadBatch.scopePhrase(picked) == "")
+        #expect(ThreadBatch.confirm(.pause, count: 2, scope: picked).title == "Pause 2 running threads?")
+        #expect(ThreadBatch.confirm(.stop, count: 3, scope: picked, queued: 1).title == "Stop 2 running threads and remove 1 from the queue?")
+        let archive = ThreadBatch.confirm(.archiveDone, count: 3, scope: picked)
+        #expect(archive.title == "Archive 3 done threads?")
+        #expect(archive.body == "The master stays.")
+        #expect(ThreadBatch.confirm(.stop, count: 0, scope: picked).title == "Nothing to stop")
+    }
+
     @Test func `the menu rows: labels, symbols, which need a confirm, and the wire action`() {
         #expect(BatchAction.allCases.map(ThreadBatch.label) == ["Pause all", "Resume all", "Stop all", "Archive done"])
         #expect(BatchAction.allCases.map(ThreadBatch.symbol) == ["pause", "play", "stop", "archivebox"])

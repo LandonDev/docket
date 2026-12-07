@@ -11,6 +11,18 @@ private func limited(_ kind: FailureKind = .rateLimited, resetsAt: Double? = nil
     Failure(kind: kind, account: nil, summary: "Usage cap", cause: "429", limit: resetsAt.map { Failure.Limit(resetsAt: $0) })
 }
 
+/// A limit its host stamped: Fable out until `resetsAt`, read at `now`, the host's resumes spent unless told.
+private func stamped(resetsAt: Int, now: Int, room: Bool = false, fallback: Bool? = nil, resume: Failure.Resume? = Failure.Resume(made: 3, state: .spent)) -> Failure {
+    Failure(kind: .rateLimited, account: "a@x.com", summary: "Usage cap", cause: "429", limit: Failure.Limit(window: .limitModel(LimitModel(model: "Fable")), resetsAt: Double(resetsAt), asOf: Double(now), room: room, fallback: fallback), resume: resume)
+}
+
+private extension SessionMeta {
+    /// The same thread once a press has continued it: its failure still shows, and it cannot be continued again.
+    static func continued(_ m: SessionMeta) -> SessionMeta {
+        SessionMeta(id: m.id, parentId: m.parentId, projectId: m.projectId, workspaceId: m.workspaceId, threadType: m.threadType, planPath: m.planPath, provider: m.provider, model: m.model, reasoning: m.reasoning, agentType: m.agentType, title: m.title, cwd: m.cwd, status: m.status, pinned: m.pinned, archived: m.archived, permission: m.permission, fast: m.fast, ultrafast: m.ultrafast, context1m: m.context1m, busySince: m.busySince, pausedAt: m.pausedAt, frozenActiveElapsed: m.frozenActiveElapsed, nativeId: m.nativeId, canContinue: false, failure: m.failure, masterId: m.masterId, createdAt: m.createdAt, updatedAt: m.updatedAt)
+    }
+}
+
 private func state(landed: [String] = [], blocked: BatchBlocked? = nil, needs: [NeedsYou]? = nil, steps: [BatchStep]? = nil) -> BatchState {
     let empty = BatchState.empty(masterId: "m")
     return BatchState(masterId: "m", rules: empty.rules, steps: steps ?? empty.steps, landed: landed, pending: [], held: [], blocked: blocked, finishedAt: nil, needs: needs)
@@ -124,22 +136,94 @@ private let evening = 1_796_614_260_000
 }
 
 @Suite struct BoardRowsTests {
-    @Test("a limit is one row a model, with the threads it holds and until when") func limits() {
+    @Test("a limit an older host did not stamp is one row a model, with the threads it holds and until when") func limits() {
         let rows = placed([
-            thread("a", status: .error, title: "Inbox", failure: limited(resetsAt: Double(evening))),
+            thread("a", status: .error, title: "Inbox", failure: limited(.quota)),
             thread("b", status: .stopped, title: "Rail", failure: limited(.quota)),
             thread("c", status: .error, title: "Sheets", model: "claude-opus-5-5", failure: limited())
-        ])
-        let limits = MasterBoard.limitRows(rows, time: clock)
+        ], digests: ["a": BoardDigest(wait: BoardWait(kind: .limit, until: evening))])
+        let limits = MasterBoard.limitRows(rows, time: clock, clock: clock, now: evening - 3_600_000)
         #expect(limits.map(\.id) == ["limit:Fable 5.2", "limit:Opus 5.5"])
         #expect(limits[0].title == "Fable 5.2 limit")
         #expect(limits[0].detail == "2 threads wait until 9:31 PM")
         #expect(limits[0].rows.map(\.sessionId) == ["a", "b"])
         #expect(limits[1].detail == "Sheets waits")
         #expect(limits[1].until == nil)
+        // Its one press resumes each thread by itself, and it asks him.
+        #expect(limits[0].targets == nil && !limits[0].quiet)
+        #expect(limits[0].presses.map(\.label) == ["Resume all"])
+        #expect(limits[1].presses.map(\.label) == ["Resume"])
         // The threads it holds sit under Waiting, each naming its model's limit.
         #expect(rows.map(\.group) == [.waiting, .waiting, .waiting])
         #expect(MasterBoard.line(rows[0], time: clock).detail == "Fable 5.2 limit")
+    }
+
+    @Test("a stamped limit is the limits strip's line: what is out, until when, how many stopped, and its presses") func stripLimits() {
+        let now = evening - 3_600_000
+        let rows = placed([
+            thread("a", status: .error, title: "Inbox", failure: stamped(resetsAt: evening, now: now, fallback: true)),
+            thread("b", status: .error, title: "Rail", failure: stamped(resetsAt: evening, now: now)),
+            thread("c", status: .error, title: "Sheets", failure: stamped(resetsAt: evening, now: now, room: true)),
+            // An older host's thread keeps the row by its model.
+            thread("d", status: .error, title: "Docs", model: "claude-opus-5-5", failure: limited())
+        ])
+        let limits = MasterBoard.limitRows(rows, time: clock, clock: clock, now: now)
+        #expect(limits.map(\.id) == ["limit:claude:Fable", "limit:Opus 5.5"])
+        let fable = limits[0]
+        #expect(fable.title == "Fable is out until\u{00a0}9:31 PM")
+        #expect(fable.detail == "3 threads stopped")
+        #expect(fable.until == evening && !fable.quiet)
+        #expect(fable.rows.map(\.sessionId) == ["a", "b", "c"])
+        // A press that reaches a part says how many, never "all".
+        #expect(fable.presses.map(\.label) == ["Resume 1", "Resume 1 as Opus"])
+        #expect(fable.presses.map { $0.rows.map(\.sessionId) } == [["c"], ["a"]])
+    }
+
+    @Test("a limit its host clears by itself heads Waiting and asks nothing; one with a press stays under Needs you") func quietLimits() {
+        let now = evening - 3_600_000
+        let owed = Failure.Resume(made: 0, state: .owed)
+        let quietRows = placed([thread("a", status: .error, failure: stamped(resetsAt: evening, now: now, resume: owed)), thread("b", status: .error, failure: stamped(resetsAt: evening, now: now, resume: owed))])
+        let quiet = MasterBoard.limitRows(quietRows, time: clock, clock: clock, now: now)
+        #expect(quiet.map(\.quiet) == [true])
+        #expect(quiet[0].detail == "2 threads resume then" && quiet[0].presses.isEmpty)
+        let waiting = MasterBoard.sections(threads: quietRows, needs: [], limits: quiet, steps: ([], []), open: .init(), lookedAt: 0)
+        #expect(waiting.map(\.id) == [.waiting])
+        #expect(waiting[0].items.map(\.id) == ["limit:claude:Fable", "r:a", "r:b"])
+        // Resume as Opus is a way on he may take while the host waits for Fable: the row stays where he looks for one.
+        let askingRows = placed([thread("a", status: .error, failure: stamped(resetsAt: evening, now: now, fallback: true, resume: owed))])
+        let asking = MasterBoard.limitRows(askingRows, time: clock, clock: clock, now: now)
+        #expect(asking.map(\.quiet) == [false])
+        #expect(asking[0].presses.map(\.label) == ["Resume as Opus"])
+        let sections = MasterBoard.sections(threads: askingRows, needs: [], limits: asking, steps: ([], []), open: .init(), lookedAt: 0)
+        #expect(sections.map(\.id) == [.needs, .waiting])
+        #expect(sections[0].items.map(\.id) == ["limit:claude:Fable"])
+    }
+
+    @Test("a press names and moves only the threads this phone can reach; with none it keeps its words and is off") func reachablePresses() {
+        let now = evening - 3_600_000
+        let rows = placed([
+            thread("a", status: .error, failure: stamped(resetsAt: evening, now: now, room: true)),
+            thread("b", status: .error, failure: stamped(resetsAt: evening, now: now, room: true)),
+            thread("c", status: .error, failure: stamped(resetsAt: evening, now: now, room: true))
+        ])
+        let limit = MasterBoard.limitRows(rows, time: clock, clock: clock, now: now)[0]
+        #expect(limit.presses.map(\.label) == ["Resume all"])
+        #expect(limit.presses.map(\.off) == [false])
+        // One thread's host cannot take it: the press says how many it moves, never "all".
+        let part = limit.presses(able: { $0.sessionId != "b" })
+        #expect(part.map(\.label) == ["Resume 2"])
+        #expect(part.map { $0.rows.map(\.sessionId) } == [["a", "c"]])
+        #expect(part.map(\.off) == [false])
+        let none = limit.presses(able: { _ in false })
+        #expect(none.map(\.label) == ["Resume all"] && none.map(\.off) == [true])
+    }
+
+    @Test("a thread a press has just continued is in no limit row") func continuedLimit() {
+        let now = evening - 3_600_000
+        let moving = SessionMeta.continued(thread("a", status: .error, failure: stamped(resetsAt: evening, now: now)))
+        let rows = MasterBoard.place(MasterBoard.foldRows(children: [moving], all: [moving], masterId: "m"), state: state(), digestOf: { _ in nil })
+        #expect(rows.map(\.wait?.kind) == [.limit])
+        #expect(MasterBoard.limitRows(rows, time: clock, clock: clock, now: now).isEmpty)
     }
 
     @Test("a running step is a Working row and a failed one a Needs you row; the land step only once it failed") func steps() {
@@ -430,5 +514,39 @@ private let evening = 1_796_614_260_000
         let next = BatchDelta.fold(long.state, delta(from: 250, lines: ["250"]))
         #expect(!next.gap)
         #expect(next.state.steps[0].log.last == "250")
+    }
+}
+
+@Suite struct BoardPrototypeTests {
+    private func digest(showing: Bool, count: Int = 4, picked: String? = nil) -> BoardDigest {
+        BoardDigest(looks: BoardDigest.Looks(count: count, round: 1, showing: showing, picked: picked, thumbs: [.init(id: "a", title: "Two modes", thumb: "/t/a.thumb.png")]))
+    }
+
+    @Test("a prototype showing looks sits under Needs you and says how many, toned as a question is") func showing() {
+        let row = one(thread("p", status: .idle, type: .prototype), digest: digest(showing: true))
+        #expect(row.group == .needs)
+        let line = MasterBoard.line(row, time: clock)
+        #expect(line == MasterBoard.BoardLine(state: .waiting, word: nil, detail: "Showing you 4 looks", toned: true))
+        #expect(MasterBoard.clock(row, now: evening) == "")
+        // Watching the preview it left running, still showing.
+        let watching = one(thread("p", status: .watching, type: .prototype), digest: digest(showing: true, count: 1))
+        #expect(watching.group == .needs)
+        #expect(MasterBoard.line(watching, time: clock).detail == "Showing you 1 look")
+        #expect(MasterBoard.group(status: .idle, wait: nil, blocked: false, showing: true) == .needs)
+    }
+
+    @Test("once he has picked it sits under Landed and says the look, its preview running or not") func picked() {
+        let row = one(thread("p", status: .idle, type: .prototype), digest: digest(showing: false, picked: "Two modes"))
+        #expect(row.group == .landed)
+        #expect(MasterBoard.line(row, time: clock) == MasterBoard.BoardLine(state: .done, word: nil, detail: "Picked Two modes", toned: false))
+        let previewing = one(thread("p", status: .watching, type: .prototype), digest: digest(showing: false, picked: "Two modes"))
+        #expect(previewing.group == .landed)
+        #expect(MasterBoard.line(previewing, time: clock).detail == "Picked Two modes")
+        // A prototype watching a monitor still works.
+        let task = SessionMeta.Background.Task(id: "m", label: "m", kind: .monitor, startedAt: 1)
+        let working = one(thread("p", status: .watching, type: .prototype, background: SessionMeta.Background(tasks: [task], agents: [], batch: nil, watchingSince: nil)))
+        #expect(working.group == .working)
+        // Any other thread watching works.
+        #expect(one(thread("i", status: .watching)).group == .working)
     }
 }

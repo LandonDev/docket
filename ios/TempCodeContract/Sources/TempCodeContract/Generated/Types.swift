@@ -3333,6 +3333,158 @@ public struct MasterStatus: Codable, Hashable, Sendable {
     }
 }
 
+public struct MasterBrief: Codable, Hashable, Sendable {
+    public struct FailedStep: Codable, Hashable, Sendable {
+        public let name: String
+        public let at: Int
+
+        public init(name: String, at: Int) {
+            self.name = name
+            self.at = at
+        }
+    }
+    public struct Thread: Codable, Hashable, Sendable {
+        public let id: String
+        public let title: String
+        public let status: String
+        public let host: String
+
+        public init(id: String, title: String, status: String, host: String) {
+            self.id = id
+            self.title = title
+            self.status = status
+            self.host = host
+        }
+    }
+    public struct Failure: Codable, Hashable, Sendable {
+        public let summary: String
+        public let cap: Bool
+
+        public init(summary: String, cap: Bool) {
+            self.summary = summary
+            self.cap = cap
+        }
+    }
+    public struct Blocked: Codable, Hashable, Sendable {
+        public let id: String
+        public let title: String
+        public let why: String
+        public let host: String?
+
+        public init(id: String, title: String, why: String, host: String? = nil) {
+            self.id = id
+            self.title = title
+            self.why = why
+            self.host = host
+        }
+    }
+    public struct Landed: Codable, Hashable, Sendable {
+        public let titles: [String]
+        public let count: Int
+        public let at: Int?
+
+        public init(titles: [String], count: Int, at: Int?) {
+            self.titles = titles
+            self.count = count
+            self.at = at
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case titles, count, at
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(titles, forKey: .titles)
+            try container.encode(count, forKey: .count)
+            try container.encode(at, forKey: .at)
+        }
+    }
+
+    public let id: String
+    public let title: String
+    public let status: String
+    public let line: String?
+    public let lineAt: Int?
+    public let needs: [NeedsYou]
+    public let failedStep: FailedStep?
+    public let threads: [Thread]
+    public let failure: Failure?
+    public let updatedAt: Int
+    public let readAt: Int?
+    public let parent: String?
+    public let eta: Eta?
+    public let blocked: Blocked?
+    public let landed: Landed?
+
+    public init(id: String, title: String, status: String, line: String?, lineAt: Int?, needs: [NeedsYou], failedStep: FailedStep?, threads: [Thread], failure: Failure?, updatedAt: Int, readAt: Int? = nil, parent: String? = nil, eta: Eta? = nil, blocked: Blocked? = nil, landed: Landed? = nil) {
+        self.id = id
+        self.title = title
+        self.status = status
+        self.line = line
+        self.lineAt = lineAt
+        self.needs = needs
+        self.failedStep = failedStep
+        self.threads = threads
+        self.failure = failure
+        self.updatedAt = updatedAt
+        self.readAt = readAt
+        self.parent = parent
+        self.eta = eta
+        self.blocked = blocked
+        self.landed = landed
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, title, status, line, lineAt, needs, failedStep, threads, failure, updatedAt, readAt, parent, eta, blocked, landed
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(title, forKey: .title)
+        try container.encode(status, forKey: .status)
+        try container.encode(line, forKey: .line)
+        try container.encode(lineAt, forKey: .lineAt)
+        try container.encode(needs, forKey: .needs)
+        try container.encode(failedStep, forKey: .failedStep)
+        try container.encode(threads, forKey: .threads)
+        try container.encode(failure, forKey: .failure)
+        try container.encode(updatedAt, forKey: .updatedAt)
+        try container.encodeIfPresent(readAt, forKey: .readAt)
+        try container.encodeIfPresent(parent, forKey: .parent)
+        try container.encodeIfPresent(eta, forKey: .eta)
+        try container.encodeIfPresent(blocked, forKey: .blocked)
+        try container.encodeIfPresent(landed, forKey: .landed)
+    }
+}
+
+public struct MasterBriefs: Codable, Hashable, Sendable {
+    public struct Out: Codable, Hashable, Sendable {
+        public let id: String
+        public let title: String
+        public let status: String
+        public let masterId: String
+
+        public init(id: String, title: String, status: String, masterId: String) {
+            self.id = id
+            self.title = title
+            self.status = status
+            self.masterId = masterId
+        }
+    }
+
+    public let masters: [MasterBrief]
+    public let out: [Out]
+    public let etaLive: Bool?
+
+    public init(masters: [MasterBrief], out: [Out], etaLive: Bool? = nil) {
+        self.masters = masters
+        self.out = out
+        self.etaLive = etaLive
+    }
+}
+
 public struct ReviewSettings: Codable, Hashable, Sendable {
     public enum BlockOn: RawRepresentable, Codable, Hashable, Sendable {
         case confirmed
@@ -6047,6 +6199,56 @@ public struct EnsureLinkedResult: Codable, Hashable, Sendable {
         try container.encode(exists, forKey: .exists)
         try container.encode(project, forKey: .project)
         try container.encode(note, forKey: .note)
+    }
+}
+
+public struct ThreadDefaults: Codable, Hashable, Sendable {
+    public enum StartOn: RawRepresentable, Codable, Hashable, Sendable {
+        case box
+        case mac
+        /// A value this build does not know; `rawValue` keeps it.
+        case unknown(String)
+
+        public init(rawValue: String) {
+            switch rawValue {
+            case "box": self = .box
+            case "mac": self = .mac
+            default: self = .unknown(rawValue)
+            }
+        }
+
+        public var rawValue: String {
+            switch self {
+            case .box: "box"
+            case .mac: "mac"
+            case .unknown(let value): value
+            }
+        }
+    }
+    public struct ReportTo: Codable, Hashable, Sendable {
+        public let environmentId: String
+        public let sessionId: String
+
+        public init(environmentId: String, sessionId: String) {
+            self.environmentId = environmentId
+            self.sessionId = sessionId
+        }
+    }
+
+    public let provider: ProviderId
+    public let model: String
+    public let reasoning: Reasoning
+    public let permission: PermissionPolicy
+    public let startOn: StartOn?
+    public let reportTo: ReportTo?
+
+    public init(provider: ProviderId, model: String, reasoning: Reasoning, permission: PermissionPolicy, startOn: StartOn? = nil, reportTo: ReportTo? = nil) {
+        self.provider = provider
+        self.model = model
+        self.reasoning = reasoning
+        self.permission = permission
+        self.startOn = startOn
+        self.reportTo = reportTo
     }
 }
 

@@ -683,4 +683,15 @@ struct LiveHostExtrasTests {
         }
         await socket.stop()
     }
+
+    @Test func `a phone's read key is answered batch.masters: every unarchived master of the host`() async throws {
+        let socket = TempCodeSocket(environment: LiveServer.environment(), keys: try LiveServer.keys())
+        await socket.start()
+        #expect(await LiveServer.until { await socket.status.transport == .open })
+        let answer = try await socket.request(Methods.BatchMasters.self, .init())
+        let master = try #require(answer.masters.first { $0.id == "ios-master" })
+        #expect(master.title == "Ship the stats pipeline")
+        #expect(!answer.masters.contains { $0.id == LiveServer.threadA })
+        await socket.stop()
+    }
 }

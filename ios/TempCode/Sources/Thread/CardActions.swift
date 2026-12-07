@@ -75,8 +75,11 @@ struct ApprovalActions: View {
 }
 
 /// Answer under a question: one prominent button that sends every
-/// question's choice (or typed text) at once, off until each has one. The
-/// answers show as chosen the moment they go; a refusal rolls them back
+/// question's choice (or typed text) at once, off until each has one. A set
+/// of several questions that each mark an option has Take all recommended
+/// under it, the quiet verb: one press sends the set, each question he has
+/// not answered taking its marked option and each he has keeping his own.
+/// The answers show as chosen the moment they go; a refusal rolls them back
 /// with one quiet line.
 struct QuestionActions: View {
     let question: QuestionItem
@@ -86,6 +89,8 @@ struct QuestionActions: View {
     let answers: [[String]]
     /// Every question has a choice or typed text.
     let complete: Bool
+    /// What Take all recommended takes for each question; nil where the card offers none.
+    var recommended: [[String]]?
     @State private var busy = false
     @State private var failure: String?
     @State private var sentCount = 0
@@ -96,10 +101,16 @@ struct QuestionActions: View {
             if let block, !block.isTransient {
                 blockLine(block)
             } else {
-                WideButton("Answer", prominent: true, busy: busy, corner: Radius.row) { submit() }
+                WideButton("Answer", prominent: true, busy: busy, corner: Radius.row) { submit(answers) }
                     .disabled(busy || block != nil || !complete)
                     .opacity((complete || busy) && block == nil ? 1 : 0.5)
                     .animation(Motion.crossFade, value: complete)
+                if let recommended {
+                    Button("Take all recommended") { submit(Questions.taking(recommended, over: answers)) }
+                        .tcButton(.ghost, size: .small, fill: true)
+                        .disabled(busy || block != nil)
+                        .accessibilityIdentifier("question-take-recommended")
+                }
                 if let block {
                     blockLine(block)
                 }
@@ -120,12 +131,11 @@ struct QuestionActions: View {
             .textStep(.meta)
     }
 
-    private func submit() {
-        guard !busy, complete else { return }
+    private func submit(_ set: [[String]]) {
+        guard !busy else { return }
         busy = true
         failure = nil
         sentCount += 1
-        let set = answers
         Task {
             defer { busy = false }
             do {

@@ -33,6 +33,7 @@ struct StreamingAssistantRow: View {
     @Environment(\.revealTurn) private var revealTurn
     @Environment(\.revealDrain) private var revealDrain
     @Environment(\.transcriptFollow) private var follow
+    @Environment(\.transcriptThread) private var thread
 
     init(block: TextBlock, born: Bool = false) {
         self.block = block
@@ -102,6 +103,10 @@ struct StreamingAssistantRow: View {
                 .padding(.vertical, 6)
                 .contextMenu {
                     Button("Copy Message", icon: .docOnDoc) { UIPasteboard.general.string = block.text }
+                    // The one message, by its row: a thread's settled reply is never his.
+                    ForwardMenuItems(source: thread.flatMap { thread in
+                        block.seq >= 0 ? ForwardSource(thread: thread, seq: block.seq, text: block.text, wrote: .thread) : nil
+                    })
                 }
                 .onAppear { report() }
         }

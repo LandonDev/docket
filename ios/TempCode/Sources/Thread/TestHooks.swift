@@ -1,6 +1,7 @@
 import Foundation
 import TempCodeClient
 import SwiftUI
+import UIKit
 
 /// DEBUG-only hooks the simulator proof drives through the process
 /// environment: which segment to open, what to open inside it, and the
@@ -33,7 +34,8 @@ enum TestHooks {
     /// up; an operate key). With `TC_TEST_ROUTE=thread` in the unfolded
     /// portrait pose, `sidebar` shows the overlay sidebar over the thread. On a master's board, `rules`, `add-thread`,
     /// `adopt` and `archive-done` open that sheet once the batch has landed, and `timeline` opens the board on its
-    /// Timeline page.
+    /// Timeline page. On a pinned master with an operate key, `new-master` opens New master from this… once the
+    /// thread has loaded.
     static let open = env["TC_TEST_OPEN"].flatMap { $0.isEmpty ? nil : $0 }
     /// With `TC_TEST_ROUTE=thread`: `shown` or `hidden`, the split's sidebar
     /// for the shot (tiled beside the thread unfolded, over it in portrait),
@@ -213,6 +215,39 @@ enum TestHooks {
     static let job: String? = nil
     #endif
     /// True once per key: a hook that several rows read fires on the first.
+    /// The send set's `message-menu`: the long-press menu of the tallest message on screen (the settled reply), shown
+    /// a second after the call through the context menu interaction that owns it, as a long press would. DEBUG
+    /// only, through UIKit's own presenter, since no public call opens a context menu.
+    @MainActor static func presentMessageMenu() {
+        #if DEBUG
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1))
+            guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { return }
+            var targets: [(interaction: UIContextMenuInteraction, view: UIView, rect: CGRect)] = []
+            func walk(_ view: UIView) {
+                for case let interaction as UIContextMenuInteraction in view.interactions {
+                    if let list = view as? UICollectionView {
+                        for cell in list.visibleCells { targets.append((interaction, view, cell.frame)) }
+                    } else {
+                        targets.append((interaction, view, view.bounds))
+                    }
+                }
+                view.subviews.forEach(walk)
+            }
+            walk(window)
+            let onScreen = targets.filter { target in
+                let frame = target.view.convert(target.rect, to: window)
+                return window.bounds.intersects(frame) && frame.height < window.bounds.height * 0.8
+            }
+            guard let pick = onScreen.max(by: { $0.rect.height < $1.rect.height }) else { return }
+            let selector = NSSelectorFromString("_presentMenuAtLocation:")
+            guard pick.interaction.responds(to: selector) else { return }
+            typealias Present = @convention(c) (AnyObject, Selector, CGPoint) -> Void
+            unsafeBitCast(pick.interaction.method(for: selector), to: Present.self)(pick.interaction, selector, CGPoint(x: pick.rect.midX, y: pick.rect.midY))
+        }
+        #endif
+    }
+
     static func once(_ key: String) -> Bool {
         #if DEBUG
         guard !fired.contains(key) else { return false }

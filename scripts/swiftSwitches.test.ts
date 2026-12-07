@@ -135,7 +135,7 @@ describe('the phone switches over the contract stay whole', () => {
 
   it('reads every enum of the generated contract, nested and payload ones too', () => {
     const cases = (name: string) => contractEnums().find((e) => e.name.startsWith(`${name} `))?.cases
-    expect(cases('Action')).toEqual(['pause', 'resume', 'stop', 'archive', 'continueLimit', 'continueAsFallback'])
+    expect(cases('Action')).toEqual(['pause', 'resume', 'stop', 'unqueue', 'archive', 'continueLimit', 'continueAsFallback'])
     expect(cases('AgentEvent')).toContain('statusUpdate')
     expect(cases('AgentEvent')).not.toContain('unknown')
   })

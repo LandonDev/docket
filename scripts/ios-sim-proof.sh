@@ -146,9 +146,25 @@
 #           then, with TC_TEST_PAIR_LINK_SECOND (the test server's second host),
 #           both hosts paired: Home's one row for the linked project with both
 #           hosts' threads and their glyphs, and Thread A with its host chip.
+#   looks   A prototype thread's looks (docs/IOS-DESIGN.md "Prototype: the looks are the hero"), light and dark: the
+#           Looks page, a look on the stage, its notes, the Build confirm, the project's Prototypes page and the
+#           master board's prototype row with its strip; compare under TC_PAD alone (a phone does not offer it).
+#           The same screens at the accessibility size. Pairs with TC_TEST_PAIR_LINK_OPERATE where given.
 #   master  A master's board alone (features shoots its Threads page): the Threads page, the Timeline page
 #           (TC_TEST_OPEN=timeline) and a needs-you notice tapped (TC_TEST_NOTIFICATION with the
 #           item's words), light and dark, then both pages at the accessibility size.
+#   orders  What lane P1 of the Docket Philosophy batch added to a master's board and the pickers, on the test
+#           server's second master ("Run the billing batch"): its board with the limit rows in the limits
+#           strip's words and their presses, the board while he selects (TC_TEST_OPEN=select), the add
+#           sheet, Home with the limits strip, a draft set to Master (TC_TEST_ACTION=draft-type:master), the
+#           New thread sheet (TC_TEST_SHEET=new-thread), and a set of questions with Take all recommended
+#           under a card his message answered; light and dark, then the board and the questions at the
+#           accessibility size.
+#   masters The Masters page (docs/IOS-DESIGN.md "Masters") on its own seeds (TC_TEST_MASTERS_SEEDS, no relayed
+#           hosts): re-paired with the acting key so a failed step reads Run again, and the second host paired; Home
+#           with its Masters row, the page, its bones (TC_TEST_ACTION=masters-bones) and its empty state
+#           (masters-empty), light and dark, Home and the page at the accessibility size; last the second host
+#           stopped under a running app (/second/stop), its master kept as last heard.
 #   glass   The chrome the Liquid Glass pass touched: a chat thread with the
 #           keyboard down (read key) and up (re-paired with the acting key,
 #           TC_TEST_OPEN=composer), a running, a paused, a queued and a stopped thread,
@@ -615,11 +631,15 @@ if { [ "$SET" = duo ] || [ "$SET" = perf ]; } && [ -n "${TC_TEST_PAIR_LINK_OPERA
 # The work set presses Send, Edit and Away and reads Settings → Work: it pairs with the admin key. Its fold cycle
 # (TC_WORK_ONLY=fold) presses nothing and pairs as the duo set does, with the key that may act.
 if [ "$SET" = work ] && [ "${TC_WORK_ONLY:-}" = fold ] && [ -n "${TC_TEST_PAIR_LINK_OPERATE:-}" ]; then TC_TEST_PAIR_LINK=$TC_TEST_PAIR_LINK_OPERATE
-elif [ "$SET" = work ] && [ -n "${TC_TEST_PAIR_LINK_ADMIN:-}" ]; then TC_TEST_PAIR_LINK=$TC_TEST_PAIR_LINK_ADMIN; fi
+elif { [ "$SET" = work ] || [ "$SET" = send ]; } && [ -n "${TC_TEST_PAIR_LINK_ADMIN:-}" ]; then TC_TEST_PAIR_LINK=$TC_TEST_PAIR_LINK_ADMIN; fi
 # The digest set reads Settings → Work's Digest section, whose rows only an admin key may change.
 if [ "$SET" = digest ] && [ -n "${TC_TEST_PAIR_LINK_ADMIN:-}" ]; then TC_TEST_PAIR_LINK=$TC_TEST_PAIR_LINK_ADMIN; fi
+# The looks set shows Build this and the notes field as a key that may act sees them.
+if [ "$SET" = looks ] && [ -n "${TC_TEST_PAIR_LINK_OPERATE:-}" ]; then TC_TEST_PAIR_LINK=$TC_TEST_PAIR_LINK_OPERATE; fi
 # The video set opens streams: video.open needs approve, which the acting key has.
 if [ "$SET" = video ] && [ -n "${TC_TEST_PAIR_LINK_OPERATE:-}" ]; then TC_TEST_PAIR_LINK=$TC_TEST_PAIR_LINK_OPERATE; fi
+# The orders set shows the presses a key that may act gets: Answer and Take all recommended, the add sheet's Add.
+if [ "$SET" = orders ] && [ -n "${TC_TEST_PAIR_LINK_OPERATE:-}" ]; then TC_TEST_PAIR_LINK=$TC_TEST_PAIR_LINK_OPERATE; fi
 if [ -n "${TC_TEST_PAIR_LINK:-}" ]; then
   pair || { echo "ios-sim-proof: the app did not pair" >&2; exit 3; }
   rm -f "$OUT/shots/00-pairing$FORCED.png" "$OUT/shots/$POSE/00-pairing$FORCED.png" "$OUT/layout/$POSE/00-pairing.json"
@@ -1127,6 +1147,74 @@ master_set() {
   shot master-timeline-a11y thread "Ship the stats pipeline" board timeline
   xcrun simctl ui "$TC_SIM_UDID" content_size large >/dev/null
 }
+# Lane P1's board orders, limit rows, pickers and question set.
+orders_shots() {
+  local mode=$1
+  shot "orders-board-$mode" thread "Run the billing batch" board
+  shot "orders-select-$mode" thread "Run the billing batch" board select
+  shot "orders-add-thread-$mode" thread "Run the billing batch" board add-thread
+  # Before the Home shots: after the draft and New thread shots the questions launch came up under the New thread
+  # sheet (both themes, phone and pad), which neither shot alone reproduced.
+  # Opened on the card his message answered (seq 3): its quiet line, his message, then the open card under it.
+  TC_TARGET_SEQ=3 shot "orders-questions-$mode" thread "Pick the export options" chat
+  shot "orders-home-$mode" home
+  TC_SHEET=new TC_ACTION=draft-type:master shot "orders-draft-master-$mode" home
+  TC_SHEET=new-thread shot "orders-new-thread-$mode" home
+}
+orders_set() {
+  for mode in light dark; do
+    appearance "$mode"
+    orders_shots "$mode"
+  done
+  appearance light
+  xcrun simctl ui "$TC_SIM_UDID" content_size "$A11Y_SIZE" >/dev/null
+  shot orders-board-a11y thread "Run the billing batch" board
+  shot orders-select-a11y thread "Run the billing batch" board select
+  TC_TARGET_SEQ=3 shot orders-questions-a11y thread "Pick the export options" chat
+  xcrun simctl ui "$TC_SIM_UDID" content_size large >/dev/null
+}
+# Send to thread… and Report to Docket… (docs/agents/send-to-thread.md), light and dark: a settled reply's long-press
+# menu, the picker's two steps over it, a forward the host stamped as his, drawn in the receiving thread, a master's
+# box with two other masters picked in Also send to, the New master sheet over a master, and a Work thread's Results
+# with a batch row's Undo all (the work set's base seeds, scripts/ios-sim-proof-local.ts).
+send_set() {
+  for mode in light dark; do
+    appearance "$mode"
+    shot "send-menu-$mode" thread "Why the rollups drift" "" message-menu
+    shot "send-picker-$mode" thread "Why the rollups drift" "" send-picker
+    shot "send-line-$mode" thread "Why the rollups drift" "" send-line
+    shot "send-forwarded-$mode" thread "Rerun the late hours"
+    shot "send-also-$mode" thread "Ship the stats pipeline" chat also-line
+    shot "send-new-master-$mode" thread "Ship the stats pipeline" board new-master
+    TC_SHEET=results shot "send-results-$mode" thread "Venue for the spring LAN"
+  done
+  appearance light
+}
+# A prototype's looks, light and dark (TC_TEST_OPEN: look, notes, build, prototypes, compare; Thread/Prototype/).
+# TC_LOOKS_ONLY=<part> shoots only the screens whose name holds it (a fix checked on one screen).
+looks_shot() {
+  case "$1" in *"${TC_LOOKS_ONLY:-}"*) shot "$@" ;; esac
+}
+looks_shots() {
+  local mode=$1
+  looks_shot "looks-page-$mode" thread "Settings page looks" looks
+  looks_shot "looks-stage-$mode" thread "Settings page looks" looks look
+  looks_shot "looks-notes-$mode" thread "Settings page looks" looks notes
+  looks_shot "looks-build-$mode" thread "Settings page looks" looks build
+  looks_shot "looks-prototypes-$mode" thread "Settings page looks" looks prototypes
+  looks_shot "looks-board-$mode" thread "Ship the stats pipeline" board
+  [ -z "$PAD" ] || looks_shot "looks-compare-$mode" thread "Settings page looks" looks compare
+}
+looks_set() {
+  for mode in light dark; do
+    appearance "$mode"
+    looks_shots "$mode"
+  done
+  appearance light
+  xcrun simctl ui "$TC_SIM_UDID" content_size "$A11Y_SIZE" >/dev/null
+  looks_shots a11y
+  xcrun simctl ui "$TC_SIM_UDID" content_size large >/dev/null
+}
 features_set() {
   for mode in light dark; do
     appearance "$mode"
@@ -1171,6 +1259,51 @@ features_set() {
     shot chip-held-light thread "Thread B"
   fi
   linked_set
+}
+
+# The Masters page. Pairing with the acting key comes first (it reinstalls the app), the second host after it.
+masters_set() {
+  if [ -n "${TC_TEST_PAIR_LINK_OPERATE:-}" ]; then
+    xcrun simctl terminate "$TC_SIM_UDID" "$BUNDLE" >/dev/null 2>&1 || true
+    xcrun simctl uninstall "$TC_SIM_UDID" "$BUNDLE" >/dev/null 2>&1 || true
+    install_app
+    operate_link=$( [ -n "${TC_TEST_CONTROL_URL:-}" ] && control /pairing | python3 -c 'import json,sys; print(json.load(sys.stdin).get("link",""))' 2>/dev/null || true)
+    TC_TEST_PAIR_LINK="${operate_link:-$TC_TEST_PAIR_LINK_OPERATE}" TC_TEST_PAIR_NAME="${TC_TEST_PAIR_NAME:-} (acting)" pair || { echo "ios-sim-proof: the app did not pair with the acting key" >&2; return 3; }
+    rm -f "$OUT/shots/00-pairing$FORCED.png"
+  fi
+  local second=""
+  if [ -n "${TC_TEST_PAIR_LINK_SECOND:-}" ]; then
+    PAIR_SINCE=$(date '+%Y-%m-%d %H:%M:%S')
+    TC_PAIR_SECOND="$TC_TEST_PAIR_LINK_SECOND" shot 00-second-pairing home >/dev/null
+    pairing_log | /usr/bin/grep -q "second pairing done" && second=1 || echo "ios-sim-proof: the second host did not pair; its master is not shot"
+    rm -f "$OUT/shots/00-second-pairing$FORCED.png"
+  fi
+  # Every launch names its hook: an empty TC_TEST_ACTION does not clear the one the last launch set on the
+  # simulator, so the shots after the empty page would draw it too. `masters-live` is no hook.
+  for mode in light dark; do
+    appearance "$mode"
+    TC_ACTION=masters-live shot "masters-home-$mode" home
+    TC_ACTION=masters-live shot "masters-page-$mode" masters
+    TC_ACTION=masters-bones shot "masters-bones-$mode" masters
+    TC_ACTION=masters-empty shot "masters-empty-$mode" masters
+  done
+  appearance light
+  xcrun simctl ui "$TC_SIM_UDID" content_size "$A11Y_SIZE" >/dev/null
+  TC_ACTION=masters-live shot masters-home-a11y home
+  TC_ACTION=masters-live shot masters-page-a11y masters
+  xcrun simctl ui "$TC_SIM_UDID" content_size large >/dev/null
+  # A host out of reach keeps its masters for the app's run: the second host stops under the running page.
+  if [ -n "$second" ] && [ -n "${TC_TEST_CONTROL_URL:-}" ]; then
+    appearance dark
+    TC_ACTION=masters-live launch_app masters
+    sleep "$SETTLE"
+    control /second/stop >/dev/null
+    sleep 12
+    snap masters-away-dark
+    appearance light
+    sleep 2
+    snap masters-away-light
+  fi
 }
 
 # One project across two hosts: the test server's second host carries the
@@ -2837,6 +2970,10 @@ case "$SET" in
   push) push_set ;;
   features) features_set ;;
   master) master_set ;;
+  orders) orders_set ;;
+  masters) masters_set ;;
+  send) send_set ;;
+  looks) looks_set ;;
   retarget) retarget_set ;;
   markup) markup_set ;;
   glass) glass_set ;;

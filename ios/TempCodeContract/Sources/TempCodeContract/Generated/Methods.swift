@@ -1204,6 +1204,7 @@ public enum Methods {
                 case pause
                 case resume
                 case stop
+                case unqueue
                 case archive
                 case continueLimit
                 case continueAsFallback
@@ -1215,6 +1216,7 @@ public enum Methods {
                     case "pause": self = .pause
                     case "resume": self = .resume
                     case "stop": self = .stop
+                    case "unqueue": self = .unqueue
                     case "archive": self = .archive
                     case "continueLimit": self = .continueLimit
                     case "continueAsFallback": self = .continueAsFallback
@@ -1227,6 +1229,7 @@ public enum Methods {
                     case .pause: "pause"
                     case .resume: "resume"
                     case .stop: "stop"
+                    case .unqueue: "unqueue"
                     case .archive: "archive"
                     case .continueLimit: "continueLimit"
                     case .continueAsFallback: "continueAsFallback"
@@ -1471,6 +1474,16 @@ public enum Methods {
         }
 
         public typealias Output = TempCodeContract.BatchTimeline
+    }
+
+    public enum BatchMasters: ContractMethod {
+        public static let name = "batch.masters"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public init() {}
+        }
+
+        public typealias Output = MasterBriefs
     }
 
     public enum EtaGet: ContractMethod {
@@ -2250,6 +2263,20 @@ public enum Methods {
         }
 
         public typealias Output = TempCodeContract.AttachmentSettings
+    }
+
+    public enum AttachmentRead: ContractMethod {
+        public static let name = "attachment.read"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let path: String
+
+            public init(path: String) {
+                self.path = path
+            }
+        }
+
+        public typealias Output = String
     }
 
     public enum RemoteStatus: ContractMethod {
@@ -3437,6 +3464,54 @@ public enum Methods {
                 self.overridden = overridden
             }
         }
+    }
+
+    public enum DefaultsGet: ContractMethod {
+        public static let name = "defaults.get"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let workspaceId: Patch<String>?
+
+            public init(workspaceId: Patch<String>? = nil) {
+                self.workspaceId = workspaceId
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public let defaults: ThreadDefaults
+            public let overridden: Bool
+
+            public init(defaults: ThreadDefaults, overridden: Bool) {
+                self.defaults = defaults
+                self.overridden = overridden
+            }
+        }
+    }
+
+    public enum DefaultsSet: ContractMethod {
+        public static let name = "defaults.set"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let workspaceId: Patch<String>?
+            public let defaults: ThreadDefaults?
+
+            public init(workspaceId: Patch<String>? = nil, defaults: ThreadDefaults?) {
+                self.workspaceId = workspaceId
+                self.defaults = defaults
+            }
+
+            private enum CodingKeys: String, CodingKey {
+                case workspaceId, defaults
+            }
+
+            public func encode(to encoder: any Encoder) throws {
+                var container = encoder.container(keyedBy: CodingKeys.self)
+                try container.encodeIfPresent(workspaceId, forKey: .workspaceId)
+                try container.encode(defaults, forKey: .defaults)
+            }
+        }
+
+        public typealias Output = NoOutput
     }
 
     public enum HarnessStatus: ContractMethod {
@@ -6792,6 +6867,50 @@ public enum Methods {
         public struct Output: Codable, Hashable, Sendable {
             public init() {}
         }
+    }
+
+    public enum WorkUseOpened: ContractMethod {
+        public static let name = "work.use.opened"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public enum Kind: RawRepresentable, Codable, Hashable, Sendable {
+                case view
+                case place
+                case digest
+                /// A value this build does not know; `rawValue` keeps it.
+                case unknown(String)
+
+                public init(rawValue: String) {
+                    switch rawValue {
+                    case "view": self = .view
+                    case "place": self = .place
+                    case "digest": self = .digest
+                    default: self = .unknown(rawValue)
+                    }
+                }
+
+                public var rawValue: String {
+                    switch self {
+                    case .view: "view"
+                    case .place: "place"
+                    case .digest: "digest"
+                    case .unknown(let value): value
+                    }
+                }
+            }
+
+            public let workspaceId: String?
+            public let kind: Kind
+            public let what: String
+
+            public init(workspaceId: String? = nil, kind: Kind, what: String) {
+                self.workspaceId = workspaceId
+                self.kind = kind
+                self.what = what
+            }
+        }
+
+        public typealias Output = NoOutput
     }
 
     public enum WorkMoneyState: ContractMethod {

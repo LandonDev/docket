@@ -55,8 +55,9 @@ struct ThreadStripView: View {
                     newThread(words: strip.leadsWithNewThread, lead: summary.lead)
                     // Split, the shelf is its own row, so the menu holds the archive alone; it stays, or the
                     // project's archived threads would have no way in on the open Duo.
-                    if ThreadStripRules.showsRecent(split: pose.isSplit, shelf: !strip.shelf.isEmpty, archived: !summary.archived.isEmpty) {
-                        RecentMenu(archived: summary.archived, shelf: pose.isSplit ? [] : strip.shelf) { open($0, scopeKey: summary.key) }
+                    let prototypes = prototypesRoute(summary.lead, registry: registry)
+                    if ThreadStripRules.showsRecent(split: pose.isSplit, shelf: !strip.shelf.isEmpty, archived: !summary.archived.isEmpty, prototypes: prototypes != nil) {
+                        RecentMenu(archived: summary.archived, shelf: pose.isSplit ? [] : strip.shelf, prototypes: prototypes) { open($0, scopeKey: summary.key) }
                     }
                 }
                 .frame(height: rowHeight)
@@ -180,6 +181,16 @@ struct ThreadStripView: View {
     }
 }
 
+/// The project's Prototypes page, once a root prototype of the lead copy is listed (read untracked: the strip runs
+/// again often enough, and the menu is read when it opens).
+@MainActor
+private func prototypesRoute(_ lead: StripScope.Lead?, registry: ClientRegistry) -> Route? {
+    guard let lead, let projectId = lead.projectId, let host = registry.client(lead.environmentId),
+          host.currentSessions.contains(where: { $0.threadType == .prototype && $0.parentId == nil && $0.projectId == projectId })
+    else { return nil }
+    return .prototypes(environmentId: lead.environmentId, projectId: projectId)
+}
+
 /// Compact width's shelf: the clock at the live row's end, a menu of the
 /// settled roots freshest first, "Archived Threads" at its foot pushing the
 /// archived list over the shell (one row per host copy that has any).
@@ -188,6 +199,8 @@ private struct RecentMenu: View {
     @Environment(ShellNavigator.self) private var navigator
     let archived: [HomeSections.ArchivedThreads]
     let shelf: [StripChip]
+    /// The project's Prototypes page, when it has a prototype.
+    var prototypes: Route?
     let open: (StripChip) -> Void
 
     var body: some View {
@@ -197,6 +210,13 @@ private struct RecentMenu: View {
                     Button { open(chip) } label: {
                         Label(chip.meta.title.isEmpty ? "Untitled" : chip.meta.title, icon: (chip.meta.threadType ?? .chat).icon)
                     }
+                }
+            }
+            if let prototypes {
+                Button {
+                    navigator.detailStack.append(prototypes)
+                } label: {
+                    Label("Prototypes", icon: .rectangleSplit3x1)
                 }
             }
             ForEach(archived) { copy in

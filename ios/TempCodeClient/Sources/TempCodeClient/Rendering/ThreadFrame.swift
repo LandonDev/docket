@@ -15,6 +15,8 @@ public enum ThreadKind: Hashable, Sendable {
     /// `isMaster == true` on a root. Slot (e): the master view (thread 16).
     case master
     case chat, planning, projectPlan, implementation, orchestration, research
+    /// A prototype root: its looks are the hero (Sources/Thread/Prototype/).
+    case prototype
     /// `ThreadType.unknown(raw)`: the transcript alone.
     case other(String)
 
@@ -36,8 +38,7 @@ public enum ThreadKind: Hashable, Sendable {
             case .implementation?: self = .implementation
             case .orchestration?: self = .orchestration
             case .research?: self = .research
-            // A prototype's looks are lane P1's: until then it frames as a chat does.
-            case .prototype?: self = .chat
+            case .prototype?: self = .prototype
             case .unknown(let raw)?: self = .other(raw)
             }
         }
@@ -45,7 +46,7 @@ public enum ThreadKind: Hashable, Sendable {
 }
 
 public enum ThreadSegment: String, CaseIterable, Identifiable, Sendable {
-    case board, chat, plan, fleet, log, sources
+    case board, chat, plan, fleet, log, sources, looks
     /// A Work thread's item (milestone 47): the bar shows the item's own name.
     case item
 
@@ -59,6 +60,7 @@ public enum ThreadSegment: String, CaseIterable, Identifiable, Sendable {
         case .fleet: "Fleet"
         case .log: "Log"
         case .sources: "Sources"
+        case .looks: "Looks"
         case .item: "Item"
         }
     }
@@ -71,6 +73,7 @@ public enum ThreadSegment: String, CaseIterable, Identifiable, Sendable {
         case .planning, .projectPlan: [.plan, .chat]
         case .orchestration: [.fleet, .log]
         case .research: [.sources, .chat]
+        case .prototype: [.looks, .chat]
         // Slot (e), thread 16: the batch's board is the hero; the screen routes .board for .master to MasterView.
         case .master: [.board, .chat]
         case .subagent, .chat, .other: [.chat]
@@ -170,14 +173,17 @@ public struct ThreadPhase: Equatable, Sendable {
     public let hasSources: Bool
     /// The newest undecided approval or question.
     public let undecidedSeq: Int?
+    /// A prototype has pinned a look (`EnvironmentClient.looks`).
+    public let hasLooks: Bool
 
     /// From the whole thread, read once (`FrameFacts.init(_:)` walks its items).
-    public init(session: SessionMeta?, thread: ThreadState, document: String?) {
-        self.init(session: session, facts: FrameFacts(thread), document: document)
+    public init(session: SessionMeta?, thread: ThreadState, document: String?, hasLooks: Bool = false) {
+        self.init(session: session, facts: FrameFacts(thread), document: document, hasLooks: hasLooks)
     }
 
     /// From what the thread's model keeps of it (`ThreadModel.frame`): no row is read.
-    public init(session: SessionMeta?, facts: FrameFacts, document: String?) {
+    public init(session: SessionMeta?, facts: FrameFacts, document: String?, hasLooks: Bool = false) {
+        self.hasLooks = hasLooks
         kind = ThreadKind(session)
         status = session?.status
         running = status == .running || status == .starting
@@ -201,6 +207,8 @@ public struct ThreadPhase: Equatable, Sendable {
         // The desk's orchestration thread has no Fleet page (its agents are the panel's).
         case .orchestration: hasAgents && segments.contains(.fleet) ? .fleet : .log
         case .research: hasSources ? .sources : .chat
+        // Looks once the thread has one, as an orchestration opens on Fleet only with agents.
+        case .prototype: hasLooks ? .looks : .chat
         case .master, .subagent, .chat, .other: segments.first ?? .chat
         }
     }

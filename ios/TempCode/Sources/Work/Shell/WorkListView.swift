@@ -227,3 +227,41 @@ struct WorkPlaceList: View {
         }
     }
 }
+
+extension View {
+    /// He opened a Work screen (a job's view, a place, the Digest): one count to the host `ScreenUse` names, sent each
+    /// time the screen comes on and never waited on. Nothing is drawn, and a key that may not sends nothing.
+    func countsScreenUse(_ route: Route) -> some View {
+        modifier(ScreenUseCount(route: route))
+    }
+}
+
+private struct ScreenUseCount: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let route: Route
+    /// This open's one chance: spent by its send, fresh again once the screen has left.
+    @State private var latch = ScreenUse.OpenLatch()
+
+    func body(content: Content) -> some View {
+        let hosts = model.registry.ordered.map { client in
+            ScreenUse.Host(id: client.environment.id, platform: client.status.lastHello?.build?.platform, workOn: client.work.isOn,
+                           may: client.work.may(.useOpened), workspaces: client.workspaces.filter { $0.kind == .work })
+        }
+        let send = ScreenUse.of(route, hosts: hosts)
+        // Ready once the host it goes to can take it: its socket up and the key acting there.
+        let ready = send.flatMap { model.registry.client($0.environmentId) }.map { $0.operateBlock == nil } ?? false
+        content
+            // A restored route that comes on before its socket or workspace list waits for them, then counts once.
+            .onChange(of: Wait(send: send, ready: ready), initial: true) { _, now in
+                guard let go = latch.take(now.send, ready: now.ready), let client = model.registry.client(go.environmentId) else { return }
+                // Its own task: the count goes even when he leaves the screen before the host answers.
+                Task { await client.work.useOpened(go.params) }
+            }
+            .onDisappear { latch = ScreenUse.OpenLatch() }
+    }
+
+    private struct Wait: Equatable {
+        let send: ScreenUse.Send?
+        let ready: Bool
+    }
+}

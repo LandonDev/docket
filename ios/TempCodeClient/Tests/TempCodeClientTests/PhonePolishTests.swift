@@ -147,6 +147,8 @@ import TempCodeContract
         #expect(!ThreadStripRules.showsRecent(split: true, shelf: true, archived: false))
         #expect(ThreadStripRules.showsRecent(split: false, shelf: true, archived: false))
         #expect(!ThreadStripRules.showsRecent(split: false, shelf: false, archived: false))
+        // A project with a prototype keeps the menu for its Prototypes page.
+        #expect(ThreadStripRules.showsRecent(split: true, shelf: false, archived: false, prototypes: true))
     }
 }
 
@@ -154,7 +156,7 @@ import TempCodeContract
 @Suite struct PlanAndReportWordsTests {
     @Test func `the plan's start rows take the desktop's words`() {
         #expect(ProjectPlan.planLabel(next: 3) == "Plan milestone 3")
-        #expect(ProjectPlan.orchestrateLabel(next: 3) == "Orchestrate milestone 3")
+        #expect(ProjectPlan.buildLabel(next: 3) == "Build milestone 3")
         #expect(ProjectPlan.planLabel(next: nil) == "Plan the next milestone")
     }
 
@@ -172,6 +174,7 @@ import TempCodeContract
         #expect(words.title == "Couldn't pause 2 threads")
         #expect(words.message == "Backfill: not running")
         #expect(BoardActions.failureWords(.archive, failed: 1, firstTitle: "A", firstError: "e").title == "Couldn't archive 1 thread")
+        #expect(BoardActions.failureWords(.unqueue, failed: 1, firstTitle: "A", firstError: "e").title == "Couldn't remove 1 thread from the queue")
     }
 
     @Test func `the limits strip's presses resume, the fallback's as Opus`() {

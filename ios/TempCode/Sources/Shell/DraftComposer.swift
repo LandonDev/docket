@@ -6,12 +6,13 @@ import TempCodeContract
 /// A project's one remembered draft at the foot of its shell, the desktop's
 /// new-chat screen: the composer's box (`ComposerBox`), the row under it
 /// (`ComposerRowView`: the model and its effort, the permission mode), and
-/// 4 pt under that the draft row: the type (its tinted glyph and its name, a
-/// menu of the types with their one-line hints), the thread's name ("Name
-/// this thread", 80 characters, the title the first send gives it), the host for a project
+/// 4 pt under that the draft row: what the thread will be (its glyph and its
+/// name, a menu of Chat, Master and Prototype and then the other types, each
+/// with its one-line hint; Master is a chat born pinned, said as a type, and
+/// no menu offers Orchestration: `ThreadChoices`), the thread's name ("Name
+/// this thread", 80 characters, the title the first send gives it) and the host for a project
 /// linked across hosts (every copy, then "New copy on <host>" through
-/// `project.ensureLinked`), and for a chat "Master thread" (a key that cannot
-/// send reads why in the box above, so the check carries no reason of its own). Everything is
+/// `project.ensureLinked`); a key that cannot send reads why in the box above. Everything is
 /// kept in `ProjectDraftStore` as it changes (written after 500 ms of
 /// quiet), photos in memory only. Nothing reaches the host until the first
 /// send (`sendDraft`), which waits for the host's catalog (asked again when
@@ -47,8 +48,6 @@ struct DraftComposer: View {
     /// The launch action ran (a shell rebuilt by the send must not run it again).
     @MainActor static var launchActed = false
     #endif
-
-    static let types: [ThreadType] = [.chat, .planning, .projectPlan, .implementation, .orchestration, .research]
 
     private var key: String { scope.key }
 
@@ -156,7 +155,7 @@ struct DraftComposer: View {
                 }
                 if let client = target?.client {
                     ComposerRowView(client: client, choice: choice, draftMode: mode, waiting: CatalogLoad.waitLine(hostName: client.environment.name, transport: client.status.transport, hasCatalog: choice.catalog != nil))
-                    DraftRow(threadType: draft.threadType, master: draft.master, environmentId: draft.environmentId, title: title, types: Self.types, copies: copies, newCopyHosts: newCopyHosts, setType: setType, setMaster: setMaster, setHost: setHost, newCopy: newCopy, titleDone: { focused = true })
+                    DraftRow(pick: ThreadChoices.Pick(type: draft.threadType, master: draft.master), environmentId: draft.environmentId, title: title, copies: copies, newCopyHosts: newCopyHosts, setPick: setPick, setHost: setHost, newCopy: newCopy, titleDone: { focused = true })
                 }
             }
         }
@@ -209,8 +208,13 @@ struct DraftComposer: View {
         .task {
             // The proof's `draft:` on a shell with no thread open: the text lands as if typed; nothing sends.
             // `new-chat`: the chat draft New thread focused types its message and sends it, once.
+            // `draft-type:master`: the draft takes that choice, as a pick in its type menu would.
             guard !Self.launchActed, let action = TestHooks.action else { return }
-            if action.hasPrefix("draft:") {
+            if action.hasPrefix("draft-type:") {
+                Self.launchActed = true
+                let id = String(action.dropFirst(11))
+                if let pick = (ThreadChoices.first + ThreadChoices.others).first(where: { $0.id == id }) { setPick(pick) }
+            } else if action.hasPrefix("draft:") {
                 Self.launchActed = true
                 typed.seed(String(action.dropFirst(6)))
                 keep()
@@ -250,14 +254,10 @@ struct DraftComposer: View {
         keep()
     }
 
-    private func setType(_ type: ThreadType) {
-        draft.threadType = type
-        if type != .chat { draft.master = false }
-        keep()
-    }
-
-    private func setMaster(_ on: Bool) {
-        draft.master = on
+    /// One state a draft: the type and the pin move together, so a pin left behind never comes back with the next chat.
+    private func setPick(_ pick: ThreadChoices.Pick) {
+        draft.threadType = pick.type
+        draft.master = pick.master
         keep()
     }
 
@@ -333,19 +333,16 @@ struct DraftComposer: View {
 }
 
 /// The draft row, 24 pt under the composer's row and on its edges: the type
-/// chip, the host for a linked project, Master for a chat. Quiet controls in
+/// chip, the thread's name, the host for a linked project. Quiet controls in
 /// the detail type and secondary, each touch reaching 44 pt.
 private struct DraftRow: View {
-    let threadType: ThreadType
-    let master: Bool
+    let pick: ThreadChoices.Pick
     /// The host the draft starts on; nil is the lead copy.
     let environmentId: String?
     @Binding var title: String
-    let types: [ThreadType]
     let copies: [DraftComposer.Copy]
     let newCopyHosts: [EnvironmentClient]
-    let setType: (ThreadType) -> Void
-    let setMaster: (Bool) -> Void
+    let setPick: (ThreadChoices.Pick) -> Void
     let setHost: (String) -> Void
     let newCopy: (EnvironmentClient) -> Void
     /// Return in the name: back to the message.
@@ -353,11 +350,10 @@ private struct DraftRow: View {
     @ScaledMetric(relativeTo: .caption) private var titleMin = ComposerMetrics.titleMin
 
     var body: some View {
-        // A narrow row gives the host's name up first (its glyph stays), then lets the words truncate.
+        // A narrow row gives the host's name up (its glyph stays); the thread's name truncates after that.
         ViewThatFits(in: .horizontal) {
-            content(hostName: true, fixed: true)
-            content(hostName: false, fixed: true)
-            content(hostName: false, fixed: false)
+            content(hostName: true)
+            content(hostName: false)
         }
         .transcriptType(TranscriptType.detail)
         .foregroundStyle(.secondary)
@@ -366,15 +362,11 @@ private struct DraftRow: View {
         .frame(minHeight: ComposerMetrics.row)
     }
 
-    private func content(hostName: Bool, fixed: Bool) -> some View {
+    private func content(hostName: Bool) -> some View {
         HStack(spacing: TranscriptMetrics.glyphGap * 2) {
             typeMenu
                 .fixedSize()
             titleField
-            if threadType == .chat {
-                masterCheck
-                    .fixedSize(horizontal: fixed, vertical: false)
-            }
             Spacer(minLength: 0)
             if copies.count > 1 || !newCopyHosts.isEmpty {
                 hostMenu(showsName: hostName)
@@ -394,52 +386,44 @@ private struct DraftRow: View {
             .textInputAutocapitalization(.sentences)
             .frame(minWidth: titleMin)
             .rowHit()
-            // It gives way first: the pickers and Master's reason keep their words.
+            // It gives way first: the pickers keep their words.
             .layoutPriority(-1)
             .accessibilityLabel("Thread name")
     }
 
+    /// Chat, Master and Prototype first, the desktop's draft switch, then the rarer types under a rule.
     private var typeMenu: some View {
         Menu {
-            ForEach(types, id: \.rawValue) { type in
-                Button {
-                    setType(type)
-                } label: {
-                    Label {
-                        Text(type.label)
-                        Text(type.hint)
-                    } icon: {
-                        Image(icon: type == threadType ? .checkmark : type.icon)
-                    }
-                }
+            Section {
+                ForEach(ThreadChoices.first) { choice in typeRow(choice) }
+            }
+            Section {
+                ForEach(ThreadChoices.others) { choice in typeRow(choice) }
             }
         } label: {
             HStack(spacing: TranscriptMetrics.wordGap) {
-                Glyph(threadType.icon, size: .small)
-                    .foregroundStyle(threadType.tint)
-                Text(threadType.label)
+                Glyph(pick.icon, size: .small)
+                    .foregroundStyle(pick.tint)
+                Text(pick.label)
             }
             .rowHit()
         }
         .menuOrder(.fixed)
         .quietMenu()
-        .accessibilityLabel("Thread type: \(threadType.label)")
+        .accessibilityLabel("Thread type: \(pick.label)")
     }
 
-    private var masterCheck: some View {
+    private func typeRow(_ choice: ThreadChoices.Pick) -> some View {
         Button {
-            setMaster(!master)
+            setPick(choice)
         } label: {
-            HStack(spacing: TranscriptMetrics.wordGap) {
-                // On: the ticked box in foreground; off: the bare box in muted. One drawing a state, never a fill.
-                Glyph(master ? .checkmarkSquareFill : .square, size: .small)
-                    .foregroundStyle(master ? Ink.foreground : Ink.muted)
-                Text("Master thread")
+            Label {
+                Text(choice.label)
+                Text(choice.hint)
+            } icon: {
+                Image(icon: choice == pick ? .checkmark : choice.icon)
             }
-            .rowHit()
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(master ? .isSelected : [])
     }
 
     private func hostMenu(showsName: Bool) -> some View {

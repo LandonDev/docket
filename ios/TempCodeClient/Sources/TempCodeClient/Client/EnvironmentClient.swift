@@ -364,6 +364,8 @@ public final class EnvironmentClient {
     public internal(set) var batches: [String: BatchState] = [:]
     /// Each master's board as last heard (`batch.board`, then the `board` and `board-status` pushes), by the master's id.
     public internal(set) var boards: [String: BoardHeld] = [:]
+    /// This host's masters as last heard (`batch.masters`, Client/Masters.swift), kept for the app's run.
+    public internal(set) var masters = MastersHeard()
     /// The shell has been listed at least once in this process.
     public private(set) var hasShell = false
     /// The last thread list did not finish: its first request failed, or a page was lost. `hasShell` is set all the
@@ -412,6 +414,10 @@ public final class EnvironmentClient {
     private var iconRequests: Set<String> = []
     /// Each thread's notes (Client/NotesState.swift, iOS 18): fetched on first use, kept by the notes push.
     public internal(set) var notes: [String: NotesState] = [:]
+    /// Each prototype's looks (Client/LooksState.swift, lane P1): read when its view shows, kept by the looks push.
+    public internal(set) var looks: [String: LooksState] = [:]
+    /// The looks' pictures, read with `attachment.read` and kept in memory by path (Client/LookPictures.swift).
+    @ObservationIgnored public private(set) lazy var lookPictures = LookPictures(client: self)
     /// The batch push's coalescing (Client/Batches.swift): when each master's state last landed, the
     /// newest one waiting for its window, and the timer that lands it. Bookkeeping, never observed.
     @ObservationIgnored var batchLanded: [String: Double] = [:]
@@ -421,6 +427,10 @@ public final class EnvironmentClient {
     @ObservationIgnored var boardLanded: [String: Double] = [:]
     @ObservationIgnored var boardPending: [String: BoardHeld] = [:]
     @ObservationIgnored var boardTimers: [String: Task<Void, Never>] = [:]
+    /// The Masters page shows, its 45 s asks, and the ask a push waits a second for (Client/Masters.swift).
+    @ObservationIgnored var mastersShown = false
+    @ObservationIgnored var mastersRenew: Task<Void, Never>?
+    @ObservationIgnored var mastersLater: Task<Void, Never>?
     /// The masters whose batch is being read again after a delta started past the log held.
     @ObservationIgnored var gapReads: Set<String> = []
     /// The order this device heard of each thread (the list walks in `refreshShell`): every
@@ -1131,6 +1141,8 @@ public final class EnvironmentClient {
             // A new socket has told the host nothing: name the thread on screen again.
             focusSignal.reconnected()
             syncFocus()
+            // The host's masters, once per open, off the handler (Client/Masters.swift): Home's Masters mark reads them.
+            Task { [weak self] in await self?.loadMasters() }
             // Marks made while the host was away go now.
             await flushReads()
             // The rest of the open set catches up after the thread on screen,
@@ -1147,6 +1159,11 @@ public final class EnvironmentClient {
             Task { [weak self] in await self?.work.connected() }
             // Who is being driven here: read once per open, then kept by the `computer` push.
             Task { [weak self] in await self?.readComputers() }
+            // The looks held went unheard while away; a picture that failed is asked again.
+            Task { [weak self] in
+                self?.lookPictures.forgetFailures()
+                await self?.reloadLooks()
+            }
             for (id, model) in models where subscriptions.has(id) {
                 let live = subscriptions.isLive(id)
                 model.mutate {
@@ -1281,6 +1298,7 @@ public final class EnvironmentClient {
     }
 
     private func apply(_ push: ServerPush) async {
+        mastersHeard(push)
         switch push {
         case .hello:
             // The transport answers `open()` with the hello; it arrives as `SessionEvent.opened`.
@@ -1336,6 +1354,8 @@ public final class EnvironmentClient {
             }
         case .notes(let value):
             applyNotes(value) // iOS 18: the thread's notes (Client/NotesState.swift)
+        case .looks(let value):
+            applyLooks(value) // lane P1: a prototype's looks (Client/LooksState.swift)
         case .accounts(let value):
             accounts.apply(value.snapshot, now: Int(Date().timeIntervalSince1970 * 1000))
         case .liveEdits(let value):
@@ -1544,6 +1564,7 @@ public final class EnvironmentClient {
             localSeen[id] = nil
             peeked[id] = nil
             notes[id] = nil // iOS 18: a removed thread's notes go with it
+            looks[id] = nil
         }
         readMarks.forget(ids)
         forgetBoardChildren(gone)

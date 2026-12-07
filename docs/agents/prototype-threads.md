@@ -20,8 +20,9 @@ can read.
   word "Prototype", its tint `type-prototype` (docs/DESIGN.md "Type
   tints").
 - The phone names it (glyph, word, hint, tint; `gen:swift`,
-  `gen:ios-tokens`) and frames it as a chat. Its looks on the phone are
-  lane P1's.
+  `gen:ios-tokens`) and frames it with Looks and Chat (docs/IOS-DESIGN.md
+  "Prototype: the looks are the hero", docs/agents/ios-client.md "A
+  prototype's looks").
 
 ## What the thread is told
 
@@ -613,10 +614,11 @@ workspace's design-system dialog in place.
   across a relaunch.
 - The Prototypes place lists a host's threads only while that host's link
   is up, and has no rail row and no key.
-- The phone has the wire for all of it (`gen:swift`: `ThreadLooks`,
-  `LookNote`, `DesignSystem`, `looks.list`, `looks.note`,
-  `looks.note.remove`, `looks.notes.send`) and none of the screens (lane
-  P1).
+- The phone shows the looks, the stage, compare, his notes, Build this,
+  the Prototypes page and the board row (docs/IOS-DESIGN.md "Prototype: the
+  looks are the hero"), and no live look: an address is a loopback address
+  on its host, reachable only through the desktop's fence. It adds notes on
+  a look, never on a point, and edits no design system.
 - Looks that move with their thread: the row and the pictures in the
   move's manifest. Until then a thread with looks stays on its host.
 - Compare caps no caption at its frame's width: a portrait look's Build

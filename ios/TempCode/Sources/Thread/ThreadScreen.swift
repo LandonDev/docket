@@ -53,6 +53,10 @@ struct ThreadScreen: View {
     /// A thread this screen created (a build from the plan), pushed over it.
     @State private var pushed: ThreadScreenRoute?
     @State private var starting = false
+    /// New master from this… (the menu's row on a pinned master): its sheet is up.
+    @State private var newMaster = false
+    /// The proof's `TC_TEST_OPEN=new-master` opened the sheet once.
+    @State private var newMasterOpened = false
     @State private var acted = false
     /// The pager's offset in pages, for the segment bar's pill; nil before the first layout.
     @State private var pageProgress: CGFloat?
@@ -67,6 +71,8 @@ struct ThreadScreen: View {
     @State private var lastTitle: String?
     /// The composer's focus, owned here: in compact height the segment bar leaves while the field has it.
     @FocusState private var composerFocused: Bool
+    /// He is ticking threads on the master's board: its select foot stands where the dock does.
+    @State private var boardSelecting = false
     /// A hinge move re-reads the division band (effects only, per Apple: this counter is the effect).
     @State private var hingeMoves = 0
     /// What a bar floating inside the window's bar region adds under the dock (`Duo.barInset`).
@@ -143,7 +149,7 @@ struct ThreadScreen: View {
         // The frame's facts and the flags, never the state: this body runs when one of them moves, not at every row.
         let facts = held?.frame ?? FrameFacts()
         let flags = held?.flags
-        let phase = ThreadPhase(session: session, facts: facts, document: model.document)
+        let phase = ThreadPhase(session: session, facts: facts, document: model.document, hasLooks: kind == .prototype && client.looks[sessionId]?.doc?.looks.isEmpty == false)
         let segment = model.segment(in: segments, phase: phase)
         let gone = goneReason(session: session, flags: flags)
         let children = client.children(of: sessionId)
@@ -247,6 +253,14 @@ struct ThreadScreen: View {
                 }
             }
         }
+        .sheet(isPresented: $newMaster) {
+            if let session {
+                // The new master is a root of its own: it opens as a notice's thread does, not pushed over the old one.
+                NewMasterSheet(client: client, master: session) { created in
+                    router.pending = .thread(environmentId: client.environment.id, sessionId: created.id, seq: nil)
+                }
+            }
+        }
         .navigationDestination(item: $pushed) { route in ThreadScreen(client: client, sessionId: route.sessionId, performsLaunchAction: false).sidebarButtonPage().deskBack { pushed = nil } }
         // Return flow (thread 14): the Start sheet survives a kill.
         .onChange(of: starting) { NavigationMemory.rememberSheet(starting ? .startBuild(environmentId: client.environment.id, sessionId: sessionId) : nil) }
@@ -260,6 +274,11 @@ struct ThreadScreen: View {
             starting = true
         }
         .environment(\.markdownScope, MarkdownScope(environmentId: client.environment.id, sessionId: sessionId))
+        // A prototype's looks: read as its screen shows, so the frame opens on Looks once it has one.
+        .task(id: kind == .prototype && client.status.transport == .open) {
+            guard kind == .prototype, client.status.transport == .open else { return }
+            await client.loadLooks(sessionId)
+        }
         // A Work thread's items, then each open the host announces shows its item.
         .task(id: session?.scope == .work) {
             guard session?.scope == .work else { return }
@@ -323,6 +342,22 @@ struct ThreadScreen: View {
                 if DeskDevice.pad { cue(.agents) } else { showAgents = true }
             } else if open == "rename", session != nil, !thread.isLoading, !renaming {
                 beginRename(session)
+            } else if ["send-picker", "send-line", "message-menu"].contains(open), !thread.isLoading,
+                      let reply = thread.fold.items.last(where: { if case .assistant(let block) = $0.item { block.seq >= 0 } else { false } }),
+                      case .assistant(let block) = reply.item, TestHooks.once("send-open") {
+                // The send set: the last settled reply's menu, or the picker over it, on step 1 or on step 2 to the
+                // newest master with a line typed.
+                let source = ForwardSource(thread: ThreadRef(environmentId: client.environment.id, sessionId: sessionId), seq: block.seq, text: block.text, wrote: .thread)
+                let master = app.registry.ordered.flatMap { host in host.listedSessions.filter { $0.isMaster == true && !$0.archived }.map { (host.environment.id, $0) } }
+                    .max { $0.1.updatedAt < $1.1.updatedAt }
+                switch open {
+                case "send-picker": ForwardCenter.shared.open(.send, source)
+                case "send-line": ForwardCenter.shared.open(.send, source, start: master.map { ThreadRef(environmentId: $0.0, sessionId: $0.1.id) }, words: "Worth fixing before the backfill?")
+                default: TestHooks.presentMessageMenu()
+                }
+            } else if open == "new-master", !newMasterOpened, !thread.isLoading, let session, MasterSuccessor.offered(session, mayCreate: client.environment.allows(.operate)) {
+                newMasterOpened = true
+                newMaster = true
             }
         }
         #if DEBUG
@@ -449,7 +484,7 @@ struct ThreadScreen: View {
             if notes { NotesButton(client: client, sessionId: sessionId, open: notesKeeper == nil ? nil : { openNotes() }) }
             if agents { agentsButton(session) }
         }
-        ThreadMenu(client: client, session: session, inShell: shellTitle != nil, onRename: { beginRename(session) }, onFailure: { failure = $0 }, onCue: DeskDevice.pad ? { cue($0) } : nil)
+        ThreadMenu(client: client, session: session, inShell: shellTitle != nil, onRename: { beginRename(session) }, onFailure: { failure = $0 }, onCue: DeskDevice.pad ? { cue($0) } : nil, onNewMaster: { newMaster = true })
     }
 
     /// The iPad's Notes sheet, from the bar's button: its editor is asked of the keeper once, as it opens.
@@ -640,6 +675,7 @@ struct ThreadScreen: View {
     private func posed(width: CGFloat, mode: ThreadLayoutMode, columns: TwoPaneColumns, division: CGRect?, barShown: Bool, pane: EditPush?,
                        segments: [ThreadSegment], segment: ThreadSegment, kind: ThreadKind, session: SessionMeta?, phase: ThreadPhase, paged: Bool) -> some View {
         let flags = client.thread(sessionId)?.flags
+        let hidesDock = boardSelecting && segment == .board && mode != .twoPane
         return VStack(spacing: 0) {
             if flags?.isLoadingHistory == true || flags?.historyError != nil {
                 Text(flags?.historyError ?? "Loading earlier board history…")
@@ -685,8 +721,17 @@ struct ThreadScreen: View {
         // Measured inside the bar's inset: where the dock (and a keyboard under it) begins.
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { bodyBottom = $0 }
         .tcBottomBar(fade: false) {
+            // The dock stays mounted so the field keeps its words. Its fade can reach past the
+            // frame while the dock is visible.
             dock(session: session, width: width, mode: mode, columns: columns, paneShown: pane != nil)
+                .frame(height: hidesDock ? 0 : nil, alignment: .top)
+                .opacity(hidesDock ? 0 : 1)
+                .allowsHitTesting(!hidesDock)
+                .accessibilityHidden(hidesDock)
         }
+        // The board's own select foot supplies the bottom fade while it has the page.
+        .scrollEdgeEffectHidden(hidesDock, for: .bottom)
+        .onChange(of: hidesDock) { _, hidden in if hidden { composerFocused = false } }
         // A paging scroll view's offset does not follow a container resize on its own: the page is re-asserted.
         .onChange(of: width) { settlePager(on: segment) }
         .onChange(of: mode) { settlePager(on: segment) }
@@ -1037,7 +1082,7 @@ struct ThreadScreen: View {
             }
         case .board:
             if kind == .master {
-                MasterView(client: client, sessionId: sessionId, session: session, onScreen: onScreen, onReply: { select(.chat) }, onShow: { select(.board) })
+                MasterView(client: client, sessionId: sessionId, session: session, onScreen: onScreen, onReply: { select(.chat) }, onShow: { select(.board) }, onSelecting: { boardSelecting = $0 })
             } else {
                 ImplementationBoardView(client: client, sessionId: sessionId, session: session, held: held, onScreen: onScreen, document: model.document)
             }
@@ -1059,6 +1104,8 @@ struct ThreadScreen: View {
             }
         case .fleet:
             FleetView(client: client, sessionId: sessionId, session: session, held: held, onScreen: onScreen)
+        case .looks:
+            LooksPage(client: client, sessionId: sessionId, session: session)
         case .sources:
             SourcesView(client: client, sessionId: sessionId, session: session, held: held, onScreen: onScreen, document: model.document)
         }

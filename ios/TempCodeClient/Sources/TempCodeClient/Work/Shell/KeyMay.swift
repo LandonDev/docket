@@ -151,6 +151,8 @@ public enum KeyMethod: String, CaseIterable, Sendable, Hashable {
     case workSet = "work.set"
     case workspaceGet = "work.workspace.get"
     case workspaceSet = "work.workspace.set"
+    /// He opened a Work screen (`ScreenUse`).
+    case useOpened = "work.use.opened"
     case workspaceCreate = "workspace.create"
     case sessionCreate = "session.create"
     case sessionCreateAuto = "session.create?permission=auto"
@@ -401,7 +403,7 @@ public enum KeyMethod: String, CaseIterable, Sendable, Hashable {
             KeyRule(.operate, word: .operate, relay: .screen)
         case .filesRead, .filesPreview, .filesThumbs:
             KeyRule(.read, relay: .screen)
-        case .workspaceCreate, .sessionCreate, .sessionSend, .captureFile, .moneyReceive,
+        case .workspaceCreate, .sessionCreate, .sessionSend, .captureFile, .moneyReceive, .useOpened,
              .guestsRevoke, .guestsTicket, .digestSeen, .routinesPause,
              .canvasOpen, .canvasClose, .canvasKeep, .canvasReorder, .browserDrive, .docsThread, .historyDecide,
              .sheetsReview, .slidesReview, .mediaNote, .formatsPreview,

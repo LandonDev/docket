@@ -61,6 +61,11 @@ struct TurnLineRow: View {
         .contextMenu {
             if !look.saying, !end.answer.isEmpty {
                 Button("Copy Answer", icon: .docOnDoc) { UIPasteboard.general.string = end.answer }
+                // The whole reply, as Copy takes it: its words go, with its last row.
+                if !end.open {
+                    ForwardMenuItems(source: ForwardSource(thread: ThreadRef(environmentId: client.environment.id, sessionId: sessionId), seq: end.answerSeq,
+                                                           text: end.answer, wrote: .thread, whole: true))
+                }
             }
         }
     }

@@ -36,7 +36,7 @@ import { CreateSessionParams, SuccessorPickSchema, type CreateSessionInput } fro
 import { COMPACTING_WORDS, providerWaitWords, retryWords, thenYourMessage } from '@shared/statusWords'
 import { computerActivity } from '@shared/computer/words'
 import type { SessionBatchResult } from '@shared/contract'
-import { batchChildIds, runSessionBatch, type SessionBatchAction } from './sessionBatch'
+import { batchChildIds, QUEUE_LEFT_BEHIND, runSessionBatch, type SessionBatchAction } from './sessionBatch'
 import { ThreadScheduler, type QueuedLine } from './scheduler'
 import { CallsInFlight, STEER_MOVE_FLOOR_MS } from './steerMove'
 import { EndedRuns, RunsInFlight, detached } from './runItems'
@@ -4648,6 +4648,19 @@ export class SessionRegistry {
     this.coldMover?.kick()
   }
 
+  /** A Stop he confirmed as "remove from the queue" (`session.batch`'s `unqueue`): the thread leaves the
+   *  queue only while it is still queued with no start in flight, judged and done in this one synchronous
+   *  step. One whose start is claimed (`startingQueued`: it still reads queued) or that has started is left
+   *  as it is and the call throws why, where a plain Stop would interrupt the turn it is becoming. */
+  private leaveQueueOnly(sessionId: string): void {
+    const meta = this.store.getSession(sessionId)
+    if (!meta || meta.status !== 'queued' || this.startingQueued.has(sessionId)) throw new Error(QUEUE_LEFT_BEHIND)
+    // Taken out by hand, as a Stop: the host resumes it no more.
+    this.noteHalt([sessionId])
+    this.resumer.halted([sessionId])
+    this.leaveQueue(sessionId)
+  }
+
   /** User-facing hard Stop ends every active or paused member of the visible
    *  root tree. Agent supervision still uses interrupt() for one child. */
   async stopRun(sessionId: string, opts: { person?: boolean } = {}): Promise<void> {
@@ -5805,6 +5818,10 @@ export class SessionRegistry {
           case 'stop':
             // Stop on a queued root is "Remove from queue" (interrupt's own rule).
             return this.stopRun(rootId)
+          case 'unqueue':
+            // He confirmed "remove from the queue" for this one, and nothing more: it throws when the thread has started.
+            this.leaveQueueOnly(rootId)
+            return Promise.resolve()
           case 'archive':
             return this.setArchived(rootId, true)
           default:

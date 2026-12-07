@@ -124,7 +124,7 @@ struct ProjectPlanView: View {
             footer: blocked ?? model.error,
             isBlocked: blocked != nil,
             onPlan: { next in sheet = MilestoneStartTarget(kind: .planning, milestone: next) },
-            onOrchestrate: { next in sheet = MilestoneStartTarget(kind: .orchestration, milestone: next) },
+            onBuild: { next in sheet = MilestoneStartTarget(kind: .build, milestone: next) },
             onRevise: { revising = true },
             onPin: {
                 guard let projectId else { return }
@@ -145,7 +145,7 @@ final class ProjectPlanModel {
     enum Busy: Hashable {
         case tick(Int)
         case plan
-        case orchestrate
+        case build
         case revise
         case pin
     }
@@ -464,7 +464,7 @@ private struct ProjectPlanCard: View {
     let footer: String?
     let isBlocked: Bool
     let onPlan: (ProjectPlan.Milestone) -> Void
-    let onOrchestrate: (ProjectPlan.Milestone) -> Void
+    let onBuild: (ProjectPlan.Milestone) -> Void
     let onRevise: () -> Void
     let onPin: () -> Void
 
@@ -489,12 +489,12 @@ private struct ProjectPlanCard: View {
             ) { if let next { onPlan(next) } }
             Hairline(inset: ProjectPlanType.cardInset + ProjectPlanType.glyphColumn + Layout.rowGap)
             CardAction(
-                icon: .arrowTriangleBranch,
-                tint: TypeTint.orchestrate,
-                title: ProjectPlan.orchestrateLabel(next: next?.index),
-                busy: busy == .orchestrate,
+                icon: ThreadType.implementation.icon,
+                tint: TypeTint.implement,
+                title: ProjectPlan.buildLabel(next: next?.index),
+                busy: busy == .build,
                 disabled: locked || next == nil || !canStart
-            ) { if let next { onOrchestrate(next) } }
+            ) { if let next { onBuild(next) } }
             Hairline(inset: ProjectPlanType.cardInset + ProjectPlanType.glyphColumn + Layout.rowGap)
             CardAction(
                 icon: .pencil,
@@ -600,7 +600,7 @@ private struct ReviseAlert: ViewModifier {
 // MARK: - start a milestone
 
 /// What the sheet starts: a planning thread for the milestone, or an
-/// orchestration thread that works it straight from the plan.
+/// implementation thread that builds it straight from the plan.
 struct MilestoneStartTarget: Identifiable, Hashable {
     let kind: ThreadDraft.MilestoneKind
     let milestone: ProjectPlan.Milestone
@@ -608,8 +608,7 @@ struct MilestoneStartTarget: Identifiable, Hashable {
     var id: String { "\(kind):\(milestone.index)" }
 }
 
-/// "Plan the next milestone" / "Start an orchestration thread for milestone
-/// N": the milestone, then who runs it and how hard it thinks, prefilled
+/// "Plan the next milestone" / "Build milestone N": the milestone, then who runs it and how hard it thinks, prefilled
 /// from the plan thread. Start creates the thread with its brief, links it
 /// to the milestone over `projectPlan.link`, and pushes it. A link that
 /// fails after the create still opens the thread (it exists); the failure
@@ -636,7 +635,7 @@ struct MilestoneStartSheet: View {
         _choice = State(initialValue: CatalogChoice(provider: plan.provider, model: plan.model, reasoning: plan.reasoning))
     }
 
-    private var type: ThreadType { kind == .planning ? .planning : .orchestration }
+    private var type: ThreadType { kind == .planning ? .planning : .implementation }
 
     var body: some View {
         NavigationStack {
@@ -683,8 +682,8 @@ struct MilestoneStartSheet: View {
                 }
             }
             .tcList()
-            .navigationTitle(kind == .planning ? "Plan the milestone" : "Orchestrate the milestone")
-            .tcTitle(kind == .planning ? "Plan the milestone" : "Orchestrate the milestone")
+            .navigationTitle(kind == .planning ? "Plan the milestone" : "Build the milestone")
+            .tcTitle(kind == .planning ? "Plan the milestone" : "Build the milestone")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -708,7 +707,7 @@ struct MilestoneStartSheet: View {
         guard !busy else { return }
         busy = true
         error = nil
-        model?.busy = kind == .planning ? .plan : .orchestrate
+        model?.busy = kind == .planning ? .plan : .build
         defer {
             busy = false
             model?.busy = nil

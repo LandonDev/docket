@@ -259,6 +259,15 @@ describe('the notice kinds', () => {
     const remote: string[] = W.RemotePushSchema.options.map((o) => o.shape.push.value)
     for (const local of ['computer-history', 'computer-frame', 'computer-click', 'computer-preview']) expect(remote).not.toContain(local)
   })
+  it("a prototype's looks push reaches a remote connection, its doc whole", () => {
+    const frame = {
+      push: 'looks',
+      sessionId: 's1',
+      looks: { sessionId: 's1', looks: [{ id: 'a', round: 1, title: 'Two modes', note: 'n', thumb: '/t/a.thumb.png', width: 1280, height: 800, at: 1 }], picks: [], notes: [{ id: 'n1', lookId: 'a', text: 'Tighter', at: 2 }] }
+    }
+    expect(W.RemotePushSchema.parse(frame)).toEqual(frame)
+    expect(() => W.RemotePushSchema.parse({ push: 'looks', sessionId: 's1' })).toThrow()
+  })
   it('every remote push has its own schema in the union, once', () => {
     const names = W.RemotePushSchema.options.map((o) => o.shape.push.value)
     expect(names).toEqual(expect.arrayContaining(['notes', 'batch', 'resources', 'boot-resume', 'accounts', 'host.devices', 'host-log', 'macBridge.held']))

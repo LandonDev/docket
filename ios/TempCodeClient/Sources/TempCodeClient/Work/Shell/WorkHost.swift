@@ -783,10 +783,11 @@ public final class WorkHost: CaptureHost {
     }
 
     /// Undo of a Result acts outward again: asked under the key the owner's check passed before the request starts and
-    /// again where the socket releases its frame (`PressLedger.guarded`).
+    /// again where the socket releases its frame (`PressLedger.guarded`). A batch goes with how many acts it held as
+    /// drawn (`ResultRules.shown`): one that grew since is refused (`BATCH_GREW`).
     public func undo(_ result: WorkResult, key: String? = nil) async throws -> WorkResult {
         try await presses.guarded(host: environment.id, key: key, method: .outboxUndo) { [socket] in
-            try await socket.request(Methods.WorkOutboxUndo.self, .init(id: result.id))
+            try await socket.request(Methods.WorkOutboxUndo.self, .init(id: result.id, shown: ResultRules.shown(result)))
         }
     }
 

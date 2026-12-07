@@ -18,8 +18,14 @@ public enum Route: Hashable, Codable, Sendable {
     /// the synthesized `Codable` decoding a route saved without them.
     case project(key: String, thread: String? = nil, seq: Int? = nil)
     case archivedThreads(environmentId: String, projectId: String)
+    /// A project's Prototypes page: every root prototype of it that has pinned a look (Thread/Prototype/).
+    case prototypes(environmentId: String, projectId: String)
+    /// One look of a prototype on the stage (Thread/Prototype/LookStage.swift), pushed over its thread or the Prototypes page.
+    case look(environmentId: String, sessionId: String, lookId: String)
     case archivedProjects(environmentId: String, workspaceId: String)
     case settings
+    /// Every master across hosts and what waits on him (Shell/MastersScreen.swift), from Home's Masters row.
+    case masters
     case hosts
     /// A place of the Work tab: its list, in the sidebar column. `job` narrows it to one Work
     /// workspace (an entry's key, `HomeSections.Entry.id`); nil is every job at once.

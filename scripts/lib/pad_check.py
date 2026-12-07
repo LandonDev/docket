@@ -106,6 +106,8 @@ THE NOTES CONTRACT. Each is a flat string in the report's `notes`, written throu
                                         DeskSides gives it from the same wanted states (hidden upright)  ThreadScreen
   beside.width       <pt>               the pane's width                           ThreadScreen
   chat.width         <pt>               the chat's width beside it                 ThreadScreen
+  columns            <hero,gap,chat>|<mode>  a thread's panes; in two-pane a chat's rows sit in the chat's trailing
+                                        column                                     ThreadScreen
   item.ready         1|0                the Item page's file has drawn its first page (ItemPage, PdfItemView,
                                         HostedItemView; DEBUG, iPad). A file row (the PDF fixtures), pane or paged,
                                         needs 1: a report without it fails  ItemPage
@@ -580,6 +582,12 @@ def check_measure(s, frame, detail, room):
         chat = s.num('chat.width', need=False)
         if chat is not None:
             c0 = c1 - chat
+    elif kind == 'chat' and len(n.get('columns', '').split(',')) == 3:
+        # Two panes, the thread's hero and its chat ("hero,gap,chat", ThreadScreen's columns note): the chat's trails.
+        try:
+            c0 = c1 - float(n['columns'].split(',')[2])
+        except ValueError:
+            s.fail('columns', repr(n['columns']), 'hero,gap,chat in whole points')
     cw = c1 - c0
     if kind != 'column':
         left, right = s.num('measure.left'), s.num('measure.right')

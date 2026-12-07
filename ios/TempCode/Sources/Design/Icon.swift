@@ -88,6 +88,7 @@ nonisolated enum Icon: String, CaseIterable, Sendable {
     case eye = "eye"
     case eyeSlashFill = "eye.slash.fill"
     case film = "film"
+    case flag = "flag"
     case flagCheckered = "flag.checkered"
     case folder = "folder"
     case gamecontroller = "gamecontroller"

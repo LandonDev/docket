@@ -87,8 +87,24 @@ private func row(_ seq: Int, _ event: AgentEvent) -> EventRow {
             return
         }
         #expect(q.resolved && q.answers == [["B"]])
+        #expect(q.via == nil && !q.answeredByMessage)
         #expect(a.allowed == false && a.auto)
         #expect(c.phase == .done && c.postTokens == 20_000 && c.preTokens == 100_000)
         #expect(u.kind == .unknown)
+    }
+
+    @Test func `a card his message answered says so: the resolved row's via rides the fold`() {
+        let question = QuestionRequestEvent(requestId: "q1", questions: [.init(question: "Which?", options: [.init(label: "A"), .init(label: "B")])])
+        let items = Transcript.fold([
+            row(1, .questionRequest(question)),
+            row(2, .questionResolved(QuestionResolvedEvent(requestId: "q1", answers: [["Neither, use C"]], via: "message")))
+        ])
+        guard case .question(let q) = items[0] else {
+            Issue.record("shape")
+            return
+        }
+        #expect(q.resolved && q.via == "message" && q.answeredByMessage)
+        // An open card is never read as answered, whatever it carries.
+        #expect(!QuestionItem(seq: 1, ts: 1, request: question, answers: nil, resolved: false, via: "message").answeredByMessage)
     }
 }

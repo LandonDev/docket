@@ -317,6 +317,8 @@ struct RootView: View {
         .modifier(padHooks) // DEBUG: the pad proof's notes and live presses (TC_TEST_SIDEBAR=guest, TC_TEST_COMMANDS)
         // The fleet switches' confirm sheet, shared by every menu; the outcome line sits on each tab (thread iOS 20).
         .fleetSwitchHost()
+        // Send to thread… and Report to Docket…: one picker for every transcript's message menu.
+        .modifier(ForwardSheetHost())
         .onChange(of: model.registry.ordered.map { $0.bootResume }) { BootResumeNotes.shared.observe(model.registry.ordered) }
         .environment(projectSettings)
         // A thread's request for his press, over every tab: from the Outbox, its notice and the thread's card (Outbox 2).
@@ -546,13 +548,24 @@ struct RootView: View {
             if let client = model.registry.client(environmentId) {
                 ArchivedProjectsView(client: client, workspaceId: workspaceId)
             }
+        case .prototypes(let environmentId, let projectId):
+            if let client = model.registry.client(environmentId) {
+                PrototypesPage(client: client, projectId: projectId)
+            }
+        case .look(let environmentId, let sessionId, let lookId):
+            if let client = model.registry.client(environmentId) {
+                LookStage(client: client, route: LookStageRoute(environmentId: environmentId, sessionId: sessionId, lookId: lookId))
+            }
         case .settings:
             SettingsView()
+        case .masters:
+            MastersScreen()
         case .hosts:
             HostsView()
         case .place, .outbox, .digest, .computers:
             if case .place(let place, let job) = route.current {
                 WorkPlaceList(place: place, job: job)
+                    .countsScreenUse(route)
             }
         case .outboxItem(let environmentId, let ref):
             OutboxItemScreen(environmentId: environmentId, refKey: ref)
@@ -562,6 +575,7 @@ struct RootView: View {
             HouseRulesScreen(environmentId: environmentId, workspaceId: workspaceId)
         case .workView(let environmentId, let workspaceId, let view):
             WorkViewScreen(environmentId: environmentId, workspaceId: workspaceId, view: view)
+                .countsScreenUse(route)
         case .file(let environmentId, let item, let sessionId):
             if let client = model.registry.client(environmentId) {
                 FileReaderPage(client: client, item: item, thread: sessionId)
@@ -654,6 +668,9 @@ struct RootView: View {
             tab = .search
         case "settings":
             home.open(.settings)
+        case "masters":
+            // The masters set: the Masters page from Home's row.
+            home.open(.masters)
         case "diagnostics":
             // The access proof's Work Checks: Settings, then Diagnostics (SettingsView opens it on this route).
             home.open(.settings)

@@ -26,7 +26,7 @@ private let pendingApproval: [AgentEvent] = [
     @Test("each type is its kind", arguments: [
         (ThreadType.chat, ThreadKind.chat), (.planning, .planning), (.projectPlan, .projectPlan),
         (.implementation, .implementation), (.orchestration, .orchestration), (.research, .research),
-        (.unknown("debate"), .other("debate"))
+        (.prototype, .prototype), (.unknown("debate"), .other("debate"))
     ])
     func eachTypeIsItsKind(type: ThreadType, kind: ThreadKind) {
         #expect(ThreadKind(meta("t", threadType: type)) == kind)
@@ -45,13 +45,14 @@ private let pendingApproval: [AgentEvent] = [
         #expect(ThreadSegment.segments(for: .orchestration) == [.fleet, .log])
         #expect(ThreadSegment.segments(for: .research) == [.sources, .chat])
         #expect(ThreadSegment.segments(for: .master) == [.board, .chat])
+        #expect(ThreadSegment.segments(for: .prototype) == [.looks, .chat])
         #expect(ThreadSegment.segments(for: .chat) == [.chat])
         #expect(ThreadSegment.segments(for: .subagent) == [.chat])
         #expect(ThreadSegment.segments(for: .other("debate")) == [.chat])
     }
 
     @Test("titles and ids") func titlesAndIds() {
-        #expect(ThreadSegment.allCases.map(\.title) == ["Board", "Chat", "Plan", "Fleet", "Log", "Sources", "Item"])
+        #expect(ThreadSegment.allCases.map(\.title) == ["Board", "Chat", "Plan", "Fleet", "Log", "Sources", "Looks", "Item"])
         #expect(ThreadSegment.sources.id == "sources")
         #expect(ThreadSegment.item.id == "item")
     }
@@ -76,6 +77,15 @@ private let pendingApproval: [AgentEvent] = [
         #expect(phase(.planning, document: "  \n").defaultSegment(in: segments) == .chat)
         #expect(phase(.planning, document: "# Plan").defaultSegment(in: segments) == .plan)
         #expect(phase(.projectPlan, document: "# Project").defaultSegment(in: segments) == .plan)
+    }
+
+    @Test("a prototype is its looks once it has one, its chat before") func prototypeIsItsLooksOnceItHasOne() {
+        let segments: [ThreadSegment] = [.looks, .chat]
+        #expect(phase(.prototype).defaultSegment(in: segments) == .chat)
+        let shown = ThreadPhase(session: meta("t", threadType: .prototype), thread: thread([]), document: nil, hasLooks: true)
+        #expect(shown.defaultSegment(in: segments) == .looks)
+        #expect(SegmentRules.segment(chosen: .chat, in: segments, phase: shown) == .chat)
+        #expect(ThreadSegment.looks.title == "Looks")
     }
 
     @Test("orchestration is the fleet once agents exist") func orchestrationIsTheFleetOnceAgentsExist() {

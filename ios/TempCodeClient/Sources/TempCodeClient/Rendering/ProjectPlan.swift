@@ -282,14 +282,16 @@ public enum ProjectPlan {
         """
     }
 
-    /// The first message of an orchestration thread started for one milestone.
-    public static func orchestrationBrief(planPath: String, milestone m: Milestone) -> String {
+    /// The first message of an implementation thread that builds one
+    /// milestone straight from the project plan (the desktop's
+    /// `milestoneBuildBrief`).
+    public static func buildBrief(planPath: String, milestone m: Milestone) -> String {
         """
-        Orchestrate milestone \(m.index) of the project plan at \(planPath): "\(m.title)".
+        Build milestone \(m.index) of the project plan at \(planPath): "\(m.title)".
 
         \(describe(m))
 
-        Read the project plan first for the goals and the current state, then split this one milestone across subagents and land it; its "Done when" is the finish line. Other milestones are out of scope.
+        Read the project plan first for the goals and the current state, then build this one milestone and land it; its "Done when" is the finish line. Other milestones are out of scope.
         """
     }
 
@@ -305,13 +307,13 @@ public enum ProjectPlan {
 
     /// The turn "Revise the plan" sends into the plan thread.
     /// The card's and the chip's start rows, the desktop's words (ProjectPlanCard.tsx): "Plan milestone 3",
-    /// "Orchestrate milestone 3"; with no milestone left, the verb alone.
+    /// "Build milestone 3"; with no milestone left, the verb alone.
     public static func planLabel(next index: Int?) -> String {
         index.map { "Plan milestone \($0)" } ?? "Plan the next milestone"
     }
 
-    public static func orchestrateLabel(next index: Int?) -> String {
-        index.map { "Orchestrate milestone \($0)" } ?? "Orchestrate the next milestone"
+    public static func buildLabel(next index: Int?) -> String {
+        index.map { "Build milestone \($0)" } ?? "Build the next milestone"
     }
 
     public static func reviseText(_ ask: String) -> String {
@@ -335,17 +337,18 @@ public enum ProjectPlan {
 extension ThreadDraft {
     public enum MilestoneKind: Sendable, Hashable {
         case planning
-        case orchestration
+        case build
     }
 
-    /// "Plan the next milestone" and "Start an orchestration thread for
-    /// milestone N" (the desktop's startMilestonePlanning and
-    /// startMilestoneOrchestration): the plan thread's project, workspace,
-    /// cwd and permission, the catalog choice the sheet made, the milestone's
-    /// title and brief; the orchestration carries the plan file and the
-    /// milestone's done-when as its goal. The caller links the milestone
-    /// over `projectPlan.link` after the create. Nil when the plan thread has
-    /// no file or no project.
+    /// "Plan the next milestone" and "Build milestone N" (the desktop's
+    /// startMilestonePlanning and startMilestoneBuild): the plan thread's
+    /// project, workspace, cwd and permission, the catalog choice the sheet
+    /// made, the milestone's title and brief. The build is an implementation
+    /// thread with the milestone's done-when as its goal; its brief names the
+    /// plan file, and it carries no `planPath`, which would set it ticking a
+    /// task list the project plan does not have. The caller links the
+    /// milestone over `projectPlan.link` after the create. Nil when the plan
+    /// thread has no file or no project.
     public static func milestone(from plan: SessionMeta, milestone: ProjectPlan.Milestone, kind: MilestoneKind, provider: ProviderId, model: String, reasoning: Reasoning?) -> ThreadDraft? {
         guard let planPath = plan.planPath, plan.projectId != nil else { return nil }
         switch kind {
@@ -362,9 +365,9 @@ extension ThreadDraft {
                 title: ProjectPlan.threadTitle(milestone),
                 brief: ProjectPlan.planningBrief(planPath: planPath, milestone: milestone)
             )
-        case .orchestration:
+        case .build:
             return ThreadDraft(
-                threadType: .orchestration,
+                threadType: .implementation,
                 provider: provider,
                 model: model,
                 reasoning: reasoning,
@@ -372,10 +375,9 @@ extension ThreadDraft {
                 workspaceId: plan.workspaceId,
                 cwd: plan.cwd,
                 permission: plan.permission,
-                planPath: planPath,
                 goal: milestone.doneWhen,
                 title: ProjectPlan.threadTitle(milestone),
-                brief: ProjectPlan.orchestrationBrief(planPath: planPath, milestone: milestone)
+                brief: ProjectPlan.buildBrief(planPath: planPath, milestone: milestone)
             )
         }
     }

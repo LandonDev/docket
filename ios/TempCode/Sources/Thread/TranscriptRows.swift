@@ -88,12 +88,25 @@ struct UserTurnRow: View {
     let client: EnvironmentClient
     @State private var expanded = false
     @Environment(\.transcriptFollow) private var follow
+    @Environment(\.transcriptThread) private var thread
 
     private static let foldLines = 6
 
+    /// A message he sent on from another thread (Send to thread…, Report to Docket…): the quote stands apart from his
+    /// own line. Only a row the host stamped as his reads as one; a row a thread wrote, or one from before the stamp,
+    /// is drawn as it went.
+    private var forwarded: Forwarded? { turn.wroteBy == .person ? ForwardText.parse(turn.text) : nil }
+
     /// The chips a Work message carried and his words around them (`SentChips`, the desktop's `sentChipsOf`); a
     /// message with no chip lines is its text untouched, read with one prefix check.
-    private var parts: (chips: [SentChips.Chip], text: String) { SentChips.of(turn.text) }
+    private func parts(_ forwarded: Forwarded?) -> (chips: [SentChips.Chip], text: String) { SentChips.of(forwarded?.words ?? turn.text) }
+
+    /// The message as Send to thread… takes it: the words as stored (the host reads a forward back itself), by its row
+    /// once the host has echoed it; one not echoed yet is his own send.
+    private var source: ForwardSource? {
+        guard let thread else { return nil }
+        return ForwardSource(thread: thread, seq: turn.seq >= 0 ? turn.seq : nil, text: turn.text, wrote: turn.wroteBy)
+    }
 
     /// Long enough that the fold is worth a tap.
     private func folds(_ text: String) -> Bool {
@@ -122,11 +135,15 @@ struct UserTurnRow: View {
     }
 
     private var bubble: some View {
-        let parts = parts
+        let forwarded = forwarded
+        let parts = parts(forwarded)
         let folds = folds(parts.text)
         return VStack(alignment: .leading, spacing: TranscriptMetrics.Gap.block) {
             if !turn.attachments.isEmpty {
                 AttachmentWrap(attachments: turn.attachments, client: client)
+            }
+            if let forwarded {
+                ForwardedQuote(forwarded: forwarded)
             }
             if !parts.chips.isEmpty {
                 SentChipRow(chips: parts.chips)
@@ -138,9 +155,19 @@ struct UserTurnRow: View {
                     .lineLimit(folds && !expanded ? Self.foldLines : nil)
                     .fixedSize(horizontal: false, vertical: true)
                 if folds {
-                    Text(expanded ? "Show less" : "Show more")
+                    if forwarded != nil {
+                        Button(expanded ? "Show less" : "Show more") {
+                            TranscriptFollow.resize(follow) { expanded.toggle() }
+                        }
                         .transcriptType(TranscriptType.line, weight: .medium)
                         .foregroundStyle(.secondary)
+                        .buttonStyle(.pressableControl)
+                        .accessibilityLabel(expanded ? "Show less of your note" : "Show more of your note")
+                    } else {
+                        Text(expanded ? "Show less" : "Show more")
+                            .transcriptType(TranscriptType.line, weight: .medium)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
         }
@@ -148,12 +175,71 @@ struct UserTurnRow: View {
         .background(Surface.card, in: RoundedRectangle.corner(TranscriptMetrics.bubbleRadius))
         .contentShape(RoundedRectangle.corner(TranscriptMetrics.bubbleRadius))
         .onTapGesture {
-            guard folds else { return }
+            guard folds, forwarded == nil else { return }
             TranscriptFollow.resize(follow) { expanded.toggle() }
         }
         .contextMenu {
             if !turn.text.isEmpty {
-                Button("Copy Message", icon: .docOnDoc) { UIPasteboard.general.string = turn.text }
+                // A forward copies as plain words, never its tags, reference or notes.
+                Button("Copy Message", icon: .docOnDoc) { UIPasteboard.general.string = forwarded?.plain ?? turn.text }
+                ForwardMenuItems(source: source)
+            }
+        }
+    }
+}
+
+/// The message he sent on, inside his bubble over his own line (the desktop's transcript/ForwardedQuote.tsx): one
+/// line in the detail type, the forward glyph and "From" or "Reported from" muted, then the thread's name in
+/// foreground; under it the quote behind the 2 pt rule, muted, with up to four lines. Show more appears if the
+/// text layout cut the quote.
+struct ForwardedQuote: View {
+    let forwarded: Forwarded
+    @Environment(\.transcriptFollow) private var follow
+    @State private var expanded = false
+    @State private var truncated = false
+
+    var body: some View {
+        let excerpt = expanded ? forwarded.excerpt : forwarded.collapsedExcerpt
+        VStack(alignment: .leading, spacing: TranscriptMetrics.Gap.line) {
+            HStack(spacing: TranscriptMetrics.wordGap) {
+                TranscriptGlyph(.arrowshapeTurnUpRight, side: GlyphMetrics.card)
+                    .foregroundStyle(.secondary)
+                Text(forwarded.lead)
+                    .foregroundStyle(.secondary)
+                    .layoutPriority(1)
+                Text(forwarded.from.title)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+            }
+            .transcriptType(TranscriptType.detail)
+            .accessibilityElement(children: .combine)
+            if !excerpt.isEmpty {
+                Text(excerpt)
+                    .transcriptType(TranscriptType.prose)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(expanded ? nil : Forwarded.excerptLines)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onPreferenceChange(Text.LayoutKey.self) { layouts in
+                        guard !expanded else { return }
+                        truncated = layouts.contains { $0.layout.isTruncated }
+                    }
+                    .padding(.leading, 12)
+                    .overlay(alignment: .leading) {
+                        Capsule()
+                            .fill(TranscriptStyle.edge)
+                            .frame(width: 2)
+                            .padding(.vertical, TranscriptMetrics.Gap.line / 2)
+                    }
+            }
+            if !excerpt.isEmpty, let control = Forwarded.quoteControl(expanded: expanded, truncated: truncated) {
+                Button(control.title) {
+                    TranscriptFollow.resize(follow) { expanded.toggle() }
+                }
+                .transcriptType(TranscriptType.line, weight: .medium)
+                .foregroundStyle(.secondary)
+                .buttonStyle(.pressableControl)
+                .padding(.leading, 12)
+                .accessibilityLabel(control.accessibilityLabel)
             }
         }
     }
@@ -523,10 +609,14 @@ struct ApprovalCard: View {
 /// footnote medium, and under it on the 24 pt text edge each prompt in
 /// footnote muted, its options as 28 pt rows with their description line (the
 /// picked one on `muted`), an Other field
-/// when the question takes free text, then Answer sends the whole set. The
-/// key tiles are the desktop's keyboard and stay there. Once answered, the
-/// chosen rows stay and the rest fall away. A key that cannot act sees the
-/// card read-only with one line saying why.
+/// when the question takes free text, then Answer sends the whole set, and
+/// before it, on a set of several questions that each mark an option, Take
+/// all recommended. The key tiles are the desktop's keyboard and stay there.
+/// Once answered, the chosen rows stay, named without their mark, and the
+/// rest fall away; a card his message answered is one line, "Answered in
+/// your message", since the message's own row holds the words. A question
+/// waits for its answer however long that takes: nothing here times it. A
+/// key that cannot act sees the card read-only with one line saying why.
 struct QuestionCard: View {
     let question: QuestionItem
     let client: EnvironmentClient
@@ -543,12 +633,20 @@ struct QuestionCard: View {
     private var resolved: Bool { question.resolved || answers != nil }
 
     var body: some View {
+        if question.answeredByMessage {
+            NoticeLine(icon: .checkmark, lead: "Answered", details: ["in your message"])
+        } else {
+            card
+        }
+    }
+
+    private var card: some View {
         let answers = answers
         let resolved = resolved
         let block = client.operateBlock
         let readOnly = resolved || block != nil
         let specs = question.request.questions
-        ThreadCard {
+        return ThreadCard {
             VStack(alignment: .leading, spacing: TranscriptMetrics.Gap.block) {
                 HStack(alignment: .firstTextBaseline, spacing: TranscriptMetrics.glyphGap) {
                     TranscriptGlyph(.questionmarkCircle, side: TranscriptStyle.cardGlyph)
@@ -574,7 +672,8 @@ struct QuestionCard: View {
                             ForEach(Array(spec.options.enumerated()), id: \.offset) { at, option in
                                 let picked = chosen.contains(option.label)
                                 if !resolved || picked {
-                                    OptionRow(label: option.label, description: option.description, picked: picked, enabled: !readOnly) {
+                                    // An answered line names an option without its mark.
+                                    OptionRow(label: resolved ? Questions.plainLabel(option.label) : option.label, description: option.description, picked: picked, enabled: !readOnly) {
                                         pick(option.label, in: index, multi: spec.multiSelect == true)
                                     }
                                     // Every point of the stack's band is the nearest option's, and the
@@ -605,7 +704,7 @@ struct QuestionCard: View {
                         .foregroundStyle(.secondary)
                         .transition(.opacity)
                 } else if !resolved {
-                    QuestionActions(question: question, client: client, sessionId: sessionId, answers: set, complete: complete)
+                    QuestionActions(question: question, client: client, sessionId: sessionId, answers: set, complete: complete, recommended: Questions.recommendedAnswers(specs))
                         .transition(.opacity)
                 }
                 }

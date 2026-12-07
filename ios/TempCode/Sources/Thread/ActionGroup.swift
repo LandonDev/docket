@@ -575,4 +575,6 @@ private struct OutputBox: View {
 extension EnvironmentValues {
     /// The thread's working directory: a group's line and its rows read paths relative to it.
     @Entry var transcriptCwd: String? = nil
+    /// The thread the transcript draws, by host and id: a message's Send to thread… names it as the source.
+    @Entry var transcriptThread: ThreadRef? = nil
 }

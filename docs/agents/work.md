@@ -500,7 +500,10 @@ device kind the host reads from the caller's key (`desktop`, `phone`, `web`,
   read-only: `bun scripts/work-screen-use.ts <docket.db>`.
   The query is `BY_SCREEN` and `BY_WEEK` in screenUse.ts; a week is the
   Monday it starts on, UTC.
-- No screen shows the counts. The phone's Work pages are not counted yet.
+- No screen shows the counts. The phone counts too, never awaited and drawing nothing: a job's view
+  (`Route.workView`) to its workspace's host, a Work list place and the Digest to the Work home (the box, else the
+  first host with Work on: the phone cannot read the desktop's pick), a job's Files as that job's `files` view; a key
+  without operate sends nothing (client package Work/Shell/ScreenUse.swift, `KeyMay.useOpened`).
 - The Digest's day is seen only when he opens it. Closing its toast hides the
   toast in every window (a localStorage mark, `CLOSED_DAYS_KEY` in DigestHost.tsx;
   `digestToast` in notice.ts) and leaves the day unseen on the host.

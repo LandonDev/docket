@@ -35,6 +35,7 @@ struct ResultsList: View {
 
     let model: ResultsModel
     let style: Style
+    @State private var actionWidth: CGFloat = 0
 
     var body: some View {
         // The panel's gate counts the body that owns the section's reads (`PerfCounters`).
@@ -74,36 +75,11 @@ struct ResultsList: View {
     }
 
     private func row(_ result: WorkResult) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: Layout.pageRowGap) {
-            VStack(alignment: .leading, spacing: ResultsMetrics.lineGap) {
-                Text(result.summary)
-                    .textStep(.title)
-                    .strikethrough(result.undoneAt != nil, color: Ink.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
-                    if let account = result.account { Text(account).textStep(.meta).lineLimit(1) }
-                    Text(HeldTime.of(result.createdAt)).textStep(.stamp)
-                }
-            }
-            Spacer(minLength: Layout.washInset)
-            if result.undoneAt != nil {
-                Text("Undone").textStep(.stamp)
-            } else if let undo = result.undo, model.client.work.may(.outboxUndo) {
-                Button(undo.label ?? "Undo") { Task { await model.run(result) } }
-                    .tcButton(.secondary, size: .small)
-                    .disabled(model.undoing.contains(result.id) || model.stale)
-            }
+        ResultRow(result: result, refusal: model.refused[result.id], canUndo: model.client.work.may(.outboxUndo),
+                  undoDisabled: model.undoing.contains(result.id) || model.stale, actionWidth: $actionWidth) {
+            Task { await model.run(result) }
         }
-        .padding(.vertical, Layout.rowVertical)
-        .frame(minHeight: Layout.rowHeight)
-        .tcRow(.ruled)
     }
-}
-
-/// Results' own length: between a row's summary and its account and time, the kit's gap between a card's name and
-/// its second line.
-private enum ResultsMetrics {
-    static let lineGap = CardMetrics.branchGap
 }
 
 /// One thread's Results: the rows the host last answered, its failure while it has none, and the Undo presses on
@@ -122,6 +98,8 @@ final class ResultsModel {
     /// The last refresh failed over rows shown (shared only): they stay, with no Undo.
     private(set) var stale = false
     private(set) var undoing: Set<String> = []
+    /// A batch's Undo the host refused because it grew since it was drawn: its words, on its row until he presses again.
+    private(set) var refused: [String: String] = [:]
     @ObservationIgnored private var revision = ReadRevision()
     @ObservationIgnored private var reading: Task<Void, Never>?
 
@@ -195,6 +173,7 @@ final class ResultsModel {
     func run(_ result: WorkResult) async {
         guard !undoing.contains(result.id), !stale else { return }
         undoing.insert(result.id)
+        refused[result.id] = nil
         defer { undoing.remove(result.id) }
         // Undo acts outward again: the link and the owner's check first, under the key frozen before it; what did not go
         // is said where a failure is.
@@ -206,7 +185,11 @@ final class ResultsModel {
             let undone = try await client.work.undo(result, key: key)
             if let index = results?.firstIndex(where: { $0.id == undone.id }) { results?[index] = undone }
         } catch {
-            FleetToastCenter.shared.post(message: "Not undone: \(ActionError.wrap(error).message)")
+            let message = ActionError.wrap(error).message
+            // A batch that grew since it was drawn: said on its row, and the rows read again so he sees what it holds now.
+            guard let line = ResultRules.onRow(message) else { return FleetToastCenter.shared.post(message: "Not undone: \(message)") }
+            refused[result.id] = line
+            _ = await fetch()
         }
     }
 }

@@ -211,9 +211,9 @@ struct ProjectPlanChip: View {
         }
         .disabled(locked || next == nil || plan == nil)
         Button {
-            start(.orchestration, state)
+            start(.build, state)
         } label: {
-            Label(ProjectPlan.orchestrateLabel(next: next?.index), icon: .arrowTriangleBranch)
+            Label(ProjectPlan.buildLabel(next: next?.index), icon: ThreadType.implementation.icon)
         }
         .disabled(locked || next == nil || plan == nil)
         Button {

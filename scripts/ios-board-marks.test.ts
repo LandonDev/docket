@@ -216,3 +216,38 @@ describe("the master's timeline", () => {
     expect(row("fact")).toContain(".lineLimit(typeSize.isAccessibilitySize ? nil : 1)");
   });
 });
+
+
+describe("New thread choices", () => {
+  const sheet = read("Shell/ThreadSheets.swift");
+
+  it("uses the title's baseline for both marks and reserves the check's space", () => {
+    const row = block(sheet, "struct ThreadTypeRow");
+    expect(row).toMatch(/HStack\(alignment: \.firstTextBaseline, spacing: Layout\.rowGap\)/);
+    expect(row).toMatch(/Glyph\(pick\.icon/);
+    expect(row).toMatch(/Glyph\(\.checkmark\)\s+\.foregroundStyle\(Ink\.foreground\)\s+\.opacity\(checked \? 1 : 0\)/);
+  });
+
+  it("updates the choice and uses it for the check and selected trait", () => {
+    const list = block(sheet, "private struct ThreadTypeList");
+    expect(list).toMatch(/let chosen = candidate == pick/);
+    expect(list).toMatch(/Button \{\s+pick = candidate/);
+    expect(list).toMatch(/ThreadTypeRow\(pick: candidate, checked: chosen\)/);
+    expect(list).toMatch(/\.accessibilityAddTraits\(chosen \? \.isSelected : \[\]\)/);
+  });
+});
+
+
+describe("selecting on a master's own board page", () => {
+  const posed = block(read("Thread/ThreadScreen.swift"), "private func posed(");
+
+  it("hides the mounted dock and leaves the bottom fade to the select foot", () => {
+    expect(posed).toMatch(/let hidesDock = boardSelecting && segment == \.board && mode != \.twoPane/);
+    expect(posed).toMatch(/dock\(session: session[^\n]+\)\s+\.frame\(height: hidesDock \? 0 : nil, alignment: \.top\)\s+\.opacity\(hidesDock \? 0 : 1\)/);
+    expect(posed).toMatch(/\.scrollEdgeEffectHidden\(hidesDock, for: \.bottom\)/);
+  });
+
+  it("clears the field's focus only when the dock disappears", () => {
+    expect(posed).toMatch(/\.onChange\(of: hidesDock\) \{ _, hidden in if hidden \{ composerFocused = false \}/);
+  });
+});

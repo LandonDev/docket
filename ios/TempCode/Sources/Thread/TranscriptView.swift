@@ -165,6 +165,7 @@ struct TranscriptView: View {
             .environment(\.proofGroupTap, proofTap)
             #endif
             .environment(\.transcriptCwd, cwd)
+            .environment(\.transcriptThread, ThreadRef(environmentId: client.environment.id, sessionId: sessionId))
             .task(id: sessionId) { cwd = client.session(sessionId)?.cwd }
             .task(id: waitIds) { await watchWaits(waitIds) }
             // The window keeps the row it starts at; a resize clears it and the next pass records the new one.

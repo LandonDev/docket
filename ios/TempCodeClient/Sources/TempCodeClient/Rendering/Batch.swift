@@ -689,10 +689,15 @@ public enum BoardActions {
         case .pause: "pause"
         case .resume, .continueLimit, .continueAsFallback: "resume"
         case .stop: "stop"
+        case .unqueue: "remove"
         case .archive: "archive"
         case .unknown: "change"
         }
-        let how = action == .continueAsFallback ? " as Opus" : ""
+        let how = switch action {
+        case .continueAsFallback: " as Opus"
+        case .unqueue: " from the queue"
+        default: ""
+        }
         return ("Couldn't \(verb) \(failed) \(failed == 1 ? "thread" : "threads")\(how)", "\(firstTitle): \(firstError)")
     }
 
@@ -782,9 +787,6 @@ public enum BoardActions {
     public static func afterChoices(_ rows: [MasterBoard.Row]) -> [MasterBoard.Row] {
         rows.sorted { ($0.createdAt, $0.key) < ($1.createdAt, $1.key) }
     }
-
-    /// The add sheet's types in the desktop's order (AddThreadDialog.tsx TYPES; no chat).
-    public static let addTypes: [ThreadType] = [.implementation, .planning, .orchestration, .research, .projectPlan]
 
     /// 1M is offered for a Claude model whose catalog `context` is at least 1,000,000 (catalog.ts supportsContext1m).
     public static func supportsContext1m(provider: ProviderId, model: ModelInfo?) -> Bool {

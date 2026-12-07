@@ -31,7 +31,19 @@ done…", as the board's does, since its dialog asks about resources. The server
 is `session.batch {action, ids, cleanup?}` (operate), answered by
 `SessionRegistry.batch` through `src/main/server/sessionBatch.ts`: ids
 mapped to roots once, the existing per-session calls four at a time, every
-id answered. Two more actions are the limits strip's presses and no menu
+id answered. `unqueue` is the half of a Stop whose confirm counted threads
+as waiting in the queue ("remove 1 from the queue"): the host takes each
+out only while it is still queued with no start in flight, judged and done
+in one synchronous step (`leaveQueueOnly`), and one that has started, or
+whose start is claimed while its row still reads queued
+(`startingQueued`), is left running and answered in `failed`
+(`QUEUE_LEFT_BEHIND`), where a plain Stop interrupts the turn it is
+becoming. It is an action of its own and not a field on `stop`, so a host
+or relay from before it refuses the request; a field would have been
+dropped and the turn stopped. Stop itself is as it was. The phone's board
+selection sends `unqueue` for the threads its confirm counted in the queue
+and `stop` for the rest (`BatchShown.queued`); the desktop sends `stop`
+for all, as before (sessions-queue-only-stop.test.ts). Two more actions are the limits strip's presses and no menu
 row (`continueLimit`, `continueAsFallback`: of the ids given, the threads
 stopped on a usage limit go on, as they are or as Opus 5.5, each thread
 given answered itself, not its root; `runSessionBatch` hands each root the

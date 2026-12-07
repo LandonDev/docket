@@ -163,6 +163,8 @@ struct ComposerBar: View {
     @State private var photoCount = 0
     /// Work's `@` answers for this thread (a Work thread whose key may ask): made once the chrome says Work.
     @State private var mentionAsk: MentionAsk?
+    /// A master's Also send to: the other masters the next message also goes to, cleared by its send.
+    @State private var alsoTo: [ThreadRef] = []
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -285,6 +287,13 @@ struct ComposerBar: View {
             try? await Task.sleep(for: .seconds(2))
             focused.wrappedValue = true
         }
+        .task(id: chrome.isMaster) {
+            // The send set's `also-line`: two other masters picked, as two ticks in the `+` menu would.
+            guard TestHooks.open == "also-line", chrome.isMaster, alsoTo.isEmpty else { return }
+            try? await Task.sleep(for: .seconds(2))
+            alsoTo = AlsoSend.otherMasters(app.registry.listedHosts, this: ThreadRef(environmentId: client.environment.id, sessionId: sessionId))
+                .filter { $0.ref.environmentId == client.environment.id && $0.meta.title.hasSuffix(" Master") }.reversed().map(\.ref)
+        }
         .onChange(of: seed, initial: true) {
             // The proof's `draft:`: the text lands as if typed and the keyboard comes up; nothing sends.
             guard let seed, block == nil else { return }
@@ -302,7 +311,7 @@ struct ComposerBar: View {
     /// The box, with this thread's field and button. A Work thread's box takes a row dragged in as its chip
     /// (`ChipDrag`: a file, a person, a held item), exactly as an `@` pick does.
     private var box: some View {
-        ComposerBox(placeholder: placeholder, draft: draft, focused: focused, blocked: block.map { $0.sendText(now: Date().timeIntervalSince1970 * 1000, host: client.environment.name) }, canAttach: canAttach, attachEnabled: uploads.count < Self.maxPhotos, onAttach: { picking = true }) {
+        ComposerBox(placeholder: placeholder, draft: draft, focused: focused, blocked: block.map { $0.sendText(now: Date().timeIntervalSince1970 * 1000, host: client.environment.name) }, canAttach: canAttach, attachEnabled: uploads.count < Self.maxPhotos, also: also, onAttach: { picking = true }) {
             ComposerButton(intent: intent, enabled: enabled, offersQueue: offersQueue, holding: $holding, reduced: reduceMotion, onTap: act, onQueue: queue)
         }
         .dropDestination(for: ChipDrag.self) { drags, _ in
@@ -313,6 +322,20 @@ struct ComposerBar: View {
         // Pause (Desk/DeskCommands.swift `ComposerReturnKeys`, on the field). Read at the key, never in this body. On the
         // iPad alone; Escape there shuts the mention list.
         .composerReturn(ComposerReturnAction(canSend: { enabled && intent != .pause }, mentionListOpen: { offersMentions && MentionShut.open(draft) }, send: act, shutMention: { MentionShut.shut(draft) }))
+    }
+
+    /// A master's picks for the box; nil on any other thread.
+    private var also: AlsoPicks? {
+        guard chrome.isMaster else { return nil }
+        return AlsoPicks(this: ThreadRef(environmentId: client.environment.id, sessionId: sessionId), picked: alsoTo,
+                         toggle: { ref in
+                             if let at = alsoTo.firstIndex(of: ref) { alsoTo.remove(at: at) } else { alsoTo.append(ref) }
+                             if failure == AlsoSend.noFiles { failure = nil }
+                         },
+                         clear: {
+                             alsoTo = []
+                             if failure == AlsoSend.noFiles { failure = nil }
+                         })
     }
 
     /// An `@` row picked: its chip goes in the box and the typed `@words` leave it; the caret stays in the field.
@@ -412,6 +435,12 @@ struct ComposerBar: View {
     private func submit(_ deliver: @escaping (String, TurnModel?, [Attachment]) async throws -> Void) {
         let typed = draft.trimmed
         guard !typed.isEmpty || hasChips || !uploads.isEmpty, !busy, photosSettled else { return }
+        // A copy to another master carries words alone: with photos in the box nothing goes, and the line says why.
+        let also = chrome.isMaster ? alsoTo : []
+        if !also.isEmpty, !uploads.isEmpty {
+            failure = AlsoSend.noFiles
+            return
+        }
         busy = true
         // The chips go out as their lines above his words (`ChipWords.message`, the desktop's `withContextChips`).
         let chips = chrome.work ? chipBox.take() : []
@@ -428,16 +457,22 @@ struct ComposerBar: View {
         let photos = uploads
         let attachments = photos.compactMap(\.committed)
         uploads = []
+        // The picks are for this message alone.
+        alsoTo = []
+        let registry = app.registry
         Task {
             defer { busy = false }
             do {
                 try await deliver(body, settings, attachments)
                 // The pick went with the turn; the chips follow the thread's model again once its push lands.
                 choice.release()
+                // His own send went: the same words to each picked master, each through its own host.
+                if !also.isEmpty { await AlsoSendRun.run(also, text: body, registry: registry) }
             } catch {
                 if !typed.isEmpty { draft.restore(typed) }
                 chipBox.restore(chips)
                 uploads = photos + uploads
+                if alsoTo.isEmpty { alsoTo = also }
                 failure = ActionError.wrap(error).message
             }
         }
@@ -591,6 +626,8 @@ struct ComposerBox<Trailing: View>: View {
     var blocked: String?
     var canAttach = true
     var attachEnabled = true
+    /// A master's: `+` is a menu that ends in Also send to, and the picks show as one line over the field.
+    var also: AlsoPicks?
     let onAttach: () -> Void
     @ViewBuilder let button: Trailing
     /// `+` at the text size in use: 28 pt at the default, never past the touch's 44.
@@ -598,16 +635,50 @@ struct ComposerBox<Trailing: View>: View {
     private var side: CGFloat { ComposerMetrics.side(scaledSide) }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if blocked == nil, let also, !also.picked.isEmpty {
+                AlsoLine(also: also)
+                    // On the field's text edge: past `+` and the gap after it.
+                    .padding(.leading, canAttach ? side + ComposerMetrics.gap : ComposerMetrics.gap)
+                    .transition(.opacity)
+            }
+            row
+        }
+        .padding(.horizontal, ComposerMetrics.inset)
+        .padding(.vertical, ComposerMetrics.edge)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(ComposerSurface(off: blocked != nil))
+        .contentShape(RoundedRectangle.corner(ComposerMetrics.radius))
+        .onTapGesture { if blocked == nil { focused.wrappedValue = true } }
+        .animation(Motion.crossFade, value: also?.picked.isEmpty ?? true)
+    }
+
+    private var plus: some View {
+        Glyph(.plus)
+            .dynamicTypeSize(...ComposerMetrics.glyphCap)
+            .foregroundStyle(attachEnabled || also != nil ? Ink.muted : Ink.faint)
+            .frame(width: side, height: side)
+            .padding(ComposerMetrics.hitOutset(side))
+            .contentShape(Rectangle())
+            .padding(-ComposerMetrics.hitOutset(side))
+    }
+
+    private var row: some View {
         HStack(alignment: .bottom, spacing: ComposerMetrics.gap) {
-            if canAttach {
+            if canAttach, let also {
+                Menu {
+                    Button("Add photos", icon: .photo, action: onAttach)
+                        .disabled(!attachEnabled)
+                    AlsoSendMenu(also: also)
+                } label: {
+                    plus
+                }
+                .buttonStyle(.pressable)
+                .accessibilityLabel("Add")
+                .transition(.opacity)
+            } else if canAttach {
                 Button(action: onAttach) {
-                    Glyph(.plus)
-                        .dynamicTypeSize(...ComposerMetrics.glyphCap)
-                        .foregroundStyle(attachEnabled ? Ink.muted : Ink.faint)
-                        .frame(width: side, height: side)
-                        .padding(ComposerMetrics.hitOutset(side))
-                        .contentShape(Rectangle())
-                        .padding(-ComposerMetrics.hitOutset(side))
+                    plus
                 }
                 .buttonStyle(.pressable)
                 .disabled(!attachEnabled)
@@ -634,12 +705,6 @@ struct ComposerBox<Trailing: View>: View {
                     .transition(.opacity)
             }
         }
-        .padding(.horizontal, ComposerMetrics.inset)
-        .padding(.vertical, ComposerMetrics.edge)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .modifier(ComposerSurface(off: blocked != nil))
-        .contentShape(RoundedRectangle.corner(ComposerMetrics.radius))
-        .onTapGesture { if blocked == nil { focused.wrappedValue = true } }
     }
 }
 

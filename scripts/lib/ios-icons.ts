@@ -91,6 +91,7 @@ export const IOS_ICONS: Record<string, Drawing> = {
   'person.crop.circle.badge.plus': 'UserAdd01Icon',
   'map': 'MapsIcon',
   'map.fill': 'MapsIcon',
+  flag: 'Flag02Icon',
   'flag.checkered': 'MilestoneIcon',
   'checklist': 'CheckListIcon',
   'checklist.checked': 'CheckListIcon',

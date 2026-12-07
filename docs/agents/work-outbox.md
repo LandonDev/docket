@@ -1291,7 +1291,7 @@ changed since is left as it is. What was left ends the row's summary
 undone". `work.outbox.undo` takes `shown`, how many acts the batch held as
 his window drew it: a batch is undone only as it was seen, so one that grew
 since is refused (`BATCH_GREW`), and so is a press that names no count
-(`BATCH_UNSEEN`: the phone, until it sends one). The batch's words count
+(`BATCH_UNSEEN`; the phone sends its count too, `WorkHost.undo`). The batch's words count
 what each act landed (`result.ref.left`) and keep the names of what was not
 done ("…; not done: a.txt, b.txt"). A thread cannot run this way back:
 `files_undo {acts}` answers only to his press (`UNDO_HIS`), and the tool's

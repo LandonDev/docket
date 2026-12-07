@@ -1110,7 +1110,11 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
     id: z.string(),
     method: z.literal('session.batch'),
     params: z.object({
-      action: z.enum(['pause', 'resume', 'stop', 'archive', 'continueLimit', 'continueAsFallback']),
+      /** `unqueue` is the half of a Stop he confirmed as "remove from the queue": each thread leaves the queue
+       *  only while it is still queued with no start in flight; one that has started is left running and
+       *  answered in `failed` (`QUEUE_LEFT_BEHIND`). An action of its own, not a field on `stop`, so a host or
+       *  relay from before it refuses the request where it would have dropped a field and stopped the turn. */
+      action: z.enum(['pause', 'resume', 'stop', 'unqueue', 'archive', 'continueLimit', 'continueAsFallback']),
       ids: z.array(z.string()),
       cleanup: z.boolean().optional()
     })

@@ -12,7 +12,10 @@ import TempCodeContract
 /// host carries that host's glyph. The row drills into the child's own
 /// thread screen; its context menu (the kit's, local rows only) adds Start
 /// now and Remove from queue for a queued child, Pause and Stop for a working
-/// one, Resume for a paused or stopped one.
+/// one, Resume for a paused or stopped one, End review and land for one in a
+/// review (his message to the master) and a limit's own press for a thread a
+/// limit holds. While he selects (`tick`), a row on this host wears a tick in
+/// its type's place and a tap ticks it; its menu and its verb rest.
 struct BoardThreadRow: View {
     let placed: MasterBoard.Placed
     let dense: Bool
@@ -24,6 +27,11 @@ struct BoardThreadRow: View {
     /// The thread's subagents that wait on him.
     let agents: [MasterBoard.AgentLine]
     let now: Int
+    /// He is selecting and this row takes a tick: whether it is ticked. nil at rest, and on a row with no tick.
+    var tick: Bool?
+    var onTick: () -> Void = {}
+    /// His message to the master, as if typed (End review and land); nil for a key that cannot send it.
+    var onTell: ((String) -> Void)?
     @State private var failure: String?
 
     var body: some View {
@@ -31,7 +39,7 @@ struct BoardThreadRow: View {
         let line = MasterBoard.line(placed, hostName: hostName) { MasterBoard.clockTime($0) }
         let clock = MasterBoard.clock(placed, now: now)
         // A stopped thread under Needs you shows its one verb at rest; every other verb is in the row's menu.
-        let verb = placed.group == .needs && row.environmentId == nil ? MasterBoard.verb(row.status) : nil
+        let verb = tick == nil && placed.group == .needs && row.environmentId == nil ? MasterBoard.verb(row.status) : nil
         let press: (title: String, action: () -> Void)? = verb.map { verb in (title: verb.rawValue, action: { act(verb) }) }
         let label = Group {
             if dense {
@@ -40,6 +48,8 @@ struct BoardThreadRow: View {
                 LiveRowLabel(
                     row: row,
                     line: line,
+                    thumbs: placed.digest?.looks?.showing == true ? placed.digest?.looks?.thumbs ?? [] : [],
+                    client: client,
                     clock: clock,
                     tally: MasterBoard.tally(placed),
                     agents: agents,
@@ -49,16 +59,25 @@ struct BoardThreadRow: View {
                 )
             }
         }
-        linked(label)
-            .modifier(RowActions(row: row, client: client))
-            .alert("Couldn't do that", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(failure ?? "")
-            }
-            // A row with a button of its own keeps it reachable; a plain row reads as one element.
-            .accessibilityElement(children: verb == nil && agents.isEmpty ? .combine : .contain)
-            .accessibilityIdentifier("master-row-\(row.key)")
+        if let tick {
+            Button(action: onTick) { label }
+                .buttonStyle(.pressableStatic)
+                .environment(\.boardTick, tick)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(tick ? .isSelected : [])
+                .accessibilityIdentifier("master-row-\(row.key)")
+        } else {
+            linked(label)
+                .modifier(RowActions(row: row, client: client, review: MasterBoard.inReview(placed.digest?.state) ? onTell : nil))
+                .alert("Couldn't do that", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text(failure ?? "")
+                }
+                // A row with a button of its own keeps it reachable; a plain row reads as one element.
+                .accessibilityElement(children: verb == nil && agents.isEmpty ? .combine : .contain)
+                .accessibilityIdentifier("master-row-\(row.key)")
+        }
     }
 
     /// A local row pushes the thread screen; a remote row with a paired host
@@ -108,17 +127,35 @@ private func markStatus(_ state: MasterBoard.RowState) -> SessionStatus {
     }
 }
 
+private struct BoardTickKey: EnvironmentKey {
+    static let defaultValue: Bool? = nil
+}
+
+extension EnvironmentValues {
+    /// While he selects on a master's board: whether the row is ticked; nil at rest and on a row that takes no tick.
+    var boardTick: Bool? {
+        get { self[BoardTickKey.self] }
+        set { self[BoardTickKey.self] = newValue }
+    }
+}
+
 /// A master in a batch is a sub-master: the crown in the type's column. Every
 /// other row its type's glyph, in the type's tint; `quiet` (a landing he has
-/// seen) draws it muted, so the rows that ask least carry no colour.
+/// seen) draws it muted, so the rows that ask least carry no colour. While he
+/// selects, the column holds the row's tick, the Outbox's (`OutboxTick`): a
+/// `primary` disc with its check once ticked, the bare ring muted.
 private struct RowKindGlyph: View {
     let row: MasterBoard.Row
     var weight: Font.Weight = .regular
     var quiet = false
+    @Environment(\.boardTick) private var tick
     @ScaledMetric(relativeTo: .subheadline) private var width = Layout.glyphWidth
 
     var body: some View {
-        if row.meta?.isMaster == true {
+        if let tick {
+            OutboxTick(on: tick)
+                .frame(width: width)
+        } else if row.meta?.isMaster == true {
             Glyph(.crown, weight: weight, label: "Master")
                 .foregroundStyle(Ink.muted)
                 .frame(width: width)
@@ -169,6 +206,9 @@ private struct UnderWords: ViewModifier {
 private struct LiveRowLabel: View {
     let row: MasterBoard.Row
     let line: MasterBoard.BoardLine
+    /// A prototype showing looks: up to four of them as small pictures under its line.
+    let thumbs: [BoardDigest.Looks.Thumb]
+    let client: EnvironmentClient?
     let clock: String
     let tally: MasterBoard.Tally?
     let agents: [MasterBoard.AgentLine]
@@ -192,6 +232,11 @@ private struct LiveRowLabel: View {
                 HStack(alignment: lineAlignment, spacing: Layout.rowGap) {
                     Lead { AgentStatusMark(status: markStatus(line.state), weight: .medium) }
                     statusLine
+                }
+                if !thumbs.isEmpty, let client {
+                    LookStrip(client: client, thumbs: thumbs)
+                        .padding(.leading, LooksLayout.stripInset)
+                        .padding(.top, Layout.rowVertical)
                 }
                 ForEach(agents) { agent in
                     HStack(spacing: Layout.rowGap) {
@@ -217,10 +262,13 @@ private struct LiveRowLabel: View {
             .textStep(.title, weight: .medium)
     }
 
+    @ViewBuilder
     private var clockText: some View {
-        Text(clock)
-            .textStep(.stamp)
-            .lineLimit(1)
+        if !clock.isEmpty {
+            Text(clock)
+                .textStep(.stamp)
+                .lineLimit(1)
+        }
     }
 
     @ViewBuilder
@@ -507,40 +555,33 @@ struct BoardNeedRow: View {
     }
 }
 
-/// A model's usage limit: its name, the threads it holds and until when, and
-/// Resume all. The threads themselves sit under Waiting.
+/// A limit that is out, in the limits strip's words (`LimitRowLabel`,
+/// Shell/LimitStripRows.swift): what is out and until when, over how many
+/// threads it stopped, and its presses ("Resume all", "Resume as Opus"). A
+/// limit its host clears by itself asks nothing: the queue's muted mark and
+/// no press. The threads themselves sit under Waiting.
 struct BoardLimitRow: View {
     let limit: MasterBoard.LimitRow
-    let block: ActionBlock?
-    let onResume: () -> Void
-    @Environment(\.dynamicTypeSize) private var typeSize
+    /// Whether a thread's own host takes a press from this phone now.
+    let able: (MasterBoard.Row) -> Bool
+    /// A press of this row is out: both wait for its answer.
+    let busy: Bool
+    let onPress: (MasterBoard.LimitRow.Press) -> Void
 
     var body: some View {
-        let large = typeSize.isAccessibilitySize
-        // Resume all stands at the row's end; at an accessibility size, under its words.
-        let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: Layout.rowVertical)) : AnyLayout(HStackLayout(alignment: .center, spacing: Layout.rowGap))
-        layout {
-            HStack(alignment: .top, spacing: Layout.rowGap) {
-                Lead { AgentStatusMark(status: .waiting, weight: .medium) }
-                    .padding(.top, MasterLayout.lineGap)
-                VStack(alignment: .leading, spacing: MasterLayout.lineGap) {
-                    Text(limit.title)
-                        .textStep(.title, weight: .medium)
-                        .lineLimit(large ? nil : 1)
-                    Text(limit.detail)
-                        .textStep(.meta)
-                        .lineLimit(large ? nil : 1)
-                }
-                Spacer(minLength: 0)
-            }
-            PillButton("Resume all", action: onResume)
-                .disabled(block != nil)
-                .modifier(UnderWords())
+        // A press names and moves only the threads this phone can reach.
+        let presses = limit.presses(able: able)
+        LimitRowLabel(
+            title: limit.title,
+            detail: limit.detail,
+            quiet: limit.quiet,
+            presses: presses.map { LimitRowPress(id: $0.press, label: $0.label, off: $0.off) },
+            busy: busy
+        ) { picked in
+            if let press = presses.first(where: { $0.press == picked }) { onPress(press) }
         }
         .padding(.horizontal, Layout.textEdge)
         .padding(.vertical, Layout.rowVertical)
-        .frame(maxWidth: .infinity, minHeight: Layout.rowHeight, alignment: .leading)
-        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("board-\(limit.id)")
     }
 }
@@ -692,6 +733,9 @@ struct BoardFoldRow: View {
 private struct RowActions: ViewModifier {
     let row: MasterBoard.Row
     let client: EnvironmentClient?
+    /// The thread is in a review and his key may tell the master: End review and land sends these words.
+    var review: ((String) -> Void)?
+    @Environment(AppModel.self) private var app
     @State private var failure: String?
 
     func body(content: Content) -> some View {
@@ -715,6 +759,18 @@ private struct RowActions: ViewModifier {
                             Button { act { try await client.resume(meta.id) } } label: { Label("Resume", icon: .play) }
                                 .disabled(block != nil)
                         }
+                        // A thread a limit holds has that limit's press for itself: its host moves it, not the master.
+                        ForEach(limitPresses(meta), id: \.self) { press in
+                            Button {
+                                Task { await LimitPresses.run(press, [LimitStrip.Target(environmentId: nil, sessionId: meta.id, title: meta.title)], home: client, registry: app.registry) }
+                            } label: {
+                                Label(LimitStrip.pressLabel(press, count: 1), icon: .play)
+                            }
+                            .disabled(block != nil)
+                        }
+                    }
+                    if let review {
+                        Button { review(MasterBoard.endReviewWords([MasterBoard.OrderThread(row)])) } label: { Label("End review and land", icon: .arrowTriangleMerge) }
                     }
                 }
                 .alert("Couldn't do that", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
@@ -725,6 +781,15 @@ private struct RowActions: ViewModifier {
         } else {
             content
         }
+    }
+
+    /// The limit presses this one thread takes now: Resume once its model has room again, Resume as Opus for a
+    /// Fable thread while Opus 5.5 has some (the limits strip's rule over the thread alone).
+    private func limitPresses(_ meta: SessionMeta) -> [LimitStrip.Press] {
+        guard meta.failure?.limit != nil else { return [] }
+        let now = Int(Date.now.timeIntervalSince1970 * 1000)
+        guard let line = LimitStrip.lines([LimitResume.Stopped(meta)], clock: { _ in "" }, now: now).first else { return [] }
+        return LimitStrip.Press.allCases.filter { !line.ids(for: $0).isEmpty }
     }
 
     private func act(_ body: @escaping () async throws -> Void) {

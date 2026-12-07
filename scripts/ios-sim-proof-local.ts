@@ -48,7 +48,9 @@ const workPerf = process.env.TC_PROOF_SET === 'work-perf'
 // The pad set (TC_PAD) shoots Work's places beside the code threads: the work set's server and seeds, and its own
 // additions (TC_TEST_PAD_SEEDS, scripts/lib/ios-pad-seeds.ts). The keys set types into the same rows.
 const pad = process.env.TC_PROOF_SET === 'pad' || process.env.TC_PROOF_SET === 'keys'
-if (process.env.TC_PROOF_SET === 'work' || process.env.TC_PROOF_SET === 'video' || workPerf || pad) process.env.TC_TEST_WORK_SERVICE ??= '1'
+// The send set shoots a Work thread's Results (its batch row) beside the send screens: the work set's server and base seeds.
+const sendSet = process.env.TC_PROOF_SET === 'send'
+if (process.env.TC_PROOF_SET === 'work' || process.env.TC_PROOF_SET === 'video' || workPerf || pad || sendSet) process.env.TC_TEST_WORK_SERVICE ??= '1'
 // The perf set reads what its fixtures and the control panel write: 16,000 seeded rows more, and no CLI behind any thread.
 // The work-perf set launches over the same host, so its launches list as much as the perf set's.
 const perf = process.env.TC_PROOF_SET === 'perf' || process.env.TC_PROOF_SET === 'work-perf'
@@ -57,7 +59,7 @@ const digest = process.env.TC_PROOF_SET === 'digest'
 // The pad set opens a document kept as a file in the hosted editor (files-document): its pages built, and an origin.
 const hosted = pad ? await padHosted(repo, process.env.TC_PROOF_DIR ?? '/tmp/tc-ios-proof') : null
 if (hosted) console.log(`ios-sim-proof-local: ${hosted.line}`)
-const server = spawn('node', [out], { cwd: repo, stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, TC_TEST_EXEC_BROKER: broker, ...(perf ? { TC_TEST_PERF_SEEDS: '1', TC_TEST_NO_HARNESS: '1' } : {}), ...(process.env.TC_PROOF_SET === 'work' || process.env.TC_PROOF_SET === 'video' || digest || workPerf ? workEnv() : {}), ...(pad ? { ...workEnv(), TC_TEST_PAD_SEEDS: '1', ...hosted?.env } : {}) } })
+const server = spawn('node', [out], { cwd: repo, stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, TC_TEST_EXEC_BROKER: broker, ...(perf ? { TC_TEST_PERF_SEEDS: '1', TC_TEST_NO_HARNESS: '1' } : {}), ...(process.env.TC_PROOF_SET === 'work' || process.env.TC_PROOF_SET === 'video' || digest || workPerf || sendSet ? workEnv() : {}), ...(pad ? { ...workEnv(), TC_TEST_PAD_SEEDS: '1', ...hosted?.env } : {}), ...(process.env.TC_PROOF_SET === 'masters' ? { TC_TEST_MASTERS_SEEDS: '1', TC_TEST_NO_RELAY: '1' } : {}) } })
 const ready = await new Promise<{ baseUrl: string; controlUrl: string; environmentId: string; adminKey?: string; pairingLink: string; pairingLinkOperate: string; adminPairing?: string; second?: { pairingLink: string } }>((ok, bad) => {
   let buffer = ''
   const timer = setTimeout(() => bad(new Error('the test server did not come up in 120 s')), 120_000)
@@ -131,6 +133,10 @@ if (work && process.env.TC_WORK_ONLY === 'outbox2') {
     review = await seedReview(ready as unknown as WorkSeedReady & { environmentId: string }, ids.purdue, reader.sessionId).catch((err: unknown) => ({ lines: [`FAIL review seeds: ${String(err)}`] }))
     console.log(review.lines.join('\n'))
   }
+}
+if (sendSet) {
+  const ids = await seedWork(ready as unknown as WorkSeedReady, repo)
+  console.log(`ios-sim-proof-local: work seeded for the send set (${ids.purdue}, ${ids.unify})`)
 }
 // The pad set: what its rows open in Work. The jobs Mail and Messages read in (m2), the held item ob2-alex (Outbox 2),
 // the Work thread "Spring LAN check-in" with its items (the PDF beside its chat) and Results, and the reader's thread

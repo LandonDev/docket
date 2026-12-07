@@ -8,7 +8,11 @@ import TempCodeContract
 /// list in four groups, Needs you, Working, Waiting and Landed, with the
 /// batch's steps and what the master raised as rows among the threads;
 /// Timeline is what happened, newest first. A tap on a row pushes the child's
-/// own thread screen. The board is the client's `board(_:)` and `batch(_:)`:
+/// own thread screen. Select threads (the batch's ⋯) turns the list into ticks:
+/// a tap ticks a thread on this host, and the foot's Actions run the fleet
+/// switches over the ticked ones (Pause, Resume, Stop, Archive done) or tell
+/// the master to end their reviews and land; Done leaves. The board is the
+/// client's `board(_:)` and `batch(_:)`:
 /// `batch.board` when it shows, on every socket open and every 45 s while it
 /// shows, the pushes between. Nothing animates on the first paint.
 struct MasterView: View {
@@ -21,6 +25,8 @@ struct MasterView: View {
     var onReply: () -> Void = {}
     /// A notice opened the board at a row: the thread screen brings the board forward.
     var onShow: () -> Void = {}
+    /// He began or ended selecting: the select foot takes the dock's place, so the thread screen puts the dock away.
+    var onSelecting: (Bool) -> Void = { _ in }
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
     @State private var page: BoardPage
@@ -39,14 +45,21 @@ struct MasterView: View {
     @State private var debugOpened = false
     /// The row a needs-you notice opened the board at, washed for a moment.
     @State private var marked: String?
+    /// The limit rows with a press out.
+    @State private var pressing: Set<String> = []
+    /// The threads he ticked while he selects; nil at rest.
+    @State private var selection: MasterBoard.Selection?
+    /// The reviews "End reviews and land" asked to end, waiting for his confirm.
+    @State private var ending: [MasterBoard.OrderThread] = []
 
-    init(client: EnvironmentClient, sessionId: String, session: SessionMeta?, onScreen: Bool = true, onReply: @escaping () -> Void = {}, onShow: @escaping () -> Void = {}) {
+    init(client: EnvironmentClient, sessionId: String, session: SessionMeta?, onScreen: Bool = true, onReply: @escaping () -> Void = {}, onShow: @escaping () -> Void = {}, onSelecting: @escaping (Bool) -> Void = { _ in }) {
         self.client = client
         self.sessionId = sessionId
         self.session = session
         self.onScreen = onScreen
         self.onReply = onReply
         self.onShow = onShow
+        self.onSelecting = onSelecting
         let kept = BoardMemory.view(client.environment.id, sessionId)
         _page = State(initialValue: TestHooks.open == "timeline" ? .timeline : kept.page)
         _opened = State(initialValue: kept.opened)
@@ -88,6 +101,10 @@ struct MasterView: View {
                     candidates: session.map { BoardActions.adoptCandidates(client.listedSessions, master: $0) } ?? [],
                     onAdd: { sheet = .add },
                     onAdopt: { sheet = .adopt },
+                    onSelect: !rows.contains(where: MasterBoard.ticks) ? nil : {
+                        page = .threads
+                        selection = MasterBoard.Selection()
+                    },
                     onPause: { pausing = true },
                     onResume: { switchRows(.resume, BoardActions.pausedRows(rows)) },
                     onArchive: { sheet = .archive($0) },
@@ -147,7 +164,18 @@ struct MasterView: View {
             if shows { lookedAt = BoardLooks().read(environmentId: client.environment.id, masterId: sessionId) ?? Self.nowMs } else { keepLook() }
         }
         .onDisappear { if listShows { keepLook() } }
-        .onChange(of: page) { BoardMemory.keep(client.environment.id, sessionId) { $0.page = page } }
+        .onChange(of: page) {
+            BoardMemory.keep(client.environment.id, sessionId) { $0.page = page }
+            // The ticks are the Threads list's: another page ends the selecting.
+            if page != .threads { selection = nil }
+        }
+        .onChange(of: selection != nil, initial: true) { _, on in onSelecting(on) }
+        .onDisappear { onSelecting(false) }
+        .confirmationDialog(MasterBoard.endReviewsTitle(ending.count), isPresented: Binding(get: { !ending.isEmpty }, set: { if !$0 { ending = [] } }), titleVisibility: .visible) {
+            Button("End \(ending.count)") { tell(MasterBoard.endReviewWords(ending)) }
+        } message: {
+            Text(MasterBoard.endReviewsBody(ending))
+        }
         .onChange(of: opened) { BoardMemory.keep(client.environment.id, sessionId) { $0.opened = opened } }
         .sheet(item: $sheet) { which in
             sheetView(which, state: state, rows: rows)
@@ -171,6 +199,11 @@ struct MasterView: View {
             case "add-thread": sheet = .add
             case "adopt": sheet = .adopt
             case "archive-done": sheet = .archive(.done)
+            case "select":
+                // The proof's select mode: the first two threads ticked.
+                var picked = MasterBoard.Selection()
+                for id in rows.filter(MasterBoard.ticks).map(\.sessionId).prefix(2) { picked.toggle(id) }
+                selection = picked
             default: break
             }
         }
@@ -183,12 +216,15 @@ struct MasterView: View {
         let sections = MasterBoard.sections(
             threads: placed,
             needs: needs,
-            limits: MasterBoard.limitRows(placed) { MasterBoard.clockTime($0) },
+            limits: MasterBoard.limitRows(placed, time: { MasterBoard.clockTime($0) }, clock: { LimitStrip.resetClock($0, now: now) }, now: now),
             steps: MasterBoard.stepRows(BatchSteps.liveSteps(state)),
             open: opened,
             lookedAt: lookedAt
         )
         let agents = MasterBoard.waitingAgents(rows) { env in env.map { app.registry.client($0)?.listedSessions ?? [] } ?? client.listedSessions }
+        // The threads a tick can reach are the rows drawn: none folded away.
+        let tickable = MasterBoard.tickable(sections)
+        let scope = selection.map { MasterBoard.scope(of: $0, rows: rows, masterId: sessionId) }
         ScrollViewReader { proxy in
             List {
                 if sections.isEmpty {
@@ -222,6 +258,27 @@ struct MasterView: View {
             .listSectionSpacing(0)
             // A plain list adds its own top margin over the first section; the heading brings its own.
             .contentMargins(.top, 0, for: .scrollContent)
+            // A thread that leaves the list, or folds away, leaves the selection.
+            .onChange(of: tickable) { _, shown in selection?.prune(shown) }
+            .modifier(SelectFoot(
+                selection: selection,
+                tickable: tickable,
+                counts: scope.map { ThreadBatch.counts(client.listedSessions, client.batchSelection($0, now: Date(timeIntervalSince1970: Double(now) / 1000))) } ?? [:],
+                reviews: selection.map { MasterBoard.reviewing(placed, in: $0).count } ?? 0,
+                block: client.operateBlock,
+                onAll: { selection?.toggleAll(tickable) },
+                onSwitch: { action in
+                    guard let scope else { return }
+                    FleetSwitches.shared.request(action, client: client, scope: scope)
+                },
+                onEndReviews: {
+                    guard let selection else { return }
+                    let threads = MasterBoard.reviewing(placed, in: selection)
+                    // One thread's order goes as its row's would; several ask first, naming them.
+                    if threads.count == 1 { tell(MasterBoard.endReviewWords(threads)) } else { ending = threads }
+                },
+                onDone: { selection = nil }
+            ))
             .animation(Motion.base, value: marked)
             // The wash says "here" and then lets go.
             .task(id: marked) {
@@ -252,12 +309,15 @@ struct MasterView: View {
                 client: clientFor(placed.row),
                 hostName: placed.row.environmentId.flatMap { hostNames[$0] },
                 agents: agents[placed.row.key] ?? [],
-                now: now
+                now: now,
+                tick: selection.flatMap { MasterBoard.ticks(placed.row) ? $0.contains(placed.row.sessionId) : nil },
+                onTick: { selection?.toggle(placed.row.sessionId) },
+                onTell: client.operateBlock == nil ? { tell($0) } : nil
             )
         case .need(let need):
             BoardNeedRow(need: need, block: client.operateBlock, onReply: onReply) { dismiss(need) }
         case .limit(let limit):
-            BoardLimitRow(limit: limit, block: block(for: limit)) { resume(limit) }
+            BoardLimitRow(limit: limit, able: { clientFor($0)?.operateBlock == nil }, busy: pressing.contains(limit.id)) { press(limit, $0) }
         case .step(let step):
             BoardStepRow(
                 step: step,
@@ -355,28 +415,15 @@ struct MasterView: View {
         act { try await client.stopBatchStep(sessionId, stepId: stepId) }
     }
 
-    /// Resume all is off only when no thread the limit holds can be resumed from this phone: the reason is its
-    /// first host's.
-    private func block(for limit: MasterBoard.LimitRow) -> ActionBlock? {
-        let hosts = limit.rows.compactMap(clientFor)
-        if hosts.contains(where: { $0.operateBlock == nil }) { return nil }
-        return hosts.first?.operateBlock ?? client.operateBlock
-    }
-
-    /// Resume all: each thread a limit holds, on its own host. Every one is tried; the first refusal is said
-    /// once they all have been, with its thread's title, and a thread on a host not paired here is said too.
-    private func resume(_ limit: MasterBoard.LimitRow) {
+    /// A limit's press, the limits strip's own (Shell/LimitStripRows.swift `LimitPresses`): the threads the press
+    /// moves, each on its own host, and one line at the foot for how it went.
+    private func press(_ limit: MasterBoard.LimitRow, _ press: MasterBoard.LimitRow.Press) {
+        guard !pressing.contains(limit.id) else { return }
+        pressing.insert(limit.id)
+        let targets = press.rows.map { LimitStrip.Target(environmentId: $0.environmentId, sessionId: $0.sessionId, title: $0.title) }
         Task {
-            var refusal: String?
-            for row in limit.rows {
-                do {
-                    guard let host = clientFor(row) else { throw ActionError.refused(message: "its computer is not paired with this phone", forbidden: false) }
-                    try await host.resume(row.sessionId)
-                } catch {
-                    if refusal == nil { refusal = "\(row.title.isEmpty ? "A thread" : row.title): \(ActionError.wrap(error).message)" }
-                }
-            }
-            if let refusal { failure = refusal }
+            await LimitPresses.run(press.press, targets, stamped: limit.targets != nil, home: client, registry: app.registry)
+            pressing.remove(limit.id)
         }
     }
 
@@ -459,9 +506,73 @@ enum MasterSheet: Identifiable, Hashable {
     }
 }
 
+/// The list's foot while he selects, pinned over the rows, so glass: Done at
+/// the leading edge, and Actions, the one primary, a menu of Select all and
+/// what the ticked threads take: the fleet's four switches by the fleet's own
+/// rule and confirm, and End review and land for the ones in a review. A
+/// switch with nothing to act on is off, never hidden.
+private struct SelectFoot: ViewModifier {
+    let selection: MasterBoard.Selection?
+    let tickable: [String]
+    let counts: [BatchAction: Int]
+    let reviews: Int
+    let block: ActionBlock?
+    let onAll: () -> Void
+    let onSwitch: (BatchAction) -> Void
+    let onEndReviews: () -> Void
+    let onDone: () -> Void
+
+    func body(content: Content) -> some View {
+        if let selection {
+            content.tcBottomBar {
+                HStack(spacing: Layout.rowGap) {
+                    Button("Done", action: onDone)
+                        .tcButton(.floating(.plain))
+                        .accessibilityIdentifier("master-select-done")
+                    Spacer(minLength: 0)
+                    Menu {
+                        Button(action: onAll) { Label(selection.allTicked(tickable) ? "Deselect all" : "Select all", icon: .checkmarkCircle) }
+                        Divider()
+                        Button(action: onEndReviews) { Label(reviews > 1 ? "End reviews and land" : "End review and land", icon: .arrowTriangleMerge) }
+                            .disabled(reviews == 0 || block != nil)
+                        Divider()
+                        ForEach(BatchAction.allCases, id: \.self) { action in
+                            Button(role: action == .stop ? .destructive : nil) { onSwitch(action) } label: {
+                                Label(SelectFoot.label(action), icon: Icon(named: ThreadBatch.symbol(action)))
+                            }
+                            .disabled(counts[action, default: 0] == 0 || block != nil)
+                        }
+                        if let block { Text(block.text(now: Date().timeIntervalSince1970 * 1000)) }
+                    } label: {
+                        Text("Actions")
+                    }
+                    .menuStyle(.button)
+                    .tcButton(.floating(.primary))
+                    .menuOrder(.fixed)
+                    .accessibilityIdentifier("master-select-actions")
+                }
+                .padding(.horizontal, Layout.textEdge)
+                .padding(.vertical, Layout.rowVertical)
+            }
+        } else {
+            content
+        }
+    }
+
+    /// The switches over a selection name no "all": he picked them.
+    static func label(_ action: BatchAction) -> String {
+        switch action {
+        case .pause: "Pause"
+        case .resume: "Resume"
+        case .stop: "Stop"
+        case .archiveDone: "Archive done"
+        }
+    }
+}
+
 /// The batch's ⋯ at the end of the head: New thread… and Add existing
-/// thread…, Pause all and Resume all, Archive done… and Archive all…, then
-/// When done… (the rules sheet). The thread's own ⋯ stays in the navigation
+/// thread…, Select threads, Pause all and Resume all, Archive done… and
+/// Archive all…, then When done… (the rules sheet). The thread's own ⋯ stays in the navigation
 /// bar. A row with nothing to act on is disabled, never hidden; a key that
 /// cannot operate sees the reason as the menu's last line.
 private struct BoardMenu: View {
@@ -470,6 +581,8 @@ private struct BoardMenu: View {
     let candidates: [SessionMeta]
     let onAdd: () -> Void
     let onAdopt: () -> Void
+    /// nil while the board lists no thread this phone can act on.
+    let onSelect: (() -> Void)?
     let onPause: () -> Void
     let onResume: () -> Void
     let onArchive: (BoardActions.Which) -> Void
@@ -486,6 +599,8 @@ private struct BoardMenu: View {
             Button(action: onAdopt) { Label("Add existing thread…", icon: .trayAndArrowDown) }
                 .disabled(block != nil || candidates.isEmpty)
             Divider()
+            Button { onSelect?() } label: { Label("Select threads", icon: .checkmarkCircle) }
+                .disabled(onSelect == nil)
             Button(action: onPause) { Label("Pause all", icon: .pause) }
                 .disabled(pausable.isEmpty || block != nil)
             Button(action: onResume) { Label("Resume all", icon: .play) }

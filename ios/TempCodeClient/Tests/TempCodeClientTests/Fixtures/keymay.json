@@ -508,6 +508,24 @@
       "relayedLocked": true
     },
     {
+      "method": "work.use.opened",
+      "word": null,
+      "relay": "link",
+      "allowed": {
+        "read": false,
+        "operate": true,
+        "approve": false,
+        "admin": true,
+        "operateApprove": true,
+        "operateApproveAdmin": true,
+        "device": true,
+        "pending": false,
+        "revoked": false
+      },
+      "relayed": true,
+      "relayedLocked": true
+    },
+    {
       "method": "workspace.create",
       "word": null,
       "relay": "link",

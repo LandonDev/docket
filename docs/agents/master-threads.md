@@ -117,7 +117,9 @@ this is the short one.
   once that first message is stored, when its batch has closed and it has
   no work (a paused turn and watched background work count); else it
   stays. A master that starts its own successor is archived when its turn
-  ends. A worktree project of the folder's name is reused.
+  ends. A worktree project of the folder's name is reused. The phone has the
+  same row in a master's ⋯ and a sheet of the same switches with his first
+  message, which creates the successor at once (docs/agents/ios-client.md).
   The draft is its own (`#successor:<old id>` on the project's key, the old
   master's host). The new one joins no starter's batch; a master a job
   started, or one of the other scope, is refused. Tests: masterSuccessor.test.ts, .registry.test.ts,
@@ -225,7 +227,8 @@ this is the short one.
   files still work. Old rows keep their type and OrchestrationView; nothing
   was migrated. A batch's implementation thread spawns under the
   orchestrator model policy (`policyRoleOf`, its `masterId`). The phone's
-  pickers are their own lane; it decodes the old rows by the generated enum.
+  pickers offer it no more either (`ThreadChoices`, docs/agents/ios-client.md);
+  it decodes the old rows by the generated enum and still draws them.
 - **A code chat makes a small fix itself.** Its handoff text (threads.ts
   `codeChatHandoffs`) says to land it on the project's branch in the
   project's own checkout, with the merge note when the project reviews
@@ -755,8 +758,12 @@ this is the short one.
   with files in the box and masters picked the message does not go, nothing
   uploads, and the box says why. One toast says where the copies went, one
   for each paused thread that holds its copy ("Queued until it continues"),
-  and one for each thread that did not take its copy. The phone has none
-  of this lane yet: its bubble shows the steer's word alone, with no wait
+  and one for each thread that did not take its copy. The phone has the
+  same menu (a master's `+` becomes a menu: Add photos, then Also send to,
+  each master a tick that keeps it open), the same line in the box and the
+  same send rule (the client package's Rendering/AlsoSend.swift); its copies
+  go once his own message has gone, and its one toast says all of it in
+  sentences. Its bubble still shows the steer's word alone, with no wait
   line and no Question.
 - **Pause cascades.** `session.pause` on a master pauses every root of its
   batch on this host (four at a time through sessionBatch.ts
@@ -1227,18 +1234,19 @@ stuck. It is no second board.
   (`masters:ack`, `MastersWatch.ack`), so the menu bar item's dot goes out
   too. The thread opens as a press in the menu bar item opens one
   (lib/trayOpen.ts).
-- **The wire the phone can reuse** (lane P1). `batch.masters` (read) on a
-  host answers `MasterBriefs`: every unarchived master with its status
-  line, needs, newest failed step, threads out, read mark, `parent` and
-  `landed`. After that the pushes a socket already hears keep them
-  current, folded by `foldMasterPush` (src/shared/mastersMenu.ts):
-  `session`, `sessions`, `notes`, `batch`, `session-removed`. The rows are
-  `pageRows` over the folded briefs. Two things to do first: `batch.masters`
-  is not in the phone's contract (contract-batch.ts says so), and a socket
-  that asks `batch.board`, as the phone's board does, stops hearing the
-  whole `batch` push for the masters it is not watching, so the phone's
-  page must either ask `batch.masters` again when it opens or have the host
-  send that push to a socket that asked for the masters.
+- **The phone's page** (lane P1). `batch.masters` (read) is in the phone's
+  contract (`MasterBrief`, `MasterBriefs` in scripts/gen-swift-contract.ts's
+  `SUBSET`), and each phone socket asks its own host, a relayed one on its own lane;
+  a host older than the read refuses it and its masters are not listed.
+  Each host's last `out` is laid over the other hosts' masters as
+  `reconcileThreads` does. The phone does not fold pushes: a socket that asked
+  `batch.board` stops hearing the whole `batch` push for the masters it is
+  not watching, so it asks `batch.masters` again when a socket opens, when
+  the page opens, every 45 s while it shows, and a second after a burst of
+  `sessions`, `batch`, `batch-delta`, `notes` or `session-removed` pushes
+  while it shows. The rows are `pageRows`, ported word for word to
+  ios/TempCodeClient's Rendering/MastersPage.swift; the account is
+  docs/agents/ios-client.md "The Masters page".
 - **Left open at the review's cap** (council, 2026-12-07: Opus 8, Sol
   7.5; the code review before it, Sol 9). A stopped master whose batch's
   gate still runs after its threads finished is not listed: the brief

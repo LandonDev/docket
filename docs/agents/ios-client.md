@@ -698,9 +698,166 @@
   `TC_PROOF_SET=master` (scripts/ios-sim-proof.sh: the board, its
   Timeline, a tapped needs-you notice, light and dark, both pages at the
   accessibility size); under `TC_PAD` the same set draws the desk's.
-  Not on the phone yet: the limit strip's rows by what is out and "Resume
-  as Opus" (src/shared/limitStrip.ts, lane F4), a prototype's looks, the
-  Masters page (lane P1; .temp-code/plans/docket-philosophy/m7-notes.md).
+  **The rest of the phone** (lane P1 of the same batch, 2026-12-07;
+  .temp-code/plans/docket-philosophy/p1-notes.md), each a pure rule in the
+  client package with its test and a view over it:
+  the pickers, `Rendering/ThreadChoices.swift` (the desktop's
+  threadTypes.ts: `startable`, the draft's `first` and `others`, `Pick`, a
+  type with its pin, `addTypes(work:)`), read by the draft row's one type
+  menu (Shell/DraftComposer.swift: Chat, Master, Prototype, then the
+  others; Master is a chat born pinned, `ProjectDraft.master`), the New
+  thread sheet and the add sheet (Shell/ThreadSheets.swift
+  `ThreadTypeRow(pick:)`, Thread/Master/AddThreadSheet.swift). No picker
+  offers Orchestration: the plan's Start builds an implementation thread,
+  and a milestone's second start is `ThreadDraft.MilestoneKind.build`
+  ("Build milestone N", `ProjectPlan.buildBrief`, no `planPath`). An old
+  orchestration thread still opens on its Fleet.
+  The limits strip, `Rendering/LimitResume.swift` and `LimitStrip.swift`
+  (src/shared/limitResume.ts and limitStrip.ts word for word, with their
+  tests: `stops`, `lines`, `pressLabel`, `limitOnlyRoots`, `resetClock`,
+  the desktop's lib/resetClock.ts): `MasterBoard.limitRows(_:time:clock:now:)`
+  maps a batch's limit-held rows to `LimitRow`s in the strip's words with
+  the rows each press moves (`targets`, `presses`) and `quiet` for a limit
+  its host clears by itself, which `sections` files under Waiting; a
+  thread whose host stamped no limit keeps the old row by its model
+  (`modelLimitRows`). `Shell/LimitStripRows.swift` draws one row for both
+  places (`LimitRowLabel`), Home's strip over every paired computer
+  (`HomeLimitStrip`, keyed `<host>` + `<id>` so two computers never share a
+  thread) and the press (`LimitPresses.run`: one `session.batch` a host,
+  `continueLimit` or `continueAsFallback`, the outcome as the fleet's
+  toast). A press names and moves only the threads whose computer takes it
+  from this phone (`LimitRow.presses(able:)`, `HomeLimitStrip.reach`), and
+  is drawn off when none can.
+  The board's orders and selection, `Rendering/BoardOrders.swift` (the
+  desktop's master/boardOrders.ts words: `inReview`, `endReviewWords`,
+  `endReviewsBody`; `Selection`, `ticks`, `tickable`, `reviewing`, and
+  `scope(of:rows:masterId:)`, the fleet switches'
+  `BatchScope.threads(ids:masterId:)` in Client/ThreadBatch.swift, whose
+  Archive done takes the batch's `BatchState.done` as `client.batchSelection`
+  reads it each time, `ThreadBatch.done`; ticks come from the rows the list
+  draws, `tickable(sections)`, so a folded thread is never selected):
+  a row's menu gains End review and land and a held thread's limit press
+  (`RowActions`), and Select threads (the board's ⋯) ticks rows through
+  the `\.boardTick` environment value and pins `SelectFoot`, whose Actions
+  menu runs `FleetSwitches.shared.request` over the scope or tells the
+  master to end the ticked reviews. A switch over a selection asks
+  `batch.board` at the press and acts on that answer's threads alone
+  (`EnvironmentClient.batch(_:scope:cleanup:shown:)`), and on none the
+  confirm did not count (`BatchShown`); a Stop sends the threads the
+  confirm counted in the queue as `unqueue`, an order of its own that the
+  host obeys only while each still waits and an older host refuses, and
+  `stop` for the rest (docs/agents/fleet-switches.md). The orders go as his message
+  (`client.queue`), as Ask and Run again do.
+  The question card, `Rendering/Questions.swift` (src/shared/questions.ts:
+  `isRecommended`, `plainLabel`, `recommended`, `allRecommended`,
+  `recommendedAnswers`, `taking`): `QuestionActions` offers Take all
+  recommended on a set, and `QuestionItem.via` (the resolved row's `via`,
+  kept by the fold) turns a card his message answered into one line
+  (`answeredByMessage`). The phone's composer has no Ask switch and sends
+  no `ask`.
+  DEBUG hooks: `TC_TEST_OPEN=select`, `TC_TEST_SHEET=new-thread`,
+  `TC_TEST_ACTION=draft-type:<chat|master|prototype|planning|…>`. The test
+  server seeds a second master, `ios-orders` "Run the billing batch" (two
+  threads in a review, two stopped on Fable with Opus free, one on a Sol
+  window with room again, behind a stub over `registry.limits` so the
+  host's 30 s restamp changes nothing), and `ios-questions`. Proof:
+  `TC_PROOF_SET=orders`. The pure four (ThreadChoices, LimitResume,
+  LimitStrip, Questions) run on the box in a scratch package.
+  **The Masters page** (lane P1, 2026-12-07; the desktop's is
+  docs/agents/master-threads.md "The Masters page", the look
+  docs/IOS-DESIGN.md "Masters"). Every master on every host in one short
+  list. The wire: `batch.masters` (read) is in the phone's `SUBSET` with
+  `MasterBrief` and `MasterBriefs`; every host the phone holds a socket to
+  is asked, one reached through a relay on its own lane like any other
+  (RelayedHostsTests), and a host older than the read refuses it and is
+  simply not listed. Each host's `out` (its threads in other hosts'
+  batches) is kept from its last answer and laid over those masters'
+  threads before the rows (`MastersPage.reconciled`, mastersMenu.ts
+  `reconcileThreads`), so a child that settled or began to wait while its
+  host was away is put right when that host answers. The rules:
+  `Rendering/MastersPage.swift` is src/shared/mastersRules.ts and
+  mastersPage.ts word for word (`HeldMaster` is the brief and the
+  failures seen on this phone; `masterLive`, `unread`, `needsOf`,
+  `anyNeeds`, `stateWords`, `blockedWords`, `finishedUnseen`,
+  `FINISHED_STAYS_MS` as `finishedStaysMs`, `landedLine` with fitLine.ts
+  as `fitLine`, the tiers and `pageRows` with sub-masters under their
+  master), plus `loading` (bones while no row is known and a host in
+  reach, or on its first connection, has not answered). Ages are the
+  board's `MasterBoard.ageWords`, "No link to <host>" the desktop's.
+  `eta` is carried and not drawn. The feed: `Client/Masters.swift`.
+  Each `EnvironmentClient` keeps `masters` (`MastersHeard`: the briefs as
+  last heard, `answered`, the seen failures) for the app's run, a host
+  out of reach too; it asks `batch.masters` when its socket opens (off
+  the open handler: Home's mark reads it), when the page shows and every
+  45 s while it does (`showMasters`, `mastersRenewMs`), and once a second
+  after the first of a burst of `sessions`, `batch`, `batch-delta`,
+  `notes` or `session-removed` pushes while it shows (`mastersHeard`,
+  `mastersSettleMs`). Re-asking is the rule, not the desktop's
+  `foldMasterPush`: a socket that asked for a board stops hearing the
+  whole `batch` push for the masters it does not watch. A refusal counts
+  as an answer with nothing in it; a dropped link keeps what was heard.
+  `sawMaster` (his press on a master) sees its failed step and turn;
+  `runStepAgain` sends `MasterBoard.runAgainWords` through `queue.add`
+  and sees the step, so its line leaves until the step fails again.
+  `ClientRegistry.mastersByHost`, `showMasters` and `refreshMasters`
+  (pull to refresh) span the hosts. The page: `Shell/MastersScreen.swift`
+  at `Route.masters` (the detail column, `.pageMeasure(.page)`), from
+  Home's `MastersEntryRow`. A press on a master or an asking batch thread
+  pushes `Route.thread` onto the detail's stack over the page, so Back
+  returns to it; a master opens on its Board by the master's own segment
+  rule. Run again shows where the key may operate and the host is in
+  reach; elsewhere the step's line opens the master. Tests:
+  MastersPageTests (the desktop's mastersPage.test.ts, case for case),
+  MastersClientTests (the asks, the refusal, last heard, Run again), and
+  a live test that a phone's read key is answered. Proof:
+  `TC_PROOF_SET=masters` on its own seeds (`TC_TEST_MASTERS_SEEDS=1`, set
+  by ios-sim-proof-local.ts with `TC_TEST_NO_RELAY=1`, since the test
+  server's relayed hosts are itself under other ids and would list every
+  master again): a master asking with an item, a waiting thread and a
+  failed gate; one at work; one blocked; one finished with landings; a
+  sub-master asking under its master; the second host's master, kept as
+  last heard after `/second/stop`. `TC_TEST_ACTION=masters-bones` and
+  `masters-empty` hold the bones and the empty page for their shots.
+  A prototype's row is below ("A prototype's looks").
+- **A prototype's looks** (lane P1; docs/IOS-DESIGN.md "Prototype: the
+  looks are the hero"; the desktop's account docs/agents/prototype-threads.md).
+  Wire: the `looks` push is in `RemotePushSchema` (`LooksPushSchema`,
+  src/shared/wireSchemas.ts) and `attachment.read` in `SUBSET`, beside the
+  generated `ThreadLooks`, `Look`, `LookPick`, `LookNote`, `looks.*` and
+  `BoardDigest.looks`. Client: `Client/LooksState.swift` keeps
+  `EnvironmentClient.looks` per thread (`loadLooks` on each view that shows
+  and for every held thread when the socket opens, `applyLooks` for the
+  push, `loadProjectLooks` for the Prototypes page, and the operate calls
+  `buildLook`, `noteLook`, `removeLookNote`, `sendLookNotes`, refused before
+  the wire for a key that cannot operate); `Client/LookPictures.swift`
+  (`client.lookPictures`) reads a picture with `attachment.read`, one read a
+  path however many ask, keeps the bytes in memory by path (a pin never
+  reuses one), and asks again a read that failed only once the socket
+  reopens. Rules: `Rendering/Looks.swift` (`LookRules`: `roundsOf`,
+  `lookLetter`, `letterOf`, `looksAtWork`, `showingCount`, `showingWords`,
+  `stateLine`, `roundFacts`, `notesOn`, `unsentNotes`, `pointWords`,
+  `sendNotesWords`, `press`, `gridColumns`, `compareCount`, `compareStart`,
+  `pictureStep`, `dataURLBytes`, `placeRows`, `watchesPreview`), the
+  desktop's words and cases (LooksTests); `ThreadKind.prototype` with
+  `[.looks, .chat]`, Looks once `ThreadPhase.hasLooks`; the board files a
+  digest's `looks.showing` under Needs you (`MasterBoard.group`'s
+  `showing`, toned as a question is) and says "Picked <look>" under Landed,
+  and a root prototype watching only shell tasks is settled there
+  (`preview`). Views: ios/TempCode/Sources/Thread/Prototype/ (`LooksPage`,
+  `LookTile` with `LookCaption`, `NoteCount`, `LookPress`; `LookStage`,
+  `LookNotes`, `LookNotesSheet`, `LookPicture` with `LookImages`, the
+  decoded pictures by path; `LookStrip`, the board row's; `PrototypesPage`
+  on `Route.prototypes`, from a prototype's ⋯ menu and the project strip's
+  menu). Tests: LooksTests, LooksClientTests, BoardPrototypeTests (in
+  BoardModelTests.swift), ThreadFrameTests. Proof: `TC_PROOF_SET=looks`
+  (the page, the stage, notes, the Build confirm, the Prototypes page and
+  the board row, light and dark; compare under `TC_PAD`), on the test
+  server's `ios-prototype` (two rounds of 3 and 4 looks, PNGs of three
+  shapes written under its attachment folder, notes sent, unsent and one
+  pointing, one pick), `ios-prototype-two` (picked) and
+  `ios-master-prototype` in the `ios-master` batch; DEBUG hooks
+  `TC_TEST_OPEN=look|compare|notes|build|prototypes`. No live look on the
+  phone: a look's address is a loopback address on its host.
   The host's own rows
   (`Thread/NoticeRows.swift`: review and gate cards, batch, account-gone and
   plan-handoff lines; `FailureCard.swift`; `PreambleRow.swift`) draw from the
@@ -2198,6 +2355,67 @@ The rules every press below keeps (fix round 2):
 | Send N on a thread's request (Work/OutboxRequestSheet.swift) | `work.outbox.decide {request, receipts}` after the phone's five-second wait (`RequestPressWait`) | approve | approve on a client key | **Gated.** The ticked receipts, the host and the key are frozen; the background or a lost link cancels the wait and says so, and at its end the link and the key are checked again (`RequestPresses.check`). `PressLedger.run(.outboxDecide)` under `request:<id>`: a lost answer is Checking, never "Not sent", and the request is read back on the next link and on its push (answered is his press, its rows' results shown, once the host no longer says `running`: claimed with items still going is still Checking; open is not sent). After a relaunch the record's own press keeps the sheet Checking and refuses a second Send before the owner's check; Checking is said in the label's ink, and VoiceOver hears "Checking". The host claims the request once |
 | Send Later, and Send Now on a send the hold timed (Work/OutboxItemScreen.swift) | `work.outbox.decide {items: [{do: 'later'}]}`, `work.outbox.sendNow {ref, rev}`, after the five-second wait | approve | approve | **Gated.** `PressLedger.run(.outboxLater)` and `(.outboxSendNow)` under the item's ref: Send Later reads back scheduled as done; Send Now reads back by the time he saw (`PressTruth.sendNow`: still that time is not sent, sent or on its way is done) |
 | Not Now on a request (Work/OutboxRequestSheet.swift) | `work.outbox.decline {request}` | approve | approve on a client key | a decided request keeps its state |
+
+## Send to thread on the phone (lane P1, 2026-12)
+
+The desktop's Send to thread…, Report to Docket…, Also send to and New master from this…
+(docs/agents/send-to-thread.md, docs/agents/master-threads.md), and Work's screen use and batch Undo, on the iPhone
+and the iPad.
+
+- **The rules** are the client package's Rendering/Forward.swift, ported from src/shared/forward.ts and
+  src/renderer/src/lib/forward.ts with their cases (ForwardTests): `ForwardText.parse` and `Forwarded.plain`
+  (`parseForward`, `forwardedPlain`), `ForwardTargets.order` and `.rows` (masters first, newest first, then the
+  rest, never the message's own thread, an archived one or a subagent; any host; forty threads past the masters;
+  `ThreadRef` is a thread by host and id), `.reportTarget` and `.keeping` (`reportTo` on the global defaults),
+  `.place` ("temp-code, on the box"), `ForwardSend.params` (a row on the same host goes by its `seq`; another
+  host's, a whole reply or a row the phone cannot name goes with `text`, `title`, `wrote` and `work`; a host whose
+  hello lacks `forward` is refused with "Couldn't send. Its computer needs an update first."), `.sentWords` and
+  `.failureWords` (`forwardedWords`, `steerFailureWords`).
+- **The wire.** `session.forward` was already in the subset; `defaults.get` and `defaults.set` (with
+  `ThreadDefaults`) joined it for `reportTo`. `EnvironmentClient.forward`, `.globalDefaults` and
+  `.setGlobalDefaults` (Client/Actions.swift).
+- **Who wrote a row.** `UserTurn.wroteBy` is the row's `by` (`ForwardSource.wrote`: the owner, or a key that may
+  approve, is `.person`); only `.person` reads as a forward. The phone's own pending turn is `.person`.
+  `TurnEnd.answerSeq` is the closing line's last reply row, which a whole reply sends with its words.
+- **The menu.** `ForwardMenuItems` after Copy on `UserTurnRow`, the settled `StreamingAssistantRow` (the one
+  message, by its row) and `TurnLineRow` (the whole reply, once its turn is closed). The transcript names its
+  thread through `\.transcriptThread`. The flag glyph is new (scripts/lib/ios-icons.ts `flag`, Flag02Icon, the
+  desktop's).
+- **The sheet** (Thread/ForwardSheet.swift) is presented once from the root (`ForwardSheetHost` beside the fleet
+  switches' host), opened through `ForwardCenter.shared.open`. The order is taken when it opens. Report to Docket
+  reads `defaults.get` from the first host that answers; a first pick is written with `defaults.set`, laid on that
+  host's set as it stands, on the first host paired directly whose key allows admin; with no such key it is kept for
+  that report alone. Send closes the sheet, then asks the receiving thread's host and says the answer in
+  `FleetToastCenter`'s line; a key that may not act there gets the block's own words.
+- **The bubble.** `ForwardedQuote` (TranscriptRows.swift) draws the source line and the quote; Copy takes
+  `Forwarded.plain`; the thread's name is words (the phone opens no thread from it).
+- **Also send to.** Rendering/AlsoSend.swift (`otherMasters` by name, `way` for each copy as the thread stands
+  now, `names`, `sentWords`, the one `toast`, the steer's failure words; AlsoSendTests), Thread/AlsoSendViews.swift
+  (`AlsoSendMenu`, `AlsoLine`, `AlsoSendRun`) and the composer's `alsoTo`: on a master `ComposerBox`'s `+` is a
+  menu (Add photos, Also send to). The menu and the line read the registry themselves, so a push on any host never
+  re-runs the composer's body. Copies go once his own send has gone (a refusal of it gives the picks back);
+  photos with picks refuse the send with `AlsoSend.noFiles`.
+- **New master from this…** Rendering/MasterSuccessor.swift (when the row shows, what starts ticked, the
+  old-master words, the title rule, the `session.create { master, successor, firstMessage }` params; the desktop's
+  NewMasterDialog cases in MasterSuccessorTests), `EnvironmentClient.successorPlan` and `.createSuccessor`
+  (Actions.swift), the sheet Thread/Master/NewMasterSheet.swift, the row in Frame/ThreadToolbar.swift under the
+  pin. The new thread opens as a notification tap does (`router.pending`), never pushed over the old master. The
+  desktop's dialog has no first-message field (its first line goes into a draft); the phone's sheet takes it, as
+  its New thread sheet does.
+- **Work: screen use and the batch Undo.** Work/Shell/ScreenUse.swift says what one open sends and to which host
+  (docs/agents/work.md "Screen use"); WorkListView.swift and RootView.swift send it. Work/Outbox/ResultRules.swift
+  reads a Result's word ("Undone", "Partly undone" where the summary holds ". Not undone: ") and `WorkHost.undo`
+  sends `shown`; a `BATCH_GREW` refusal stands in red under its row in ResultsSheet.swift, Desk/PanelResults.swift
+  and AwayReview.swift until he presses that row again.
+- **The proof.** `TC_PROOF_SET=send` (scripts/ios-sim-proof.sh `send_set`, paired with the admin key): the
+  reply's menu (`TC_TEST_OPEN=message-menu`, `TestHooks.presentMessageMenu`, which opens the tallest message's
+  context menu through UIKit's own presenter, DEBUG only), the picker (`send-picker`), step 2 with a line
+  (`send-line`), the forwarded bubble (thread "Rerun the late hours") and a master's box with two picks
+  (`also-line`), the New master sheet (`new-master` on "Ship the stats pipeline"), and "Venue for the spring
+  LAN"'s Results with the batch row (`TC_SHEET=results`; the send set runs the work set's server and base seeds,
+  scripts/ios-sim-proof-local.ts `sendSet`), light and dark, on the phone and with `TC_PAD=13l` on the iPad. The
+  seeds are the test server's `ios-send-*` block in its own project, `rollups`, `ios-master`'s rules and steps,
+  and the work seed's batch Result `m46-r3`.
 
 ## The Work perf proof
 

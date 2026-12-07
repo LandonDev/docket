@@ -59,6 +59,7 @@
  *                                 host's own GitHub faults (unreachable, a read error per repository), healthy the
  *                                 seeded snapshot back; the startup snapshot is healthy either way
  *   POST /presence { environmentId, screen?, power? }  → flips a relayed host's screen or power (the relay seed)
+ *   POST /second/stop           → stops the second host for good (the masters set's host out of reach)
  *   POST /hold { seconds }      → the host goes down for that long: every remote socket dropped and every
  *                                 upgrade refused until it ends (a draft opened while its host is away)
  *   POST /quit                  → closes everything
@@ -108,6 +109,9 @@ import { dirname, join, resolve } from 'node:path'
 import { deflateSync } from 'node:zlib'
 import { configure } from 'aliax-core'
 import { startServer } from '../src/main/server/index'
+import { attachmentDir } from '../src/main/server/attachmentDir'
+import { looksRowKey, type Look, type LookNote, type ThreadLooks } from '../src/shared/looks'
+import { FABLE_FALLBACK_SETTING, LIMIT_RESUME_SETTING } from '../src/main/server/sessions'
 import type { ExecBrokerLink } from '../src/main/server/execBroker'
 import { brokerPort, type BrokerPortLike } from '../src/main/server/execBrokerWire'
 import { failAnswers } from '../src/main/server/answerSeams'
@@ -118,6 +122,7 @@ import { MacDevices } from '../src/main/server/devices/hostDevices'
 import { loadEnvironmentId } from '../src/main/server/remote/environment'
 import { mediaUrl, serveMedia } from '../src/main/server/media'
 import { projectPlanPathFor } from '../src/shared/projectPlan'
+import { composeForward } from '../src/shared/forward'
 import { injectHtmlRenderBootstrap } from '../src/shared/htmlRender'
 import type { AccountsSnapshot } from '../src/shared/accounts'
 import {
@@ -430,6 +435,19 @@ if (process.env.TC_IOS_SECOND_HOST === '1') {
   talk('ios-second-thread', 'Check the clone on this host', 'The clone is at the same commit.')
   await server.registry.create({ id: THREAD_CROSS_HOST_CHILD, parentId: THREAD_CROSS_HOST, provider: 'claude', model: 'claude-sonnet-5-5', reasoning: 'low', agentType: 'explorer', permission: 'edits', projectId: secondProject.id, title: 'Map the Mac build' })
   talk(THREAD_CROSS_HOST_CHILD, 'Map the Mac build', 'Xcode 26 builds the app in 40 s.')
+  // The masters set: a master at work on this host, which the phone keeps as last heard once this host stops.
+  if (process.env.TC_TEST_MASTERS_SEEDS === '1') {
+    const second = { provider: 'claude', model: 'claude-sonnet-5-5', reasoning: 'low', agentType: 'implementer', permission: 'edits', projectId: secondProject.id } as const
+    await server.registry.create({ ...second, id: 'ios-second-master', threadType: 'chat', title: 'Mac build farm' })
+    server.registry.setMaster('ios-second-master', true)
+    server.registry.notes.write('ios-second-master', '## State\n\nSigning the last two builds\n', Date.now() - 5 * 60_000, 'tool')
+    await server.registry.create({ ...second, id: 'ios-second-master-sign', threadType: 'implementation', title: 'Sign the builds', masterId: 'ios-second-master', startedBy: 'ios-second-master' })
+    server.registry.append('ios-second-master-sign', { type: 'status', status: 'running' })
+    // No harness behind it: the liveness sweep would stop the running thread after 20 s.
+    const secondSweep = server.registry as unknown as { livenessTimer?: ReturnType<typeof setInterval> | null }
+    if (secondSweep.livenessTimer) clearInterval(secondSweep.livenessTimer)
+    secondSweep.livenessTimer = null
+  }
   const secondKey = await server.remoteAuth.createKey({ name: 'ios-test-second', audience: 'client', caps: [], createdBy: 'local' })
   const secondPairing = server.remoteAuth.createPairing({ name: 'ios-sim-second', audience: 'client', caps: [], createdBy: 'local', ttlMs: PROOF_PAIRING_TTL_MS })
   const stop = (): void => {
@@ -469,6 +487,12 @@ const second = await new Promise<SecondHost>((resolveSecond, reject) => {
 })
 
 // ── seed ────────────────────────────────────────────────────────────────
+// The host's own resume after a limit or a dropped turn is off (limitResume.ts): no CLI runs behind a seeded
+// thread, and its 30 s tick would clear "ios-failed"'s verdict (errors-cleared) under whichever test reads it late.
+server.store.setSetting(LIMIT_RESUME_SETTING, '0')
+// The Fable fallback has a switch of its own, which moves a Fable stop to Opus 5.5 by itself: off, so the orders
+// board's two Fable stops wait for his Resume as Opus.
+server.store.setSetting(FABLE_FALLBACK_SETTING, '0')
 const repo = workspaceDir('tc-ios-client-repo-')
 execFileSync('git', ['-C', repo, 'init', '-q'])
 execFileSync('git', ['-C', repo, '-c', 'user.name=fixture', '-c', 'user.email=fixture@example.com', 'commit', '-q', '--allow-empty', '-m', 'init'])
@@ -651,6 +675,33 @@ server.registry.append('ios-question', { type: 'user-text', text: 'Invoices roun
 server.registry.append('ios-question', { type: 'status', status: 'running' })
 server.registry.append('ios-question', { type: 'question-request', requestId: 'seed-question', questions: [{ question: 'Round half up or to even?', header: 'Rounding', options: [{ label: 'Half up', description: 'Round 2.5 to 3 and -2.5 to -3, the rule the billing ledger already uses for invoices' }, { label: 'To even' }] }] })
 server.registry.append('ios-question', { type: 'status', status: 'waiting', detail: 'awaiting an answer' })
+
+// Send to thread… and Report to Docket… (the send set, docs/agents/send-to-thread.md): a thread with a finished reply
+// to send on, two more masters besides ios-master for the picker and Also send to, and a thread holding a forward the
+// host stamped as his, as forward.ts writes it.
+if (!has('ios-send-source')) {
+  const sendProject = await server.registry.createProject(workspace.id, 'rollups', 'local')
+  await make('ios-send-source', { projectId: sendProject.id, threadType: 'chat', title: 'Why the rollups drift' })
+  say('ios-send-source', 'Why do the hourly rollups drift from the raw counts?',
+    'The hourly job reads the raw table before the late events land. Anything that arrives more than ten minutes after its hour is never counted again, so each hour comes up short by the late share, about 0.4 % on a normal day.\n\nThe fix is to rerun the last three hours on every pass, not only the one that just closed.')
+  for (const [id, title] of [['ios-master-unify', 'Unification Master'], ['ios-master-lifeos', 'LifeOS Master']] as const) {
+    await make(id, { projectId: sendProject.id, threadType: 'chat', title })
+    say(id, 'Keep this batch moving.', 'On it.')
+    server.registry.setMaster(id, true)
+  }
+  await make('ios-send-forwarded', { projectId: sendProject.id, threadType: 'chat', title: 'Rerun the late hours' })
+  server.registry.append('ios-send-forwarded', {
+    type: 'user-text',
+    by: { kind: 'owner' },
+    text: composeForward({
+      words: 'Can you make the job do this?',
+      quote: 'The hourly job reads the raw table before the late events land. Anything that arrives more than ten minutes after its hour is never counted again, so each hour comes up short by the late share, about 0.4 % on a normal day.\n\nThe fix is to rerun the last three hours on every pass, not only the one that just closed.',
+      from: { title: 'Why the rollups drift', wrote: 'thread', ref: { threadId: 'ios-send-source', seq: 2 } }
+    })
+  })
+  server.registry.append('ios-send-forwarded', { type: 'assistant-text', text: 'Yes. The pass will rerun the last three closed hours.', delta: false, msgId: 'ios-send-forwarded-m1', blockIndex: 0 })
+  server.registry.append('ios-send-forwarded', { type: 'turn-complete' })
+}
 
 // Dynamic Type's proof (the features set's accessibility-large shot): a
 // running chat whose transcript holds inline code in prose, a settled group
@@ -1371,11 +1422,277 @@ boardFact(THREAD_MASTER, 6 * HOUR, { kind: 'landed', sessionId: 'ios-master-rese
 boardFact(THREAD_MASTER, 5 * HOUR, { kind: 'errored', sessionId: 'ios-master-impl-b', title: 'Backfill the March rollups', text: 'The network dropped' })
 boardFact(THREAD_MASTER, 3 * HOUR, { kind: 'landed', sessionId: 'ios-master-impl-a', title: 'Rebuild the rollup writer' })
 boardFact(THREAD_MASTER, 2 * HOUR, { kind: 'step', stepId: 'gate', title: 'Gate', stepStatus: 'passed', text: 'passed in 4m 12s' })
+// Lane P1 of the Docket Philosophy batch: a second master whose board shows the orders and the limit rows (the
+// proof's `orders` set). Two threads are in a review, two are stopped on Fable with Opus 5.5 free (Resume as Opus),
+// one is stopped on a Sol window that has room again (Resume), one works and one has landed.
+export const THREAD_ORDERS = 'ios-orders'
+const STRIP_FABLE = 'claude-fable-5-2'
+const STRIP_SOL = 'gpt-6.2-sol'
+const stripNow = Date.now()
+const fableBack = stripNow + 70 * 60_000
+// The host stamps a stop's limit from its account picture every 30 s (sessions.ts restampLimits): the picture says
+// what the seeds say, for these two models alone, so a stamp changes nothing and every other thread reads the
+// real router.
+const routerNow = server.registry.limits
+if (routerNow) {
+  server.registry.limits = Object.assign(Object.create(routerNow) as typeof routerNow, {
+    hasRoom: (provider: Parameters<NonNullable<typeof routerNow.hasRoom>>[0], model: string | null, account: string | null): boolean =>
+      model === STRIP_SOL ? true : model === STRIP_FABLE ? false : (routerNow.hasRoom?.(provider, model, account) ?? false),
+    roomElsewhere: (provider: Parameters<NonNullable<typeof routerNow.roomElsewhere>>[0], model: string | null, account: string | null): boolean | null =>
+      model === STRIP_FABLE ? false : model === 'claude-opus-5-5' && account === null ? true : (routerNow.roomElsewhere?.(provider, model, account) ?? null),
+    opensRead: (provider: Parameters<NonNullable<typeof routerNow.opensRead>>[0], model: string | null): { at: number; asOf: number | null } | null =>
+      model === STRIP_FABLE ? { at: fableBack, asOf: stripNow } : (routerNow.opensRead?.(provider, model) ?? null)
+  })
+}
+await make(THREAD_ORDERS, { projectId: project.id, threadType: 'chat', title: 'Run the billing batch' })
+say(THREAD_ORDERS, 'Run the billing batch to the end.', 'Seven threads are out.')
+server.registry.setMaster(THREAD_ORDERS, true)
+server.registry.append(THREAD_ORDERS, { type: 'status', status: 'watching' })
+server.registry.notes.write(THREAD_ORDERS, ['## State', '', 'Two threads are in review and three wait on usage limits.', ''].join('\n'))
+const order = (id: string, title: string, extra: Partial<CreateInput> = {}): Promise<unknown> =>
+  make(id, { projectId: project.id, threadType: 'implementation', title, masterId: THREAD_ORDERS, startedBy: THREAD_ORDERS, ...extra })
+const working = (id: string, ask: string, state: string): void => {
+  at(id, [{ type: 'user-text', text: ask, newPass: true }, { type: 'status', status: 'running' }])
+  server.registry.notes.write(id, ['## State', '', state, ''].join('\n'))
+}
+const limited = (id: string, ask: string, summary: string, limit: NonNullable<NonNullable<Extract<AgentEvent, { type: 'error' }>['failure']>['limit']>): void =>
+  at(id, [
+    { type: 'user-text', text: ask, newPass: true },
+    { type: 'error', message: summary, failure: { kind: 'rate_limited', account: 'landon@example.com', summary, cause: 'The usage window is spent until it resets.', limit } },
+    { type: 'status', status: 'error' }
+  ])
+await order('ios-orders-review-a', 'Invoice totals')
+working('ios-orders-review-a', 'Round the invoice totals half up.', 'In review: two reviewers are reading the change')
+await order('ios-orders-review-b', 'Tax lines')
+working('ios-orders-review-b', 'Add the tax lines to the export.', 'In review, second pass: fixing one thing the reviewers found')
+await order('ios-orders-work', 'Refund flow')
+working('ios-orders-work', 'Build the refund flow.', 'Writing the refund tests')
+await order('ios-orders-fable-a', 'Export to CSV', { model: STRIP_FABLE })
+limited('ios-orders-fable-a', 'Export the ledger to CSV.', 'Fable is out of usage', { window: { model: 'Fable' }, resetsAt: fableBack, asOf: stripNow, room: false, fallback: true })
+await order('ios-orders-fable-b', 'Receipt email', { model: STRIP_FABLE })
+limited('ios-orders-fable-b', 'Send the receipt email.', 'Fable is out of usage', { window: { model: 'Fable' }, resetsAt: fableBack, asOf: stripNow, room: false, fallback: true })
+await order('ios-orders-sol', 'Ledger import', { provider: 'codex', model: STRIP_SOL })
+limited('ios-orders-sol', 'Import the old ledger.', 'The 5-hour window is spent', { window: '5h', resetsAt: stripNow - 5 * 60_000, asOf: stripNow, room: true })
+await order('ios-orders-done', 'Currency table')
+say('ios-orders-done', 'Add the currency table.', 'Landed on master.')
+server.registry.append('ios-orders-done', { type: 'status', status: 'done' })
+const ordersRow = batchRowMidRun(THREAD_ORDERS, { landed: ['ios-orders-done'], pending: ['ios-orders-review-a', 'ios-orders-review-b', 'ios-orders-work', 'ios-orders-fable-a', 'ios-orders-fable-b', 'ios-orders-sol'] }, stripNow)
+// No step of this batch runs: its board is its threads and its limits.
+server.batches.seedRow({ ...ordersRow, steps: ordersRow.steps.map((step) => (step.status === 'running' ? { ...step, status: 'pending', detail: '', at: null, log: [] } : step)) })
+
+// A set of two questions that each mark an option (Take all recommended), under a card his message answered.
+await make('ios-questions', { projectId: project2.id, threadType: 'implementation', title: 'Pick the export options' })
+at('ios-questions', [
+  { type: 'user-text', text: 'Add the ledger export.', newPass: true },
+  { type: 'status', status: 'running' },
+  { type: 'question-request', requestId: 'seed-set-0', questions: [{ question: 'Which file format?', header: 'Format', options: [{ label: 'CSV (Recommended)' }, { label: 'Excel' }] }] },
+  { type: 'user-text', text: 'CSV, and keep the header row.' },
+  { type: 'question-resolved', requestId: 'seed-set-0', answers: [['CSV, and keep the header row.']], via: 'message' },
+  {
+    type: 'question-request',
+    requestId: 'seed-set-1',
+    questions: [
+      { question: 'Which columns go in the export?', header: 'Columns', options: [{ label: 'Every column (Recommended)', description: 'Twelve columns, as the ledger stores them' }, { label: 'Totals only', description: 'Date, account and amount' }] },
+      { question: 'How should dates be written?', header: 'Dates', options: [{ label: 'ISO 8601 (Recommended)', description: '2026-12-07' }, { label: 'US', description: '12/07/2026' }] }
+    ]
+  },
+  { type: 'status', status: 'waiting', detail: 'awaiting an answer' }
+])
+// ── the Masters page (the masters set, TC_TEST_MASTERS_SEEDS=1): one master of each kind `batch.masters` tells ──
+// Beside ios-master (its raised item) and ios-master-paused: one that needs him (a raised item, a batch thread
+// waiting on his answer, a failed gate), one at work with a fresh status, one at rest whose batch is blocked, one
+// whose batch finished an hour ago with landings he has not seen, and a sub-master that asks under its master.
+// Every other set runs without them, so their shots are as they were.
+if (process.env.TC_TEST_MASTERS_SEEDS === '1') {
+  const now = Date.now()
+  const master = async (id: string, title: string): Promise<void> => {
+    await make(id, { projectId: project.id, threadType: 'chat', title })
+    server.registry.setMaster(id, true)
+  }
+  const child = async (id: string, title: string, masterId: string, state: string): Promise<void> => {
+    await make(id, { projectId: project.id, threadType: 'implementation', title, masterId, startedBy: masterId })
+    server.registry.append(id, { type: 'user-text', text: title, newPass: true })
+    if (state !== 'done') server.registry.append(id, { type: 'status', status: state } as never)
+    else server.registry.append(id, { type: 'turn-complete' })
+  }
+  const statusLine = (id: string, line: string, ago: number): void => {
+    server.registry.notes.write(id, ['## State', '', line, ''].join('\n'), now - ago, 'tool')
+  }
+  // Needs him: a raised item, a thread waiting on his answer, and the gate failed.
+  await master('ios-masters-billing', 'Billing export')
+  statusLine('ios-masters-billing', 'Waiting on the price table before the last lane', 9 * 60_000)
+  await child('ios-masters-billing-hooks', 'Stripe webhooks', 'ios-masters-billing', 'waiting')
+  await child('ios-masters-billing-csv', 'CSV writer', 'ios-masters-billing', 'running')
+  const billing = batchRowMidRun('ios-masters-billing', { landed: [], pending: ['ios-masters-billing-hooks', 'ios-masters-billing-csv'] }, now)
+  billing.steps = billing.steps.map((step) =>
+    step.id === 'gate' ? { ...step, status: 'failed', detail: 'typecheck', at: now - 3 * 60_000, endedAt: now - 3 * 60_000 } : step.id === 'smoke' ? { ...step, status: 'pending', detail: '', at: null, startedAt: null, log: [] } : step
+  )
+  server.batches.seedRow({ ...billing, needs: [{ id: 'n-prices', title: 'Approve the new price table', detail: 'Pricing.xlsx, tab Tiers', at: now - 6 * 60_000 }] })
+  // At work, its status two minutes old.
+  await master('ios-masters-search', 'Search reindex')
+  statusLine('ios-masters-search', 'Three of five shards rebuilt; the last two run now', 2 * 60_000)
+  await child('ios-masters-search-shard', 'Rebuild shards 4 and 5', 'ios-masters-search', 'running')
+  // At rest, its batch blocked by a thread that was stopped, news he has not looked at.
+  await master('ios-masters-icons', 'Icon refresh')
+  await child('ios-masters-icons-set', 'Icon set', 'ios-masters-icons', 'stopped')
+  server.batches.seedRow({ ...batchRowMidRun('ios-masters-icons', { landed: [], pending: ['ios-masters-icons-set'] }, now), blocked: { sessionId: 'ios-masters-icons-set', why: 'interrupted' } })
+  // Finished an hour ago, with landings he has not seen.
+  await master('ios-masters-onboarding', 'Onboarding emails')
+  const landedIds = ['ios-masters-onb-a', 'ios-masters-onb-b', 'ios-masters-onb-c']
+  for (const [i, title] of ['Welcome email', 'Trial reminder', 'Receipt template'].entries()) await child(landedIds[i]!, title, 'ios-masters-onboarding', 'done')
+  server.batches.seedRow({ ...batchRowMidRun('ios-masters-onboarding', { landed: landedIds, pending: [] }, now), finishedAt: now - 60 * 60_000 })
+  // A sub-master that asks, under a master at work.
+  await master('ios-masters-release', 'Release train')
+  statusLine('ios-masters-release', 'The watch app is the last piece before the build', 12 * 60_000)
+  server.registry.append('ios-masters-release', { type: 'status', status: 'running' })
+  await make('ios-masters-watch', { projectId: project.id, threadType: 'chat', title: 'Watch app', masterId: 'ios-masters-release', startedBy: 'ios-masters-release' })
+  server.registry.setMaster('ios-masters-watch', true)
+  server.registry.append('ios-masters-watch', { type: 'status', status: 'waiting' })
+}
+
+// New master from this… (the phone's sheet, TC_TEST_OPEN=new-master): ios-master keeps standing rules and its steps
+// count as written (the seeded row stands in for his edit), so `session.successorPlan` answers what a real master's
+// would: "Ship the stats pipeline 2", rules, steps and notes to carry, and the old one still running.
+server.store.updateSession(THREAD_MASTER, { threadRules: { standing: { tests: 'suite', ask: 'never' } } })
+const realStated = server.batches.stated.bind(server.batches)
+server.batches.stated = (masterId) => masterId === THREAD_MASTER || realStated(masterId)
 // Seeded running rows have no harness: the liveness sweep would flip them to
 // `stopped` after 20 s and block the batch. The proofs assume they stay running.
 const sweep = server.registry as unknown as { livenessTimer?: ReturnType<typeof setInterval> | null }
 if (sweep.livenessTimer) clearInterval(sweep.livenessTimer)
 sweep.livenessTimer = null
+
+// ── a prototype's looks (lane P1; scripts/ios-sim-proof.sh `looks`) ──────
+// Real PNG files of different shapes, each with a small copy, written where the host keeps a look's picture (the
+// thread's attachment folder, `looks/`), and the thread's looks row written before anything reads it: two rounds
+// (3 looks, then 4), notes sent and unsent (one pointing at a spot, as the desktop makes them), one pick in the
+// first round. A second prototype in the project has picked, and the master's batch holds one showing its looks.
+type LookDraw = { w: number; h: number; layout: 'cards' | 'list' | 'split' | 'hero' | 'phone'; accent: [number, number, number]; dark?: boolean }
+const lookPixel = (d: LookDraw, w: number, h: number) => (x: number, y: number): [number, number, number] => {
+  const u = x / w
+  const v = y / h
+  const ground: [number, number, number] = d.dark ? [22, 23, 26] : [246, 247, 249]
+  const card: [number, number, number] = d.dark ? [36, 38, 42] : [255, 255, 255]
+  const ink: [number, number, number] = d.dark ? [200, 202, 208] : [60, 64, 72]
+  const bar = d.layout === 'phone' ? 0.09 : 0.08
+  if (v < bar) return u > 0.04 && u < 0.3 && v > bar * 0.38 && v < bar * 0.62 ? ink : d.dark ? [14, 15, 17] : [32, 34, 38]
+  const inner = (v - bar) / (1 - bar)
+  switch (d.layout) {
+    case 'split': {
+      if (u < 0.24) return u > 0.03 && u < 0.2 && (inner * 12) % 1 < 0.4 && inner > 0.04 ? d.accent : d.dark ? [28, 30, 34] : [236, 238, 242]
+      const cu = (u - 0.24) / 0.76
+      if (cu > 0.05 && cu < 0.95 && inner > 0.06 && inner < 0.3) return d.accent
+      if (cu > 0.05 && cu < 0.95 && inner > 0.36 && inner < 0.92) return (inner * 10) % 1 < 0.08 ? ink : card
+      return ground
+    }
+    case 'cards': {
+      const col = Math.floor(u * 3)
+      const cu = u * 3 - col
+      const row = Math.floor(inner * 2)
+      const cv = inner * 2 - row
+      if (cu > 0.08 && cu < 0.92 && cv > 0.1 && cv < 0.9) return cv < 0.32 ? (col === 1 && row === 0 ? d.accent : [d.accent[0] * 0.6 + 100, d.accent[1] * 0.6 + 100, d.accent[2] * 0.6 + 100].map(Math.round) as [number, number, number]) : cv > 0.7 && cv < 0.76 && cu < 0.6 ? ink : card
+      return ground
+    }
+    case 'list': {
+      const row = Math.floor(inner * 9)
+      const cv = inner * 9 - row
+      if (u > 0.05 && u < 0.95 && cv > 0.12 && cv < 0.88) {
+        if (u < 0.1) return d.accent
+        return cv > 0.4 && cv < 0.6 && u > 0.14 && u < 0.14 + 0.5 * ((row % 3) + 1) / 3 ? ink : card
+      }
+      return ground
+    }
+    case 'hero': {
+      if (inner < 0.5 && u > 0.05 && u < 0.95 && inner > 0.06) return inner > 0.2 && inner < 0.26 && u > 0.12 && u < 0.6 ? card : d.accent
+      if (inner > 0.58 && inner < 0.94) {
+        const col = Math.floor(u * 4)
+        const cu = u * 4 - col
+        if (cu > 0.1 && cu < 0.9) return inner > 0.84 && inner < 0.87 ? ink : card
+      }
+      return ground
+    }
+    case 'phone': {
+      if (inner > 0.03 && inner < 0.24 && u > 0.06 && u < 0.94) return d.accent
+      const row = Math.floor((inner - 0.28) * 7)
+      const cv = (inner - 0.28) * 7 - row
+      if (inner > 0.28 && inner < 0.9 && u > 0.06 && u < 0.94 && cv > 0.12 && cv < 0.88) return cv > 0.4 && cv < 0.58 && u > 0.12 && u < 0.7 ? ink : card
+      if (inner > 0.93 && (u * 4) % 1 > 0.4 && (u * 4) % 1 < 0.6 && inner < 0.98) return ink
+      return ground
+    }
+  }
+}
+const writeLook = (dir: string, stem: string, d: LookDraw): { picture: string; thumb: string; width: number; height: number } => {
+  mkdirSync(dir, { recursive: true })
+  const picture = join(dir, `${stem}.png`)
+  const thumb = join(dir, `${stem}.thumb.png`)
+  writeFileSync(picture, pngOf(d.w, d.h, lookPixel(d, d.w, d.h)))
+  const scale = 480 / Math.max(d.w, d.h)
+  const tw = Math.round(d.w * scale)
+  const th = Math.round(d.h * scale)
+  writeFileSync(thumb, pngOf(tw, th, lookPixel(d, tw, th)))
+  return { picture, thumb, width: d.w, height: d.h }
+}
+const seedLooks = (sessionId: string, looks: (Omit<Look, 'picture' | 'thumb' | 'width' | 'height' | 'at'> & { draw?: LookDraw; at: number })[], rest: Omit<ThreadLooks, 'sessionId' | 'looks'>): void => {
+  const dir = join(attachmentDir({ id: sessionId, projectId: project.id, workspaceId: null }), 'looks')
+  const doc: ThreadLooks = {
+    sessionId,
+    looks: looks.map(({ draw, ...look }) => ({ ...look, ...(draw ? writeLook(dir, `${look.id}-p1`, draw) : {}) })),
+    ...rest
+  }
+  server.store.setSetting(looksRowKey(sessionId), JSON.stringify(doc))
+}
+const lookAgo = (minutes: number): number => Date.now() - minutes * 60_000
+export const THREAD_PROTOTYPE = 'ios-prototype'
+export const THREAD_PROTOTYPE_TWO = 'ios-prototype-two'
+export const THREAD_PROTOTYPE_BUILD = 'ios-prototype-build'
+export const THREAD_MASTER_PROTOTYPE = 'ios-master-prototype'
+const note = (id: string, lookId: string, text: string, minutes: number, extra: Partial<LookNote> = {}): LookNote => ({ id, lookId, text, at: lookAgo(minutes), ...extra })
+seedLooks(
+  THREAD_PROTOTYPE,
+  [
+    { id: 'lk-r1a', round: 1, title: 'Sidebar and panes', note: 'Settings in a left rail, each section its own pane', branch: 'proto/settings', at: lookAgo(180), draw: { w: 1280, h: 800, layout: 'split', accent: [70, 120, 220] } },
+    { id: 'lk-r1b', round: 1, title: 'One long page', note: 'Every setting on one scrolling page under its heading', at: lookAgo(178), draw: { w: 1280, h: 800, layout: 'list', accent: [40, 160, 120] } },
+    { id: 'lk-r1c', round: 1, title: 'Cards', note: 'A card a section, opened in place', at: lookAgo(176), draw: { w: 1280, h: 800, layout: 'cards', accent: [200, 110, 40] } },
+    { id: 'lk-r2a', round: 2, title: 'Rail, quieter', note: 'The rail from round 1 with the panes set at a reading measure', at: lookAgo(40), draw: { w: 1280, h: 800, layout: 'split', accent: [90, 110, 160] } },
+    { id: 'lk-r2b', round: 2, title: 'Phone first', note: 'The same sections as a phone stack, the rail as a list', at: lookAgo(38), draw: { w: 390, h: 844, layout: 'phone', accent: [70, 120, 220] } },
+    { id: 'lk-r2c', round: 2, title: 'Dark rail', note: 'Round 1 B in the dark theme with a hero for the account', at: lookAgo(36), draw: { w: 1200, h: 900, layout: 'hero', accent: [120, 90, 200], dark: true } },
+    { id: 'lk-r2d', round: 2, title: 'Square summary', note: 'A summary grid that opens each section', at: lookAgo(34), draw: { w: 800, h: 800, layout: 'cards', accent: [30, 150, 170] } }
+  ],
+  {
+    picks: [{ lookId: 'lk-r1b', threadId: THREAD_PROTOTYPE_BUILD, at: lookAgo(120) }],
+    notes: [
+      note('nt-1', 'lk-r1a', 'The rail is right; the panes are too wide.', 170, { sentAt: lookAgo(165) }),
+      note('nt-2', 'lk-r1b', 'Headings need more room above them.', 168, { sentAt: lookAgo(165) }),
+      note('nt-3', 'lk-r2a', 'Keep this measure, lose the second divider.', 20),
+      note('nt-4', 'lk-r2a', 'The save button reads as a link here.', 18, { point: { x: 0.82, y: 0.14, what: 'the button "Save"' }, size: 'Desktop', theme: 'Light' })
+    ]
+  }
+)
+await make(THREAD_PROTOTYPE, { projectId: project.id, threadType: 'prototype', title: 'Settings page looks' })
+say(THREAD_PROTOTYPE, 'Show me a few looks for the settings page.', 'Round 2 has four looks: B is the phone stack; I would pick A.')
+await make(THREAD_PROTOTYPE_BUILD, { projectId: project.id, threadType: 'implementation', title: 'Build One long page', startedBy: THREAD_PROTOTYPE })
+say(THREAD_PROTOTYPE_BUILD, 'Build look B, "One long page".', 'Building it.')
+seedLooks(
+  THREAD_PROTOTYPE_TWO,
+  [
+    { id: 'lk-two-a', round: 1, title: 'Inline totals', note: 'Totals under each column', at: lookAgo(300), draw: { w: 1280, h: 800, layout: 'list', accent: [180, 80, 80] } },
+    { id: 'lk-two-b', round: 1, title: 'Summary first', note: 'A summary row above the table', at: lookAgo(298), draw: { w: 1280, h: 800, layout: 'hero', accent: [60, 140, 90] } }
+  ],
+  { picks: [{ lookId: 'lk-two-a', threadId: THREAD_PROTOTYPE_BUILD, at: lookAgo(250) }], notes: [] }
+)
+await make(THREAD_PROTOTYPE_TWO, { projectId: project.id, threadType: 'prototype', title: 'Billing table looks' })
+say(THREAD_PROTOTYPE_TWO, 'Two looks for the billing table.', 'A keeps totals inline; B leads with a summary.')
+seedLooks(
+  THREAD_MASTER_PROTOTYPE,
+  [
+    { id: 'lk-m-a', round: 1, title: 'Dense rows', note: 'The rollup list at one line a row', at: lookAgo(12), draw: { w: 1280, h: 800, layout: 'list', accent: [70, 120, 220] } },
+    { id: 'lk-m-b', round: 1, title: 'Grouped by day', note: 'Rollups under day headings', at: lookAgo(11), draw: { w: 1280, h: 800, layout: 'split', accent: [40, 160, 120] } },
+    { id: 'lk-m-c', round: 1, title: 'On the phone', note: 'The list as the phone shows it', at: lookAgo(10), draw: { w: 390, h: 844, layout: 'phone', accent: [200, 110, 40] } }
+  ],
+  { picks: [], notes: [] }
+)
+await make(THREAD_MASTER_PROTOTYPE, { projectId: project.id, threadType: 'prototype', title: 'Rollup list looks', masterId: THREAD_MASTER, startedBy: THREAD_MASTER })
+say(THREAD_MASTER_PROTOTYPE, 'Three looks for the rollup list.', 'Three looks pinned; I would pick A.')
 
 // The paused master is thread 20's guarded seed (ios-master-paused with ios-batch-a and ios-batch-b).
 export const THREAD_MASTER_PAUSED = 'ios-master-paused'
@@ -2057,6 +2374,11 @@ const control = createServer((req, res) => {
         failAnswers.add(method, count)
         return answer(200, { method, count })
       }
+      case '/second/stop': {
+        // The masters set: the second host goes away for good, so the phone keeps its masters as last heard.
+        secondProcess.kill('SIGTERM')
+        return answer(200, { stopped: true })
+      }
       case '/hold': {
         holdUpgradesUntil = Date.now() + Math.max(0, Number(body.seconds ?? 8)) * 1000
         let count = 0
@@ -2227,8 +2549,9 @@ const control = createServer((req, res) => {
           }
           const results = Array.isArray(body.results) ? (body.results as Record<string, unknown>[]) : []
           for (const r of results) {
-            db.prepare('INSERT INTO work_results (id, session_id, root_id, workspace_id, kind, summary, account, ref, undo, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)').run(
-              String(r.id), String(r.sessionId), String(r.sessionId), r.workspaceId == null ? null : String(r.workspaceId), String(r.kind ?? 'cells'), String(r.summary), r.account == null ? null : String(r.account), r.undo == null ? null : JSON.stringify(r.undo), now - 5 * 60_000
+            // A batch's row carries its acts as the host's `batched` writes them (`ref: {batch, last}`).
+            db.prepare('INSERT INTO work_results (id, session_id, root_id, workspace_id, kind, summary, account, ref, undo, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+              String(r.id), String(r.sessionId), String(r.sessionId), r.workspaceId == null ? null : String(r.workspaceId), String(r.kind ?? 'cells'), String(r.summary), r.account == null ? null : String(r.account), r.ref == null ? null : JSON.stringify(r.ref), r.undo == null ? null : JSON.stringify(r.undo), now - 5 * 60_000
             )
           }
           // Milestone 47: a form's and a dashboard's row behind their canvas items, as `form_create` and
@@ -2534,6 +2857,9 @@ process.stdout.write(
       streaming: THREAD_STREAM,
       master: THREAD_MASTER,
       pausedMaster: THREAD_MASTER_PAUSED,
+      prototype: THREAD_PROTOTYPE,
+      prototypeTwo: THREAD_PROTOTYPE_TWO,
+      masterPrototype: THREAD_MASTER_PROTOTYPE,
       projectPlan: THREAD_PROJECT_PLAN,
       m3Build: THREAD_M3_BUILD,
       notesFive: THREAD_NOTES_FIVE,

@@ -67,6 +67,41 @@ private final class BatchRig {
 
 @MainActor
 @Suite struct BatchClientTests {
+    @Test("Stop refreshes the board before unqueueing and stopping only the confirmed threads") func stopSelection() async throws {
+        let scope = BatchScope.threads(ids: ["a", "b", "c"], masterId: "m")
+        let shown = BatchShown(ids: ["a", "b"], queued: ["b"])
+        let statuses: [SessionStatus] = [.queued, .running]
+        for bStatus in statuses {
+            let rig = try BatchRig()
+            let fake = await rig.open()
+            let stopping = Task { try await rig.client.batch(.stop, scope: scope, shown: shown) }
+            let board = try #require(await rig.request(fake, "batch.board"))
+            #expect(board.params == .object(["masterId": .string("m")]))
+            #expect(!fake.sentRequests.contains { $0.method == "session.batch" })
+            let children = [
+                sampleSession("a", status: .running),
+                sampleSession("b", status: bStatus),
+                sampleSession("c", status: .running)
+            ]
+            fake.answer(id: board.id, result: json(Methods.BatchBoard.Output(children: children, digests: [:], state: batchState("loaded"))))
+
+            let orders: [(action: String, ids: [String])] = bStatus == .queued
+                ? [("unqueue", ["b"]), ("stop", ["a"])]
+                : [("stop", ["a"])]
+            for (index, order) in orders.enumerated() {
+                let sent = await rig.wait { fake.sentRequests.filter { $0.method == "session.batch" }.count > index }
+                try #require(sent)
+                let request = fake.sentRequests.filter { $0.method == "session.batch" }[index]
+                #expect(request.params == .object(["action": .string(order.action), "ids": .array(order.ids.map(JSONValue.string))]))
+                fake.answer(id: request.id, result: json(SessionBatchResult(attempted: order.ids, succeeded: order.ids, failed: [])))
+            }
+            #expect(try await stopping.value.succeeded == orders.count)
+            let methods = fake.sentRequests.map(\.method).filter { $0 == "batch.board" || $0 == "session.batch" }
+            #expect(methods == ["batch.board"] + Array(repeating: "session.batch", count: orders.count))
+            await rig.client.stop()
+        }
+    }
+
     @Test("a batch push lands under its master's id") func pushLands() async throws {
         let rig = try BatchRig()
         let fake = await rig.open()

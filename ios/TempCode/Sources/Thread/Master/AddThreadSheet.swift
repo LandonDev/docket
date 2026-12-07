@@ -2,9 +2,10 @@ import SwiftUI
 import TempCodeClient
 import TempCodeContract
 
-/// "Add a thread to <master>": the brief first (what the thread should do
-/// and what done looks like), then its type, who runs it and how hard it
-/// thinks, the 1M window where the model offers it, and the sibling it waits
+/// "Add a thread", over the master's own board: the brief first (what the thread should do
+/// and what done looks like), then its type (the desktop's list, Prototype
+/// in it and no Orchestration; a Work master's batch takes chats and
+/// research), who runs it and how hard it thinks, the 1M window where the model offers it, and the sibling it waits
 /// for. The thread is created in the master's project and directory with the
 /// master's id as its batch and its starter (the desktop's AddThreadDialog);
 /// the brief is its first message, and the host queues it until `After` is
@@ -16,7 +17,7 @@ struct AddThreadSheet: View {
     var onCreated: (SessionMeta) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
     @State private var brief = ""
-    @State private var type: ThreadType = .implementation
+    @State private var type: ThreadType
     @State private var choice: CatalogChoice
     @State private var context1m = false
     @State private var after: String?
@@ -29,6 +30,7 @@ struct AddThreadSheet: View {
         self.master = master
         self.rows = rows
         self.onCreated = onCreated
+        _type = State(initialValue: ThreadChoices.firstAddType(work: master.scope == .work))
         _choice = State(initialValue: CatalogChoice(provider: master.provider, model: master.model, reasoning: master.reasoning))
     }
 
@@ -45,12 +47,14 @@ struct AddThreadSheet: View {
                     TextField("What this thread should do, and what done looks like.", text: $brief, axis: .vertical)
                         .lineLimit(3...8)
                         .focused($focused)
+                        // Several lines: the words stand in from the field's top and foot as from its sides.
+                        .padding(.vertical, Layout.fieldPadding - 2)
                         .tcField(focused: focused)
                         .tcRow()
                 }
                 Section {
                     Picker("Type", selection: $type) {
-                        ForEach(BoardActions.addTypes, id: \.rawValue) { candidate in
+                        ForEach(ThreadChoices.addTypes(work: master.scope == .work), id: \.rawValue) { candidate in
                             ThreadTypeRow(type: candidate).tag(candidate)
                         }
                     }
@@ -83,8 +87,9 @@ struct AddThreadSheet: View {
                 }
             }
             .tcList()
-            .navigationTitle(master.title.isEmpty ? "Add a thread to the batch" : "Add a thread to \(master.title)")
-            .tcTitle(master.title.isEmpty ? "Add a thread to the batch" : "Add a thread to \(master.title)")
+            // The board under the sheet names the master: a title with its name was cut mid-word on a phone.
+            .navigationTitle("Add a thread")
+            .tcTitle("Add a thread")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }

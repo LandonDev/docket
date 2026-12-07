@@ -17,9 +17,9 @@ struct ResultsSheet: View {
     @State private var results: [WorkResult]?
     @State private var error: String?
     @State private var undoing: Set<String> = []
-    @Environment(\.dynamicTypeSize) private var typeSize
-    /// The trailing action's room, so the times above it line up row to row.
-    @ScaledMetric(relativeTo: .footnote) private var actionSlot: CGFloat = 64
+    /// A batch's Undo the host refused because it grew since it was drawn: its words, on its row until he presses again.
+    @State private var refused: [String: String] = [:]
+    @State private var actionWidth: CGFloat = 0
     /// An iPad's own model for this opening; nil on a phone and the Duo.
     @State private var own: ResultsModel?
 
@@ -84,39 +84,11 @@ struct ResultsSheet: View {
         .accessibilityIdentifier("results")
     }
 
-    /// The time is a trailing tabular stamp on the title's first line, so every row's time sits at one edge, Undo in its
-    /// own slot after it; at accessibility sizes the time goes under the detail.
     private func row(_ result: WorkResult) -> some View {
-        let large = typeSize.isAccessibilitySize
-        let time = Text(HeldTime.of(result.createdAt)).textStep(.stamp).monospacedDigit()
-        return HStack(alignment: .firstTextBaseline, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(result.summary)
-                        .textStep(.title)
-                        .strikethrough(result.undoneAt != nil, color: Ink.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if !large {
-                        Spacer(minLength: 0)
-                        time.fixedSize()
-                    }
-                }
-                if let account = result.account { Text(account).textStep(.meta).lineLimit(large ? 3 : 1) }
-                if large { time }
-            }
-            if result.undoneAt != nil {
-                Text("Undone").textStep(.stamp)
-                    .frame(minWidth: actionSlot, alignment: .trailing)
-            } else if let undo = result.undo, client.work.may(.outboxUndo) {
-                Button(undo.label ?? "Undo") { Task { await run(result) } }
-                    .tcButton(.secondary, size: .small)
-                    .disabled(undoing.contains(result.id))
-                    .frame(minWidth: actionSlot, alignment: .trailing)
-            }
+        ResultRow(result: result, refusal: refused[result.id], canUndo: client.work.may(.outboxUndo),
+                  undoDisabled: undoing.contains(result.id), actionWidth: $actionWidth) {
+            Task { await run(result) }
         }
-        .padding(.vertical, Layout.rowVertical)
-        .frame(minHeight: Layout.rowHeight)
-        .tcRow(.ruled)
     }
 
     private func load() async {
@@ -130,6 +102,7 @@ struct ResultsSheet: View {
 
     private func run(_ result: WorkResult) async {
         undoing.insert(result.id)
+        refused[result.id] = nil
         defer { undoing.remove(result.id) }
         // Undo acts outward again: the link and the owner's check first, under the key frozen before it; what did not go
         // is said where a failure is.
@@ -141,7 +114,99 @@ struct ResultsSheet: View {
             let undone = try await client.work.undo(result, key: key)
             if let index = results?.firstIndex(where: { $0.id == undone.id }) { results?[index] = undone }
         } catch {
-            FleetToastCenter.shared.post(message: "Not undone: \(ActionError.wrap(error).message)")
+            let message = ActionError.wrap(error).message
+            // A batch that grew since it was drawn: said on its row, and the row read again so he sees what it holds now.
+            guard let line = ResultRules.onRow(message) else { return FleetToastCenter.shared.post(message: "Not undone: \(message)") }
+            refused[result.id] = line
+            await load()
+        }
+    }
+}
+
+/// The sheet and the desk put the title and time on one baseline, with room for an action on every row.
+struct ResultRow: View {
+    let result: WorkResult
+    let refusal: String?
+    let canUndo: Bool
+    let undoDisabled: Bool
+    @Binding var actionWidth: CGFloat
+    let undo: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .footnote) private var actionSlot: CGFloat = 64
+
+    var body: some View {
+        Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: Layout.tagGap) {
+                    words
+                    action
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: Layout.pageRowGap) {
+                    words
+                    action
+                        .fixedSize()
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { actionWidth = max(actionWidth, $0) }
+                        .frame(minWidth: max(actionSlot, actionWidth), alignment: .trailing)
+                }
+            }
+        }
+        .padding(.vertical, Layout.rowVertical)
+        .frame(minHeight: Layout.rowHeight)
+        .tcRow(.ruled)
+    }
+
+    private var time: some View {
+        Text(HeldTime.of(result.createdAt))
+            .textStep(.stamp)
+            .monospacedDigit()
+            .fixedSize()
+    }
+
+    private var words: some View {
+        let words = ResultRules.rowWords(result)
+        return VStack(alignment: .leading, spacing: CardMetrics.branchGap) {
+            HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
+                Text(words.title)
+                    .textStep(.title)
+                    .strikethrough(result.undoneAt != nil && !ResultRules.partlyUndone(result), color: Ink.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !typeSize.isAccessibilitySize {
+                    Spacer(minLength: 0)
+                    time
+                }
+            }
+            if let destination = words.destination {
+                Text(destination).textStep(.meta).fixedSize(horizontal: false, vertical: true)
+            }
+            if let account = result.account {
+                Text(account).textStep(.meta).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+            }
+            if let note = words.note {
+                Text(note).textStep(.meta).fixedSize(horizontal: false, vertical: true)
+            }
+            if typeSize.isAccessibilitySize { time }
+            if let refusal {
+                Text(refusal)
+                    .textStep(.meta, tint: Tint.destructiveText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var action: some View {
+        if let word = ResultRules.undoneWord(result) {
+            Text(word).textStep(.stamp)
+        } else if let spec = result.undo, canUndo {
+            Button(spec.label ?? "Undo", action: undo)
+                .tcButton(.secondary, size: .small)
+                .disabled(undoDisabled)
+        } else if !typeSize.isAccessibilitySize {
+            // Keep the time in the same column even when this row has no action.
+            Color.clear.frame(width: .zero, height: .zero).accessibilityHidden(true)
         }
     }
 }

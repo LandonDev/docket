@@ -59,6 +59,8 @@ import {
   BatchChildSchema,
   BoardDigestSchema,
   BoardWaitSchema,
+  MasterBriefSchema,
+  MasterBriefsSchema,
   MasterStatusSchema,
   NeedsYouSchema
 } from '../src/shared/contract-batch'
@@ -114,6 +116,7 @@ import { ProjectSettingsBundleSchema } from '../src/shared/projectLinks'
 import { BuildConfigSchema } from '../src/shared/build'
 import { TurnPassSchema } from '../src/shared/turnpass'
 import { ModelPolicySchema, OrchestrationRulesSchema } from '../src/shared/rules'
+import { ThreadDefaultsSchema } from '../src/shared/defaults'
 import { MacBridgePolicySchema } from '../src/shared/contract-macbridge'
 import * as W from '../src/shared/wireSchemas'
 import { FolderRefSchema } from '../src/shared/contract-work-files'
@@ -274,6 +277,9 @@ export const SUBSET: SubsetEntry[] = [
   type('BoardWait', BoardWaitSchema),
   type('BoardDigest', BoardDigestSchema),
   type('MasterStatus', MasterStatusSchema),
+  // the Masters page (batch.masters)
+  type('MasterBrief', MasterBriefSchema),
+  type('MasterBriefs', MasterBriefsSchema),
   // notes, the project plan, reviews, plans, resources, the launch mirror
   type('ReviewSettings', ReviewSettingsSchema),
   type('PlanSettings', PlanSettingsSchema),
@@ -398,6 +404,7 @@ export const SUBSET: SubsetEntry[] = [
   method('batch.clearNeed', BatchStateSchema),
   method('batch.children', W.BatchChildrenSchema),
   method('batch.timeline', BatchTimelineSchema),
+  method('batch.masters', MasterBriefsSchema),
   method('eta.get', EtaGetResultSchema),
   method('eta.board', EtaBoardResultSchema),
   method('eta.usual', EtaUsualResultSchema),
@@ -434,6 +441,8 @@ export const SUBSET: SubsetEntry[] = [
   method('attachment.commit', CommittedAttachmentSchema),
   method('attachment.abort', z.null()),
   method('attachment.settings', AttachmentSettingsSchema),
+  // a picture on the thread's host as a data URL (a look's picture and its small copy), fenced to the attachment roots
+  method('attachment.read', z.string()),
   method('remote.status', W.RemoteStatusSchema),
   method('remote.keys.list', z.array(W.RemoteKeySchema)),
   method('remote.keys.create', W.CreatedKeySchema),
@@ -502,6 +511,10 @@ export const SUBSET: SubsetEntry[] = [
   method('project.settings.set', z.null()),
   method('project.ensureLinked', W.EnsureLinkedResultSchema),
   method('rules.get', z.object({ rules: OrchestrationRulesSchema, overridden: z.boolean() })),
+  // Report to Docket's master (`reportTo`) rides the global thread defaults: read, and laid on the set as it stands
+  type('ThreadDefaults', ThreadDefaultsSchema),
+  method('defaults.get', z.object({ defaults: ThreadDefaultsSchema, overridden: z.boolean() })),
+  method('defaults.set', z.null()),
   // a host's activity (iOS thread 21): the sync lines and the Mac bridge's calls
   method('harness.status', W.HarnessSyncStatusSchema),
   method('harness.sync', W.HarnessSyncStatusSchema),
@@ -668,6 +681,8 @@ export const SUBSET: SubsetEntry[] = [
   type('WorkSearchAnswer', W.SearchAnswerSchema),
   method('work.search.query', W.SearchAnswerSchema),
   method('work.search.opened', z.object({})),
+  // screen use: which Work screens he opens, sent and never awaited (docs/agents/work.md "Screen use")
+  method('work.use.opened', z.null()),
   // money: the phone's receipt (docs/agents/work-money.md "The phone")
   type('MoneyState', W.MoneyStateSchema),
   type('MoneyReceiptFields', W.MoneyReceiptFieldsSchema),

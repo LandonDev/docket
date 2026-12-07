@@ -19,7 +19,7 @@ public enum ShellPaths {
             return lifePlaces.contains(place) ? .detail : .sidebar
         case .workspace, .archivedThreads, .archivedProjects, .outbox, .digest, .computers, .folder:
             return .sidebar
-        case .project, .thread, .settings, .hosts, .outboxItem, .workSettings, .houseRules, .workView, .file, .chat, .person, .lifeProject, .prep, .clash, .filesFile, .msformAnswers:
+        case .project, .thread, .prototypes, .look, .settings, .masters, .hosts, .outboxItem, .workSettings, .houseRules, .workView, .file, .chat, .person, .lifeProject, .prep, .clash, .filesFile, .msformAnswers:
             return .detail
         }
     }
@@ -33,7 +33,7 @@ public enum ShellPaths {
             return .work
         case .thread, .project, .workspace:
             return isWork(route) ? .work : .home
-        case .archivedThreads, .archivedProjects, .settings, .hosts:
+        case .archivedThreads, .archivedProjects, .prototypes, .look, .settings, .masters, .hosts:
             return .home
         }
     }
