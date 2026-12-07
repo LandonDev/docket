@@ -228,10 +228,15 @@ async function sendShell(req: IncomingMessage, res: ServerResponse, ctx: RouteCt
 
 type Auth = { session: string } | { key: string }
 
-/** `Authorization: Bearer s:<session>`, `r:<return key>` or `k:<booking key>`: which kind, and the secret. */
-function bearer(req: IncomingMessage): { kind: 's' | 'r' | 'k'; secret: string } | null {
-  const m = /^Bearer ([srk]):([A-Za-z0-9_-]{43})$/.exec(String(req.headers.authorization ?? ''))
-  return m ? { kind: m[1] as 's' | 'r' | 'k', secret: m[2]! } : null
+/** `Authorization: Bearer s:<session>`, `r:<return key>`, `k:<booking key>` or `t:<his Preview's ticket>`: which kind, and the secret. */
+function bearer(req: IncomingMessage): { kind: 's' | 'r' | 'k' | 't'; secret: string } | null {
+  const m = /^Bearer ([srkt]):([A-Za-z0-9_-]{43})$/.exec(String(req.headers.authorization ?? ''))
+  return m ? { kind: m[1] as 's' | 'r' | 'k' | 't', secret: m[2]! } : null
+}
+/** His Preview's ticket on a page's first read: with it a draft reads as it will once published; without it a draft is not there. */
+const previewOf = (req: IncomingMessage): { test: string } | Record<string, never> => {
+  const b = bearer(req)
+  return b?.kind === 't' ? { test: b.secret } : {}
 }
 const sessionOf = (req: IncomingMessage): string | null => {
   const b = bearer(req)
@@ -308,8 +313,8 @@ export const CALLS: readonly CallDef[] = [
   {
     method: 'GET',
     path: /^\/m\/poll\/([A-Za-z0-9_-]{16})$/,
-    async run({ ctx }, [id]) {
-      const front = await lifeos(ctx, 'poll', { id })
+    async run({ req, ctx }, [id]) {
+      const front = await lifeos(ctx, 'poll', { id, ...previewOf(req) })
       return front && typeof front === 'object' ? { status: 200, body: { ...front, nonce: nonceFor(`poll:${id}`) } } : GONE
     }
   },
@@ -381,9 +386,9 @@ export const CALLS: readonly CallDef[] = [
   {
     method: 'GET',
     path: /^\/m\/page\/([a-z0-9][a-z0-9-]{0,39})$/,
-    async run({ ctx }, [slug]) {
+    async run({ req, ctx }, [slug]) {
       if (!MEET_SLUG.test(slug!)) return GONE
-      const front = await lifeos(ctx, 'page', { slug })
+      const front = await lifeos(ctx, 'page', { slug, ...previewOf(req) })
       return front && typeof front === 'object' ? { status: 200, body: { ...front, nonce: nonceFor(`page:${slug}`) } } : GONE
     }
   },

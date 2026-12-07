@@ -51,8 +51,8 @@ describe("a new poll", () => {
     expect(screen.getByRole("button", { name: /Closes/ }).textContent).toContain("Dec 13");
     expect(screen.getByRole("combobox", { name: "Keep answers" }).textContent).toBe("30 days after it closes");
     expect(screen.getByRole("switch", { name: "People see each other's names" }).getAttribute("aria-checked")).toBe("true");
-    // No Preview until a host offers it.
-    expect(screen.queryByRole("button", { name: "Preview" })).toBeNull();
+    // The host offers Preview (`work.meet.preview`), so the maker draws it.
+    expect(screen.getByRole("button", { name: "Preview" })).toBeTruthy();
   });
 
   it("takes his last choices for the job over the defaults", () => {

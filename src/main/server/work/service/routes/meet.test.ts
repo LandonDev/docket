@@ -196,6 +196,18 @@ describe('a poll', () => {
     expect(r.asked.length).toBe(before)
   })
 
+  it("a page's first read carries his Preview's ticket to LifeOS, so a draft reads; without it nothing is added", async () => {
+    const r = await rig()
+    r.on('poll', (a) => (a.test === 'p'.repeat(43) ? { kind: 'poll', state: 'open', title: 'A draft' } : null))
+    r.on('page', (a) => (a.test === 'p'.repeat(43) ? { kind: 'page', state: 'live', title: 'A draft page' } : null))
+    expect((await r.call('GET', `/m/poll/${ID}`, { bearer: `t:${'p'.repeat(43)}` })).body.title).toBe('A draft')
+    expect((await r.call('GET', `/m/page/${SLUG}`, { bearer: `t:${'p'.repeat(43)}` })).body.title).toBe('A draft page')
+    expect((await r.call('GET', `/m/poll/${ID}`)).status).toBe(404)
+    // A session's or a booking's secret is no ticket.
+    expect((await r.call('GET', `/m/poll/${ID}`, { bearer: `s:${'p'.repeat(43)}` })).status).toBe(404)
+    expect(r.asked.map((a) => a.args)).toEqual([{ id: ID, test: 'p'.repeat(43) }, { slug: SLUG, test: 'p'.repeat(43) }, { id: ID }, { id: ID }])
+  })
+
   it("passes his Preview's token on as `test` and a personal link as `link`", async () => {
     const r = await rig()
     r.on('enter', { ok: true, confirm: 'sent', testCode: '123456' })

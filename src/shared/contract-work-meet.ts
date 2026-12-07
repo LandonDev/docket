@@ -8,6 +8,8 @@ import { request, type CapsOf, type RelayOf } from './work/wire'
  * a preview address, the tools and the held publish.
  */
 
+const id = z.string().min(1).max(200)
+
 export const MeetRequestSchemas = [
   /** → MeetOrigin: where the public meeting pages are served, or null while no origin is set */
   request('work.meet.origin', z.object({})),
@@ -15,11 +17,27 @@ export const MeetRequestSchemas = [
    * → MeetOrigin: the origin the public pages are served on (`https://meet.landonhale.com`), or null for none. Taken
    * only once that origin has answered as this very host's Work service, so a wrong name cannot break an address.
    */
-  request('work.meet.setOrigin', z.object({ origin: z.string().max(200).nullable() }))
+  request('work.meet.setOrigin', z.object({ origin: z.string().max(200).nullable() })),
+  /** → MeetPreview: a two-hour address for his own look at a poll or page as a visitor sees it, in test mode */
+  request('work.meet.preview', z.object({ workspaceId: id, kind: z.enum(['poll', 'page']), id })),
+  /** → MeetByPerson: the bookings and the polls answered of the people behind these addresses, in that workspace's job */
+  request('work.meet.byPerson', z.object({ workspaceId: id, emails: z.array(z.string().min(3).max(254)).min(1).max(50) }))
 ] as const
 
 export interface MeetOrigin {
   origin: string | null
+}
+
+export interface MeetPreview {
+  /** `<origin>/p/<id>#t=<ticket>` or `<origin>/b/<slug>#t=<ticket>` */
+  url: string
+  expiresAt: number
+}
+
+/** A person's meetings set up through this job: titles, times and states, never an answer. */
+export interface MeetByPerson {
+  bookings: { id: string; pageId: string; title: string; start: number; end: number; state: string }[]
+  polls: { id: string; title: string; at: number; state: string }[]
 }
 
 /** A poll or a page changed in LifeOS: the windows on that job read again. */
@@ -28,6 +46,9 @@ export type MeetPush = { push: 'work.meet'; workspaceId: string | null }
 export const MEET_CAPS = {
   'work.meet.origin': 'read',
   // Where every public meeting page is served from: the host's own setting, as its other addresses are.
-  'work.meet.setOrigin': 'admin'
+  'work.meet.setOrigin': 'admin',
+  // Makes a test session of his own page: nothing real, but a write in LifeOS.
+  'work.meet.preview': 'operate',
+  'work.meet.byPerson': 'read'
 } satisfies CapsOf<typeof MeetRequestSchemas>
 export const MEET_RELAY = {} satisfies RelayOf<typeof MeetRequestSchemas>

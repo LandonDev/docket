@@ -22,15 +22,15 @@ This file says what is built. A part not named here is not built yet.
 | Part | Where |
 |---|---|
 | The host's wire | `src/shared/contract-work-meet.ts` |
-| The host module | `src/main/server/work/meet/` (`index.ts`, `origin.ts`, `news.ts`, `tools.ts`, `acts.ts`, `reach.ts`, `words.ts`, `withhold.ts`) |
+| The host module | `src/main/server/work/meet/` (`index.ts`, `origin.ts`, `news.ts`, `tells.ts`, `host.ts`, `tools.ts`, `acts.ts`, `reach.ts`, `words.ts`, `withhold.ts`) |
 | The shapes and small rules both sides share | `src/shared/work/meet.ts` |
 | His screens | `src/renderer/src/work/meet/` (Scheduling, the maker, the report, Pick; docs/DESIGN.md "Scheduling") |
 | The public routes | `src/main/server/work/service/routes/meet.ts`, behind `routes/public.ts` |
 | The wire's shapes and pure rules | `src/shared/work/meet.ts` (LifeOS's `meet:*` shapes as types, a public id, times in his zone, a row's line) |
 | His screens | `src/renderer/src/work/meet/` (Scheduling, the maker, the gate builder, sharing) |
 
-The module keeps no table: nothing about a poll or a page is stored on a
-host.
+Nothing about a poll or a page is stored on a host. The module's one
+table, `work_meet_told`, holds which tells went out.
 
 ## The origin
 
@@ -241,9 +241,47 @@ it was held, so the thread can say the address it will have.
 |---|---|---|
 | `work.meet.origin` | read | the public origin, or null |
 | `work.meet.setOrigin {origin}` | admin | sets it after the healthz check |
+| `work.meet.preview {workspaceId, kind, id}` | operate | a two-hour address for his own look at a poll or page as a visitor sees it, in test mode: `<origin>/p/<id>#t=<ticket>` |
+| `work.meet.byPerson {workspaceId, emails}` | read | a person's bookings and polls answered in that job: titles, times and states, never an answer |
 
-Neither takes a path, so the remote path fence has nothing new to hold.
-Push: `work.meet {workspaceId}`.
+None takes a path, so the remote path fence has nothing new to hold.
+Push: `work.meet {workspaceId}`. `meet/host.ts` answers the last two for
+one Work workspace of this host and its sector alone (`sectorOfWorkspace`).
+
+**Preview.** The host makes the ticket (and, for a draft poll, the public
+id it will keep) and LifeOS keeps the ticket's hash on the row
+(`meet:preview`). The ticket rides the address's fragment; the page sends
+it as `Authorization: Bearer t:<ticket>` on its first read, so a draft
+reads as it will once published, and in the gate's body, so the session
+is a test session. Everything made under it is a test row: no calendar
+act, no contact, no mail, no tell, and it counts toward nothing of his.
+
+## Telling him
+
+`meet/tells.ts`. LifeOS answers what he should know of as rows
+(`meet:attention {}` as the owner: `{key, kind, sector, title, at, by?,
+ref}`), and the host mirrors them into the digest's `ctx.tell` while Work
+is on: a new row is told, a changed one told again, one that is gone taken
+back (`ctx.tell.only('meet:', …)`). Which rows went out is kept in
+`work_meet_told`, so a restart tells nothing twice. A row's title is his
+own page's or poll's title and a time, never a word a visitor typed; the
+host adds a verb. Each opens Scheduling on its row (`open: {view:
+'scheduling', workspaceId, at: 'poll:<id>' | 'page:<id>' | 'booking:<id>'}`),
+and `by` (a request's start, a poll's close) is the deadline the digest
+reads. No new volume control: every kind is in the digest's `meetings`
+group.
+
+| Kind | When |
+|---|---|
+| `meet.booking.made` | a booking was made (the last 24 hours) |
+| `meet.booking.asked` | a request waits for him; `by` its start |
+| `meet.booking.changed` | a booking was moved or cancelled |
+| `meet.calendar.pending` | a calendar write waits or failed |
+| `meet.calendar.clash` | the calendar found a clash he settles |
+| `meet.poll.complete` | everyone he asked has answered |
+| `meet.poll.closing` | a poll closes within a day with people missing; `by` the close |
+| `meet.contact.unconfirmed` | a booking was taken with no confirmed address |
+| `meet.codes.capped` | code mails reached a day's limit |
 
 ## Docket's screens
 
@@ -361,4 +399,7 @@ title tags and his picture), `src/main/server/work/meet/origin.test.ts`
 `src/main/server/work/meet/tools.test.ts` (the fence, the fenced block,
 Purdue's refusal, the held publish and its stale checks),
 `src/main/server/work/outbox/neverAuto.test.ts` (never auto-released),
+`src/main/server/work/meet/tells.test.ts` (told once, again when changed,
+taken back), `src/main/server/work/meet/host.test.ts` (Preview's address,
+a person's meetings, the fence and the withhold),
 `scripts/box/ingress.test.ts` (the tunnel's line).

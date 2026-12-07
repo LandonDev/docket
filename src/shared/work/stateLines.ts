@@ -118,6 +118,8 @@ export const STATE_LINES: Readonly<Record<string, readonly Line[]>> = {
     ["Done", "local"],
   ],
   // Meeting pickers: a draft is said saved once LifeOS answered the save; Copied is the clipboard's own.
+  // A tell's title: LifeOS's own row (`meet:attention`) says the booking moved or was cancelled; the host adds the verb.
+  [`${H}/meet/tells.ts`]: [["`Moved or cancelled: ${t}`", "read"]],
   [`${R}/meet/MakerSheet.tsx`]: [["`Saved ${title} as a draft`", "answer"]],
   [`${R}/meet/PollReport.tsx`]: [
     ["Copied the table", "local"],
