@@ -1115,7 +1115,7 @@ describe('Batches: publish and deploy', () => {
   it('a restart while the end merged what it held: the land step is open with the end not armed, and the end runs again by itself', async () => {
     const w = world()
     w.set('b', { status: 'idle' })
-    const hold = (id: string) => ({ sessionId: id, cwd: `/wt-${id}`, branch: `feat-${id}`, target: 'master', push: true, subjects: [`${id}: did it`] })
+    const hold = (id: string) => ({ sessionId: id, cwd: `/wt-${id}`, branch: `feat-${id}`, target: 'master', push: true, subjects: [`${id}: did it`], head: 'c0ffee0000000000000000000000000000000000' })
     w.store.setSetting(
       'batch:m',
       JSON.stringify({
@@ -1316,6 +1316,167 @@ describe('Batches: publish and deploy', () => {
     expect(w.reports.map((r) => r.status)).toEqual(['failed'])
     expect(w.runs).toHaveLength(0)
     expect(w.publish.calls).toHaveLength(0)
+  })
+
+  it('a gate that ends after the engine is closed writes nothing: no row, no notice, no report, no release; the next boot tells the master the run was lost', async () => {
+    const w = world()
+    let finish = (): void => {}
+    const held = new Promise<void>((r) => (finish = r))
+    const ran: string[] = []
+    const timeline: string[] = []
+    const b = w.make({
+      timeline: { landed: () => {}, step: (_m, step) => void timeline.push(`${step.id} ${step.status}`) },
+      runGate: async (o) => {
+        ran.push(o.step)
+        await held
+        return { ok: true, log: '✓ typecheck 1s passed', ms: 1000, exitCode: 0 }
+      }
+    })
+    b.landed(w.landed('a'))
+    expect(await b.gate(w.sessions.get('m')!)).toMatch(/^Started: Gate/)
+    await until(() => ran.length === 1)
+    b.flush()
+    // The host shuts down with the gate still out: the engine is closed, then the store.
+    b.dispose()
+    const writes: string[] = []
+    const setSetting = w.store.setSetting
+    w.store.setSetting = (k, v) => {
+      writes.push(k)
+      setSetting(k, v)
+    }
+    const get = w.registry.get
+    let reads = 0
+    w.registry.get = (id) => (reads++, get(id))
+    timeline.length = 0
+    finish()
+    await flush()
+    await flush()
+    expect(writes).toEqual([])
+    expect(reads).toBe(0)
+    expect(timeline).toEqual([])
+    expect(w.rows.m ?? []).toEqual([])
+    expect(w.reports).toEqual([])
+    expect(w.marks).toEqual([])
+    // The release never started.
+    expect(ran).toEqual(['gate'])
+    // What the store holds is the step still running: the next boot says it was lost, and what runs it again.
+    w.store.setSetting = setSetting
+    w.registry.get = get
+    const b2 = w.make()
+    await b2.resumeAfterBoot()
+    expect(steps(b2.get('m')).gate).toEqual(['failed', 'the host restarted during the step'])
+    expect(w.reports).toEqual([{ to: 'm', status: 'failed', text: expect.stringContaining('The batch\'s step "Gate" was running when this host restarted, and that run is lost.') }])
+  })
+
+  it('a closed engine answers no late call: batch_gate and deploy_watch refuse, a landing and a hold get no "not held", a queued host read asks no host, boot recovery reads nothing', async () => {
+    const w = world({ children: [meta('m'), meta('a', { masterId: 'm' })] })
+    const remote = fakeRemote([far('x1', { status: 'idle' })])
+    const timeline: string[] = []
+    let branchRead = (): void => {}
+    const branchHeld = new Promise<void>((r) => (branchRead = r))
+    let slowBranch = false
+    const b = w.make({
+      remote,
+      timeline: { landed: (_m, id) => void timeline.push(`landed ${id}`), step: (_m, step) => void timeline.push(`step ${step.id} ${step.status}`) },
+      branchOf: async () => {
+        if (slowBranch) await branchHeld
+        return 'master'
+      }
+    })
+    b.landed(w.landed('a'))
+    // Two reviews ask for the far hosts: the first read is out, the second waits behind it.
+    let answer = (): void => {}
+    const held = new Promise<void>((r) => (answer = r))
+    const refresh = remote.refresh
+    let reads = 0
+    remote.refresh = async (masterId: string) => {
+      reads++
+      await held
+      return refresh(masterId)
+    }
+    const first = b.review('m')
+    await flush()
+    const second = b.review('m')
+    await flush()
+    // batch_gate and deploy_watch are each waiting on a read of their own when the engine closes.
+    slowBranch = true
+    const gate = b.gate(w.sessions.get('m')!)
+    let statusRead = (): void => {}
+    const status = w.deploy.status
+    w.deploy.status = (() => new Promise((r) => (statusRead = () => r({ ...status(), phase: 'running', target: 'master' })))) as never
+    const watch = b.deployWatchTool(w.sessions.get('m')!)
+    await flush()
+    b.dispose()
+    const get = w.registry.get
+    const children = w.registry.batchChildren
+    let registryReads = 0
+    w.registry.get = (id) => (registryReads++, get(id))
+    w.registry.batchChildren = (id) => (registryReads++, children(id))
+    const writes: string[] = []
+    const setSetting = w.store.setSetting
+    w.store.setSetting = (k, v) => {
+      writes.push(k)
+      setSetting(k, v)
+    }
+    timeline.length = 0
+    branchRead()
+    statusRead()
+    answer()
+    await Promise.all([first, second])
+    expect(await gate).toBe('refused: this host is shutting down; ask again once it is back')
+    expect(await watch).toBe('refused: this host is shutting down; ask again once it is back')
+    // The read that waited its turn asked no host.
+    expect(reads).toBe(1)
+    // A landing reported now, or a hold asked for, gets an error, never "not held, merge now".
+    expect(() => b.remoteLanding({ phase: 'landed', masterId: 'm', environmentId: MACID, sessionId: 'x1', branch: 'far', target: 'master', subjects: [] })).toThrow('shutting down')
+    expect(() => b.hold(w.sessions.get('a')!, { cwd: '/repo', branch: 'feat-a', target: 'master', push: true, subjects: [] })).toThrow('shutting down')
+    // A deploy_watch called now asks the deploy trigger nothing.
+    let asked = 0
+    w.deploy.status = (() => (asked++, status())) as never
+    expect(await b.deployWatchTool(w.sessions.get('m')!)).toBe('refused: this host is shutting down; ask again once it is back')
+    expect(asked).toBe(0)
+    b.landed(w.landed('a'))
+    await b.resumeAfterBoot()
+    await flush()
+    expect(registryReads).toBe(0)
+    expect(writes).toEqual([])
+    expect(timeline).toEqual([])
+    expect(w.runs).toHaveLength(0)
+    expect(w.reports).toEqual([])
+  })
+
+  it("the batch's end closed while its gate ran: the gate's end starts no release and tells nobody, and a shell step still in line never starts", async () => {
+    const w = world()
+    w.set('b', { status: 'idle' })
+    let finish = (): void => {}
+    const held = new Promise<void>((r) => (finish = r))
+    const ran: string[] = []
+    const spawned: string[] = []
+    const b = w.make({
+      runGate: async (o) => {
+        ran.push(o.step)
+        await held
+        return { ok: true, log: o.step === 'gate' ? '✓ typecheck 1s passed' : 'released v277 (tag release-277, package.json 1.0.277)', ms: 1000, exitCode: 0 }
+      },
+      shell: (run) => {
+        spawned.push(run)
+        return { done: Promise.resolve({ code: 0, signal: null }), stop: () => {} }
+      }
+    })
+    b.setRules('m', { steps: [S.land, shell('dev', 'deploy', { when: 'each-landing' }), S.gate, S.release] })
+    // The end's gate is out; a landing's step waits behind it in the queue.
+    await until(() => ran.length === 1)
+    b.landed(w.landed('a'))
+    await flush()
+    expect(steps(b.get('m')).dev[0]).toBe('running')
+    b.dispose()
+    const before = w.reports.length
+    finish()
+    await flush()
+    await flush()
+    expect(ran).toEqual(['gate'])
+    expect(spawned).toEqual([])
+    expect(w.reports).toHaveLength(before)
   })
 
   it('a paused child and one whose turn ended without completing block the batch, each with its own words', async () => {

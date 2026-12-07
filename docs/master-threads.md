@@ -821,6 +821,17 @@ settle may have been sent while this host was down. A row whose publish
 was running is left to the publish's own report. The master itself comes back through the boot ledger
 (below).
 
+**A step that ends after the engine is closed writes nothing.** The
+server's close disposes the engine before the store closes
+(`Batches.dispose`, src/main/server/index.ts `close`). From then on no
+review runs, no step starts (one waiting in the gate queue finds the
+engine closed when its turn comes), and a run that ends writes no row, no
+notice, no timeline line and no report, reads no thread, and starts no
+next step: a gate that ended green after the close once went on to tell
+the master through a closed store. The row keeps what it last said, the
+step still running, and the next boot's `resumeAfterBoot` tells the
+master it was lost, as above.
+
 **A deploy the master started itself.** A master that deploys outside its
 steps (`tc-local host.deploy master`) calls `deploy_watch` and ends its
 turn rather than polling `host.deployStatus` in a Bash loop. The tool

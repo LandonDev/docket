@@ -38,7 +38,7 @@ import { gateLine, type GateNotice, gateFailureDetail } from '@shared/gate'
 import { ADOPT_THREAD_TOOL_NAME, ARCHIVE_THREADS_TOOL_NAME, BATCH_GATE_TOOL_NAME, BATCH_RULES_TOOL_NAME, DEPLOY_WATCH_TOOL_NAME, GATE_TEXT_TAIL, NEEDS_YOU_TOOL_NAME, logTail } from '@shared/gate'
 import { PUBLISH_PHASES, PhaseTracker, deployProgress, formatDuration, redProofsNotice } from '@shared/releasePhases'
 import { gateQueue, type GateQueue, type GateWait } from './gateQueue'
-import { runGateStep } from './gateRun'
+import { runGateStep, type GateRunResult } from './gateRun'
 import { commandShell, posixShell, shellLine, type ShellSpec } from './loginShell'
 import { adoptTree, killTree, treeSpawnOptions } from './procTree'
 import { spawnLowered } from './childPriority'
@@ -355,6 +355,8 @@ export interface BatchesDeps {
 }
 
 const ROW_PREFIX = 'batch:'
+/** What a call that needs the engine hears once it is closed (dispose). */
+const CLOSED = 'this host is shutting down; ask again once it is back'
 const DONE = new Set<SessionMeta['status']>(['done'])
 const BLOCKS: Partial<Record<SessionMeta['status'], 'errored' | 'stopped' | 'paused'>> = { error: 'errored', stopped: 'stopped', paused: 'paused' }
 type BlockWhy = 'errored' | 'stopped' | 'failed' | 'paused' | 'no-turn' | 'interrupted'
@@ -518,6 +520,7 @@ export class Batches {
    *  the end stays (or is again) armed for it. A batch the restart left
    *  with nothing to move it is looked at once. */
   async resumeAfterBoot(): Promise<void> {
+    if (this.disposed) return
     if ([...this.rows.values()].some((r) => r.deployWatch)) this.followWatch()
     /** the batches to look at once: their threads may all be done, and no settle is coming to review them */
     const look = new Set<string>()
@@ -943,8 +946,10 @@ export class Batches {
     return sessionScopeOf(master) === 'work' ? 'work' : 'marked'
   }
 
-  /** Persist the row and push it (coalesced). */
+  /** Persist the row and push it (coalesced). Not once the engine is closed: the store may be closed with it,
+   *  and what the row last said (a step still running) is what the next boot reads (resumeAfterBoot). */
   private save(row: StoredBatch): void {
+    if (this.disposed) return
     this.rows.set(row.masterId, row)
     this.deps.store.setSetting(`${ROW_PREFIX}${row.masterId}`, JSON.stringify(row))
     this.touch(row)
@@ -952,6 +957,7 @@ export class Batches {
 
   /** The `batch` push, at most one per pushEveryMs per burst: the first at once, the rest trailing. */
   private touch(row: StoredBatch): void {
+    if (this.disposed) return
     this.pushPending.add(row.masterId)
     const since = this.now() - this.lastPush
     if (since >= this.pushEveryMs) return this.flush()
@@ -1029,6 +1035,7 @@ export class Batches {
   /** A step starts: its log and progress start afresh. The land step keeps
    *  its log across cycles: its lines are the landings, which stay. */
   private begin(row: StoredBatch, id: string, detail: string): void {
+    if (this.disposed) return
     const step = this.step(row, id)
     step.status = 'running'
     step.detail = detail
@@ -1045,6 +1052,7 @@ export class Batches {
   }
 
   private end(row: StoredBatch, id: string, status: 'passed' | 'failed' | 'skipped', detail: string): void {
+    if (this.disposed) return
     const step = this.step(row, id)
     step.status = status
     step.detail = detail
@@ -1104,7 +1112,7 @@ export class Batches {
    *  landing is recorded, then the each-landing steps run. */
   landed(l: Landed): void {
     const masterId = l.session.masterId
-    if (!masterId) return
+    if (!masterId || this.disposed) return
     const row = this.row(masterId)
     this.record(row, l.session.id, l.branch, l.subjects)
     this.save(row)
@@ -1182,6 +1190,8 @@ export class Batches {
    * land step fetches origin before the gate.
    */
   remoteLanding(l: RemoteLanding): { hold: boolean } {
+    // A closed engine gives no answer: "not held" would let a branch of a batch that lands all at once merge now.
+    if (this.disposed) throw new Error(CLOSED)
     const row = this.row(l.masterId)
     const id = encodeAgentId(l.environmentId, l.sessionId)
     const land = this.landId(row)
@@ -1218,6 +1228,7 @@ export class Batches {
     const prev = this.landingRuns.get(masterId) ?? Promise.resolve()
     const run = prev.then(async () => {
       try {
+        if (this.disposed) return
         const master = this.deps.registry.get(masterId)
         const project = master?.projectId ? this.deps.registry.getProject(master.projectId) : null
         if (!master || !project) return
@@ -1242,6 +1253,8 @@ export class Batches {
    *  text the child reads; under as-they-finish, null (merge now). */
   hold(session: SessionMeta, landing: Omit<HeldLanding, 'sessionId'>): string | null {
     if (!session.masterId) return null
+    // As for a far landing (remoteLanding): no answer from a closed engine, so the landing refuses and nothing merges.
+    if (this.disposed) throw new Error(CLOSED)
     const row = this.row(session.masterId)
     if (row.rules.land !== 'all-at-once') return null
     const land = this.landId(row)
@@ -1349,6 +1362,8 @@ export class Batches {
       const mine = { n: ++line.asked, read: null as unknown as ReturnType<RemoteBatchLike['refresh']> }
       mine.read = line.tail.then(async () => {
         if (line.waiting === mine) line.waiting = null
+        // Closed while it waited its turn: no host is asked, and the review that waits returns on the same flag.
+        if (this.disposed) return { children: [], unreachable: [] }
         line.out = true
         try {
           return await this.deps.remote!.refresh(masterId)
@@ -1397,7 +1412,7 @@ export class Batches {
 
   /** Something changed for a master's batch: review it soon, once per burst. */
   schedule(masterId: string): void {
-    if (this.dirty.has(masterId)) return
+    if (this.disposed || this.dirty.has(masterId)) return
     this.dirty.add(masterId)
     void Promise.resolve().then(() => {
       this.dirty.delete(masterId)
@@ -1408,6 +1423,7 @@ export class Batches {
   /** Blocked by an errored or stopped child (the master told once), or
    *  all done and armed: run the steps. Nothing otherwise. */
   async review(masterId: string): Promise<void> {
+    if (this.disposed) return
     const master = this.deps.registry.get(masterId)
     if (!master || master.archived || !master.isMaster) return
     const row = this.row(masterId)
@@ -1436,6 +1452,7 @@ export class Batches {
     if (!remote.length) this.setUnreachable(row, [])
     else if (this.deps.remote && !this.gating.has(masterId) && (again || (row.armed && members.filter((m) => m.local).every((m) => this.memberDone(m))))) {
       const read = await this.readHosts(masterId)
+      if (this.disposed) return
       // Another ask came while this read was out: that review decides, on a read begun after this one.
       if (!this.lastRead(masterId, read.n)) return
       this.setUnreachable(row, read.unreachable)
@@ -1517,6 +1534,8 @@ export class Batches {
     let handedOff = false
     try {
       const target = work ? null : (project.branch ?? (await this.branchOf(project.cwd)))
+      // Closed since the end began (here and at each wait below): it stops where it stands and writes nothing more.
+      if (this.disposed) return
       const land = this.landId(row)
       // land: merge what was held, in landing order; a branch held on
       // another host comes from origin, into the project checkout here.
@@ -1537,9 +1556,12 @@ export class Batches {
           this.logLine(row, land, `✗ ${h.branch}: ${why}`)
           return this.fail(master, row, land, `The batch's merge of ${h.branch} failed: ${why}. Rebase it on a child and call merge_branch there again; the batch finishes once every thread is done.`)
         }
+        if (this.disposed) return
         // A hold names the commit that was checked, and that commit is what merged. A branch that has moved since
         // holds work nobody reviewed or typechecked: it stays out, and the row and the log say so.
         const past = !h.host && !!h.head && (await this.revParse(h.cwd, h.branch).then((now) => now !== h.head, () => false))
+        // A merge made as the engine closed is not recorded: the next boot finds the land step open and merges it again, which moves nothing.
+        if (this.disposed) return
         // This pass is the end for what it merges itself: only a landing or a hold from outside it arms another.
         this.record(row, id, h.branch, h.subjects, false)
         if (!h.host) this.deps.registry.append(id, { type: 'notice', kind: 'batch', message: `Merged by the batch: ${h.branch} → ${h.target} at ${result.sha.slice(0, 10)}${result.pushed ? ', pushed' : ''}${past ? `. ${h.branch} has commits after it: they were not checked and did not land` : ''}` })
@@ -1560,6 +1582,7 @@ export class Batches {
           return this.fail(master, row, land, `The batch could not bring ${project.cwd} up to origin/${target}: ${why}. Fix the checkout, then call batch_rules to run the batch's end again.`)
         }
       }
+      if (this.disposed) return
       row.leftOut = this.leftOut(row, members)
       this.progress(row, land, { done: row.landed.length, total: Math.max(this.landers(row, members).length, row.landed.length) })
       this.end(row, land, 'passed', this.landDetail(row, row.leftOut))
@@ -1639,6 +1662,8 @@ export class Batches {
     // "nothing landed" is a detail on the land step, never a reason to
     // skip the rest.
     for (let i = from; i < specs.length; i++) {
+      // Closed between two steps: the next one does not start.
+      if (this.disposed) return 'failed'
       const spec = specs[i]
       if (spec.kind === 'land' || spec.when === 'each-landing') continue
       switch (spec.kind) {
@@ -1688,6 +1713,7 @@ export class Batches {
             return 'failed'
           }
           const sha = await this.revParse(project.cwd, target!)
+          if (this.disposed) return 'failed'
           this.begin(row, spec.id, `v${row.version} on ${mac === 'this Mac' ? 'this Mac' : 'the Mac'}`)
           const phases = new PhaseTracker(PUBLISH_PHASES)
           this.progress(row, spec.id, { done: 0, total: PUBLISH_PHASES.length, label: 'pulling' })
@@ -1712,6 +1738,7 @@ export class Batches {
             this.fail(master, row, spec.id, `The Mac's publish (${mac}) failed: ${err instanceof Error ? err.message : String(err)}`)
             return 'failed'
           }
+          if (this.disposed) return 'failed'
           if (outcome === 'live') {
             const published = phases.version ?? row.version
             void run.done.then(
@@ -1782,7 +1809,7 @@ export class Batches {
    *  steps after it and `then`. Holds the gating until it closes. */
   private async followDeploy(row: StoredBatch, spec: BatchStepSpec): Promise<void> {
     const deploy = this.deps.deploy
-    const master = this.deps.registry.get(row.masterId)
+    const master = this.disposed ? null : this.deps.registry.get(row.masterId)
     if (!deploy || !master) {
       this.gating.delete(row.masterId)
       return
@@ -1809,8 +1836,8 @@ export class Batches {
     }
     let closed = false
     const close = (status: DeployStatus): void => {
-      // The log's snapshot and the status read can both see the exit: close once.
-      if (closed) return
+      // The log's snapshot and the status read can both see the exit: close once. A closed engine closes nothing: the next boot follows the deploy.
+      if (closed || this.disposed) return
       closed = true
       this.following.get(row.masterId)?.()
       this.following.delete(row.masterId)
@@ -1851,6 +1878,7 @@ export class Batches {
 
   /** `then`: the done row and the wake, the children archived when asked. */
   private async thenPhase(master: SessionMeta, row: StoredBatch): Promise<void> {
+    if (this.disposed) return
     const children = batchChildren(this.deps.registry, row.masterId)
     row.finishedAt = this.now()
     this.save(row)
@@ -1865,7 +1893,8 @@ export class Batches {
     const line = [...new Set([this.landDetail(row, row.leftOut), ...row.steps.filter((s) => s.kind !== 'land').map(outcome)].filter(Boolean))].join(', ')
     this.deps.registry.append(master.id, { type: 'notice', kind: 'batch', message: `Batch done: ${line}` })
     if (row.rules.then === 'archive-children') {
-      for (const s of children) if (this.archivable(this.asMember(s))) await this.deps.registry.setArchived?.(s.id, true)
+      for (const s of children) if (!this.disposed && this.archivable(this.asMember(s))) await this.deps.registry.setArchived?.(s.id, true)
+      if (this.disposed) return
       const remote = this.members(row.masterId).filter((m) => m.remote && this.archivable(m))
       if (remote.length) await this.deps.remote?.act(row.masterId, 'archive', remote.map((m) => m.id))
     }
@@ -1879,6 +1908,7 @@ export class Batches {
   /** A wake for the master: the batch's news as an agent report (sessions.ts delivers it idle or at the next settle).
    *  An outcome marks the master unread; a `quiet` one (a host out of reach, a stall) only wakes it. */
   private tell(master: SessionMeta, status: 'done' | 'failed' | 'blocked', text: string, quiet = false): void {
+    if (this.disposed) return
     if (!quiet) this.deps.registry.markUnread?.([master.id])
     this.deps.registry.deliverAgentReport?.(master.id, {
       agentId: master.id,
@@ -2014,6 +2044,7 @@ export class Batches {
    *  A call while the batch's steps run answers their state and starts
    *  nothing. Never throws. */
   async gate(master: SessionMeta, args: { notes?: string; release?: boolean } = {}): Promise<string> {
+    if (this.disposed) return `refused: ${CLOSED}`
     const refused = this.refusal(master, BATCH_GATE_TOOL_NAME)
     if (refused) return refused
     const project = this.deps.registry.getProject(master.projectId!)!
@@ -2033,6 +2064,11 @@ export class Batches {
     try {
       target = project.branch ?? (await this.branchOf(project.cwd))
       const onBranch = await this.branchOf(project.cwd)
+      // Closed while the checkout was read: no run starts, and no report is promised.
+      if (this.disposed) {
+        this.gating.delete(master.id)
+        return `refused: ${CLOSED}`
+      }
       if (!target || onBranch !== target) {
         this.gating.delete(master.id)
         this.schedule(master.id)
@@ -2086,6 +2122,9 @@ export class Batches {
       // A child that settled while the gate held the batch: the end runs now if it is due.
       this.schedule(master.id)
     }
+    // The engine closed while the run was out: nothing is read or told. The step is still running in the store,
+    // and the next boot tells the master it was lost (resumeAfterBoot).
+    if (this.disposed) return
     const live = this.deps.registry.get(master.id)
     if (live && !live.archived) this.tell(live, out.ok ? 'done' : 'failed', `${BATCH_GATE_TOOL_NAME}: ${out.text}`)
   }
@@ -2137,13 +2176,18 @@ export class Batches {
     const kind = spec.kind as 'gate' | 'release'
     const started = this.now()
     let wait: GateWait | null = null
+    // A closed engine starts no run, and a run that ends after the close writes nothing: no row, no notice, no next
+    // step. Its step is still running in the store, which is what the next boot reads.
+    const closed: GateRunResult & { waited: string } = { ok: false, log: '', ms: 0, exitCode: null, waited: '' }
+    if (this.disposed) return closed
     this.begin(row, id, 'queued')
     this.save(row)
     let total = 0
     let done = 0
     const result = await this.queue.run(
       `${spec.name} ${master.title}`,
-      () => {
+      async () => {
+        if (this.disposed) return closed
         this.waits.delete(master.id)
         this.detail(row, id, kind === 'gate' ? 'running' : 'tagging')
         this.save(row)
@@ -2174,6 +2218,7 @@ export class Batches {
         this.save(row)
       }
     )
+    if (this.disposed) return closed
     const waited = wait ? ` after ${fmtMs(this.now() - started - result.ms)} in the gate queue behind ${(wait as GateWait).ahead.length}` : ''
     // A release with nothing new since the last tag cut nothing: the step
     // is skipped with release.ts's own words, and no gate row says "passed".
@@ -2209,11 +2254,14 @@ export class Batches {
     const cwd = spec.cwd?.trim() || projectCwd
     const key = `${master.id}/${id}`
     const started = this.now()
+    // As for a gate step (runStep): a closed engine starts no command and writes nothing of one that ends after.
+    if (this.disposed) return false
     this.begin(row, id, 'queued')
     this.save(row)
     const result = await this.queue.run(
       `${spec.name} ${master.title}`,
       async () => {
+        if (this.disposed) return { code: null, signal: null, stopped: false }
         this.detail(row, id, 'running')
         this.logLine(row, id, `$ ${spec.run}`)
         this.save(row)
@@ -2231,6 +2279,7 @@ export class Batches {
         this.save(row)
       }
     )
+    if (this.disposed) return false
     const took = fmtMs(this.now() - started)
     const ok = result.code === 0 && !result.stopped
     const last = lastLine(this.step(row, id).log.join('\n'))
@@ -2251,6 +2300,7 @@ export class Batches {
    *  the row: the deploy restarts the box's service, and `resumeAfterBoot`
    *  follows it on. A second call answers the same state. Never throws. */
   async deployWatchTool(master: SessionMeta): Promise<string> {
+    if (this.disposed) return `refused: ${CLOSED}`
     if (!master.isMaster || master.parentId) return `refused: ${DEPLOY_WATCH_TOOL_NAME} is for a master thread; this thread is not pinned as one`
     // The box's deploy is no business of a batch that came from a job.
     if (fencedSession(master)) return `refused: ${DEPLOY_WATCH_TOOL_NAME} is not offered to a master whose batch came from a job`
@@ -2262,6 +2312,7 @@ export class Batches {
     } catch (err) {
       return `refused: the box is out of reach: ${err instanceof Error ? err.message : String(err)}`
     }
+    if (this.disposed) return `refused: ${CLOSED}`
     const target = now.target ?? 'the box'
     if (now.phase === 'idle') return `No deploy is running; the box runs ${now.version}.`
     if (now.phase === 'done') {
@@ -2284,9 +2335,9 @@ export class Batches {
    *  is told, with the log's last line on a failure. */
   private followWatch(): void {
     const deploy = this.deps.deploy
-    if (!deploy || this.deployWatcher) return
+    if (!deploy || this.deployWatcher || this.disposed) return
     const close = (status: HostJobStatus): void => {
-      if (this.deployWatcher !== watcher) return
+      if (this.deployWatcher !== watcher || this.disposed) return
       const last = this.deployWatcher?.last ?? ''
       this.deployWatcher?.off()
       this.deployWatcher = null
@@ -2313,9 +2364,10 @@ export class Batches {
     this.deployWatcher = watcher
     // The deploy may have ended before the subscription, or before this process booted.
     void Promise.resolve()
-      .then(() => deploy.status())
+      .then(() => (this.disposed ? null : deploy.status()))
       .then(
         (now) => {
+          if (!now) return
           if (now.phase === 'done') close(now)
           else if (now.phase === 'idle') close({ ...now, exit: null })
         },
@@ -2418,6 +2470,8 @@ export class Batches {
     this.stallTimer = null
     for (const off of this.following.values()) off()
     this.following.clear()
+    this.deployWatcher?.off()
+    this.deployWatcher = null
   }
 }
 

@@ -5294,6 +5294,8 @@ export async function startServer(
       headroom.flush()
       admission.stop()
       away.dispose()
+      // Before the store closes: a batch step still out when it ends writes nothing (batch.ts `disposed`).
+      batchRuns.dispose()
       await registry.close()
       offCheckpointEdits()
       closeWarmPools()
