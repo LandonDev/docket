@@ -1,4 +1,5 @@
 import type { BatchEta, Coming, Eta, EtaWait, PlannedThread } from '@shared/contract-eta'
+import { pass } from './bound'
 import { spreadOf } from './estimate'
 import { leftOf, phi, phiInv } from './model'
 
@@ -271,7 +272,9 @@ export function outlook(input: OutlookInput): Outlook {
     if (sibling.done) return base
     return finishOf(sibling.id) ?? (left.includes(sibling) ? undefined : null)
   }
-  while (left.length) {
+  // Each pass places one waiter or gives the rest no start: never more passes than there are waiters.
+  for (let n = 0; left.length; n++) {
+    pass('outlook: threads waiting to start', n, waiting.length)
     const ready: [OutlookChild, number][] = []
     for (const c of left) {
       const at = readyOf(c)
@@ -413,7 +416,9 @@ export function outlook(input: OutlookInput): Outlook {
     return { start, waits, direct, before }
   }
   let pending = [...input.planned]
-  while (pending.length) {
+  // Each pass places one planned thread or gives the rest no start.
+  for (let n = 0; pending.length; n++) {
+    pass('outlook: planned threads', n, input.planned.length)
     // The one ready first is placed first, in the master's order where two are ready together: a slot goes to
     // threads in the order they are ready for it, never the order they were named in (one that waits for a
     // thread due 9:30 does not hold a slot free from 9:00 while one ready now waits behind it). One whose start

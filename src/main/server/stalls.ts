@@ -186,6 +186,11 @@ export function bootStamps() {
   }
 }
 
+/** A line of the expected times (eta/host.ts): a forecast stopped, a chain of looks cut, a slow half-minute look. */
+export function recordEtaLine(body: string): void {
+  write(body)
+}
+
 /** A send's phase line (sendSpans.ts): the send-time picture rides with it. */
 export function recordSendSpan(body: string): void {
   write(body)

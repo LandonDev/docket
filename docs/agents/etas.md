@@ -948,6 +948,29 @@ a clock time he can read off the board. Read this before changing
   warning a minute. A first read that fails installs no track. `dispose`
   stops the timers at the host's close.
 
+- **Bounds: a forecast never stops the host** (eta/bound.ts; after the
+  21:05Z hang of 2026-12-07, whose cause was not found: account in
+  .temp-code/plans/landed/F-host-hang-eta.md). Every loop of a forecast
+  counts its passes against the size of what it walks (`pass`: the
+  outlook's threads waiting to start and its planned threads, a look's
+  threads, the host's line, threads on other hosts, the slots' holders),
+  and every pass reads the forecast's clock: one look has
+  `FORECAST_BUDGET_MS` (1 s). A forecast past its count or its time, or
+  one whose inputs throw, gives its batch no time (no finish, nothing
+  coming, every row blank: `noTime`) and writes one stall line, once a
+  minute a batch: `eta-stopped batch=<id> loop="<loop>" past its time`
+  (or `past its count`, or `threw="…"`). A ring of looks has no room
+  either: looks made back to back with no turn of the loop between them
+  (`lookNow` queues them as microtasks) wait a turn past 50 of them in
+  200 ms (`LOOK_CHAIN_MAX`, `LOOK_CHAIN_MS`; stall line `eta-chain`), and
+  a sub-master's move asks the batch above to look again only when that
+  batch does not rest on it in turn (`restsOn`: two masters naming each
+  other once asked each other without end). The half-minute look takes one
+  batch, then a turn of the loop, then the next (`tickSliced`; `tick`
+  stays whole for tests), and a batch whose part held the loop 100 ms or
+  more says so (`eta-slow batch=<id> <ms>ms`). eta/bound.test.ts holds each
+  of these.
+
 - **What he sees** (2026-12-07, drawn in the places the status lane left;
   docs/LAYOUT.md "Master" has the board's account). Every time is said on
   the reading device's own clock, in the foreground, and a late one in the

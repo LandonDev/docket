@@ -241,6 +241,7 @@ import {
   bootStamps,
   setStallLog,
   startStallMonitor,
+  recordEtaLine,
   recordLoopBlock,
   timed,
   trackRequest,
@@ -2409,6 +2410,7 @@ export async function startServer(
     fact: (masterId, entry) => batchTimeline.eta(masterId, entry),
     whisper: (masterId, line) => registry.whisper(masterId, line),
     zone: () => hisZone(store, () => workDeskZone(db)),
+    stall: (line) => recordEtaLine(line),
     // A batch's threads on other hosts: known from this host's own record, each timed by its own host over the
     // link. A host out of reach answers none, and its threads then hold the finish open.
     farKnown: (masterId) =>

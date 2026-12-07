@@ -14,6 +14,7 @@ import {
 import { clockWords, durationWords, etaLine, etaMoveWords, etaWords, moveCause, rangeWords, statusTimeClash } from '@shared/etaWords'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import { earliest, moved, settle, threadEta, whyMoved, type Glance, type KnownWaits, type Shown, type Told } from './estimate'
+import { budgeted, FORECAST_BUDGET_MS, ForecastStopped, pass } from './bound'
 import { PLAN_HOLD_MAX_MS, planShape, stands } from './schedule'
 import { ESTIMATE_MAX_MINUTES, kindOf, whoOf, type Who } from './kinds'
 import { classifyCommand, commandKey } from './commands'
@@ -43,6 +44,11 @@ const Z90 = phiInv(0.9)
 
 /** How often every thread still out is looked at again with no row to prompt it. */
 export const ETA_TICK_MS = 30_000
+/** Looks made back to back with no turn of the loop between them: past this many over `LOOK_CHAIN_MS`, the next waits a turn. */
+export const LOOK_CHAIN_MAX = 50
+export const LOOK_CHAIN_MS = 200
+/** One batch's part of the half-minute look that holds the loop this long has a stall line. */
+export const TICK_SLOW_MS = 100
 /** The newest samples kept on disk; older ones have long been outweighed. */
 const SAMPLES_KEPT = 20_000
 /** The newest samples kept of one command key: commands end by the thousand a day, and would else push out everything a thread's time rests on. */
@@ -146,6 +152,8 @@ export interface EtasDeps {
   landable?(thread: { threadType?: string | null; scope?: string | null }): boolean
   /** His timezone, as his desktop last reported it (zone.ts). */
   zone?(): string
+  /** A line for the stall log (stalls.ts): a forecast stopped, a chain of looks cut, a slow look. */
+  stall?(line: string): void
   now?: () => number
   /** How long a batch step of each kind takes before this host has run one, in ms; absent: the box's own measured table (operations.ts STEP_DEFAULT_MS). */
   stepDefaults?: Record<string, number>
@@ -346,7 +354,7 @@ export class Etas {
       this.deps.onMeta?.(guard((meta) => this.onMeta(meta))),
       this.deps.onRemoved?.(guard((ids) => this.forget(ids)))
     ]
-    this.timer = setInterval(guard(() => this.tick()), ETA_TICK_MS)
+    this.timer = setInterval(guard(() => this.tickSliced()), ETA_TICK_MS)
     this.timer.unref?.()
     return () => this.detach()
   }
@@ -435,10 +443,25 @@ export class Etas {
     this.looks.delete(masterId)
     if (this.flushing || this.closed) return
     this.flushing = true
-    queueMicrotask(() => this.flushLooks())
+    // Whatever asks for looks again from inside a look (a batch above that rests on this one, a far read answered at
+    // once, a sample learned) is a ring of microtasks no socket or timer can get between: past a long chain of
+    // them, the next look waits a turn of the loop.
+    const chain = this.chain
+    if (chain && chain.n >= LOOK_CHAIN_MAX && performance.now() - chain.at >= LOOK_CHAIN_MS) {
+      this.stalled(`chain:${masterId}`, `eta-chain ${chain.n} looks in ${Math.round(performance.now() - chain.at)}ms with no turn of the loop, the last for batch=${masterId}: the next waits a turn`)
+      setImmediate(() => this.flushLooks())
+    } else queueMicrotask(() => this.flushLooks())
   }
 
+  /** The looks made since the loop last turned (`lookNow`). */
+  private chain: { at: number; n: number } | null = null
+
   private flushLooks(): void {
+    if (!this.chain) {
+      this.chain = { at: performance.now(), n: 0 }
+      setImmediate(() => (this.chain = null))
+    }
+    this.chain.n++
     this.flushing = false
     const dirty = [...this.dirty]
     this.dirty.clear()
@@ -936,11 +959,45 @@ export class Etas {
     // Marked while it is looked at: a sub-master under it that named it back finds it here and takes no finish from it.
     const outer = !this.looking.has(masterId)
     this.looking.add(masterId)
+    const started = performance.now()
     try {
-      return this.outlookNow(masterId)
+      return budgeted(FORECAST_BUDGET_MS, () => this.outlookNow(masterId))
+    } catch (err) {
+      // A forecast that went past its count or its time, or threw, gives its batch no time, never the host its loop.
+      this.stopped(masterId, err, started)
+      return this.noTime(masterId)
     } finally {
       if (outer) this.looking.delete(masterId)
     }
+  }
+
+  /** A batch whose forecast stopped: its threads and its finish have no time, and nothing is listed as coming. */
+  private noTime(masterId: string): Look {
+    let children: SessionMeta[] = []
+    try {
+      children = this.deps.children(masterId).filter((c) => !c.archived)
+    } catch {
+      // the batch's threads could not be read either: none listed
+    }
+    const given: OutlookInput = { now: this.now(), children: [], planned: [], steps: [] }
+    const out: Outlook = { coming: [], queued: {}, held: [], missing: [], lengthless: [], running: [] }
+    return { given, out, children, times: new Map(children.map((c) => [c.id, null])), names: new Map(children.map((c) => [c.id, c.title])) }
+  }
+
+  /** One stall line for a forecast that stopped: the batch, the loop (or what threw), and how long it ran. */
+  private stopped(masterId: string, err: unknown, started: number): void {
+    const what = err instanceof ForecastStopped ? `loop="${err.loop}" ${err.why === 'bound' ? 'past its count' : 'past its time'}` : `threw="${err instanceof Error ? err.message : String(err)}"`
+    this.stalled(`stopped:${masterId}`, `eta-stopped batch=${masterId} ${what} after ${Math.round(performance.now() - started)}ms: no time for it`)
+  }
+
+  private readonly stallTold = new Map<string, number>()
+  /** A stall line, once a minute for each cause. */
+  private stalled(key: string, line: string): void {
+    const now = performance.now()
+    if (now - (this.stallTold.get(key) ?? -Infinity) < 60_000) return
+    this.stallTold.set(key, now)
+    if (this.stallTold.size > 200) this.stallTold.delete(this.stallTold.keys().next().value!)
+    this.deps.stall?.(line)
   }
 
   /** A sub-master's own batch as it is expected done; null while it has no finish, or would be asked in a circle. */
@@ -994,7 +1051,8 @@ export class Etas {
     // The threads outside this batch that a queued one here still waits for (the scheduler's own word that the
     // wait is unmet): each is given to the outlook with its own time, or none, so the waiter starts after it.
     const outside = new Map<string, OutlookChild>()
-    const input: OutlookChild[] = children.map((c) => {
+    const input: OutlookChild[] = children.map((c, n) => {
+      pass('look: the batch\'s threads', n, children.length)
       const base = { id: c.id, title: c.title, createdAt: c.createdAt }
       if (c.status === 'queued') {
         const met = !c.after || (this.deps.afterMet?.(c) ?? false)
@@ -1043,7 +1101,8 @@ export class Etas {
     // The scheduler's line matters to a thread still to start and to one the master will start: each needs a slot.
     const starts = children.some((c) => c.status === 'queued') || (this.planned.get(masterId)?.length ?? 0) > 0
     const line = starts ? this.deps.line?.() : undefined
-    for (const c of line?.queued ?? []) {
+    for (const [n, c] of (line?.queued ?? []).entries()) {
+      pass('look: the host\'s line', n, line!.queued.length)
       if (mine.has(c.id) || c.parentId || c.archived) continue
       const met = !c.after || (this.deps.afterMet?.(c) ?? false)
       outside.set(c.id, { id: c.id, title: c.title, createdAt: c.createdAt, done: false, outside: true, ...(live?.has(c.id) ? { holds: true } : {}), queued: { after: met ? null : (c.after ?? null), whole: this.queuedLength(c, masterId) } })
@@ -1080,7 +1139,8 @@ export class Etas {
     let stale = false
     let unresolved = false
     let moved = false
-    const farView = far.map((f) => {
+    const farView = far.map((f, n) => {
+      pass('look: threads on other hosts', n, far.length)
       const seen = this.farSeen.get(f.id)
       if (seen?.status !== f.status) {
         // First met, any answer of its host's counts as the newer word (the record is from the thread's last
@@ -1233,7 +1293,9 @@ export class Etas {
     if (!slots) return undefined
     const mine = new Set(children.map((c) => c.id))
     const others: number[] = []
-    for (const id of slots.live ?? [...this.shown.keys()]) {
+    const holders = [...(slots.live ?? this.shown.keys())]
+    for (const [n, id] of holders.entries()) {
+      pass('look: the host\'s slots', n, holders.length)
       if (mine.has(id)) continue
       const meta = this.deps.meta(id)
       if (!meta || meta.parentId || meta.archived || (!slots.live && !isWorking(meta.status))) continue
@@ -1314,8 +1376,8 @@ export class Etas {
     // The plan is counted from an earlier moment only a short while: an hour-long thread still to start may read
     // five minutes short, a day-long one never two hours.
     if (anchor && anchor.shape === shape && anchor.at < now && now - anchor.at <= PLAN_HOLD_MAX_MS) {
-      const from = outlook({ ...look.given, from: anchor.at })
-      if (stands(from, look.out, now)) {
+      const from = this.heldPlan(masterId, look.given, anchor.at)
+      if (from && stands(from, look.out, now)) {
         look.out = from
         stood = true
       }
@@ -1324,7 +1386,12 @@ export class Etas {
     const master = look.given.children.some((c) => !c.outside) || this.planned.has(masterId) || this.finishes.has(masterId)
     if (!stood && master) this.anchors.set(masterId, { at: now, shape })
     const settled = this.settleBatch(masterId, look.out)
-    const heldBy = settled.finish ? undefined : this.heldBy(masterId, look, settled)
+    let heldBy: BatchEta['heldBy']
+    try {
+      heldBy = settled.finish ? undefined : this.heldBy(masterId, look, settled)
+    } catch {
+      // What holds it cannot be named: nothing is said.
+    }
     const batch = heldBy ? { ...settled, heldBy } : settled
     // A thread not yet started: its row's time is the plan's own, the one its dependents and the head rest on.
     for (const c of look.children) {
@@ -1378,6 +1445,17 @@ export class Etas {
     if (failed) return { title: failed.name, more: 0, why: 'failed' }
     const steps = batch.coming.filter((c) => c.kind === 'step' && !c.eta)
     return steps.length ? { title: steps[0].title, more: steps.length - 1, why: 'no-time' } : undefined
+  }
+
+  /** The plan counted from where it stood (`look`), inside the forecast's time; null when that stopped. */
+  private heldPlan(masterId: string, given: OutlookInput, from: number): Outlook | null {
+    const started = performance.now()
+    try {
+      return budgeted(FORECAST_BUDGET_MS, () => outlook({ ...given, from }))
+    } catch (err) {
+      this.stopped(masterId, err, started)
+      return null
+    }
   }
 
   /** The batch's outlook as shown: its finish held steady and late like a thread's. */
@@ -1490,6 +1568,46 @@ export class Etas {
   /** Every open batch looked at again: rows that moved are told, a time that moved enough is a fact, and the master reads it at its next wake. */
   tick(): void {
     const now = this.now()
+    const open = this.tickBegin(now)
+    for (const masterId of open) this.tickOne(masterId, now)
+    this.tickEnd(now, new Set(open))
+  }
+
+  /** A half-minute look under way, one batch a turn of the loop (`tickSliced`). */
+  private ticking = false
+
+  /** The half-minute look as the timer runs it: one batch, then a turn of the loop for sockets and timers, then the next. */
+  private tickSliced(): void {
+    if (this.ticking || this.closed) return
+    const now = this.now()
+    const open = this.tickBegin(now)
+    this.ticking = true
+    const next = (i: number): void => {
+      if (this.closed || i >= open.length) {
+        this.ticking = false
+        if (!this.closed) this.tickEnd(now, new Set(open))
+        return
+      }
+      this.tickOne(open[i], now)
+      setImmediate(() => next(i + 1))
+    }
+    next(0)
+  }
+
+  private tickOne(masterId: string, now: number): void {
+    const started = performance.now()
+    try {
+      this.tickMaster(masterId, now)
+      this.tellFinish(masterId)
+    } catch (err) {
+      this.failed(err)
+    }
+    const ms = performance.now() - started
+    if (ms >= TICK_SLOW_MS) this.stalled(`slow:${masterId}`, `eta-slow batch=${masterId} ${Math.round(ms)}ms: its half-minute look held the loop`)
+  }
+
+  /** What the half-minute look clears first; the open batches, in turn. */
+  private tickBegin(now: number): string[] {
     // A master that has named threads and started none yet has a batch too.
     const open = new Set([...(this.deps.openMasters?.() ?? []), ...this.planned.keys()])
     // A look kept past its second is dropped, and with it whatever a batch that has closed left behind.
@@ -1515,14 +1633,11 @@ export class Etas {
       this.batchSent.delete(id)
       for (const l of this.batchListeners) l(id, { coming: [] }, 0)
     }
-    for (const masterId of open) {
-      try {
-        this.tickMaster(masterId, now)
-        this.tellFinish(masterId)
-      } catch (err) {
-        this.failed(err)
-      }
-    }
+    return [...open]
+  }
+
+  /** What the half-minute look does once every open batch has had its turn. */
+  private tickEnd(now: number, open: ReadonlySet<string>): void {
     this.history.retry()
     // A thread here whose batch is run from another host (or has closed here) has its times kept all the same:
     // the history of a thread is its own host's to keep, and nothing here is told of its moves.
@@ -1574,9 +1689,10 @@ export class Etas {
     const json = JSON.stringify(next.batch)
     if (this.batchSent.get(masterId) !== json) {
       this.batchSent.set(masterId, json)
-      // A sub-master's batch moved: the batch above rests on its finish, and looks again.
+      // A sub-master's batch moved: the batch above rests on its finish, and looks again. Never one that rests on
+      // this one in turn (two masters naming each other): each would ask the other again without end.
       const above = this.deps.meta(masterId)?.masterId
-      if (above) this.lookNow(above)
+      if (above && !this.restsOn(above, masterId)) this.lookNow(above)
       const rev = (this.revs.get(masterId) ?? 0) + 1
       this.revs.set(masterId, rev)
       for (const l of this.batchListeners) {
@@ -1588,6 +1704,16 @@ export class Etas {
       }
     }
     return next
+  }
+
+  /** Whether `masterId` is `under` or a master above it, up at most 64 masters (a chain that loops elsewhere ends there). */
+  private restsOn(masterId: string, under: string): boolean {
+    let at: string | null | undefined = masterId
+    for (let n = 0; at && n < 64; n++) {
+      if (at === under) return true
+      at = this.deps.meta(at)?.masterId
+    }
+    return false
   }
 
   /**
