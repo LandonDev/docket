@@ -64,12 +64,16 @@ function empty() {
   return { pinned: null, profiles: [], reports: [] }
 }
 
+// Each of these two builds the whole contract again (a full generate or two jsonSchemas): 19 s alone on
+// the box at load 54, 31 s beside the gate's other lanes, against vitest's 20 s. Their own budget fits that.
+const FULL_GENERATE_MS = 120_000
+
 describe('the subset', () => {
   it('refuses a local-only method', () => {
     const subset = [...SUBSET, method('host.publish', z.null())]
     expect(() => jsonSchemas(subset)).toThrow('host.publish is local-only (capabilities.ts); a phone can never call it')
     expect(() => jsonSchemas()).not.toThrow()
-  })
+  }, FULL_GENERATE_MS)
   it('names a capability a client key can hold for every method', () => {
     for (const entry of SUBSET) {
       if (entry.kind !== 'method') continue
@@ -97,7 +101,7 @@ describe('the subset', () => {
   it('is deterministic and writes exactly seven files', () => {
     expect(generate()).toEqual(files)
     expect(Object.keys(files).sort()).toEqual(['AgentEvent.swift', 'CanvasSource.swift', 'Contract.swift', 'Enums.swift', 'Methods.swift', 'ServerPush.swift', 'Types.swift'])
-  })
+  }, FULL_GENERATE_MS)
   it("carries M1's methods and pushes", () => {
     for (const name of [
       'work.tasks.done', 'work.mail.nudge', 'work.messages.unanswered', 'work.money.owed',
