@@ -703,7 +703,11 @@ this is the short one.
   change nothing.", each steer's wrap ends "If it only asks a question,
   answer it and change nothing for it." after "then carry on", so the work
   under way goes on, and a master also reads "A question is not a go:
-  answer it and wait." The rule's first sentences were shortened to fit it
+  answer it and wait." A harness the app's tools do not reach reads no
+  mechanics, so its first message carries the one sentence alone
+  (`QUESTION_RULE`, threads.ts `appToolsNote`), and the result of a
+  `wait_for_agent` or a `merge_branch` that a message ended says "act on
+  it (a plain question: answer it, change nothing)". The rule's first sentences were shortened to fit it
   inside the prompt budgets. The wire still takes the mark, for an older
   desktop or a phone that sets it, and it keeps its meaning: `ask` on
   `session.send`, `queue.add` and a draft's `create.send`, kept on the

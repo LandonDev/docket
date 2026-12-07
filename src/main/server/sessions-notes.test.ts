@@ -432,6 +432,14 @@ describe('the mechanics text', () => {
     expect(wrapped).toMatch(/answer it in one short line of your own words/)
   })
 
+  it('a harness the app tools do not reach reads no mechanics, and is still told the question rule in its first message', async () => {
+    setAppBridge(null)
+    const codex = await registry.create({ projectId: 'p1', threadType: 'chat', provider: 'codex' })
+    const preamble = threadPreamble(codex)
+    expect(preamble).not.toContain(STEER_MECHANICS)
+    expect(preamble).toContain('A plain question gets an answer only: start and change nothing.')
+  })
+
   it('every thread is told a plain question gets an answer and starts nothing, in its mechanics and on each steer', () => {
     expect(STEER_MECHANICS).toMatch(/A plain question gets an answer only: start and change nothing\./)
     // A harness that lost the mechanics to a compaction still reads it on the steer itself, and the work goes on.

@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs'
-import { notesMechanicsFor, STEER_MECHANICS } from './notesPrompts'
+import { notesMechanicsFor, QUESTION_RULE, STEER_MECHANICS } from './notesPrompts'
 import { sessionScopeOf } from '@shared/work/ids'
 import { join } from 'node:path'
 import type { SessionMeta } from '@shared/events'
@@ -104,7 +104,7 @@ function appToolsNote(session: SessionMeta): string {
   const available =
     session.provider === 'claude' || ((session.provider === 'codex' || session.provider === 'muse') && hasAppBridge())
   if (!available) {
-    return `You run inside the temp-code app, but its app tools (listing/reading/starting threads) do not reach this harness — for a handoff to another thread, ask the user to start it.`
+    return `You run inside the temp-code app, but its app tools (listing/reading/starting threads) do not reach this harness — for a handoff to another thread, ask the user to start it. ${QUESTION_RULE}`
   }
   // claude's system prompt already carries the notes mechanics
   // (orchestration.ts, so a compaction never drops them); every other

@@ -41,6 +41,10 @@ export const WORK_NOTES_MECHANICS = notesMechanics(
 export const notesMechanicsFor = (session: Pick<SessionMeta, 'scope'>): string =>
   sessionScopeOf(session) === 'work' ? WORK_NOTES_MECHANICS : NOTES_MECHANICS
 
+/** What every thread is told about a question, on every harness: in STEER_MECHANICS, and alone in the first message
+ *  of a harness the app's tools do not reach (threads.ts appToolsNote), which reads no mechanics. */
+export const QUESTION_RULE = 'A plain question gets an answer only: start and change nothing.'
+
 /** The rule every harness gets about a person's message into its turn,
  *  beside the notes mechanics (orchestration.ts for claude's system
  *  prompt, threads.ts for the others' first message). Its last sentence
@@ -50,7 +54,7 @@ export const notesMechanicsFor = (session: Pick<SessionMeta, 'scope'>): string =
  *  first two sentences were shortened to pay for it: claude.chat with a
  *  Routing table stood 13 bytes under its budget. */
 export const STEER_MECHANICS = `## A message during your turn
-The person may write into your running turn, inside <user-steer>. Answer it first in one short line (what you took, what you will do), then carry on. A plain question gets an answer only: start and change nothing.
+The person may write into your running turn, inside <user-steer>. Answer it first in one short line (what you took, what you will do), then carry on. ${QUESTION_RULE}
 Never wait in a foreground loop: wait for a deploy, a release or a log in a background command (Claude Code: run_in_background) and end the turn; its end wakes you.`
 
 /** What the model reads on the result of a call the host moved to the

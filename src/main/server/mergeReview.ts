@@ -708,7 +708,7 @@ export class MergeReviews {
    *  here may read as "landed": it opens with the verdict so far. */
   private letGo(flight: Flight, message: string, ask = false): string {
     // A question (the composer's Ask) is answered, never acted on: the same words as its wrap (notesPrompts.ts).
-    const now = ask ? 'Answer that question now; change nothing and start nothing because of it.' : 'Act on that message now.'
+    const now = ask ? 'Answer that question now; change nothing and start nothing because of it.' : 'Act on that message now (a plain question: answer it and change nothing).'
     return `NOT LANDED YET. The landing of ${this.what(flight)} is still running: ${this.where(flight)}. This call let go of it because a message came into your turn${message ? `:\n\n${message}\n\n` : '. '}${now} The landing goes on without you, and nothing is merged until a <merge-report> in this thread says LANDED; it may say HELD or refused instead, with what to fix. After the message, end your turn and the report wakes you, or call ${MERGE_BRANCH_TOOL_NAME} again to wait here for this same landing (that starts no second one). What is checked is the commit, in a checkout of the landing's own: an edit to a file in your worktree changes nothing about it. A commit you add to the branch meanwhile is not part of this landing: it refuses a branch that moved, and you land again after the report. Do not merge or push by hand, and do not report this branch as landed.`
   }
 

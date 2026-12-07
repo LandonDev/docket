@@ -869,7 +869,7 @@ describe('a landing gives way to a message', () => {
     expect(text).toMatch(/^NOT LANDED YET\./)
     expect(text).toContain('has it landed?')
     expect(text).toContain('Answer that question now; change nothing and start nothing because of it.')
-    expect(text).not.toContain('Act on that message now.')
+    expect(text).not.toContain('Act on that message now')
     reviews.reportFindings(reg.reviewer()!, { findings: [] })
     await ticks()
   })

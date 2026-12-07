@@ -1200,7 +1200,7 @@ async function waitForAgent(
       message: text,
       note: ask
         ? 'the person asked a question into your turn; answer it, change nothing and start nothing because of it, then wait_for_agent again for the agents still running'
-        : 'the person sent a message into your turn; act on it, then wait_for_agent again for the agents still running'
+        : 'the person sent a message into your turn; act on it (a plain question: answer it, change nothing), then wait_for_agent again for the agents still running'
     })
   try {
     if (args.mode === 'all' && all.length > 1) {
