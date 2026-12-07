@@ -4,7 +4,6 @@ import { Input } from '@renderer/components/ui/input'
 import { cn } from '@renderer/lib/cn'
 import type { Refused, Result } from '../api'
 import { BIG, InlinePress, Problem, Quiet } from '../frame'
-import { firstName } from '../zone'
 
 /**
  * The code step: six digits mailed to the address, one field that takes a
@@ -34,7 +33,6 @@ const clock = (ms: number) => {
 
 export function CodeStep({
   email,
-  owner = 'He',
   testCode,
   capped: startCapped,
   check,
@@ -48,7 +46,7 @@ export function CodeStep({
   now = Date.now
 }: {
   email: string
-  /** his name: who will see the address is not confirmed */
+  /** his name (no longer said here: the visitor's own cost, no invitation, is) */
   owner?: string
   testCode?: string
   /** no code could be sent when the gate was entered */
@@ -164,6 +162,7 @@ export function CodeStep({
   )
   const backPress = <InlinePress onClick={onBack}>use another address</InlinePress>
 
+  // No code can be sent now: the line says so, and the two ways on are presses of their own.
   if (capped)
     return (
       <div className="flex flex-col">
@@ -171,21 +170,31 @@ export function CodeStep({
           We can’t send a code to {email ? <span className="font-medium break-all">{email}</span> : 'your address'} right now.
         </p>
         {problem ? <Problem className="mt-3">{problem}</Problem> : null}
-        <Quiet className="mt-3 text-[13px] leading-5">
-          <InlinePress onClick={sendAgain} disabled={sending}>
-            {sending ? 'Trying' : 'Try again'}
-          </InlinePress>{' '}
-          later, or {backPress}.
-        </Quiet>
+        <div className="mt-5 flex flex-wrap gap-2">
+          <Button variant="secondary" className={BIG} onClick={sendAgain} disabled={sending}>
+            <BusyLabel busy={sending} label="Try again" busyLabel="Trying" />
+          </Button>
+          <Button variant="ghost" className={BIG} onClick={onBack}>
+            Use another address
+          </Button>
+        </div>
       </div>
     )
 
   return (
     <form noValidate onSubmit={(e) => submit(code, e)} className="flex flex-col">
       <label htmlFor={id} className="text-sm leading-5 font-medium text-foreground">
-        The code we sent to {email ? <span className="break-all">{email}</span> : 'your address'}
+        {testCode ? (
+          // his Preview mails nothing: the code is on the page, and nothing is said of a mail
+          <>
+            Enter the preview code: <span className="tabular-nums">{testCode}</span>
+          </>
+        ) : (
+          <>
+            The 6-digit code we sent to {email ? <span className="break-all">{email}</span> : 'your address'}
+          </>
+        )}
       </label>
-      {testCode ? <Quiet className="mt-1 text-[13px] leading-5">Preview code: {testCode}</Quiet> : null}
       <Input
         ref={field}
         id={id}
@@ -209,17 +218,20 @@ export function CodeStep({
       {problem ? (
         <Problem id={`${id}-line`} className="mt-2">
           {stuck ? (
-            // the way on is in the line itself: a new code, once its wait is over
+            // the ways on are in the line itself: a new code once its wait is over, or another address
             <>
               {problem.replace(/ Send a new one\.$/, '')}{' '}
               {wait > 0 ? (
                 <span className="text-muted-foreground">
-                  A new one can be sent in <span className="tabular-nums">{clock(wait)}</span>.
+                  Send a new one <span className="whitespace-nowrap tabular-nums">in {clock(wait)}</span>, or {backPress}.
                 </span>
               ) : (
-                <InlinePress onClick={sendAgain} disabled={sending}>
-                  {sending ? 'Sending' : 'Send a new one'}
-                </InlinePress>
+                <span className="text-muted-foreground">
+                  <InlinePress onClick={sendAgain} disabled={sending}>
+                    {sending ? 'Sending' : 'Send a new one'}
+                  </InlinePress>
+                  , or {backPress}.
+                </span>
               )}
             </>
           ) : (
@@ -237,14 +249,17 @@ export function CodeStep({
         </Button>
       )}
       {slow && skip ? (
-        <p role="status" className="mt-4 text-[13px] leading-5 text-pretty text-foreground">
-          The code is taking a while. You can go on without it; {firstName(owner)} will see the address is not confirmed.{' '}
-          <InlinePress onClick={goOn} disabled={skipping}>
-            {skipping ? 'Going on' : 'Go on without the code'}
-          </InlinePress>
-        </p>
+        // what going on costs the visitor, said before the press: no invitation is mailed to an address not confirmed
+        <div className="mt-5 flex flex-col gap-3">
+          <p role="status" className="text-[13px] leading-5 text-pretty text-foreground">
+            The code is taking a while. If you go on without it, no invitation is mailed to you.
+          </p>
+          <Button variant="secondary" className={cn(BIG, 'w-full')} onClick={goOn} disabled={skipping}>
+            <BusyLabel busy={skipping} label="Go on without the code" busyLabel="Going on" />
+          </Button>
+        </div>
       ) : null}
-      {stuck ? (
+      {stuck ? null : testCode ? (
         <Quiet className="mt-4 text-[13px] leading-5">Or {backPress}.</Quiet>
       ) : (
       <Quiet className="mt-4 text-[13px] leading-5">

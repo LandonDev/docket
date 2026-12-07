@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { BusyLabel, Button } from '@renderer/components/ui/button'
-import { GroupInput, Input, InputGroup } from '@renderer/components/ui/input'
+import { Input } from '@renderer/components/ui/input'
 import { RadioChoice, RadioGroup } from '@renderer/components/ui/radio-group'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@renderer/components/ui/select'
 import { Textarea } from '@renderer/components/ui/textarea'
@@ -155,9 +155,12 @@ export function Gate({
             error={errors.email}
           >
             {one ? (
-              <InputGroup className={cn(FIELD, 'gap-0 px-0')} trailing={d.email.includes('@') ? <span className="me-1.5 pe-3" /> : <span aria-hidden className="me-1.5 pe-3 ps-px text-muted-foreground select-none">@{one}</span>}>
-                <GroupInput
+              // His one domain follows the typed words, muted, as one address: the words start where every field's
+              // do and never jump when an "@" or a whole address arrives. A reader hears the rule instead.
+              <div className="relative">
+                <Input
                   {...field('email')}
+                  aria-describedby={cn(errors.email && `${idOf('email')}-line`, `${idOf('email')}-domain`)}
                   value={d.email}
                   maxLength={254}
                   inputMode="email"
@@ -166,9 +169,16 @@ export function Gate({
                   spellCheck={false}
                   autoComplete="username"
                   onChange={(e) => (set({ email: e.target.value }), errors.email && setErrors(({ email: _, ...rest }) => rest))}
-                  className={cn('ps-3 text-sm pointer-coarse:text-base', !d.email.includes('@') && 'text-end')}
+                  className={FIELD}
                 />
-              </InputGroup>
+                {d.email.includes('@') ? null : (
+                  <span aria-hidden data-meet-domain="" className="pointer-events-none absolute inset-0 flex items-center overflow-hidden px-[13px] text-sm whitespace-pre select-none pointer-coarse:text-base">
+                    <span className="invisible">{d.email}</span>
+                    <span className="text-muted-foreground">@{one}</span>
+                  </span>
+                )}
+                <span id={`${idOf('email')}-domain`} className="sr-only">{`An address at ${one}. The part before the @ is enough.`}</span>
+              </div>
             ) : (
               <Input
                 {...field('email', gate.domains.length ? 'hint' : undefined)}
@@ -212,7 +222,7 @@ export function QuestionField({ q, id, value, error, onChange }: { q: GateQuesti
   if (q.type === 'long') control = <Textarea {...props} value={value} rows={3} maxLength={2000} onChange={(e) => onChange(e.target.value)} className="min-h-24 px-3 py-2 text-sm pointer-coarse:text-base" />
   else if (q.type === 'choice')
     control = (
-      <RadioGroup<string> data-key={q.id} data-meet-choice="" value={value} onValueChange={(next) => onChange(next)} aria-labelledby={`${id}-label`} aria-describedby={props['aria-describedby']} aria-invalid={props['aria-invalid']} className="gap-0.5">
+      <RadioGroup<string> data-key={q.id} data-meet-choice="" value={value} onValueChange={(next) => onChange(next)} aria-labelledby={`${id}-label`} aria-describedby={props['aria-describedby']} aria-invalid={props['aria-invalid']} className="gap-0.5 pointer-coarse:-mt-3">
         {(q.options ?? []).map((o) => (
           <RadioChoice key={o} value={o} label={<span className="text-sm leading-5 pointer-coarse:text-[15px]">{o}</span>} className="min-h-8 items-center py-1.5 pointer-coarse:min-h-11" />
         ))}

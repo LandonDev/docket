@@ -190,7 +190,12 @@ export function lengthWords(minutes: number): string {
 }
 
 /** The first word of his name, as a stranger addresses him. */
-export const firstName = (name: string) => name.trim().split(/\s+/)[0] || name
+export const firstName = (name: string) => {
+  const whole = name.trim()
+  // a phrase in a name's place ("Your host", when he gave none) is said whole: "Your host will say where."
+  if (/^(your|the)\s/i.test(whole)) return whole
+  return whole.split(/\s+/)[0] || name
+}
 
 /**
  * His zone beside the visitor's: "Landon is on Central Time, an hour behind.",

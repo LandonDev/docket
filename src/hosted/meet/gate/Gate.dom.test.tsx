@@ -43,6 +43,20 @@ describe('the gate', () => {
     expect(onSubmit).not.toHaveBeenCalled()
   })
 
+  it('writes his one domain after the typed words, at the field’s start, and tells a reader the rule', () => {
+    draw(async () => null)
+    const email = screen.getByLabelText('Email') as HTMLInputElement
+    expect(email.className).not.toContain('text-end')
+    fireEvent.change(email, { target: { value: 'jwells' } })
+    const suffix = document.querySelector('[data-meet-domain]')!
+    expect(suffix.getAttribute('aria-hidden')).toBe('true')
+    expect(suffix.textContent).toBe('jwells@example.edu')
+    const described = email.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)?.textContent)
+    expect(described).toContain('An address at example.edu. The part before the @ is enough.')
+    fireEvent.change(email, { target: { value: 'jwells@example.edu' } })
+    expect(document.querySelector('[data-meet-domain]')).toBeNull()
+  })
+
   it('holds the address to his domains', () => {
     expect(checkDraft(GATE, { ...emptyDraft(), name: 'A', email: 'a@example.net', answers: { side: 'Staff' } }).email).toBe('Use an address at example.edu.')
     expect(checkDraft(GATE, { ...emptyDraft(), name: 'A', email: 'jwells', answers: { side: 'Staff' } })).toEqual({})
@@ -59,7 +73,7 @@ describe('the gate', () => {
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Continue' })))
     const line = await screen.findByText('That address cannot answer this poll.')
     expect(screen.getByLabelText('Email').getAttribute('aria-invalid')).toBe('true')
-    expect(screen.getByLabelText('Email').getAttribute('aria-describedby')).toBe(line.id)
+    expect(screen.getByLabelText('Email').getAttribute('aria-describedby')?.split(' ')[0]).toBe(line.id)
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Email')))
   })
 

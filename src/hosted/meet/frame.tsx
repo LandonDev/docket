@@ -135,10 +135,11 @@ export function Quiet({ children, className }: { children: ReactNode; className?
   return <p className={cn('text-xs leading-[18px] text-pretty text-muted-foreground', className)}>{children}</p>
 }
 
-/** An inline press in a quiet line: the link's words, underlined. */
+/** An inline press in a quiet line: the link's words, underlined. Under a finger it answers over 44px of height (an
+ * invisible box 12px above and below the line's words), so it is as easy to hit as any press, and looks the same. */
 export function InlinePress({ onClick, disabled, children }: { onClick: () => void; disabled?: boolean; children: ReactNode }) {
   return (
-    <Button variant="link" disabled={disabled} onClick={onClick} className="inline h-auto rounded-sm p-0 align-baseline text-[length:inherit] leading-[inherit] font-normal text-link underline decoration-current/40 underline-offset-2 hover:decoration-current">
+    <Button variant="link" disabled={disabled} onClick={onClick} className="relative inline h-auto rounded-sm p-0 align-baseline text-[length:inherit] leading-[inherit] font-normal text-link underline decoration-current/40 underline-offset-2 hover:decoration-current pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1 pointer-coarse:after:-inset-y-3 pointer-coarse:after:content-['']">
       {children}
     </Button>
   )

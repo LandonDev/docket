@@ -90,7 +90,7 @@ describe('the booking flow against the service', () => {
       return undefined
     }
     render(<BookPage slug="intro" type="call30" />)
-    const field = await screen.findByLabelText(/The code we sent/, undefined, { timeout: 3000 })
+    const field = await screen.findByLabelText(/The 6-digit code we sent/, undefined, { timeout: 3000 })
     await act(async () => fireEvent.change(field, { target: { value: '123456' } }))
     await screen.findByRole('region', { name: /Open times/ }, { timeout: 3000 })
     expect(tokenFor('b:intro', Date.now())).toBe('S'.repeat(43))

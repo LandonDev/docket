@@ -284,6 +284,16 @@ body,
   color: light-dark(var(--destructive-foreground), var(--background));
 }
 
+/* A field's edge and a time's outline read at 3:1 against the page in both themes (foreground over the page at 44%:
+   3.3:1 in light, 3.3:1 in dark), not the app's quieter `input`: a stranger on a phone must see where to type and
+   what to press. Focus and a wrong field keep their own colours. */
+:root {
+  --meet-edge: color-mix(in oklab, var(--foreground) 44%, var(--background));
+}
+:is([data-slot="input"], [data-slot="input-group"], [data-slot="textarea"], [data-slot="select-trigger"]):not(:focus-within, [aria-invalid="true"], :has([aria-invalid="true"])) {
+  border-color: var(--meet-edge);
+}
+
 /* A choice's ring on a stranger's form reads at 3:1 in both themes, not the app's quieter edge. */
 [data-meet-choice] [data-slot="radio-group-item"]:not([data-checked]) {
   border-color: color-mix(in oklab, var(--muted-foreground) 80%, var(--background));
