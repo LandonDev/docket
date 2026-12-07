@@ -2383,9 +2383,11 @@ export async function startServer(
     stepQueue: (label) => gateQueue().stateOf(label),
     slots: () => {
       const { cap, running } = admission.state()
-      return { cap, running }
+      return { cap, running, live: registry.scheduler.live() }
     },
+    landingLeft: (masterId) => batchRuns.landingLeft(masterId),
     afterMet: (meta) => registry.scheduler.afterState(meta).met,
+    queued: () => registry.listRaw({ archived: false }).filter((s) => s.status === 'queued' && !s.parentId),
     steps: (masterId) => batchRuns.stepsOf(masterId),
     openMasters: () => batchRuns.openMasters(),
     fact: (masterId, entry) => batchTimeline.eta(masterId, entry),
@@ -2410,7 +2412,13 @@ export async function startServer(
   etas.attach()
   etas.prune()
   setEtas(etas)
-  const offGateRuns = gateQueue().onRun((run) => etas.gateRan(run.ms))
+  const offGateRuns = gateQueue().onRun((run) => {
+    etas.gateRan(run.ms)
+    etas.waitsChanged()
+  })
+  // The merge queue moved, or the checks left after a landing did: the batches' times rest on both.
+  gateQueue().onChange(() => etas.waitsChanged())
+  batchRuns.onTimesMoved((masterId) => etas.waitsChanged(masterId))
   const boardDigests = hostBoardDigests(
     registry,
     store,

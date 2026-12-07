@@ -91,6 +91,22 @@ export function threadEta(t: ThreadNow): ThreadEta | null {
   }
 }
 
+/**
+ * The earliest instant the thread's result can come by the waits the host knows, whatever its work is: the runs
+ * ahead on the merge queue and its own, a limit's reset, its start. 0 with none.
+ */
+export function earliest(t: Pick<ThreadNow, 'now' | 'status' | 'waits'>): number {
+  if (isWorking(t.status)) {
+    const gate = t.waits?.gate
+    if (!gate || !(gate.each > 0) || !(gate.ahead > 0 || gate.running !== undefined)) return 0
+    const own = gate.running === undefined ? gate.each : Math.max(gate.each - gate.running, gate.each * 0.2)
+    return minute(t.now + gate.ahead * gate.each + own)
+  }
+  const until = t.waits?.limit?.until
+  if (until !== undefined && until !== null) return minute(Math.max(t.now, until))
+  return t.status === 'queued' && t.waits?.start ? minute(Math.max(t.now, t.waits.start.at)) : 0
+}
+
 /** The middle and spread (of logs) of what is left, read back off a time and the far end of its range (work.ts `RANGE_UP_Z`), less what a review with no round limit widened it by. */
 export function spreadOf(eta: Pick<Eta, 'at' | 'high'> & { basis?: Pick<Eta['basis'], 'noLimit'> }, now: number): { median: number; sd: number } {
   const median = Math.max(eta.at - now, MIN)
@@ -120,6 +136,15 @@ export interface Shown<E extends Eta = Eta> {
   promisedAt: number
 }
 
+export interface SettleOpts {
+  /** the earliest instant the waits the host knows allow (a queue ahead, a limit's reset): a held time before it gives way to the fresh one */
+  floor?: number
+  /** the fresh time is shown as it is, never held: what holds it is decided elsewhere (a batch's schedule, held as one) */
+  fixed?: boolean
+  /** the work has gone quiet: its time may move later, never sooner */
+  noSooner?: boolean
+}
+
 /**
  * The time to show now, from the one shown before and the fresh estimate.
  * The time shown may creep (a step that runs on is re-read every look);
@@ -128,11 +153,15 @@ export interface Shown<E extends Eta = Eta> {
  * its promise, and from then `late` counts from it while `at` is the fresh
  * estimate. A fresh run, or no estimate, starts clean.
  */
-export function settle<E extends Eta>(prev: Shown<E> | undefined, next: E | null, run: number, now: number): Shown<E> | null {
+export function settle<E extends Eta>(prev: Shown<E> | undefined, next: E | null, run: number, now: number, opts: SettleOpts = {}): Shown<E> | null {
   if (!next) return null
   if (!prev || prev.run !== run) return { eta: next, run, promise: next.at, promisedAt: now }
   const passed = now >= prev.promise
-  const at = hold(prev.eta.at, next.at, now)
+  // A time held from before stands only inside what the host knows: never before the earliest the waits allow
+  // (`floor`: then the fresh one, which counts them), and for work gone quiet never sooner than it was (`noSooner`).
+  const near = opts.fixed ? next.at : hold(prev.eta.at, next.at, now)
+  const held = opts.floor !== undefined && near < opts.floor ? next.at : near
+  const at = opts.noSooner && prev.eta.at > now ? Math.max(held, prev.eta.at) : held
   // The time may be held while its range is not: a message that lifts or sets a round limit moves the far end at once.
   const kept = at === prev.eta.at && (prev.eta.basis.noLimit ?? 0) === (next.basis.noLimit ?? 0)
   const eta: E = {

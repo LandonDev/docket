@@ -12,13 +12,14 @@ import {
 } from '@shared/contract-eta'
 import { clockWords, durationWords, etaLine, etaMoveWords, etaWords, moveCause, rangeWords, statusTimeClash } from '@shared/etaWords'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
-import { moved, settle, threadEta, whyMoved, type Glance, type KnownWaits, type Shown, type Told } from './estimate'
+import { earliest, moved, settle, threadEta, whyMoved, type Glance, type KnownWaits, type Shown, type Told } from './estimate'
+import { planShape, stands } from './schedule'
 import { ESTIMATE_MAX_MINUTES, familyOf, kindOf } from './kinds'
 import { leftOf, Model, phiInv, type Stats } from './model'
-import { matchTitle, outlook, sameTitle, sameWords, type Length, type Outlook, type OutlookChild } from './outlook'
+import { matchTitle, outlook, sameTitle, sameWords, type Length, type Outlook, type OutlookChild, type OutlookInput } from './outlook'
 import { factsOf, learn, REPLAY_MIN_MS } from './replay'
 import { foldReviewer, foldTrack, isWorking, newTrack, REVIEW_ASK_SQL, workedAt, type Track, type TrackFact } from './track'
-import { calibKey, calibrate, runKey, workLeft, type Blend, type WorkFacts } from './work'
+import { calibKey, calibrate, RANGE_UP_Z, runKey, workLeft, type Blend, type WorkFacts } from './work'
 import seed from './seed.json'
 
 /**
@@ -82,10 +83,16 @@ export interface EtasDeps {
   gateRunning?(sessionId: string): number | null
   /** Where a batch step's run stands on the gate queue, by its label (`<step name> <master title>`, batch.ts): running and for how long, waiting and behind how many, or not on it. */
   stepQueue?(label: string): { running: number } | { ahead: number } | null
-  /** The host's slots: its cap and how many are held now (admission.ts `state`). */
-  slots?(): { cap: number; running: number }
+  /** The host's slots: its cap and how many are held now (admission.ts `state`), and which threads hold them
+   *  (the scheduler's `live`). Without `live`, a thread at work is taken to hold one. */
+  slots?(): { cap: number; running: number; live?: ReadonlySet<string> }
   /** Whether a queued thread's `after` sibling is done (then it waits for a slot). */
   afterMet?(meta: SessionMeta): boolean
+  /** Every thread on this host that waits to start, whatever its batch: they stand in one line for its slots. */
+  queued?(): SessionMeta[]
+  /** The checks still to start after a landing, by step id in the order they will run, an id once a run in the
+   *  line (batch.ts `landingLeft`). */
+  landingLeft?(masterId: string): readonly string[]
   /** The batch's steps (batch.ts `stepsOf`). */
   steps?(masterId: string): readonly BatchStep[]
   /** The ids of its steps that run after each landing, not at the batch's end (batch.ts `eachLanding`). */
@@ -150,6 +157,10 @@ export class Etas {
   private readonly finishListeners = new Set<(masterId: string, eta: Eta | null) => void>()
   /** Each master's finish as its listeners last heard it: the time and whether it was late. */
   private readonly finishTold = new Map<string, string>()
+  /** Where each batch's plan is counted from: the moment it last moved, and its shape then (schedule.ts). */
+  private readonly anchors = new Map<string, { at: number; shape: string }>()
+  /** Each root thread's state as last heard (`stateOf`): a change is looked at at once in every batch it may move. */
+  private readonly heard = new Map<string, string>()
   /** The far threads last seen on a host out of reach: away until that host answers a read begun after it came back. */
   private readonly farAway = new Set<string>()
   private readonly batchSent = new Map<string, string>()
@@ -163,7 +174,9 @@ export class Etas {
   /** when each batch's all-at-once landing pass was first seen running with every thread done */
   private readonly landPass = new Map<string, number>()
   /** one look at a batch serves every row of a board answer */
-  private readonly looks = new Map<string, { at: number; look: ReturnType<Etas['outlookOf']>; batch: BatchEta }>()
+  /** The batches with a read of their far threads' times out (`readFar`). */
+  private readonly farReading = new Set<string>()
+  private readonly looks = new Map<string, { at: number; until: number; look: ReturnType<Etas['outlookOf']>; batch: BatchEta }>()
   private readonly now: () => number
   private timer: NodeJS.Timeout | null = null
   private offs: ((() => void) | undefined)[] = []
@@ -233,8 +246,16 @@ export class Etas {
     if (meta.archived) {
       // An archived thread has no row to time: its track goes, and is read again if it comes back.
       this.tracks.delete(meta.id)
+      this.loading.delete(meta.id)
       this.shown.delete(meta.id)
       this.shots.delete(meta.id)
+      // What rested on it is looked at again, once: a thread that waited for it waits no more, and a batch it
+      // held open with no time has one now. A batch's own thread is known to it whether or not its state was ever
+      // pushed here (one stopped since before the host started); any other counts only if it was heard of.
+      const was = this.heard.get(meta.id)
+      if (meta.masterId) this.heard.set(meta.id, ARCHIVED)
+      else this.heard.delete(meta.id)
+      if (was !== ARCHIVED && (was !== undefined || meta.masterId)) this.lookAround(meta)
       return
     }
     // A status no row of the feed carried (a pause and its resume write their own): the track takes it now, so
@@ -247,6 +268,53 @@ export class Etas {
     // A thread that joined a batch under a planned title takes the entry's place.
     if (meta.masterId) this.bind(meta.masterId, meta.id, meta.title)
     this.touch([meta.id])
+    // A thread that stops, starts, asks him, fails or meets a limit changes what a batch can say, as one archived
+    // does (above): each batch it may move is looked at now, with the change, so a time that rested on it is
+    // moved or taken away in the same breath as its row.
+    const state = stateOf(meta)
+    const was = this.heard.get(meta.id)
+    this.heard.set(meta.id, state)
+    if (was !== state) this.lookAround(meta)
+  }
+
+  /** The batches a thread's change may move, each looked at now: its own, and every open one with a thread still to start, which may wait for this one or for the slot it holds. */
+  private lookAround(meta: SessionMeta): void {
+    const batches = new Set<string>(meta.masterId ? [meta.masterId] : [])
+    for (const id of this.deps.openMasters?.() ?? []) if (!batches.has(id) && this.deps.children(id).some((c) => c.status === 'queued' && !c.archived)) batches.add(id)
+    for (const id of batches) this.lookNow(id)
+  }
+
+  /**
+   * Something every batch's times may rest on has moved with no thread's state changing: the merge queue (who is
+   * ahead, how long a run takes) or the checks still to start after a landing (`masterId`: that batch alone).
+   * Each open batch is looked at now, and whoever follows its times is told.
+   */
+  waitsChanged(masterId?: string): void {
+    const open = masterId ? [masterId] : [...new Set([...(this.deps.openMasters?.() ?? []), ...this.planned.keys()])]
+    for (const id of open) {
+      try {
+        this.lookNow(id)
+      } catch (err) {
+        this.failed(err)
+      }
+    }
+  }
+
+  /** One batch looked at again outside the tick, and whoever follows its times told. */
+  private lookNow(masterId: string): void {
+    const before = this.looks.get(masterId)?.look.times
+    this.looks.delete(masterId)
+    // The forecast and its pushes alone: the reads of other hosts and the lines for the master are the tick's.
+    this.publish(masterId)
+    this.tellFinish(masterId)
+    // Its rows too, now and not at the next flush, each one whose time this look moved or took away: a thread
+    // that waited for the one that stopped loses its time with the head.
+    const after = this.looks.get(masterId)?.look.times
+    const mark = (eta: ThreadEta | null | undefined): string => (eta ? `${eta.at}:${eta.startAt ?? ''}:${eta.late ?? 0}` : '')
+    const ids = [...new Set([...(before?.keys() ?? []), ...(after?.keys() ?? [])])].filter((id) => mark(before?.get(id)) !== mark(after?.get(id)))
+    if (!ids.length) return
+    for (const id of ids) this.touched.delete(id)
+    for (const l of this.threadListeners) l(ids)
   }
 
   private detach(): void {
@@ -303,6 +371,8 @@ export class Etas {
       this.shown.delete(id)
       this.finishes.delete(id)
       this.finishTold.delete(id)
+      this.anchors.delete(id)
+      this.heard.delete(id)
       this.shots.delete(id)
       this.plannedMinutes.delete(id)
       this.batchSent.delete(id)
@@ -498,43 +568,36 @@ export class Etas {
   /**
    * The thread's time now, as shown: held steady, late when its promise
    * has passed. Null with no basis, and for a thread whose track is still
-   * being read (it follows by `onThreads`). A queued thread's comes from
-   * its batch's outlook (`start`).
+   * being read (it follows by `onThreads`). A thread not yet started has
+   * none of its own: its time is its batch's schedule's (`look`), the one
+   * forecast its row, what waits for it and the head are read from.
    */
-  thread(meta: SessionMeta, start?: KnownWaits['start']): ThreadEta | null {
+  thread(meta: SessionMeta): ThreadEta | null {
     if (meta.parentId || meta.archived) return null
     const queued = meta.status === 'queued'
-    let track = this.tracks.get(meta.id)
+    const track = this.tracks.get(meta.id)
     if (!track) {
       if (!this.loading.has(meta.id) && (isWorking(meta.status) || queued || !!meta.failure)) void this.ensure(meta.id).then(() => this.touch([meta.id]))
-      // One not yet begun needs nothing of its rows but its brief's length.
-      if (!queued) return null
-      track = newTrack()
+      return null
     }
     const now = this.now()
     const limit = this.limitOf(meta, now)
-    if (!isWorking(meta.status) && !limit && !(queued && start)) {
+    if (!isWorking(meta.status) && !limit) {
       this.shown.delete(meta.id)
       return null
     }
-    // A thread at rest on a limit goes on with the run it left; one not yet begun has no run.
+    // A thread at rest on a limit goes on with the run it left.
     const facts = this.facts(meta, track, now)
-    if (!queued && !track.run) return null
-    let work = workLeft(queued ? { ...facts, worked: 0, steps: [] } : facts, this.model, this.blend)
-    // A master's own minutes for a thread it planned stand in until the thread has a list of its own.
-    const minutes = this.plannedMinutes.get(meta.id)
-    if (work && minutes && !facts.steps.length) work = byMinutes(work, this.masterLength(facts.type, minutes), facts.worked)
+    if (!track.run) return null
+    const work = this.workOf(meta.id, facts)
     const working = isWorking(meta.status)
     const gateAhead = working ? (this.deps.gateAhead?.(meta.id) ?? 0) : 0
     const gateRunning = working ? (this.deps.gateRunning?.(meta.id) ?? null) : null
-    const eta = threadEta({
-      now,
-      status: meta.status,
-      work,
-      steps: queued ? [] : track.steps,
-      waits: { gate: gateAhead || gateRunning !== null ? { ahead: gateAhead, each: this.gateEach(), ...(gateRunning !== null ? { running: gateRunning } : {}) } : null, limit, start: start ?? null }
-    })
-    const settled = settle(this.shown.get(meta.id), eta, track.run?.startedAt ?? 0, now)
+    const waits: KnownWaits = { gate: gateAhead || gateRunning !== null ? { ahead: gateAhead, each: this.gateEach(), ...(gateRunning !== null ? { running: gateRunning } : {}) } : null, limit }
+    const eta = threadEta({ now, status: meta.status, work, steps: track.steps, waits })
+    // A time held from before stands only inside what the host knows: never before the merge queue or a limit's
+    // reset allows, and while what the thread runs has gone quiet (runWatch.ts `quietSince`) never sooner than it was.
+    const settled = settle(this.shown.get(meta.id), eta, track.run?.startedAt ?? 0, now, { floor: earliest({ now, status: meta.status, waits }), noSooner: !!meta.busyWith?.quietSince })
     if (settled) this.shown.set(meta.id, settled)
     else this.shown.delete(meta.id)
     // The answer is remembered as it was shown (held, and past the gate's floor): that is what the range is judged
@@ -576,15 +639,24 @@ export class Etas {
 
   // ── a batch's outlook ───────────────────────────────────────────────
 
-  private outlookOf(masterId: string): { out: Outlook; children: SessionMeta[]; times: Map<string, ThreadEta | null>; /** every thread of the batch by id, here and on other hosts */ names: Map<string, string> } {
+  private outlookOf(masterId: string): { /** what the outlook was given: the same look can be counted from another moment */ given: OutlookInput; out: Outlook; children: SessionMeta[]; times: Map<string, ThreadEta | null>; /** every thread of the batch by id, here and on other hosts */ names: Map<string, string> } {
     const now = this.now()
     const children = this.deps.children(masterId).filter((c) => !c.archived)
     const times = new Map<string, ThreadEta | null>()
+    // Who holds a running slot here, as the scheduler counts them; with no count, a thread at work.
+    const live = this.deps.slots?.()?.live
+    const holds = (c: SessionMeta): boolean => (live ? live.has(c.id) : isWorking(c.status))
+    // The threads outside this batch that a queued one here still waits for (the scheduler's own word that the
+    // wait is unmet): each is given to the outlook with its own time, or none, so the waiter starts after it.
+    const outside = new Map<string, OutlookChild>()
     const input: OutlookChild[] = children.map((c) => {
       const base = { id: c.id, title: c.title, createdAt: c.createdAt }
       if (c.status === 'queued') {
         const met = !c.after || (this.deps.afterMet?.(c) ?? false)
-        return { ...base, done: false, queued: { after: met ? null : (c.after ?? null), whole: this.queuedLength(c) } }
+        const sibling = !met && c.after && !children.some((x) => x.id === c.after) ? this.deps.meta(c.after) : null
+        if (sibling && !outside.has(sibling.id)) outside.set(sibling.id, { id: sibling.id, title: sibling.title, createdAt: sibling.createdAt, done: false, outside: true, eta: this.thread(sibling) })
+        // One whose start the scheduler has reserved holds its slot already (it is among the `live`).
+        return { ...base, done: false, ...(live?.has(c.id) ? { holds: true } : {}), queued: { after: met ? null : (c.after ?? null), whole: this.queuedLength(c, masterId) } }
       }
       const eta = this.thread(c)
       times.set(c.id, eta)
@@ -598,11 +670,25 @@ export class Etas {
       const atRest = c.status === 'done' || (c.status === 'idle' && !c.failure && !(c.background?.agents.length ?? 0))
       const engine = this.deps.done ? this.deps.done(c) : atRest
       const done = c.threadType === 'prototype' ? atRest && engine : engine
-      return { ...base, done, eta: done ? null : eta }
+      return { ...base, done, eta: done ? null : eta, holds: holds(c) }
     })
+    // The threads of other batches that wait for a slot here stand in the same line, in the scheduler's order:
+    // each takes its slot in its turn, and is no row and no part of the finish here.
+    const mine = new Set(children.map((c) => c.id))
+    if (children.some((c) => c.status === 'queued')) {
+      for (const c of this.deps.queued?.() ?? []) {
+        if (mine.has(c.id) || c.parentId || c.archived) continue
+        const met = !c.after || (this.deps.afterMet?.(c) ?? false)
+        outside.set(c.id, { id: c.id, title: c.title, createdAt: c.createdAt, done: false, outside: true, ...(live?.has(c.id) ? { holds: true } : {}), queued: { after: met ? null : (c.after ?? null), whole: this.queuedLength(c, masterId) } })
+      }
+    }
+    input.push(...outside.values())
     const names = new Map(children.map((c) => [c.id, c.title]))
     // The land step is the threads' own landings (open from the first one held to the last): its time is theirs.
-    const batchSteps = this.deps.steps?.(masterId) ?? []
+    // A batch the engine has closed runs no step, whatever its stored list still holds; one the master has only
+    // planned is yet to open.
+    const open = !this.deps.openMasters || this.deps.openMasters().includes(masterId) || this.planned.has(masterId)
+    const batchSteps = open ? (this.deps.steps?.(masterId) ?? []) : []
     const far = this.deps.farKnown?.(masterId) ?? []
     // A thread on a host out of reach is not done whatever it last said: it may have started again unseen (the
     // batch's own end holds for it, batch.ts). With no time it holds the finish and what waits for it.
@@ -626,6 +712,11 @@ export class Etas {
     const title = this.deps.meta(masterId)?.title ?? ''
     const each = this.gateEach()
     const eachLanding = new Set(this.deps.eachLanding?.(masterId) ?? [])
+    // The checks still to start after a landing, as the engine has them: one keeps the last landing's outcome
+    // until it runs again, so its status does not say it is still to come.
+    const landingLeft = this.deps.landingLeft?.(masterId)
+    const byId = new Map(batchSteps.map((s) => [s.id, s]))
+    const checksLeft = landingLeft?.map((id) => ({ usual: byId.has(id) ? this.stepUsual(byId.get(id)!.kind) : null }))
     const steps = batchSteps
       .filter((s) => (s.kind === 'land' ? s === land && this.landPass.has(masterId) : s.status === 'pending' || s.status === 'running'))
       .map((s) => {
@@ -659,8 +750,11 @@ export class Etas {
     // thread still listed and no planned entry answers to, after them (a live thread always wins a name), and
     // only where the name means one archived landing and no other.
     // A name two live threads could each be meant by is not lost: it stays unresolved, and no landing answers it.
-    const listed = [...input.map((c) => c.title), ...planned.map((p) => p.title)]
-    const lost = [...new Set(planned.flatMap((p) => p.after ?? []))].filter((name) => !listed.some((title) => sameTitle(title, name)))
+    // A thread outside the batch is none of its threads: its title hides no landing of the batch's own. Nor does
+    // the title of the very plan that waits ("Search API client" after "Search API"): a plan never waits for itself.
+    const threads = input.filter((c) => !c.outside).map((c) => c.title)
+    const covered = (p: Planned, name: string): boolean => threads.some((title) => sameTitle(title, name)) || planned.some((o) => o.id !== p.id && sameTitle(o.title, name))
+    const lost = [...new Set(planned.flatMap((p) => (p.after ?? []).filter((name) => !covered(p, name))))]
     // The names more than one archived landing could be meant by: which is not known, and that is no missing name.
     const unsure: string[] = []
     if (lost.length) {
@@ -680,13 +774,11 @@ export class Etas {
     // report, never a stop: the end runs past it (batch.ts).
     const ends = batchSteps.filter((s) => !eachLanding.has(s.id))
     const stuck = ends.some((s) => s.status === 'failed') && ends.some((s) => s.status === 'pending' || s.status === 'failed')
-    const out = outlook({ now, children: input, planned, steps, stuck, slots: this.slotsFor(children), ...(unsure.length ? { unsure } : {}) })
-    for (const c of children) {
-      if (c.status !== 'queued') continue
-      const q = out.queued[c.id]
-      times.set(c.id, q ? this.thread(c, { at: q.startAt, wait: q.wait }) : null)
-    }
-    return { out, children, times, names }
+    // The host's slots matter to threads still to start, and to no one else.
+    const slots = children.some((c) => c.status === 'queued') ? this.slotsFor(children, now) : undefined
+    const given: OutlookInput = { now, children: input, planned, steps, stuck, ...(slots ? { slots } : {}), ...(checksLeft ? { checksLeft } : {}), ...(unsure.length ? { unsure } : {}) }
+    // A thread not yet started has its row's time from the plan as shown (`look`), with what waits for it.
+    return { given, out: outlook(given), children, times, names }
   }
 
   /** How long a batch step of this kind takes: its own runs alone, since a gate says nothing of a publish. */
@@ -697,26 +789,59 @@ export class Etas {
     return { median: Math.exp(stat.mean), sd, n: stat.n }
   }
 
-  /** The host's slots as a batch's waiters meet them: how many are free, and when each working thread outside the batch that has a time is due. */
-  private slotsFor(children: readonly SessionMeta[]): { free: number; others: number[] } | undefined {
+  /**
+   * The host's slots as a batch's waiters meet them: its cap less what is held (below zero on a host over its
+   * cap), and when each thread that holds one outside the batch is due. Who holds one is the scheduler's own count
+   * where it is given (else a thread at work), and each one's time is read now: a holder that has stopped for him
+   * with its harness up has no time, and frees no slot the forecast can count on.
+   */
+  private slotsFor(children: readonly SessionMeta[], now: number): { free: number; others: number[] } | undefined {
     const slots = this.deps.slots?.()
     if (!slots) return undefined
     const mine = new Set(children.map((c) => c.id))
-    const now = this.now()
     const others: number[] = []
-    for (const [id, shown] of this.shown) {
-      if (mine.has(id) || shown.eta.at <= now) continue
+    for (const id of slots.live ?? [...this.shown.keys()]) {
+      if (mine.has(id)) continue
       const meta = this.deps.meta(id)
-      if (meta && isWorking(meta.status)) others.push(shown.eta.at)
+      if (!meta || meta.parentId || meta.archived || (!slots.live && !isWorking(meta.status))) continue
+      const eta = this.thread(meta)
+      if (eta && eta.at > now) others.push(eta.at)
     }
-    return { free: Math.max(slots.cap - slots.running, 0), others }
+    return { free: slots.cap - slots.running, others }
   }
 
-  private queuedLength(meta: SessionMeta): Length | null {
-    const brief = this.tracks.get(meta.id)?.run?.brief ?? 2_000
-    const whole = this.wholeOf(meta, brief)
+  /** What a thread has left as its row says it: its own tasks'; with no list of its own, the minutes its master gave for it, less what it has worked. */
+  private workOf(sessionId: string, facts: WorkFacts): ReturnType<typeof workLeft> {
+    const work = workLeft(facts, this.model, this.blend)
+    // A master's own minutes for a thread it planned stand in until the thread has a list of its own.
+    const minutes = this.plannedMinutes.get(sessionId)
+    return work && minutes && !facts.steps.length ? byMinutes(work, this.masterLength(facts.type, minutes), facts.worked) : work
+  }
+
+  /**
+   * How long a thread not yet started will run: one length, from which its row, everything that waits for it and
+   * the head are all timed. It is what the thread itself will show the moment it starts (`workOf`, the working
+   * row's own reckoning), so its time does not jump at its start: one that worked before and waits to go on (a
+   * resume queued at boot) has what its tasks have left, or its master's minutes less what it worked; a new one
+   * its whole length. Which it is, its rows say: until they are read it has no length, and its batch is looked at
+   * again when they are. With nothing to reckon from, its master's minutes, else finished threads like it.
+   */
+  private queuedLength(meta: SessionMeta, masterId: string): Length | null {
+    const track = this.tracks.get(meta.id)
+    if (!track) {
+      if (!this.loading.has(meta.id)) {
+        void this.ensure(meta.id).then(() => {
+          if (this.tracks.has(meta.id)) this.lookNow(masterId)
+        })
+      }
+      return null
+    }
+    const facts = this.facts(meta, track, this.now())
+    // A run left open goes on from where it stood; with none, the thread starts anew.
+    const work = this.workOf(meta.id, track.run ? facts : { ...facts, worked: 0, steps: [] })
+    if (work) return { median: work.left, sd: Math.max(Math.log(Math.max(work.high, work.left) / Math.max(work.left, 1)) / RANGE_UP_Z, 0.15), n: work.samples }
     const minutes = this.plannedMinutes.get(meta.id)
-    return minutes ? this.masterLength(meta.threadType ?? 'chat', minutes) : whole
+    return minutes ? this.masterLength(meta.threadType ?? 'chat', minutes) : this.wholeOf(meta, track.run?.brief ?? 2_000)
   }
 
   /**
@@ -740,17 +865,42 @@ export class Etas {
     return p.minutes ? this.masterLength(type, p.minutes) : whole
   }
 
-  /** One look at a batch, kept for a second: a board answer asks for every row's time and the batch's at once. */
+  /**
+   * One look at a batch, kept for a second and never past the first time it shows: a board answer asks for every
+   * row's time and the batch's at once. The plan is counted from where it stood while that still holds
+   * (schedule.ts `stands`), else from now.
+   */
   private look(masterId: string, fresh = false): { look: ReturnType<Etas['outlookOf']>; batch: BatchEta } {
     const now = this.now()
     const kept = this.looks.get(masterId)
-    if (kept && !fresh && now - kept.at < 1_000 && now >= kept.at) return kept
+    if (kept && !fresh && now - kept.at < 1_000 && now >= kept.at && now < kept.until) return kept
     const look = this.outlookOf(masterId)
+    const shape = planShape(look.out)
+    const anchor = this.anchors.get(masterId)
+    let stood = false
+    if (anchor && anchor.shape === shape && anchor.at < now) {
+      const from = outlook({ ...look.given, from: anchor.at })
+      if (stands(from, look.out, now)) {
+        look.out = from
+        stood = true
+      }
+    }
+    const master = look.children.length > 0 || this.planned.has(masterId) || this.finishes.has(masterId)
+    if (!stood && master) this.anchors.set(masterId, { at: now, shape })
     const settled = this.settleBatch(masterId, look.out)
     const heldBy = settled.finish ? undefined : this.heldBy(masterId, look, settled)
-    const next = { at: now, look, batch: heldBy ? { ...settled, heldBy } : settled }
+    const batch = heldBy ? { ...settled, heldBy } : settled
+    // A thread not yet started: its row's time is the plan's own, the one its dependents and the head rest on.
+    for (const c of look.children) {
+      if (c.status !== 'queued') continue
+      const q = look.out.queued[c.id]
+      look.times.set(c.id, q ? { ...q.eta, startAt: q.startAt } : null)
+    }
+    // No answer is kept past the first moment it names: read then, that time would be one already gone.
+    const shown = [...[...look.times.values()].flatMap((eta) => (eta ? [eta.at] : [])), ...batch.coming.flatMap((c) => (c.eta ? [c.eta.at] : [])), ...(batch.finish ? [batch.finish.at] : [])]
+    const next = { at: now, until: Math.min(...shown, Infinity), look, batch }
     // Kept only for a master: an id that names none costs a look each ask and holds nothing.
-    if (look.children.length || this.planned.has(masterId) || this.finishes.has(masterId)) this.looks.set(masterId, next)
+    if (master || this.finishes.has(masterId)) this.looks.set(masterId, next)
     return next
   }
 
@@ -811,13 +961,9 @@ export class Etas {
     return this.look(masterId).batch
   }
 
+  /** The look's finish as shown: the plan's own time (held or moved with the plan, `look`), with its promise and its lateness kept as a thread's are. */
   private settleBatch(masterId: string, out: Outlook): BatchEta {
-    const now = this.now()
-    let settled = settle(this.finishes.get(masterId), out.finish ?? null, 0, now)
-    // A finish held from an earlier look must not stand before what this look says comes before it (its threads
-    // all done, a step, a planned thread): then the fresh one is shown, and the promise stays where it was.
-    const last = Math.max(out.threadsAt ?? 0, ...out.coming.flatMap((c) => (c.eta ? [c.eta.at] : [])))
-    if (settled && out.finish && settled.eta.at < last) settled = { ...settled, eta: { ...settled.eta, at: out.finish.at, low: Math.min(out.finish.low, out.finish.at), high: Math.max(out.finish.high, out.finish.at), asOf: out.finish.asOf } }
+    const settled = settle(this.finishes.get(masterId), out.finish ?? null, 0, this.now(), { fixed: true })
     if (settled) this.finishes.set(masterId, settled)
     else this.finishes.delete(masterId)
     return { ...(settled ? { finish: settled.eta } : {}), coming: out.coming }
@@ -848,6 +994,9 @@ export class Etas {
     // A look kept past its second is dropped, and with it whatever a batch that has closed left behind.
     for (const [id, kept] of this.looks) if (now - kept.at > 60_000 || now < kept.at) this.looks.delete(id)
     for (const id of this.finishes.keys()) if (!open.has(id)) this.finishes.delete(id)
+    for (const id of this.anchors.keys()) if (!open.has(id)) this.anchors.delete(id)
+    // What a closed batch was last answered with goes with its finish: no board read gives it back.
+    for (const id of [...this.looks.keys()]) if (!open.has(id)) this.looks.delete(id)
     // A batch that closed has no finish any more and nothing coming: whoever followed it hears so, a board too.
     for (const id of [...this.finishTold.keys()]) if (!open.has(id)) this.tellFinish(id)
     for (const id of [...this.batchSent.keys()]) {
@@ -866,32 +1015,10 @@ export class Etas {
   }
 
   private tickMaster(masterId: string, now: number): void {
-    // The far threads whose hosts are in reach as this read leaves: an answer to it is word from after any drop.
-    const reached = (this.deps.farKnown?.(masterId) ?? []).filter((f) => !f.down).map((f) => f.id)
-    void this.deps.farTimes?.(masterId).then(
-      ({ times, answered }) => {
-        if (Object.keys(times).length) this.farTimes.set(masterId, times)
-        else this.farTimes.delete(masterId)
-        // Only a host that answered this read has said anything since: one whose ask failed stays away. And one
-        // its host gives a time for (it works) while this host's record still says it is at rest started again
-        // while the link was down: it stays away until the record says so too.
-        const recorded = new Map((this.deps.farKnown?.(masterId) ?? []).map((f) => [f.id, f.status]))
-        for (const id of reached) {
-          const status = recorded.get(id)
-          const atOdds = !!times[id] && (status === 'done' || status === 'idle')
-          if (answered.includes(id.slice(0, id.indexOf(':'))) && !atOdds) this.farAway.delete(id)
-        }
-      },
-      () => void this.farTimes.delete(masterId)
-    )
+    this.readFar(masterId)
     // A thread on another host that started under a planned title takes the entry's place, as one here does.
     for (const f of this.deps.farKnown?.(masterId) ?? []) this.bind(masterId, f.id, f.title)
-    const { look, batch } = this.look(masterId, true)
-    const json = JSON.stringify(batch)
-    if (this.batchSent.get(masterId) !== json) {
-      this.batchSent.set(masterId, json)
-      for (const l of this.batchListeners) l(masterId, batch)
-    }
+    const { look, batch } = this.publish(masterId)
     this.touch(look.children.map((c) => c.id))
     const lines: string[] = []
     const zone = this.deps.zone?.()
@@ -907,6 +1034,47 @@ export class Etas {
     }
     if (lines.length) this.deps.whisper?.(masterId, `<eta-moved>\n${lines.join('\n')}\n</eta-moved>`)
     this.steps(masterId)
+  }
+
+  /** A fresh look at a batch, and its board told when what it says has changed. */
+  private publish(masterId: string): { look: ReturnType<Etas['outlookOf']>; batch: BatchEta } {
+    const next = this.look(masterId, true)
+    const json = JSON.stringify(next.batch)
+    if (this.batchSent.get(masterId) !== json) {
+      this.batchSent.set(masterId, json)
+      for (const l of this.batchListeners) l(masterId, next.batch)
+    }
+    return next
+  }
+
+  /**
+   * The batch's threads on other hosts, asked of their hosts. One read at a time a batch: an answer that comes
+   * back after a later one would put an older time over a newer, so no second read leaves while one is out.
+   */
+  private readFar(masterId: string): void {
+    if (!this.deps.farTimes || this.farReading.has(masterId)) return
+    this.farReading.add(masterId)
+    // The far threads whose hosts are in reach as this read leaves: an answer to it is word from after any drop.
+    const reached = (this.deps.farKnown?.(masterId) ?? []).filter((f) => !f.down).map((f) => f.id)
+    void this.deps
+      .farTimes(masterId)
+      .then(
+        ({ times, answered }) => {
+          if (Object.keys(times).length) this.farTimes.set(masterId, times)
+          else this.farTimes.delete(masterId)
+          // Only a host that answered this read has said anything since: one whose ask failed stays away. And one
+          // its host gives a time for (it works) while this host's record still says it is at rest started again
+          // while the link was down: it stays away until the record says so too.
+          const recorded = new Map((this.deps.farKnown?.(masterId) ?? []).map((f) => [f.id, f.status]))
+          for (const id of reached) {
+            const status = recorded.get(id)
+            const atOdds = !!times[id] && (status === 'done' || status === 'idle')
+            if (answered.includes(id.slice(0, id.indexOf(':'))) && !atOdds) this.farAway.delete(id)
+          }
+        },
+        () => void this.farTimes.delete(masterId)
+      )
+      .finally(() => void this.farReading.delete(masterId))
   }
 
   private glance(meta: SessionMeta, eta: ThreadEta): Glance {
@@ -1103,6 +1271,8 @@ export class Etas {
     else this.planned.delete(masterId)
     this.batchSent.delete(masterId)
     this.looks.delete(masterId)
+    // A plan stated again is counted from now.
+    this.anchors.delete(masterId)
   }
 
   /**
@@ -1191,6 +1361,17 @@ export function marksOf<S extends { worked: number }>(shots: readonly S[], took:
 const TRACKED = new Set<AgentEvent['type']>(['status', 'turn-complete', 'user-text', 'status-update', 'agent-spawned', 'tool-call', 'tool-result'])
 
 /** The zone's short name after a time an agent reads ("Central"), so it never takes it for its own clock. */
+/**
+ * What of a thread decides whether it has a time and whether another may wait for it: its state, why it stopped,
+ * whether its host will take it up again and when, the batch it is in and the thread it waits for.
+ */
+const ARCHIVED = 'archived'
+
+function stateOf(meta: SessionMeta): string {
+  const f = meta.failure
+  return [meta.status, f?.kind ?? '', f?.resume?.state ?? '', f?.limit?.room ?? '', f?.limit?.resetsAt ?? '', meta.masterId ?? '', meta.after ?? ''].join('\u0000')
+}
+
 function zoneNote(zone: string | undefined, now: number): string {
   if (!zone) return ''
   try {

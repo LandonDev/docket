@@ -383,6 +383,61 @@ describe('a batch outlook', () => {
     expect(blind.finish).toBeUndefined()
   })
 
+  it('starts a thread that waits for one outside the batch when that one is due, and gives it no time when that one has none', () => {
+    const q: OutlookChild = { id: 'q', title: 'After it', createdAt: 1, done: false, queued: { after: 'x', whole: len(20) } }
+    const slots = { free: 1, others: [] }
+    // The outside thread has a time: the waiter starts then; the outside thread is no part of the batch's finish.
+    const timed = outlook({ now: NOW, children: [q, working('x', 40, { outside: true })], planned: [], steps: [], slots })
+    expect(minutes(timed.queued.q.startAt)).toBe(40)
+    expect(minutes(timed.finish!.at)).toBe(60)
+    // It has none (it waits on him): the waiter is held, and so is the finish; the outside thread itself is not named as held.
+    const untimed = outlook({ now: NOW, children: [q, { id: 'x', title: 'x', createdAt: 0, done: false, eta: null, outside: true }], planned: [], steps: [], slots })
+    expect(untimed.queued.q).toBeUndefined()
+    expect(untimed.held).toEqual(['q'])
+    expect(untimed.finish).toBeUndefined()
+    // The scheduler says it still waits, and the outlook was given no such thread at all: no start is known.
+    const missing = outlook({ now: NOW, children: [q], planned: [], steps: [], slots })
+    expect(missing.queued.q).toBeUndefined()
+    expect(missing.finish).toBeUndefined()
+  })
+
+  it('takes a slot only from a thread that holds one', () => {
+    const q: OutlookChild = { id: 'q', title: 'Waits for a slot', createdAt: 1, done: false, queued: { after: null, whole: len(20) } }
+    const slots = { free: 0, others: [] }
+    // Stopped on a limit, due in two hours: it has a time and holds no harness, so its end frees nothing.
+    const none = outlook({ now: NOW, children: [working('s', 120, { holds: false }), q], planned: [], steps: [], slots })
+    expect(none.queued.q).toBeUndefined()
+    expect(none.finish).toBeUndefined()
+    const held = outlook({ now: NOW, children: [working('s', 120, { holds: true }), q], planned: [], steps: [], slots })
+    expect(minutes(held.queued.q.startAt)).toBe(120)
+  })
+
+  it('counts the checks the engine says are still to start, whatever their rows say, and no other', () => {
+    const release = { id: 'release', name: 'Release', kind: 'release', usual: len(6, 0.2) }
+    const a = { id: 'a', name: 'A', kind: 'shell', usual: len(5, 0.2), each: true, startedAt: NOW }
+    const done: OutlookChild = { id: 'd', title: 'd', createdAt: 0, done: true }
+    const at = (checksLeft?: { usual: Length | null }[]) => minutes(outlook({ now: NOW, children: [done], planned: [], steps: [a, release], ...(checksLeft ? { checksLeft } : {}) }).coming.find((c) => c.id === 'release')!.eta?.at)
+    // B is no row of the outlook (it says Passed from the landing before): the engine names it.
+    expect(at([{ usual: len(5, 0.2) }])).toBe(16)
+    expect(at([])).toBe(11)
+    expect(at([{ usual: len(5, 0.2) }, { usual: len(5, 0.2) }, { usual: len(5, 0.2) }])).toBe(26)
+    // One with no usual length: the end has no time.
+    expect(at([{ usual: null }])).toBeNaN()
+    // With the engine's word, a pending check listed behind the running one is not counted a second time.
+    const b = { id: 'b', name: 'B', kind: 'shell', usual: len(5, 0.2), each: true }
+    expect(minutes(outlook({ now: NOW, children: [done], planned: [], steps: [a, b, release], checksLeft: [{ usual: len(5, 0.2) }] }).finish!.at)).toBe(16)
+  })
+
+  it('says the finish from the latest row when no end step follows, keeping the doubt in its range', () => {
+    const o = outlook({ now: NOW, children: [working('a', 30), working('b', 45), working('c', 40)], planned: [{ id: 'p', title: 'Later', after: ['a'], whole: len(10) }], steps: [] })
+    expect(minutes(o.finish!.at)).toBe(45)
+    expect(minutes(o.threadsAt)).toBe(45)
+    expect(minutes(o.finish!.high)).toBeGreaterThan(45)
+    // A planned thread that ends last is the last row.
+    const p = outlook({ now: NOW, children: [working('a', 30)], planned: [{ id: 'p', title: 'Later', after: ['a'], whole: len(60) }], steps: [] })
+    expect(minutes(p.finish!.at)).toBe(90)
+  })
+
   it('lets a landing looked up for one name answer that name alone', () => {
     const live = working('Search API Interface', 30)
     const landing: OutlookChild = { id: 'old', title: 'Search API', createdAt: 0, done: true, only: 'DP Old Search API' }

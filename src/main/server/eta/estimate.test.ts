@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ThreadEta } from '@shared/contract-eta'
-import { hold, moved, settle, spreadOf, threadEta, whyMoved, type Glance, type Shown } from './estimate'
+import { earliest, hold, moved, settle, spreadOf, threadEta, whyMoved, type Glance, type Shown } from './estimate'
 import type { TrackStep } from './track'
 import { RANGE_UP_Z, type WorkLeft } from './work'
 
@@ -116,6 +116,27 @@ describe('what is shown', () => {
     expect(hold(NOW + 10 * MIN, NOW + 11 * MIN, NOW)).toBe(NOW + 10 * MIN)
     expect(hold(NOW + 10 * MIN, NOW + 13 * MIN, NOW)).toBe(NOW + 13 * MIN)
     expect(hold(undefined, NOW + 13 * MIN, NOW)).toBe(NOW + 13 * MIN)
+  })
+
+  it('never holds a time before the earliest the known waits allow, nor shows quiet work sooner than it did', () => {
+    const first = settle(undefined, eta(60), 1, NOW)!
+    // Within a tenth, so held; but the merge queue cannot answer before the 65th minute: the fresh time is shown.
+    expect(settle(first, eta(65), 1, NOW, { floor: NOW + 65 * MIN })!.eta.at).toBe(NOW + 65 * MIN)
+    expect(settle(first, eta(65), 1, NOW, { floor: NOW + 58 * MIN })!.eta.at).toBe(NOW + 60 * MIN)
+    // Quiet work: a sooner estimate is not taken, a later one is.
+    expect(settle(first, eta(30), 1, NOW, { noSooner: true })!.eta.at).toBe(NOW + 60 * MIN)
+    expect(settle(first, eta(90), 1, NOW, { noSooner: true })!.eta.at).toBe(NOW + 90 * MIN)
+    expect(settle(first, eta(30), 1, NOW)!.eta.at).toBe(NOW + 30 * MIN)
+    // A time held elsewhere (a batch's schedule) is shown as it is given.
+    expect(settle(first, eta(62), 1, NOW, { fixed: true })!.eta.at).toBe(NOW + 62 * MIN)
+  })
+
+  it('knows the earliest a result can come by its waits: the queue ahead and its own run, a limit, a start', () => {
+    expect(earliest({ now: NOW, status: 'running', waits: { gate: { ahead: 4, each: 13 * MIN } } })).toBe(NOW + 65 * MIN)
+    expect(earliest({ now: NOW, status: 'running', waits: { gate: { ahead: 0, each: 10 * MIN, running: 4 * MIN } } })).toBe(NOW + 6 * MIN)
+    expect(earliest({ now: NOW, status: 'running', waits: {} })).toBe(0)
+    expect(earliest({ now: NOW, status: 'idle', waits: { limit: { until: NOW + 90 * MIN } } })).toBe(NOW + 90 * MIN)
+    expect(earliest({ now: NOW, status: 'idle', waits: { limit: { until: null } } })).toBe(0)
   })
 
   it('shows the first estimate as it is, and promises it', () => {

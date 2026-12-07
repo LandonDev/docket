@@ -42,6 +42,14 @@ export interface OutlookChild {
   far?: boolean
   /** a landing found for one name alone (an archived thread): it answers to that name a planned entry waits for, and to no other */
   only?: string
+  /** a thread of no part in this batch: one a queued thread here waits for (`queued.after`), timed so the waiter
+   *  can be, or one that itself waits for a slot on this host (`queued`), which it takes in its turn. Never a row
+   *  here nor counted in the batch's own finish; with no time it holds only what waits for it */
+  outside?: boolean
+  /** whether it holds a running slot on this host now, as the scheduler counts them. A thread stopped on a limit
+   *  holds none, and frees none when it is due; one still queued that holds one has its start reserved, and takes
+   *  no other. Absent: a thread at work does unless it is on another host, and a queued one does not */
+  holds?: boolean
 }
 
 export interface OutlookStep {
@@ -66,10 +74,26 @@ export interface OutlookInput {
   steps: readonly OutlookStep[]
   /** a step of the batch failed, which stops the rest until it is run again: no finish */
   stuck?: boolean
-  /** the host's slots: how many are free now, and when each thread working here outside this batch is due. Absent: none free, and only this batch's threads free one */
+  /**
+   * The host's slots: its cap less what is held now (`free`; below zero on a host over its cap, which then pays that
+   * down before a slot opens), and when each thread that holds one outside this batch is due. Absent: none free,
+   * and only this batch's threads free one.
+   */
   slots?: { free: number; others: readonly number[] }
   /** names a planned thread waits for that more than one thing the outlook was not given could be meant by (two archived landings): not known, and not missing */
   unsure?: readonly string[]
+  /**
+   * The instant a thing that could start now, and has not, is counted from: `now` unless the host holds the plan
+   * steady (host.ts `look`: a plan nothing holds would else move a minute with every look). Everything bound by
+   * something real (a thread's own time, a slot, a queue, a check) is counted from that, whatever this says.
+   */
+  from?: number
+  /**
+   * The checks still to start after a landing, as the batch engine has them (batch.ts `landingLeft`): the rest of
+   * the run in hand and every run waiting its turn, each with how long such a check takes. The end waits for all
+   * of them. Absent (no engine to ask): the checks listed behind one that runs are taken to follow it.
+   */
+  checksLeft?: readonly { usual: Length | null }[]
 }
 
 export interface Outlook extends BatchEta {
@@ -144,6 +168,15 @@ const etaOf = (now: number, start: number, len: Length, from: Eta['basis']['from
 
 export function outlook(input: OutlookInput): Outlook {
   const { now } = input
+  // Where a thing free to start is counted from, in ms from now: zero, or behind it by how long the plan has stood.
+  const base = Math.min((input.from ?? now) - now, 0)
+  const ahead = (start: number): number => Math.max(start, 0)
+  // No thing still to start ends before the next minute: its time is never said earlier (`etaOf`), and what waits
+  // for it starts when that time says, never before it. So its start is put no earlier than that end allows.
+  const soonest = minute(now) + MIN - now
+  const least = (start: number, median: number): number => Math.max(start, soonest - median)
+  // A start said to a reader: the minute it falls in, and for a thing that could start now, now.
+  const startAt = (start: number): number => (start <= 0 ? now : Math.max(minute(now + start), now))
   const outs = new Map<string, Out>()
   const held: string[] = []
   const queued: Outlook['queued'] = {}
@@ -161,82 +194,117 @@ export function outlook(input: OutlookInput): Outlook {
   const asOut = (e: { end: number; variance: number }): Out => ({ start: 0, median: Math.max(e.end, MIN), sd: Math.min(Math.max(Math.sqrt(e.variance) / Math.max(e.end, MIN), 0.15), 1.5) })
 
   // The threads with a time: working, or stopped on a limit that lifts.
+  // The latest time any row of the batch shows, from now: the head's, when no end step follows (below).
+  let lastRow = 0
   for (const c of input.children) {
     if (c.done || c.queued) continue
     if (!c.eta) {
-      held.push(c.id)
+      // One outside the batch holds only the thread that waits for it.
+      if (!c.outside) held.push(c.id)
       continue
     }
     const s = spreadOf(c.eta, now)
     outs.set(c.id, { start: 0, median: s.median, sd: s.sd })
+    if (c.outside) continue
     ends.set(c.id, { end: s.median, variance: (s.median * s.sd) ** 2 })
+    lastRow = Math.max(lastRow, c.eta.at - now)
   }
   const finishOf = (id: string): number | null => {
     const o = outs.get(id)
     return o ? o.start + o.median : null
   }
 
-  // The threads that have not started, oldest first. Each needs what it waits for to be done and a slot here: one
-  // free now, else one a thread working on this host frees. A slot is taken by one thread, and a thread that
-  // starts holds its slot until it is due.
-  const local = new Set(input.children.filter((c) => !c.far).map((c) => c.id))
-  // Each slot to come free: when, and which thread of this batch frees it (none for another batch's thread).
-  const frees: { at: number; id?: string }[] = [
-    ...[...outs].filter(([id]) => local.has(id)).map(([id, o]) => ({ at: o.start + o.median, id })),
-    ...(input.slots?.others ?? []).map((at) => ({ at: Math.max(at - now, 0) }))
-  ].sort((a, b) => a.at - b.at)
-  let free = input.slots?.free ?? 0
-  /** The slot a thread ready at `ready` takes: one free now; else the latest one freed by then (its sibling's own), else the first freed after. Null with none in sight. With the start comes the thread whose end the start waited on, when it waited on a slot. */
-  const take = (ready: number): { start: number; owner?: string } | null => {
-    if (free > 0) {
-      free--
-      return { start: ready }
-    }
-    if (!frees.length) return null
-    let i = 0
-    for (let j = 0; j < frees.length; j++) if (frees[j].at <= ready) i = j
-    const slot = frees.splice(i, 1)[0]
-    return slot.at > ready ? { start: slot.at, ...(slot.id ? { owner: slot.id } : {}) } : { start: ready }
-  }
-  const holds = (at: number, id: string): void => {
-    const i = frees.findIndex((f) => f.at > at)
-    frees.splice(i < 0 ? frees.length : i, 0, { at, id })
-  }
+  // The threads that have not started. Each needs what it waits for to be done and a slot here, and they are
+  // started as the host's scheduler starts them (scheduler.ts): at each slot that opens, the oldest thread that
+  // is ready by then, never one whose wait is unmet. A slot is open now (`slots.free`), or opens when a thread
+  // that holds one is due: one of this batch on this host with a harness up (`holds`), or another batch's that
+  // has a time. A host over its cap pays that down first: so many of the first slots freed open nothing. A slot
+  // is taken by one thread, and a thread that starts holds its slot until it is due.
+  const local = new Set(input.children.filter((c) => !c.far && !c.outside && c.holds !== false).map((c) => c.id))
   const waiting = input.children.filter((c) => !c.done && c.queued).sort((a, b) => a.createdAt - b.createdAt)
-  // A waiter may wait on a waiter: go round until no more resolve.
+  // Each slot to open: when, and which thread of this batch frees it (none for another batch's thread).
+  const opens: { at: number; id?: string }[] = [
+    ...[...outs].filter(([id]) => local.has(id)).map(([id, o]) => ({ at: o.start + o.median, id })),
+    ...(input.slots?.others ?? []).map((at) => ({ at: Math.max(at - now, base) }))
+  ].sort((a, b) => a.at - b.at)
+  const room = input.slots?.free ?? 0
+  // What the host is over its cap by: paid by the first slots freed, those of threads placed here among them.
+  let debt = Math.max(-room, 0)
+  for (let i = 0; i < Math.min(room, waiting.length); i++) opens.unshift({ at: base })
+  const childOf = new Map(input.children.map((c) => [c.id, c]))
   let left = waiting
-  for (let pass = 0; pass < waiting.length + 1 && left.length; pass++) {
-    const next: OutlookChild[] = []
+  // A thread of another batch that waits for a slot here stands in the same line: it takes its slot in its
+  // turn, and is no row and no part of the finish here. With no start known it is left out; one of this batch is
+  // held, and holds the finish open.
+  const out = new Set<string>()
+  const noStart = (c: OutlookChild): void => {
+    out.add(c.id)
+    if (!c.outside) held.push(c.id)
+  }
+  /** When a waiter may start: `base` with nothing to wait for, else when its sibling is due; null when that is not known (a thread the outlook was not given, or one with no time); undefined while its sibling is itself a waiter not yet placed. */
+  const readyOf = (c: OutlookChild): number | null | undefined => {
+    const after = c.queued!.after
+    if (!after) return base
+    const sibling = childOf.get(after)
+    if (!sibling) return null
+    if (sibling.done) return base
+    return finishOf(sibling.id) ?? (left.includes(sibling) ? undefined : null)
+  }
+  while (left.length) {
+    const ready: [OutlookChild, number][] = []
     for (const c of left) {
-      const q = c.queued!
-      const sibling = q.after ? input.children.find((x) => x.id === q.after) : null
-      const behind = !!sibling && !sibling.done
-      const ready = behind ? finishOf(sibling.id) : 0
-      if (ready === null && behind && left.includes(sibling)) {
-        next.push(c)
-        continue
-      }
-      const slot = ready === null ? null : take(ready)
-      const start = slot ? slot.start : null
-      if (slot === null || start === null || !q.whole) {
-        held.push(c.id)
-        continue
-      }
-      outs.set(c.id, { start, median: q.whole.median, sd: q.whole.sd })
-      // What its start waited on: the thread that freed its slot, and its sibling. Their doubt is carried (the greater), and each is counted once, through this one.
-      const after = [...new Set([...(slot.owner ? [slot.owner] : []), ...(behind ? [sibling.id] : [])])]
-      ends.set(c.id, { end: start + q.whole.median, variance: Math.max(0, ...after.map((id) => ends.get(id)?.variance ?? 0)) + (q.whole.median * q.whole.sd) ** 2 })
-      for (const id of after) covered.add(id)
-      if (after.length) waitsOf.set(c.id, after)
-      holds(start + q.whole.median, c.id)
-      const wait: EtaWait = { kind: behind && start === ready && !slot.owner ? 'sibling' : 'slot', ms: Math.round(start) }
-      queued[c.id] = { startAt: minute(now + start), eta: etaOf(now, start, q.whole, 'history', [wait]), wait }
+      const at = readyOf(c)
+      if (at === null) noStart(c)
+      else if (at !== undefined) ready.push([c, at])
     }
-    if (next.length === left.length) {
-      for (const c of next) held.push(c.id)
+    // One whose start the scheduler has reserved holds its slot already: it starts when it is ready, on that slot.
+    const reserved = ready.find(([c]) => c.holds === true)
+    if (!reserved && debt > 0) {
+      opens.splice(0, debt)
+      debt = 0
+    }
+    // No slot in sight, or the rest wait on each other: no start is known for any of them.
+    if (!ready.length || (!reserved && !opens.length)) {
+      for (const c of left) if (!out.has(c.id)) noStart(c)
       break
     }
-    left = next
+    // The first slot to open goes to the oldest thread ready by then; with none ready, to the first that is.
+    const first = reserved ? reserved[1] : opens[0].at
+    const [c, at] = reserved ?? ready.find(([, r]) => r <= first) ?? ready.reduce((best, x) => (x[1] < best[1] ? x : best))
+    // A thread that waits for the slot takes the first one; one ready later takes the latest already open then
+    // (most often its sibling's own), and leaves the earlier ones to the others.
+    let i = 0
+    if (!reserved && at > first) for (let j = 0; j < opens.length; j++) if (opens[j].at <= at) i = j
+    const slot: { at: number; id?: string } = reserved ? { at } : opens.splice(i, 1)[0]
+    const q = c.queued!
+    // The scheduler asks no length of a thread before it starts it: one with none yet (its rows unread) takes
+    // its slot all the same, and when it frees it is not known.
+    if (!q.whole) {
+      noStart(c)
+      left = left.filter((x) => !out.has(x.id))
+      continue
+    }
+    const whole = q.whole
+    const start = least(Math.max(slot.at, at), whole.median)
+    const owner = slot.at > at ? slot.id : undefined
+    const sibling = q.after ? childOf.get(q.after) : undefined
+    const behind = !!sibling && !sibling.done
+    outs.set(c.id, { start, median: whole.median, sd: whole.sd })
+    // It holds its slot until it is due.
+    const end = start + whole.median
+    const j = opens.findIndex((f) => f.at > end)
+    opens.splice(j < 0 ? opens.length : j, 0, { at: end, ...(c.outside ? {} : { id: c.id }) })
+    out.add(c.id)
+    left = left.filter((x) => !out.has(x.id))
+    if (c.outside) continue
+    // What its start waited on: the thread that freed its slot, and its sibling. Their doubt is carried (the greater), and each is counted once, through this one.
+    const after = [...new Set([...(owner ? [owner] : []), ...(behind ? [sibling.id] : [])])]
+    ends.set(c.id, { end, variance: Math.max(0, ...after.map((id) => ends.get(id)?.variance ?? 0)) + (whole.median * whole.sd) ** 2 })
+    for (const id of after) covered.add(id)
+    if (after.length) waitsOf.set(c.id, after)
+    const wait: EtaWait = { kind: behind && start === at && !owner ? 'sibling' : 'slot', ms: Math.round(ahead(start)) }
+    queued[c.id] = { startAt: startAt(start), eta: etaOf(now, start, whole, 'history', [wait]), wait }
+    lastRow = Math.max(lastRow, queued[c.id].eta.at - now)
   }
 
   // The threads the master will start: each after everything it waits for. A name that matches no thread and no
@@ -251,13 +319,14 @@ export function outlook(input: OutlookInput): Outlook {
   while (pending.length) {
     const next: typeof pending = []
     for (const p of pending) {
-      let start: number | null = 0
+      let start: number | null = base
       let wait = false
       // What it waits for that is still out, by id (a planned entry's as `planned:<id>`).
       const waits: string[] = []
       for (const name of p.after ?? []) {
         // A name is answered by the threads still listed; a landing looked up for one name answers that name alone.
-        const pool = input.children.filter((c) => c.only === undefined || c.only === name)
+        // A thread outside the batch is no thread of its plan: it answers to no name here, whatever its title.
+        const pool = input.children.filter((c) => !c.outside && (c.only === undefined || c.only === name))
         const child = pool[matchTitle(pool.map((c) => c.title), name)]
         const other = child ? undefined : input.planned.filter((x) => x.id !== p.id)[matchTitle(input.planned.filter((x) => x.id !== p.id).map((x) => x.title), name)]
         if (child) {
@@ -292,11 +361,13 @@ export function outlook(input: OutlookInput): Outlook {
         const before = direct.flatMap((id) => ends.get(id) ?? [])
         // It starts when all it waits for is done: with several, later than the latest of their own times, since one of them is likely to run long.
         if (before.length > 1) start = Math.max(start, allDone(before.map(asOut), 0.5))
+        start = least(start, p.whole.median)
         plannedOut.set(p.id, { start, median: p.whole.median, sd: p.whole.sd })
         ends.set(`planned:${p.id}`, { end: start + p.whole.median, variance: Math.max(0, ...before.map((e) => e.variance)) + (p.whole.median * p.whole.sd) ** 2 })
         for (const id of waits) covered.add(id)
-        entry.startAt = minute(now + start)
+        entry.startAt = startAt(start)
         entry.eta = etaOf(now, start, p.whole, p.minutes ? 'estimates' : 'history', start > 0 ? [{ kind: 'sibling', ms: Math.round(start) }] : [])
+        lastRow = Math.max(lastRow, entry.eta.at - now)
       } else unknown.add(p.id)
       coming.push(entry)
     }
@@ -314,11 +385,12 @@ export function outlook(input: OutlookInput): Outlook {
 
   // Every thread done: the middle, and the range, of the moment the last one is.
   const all = [...ends].filter(([id]) => !covered.has(id)).map(([, e]) => asOut(e))
-  let mid = allDone(all, 0.5)
+  // With no thread out, what follows could start now: counted from where the plan stands.
+  let mid = all.length ? allDone(all, 0.5) : base
   const threadsAt = all.length ? minute(now + mid) : undefined
   const runningSteps: string[] = []
-  let low = allDone(all, 0.1)
-  let high = allDone(all, 0.9)
+  let low = all.length ? allDone(all, 0.1) : base
+  let high = all.length ? allDone(all, 0.9) : base
   let samples = all.length
   let measuredOnly = all.length === 0
 
@@ -330,16 +402,26 @@ export function outlook(input: OutlookInput): Outlook {
   let stepsKnown = threadsKnown && !input.stuck
   // The end waits for every check that still runs after a landing (batch.ts holds the end steps for them): how
   // long the slowest of them has left, and no time for the end while one of them has no usual length.
-  // The checks of one landing run in order: behind one that runs, each later one still to run is counted whole.
+  // The checks of one landing run in order: behind the one that runs, each still to start is counted whole. The
+  // engine says which those are (`checksLeft`: a check keeps the last landing's outcome until it runs again, so
+  // its status cannot); with no engine to ask, the ones listed behind the running one are taken to follow it.
   let checks = 0
   let landing = false
+  // Whether a check is still to start: it has no row until it runs, so nothing on the board says when it ends.
+  let unseen = false
   for (const s of input.steps) {
     if (!s.each) continue
     const runs = s.startedAt !== undefined
-    if (!runs && !landing) continue
+    if (!runs && (!landing || input.checksLeft)) continue
     landing = true
+    if (!runs) unseen = true
     if (!s.usual) stepsKnown = false
     else checks += runs ? Math.max(s.wait ?? 0, 0) + (s.wait === undefined ? leftOf(s.usual.median, s.usual.sd, Math.max(now - s.startedAt!, 0)) : s.usual.median) : s.usual.median
+  }
+  for (const c of input.checksLeft ?? []) {
+    unseen = true
+    if (!c.usual) stepsKnown = false
+    else checks += c.usual.median
   }
   if (checks > 0) {
     mid = Math.max(mid, checks)
@@ -350,14 +432,19 @@ export function outlook(input: OutlookInput): Outlook {
     const entry: Coming = { kind: 'step', id: s.id, title: s.name, stepKind: s.kind }
     // One begun that still waits its turn in the gate queue has not run a second of its length.
     const running = s.startedAt !== undefined && s.wait === undefined
-    // A check that runs after each landing is no part of the end: one that runs is timed by its own run alone,
-    // whatever else is known, and one that does not has no time of its own and is not listed.
+    // A check that runs after each landing is no part of the end: one that has begun is timed by its own run
+    // alone, whatever else is known (after the runs ahead of it, while it waits its turn on the gate queue), and
+    // one that has not has no time of its own and is not listed.
     if (s.each) {
-      if (!running || !s.usual) continue
-      const left = leftOf(s.usual.median, s.usual.sd, Math.max(now - s.startedAt!, 0))
-      entry.startAt = minute(s.startedAt!)
-      entry.eta = etaOf(now, 0, { median: left, sd: s.usual.sd, n: s.usual.n }, 'measured', [])
-      runningSteps.push(s.id)
+      if (s.startedAt === undefined || !s.usual) continue
+      const waits = s.wait !== undefined
+      const start = waits ? ahead(s.wait!) : 0
+      const left = waits ? s.usual.median : leftOf(s.usual.median, s.usual.sd, Math.max(now - s.startedAt, 0))
+      entry.startAt = waits ? startAt(start) : minute(s.startedAt)
+      entry.eta = etaOf(now, start, { median: left, sd: s.usual.sd, n: s.usual.n }, 'measured', start > 0 ? [{ kind: 'gate-queue', ms: Math.round(start) }] : [])
+      // Its row says this time: one of the rows the head may be read from.
+      lastRow = Math.max(lastRow, entry.eta.at - now)
+      if (!waits) runningSteps.push(s.id)
       coming.push(entry)
       continue
     }
@@ -370,9 +457,9 @@ export function outlook(input: OutlookInput): Outlook {
     const len = running ? leftOf(s.usual.median, s.usual.sd, Math.max(now - s.startedAt!, 0)) : s.usual.median
     const short = len * Math.exp(-Z90 * s.usual.sd * 0.6)
     const long = len * Math.exp(Z90 * s.usual.sd * 0.6)
-    const start = running ? 0 : Math.max(mid, s.wait ?? 0)
+    const start = running ? 0 : least(Math.max(mid, s.wait ?? base), len)
     if (running) runningSteps.push(s.id)
-    entry.startAt = minute(running ? s.startedAt! : now + start)
+    entry.startAt = running ? minute(s.startedAt!) : startAt(start)
     entry.eta = etaOf(now, start, { median: len, sd: s.usual.sd, n: s.usual.n }, 'measured', !running && start > 0 ? [s.wait !== undefined && s.wait >= mid ? { kind: 'gate-queue', ms: Math.round(s.wait) } : { kind: 'steps', ms: Math.round(start) }] : [])
     coming.push(entry)
     if (running) {
@@ -381,24 +468,32 @@ export function outlook(input: OutlookInput): Outlook {
       high = Math.max(high, long)
     } else {
       mid = start + len
-      low = Math.max(low, s.wait ?? 0) + short
-      high = Math.max(high, s.wait ?? 0) + long
+      low = Math.max(low, s.wait ?? base) + short
+      high = Math.max(high, s.wait ?? base) + long
     }
     samples += Math.round(s.usual.n)
   }
   const endSteps = input.steps.filter((s) => !s.each)
   if (!endSteps.length) measuredOnly = false
 
-  const nothingOut = all.length === 0 && endSteps.length === 0
-  const blind = held.length > 0 || unknown.size > 0 || !stepsKnown || nothingOut || !!input.stuck
+  // Nothing is left but a check that runs after the last landing: its row is the batch's last, and the head's.
+  const nothingOut = all.length === 0 && endSteps.length === 0 && lastRow <= 0
+  // With no end step to follow, the batch is done when its last row is, and the head says that row's own time: a
+  // finish later than every time under it (one of several is likely to run long) would be a time no row shows.
+  // The far end of the range keeps that doubt. A check that runs after a landing has a row, and counts as one;
+  // one still to start has none, so while the end waits for it there is no finish: its end is a time no row
+  // shows, and the last row's own would be a finish before the batch's work is done.
+  const rowsEnd = endSteps.length === 0 && lastRow > 0
+  const blind = held.length > 0 || unknown.size > 0 || !stepsKnown || nothingOut || !!input.stuck || (endSteps.length === 0 && unseen)
+  const at = rowsEnd ? lastRow : mid
   const finish: Eta | undefined = blind
     ? undefined
     : {
-        at: Math.max(minute(now + mid), minute(now) + MIN),
-        low: minute(now + Math.min(low, mid)),
-        high: minute(now + Math.max(high, mid)),
+        at: Math.max(minute(now + at), minute(now) + MIN),
+        low: minute(now + Math.min(low, at)),
+        high: minute(now + Math.max(high, at)),
         asOf: now,
         basis: { from: measuredOnly ? 'measured' : 'history', samples }
       }
-  return { ...(finish ? { finish } : {}), coming, queued, held, missing, lengthless, ...(threadsAt !== undefined ? { threadsAt } : {}), running: runningSteps }
+  return { ...(finish ? { finish } : {}), coming, queued, held, missing, lengthless, ...(threadsAt !== undefined ? { threadsAt: rowsEnd ? minute(now + lastRow) : threadsAt } : {}), running: runningSteps }
 }

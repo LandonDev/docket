@@ -151,7 +151,12 @@ a clock time he can read off the board. Read this before changing
   does not, so a thread that slips a little at a time still runs past it.
   From then it is **late**: `late` counts from the promise, `at` is the
   fresh estimate, and no time in the past is ever shown. A new run starts
-  clean.
+  clean. A held time stands only inside what the host knows (`settle`'s
+  options): never before the earliest the waits allow (`earliest`: four
+  runs ahead on the merge queue at 13 minutes each rule out a time held
+  from before they joined), and while what the thread runs has printed
+  nothing for a while (`busyWith.quietSince`) never sooner than it was
+  shown.
 
 - **The batch** (`eta/outlook.ts` `outlook`, pure). Its finish is its
   slowest path: the threads working now; the threads queued behind them
@@ -175,7 +180,15 @@ a clock time he can read off the board. Read this before changing
   batch that lands all at once, counted from when it was first seen. With thirty threads out, one
   of them runs long, so "all done" is not the latest middle: `allDone` works
   out the moment by which every one has probably finished, from each one's
-  spread. A thread still out with no time (errored, paused, waiting on him),
+  spread. **With no end step to follow, the finish is the latest row's own
+  time** (the status lane's ruling: the head never promises a time no row
+  shows); the far end of its range keeps the doubt that one of several runs
+  long. A check that runs after a landing is a row and counts as one; while
+  one is still to start it has no row, so the batch has no finish then: its
+  end is a time no row shows, and the last row's own would be a finish
+  before the batch's work is done. (Not counted at all: the run of those
+  checks that follows a landing still to come. With no end step the head
+  is then short by that run until it starts.) A thread still out with no time (errored, paused, waiting on him),
   a failed step with others behind it, a step nothing is known of, or a
   planned thread with no start leaves the batch with **no finish**: nothing
   is shown, never a guess. Then a step still to start has no time either
@@ -207,6 +220,99 @@ a clock time he can read off the board. Read this before changing
   over the link (`eta.board`, every half minute); one still out whose host
   has given no time holds the finish open, and a time its host gave while
   it worked is dropped once it has stopped or errored.
+
+- **One forecast** (the design council's round 6, and the two reads of its
+  fixes). Everything the outlook works out from the threads' own times is
+  one plan: each thread not yet started, each thing that is coming, and
+  the finish. A row, what waits for it and the head are read off the same
+  look. A thread not started has one length (`queuedLength`): what it
+  will itself show the moment it starts, by the working row's own
+  reckoning (`workOf`), so its time does not jump at its start. One that
+  worked before and waits to go on, a resume queued at boot, has what its
+  tasks have left, or with no list its master's minutes less what it
+  worked; a new one its whole length, by its master's minutes where it
+  gave them. Its row is the plan's own entry: it was
+  once recalculated beside it, so the row said 9:03, the head 9:02 and a
+  pending step started at 9:02. Which kind of thread it is, its rows say:
+  until they are read it has no length, and the batch is looked at again
+  when they are.
+  **The plan is counted from where it stood** (`OutlookInput.from`,
+  `eta/schedule.ts`). A thing that could start now and has not is, at
+  every look, a minute later than at the last one: a sole planned thread
+  of an hour read 10:00, 10:01, 10:03. So the host keeps the moment the
+  plan last moved (`anchors`) and asks the outlook twice: counted from
+  now, and counted from that moment. Only what is free to start is
+  counted from the earlier moment; every wait the host knows (a thread's
+  own time, a slot, the merge queue, the checks left) is in both as it is
+  now, so the kept plan can never put a step before the work it waits
+  for. The kept one is shown while it times the same things and each of
+  its times is ahead and close to the fresh one (`stands`: `hold`'s two
+  minutes or a tenth); else the fresh one is, whole, and the plan is
+  counted from now. A wait that ends or begins, a thing that joins or
+  leaves, and a plan the master states again or gives another
+  prerequisite, is another plan (`planShape`, `setPlanned`): it is counted
+  from then, never from before it could start. No thing still to start
+  ends before the next minute, in the plan as on its row (`least`): what
+  waits for a one-minute thread starts when that thread's own time says,
+  never a minute before it. (The first build held the times themselves:
+  a held Tests stood at 10:00 under a thread the merge queue had moved to
+  10:05, and a second run of the landing checks did not move a long
+  Release.)
+  **Threads not started are admitted as the scheduler admits them**
+  (scheduler.ts): at each slot that opens, the oldest thread that is ready
+  by then, never one whose wait is unmet, so a younger thread that is
+  ready starts in a free slot while an older one waits for its sibling.
+  The scheduler asks no length of a thread before it starts it: one whose
+  rows are unread takes its slot all the same, and when it frees it is not
+  known. One whose start is reserved (among the scheduler's `live`, still
+  marked queued) starts on the slot it holds, and takes no other. The
+  line is the host's whole line: a thread of another batch that waits for
+  a slot here (`EtasDeps.queued`) takes its slot in its turn, older before
+  younger, and is no row and no part of the finish here. A
+  slot opens when a thread that holds one is due: one of this batch with a
+  harness up (`OutlookChild.holds`, from the scheduler's `live`; one
+  stopped on a limit holds none), or one outside the batch, whose time is
+  read at that look (`slotsFor`: an outside thread that has stopped for
+  him with its harness up has no time, and frees no slot the forecast can
+  count on). A host over its cap pays that down first: `slots.free` below
+  zero drops so many of the first slots freed, the one a reserved start
+  frees among them. A queued thread whose
+  `after` is a thread outside the batch gets that thread's time, or none,
+  and then neither it nor the finish has one (`OutlookChild.outside`);
+  such a thread answers to no planned name, whatever its title, and hides
+  no archived landing of the batch's own under that name. Nor does the
+  title of the very plan that waits ("Search API client" after "Search
+  API"): a plan never waits for itself.
+  The checks still to start after a landing are the engine's list
+  (batch.ts `landingLeft`, `checksLeft`), since a check keeps the last
+  landing's outcome until it runs again and its status cannot say it is
+  still to come. One that has begun and waits its turn on the merge queue
+  is timed after the runs ahead of it, on its own row.
+  **A state change is looked at at once** (`Etas.onMeta` → `lookNow`). A
+  thread's state for this is what decides whether it has a time and
+  whether another may wait for it (`stateOf`: its status, why it stopped,
+  whether its host will take it up again and when, its batch, the thread
+  it waits for). When it changes, its own batch and every open batch with
+  a thread still to start (which may wait for this one, or for the slot
+  it holds) are looked at then, and the board, the rows whose time moved
+  and the briefs hear in the same breath, not at the next 30-second look.
+  An archive is such a change, of a batch's own thread whether or not its
+  state was ever pushed here: the thread that waited for it waits no more,
+  and a batch it held open with no time has one. So is every move of the
+  merge queue, a batch's own step on it too (gateQueue.ts tells of a run
+  with no thread of its own), a run of it ending, and whatever else a
+  batch's times rest on in its engine: a landing's run of checks joining
+  the line or ending, a step beginning or ending, the batch closing
+  (`waitsChanged`, from the gate queue and batch.ts `onTimesMoved`; a
+  check leaves the list of those still to start as its step begins, so it
+  is never neither). These looks are the forecast and its pushes
+  alone (`publish`); the reads of other hosts and the lines for the master
+  stay the tick's, and a batch has one read of its far threads out at a
+  time, so a late answer never lands over a newer one (`readFar`). A batch
+  the engine has closed runs no step, whatever its stored list holds: it
+  has no finish, and no kept answer gives one back. An answer is
+  kept for a second and never past the first time it names
+  (`looks`' `until`).
 
 - **What is coming** (`plan_threads`, master only). A master names the
   threads it will start and has not: the whole list each call, each a title,
@@ -543,10 +649,7 @@ a clock time he can read off the board. Read this before changing
 
 - **Not built.** The phone (lane P2: t1-notes.md has the fields). A
   thread's time on its own meta: its strip asks `eta.get`. The late mark
-  and the promise are in memory: a host restart starts them clean. A
-  thread waiting for a slot is timed against this batch's own waiters: the
-  host's whole queue across batches is not walked, so an older waiter of
-  another batch may take the slot first.
+  and the promise are in memory: a host restart starts them clean.
 
 - **The review** (2026-12-07, GPT-6.2 Sol, two reads, the batch's cap): 5,
   then 7 with changes asked. Every finding of the second read was fixed

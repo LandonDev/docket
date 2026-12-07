@@ -132,8 +132,8 @@ export class GateQueue {
 
   private changed(moved: Entry): void {
     if (!this.listeners.size) return
+    // Told of every move, a batch's own step among them (it has no owner): the expected times rest on the line.
     const owners = [moved, ...(this.running ? [this.running] : []), ...this.waiting].flatMap((e) => (e.owner ? [e.owner] : []))
-    if (!owners.length) return
     const unique = [...new Set(owners)]
     for (const l of this.listeners) l(unique)
   }

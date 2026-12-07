@@ -462,6 +462,10 @@ export class Batches {
   private readonly shells = new Map<string, { stop: () => void; stopped: boolean }>()
   /** the each-landing runs per master, serialized */
   private readonly landingRuns = new Map<string, Promise<void>>()
+  /** The checks each landing's run still has to start, one list a run in the line, in order: a check leaves its
+   *  list as it starts. What the expected times count behind the check that runs (`landingLeft`). */
+  private readonly landingWaits = new Map<string, string[][]>()
+  private readonly timesListeners = new Set<(masterId: string) => void>()
   /** the deploy log follower per master */
   private readonly following = new Map<string, () => void>()
   /** deploy_watch's follower of the deploy log, while any master watches */
@@ -720,6 +724,31 @@ export class Batches {
    *  times take for "it is finished" (eta/host.ts), so a planned thread never starts on a thread the end still waits for. */
   threadDone(meta: SessionMeta): boolean {
     return this.done(meta)
+  }
+
+  /**
+   * The checks still to start after a landing, by step id in the order they will run: the rest of the run in hand,
+   * then every check of each landing's run waiting its turn (an id repeats, once a run). A check keeps the outcome
+   * of the landing before until it runs again, so its status alone does not say it is still to come.
+   */
+  landingLeft(masterId: string): string[] {
+    return (this.landingWaits.get(masterId) ?? []).flat()
+  }
+
+  /** Told when what a batch's expected times rest on moves: a landing's run of checks joins the line or ends, a step begins or ends, the batch closes. */
+  onTimesMoved(listener: (masterId: string) => void): () => void {
+    this.timesListeners.add(listener)
+    return () => this.timesListeners.delete(listener)
+  }
+
+  private timesMoved(masterId: string): void {
+    for (const l of this.timesListeners) {
+      try {
+        l(masterId)
+      } catch {
+        // a listener's fault is not the run's
+      }
+    }
   }
 
   /** The ids of the batch's steps that run after each landing, not at its end: no part of the end's chain of times. */
@@ -1061,6 +1090,7 @@ export class Batches {
     step.detail = detail
     step.at = this.now()
     step.startedAt = this.now()
+    this.timesMoved(row.masterId)
     delete step.endedAt
     if (step.kind !== 'land') {
       delete step.progress
@@ -1079,6 +1109,7 @@ export class Batches {
     step.at = this.now()
     step.endedAt = this.now()
     this.deps.timeline?.step(row.masterId, step)
+    this.timesMoved(row.masterId)
   }
 
   private detail(row: StoredBatch, id: string, detail: string): void {
@@ -1245,6 +1276,10 @@ export class Batches {
     if (specs.length === 0) return
     const masterId = row.masterId
     this.gating.add(masterId)
+    // This run's checks, each still to start: counted from the moment the run joins the line.
+    const waits = specs.map((s) => s.id)
+    this.landingWaits.set(masterId, [...(this.landingWaits.get(masterId) ?? []), waits])
+    this.timesMoved(masterId)
     const prev = this.landingRuns.get(masterId) ?? Promise.resolve()
     const run = prev.then(async () => {
       try {
@@ -1253,6 +1288,8 @@ export class Batches {
         const project = master?.projectId ? this.deps.registry.getProject(master.projectId) : null
         if (!master || !project) return
         for (const spec of specs) {
+          // Off the list as it begins (`begin` tells, with the step running): never neither still to start nor running.
+          waits.shift()
           const ok = await this.runShell(master, row, spec, project.cwd)
           if (!ok) {
             const step = this.step(row, spec.id)
@@ -1261,6 +1298,11 @@ export class Batches {
           }
         }
       } finally {
+        // Done, cut short by a red check, or never begun: nothing of this run is still to start.
+        const line = (this.landingWaits.get(masterId) ?? []).filter((w) => w !== waits)
+        if (line.length) this.landingWaits.set(masterId, line)
+        else this.landingWaits.delete(masterId)
+        this.timesMoved(masterId)
         this.gating.delete(masterId)
         this.schedule(masterId)
       }
@@ -2012,6 +2054,7 @@ export class Batches {
     }
     row.finishedAt = this.now()
     this.save(row)
+    this.timesMoved(row.masterId)
     this.deps.registry.append(master.id, { type: 'notice', kind: 'batch', message: `Batch done: ${line}` })
     this.tell(
       master,

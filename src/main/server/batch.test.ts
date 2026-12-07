@@ -2408,9 +2408,25 @@ describe('Batches: shell steps', () => {
     })
     // The last two threads land back to back: the second's steps queue behind the first's.
     w.set('b', { status: 'idle' })
+    expect(b.landingLeft('m')).toEqual([])
+    // Whoever follows the line hears each time it moves, with what is left then.
+    const line: number[] = []
+    b.onTimesMoved((masterId) => void (masterId === 'm' && line.push(b.landingLeft('m').length)))
     b.landed(w.landed('a'))
     b.landed(w.landed('b'))
+    // Each run that joined was told, with its checks still to start.
+    expect(line.filter((left) => left > 0)).toEqual([2, 4])
+    // What is still to start, as the expected times count it: both runs' checks from the moment each joins the
+    // line, though a check of the second run will say Passed from the first until it runs again.
+    expect(b.landingLeft('m')).toEqual(['dev', 'smoke', 'dev', 'smoke'])
     await until(() => b.get('m').finishedAt !== null)
+    expect(b.landingLeft('m')).toEqual([])
+    // Each check that began or ended, and each run that ended, was told, down to nothing; a check that begins is
+    // told with itself off the list, so it is never neither still to start nor running.
+    const after = line.slice(line.indexOf(4) + 1)
+    expect(after.every((left, i) => i === 0 || left <= after[i - 1])).toBe(true)
+    expect(after[0]).toBe(3)
+    expect(after.at(-1)).toBe(0)
     await flush()
     expect(order).toEqual(['dev', 'smoke', 'dev', 'smoke', 'gate', 'release'])
     expect(b.open('m')).toBe(false)

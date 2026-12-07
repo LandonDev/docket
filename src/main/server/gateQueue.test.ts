@@ -94,7 +94,10 @@ describe('GateQueue', () => {
     await rc
     // Queued A, queued B, A started, A ended, B started, B ended: each told with the owners on the queue.
     expect(moves.slice(0, 2)).toEqual([['A'], ['B', 'A']])
-    expect(moves.at(-1)).toEqual(['B'])
+    expect(moves.filter((owners) => owners.length).at(-1)).toEqual(['B'])
+    // A run with no thread of its own (a batch's step) is a move too: told, with whoever is still on the queue.
+    expect([...moves[2]].sort()).toEqual(['A', 'B'])
+    expect(moves.at(-1)).toEqual([])
   })
 
   it('a run whose signal aborts while it waits leaves the line at once: those behind move up and its turn runs nothing', async () => {
