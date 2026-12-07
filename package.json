@@ -59,6 +59,7 @@
     "script:e2e-phone-hosted": "bun scripts/e2e-phone-hosted.ts",
     "script:e2e-guest-live": "bun scripts/e2e-guest-live.ts",
     "script:e2e-meet": "bun --preload scripts/lib/electron-stub.ts scripts/e2e-meet.ts",
+    "script:e2e-meet-public": "bun scripts/e2e-meet-public.ts",
     "script:e2e-guest-public": "bun scripts/e2e-guest-public.ts",
     "script:e2e-launch-timing": "bun scripts/e2e-launch-timing.ts",
     "script:e2e-connection": "bun scripts/e2e-connection.ts",

@@ -21,7 +21,12 @@ export const MeetRequestSchemas = [
   /** → MeetPreview: a two-hour address for his own look at a poll or page as a visitor sees it, in test mode */
   request('work.meet.preview', z.object({ workspaceId: id, kind: z.enum(['poll', 'page']), id })),
   /** → MeetByPerson: the bookings and the polls answered of the people behind these addresses, in that workspace's job */
-  request('work.meet.byPerson', z.object({ workspaceId: id, emails: z.array(z.string().min(3).max(254)).min(1).max(50) }))
+  request('work.meet.byPerson', z.object({ workspaceId: id, emails: z.array(z.string().min(3).max(254)).min(1).max(50) })),
+  /**
+   * → MeetProof: the public proof's own rows (scripts/e2e-meet-public.ts). `make`: one draft poll and one draft page
+   * of fixed dummy words, each with its Preview address; `remove`: those two again, and nothing else.
+   */
+  request('work.meet.proof', z.object({ workspaceId: id, op: z.enum(['make', 'remove']), poll: id.optional(), page: id.optional() }))
 ] as const
 
 export interface MeetOrigin {
@@ -40,6 +45,12 @@ export interface MeetByPerson {
   polls: { id: string; title: string; at: number; state: string }[]
 }
 
+/** What `work.meet.proof` made: each draft's id and its Preview address (a two-hour ticket in the fragment). Empty after a remove. */
+export interface MeetProof {
+  poll?: { id: string; url: string }
+  page?: { id: string; url: string }
+}
+
 /** A poll or a page changed in LifeOS: the windows on that job read again. */
 export type MeetPush = { push: 'work.meet'; workspaceId: string | null }
 
@@ -49,6 +60,8 @@ export const MEET_CAPS = {
   'work.meet.setOrigin': 'admin',
   // Makes a test session of his own page: nothing real, but a write in LifeOS.
   'work.meet.preview': 'operate',
-  'work.meet.byPerson': 'read'
+  'work.meet.byPerson': 'read',
+  // A proof's drafts, made and removed from the host's own socket alone.
+  'work.meet.proof': 'admin'
 } satisfies CapsOf<typeof MeetRequestSchemas>
 export const MEET_RELAY = {} satisfies RelayOf<typeof MeetRequestSchemas>

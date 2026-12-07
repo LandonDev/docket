@@ -34,6 +34,7 @@ const HELD: Record<string, [string, string][]> = {
   ],
   'src/main/server/work/lifeos/session.ts': [['`TempCode on ', 'a device LifeOS has registered (row 42)']],
   'src/main/server/work/lifeos/keys.ts': [['`TempCode ${hostName}', 'key names LifeOS holds and revokes by (row 42)']],
+  'src/main/server/work/meet/proof.ts': [["PROOF_TITLE = 'TempCode proof'", "the name every proof's dummy rows begin with, which remove checks before it deletes"]],
   'src/main/server/work/frameio/hooks.ts': [["name: 'TempCode'", 'the webhook Frame.io holds']],
   'src/main/server/work/office/mac.ts': [["'Caches', 'TempCode')", 'a folder in Office containers']],
   'src/main/server/work/office/addin/web.ts': [['TempCode\\/\\S+', 'the user agent the app sends']],

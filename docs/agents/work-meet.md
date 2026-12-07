@@ -262,6 +262,12 @@ reads as it will once published, and in the gate's body, so the session
 is a test session. Everything made under it is a test row: no calendar
 act, no contact, no mail, no tell, and it counts toward nothing of his.
 
+**The proof's rows.** `work.meet.proof {workspaceId, op: 'make' | 'remove',
+poll?, page?}` (admin; meet/proof.ts) makes one draft poll and one draft
+page of fixed dummy words with their Preview addresses, and removes them;
+`remove` refuses any row that is not a draft whose title begins "TempCode
+proof". It is the public proof's alone ("Proofs").
+
 ## Telling him
 
 `meet/tells.ts`. LifeOS answers what he should know of as rows
@@ -700,6 +706,24 @@ calendar flowing back through LifeOS's own feed sync (its copy takes the
 placeholder's place, a meeting he moved there moves the booking, an empty
 fetch and one miss cancel nothing, two full syncs without it cancel it);
 the reminder queued once an hour before, at the moved time.
+
+`-- --preview` is his Preview, ten steps: a draft poll and a draft page
+opened by a ticket and closed without it (another ticket opens nothing);
+the code shown on the page and mailed to no one; a painted answer and a
+booking kept as test rows; nothing of his written (the counts of calendar
+acts, mail, contacts and events before and after are equal); both still
+drafts; removing them takes their test rows.
+
+`bun run script:e2e-meet-public` (`scripts/e2e-meet-public.ts`) is the same
+visit through the real subdomain, on the live host: it needs the master's
+root step and a deploy that holds `work.meet.proof`, and exits 2 with
+"the root step is not applied yet" until then, having made nothing. It
+checks the host rule's 404s on the meeting, share and owner hosts, makes
+two drafts of dummy words through `tc-local work.meet.proof` (admin; made
+and removed by the host's own socket alone; `remove` takes only a draft
+whose title begins "TempCode proof"), drives each by its Preview ticket
+from a clean Chromium, and removes both in a `finally`. Under a ticket a
+visitor makes test rows alone, so no calendar, mail or contact is touched.
 
 ## Tests
 

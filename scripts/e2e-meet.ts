@@ -21,6 +21,10 @@
  *            calendar is writing and once his rule forbids it; his own move and cancel from Docket's calls; the
  *            calendar flowing back (a meeting he moved there moves the booking, one gone from two full syncs is
  *            cancelled); the reminder mail
+ *   --preview his Preview of a draft poll and a draft page: a ticket in the address opens what no stranger can, the
+ *            code is shown on the page and mailed to no one, an answer and a booking are test rows (no calendar act,
+ *            no mail, no contact, nothing on his agenda), and the draft stays closed without the ticket. The steps
+ *            scripts/e2e-meet-public.ts drives through the real subdomain
  *
  * Nothing real is touched: no LifeOS deployment, no calendar, no mail, no installed app. Every person is "TempCode
  * proof …" at example.com. The Work service runs in this process on a loopback port of its own (an isolated
@@ -36,6 +40,7 @@
  *   TC_PROOF_KEEP=1     keep the scratch folder
  */
 import { spawnSync } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -49,9 +54,9 @@ import { startWorkService, type RunningService } from '../src/main/server/work/s
 import { proof, sleep, startChromium, startStandin, Tab, type Standin } from './lib/meetProof'
 
 const FLAGS = process.argv.slice(2)
-const LEG = (['poll', 'book', 'outlook', 'change'] as const).find((l) => FLAGS.includes(`--${l}`)) ?? null
+const LEG = (['poll', 'book', 'outlook', 'change', 'preview'] as const).find((l) => FLAGS.includes(`--${l}`)) ?? null
 if (!LEG) {
-  console.error('Which leg? --poll, --book, --outlook or --change')
+  console.error('Which leg? --poll, --book, --outlook, --change or --preview')
   process.exit(2)
 }
 const ROOT = resolve(import.meta.dirname, '..')
@@ -898,6 +903,86 @@ async function changeLeg(lifeos: Standin, service: RunningService, debug: number
   for (const t of all) t.close()
 }
 
+// ── his Preview ──────────────────────────────────────────────────────────
+async function previewLeg(lifeos: Standin, service: RunningService, debug: number): Promise<void> {
+  const base = `http://127.0.0.1:${service.port}`
+  const seed = await lifeos.own<Seed>('seed')
+  const S = seed.sector
+  const count = async (table: string): Promise<number> => (await lifeos.own<{ count: number }>('table', { table, limit: 1 })).count
+  const before = { ops: await count('calendarOps'), mail: await count('outbox'), people: await count('people'), events: await count('events') }
+  const ticket = (): string => randomBytes(32).toString('base64url')
+  const gateOf = { email: 'required', domains: [], questions: [] }
+  const poll = { title: 'TempCode proof draft poll', mode: 'times', dates: [1, 2, 3].map((d) => addDays(nextMonday(Date.now()), d)), window: { from: 9 * 60, to: 12 * 60 }, slot: 30, length: 30, zone: seed.zone, place: { kind: 'later' }, gate: gateOf, confirmEmail: true, onlyFree: false, showNames: true, anyone: true, invitees: [], target: null, closesAt: Date.now() + 2 * DAY, keepDays: 1 }
+  const madePoll = await lifeos.call<{ id: string }>('mutation', 'meet:savePoll', { sector: S, poll }, S)
+  const hours = await lifeos.call<{ rules: Record<string, unknown> }>('query', 'meet:hours', { sector: S }, S)
+  const page = { slug: 'tempcode-proof-draft', title: 'TempCode proof draft page', types: [{ id: '30', minutes: 30, place: { kind: 'later' }, questions: [] }], hours: 'saved', rules: hours.rules, mode: 'instant', change: { allowed: true, untilMinutes: 0 }, gate: gateOf, confirmEmail: true, limits: {}, target: null, zone: seed.zone }
+  const madePage = await lifeos.call<{ id: string }>('mutation', 'meet:savePage', { sector: S, page }, S)
+  // The host's part of `work.meet.preview`: a ticket it made, and for a draft poll the address it will keep.
+  const pollTicket = ticket()
+  const pageTicket = ticket()
+  const pollAt = await lifeos.call<{ path: string }>('mutation', 'meet:preview', { kind: 'poll', id: madePoll.id, token: pollTicket, publicId: publicId(9) }, S)
+  const pageAt = await lifeos.call<{ path: string }>('mutation', 'meet:preview', { kind: 'page', id: madePage.id, token: pageTicket }, S)
+  p.step('without its ticket a draft is not there', (await fetch(`${base}/m/poll/${publicId(9)}`)).status === 404 && (await fetch(`${base}/m/page/${page.slug}`)).status === 404)
+  p.step('another ticket opens nothing', (await fetch(`${base}/m/poll/${publicId(9)}`, { headers: { Authorization: `Bearer t:${ticket()}` } })).status === 404)
+
+  const code = async (t: Tab): Promise<void> => {
+    await t.until('the code step', `!!document.querySelector('input[autocomplete="one-time-code"]')`)
+    const shown = await t.eval<string>(`(/Preview code: (\\d{6})/.exec(document.body.innerText) ?? [])[1] ?? ''`)
+    await t.type('input[autocomplete="one-time-code"]', shown)
+  }
+
+  // ── the poll ──
+  const v1 = await openTab(debug)
+  await v1.size(1280, 'light', { zone: seed.zone, caller: '203.0.113.61' })
+  await v1.go(`${base}${pollAt.path}#t=${pollTicket}`)
+  await v1.until('the preview line', `/Preview: nothing you do here is real/.test(document.body.innerText)`)
+  await gate(v1, false, { name: 'TempCode proof Preview One', email: 'preview-1@example.com' })
+  await code(v1)
+  await toGrid(v1)
+  await v1.sweep(tile(0, 0), tile(1, 2), false)
+  const drag = (await painted(v1)).length
+  await saved(v1)
+  await v1.shot(join(OUT, '01-poll-preview-1280.png'))
+  const answers = (await lifeos.own<{ rows: { pollId: string; test?: boolean }[] }>('table', { table: 'meetAnswers', limit: 50 })).rows.filter((r) => r.pollId === madePoll.id)
+  p.step('his Preview of a draft poll runs the whole visit: the gate, a code shown on the page, a painted answer saved', drag >= 4 && answers.length === 1 && answers[0]!.test === true, `${drag} cells`)
+  const back = await v1.eval<string>(`location.href`)
+  const again = await openTab(debug)
+  await again.size(390, 'dark', { zone: seed.zone, caller: '203.0.113.61' })
+  await again.go(back)
+  await toGrid(again)
+  p.step('the return link opens the same test answer', (await painted(again)).length === drag)
+
+  // ── the page ──
+  const v2 = await openTab(debug)
+  await v2.size(390, 'light', { zone: seed.zone, caller: '203.0.113.62' })
+  await v2.go(`${base}${pageAt.path}#t=${pageTicket}`)
+  await gate(v2, true, { name: 'TempCode proof Preview Two', email: 'preview-2@example.com' })
+  await code(v2)
+  await toTimes(v2)
+  const open = await offered(v2)
+  await book(v2, open[0]!, 'Book', true)
+  await onDetails(v2)
+  await v2.until('booked', `/You.re booked/.test(document.body.innerText)`)
+  await v2.shot(join(OUT, '02-page-preview-390.png'))
+  const made = (await bookings(lifeos)).filter((b) => b.pageId === madePage.id) as (Booking & { test?: boolean })[]
+  p.step('a Preview booking is booked at once and says nothing was written to a calendar', made.length === 1 && made[0]!.test === true && made[0]!.state === 'booked' && made[0]!.calendar === 'none' && /This is a Preview/.test(await text(v2)))
+  const ics = await v2.eval<{ status: number; event: boolean }>(`fetch(location.pathname.replace('/d/', '/m/booking/') + '/ics', { headers: { Authorization: 'Bearer k:' + location.hash.slice(3) } }).then(async (r) => ({ status: r.status, event: /BEGIN:VEVENT/.test(await r.text()) }))`)
+  p.step("the test booking's .ics comes back", ics.status === 200 && ics.event)
+
+  const after = { ops: await count('calendarOps'), mail: await count('outbox'), people: await count('people'), events: await count('events') }
+  p.step('nothing of his was written: no calendar act, no mail, no contact, nothing on his agenda', JSON.stringify(after) === JSON.stringify(before), JSON.stringify(after))
+  const list = await lifeos.call<{ polls: { _id: string; state: string; answers: number }[]; pages: { _id: string; state: string; upcoming: number }[] }>('query', 'meet:list', { sector: S }, S)
+  p.step('both stay drafts in his list', list.polls.find((r) => r._id === madePoll.id)?.state === 'draft' && list.pages.find((r) => r._id === madePage.id)?.state === 'draft')
+  await lifeos.call('mutation', 'meet:removePoll', { id: madePoll.id }, S)
+  await lifeos.call('mutation', 'meet:removePage', { id: madePage.id }, S)
+  p.step('removing the drafts takes their test rows with them', (await bookings(lifeos)).every((b) => b.pageId !== madePage.id) && (await fetch(`${base}/m/poll/${publicId(9)}`, { headers: { Authorization: `Bearer t:${pollTicket}` } })).status === 404)
+
+  const all = [v1, again, v2]
+  const threw = all.flatMap((t) => t.errors)
+  p.step('no page threw', threw.length === 0, threw.slice(0, 2).join(' | '))
+  for (const t of all) t.close()
+}
+
 // ── run ──────────────────────────────────────────────────────────────────
 let lifeos: Standin | null = null
 let service: RunningService | null = null
@@ -917,7 +1002,8 @@ try {
   if (LEG === 'poll') await pollLeg(lifeos, service, chrome.debug)
   else if (LEG === 'book') await bookLeg(lifeos, service, chrome.debug)
   else if (LEG === 'outlook') await outlookLeg(lifeos, service, chrome.debug)
-  else await changeLeg(lifeos, service, chrome.debug)
+  else if (LEG === 'change') await changeLeg(lifeos, service, chrome.debug)
+  else await previewLeg(lifeos, service, chrome.debug)
   failed = p.failed()
 } catch (err) {
   p.step('the proof ran to its end', false, (err as Error).message.slice(0, 400))

@@ -2,6 +2,7 @@ import { handled, NOT_HANDLED } from '@shared/work'
 import type { ActKindDef, WorkModule } from '../modules'
 import { meetPublishKind } from './acts'
 import { byPerson, preview } from './host'
+import { proofMake, proofRemove } from './proof'
 import { watchNews } from './news'
 import { meetOrigin, setMeetOrigin } from './origin'
 import { meetSearch } from './search'
@@ -21,6 +22,7 @@ export const meet: WorkModule = {
     if (req.method === 'work.meet.setOrigin') return handled(await setMeetOrigin(ctx, req.params.origin))
     if (req.method === 'work.meet.preview') return handled(await preview(ctx, req.params))
     if (req.method === 'work.meet.byPerson') return handled(await byPerson(ctx, by, req.params))
+    if (req.method === 'work.meet.proof') return handled(req.params.op === 'make' ? await proofMake(ctx, req.params.workspaceId) : await proofRemove(ctx, req.params))
     return NOT_HANDLED
   },
   tools: () => meetTools,
