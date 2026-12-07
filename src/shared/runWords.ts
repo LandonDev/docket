@@ -31,9 +31,7 @@ const REDIRECT = new RegExp(`(?:^|[\\s;&|(])(?:[12]?>>?|&>>?)\\s*(${PATH_WORD})`
 const TEE = new RegExp(`\\btee\\s+(?:-a\\s+)?(${PATH_WORD})`, 'g')
 /** A word that reads as a file a wait could watch: a path, or a name with a log-like ending. */
 const FILE_WORD = /^(?:~|\.{1,2})?(?:\/[\w.@%+$-]+)+$|^[\w.@%+$/-]+\.(?:log|txt|out|err|md|json|jsonl|status|done|lock|pid|output)$/
-const LOOP = /\b(?:until|while|for)\b[\s\S]*?\bdo\b[\s\S]*\bsleep\b/
 const BARE_SLEEP = /^\s*sleep\s+(\d+(?:\.\d+)?)([smh]?)\s*$/
-const FOLLOW = /\btail\b[^|;&\n]*\s-[A-Za-z0-9]*[fF]\b/
 /** Words in front of a program that are not the program: a queue, a clock, a priority, an environment. */
 const WRAPPER = /^(?:time|nohup|exec|env|nice|ionice|command|sudo)$|\/heavy$|^heavy$/
 /** Wrappers that take a value of their own before the program: `timeout 900`, `flock /tmp/x.lock`. */
@@ -41,9 +39,40 @@ const WRAPPER_WITH_VALUE = /^(?:timeout|flock)$/
 /** Wrappers whose values ride on their options: `taskset -c 0-5`. */
 const WRAPPER_WITH_OPTIONS = /^(?:taskset)$/
 
+/**
+ * The most of a command, and of a label, any reading here takes. These run on the host's main thread at every look
+ * at a thread (its status line, what it runs): a command is read for its shape, which its first lines say, and a
+ * label is a line. On 2026-12-07 the loop test below was a pattern that took 40 s on a 56 KB command and hours on a
+ * few hundred: every reading is now linear in what it reads, and what it reads is cut to these.
+ */
+export const COMMAND_READ_MAX = 16_384
+export const LABEL_READ_MAX = 1_024
+const headOf = (text: string, max: number): string => (text.length > max ? text.slice(0, max) : text)
+
+/** A loop keyword, then `do` after it, then `sleep` after that: a shell loop that waits. One pass over the text. */
+function loopsWithSleep(command: string): boolean {
+  const loop = /\b(?:until|while|for)\b/g
+  if (!loop.exec(command)) return false
+  const doWord = /\bdo\b/g
+  doWord.lastIndex = loop.lastIndex
+  if (!doWord.exec(command)) return false
+  const sleep = /\bsleep\b/g
+  sleep.lastIndex = doWord.lastIndex
+  return sleep.test(command)
+}
+
+/** A `tail` with a follow flag (`-f`, `-F`, `-n 50 -f`) in one part of a pipeline or list. Each part is read once. */
+function follows(command: string): boolean {
+  for (const part of command.split(/[|;&\n]/)) {
+    const at = part.search(/\btail\b/)
+    if (at >= 0 && /\s-[A-Za-z0-9]*[fF]\b/.test(part.slice(at + 4))) return true
+  }
+  return false
+}
+
 /** The command as the model wrote it: the guard's marks cut, and a `bash -lc '…'` a harness wraps it in opened. */
 export function plainCommand(raw: string): string {
-  const command = unwrapBashCommand(raw).trim()
+  const command = unwrapBashCommand(headOf(raw, COMMAND_READ_MAX)).trim()
   const wrapped = /^(?:\/(?:usr\/)?bin\/)?(?:ba|z|da)?sh\s+-l?c\s+(['"])([\s\S]*)\1$/.exec(command)
   return wrapped ? wrapped[2].trim() : command
 }
@@ -97,8 +126,8 @@ export function commandShape(raw: string): CommandShape {
   const writes = unique(
     [...command.matchAll(REDIRECT), ...command.matchAll(TEE)].map((m) => bare(m[1])).filter(isFileTarget)
   )
-  const follower = FOLLOW.test(command)
-  const waiter = !follower && LOOP.test(command)
+  const follower = follows(command)
+  const waiter = !follower && loopsWithSleep(command)
   const watches =
     waiter || follower
       ? unique(
@@ -158,22 +187,24 @@ export function commandName(raw: string): string {
 
 /** Whether a label is a command the CLI used for want of a description: wrapped by the guard, or the command itself. */
 export function isCommandLabel(label: string, command?: string): boolean {
-  const l = label.trim()
+  const l = headOf(label.trim(), COMMAND_READ_MAX)
   if (!l) return true
   if (unwrapBashCommand(l) !== l) return true
-  const c = command ? unwrapBashCommand(command).trim() : ''
+  const c = command ? unwrapBashCommand(headOf(command, COMMAND_READ_MAX)).trim() : ''
   if (!c) return false
   const first = c.split('\n')[0]?.trim() ?? ''
   return l === c || l === first || (l.length >= 20 && c.startsWith(l.replace(/…$/, '')))
 }
 
-/** A label says in passing that it runs in the background: the row is already that. */
-const BACKGROUND_NOTE = /\s*(?:\((?:tracked )?background\)|,?\s+in (?:the )?background)\s*$/i
+/** A label says in passing that it runs in the background: the row is already that. Read off a label whose end
+ *  is trimmed first: a pattern that both starts and ends with a run of spaces is cubic on a label of spaces. */
+const BACKGROUND_NOTE = /(?:\s*\((?:tracked )?background\)|,?\s+in (?:the )?background)$/i
+const withoutNote = (label: string): string => headOf(label, LABEL_READ_MAX).trimEnd().replace(BACKGROUND_NOTE, '')
 
 /** A task's label as a row reads it: the model's description, else a name from its command. */
 export function runLabel(description: string | undefined, command: string | undefined): string {
   const given = description?.trim() ?? ''
-  if (given && given !== 'background task' && !isCommandLabel(given, command)) return given.replace(BACKGROUND_NOTE, '') || given
+  if (given && given !== 'background task' && !isCommandLabel(given, command)) return withoutNote(given) || given
   const text = command?.trim() || given
   return text && text !== 'background task' ? commandName(text) : 'background task'
 }
@@ -330,7 +361,7 @@ const SAID = /^(Running|Waiting|Following|Serving|Monitoring|Landing)\s+(.+)$/
  * whole after "Running", its first letter lowered when it is a plain word.
  */
 export function runPhrase(label: string): RunPhrase {
-  const text = label.replace(BACKGROUND_NOTE, '').replace(/\s+/g, ' ').trim()
+  const text = withoutNote(label).replace(/\s+/g, ' ').trim()
   if (!text) return { lead: 'Running', about: 'a command' }
   const said = SAID.exec(text)
   if (said) return { lead: said[1], about: said[2] }
@@ -357,7 +388,8 @@ export function isWaiter(item: { label: string; command?: string }): boolean {
 export function isServer(item: { label: string; command?: string }): boolean {
   // By its label: it serves, or it is a server on a port ("Run the tracker's fixture dev server on port 3137").
   // "Build the server" builds one and is no server.
-  if (runPhrase(item.label).lead === 'Serving' || (/\bserver\b/i.test(item.label) && /\bport\s+\d{2,5}\b|:\d{4,5}\b/i.test(item.label))) return true
+  const label = headOf(item.label, LABEL_READ_MAX)
+  if (runPhrase(label).lead === 'Serving' || (/\bserver\b/i.test(label) && /\bport\s+\d{2,5}\b|:\d{4,5}\b/i.test(label))) return true
   const command = item.command ? plainCommand(item.command) : ''
   return /\b(?:next|vite|astro|nuxt|remix)\s+(?:dev|start|preview)\b|\b(?:run|bun|npm|pnpm|yarn)\s+(?:run\s+)?(?:dev|serve|start|preview)\b|\bhttp\.server\b|\bserve\s+-/.test(command)
 }

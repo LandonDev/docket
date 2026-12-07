@@ -323,3 +323,77 @@ describe('leadOf', () => {
     expect(olderWatchLine(null)).toBe('Waiting on background work')
   })
 })
+
+/**
+ * Every reading of a command or a label here runs on the host's main thread, at every look at a thread. On
+ * 2026-12-07 the loop test took 40 s on a 56 KB command (cubic): each reading must be linear in what it reads, and
+ * read no more than its cap, whatever text a tool hands it.
+ */
+describe('a long command or label', () => {
+  const N = 500_000
+  const rep = (s: string): string => s.repeat(Math.ceil(N / s.length)).slice(0, N)
+  const texts: Record<string, string> = {
+    loops: rep('for x in a; do echo y; done\n'),
+    'loops on one line': rep('while true do echo y done '),
+    tails: rep('tail '),
+    'tails with flags': rep('tail -x '),
+    redirects: rep('> '),
+    'redirected words': rep('>a'),
+    tees: rep('tee '),
+    'quotes left open': rep('> "a'),
+    'cd lists': rep('cd a; '),
+    spaces: ' '.repeat(N),
+    'spaces before a note': rep('   ,  i'),
+    dots: rep('a.'),
+    paths: rep('/a'),
+    addresses: rep('http://'),
+    'a shell wrapper left open': `bash -c "${rep('x')}'`,
+    wrappers: rep('env A=1 '),
+    'serve words': rep('run '),
+    counts: rep('1 of '),
+    'colour codes': rep('\x1b[0;'),
+    'a sleep of spaces': `sleep ${rep(' ')}`,
+    'status words': rep('Running x ')
+  }
+  const readings: Record<string, (text: string) => unknown> = {
+    commandShape: (t) => commandShape(t),
+    commandName: (t) => commandName(t),
+    runLabel: (t) => runLabel(t, t),
+    'runLabel from its command': (t) => runLabel(undefined, t),
+    isCommandLabel: (t) => isCommandLabel(t, t),
+    runPhrase: (t) => runPhrase(t),
+    isWaiter: (t) => isWaiter({ label: t, command: t }),
+    isServer: (t) => isServer({ label: t, command: t }),
+    countOf: (t) => countOf(t),
+    leadOf: (t) => leadOf(t),
+    olderWatchLine: (t) => olderWatchLine(t)
+  }
+  for (const [reading, read] of Object.entries(readings)) {
+    it(`${reading} reads 500 KB of any text in under 50 ms`, () => {
+      const slow: string[] = []
+      for (const [name, text] of Object.entries(texts)) {
+        // The best of three: a busy machine may hold one run, never a cubic pattern.
+        let best = Infinity
+        for (let i = 0; i < 3 && best >= 50; i++) {
+          const t = performance.now()
+          read(text)
+          best = Math.min(best, performance.now() - t)
+        }
+        if (best >= 50) slow.push(`${name} ${Math.round(best)} ms`)
+      }
+      expect(slow).toEqual([])
+    })
+  }
+
+  it('still reads a loop that sleeps, and a tail that follows, as before', () => {
+    expect(commandShape('until grep -q done /tmp/x.log; do sleep 5; done').waiter).toBe(true)
+    expect(commandShape('for i in 1 2; do echo $i; done; sleep 1').waiter).toBe(true)
+    expect(commandShape('for i in 1 2; do echo $i; done').waiter).toBe(false)
+    expect(commandShape('sleep 1; for i in 1 2; do echo; done').waiter).toBe(false)
+    expect(commandShape('cat a | tail -n 50 -f run.log').follower).toBe(true)
+    expect(commandShape('tail -n 5 run.log; ls -f').follower).toBe(false)
+    expect(commandShape('tail tail -F x.log').follower).toBe(true)
+    expect(runPhrase('Run the gate (background)')).toEqual(runPhrase('Run the gate'))
+    expect(runLabel('Watch the build, in the background  ', 'x')).toBe('Watch the build')
+  })
+})

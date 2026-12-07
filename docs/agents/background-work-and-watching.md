@@ -24,6 +24,10 @@ time, so a command that prints without a stop never reads "1m ago".
 watching row) for a reader that still says "Watching" in front.
 
 - **The words** (src/shared/runWords.ts, src/shared/watch.ts `busyLine`).
+  Every reading here runs on the host's main thread at each look at a thread, so each is linear in what it
+  reads and reads at most the first 16 KB of a command (`COMMAND_READ_MAX`) and 1 KB of a label
+  (`LABEL_READ_MAX`): the old loop pattern was cubic (40 s on a 56 KB command), and runWords.test.ts holds every
+  reading to 50 ms on 500 KB of hostile text.
   A command is named by the model's own description with its first verb
   turned: "Run the commit-tier gate" reads "Running the commit-tier gate",
   "Wait for M0's passed line" reads "Waiting for M0's passed line", a
