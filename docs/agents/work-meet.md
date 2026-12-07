@@ -677,6 +677,30 @@ scratch clock); paused; deleted. Pictures in `proofs/book/`. There is no
 picture of the wait itself: headless Chromium holds a capture until the
 spinner stops.
 
+`-- --outlook` is a page on his Outlook calendar, fourteen steps, carried by
+the real `OutlookRoute` (office/route.ts) over `FakeOffice`, with LifeOS's
+stand-in as its LifeOS: the job's Outlook calendar is a target with no video
+link it cannot make, and a Teams place is refused; the confirm code leaves
+through the carrier to the visitor alone; with no computer present for a
+minute the booking stays booked and reads pending with its reason, and the
+visitor is told the invitation will follow; a computer comes and the route
+checks the calendar live (`busyIn`) and writes the meeting; a code that has
+not left in 20 seconds may be passed by, and that address is not invited;
+a time Outlook's own calendar holds is taken back with nothing written; a
+sign-in that ended keeps the booking pending with no alarm, and his Retry
+carries it. The stand-in's seed holds a dummy Outlook mailbox for this.
+
+`-- --change` is a change of mind, fourteen steps, on the Google route:
+Reschedule on the booking's own page (one checked update of the same
+meeting, the old time open again); a change while the calendar is writing
+is refused for the moment (`wait`); Cancel (the meeting comes off, the time
+is free); a page that allows no changes offers none and refuses one; his
+own `meet:moveBooking` and `meet:cancelBooking`, closed to a bot key; the
+calendar flowing back through LifeOS's own feed sync (its copy takes the
+placeholder's place, a meeting he moved there moves the booking, an empty
+fetch and one miss cancel nothing, two full syncs without it cancel it);
+the reminder queued once an hour before, at the moved time.
+
 ## Tests
 
 `src/shared/work/meet.test.ts`, `src/renderer/src/work/meet/*.test.ts(x)` (the

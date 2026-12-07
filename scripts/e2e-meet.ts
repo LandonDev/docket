@@ -13,6 +13,14 @@
  *            plays the worker: it takes the queued act and answers done, or a clash), a time taken first with the
  *            next three, one upcoming booking an address, the .ics and the calendar links; then a page that asks
  *            first: a request he approves, one he declines, one that lapses; paused; deleted
+ *   --outlook a page on his Outlook calendar, carried by Docket's own Outlook route (the real `OutlookRoute`) over
+ *            a fake Outlook: the confirm code leaves through it; with no computer present the write waits and reads
+ *            pending, then goes when one comes; the code that does not leave in 20 seconds may be passed by; a time
+ *            Outlook's live check finds taken; a sign-in that ended keeps the booking and his Retry carries it
+ *   --change a change of mind: the visitor's Reschedule and Cancel on the booking's own page, refused while the
+ *            calendar is writing and once his rule forbids it; his own move and cancel from Docket's calls; the
+ *            calendar flowing back (a meeting he moved there moves the booking, one gone from two full syncs is
+ *            cancelled); the reminder mail
  *
  * Nothing real is touched: no LifeOS deployment, no calendar, no mail, no installed app. Every person is "TempCode
  * proof …" at example.com. The Work service runs in this process on a loopback port of its own (an isolated
@@ -31,15 +39,19 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import type { LifeosClient } from '../src/main/server/work/lifeos/ctx'
+import { FakeOffice } from '../src/main/server/work/office/fake'
+import { ensureRouteTables, OutlookRoute } from '../src/main/server/work/office/route'
 import { servicePaths } from '../src/main/server/work/service/config'
 import { MEET_LIMITS } from '../src/main/server/work/service/routes/meet'
 import { startWorkService, type RunningService } from '../src/main/server/work/service/serve'
 import { proof, sleep, startChromium, startStandin, Tab, type Standin } from './lib/meetProof'
 
 const FLAGS = process.argv.slice(2)
-const LEG = (['poll', 'book'] as const).find((l) => FLAGS.includes(`--${l}`)) ?? null
+const LEG = (['poll', 'book', 'outlook', 'change'] as const).find((l) => FLAGS.includes(`--${l}`)) ?? null
 if (!LEG) {
-  console.error('Which leg? --poll or --book')
+  console.error('Which leg? --poll, --book, --outlook or --change')
   process.exit(2)
 }
 const ROOT = resolve(import.meta.dirname, '..')
@@ -60,7 +72,8 @@ interface Seed {
   sector: string
   otherSector: string
   zone: string
-  calendar: { account: string; calendarId: string; route: 'google' }
+  calendar: { account: string; calendarId: string; route: 'google'; sourceId: string }
+  outlook: { account: string; sector: string; route: 'local' }
   people: { name: string; email: string }[] | unknown
 }
 
@@ -612,6 +625,279 @@ async function bookLeg(lifeos: Standin, service: RunningService, debug: number):
   for (const t of all) t.close()
 }
 
+// ── a page on Outlook ────────────────────────────────────────────────────
+async function outlookLeg(lifeos: Standin, service: RunningService, debug: number): Promise<void> {
+  const base = `http://127.0.0.1:${service.port}`
+  const seed = await lifeos.own<Seed>('seed')
+  const P = seed.outlook.sector
+  const account = seed.outlook.account
+  const target = { account, route: 'local' as const }
+
+  // Docket's own route, as the host runs it, over a fake Outlook; LifeOS is the stand-in, asked as the owner.
+  const db = new DatabaseSync(':memory:')
+  ensureRouteTables(db)
+  const office = new FakeOffice()
+  office.addresses = [account]
+  const client: LifeosClient = {
+    query: (fn, args = {}) => lifeos.call('query', fn, args),
+    mutation: (fn, args = {}) => lifeos.call('mutation', fn, args),
+    action: (fn, args = {}) => lifeos.call('action', fn, args)
+  }
+  const said: string[] = []
+  const route = new OutlookRoute({ db, lifeos: () => client, carrier: office, host: 'env_proof', log: (line) => said.push(line) })
+  const row = async (email: string): Promise<(Booking & { calendarError?: string; checked?: string }) | undefined> => (await bookings(lifeos)).findLast((b) => b.who.email === email)
+  const meetings = (): number => office.calendar.filter((e) => e.subject !== 'Busy').length
+
+  const rules = { before: 0, after: 0, startEvery: 30, notice: 240, horizonDays: 30, tentativeBusy: true, allDayBusy: false, travel: true, busySectors: [] }
+  const slug = 'tempcode-proof-outlook'
+  const page = { slug, title: 'TempCode proof office hours', types: [{ id: 'talk', minutes: 30, place: { kind: 'later' }, questions: [] }], hours: 'saved', rules, mode: 'instant', change: { allowed: true, untilMinutes: 120 }, gate: { email: 'required', domains: [], questions: [] }, confirmEmail: true, limits: {}, target, zone: seed.zone }
+
+  const targets = await lifeos.call<{ targets: { route: string; account: string; video: string[] }[] }>('query', 'meet:targets', { sector: P }, P)
+  const local = targets.targets.find((t) => t.route === 'local')
+  p.step("the job's Outlook calendar is a target, with no video link it cannot make", local?.account === account && local.video.length === 0)
+  const teams = await lifeos.call<{ ok?: boolean }>('mutation', 'meet:savePage', { sector: P, page: { ...page, types: [{ ...page.types[0]!, place: { kind: 'video', video: 'teams' } }] } }, P).catch(() => ({ ok: false }))
+  p.step('a page on Outlook may not promise a Teams link', teams.ok === false)
+  const made = await lifeos.call<{ id: string; rev: number }>('mutation', 'meet:savePage', { sector: P, page }, P)
+  await lifeos.call('mutation', 'meet:publish', { kind: 'page', id: made.id, rev: made.rev }, P)
+
+  // ── Outlook is open on a computer: the code leaves through it ──
+  await route.beat()
+  const v1 = await openTab(debug)
+  await v1.size(1280, 'light', { zone: seed.zone, caller: '203.0.113.41' })
+  await v1.go(`${base}/b/${slug}`)
+  await gate(v1, false, { name: 'TempCode proof Office One', email: 'office-1@example.com' })
+  await v1.until('the code step', `!!document.querySelector('input[autocomplete="one-time-code"]')`)
+  await route.pump()
+  const mail = office.sent.at(-1)
+  const code = /(?<![#\d])(\d{6})(?!\d)/.exec((mail?.html ?? '').replace(/<style[\s\S]*?<\/style>/g, ''))?.[1]
+  p.step("the confirm code leaves through Outlook's carrier, to the visitor alone", office.sent.length === 1 && mail?.to.length === 1 && mail.to[0] === 'office-1@example.com' && !!code)
+  await v1.type('input[autocomplete="one-time-code"]', code ?? '')
+  await toTimes(v1)
+  const open1 = await offered(v1)
+
+  // ── no computer takes the write: the booking stands, and reads pending ──
+  await book(v1, open1[0]!, 'Book', false)
+  await onDetails(v1)
+  let b1 = await row('office-1@example.com')
+  const act = (await lifeos.own<{ rows: Op[] }>('table', { table: 'calendarOps', order: 'desc', limit: 1 })).rows[0]
+  p.step("Book queues one checked create on Outlook's route", act?.kind === 'create' && act.route === 'local' && act.status === 'queued' && act.payload.meet?.check === true && b1?.state === 'booking')
+  // A minute on LifeOS's clock with no carrier.
+  await lifeos.own('tick', { ms: 61_000 })
+  b1 = await row('office-1@example.com')
+  const attention = await lifeos.call<{ kind: string }[]>('query', 'meet:attention', {})
+  p.step('with no computer present for a minute the booking stays booked and its calendar reads pending, with the reason', b1?.state === 'booked' && b1.calendar === 'pending' && !!b1.calendarError && attention.some((a) => a.kind === 'calendar.pending'))
+  await reads(v1, 'booked, the invitation to follow', /invitation will follow/)
+  await v1.shot(join(OUT, '01-pending-1280.png'))
+  p.step('the visitor is told the truth: booked, the invitation will follow', /You.re booked/.test(await text(v1)) && meetings() === 0)
+
+  // ── a computer comes: the route carries it, after a live check ──
+  await route.beat()
+  await route.pump()
+  b1 = await row('office-1@example.com')
+  const meeting = office.calendar.find((e) => e.subject !== 'Busy')
+  p.step('when Outlook comes back the route checks the calendar live and writes the meeting, inviting the confirmed address', b1?.calendar === 'written' && b1.checked === 'live' && meetings() === 1 && JSON.stringify(meeting?.attendees ?? []).includes('office-1@example.com') && office.log.some((l) => l.verb === 'busyIn'))
+  await v1.send('Page.reload', { ignoreCache: true })
+  await v1.until('invited', `/invitation went to/.test(document.body.innerText)`)
+  await v1.shot(join(OUT, '02-written-1280.png'))
+
+  // ── the code does not leave: after 20 seconds the visitor may go on without it ──
+  const v2 = await openTab(debug)
+  await v2.size(390, 'dark', { zone: seed.zone, caller: '203.0.113.42' })
+  await v2.go(`${base}/b/${slug}`)
+  await gate(v2, true, { name: 'TempCode proof Office Two', email: 'office-2@example.com' })
+  await v2.until('the code step', `!!document.querySelector('input[autocomplete="one-time-code"]')`)
+  p.step('a code is not passed by before it is slow', !/Go on without the code/.test(await text(v2)))
+  await lifeos.own('tick', { ms: 21_000 })
+  await v2.until('the way on', `/Go on without the code/.test(document.body.innerText)`, 8_000)
+  await v2.shot(join(OUT, '03-slow-code-390.png'))
+  await say(v2, 'Go on without the code', true)
+  await toTimes(v2)
+  p.step('a code that has not left in 20 seconds may be passed by', office.sent.length === 1)
+
+  // ── Outlook's live check finds the time taken: nothing is written ──
+  const open2 = await offered(v2)
+  const wanted = open2[0]!
+  await book(v2, wanted, 'Book', true)
+  await onDetails(v2)
+  office.addBusy({ start: new Date(wanted).toISOString(), end: new Date(wanted + 30 * 60_000).toISOString() })
+  await route.pump()
+  await reads(v2, 'taken', /just taken/)
+  await v2.shot(join(OUT, '04-taken-390.png'))
+  let b2 = await row('office-2@example.com')
+  p.step("a time Outlook's own calendar holds is taken back, and no meeting is made", b2?.state === 'taken' && meetings() === 1)
+
+  // ── a sign-in that ended: the booking is kept, pending, and his Retry carries it ──
+  await v2.tap('.grid.grid-cols-3 button')
+  await v2.until('the hold', `/Held for you until/.test(document.querySelector('[role="dialog"]')?.innerText ?? '')`)
+  await say(v2, 'Book', true)
+  await onDetails(v2)
+  office.down()
+  await route.pump()
+  b2 = await row('office-2@example.com')
+  const alerts = (await lifeos.own<{ rows: { kind: string }[] }>('table', { table: 'alerts', limit: 50 })).rows.filter((a) => a.kind === 'send-failed').length
+  p.step("Outlook's sign-in ended: the booking is kept and reads pending with the reason, with no alarm", b2?.state === 'booked' && b2.calendar === 'pending' && !!b2.calendarError && alerts === 0 && meetings() === 1)
+  office.up()
+  let botRefused = false
+  await lifeos.call('mutation', 'meet:retry', { id: b2!._id }, `bot:${P}`).catch(() => (botRefused = true))
+  await lifeos.call('mutation', 'meet:retry', { id: b2!._id }, P)
+  await route.beat()
+  await route.pump()
+  b2 = await row('office-2@example.com')
+  const second = office.calendar.filter((e) => e.subject !== 'Busy').at(-1)
+  p.step('his Retry sends it again and it is written; an address that passed the code by is not invited', botRefused && b2?.calendar === 'written' && meetings() === 2 && (second?.attendees ?? []).length === 0)
+  await v2.send('Page.reload', { ignoreCache: true })
+  await v2.until('booked', `/You.re booked/.test(document.body.innerText)`)
+  await v2.shot(join(OUT, '05-unconfirmed-390.png'))
+  p.step('the page says the invitation was not mailed to an address that was not confirmed', /not mailed|not confirmed/i.test(await text(v2)))
+
+  const threw = [v1, v2].flatMap((t) => t.errors)
+  p.step('no page threw', threw.length === 0, threw.slice(0, 2).join(' | '))
+  for (const t of [v1, v2]) t.close()
+}
+
+// ── a change of mind ─────────────────────────────────────────────────────
+async function changeLeg(lifeos: Standin, service: RunningService, debug: number): Promise<void> {
+  const base = `http://127.0.0.1:${service.port}`
+  const seed = await lifeos.own<Seed>('seed')
+  const S = seed.sector
+  const account = seed.calendar.account
+  const target = { account, calendarId: seed.calendar.calendarId, route: 'google' as const }
+  const rules = { before: 0, after: 0, startEvery: 30, notice: 240, horizonDays: 30, tentativeBusy: true, allDayBusy: false, travel: true, busySectors: [] }
+  const slug = 'tempcode-proof-change'
+  const page = { slug, title: 'TempCode proof catch-up', types: [{ id: 'talk', minutes: 30, place: { kind: 'video', video: 'meet' }, questions: [] }], hours: 'saved', rules, mode: 'instant', change: { allowed: true, untilMinutes: 120 }, remind: 60, gate: { email: 'required', domains: [], questions: [] }, confirmEmail: true, limits: {}, target, zone: seed.zone }
+  const made = await lifeos.call<{ id: string; rev: number }>('mutation', 'meet:savePage', { sector: S, page }, S)
+  await lifeos.call('mutation', 'meet:publish', { kind: 'page', id: made.id, rev: made.rev }, S)
+  const row = async (email: string): Promise<(Booking & { cancelledBy?: string; changed?: { by: string; what: string } }) | undefined> => (await bookings(lifeos)).findLast((b) => b.who.email === email)
+  const slots = async (around: number): Promise<number[]> => (await lifeos.call<{ slots: number[] }>('query', 'meet:slots', { pageId: made.id, typeId: 'talk', from: around - DAY, to: around + DAY }, S)).slots
+  /** A call a page would make with the booking's key, by hand. */
+  const withKey = (t: Tab, path: string, body?: unknown): Promise<{ status: number; code?: string; start?: number; state?: string }> =>
+    t.eval(`fetch(location.pathname.replace('/d/', '/m/booking/') + ${JSON.stringify(path)}, { method: ${body === undefined ? "'GET'" : "'POST'"}, headers: { Authorization: 'Bearer k:' + location.hash.slice(3), 'Content-Type': 'application/json' }${body === undefined ? '' : `, body: ${JSON.stringify(JSON.stringify(body))}`} }).then(async (r) => ({ status: r.status, ...(await r.json().catch(() => ({}))) }))`)
+  /** A visitor through the gate and the code, booked on the first open time at or after `from`, the calendar written. */
+  async function visitor(n: number, width: number, from = 0): Promise<{ t: Tab; start: number }> {
+    const t = await openTab(debug)
+    await t.size(width, n % 2 ? 'light' : 'dark', { zone: seed.zone, caller: `203.0.113.${50 + n}` })
+    await t.go(`${base}/b/${slug}`)
+    const mails = await outboxCount(lifeos)
+    await gate(t, width < 600, { name: `TempCode proof Change ${n}`, email: `change-${n}@example.com` })
+    await confirm(t, lifeos, mails)
+    await toTimes(t)
+    const start = (await offered(t)).find((x) => x >= from)!
+    await book(t, start, 'Book', width < 600)
+    await onDetails(t)
+    await carry(lifeos, account, 'done')
+    await reads(t, 'booked', /You.re booked/)
+    return { t, start }
+  }
+
+  // ── the visitor moves it ──
+  const { t: v1, start: first } = await visitor(1, 1280)
+  await say(v1, 'Reschedule', false)
+  await v1.until('the open times', `/Pick a new time/.test(document.body.innerText) && !!document.querySelector('[data-start]')`)
+  await v1.shot(join(OUT, '01-move-1280.png'))
+  const moves = await offered(v1)
+  const next = moves.find((x) => x > first + 2 * 3_600_000)!
+  await v1.click(`[data-start="${next}"]`)
+  await say(v1, 'Move here', false)
+  await v1.until('moved', `/Moved to/.test(document.body.innerText)`)
+  await v1.shot(join(OUT, '02-moved-1280.png'))
+  let b1 = await row('change-1@example.com')
+  const queued = await lifeos.own<Op[]>('run', { path: 'calendarOps:due', args: { account } })
+  p.step("Reschedule moves the booking at once and queues one checked update of the same meeting", b1?.start === next && b1.state === 'booked' && queued.length === 1 && queued[0]!.kind === 'update' && queued[0]!.payload.meet?.check === true)
+  const around = await slots(first)
+  p.step('the old time is open again and the new one is taken', around.includes(first) && !around.includes(next))
+  // The worker has taken the act and not yet answered: a second change waits.
+  await lifeos.own('run', { path: 'calendarOps:claim', args: { id: queued[0]!._id } })
+  const early = await withKey(v1, '/move', { start: first })
+  p.step('a change while the calendar is writing the meeting is refused for the moment, and nothing moves', early.status === 409 && early.code === 'wait' && (await row('change-1@example.com'))?.start === next)
+  await lifeos.own('run', { path: 'calendarOps:done', args: { id: queued[0]!._id, providerEventId: 'tcproofmoved', checked: 'live' } })
+
+  // ── the visitor cancels ──
+  await say(v1, 'Cancel', false)
+  await v1.until('the question', `!!document.querySelector('[role="alertdialog"]')`)
+  await v1.shot(join(OUT, '03-cancel-ask-1280.png'))
+  await say(v1, 'Cancel meeting', false)
+  await v1.until('cancelled', `/You cancelled this meeting/.test(document.body.innerText)`)
+  await v1.shot(join(OUT, '04-cancelled-1280.png'))
+  b1 = await row('change-1@example.com')
+  const gone = await carry(lifeos, account, 'done')
+  p.step('Cancel frees the time and takes the meeting off his calendar', b1?.state === 'cancelled' && b1.cancelledBy === 'visitor' && gone.length === 1 && gone[0]!.kind === 'cancel' && (await slots(next)).includes(next))
+  const after = await withKey(v1, '/move', { start: first })
+  p.step('a cancelled booking cannot be moved', after.status === 410 && after.code === 'closed')
+
+  // ── his rule: no changes ──
+  const { t: v2, start: second } = await visitor(2, 390)
+  const doc = await lifeos.call<{ rev: number }>('query', 'meet:page', { id: made.id }, S)
+  await lifeos.call('mutation', 'meet:savePage', { id: made.id, sector: S, page: { ...page, change: { allowed: false, untilMinutes: 0 } } }, S)
+  await v2.send('Page.reload', { ignoreCache: true })
+  await v2.until('the booking', `/You.re booked/.test(document.body.innerText)`)
+  await v2.shot(join(OUT, '05-no-changes-390.png'))
+  const closed = await withKey(v2, '/cancel', {})
+  p.step('where his page allows no changes the visitor is offered none and a cancel is refused', typeof doc.rev === 'number' && !/Reschedule/.test(await text(v2)) && closed.status === 403 && closed.code === 'too-late' && (await row('change-2@example.com'))?.state === 'booked')
+
+  // ── his own move and cancel, from Docket's calls ──
+  const b2 = await row('change-2@example.com')
+  const his = (await slots(second)).find((x) => x > second + 3_600_000)!
+  let botRefused = false
+  await lifeos.call('mutation', 'meet:moveBooking', { id: b2!._id, start: his }, `bot:${S}`).catch(() => (botRefused = true))
+  await lifeos.call('mutation', 'meet:moveBooking', { id: b2!._id, start: his }, S)
+  const hisOps = await carry(lifeos, account, 'done')
+  const moved = await withKey(v2, '')
+  p.step("his own Move takes the booking and its meeting to the new time, whatever the visitor's rule; a bot key cannot", botRefused && hisOps.length === 1 && hisOps[0]!.kind === 'update' && moved.start === his)
+  await lifeos.call('mutation', 'meet:cancelBooking', { id: b2!._id }, S)
+  await v2.send('Page.reload', { ignoreCache: true })
+  await v2.until('cancelled by him', `/cancelled this meeting/.test(document.body.innerText)`)
+  await v2.shot(join(OUT, '06-he-cancelled-390.png'))
+  const hisCancel = await carry(lifeos, account, 'done')
+  p.step('his own Cancel says so on their page and takes the meeting off the calendar', (await row('change-2@example.com'))?.cancelledBy === 'owner' && !/You cancelled/.test(await text(v2)) && hisCancel.length === 1 && hisCancel[0]!.kind === 'cancel')
+  await lifeos.call('mutation', 'meet:savePage', { id: made.id, sector: S, page }, S)
+
+  // ── his calendar flows back ──
+  const { t: v3, start: third } = await visitor(3, 1280, first + 2 * DAY)
+  type Ev = { _id: string; uid?: string; title: string; startsAt: number; endsAt: number; meet?: { kind: string }; source: string }
+  const eventsNow = async (): Promise<Ev[]> => (await lifeos.own<{ rows: Ev[] }>('table', { table: 'events', limit: 200 })).rows
+  const meeting = (await eventsNow()).find((e) => e.meet?.kind === 'booking' && e.startsAt === third)!
+  const filler = { uid: 'tempcode-proof-filler@example.com', title: 'TempCode proof filler', startsAt: third + 6 * 3_600_000, endsAt: third + 7 * 3_600_000 }
+  /** A full sync of his Google calendar around the meeting, naming these events alone. */
+  const sync = (rows: { uid: string; title: string; startsAt: number; endsAt: number }[]): Promise<unknown> =>
+    lifeos.own('run', {
+      path: 'events:syncFeed',
+      args: { sourceId: seed.calendar.sourceId, from: third - DAY, to: third + 2 * DAY, events: rows.map((r) => ({ ...r, allDay: false, busy: 'busy' })), provider: rows.map((r) => ({ uid: r.uid, providerEventId: r.uid, attendees: [] })) }
+    })
+  const mine = { uid: meeting.uid!, title: meeting.title, startsAt: meeting.startsAt, endsAt: meeting.endsAt }
+  await sync([mine, filler])
+  const adopted = (await eventsNow()).filter((e) => e.uid === meeting.uid)
+  p.step("the calendar's own copy of the meeting takes the placeholder's place: one event, not two", !!meeting.uid && adopted.length === 1 && adopted[0]!.source === 'gcal')
+  await sync([{ ...mine, startsAt: third + 3_600_000, endsAt: third + 3_600_000 + 30 * 60_000 }, filler])
+  let b3 = await row('change-3@example.com')
+  await v3.send('Page.reload', { ignoreCache: true })
+  await v3.until('the booking', `/You.re booked/.test(document.body.innerText)`)
+  p.step('a meeting he moved in his calendar moves the booking, and their page follows', b3?.start === third + 3_600_000 && b3.changed?.by === 'calendar' && (await withKey(v3, '')).start === third + 3_600_000)
+
+  // ── the reminder (LifeOS's clock moves to an hour before; nothing after this reads open times) ──
+  const before = await outboxCount(lifeos)
+  const clock = await lifeos.own<{ now: number }>('tick', { ms: 0 })
+  await lifeos.own('tick', { ms: Math.max(0, third + 3_600_000 - 60 * 60_000 - clock.now) + 30_000 })
+  const reminder = (await lifeos.own<{ count: number; rows: { message?: { to?: unknown; subject?: string; text?: string } }[] }>('table', { table: 'outbox', order: 'desc', limit: 1 }))
+  p.step('an hour before, the reminder is queued once, to the confirmed address, at the moved time', reminder.count === before + 1 && JSON.stringify(reminder.rows[0]?.message?.to ?? '').includes('change-3@example.com') && !/\b\d{6}\b/.test(reminder.rows[0]?.message?.subject ?? ''))
+
+  // ── gone from the calendar: one miss is forgiven, two full syncs cancel ──
+  await sync([])
+  await sync([filler])
+  b3 = await row('change-3@example.com')
+  p.step('an empty fetch and one full sync without it cancel nothing', b3?.state === 'booked')
+  await sync([filler])
+  b3 = await row('change-3@example.com')
+  await v3.send('Page.reload', { ignoreCache: true })
+  await v3.until('cancelled', `/This meeting was cancelled/.test(document.body.innerText)`)
+  await v3.shot(join(OUT, '07-gone-from-calendar-1280.png'))
+  p.step('a meeting gone from two full syncs in a row is cancelled by the calendar, and their page says so', b3?.state === 'cancelled' && b3.cancelledBy === 'calendar')
+
+  const all = [v1, v2, v3]
+  const threw = all.flatMap((t) => t.errors)
+  p.step('no page threw', threw.length === 0, threw.slice(0, 2).join(' | '))
+  for (const t of all) t.close()
+}
+
 // ── run ──────────────────────────────────────────────────────────────────
 let lifeos: Standin | null = null
 let service: RunningService | null = null
@@ -629,7 +915,9 @@ try {
   chrome = await startChromium()
   for (const w of Object.values(MEET_LIMITS)) w.clear()
   if (LEG === 'poll') await pollLeg(lifeos, service, chrome.debug)
-  else await bookLeg(lifeos, service, chrome.debug)
+  else if (LEG === 'book') await bookLeg(lifeos, service, chrome.debug)
+  else if (LEG === 'outlook') await outlookLeg(lifeos, service, chrome.debug)
+  else await changeLeg(lifeos, service, chrome.debug)
   failed = p.failed()
 } catch (err) {
   p.step('the proof ran to its end', false, (err as Error).message.slice(0, 400))
