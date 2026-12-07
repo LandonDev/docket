@@ -405,6 +405,29 @@ describe('a disk that can move a thing only as a copy and a removal', () => {
     expect(existsSync(general('A.txt')) && readFileSync(general('B.txt'), 'utf8') === 'B.txt' && !existsSync(general('Budgets', 'B.txt'))).toBe(true)
   })
 
+  it('pressed again after a partial Undo, it runs only what did not go back: two renames of one folder in the batch are not said undone twice (Sol R2-S5)', async () => {
+    const t = toolCtx(ctx)
+    mkdirSync(general('Drafts'))
+    await call('files_move', { place: GENERAL, paths: ['Drafts'], name: 'Review' }, t)
+    await call('files_move', { place: GENERAL, paths: ['Review'], name: 'Archive' }, t)
+    await call('files_move', { place: GENERAL, paths: ['A.txt', 'B.txt'], to: { place: GENERAL, path: 'Budgets' } }, t)
+    const id = journal()[0]!.id
+    expect(journal()).toHaveLength(1)
+    writeSeams.beforeRename = (to) => void (to.endsWith('B.txt') && writeFileSync(general('B.txt'), 'theirs'))
+    const partly = await undoAsSeen(id)
+    writeSeams.beforeRename = undefined
+    expect(partly.undoneAt).toBeNull()
+    expect(existsSync(general('Drafts')) && !existsSync(general('Archive')) && !existsSync(general('Review'))).toBe(true)
+    // Its way back now names only the move, whose B.txt is still to go.
+    expect((partly.undo!.args as { acts: string[] }).acts).toHaveLength(1)
+    rmSync(general('B.txt'))
+    const done = await undoAsSeen(id)
+    expect(done.undoneAt).toBeTruthy()
+    expect(done.summary).not.toContain(NOT_UNDONE)
+    expect(readFileSync(general('B.txt'), 'utf8')).toBe('B.txt')
+    expect(existsSync(general('Drafts'))).toBe(true)
+  })
+
   it('nothing goes, one for the disk and one for another reason: it waits for his press, and his press runs it afresh', async () => {
     writeSeams.across = (src) => src.endsWith('B.txt')
     const t = toolCtx(ctx)

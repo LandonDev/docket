@@ -1651,23 +1651,26 @@ async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[
   let again = false
   // Folders moved back with no identity to check them by: the Result says so (`unchecked`).
   const unsure: string[] = []
-  for (const id of [...ids].reverse()) {
+  // The acts that did not all go back: a press again runs these alone, since one that went back may be what a later
+  // one's check would look for (a folder renamed twice is back at its first name, not its second).
+  const outstanding = new Set<string>()
+  const one = async (id: string): Promise<void> => {
     const item = ctx.held.get(id) as (Ran & { kind: string; workspaceId: string | null; sessionId: string | null; payload: unknown }) | null
     // Only this tree's own changes that ran with no card: anything else is as unknown as one never made.
     if (!item || item.kind !== 'file.act' || item.via !== 'asked' || item.state !== 'sent' || item.workspaceId !== workspaceId || !item.sessionId || ctx.canvas.paneOf(item.sessionId) !== mine) {
       if (!left.includes(UNDO_NOT_FOUND)) left.push(UNDO_NOT_FOUND)
-      continue
+      return
     }
     const p = item.payload as FileAct
     const things = ((item.result?.ref as { left?: Left[] } | undefined)?.left ?? []).filter((t) => !!t?.name)
     if (p.verb !== 'move' && p.verb !== 'rename') {
       // A folder it made (or, from before copies waited, a copy): his to delete, by hand, where he sees what it holds.
       for (const t of things) left.push(`${t.name} was left where it is: delete it there if it is not wanted.`)
-      continue
+      return
     }
     if (!things.length) {
       left.push(`A change in ${p.from.name} could not be checked, so it stays as it is.`)
-      continue
+      return
     }
     try {
       // Where the change left its things: the folder a move went to, else the folder they were in.
@@ -1690,7 +1693,7 @@ async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[
       const was = await backAlready(ctx, workspaceId, p, things, same)
       things.forEach((t, i) => void (same[i] || was[i] ? null : left.push(UNDO_STALE(t.name))))
       const still = paths.filter((_, i) => same[i])
-      if (!still.length) continue
+      if (!still.length) return
       const going = things.filter((_, i) => same[i])
       const intoId = going.find((t) => t.from)?.from
       const bound: Bound = { ...(going.some((t) => t.id) ? { ids: going.map((t) => t.id) } : {}), ...(p.verb === 'move' && intoId ? { intoId } : {}) }
@@ -1721,9 +1724,14 @@ async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[
       left.push(`${names(p.things.map((t) => t.name))}: ${errorText(err)}`)
     }
   }
+  for (const id of [...ids].reverse()) {
+    const mark = left.length
+    await one(id)
+    if (left.length > mark) outstanding.add(id)
+  }
   if (!back.length && !again) return fail(left.join(' ') || 'Nothing was undone.')
   const said = unsure.length ? UNDO_UNCHECKED(unsure) : null
-  const structured = { ...(left.length ? { notUndone: left.join(' '), ...(again ? { again: true } : {}) } : {}), ...(said ? { unchecked: said } : {}) }
+  const structured = { ...(left.length ? { notUndone: left.join(' '), ...(again ? { again: true, rest: { acts: ids.filter((id) => outstanding.has(id)) } } : {}) } : {}), ...(said ? { unchecked: said } : {}) }
   return { ...workText([...back, ...(said ? [said] : []), ...(left.length ? [`Not undone: ${left.join(' ')}`] : [])].join('\n')), ...(Object.keys(structured).length ? { structuredContent: structured } : {}) }
 }
 
