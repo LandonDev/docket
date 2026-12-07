@@ -141,7 +141,7 @@ export function Gate({
   })
   return (
     <form ref={form} noValidate onSubmit={submit} className="flex flex-col">
-      {notice ? <p className="mb-5 text-sm leading-[22px] text-foreground">{notice}</p> : null}
+      {notice ? <p className="mb-5 text-sm leading-[22px] text-muted-foreground">{notice}</p> : null}
       <div className="flex flex-col gap-5">
         <Labeled id={idOf('name')} label="Name" error={errors.name}>
           <Input {...field('name')} value={d.name} maxLength={80} autoComplete="name" onChange={(e) => (set({ name: e.target.value }), errors.name && setErrors(({ name: _, ...rest }) => rest))} className={FIELD} />

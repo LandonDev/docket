@@ -99,7 +99,7 @@ export function DetailsPage({ id, every = ARRIVAL_EVERY_MS, within = ARRIVAL_MS 
         onMoved={async (start) => {
           setView('details')
           await load()
-          setSaid(`Moved to ${dateWords(start, zoneOf(b), pageLocale(lang()), start)}, ${timeWords(start, zoneOf(b), clockOf(lang()), pageLocale(lang()))}.`)
+          setSaid(`Moved to ${momentWords(start, zoneOf(b), clockOf(lang()), pageLocale(lang()))}.`)
         }}
       />
     )

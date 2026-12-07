@@ -1,0 +1,68 @@
+// @vitest-environment jsdom
+/**
+ * The next open times (docs/DESIGN.md "The public meeting pages"): the visitor's own day headings, each time named in
+ * full, the pressed time marked, a day with nothing open said to a screen reader with the next that has a time, and
+ * the list's foot saying how far it reaches.
+ */
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { OpenTimes, type More } from './OpenTimes'
+import { daysOf } from './times'
+
+beforeEach(() => vi.stubGlobal('scrollTo', vi.fn()))
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+const ZONE = 'America/New_York'
+// Monday the 14th: 10:00 and 10:30; Wednesday the 16th: 2:00 PM (Tuesday has nothing)
+const SLOTS = [Date.parse('2026-12-14T15:00:00Z'), Date.parse('2026-12-14T15:30:00Z'), Date.parse('2026-12-16T19:00:00Z')]
+const MORE: More = { loading: false, through: Date.parse('2027-01-13T05:00:00Z'), done: true }
+
+function draw(o: { picked?: number | null; more?: More; slots?: number[] } = {}) {
+  const onPick = vi.fn()
+  const onMore = vi.fn()
+  render(<OpenTimes days={daysOf(o.slots ?? SLOTS, ZONE)} zone={ZONE} clock="h12" locale="en-US" firstDay={0} today="2026-12-13" picked={o.picked ?? null} onPick={onPick} more={o.more ?? MORE} onMore={onMore} />)
+  return { onPick, onMore }
+}
+
+describe('the open times', () => {
+  it('puts the times under the visitor’s day headings, tomorrow said, each time named in full', () => {
+    const { onPick } = draw()
+    expect(screen.getByRole('heading', { name: /Monday, December 14/ }).textContent).toContain('Tomorrow')
+    expect(screen.getByRole('heading', { name: 'Wednesday, December 16' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Monday, December 14, 10:30 AM' }))
+    expect(onPick).toHaveBeenCalledWith(SLOTS[1])
+  })
+
+  it('marks the pressed time', () => {
+    draw({ picked: SLOTS[0]! })
+    expect(screen.getByRole('button', { name: 'Monday, December 14, 10:00 AM' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Monday, December 14, 10:30 AM' }).getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('says a day with nothing open, and where the next open time is', async () => {
+    draw()
+    const tuesday = screen.getByRole('button', { name: 'Tuesday, December 15, nothing open' })
+    await act(async () => fireEvent.click(tuesday))
+    expect(screen.getByText('Nothing is open on Tuesday, December 15. The next open time is Wednesday, December 16, 2:00 PM.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Monday, December 14' }).getAttribute('aria-current')).toBeNull()
+  })
+
+  it('looks further when nothing is loaded past a day with nothing', async () => {
+    const { onMore } = draw({ more: { ...MORE, done: false } })
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Saturday, December 19, nothing open' })))
+    expect(screen.getByText('Nothing is open on Saturday, December 19. Looking further.')).toBeTruthy()
+    expect(onMore).toHaveBeenCalled()
+  })
+
+  it('says how far the list reaches, and an empty month says so', () => {
+    draw()
+    expect(screen.getByText(/Nothing more is open through Wednesday, January 13\./)).toBeTruthy()
+    cleanup()
+    draw({ slots: [] })
+    expect(screen.getByText(/Nothing is open in the next 31 days\./)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Look further' })).toBeTruthy()
+  })
+})

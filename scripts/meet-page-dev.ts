@@ -744,9 +744,9 @@ export class Tab {
     await this.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: vk, modifiers })
   }
   /** The whole page: the window made as tall as the page for the picture, then put back. */
-  async shot(file: string): Promise<void> {
+  async shot(file: string, whole = true): Promise<void> {
     const m = await this.eval<{ w: number; h: number; vh: number; dpr: number; mobile: boolean }>(`({ w: innerWidth, h: document.documentElement.scrollHeight, vh: innerHeight, dpr: devicePixelRatio, mobile: matchMedia('(pointer: coarse)').matches })`)
-    const tall = Math.min(Math.max(m.h, m.vh), 4000)
+    const tall = whole ? Math.min(Math.max(m.h, m.vh), 4000) : m.vh
     if (tall > m.vh) {
       await this.send('Emulation.setDeviceMetricsOverride', { width: m.w, height: tall, deviceScaleFactor: m.dpr, mobile: m.mobile })
       await sleep(250)
@@ -1272,7 +1272,8 @@ async function shots(port: number, dir: string): Promise<void> {
             await t.go(`http://127.0.0.1:${port}${pathOf(scene.path)}`)
             await scene.run?.(t, width < 600)
             await sleep(250)
-            await t.shot(join(dir, `${name}.png`))
+            // a sheet, a dialog or a menu is shot as the window shows it: a page stretched to its length would move it
+            await t.shot(join(dir, `${name}.png`), !/(sheet|menu|confirm|cancel-wait|at-time)/.test(scene.name))
             console.log(`shot ${name}${t.errors.length ? ` (page threw: ${t.errors[0]})` : ''}`)
           } catch (err) {
             failed++

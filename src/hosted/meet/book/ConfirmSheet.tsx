@@ -261,6 +261,8 @@ export function ConfirmSheet({
 
   const open = start !== null
   const change = (next: boolean) => !next && !busy && onClose()
+  // On a phone the sheet takes the focus itself: a field focused on open would raise the keyboard over the sheet.
+  const self = useRef<HTMLDivElement>(null)
   return wide ? (
     <Dialog open={open} onOpenChange={change}>
       <DialogContent showCloseButton={false} size="sm" className="gap-0 p-5" data-meet-sheet="">
@@ -269,7 +271,7 @@ export function ConfirmSheet({
     </Dialog>
   ) : (
     <Sheet open={open} onOpenChange={change}>
-      <SheetContent side="bottom" showCloseButton={false} // it rises from the bottom edge itself, on the drawer's curve and length (the kit's sheet slides 16px)
+      <SheetContent ref={self} initialFocus={self} side="bottom" showCloseButton={false} // it rises from the bottom edge itself, on the drawer's curve and length (the kit's sheet slides 16px)
         className="max-h-[calc(100dvh-1.5rem)] gap-0 overflow-y-auto p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] motion-safe:data-[side=bottom]:starting:translate-y-[calc(100%+0.75rem)] motion-safe:data-[side=bottom]:data-ending-style:translate-y-[calc(100%+0.75rem)]" data-meet-sheet="">
         {inner(SheetTitle, SheetDescription)}
       </SheetContent>
