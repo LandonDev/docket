@@ -365,23 +365,19 @@ type MemberLike = { id: string; local?: SessionMeta | null; remote?: { threadTyp
  *  done once ended a batch with nothing new, every time the child retried.
  *  `noTurn` says whether an idle child has a user turn but no completed one:
  *  it blocks too, as `interrupted` ("was stopped") when `interrupted` says a
- *  person's Stop ended that turn, else as `no-turn`. A prototype blocks in
- *  that one case alone (it never ran a turn to its end, so it has shown
- *  nothing): errored, stopped, paused or failed after a turn, it shows
- *  looks or lands nothing, and the batch's end does not wait on a press
- *  for it. */
+ *  person's Stop ended that turn, else as `no-turn`. A prototype never
+ *  blocks: it shows looks and lands nothing, so the batch's end does not
+ *  wait on a press for it. */
 function blockOf(
   m: MemberLike & { status: SessionMeta['status'] },
   noTurn?: (m: MemberLike) => boolean,
   interrupted?: (m: MemberLike) => boolean
 ): BlockWhy | null {
-  const prototype = isPrototype(m)
-  if (!prototype) {
-    if (m.local && m.local.status === 'idle' && m.local.failure) return 'failed'
-    const base = BLOCKS[m.status]
-    if (base) return base
-  }
-  if (m.local && m.local.status === 'idle' && !m.local.failure && noTurn?.(m)) return interrupted?.(m) ? 'interrupted' : 'no-turn'
+  if (isPrototype(m)) return null
+  if (m.local && m.local.status === 'idle' && m.local.failure) return 'failed'
+  const base = BLOCKS[m.status]
+  if (base) return base
+  if (m.local && m.local.status === 'idle' && noTurn?.(m)) return interrupted?.(m) ? 'interrupted' : 'no-turn'
   return null
 }
 /** A thread on another host is done when its host said so, or when it went idle (its host reports a settle only after a turn). */
@@ -1265,12 +1261,12 @@ export class Batches {
    *  must not archive it and kill them, V3-C F02). */
   private done(s: SessionMeta): boolean {
     // A prototype holds the batch open only while it works: once it has stopped (showing looks, waiting on his
-    // pick, failed, paused) it is no unfinished work of the batch, whatever he does with the looks. One that is
-    // idle and never finished a turn has not started yet (a thread is idle between its create and its first
-    // send), or was cut before it showed anything: it is not done, as any thread in that state.
+    // pick, failed, paused, cut mid-turn) it is no unfinished work of the batch, whatever he does with the looks.
+    // One no message has reached yet has not started: a thread is idle between its create and its first send
+    // (its row and its `starting` status land together, sessions.ts `send`), and the end must not run in that gap.
     if (s.threadType === 'prototype') {
       if (looksAtWork(s.status)) return false
-      return s.status !== 'idle' || !!s.failure || (this.deps.registry.hasCompletedTurn?.(s.id) ?? true)
+      return s.status !== 'idle' || !!s.failure || (this.deps.registry.hasUserText?.(s.id) ?? true)
     }
     if (s.threadType === 'planning' && s.planCompletedAt && !s.implementationId) return false
     // A landing still in flight (a steer took its call away and the turn ended): the branch is not in yet.

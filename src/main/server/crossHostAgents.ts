@@ -33,6 +33,7 @@ import type { ProjectLinkFacts } from '@shared/projectLinks'
 import type { EffectiveRules } from '@shared/standingRules'
 import { sessionScopeOf } from '@shared/work/ids'
 import { batchMembershipOf, CODE_REPLY_IS_MATERIAL, INTERRUPT_WORDS, taskTitle, type ResolvedSpawn } from './orchestration'
+import { landsNothing } from './landsNothing'
 import type { HostTransport } from './remote/hostLinks'
 import { PeerOfflineError, servePeerCall, type LinkRequest } from './remote/peerCalls'
 import { WorkRefused } from './work/scope'
@@ -660,6 +661,7 @@ export class CrossHostAgents {
     const project = home ? null : this.projectFacts(session.projectId)
     // The standing rules its subagents obey go with each: the far host holds no row for this parent to find them by.
     const rules = this.deps.rulesUnder?.(session) ?? null
+    const noMerge = landsNothing(session, { get: (id) => this.deps.sessions.get(id), getSetting: (key) => this.deps.store.getSetting(key) })
     for (const r of specs) {
       const wire: ThreadSpawnArgs = {
         provider: r.provider,
@@ -676,7 +678,9 @@ export class CrossHostAgents {
         workRoot: this.deps.workRoot(),
         ...(r.preamble ? {} : { preamble: false }),
         ...(project ? { project } : {}),
-        ...(rules ? { rules } : {})
+        ...(rules ? { rules } : {}),
+        // A prototype's tree lands nothing, on any host (landsNothing.ts).
+        ...(noMerge ? { noMerge: true } : {})
       }
       const result = await this.call<ThreadStartResult>(host, session, 'thread.spawn', wire)
       this.record(session.id, {

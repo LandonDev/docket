@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import { DEFAULT_REVIEW_SETTINGS, PROTOTYPE_NO_MERGE, type ReviewSettings } from '@shared/review'
+import { NO_MERGE_PREFIX } from './landsNothing'
 import { MergeRefusal, type MergeBundle } from './mergeBranch'
 import { GateQueue } from './gateQueue'
 import type { GateRunOptions, GateRunResult } from './gateRun'
@@ -258,6 +259,20 @@ describe('merge_branch from a prototype thread', () => {
     expect(calls).toEqual([])
     expect(reviews.landing(proto.id)).toBeNull()
     expect(reg.notices(proto.id)).toEqual([])
+  })
+
+  it('refuses a subagent another host spawned here from under a prototype, and that child\'s own subagents: the mark stands in for the parent this host does not hold', async () => {
+    const { git, calls } = fakeGit()
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, runGate: green, git })
+    const far = reg.add({ cwd: '/wt', threadType: null, parentId: 'a-thread-of-another-host' })
+    reg.store.setSetting(`${NO_MERGE_PREFIX}${far.id}`, '1')
+    expect(await reviews.mergeBranch(far, {})).toBe(PROTOTYPE_NO_MERGE)
+    const under = reg.add({ cwd: '/wt', threadType: null, parentId: far.id })
+    expect(await reviews.mergeBranch(under, {})).toBe(PROTOTYPE_NO_MERGE)
+    expect(calls).toEqual([])
+    // Another host's child with no mark lands as before.
+    const plain = reg.add({ cwd: '/wt', threadType: null, parentId: 'a-thread-of-another-host' })
+    expect(await reviews.mergeBranch(plain, {})).toContain('Merged feature into master')
   })
 })
 

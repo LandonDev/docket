@@ -129,20 +129,20 @@ describe('a prototype in a batch', () => {
     w.set('p', { status: 'running' })
     await w.b.review('m')
     expect(w.runs).toEqual([])
-    w.turnless.delete('p')
     w.set('p', { status: 'idle' })
     await w.b.review('m')
     expect(w.runs.map((r) => r.step)).toEqual(['gate', 'release'])
   })
 
-  it('a prototype cut before it finished a turn has shown nothing: it blocks as any thread in that state, and the master is told', async () => {
+  it('a prototype cut before it finished a turn neither blocks nor holds: it worked, it stopped, the end runs', async () => {
     const w = world([meta('a', { createdAt: 2 }), proto({ status: 'idle' })], [], ['p'])
+    // Its message reached it; his Stop ended the turn before it completed.
     w.fresh.delete('p')
     w.b.landed(w.landed('a'))
     await w.b.review('m')
-    expect(w.b.get('m').blocked).toMatchObject({ sessionId: 'p', why: 'no-turn' })
-    expect(w.runs).toEqual([])
-    expect(w.reports.at(-1)).toMatchObject({ status: 'blocked' })
+    expect(w.b.get('m').blocked).toBeNull()
+    expect(w.runs.map((r) => r.step)).toEqual(['gate', 'release'])
+    expect(w.reports.some((r) => r.status === 'blocked')).toBe(false)
   })
 
   it('a batch of one prototype ends with nothing landed and no step run, once the prototype has stopped', async () => {

@@ -195,7 +195,8 @@ export const LooksRequestSchemas = [
       picture: z.string().max(4_000).optional(),
       url: z.string().max(2_000).optional(),
       branch: z.string().max(400).optional(),
-      round: z.number().int().min(1).max(LOOK_ROUNDS_MAX).optional()
+      // Its bounds are the tool's to refuse in words (looks.ts), the same on every harness.
+      round: z.number().int().optional()
     })
   ),
   request('app.buildLook', z.object({ sessionId: z.string(), look: z.string().max(400), notes: z.string().max(LOOK_BUILD_NOTES_MAX).optional() }))

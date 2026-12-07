@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { NO_MERGE_PREFIX, landsNothing } from '../landsNothing'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import type { CrossHostCaller } from '@shared/contract-crosshost'
 import { CrossHostThreads, OWNER_PREFIX, macPathFor, trimEvent } from './crossHostThreads'
@@ -233,6 +234,17 @@ describe('CrossHostThreads', () => {
     expect(meta.agentType).toBe('implementer')
     expect(r.cwd).toBe('/Users/landon/IdeaProjects/temp-code/.wt')
     expect(registry.sent[0].text).toBe('build it')
+  })
+  it('thread.spawn from under a prototype marks the child: it lands nothing here, where its parent has no row', async () => {
+    const { svc, registry, settings } = service()
+    const spec = { provider: 'claude' as const, model: 'claude-sonnet-5-5', reasoning: 'medium' as const, context1m: false, agentType: 'implementer' as const, task: 'build look B', title: 'Look B', useWorktree: false, cwd: '/srv/agents/work/temp-code' }
+    const marked = (await svc.handle('thread.spawn', { caller, args: { ...spec, noMerge: true } }, ctx)) as { sessionId: string }
+    const plain = (await svc.handle('thread.spawn', { caller, args: spec }, ctx)) as { sessionId: string }
+    expect(settings.get(`${NO_MERGE_PREFIX}${marked.sessionId}`)).toBe('1')
+    expect(settings.has(`${NO_MERGE_PREFIX}${plain.sessionId}`)).toBe(false)
+    const deps = { get: (id: string) => registry.get(id), getSetting: (key: string) => settings.get(key) ?? null }
+    expect(landsNothing(registry.get(marked.sessionId)!, deps)).toBe(true)
+    expect(landsNothing(registry.get(plain.sessionId)!, deps)).toBe(false)
   })
   it('thread.spawn with autoTitle titles the child from its task here; without it, the given title stands', async () => {
     const { svc, registry } = service()

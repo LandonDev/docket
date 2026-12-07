@@ -1,4 +1,5 @@
 import { DEFAULT_STANDING, type EffectiveRules } from '@shared/standingRules'
+import { NO_MERGE_PREFIX } from './landsNothing'
 import { describe, expect, it } from 'vitest'
 import type { ServerFrame } from '@shared/contract'
 import type { MacBridgePush } from '@shared/contract-macbridge'
@@ -154,6 +155,20 @@ describe('CrossHostAgents: start, spawn, supervise', () => {
     expect(call.params.caller).toEqual({ environmentId: BOX, sessionId: 'box-thread', title: 'Box thread', permission: 'auto' })
     expect(call.params.args).toMatchObject({ cwd: '/srv/agents/work/temp-code', workRoot: '/srv/agents/work', firstMessage: 'go' })
     expect(JSON.parse(settings.get(`${CHILDREN_PREFIX}box-thread`)!)).toMatchObject([{ environmentId: MAC, sessionId: 'mac1', kind: 'started' }])
+  })
+  it("a prototype's spawn on another host says the child lands nothing; any other thread's says nothing of it", async () => {
+    const spec = { provider: 'claude' as const, model: 'claude-sonnet-5-5', reasoning: 'medium' as const, context1m: false, agentType: 'implementer' as const, task: 'build look B', useWorktree: false, preamble: true }
+    const proto = setup({ parent: { ...parent, threadType: 'prototype' } as SessionMeta })
+    await proto.agents.spawn({ ...parent, threadType: 'prototype' } as SessionMeta, MAC, [spec])
+    expect((proto.seen.find((c) => c.method === 'thread.spawn')!.params.args as { noMerge?: boolean }).noMerge).toBe(true)
+    const plain = setup()
+    await plain.agents.spawn(parent, MAC, [spec])
+    expect(plain.seen.find((c) => c.method === 'thread.spawn')!.params.args).not.toHaveProperty('noMerge')
+    // A thread spawned here from under a prototype on another host carries the word on to a third.
+    const marked = setup()
+    marked.settings.set(`${NO_MERGE_PREFIX}${parent.id}`, '1')
+    await marked.agents.spawn(parent, MAC, [spec])
+    expect((marked.seen.find((c) => c.method === 'thread.spawn')!.params.args as { noMerge?: boolean }).noMerge).toBe(true)
   })
   it('spawn sends the given title, or the first line with autoTitle so the far host writes one', async () => {
     const { agents, seen } = setup()

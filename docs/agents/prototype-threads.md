@@ -55,8 +55,14 @@ implementer per look. Both texts are budgeted (`claude.prototype`,
 `firstMessage.codex.prototype`, src/shared/promptBudget.ts).
 
 `merge_branch` refuses a prototype thread, and any subagent under one, in
-one line (`PROTOTYPE_NO_MERGE`, src/shared/review.ts; `underPrototype` in
-mergeReview.ts) before any landing starts.
+one line (`PROTOTYPE_NO_MERGE`, src/shared/review.ts) before any landing
+starts. The rule is `landsNothing` (src/main/server/landsNothing.ts): a
+prototype, a subagent under one, and a subagent another host spawned from
+under one. That last child's parent has no row on its host, so the spawn
+says it (`thread.spawn`'s `noMerge`, crossHostAgents.ts), the receiving
+host keeps a mark by the child's id (`nomerge:<id>`,
+remote/crossHostThreads.ts), and a spawn from that child to a third host
+carries the word on.
 
 ## Looks
 
@@ -71,17 +77,20 @@ is on (`LookSchema`, src/shared/looks.ts).
   is refused with what to do instead.
 - The picture must be an absolute path to a png, jpg, webp or gif of at
   most 10 MiB, and its first bytes must be that kind of picture's
-  (`isPicture`): the app copies the file where a window may read it, so a
-  name or a link alone does not pass. The copy is `<the thread's attachment
-  folder>/looks/<id>-<rev>.<ext>`, so the look outlives its scratch
-  worktree and goes when the thread's attachments do, with a small copy
-  beside it (`<id>-<rev>.thumb.png`, 480px on its longest edge, Electron's
-  `nativeImage`; `electronScale`). Each pin writes names of its own: a
-  replaced picture never shares a path with the one before it (a window
-  keeps pictures by path), and the old files go only once the row names
-  the new ones. It keeps the picture's size (`width`, `height`) where it
-  could read it. A host that cannot scale shows the picture itself as the
-  small one.
+  (`isPicture`): the app keeps the file where a window may read it, so a
+  name or a link alone does not pass. The file is read once, bounded
+  (`readCapped`), and the bytes checked are the bytes kept. The copy is
+  `<the thread's attachment folder>/looks/<id>-<rev>.<ext>` (the folder
+  must be the thread's own and no link elsewhere), so the look outlives
+  its scratch worktree and goes when the thread's attachments do, with a
+  small copy beside it (`<id>-<rev>.thumb.png`, 480px on its longest edge,
+  Electron's `nativeImage`; `electronScale`). Each pin writes names of its
+  own: a replaced picture never shares a path with the one before it (a
+  window keeps pictures by path), and the one before it stays on disk
+  until the thread's attachments go, so a build that picked the look a
+  moment earlier still reads the picture it named. It keeps the picture's
+  size (`width`, `height`) where it could read it. A host that cannot
+  scale shows the picture itself as the small one.
 - **Rounds.** `round` is the round a look belongs to: the newest when
   left out, and the next number starts a round ("round 2 mocks": `round:
   2` on each of its looks, which starts it once). Earlier rounds stay; a
@@ -100,8 +109,10 @@ is on (`LookSchema`, src/shared/looks.ts).
   goes when the thread is deleted.
 - Windows read them with `looks.get` (read) and follow the `looks` push,
   which every client gets; the renderer's copy is lib/looks.ts
-  (`useLooks`). A picture is read with `attachment.read` through the
-  lightbox's cache (`imageDataFor`).
+  (`useLooks`), read again each time a view of the thread mounts and, for
+  the threads on screen, when their host's link comes back. A picture is
+  read with `attachment.read` through the lightbox's cache
+  (`imageDataFor`).
 
 ## Its state
 
@@ -134,11 +145,11 @@ its own. Beyond that (`done`, `blockOf`, `archivable`):
 - It holds the batch open only while it works. Once it has stopped,
   whatever the reason (showing looks, a question, failed, stopped, paused),
   the batch's end runs without it.
-- One that is idle and never finished a turn is not done, as any thread in
-  that state: a thread is idle between its create and its first send, and
-  the end must not run in that gap. Cut before it finished a turn, it
-  blocks as `no-turn` or `interrupted` and the master is told; that is the
-  only way a prototype blocks.
+- One no message has reached yet has not started: a thread is idle
+  between its create and its first send, and the end does not run in that
+  gap (`hasUserText`; the row and the `starting` status land together).
+- It never blocks the end, cut mid-turn included: no "the batch cannot
+  finish" for a prototype.
 - Archive done and `then: archive-children` leave a prototype that is
   showing looks he has not picked from; Archive all takes it.
 - A batch of one prototype ends when the prototype stops ("nothing
@@ -217,7 +228,5 @@ live `port` row. While its server is not up the press is held.
 - A prototype on another host than its master. Its looks are that host's:
   the master's board carries no digest for it, Archive done leaves it, its
   settle report there lists no looks, and a build its pick starts is
-  unseen by the master's host, as a far plan's build is. A
-  subagent a prototype spawns on another host is not refused at
-  `merge_branch` there (that host does not hold its parent's row); the
-  thread's own rules still say never merge.
+  unseen by the master's host, as a far plan's build is
+  (docs/agents/workspace-links.md "Left").

@@ -8,6 +8,7 @@ import { LOCAL_ENVIRONMENT_ID } from "./connection/registry";
 import { rowOpen } from "./devPorts";
 import { macBridgeStore } from "./macBridge";
 import { isWebMode } from "./nativeWeb";
+import { afterOpen } from "./tcserver/openPhase";
 import { startThreadResources, threadResourcesStore } from "./threadResources";
 
 /**
@@ -101,11 +102,23 @@ export function resetLooksStore(): void {
   pending.clear();
 }
 
+/** The threads of one host that a view on screen follows now. */
+function followed(environmentId: string): string[] {
+  const prefix = `${environmentId}\u0000`;
+  return [...listeners.keys()].filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length));
+}
+
 registry.onLink((link, event) => {
-  if (event === "removed") return;
+  if (event !== "added") return;
   link.onPush((push) => {
     if (push.push === "looks") put(link.environmentId, push.looks);
   });
+  // A link that comes back missed the pushes sent while it was down: the looks on screen are read again.
+  link.onOpen(() =>
+    afterOpen(link, async () => {
+      await Promise.all(followed(link.environmentId).map((sessionId) => loadLooks(link.environmentId, sessionId)));
+    }),
+  );
 });
 
 // ── a look's picture ──────────────────────────────────────────────────

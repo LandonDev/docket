@@ -272,7 +272,9 @@ export const ThreadSpawnArgsSchema = z
   /** A Work thread's subagent (above); absent for a code thread's. */
   work: ThreadSpawnWorkSchema.optional(),
   /** The standing rules the child obeys, as its parent's host resolved them (standingRules.ts): its first message carries them, since this host holds no row for its parent. */
-  rules: EffectiveRulesSchema.optional()
+  rules: EffectiveRulesSchema.optional(),
+  /** The spawner is a prototype thread or sits under one: the child lands nothing, and this host, which holds no row for its parent, keeps that by the child's id (landsNothing.ts). */
+  noMerge: z.boolean().optional()
   })
   .superRefine((args, ctx) => {
     if (args.work && args.task !== '') ctx.addIssue({ code: 'custom', path: ['task'], message: 'a Work spawn leaves task empty' })

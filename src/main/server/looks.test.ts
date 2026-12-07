@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -431,7 +431,7 @@ describe('Build this', () => {
 })
 
 describe('the pictures on disk', () => {
-  it('a replaced picture takes a path of its own, the row names it before the old file goes, and no old file is left', async () => {
+  it('a replaced picture takes a path of its own, and the one before it stays on disk for a build that already named it', async () => {
     const w = world({ scale: async () => ({ width: 10, height: 10, small: Buffer.from('small') }) })
     const proto = w.add({})
     await w.looks.pin(proto, { title: 'Head', note: 'n', picture: await w.picture('a.png', 'first') })
@@ -443,16 +443,41 @@ describe('the pictures on disk', () => {
     expect(second.picture).not.toBe(first.picture)
     expect(second.thumb).not.toBe(first.thumb)
     expect((await readFile(second.picture!)).equals(pictureBytes('a.png', 'second'))).toBe(true)
-    expect(await stat(first.picture!).catch(() => null)).toBeNull()
-    expect(await stat(first.thumb!).catch(() => null)).toBeNull()
-    // Another kind of file, then no picture at all: each time the one before goes.
+    // A build that picked the look a moment before the replacement still reads the picture it named.
+    expect((await readFile(first.picture!)).equals(pictureBytes('a.png', 'first'))).toBe(true)
+    expect((await stat(first.thumb!)).isFile()).toBe(true)
+    // Another kind of file, then no picture at all.
     await w.looks.pin(proto, { title: 'Head', note: 'n', picture: await w.picture('a.webp') })
-    const third = w.looks.get('proto').looks[0]
-    expect(third.picture!.endsWith('.webp')).toBe(true)
-    expect(await stat(second.picture!).catch(() => null)).toBeNull()
+    expect(w.looks.get('proto').looks[0].picture!.endsWith('.webp')).toBe(true)
     await w.looks.pin(proto, { title: 'Head', note: 'n', url: 'http://localhost:1/a' })
     expect(w.looks.get('proto').looks[0].picture).toBeUndefined()
-    expect(await stat(third.picture!).catch(() => null)).toBeNull()
+  })
+
+  it('keeps the bytes it checked: a path swapped after the read changes nothing, and a small copy that cannot be written is the picture itself', async () => {
+    let swapped = ''
+    const w = world({
+      scale: async () => {
+        // The path now names something else: the look keeps what was read.
+        await writeFile(swapped, 'not a picture any more')
+        return null
+      }
+    })
+    const proto = w.add({})
+    swapped = await w.picture('a.png', 'as read')
+    await w.looks.pin(proto, { title: 'Head', note: 'n', picture: swapped })
+    expect((await readFile(w.looks.get('proto').looks[0].picture!)).equals(pictureBytes('a.png', 'as read'))).toBe(true)
+  })
+
+  it("refuses to keep a picture when the thread's looks folder is a link to another place", async () => {
+    const w = world()
+    const proto = w.add({})
+    const elsewhere = join(root, 'elsewhere')
+    await mkdir(elsewhere)
+    await mkdir(join(root, 'attachments', 'proto'), { recursive: true })
+    await symlink(elsewhere, join(root, 'attachments', 'proto', 'looks'))
+    expect(await w.looks.pin(proto, { title: 'Head', note: 'n', picture: await w.picture('a.png') })).toBe("refused: the picture could not be kept (the thread's looks folder is a link to another place).")
+    expect(await readdir(elsewhere)).toEqual([])
+    expect(w.looks.get('proto').looks).toEqual([])
   })
 
   it('pins made at once land one after another: the same title is one look, and a full round stays full', async () => {

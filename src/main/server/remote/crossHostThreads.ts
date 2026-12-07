@@ -64,6 +64,7 @@ import {
   worktreeFor
 } from '../orchestration'
 import { attachmentDirsOf } from '../attachmentDir'
+import { NO_MERGE_PREFIX } from '../landsNothing'
 import { pushBranch as pushBranchToOrigin } from '../mergeBranch'
 import { remapper, stripSlash, type HistoryMapping } from '../pathMap'
 import type { SessionRegistry } from '../sessions'
@@ -966,6 +967,8 @@ export class CrossHostThreads {
     )
     // The spawner gave no title: write one from the task, here where the model call runs.
     if (args.autoTitle) this.deps.registry.titleFromTask?.(child.id, args.task)
+    // Spawned from under a prototype: merge_branch refuses this child and its own subagents here (landsNothing.ts).
+    if (args.noMerge) this.deps.store.setSetting(`${NO_MERGE_PREFIX}${child.id}`, '1')
     this.remember(caller, child.id)
     this.lastStatus.set(child.id, child.status)
     return { sessionId: child.id, title: child.title, cwd, projectId: placed.projectId, ...(placed.cwdNote ? { cwdNote: placed.cwdNote } : {}) }

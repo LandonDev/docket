@@ -1,6 +1,6 @@
 import { nanoid } from 'nanoid'
-import { copyFile, mkdir, open, readFile, rm, stat, writeFile } from 'node:fs/promises'
-import { dirname, extname, isAbsolute, join } from 'node:path'
+import { mkdir, open, realpath, rm, writeFile } from 'node:fs/promises'
+import { extname, isAbsolute, join } from 'node:path'
 import { clampReasoning, modelInfo, resolveModel, supportsContext1m, type ProviderId, type Reasoning } from '@shared/catalog'
 import type { CreateSessionInput } from '@shared/contract'
 import type { Attachment, SessionMeta, UserTextBy } from '@shared/events'
@@ -70,19 +70,26 @@ interface Kept {
   height?: number
 }
 
-/** The first bytes of the four kinds of picture a look may be. */
-async function isPicture(path: string): Promise<boolean> {
+/** Whether these bytes start as one of the four kinds of picture a look may be. */
+function isPicture(head: Buffer): boolean {
+  if (head.length < 12) return false
+  const png = head.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+  const jpg = head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff
+  const gif = ['GIF87a', 'GIF89a'].includes(head.toString('latin1', 0, 6))
+  const webp = head.toString('latin1', 0, 4) === 'RIFF' && head.toString('latin1', 8, 12) === 'WEBP'
+  return png || jpg || gif || webp
+}
+
+/** A file's bytes, read once and never past `max` + 1: what is checked is what is kept. */
+async function readCapped(path: string, max: number): Promise<Buffer | null> {
   const file = await open(path, 'r').catch(() => null)
-  if (!file) return false
+  if (!file) return null
   try {
-    const head = Buffer.alloc(12)
-    const { bytesRead } = await file.read(head, 0, 12, 0)
-    if (bytesRead < 12) return false
-    const png = head.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
-    const jpg = head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff
-    const gif = ['GIF87a', 'GIF89a'].includes(head.toString('latin1', 0, 6))
-    const webp = head.toString('latin1', 0, 4) === 'RIFF' && head.toString('latin1', 8, 12) === 'WEBP'
-    return png || jpg || gif || webp
+    const info = await file.stat()
+    if (!info.isFile()) return null
+    const bytes = Buffer.alloc(Math.min(info.size, max + 1))
+    const { bytesRead } = await file.read(bytes, 0, bytes.length, 0)
+    return bytes.subarray(0, bytesRead)
   } finally {
     await file.close()
   }
@@ -299,14 +306,16 @@ export class Looks {
     const picture = args.picture?.trim() || undefined
     if (!url && !picture) return 'refused: a look needs a picture, a live address (url), or both.'
     if (url && !/^https?:\/\/\S+$/i.test(url)) return `refused: url must be an http(s) address, not "${url.slice(0, 80)}".`
+    let bytes: Buffer | null = null
     if (picture) {
       if (!isAbsolute(picture)) return `refused: picture must be an absolute path, not "${picture.slice(0, 120)}".`
       if (!PICTURE_EXTS.has(extname(picture).toLowerCase())) return `refused: picture must be a png, jpg, webp or gif file, not "${extname(picture) || 'a file with no extension'}".`
-      const info = await stat(picture).catch(() => null)
-      if (!info?.isFile()) return `refused: no picture at ${picture}.`
-      if (info.size > LOOK_PICTURE_MAX_BYTES) return `refused: the picture is ${(info.size / 1024 / 1024).toFixed(1)} MiB; ${LOOK_PICTURE_MAX_BYTES / 1024 / 1024} at most.`
-      // The app copies the file where a window may read it: only a picture is copied, whatever the name says or links to.
-      if (!(await isPicture(picture))) return `refused: ${picture} is not a png, jpg, webp or gif picture.`
+      // One bounded read: the bytes checked here are the bytes kept, whatever the path names a moment later.
+      bytes = await readCapped(picture, LOOK_PICTURE_MAX_BYTES)
+      if (!bytes) return `refused: no picture at ${picture}.`
+      if (bytes.length > LOOK_PICTURE_MAX_BYTES) return `refused: the picture is over ${LOOK_PICTURE_MAX_BYTES / 1024 / 1024} MiB; ${LOOK_PICTURE_MAX_BYTES / 1024 / 1024} at most.`
+      // The app keeps the file where a window may read it: only a picture is kept, whatever the name says or links to.
+      if (!isPicture(bytes)) return `refused: ${picture} is not a png, jpg, webp or gif picture.`
     }
 
     const doc = this.get(session.id)
@@ -323,9 +332,9 @@ export class Looks {
     const id = had?.id ?? nanoid(10)
 
     let kept: Kept | null = null
-    if (picture) {
+    if (picture && bytes) {
       try {
-        kept = await this.keep(session, id, picture)
+        kept = await this.keep(session, id, bytes, extname(picture).toLowerCase())
       } catch (err) {
         return `refused: the picture could not be kept (${err instanceof Error ? err.message : String(err)}).`
       }
@@ -346,9 +355,9 @@ export class Looks {
       at: this.now()
     }
     const looks = had ? doc.looks.map((each) => (each.id === id ? look : each)) : [...doc.looks, look]
+    // A replaced look's files stay on disk until the thread's attachments go: a build that picked the look a
+    // moment ago still reads the picture it named.
     this.save({ ...this.get(session.id), looks })
-    // The replaced look's files go only now, once the row names the new ones.
-    if (had && had.picture !== look.picture) await this.drop(had.picture ? { picture: had.picture, thumb: had.thumb ?? had.picture } : null, join(this.deps.attachmentDir(session), 'looks'))
     const shown = looksOfRound(looks, round)
     const letter = lookLetter(shown.findIndex((each) => each.id === id))
     const rounds = round > 1 ? ` of round ${round}` : ''
@@ -358,29 +367,34 @@ export class Looks {
   /**
    * The app's own copy of a look's picture, and its small one, under names
    * of their own each time: a replaced picture never shares a path with the
-   * one before it, so no reader holds the old bytes under the new look.
+   * one before it, so no reader holds the old bytes under the new look. The
+   * folder must be the thread's own `looks` folder and no link elsewhere.
    */
-  private async keep(session: SessionMeta, id: string, from: string): Promise<Kept> {
-    const dir = join(this.deps.attachmentDir(session), 'looks')
+  private async keep(session: SessionMeta, id: string, bytes: Buffer, ext: string): Promise<Kept> {
+    const home = this.deps.attachmentDir(session)
+    const dir = join(home, 'looks')
     await mkdir(dir, { recursive: true })
+    if ((await realpath(dir)) !== join(await realpath(home), 'looks')) throw new Error("the thread's looks folder is a link to another place")
     const stem = `${id}-${nanoid(6)}`
-    const picture = join(dir, `${stem}${extname(from).toLowerCase()}`)
-    await copyFile(from, picture)
-    const read = await (this.deps.scale ?? (async () => null))(await readFile(picture), LOOK_THUMB_EDGE).catch(() => null)
+    const picture = join(dir, `${stem}${ext}`)
+    // `wx`: a name of its own is never an existing file's.
+    await writeFile(picture, bytes, { flag: 'wx' })
+    const read = await (this.deps.scale ?? (async () => null))(bytes, LOOK_THUMB_EDGE).catch(() => null)
     const size = read && read.width > 0 && read.height > 0 ? { width: read.width, height: read.height } : {}
     if (!read?.small) return { picture, thumb: picture, ...size }
     const thumb = join(dir, `${stem}.thumb.png`)
-    await writeFile(thumb, read.small)
-    return { picture, thumb, ...size }
+    // A small copy that cannot be written is no reason to lose the look: the picture stands in for it.
+    const wrote = await writeFile(thumb, read.small, { flag: 'wx' }).then(
+      () => true,
+      () => false
+    )
+    return { picture, thumb: wrote ? thumb : picture, ...size }
   }
 
-  /** Remove a look's kept files; with `within`, only the ones that sit in that folder (a row from elsewhere names none of ours). */
-  private async drop(kept: Pick<Kept, 'picture' | 'thumb'> | null, within?: string): Promise<void> {
+  /** Remove a look's kept files. */
+  private async drop(kept: Pick<Kept, 'picture' | 'thumb'> | null): Promise<void> {
     if (!kept) return
-    for (const path of new Set([kept.picture, kept.thumb])) {
-      if (within && dirname(path) !== within) continue
-      await rm(path, { force: true }).catch(() => {})
-    }
+    for (const path of new Set([kept.picture, kept.thumb])) await rm(path, { force: true }).catch(() => {})
   }
 
   /** The look a thread's word names: an id, a letter of the newest round, or a title. */
