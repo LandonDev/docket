@@ -213,6 +213,17 @@ export function pickTicks(people: readonly Person[], cells: readonly number[]): 
   return out;
 }
 
+/**
+ * Whether a best time offers a span other than the set meeting's own, so a Move to it moves something: a times run any
+ * start but the saved one; a days run always (its start is his to type, or all day); a weekly run always (its Day
+ * offers the weeks ahead). Every run does while nothing is set.
+ */
+export function offersMove(run: Pick<Ranked, "cells">, report: Pick<PollReport, "cells" | "poll">): boolean {
+  const set = report.poll.picked;
+  if (!set || report.poll.mode !== "times") return true;
+  return startsIn(run, report).some((start) => start !== set.start || start + report.poll.length * 60_000 !== set.end);
+}
+
 /** The starts a run offers a meeting of `length` minutes, each a cell's start the meeting still fits after. */
 export function startsIn(run: Pick<Ranked, "cells">, report: Pick<PollReport, "cells" | "poll">): number[] {
   const cells = run.cells.map((i) => report.cells[i]).filter((c): c is Cell => !!c && c.start !== undefined);

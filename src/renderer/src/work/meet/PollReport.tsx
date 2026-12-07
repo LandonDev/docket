@@ -22,7 +22,7 @@ import { draftMail, meetErrorWords, meetWrites, saveCsv, useMeetOrigin, usePoll,
 import { HeatGrid, type GridLight } from "./HeatGrid";
 import { PickDialog } from "./PickDialog";
 import { openMaker, openShare, setPlace } from "./place";
-import { answerAt, answerName, cellWords, csvOf, fileNameOf, fitsWords, gridOf, meetingRun, namesLine, peopleOf, PERSON_WORDS, runPassed, runWords, tableOf, tsvOf, type Person } from "./report";
+import { answerAt, answerName, cellWords, csvOf, fileNameOf, fitsWords, gridOf, meetingRun, namesLine, offersMove, peopleOf, PERSON_WORDS, runPassed, runWords, tableOf, tsvOf, type Person } from "./report";
 import { useMinute } from "../tasks/minute";
 
 /**
@@ -180,13 +180,13 @@ export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; 
   const grid = useMemo(() => gridOf(report.cells, poll), [report.cells, poll]);
   const people = useMemo(() => peopleOf(report), [report]);
   // The meeting a pick made, read from its saved start and end: its own row first, saying Set, whether or not LifeOS
-  // still ranks it; a best time that is the same span is that row, never drawn twice. Every other row moves it.
+  // still ranks it. A best time stays a row of its own, with Move…, while it offers any span but the saved one (another
+  // start that day, another hour of a whole day, another week); one that offers only the saved span is not drawn.
   const meeting = useMemo(() => meetingRun(report), [report]);
   const setRun = meeting?.run ?? null;
-  const listed = setRun ? best.filter((r) => r.cells.join(",") !== setRun.cells.join(",")) : best;
-  const rows = setRun ? [setRun, ...listed] : listed;
+  const rows: { key: string; run: Ranked; set: boolean }[] = [...(setRun ? [{ key: "set", run: setRun, set: true }] : []), ...best.filter((r) => offersMove(r, report)).map((r) => ({ key: r.cells.join(","), run: r, set: false }))];
   // The time the grid rings and Asked speaks for until he chooses one: the meeting's own once it is set, else the best.
-  const current = rows.find((r) => r.cells.join(",") === runKey) ?? setRun ?? best[0] ?? null;
+  const current = rows.find((r) => r.key === runKey)?.run ?? setRun ?? best[0] ?? null;
   const lit = person ? people.find((p) => p.key === person)?.answer : null;
   const light: GridLight = lit ? { kind: "person", answer: lit } : current && pressed === null ? { kind: "run", cells: current.cells } : null;
   // What the people's states speak for: the cell ringed on the grid while one is, else the best time chosen.
@@ -222,8 +222,8 @@ export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; 
             </h2>
             {rows.length ? (
               <div role="list" className="-mx-2 flex flex-col gap-0.5">
-                {rows.map((r, k) => (
-                  <BestRow key={r.cells.join(",")} run={r} words={r === setRun ? meeting! : undefined} first={k === 0 && !poll.picked} set={r === setRun} moving={!!poll.picked} report={report} current={!lit && pressed === null && r === current} onSelect={() => (setRunKey(r.cells.join(",")), setPerson(null), setPressed(null))} onPick={() => setPicking(r)} />
+                {rows.map((row, k) => (
+                  <BestRow key={row.key} run={row.run} words={row.set ? meeting! : undefined} first={k === 0 && !poll.picked} set={row.set} moving={!!poll.picked} report={report} current={!lit && pressed === null && row.run === current} onSelect={() => (setRunKey(row.key), setPerson(null), setPressed(null))} onPick={() => setPicking(row.run)} />
                 ))}
               </div>
             ) : (

@@ -77,10 +77,15 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
   const firstMinute = cells[0]?.minute ?? 540;
   const weekly = poll.mode === "weekly" ? datesOfWeekday(cells[0]?.weekday ?? 1, today, 9).filter((d) => instantIn(d, firstMinute, zone) > Date.now()).slice(0, 8) : [];
   const dates = poll.mode === "days" ? cells.map((c) => c.date!).filter(Boolean) : weekly;
-  const [start, setStart] = useState(String(starts[0] ?? cells[0]?.start ?? 0));
-  const [minute, setMinute] = useState(String(minutes[0] ?? cells[0]?.minute ?? 540));
-  const [date, setDate] = useState(dates[0] ?? "");
-  const [time, setTime] = useState("09:00");
+  // A move opens on the first time that is not the meeting's own: the saved span again would move nothing.
+  const saved = poll.picked;
+  const isSaved = (from: number): boolean => !!saved && from === saved.start && from + poll.length * 60_000 === saved.end;
+  const firstStart = starts.find((s) => !isSaved(s)) ?? starts[0];
+  const firstDay = poll.mode === "weekly" ? (dates.flatMap((d) => minutes.map((m) => ({ d, m }))).find(({ d, m }) => !isSaved(instantIn(d, m, zone))) ?? { d: dates[0], m: minutes[0] }) : null;
+  const [start, setStart] = useState(String(firstStart ?? cells[0]?.start ?? 0));
+  const [minute, setMinute] = useState(String(firstDay?.m ?? minutes[0] ?? cells[0]?.minute ?? 540));
+  const [date, setDate] = useState(firstDay?.d ?? dates[0] ?? "");
+  const [time, setTime] = useState(poll.mode === "days" && dates[0] && isSaved(instantIn(dates[0], 540, zone)) ? "10:00" : "09:00");
   const [allDay, setAllDay] = useState(false);
   // His own ticks, kept by person; everyone else's tick is the default for the time chosen (`states`, below).
   const [mine, setMine] = useState<ReadonlyMap<string, boolean>>(() => new Map());
@@ -125,6 +130,8 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
   const attendees = people.filter((p) => ticked(p) && p.email).map((p) => p.email!.toLowerCase());
   const noCalendar = !poll.target;
   const passed = from < Date.now();
+  // The time chosen is the meeting's own: a move there would move nothing, yet tell everyone invited.
+  const same = !!saved && from === saved.start && to === saved.end;
   useLayoutEffect(() => onWhen(when), [when, onWhen]);
   const said = pickWords(moving, attendees.length, poll.state === "open");
   // With no calendar nothing can be added or moved: the dialog says why, under the people, and its line says nothing.
@@ -154,7 +161,7 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (!noCalendar && !passed) send();
+        if (!noCalendar && !passed && !same) send();
       }}
     >
       <ModalBody>
@@ -227,9 +234,9 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
           </div>
         </section>
         <Invitation report={report} />
-        {noCalendar ? <ErrorLine error="This poll has no calendar to write to. Give it one in Edit." /> : passed ? <ErrorLine error="That time has passed. Pick a later one." /> : <ErrorLine error={error} />}
+        {noCalendar ? <ErrorLine error="This poll has no calendar to write to. Give it one in Edit." /> : passed ? <ErrorLine error="That time has passed. Pick a later one." /> : same ? <ErrorLine error="The meeting is already at this time." /> : <ErrorLine error={error} />}
       </ModalBody>
-      <DialogFooter onCancel={onClose} confirmLabel={said.press} pending={pending} disabled={noCalendar || passed} />
+      <DialogFooter onCancel={onClose} confirmLabel={said.press} pending={pending} disabled={noCalendar || passed || same} />
     </form>
   );
 }

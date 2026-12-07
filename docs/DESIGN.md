@@ -5278,7 +5278,10 @@ of each).
   row, first, read from its saved start and end ("11:00 to 11:30 AM", inside
   the best time 11:00 AM to 12:00 PM, which stays a row of its own to move
   to), whether or not it is still a best time; until he chooses a time it is
-  the one ringed, else the first. Asked under it: the 32px
+  the one ringed, else the first. A best time stays a row while it offers any
+  span but the saved one (another start, another hour of a whole day, another
+  week); its Move opens on the first such span, and while the span chosen is
+  the saved one the press is off, "The meeting is already at this time." Asked under it: the 32px
   rows of People's shape, each person where they stand at the time chosen, or
   at the cell ringed on the grid while one is (the best time again once it is
   cleared); a

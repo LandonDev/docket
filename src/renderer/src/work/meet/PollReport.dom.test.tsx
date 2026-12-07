@@ -498,6 +498,70 @@ describe("Pick", () => {
     expect(within(await screen.findByRole("dialog")).getByText("Sends the invitation")).toBeTruthy();
   });
 
+  it("opens a Move on the first time that is not the meeting's own, and keeps the press off on the meeting's own time", async () => {
+    // Set for 11:00 to 11:30 AM; the best time around it, 11:00 AM to 12:00 PM, offers 11:00 and 11:30.
+    const { convex } = body({ ...REPORT, poll: { ...POLL, state: "picked", picked: { start: AT(1, 11), end: AT(1, 11, 30) } } });
+    convex.onWrite("meet:pick", () => ({ opId: "op4", eventId: "ev1" }));
+    fireEvent.click(within(best()[1]!).getByRole("button", { name: /^Move the meeting to / }));
+    const dialog = await screen.findByRole("dialog");
+    const press = () => within(dialog).getByRole("button", { name: "Move the meeting" }) as HTMLButtonElement;
+    expect(within(dialog).getByRole("heading", { name: "Tue, Dec 15, 11:30 AM to 12:00 PM" })).toBeTruthy();
+    expect(press().disabled).toBe(false);
+    // Back to 11:00, the meeting's own time: nothing would move, so the press is off and says why.
+    await act(async () => fireEvent.click(within(dialog).getByRole("combobox", { name: "Starts" })));
+    const eleven = await screen.findByRole("option", { name: "11:00 AM" });
+    await act(async () => {
+      fireEvent.pointerDown(eleven, { pointerType: "mouse" });
+      fireEvent.click(eleven);
+    });
+    expect(press().disabled).toBe(true);
+    expect(within(dialog).getByText("The meeting is already at this time.")).toBeTruthy();
+    fireEvent.submit(dialog.querySelector("form")!);
+    expect(writesOf(convex, "meet:pick")).toEqual([]);
+  });
+
+  it("draws no Move for a best time that offers only the meeting's own time", () => {
+    // Set for 11:00 to 11:30 AM, and the only best time is that half hour: nothing to move to.
+    const run = { start: 4, cells: [ROWS + 4], from: AT(1, 11), to: AT(1, 11, 30), free: ["a_sam", "a_dana", "a_priya", "a_jordan"], ifNeeded: [], cant: [], lostMust: [], mine: false };
+    body({ ...REPORT, ranked: [run], poll: { ...POLL, state: "picked", picked: { start: AT(1, 11), end: AT(1, 11, 30) } } });
+    expect(best()).toHaveLength(1);
+    expect(best()[0]!.querySelector("[data-best-set]")!.textContent).toBe("Set");
+    expect(screen.queryByRole("button", { name: /^Move the meeting to / })).toBeNull();
+  });
+
+  it("keeps a whole-days best time on the meeting's own day, and moves to another hour of it", async () => {
+    // Set for Wed, Dec 16, 9:00 to 11:00 AM: Wednesday is still a best time, for another hour or the whole day.
+    const { convex } = body({ ...DAYS_REPORT, poll: { ...DAYS_REPORT.poll, state: "picked", picked: { start: AT(2, 9), end: AT(2, 11) } } });
+    convex.onWrite("meet:pick", () => ({ opId: "op5", eventId: "ev1" }));
+    const rows = best();
+    expect(rows[0]!.querySelector("[data-best-set]")!.textContent).toBe("Set");
+    expect(rows[0]!.textContent).toContain("Wed, Dec 169:00 to 11:00 AM");
+    expect(rows[1]!.textContent).toContain("Wed, Dec 16All day");
+    fireEvent.click(within(rows[1]!).getByRole("button", { name: /^Move the meeting to / }));
+    const dialog = await screen.findByRole("dialog");
+    // It opens an hour on from the meeting's own start, so the press moves something.
+    expect(within(dialog).getByRole("heading", { name: "Wed, Dec 16, 10:00 AM to 12:00 PM" })).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Move the meeting" }));
+    await waitFor(() => expect(writesOf(convex, "meet:pick")).toHaveLength(1));
+    expect(writesOf(convex, "meet:pick")[0]).toMatchObject({ start: AT(2, 10), end: AT(2, 12) });
+  });
+
+  it("keeps a weekly best time the meeting fills, and moves to the same time another week", async () => {
+    // An hour's meeting set for Tue, Dec 15, 3:30 to 4:30 PM fills the Tuesday best time; its Day offers Dec 22.
+    const weekly = { ...WEEKLY_REPORT, poll: { ...WEEKLY_REPORT.poll, length: 60, state: "picked" as const, picked: { start: AT(1, 15, 30), end: AT(1, 16, 30) } } };
+    const { convex } = body(weekly);
+    convex.onWrite("meet:pick", () => ({ opId: "op6", eventId: "ev1" }));
+    const rows = best();
+    expect(rows[0]!.textContent).toContain("Tue, Dec 153:30 to 4:30 PM");
+    expect(rows[1]!.textContent).toContain("Tuesdays3:30 to 4:30 PM");
+    fireEvent.click(within(rows[1]!).getByRole("button", { name: /^Move the meeting to / }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("heading", { name: "Tue, Dec 22, 3:30 to 4:30 PM" })).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Move the meeting" }));
+    await waitFor(() => expect(writesOf(convex, "meet:pick")).toHaveLength(1));
+    expect(writesOf(convex, "meet:pick")[0]).toMatchObject({ start: AT(8, 15, 30), end: AT(8, 16, 30) });
+  });
+
   it("follows a move with no one invited in a move's words, never Adding", async () => {
     const { convex } = body({ ...REPORT, poll: { ...POLL, state: "picked", picked: { start: AT(1, 11), end: AT(1, 11, 30) } } });
     convex.onWrite("meet:pick", () => ({ opId: "op2", eventId: "ev1" }));
@@ -508,6 +572,8 @@ describe("Pick", () => {
     picked.follows = [];
     fireEvent.click(within(dialog).getByRole("button", { name: "Move the meeting" }));
     await waitFor(() => expect(picked.follows).toHaveLength(1));
+    // A real move: to 11:30, never onto the meeting's own 11:00.
+    expect(writesOf(convex, "meet:pick")[0]).toMatchObject({ start: AT(1, 11, 30), end: AT(1, 12) });
     expect(picked.follows[0]![3]).toEqual(pickTold(true, 0, "Spring planning call"));
     expect((picked.follows[0]![3] as { waiting: string; done: string }).waiting).toBe("Moving Spring planning call");
   });

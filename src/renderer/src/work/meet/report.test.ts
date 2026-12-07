@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AnswerRow, Cell, PollReport } from "@shared/work/meet";
-import { answerAt, cellWords, meetingCells, meetingRun, csvOf, datesOfWeekday, fileNameOf, fitsWords, gridOf, namesLine, peopleOf, pickTicks, runPassed, runWords, startsIn, tableOf, tsvOf } from "./report";
+import { answerAt, cellWords, meetingCells, meetingRun, offersMove, csvOf, datesOfWeekday, fileNameOf, fitsWords, gridOf, namesLine, peopleOf, pickTicks, runPassed, runWords, startsIn, tableOf, tsvOf } from "./report";
 import { AT, CELLS, DAYS_REPORT, POLL, RANKED, REPORT, ROWS, WEEKLY_REPORT } from "./samples";
 
 const answer = (id: string, name: string, cells: string, over: Partial<AnswerRow> = {}): AnswerRow => ({ _id: id, name, email: `${id}@example.com`, confirmed: true, must: false, cells, answers: {}, at: 0, updatedAt: 0, ...over });
@@ -215,5 +215,20 @@ describe("the meeting a pick made", () => {
     const weekly = meetingRun({ ...WEEKLY_REPORT, poll: { ...WEEKLY_REPORT.poll, state: "picked", picked: { start: AT(3, 16), end: AT(3, 16, 30) } } })!;
     expect([weekly.day, weekly.span]).toEqual(["Thu, Dec 17", "4:00 to 4:30 PM"]);
     expect(meetingRun(REPORT)).toBeNull();
+  });
+});
+
+describe("a best time to move the meeting to", () => {
+  const set = (report: PollReport, start: number, end: number): PollReport => ({ ...report, poll: { ...report.poll, state: "picked", picked: { start, end } } });
+  // A Move must move something: a best time stays one while it offers any span but the saved one.
+  it.each([
+    ["nothing set", REPORT, [ROWS + 4], true],
+    ["a times best time with another start", set(REPORT, AT(1, 11), AT(1, 11, 30)), [ROWS + 4, ROWS + 5], true],
+    ["a times best time of the meeting's own half hour alone", set(REPORT, AT(1, 11), AT(1, 11, 30)), [ROWS + 4], false],
+    ["a times best time elsewhere", set(REPORT, AT(1, 11), AT(1, 11, 30)), [ROWS + 2, ROWS + 3], true],
+    ["a whole day the meeting is on", set(DAYS_REPORT, AT(2, 9), AT(2, 11)), [2], true],
+    ["a weekly time the meeting fills", set({ ...WEEKLY_REPORT, poll: { ...WEEKLY_REPORT.poll, length: 60 } }, AT(1, 15, 30), AT(1, 16, 30)), [1, 2], true],
+  ] as const)("%s: %s", (_, report, cells, offers) => {
+    expect(offersMove({ cells: [...cells] }, report)).toBe(offers);
   });
 });
