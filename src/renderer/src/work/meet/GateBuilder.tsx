@@ -149,7 +149,7 @@ export function GateBuilder({
         </>
       ) : null}
       {askedFor && readOnly ? (
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-balance text-muted-foreground">
           {gate.domains.length ? `Only addresses at ${gate.domains.join(", ")}, ${confirm ? "confirmed by a code" : "not confirmed"}` : confirm ? "Confirmed by a code" : "Not confirmed"}
         </p>
       ) : null}
@@ -231,7 +231,7 @@ function QuestionBody({ question, onSave, onClose }: { question: GateQuestion | 
           </Field>
         ) : null}
         {type === "phone" ? null : (
-          <FieldRow label="Save answer to contact" description={<span className="block text-pretty">When the address is confirmed</span>}>
+          <FieldRow label="Save answer to contact" description={<span className="block text-balance">When the address is confirmed</span>}>
             <ChoiceSelect label="Save answer to contact" value={maps === "phone" ? "none" : maps} options={MAPS} onChange={setMaps} />
           </FieldRow>
         )}
