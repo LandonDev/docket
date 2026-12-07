@@ -11,9 +11,9 @@ component builds each surface, and how**. Nothing here is built yet.
 - **Thread** — a session inside a project. Six types: **chat**,
   **planning** (produces a plan document file), **project-plan** (the
   project-wide plan with milestones, docs/PROJECT-PLAN.md), **implementation**
-  (todo-first, not chat-shaped), **orchestration** (subagent-first),
-  **research**. Threads sit in a strip at the top of the main view. Planning
-  threads hand off: ONE implementation or orchestration thread is started
+  (todo-first, not chat-shaped), **research**, and the retired
+  **orchestration**, whose old rows still open. Threads sit in a strip at the top of the main view. Planning
+  threads hand off: ONE implementation thread is started
   *from* a plan file, which seeds its task list. A project plan hands off
   one milestone at a time, never the whole plan.
 - **Later (design for it now, build later):** the app grows into an ADE
@@ -1007,7 +1007,7 @@ that hides chips fades over 24px (`useOverflowEdges`, `OVERFLOW_FADE`).
   on an empty strip, opening a `Popover`
   of `Item` rows, one per thread type, each with its tinted `TypeGlyph`;
   Research keeps an options button whose tune view swaps in place with Back.
-  Orchestration is retired and offered nowhere (`STARTABLE_THREAD_TYPES`).
+  Orchestration is retired and offered nowhere on the desktop (`STARTABLE_THREAD_TYPES`); the phone's pickers follow in their own lane.
 
 File and terminal tabs (chrome/SurfaceTabs.tsx) take the chip's shape on a
 line `Tabs`: a 36px bar with its hairline, each tab 28px with the file-type

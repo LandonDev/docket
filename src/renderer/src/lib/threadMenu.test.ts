@@ -74,6 +74,13 @@ describe("threadMenuRows by status", () => {
 });
 
 describe("threadMenuRows: Type", () => {
+  it("an old orchestration row keeps its own type listed and ticked; no other row lists it", () => {
+    const type = row(threadMenuRows(facts({ threadType: "orchestration" })), "type");
+    if (type?.kind !== "sub") throw new Error("no Type submenu");
+    expect(ids(type.items).at(-1)).toBe("type:orchestration");
+    expect(type.items.filter((i) => i.kind === "item" && i.checked).map((i) => i.kind === "item" && i.id)).toEqual(["type:orchestration"]);
+  });
+
   it("lists every startable type with the thread's own checked, disabled with its reason while the thread is live", () => {
     const type = row(threadMenuRows(facts({ threadType: "planning" })), "type");
     if (type?.kind !== "sub") throw new Error("no Type submenu");

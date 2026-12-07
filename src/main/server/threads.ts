@@ -124,13 +124,11 @@ function appToolsNote(session: SessionMeta): string {
 ${SHOWING_VISUALS}${notes}`
 }
 
-/** A code chat's handoffs: plan, implement or research, and the one question when no type is named. */
-const codeChatHandoffs = (id: string): string => `Handoffs: when the user says to go ahead and names a thread type (plan / implement / research), start that thread NOW with app_start_thread (threadType 'planning' / 'implementation' / 'research'; research runs on claude) with seedThreadIds: ["${id}"] so it starts from this conversation — no confirmation, no summary of what you are about to do. A "go" right after you said the ask is a research job names research.
-When the user says to go ahead and names no thread type (and you did not just name research), ask exactly one question — which thread type — and start it on their answer. That is the only handoff question allowed.
+/** A code chat's handoffs: plan, implement or research, and the one question when no type is named; a small fix it makes itself. */
+const codeChatHandoffs = (id: string): string => `Make a small fix the user asks for here: land it on the project's branch in the project's own checkout (a temporary worktree is fine: land it, then remove it), never on another branch.
+Handoffs: when the user says to go ahead and names a thread type (plan / implement / research), start that thread NOW with app_start_thread (threadType 'planning' / 'implementation' / 'research'; research runs on claude) with seedThreadIds: ["${id}"] so it starts from this conversation — no confirmation, no summary of what you are about to do. A "go" right after you said the ask is a research job names research.
+When the user says to go ahead with more than a small fix and names no thread type (and you did not just name research), ask exactly one question — which thread type — and start it on their answer. That is the only handoff question allowed.
 Confirm only destructive or outward-facing actions: prod changes, deletes, sending things.`
-
-/** A code chat may ship the small fix the user asks for, under the implementation thread's git rules. */
-export const CHAT_SHIPS = `A small fix the user asks for may ship from here, under the implementation thread's git rules: finished work lands on the project's branch in the project's own checkout (a temporary worktree is fine: land it, then remove it), never on another branch. Bigger work goes to an implementation thread.`
 
 /** A Work chat's handoffs: a research thread or another chat, the only roots a Work thread may start (WORK_THREAD_TYPES). */
 const workChatHandoffs = (id: string): string => `Handoffs: when the user says to go ahead with research, start a research thread NOW with app_start_thread (threadType 'research'; research runs on claude) with seedThreadIds: ["${id}"] so it starts from this conversation — no confirmation, no summary of what you are about to do. A "go" right after you said the ask is a research job names research. When the user asks for a fresh chat, start one the same way (threadType 'chat').
@@ -156,8 +154,7 @@ export function threadPreamble(session: SessionMeta): string | null {
 Ask a question only for information you cannot get yourself: a preference, a fact about the user's world, a domain decision. NEVER ask whether to start a thread, what to do next, whether to proceed, or whether your reading is right — state your reading and move on. Never end a turn with a menu of next steps. Ask one thing at a time, never a real question with a handoff question bolted on.
 ${questions}
 When the ask is research-shaped — how something works out in the wild, a comparison of options, what the market or a standard says, an audit against outside sources — say in one line that this is a research thread's job (parallel explorers, findings files on disk, a cited report) and that you will start one on "go". A statement, never a question; then carry on with the conversation.
-${work ? workChatHandoffs(session.id) : `${codeChatHandoffs(session.id)}\n${CHAT_SHIPS}\n${mergeNote(session)}`}
-${app}`
+${work ? `${workChatHandoffs(session.id)}\n` : `${codeChatHandoffs(session.id)}\n${mergeNote(session)}`}${app}`
     case 'planning':
       return `You are running a PLANNING thread — gather context and force decisions. Your deliverable is a plan document, not code.
 Work in this order: read the codebase and the project context FIRST; then, BEFORE writing any draft, ask the user the decisions that shape the plan (scope, naming, structure, output — options with trade-offs, a recommended one marked); only then write the plan around their answers. Decisions discovered mid-draft get asked the same way, the moment they surface — never deferred to the end, and never left as open alternatives in the document. A plan built on unasked questions is a guess.

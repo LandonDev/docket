@@ -604,8 +604,8 @@ const settledReport = (id: string, meta: SessionMeta): Record<string, unknown> =
  *  effort range the policy leaves open. */
 export function spawnableModels(rules: OrchestrationRules, role: PolicyRole = 'thread'): string {
   // A thread caller sees the orchestrators-only rows marked, so it can
-  // start them as threads or name them when it asks the user for an
-  // orchestration or master thread, rather than taking a missing row for
+  // start them as threads or name them when it asks the user for a
+  // master thread, rather than taking a missing row for
   // a missing model.
   let marked = 0
   const block = (p: ProviderInfo, heading: string, models: ModelInfo[]): string | null => {
@@ -639,7 +639,7 @@ export function spawnableModels(rules: OrchestrationRules, role: PolicyRole = 't
   const listed = blocks.filter(Boolean)
   if (listed.length === 0) return '(none — the user has approved no subagent models)'
   const note = marked
-    ? '\n  Models marked orchestrators-only cannot be spawned as subagents from here; app_start_thread may still start them as threads (a thread is the person\'s choice and follows no model policy), or ask the user for an orchestration or master thread.'
+    ? '\n  Models marked orchestrators-only cannot be spawned as subagents from here; app_start_thread may still start them as threads (a thread is the person\'s choice and follows no model policy), or ask the user for a master thread.'
     : ''
   const there = elsewhere
     ? '\n  A model listed under another host runs only there: pass that environmentId to spawn_agent or app_start_thread.'
@@ -729,7 +729,7 @@ function resolveSpawnTarget(
     if (serving.some((p) => rules.models[modelKey(p, rawModel)]?.approved === 'orchestrators')) {
       const who = role === 'thread' ? 'this thread (role: thread)' : 'this orchestrator'
       return {
-        error: `refused: ${rawModel} is approved for orchestrators only, and ${who} may not spawn it as a subagent. Pick an approved model, or start the work as a thread with app_start_thread (threads follow no model policy), or ask the user for an orchestration or master thread. ${table()}`
+        error: `refused: ${rawModel} is approved for orchestrators only, and ${who} may not spawn it as a subagent. Pick an approved model, or start the work as a thread with app_start_thread (threads follow no model policy), or ask the user for a master thread. ${table()}`
       }
     }
     return {
@@ -1516,11 +1516,7 @@ const DELEGATION_LINES: Record<OrchestrationRules['conduct']['delegation'], stri
   free: 'Delegate when it helps; you may also do work directly when that is faster.'
 }
 
-/** Render the structured rules as prompt text: Conduct and Routing. */
-function renderRules(rules: OrchestrationRules, role: PolicyRole): string {
-  return `${conductText(rules)}\n\n${routingText(rules, role)}`
-}
-
+/** The Conduct rules from Settings → Subagents: an orchestrator's alone. */
 function conductText(rules: OrchestrationRules): string {
   const c = rules.conduct
   const conduct = [
@@ -1630,21 +1626,16 @@ export function masterPinNotice(master: boolean): string {
 
 /** The mechanics a session is prompted with: the spawn toolset, plus the
  *  master block when the session is its project's master. */
-export function mechanicsFor(session: SessionMeta, withRouting = true): string {
+export function mechanicsFor(session: SessionMeta): string {
   // COMPUTER_MECHANICS rides here for claude alone: a codex or Muse thread reads it in its first message (sessions.ts)
   const computer = session.provider === 'claude' ? computerMechanicsFor(session) : ''
-  const rules = rulesFor(session)
+  const saved = savedRulesOf(session)
+  const rules = rulesFrom(saved, session)
   const role = policyRole(session)
   // His Routing table reaches every spawner, but only once he saved one: the built-in rows name older models.
-  const routing = withRouting && rulesSaved(session) ? `\n\n${routingText(rules, role)}` : ''
+  const routing = saved ? `\n\n${routingText(rules, role)}` : ''
   const base = `${orchestratorMechanics(rules, role, notesMechanicsFor(session))}\n\n${awayMechanics(awayNow(session))}${computer ? `\n\n${computer}` : ''}${routing}`
   return isMasterSession(session) ? `${base}\n\n${MASTER_MECHANICS}` : base
-}
-
-/** Whether Settings → Subagents holds saved rules for this thread's workspace or for all. */
-function rulesSaved(session: SessionMeta): boolean {
-  const workspaceId = session.projectId ? (registry?.getProject(session.projectId)?.workspaceId ?? null) : null
-  return !!((workspaceId ? registry?.getOrchestrationRules(workspaceId) : null) ?? registry?.getOrchestrationRules(null))
 }
 
 /** Is the person away right now for this thread's kind (away.ts, on the registry; Work by its row's scope, else Code)? A spawn reads it into its mechanics. */
@@ -1656,10 +1647,9 @@ export function awayNow(session: Pick<SessionMeta, 'scope'>): boolean {
  *  plus the user's structured rules (workspace override or global). */
 export function orchestratorPrompt(session: SessionMeta): string {
   const rules = rulesFor(session)
-  const role = policyRole(session)
   const custom = session.threadRules?.instructions?.trim()
   const extra = custom ? `\n\n## This run's instructions (user-defined, binding)\n\n${custom}` : ''
-  return `${mechanicsFor(session, false)}\n\n${SHOWING_VISUALS}\n\n${renderRules(rules, role)}${extra}`
+  return `${mechanicsFor(session)}\n\n${SHOWING_VISUALS}\n\n${conductText(rules)}${extra}`
 }
 
 /** Mechanics for claude implementation threads: the same spawn toolset
@@ -1755,12 +1745,14 @@ export function reviewsBeforeMerge(session: SessionMeta): boolean {
 }
 
 export function rulesFor(session: SessionMeta): OrchestrationRules {
-  const workspaceId = session.projectId
-    ? (registry?.getProject(session.projectId)?.workspaceId ?? null)
-    : null
-  const base =
-    (workspaceId ? registry?.getOrchestrationRules(workspaceId) : null) ??
-    registry?.getOrchestrationRules(null) ??
-    DEFAULT_RULES
-  return mergeThreadRules(withProbedDefaults(base, peerCatalogs?.probedRows() ?? []), session.threadRules)
+  return rulesFrom(savedRulesOf(session), session)
 }
+
+/** The rules saved in Settings → Subagents for this thread's workspace (by its project, else its own), else for all; null when none is saved. */
+function savedRulesOf(session: SessionMeta): OrchestrationRules | null {
+  const workspaceId = session.projectId ? (registry?.getProject(session.projectId)?.workspaceId ?? null) : (session.workspaceId ?? null)
+  return (workspaceId ? registry?.getOrchestrationRules(workspaceId) : null) ?? registry?.getOrchestrationRules(null) ?? null
+}
+
+const rulesFrom = (saved: OrchestrationRules | null, session: SessionMeta): OrchestrationRules =>
+  mergeThreadRules(withProbedDefaults(saved ?? DEFAULT_RULES, peerCatalogs?.probedRows() ?? []), session.threadRules)

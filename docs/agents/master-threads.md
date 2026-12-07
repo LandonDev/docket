@@ -147,9 +147,11 @@ this is the short one.
   across hosts".
 - **Orchestration threads are retired.** He rejected the type twice; in use it
   was an implementation thread that could not edit, one more supervisor under
-  the master. No picker offers it (`STARTABLE_THREAD_TYPES`,
+  the master. No desktop picker offers it (`STARTABLE_THREAD_TYPES`,
   surfaces/threads/threadTypes.ts; AddThreadDialog; the Start build dialog;
-  the milestone's button is Build milestone N), the planner's preamble no
+  the milestone's button is Build milestone N, a thread the brief points at
+  the project plan, with no planPath; the thread menu lists an old row's own
+  type, ticked), the planner's preamble no
   longer suggests it, and `app_start_thread { threadType: 'orchestration' }`
   (Claude's tool and the bridge alike) starts an implementation thread and
   says so in `typeNote` (`ORCHESTRATION_RETIRED`, apptools.ts), so old batch
@@ -157,6 +159,10 @@ this is the short one.
   was migrated. A batch's implementation thread spawns under the
   orchestrator model policy (`policyRoleOf`, its `masterId`). The phone's
   pickers are their own lane; it decodes the old rows by the generated enum.
+- **A code chat makes a small fix itself.** Its handoff text (threads.ts
+  `codeChatHandoffs`) says to land it on the project's branch in the
+  project's own checkout, with the merge note when the project reviews
+  merges; the one handoff question is for more than a small fix.
 - **MASTER_MECHANICS' two rules for him.** "A question is not a go: answer it
   and wait." and "Do what your tools can do (deploy, sign in by computer use,
   ssh); never hand the person a command to run." (orchestration.ts).
@@ -169,8 +175,9 @@ this is the short one.
   Settings → Subagents' Routing table for every Claude thread that spawns
   when a rules row is saved for its workspace or for all (`rulesSaved`); the
   built-in rows name older models, so with nothing saved no thread reads them.
-  Conduct stays the orchestrator prompt's alone (`orchestratorPrompt` prints
-  both, Routing once).
+  Conduct stays the orchestrator prompt's alone; an old orchestration row
+  reads Routing the same way (`savedRulesOf`, the workspace by the thread's
+  project, else its own `workspaceId`).
 - **A thread is the person's choice; the model policy is for subagents.**
   The orchestration rules (src/shared/rules.ts `modelApproved`,
   `approvedDefault`, `fitReasoning`; Settings → Subagents' Who may start it, Everyone /

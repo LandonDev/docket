@@ -8,6 +8,7 @@ import type { SessionMeta } from '@shared/events'
 import { PROMPT_BUDGET, type PromptPart } from '@shared/promptBudget'
 import { openDb, Store } from './db'
 import { SessionRegistry } from './sessions'
+import { DEFAULT_RULES } from '@shared/rules'
 import { chatSpawnPrompt, implementerSpawnPrompt, orchestratorPrompt, planningSpawnPrompt, researchSpawnPrompt, setOrchestrationRegistry } from './orchestration'
 import { appToolsMcp, setAppToolsRegistry } from './apptools'
 import { threadPreamble } from './threads'
@@ -28,6 +29,8 @@ let root: string
 let db: ReturnType<typeof openDb>
 let registry: SessionRegistry
 const measured = new Map<PromptPart, number>()
+/** The same parts with a saved rules row, which prints the Routing table. */
+const withRouting = new Map<PromptPart, number>()
 const bytes = (text: string): number => Buffer.byteLength(text)
 
 beforeAll(async () => {
@@ -79,6 +82,13 @@ beforeAll(async () => {
   measured.set('firstMessage.codex.implementation', bytes(threadPreamble(codexImpl) ?? ''))
   measured.set('firstMessage.codex.chat', bytes(threadPreamble(codexChat) ?? ''))
   measured.set('firstMessage.housePreamble', bytes(HOUSE_PREAMBLE))
+
+  // Saved rules put his Routing table into every claude spawner's mechanics: the parts that carry it stay inside their budgets.
+  registry.setOrchestrationRules(null, DEFAULT_RULES)
+  withRouting.set('claude.chat', bytes(chatSpawnPrompt(chat)))
+  withRouting.set('claude.implementation', bytes(implementerSpawnPrompt(impl)))
+  withRouting.set('claude.master', bytes(chatSpawnPrompt(registry.get(master.id)!)))
+  registry.setOrchestrationRules(null, null)
 })
 
 afterAll(async () => {
@@ -105,5 +115,10 @@ describe('prompt budgets', () => {
     const over = [...measured.entries()].filter(([part, n]) => n > PROMPT_BUDGET[part])
     if (over.length) console.log(table())
     expect(over.map(([part]) => part), `${table()}\n\nRaising a budget is a reviewed one-line change with a reason; trimming the text is usually the answer.`).toEqual([])
+  })
+
+  it('keeps the parts that carry a saved Routing table inside their budgets', () => {
+    for (const [part, n] of withRouting) expect(n, `${part} with Routing`).toBeLessThanOrEqual(PROMPT_BUDGET[part])
+    expect(withRouting.get('claude.implementation')).toBeGreaterThan(measured.get('claude.implementation')!)
   })
 })

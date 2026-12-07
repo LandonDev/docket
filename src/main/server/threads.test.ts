@@ -27,11 +27,13 @@ it('a chat asks only for what it cannot find out, and one handoff question at mo
   expect(text).toContain('AskUserQuestion')
 })
 
-it("a code chat may ship a small fix under the implementation thread's git rules; a Work chat ships nothing", () => {
+it("a code chat makes a small fix itself and lands it on the project's branch; a Work chat makes none", () => {
   const text = threadPreamble(session('chat')) ?? ''
   expect(text).not.toContain('nothing here is a deliverable')
-  expect(text).toContain("A small fix the user asks for may ship from here, under the implementation thread's git rules")
-  expect(text).toContain("never on another branch")
+  expect(text).toContain("Make a small fix the user asks for here: land it on the project's branch in the project's own checkout")
+  // The one handoff question is for more than a small fix.
+  expect(text).toContain('go ahead with more than a small fix and names no thread type')
+  expect(threadPreamble({ ...session('chat'), scope: 'work' } as SessionMeta) ?? '').not.toContain('small fix')
 })
 
 it('a chat names a research-shaped ask as a research job without asking, and a following "go" means research', () => {
@@ -151,8 +153,9 @@ it('a Muse thread with the bridge gets the app tools note, never the "do not rea
 const work = (threadType: SessionMeta['threadType']): SessionMeta => ({ ...session(threadType), scope: 'work' }) as SessionMeta
 const CODE_WORDS = /\b(branch(es)?|commit(s|ted)?|merge[sd]?|codebase|planPath|planning|implementation|prod changes)\b/i
 
-const CODE_HANDOFFS = `Handoffs: when the user says to go ahead and names a thread type (plan / implement / research), start that thread NOW with app_start_thread (threadType 'planning' / 'implementation' / 'research'; research runs on claude) with seedThreadIds: ["thread-1"] so it starts from this conversation — no confirmation, no summary of what you are about to do. A "go" right after you said the ask is a research job names research.
-When the user says to go ahead and names no thread type (and you did not just name research), ask exactly one question — which thread type — and start it on their answer. That is the only handoff question allowed.
+const CODE_HANDOFFS = `Make a small fix the user asks for here: land it on the project's branch in the project's own checkout (a temporary worktree is fine: land it, then remove it), never on another branch.
+Handoffs: when the user says to go ahead and names a thread type (plan / implement / research), start that thread NOW with app_start_thread (threadType 'planning' / 'implementation' / 'research'; research runs on claude) with seedThreadIds: ["thread-1"] so it starts from this conversation — no confirmation, no summary of what you are about to do. A "go" right after you said the ask is a research job names research.
+When the user says to go ahead with more than a small fix and names no thread type (and you did not just name research), ask exactly one question — which thread type — and start it on their answer. That is the only handoff question allowed.
 Confirm only destructive or outward-facing actions: prod changes, deletes, sending things.`
 const CODE_APP_NOTE = `app_start_thread creates a new thread and sends its first message (threadType, provider/model/reasoning, optional planPath and seedThreadIds — this thread's id is thread-1). Start a thread ONLY when the user asked for it or agreed to the handoff; every new thread appears in the UI immediately. A planning thread you start reports back to you here when its plan is complete (and whether a build started), the way a subagent's settle does.`
 

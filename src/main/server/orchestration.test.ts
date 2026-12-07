@@ -755,13 +755,17 @@ it('a master takes a question for a question and does what its tools can do', ()
 it("his saved Routing table reaches every spawner once, and the built-in one reaches none", () => {
   // The stub answers with saved rules: an implementation thread reads the table in its mechanics.
   expect(mechanicsFor(parent)).toContain('## Routing (user-defined, binding)')
-  // An orchestrator prompt prints it once, beside Conduct.
+  // An orchestrator prompt prints it once, and Conduct beside it.
   const orch = orchestratorPrompt({ ...parent, threadType: 'orchestration' } as SessionMeta)
   expect(orch.split('## Routing (user-defined, binding)')).toHaveLength(2)
   expect(orch).toContain('## Conduct (user-defined, binding)')
   // Nothing saved: the built-in rows name older models, so no thread reads them.
   setOrchestrationRegistry({ ...stub, getOrchestrationRules: () => null } as unknown as SessionRegistry)
   expect(mechanicsFor(parent)).not.toContain('## Routing')
+  expect(orchestratorPrompt({ ...parent, threadType: 'orchestration' } as SessionMeta)).not.toContain('## Routing')
+  // A thread at a workspace's root reads that workspace's saved rules.
+  setOrchestrationRegistry({ ...stub, getOrchestrationRules: (ws: string | null) => (ws === 'ws-root' ? rules : null) } as unknown as SessionRegistry)
+  expect(mechanicsFor({ ...parent, projectId: null, workspaceId: 'ws-root' } as SessionMeta)).toContain('## Routing')
 })
 
 // ── another host's catalog: the rules are one copy, each host runs its own models ──

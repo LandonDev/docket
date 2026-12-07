@@ -1,8 +1,8 @@
 # Plans: one build per plan, and the project plan
 
 - A plan's Start (desktop plan pane, phone Start sheet) starts ONE thread:
-  an implementation thread, or an orchestration thread as the secondary
-  action. The 1/2/3 worker count and the per-worker brief are gone.
+  an implementation thread (orchestration threads are retired; an older
+  phone's ask for one gets an implementation thread). The 1/2/3 worker count and the per-worker brief are gone.
 - The `project-plan` thread type (docs/PROJECT-PLAN.md) writes
   `<cwd>/.temp-code/plans/project.md` with fixed sections (Goals, Current
   state, Milestones with scope/dependencies/done-when, Risks, Open

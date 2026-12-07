@@ -308,8 +308,8 @@ start by hand from the composer; that asymmetry is what went. The refusal
 `spawn_agent` gives for an orchestrators-only model names the model and
 the role and points at `app_start_thread`: "may not spawn it as a
 subagent. Pick an approved model, or start the work as a thread with
-app_start_thread (threads follow no model policy), or ask the user for an
-orchestration or master thread"; `spawnableModels(rules, role)` marks the
+app_start_thread (threads follow no model policy), or ask the user for a
+master thread"; `spawnableModels(rules, role)` marks the
 rows "(orchestrators only)" for a `thread` caller with the same note.
 
 ## The gate out of the children

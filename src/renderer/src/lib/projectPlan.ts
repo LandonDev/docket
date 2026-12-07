@@ -119,14 +119,15 @@ export async function startMilestonePlanning(plan: Session, milestone: Milestone
 }
 
 /** "Build milestone N": an implementation thread works the milestone
- *  straight from the project plan. */
+ *  straight from the project plan. The brief names the plan file; it is no
+ *  planPath, which would set the build ticking a task list the project plan
+ *  does not have (the app ticks the milestone itself). */
 export async function startMilestoneBuild(plan: Session, milestone: Milestone): Promise<SessionMeta> {
   if (!plan.planPath || !plan.projectId) throw new Error("the project plan has no file or project");
   const thread = await startThread(
     {
       ...inherited(plan),
       threadType: "implementation",
-      planPath: plan.planPath,
       title: milestoneThreadTitle(milestone),
       goal: milestone.doneWhen ?? undefined,
     },

@@ -23,6 +23,7 @@ import {
   X,
 } from "../chrome/icons";
 import { THREAD_LABELS, THREAD_MENU_ICONS, threadTypesFor } from "../surfaces/threads/threadTypes";
+
 import { masterMenuLabel } from "./masterThread";
 import type { SessionStatus, ThreadType } from "./tcserver/types";
 import type { CoreMethod } from "./linkMayCore";
@@ -117,6 +118,9 @@ export function canCompact(
 /** The thread types with an options dialog (chrome/ThreadTune.tsx). */
 const TUNABLE: ReadonlySet<ThreadType> = new Set(["orchestration", "research"]);
 
+/** The types the Type submenu lists: the startable ones, and a retired type's own row ticked on its old threads. */
+const withOwn = (types: readonly ThreadType[], own: ThreadType): readonly ThreadType[] => (types.includes(own) ? types : [...types, own]);
+
 export function threadMenuRows(facts: ThreadMenuFacts, extra: ThreadMenuExtra = {}): MenuRow[] {
   const { status } = facts;
   const queued = status === "queued";
@@ -151,7 +155,8 @@ export function threadMenuRows(facts: ThreadMenuFacts, extra: ThreadMenuExtra = 
     icon: Layers,
     disabled: live,
     ...(live ? { reason: "Stop or wait for the turn to end" } : {}),
-    items: threadTypesFor(!!facts.work).map((each) => ({
+    // An old row of a retired type (orchestration) still sees its own type ticked.
+    items: withOwn(threadTypesFor(!!facts.work), type).map((each) => ({
       kind: "item",
       id: `type:${each}`,
       label: THREAD_LABELS[each],
