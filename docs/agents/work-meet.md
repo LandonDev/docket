@@ -761,9 +761,10 @@ acts, mail, contacts and events before and after are equal); both still
 drafts; removing them takes their test rows.
 
 `bun run script:e2e-meet-public` (`scripts/e2e-meet-public.ts`) is the same
-visit through the real subdomain, on the live host: it needs the master's
-root step and a deploy that holds `work.meet.proof`, and exits 2 with
-"the root step is not applied yet" until then, having made nothing. It
+visit through the real subdomain, on the live host (fifteen steps, passed
+Dec 6 once the root step was applied; pictures in `proofs/public/`): it
+needs the root step and a deploy that holds `work.meet.proof`, and exits 2
+with "the root step is not applied yet" without them, having made nothing. It
 checks the host rule's 404s on the meeting, share and owner hosts, makes
 two drafts of dummy words through `tc-local work.meet.proof` (admin; made
 and removed by the host's own socket alone; `remove` takes only a draft
