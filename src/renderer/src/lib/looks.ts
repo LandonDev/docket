@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useStore } from "zustand";
 import type { ThreadResource } from "@shared/contract-resources";
 import type { LookBuilt, ThreadLooks } from "@shared/looks";
@@ -164,7 +164,16 @@ const FAILED: Held = { src: null, state: "failed" };
 export function useLookImage(environmentId: string, path: string | undefined, first?: string): LookImage {
   const [image, setImage] = useState<{ key: string; value: Held }>({ key: "", value: LOADING });
   const key = `${environmentId}\u0000${path ?? ""}\u0000${first ?? ""}`;
+  // A read that failed is made again when its host's link next opens; a picture already drawn is left alone.
   const opened = useSyncExternalStore(subscribeOpens, () => opens.get(environmentId) ?? 0);
+  const failed = path !== undefined && image.key === key && image.value.state === "failed";
+  const [attempt, setAttempt] = useState(0);
+  const seen = useRef(opened);
+  useEffect(() => {
+    if (seen.current === opened) return;
+    seen.current = opened;
+    if (failed) setAttempt((n) => n + 1);
+  }, [opened, failed]);
   useEffect(() => {
     if (!path) return;
     let live = true;
@@ -184,7 +193,7 @@ export function useLookImage(environmentId: string, path: string | undefined, fi
     return () => {
       live = false;
     };
-  }, [environmentId, path, first, key, opened]);
+  }, [environmentId, path, first, key, attempt]);
   const fail = useCallback(() => setImage((had) => (had.key === key ? { key, value: FAILED } : had)), [key]);
   if (!path) return { ...FAILED, fail };
   return { ...(image.key === key ? image.value : LOADING), fail };

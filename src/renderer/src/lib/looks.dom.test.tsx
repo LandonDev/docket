@@ -51,6 +51,10 @@ describe("a look's picture (useLookImage)", () => {
     expect(reads.map((read) => read.path)).toEqual(["/att/a.png"]);
     await answer("/att/a.png", "data:whole");
     expect(result.current).toMatchObject({ src: "data:whole", state: "ready" });
+    // Drawn, it is left alone when the link opens again.
+    act(() => linkOpened("box"));
+    expect(reads).toEqual([]);
+    expect(result.current).toMatchObject({ src: "data:whole", state: "ready" });
   });
 
   it("what came but is no picture reads as failed", async () => {
