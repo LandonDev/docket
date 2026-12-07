@@ -524,6 +524,8 @@ this is the short one.
   onto `BatchState.needs` with a phone notice unless he has the master open; the bridge lists it to a
   master alone (`MASTER_TOOLS`, `TEMP_CODE_MASTER`). tc-local names its
   thread (`?thread=`), so a thread's relay is stamped the thread's.
+  `/council` and `/sol-loop` write a review's round and scores, then how it
+  ended, as the State line (docs/master-threads.md "Review round and scores").
 - **The view** (docs/LAYOUT.md "Master"): `MasterView` (surfaces/threads,
   routed when the session's `isMaster` flag is on, whatever its type;
   `isMasterThread(session)` and `useMasterIds()` in lib/masterThread.ts,

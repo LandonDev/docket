@@ -763,6 +763,18 @@ the review scores (M6) build on this wire.
   engine, each Away flip. A page is longer than `limit` only when one
   millisecond holds more; otherwise it never ends inside a millisecond a source
   may hold more of (`mergePage`). A deleted master takes its rows with it.
+- **Review round and scores.** The `council` and `sol-loop` skills (the
+  skills store, global) have a thread rewrite its State line at the start
+  and end of each round, "Review round 2 of 2: Opus 9, Sol 7.5; fixing
+  Sol's two notes", and at the end "Review passed: Opus 9, Sol 8" or
+  "Review stopped at round 2: Sol 7.5, two notes left". The pass scores
+  and round cap come from the first message's "Reviews (/council,
+  /sol-loop)" rule (lane E1) or a later `<master-rules>`, else the brief.
+  No code of its own: the line is the child's digest `state` and one
+  `status-update` row per change (proof: src/main/server/reviewStatus.test.ts).
+  The master's timeline holds the master's words and facts, not a child's
+  line; a working implementation row shows its task in hand, so the board
+  shows a review line only where it draws `state`.
 - **Needs you.** `needs_you` (a master tool, Claude and the codex bridge's
   `app.needsYou`): `title` raises an item, `clear` clears one by id,
   neither lists the open ones. A title is at most `NEEDS_TITLE_MAX` (60)
