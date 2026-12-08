@@ -199,6 +199,23 @@ the call are two things (`Flight` in mergeReview.ts):
 - **No deadline on the bridge.** A Codex or Muse thread's `merge_branch`
   had the bridge's two-minute client deadline, shorter than a review; the
   call now waits as `wait_for_agent` does (`clientTimeoutMs`).
+- **A restart keeps the line.** A run that waits behind another in its repo's line has its place kept in
+  settings, by its name (a landing's thread, a batch step's key): `gate:waiting:<id>` = its line and when it
+  joined (gateQueue.ts `keepIn`; a run that starts at once writes nothing). A landing waiting in line or
+  running its gate, where nothing is merged yet, also keeps `landing:rearm:<thread>` (its id, branch, push
+  and stage). When the host closes, the line is frozen first (`freeze`), so the landings that leave it then
+  leave their records as they were. At boot, once the resume is done (index.ts), `rearm` runs each such
+  landing again with no call on it: it reads the branch, skips a review its head already passed, takes its
+  old place (ahead of every run that joined since; a kept turn's follower still goes first), and reports
+  to its thread as a let-go landing does; the record is the new landing's at once, so a second restart
+  runs it again too. Until the boot has brought back what it brings back, plus a minute for setup
+  (`settle`), a line with an older place not yet claimed starts nothing that joined after it; then the
+  places left are forgotten (at the latest 10 minutes after boot). A thread archived or gone drops its
+  landing, and one already landing again keeps its own; either way what was owed is answered at once
+  (`answerLost`). A thread's `cancel` before the boot runs its landing again stops it there
+  (`cancelRearm`). A batch step the boot runs again takes its place by its key; one it does not (an
+  end that had not armed again) leaves its place to be forgotten. A landing that had begun its merge
+  is not run again: the paragraph below tells its thread.
 - **A restart owes the report.** A call that let go writes
   `landing:promised:<thread>` in settings (`Owed`: the landing's id and
   names). At boot, five seconds in, each key left is answered
@@ -206,7 +223,7 @@ the call are two things (`Flight` in mergeReview.ts):
   the app does not know how far the landing got (merged, pushed or
   neither) and to read the project branch and origin before calling again.
   A landing begun since has written the key anew (another id) and answers
-  for itself. A landing that ended writes its report into the key first,
+  for itself, as does one `rearm` runs again (its thread's `landing:rearm` was there at boot). A landing that ended writes its report into the key first,
   then gives it to the registry, which keeps a parked report on disk until
   the send that carries it is out (sessions.ts `saveParked`, since
   2026-12-07), and the key goes only once the registry says it has the
@@ -319,9 +336,7 @@ a sandbox or a second user would stop that, and neither is built.
   the commit that lands; across repos nothing waits (a Docket landing once waited 40 minutes behind Sky's
   builds and a lifeos landing; he ended waits that spare the box on Nov 26 and Dec 8). A batch's kept
   turn for its release holds its own repo's line. Whatever a waiter is told (its place, who is ahead, the
-  board's "Waiting to merge, 2 ahead", the expected times) counts its own repo's line. Not kept across a
-  restart: a landing that waited when the host stopped is reported lost to its thread
-  (`reportLost`), which calls `merge_branch` again. Per repo already, and unchanged: the release train's
+  board's "Waiting to merge, 2 ahead", the expected times) counts its own repo's line. Per repo already, and unchanged: the release train's
   `.git/auto-release.lock`, the gate's `<git-dir>/temp-code-gate`, the app's checkout trees
   (`oneAtATime`); per run: gateRun's notes folder (`mkdtemp`). Host-wide on purpose: the box's deploy
   trigger (one deploy of the box at a time; only Docket's batches deploy it) and `.temp-code/bin/heavy`,

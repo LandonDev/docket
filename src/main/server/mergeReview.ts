@@ -242,6 +242,11 @@ interface Flight {
   done: Promise<Outcome>
   /** the checkout made for this landing's reviewer (a checkout of its repo, the repo's folder of such trees, its own folder): dropped when the landing ends */
   reviewTree: { cwd: string; trees: string; dir: string } | null
+  /** what the call asked: a landing rebuilt after a restart asks it again (`rearm`) */
+  push?: boolean
+  /** what the landing that waited before the restart owed its thread, when the thread landed again before the boot
+   *  ran that one again: settled at this landing's end (`settleSuperseded`) */
+  supersedes?: string
 }
 
 /** What a landed merge tells the batch. */
@@ -308,6 +313,15 @@ interface Owed {
   report?: { text: string; status: 'done' | 'failed'; held?: true }
 }
 const LOST_REPORT_DELAY_MS = 5000
+/** A landing that waits in its repo's line or runs its gate, by thread: nothing is merged yet, so a restart runs it
+ *  again (`rearm`), in the place it had (gateQueue.ts `keepIn`). Gone once the merge begins or the landing ends. */
+const REARM_PREFIX = 'landing:rearm:'
+interface Rearm {
+  id: string
+  branch: string
+  push?: boolean
+  at: 'queue' | 'gate'
+}
 /** How long the line for a stopped thread waits for its turn to end before it is held anyway. */
 const TURN_END_GRACE_MS = 10_000
 /** How many reviewers a head gets before a review that gives no report holds the merge. */
@@ -368,6 +382,8 @@ export class MergeReviews {
   private readonly treeJobs = new Map<string, Promise<unknown>>()
   /** aborted by `dispose`: the app is closing, and nothing of a landing starts or is written after it */
   private readonly closing = new AbortController()
+  /** the threads whose landing was waiting in line or at its gate when the host stopped, read at boot (`rearm`) */
+  private readonly rearmAtBoot = new Set<string>()
   private lostTimer: ReturnType<typeof setTimeout> | null = null
 
   constructor(private readonly deps: MergeReviewDeps) {
@@ -379,6 +395,8 @@ export class MergeReviews {
     // No review outlives the process that ran it (restore, below): a root of this app's own holds no review's checkout worth keeping.
     if (deps.treesRoot) sweepReviewTrees(deps.treesRoot)
     this.restore()
+    // The landings that had merged nothing when the host stopped run again (`rearm`), so they are never reported lost.
+    for (const key of this.deps.store.settingsWithPrefix?.(REARM_PREFIX)?.keys() ?? []) this.rearmAtBoot.add(key.slice(REARM_PREFIX.length))
     this.reportLost()
     suppressSettleReports((child) => this.reviewerIds.has(child.id) || this.isReviewTitle(child))
   }
@@ -415,6 +433,69 @@ export class MergeReviews {
 
   // ── persistence ───────────────────────────────────────────────────────
 
+  private rearmable(flight: Flight, at: Rearm['at']): void {
+    if (this.closed || !flight.branch) return
+    const record: Rearm = { id: flight.id, branch: flight.branch, ...(flight.push !== undefined ? { push: flight.push } : {}), at }
+    this.deps.store.setSetting(`${REARM_PREFIX}${flight.sessionId}`, JSON.stringify(record))
+  }
+
+  /** Not to be run again after a restart: it merged, or may have, or it ended. A host closing leaves the record. */
+  private unrearm(flight: Flight): void {
+    if (this.closed) return
+    const key = `${REARM_PREFIX}${flight.sessionId}`
+    const raw = this.deps.store.getSetting(key)
+    if (!raw) return
+    try {
+      if ((JSON.parse(raw) as Rearm).id !== flight.id) return
+    } catch {
+      // not ours to keep
+    }
+    this.deps.store.setSetting(key, null)
+  }
+
+  /**
+   * After a restart (index.ts, once the boot's resume is done): each landing that was waiting in its repo's line or
+   * running its gate when the host stopped runs again, with no call on it, and reports to its thread as a landing
+   * whose call let go does. It takes the place it had in its line (gateQueue.ts `keepIn`), and a head its review
+   * passed is not reviewed again. A thread archived or gone since drops it; one that already lands again keeps its
+   * own landing. Nothing that reached its merge is run again: `reportLost` tells that thread.
+   */
+  rearm(): number {
+    if (this.closed) return 0
+    let started = 0
+    for (const [key, raw] of this.deps.store.settingsWithPrefix?.(REARM_PREFIX) ?? new Map<string, string>()) {
+      const sessionId = key.slice(REARM_PREFIX.length)
+      let record: Rearm | null = null
+      try {
+        record = JSON.parse(raw) as Rearm
+      } catch {
+        // dropped below
+      }
+      // A landing begun since boot wrote this record itself: it is live, and its own.
+      if (record && this.flights.get(sessionId)?.id === record.id) continue
+      const owedKey = `${PROMISE_PREFIX}${sessionId}`
+      const session = this.deps.registry.get(sessionId)
+      const runs = !!record && !!session && !session.archived && !this.flights.has(sessionId) && typeof record.branch === 'string' && (record.at === 'queue' || record.at === 'gate')
+      this.rearmAtBoot.delete(sessionId)
+      if (!runs || !record || !session) {
+        this.deps.store.setSetting(key, null)
+        // Not run again (the thread lands again, or is gone): what it owed its thread is answered now, as a lost one is.
+        const owed = this.deps.store.getSetting(owedKey)
+        if (owed) this.answerLost(owedKey, owed)
+        continue
+      }
+      const flight = this.begin(session, { branch: record.branch, ...(record.push !== undefined ? { push: record.push } : {}) })
+      // The record is the new landing's from now (its id), so a restart before it reaches the line runs it again too,
+      // and its end clears it.
+      this.deps.store.setSetting(key, JSON.stringify({ ...record, id: flight.id } satisfies Rearm))
+      // No call waits on it: its outcome is owed to the thread, across another restart too.
+      this.promise(flight)
+      started++
+    }
+    return started
+  }
+
+
   private restore(): void {
     // Runs that were reviewing when the host died cannot resume (the
     // reviewer's report is gone with its process); held and passed ones
@@ -448,36 +529,46 @@ export class MergeReviews {
       for (const [key, raw] of lost) {
         // A landing begun since boot has written the key anew (a call let go of it): it answers for itself.
         if (this.deps.store.getSetting(key) !== raw) continue
+        // A landing that had merged nothing runs again (`rearm`), or one the thread began since took its place
+        // (`supersedes`, settled at its end): either answers for it.
         const sessionId = key.slice(PROMISE_PREFIX.length)
-        const session = this.deps.registry.get(sessionId)
-        if (!session || session.archived) {
-          this.deps.store.setSetting(key, null)
-          continue
-        }
-        let owed: Owed = { id: '', branch: null, target: null }
-        try {
-          owed = JSON.parse(raw) as Owed
-        } catch {
-          /* the names are a courtesy */
-        }
-        // The thread is landing that branch again: the new landing answers for it.
-        const since = this.flights.get(sessionId)
-        if (since && since.branch === owed.branch && since.target === owed.target) {
-          this.deps.store.setSetting(key, null)
-          continue
-        }
-        // The key goes only once the registry has the report (it keeps a parked report on disk): one it could not
-        // take (it is closing) is still owed at the next boot. A landing that ended left its report on record: that
-        // report goes, by the landing's id, so a copy the registry already held before the restart stays one.
-        const report = owed.report ?? {
-          status: 'failed' as const,
-          text: `<merge-report>\nThe app restarted while the landing ${MERGE_BRANCH_TOOL_NAME} began (${this.what(owed)}) was running. The app does not know how far it got: it may have merged, merged and pushed, or neither. Read the project branch and origin (git log, git status -sb in the project checkout) before you say anything landed. If the branch is not in, call ${MERGE_BRANCH_TOOL_NAME} for it again; if it is in but ${owed.target ?? 'the project branch'} is ahead of origin, call ${MERGE_BRANCH_TOOL_NAME} with branch ${owed.target ?? 'set to the project branch'} to push it.\n</merge-report>`
-        }
-        const kept = this.deps.registry.deliverAgentReport(sessionId, this.landingReport(owed, report), report.held ? { hold: true } : undefined)
-        if (kept) this.deps.store.setSetting(key, null)
+        if (this.rearmAtBoot.has(sessionId) || this.flights.get(sessionId)?.supersedes === raw) continue
+        this.answerLost(key, raw)
       }
     }, this.deps.lostReportDelayMs ?? LOST_REPORT_DELAY_MS))
     timer.unref?.()
+  }
+
+  /** The report owed under `key` (`landing:promised:<thread>`) for a landing a restart cut off: to a thread still
+   *  here, unless it is landing that branch again; a thread gone drops it. */
+  private answerLost(key: string, raw: string): void {
+    const sessionId = key.slice(PROMISE_PREFIX.length)
+    const session = this.deps.registry.get(sessionId)
+    if (!session || session.archived) {
+      this.deps.store.setSetting(key, null)
+      return
+    }
+    let owed: Owed = { id: '', branch: null, target: null }
+    try {
+      owed = JSON.parse(raw) as Owed
+    } catch {
+      /* the names are a courtesy */
+    }
+    // The thread is landing that branch again: the new landing answers for it.
+    const since = this.flights.get(sessionId)
+    if (since && since.branch === owed.branch && since.target === owed.target) {
+      this.deps.store.setSetting(key, null)
+      return
+    }
+    // The key goes only once the registry has the report (it keeps a parked report on disk): one it could not
+    // take (it is closing) is still owed at the next boot. A landing that ended left its report on record: that
+    // report goes, by the landing's id, so a copy the registry already held before the restart stays one.
+    const report = owed.report ?? {
+      status: 'failed' as const,
+      text: `<merge-report>\nThe app restarted while the landing ${MERGE_BRANCH_TOOL_NAME} began (${this.what(owed)}) was running. The app does not know how far it got: it may have merged, merged and pushed, or neither. Read the project branch and origin (git log, git status -sb in the project checkout) before you say anything landed. If the branch is not in, call ${MERGE_BRANCH_TOOL_NAME} for it again; if it is in but ${owed.target ?? 'the project branch'} is ahead of origin, call ${MERGE_BRANCH_TOOL_NAME} with branch ${owed.target ?? 'set to the project branch'} to push it.\n</merge-report>`
+    }
+    const kept = this.deps.registry.deliverAgentReport(sessionId, this.landingReport(owed, report), report.held ? { hold: true } : undefined)
+    if (kept) this.deps.store.setSetting(key, null)
   }
 
   /** The app's own checkouts of one repo are made, pointed and dropped one at a time. Reviews start side by side,
@@ -559,6 +650,7 @@ export class MergeReviews {
     // A prototype shows looks and never lands, nor does a subagent under it, here or spawned here from another host (landsNothing.ts).
     if (landsNothing(session, { get: (id) => this.deps.registry.get(id), getSetting: (key) => this.deps.store.getSetting(key) })) return Promise.resolve(PROTOTYPE_NO_MERGE)
     const flying = this.flights.get(session.id)
+    if (args.cancel && !flying && this.rearmAtBoot.has(session.id)) return Promise.resolve(this.cancelRearm(session.id))
     if (args.cancel) return this.cancelLanding(flying)
     if (this.closed) return Promise.resolve(`refused: the app is shutting down, so no landing starts now. Call ${MERGE_BRANCH_TOOL_NAME} again once it is back.`)
     if (!flying) return this.attend(session, this.begin(session, args), signal, false)
@@ -566,6 +658,39 @@ export class MergeReviews {
     // Another branch than the one landing is refused before it counts as a call on that landing.
     if (asked && flying.branch && asked !== flying.branch) return Promise.resolve(this.otherBranch(flying, asked))
     return this.attend(session, flying, signal, true, asked)
+  }
+
+  /** What the landing from before the restart owed, now that the one that took its place has ended: nothing more if
+   *  this one landed the same branch, else the lost report (`answerLost`). A key this landing has written since is its
+   *  own, and left to it. */
+  private settleSuperseded(flight: Flight): void {
+    const raw = flight.supersedes
+    if (!raw || this.closed) return
+    const key = `${PROMISE_PREFIX}${flight.sessionId}`
+    if (this.deps.store.getSetting(key) !== raw) return
+    let owed: Partial<Owed> = {}
+    try {
+      owed = JSON.parse(raw) as Owed
+    } catch {
+      // answered as lost below
+    }
+    if (flight.branch && owed.branch === flight.branch && owed.target === flight.target) this.deps.store.setSetting(key, null)
+    else this.answerLost(key, raw)
+  }
+
+  /** `cancel: true` before the boot has run again the landing that waited when the host stopped: it never runs. */
+  private cancelRearm(sessionId: string): string {
+    this.rearmAtBoot.delete(sessionId)
+    const raw = this.deps.store.getSetting(`${REARM_PREFIX}${sessionId}`)
+    this.deps.store.setSetting(`${REARM_PREFIX}${sessionId}`, null)
+    this.deps.store.setSetting(`${PROMISE_PREFIX}${sessionId}`, null)
+    let branch = "this thread's branch"
+    try {
+      branch = (JSON.parse(raw ?? '{}') as Partial<Rearm>).branch ?? branch
+    } catch {
+      // the name is a courtesy
+    }
+    return `Cancelled: the landing of ${branch} that waited in line when the app restarted will not run again. Nothing was merged.`
   }
 
   /** `cancel: true`: the thread stops its own landing before the merge. A steer frees the call and the landing goes on,
@@ -619,9 +744,17 @@ export class MergeReviews {
       turnEnded: null,
       outcome: null,
       done: Promise.resolve(notLanded('')),
-      reviewTree: null
+      reviewTree: null,
+      ...(args.push !== undefined ? { push: args.push } : {})
     }
     this.flights.set(session.id, flight)
+    // The thread lands again before the boot ran its old landing again: this one takes its place, and the old one
+    // will not run. What the old one owed is settled when this one ends, once its branch is known.
+    if (this.rearmAtBoot.delete(session.id)) {
+      if (!this.closed) this.deps.store.setSetting(`${REARM_PREFIX}${session.id}`, null)
+      const owed = this.deps.store.getSetting(`${PROMISE_PREFIX}${session.id}`)
+      if (owed) flight.supersedes = owed
+    }
     flight.done = this.mergeBranchNow(session, args, flight, named)
       .catch((err): Outcome => notLanded(`refused: ${err instanceof Error ? err.message : String(err)}`))
       .then((outcome) => {
@@ -629,6 +762,8 @@ export class MergeReviews {
         // it answers it, and with none left the thread is told another way.
         flight.outcome = outcome
         this.flights.delete(session.id)
+        this.unrearm(flight)
+        this.settleSuperseded(flight)
         named()
         // Closed: nothing is written, nobody is told now. A report owed stays on record for the next boot.
         if (this.closed) return outcome
@@ -770,7 +905,14 @@ export class MergeReviews {
 
   /** The landing moved to a stage: the thread's line says it ("Landing, behind 2 in the queue", sessions.ts `setLanding`). */
   private stage(flight: Flight, stage: Stage): void {
+    const was = flight.stage.at
     flight.stage = stage
+    // In line or at its gate nothing is merged: a restart may run it again. Any later stage, and it may not. Written
+    // as the stage changes, not as the line moves.
+    if (stage.at !== was) {
+      if ((stage.at === 'queue' || stage.at === 'gate') && flight.branch) this.rearmable(flight, stage.at)
+      else this.unrearm(flight)
+    }
     const since = 'since' in stage ? stage.since : this.now()
     this.sayLanding(flight.sessionId, landingWords({ name: stage.at, ...(stage.at === 'queue' ? { ahead: stage.ahead.length } : {}) }), since)
   }

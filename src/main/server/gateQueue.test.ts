@@ -437,3 +437,139 @@ describe('GateQueue: a line per repo', () => {
     }
   })
 })
+
+describe('GateQueue: a place in line across a restart', () => {
+  const memoryStore = () => {
+    const settings = new Map<string, string>()
+    return {
+      settings,
+      getSetting: (k: string) => settings.get(k) ?? null,
+      setSetting: (k: string, v: string | null) => void (v === null ? settings.delete(k) : settings.set(k, v)),
+      settingsWithPrefix: (p: string) => new Map([...settings].filter(([k]) => k.startsWith(p)))
+    }
+  }
+
+  it('a landing that waited when the host stopped goes ahead of one that joined after the restart', async () => {
+    const store = memoryStore()
+    const before = new GateQueue()
+    before.keepIn(store)
+    const hold = deferred<void>()
+    void before.run('land a', () => hold.promise, undefined, 'a', undefined, undefined, { line: 'docket' })
+    void before.run('land b', () => hold.promise, undefined, 'b', undefined, undefined, { line: 'docket' })
+    await tick()
+    // a runs, b waits: only b's place is written.
+    expect([...store.settings.keys()]).toEqual(['gate:waiting:b'])
+    before.freeze()
+    // The host stops; a new process reads the place back.
+    const after = new GateQueue()
+    after.keepIn(store)
+    const order: string[] = []
+    const first = after.run('land x', async () => void order.push('x'), undefined, 'x', undefined, undefined, { line: 'docket' })
+    await tick()
+    // x joined after the restart: it waits while b's older place may still come back.
+    expect(order).toEqual([])
+    const newcomer = after.run('land c', async () => void order.push('c'), undefined, 'c', undefined, undefined, { line: 'docket' })
+    // b comes back (its landing rebuilt at boot): it takes its old place, ahead of both.
+    const back = after.run('land b', async () => void order.push('b'), undefined, 'b', undefined, undefined, { line: 'docket' })
+    await Promise.all([first, newcomer, back])
+    expect(order).toEqual(['b', 'x', 'c'])
+    // A run that started drops its place.
+    expect(store.settings.has('gate:waiting:b')).toBe(false)
+  })
+
+  it("a place is its own repo's: in another line it counts for nothing", async () => {
+    const store = memoryStore()
+    store.setSetting('gate:waiting:b', JSON.stringify({ line: 'sky', seq: 1 }))
+    const q = new GateQueue()
+    q.keepIn(store)
+    const hold = deferred<void>()
+    void q.run('land x', () => hold.promise, undefined, 'x', undefined, undefined, { line: 'docket' })
+    void q.run('land c', () => hold.promise, undefined, 'c', undefined, undefined, { line: 'docket' })
+    void q.run('land b', () => hold.promise, undefined, 'b', undefined, undefined, { line: 'docket' })
+    await tick()
+    expect(q.aheadRuns('b')?.map((r) => r.label)).toEqual(['land x', 'land c'])
+    hold.resolve()
+  })
+
+  it('a newcomer waits behind a place that may still come back, until the boot settles; then the place is forgotten', async () => {
+    vi.useFakeTimers()
+    try {
+      const store = memoryStore()
+      store.setSetting('gate:waiting:gone', JSON.stringify({ line: 'docket', seq: 1 }))
+      store.setSetting('gate:waiting:junk', 'not json')
+      const q = new GateQueue()
+      q.keepIn(store, 10_000)
+      expect(store.settings.has('gate:waiting:junk')).toBe(false)
+      let ran = false
+      const late = q.run('land c', async () => void (ran = true), undefined, 'c', undefined, undefined, { line: 'docket' })
+      // Another repo's line is not held by it.
+      let other = false
+      await q.run('land s', async () => void (other = true), undefined, 's', undefined, undefined, { line: 'sky' })
+      expect(other).toBe(true)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(ran).toBe(false)
+      // Held behind the place, c's own place is kept: a second restart now still finds it.
+      expect(store.settings.has('gate:waiting:c')).toBe(true)
+      // The boot has brought back what it brings back: a grace for setup, then the place is forgotten and c goes.
+      q.settle(500)
+      await vi.advanceTimersByTimeAsync(500)
+      await late
+      expect(ran).toBe(true)
+      expect(store.settings.has('gate:waiting:gone')).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('with no settle, the places are forgotten at the limit all the same', async () => {
+    vi.useFakeTimers()
+    try {
+      const store = memoryStore()
+      store.setSetting('gate:waiting:gone', JSON.stringify({ line: 'docket', seq: 1 }))
+      const q = new GateQueue()
+      q.keepIn(store, 1000)
+      let ran = false
+      const late = q.run('land c', async () => void (ran = true), undefined, 'c', undefined, undefined, { line: 'docket' })
+      await vi.advanceTimersByTimeAsync(1000)
+      await late
+      expect(ran).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("a batch's step keeps its place by its key, and a kept turn's follower still goes first", async () => {
+    const store = memoryStore()
+    store.setSetting('gate:waiting:m/gate', JSON.stringify({ line: 'docket', seq: 1 }))
+    const q = new GateQueue()
+    q.keepIn(store)
+    const order: string[] = []
+    const kept = new Kept()
+    // Joined since the boot: held behind the step's older place.
+    const other = q.run('a gate', async () => void order.push('other gate'), undefined, undefined, undefined, 'n/gate', { what: 'gate', keep: kept, line: 'docket' })
+    const newcomer = q.run('land c', async () => void order.push('c'), undefined, 'c', undefined, undefined, { line: 'docket' })
+    await tick()
+    expect(order).toEqual([])
+    // The batch's step comes back: it goes first, then the line as it was, the other gate's release right after it.
+    const step = q.run('gate', async () => void order.push('kept gate'), undefined, undefined, undefined, 'm/gate', { what: 'gate', line: 'docket' })
+    const release = q.run('release', async () => void order.push('release'), undefined, undefined, undefined, 'n/release', { what: 'release', follow: kept, line: 'docket' })
+    await Promise.all([other, newcomer, step, release])
+    expect(order).toEqual(['kept gate', 'other gate', 'release', 'c'])
+  })
+
+  it('a host closing leaves the places as they were', async () => {
+    const store = memoryStore()
+    const q = new GateQueue()
+    q.keepIn(store)
+    const hold = deferred<void>()
+    const stop = new AbortController()
+    void q.run('land a', () => hold.promise, undefined, 'a', undefined, undefined, { line: 'docket' })
+    const waiting = q.run('land b', () => hold.promise, undefined, 'b', stop.signal, undefined, { line: 'docket' }).catch((e: unknown) => e)
+    await tick()
+    q.freeze()
+    stop.abort()
+    expect(await waiting).toBeInstanceOf(LeftQueue)
+    expect(store.settings.has('gate:waiting:b')).toBe(true)
+    hold.resolve()
+  })
+})

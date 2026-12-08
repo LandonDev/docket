@@ -2222,6 +2222,112 @@ describe("a landing's report and a restart", () => {
     expect(reg.settings.has(key)).toBe(false)
   })
 
+  it('a landing that waited in line when the host stopped runs again at boot, in its place, and reports to its thread', async () => {
+    const { git } = fakeGit()
+    const impl = reg.add({ cwd: '/wt', status: 'running', masterId: 'm' })
+    const line = await lineOf('/repo')
+    const ahead = gate()
+    const before = new GateQueue()
+    before.keepIn(reg.store)
+    void before.run('land other', () => ahead.closed, undefined, undefined, undefined, undefined, { line })
+    const old = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green, queue: before })
+    const p = old.mergeBranch(impl, {})
+    await tick()
+    reg.steer(impl.id, 'answer me')
+    await p
+    // In line behind another: its place and the landing are both on record.
+    expect(JSON.parse(reg.settings.get(`landing:rearm:${impl.id}`)!)).toMatchObject({ branch: 'feature', at: 'queue' })
+    expect(JSON.parse(reg.settings.get(`gate:waiting:${impl.id}`)!)).toMatchObject({ line })
+    // The host stops: the line is frozen first, then the landings close.
+    before.freeze()
+    old.dispose()
+    await ticks()
+    expect(reg.settings.has(`landing:rearm:${impl.id}`)).toBe(true)
+    // The next boot: another thread joins the line before the resume is done. It waits behind the place kept.
+    const after = new GateQueue()
+    after.keepIn(reg.store)
+    const order: string[] = []
+    const newcomer = after.run('land newcomer', async () => void order.push('newcomer'), undefined, 'newcomer', undefined, undefined, { line })
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green, queue: after, lostReportDelayMs: 0 })
+    await ticks()
+    expect(order).toEqual([])
+    // Not reported lost: it runs again.
+    expect(reg.reports).toEqual([])
+    expect(reviews.rearm()).toBe(1)
+    await ticks()
+    await newcomer
+    // It landed in its old place, ahead of the thread that joined after the restart.
+    expect(reg.reports).toHaveLength(1)
+    expect(reg.reports[0].text).toContain('LANDED. Merged feature into master.')
+    expect(order).toEqual(['newcomer'])
+    expect(reg.settings.has(`landing:rearm:${impl.id}`)).toBe(false)
+    expect(reg.settings.has(`landing:promised:${impl.id}`)).toBe(false)
+  })
+
+  it("a thread's cancel before the boot runs its landing again: it never runs, and nothing is owed", async () => {
+    const { git } = fakeGit()
+    const impl = reg.add({ cwd: '/wt', status: 'running', masterId: 'm' })
+    reg.store.setSetting(`landing:rearm:${impl.id}`, JSON.stringify({ id: 'old', branch: 'feature', at: 'queue' }))
+    reg.store.setSetting(`landing:promised:${impl.id}`, JSON.stringify({ id: 'old', branch: 'feature', target: 'master' }))
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green, queue: new GateQueue(), lostReportDelayMs: 0 })
+    expect(await reviews.mergeBranch(impl, { cancel: true })).toMatch(/^Cancelled: the landing of feature that waited in line when the app restarted will not run again/)
+    expect(reviews.rearm()).toBe(0)
+    await ticks()
+    expect(reg.reports).toEqual([])
+    expect([...reg.settings.keys()].filter((k) => k.startsWith('landing:'))).toEqual([])
+  })
+
+  it('a thread that lands again before the boot runs its old landing: the new one takes its place, and a cancel of it leaves nothing to run', async () => {
+    const { git } = fakeGit()
+    const impl = reg.add({ cwd: '/wt', status: 'running', masterId: 'm' })
+    reg.store.setSetting(`landing:rearm:${impl.id}`, JSON.stringify({ id: 'old', branch: 'feature', at: 'queue' }))
+    reg.store.setSetting(`landing:promised:${impl.id}`, JSON.stringify({ id: 'old', branch: 'feature', target: 'master' }))
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green, queue: new GateQueue(), lostReportDelayMs: 0 })
+    const call = reviews.mergeBranch(impl, {})
+    expect(await reviews.mergeBranch(impl, { cancel: true })).toMatch(/NOT LANDED|cancel/i)
+    await call
+    expect(reviews.rearm()).toBe(0)
+    await ticks()
+    expect([...reg.settings.keys()].filter((k) => k.startsWith('landing:rearm:'))).toEqual([])
+  })
+
+  it('a thread that lands the same branch again before the boot runs its old landing owes nothing more after it lands', async () => {
+    const { git } = fakeGit()
+    const impl = reg.add({ cwd: '/wt', status: 'running', masterId: 'm' })
+    reg.store.setSetting(`landing:rearm:${impl.id}`, JSON.stringify({ id: 'old', branch: 'feature', at: 'queue' }))
+    reg.store.setSetting(`landing:promised:${impl.id}`, JSON.stringify({ id: 'old', branch: 'feature', target: 'master' }))
+    // The lost-report timer fires while the retry still runs: it leaves the old key to the retry.
+    let release!: () => void
+    const held = new Promise<void>((r) => (release = r))
+    const slowGate = async (): Promise<GateRunResult> => {
+      await held
+      return { ok: true, log: '', ms: 1, exitCode: 0 }
+    }
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: slowGate, queue: new GateQueue(), lostReportDelayMs: 0 })
+    const call = reviews.mergeBranch(impl, {})
+    await ticks()
+    expect(reg.reports).toEqual([])
+    release()
+    expect(await call).toMatch(/^Merged feature into master/)
+    expect(reviews.rearm()).toBe(0)
+    await ticks()
+    expect(reg.reports).toEqual([])
+    expect([...reg.settings.keys()].filter((k) => k.startsWith('landing:'))).toEqual([])
+  })
+
+  it('at boot a landing whose thread is archived is dropped, and a thread that lands again keeps its own landing', async () => {
+    const { git } = fakeGit()
+    const gone = reg.add({ cwd: '/wt', status: 'idle', masterId: 'm' })
+    reg.sessions.set(gone.id, { ...reg.sessions.get(gone.id)!, archived: true })
+    reg.store.setSetting(`landing:rearm:${gone.id}`, JSON.stringify({ id: 'old1', branch: 'feature', at: 'queue' }))
+    reg.store.setSetting(`landing:rearm:nobody`, JSON.stringify({ id: 'old2', branch: 'feature', at: 'gate' }))
+    reg.store.setSetting(`landing:rearm:junk`, 'not json')
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green, queue: new GateQueue(), lostReportDelayMs: 0 })
+    expect(reviews.rearm()).toBe(0)
+    expect([...reg.settings.keys()].filter((k) => k.startsWith('landing:rearm:'))).toEqual([])
+    expect(reg.reports).toEqual([])
+  })
+
   it('a report for a thread that is gone keeps nothing', async () => {
     const { git } = fakeGit()
     const running = gate()

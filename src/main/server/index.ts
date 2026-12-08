@@ -2362,6 +2362,9 @@ export async function startServer(
   away.onChange((_snapshot, changed) => {
     for (const kind of changed) batchTimeline.away(kind, away.on(kind))
   })
+  // Each run's place in its repo's merge line is kept in the settings, and the places of the runs that waited when
+  // the host last stopped are read back: one that comes back goes ahead of everyone who joined since (gateQueue.ts).
+  gateQueue().keepIn(store)
   const batchRuns = new Batches({
     environmentId,
     registry,
@@ -5372,6 +5375,15 @@ export async function startServer(
   void bootResume.finally(() => etasNow()?.waitsChanged()).catch(() => undefined)
   // A batch's deploy that restarted this process: closed from the trigger's files, then `then` (batch.ts).
   void bootResume.then(() => batchRuns.resumeAfterBoot()).catch((err) => console.log(`[batch] resume: ${err instanceof Error ? err.message : String(err)}`))
+  // The landings that waited in a merge line, or ran their gate, when the host stopped: run again in their places.
+  void bootResume
+    .then(() => {
+      const rearmed = mergeReviews()?.rearm() ?? 0
+      if (rearmed) console.log(`[landing] ${rearmed} landing${rearmed === 1 ? '' : 's'} that waited when the host stopped run again`)
+      // What comes back has come back: a minute more for it to reach its line, then the places left are forgotten.
+      gateQueue().settle()
+    })
+    .catch((err) => console.log(`[landing] rearm: ${err instanceof Error ? err.message : String(err)}`))
   // A question kept open across the restart, on a thread already away: answered now, as the flip would have.
   void bootResume.then(() => registry.answerAwayWaiting()).catch((err) => console.log(`[away] waiting questions: ${err instanceof Error ? err.message : String(err)}`))
   // Empty placeholder threads an older New thread… made at the click are archived once, on a quiet loop.
@@ -5556,6 +5568,8 @@ export async function startServer(
       // First, and both before any wait: a landing stops before its next step and writes nothing once the registry
       // closes, and the batch's end, which lands its holds through those landings, closes with them (a landing
       // stopped here is no failed merge to it; its land step stays running for the next boot).
+      // The places in line stay as they were written: the landings that leave it now come back to them.
+      gateQueue().freeze()
       mergeReviews()?.dispose()
       batchRuns.dispose()
       await stopMirrors(registry)

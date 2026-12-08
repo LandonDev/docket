@@ -55,6 +55,36 @@ interface Entry {
   /** what names this run and no other (a batch's step: its master and the step's id): two batches may each queue a
    *  run under one label, and whoever asks where a run stands must be answered for its own (`stateOf`) */
   key?: string
+  /** when it joined, or when it first joined before a restart (`seq` order is the line's order) */
+  seq: number
+  /** the name its place is kept under across a restart (its key, else its owner); none: not kept */
+  id?: string
+}
+
+/** Where the places in line are kept across a restart (the app's settings), by run: `gate:waiting:<id>`. */
+export interface PlaceStore {
+  getSetting(key: string): string | null
+  setSetting(key: string, value: string | null): void
+  settingsWithPrefix?(prefix: string): Map<string, string>
+}
+
+const PLACE_PREFIX = 'gate:waiting:'
+/** How long after boot a place nobody came back for is kept, then forgotten, whatever the boot does. */
+export const PLACE_KEPT_MS = 10 * 60_000
+/** After the boot has brought back what it brings back (`settle`), how long a place still waits for its run. */
+export const SETTLE_GRACE_MS = 60_000
+
+/** What a line asks of the queue about kept places. */
+interface Keeper {
+  /** the place this run had before the restart in this line, taken once; undefined: a newcomer */
+  claim(line: string, id: string): number | undefined
+  keep(line: string, id: string, seq: number): void
+  drop(id: string): void
+  /** a join time later than every one before it */
+  next(): number
+  /** an older place in this line that has not come back yet, while the boot still waits for it: a run joined
+   *  later does not start ahead of it */
+  holding(line: string, seq: number): boolean
 }
 
 /** A run that left the line before its turn: its signal aborted while it waited, and it ran nothing. */
@@ -69,7 +99,9 @@ class Line {
   private keptTimer: ReturnType<typeof setTimeout> | null = null
   constructor(
     private readonly listeners: ReadonlySet<(owners: string[]) => void>,
-    private readonly runListeners: ReadonlySet<(run: RunEnd) => void>
+    private readonly runListeners: ReadonlySet<(run: RunEnd) => void>,
+    private readonly name: string = '',
+    private readonly keeper: Keeper | null = null
   ) {}
 
   /** Labels on the queue: the running one first, then the waiters in order. */
@@ -163,9 +195,14 @@ class Line {
   ): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       let leave: (() => void) | null = null
+      const id = key ?? owner
+      // A run that waited here before a restart takes its place again; a newcomer joins after everyone before it.
+      const kept = id ? this.keeper?.claim(this.name, id) : undefined
       const entry: Entry = {
         label,
         onWait,
+        seq: kept ?? this.keeper?.next() ?? Date.now(),
+        ...(id ? { id } : {}),
         ...(owner ? { owner } : {}),
         ...(key ? { key } : {}),
         ...(opts.what ? { what: opts.what } : {}),
@@ -173,6 +210,7 @@ class Line {
         ...(opts.follow ? { follow: opts.follow } : {}),
         go: () => {
           if (leave) signal?.removeEventListener('abort', leave)
+          if (entry.id) this.keeper?.drop(entry.id)
           // Its start is in place before anyone is told: whoever asks how long it has run asks of this run.
           const began = Date.now()
           this.runningSince = began
@@ -203,9 +241,15 @@ class Line {
       // The follower of the turn that holds the line, or of the run still going, stands first; of a run still
       // waiting, right behind it; anyone else joins the end.
       const leader = entry.follow ? this.waiting.findIndex((e) => e.keep === entry.follow) : -1
+      // A place kept across a restart: ahead of everyone who joined after it.
+      const later = this.waiting.findIndex((e) => e.seq > entry.seq)
       if (entry.follow && (this.kept === entry.follow || this.running?.keep === entry.follow)) this.waiting.unshift(entry)
       else if (leader >= 0) this.waiting.splice(leader + 1, 0, entry)
+      else if (later >= 0) this.waiting.splice(later, 0, entry)
       else this.waiting.push(entry)
+      // Kept only while it waits behind another, or behind a place still coming back: a run that starts at once is
+      // never written.
+      if (entry.id && (this.running || this.kept || this.waiting.length > 1 || this.keeper?.holding(this.name, entry.seq))) this.keeper?.keep(this.name, entry.id, entry.seq)
       // A follower that took a place ahead of others moved them back one: each hears where it stands now.
       if (this.waiting.at(-1) === entry) this.report(entry)
       else for (const w of this.waiting) this.report(w)
@@ -215,6 +259,7 @@ class Line {
           const i = this.waiting.indexOf(entry)
           if (i < 0) return
           this.waiting.splice(i, 1)
+          if (entry.id) this.keeper?.drop(entry.id)
           for (const w of this.waiting) this.report(w)
           this.changed(entry)
           reject(new LeftQueue(label))
@@ -262,9 +307,17 @@ class Line {
     }
     const entry = this.waiting[i]
     if (!entry) return
+    // A kept turn's follower goes at once; anyone else waits while an older place from before the restart may still
+    // come back (the queue pokes the line when it stops waiting: `settle`).
+    if (!entry.follow && this.keeper?.holding(this.name, entry.seq)) return
     this.waiting.splice(i, 1)
     this.running = entry
     entry.go()
+  }
+
+  /** Starts the next run if one may start now. */
+  poke(): void {
+    this.pump()
   }
 
   private changed(moved: Entry): void {
@@ -313,10 +366,98 @@ export class GateQueue {
   private readonly listeners = new Set<(owners: string[]) => void>()
   private readonly runListeners = new Set<(run: RunEnd) => void>()
 
+  /** the app's settings once `keepIn` names them: where places are kept across a restart */
+  private store: PlaceStore | null = null
+  /** the places read at boot, by run: each claimed once, by the run that comes back under its name */
+  private readonly before = new Map<string, { line: string; seq: number }>()
+  private frozen = false
+  private last = 0
+  private readonly keeper: Keeper = {
+    claim: (line, id) => {
+      const place = this.before.get(id)
+      if (!place || place.line !== line) return undefined
+      this.before.delete(id)
+      return place.seq
+    },
+    keep: (line, id, seq) => {
+      if (!this.store || this.frozen) return
+      try {
+        this.store.setSetting(`${PLACE_PREFIX}${id}`, JSON.stringify({ line, seq }))
+      } catch (err) {
+        console.warn('[gate-queue] a place in line could not be kept:', err)
+      }
+    },
+    drop: (id) => {
+      if (!this.store || this.frozen) return
+      try {
+        this.store.setSetting(`${PLACE_PREFIX}${id}`, null)
+      } catch (err) {
+        console.warn('[gate-queue] a kept place could not be dropped:', err)
+      }
+    },
+    next: () => (this.last = Math.max(Date.now(), this.last + 1)),
+    holding: (line, seq) => {
+      if (this.released) return false
+      for (const place of this.before.values()) if (place.line === line && place.seq < seq) return true
+      return false
+    }
+  }
+  /** the boot has stopped waiting for the places nobody came back for (`settle`, or `keepIn`'s limit) */
+  private released = false
+
+  /**
+   * Keeps each waiting run's place in the app's settings, and reads back the places of the runs that waited when the
+   * host last stopped: one that comes back under its name (a landing's thread, a batch step's key) in the same line
+   * goes ahead of everyone who joined after it. A place nobody comes back for within `forgetMs` is forgotten.
+   */
+  keepIn(store: PlaceStore, forgetMs = PLACE_KEPT_MS): void {
+    this.store = store
+    for (const [key, raw] of store.settingsWithPrefix?.(PLACE_PREFIX) ?? new Map<string, string>()) {
+      try {
+        const place = JSON.parse(raw) as { line?: unknown; seq?: unknown }
+        if (typeof place.line === 'string' && typeof place.seq === 'number') {
+          this.before.set(key.slice(PLACE_PREFIX.length), { line: place.line, seq: place.seq })
+          // Every newcomer joins after every kept place, whatever the clocks say.
+          this.last = Math.max(this.last, place.seq)
+        }
+        else store.setSetting(key, null)
+      } catch {
+        store.setSetting(key, null)
+      }
+    }
+    if (!this.before.size) return
+    const timer = setTimeout(() => this.forget(), forgetMs)
+    timer.unref?.()
+  }
+
+  /**
+   * The boot has brought back what it brings back (index.ts: the landings `rearm` ran again, the batches' ends):
+   * after `graceMs` more, for their setup to reach the line, the places nobody claimed are forgotten, and the runs
+   * held behind them go. Until then a line with an older unclaimed place starts nothing that joined after it.
+   */
+  settle(graceMs = SETTLE_GRACE_MS): void {
+    if (!this.before.size) return
+    const timer = setTimeout(() => this.forget(), graceMs)
+    timer.unref?.()
+  }
+
+  private forget(): void {
+    if (this.released) return
+    this.released = true
+    for (const id of this.before.keys()) this.keeper.drop(id)
+    this.before.clear()
+    for (const line of this.lines.values()) line.poke()
+  }
+
+  /** The host is closing: the places written stay as they are for the next boot, whatever leaves the line now. */
+  freeze(): void {
+    this.frozen = true
+  }
+
   private lineFor(name: string): Line {
     let line = this.lines.get(name)
     if (!line) {
-      line = new Line(this.listeners, this.runListeners)
+      line = new Line(this.listeners, this.runListeners, name, this.keeper)
       this.lines.set(name, line)
     }
     return line
