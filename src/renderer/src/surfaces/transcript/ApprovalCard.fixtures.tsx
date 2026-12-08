@@ -21,6 +21,15 @@ const runSkip = (decided?: "allow" | "deny", auto?: boolean): Block => ({
   approval: { requestId: 8, decided, auto, choices: "run-skip" },
 });
 
+/** A computer code card: Enter code… opens the window's picture and one field (CodeAskDialog.fixtures.tsx). */
+const code = (decided?: "allow" | "deny", auto?: boolean): Block => ({
+  id: "k",
+  role: "tool",
+  text: 'Type into text field "Code" in Safari',
+  tool: { callId: "k", name: "mcp__app__computer_act", kind: "other", title: 'Type into text field "Code" in Safari', status: "pending", input: { app: "Safari", action: "type", element: 20, code: true } },
+  approval: { requestId: "a-1", decided, auto, code: { app: "Safari", site: "Cloudflare", field: 'text field "Code"' } },
+});
+
 export const fixtures: { name: string; props: { block: Block } }[] = [
   {
     name: "Held in the Outbox",
@@ -47,4 +56,7 @@ export const fixtures: { name: string; props: { block: Block } }[] = [
   { name: "Ran now", props: { block: runSkip("allow") } },
   { name: "Skipped", props: { block: runSkip("deny") } },
   { name: "Skipped automatically", props: { block: runSkip("deny", true) } },
+  { name: "A code card waiting: Enter code… and Deny", props: { block: code() } },
+  { name: "Code entered", props: { block: code("allow") } },
+  { name: "A code card no longer waiting", props: { block: code("deny", true) } },
 ];

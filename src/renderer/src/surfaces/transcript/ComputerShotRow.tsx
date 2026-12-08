@@ -29,7 +29,7 @@ const LINE_MAX = 4;
 
 export type ShotMedia = { status: "pending" } | { status: "ready"; url: string } | { status: "missing" };
 
-function useShotMedia(host: string, path: string, known?: ShotMedia): ShotMedia {
+export function useShotMedia(host: string, path: string, known?: ShotMedia): ShotMedia {
   const [media, setMedia] = useState<ShotMedia>(known ?? { status: "pending" });
   useEffect(() => {
     if (known) return;

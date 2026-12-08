@@ -102,6 +102,8 @@ describe('METHOD_CAPABILITY', () => {
         'review.override',
         'session.approve',
         'session.permission',
+        // his one-time code for a code card answers it, as session.approve does
+        'computer.code',
         'computer.preview.start',
         'computer.preview.ack',
         'computer.preview.stop',

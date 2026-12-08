@@ -1804,7 +1804,7 @@ export async function startServer(
     const computerAwayFor = (id: string): boolean => (parseMacComputerKey(id) ? macBridge.computer.awayFor(id) : registry.awayFor(id))
     const sessions = new ComputerSessions({
       service,
-      registry: { get: (id) => registry.get(id), requestApproval: (id, req) => registry.requestApproval(id, req), awayFor: computerAwayFor },
+      registry: { get: (id) => registry.get(id), requestApproval: (id, req) => registry.requestApproval(id, req), requestCode: (id, req) => registry.requestCode(id, req), awayFor: computerAwayFor },
       store,
       dataDir: computerData,
       // A box thread's pictures (its session keyed by box and thread) land apart, only to be read back to the box.
@@ -5237,6 +5237,10 @@ export async function startServer(
             break
           case 'computer.stop':
             sendFrame({ id: req.id, ok: true, result: await computerRpc.stop(req.params.sessionId) })
+            break
+          case 'computer.code':
+            // his one-time code goes to the card's waiter alone: never a row, a log line or a thread (computer/codeCard.ts)
+            sendFrame({ id: req.id, ok: true, result: { taken: registry.giveCode(req.params.sessionId, req.params.requestId, req.params.code) } })
             break
           case 'computer.drive': {
             const { computer, driver } = req.params

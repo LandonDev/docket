@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { PermissionsSchema, TierSchema } from './computer/protocol'
 import { ACTIVE_APP_MODES, SCHEDULE } from './computer/scheduleRules'
 import { ComputerToolResultSchema, TierVerdictSchema } from './computer/tools'
+import { CODE_MAX } from './computer/codeCard'
 
 /**
  * Computer use over the app's own wire (docs/computer-protocol.md "The
@@ -224,6 +225,11 @@ export const ComputerRequestSchemas = [
   request('computer.sessions', z.object({})),
   /** → { stopped: boolean }: Stop on the Activity row; computer use ends for the thread's turn */
   request('computer.stop', z.object({ sessionId: z.string() })),
+  /**
+   * → { taken: boolean }: his one-time code for a waiting code card (computer/codeCard.ts). The host types it into
+   * the field the card names; it writes no row, reaches no thread and is never logged.
+   */
+  request('computer.code', z.object({ sessionId: z.string(), requestId: z.string(), code: z.string().min(1).max(CODE_MAX * 4) })),
   /** → { driver }: Take over and Hand back of a computer by its name (`browser:<pane>`, `vm:windows`); a Take over stops what was driving it */
   request('computer.drive', z.object({ computer: z.string().min(3).max(300), driver: z.enum(['owner', 'agent']) })),
   // The codex and Muse bridge (scripts/app-mcp-bridge.mjs): `token` is the

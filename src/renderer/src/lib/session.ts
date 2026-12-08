@@ -1,3 +1,4 @@
+import type { CodeCardInput } from "@server/shared/computer/codeCard";
 import type { GateNotice } from "@server/shared/gate";
 import type { AwayNotice, NoticeKind } from "@server/shared/events";
 import type { ReviewNotice } from "@server/shared/review";
@@ -216,6 +217,8 @@ export type Block = {
     choices?: "run-skip";
     /** An addon_key card: the value the press asks for, saved into the add-on's grant before it allows. */
     key?: { addonId: string; addon: string; name: string };
+    /** A code card (shared/computer/codeCard.ts): his one-time code, which the dialog sends to the host alone. */
+    code?: CodeCardInput;
   };
   /** The model stopped to ask; answered through the question card. */
   question?: QuestionMeta;

@@ -100,7 +100,7 @@ describe('the error words', () => {
       'no key named "Enter2"; use xdotool names such as Return, Tab, Escape, super+c'
     )
     const select = { action: 'select_text', element: 12, text: 'Friday' } as ComputerAction
-    expect(errorLine(err('text_not_found'), { action: select })).toBe('no "Friday" in [12]; read its text with computer_observe element 12')
+    expect(errorLine(err('text_not_found'), { action: select })).toBe('no ‹6 characters› in [12]; read its text with computer_observe element 12')
     const perform = { action: 'perform', element: 12, name: 'expand' } as ComputerAction
     expect(errorLine(err('action_unsupported', SAMPLES.action_unsupported), { action: perform })).toBe('[12] can\'t do "expand"; it lists: show menu, press')
     expect(errorLine(err('timeout'), { app: 'Mail' })).toBe('Mail did not answer within 2 s and may be hung; try again, or work in another window')

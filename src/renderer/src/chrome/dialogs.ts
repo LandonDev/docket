@@ -38,3 +38,5 @@ export { GoalDialog } from "./GoalDialogBody";
 export { AwayReviewDialog } from "./AwayReviewDialog";
 // An addon_key card's Enter key… (surfaces/transcript/ApprovalCard.tsx), mounted only while open.
 export { KeyAskDialog } from "../surfaces/transcript/KeyAskDialog";
+// A code card's Enter code… (surfaces/transcript/ApprovalCard.tsx), mounted only while open.
+export { CodeAskDialog } from "../surfaces/transcript/CodeAskDialog";

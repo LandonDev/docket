@@ -749,6 +749,8 @@ function handle({ id, method, params = {} }) {
         process.stderr.write('fake crash\n', () => process.exit(1))
         return
       }
+      // FAKE_FIELD_GONE=1: a read of one element finds it gone, as a code field the page took away (codeAsk.ts)
+      if (method === 'state.get' && params.element !== undefined && process.env.FAKE_FIELD_GONE === '1') return refuse(id, failure('no_such_element', 'Read the app before using this element.', { element: params.element }))
       if (method === 'state.get') return reply(id, observation(ctx, params))
       if (method.startsWith('action.')) {
         const result = actionResult(ctx, params, method)

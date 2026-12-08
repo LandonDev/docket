@@ -1,3 +1,4 @@
+import { codeCardOf } from "@server/shared/computer/codeCard";
 import type { Block, Session, ToolPreview } from "../session";
 import { displayPath } from "../paths";
 import {
@@ -45,7 +46,9 @@ export type ApprovalAttach = {
 function approvalOf(event: ApprovalAttach): NonNullable<Block["approval"]> {
   if (event.choices === "run-skip") return { requestId: event.requestId, choices: "run-skip" };
   const key = keyAskOf(event);
-  return key ? { requestId: event.requestId, key } : { requestId: event.requestId };
+  if (key) return { requestId: event.requestId, key };
+  const code = codeCardOf(event.name, event.input);
+  return code ? { requestId: event.requestId, code } : { requestId: event.requestId };
 }
 
 /** An addon_key card's ask (src/main/server/addons/tools.ts `appAddonKey`): which add-on, and the value's name. */

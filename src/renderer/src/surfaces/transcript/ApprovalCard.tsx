@@ -6,7 +6,7 @@ import { StatusMark } from "../../components/ui/status";
 import { Outbox } from "../../chrome/icons";
 import { shell } from "../../stores/shell";
 import { wantOutbox } from "../../lib/outboxWant";
-import { useTranscriptHost } from "../transcriptSession";
+import { useTranscriptHost, useTranscriptSession } from "../transcriptSession";
 import type { ApprovalDecision } from "../../lib/harness";
 import { cn } from "../../lib/cn";
 import { registerToastSeat } from "../../lib/toastAnchor";
@@ -17,20 +17,24 @@ import { type Block } from "../../lib/session";
 import { dialogsChunk } from "../chunks";
 
 const KeyAskDialog = dialogsChunk.surface("KeyAskDialog");
+const CodeAskDialog = dialogsChunk.surface("CodeAskDialog");
 
 type Approval = NonNullable<Block["approval"]>;
 
 /** The two buttons' words: Allow and Deny, Run now and Skip for a
- *  computer step that waited for the Mac to be free, or Enter key… for a
- *  thread's addon_key card. */
+ *  computer step that waited for the Mac to be free, Enter key… for a
+ *  thread's addon_key card, or Enter code… for a computer code card. */
 export function choiceWords(approval: Approval): { allow: string; deny: string } {
   if (approval.choices === "run-skip") return { allow: "Run now", deny: "Skip" };
+  if (approval.code) return { allow: "Enter code…", deny: "Deny" };
   return approval.key ? { allow: "Enter key…", deny: "Deny" } : { allow: "Allow", deny: "Deny" };
 }
 
 /** The decided approval's one line. An automatic denial is a timeout or a
  *  person's Stop, and the event does not say which, so the line says neither. */
 export function decidedLine(approval: Approval): string {
+  // a code card that went without his code lapsed (the field went, the turn stopped): no longer waiting, as B3's cards
+  if (approval.code) return approval.decided === "allow" ? "Code entered" : approval.auto ? "No longer waiting" : "Denied";
   const runSkip = approval.choices === "run-skip";
   if (approval.decided === "allow") return runSkip ? "Ran now" : "Allowed";
   if (runSkip) return approval.auto ? "Skipped automatically" : "Skipped";
@@ -137,7 +141,13 @@ export function ApprovalCard({
       <span data-approval-mark className="flex h-7 w-3.5 shrink-0 items-center justify-center self-start">
         <StatusMark state="waiting" word={false} />
       </span>
-      <WaitingChoices words={choiceWords(approval)} keyAsk={approval.key} decide={decide} />
+      <WaitingChoices
+        words={choiceWords(approval)}
+        keyAsk={approval.key}
+        codeAsk={approval.code ? { requestId: String(approval.requestId), ask: approval.code } : undefined}
+        decide={decide}
+        given={() => setSent("allow")}
+      />
     </div>
   );
 }
@@ -148,16 +158,31 @@ export function ApprovalCard({
  * held, the host's state their tooltip; a key that may not approve gets who can, in the buttons' place. An addon_key
  * card's first press opens the key's dialog, which saves the value into the grant and only then allows.
  */
-function WaitingChoices({ words, keyAsk, decide }: { words: { allow: string; deny: string }; keyAsk?: Approval["key"]; decide: (decision: ApprovalDecision) => void }) {
+function WaitingChoices({
+  words,
+  keyAsk,
+  codeAsk,
+  decide,
+  given,
+}: {
+  words: { allow: string; deny: string };
+  keyAsk?: Approval["key"];
+  /** A code card: the first press opens the code's dialog, which sends it to the host; the host's row settles the card. */
+  codeAsk?: { requestId: string; ask: NonNullable<Approval["code"]> };
+  decide: (decision: ApprovalDecision) => void;
+  given: () => void;
+}) {
   const host = useTranscriptHost();
+  const sessionId = useTranscriptSession();
   const held = useHostHeld(host);
   const may = useLinkMay(host ?? "", "session.approve");
   const [asking, setAsking] = useState(false);
   if (!may) return <span data-approve-elsewhere className="min-w-0 py-1 text-[13px] leading-5 text-pretty text-muted-foreground">{approveElsewhere(registry.environment(host ?? "")?.name ?? host ?? "")}</span>;
-  const link = keyAsk && host ? registry.link(host) : undefined;
+  const dialogAsk = !!keyAsk || !!codeAsk;
+  const link = dialogAsk && host ? registry.link(host) : undefined;
   const buttons = (
     <>
-      <Button size="sm" disabled={!!held || (!!keyAsk && !link)} {...(keyAsk ? dialogsChunk.intent : {})} onClick={() => (keyAsk ? setAsking(true) : decide("allow"))}>
+      <Button size="sm" disabled={!!held || (dialogAsk && !link)} {...(dialogAsk ? dialogsChunk.intent : {})} onClick={() => (dialogAsk ? setAsking(true) : decide("allow"))}>
         {words.allow}
       </Button>
       <Button size="sm" variant="secondary" disabled={!!held} onClick={() => decide("deny")}>
@@ -165,7 +190,11 @@ function WaitingChoices({ words, keyAsk, decide }: { words: { allow: string; den
       </Button>
     </>
   );
-  const dialog = asking && keyAsk && link ? <KeyAskDialog link={link} ask={keyAsk} onSaved={() => decide("allow")} onClose={() => setAsking(false)} /> : null;
+  const dialog = !asking || !link ? null : keyAsk ? (
+    <KeyAskDialog link={link} ask={keyAsk} onSaved={() => decide("allow")} onClose={() => setAsking(false)} />
+  ) : codeAsk && host && sessionId ? (
+    <CodeAskDialog link={link} host={host} sessionId={sessionId} requestId={codeAsk.requestId} ask={codeAsk.ask} onGiven={given} onClose={() => setAsking(false)} />
+  ) : null;
   // Held, the pair shares one tooltip: a disabled button takes no pointer, so the wrapper takes the hover.
   return held ? (
     <HeldTip held={held}>

@@ -568,6 +568,8 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   // Computer use (contract-computer.ts): the live sessions are anyone's to see; Stop is an act.
   'computer.sessions': 'read',
   'computer.stop': 'operate',
+  // his code for a code card answers it, as session.approve does
+  'computer.code': 'approve',
   'computer.drive': 'operate',
   // The live preview and live video (contract-video.ts `mayWatch`): `approve` on a client key reaches the
   // box's browser, the picture and the video; a Mac's or a PC's own windows stay its desktop's, whatever the

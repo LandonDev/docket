@@ -10,6 +10,7 @@ import type { ComputerAction, ComputerError, ComputerErrorKind, ErrorReason } fr
 import { hostWords, localComputerPlatform, type ComputerPlatform } from './descriptions'
 import { noReadForTextLine } from './hostErrors'
 import { openItemName } from './words'
+import { heldBackText, isSecretStep } from './stepLines'
 import { OS_APP_NAME } from '../appName'
 
 /** What the model asked for: its `app` and `window` strings and the step that failed. */
@@ -174,7 +175,8 @@ export const COMPUTER_ERROR_WORDS: Readonly<Record<ComputerErrorKind, Words>> = 
   text_not_found: (e, ctx) => {
     const a = ctx.action
     const i = e.element ?? a?.element
-    const text = a?.text ? quote(a.text) : 'that text'
+    // a failed step's text is never repeated back (docs/computer-protocol.md "No secret in a record")
+    const text = a?.text ? heldBackText(a.text) : 'that text'
     const near = a?.prefix !== undefined || a?.suffix !== undefined ? ' with that prefix or suffix' : ''
     return `no ${text}${near} in ${index(e, ctx)}; read its text with computer_observe element ${i ?? '<index>'}`
   },
@@ -182,7 +184,10 @@ export const COMPUTER_ERROR_WORDS: Readonly<Record<ComputerErrorKind, Words>> = 
   open_refused: OPEN_REFUSED,
   browser_refused: () => 'refused: Docket pages are off limits to the box browser.',
   value_not_taken: (e, ctx) => {
-    const reads = e.value === undefined ? 'did not take the value' : `still reads ${quote(e.value)}`
+    // what the field reads is the field's, unless the step's own text shows in it or the thread marked the step secret
+    const input = ctx.action?.value ?? ctx.action?.text
+    const echoes = !!ctx.action && (isSecretStep(ctx.action) || (!!input && !!e.value?.includes(input)))
+    const reads = e.value === undefined ? 'did not take the value' : `still reads ${echoes ? heldBackText(e.value) : quote(e.value)}`
     return `${index(e, ctx)} ${reads}; nothing after it ran. On a pop up, click it and perform pick on the item; on a field, type with element`
   },
   focus_moved: (e) => {

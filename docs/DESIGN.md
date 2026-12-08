@@ -6467,6 +6467,15 @@ and reads as asked, in the plain verb ("Remove the build output"), since the
 call has not run; the toast that asks for it says the same. A question has
 no row over its card: the card is the question, and its answered lines say
 what was picked.
+A computer code card (a thread asked for his one-time code) is an approval
+whose first press reads Enter code…, as an add-on's key card reads Enter
+key…: it opens the small dialog "Enter the code", the site in the app as its
+subtitle, the window the thread asked from (at most 240px tall, the
+transcript's picture outline, bones while it loads, nothing when its host
+no longer has it), one field named by the page's field ("Code" when it has
+no name) and Cancel and Enter. Settled it reads Code entered, Denied, or No
+longer waiting once the field went or the turn stopped. Its toast's press
+opens the thread, since a toast has no field.
 A thread's request for his press (its `outbox_request` call) stands in
 the call's place as the question's frame (a hairline on `card`, 12px
 corners, 16px inset): the Outbox glyph, muted, never amber (held is not

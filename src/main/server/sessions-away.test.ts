@@ -809,3 +809,43 @@ describe('Full access decides as Away does, with Away off', () => {
     await expect(pw).resolves.toBe(false)
   })
 })
+
+describe('a code card (computer/codeCard.ts)', () => {
+  const input = { app: 'Safari', site: 'Cloudflare', field: 'text field "Code"' }
+  const cardOf = (id: string) => rows(id).find((e) => e.type === 'approval-request') as Extract<AgentEvent, { type: 'approval-request' }> | undefined
+
+  it('asks him while he is away, takes his code alone, and writes it nowhere', async () => {
+    const id = await startThread()
+    running(id)
+    away.enabled = true
+    const asked = registry.requestCode(id, { input })
+    await flush()
+    const card = cardOf(id)!
+    expect(card).toMatchObject({ toolName: 'computer_code', input, title: 'Enter the code for Cloudflare' })
+    expect(store.getSession(id)!.status).toBe('waiting')
+    // nobody but him answers it: not Away, not an Allow
+    await expect(registry.approve(id, card.requestId, true)).rejects.toThrow('takes the code')
+    registry.awayChanged(BOTH)
+    expect(registry.giveCode(id, 'nope', '482913')).toBe(false)
+    expect(registry.giveCode(id, card.requestId, '482913')).toBe(true)
+    await expect(asked).resolves.toBe('482913')
+    expect(JSON.stringify(rows(id))).not.toContain('482913')
+    expect(rows(id).some((e) => e.type === 'approval-resolved' && e.allow)).toBe(true)
+    // a card that is gone takes no code
+    expect(registry.giveCode(id, card.requestId, '482913')).toBe(false)
+  })
+
+  it('Deny and the signal answer null', async () => {
+    const id = await startThread()
+    running(id)
+    const denied = registry.requestCode(id, { input })
+    await flush()
+    await registry.approve(id, cardOf(id)!.requestId, false)
+    await expect(denied).resolves.toBeNull()
+    const gone = new AbortController()
+    const lapsed = registry.requestCode(id, { input, signal: gone.signal })
+    await flush()
+    gone.abort('lapsed')
+    await expect(lapsed).resolves.toBeNull()
+  })
+})

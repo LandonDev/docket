@@ -213,7 +213,7 @@ describe("the confirm flag and the host's own rules", () => {
     expect((await h.run('computer_act', { app: 'TextEdit', window: 'Untitled', action: 'type', text: 'x' })).steps[0]).not.toContain('failed')
     expect(lastRun()).toMatchObject({ window: { title: 'Untitled' }, textWindowId: 1581 })
     const other = await h.run('computer_act', { app: 'TextEdit', window: 'Notes', action: 'type', text: 'x' })
-    expect(other.steps[0]).toBe('type "x" · failed: read TextEdit\'s window "Notes" before typing into it')
+    expect(other.steps[0]).toBe('type ‹1 character› · failed: read TextEdit\'s window "Notes" before typing into it')
     expect(lastRun()).toMatchObject({ window: { title: 'Notes' }, textWindowId: 1581 })
     // that call's closing read was of Notes, so Notes is now the window the thread read
     expect((await h.run('computer_act', { app: 'TextEdit', window: 'Notes', action: 'type', text: 'x' })).steps[0]).not.toContain('failed')

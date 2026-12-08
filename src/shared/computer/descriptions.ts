@@ -137,6 +137,8 @@ export type FieldKey =
   | 'confirm.what'
   | 'result.id'
   | 'result.cancel'
+  | 'secret'
+  | 'code'
   | ActionParam
 
 const ANTHROPIC_FIELDS: Record<FieldKey, string> = {
@@ -182,7 +184,9 @@ const ANTHROPIC_FIELDS: Record<FieldKey, string> = {
     "delete, send, pay, subscribe, account, access, install, captcha, security, medical: always. Other kinds: unless the person asked for the act.",
   'confirm.what': 'What happens and to whom, in one line: "Reply to Ana accepting Friday\'s lunch".',
   'result.id': 'The id the "Held" answer named, such as c4.',
-  'result.cancel': 'Cancel the held call instead of waiting for it.'
+  'result.cancel': 'Cancel the held call instead of waiting for it.',
+  secret: 'type, paste, set_value: the text is a secret (a token, a key); no line, card or record repeats it.',
+  code: 'type: ask the person for a one-time code on a card; the app types it into element. Leave out text.'
 }
 
 const CUA_FIELDS: Record<FieldKey, string> = {

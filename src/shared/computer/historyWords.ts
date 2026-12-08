@@ -41,7 +41,7 @@ import {
   type WaitReport
 } from './protocol'
 import type { SessionTierRefusal } from './scheduleRules'
-import { diskWords, menuPathSegments, type ComputerToolName } from './tools'
+import { diskWords, isSecretStep, menuPathSegments, type ComputerToolName } from './tools'
 import { computerPhrase, isPasswordLine, quoteShort as quoted, type AppsOutcome, type ComputerPhrase } from './words'
 
 /** What the words need of the thread's element book (computer/elements.ts). */
@@ -100,7 +100,7 @@ export function callActions(tool: ComputerToolName, args: Record<string, unknown
  */
 export function mayQuoteText(actions: readonly ComputerAction[], k: number, book: WordsBook | undefined): boolean {
   const index = actions[k]?.element
-  if (index === undefined || !book) return false
+  if (index === undefined || !book || isSecretStep(actions[k])) return false
   const brief = book.brief(index)
   if (!brief || isPasswordLine(brief.line)) return false
   return !actions.slice(0, k).some(sendsInput)
@@ -171,7 +171,7 @@ const pointWords = (p: readonly number[]): string => `(${p[0]}, ${p[1]})`
  * What step `k` acted on, as an open row's fact, or undefined when its words
  * already say it. `resolved` is the element a `named` target resolved to.
  */
-export function stepTargetWords(actions: readonly ComputerAction[], k: number, book: WordsBook | undefined, resolved?: ElementBrief): string | undefined {
+export function stepTargetWords(actions: readonly ComputerAction[], k: number, book: WordsBook | undefined, resolved?: ElementBrief, hold = false): string | undefined {
   const a = actions[k]
   if (!a) return undefined
   if (a.menu !== undefined) return `menu ${menuPathSegments(a.menu).join(' › ')}`
@@ -180,14 +180,15 @@ export function stepTargetWords(actions: readonly ComputerAction[], k: number, b
     index !== undefined ? elementFact(resolved?.index === index ? resolved : (book?.brief(index) ?? null), book?.path(index) ?? []) : undefined
   // into a field the book knows is a password field, even how long the text was is the person's to keep
   const secret = (): string | undefined => (index !== undefined && isPasswordLine((resolved?.index === index ? resolved : book?.brief(index))?.line) ? 'a password' : undefined)
+  const quote = (): boolean => !hold && mayQuoteText(actions, k, book)
   switch (a.action) {
     case 'type':
     case 'paste':
-      return secret() ?? textFact(a.text ?? '', mayQuoteText(actions, k, book))
+      return secret() ?? textFact(a.text ?? '', quote())
     case 'select_text':
-      return a.text !== undefined ? (secret() ?? textFact(a.text, mayQuoteText(actions, k, book))) : element()
+      return a.text !== undefined ? (secret() ?? textFact(a.text, quote())) : element()
     case 'set_value':
-      return secret() ?? textFact(a.value ?? '', mayQuoteText(actions, k, book))
+      return secret() ?? textFact(a.value ?? '', quote())
     case 'scroll':
       return `${a.scroll_direction} ${a.scroll_amount}`
     case 'left_click_drag':
@@ -236,6 +237,8 @@ export type StepWords = Pick<ComputerHistoryStep, 'verb' | 'object' | 'inApp'>
 export interface PlannedStep extends ComputerHistoryStep {
   asked: StepWords
   done: StepWords
+  /** A text step's target with its text quoted, which only a step that ran settles into: the start holds the text back (`startSteps`). */
+  said?: string
 }
 
 const stepOf = (kind: ComputerStepKind, full: ComputerPhrase | null, short: ComputerPhrase | null): ComputerHistoryStep => ({
@@ -282,16 +285,22 @@ export function plannedSteps(tool: ComputerToolName, args: Record<string, unknow
     return [{ ...wholeStep(tool, args, ctx, 'live'), asked: wordsOf(wholeStep(tool, args, ctx, 'asked')), done: wordsOf(wholeStep(tool, args, ctx, 'done')) }]
   const brief = (i: number): ElementBrief | null => ctx.book?.brief(i) ?? null
   return actions.map((a, k) => {
-    const target = stepTargetWords(actions, k, ctx.book)
+    const said = stepTargetWords(actions, k, ctx.book)
+    // a text step's start holds its text back: the journal only appends, and a step that fails keeps it out for good
+    const target = isTextStep(a) ? stepTargetWords(actions, k, ctx.book, undefined, true) : said
     return {
       ...actionStep(a, ctx, 'live', brief),
       ...(target ? { target } : {}),
+      ...(said !== target && said ? { said } : {}),
       ...(a.element !== undefined ? { element: a.element } : {}),
       asked: wordsOf(actionStep(a, ctx, 'asked', brief)),
       done: wordsOf(actionStep(a, ctx, 'done', brief))
     }
   })
 }
+
+/** The planned steps as the journal's start writes them: a text held back, the end's words left out. */
+export const startSteps = (planned: readonly PlannedStep[]): ComputerHistoryStep[] => planned.map(({ done: _done, said: _said, ...step }) => step)
 
 /** The texts of a call that the secret rule keeps out of its steps: the journal takes them out of the read text it keeps too. */
 export function maskedTexts(tool: ComputerToolName, args: Record<string, unknown>, ctx: WordsContext): string[] {
@@ -500,7 +509,12 @@ export function settledSteps(s: SettleInput): ComputerHistoryStep[] {
     const tense: StepTense = r?.status === 'ok' ? 'done' : 'asked'
     // the planned words and target were read before the call moved the book; a `named` step's element is known only now
     const words: ComputerHistoryStep = plan && !resolved ? { kind: plan.kind, ...plan[tense] } : actionStep(a, s.ctx, tense, brief)
-    const target = plan?.target ?? (resolved ? stepTargetWords(actions, k, s.ctx.book, resolved) : undefined) ?? stepTargetWords(actions, k, s.ctx.book)
+    // a text is quoted only for a step that ran: one that failed, or never ran, keeps its text back as the start did
+    const went = r?.status === 'ok'
+    const target =
+      (went ? (plan?.said ?? plan?.target) : plan?.target) ??
+      (resolved ? stepTargetWords(actions, k, s.ctx.book, resolved, !went) : undefined) ??
+      stepTargetWords(actions, k, s.ctx.book, undefined, !went)
     const element = a.element ?? (r?.status === 'ok' ? r.resolved : undefined)
     const base = { ...words, ...(target ? { target } : {}), ...(element !== undefined ? { element } : {}) }
     // A text step whose field is known only now (named by name, or found by focus) and is a password field: its

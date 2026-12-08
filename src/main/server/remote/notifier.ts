@@ -1,3 +1,4 @@
+import { CODE_CARD_TOOL } from '@shared/computer/codeCard'
 import type { EventRow, Failure, SessionMeta } from '@shared/events'
 import type { TurnBy } from '../quietWakes'
 import { approvalLine } from '@shared/approvalLine'
@@ -139,7 +140,8 @@ interface Pending {
   /** The session that asked: the root, or one of its subagents. */
   sessionId: string
   requestId: string
-  kind: 'permission' | 'question' | 'plan'
+  /** `code`: a code card (computer/codeCard.ts), told as needing him with no Allow, since its answer is his code. */
+  kind: 'permission' | 'question' | 'plan' | 'code'
   /** The body: the approval's question, or the first question asked. */
   face: string
   /** The root's row the prompt sits at (a subagent's prompt lands on the root's latest row). */
@@ -343,10 +345,11 @@ export class Notifier {
         return
       case 'approval-request': {
         const plan = event.toolName === 'ExitPlanMode' || event.toolName === 'exit_plan_mode'
+        const code = event.toolName === CODE_CARD_TOOL
         state.pending = {
           sessionId: row.sessionId,
           requestId: event.requestId,
-          kind: plan ? 'plan' : 'permission',
+          kind: plan ? 'plan' : code ? 'code' : 'permission',
           face: plan ? '' : approvalLine(event.toolName, event.input, event.title),
           seq: own ? row.seq : state.lastRowSeq,
           ...(event.choices === 'run-skip' ? { choices: 'run-skip' as const } : {})
@@ -431,7 +434,7 @@ export class Notifier {
       const body = p.kind === 'plan' ? 'Plan ready to approve' : p.face || 'Needs you'
       return {
         event: 'needs_you',
-        kind: p.kind === 'permission' ? 'approval' : p.kind,
+        kind: p.kind === 'permission' ? 'approval' : p.kind === 'code' ? 'waiting' : p.kind,
         key: `prompt:${p.requestId}`,
         body: cut(body, BODY_CHARS),
         seq: p.seq,

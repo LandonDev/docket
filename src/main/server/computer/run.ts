@@ -11,6 +11,7 @@ import {
   type ComputerMethod,
   type ComputerParams,
   type ComputerResult,
+  type ElementBrief,
   type FrontReport,
   type IgnoredRoutes,
   type Observation,
@@ -20,11 +21,11 @@ import {
   type Tier
 } from '@shared/computer/protocol'
 import { buildPrior, lastInputEffect } from '@shared/computer/batchStop'
-import { COMPUTER_ACTIONS, COMPUTER_TOOLS, formatStepLine, mayRunAtAx, type ActionClass, type ComputerToolName } from '@shared/computer/tools'
+import { COMPUTER_ACTIONS, COMPUTER_TOOLS, formatStepLine, mayRunAtAx, wireAction, type ActionClass, type ComputerToolName } from '@shared/computer/tools'
 import { actionWords, asFourTool, computerActivity, computerApprovalInput, computerApprovalTitle, computerHeldTitle, needsApproval, type AppsOutcome, type TitleContext } from '@shared/computer/words'
 import { errorLine, type ErrorContext } from '@shared/computer/errorWords'
 import { hostErrorLine, noObservationLine, noReadForTextLine, sessionRefusedLine } from '@shared/computer/hostErrors'
-import { FAILED_WORDS, maskedTexts, planWords, plannedSteps, readSummary, settledSteps, type PlannedStep } from '@shared/computer/historyWords'
+import { FAILED_WORDS, maskedTexts, planWords, plannedSteps, readSummary, scrubReadText, settledSteps, startSteps, type PlannedStep } from '@shared/computer/historyWords'
 import { approvalLine } from '@shared/approvalLine'
 import { CONFIRM_KIND_INFO, type ConfirmNeed } from '@shared/computer/policy'
 import { formatHeldLine } from '@shared/computer/scheduleRules'
@@ -70,6 +71,10 @@ import type { CallTiming } from '@shared/computer/bridgeTiming'
 import { isFormsUrl } from '@shared/work/msforms'
 import { computerActStays } from '@shared/work/leaves'
 import { OS_APP_NAME } from '@shared/appName'
+import { CODE_LINES, codeCardTitle, type CodeCardInput } from '@shared/computer/codeCard'
+import type { StepMarks } from '@shared/computer/stepLines'
+import { askForCode } from './codeAsk'
+import { parseElementLine } from '@shared/computer/observation'
 
 /**
  * One computer call, start to end (docs/computer-protocol.md "Sessions" and
@@ -243,6 +248,8 @@ export const AWAY_PASSWORD = 'denied: the person is away, and text goes into a p
 export interface ComputerRegistry {
   get(sessionId: string): SessionMeta | null
   requestApproval(sessionId: string, req: ApprovalRequest): Promise<boolean>
+  /** A code card (shared/computer/codeCard.ts): his one-time code, or null. Absent where no card can take one. */
+  requestCode?(sessionId: string, req: { input: CodeCardInput; callId?: string; signal?: AbortSignal }): Promise<string | null>
   /** Is the person away for this thread's kind (sessions.ts awayFor; a box thread's key on the Mac: MacComputer.awayFor). */
   awayFor(threadId: string): boolean
 }
@@ -345,6 +352,8 @@ interface CallNote {
   gate?: Record<number, string>
   /** the call was kept for the owner's press: nothing of it ran, and the journal says what was asked */
   held?: true
+  /** the one-time code he gave the call's code card: held back from the answer and the journal, and no picture kept */
+  code?: string
 }
 
 /** A finished call's journal entry and the window to picture, handed to the thread's queue (sessions.ts). */
@@ -467,7 +476,7 @@ export async function runComputerTool(
       entry = host.history.begin(t.threadId, {
         app: words.app,
         window: args.window ?? known?.window?.title ?? null,
-        steps: planned.map(({ done: _done, ...step }) => step),
+        steps: startSteps(planned),
         ...(plan ? { plan } : {}),
         ...(ctx.turn !== undefined ? { token: ctx.turn } : {}),
         // the texts the steps hold back: the journal takes them out of every string of the call it keeps
@@ -513,7 +522,8 @@ export async function runComputerTool(
           ...(note.gate ? { gate: note.gate } : {})
         }),
         ...(read ? { read: read.words } : {}),
-        ...(read?.more ? { text: obs!.text } : {})
+        ...(read?.more ? { text: obs!.text } : {}),
+        ...(note.code ? { masked: [note.code] } : {})
       })
     } catch (e) {
       host.log(`computer history: the end of a call was not worded: ${(e as Error).message}`)
@@ -522,10 +532,11 @@ export async function runComputerTool(
       void entry.end({
         app: words.app,
         window: args.window ?? null,
-        steps: planned.map(({ asked, done: _done, ...step }, k) => ({ ...step, ...asked, ...(k === 0 ? { state: 'failed' as const, reason: FAILED_WORDS } : { state: 'not-run' as const }) }))
+        steps: planned.map(({ asked, done: _done, said: _said, ...step }, k) => ({ ...step, ...asked, ...(k === 0 ? { state: 'failed' as const, reason: FAILED_WORDS } : { state: 'not-run' as const }) }))
       })
     }
-    journaled?.(entry, obs ? { session: t.serviceSession, pid: obs.app.pid, windowId: obs.window.id, width: obs.space.width, height: obs.space.height, epoch: obs.epoch } : null)
+    // a call that typed his code keeps no picture: the field shows it
+    journaled?.(entry, obs && !note.code ? { session: t.serviceSession, pid: obs.app.pid, windowId: obs.window.id, width: obs.space.width, height: obs.space.height, epoch: obs.epoch } : null)
   }
 
   // 2. refusals before anything
@@ -561,6 +572,8 @@ export async function runComputerTool(
   let out: ComputerToolOutcome | undefined
   try {
     out = await runChecked(host, t, ctx, tool, args, signal, note)
+    // his code is in the field the closing read printed: the answer says it nowhere, and carries no picture
+    if (note.code) out = heldCode(out, note.code)
     if (t.pendingFront.length) {
       const late = t.pendingFront.splice(0)
       out = { ...out, steps: [...out.steps, ...late] }
@@ -667,6 +680,14 @@ async function runChecked(
       }
     })
   const hostNeed = passwordTarget(steps, app()?.book)
+  // a `type` with `code: true` asks him for a one-time code on a card, his entry its only OK (codeCard.ts)
+  const coded = tool === 'computer_act' && args.code === true && !ctx.pressed
+  if (coded) {
+    if (ctx.approve || ctx.reader || !host.registry.requestCode) return refusal(CODE_LINES.bridged)
+    const field = typeof args.element === 'number' ? app()?.book.brief(args.element) : null
+    if (!field) return refusal(CODE_LINES.noRead)
+    if (hostNeed) return refusal(CODE_LINES.password(`[${field.index}] ${briefWords(field, field.index)}`))
+  }
   let resolvedApp: { pid: number; bundleId: string | null; name: string } | undefined
   const titleCtx = (): TitleContext => {
     const a = app()
@@ -698,7 +719,7 @@ async function runChecked(
     }
   }
   const flag = (tool !== 'computer_observe' ? (args.confirm as { kind: ConfirmNeed['kind']; what: string } | undefined) : undefined) ?? null
-  const need = needsApproval(tool, work ? ({ ...args, confirm: undefined } as typeof args) : args, permission, hostNeed)
+  const need = coded ? { ask: false, confirm: null } : needsApproval(tool, work ? ({ ...args, confirm: undefined } as typeof args) : args, permission, hostNeed)
   /** The card, where the call needs one: null to go on, else the answer of a call that was not allowed. */
   const askCard = async (): Promise<ComputerToolOutcome | null> => {
     if (!need.ask) return null
@@ -851,6 +872,19 @@ async function runChecked(
     note.person = person
     const offLimits = refusedTarget(pin.app, steps.some(sendsInput) ? 'act' : 'read', process.pid, work)
     if (offLimits) return refusalOf(offLimits)
+    if (coded) {
+      const asked = await askCodeCard(host, t, ctx, args, pin.app.pid, signal, holding)
+      if ('line' in asked) return refusal(asked.line)
+      const { code: _code, ...step } = steps[0] as ComputerAction & StepMarks
+      steps[0] = { ...step, element: asked.element, text: asked.code, secret: true } as ComputerAction
+      delete args.code
+      Object.assign(args, { element: asked.element, text: asked.code, secret: true, screenshot: false })
+      note.code = asked.code
+      if (asked.read) {
+        remember(t, args.app!, asked.read)
+        lookupApp(t, args.app!)!.needsFull = true
+      }
+    }
     /**
      * The one window a call made again after a restart was verified to mean (below): every read and every step of the
      * call goes to it by its id, never by its title again.
@@ -980,7 +1014,8 @@ async function runChecked(
         // A key or text to an element by a name the window does not hold once, as the service picks it: nobody can say where it goes.
         if (acting && screen && namedKeysUnplaced(steps, screen)) return refusal(HELD_UNPLACED)
         // a fresh read carries its window's title, which tells the Run box and Task Manager's "Create new task" from the rest of their apps (consoleRead)
-        const read = acting ? readOutward(steps, screen, pointer) : null
+        // his code going into the field he was shown is his own act: nothing of it is held, and no copy of it kept
+        const read = acting && !coded ? readOutward(steps, screen, pointer) : null
         if ((read || flag) && !stays(read, flag?.kind ?? null)) {
           // Kept for the owner's press: nothing of the call runs.
           const rerun = ctx.rerun
@@ -1326,6 +1361,81 @@ async function runApps(
         }
       : undefined
   return { steps: [], shots: [], body: formatAppsList(apps, launched), isError: false }
+}
+
+/** An answer with his code taken out of every line and the read, and no picture. */
+function heldCode(out: ComputerToolOutcome, code: string): ComputerToolOutcome {
+  const scrub = (text: string): string => scrubReadText(text, [code]).split(code).join('‹code›')
+  return { ...out, steps: out.steps.map(scrub), body: out.body === null ? null : scrub(out.body), shots: [] }
+}
+
+/**
+ * The code card for a `type` with `code: true` (codeAsk.ts): the window's picture, the card naming the app, the
+ * site and the field, and his code, while the field is still there. The row says a card waits, as for any card.
+ */
+async function askCodeCard(
+  host: RunHost,
+  t: ThreadComputer,
+  ctx: ComputerToolContext,
+  args: Args,
+  pid: number,
+  signal: AbortSignal,
+  holding: <T>(line: string, wait: () => Promise<T>) => Promise<T>
+): Promise<{ code: string; element: number; read: Observation | null } | { line: string }> {
+  const st = lookupApp(t, args.app!)!
+  const element = args.element as number
+  const brief = st.book.brief(element)
+  const tab = knownTab(t, args.app, args.window)
+  const card = { app: st.name, site: tab?.title ?? args.window ?? st.window?.title ?? null, field: briefWords(brief, element) }
+  const ask = (input: CodeCardInput, cardSignal: AbortSignal): Promise<string | null> =>
+    holding(LOCAL_CARD_WORDS, async () => {
+      const live = t.live
+      const line = codeCardTitle(input)
+      if (live) {
+        live.asking = line
+        host.touched(t)
+      }
+      try {
+        return await host.registry.requestCode!(ctx.threadId, { input, ...(ctx.callId ? { callId: ctx.callId } : {}), signal: cardSignal })
+      } finally {
+        if (live && live.asking === line) {
+          live.asking = null
+          host.touched(t)
+        }
+      }
+    })
+  const answer = await askForCode({
+    call: (method, params) => host.service.request(method, params, { signal }),
+    target: { session: t.serviceSession, app: { pid }, ...(st.window ? { window: { id: st.window.id } } : {}), epoch: st.epoch },
+    element,
+    brief,
+    card,
+    land: async (shot) => {
+      const dir = host.landing(ctx.threadId)
+      t.nextShot ??= await nextShotNumber(dir)
+      const landed = await landShot(shot, dir, t.nextShot, 'code', 'observation')
+      t.nextShot = landed.n + 1
+      return { path: landed.path, width: landed.width, height: landed.height }
+    },
+    ask,
+    signal
+  })
+  const stopped = abortedLine(signal)
+  if (stopped) return { line: stopped }
+  if ('lapsed' in answer) return { line: CODE_LINES.lapsed }
+  if ('declined' in answer) return { line: CODE_LINES.declined }
+  return answer
+}
+
+/** A field as the card names it: `text field "Code"`, or its index when the book has no line. */
+function briefWords(brief: ElementBrief | null, index: number): string {
+  if (!brief) return `[${index}]`
+  try {
+    const e = parseElementLine(`[${brief.index}] ${brief.line}`)
+    return e.name !== undefined ? `${e.role} ${JSON.stringify(e.name)}` : e.role
+  } catch {
+    return `[${index}]`
+  }
 }
 
 function actionOf(args: Args): ComputerAction {
@@ -1752,7 +1862,7 @@ async function runSegment(
     const r = await gate.run(ctx, (allowed) =>
       run.targeted('action.run', (tg) => ({
         ...tg,
-        action,
+        action: wireAction(action),
         tiers: allowed,
         tabs: tabs(allowed),
         wait: action.action === 'wait' && action.duration ? waitActionWait(action.duration) : wait,
@@ -1768,7 +1878,7 @@ async function runSegment(
       ...(r.menusLeftOpen ? { menusLeftOpen: r.menusLeftOpen } : {})
     }
   }
-  return await gate.run(ctx, (allowed) => run.targeted('action.batch', (tg) => ({ ...tg, actions, tiers: allowed, tabs: tabs(allowed), stepWait: COMPUTER_WAIT.step, wait, observe, ...extras(allowed) })))
+  return await gate.run(ctx, (allowed) => run.targeted('action.batch', (tg) => ({ ...tg, actions: actions.map(wireAction), tiers: allowed, tabs: tabs(allowed), stepWait: COMPUTER_WAIT.step, wait, observe, ...extras(allowed) })))
 }
 
 /** A key or paste into an app whose background windows were seen not key: its retry brings the app forward (§26, decision 10). */

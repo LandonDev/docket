@@ -1378,7 +1378,7 @@ describe('fewer calls (§27)', () => {
     expect(last(h, 'action.run').params).toMatchObject({ window: { title: 'Untitled' }, textWindowId: 168220 })
     // text into a live window the thread never read is refused, now on the service's answer
     const other = await h.run('computer_act', { app: 'Renamey', window: 'Other', action: 'type', text: 'c' })
-    expect(other.steps[0]).toBe('type "c" · failed: read Renamey\'s window "Other" before typing into it')
+    expect(other.steps[0]).toBe('type ‹1 character› · failed: read Renamey\'s window "Other" before typing into it')
     expect(last(h, 'action.run').params).toMatchObject({ window: { title: 'Other' }, textWindowId: 168220 })
   })
 
@@ -1396,7 +1396,7 @@ describe('fewer calls (§27)', () => {
     const h = make()
     await h.run('computer_observe', { app: 'Unplanned' })
     const o = await h.run('computer_batch', { app: 'Unplanned', actions: [{ action: 'key', text: 'Tab' }, { action: 'type', text: 'x' }] })
-    expect(o.steps[1]).toBe('type "x" · failed: [6] text field "Name" has the focus, which no step of this batch aimed at; name the element the text is for')
+    expect(o.steps[1]).toBe('type ‹1 character› · failed: [6] text field "Name" has the focus, which no step of this batch aimed at; name the element the text is for')
     expect(acting(h)).toHaveLength(1)
     const named = await h.run('computer_batch', { app: 'Unplanned', actions: [{ action: 'left_click', element: 6 }, { action: 'type', text: 'x' }] })
     expect(named.steps[1]).not.toContain('failed')
@@ -1415,12 +1415,12 @@ describe('fewer calls (§27)', () => {
       await h.run('computer_observe', { app: 'Secret' })
       const byName = await h.run('computer_act', { app: 'Secret', action: 'type', named: 'Password', text: 'hunter2' })
       expect(byName.steps[0]).toBe(
-        'type "hunter2" into "Password" · failed: [12] password "Password" can only be typed into by its element, so the person can be asked; send the step again with element 12'
+        'type ‹7 characters› into "Password" · failed: [12] password "Password" can only be typed into by its element, so the person can be asked; send the step again with element 12'
       )
       if (noObservation) expect(byName.body).toMatch(/^observation failed: /)
       else expect(byName.body).not.toContain('[12]')
       const byFocus = await h.run('computer_batch', { app: 'Secret', actions: [{ action: 'left_click', element: 12 }, { action: 'type', text: 'hunter2' }] })
-      expect(byFocus.steps[1]).toMatch(/^type "hunter2" · failed: \[12\] password "Password" can only be typed into by its element/)
+      expect(byFocus.steps[1]).toMatch(/^type ‹7 characters› · failed: \[12\] password "Password" can only be typed into by its element/)
       expect(h.cards).toHaveLength(0)
       expect(acting(h)).toHaveLength(2)
       const resend = h.run('computer_act', { app: 'Secret', action: 'type', element: 12, text: 'hunter2' })
@@ -1599,7 +1599,7 @@ describe('fewer calls (§27)', () => {
       const h = split({ FAKE_FOCUS_DRIFT: '1' })
       await h.run('computer_observe', { app: 'Splitty' })
       const o = await h.run('computer_batch', { app: 'Splitty', actions: [{ action: 'key', text: 'Return' }, { action: 'type', text: 'New name' }] })
-      expect(o.steps[1]).toBe('type "New name" · failed: [9] text field "Other" has the focus, which no step of this batch aimed at; name the element the text is for')
+      expect(o.steps[1]).toBe('type ‹8 characters› · failed: [9] text field "Other" has the focus, which no step of this batch aimed at; name the element the text is for')
       expect(batches(h)).toHaveLength(2)
     })
   })

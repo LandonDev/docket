@@ -129,6 +129,7 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   'computer.sessions': 'link',
   // Stop on a Mac's row from the phone's full screen: computer use ends for that thread's turn, on the Mac
   'computer.stop': 'link',
+  'computer.code': 'link',
   'workspace.list': 'link',
   // a new Work workspace from the phone's Work band, on the host the lane names (milestone 46)
   'workspace.create': 'link',

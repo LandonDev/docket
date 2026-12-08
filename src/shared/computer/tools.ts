@@ -135,6 +135,22 @@ function refineApps(v: { launch?: string; open?: string[]; confirm?: unknown }, 
   if (v.confirm && !v.open) ctx.addIssue({ code: 'custom', path: ['confirm'], message: 'confirm goes with open' })
 }
 
+/** The thread's marks beside the wire's fields (stepLines.ts `StepMarks`): `secret` on a text step, `code` on a `type` that asks the person. */
+const SECRET_ACTIONS: readonly ComputerActionName[] = ['type', 'paste', 'set_value']
+function refineMarks(v: { action: ComputerActionName; secret?: boolean; code?: boolean; text?: unknown; element?: unknown; named?: unknown }, ctx: z.RefinementCtx): void {
+  if (v.secret && !SECRET_ACTIONS.includes(v.action)) ctx.addIssue({ code: 'custom', path: ['secret'], message: 'secret goes with type, paste or set_value' })
+  if (!v.code) return
+  if (v.action !== 'type') ctx.addIssue({ code: 'custom', path: ['code'], message: 'code goes with type' })
+  if (v.text !== undefined) ctx.addIssue({ code: 'custom', path: ['text'], message: 'leave text out with code: the person gives it on a card' })
+  if (v.element === undefined) ctx.addIssue({ code: 'custom', path: ['element'], message: 'code needs element, the field from your latest read' })
+}
+/** An action's rules with the marks': a `code` step's text is the person's, so it is checked as if given. */
+function refineStep(v: { action: ComputerActionName; secret?: boolean; code?: boolean } & Partial<Record<ActionParam, unknown>>, ctx: z.RefinementCtx): void {
+  refineMarks(v, ctx)
+  const { secret: _secret, code: _code, ...action } = v
+  refineAction(v.code && v.action === 'type' && v.text === undefined ? { ...action, text: ' ' } : action, ctx)
+}
+
 /** The four tools' inputs with one word shape's field descriptions; the rules are the same in every shape. */
 function toolInputs(w: FieldText) {
   const target = {
@@ -169,12 +185,14 @@ function toolInputs(w: FieldText) {
       menus: z.boolean().optional().describe(w.menus)
     }),
     /** The action's own fields beside the target's: one flat object, no `oneOf`. */
-    act: z.object({ ...target, ...actionShape, confirm: confirm(w.confirm) }).superRefine(refineAction),
+    act: z
+      .object({ ...target, ...actionShape, secret: z.boolean().optional().describe(w.secret), code: z.boolean().optional().describe(w.code), confirm: confirm(w.confirm) })
+      .superRefine(refineStep),
     // §27.12: a step's fields are computer_act's, described there once; the step names only its action
     batch: z.object({
       ...target,
       actions: z
-        .array(z.object({ ...COMPUTER_ACTION_SHAPE, action: actionShape.action }).superRefine(refineAction))
+        .array(z.object({ ...COMPUTER_ACTION_SHAPE, action: actionShape.action, secret: z.boolean().optional() }).superRefine(refineStep))
         .min(1)
         .max(TOOL_BATCH_MAX_ACTIONS)
         .describe(w.actions),
@@ -297,9 +315,14 @@ export function perVerbTools(shape: WordsShape = 'anthropic', platform: Computer
     for (const p of optional) fields[p] = COMPUTER_ACTION_SHAPE[p].describe(w[p])
     for (const p of required) fields[p] = (COMPUTER_ACTION_SHAPE[p] as z.ZodOptional<z.ZodType>).unwrap().describe(w[p])
     if (!NO_INPUT_ACTIONS.includes(action)) fields.confirm = confirm
+    if (SECRET_ACTIONS.includes(action)) fields.secret = z.boolean().optional().describe(w.secret)
+    if (action === 'type') {
+      fields.text = COMPUTER_ACTION_SHAPE.text.describe(w.text)
+      fields.code = z.boolean().optional().describe(w.code)
+    }
     const input = z
       .object(fields)
-      .superRefine((v, ctx) => refineAction({ ...(v as Partial<Record<ActionParam, unknown>>), action }, ctx))
+      .superRefine((v, ctx) => refineStep({ ...(v as Partial<Record<ActionParam, unknown>>), action }, ctx))
     return { name: `computer_${action}`, description: hostWords(perVerbDescription(shape, action), platform), input }
   })
 }

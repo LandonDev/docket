@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AppRef } from '@shared/computer/protocol'
+import type { CodeCardInput } from '@shared/computer/codeCard'
 import type { PermissionPolicy, SessionMeta, SessionStatus } from '@shared/events'
 import type { SessionScope } from '@shared/work/ids'
 import type { ApprovalRequest } from '../drivers/types'
@@ -23,6 +24,14 @@ export interface Card {
   threadId: string
   req: ApprovalRequest
   decide: (allow: boolean) => void
+}
+
+/** A code card the harness holds until the test gives a code, or null for Deny. */
+export interface CodeCard {
+  threadId: string
+  input: CodeCardInput
+  signal?: AbortSignal
+  give: (code: string | null) => void
 }
 
 export function computerHarness(
@@ -55,6 +64,7 @@ export function computerHarness(
   }
   const metas = new Map<string, { status: SessionStatus; permission: PermissionPolicy; provider?: string; model?: string; scope?: SessionScope }>()
   const cards: Card[] = []
+  const codeCards: CodeCard[] = []
   let away = false
   const registry = {
     get: (id: string) => ({ id, status: 'running', permission: 'auto', archived: false, ...metas.get(id) }) as unknown as SessionMeta,
@@ -64,6 +74,12 @@ export function computerHarness(
         if (away) return resolve(!req.awayDenies)
         cards.push({ threadId, req, decide: resolve })
         req.signal?.addEventListener('abort', () => resolve(false), { once: true })
+      }),
+    // a code card is his whatever Away says (sessions.ts requestCode)
+    requestCode: (threadId: string, req: { input: CodeCardInput; signal?: AbortSignal }) =>
+      new Promise<string | null>((resolve) => {
+        codeCards.push({ threadId, input: req.input, ...(req.signal ? { signal: req.signal } : {}), give: resolve })
+        req.signal?.addEventListener('abort', () => resolve(null), { once: true })
       }),
     awayFor: () => away
   }
@@ -103,6 +119,7 @@ export function computerHarness(
     /** the journal, when the harness was made with one */
     history,
     cards,
+    codeCards,
     set,
     setAway: (on: boolean) => (away = on),
     gate: () => gate,

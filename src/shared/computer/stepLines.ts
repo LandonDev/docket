@@ -19,6 +19,45 @@ import type {
 } from './protocol'
 
 export const STEP_SEPARATOR = ' · '
+
+/**
+ * The thread's own marks on a step, beside the wire's fields (docs/computer-protocol.md "No secret in a record"):
+ * `secret` keeps a type's, paste's or set_value's text out of every line, card and record; `code` asks the person
+ * for a one-time code on a card, which the host types into the field (run.ts). Neither reaches the service.
+ */
+export interface StepMarks {
+  secret?: boolean
+  code?: boolean
+}
+const marksOf = (action: ComputerAction): StepMarks => action as ComputerAction & StepMarks
+
+/** A step the thread marked secret, or one whose text the person gives on a code card. */
+export const isSecretStep = (action: ComputerAction): boolean => marksOf(action).secret === true || marksOf(action).code === true
+
+/** A step as the service takes it: the thread's marks taken off. */
+export function wireAction<A extends ComputerAction>(action: A): A {
+  if (!('secret' in action) && !('code' in action)) return action
+  const { secret: _secret, code: _code, ...rest } = action as A & StepMarks
+  return rest as A
+}
+
+/** A text held back, as its length alone: `‹6 characters›`. */
+export const heldBackText = (text: string): string => {
+  const n = [...text].length
+  return `‹${n} character${n === 1 ? '' : 's'}›`
+}
+
+const isPasswordBrief = (brief: ElementBrief | undefined): boolean => !!brief && (brief.line === 'password' || brief.line.startsWith('password '))
+
+/**
+ * Whether a step's line holds its text back: the thread marked it secret, the step failed (its text may be what made
+ * it fail, and a failure is read and repeated more than any other line), or it went into a password field.
+ */
+export function holdsTextBack(action: ComputerAction, step?: StepResult): boolean {
+  if (isSecretStep(action)) return true
+  if (step?.status === 'failed') return true
+  return step?.status === 'ok' && isPasswordBrief(step.element)
+}
 export const EFFECT_WORDS: Readonly<Record<StepEffect, string>> = {
   changed: 'changed',
   none: 'no change seen',
@@ -88,7 +127,8 @@ function namedTarget(named: string, resolved: number | undefined, brief: Element
 }
 
 /** What a step acted on, in the words of its step line; `resolved` is the element a `named` target resolved to. */
-export function stepTarget(action: ComputerAction, brief?: ElementBrief, resolved?: number): string {
+export function stepTarget(action: ComputerAction, brief?: ElementBrief, resolved?: number, hold = isSecretStep(action)): string {
+  const said = (text: string): string => (hold ? heldBackText(text) : quoteShort(text))
   const el = (i: number | undefined): string | null =>
     i === undefined ? null : brief && brief.index === i ? briefTarget(brief) : `[${i}]`
   const point = (p: number[] | undefined): string | null => (p ? `${p[0]},${p[1]}` : null)
@@ -120,7 +160,7 @@ export function stepTarget(action: ComputerAction, brief?: ElementBrief, resolve
     case 'scroll':
       return withMods(`${action.scroll_direction} ${action.scroll_amount}${at ? ` on ${at}` : ''}`)
     case 'type':
-      return `${quoteShort(action.text!)}${at ? ` into ${at}` : ''}`
+      return `${said(action.text!)}${at ? ` into ${at}` : ''}`
     case 'key':
       return `${action.text}${action.repeat && action.repeat > 1 ? ` ×${action.repeat}` : ''}${action.named !== undefined ? ` on ${at}` : ''}`
     case 'hold_key':
@@ -128,11 +168,11 @@ export function stepTarget(action: ComputerAction, brief?: ElementBrief, resolve
     case 'wait':
       return `up to ${action.duration} s`
     case 'set_value':
-      return `${at} to ${quoteShort(action.value!)}`
+      return `${at} to ${said(action.value!)}`
     case 'perform':
       return `${action.name} on ${at}`
     case 'select_text':
-      return `${action.text !== undefined ? quoteShort(action.text) : `${action.range![0]}..${action.range![1]}`} in ${at}`
+      return `${action.text !== undefined ? said(action.text) : `${action.range![0]}..${action.range![1]}`} in ${at}`
     case 'paste':
       return `${action.format ?? 'text'}${at ? ` into ${at}` : ''}`
     case 'save_as':
@@ -170,7 +210,7 @@ function waitWords(w: WaitReport | undefined): string | null {
 export function formatStepLine(step: StepResult, action: ComputerAction): string {
   if (step.status === 'not-run') return step.stopped ? stoppedLine(step.stopped.afterStep + 1) : NOT_EXECUTED_LINE
   const ok = step.status === 'ok' ? step : undefined
-  const head = [action.action, stepTarget(action, ok?.element, ok?.resolved)].filter(Boolean).join(' ')
+  const head = [action.action, stepTarget(action, ok?.element, ok?.resolved, holdsTextBack(action, step))].filter(Boolean).join(' ')
   if (step.status === 'failed') return `${head}${STEP_SEPARATOR}failed: ${step.error.message}`
   const parts = [head]
   if (action.action === 'cursor_position' && step.text) parts.push(step.text)

@@ -179,6 +179,19 @@ describe('needs_you', () => {
     expect(notices[1]).not.toHaveProperty('choices')
   })
 
+  it('a code card reaches the phone as needing him, with no Allow: its answer is his code (computer/codeCard.ts)', () => {
+    reg.add('t1', { title: 'Point the DNS at the box' })
+    notifier.start()
+    reg.status('t1', 'running')
+    reg.row('t1', { type: 'user-text', text: 'go' })
+    reg.row('t1', { type: 'approval-request', requestId: 'c1', toolName: 'computer_code', input: { app: 'Safari', site: 'Cloudflare', field: 'text field "Code"' }, title: 'Enter the code for Cloudflare' })
+    reg.status('t1', 'waiting')
+    settle()
+    expect(notices).toHaveLength(1)
+    expect(notices[0]).toMatchObject({ event: 'needs_you', kind: 'waiting', body: 'Enter the code for Cloudflare?' })
+    expect(notices[0]).not.toHaveProperty('requestId')
+  })
+
   it('fires once for a permission prompt, never for the same prompt twice, then finished once', () => {
     reg.add('t1', { title: 'Ship it' })
     notifier.start()

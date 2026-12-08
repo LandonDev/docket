@@ -10,7 +10,7 @@ import { parseElementLine, parseKeyCombo, type Modifier } from './observation'
 import { confirmInput, confirmTitle, type Confirm, type ConfirmNeed, type HostConfirmKind } from './policy'
 import type { ComputerAction, ComputerActionName, ElementBrief } from './protocol'
 import { COMPUTER_ACTION_NAMES, NO_INPUT_ACTION_NAMES as NO_INPUT_ACTIONS } from './protocolValues'
-import { menuPathSegments, parseStepLine } from './stepLines'
+import { isSecretStep, menuPathSegments, parseStepLine } from './stepLines'
 import type { ComputerToolName, TierVerdict } from './tools'
 
 /**
@@ -154,9 +154,9 @@ export const isPasswordLine = (line: string | undefined): boolean => line === 'p
 
 const isPassword = (index: number | undefined, ctx: TitleContext): boolean => index !== undefined && isPasswordLine(ctx.element(index)?.line)
 
-/** The text a step puts in, quoted, or only its length when it goes into a password field. */
+/** The text a step puts in, quoted, or only its length when it goes into a password field or the thread marked it secret. */
 function textWords(text: string, action: ComputerAction, ctx: TitleContext): string {
-  if (!ctx.maskText && !isPassword(action.element, ctx)) return quoteShort(text)
+  if (!ctx.maskText && !isSecretStep(action) && !isPassword(action.element, ctx)) return quoteShort(text)
   const n = [...text].length
   return `${n} character${n === 1 ? '' : 's'}`
 }

@@ -174,6 +174,8 @@ export interface HistoryEnd {
   read?: string
   /** the read's text, kept when it says more than its header */
   text?: string
+  /** texts held back that the start could not know (a code he gave on a card, run.ts): added to the start's `masked` */
+  masked?: readonly string[]
 }
 export type HistoryPicture = { shot: Pick<Shot, 'path' | 'width' | 'height' | 'capturedAt'> } | { none: PictureNone }
 
@@ -300,6 +302,7 @@ export class ComputerHistory {
     const state = this.stateOf(key)
     const at = this.now()
     const masked = start.masked ?? []
+    const startMasked = masked
     let n: number | null = null
     // reserved at once, not when the queue reaches it: a prune already at work in this key's order leaves it be
     // (given back below, once the start has run and the call is in `open`, or was dropped)
@@ -339,6 +342,7 @@ export class ComputerHistory {
         this.run(state, async () => {
           if (n === null) return
           state.open.delete(n)
+          const masked = end.masked?.length ? [...startMasked, ...end.masked] : startMasked
           // (the read text is the window's own lines: a held-back text goes wherever it stands in them)
           const text = end.text !== undefined ? cutReadText(scrubReadText(end.text, masked)) : undefined
           const kept = text !== undefined && (await this.writeStep(state, `${n}.txt`, text))

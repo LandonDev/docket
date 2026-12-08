@@ -108,6 +108,21 @@ The service uses physical pixels for window geometry and input at every Windows 
   `computer.tiers.<bundleId>`, probed once per app. Stop on the Computer
   section's session row (`computer.stop`; the Activity row's where Activity
   still lists the session) ends computer use for the turn.
+- **A code on a card, and typed secrets** (§17.6, CU B8, 2026-12-08). A
+  field asking for a one-time code is `computer_act` `type` with its
+  `element`, `code: true` and no text: the host shows him a card naming the
+  app, the site and the field with the window's picture
+  (`registry.requestCode`, an approval row of tool `computer_code`;
+  shared/computer/codeCard.ts), his code comes back by `computer.code` alone
+  and is typed as a secret step (run.ts `askCodeCard`, computer/codeAsk.ts).
+  No answer, row, record, picture or log holds it. The card lapses when the
+  field goes (read every 3 s); Away and Full access never answer it, and
+  his phone hears it as a `waiting` notice. Password fields stay his and are
+  refused; a bridged call is refused in words (no Mac-side card yet). A
+  `type`, `paste` or `set_value` may carry `secret: true`; a failed step or
+  one into a password field holds its text back from its line and its error
+  too (`holdsTextBack`), and the journal's start holds every text back
+  until the step ran. Neither mark reaches the service (`wireAction`).
 - **The journal** (computer/history.ts `ComputerHistory`, §17.9). The host
   that runs the service keeps what each call did, for its own threads and
   for a box thread's session alike (under `macComputerKey(box, thread)`):
@@ -121,7 +136,8 @@ The service uses physical pixels for window geometry and input at every Windows 
   Save") for one that failed, was stopped, was refused or never ran. No
   secret reaches a record: typed, pasted, set and selected text is quoted
   only for a field the step names by index that is no password field,
-  with no input before it in the call (`mayQuoteText`); else its length,
+  not marked `secret`, with no input before it in the call (`mayQuoteText`),
+  and only once the step ran; else its length,
   and such a text is taken out of every string of the call's records
   and of the read text the journal keeps, at one place (`held` in
   history.ts, by `scrubReadText`). What the model's answer says of a

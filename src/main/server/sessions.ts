@@ -50,6 +50,7 @@ import { AWAY_KINDS, askDeciderOf, awayKindOfSession, awayVerdict, decideAsk, ty
 import { AWAY_APPROVAL_REPLY, AWAY_MECHANICS, AWAY_QUESTION_REPLY, MESSAGE_QUESTION_REPLY, UNASKED_QUESTION_REPLY, awayBlock } from './awayPrompts'
 import { decidedLine, recommendedOf } from '@shared/questions'
 import { approvalLine } from '@shared/approvalLine'
+import { CODE_CARD_TOOL, codeCardTitle, isCode, type CodeCardInput } from '@shared/computer/codeCard'
 import { CATALOG, clampReasoning, modelInfo, resolveModel, supportsContext1m, visibleModels, type ProviderId } from '@shared/catalog'
 import type {
   AgentEvent,
@@ -1051,6 +1052,10 @@ export class SessionRegistry {
   private pendingApprovalTools = new Map<string, string>()
   /** Those approvals Away denies rather than allows (ApprovalRequest.awayDenies), by the same key: the flip to away reads it (answerWaitingCards). */
   private pendingAwayDenies = new Set<string>()
+  /** The code cards waiting (requestCode), by the same key: no Away, Full access or Allow answers one, only his code. */
+  private codeCards = new Set<string>()
+  /** A code he gave a card, held from giveCode to the card's waiter alone (never a row or a log). */
+  private givenCodes = new Map<string, string>()
   private starting = new Map<string, Promise<DriverHandle>>()
   private subscribers = new Map<string, Set<SessionListener>>()
   private metaListeners = new Set<MetaListener>()
@@ -6382,6 +6387,10 @@ export class SessionRegistry {
    */
   requestApproval(sessionId: string, req: ApprovalRequest): Promise<boolean> {
     if (this.closed) return Promise.resolve(false)
+    const requestId = req.requestId ?? `a-${nanoid(8)}`
+    const toolKey = `${sessionId}\0${requestId}`
+    // A code card asks him whoever else is there: only he has the code (requestCode).
+    if (this.codeCards.has(toolKey)) return this.raiseApproval(sessionId, req, requestId, toolKey)
     // Nobody is there to answer: allowed at once (denied for a computer act
     // that spends money, and for what a Work thread may not do without the
     // owner: awayVerdict), one quiet row says what was decided. No card.
@@ -6396,14 +6405,17 @@ export class SessionRegistry {
       return Promise.resolve(allow)
     }
     if (decided === 'allow') return Promise.resolve(true)
-    const requestId = req.requestId ?? `a-${nanoid(8)}`
+    return this.raiseApproval(sessionId, req, requestId, toolKey)
+  }
+
+  /** The card's rows and its wait: requestApproval's, once nobody but him answers it. */
+  private raiseApproval(sessionId: string, req: ApprovalRequest, requestId: string, toolKey: string): Promise<boolean> {
     let pending = this.pendingApprovals.get(sessionId)
     if (!pending) {
       pending = new Map()
       this.pendingApprovals.set(sessionId, pending)
     }
     const map = pending
-    const toolKey = `${sessionId}\0${requestId}`
     this.pendingApprovalTools.set(toolKey, req.toolName)
     if (req.awayDenies) this.pendingAwayDenies.add(toolKey)
     this.append(sessionId, {
@@ -6433,6 +6445,48 @@ export class SessionRegistry {
     })
   }
 
+  /**
+   * A one-time code from him for a computer call (shared/computer/codeCard.ts): an approval row whose tool is
+   * `computer_code`, which the window draws with a field. His code comes back through giveCode, never a row, the
+   * card's answer or a log. Away and Full access never answer it, since nobody else has the code; the notifier tells
+   * his phone. Resolves null on Deny, a timeout, the signal (the field went, the turn stopped) or the handle dropping.
+   */
+  async requestCode(sessionId: string, req: { input: CodeCardInput; callId?: string; signal?: AbortSignal }): Promise<string | null> {
+    if (this.closed) return null
+    const requestId = `a-${nanoid(8)}`
+    const toolKey = `${sessionId}\0${requestId}`
+    this.codeCards.add(toolKey)
+    try {
+      const given = await this.requestApproval(sessionId, {
+        requestId,
+        toolName: CODE_CARD_TOOL,
+        input: req.input,
+        title: codeCardTitle(req.input),
+        ...(req.callId ? { callId: req.callId } : {}),
+        ...(req.signal ? { signal: req.signal } : {})
+      })
+      return given ? (this.givenCodes.get(toolKey) ?? null) : null
+    } finally {
+      this.codeCards.delete(toolKey)
+      this.givenCodes.delete(toolKey)
+    }
+  }
+
+  /** His code for a waiting code card (`computer.code`): false when no such card waits. The code is never written. */
+  giveCode(sessionId: string, requestId: string, code: string): boolean {
+    const toolKey = `${sessionId}\0${requestId}`
+    const finish = this.pendingApprovals.get(sessionId)?.get(requestId)
+    if (!this.codeCards.has(toolKey) || !finish || !isCode(code)) return false
+    this.givenCodes.set(toolKey, code)
+    finish(true)
+    return true
+  }
+
+  /** Whether a waiting card takes a code rather than Allow (requestCode): its Allow is refused, its Deny stands. */
+  isCodeCard(sessionId: string, requestId: string): boolean {
+    return this.codeCards.has(`${sessionId}\0${requestId}`)
+  }
+
   /** The tool a pending approval raised through requestApproval guards, or null (none pending, or a driver's own prompt). */
   pendingApprovalTool(sessionId: string, requestId: string): string | null {
     return this.pendingApprovalTools.get(`${sessionId}\0${requestId}`) ?? null
@@ -6447,6 +6501,7 @@ export class SessionRegistry {
 
   /** `reason` reaches the model where the harness's deny carries words (away.ts's denial). */
   async approve(sessionId: string, requestId: string, allow: boolean, reason?: string): Promise<void> {
+    if (allow && this.isCodeCard(sessionId, requestId)) throw new Error('this card takes the code itself')
     const finish = this.pendingApprovals.get(sessionId)?.get(requestId)
     if (finish) {
       finish(allow)
@@ -10107,6 +10162,9 @@ export class SessionRegistry {
       if (!this.handles.has(sessionId)) continue
       for (const req of this.store.unresolvedRequests(sessionId, AWAY_SWEEP_ROWS)) {
         if (req.type === 'question-request') {
+          continue
+        } else if (this.isCodeCard(sessionId, req.requestId)) {
+          // only he has the code: the card stays his
           continue
         } else {
           const allow = !this.pendingAwayDenies.has(`${sessionId}\0${req.requestId}`) && this.awayAllows(sessionId, req.toolName)

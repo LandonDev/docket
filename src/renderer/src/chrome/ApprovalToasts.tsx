@@ -68,9 +68,9 @@ export function ApprovalToasts({ notices, onFocusSession, onApproval }: Props) {
   useToastSync(
     notices,
     (notice) => `approval:${notice.sessionId}:${notice.requestId}`,
-    (toast, { sessionId, title, label, requestId, choices, key, held, elsewhere }, id) => {
+    (toast, { sessionId, title, label, requestId, choices, key, code, held, elsewhere }, id) => {
       const runSkip = choices === "run-skip";
-      const allow = runSkip ? "Run now" : key ? "Enter key…" : "Allow";
+      const allow = runSkip ? "Run now" : key ? "Enter key…" : code ? "Enter code…" : "Allow";
       const deny = runSkip ? "Skip" : "Deny";
       toast.warning(
         // A toast is one line: the title shrinks inside the text column and ends in an ellipsis before the pair.
@@ -104,13 +104,13 @@ export function ApprovalToasts({ notices, onFocusSession, onApproval }: Props) {
                 ),
               }
             : {
-                action: { label: allow, onClick: () => (key ? actions.current.onFocusSession(sessionId) : actions.current.onApproval(sessionId, requestId, "allow")) },
+                action: { label: allow, onClick: () => (key || code ? actions.current.onFocusSession(sessionId) : actions.current.onApproval(sessionId, requestId, "allow")) },
                 cancel: { label: deny, onClick: () => actions.current.onApproval(sessionId, requestId, "deny") },
               }),
         },
       );
     },
-    (notice) => JSON.stringify([notice.title, notice.label, notice.choices ?? null, notice.key ?? null, notice.held ?? null, notice.elsewhere ?? null]),
+    (notice) => JSON.stringify([notice.title, notice.label, notice.choices ?? null, notice.key ?? null, notice.code ?? null, notice.held ?? null, notice.elsewhere ?? null]),
   );
   return null;
 }
