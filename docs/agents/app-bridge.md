@@ -2,7 +2,8 @@
 
 `scripts/app-mcp-bridge.mjs` is the app's MCP server for every harness that
 cannot take an in-process one: Codex (`mcp_servers.app` in the thread's
-config) and Muse (`session/start`'s `config.mcpServers.app`). Claude's app
+config), Muse (`session/start`'s `config.mcpServers.app`) and Antigravity (over
+HTTP, below). Claude's app
 tools are in process and bound to the thread; this file is about the bridge.
 It is a stdio MCP server with no imports that connects back to the app's
 loopback WebSocket and sends each tool call as an `app.*` method
@@ -70,6 +71,31 @@ seeds (`*_TOKEN_SEED`) are stripped from every harness child's environment
 (`harnessEnv`, drivers/binaries.ts), so a seed set on an instance never
 reaches an agent.
 
+## HTTP mode
+
+agy takes MCP servers over HTTP alone, so `TEMP_CODE_MCP_HTTP=1` makes the
+same script serve MCP's Streamable HTTP instead of stdio: `POST /mcp` on
+127.0.0.1, a port the system picks, printed once as `listening <port>`. A
+request is one JSON-RPC message or a batch; the answer is JSON (an array for a
+batch), 202 with no body when there is nothing to answer, no event stream.
+One bridge serves one thread (drivers/harness/antigravityTools.ts starts it
+with `bridgeMcpConfig`'s environment); it exits when its stdin ends.
+
+Before any tool runs, `httpRefusal` refuses:
+
+- any `Origin` header (403): a page in a browser sends one, agy does not;
+- a `Host` other than `127.0.0.1:<port>` or `localhost:<port>` (403): a name
+  rebound to loopback;
+- an `Authorization` other than `Bearer <TEMP_CODE_APP_TOKEN>`, compared in
+  constant time (401): no token, a wrong one or another thread's.
+
+Then a path other than `/mcp` is 404, a verb other than POST 405, a body over
+8 MiB 413, one that is not JSON 400. Calls it forwards carry its own thread
+and token as on stdio, and `bridgeCallRefusal` judges them again. The token
+travels in the header alone, never the URL, and the bridge prints neither.
+`NOT_DEV_COMMAND` (src/shared/devServerRules.ts) names the script, so the port
+sweep never forwards its port to another computer.
+
 ## Proof scripts
 
 A proof that calls `app.*` as a thread gives its isolated instance
@@ -84,6 +110,11 @@ is the thread's token.
   bridge script; a call naming another thread's id is refused, by the server
   with A's token and by the bridge as an undeclared argument; the bridge's own
   call lands in its own thread.
+- `src/main/server/app-bridge.server.test.ts` ("HTTP mode"): the same tools as
+  stdio, a call landing as its own thread, and each HTTP refusal: no token, a
+  wrong one, another thread's, an Origin, another Host, another path or verb.
+- `src/main/server/drivers/harness/antigravityTools.test.ts`: a thread's bridge
+  starting, failing in words, ending with its stdin; add-ons listed.
 - `src/main/server/app-bridge.test.ts`: every forwarded request carries the
   bridge's own thread and token; undeclared arguments refused; no start
   without a token.

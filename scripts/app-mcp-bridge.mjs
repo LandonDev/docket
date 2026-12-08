@@ -38,12 +38,22 @@
  *                      (app.workTools) and each call (app.workCall) and
  *                      cancellation (app.workCancel) carries this thread's
  *                      token (src/main/server/work/ctx.ts)
+ *   TEMP_CODE_MCP_HTTP  '1' serves MCP over HTTP instead of stdio, for an
+ *                      Antigravity thread (agy takes HTTP servers alone): one
+ *                      endpoint, POST /mcp on 127.0.0.1 at a port of its own,
+ *                      said on stdout as `listening <port>`; a request must
+ *                      carry `Authorization: Bearer <TEMP_CODE_APP_TOKEN>`, no
+ *                      Origin, and a loopback Host (httpRefusal). It exits
+ *                      when its stdin ends, so it dies with the driver that
+ *                      started it (drivers/antigravity.ts).
  *
  * Runs under plain node (node ≥22 has a global WebSocket client). When
  * spawned with the Electron binary, ELECTRON_RUN_AS_NODE=1 makes that
  * binary behave as node.
  */
 
+import { timingSafeEqual } from 'node:crypto'
+import { createServer } from 'node:http'
 import { createInterface } from 'node:readline'
 import { pathToFileURL } from 'node:url'
 
@@ -1340,29 +1350,39 @@ async function callTool(name, args, id) {
   return toolResult(name, result)
 }
 
-// ── stdio MCP plumbing (ndjson JSON-RPC) ─────────────────────────────
+// ── MCP plumbing: stdio (ndjson JSON-RPC), or HTTP for agy ───────────
 
-const out = (msg) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n')
+const out = (msg) => process.stdout.write(JSON.stringify(msg) + '\n')
 
-// Only the codex-spawned process serves stdio; a test imports the tool table.
+// Only a spawned process serves; a test imports the tool table.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (!PORT || !SESSION || !APP_TOKEN) {
     console.error('app-mcp-bridge: TEMP_CODE_PORT, TEMP_CODE_SESSION and TEMP_CODE_APP_TOKEN are required')
     process.exit(1)
   }
-  createInterface({ input: process.stdin }).on('line', (line) => {
-    let msg
-    try {
-      msg = JSON.parse(line)
-    } catch {
-      return
-    }
-    void handle(msg)
-  })
+  const lines = createInterface({ input: process.stdin })
+  if (process.env.TEMP_CODE_MCP_HTTP === '1') {
+    // The driver holds stdin open for the thread's life: its end is the thread's.
+    lines.on('close', () => process.exit(0))
+    const server = serveHttp(APP_TOKEN, reply)
+    server.listen(0, '127.0.0.1', () => process.stdout.write(`listening ${server.address().port}\n`))
+  } else {
+    lines.on('line', (line) => {
+      let msg
+      try {
+        msg = JSON.parse(line)
+      } catch {
+        return
+      }
+      void reply(msg).then((answer) => answer && out(answer))
+    })
+  }
 }
 
-async function handle(msg) {
-  const { id, method, params } = msg
+/** A request's answer, or null for a notification. */
+async function reply(msg) {
+  const { id, method, params } = msg ?? {}
+  const answer = (body) => ({ jsonrpc: '2.0', id, ...body })
   if (method === 'notifications/cancelled') {
     if (COMPUTER_TOKEN && computerCalls.has(params?.requestId)) {
       void appRequest('app.computerCancel', { call: params.requestId, token: COMPUTER_TOKEN }).catch(() => {})
@@ -1370,42 +1390,99 @@ async function handle(msg) {
     if (WORK_TOKEN && workCalls.has(params?.requestId)) {
       void appRequest('app.workCancel', { call: params.requestId, token: WORK_TOKEN }).catch(() => {})
     }
-    return
+    return null
   }
-  if (method === 'notifications/initialized') return
-  if (id === undefined) return
+  if (method === 'notifications/initialized') return null
+  if (id === undefined) return null
   try {
     if (method === 'initialize') {
-      out({
-        id,
+      return answer({
         result: {
           protocolVersion: params?.protocolVersion ?? '2025-03-26',
           capabilities: { tools: {} },
           serverInfo: { name: 'temp-code-app', version: '0.1.0' }
         }
       })
-    } else if (method === 'ping') {
-      out({ id, result: {} })
-    } else if (method === 'tools/list') {
-      out({ id, result: { tools: [...listedTools(), ...(await computerTools()), ...(await workTools())] } })
-    } else if (method === 'tools/call') {
-      out({ id, result: await callTool(params?.name, params?.arguments, id) })
-    } else {
-      out({ id, error: { code: -32601, message: `method not found: ${method}` } })
     }
+    if (method === 'ping') return answer({ result: {} })
+    if (method === 'tools/list') return answer({ result: { tools: [...listedTools(), ...(await computerTools()), ...(await workTools())] } })
+    if (method === 'tools/call') return answer({ result: await callTool(params?.name, params?.arguments, id) })
+    return answer({ error: { code: -32601, message: `method not found: ${method}` } })
   } catch (err) {
     // Tool failures surface as tool results, not protocol errors — the
     // model can read and react to them.
     if (method === 'tools/call') {
-      out({
-        id,
-        result: {
-          content: [{ type: 'text', text: `error: ${err?.message ?? String(err)}` }],
-          isError: true
-        }
-      })
-    } else {
-      out({ id, error: { code: -32603, message: err?.message ?? String(err) } })
+      return answer({ result: { content: [{ type: 'text', text: `error: ${err?.message ?? String(err)}` }], isError: true } })
     }
+    return answer({ error: { code: -32603, message: err?.message ?? String(err) } })
   }
+}
+
+/** The largest request body taken (an html_render page is at most 512 KB). */
+const HTTP_BODY_LIMIT = 8 * 1024 * 1024
+
+/**
+ * Why an HTTP request is refused before anything in it is read, or null:
+ * a browser's request (any Origin: a page on this machine cannot reach the
+ * endpoint), a Host that is not this loopback endpoint (DNS rebinding), or
+ * no `Authorization: Bearer` with the thread's own token, compared in
+ * constant time. The token is never echoed or logged.
+ */
+export function httpRefusal(headers, port, token) {
+  if (headers.origin !== undefined) return { status: 403, message: 'browser requests are refused' }
+  const host = String(headers.host ?? '').toLowerCase()
+  if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return { status: 403, message: 'not this endpoint' }
+  const got = Buffer.from(String(headers.authorization ?? ''))
+  const want = Buffer.from(`Bearer ${token}`)
+  if (!token || got.length !== want.length || !timingSafeEqual(got, want)) return { status: 401, message: "needs the thread's own app token" }
+  return null
+}
+
+/**
+ * The bridge as a Streamable HTTP MCP server (the JSON answer, no event
+ * stream): POST /mcp takes one JSON-RPC message or a batch, answers JSON, a
+ * notification alone 202. Every request first passes httpRefusal; each
+ * forwarded app.* call then carries the token as `appToken` and the app's
+ * bridgeCallRefusal judges it again. No deadline on a request: wait_for_agent
+ * and merge_branch hold a call open for as long as they take.
+ */
+export function serveHttp(token, answer) {
+  const server = createServer((req, res) => {
+    const send = (status, body) => {
+      res.writeHead(status, body === undefined ? {} : { 'content-type': 'application/json' })
+      res.end(body === undefined ? undefined : JSON.stringify(body))
+    }
+    const refused = httpRefusal(req.headers, server.address().port, token)
+    if (refused) return send(refused.status, { error: refused.message })
+    if ((req.url ?? '').split('?')[0] !== '/mcp') return send(404, { error: 'not found' })
+    // No event stream of the server's own (GET), and no session to end (DELETE).
+    if (req.method !== 'POST') {
+      res.setHeader('allow', 'POST')
+      return send(405, { error: 'POST only' })
+    }
+    const chunks = []
+    let size = 0
+    req.on('data', (chunk) => {
+      size += chunk.length
+      if (size > HTTP_BODY_LIMIT) {
+        send(413, { error: 'too large' })
+        req.destroy()
+      } else chunks.push(chunk)
+    })
+    req.on('end', async () => {
+      if (res.headersSent) return
+      let msg
+      try {
+        msg = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+      } catch {
+        return send(400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } })
+      }
+      const answers = (await Promise.all((Array.isArray(msg) ? msg : [msg]).map(answer))).filter(Boolean)
+      if (answers.length === 0) return send(202)
+      send(200, Array.isArray(msg) ? answers : answers[0])
+    })
+  })
+  server.requestTimeout = 0
+  server.headersTimeout = 30_000
+  return server
 }

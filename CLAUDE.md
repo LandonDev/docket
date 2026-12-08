@@ -167,7 +167,7 @@ Read the file a task touches before changing that subject.
   (defaults unchanged), the request shape trace and the codex
   model-metadata wait. [docs/agents/provider-traffic.md](docs/agents/provider-traffic.md)
 - **The app bridge** — scripts/app-mcp-bridge.mjs, Codex's and Muse's app
-  tools; every `app.*` call carries the thread's own `appToken`, checked by
+  tools, Antigravity's over loopback HTTP (`TEMP_CODE_MCP_HTTP`, `httpRefusal`); every `app.*` call carries the thread's own `appToken`, checked by
   `bridgeCallRefusal` (apptools.ts); undeclared arguments refused.
   [docs/agents/app-bridge.md](docs/agents/app-bridge.md)
 - **Prompt overhead** — what a fresh thread's first request carries, measured

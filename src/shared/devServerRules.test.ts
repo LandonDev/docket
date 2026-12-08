@@ -45,3 +45,14 @@ describe("Antigravity's agy acp keeps its language server's ports to itself", ()
     }
   })
 })
+
+describe("an Antigravity thread's app tools stay on its own computer", () => {
+  it('the app bridge in its HTTP mode is never a dev server, by its command line', () => {
+    for (const line of [
+      '/usr/bin/node /srv/agents/temp-code/scripts/app-mcp-bridge.mjs',
+      '/Applications/Docket.app/Contents/MacOS/Docket /Applications/Docket.app/Contents/Resources/app.asar.unpacked/scripts/app-mcp-bridge.mjs'
+    ]) {
+      expect(notDevServer(41234, 'node', line), line).toBe('an MCP server, proxy or debugger')
+    }
+  })
+})

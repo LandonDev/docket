@@ -3,6 +3,7 @@ import { once } from 'node:events'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { request } from 'node:http'
 import { createInterface } from 'node:readline'
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest'
 import { configure } from 'aliax-core'
@@ -143,5 +144,96 @@ describe('the app bridge token on a running host', () => {
     expect(await me.request('app.noteDecision', { sessionId: a, appToken: bridgeEnv(a).TEMP_CODE_APP_TOKEN, decision: 'chose the left road' })).toMatchObject({ result: 'already noted' })
     expect(await me.request('app.noteDecision', { sessionId: b, appToken: bridgeEnv(b).TEMP_CODE_APP_TOKEN, decision: 'chose the left road' })).toMatchObject({ result: 'noted' })
     me.close()
+  })
+})
+
+describe("the bridge's HTTP mode, an Antigravity thread's tools, on a running host", () => {
+  async function serve(sessionId: string) {
+    const { startAppTools } = await import('./drivers/harness/antigravityTools')
+    const tools = await startAppTools(sessionId, { command: process.execPath, args: [bridgePath], env: bridgeEnv(sessionId) })
+    onTestFinished(() => tools?.close())
+    const [entry] = tools!.servers
+    const auth = entry.headers[0].value
+    const post = (body: unknown, headers: Record<string, string> = { authorization: auth }) =>
+      fetch(entry.url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
+    let id = 0
+    const rpc = async (method: string, params?: unknown) => (await (await post({ jsonrpc: '2.0', id: ++id, method, ...(params === undefined ? {} : { params }) })).json()) as { result?: Record<string, unknown>; error?: unknown }
+    return { tools: tools!, entry, auth, post, rpc }
+  }
+
+  it("lists the same tools as stdio, and a call reaches the app as the thread's own", async () => {
+    const a = await thread('HTTP A')
+    const { entry, auth, rpc, post } = await serve(a)
+    // The entry agy is given: loopback, the token in a header and never in the URL.
+    expect(entry).toMatchObject({ type: 'http', name: 'app', url: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/) })
+    expect(auth).toBe(`Bearer ${bridgeEnv(a).TEMP_CODE_APP_TOKEN}`)
+    expect(entry.url).not.toContain(bridgeEnv(a).TEMP_CODE_APP_TOKEN)
+    expect((await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'agy', version: '1.5.26' } })).result).toMatchObject({ serverInfo: { name: 'temp-code-app' } })
+    // A notification has no answer: 202 and no body.
+    const note = await post({ jsonrpc: '2.0', method: 'notifications/initialized' })
+    expect([note.status, await note.text()]).toEqual([202, ''])
+    const listed = ((await rpc('tools/list')).result!.tools as Array<{ name: string }>).map((t) => t.name)
+    const stdio = spawn(process.execPath, [bridgePath], { env: { ...process.env, ...bridgeEnv(a) }, stdio: ['pipe', 'pipe', 'pipe'] })
+    stdio.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) + '\n')
+    const [line] = (await once(createInterface({ input: stdio.stdout }), 'line')) as [string]
+    stdio.kill()
+    expect(listed).toEqual(JSON.parse(line).result.tools.map((t: { name: string }) => t.name))
+    expect(listed).toContain('note_decision')
+    expect((await rpc('tools/call', { name: 'note_decision', arguments: { decision: 'took the HTTP road' } })).result).toEqual({ content: [{ type: 'text', text: 'noted' }] })
+    const me = await local()
+    expect(await me.request('app.noteDecision', { sessionId: a, appToken: bridgeEnv(a).TEMP_CODE_APP_TOKEN, decision: 'took the HTTP road' })).toMatchObject({ result: 'already noted' })
+    me.close()
+    // A batch of two answers as an array.
+    const both = await post([{ jsonrpc: '2.0', id: 'x', method: 'ping' }, { jsonrpc: '2.0', id: 'y', method: 'ping' }])
+    expect(((await both.json()) as Array<{ id: string }>).map((r) => r.id)).toEqual(['x', 'y'])
+  })
+
+  it('refuses before any tool runs: no token, a wrong one, another thread\'s, a browser, another host name, another path or verb', async () => {
+    const a = await thread('HTTP guard A')
+    const b = await thread('HTTP guard B')
+    const { entry, post } = await serve(a)
+    const call = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'note_decision', arguments: { decision: 'should never land' } } }
+    const status = async (res: Promise<Response>) => (await res).status
+    expect(await status(post(call, {}))).toBe(401)
+    expect(await status(post(call, { authorization: 'Bearer guess' }))).toBe(401)
+    expect(await status(post(call, { authorization: bridgeEnv(a).TEMP_CODE_APP_TOKEN }))).toBe(401)
+    expect(await status(post(call, { authorization: `Bearer ${bridgeEnv(b).TEMP_CODE_APP_TOKEN}` }))).toBe(401)
+    const auth = `Bearer ${bridgeEnv(a).TEMP_CODE_APP_TOKEN}`
+    // A page in a browser on this machine sends Origin; a rebound name sends its own Host.
+    expect(await status(post(call, { authorization: auth, origin: 'http://127.0.0.1:5173' }))).toBe(403)
+    expect(await status(post(call, { authorization: auth, origin: 'null' }))).toBe(403)
+    const port = new URL(entry.url).port
+    const raw = (path: string, method: string, host: string) =>
+      new Promise<number>((resolve, reject) => {
+        const req = request({ host: '127.0.0.1', port, path, method, headers: { host, authorization: auth, 'content-type': 'application/json' } }, (res) => (res.resume(), resolve(res.statusCode!)))
+        req.on('error', reject)
+        req.end(method === 'POST' ? JSON.stringify(call) : undefined)
+      })
+    expect(await raw('/mcp', 'POST', `evil.example:${port}`)).toBe(403)
+    expect(await raw('/mcp', 'POST', '127.0.0.1')).toBe(403)
+    expect(await raw('/mcp', 'GET', `127.0.0.1:${port}`)).toBe(405)
+    expect(await raw('/other', 'POST', `127.0.0.1:${port}`)).toBe(404)
+    expect(await raw('/mcp', 'POST', `localhost:${port}`)).toBe(200)
+    // Only the last, guarded right, reached the app.
+    const me = await local()
+    expect(await me.request('app.noteDecision', { sessionId: a, appToken: bridgeEnv(a).TEMP_CODE_APP_TOKEN, decision: 'should never land' })).toMatchObject({ result: 'already noted' })
+    expect(await me.request('app.noteDecision', { sessionId: b, appToken: bridgeEnv(b).TEMP_CODE_APP_TOKEN, decision: 'should never land' })).toMatchObject({ result: 'noted' })
+    me.close()
+  })
+
+  it('a body that is not JSON is a parse error, and close ends the endpoint', async () => {
+    const a = await thread('HTTP close A')
+    const { tools, entry, auth } = await serve(a)
+    const bad = await fetch(entry.url, { method: 'POST', headers: { authorization: auth, 'content-type': 'application/json' }, body: '{nope' })
+    expect([bad.status, await bad.json()]).toEqual([400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: expect.any(String) } }])
+    tools.close()
+    await expect(
+      (async () => {
+        for (let i = 0; i < 100; i++) {
+          await fetch(entry.url, { method: 'POST', headers: { authorization: auth }, body: '{}' })
+          await new Promise((r) => setTimeout(r, 20))
+        }
+      })()
+    ).rejects.toThrow()
   })
 })

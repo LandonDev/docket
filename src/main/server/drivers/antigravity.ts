@@ -5,7 +5,8 @@ import { AGY_APP_DATA, agyAcpArgs, agyEnv, profileDir, profileSlots } from '../a
 import { guardInstanceEnv, THREAD_MARK } from '../processGuard'
 import { harnessEnv, resolveAgyBinary } from './binaries'
 import { AgySessionLost, startAgyEngine, type AgyEngine, type AgyTurnEnd } from './harness/antigravityEngine'
-import { AGY_SIGNED_OUT, agyToolName, editsAllow, optionFor, promptBlocks, type AgyMcpServer, type AgyPermission } from './harness/antigravityProtocol'
+import { AGY_SIGNED_OUT, agyToolName, editsAllow, optionFor, promptBlocks, type AgyPermission } from './harness/antigravityProtocol'
+import { startAppTools, type AgyAppTools } from './harness/antigravityTools'
 import { withReset } from './harness/antigravityWords'
 import { createTranslator } from './harness/toAgentEvent'
 import type { HarnessEvent } from './harness/types'
@@ -40,18 +41,11 @@ import type { DriverCtx, DriverHandle, HarnessDriver, SendOpts } from './types'
  *              files, Supervised for nothing.
  *   questions  agy's own questions come through the same method, with
  *              choices that are answers: a question card, never an approval.
+ *   app tools  the app bridge in its HTTP mode, one per thread on loopback
+ *              (harness/antigravityTools.ts), given in `mcpServers` on new,
+ *              resume and load; it ends with agy.
  */
 export const antigravityDriver: HarnessDriver = { id: 'antigravity', start }
-
-/**
- * The MCP servers a thread's session is given, on `session/new` and on every
- * resume or load. None yet: the app's tools over HTTP MCP are G7's
- * (docs/agents/antigravity.md "Seams"). agy 1.5.26 takes HTTP servers alone,
- * and the engine sends none to an agy that does not say it takes them.
- */
-export function antigravityMcpServers(_session: SessionMeta): AgyMcpServer[] {
-  return []
-}
 
 /**
  * What is appended to agy's own system prompt for a thread
@@ -223,7 +217,9 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
   // ── boot ────────────────────────────────────────────────────────
   emit({ type: 'phase', phase: 'cli-starting' })
   ctx.mark?.('handle', 'cold')
+  let tools: AgyAppTools | null = null
   try {
+    tools = await startAppTools(session.id)
     engine = await startAgyEngine({
       threadId: session.id,
       cwd: session.cwd,
@@ -233,11 +229,13 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
       env: agyEnv(profile, { ...(await harnessEnv()), ...guardInstanceEnv(), [THREAD_MARK]: session.id }),
       appVersion,
       nativeId: session.nativeId ?? null,
-      session: { mcpServers: antigravityMcpServers(session), systemPromptAppend: antigravitySystemPrompt(session) },
+      session: { mcpServers: tools?.servers ?? [], systemPromptAppend: antigravitySystemPrompt(session) },
       appDataDir: join(profile, AGY_APP_DATA),
       onUpdate,
       onPermission,
       onExit: (words, inTurn) => {
+        // The app's tools end with agy: a new child gets a new endpoint.
+        tools?.close()
         // A prompt in flight ends with these words as its failure (onTurnEnd).
         if (disposed || inTurn) return
         if (turnOpen) {
@@ -256,6 +254,7 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
       }
     })
   } catch (err) {
+    tools?.close()
     emit({ type: 'phase', phase: null })
     if (!(err instanceof AgySessionLost)) throw err
     ctx.nativeSessionLost?.()
@@ -337,6 +336,7 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
       if (ownReplyEnd) clearTimeout(ownReplyEnd)
       cards.abort()
       await live.close()
+      tools?.close()
     }
   }
 }

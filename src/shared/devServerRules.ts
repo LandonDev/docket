@@ -16,9 +16,10 @@ export const NOT_DEV_NAMES =
   /^(?:postgres|postmaster|mysqld|mariadbd|redis-server|valkey-server|mongod|mongos|clickhouse(?:-server)?|memcached|beam\.smp|docker-proxy|dockerd|containerd|sshd|cloudflared|ngrok|tailscaled|systemd.*|dnsmasq|nginx|caddy|haproxy|envoy|traefik|squid|mitmproxy|mitmdump|privoxy|tinyproxy|socat|electron|chrome|chromium|headless_shell|claude|codex|agy|antigravity|.*\bhelper\b.*)$/i
 
 /** A command line that names an MCP server, a proxy or a browser's debugger (a folder named `x-mcp/` in a `cd` does not count),
- *  or Antigravity's `agy acp`, whose in-process language server listens on two random ports of its own. */
+ *  or Antigravity's `agy acp`, whose in-process language server listens on two random ports of its own,
+ *  or the app bridge in its HTTP mode, an Antigravity thread's tools on a loopback port of its own. */
 export const NOT_DEV_COMMAND =
-  /modelcontextprotocol|^(?:\S*[\\/])?(?:agy|antigravity)(?:\.exe)?\s+acp\b|\bmcp[-_](?:server|proxy|remote)\b|[-_]mcp\b(?![/.-])|^(?:\S*\/)?(?:nginx|caddy|haproxy|envoy|traefik|mitmproxy|mitmdump|socat)\b|--remote-debugging-port/i
+  /modelcontextprotocol|\bapp-mcp-bridge\.mjs\b|^(?:\S*[\\/])?(?:agy|antigravity)(?:\.exe)?\s+acp\b|\bmcp[-_](?:server|proxy|remote)\b|[-_]mcp\b(?![/.-])|^(?:\S*\/)?(?:nginx|caddy|haproxy|envoy|traefik|mitmproxy|mitmdump|socat)\b|--remote-debugging-port/i
 
 /** A test run, a typecheck, the release gate, or one of this repository's
  *  own proofs and measurements (`scripts/e2e-*`, `scripts/measure-*`,

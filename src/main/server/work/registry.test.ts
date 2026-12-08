@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } f
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setAntigravityHost } from '@shared/antigravity'
 import type { AgentEvent, SessionMeta } from '@shared/events'
 import { WORK_HOME, WORK_SETTING_KEY } from '@shared/work'
 import { configureAddonScope, visibleAddons, workspaceIdOf } from '../addons/scope'
@@ -175,6 +176,13 @@ describe('with the Work switch on', () => {
     // Codex and Muse are offered: the bridge answers only as its own thread (docs/agents/app-bridge.md), and each harness is fenced
     expect(await registry.create({ threadType: 'chat', workspaceId: purdue.id, provider: 'codex', model: 'gpt-6.1-sol' })).toMatchObject({ scope: 'work', provider: 'codex' })
     expect(await registry.create({ threadType: 'chat', workspaceId: purdue.id, provider: 'muse', model: 'muse-wonder-full-1.0' })).toMatchObject({ scope: 'work', provider: 'muse' })
+    // Antigravity has the app's tools over HTTP but no fence: refused for Work even where agy is installed and signed in
+    setAntigravityHost({ installed: true, signedIn: true })
+    try {
+      await expect(registry.create({ threadType: 'chat', workspaceId: purdue.id, provider: 'antigravity', model: 'gemini-4-carbon' })).rejects.toThrow(/Antigravity is not offered for Work/)
+    } finally {
+      setAntigravityHost({ installed: false, signedIn: false })
+    }
     // nor does a Work thread become one later
     const thread = await registry.create({ threadType: 'chat', workspaceId: purdue.id })
     await expect(registry.retype(thread.id, 'project-plan')).rejects.toThrow(WorkRefused)

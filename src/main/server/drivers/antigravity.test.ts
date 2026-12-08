@@ -24,7 +24,15 @@ vi.mock('./binaries', () => ({
   harnessEnv: async () => ({ PATH: process.env.PATH, FAKE_AGY_TRANSCRIPT: play.transcript, FAKE_AGY_SEEN: play.seen, GEMINI_API_KEY: 'k-inherited', GOOGLE_CLOUD_PROJECT: 'p-inherited', AGY_ACCOUNT: 'someone' })
 }))
 
-const { antigravityDriver, antigravityMcpServers, antigravityProfile, antigravitySystemPrompt, AGY_SESSION_LOST } = await import('./antigravity')
+// The thread's app tools: the bridge's own start is proven in
+// harness/antigravityTools.test.ts; here it is the entry it would give.
+const APP_TOOLS = { type: 'http', name: 'app', url: 'http://127.0.0.1:41234/mcp', headers: [{ name: 'Authorization', value: 'Bearer t0ken' }] }
+const tools = { started: [] as string[], closed: 0 }
+vi.mock('./harness/antigravityTools', () => ({
+  startAppTools: async (sessionId: string) => (tools.started.push(sessionId), { servers: [APP_TOOLS], close: () => void tools.closed++ })
+}))
+
+const { antigravityDriver, antigravityProfile, antigravitySystemPrompt, AGY_SESSION_LOST } = await import('./antigravity')
 const { configureAntigravityProfiles, profileDir } = await import('../antigravityProfiles')
 const { NO_BROWSER_SSH } = await import('./harness/antigravityEngine')
 
@@ -49,6 +57,8 @@ beforeEach(() => {
   cwd = join(dir, 'work')
   mkdirSync(cwd)
   configureAntigravityProfiles({ root })
+  tools.started = []
+  tools.closed = 0
 })
 const handles: DriverHandle[] = []
 afterEach(async () => {
@@ -107,14 +117,18 @@ describe('the antigravity driver over the fake agy', () => {
     expect(t.started().env).toEqual({ SSH_CONNECTION: NO_BROWSER_SSH, GEMINI_HOME: profile, AGY_CLI_DISABLE_AUTO_UPDATE: 'true', GEMINI_API_KEY: null, GOOGLE_API_KEY: null })
     expect(t.sent()[0].params).toMatchObject({ clientInfo: { name: 'docket', title: 'Docket' }, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } })
     expect((t.sent()[0].params?.clientInfo as { version: string }).version).toMatch(/^\d+\.\d+\.\d+/)
-    // No MCP server and no system-prompt append yet: the two seams answer nothing.
-    expect(t.sent()[2]).toMatchObject({ method: 'session/new', params: { cwd, mcpServers: [] } })
+    // The thread's own app tools, its token in a header; no system-prompt append yet.
+    expect(tools.started).toEqual([t.ctx.session.id])
+    expect(t.sent()[2]).toMatchObject({ method: 'session/new', params: { cwd, mcpServers: [APP_TOOLS] } })
     expect(t.sent()[2].params).not.toHaveProperty('_meta')
-    expect([antigravityMcpServers(t.ctx.session), antigravitySystemPrompt(t.ctx.session)]).toEqual([[], null])
+    expect(antigravitySystemPrompt(t.ctx.session)).toBeNull()
     expect(t.nativeIds).toEqual([SID])
     expect(h.alive?.()).toBe(true)
     expect(typeof h.pid?.()).toBe('number')
     expect(of(t.events, 'phase').map((e) => e.phase)).toEqual(['cli-starting', 'initializing', null])
+    expect(tools.closed).toBe(0)
+    await h.dispose()
+    expect(tools.closed).toBeGreaterThanOrEqual(1)
   })
 
   it('the profile is the routed account\'s slot, else the first one on this computer; none is "not signed in"', async () => {
@@ -266,7 +280,7 @@ describe('the antigravity driver over the fake agy', () => {
     profileDir('spare')
     const t = ctxFor('1.5.26/resume.jsonl', { nativeId: SID })
     const h = await t.start()
-    expect(t.sent()[2]).toMatchObject({ method: 'session/resume', params: { sessionId: SID, cwd, mcpServers: [] } })
+    expect(t.sent()[2]).toMatchObject({ method: 'session/resume', params: { sessionId: SID, cwd, mcpServers: [APP_TOOLS] } })
     expect(t.nativeIds).toEqual([])
     await h.send('where were we')
     await waitFor(() => turns(t.events) === 1, 'the turn')
@@ -287,6 +301,8 @@ describe('the antigravity driver over the fake agy', () => {
     const t = ctxFor('1.5.26/signed-out.jsonl')
     await expect(t.start()).rejects.toThrow(/^Antigravity is not signed in on this computer: Authentication required$/)
     expect(t.nativeIds).toEqual([])
+    // A start that fails takes the thread's app tools with it.
+    expect(tools.closed).toBe(1)
     expect(of(t.events, 'phase').at(-1)).toMatchObject({ phase: null })
   })
 
@@ -357,6 +373,8 @@ describe('the antigravity driver over the fake agy', () => {
     expect(gone).not.toHaveBeenCalled()
     expect(h.alive?.()).toBe(false)
     await expect(h.send('again')).rejects.toThrow('agy is gone')
+    // The app tools end with agy.
+    expect(tools.closed).toBeGreaterThanOrEqual(1)
   })
 
   it('a command agy keeps running past its turn: its late result lands on its row, and the reply agy then starts is a turn of its own', async () => {

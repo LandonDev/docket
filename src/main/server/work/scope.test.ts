@@ -190,7 +190,7 @@ describe('the harnesses offered for Work', () => {
   it('Claude Code, Codex and Muse Code, each fenced at the harness and bound to its own thread on the app side; no other', () => {
     expect([...WORK_PROVIDERS]).toEqual(['claude', 'codex', 'muse'])
     for (const provider of WORK_PROVIDERS) expect(workProviderRefusal(provider)).toBeNull()
-    for (const provider of ['cursor', 'grok', 'opencode', 'pi', 'omp', 'fx'] as const) expect(workProviderRefusal(provider)).toMatch(/^refused: Work threads run on Claude, Codex or Muse Code\. .+ is not offered for Work/)
+    for (const provider of ['cursor', 'grok', 'opencode', 'pi', 'omp', 'fx', 'antigravity'] as const) expect(workProviderRefusal(provider)).toMatch(/^refused: Work threads run on Claude, Codex or Muse Code\. .+ is not offered for Work/)
   })
   it('the bridge sends its own thread and token after whatever a tool was given: no tool argument names another thread', async () => {
     const bridge = (await import(resolve(import.meta.dirname, '..', '..', '..', '..', 'scripts', 'app-mcp-bridge.mjs'))) as {
