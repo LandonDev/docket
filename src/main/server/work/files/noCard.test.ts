@@ -273,6 +273,31 @@ describe('a tidy in a place others can open, in a thread he asked', () => {
     expect(existsSync(general('Elsewhere'))).toBe(true)
   })
 
+  it('a rename whose new name a teammate took elsewhere before it was listed keeps its receipt, and the batch says so after another act joins (Sol R4-S7)', async () => {
+    const t = toolCtx(ctx)
+    writeFileSync(general('Notes.txt'), 'n')
+    // Right after Notes.txt is renamed, sync moves it away (the read-back finds nothing).
+    const seam = writeSeams.beforeRename
+    let renamed = false
+    writeSeams.beforeRename = (to) => void (to.endsWith('Notes 2.txt') && (renamed = true))
+    const { lister } = await import('./handle').then((m) => ({ lister: m.filesState(ctx).lister }))
+    const row = lister.row.bind(lister)
+    lister.row = async (path: string) => (renamed && path.endsWith('Notes 2.txt') ? null : row(path))
+    try {
+      await call('files_move', { place: GENERAL, paths: ['Notes.txt'], name: 'Notes 2.txt' }, t)
+    } finally {
+      writeSeams.beforeRename = seam
+      lister.row = row
+    }
+    const one = outbox.store.list({ show: 'all' }).find((r) => r.via === 'asked')!
+    expect(((one.result as { ref: { left: { name: string; id?: string }[] } }).ref.left).map((l) => [l.name, !!l.id])).toEqual([['Notes 2.txt', true]])
+    expect(journal()[0]!.summary).toContain('Notes 2.txt could not be found where it went')
+    writeFileSync(general('X.txt'), 'x')
+    await call('files_move', { place: GENERAL, paths: ['X.txt'], name: 'X2.txt' }, t)
+    expect(journal()).toHaveLength(1)
+    expect(journal()[0]!.summary).toContain('not found where it went: Notes 2.txt')
+  })
+
   it('his Undo leaves a folder its receipt holds no identity for where it is, a replacement at that name untouched, and keeps Undo (Sol R4-S1)', async () => {
     mkdirSync(general('Drafts'))
     await call('files_move', { place: GENERAL, paths: ['Drafts'], name: 'Archive' }, toolCtx(ctx))

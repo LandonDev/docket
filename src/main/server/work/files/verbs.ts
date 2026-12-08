@@ -435,15 +435,19 @@ export async function renameVerb(ctx: WorkCtx, by: Caller, p: RenameAsk, method:
     const to = join(dir, p.name)
     const key = keyIn(ctx, w, to)
     // What it is on its disk, read before it moves (a rename keeps it): his Undo finds this thing again, not its name.
-    const { moved, id, from } = await withFileLocks([w.key, key], async () => {
+    const { moved, id, from, row } = await withFileLocks([w.key, key], async () => {
       boundThing(p, 0, w, { version: true })
       const id = idOf(w.path)
       const from = idOf(dir)
-      return { moved: await moveInside(ctx, w, fenceOf(w.root), dir, p.name, key, inPlaceOnly(p.origin), provedAt(p, 0, w, inPlaceOnly(p.origin))), id, from }
+      // As a look just before it says it (a rename keeps its size and time): its receipt if its new name cannot be listed.
+      const row = rowOfStats(p.name, lstatSync(w.path))
+      return { moved: await moveInside(ctx, w, fenceOf(w.root), dir, p.name, key, inPlaceOnly(p.origin), provedAt(p, 0, w, inPlaceOnly(p.origin))), id, from, row }
     })
     said(ctx, by, p.workspaceId, [dir], method)
-    const entry = await entryOf(ctx, by, p.workspaceId, moved, method)
-    return { entries: entry ? [entry] : [], refused: [], op: p.op, ...(id && entry ? { ids: { [entry.key]: { id, ...(from ? { from } : {}) } } } : {}) } satisfies FileDone
+    // Taken elsewhere by another before it could be listed: it was renamed, and keeps its receipt from the write, said.
+    const listed = await entryOf(ctx, by, p.workspaceId, moved, method).catch(() => null)
+    const entry = listed ?? (w.library ? libraryEntry(w.library, dir, { ...row, name: basename(moved) }) : folderEntry(ctx.host, dir, { ...row, name: basename(moved) }))
+    return { entries: [entry], refused: [], op: p.op, ...(id ? { ids: { [entry.key]: { id, ...(from ? { from } : {}) } } } : {}), ...(listed ? {} : { unlisted: [entry.name] }) } satisfies FileDone
   })
 }
 

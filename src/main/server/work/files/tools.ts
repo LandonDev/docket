@@ -746,7 +746,7 @@ function pressed(act: WorkCtx, p: FileAct, sessionId: string, done: FileDone): {
   const press = done.refused.filter((r) => r.text.includes(IN_PLACE_ONLY)).map((r) => r.name)
   // The rest it refused, each as data: an Undo reads them to say what it did not put back (`undoActs`).
   const refused = done.refused.filter((r) => !r.text.includes(IN_PLACE_ONLY)).map((r) => ({ name: r.name, text: r.text }))
-  return { summary: `${PAST_ACT[p.verb]}: ${went.map((e) => e.name).join(', ')}.${where}${lost}${left}`, ref: { keys: went.map((e) => e.key), asked: words.summary, ...(p.verb === 'trash' ? {} : { left: done.entries.map((e) => leftOf(e, done.ids)) }), ...(press.length ? { needPress: press } : {}), ...(refused.length ? { refused } : {}) } }
+  return { summary: `${PAST_ACT[p.verb]}: ${went.map((e) => e.name).join(', ')}.${where}${lost}${left}`, ref: { keys: went.map((e) => e.key), asked: words.summary, ...(p.verb === 'trash' ? {} : { left: done.entries.map((e) => leftOf(e, done.ids)) }), ...(press.length ? { needPress: press } : {}), ...(refused.length ? { refused } : {}), ...(done.unlisted?.length ? { unlisted: done.unlisted } : {}) } }
 }
 
 /** One thing a change left, as its Undo must find it again: its key, its name, and a file's version. */
@@ -1620,7 +1620,10 @@ export function batchOf(acts: readonly { id: string; payload: FileAct; result: {
   const count = new Map<FileActVerb, number>()
   // What an act was asked and did not do stays said on the row, by name, however many acts join it.
   const missed: string[] = []
+  // …and so does what went but could not be found where it went (`FileDone.unlisted`): where to look for it.
+  const lost: string[] = []
   for (const a of acts) {
+    lost.push(...((a.result?.ref as { unlisted?: string[] } | undefined)?.unlisted ?? []))
     const landed = (a.result?.ref as { left?: { name?: string }[] } | undefined)?.left
     count.set(a.payload.verb, (count.get(a.payload.verb) ?? 0) + (landed?.length ?? a.payload.things.length))
     if (landed && a.payload.verb === 'move') {
@@ -1636,7 +1639,8 @@ export function batchOf(acts: readonly { id: string; payload: FileAct; result: {
   // Where, when every act lies in one place: the place a move or copy went to, else the one it was in.
   const places = new Set(acts.map((a) => (a.payload.into ?? a.payload.from).name))
   const notDone = missed.length ? `; not done: ${missed.slice(0, 8).join(', ')}${missed.length > 8 ? ` and ${missed.length - 8} more` : ''}` : ''
-  return { summary: `${said.charAt(0).toUpperCase()}${said.slice(1)}${places.size === 1 ? ` in ${[...places][0]}` : ''}${moved ? `; each moved thing takes ${MOVED_TAKES}` : ''}${notDone}`, undo }
+  const notFound = lost.length ? `; not found where ${lost.length === 1 ? 'it' : 'they'} went: ${lost.slice(0, 8).join(', ')}${lost.length > 8 ? ` and ${lost.length - 8} more` : ''}` : ''
+  return { summary: `${said.charAt(0).toUpperCase()}${said.slice(1)}${places.size === 1 ? ` in ${[...places][0]}` : ''}${moved ? `; each moved thing takes ${MOVED_TAKES}` : ''}${notDone}${notFound}`, undo }
 }
 
 /** A writer's refusal of his Undo's way back it could not prove (write.ts `NOT_ITS_FOLDER`, `NOT_ITS_THING`, `UNCHECKABLE`). */
