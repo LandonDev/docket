@@ -118,6 +118,12 @@ When none passes, agy counts as not installed, and the reason is the first
 candidate's in plain words (`agyGateRefusal`: "agy 1.4.5 is too old: Docket needs
 1.5.22 or newer"). A failed lookup is not cached, so an install is seen at the next ask.
 
+The Doctor's row (`checkProvider('antigravity')`, `agyDoctorRow`) is that lookup:
+the path and version, or the refusal as its error. Each Doctor run, the first at
+boot, also sets the host's `installed` fact (`setAntigravityHost`). A computer's
+agent apps list Antigravity only once it is offered, so no row and no install
+command shows before agy is installed and signed in.
+
 ## On the box
 
 `scripts/box/85-temp-code.sh` installs agy 1.5.26 as agents at `~/.local/bin/agy`:

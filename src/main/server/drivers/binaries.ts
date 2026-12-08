@@ -5,6 +5,7 @@ import { homedir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import type { ProviderId } from '@shared/catalog'
+import { setAntigravityHost } from '@shared/antigravity'
 import { hasAppBridge } from '../apptools'
 import { commandShell, gitBash, pathOf, shellLine, withPath } from '../loginShell'
 
@@ -316,6 +317,16 @@ export interface DoctorReport {
   error?: string
 }
 
+/** The Doctor's row for agy, and the host's `installed` fact behind the offered rule (src/shared/antigravity.ts). */
+export async function agyDoctorRow(resolve: () => Promise<AgyBinary> = resolveAgyBinary): Promise<DoctorReport> {
+  const row: DoctorReport = await resolve().then(
+    ({ path, version }) => ({ found: true, path, version }),
+    (err: unknown) => ({ found: false, error: err instanceof Error ? err.message : 'agy not found' })
+  )
+  setAntigravityHost({ installed: row.found })
+  return row
+}
+
 const BIN_NAME: Record<ProviderId, string> = {
   claude: 'claude',
   codex: 'codex',
@@ -418,6 +429,7 @@ export async function checkProvider(provider: ProviderId): Promise<DoctorReport>
       version: choice.version ? `${choice.version} (bundled)` : 'bundled Agent SDK'
     }
   }
+  if (provider === 'antigravity') return agyDoctorRow()
   const bin = BIN_NAME[provider]
   const ported = await portedResolver(provider)
   if (ported) {

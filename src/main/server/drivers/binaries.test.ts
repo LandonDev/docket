@@ -153,3 +153,28 @@ describe("Antigravity's agy: where it is looked for and the version gate", () =>
     await expect(firstAgyInGate([], {})).rejects.toThrow('agy not found')
   })
 })
+
+describe("Antigravity's Doctor row and the installed fact", () => {
+  it('reports the binary in the gate and tells the offered rule it is installed', async () => {
+    const { agyDoctorRow } = await import('./binaries')
+    const { antigravityHost, setAntigravityHost } = await import('@shared/antigravity')
+    setAntigravityHost({ installed: false })
+    await expect(agyDoctorRow(async () => ({ path: '/home/x/.local/bin/agy', version: '1.5.26' }))).resolves.toEqual({
+      found: true,
+      path: '/home/x/.local/bin/agy',
+      version: '1.5.26'
+    })
+    expect(antigravityHost().installed).toBe(true)
+  })
+
+  it('reports the refusal in plain words and counts it as not installed', async () => {
+    const { agyDoctorRow } = await import('./binaries')
+    const { antigravityHost, setAntigravityHost } = await import('@shared/antigravity')
+    setAntigravityHost({ installed: true })
+    const refused = async (): Promise<never> => {
+      throw new Error('agy 1.4.5 is too old: Docket needs 1.5.22 or newer')
+    }
+    await expect(agyDoctorRow(refused)).resolves.toEqual({ found: false, error: 'agy 1.4.5 is too old: Docket needs 1.5.22 or newer' })
+    expect(antigravityHost().installed).toBe(false)
+  })
+})
