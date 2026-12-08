@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it, vi } from 'vitest'
 import type { BatchStep } from '@shared/contract-batch'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
+import { percentOf } from '@shared/etaPercent'
 import { Etas, marksOf, TRACK_PAYLOAD_SQL, type EtasDeps } from './host'
 import { loadStretch } from './operations'
 
@@ -2952,9 +2953,10 @@ describe('a batch on the host', () => {
     r.etas.planThreads(r.metas.get('m')!, { threads: [{ title: 'Docs sweep', minutes: 30 }] })
     const lines = r.etas.linesFor('m')
     expect(lines).toHaveLength(4)
-    expect(lines[0]).toMatch(/^- The (status feed|estimates): on "Build the estimator", done about .+ [AP]M$/)
+    // Each thread's line ends with how far through its run it is, and the batch's with how far through its work.
+    expect(lines[0]).toMatch(/^- The (status feed|estimates): on "Build the estimator", done about .+ [AP]M, \d{1,2}% through$/)
     expect(lines[2]).toMatch(/^- not started: Docs sweep: done about /)
-    expect(lines[3]).toMatch(/^The batch is expected done about .+ Central: every thread by about .+\. Likely .+; the board shows this time\.$/)
+    expect(lines[3]).toMatch(/^The batch is expected done about .+ Central: every thread by about .+\. Likely .+; the board shows this time\. The batch is \d{1,2}% through its expected work\.$/)
     expect(r.etas.lineFor(r.metas.get('a')!)).toMatch(/^about .+ Central$/)
   })
 
@@ -3178,6 +3180,218 @@ describe('the start, and a thread own minutes on the host', () => {
     // How its own minutes have run is said once three are judged, whether or not the type has a class to name.
     for (let i = 0; i < 3; i++) (r.etas as unknown as { sample(key: string, value: number): void }).sample('planRatio/prototype', 0.5)
     expect(r.etas.planThreads(m, { threads: [{ title: 'A look', type: 'prototype', minutes: 60 }] })).toContain('\nFor your minutes: prototype threads here have taken 0.5 times the minutes their master gave.')
+  })
+})
+
+describe('the percent done', () => {
+  const master = (r: Rig): void => void r.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
+  const board = (r: Rig) => (r.etas.batch('m'), r.etas.board('m'))
+
+  it('is the work behind a thread over the whole its time implies, on the worked clock: 99 at the instant of its time, never 100', () => {
+    const r = rig()
+    const meta = started(r, 'a')
+    estimate(r, 'a', [40, 20, 10])
+    const eta = r.etas.eta(meta)!
+    // A minute worked, and the time left to the finish shown: the two are one story.
+    expect(eta.progress).toEqual({ worked: 1 * MIN - (r.clock.now - eta.asOf), total: 1 * MIN + (eta.at - r.clock.now), rate: 1 })
+    const whole = eta.progress!.total
+    expect(percentOf(eta.progress!, eta.asOf, r.clock.now)).toBe(Math.floor((100 * MIN) / whole))
+    // Half the whole behind it reads 50, each point on the way its own; at the finish shown, 99.
+    expect(percentOf(eta.progress!, eta.asOf, eta.at - whole / 2)).toBe(50)
+    expect(percentOf(eta.progress!, eta.asOf, eta.at - whole * 0.37)).toBe(63)
+    expect(percentOf(eta.progress!, eta.asOf, eta.at)).toBe(99)
+    // The clock runs and the time is held: what is sent does not change, so no push is owed for a point.
+    r.clock.now += 30_000
+    const later = r.etas.eta(meta)!
+    expect(later.at).toBe(eta.at)
+    expect(later.progress).toEqual(eta.progress)
+  })
+
+  it('is not said for a thread at work with no task list: its time is, its percent would be 20 points off', () => {
+    const r = rig()
+    const meta = r.meta('a')
+    r.row('a', 0, { type: 'user-text', text: 'x'.repeat(1_200) })
+    r.row('a', 0, { type: 'status', status: 'running' })
+    r.clock.now = T0 + 10 * MIN
+    const eta = r.etas.eta(meta)!
+    expect(eta.at).toBeGreaterThan(r.clock.now)
+    expect(eta.progress).toBeUndefined()
+  })
+
+  it('stands still for a thread stopped on a limit: its clock does not run', () => {
+    const r = rig()
+    const meta = started(r, 'a')
+    estimate(r, 'a', [40, 20, 10])
+    r.row('a', 21, { type: 'status', status: 'idle' })
+    const failure = { kind: 'rate_limited', summary: 'out', limit: { resetsAt: r.clock.now + 90 * MIN }, resume: { made: 0, state: 'owed' } }
+    const eta = r.etas.eta({ ...meta, status: 'idle', failure } as unknown as SessionMeta)!
+    expect(eta.progress).toMatchObject({ worked: 21 * MIN, rate: 0 })
+    const now = percentOf(eta.progress!, eta.asOf, r.clock.now)
+    expect(now).toBeGreaterThan(10)
+    expect(percentOf(eta.progress!, eta.asOf, r.clock.now + 80 * MIN)).toBe(now)
+  })
+
+  it('falls only with a move of the time worth telling, and holds where it stood until the work catches up', () => {
+    const r = rig()
+    const meta = started(r, 'a')
+    estimate(r, 'a', [20, 10, 10])
+    r.clock.now = T0 + 30 * MIN
+    const before = r.etas.eta(meta)!
+    const stood = percentOf(before.progress!, before.asOf, r.clock.now)
+    expect(stood).toBeGreaterThan(40)
+    // The time creeps out by five minutes: under a quarter of what was left and under ten minutes. It holds.
+    estimate(r, 'a', [25, 10, 10])
+    const crept = r.etas.eta(meta)!
+    expect(crept.at).toBeGreaterThan(before.at)
+    expect(crept.at - before.at).toBeLessThan(10 * MIN)
+    expect(crept.progress!.floor).toBe(stood)
+    expect(percentOf(crept.progress!, crept.asOf, r.clock.now)).toBe(stood)
+    // The work catches up: it rises past where it was held.
+    expect(percentOf(crept.progress!, crept.asOf, crept.at - MIN)).toBeGreaterThan(stood)
+    // The time moves by two hours, a move the timeline would tell: the percent falls to the truth.
+    estimate(r, 'a', [140, 10, 10])
+    const moved = r.etas.eta(meta)!
+    expect(moved.at - crept.at).toBeGreaterThan(30 * MIN)
+    expect(moved.progress!.floor).toBeUndefined()
+    expect(percentOf(moved.progress!, moved.asOf, r.clock.now)).toBeLessThan(stood - 10)
+  })
+
+  it('never falls below what a reader has counted on to since the last look, for a time that crept', () => {
+    const r = rig()
+    const meta = started(r, 'a')
+    estimate(r, 'a', [20, 10, 10])
+    r.clock.now = T0 + 20 * MIN
+    const before = r.etas.eta(meta)!
+    // Six minutes with no look: the reader's percent has counted on by itself.
+    r.clock.now += 6 * MIN
+    const counted = percentOf(before.progress!, before.asOf, r.clock.now)
+    expect(counted).toBeGreaterThan(percentOf(before.progress!, before.asOf, r.clock.now - 6 * MIN))
+    // Its first task has run past the twenty minutes it gave: what is left of it is read again, a little longer.
+    const crept = r.etas.eta(meta)!
+    expect(crept.at).toBeGreaterThan(before.at)
+    expect(crept.at - before.at).toBeLessThan(10 * MIN)
+    expect(percentOf({ ...crept.progress!, floor: undefined }, crept.asOf, r.clock.now)).toBeLessThan(counted)
+    expect(percentOf(crept.progress!, crept.asOf, r.clock.now)).toBe(counted)
+    // Looked at again at once, and a minute on: still no lower, and the hold is the same one.
+    expect(percentOf(r.etas.eta(meta)!.progress!, crept.asOf, r.clock.now)).toBe(counted)
+    r.clock.now += MIN
+    const next = r.etas.eta(meta)!
+    expect(percentOf(next.progress!, next.asOf, r.clock.now)).toBeGreaterThanOrEqual(counted)
+  })
+
+  it('reads the work behind a thread right after its clock stood still under a held time', () => {
+    const r = rig()
+    const meta = started(r, 'a')
+    estimate(r, 'a', [40, 20, 10])
+    const before = r.etas.eta(meta)!
+    // It waits on him for eight minutes with nobody looking, then works on: two minutes worked in all, not ten.
+    r.row('a', 2, { type: 'status', status: 'waiting' })
+    r.row('a', 10, { type: 'status', status: 'running' })
+    const after = r.etas.eta(meta)!
+    const whole = after.progress!.total
+    expect(percentOf(after.progress!, after.asOf, r.clock.now)).toBe(Math.floor((100 * 2 * MIN) / whole))
+    expect(after.asOf).toBeGreaterThanOrEqual(before.asOf)
+  })
+
+  it('counts a landed thread that was archived, a thread at the end of its expected work with no clock, and sends a batch the same while nothing moves', async () => {
+    const archived: { id: string; title: string }[] = []
+    const r = rig({ archived: () => archived })
+    master(r)
+    started(r, 'a', { masterId: 'm', title: 'Sync engine' } as Partial<SessionMeta>)
+    estimate(r, 'a', [30, 20, 10])
+    r.clock.now = T0 + 20 * MIN
+    const one = board(r).batch
+    // A thread that landed an hour's work and was archived since: behind the batch, and in its whole.
+    r.db.prepare(`INSERT INTO eta_runs (session_id, ended_at, started_at, worked, type, family, batch, first, clean, tasks, words, steers, rounds) VALUES ('gone', ?, ?, ?, 'implementation', 'opus', 1, 1, 1, 3, 2, 0, 0)`).run(T0, T0 - 60 * MIN, 60 * MIN)
+    archived.push({ id: 'gone', title: 'Foundation' })
+    r.clock.now += 2_000
+    const two = board(r).batch
+    expect(two.progress!.total).toBe(one.progress!.total + 60 * MIN)
+    expect(percentOf(two.progress!, two.finish!.asOf, r.clock.now)).toBeGreaterThan(percentOf(one.progress!, one.finish!.asOf, r.clock.now))
+    // Looked at again a few seconds on with nothing moved: what is sent is the same, so no push is owed.
+    r.clock.now += 5_000
+    expect(board(r).batch.progress).toEqual(two.progress)
+  })
+
+  it('is 0 for a thread not started, and a batch is its threads and what is coming, each by its expected work', async () => {
+    const r = rig({ slots: () => ({ cap: 1, running: 1 }) })
+    master(r)
+    started(r, 'a', { masterId: 'm', title: 'Sync engine' } as Partial<SessionMeta>)
+    estimate(r, 'a', [30, 20, 10])
+    r.meta('q', { masterId: 'm', status: 'queued', title: 'Conflict screen' } as Partial<SessionMeta>)
+    await r.etas.ensure('q')
+    r.clock.now = T0 + 30 * MIN
+    const look = board(r)
+    const a = look.threads.get('a')!
+    const q = look.threads.get('q')!
+    expect(q.progress).toEqual({ worked: 0, total: q.at - q.startAt!, rate: 0 })
+    expect(percentOf(q.progress!, q.asOf, r.clock.now)).toBe(0)
+    // The batch: the thirty minutes behind the one at work, over its whole and the whole of the one waiting.
+    const finish = look.batch.finish!
+    const batch = look.batch.progress!
+    expect(batch.total).toBe(a.progress!.total + q.progress!.total)
+    expect(batch.rate).toBe(1)
+    const pct = percentOf(batch, finish.asOf, r.clock.now)
+    expect(pct).toBe(Math.floor((100 * 30 * MIN) / batch.total))
+    // Between its threads' least and most, and it counts on with the one clock that runs.
+    expect(pct).toBeGreaterThan(0)
+    expect(pct).toBeLessThan(percentOf(a.progress!, a.asOf, r.clock.now))
+    expect(percentOf(batch, finish.asOf, r.clock.now + 10 * MIN)).toBe(Math.floor((100 * 40 * MIN) / batch.total))
+    // A thread the master will start is work to come: the batch is less far through.
+    r.clock.now += 2_000
+    r.etas.planThreads(r.metas.get('m')!, { threads: [{ title: 'Docs sweep', minutes: 600 }] })
+    const planned = board(r).batch
+    expect(planned.progress!.total).toBeGreaterThan(batch.total + 500 * MIN)
+    expect(percentOf(planned.progress!, planned.finish!.asOf, r.clock.now)).toBeLessThan(pct)
+  })
+
+  it('keeps what a batch percent held across a moment with no finish, and drops it when the batch closes', async () => {
+    const r = rig()
+    master(r)
+    started(r, 'a', { masterId: 'm', title: 'Sync engine' } as Partial<SessionMeta>)
+    estimate(r, 'a', [30, 20, 10])
+    r.clock.now = T0 + 20 * MIN
+    const before = board(r).batch
+    const stood = percentOf(before.progress!, before.finish!.asOf, r.clock.now)
+    const held = (): Map<string, unknown> => (r.etas as unknown as { percents: Map<string, unknown> }).percents
+    expect(held().has('batch:m')).toBe(true)
+    // It asks him a question and goes on within the minute: no finish for a moment, then the same batch.
+    r.clock.now += 2_000
+    r.row('a', 20.1, { type: 'status', status: 'waiting' })
+    r.set('a', { status: 'waiting' })
+    expect(board(r).batch.progress).toBeUndefined()
+    expect(held().has('batch:m')).toBe(true)
+    r.clock.now += 2_000
+    r.row('a', 20.2, { type: 'status', status: 'running' })
+    r.set('a', { status: 'running' })
+    const after = board(r).batch
+    expect(percentOf(after.progress!, after.finish!.asOf, r.clock.now)).toBeGreaterThanOrEqual(stood)
+    // The master is a master no more (its batch closed): the next half-minute look drops what the percent held.
+    r.set('m', { isMaster: false })
+    r.etas.tick()
+    expect((r.etas as unknown as { batchRun: Map<string, number> }).batchRun.get('m')).toBe(1)
+    // An archived thread keeps nothing either.
+    r.set('a', { archived: true })
+    expect(held().has('a')).toBe(false)
+  })
+
+  it('has no batch percent with no finish, and counts a thread with its result whole', async () => {
+    const r = rig()
+    master(r)
+    started(r, 'a', { masterId: 'm', title: 'Sync engine' } as Partial<SessionMeta>)
+    estimate(r, 'a', [30, 20, 10])
+    started(r, 'b', { masterId: 'm', title: 'Conflict screen' } as Partial<SessionMeta>)
+    estimate(r, 'b', [30, 20, 10])
+    r.clock.now = T0 + 20 * MIN
+    const both = board(r).batch
+    expect(both.progress).toMatchObject({ rate: 2 })
+    // One waits on him: it has no time, the batch no finish, and no percent is guessed.
+    r.clock.now += 2_000
+    r.row('b', 21, { type: 'status', status: 'waiting' })
+    r.set('b', { status: 'waiting' })
+    const held = board(r).batch
+    expect(held.finish).toBeUndefined()
+    expect(held.progress).toBeUndefined()
   })
 })
 

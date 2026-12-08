@@ -1266,6 +1266,102 @@ a clock time he can read off the board. Read this before changing
   of a moved time: `<eta-moved>` already tells the master, with the clock
   time in his zone.
 
+- **The percent** (2026-12-07; `src/shared/etaPercent.ts` `percentOf`,
+  `EtaProgress` in contract-eta.ts, host.ts `withProgress`,
+  `heldProgress`, `batchProgress`). How far through its run a thread is,
+  as a whole percent from the estimator itself, never from the count of
+  tasks ticked: **the work behind it over that and the middle of what the
+  estimator expects is left, on the worked clock the times are made on**.
+  For a thread at work the whole is the work so far plus the time left to
+  the finish shown, so the percent and the time are one story: half the
+  expected work behind it reads 50, and at the instant of the time shown
+  it reads 99. A wait the thread is in while it works (its landing on the
+  merge queue) is in the time and so in the whole: a thread waiting to
+  merge is nearly done. Stopped on a limit its clock stands still (the
+  work so far over that and the work left). Not started: 0. With no time,
+  no percent.
+  **The wire carries what it is made of, not a number that goes stale**:
+  `progress { worked, total, rate, floor? }` on a `ThreadEta` and on a
+  `BatchEta` (ms of work behind it as of the time's own `asOf`, the whole,
+  how many clocks run; the work behind it is counted back from the
+  host's instant at that rate, so it is exact now whatever the clock did
+  since `asOf`), and every reader says it with the one function
+  `percentOf(progress, asOf, now)`, so it counts on, a point at a time,
+  with no push (`PERCENT_CASES` are the cases the function is held to;
+  the phone's twin reads the same rows). What is sent does not change
+  while the time is held and the clock runs.
+  **Never 100 before the thread is done**: 99 at most. Past its time the
+  host reads what is left again at each look (a step past its usual
+  length is expected to run on), so the percent climbs slowly; a reader
+  between looks stays at 99.
+  **The slipping rule** (`heldProgress`): the percent may fall only when
+  the time moved by a move worth telling since the percent last rose
+  (`moved`: a quarter of what was left and ten minutes at least, or gone
+  late: the threshold that writes a moved-time line). Short of that it
+  holds where a reader has it now (what was last sent, counted on to
+  this instant: `floor`) until the work catches up. So he does
+  not watch 80 become 76 for a time that crept, and is not told 80 when
+  the time moved an hour: then it falls with the line that says why. A
+  new run starts clean.
+  **A batch** (`batchProgress`): the work behind its threads over the
+  work expected of them and of what is coming (the threads its master
+  will start, the steps not begun), each by its expected work. A thread
+  with its result counts whole (its work from its track, else from
+  `eta_runs`), one the batch landed and that was archived since too; one
+  held at a percent counts at it, one at the end of its expected work at
+  that, and neither clock adds anything until the work catches up or the
+  time moves. A step that runs is under way beside the threads and is on
+  neither side. Only with a finish (a batch with none ends what its
+  percent held); and none while a thread out on another host has a time
+  and sends nothing to make a percent of (an older build). A master of
+  its own has no percent on its row above (its own board says its
+  batch's), and counts in the batch above as its batch does.
+  **Where no percent is said.** A thread at work with no task list has a
+  time and no percent (`withProgress`): measured, below.
+  **Measured** (`percentRows`, `bun scripts/eta-replay.ts`: each scored
+  run asked at every twentieth of its length, 76,570 looks; the truth is
+  to the nearest 5). When the percent said about N (within 5 points),
+  where the run truly was, in the middle and for 8 in 10:
+
+  | it said | every run | an hour or more | with a task list | with no list |
+  |---|---|---|---|---|
+  | 10% | 10% (5 to 20) | 5% (5 to 10) | 10% (5 to 25) | 10% (5 to 20) |
+  | 25% | 25% (10 to 55) | 10% (5 to 25) | 25% (10 to 45) | 25% (10 to 65) |
+  | 50% | 55% (25 to 85) | 35% (10 to 70) | 50% (25 to 80) | 60% (20 to 90) |
+  | 75% | 75% (40 to 95) | 70% (35 to 90) | 75% (45 to 95) | 70% (30 to 90) |
+  | 90% | 80% (40 to 95) | 75% (35 to 95) | 85% (45 to 95) | 70% (35 to 95) |
+  | middle distance, said to true | 13.6 points | 16.4 | 12.4 | 15.9 |
+
+  At the start it reads 0 by its making. Over every run the percent is
+  centred: it says 25, 50 and 75 where the run is at 25, 55 and 75. It is
+  not sharp: 8 times in 10 a thread that says 50 is between a quarter
+  and 85 of the way. **In a run of an hour or more it reads high early**
+  (25 said at a true 10, 50 at a true 35), the known limit under "A known
+  limit": nothing a thread shows early tells a long run from a short one
+  near its end. **A correction was tried and not taken**: the middle
+  truth learned for each ten points said, alone and by how long the
+  thread has worked (six bands) and by list or none, on the first half of
+  the looks and scored on the second, left the middle distance at 15.0
+  points from 15.1, and for runs of an hour or more made it 20.0 from
+  15.9. How long a thread has worked does not say how long it will. So
+  the percent is the estimator's own with no map over it, and it keeps
+  its meaning: 50 is half the expected work. **The line**: with no task
+  list and five minutes or more worked, the middle distance is 20.2
+  points and a percent of 90 is said at a true 70; with a list it is
+  13.8 (6.9 in the first five minutes). So a percent is sent for a thread
+  with a task list, and for one not started (0); a thread at work with no
+  list has none. The time table is untouched: all six cells, the start
+  and the batch rows are as before this change.
+  **Where it is said**: a master's digest lines ("…, done about 3:40 PM,
+  62% through", "The batch is 41% through its expected work."), a
+  thread's own strip beside its finish ("Done about 3:40 PM, 62%": the
+  percent a muted clause after the time, as a slip is said, counted on
+  by the strip's own one-second clock; `ThreadFinish.tsx`). The board draws it by the status
+  lane's ruling (t2-notes.md "For S1"); the phone by its twin ("For P2").
+  Not built: the percent a time was said with in the kept history, and a
+  line in the report of how true the percent has been on live threads
+  (the table above is that measure on history).
+
 - **The report** (thread-estimates.md §8). How good the times are, in
   lines he can read, on each computer's page in Settings (Settings →
   Computers → a computer, "Expected times": that host's own record, asked

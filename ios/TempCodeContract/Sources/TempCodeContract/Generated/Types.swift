@@ -3053,6 +3053,19 @@ public struct ThreadEta: Codable, Hashable, Sendable {
             self.at = at
         }
     }
+    public struct Progress: Codable, Hashable, Sendable {
+        public let worked: Int
+        public let total: Int
+        public let rate: Int
+        public let floor: Int?
+
+        public init(worked: Int, total: Int, rate: Int, floor: Int? = nil) {
+            self.worked = worked
+            self.total = total
+            self.rate = rate
+            self.floor = floor
+        }
+    }
 
     public let at: Int
     public let low: Int
@@ -3065,8 +3078,9 @@ public struct ThreadEta: Codable, Hashable, Sendable {
     public let steps: [EtaStep]?
     public let more: Int?
     public let startAt: Int?
+    public let progress: Progress?
 
-    public init(at: Int, low: Int, high: Int, asOf: Int, slip: Int? = nil, late: Int? = nil, basis: EtaBasis, step: Step? = nil, steps: [EtaStep]? = nil, more: Int? = nil, startAt: Int? = nil) {
+    public init(at: Int, low: Int, high: Int, asOf: Int, slip: Int? = nil, late: Int? = nil, basis: EtaBasis, step: Step? = nil, steps: [EtaStep]? = nil, more: Int? = nil, startAt: Int? = nil, progress: Progress? = nil) {
         self.at = at
         self.low = low
         self.high = high
@@ -3078,6 +3092,7 @@ public struct ThreadEta: Codable, Hashable, Sendable {
         self.steps = steps
         self.more = more
         self.startAt = startAt
+        self.progress = progress
     }
 }
 
@@ -3173,14 +3188,29 @@ public struct BatchEta: Codable, Hashable, Sendable {
             self.why = why
         }
     }
+    public struct Progress: Codable, Hashable, Sendable {
+        public let worked: Int
+        public let total: Int
+        public let rate: Int
+        public let floor: Int?
+
+        public init(worked: Int, total: Int, rate: Int, floor: Int? = nil) {
+            self.worked = worked
+            self.total = total
+            self.rate = rate
+            self.floor = floor
+        }
+    }
 
     public let finish: Eta?
     public let heldBy: HeldBy?
+    public let progress: Progress?
     public let coming: [Coming]
 
-    public init(finish: Eta? = nil, heldBy: HeldBy? = nil, coming: [Coming]) {
+    public init(finish: Eta? = nil, heldBy: HeldBy? = nil, progress: Progress? = nil, coming: [Coming]) {
         self.finish = finish
         self.heldBy = heldBy
+        self.progress = progress
         self.coming = coming
     }
 }

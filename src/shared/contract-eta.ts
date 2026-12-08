@@ -59,6 +59,23 @@ export const EtaSchema = z.object({
 })
 export type Eta = z.infer<typeof EtaSchema>
 
+/**
+ * What a percent done is made of (etaPercent.ts `percentOf`), on the worked clock the times are made on: the work
+ * behind it at the instant of the time it rides with (`Eta.asOf`), the whole the estimator expects (that and the
+ * middle of what is left), and how many clocks run (a thread's: 1 while it works, 0 stopped or waiting to start; a
+ * batch's: its threads at work). The reader counts on from them, so no number goes stale between pushes.
+ */
+export const EtaProgressSchema = z.object({
+  /** ms of work behind it, as of `asOf`: counted back from the host's instant at `rate`, so it may be below zero where the clock stood still for part of the time since */
+  worked: z.number().int(),
+  /** ms of work expected in all */
+  total: z.number().int(),
+  rate: z.number().int(),
+  /** the percent it held when the time last slipped by less than a move worth telling: it says no less until the work catches up */
+  floor: z.number().int().optional()
+})
+export type EtaProgress = z.infer<typeof EtaProgressSchema>
+
 /** A step not done, in the order of the thread's list. */
 export const EtaStepSchema = z.object({
   name: z.string(),
@@ -81,7 +98,9 @@ export const ThreadEtaSchema = EtaSchema.extend({
   steps: z.array(EtaStepSchema).optional(),
   more: z.number().int().optional(),
   /** a thread that has not started: when it is expected to */
-  startAt: z.number().int().optional()
+  startAt: z.number().int().optional(),
+  /** how far through its run it is (`percentOf(progress, asOf, now)`). Absent where a percent would not mean enough: a thread at work with no task list */
+  progress: EtaProgressSchema.optional()
 })
 export type ThreadEta = z.infer<typeof ThreadEtaSchema>
 
@@ -140,6 +159,8 @@ export const BatchEtaSchema = z.object({
    * from a host that does not say.
    */
   heldBy: z.object({ title: z.string(), more: z.number().int(), why: z.enum(['no-time', 'failed', 'missing']) }).optional(),
+  /** how far through its work the batch is, over its threads and what is coming, each by its expected work (`percentOf(progress, finish.asOf, now)`); only with a finish */
+  progress: EtaProgressSchema.optional(),
   coming: z.array(ComingSchema)
 })
 export type BatchEta = z.infer<typeof BatchEtaSchema>

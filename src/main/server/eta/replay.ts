@@ -45,6 +45,9 @@ export const REPLAY_POINTS = [0.25, 0.5, 0.75] as const
 export const START_POINT = 0
 /** The points the blend is fitted on: spread over a run, as the moments someone looks are. */
 export const FIT_POINTS = [0.05, 0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 0.95] as const
+/** The points the percent is judged on: every twentieth of a run, so each stated percent is met as often as a run sits at it. */
+export const PERCENT_POINTS = Array.from({ length: 19 }, (_, i) => (i + 1) / 20)
+const at = (points: readonly number[], point: number): boolean => points.some((p) => Math.abs(p - point) < 1e-6)
 /** A run shorter than this is not scored: nobody waits on a time for it. */
 export const REPLAY_MIN_MS = 5 * 60_000
 
@@ -311,8 +314,10 @@ export function replay(
   opts: {
     blend?: Blend | null
     refit?: number
-    /** `starts`: the same thread's answers before its runs had worked (START_POINT) */
-    onThread?: (i: number, shots: ReplayShot[], blend: Blend | null, starts?: ReplayShot[]) => void
+    /** `starts`: the same thread's answers before its runs had worked (START_POINT); `grid`: those at PERCENT_POINTS, with `percent` */
+    onThread?: (i: number, shots: ReplayShot[], blend: Blend | null, starts?: ReplayShot[], grid?: ReplayShot[]) => void
+    /** ask at PERCENT_POINTS too, for the percent's measure (`percentRows`) */
+    percent?: boolean
     /** the moments each thread is asked at for its batch, by thread id (`batchLooks`) */
     walls?: ReadonlyMap<string, readonly number[]>
   } = {}
@@ -337,14 +342,15 @@ export function replay(
     settle(trace.createdAt)
     if (opts.refit && i > 0 && i % opts.refit === 0) blend = fitBlend(rows) ?? blend
     opts.onThread?.(i, [], blend)
-    const got = scoreThread(trace, model, blend, [START_POINT, ...(opts.refit ? [...new Set([...REPLAY_POINTS, ...FIT_POINTS])].sort((a, b) => a - b) : REPLAY_POINTS)], opts.walls?.get(trace.id ?? '') ?? [])
+    const asked = [...new Set([...REPLAY_POINTS, ...(opts.refit ? FIT_POINTS : []), ...(opts.percent ? PERCENT_POINTS : [])].map((p) => Math.round(p * 1e6) / 1e6))].sort((a, b) => a - b)
+    const got = scoreThread(trace, model, blend, [START_POINT, ...asked], opts.walls?.get(trace.id ?? '') ?? [])
     const scored = got.shots.filter((s) => REPLAY_POINTS.some((p) => Math.abs(p - s.point) < 1e-6))
     const began = got.shots.filter((s) => s.point === START_POINT)
     shots.push(...scored)
     starts.push(...began)
     walls.push(...got.walls)
     out.push({ endedAt: got.endedAt, teach: got.teach, rows: opts.refit ? got.shots.filter((s) => FIT_POINTS.some((p) => Math.abs(p - s.point) < 1e-6)).map(rowOf) : [] })
-    opts.onThread?.(i, scored, blend, began)
+    opts.onThread?.(i, scored, blend, began, opts.percent ? got.shots.filter((s) => at(PERCENT_POINTS, s.point)) : undefined)
   })
   settle(Infinity)
   return { shots, starts, walls, rows, blend }
@@ -489,4 +495,42 @@ export function summarizeBatches(shots: readonly BatchShot[]): BatchRow {
     inRange: shots.filter((s) => s.truth >= s.low && s.truth <= s.high).length / Math.max(shots.length, 1),
     held: shots.filter((s) => s.truth <= s.said).length / Math.max(shots.length, 1)
   }
+}
+
+// ── the percent against the truth ────────────────────────────────────
+
+/** The percent an answer states (shared etaPercent.ts, on the worked clock): the work behind it over that and what it said is left. */
+export const statedPercent = (s: Pick<ReplayShot, 'total' | 'truth' | 'said'>): number => (100 * (s.total - s.truth)) / Math.max(s.total - s.truth + s.said, 1)
+
+/** When the percent said about `said` (within `band` points either way): how far through the run it truly was, in percent. */
+export interface PercentRow {
+  said: number
+  looks: number
+  /** the true percent: the middle, and the 10th and 90th point */
+  truth: number
+  low: number
+  high: number
+  /** the middle distance between the percent said and the true one, in points */
+  miss: number
+}
+
+/**
+ * The reverse of the six cells, which is what a percent promises: of the
+ * looks at which the estimator's percent read near each of `marks`, where
+ * in its run the thread truly was. `map`: a correction of the stated
+ * percent to try (the same looks, the percent after it).
+ */
+export function percentRows(shots: readonly ReplayShot[], marks: readonly number[] = [10, 25, 50, 75, 90], band = 5, map: (pct: number, shot: ReplayShot) => number = (p) => p): PercentRow[] {
+  const looks = shots.map((s) => ({ said: map(statedPercent(s), s), truth: (100 * (s.total - s.truth)) / s.total }))
+  return marks.map((mark) => {
+    const near = looks.filter((l) => Math.abs(l.said - mark) <= band)
+    const truths = near.map((l) => l.truth).sort((a, b) => a - b)
+    const pick = (p: number): number => (truths.length ? truths[Math.min(truths.length - 1, Math.floor(p * truths.length))] : NaN)
+    return { said: mark, looks: near.length, truth: pick(0.5), low: pick(0.1), high: pick(0.9), miss: middle(near.map((l) => Math.abs(l.said - l.truth))) }
+  })
+}
+
+/** The middle distance, in points, between the percent said and the true one over every look: one number for a correction to beat. */
+export function percentMiss(shots: readonly ReplayShot[], map: (pct: number, shot: ReplayShot) => number = (p) => p): number {
+  return middle(shots.map((s) => Math.abs(map(statedPercent(s), s) - (100 * (s.total - s.truth)) / s.total)))
 }

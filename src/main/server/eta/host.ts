@@ -9,7 +9,7 @@ import {
   type MetaEta,
   type PlannedThread,
   type ThreadEta,
-  type Usual, type EtaReport } from '@shared/contract-eta'
+  type Usual, type EtaReport, type EtaProgress } from '@shared/contract-eta'
 import { clockWords, durationWords, etaLine, etaMoveWords, etaWords, moveCause, rangeWords, statusTimeClash } from '@shared/etaWords'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import { earliest, moved, settle, threadEta, whyMoved, type Glance, type KnownWaits, type Shown, type Told } from './estimate'
@@ -18,6 +18,7 @@ import { PLAN_HOLD_MAX_MS, planShape, stands } from './schedule'
 import { ESTIMATE_MAX_MINUTES, kindOf, whoOf, type Who } from './kinds'
 import { classifyCommand, commandKey } from './commands'
 import { STEP_DEFAULT_MS, halfLifeOf, loadStretch, seedOperations } from './operations'
+import { percentOf } from '@shared/etaPercent'
 import { setLikeLine } from './like'
 import { etaReport } from './report'
 import { leftOf, Model, phiInv, type Stats } from './model'
@@ -226,6 +227,14 @@ export class Etas {
   private readonly wordsOf = new Map<string, number>()
   /** the threads whose time as last shown was the start table's (`thread`) */
   private readonly startShown = new Set<string>()
+  /** by thread: what its percent is made of as last worked out, sent or not (a batch's percent reads it), with the instant it is as of */
+  private readonly progress = new Map<string, { progress: EtaProgress; asOf: number }>()
+  /** by thread, and by `batch:<master>`: the percent as it last rose, and the time it stood with (`heldProgress`) */
+  private readonly percents = new Map<string, { run: number; at: number; asOf: number; late: boolean; sent: EtaProgress; sentAsOf: number }>()
+  /** by thread with its result: how long it worked (`doneWork`) */
+  private readonly doneWorked = new Map<string, number>()
+  /** by master: which of its batches its percent is of. A batch with no finish ends one, so a batch opened again holds nothing from the last */
+  private readonly batchRun = new Map<string, number>()
   private readonly roots = new Map<string, boolean>()
   private readonly rootIds = new Map<string, string>()
   private readonly shown = new Map<string, Shown<ThreadEta>>()
@@ -405,6 +414,8 @@ export class Etas {
     if (meta.parentId) return
     if (meta.archived) {
       // An archived thread has no row to time: its track goes, and is read again if it comes back.
+      this.progress.delete(meta.id)
+      this.percents.delete(meta.id)
       this.tracks.delete(meta.id)
       this.loading.delete(meta.id)
       this.shown.delete(meta.id)
@@ -591,6 +602,11 @@ export class Etas {
       this.tracks.delete(id)
       this.loading.delete(id)
       this.startShown.delete(id)
+      this.progress.delete(id)
+      this.percents.delete(id)
+      this.percents.delete(`batch:${id}`)
+      this.doneWorked.delete(id)
+      this.batchRun.delete(id)
       if (this.wordsOf.delete(id)) {
         try {
           this.deps.db.prepare(`DELETE FROM eta_words WHERE session_id = ?`).run(id)
@@ -778,6 +794,7 @@ export class Etas {
    */
   private record(sessionId: string, fact: Extract<TrackFact, { fact: 'run' }>, ctx: Who): void {
     if (fact.took < 20_000) return
+    this.doneWorked.delete(sessionId)
     try {
       const level = fact.said ? ownLevel({ ...ctx, words: fact.words }, this.model).ratio : null
       this.deps.db
@@ -1056,7 +1073,12 @@ export class Etas {
    * forecast its row, what waits for it and the head are read from.
    */
   thread(meta: SessionMeta): ThreadEta | null {
-    if (meta.parentId || meta.archived) return null
+    if (meta.parentId || meta.archived) {
+      // Nothing of its percent outlives it: a thread taken out of the archive starts clean.
+      this.progress.delete(meta.id)
+      this.percents.delete(meta.id)
+      return null
+    }
     const queued = meta.status === 'queued'
     const track = this.tracks.get(meta.id)
     if (!track) {
@@ -1092,8 +1114,137 @@ export class Etas {
     else this.startShown.delete(meta.id)
     // The answer is remembered as it was shown (held, and past the gate's floor): that is what the range is judged
     // around. One shown for a thread at rest on a limit counts a wait, not work, and is not remembered.
+    const out = settled && track.run ? this.withProgress(meta, track, facts, work, settled.eta, now) : (settled?.eta ?? null)
     if (work && settled && track.run && isWorking(meta.status)) this.shoot(meta.id, track.run.startedAt, facts, { raw: work.raw, left: Math.max(settled.eta.at - now, MIN), ...(work.more ? { more: work.more } : {}) })
-    return settled?.eta ?? null
+    return out
+  }
+
+  /**
+   * A thread's time with how far through its run it is (docs/agents/etas.md "The percent"): the work behind it
+   * over the whole the time shown implies, on the worked clock. At work, the whole is the work so far and the time
+   * left to the finish shown, so the percent reads 100 at that instant and the two never tell two stories; stopped
+   * on a limit the clock stands still, and the whole is the work so far and the work left. Said as of the time's own
+   * `asOf`, so nothing here changes while the time is held and the clock runs. Sent only for a thread with a task
+   * list: with none, past its first minutes, the percent was 20 points off in the middle over the box's history.
+   */
+  private withProgress(meta: SessionMeta, track: Track, facts: WorkFacts, work: ReturnType<typeof workLeft>, eta: ThreadEta, now: number): ThreadEta {
+    const rate = isWorking(meta.status) ? 1 : 0
+    const total = Math.max(rate ? facts.worked + (eta.at - now) : facts.worked + (work?.left ?? 0), facts.worked + 1_000)
+    // As of the time's `asOf`, counted back at the rate it counts on by, so a reader at this instant gets the work
+    // behind it exactly, whatever the clock did since then (a stop and a start under a held time: the figure may
+    // then be below zero, which a reader with an older clock reads as 0).
+    const base = { worked: Math.round(facts.worked - rate * Math.max(now - eta.asOf, 0)), total: Math.round(total), rate }
+    const progress = this.heldProgress(meta.id, track.run?.startedAt ?? 0, base, eta.asOf, eta, now)
+    this.progress.set(meta.id, { progress, asOf: eta.asOf })
+    return track.steps.length ? { ...eta, progress } : eta
+  }
+
+  /**
+   * The slipping rule. A percent may fall only when the time moved by a move worth telling since the percent last
+   * rose (estimate.ts `moved`: a quarter of what was left and ten minutes at least, or gone late; the threshold
+   * that writes a moved-time line). Short of that it holds where it stood (`floor`) until the work catches up: he
+   * does not watch 80 become 76 for a time that crept, and is not told 80 when the time moved an hour.
+   */
+  private heldProgress(key: string, run: number, base: EtaProgress, asOf: number, eta: Pick<Eta, 'at' | 'slip'>, now: number): EtaProgress {
+    const pct = percentOf(base, asOf, now)
+    const was = this.percents.get(key)
+    // What a reader shows at this instant from what was last sent: it has counted on since.
+    const shown = was && was.run === run ? percentOf(was.sent, was.sentAsOf, now) : -1
+    if (!was || was.run !== run || pct > shown || moved({ at: was.at, asOf: was.asOf, late: was.late }, eta)) {
+      this.percents.set(key, { run, at: eta.at, asOf: now, late: !!eta.slip, sent: base, sentAsOf: asOf })
+      return base
+    }
+    // The same percent: sent as it is, and the time a move is judged against stays where it was.
+    if (pct === shown) {
+      this.percents.set(key, { ...was, sent: base, sentAsOf: asOf })
+      return base
+    }
+    // Held: the time it stood with stays the one a move is judged against, until the percent rises again.
+    const held = { ...base, floor: shown }
+    this.percents.set(key, { ...was, sent: held, sentAsOf: asOf })
+    return held
+  }
+
+  /** How long a thread that has its result worked: every run of it as kept (`eta_runs`), else, with none kept, its newest run as its track has it; 0 with neither. */
+  private doneWork(sessionId: string): number {
+    const runs = this.runsWork(sessionId)
+    return runs > 0 ? runs : (this.tracks.get(sessionId)?.worked ?? 0)
+  }
+
+  private runsWork(sessionId: string): number {
+    let kept = this.doneWorked.get(sessionId)
+    if (kept === undefined) {
+      try {
+        kept = (this.deps.db.prepare(`SELECT COALESCE(SUM(worked), 0) AS ms FROM eta_runs WHERE session_id = ?`).get(sessionId) as { ms: number } | undefined)?.ms ?? 0
+      } catch {
+        kept = 0
+      }
+      this.doneWorked.set(sessionId, kept)
+      if (this.doneWorked.size > 2_000) this.doneWorked.delete(this.doneWorked.keys().next().value!)
+    }
+    return kept
+  }
+
+  /**
+   * How far through its work a batch is: the work behind its threads over the work expected of them and of what is
+   * coming (the threads its master will start, the steps not begun), each by its expected work, so a thread of a day
+   * weighs more than one of ten minutes. A thread with its result counts whole; one held at a percent counts at it.
+   * None with no finish, and none while a thread out has a time and nothing to make a percent of (another host on
+   * an older build): never a guess.
+   */
+  private batchProgress(masterId: string, look: Look, batch: BatchEta, now: number): EtaProgress | null {
+    // No finish, no percent; what it held stands for when the finish is back (a thread that asked him a question
+    // and went on), and goes when the batch closes (`tickBegin`).
+    if (!batch.finish) return null
+    const asOf = batch.finish.asOf
+    const far = this.farTimes.get(masterId) ?? {}
+    let behind = 0
+    let total = 0
+    let rate = 0
+    const counted = new Set<string>()
+    const whole = (id: string): void => {
+      if (counted.has(id)) return
+      counted.add(id)
+      const worked = this.doneWork(id)
+      behind += worked
+      total += worked
+    }
+    for (const c of look.given.children) {
+      if (c.outside) continue
+      if (c.done) {
+        whole(c.id)
+        continue
+      }
+      counted.add(c.id)
+      // A master of its own counts as its batch does, where that batch has been looked at; else as its own turn.
+      const sub = this.looks.get(c.id)?.batch
+      const said = c.far
+        ? far[c.id]?.progress
+          ? { progress: far[c.id].progress!, asOf: far[c.id].asOf }
+          : undefined
+        : sub?.progress && sub.finish
+          ? { progress: sub.progress, asOf: sub.finish.asOf }
+          : look.times.get(c.id)
+            ? this.progress.get(c.id)
+            : undefined
+      if (!said) return null
+      const p = said.progress
+      const counts = p.worked + p.rate * Math.max(now - said.asOf, 0)
+      const held = ((p.floor ?? 0) / 100) * p.total
+      // One held at its percent counts at it, and one at the end of its expected work at that: neither clock adds
+      // anything until the work catches up or the time moves.
+      behind += Math.min(Math.max(counts, held, 0), p.total)
+      total += p.total
+      if (counts >= held && counts < p.total) rate += p.rate
+    }
+    // A thread the batch landed and that was archived since is work behind it all the same.
+    for (const a of this.deps.archived?.(masterId) ?? []) whole(a.id)
+    // What is coming and has not begun: a step that runs is under way beside the threads, and counted on neither side.
+    const running = new Set(look.out.running)
+    for (const c of batch.coming) if (c.eta && c.startAt !== undefined && !running.has(c.id)) total += Math.max(c.eta.at - c.startAt, 0)
+    if (!(total > 0)) return null
+    const base = { worked: Math.round(behind - rate * Math.max(now - asOf, 0)), total: Math.round(total), rate }
+    return this.heldProgress(`batch:${masterId}`, this.batchRun.get(masterId) ?? 0, base, asOf, batch.finish, now)
   }
 
   /** The thread's time, short, for its own header and a master's brief. */
@@ -1263,7 +1414,15 @@ export class Etas {
       // A wait it is in (its own landing in the gate queue) is owed whatever the turn's own length was.
       const tail = !!own?.basis.waits?.length || !!this.tracks.get(c.id)?.landing
       const mine = over && own?.basis.from !== 'estimates' && !tail ? null : own
-      const eta = sub === undefined ? own : sub === null || (!own && !over) ? null : joinEta(mine, sub)
+      const joined = sub === undefined ? own : sub === null || (!own && !over) ? null : joinEta(mine, sub)
+      // A master of its own says how far its batch is on its own board: its row here is that batch's finish, and no percent of its turn.
+      let eta = joined
+      if (sub !== undefined) {
+        if (joined?.progress) {
+          const { progress: _own, ...rest } = joined
+          eta = rest
+        }
+      }
       times.set(c.id, eta)
       return { ...base, done, eta: done ? null : eta, holds: holds(c), ...(done ? {} : owing(lands(c))) }
     })
@@ -1567,13 +1726,31 @@ export class Etas {
     } catch {
       // What holds it cannot be named: nothing is said.
     }
-    const batch = heldBy ? { ...settled, heldBy } : settled
     // A thread not yet started: its row's time is the plan's own, the one its dependents and the head rest on.
+    // Nothing of it is behind it (0 percent), unless it worked before and waits to go on.
     for (const c of look.children) {
       if (c.status !== 'queued') continue
       const q = look.out.queued[c.id]
-      look.times.set(c.id, q ? { ...q.eta, startAt: q.startAt } : null)
+      if (!q) {
+        look.times.set(c.id, null)
+        continue
+      }
+      const track = this.tracks.get(c.id)
+      const worked = track?.run ? track.worked : 0
+      const whole = { worked, total: worked + Math.max(q.eta.at - q.startAt, 1_000), rate: 0 }
+      // One that worked before and waits to go on holds its percent by the same rule as when it works.
+      const progress = track?.run && worked > 0 ? this.heldProgress(c.id, track.run.startedAt, whole, q.eta.asOf, q.eta, now) : whole
+      this.progress.set(c.id, { progress, asOf: q.eta.asOf })
+      look.times.set(c.id, { ...q.eta, startAt: q.startAt, ...(worked === 0 || track?.steps.length ? { progress } : {}) })
     }
+    const withHeld = heldBy ? { ...settled, heldBy } : settled
+    let progress: EtaProgress | null = null
+    try {
+      progress = this.batchProgress(masterId, look, withHeld, now)
+    } catch (err) {
+      this.failed(err)
+    }
+    const batch = progress ? { ...withHeld, progress } : withHeld
     // No answer is kept past the first moment it names: read then, that time would be one already gone.
     // The same for a time another host gave, which this look counted on: past its moment it is dropped (`outlookOf`).
     const far = look.given.children.flatMap((c) => (c.far && c.eta ? [c.eta.at] : []))
@@ -1788,6 +1965,12 @@ export class Etas {
     // A look kept past its second is dropped, and with it whatever a batch that has closed left behind.
     for (const [id, kept] of this.looks) if (now - kept.at > 60_000 || now < kept.at) this.looks.delete(id)
     for (const id of this.finishes.keys()) if (!open.has(id)) this.finishes.delete(id)
+    // A batch that has closed holds no percent for the next one its master opens.
+    for (const key of this.percents.keys()) {
+      if (!key.startsWith('batch:') || open.has(key.slice(6))) continue
+      this.percents.delete(key)
+      this.batchRun.set(key.slice(6), (this.batchRun.get(key.slice(6)) ?? 0) + 1)
+    }
     for (const id of this.anchors.keys()) if (!open.has(id)) this.anchors.delete(id)
     // What a closed batch was last answered with goes with its finish: no board read gives it back.
     for (const id of [...this.looks.keys()]) if (!open.has(id)) this.looks.delete(id)
@@ -2385,13 +2568,13 @@ export class Etas {
     this.said(masterId, look, out.slice(0, most).map(({ c }) => c.id))
     const lines = out.slice(0, most).map(({ c, eta }) => {
       const step = eta.step ? `on "${eta.step.name}", ` : eta.startAt ? `starts ${etaWords(eta.startAt, now, zone)}, ` : ''
-      return `- ${c.title}: ${step}done ${etaLine(eta, now, zone)}`
+      return `- ${c.title}: ${step}done ${etaLine(eta, now, zone)}${eta.progress ? `, ${percentOf(eta.progress, eta.asOf, now)}% through` : ''}`
     })
     if (out.length > most) lines.push(`- and ${out.length - most} more (list_agents has each one's time)`)
     // A step that already runs is no "then": it is under way beside the threads.
     const running = new Set(look.out.running)
     for (const c of batch.coming.slice(0, most)) lines.push(`- ${c.kind === 'planned' ? 'not started: ' : running.has(c.id) ? 'running: ' : 'then '}${c.title}${c.eta ? `: done ${etaWords(c.eta.at, now, zone)}` : ''}`)
-    if (batch.finish) lines.push(`${this.finishWords(look, batch, now, zone)} Likely ${rangeWords(batch.finish.low, batch.finish.high, now, zone)}; the board shows this time.`)
+    if (batch.finish) lines.push(`${this.finishWords(look, batch, now, zone)} Likely ${rangeWords(batch.finish.low, batch.finish.high, now, zone)}; the board shows this time.${batch.progress ? ` The batch is ${percentOf(batch.progress, batch.finish.asOf, now)}% through its expected work.` : ''}`)
     // With no finish the master reads why, also when no thread and nothing coming has a time to list.
     else if (lines.length || look.out.held.length) lines.push(this.finishWords(look, batch, now, zone))
     return lines
@@ -2439,7 +2622,8 @@ const TRACKED = new Set<AgentEvent['type']>(['status', 'turn-complete', 'user-te
 const ARCHIVED = 'archived'
 
 /** A row's time as a board shows it, for telling whether a new forecast moved it. */
-const rowMark = (eta: ThreadEta | null | undefined): string => (eta ? `${eta.at}:${eta.startAt ?? ''}:${eta.slip ?? 0}:${(eta.steps ?? []).map((s) => s.at ?? '').join(',')}` : '')
+const rowMark = (eta: ThreadEta | null | undefined): string =>
+  eta ? `${eta.at}:${eta.startAt ?? ''}:${eta.slip ?? 0}:${(eta.steps ?? []).map((s) => s.at ?? '').join(',')}:${eta.progress ? `${eta.progress.worked}/${eta.progress.total}/${eta.progress.rate}/${eta.progress.floor ?? ''}` : ''}` : ''
 
 function stateOf(meta: SessionMeta): string {
   const f = meta.failure

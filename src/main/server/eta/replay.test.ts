@@ -4,7 +4,7 @@ import { gunzipSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
 import { stripEstimate } from './kinds'
 import { Model, type Stats } from './model'
-import { batchLooks, batchShots, outlookAllDone, replay, START_POINT, summarize, summarizeBatches, type Trace } from './replay'
+import { batchLooks, batchShots, outlookAllDone, percentMiss, percentRows, replay, START_POINT, statedPercent, summarize, summarizeBatches, type ReplayShot, type Trace } from './replay'
 import type { Blend } from './work'
 
 /**
@@ -167,6 +167,27 @@ describe('the replay', () => {
     expect(model.get('ownLevel/w1/opus/claude')!.n).toBe(1)
     expect(Math.exp(model.get('ownLevel/w1/opus/claude')!.mean)).toBeCloseTo(3, 0)
     expect(Math.exp(model.get('ownLevel/w2/opus/claude')!.mean)).toBeCloseTo(2, 5)
+  })
+
+  it('judges the percent the reverse way: when it said about N, where the run truly was', () => {
+    // An answer is a percent: the work behind it over that and what it said was left.
+    const shot = (truePct: number, saidLeft: number): ReplayShot => ({ point: truePct / 100, total: 100 * 60_000, truth: (100 - truePct) * 60_000, said: saidLeft * 60_000, low: 0, high: 0, listed: true, features: [], asks: false })
+    expect(statedPercent(shot(50, 50))).toBe(50)
+    expect(statedPercent(shot(25, 25))).toBe(50)
+    // Three looks that said about 50: truly at 25, 50 and 60 of the run.
+    const looks = [shot(25, 25), shot(50, 50), shot(60, 62), shot(90, 10)]
+    const [fifty, ninety] = percentRows(looks, [50, 90])
+    expect(fifty).toMatchObject({ said: 50, looks: 3, truth: 50, low: 25, high: 60 })
+    expect(ninety).toMatchObject({ looks: 1, truth: 90 })
+    expect(percentMiss(looks)).toBeCloseTo(0, 5)
+    // A correction is scored by the same looks.
+    expect(percentMiss(looks, (pct) => pct - 10)).toBeCloseTo(10, 0)
+    // Over the fixture, with a task list: said and true agree in the middle at a quarter, half and three quarters, to ten points.
+    const grid: ReplayShot[] = []
+    replay(fixture.traces, new Model(fixture.before.stats, false), { blend: fixture.before.blend, percent: true, onThread: (_i, _s, _b, _st, pointed) => void grid.push(...(pointed ?? [])) })
+    const listed = percentRows(grid.filter((s) => s.listed), [25, 50, 75])
+    for (const row of listed) expect(Math.abs(row.truth - row.said)).toBeLessThanOrEqual(15)
+    expect(percentMiss(grid.filter((s) => s.listed))).toBeLessThan(18)
   })
 
   it('holds nothing of a thread words: a task is its kind, a call its number', () => {

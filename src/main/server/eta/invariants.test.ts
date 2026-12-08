@@ -1,3 +1,4 @@
+import { percentOf } from '@shared/etaPercent'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BatchStep } from '@shared/contract-batch'
@@ -419,6 +420,9 @@ function broken(w: ReturnType<typeof world>, before: Map<string, Map<number, num
   }
 
   const rows = new Map<string, number>()
+  /** each timed thread's percent as it is said (one held counts at what it holds), and how many timed threads say none */
+  const percents: number[] = []
+  let unsaid = 0
   const titles = new Map<string, SessionMeta>()
   for (const c of w.mine()) {
     titles.set(c.title, c)
@@ -430,6 +434,16 @@ function broken(w: ReturnType<typeof world>, before: Map<string, Map<number, num
     const fault = timed(c.title, eta)
     if (fault) return fault
     rows.set(c.id, eta.at)
+    // Its percent: a whole number, never 100 before it is done, 0 before it has started; and what it is made of is sound.
+    if (eta.progress) {
+      const p = eta.progress
+      const pct = percentOf(p, eta.asOf, now)
+      if (!Number.isInteger(pct) || pct < 0 || pct > 99) return `${c.title} is ${pct}% through`
+      if (!(p.total > 0) || p.rate < 0 || p.rate > 1) return `${c.title}'s percent is made of ${JSON.stringify(p)}`
+      if (c.status === 'queued' && p.rate !== 0) return `${c.title} has not started and its clock runs`
+      if (percentOf(p, eta.asOf, eta.at + 60 * MIN) > 99) return `${c.title} passes 99% after its time`
+      percents.push(pct)
+    } else unsaid++
     if (c.status === 'queued') {
       if (eta.startAt === undefined || eta.startAt < now) return `${c.title} has not started and its start is ${eta.startAt === undefined ? 'unsaid' : 'in the past'}`
       if (eta.at <= eta.startAt) return `${c.title} ends before it starts`
@@ -530,6 +544,25 @@ function broken(w: ReturnType<typeof world>, before: Map<string, Map<number, num
   // The planned threads are listed in the order they start.
   const starts = batch.coming.filter((c) => c.kind === 'planned' && c.startAt !== undefined).map((c) => c.startAt!)
   if (starts.some((at, i) => i > 0 && at < starts[i - 1])) return 'the planned threads are listed out of order'
+
+  // A batch says how far through it is only with a finish, and never 100.
+  if (batch.progress && !batch.finish) return 'a percent for a batch with no finish'
+  if (batch.finish && batch.progress) {
+    const pct = percentOf(batch.progress, batch.finish.asOf, now)
+    if (!Number.isInteger(pct) || pct < 0 || pct > 99) return `the batch is ${pct}% through`
+    if (!(batch.progress.total > 0) || batch.progress.rate < 0) return `the batch's percent is made of ${JSON.stringify(batch.progress)}`
+    // Before any hold of its own it lies between its parts' least and most: a thread with its result is whole, a thing still
+    // to come nothing. Judged where every timed thread here says its own (one on another host says it to its host).
+    const local = w.mine().filter((c) => second.threads.get(c.id)).length
+    if (!unsaid && percents.length && percents.length === local && !w.far.length) {
+      const raw = percentOf({ ...batch.progress, floor: undefined }, batch.finish.asOf, now)
+      const anyDone = w.mine().some((c) => !second.threads.get(c.id))
+      const least = batch.coming.some((c) => c.eta) ? 0 : Math.min(...percents)
+      const most = anyDone ? 99 : Math.max(...percents)
+      // (A point's room either way: each part is rounded down to its own whole percent.)
+      if (raw < least - 1 || raw > most + 1) return `the batch is ${raw}% through and its threads ${Math.min(...percents)}% to ${Math.max(...percents)}%`
+    }
+  }
 
   if (batch.finish) {
     const fault = timed('the finish', batch.finish)

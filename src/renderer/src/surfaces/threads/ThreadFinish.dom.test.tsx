@@ -76,6 +76,43 @@ describe("the finish's words", () => {
   });
 });
 
+describe("how far through it is", () => {
+  const percent = () => document.querySelector("[data-finish-percent]");
+  // 62% of an hour's expected work behind it, the clock running: each point is 36 s on.
+  const progress = { worked: 2_232_000, total: 3_600_000, rate: 1 };
+
+  it("says the whole percent after the time, muted, and counts on with the strip's clock between answers", async () => {
+    vi.useFakeTimers();
+    const now = new Date(2026, 11, 7, 15, 0).getTime();
+    vi.setSystemTime(now);
+    const h = host({ eta: eta(now, 40, { progress }) });
+    render(<WorkingStrip session={session({ id: "t1", status: "running", busySince: now - 92_000 })} onStop={() => {}} onResume={() => {}} />);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(0)));
+    expect(finish()!.textContent).toBe("Done about 3:40 PM, 62%");
+    expect(percent()!.className).toContain("text-muted-foreground");
+    expect(finish()!.className).toContain("tabular-nums");
+    await act(async () => void (await vi.advanceTimersByTimeAsync(36_000)));
+    expect(percent()!.textContent).toBe(", 63%");
+    // The next point came from the clock, not from another ask.
+    expect(h.asks).toHaveLength(1);
+  });
+
+  it("says no percent when the host sends none, and none with a time whose moment has passed", async () => {
+    const now = Date.now();
+    host({ eta: eta(now, 40) });
+    render(<WorkingStrip session={session({ id: "t1", status: "running", busySince: now - 92_000 })} onStop={() => {}} onResume={() => {}} />);
+    await settle();
+    expect(finish()).not.toBeNull();
+    expect(percent()).toBeNull();
+    cleanup();
+    host({ eta: eta(now, -15, { progress }) });
+    render(<WorkingStrip session={session({ id: "t1", status: "running", busySince: now - 92_000 })} onStop={() => {}} onResume={() => {}} />);
+    await settle();
+    expect(finish()).toBeNull();
+    expect(percent()).toBeNull();
+  });
+});
+
 describe("the strip above the composer", () => {
   it("asks the thread's host for its time while it works, and says it after the turn's time", async () => {
     const now = Date.now();

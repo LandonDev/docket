@@ -16,7 +16,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 import { join } from 'node:path'
 import { Model, type Stats } from '../src/main/server/eta/model'
-import { START_POINT, batchLooks, batchShots, outlookAllDone, momentOf, replay, summarize, summarizeBatches, type BatchShot, type ReplayShot, type Trace } from '../src/main/server/eta/replay'
+import { START_POINT, batchLooks, batchShots, outlookAllDone, percentMiss, percentRows, momentOf, replay, summarize, summarizeBatches, type BatchShot, type ReplayShot, type Trace } from '../src/main/server/eta/replay'
 import { fitBlend, type Blend } from '../src/main/server/eta/work'
 import { packTrace } from '../src/main/server/eta/fixture'
 
@@ -58,11 +58,14 @@ let before: { stats: Stats; blend: Blend | null } | null = null
 const scored: ReplayShot[] = []
 const late: ReplayShot[] = []
 const starts: ReplayShot[] = []
+const grid: ReplayShot[] = []
 const scoredIds = new Set<string>()
 const { rows, walls } = replay(traces, model, {
   refit: REFIT,
   walls: batchLooks(traces),
-  onThread: (i, shots, blend, began) => {
+  percent: true,
+  onThread: (i, shots, blend, began, pointed) => {
+    if (i >= burn) grid.push(...(pointed ?? []))
     if (i === cut && !before) before = { stats: model.dump(), blend }
     if (i >= burn) scored.push(...shots)
     if (i >= burn) starts.push(...(began ?? []))
@@ -93,6 +96,18 @@ table('Runs that ask for a review', scored.filter((s) => s.asks))
 table(`The newest ${FIXTURE_THREADS} threads (the fixture)`, late)
 console.log(`\nThe start, before a run has worked\nevery run: ${startRow(starts)}\nan hour or more: ${startRow(starts.filter((s) => s.total >= 3_600_000))}`)
 console.log(`\nThe batch's finish (past batches, each half hour; threads at work and those queued behind them; worked time)\nits last row (a batch with no end step): ${batchRow(batches)}\n  four threads or more: ${batchRow(batches.filter((b) => b.threads >= 4))}\nevery thread done (what its end steps start from): ${batchRow(allDone)}\n  four threads or more: ${batchRow(allDone.filter((b) => b.threads >= 4))}`)
+
+/** The percent: when it said about N, where the run truly was. */
+const percentTable = (title: string, shots: readonly ReplayShot[]): void => {
+  console.log(`\n${title}: ${shots.length} looks; the middle distance between said and true ${percentMiss(shots).toFixed(1)} points`)
+  for (const r of percentRows(shots)) console.log(`  said ${String(r.said).padStart(2)}%: truly ${r.truth.toFixed(0).padStart(3)}% in the middle (${r.low.toFixed(0)} to ${r.high.toFixed(0)} for 8 in 10), off by ${r.miss.toFixed(0)} points in the middle; ${r.looks} looks`)
+}
+console.log('\nThe percent (the work behind over that and what is said to be left), at every twentieth of each run')
+percentTable('every run', grid)
+percentTable('runs of an hour or more', grid.filter((s) => s.total >= 3_600_000))
+percentTable('with a task list', grid.filter((s) => s.listed))
+percentTable('with a task list, an hour or more', grid.filter((s) => s.listed && s.total >= 3_600_000))
+percentTable('with no task list', grid.filter((s) => !s.listed))
 
 const md = arg('md', '')
 if (md) {
