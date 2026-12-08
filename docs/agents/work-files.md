@@ -1715,16 +1715,22 @@ anything else. Then:
   call, `created`, which a rename or a move keeps and a folder made in its
   place does not, vmVerbs.ts `guestIdOf`) and moves or renames
   it back through this same door, the way back bound to that thing and that
-  folder by identity (the origin's `things[].id` and `intoId`, checked at the
-  write by `boundThing` and `boundInto`). It deletes nothing (a folder the
+  folder by identity (the origin's `things[].id` and `intoId`, checked at
+  each thing's own write, under its lock, by `boundThing` and `boundInto`,
+  and proved after the rename by `provedAt`: one that landed in another
+  folder put at that path in the moment between is moved back and refused).
+  A held rest of an Undo keeps each thing's own identity. It deletes nothing (a folder the
   batch made is left and said), a thing that is no longer the one the change
   left is left as it is ("B.txt changed since, so it was left as it is."), a
   folder put at that path since, or one made again under the old folder's
   name, is not the one ("Archive is not as it was when this was held, so
   nothing was done."): that refusal stands only where an identity was read
-  and now differs. A folder whose identity was never read (a VM helper built
-  before it said `created`, a change made before this build) goes back by
-  its name and kind as before, and the Result says so ("Archive moved back;
+  and now differs, or where the change kept one the writer cannot read now
+  (a VM helper from before `created`: "Archive could not be checked as the
+  one that moved, so nothing was done.", `UNCHECKABLE`; the row keeps its
+  Undo). A folder whose identity was never read (a change made before this
+  build, or through such a helper) goes back by its name and kind as
+  before, and the Result says so ("Archive moved back;
   could not check it was the same folder.", kept on its ref as `unchecked`
   beside its own words, `base`). A file with no identity read still goes
   back by its version. A thread's own call for it is refused.
@@ -1813,10 +1819,12 @@ contract-work-files.ts; pillar `files`). Verbs `make`, `rename`, `move`,
   ignores it) and the helper's answer is proved by it (vmVerbs.ts `VmBound`,
   `provedOrBack`): a thing moved or renamed that was not that version, put at
   its name in the moment between the stat and the change, is moved back where
-  it was and refused, so the press never moves another file. A destination
-  folder replaced in that moment by one of the same name is not seen from the
-  box: the helper names no folder identity yet (the helper's change waits for
-  the VM; `.temp-code/plans/files-pass/build/m3-c.md`). A Drive's verbs read each thing from Drive just before the
+  it was and refused, so the press never moves another file. His Undo's way
+  back is proved the same way by identity: the guest does not compare
+  identities itself, so the host reads the thing's and the destination
+  folder's (`created`) just before each guest move and again after it, and
+  one that differs, or that the helper cannot say, goes back and is refused
+  (`boundGuest`, `boundGuestInto`, `provedOrBack`). A Drive's verbs read each thing from Drive just before the
   call that changes it and hold it to the card's key, version and sharing
   (`boundDrive`, driveVerbs.ts; `origin.things[].shared`): an edit, a move or
   a share since the press's check is refused. The version word a card binds

@@ -50,11 +50,12 @@ every check a press makes still stands: the bound keys and versions, the
 thread's fence, the peer's door. The tool answers the thread with how it
 ended and names its Undo. One that went out of date, or that changed
 nothing, is put away and does not wait on him (`noCard`): its thread was
-told why and tries again. Only one that may have gone, and one its disk
-could do only as a copy and a removal, wait in the Outbox, and the thread is
-told so. Such rows are in neither Waiting nor Done: what
-they did is a Result (below, "Results"). They complete no linked LifeOS
-task: tidying a folder is not the task done.
+told why and tries again. Two wait in the Outbox's Waiting for his press, and
+the thread is told so: one that may have gone, and one the writer could not
+make as one rename (a folder held open, another disk, an older build on the
+writing computer). A row that went is in neither Waiting nor Done: what it
+did is a Result (below, "Results"). None completes a linked LifeOS task:
+tidying a folder is not the task done.
 
 What still waits for his press, each for its own reason:
 
@@ -741,6 +742,9 @@ what." Per Work workspace (his job), off by default, kept on the job's host
   database from before the mark has both kinds marked as it opens
   (store.ts `markOldPressOnly`: the refused rows by their error, a rest by
   the thread's change with no card into the same folder just before it).
+  The column and that marking are one step, recorded as done in
+  `work_outbox_done`: a database an older build cut between them (the
+  column there, the rows not marked) is marked at its next open.
   `outbox/pressOnly.test.ts`.
 - **Kinds no switch releases**: an act kind may say `neverAuto`
   (`ActKindDef`, src/shared/work/acts.ts): only his own press on that item
@@ -1314,9 +1318,11 @@ undone". A way back the disk refused for now (a co-author took the old name
 between the Undo's checks and its rename) comes back as data (the act's
 `result.ref.refused`, the tool's `refused`), is named there, and keeps the
 row's Undo (`again`: `undone_at` stays empty, `ref.partly`, and no later act
-joins the batch); pressed again, it puts back the rest, and a thing an
-earlier press put back is found where it was and not said again
-(`backAlready`). `work.outbox.undo` takes `shown`, how many acts the batch held as
+joins the batch). The tool names the acts still to go back (`rest`), and the
+row's way back becomes those alone: pressed again, it runs only them, so a
+folder renamed twice in the batch, back at its first name, is not looked for
+again at its second. Within an act, a thing an earlier press put back is
+found where it was and not said again (`backAlready`). `work.outbox.undo` takes `shown`, how many acts the batch held as
 his window drew it: a batch is undone only as it was seen, so one that grew
 since is refused (`BATCH_GREW`), and so is a press that names no count
 (`BATCH_UNSEEN`; the phone sends its count too, `WorkHost.undo`). The batch's words count

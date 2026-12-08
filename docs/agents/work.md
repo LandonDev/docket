@@ -1190,8 +1190,8 @@ at 4 minutes" (12-02) has an answer on the thread's row now (H6, 2026-12-06).
 Every Work tool call runs inside `inToolCall` (work/waiting.ts), set up by the
 mount's `call`. Code deep in a pillar says what holds the call with
 `waitingOn(line)` or `waitingWhile(line, run)`, and the row's status line says
-it through the registry's tool hold (`SessionRegistry.setToolHold`, the line
-the computer holds already use) until the wait ends: "Waking the Windows VM"
+it through the registry's tool hold (`SessionRegistry.setToolHold` in its own
+`work` slot, beside the computer holds' `computer` slot) until the wait ends: "Waking the Windows VM"
 (the keeper's `wake`), "Opening Plan.docx in Word in the Windows VM"
 (office/live/agents.ts `openByPath`), "Starting the box browser again"
 (browser/box/index.ts). A call past `LONG_CALL_MS` (15 s) with nothing said
@@ -1200,8 +1200,9 @@ the box browser, Office, Files, … by the tool's name, never the name itself;
 his LifeOS zone, worded on the host: a device in another zone reads that zone's
 time; saying it in the device's zone would need the time as a number on every reader of
 the tool hold line, the phone's included). The row clears when the call ends,
-unless another call of the thread has put its own line there; a computer
-step's line a Work wait covered is put back while that step still waits.
+unless another call of the thread has put its own line there. The row says
+the newest live slot: a computer step's line and a Work wait each clear only
+their own, so either ending leaves the other's line while it still waits.
 Outside a call (his press, a routine) it says nothing. Tests: work/waiting.test.ts, winvm/keeper.test.ts.
 
 ### A thread's first message

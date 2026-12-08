@@ -309,6 +309,9 @@ this is the short one.
   deleted; one that errored, stopped or paused keeps the waiter queued);
   only a root whose create opted in waits on `after` (`session.create
   { queue: true }`, or any thread with a `masterId`), on its first message.
+  `after` holds on this host only: an `app_start_thread` to another host
+  that names it is refused (`AFTER_HERE_ONLY`), a code master's included,
+  since `thread.start` carries no such field.
   Or the host is at its running cap (src/main/server/admission.ts): the
   `admission.maxRunning` setting when pinned, else floor((budget − reserve)
   / perProcess), budget the smaller of the cgroup's memory.high/max and the
