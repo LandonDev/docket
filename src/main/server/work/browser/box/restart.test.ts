@@ -48,7 +48,7 @@ describe('the box browser restarts once', () => {
   it('stops a hung browser, reads again in the new one and returns that answer, saying so on the row', async () => {
     answers = [fail(HUNG), ok('the page again')]
     const lines: (string | null)[] = []
-    const r = await inToolCall({ key: 't1', row: { hold: (l) => lines.push(l), held: () => lines.at(-1) ?? null }, long: () => 'long' }, () => observe())
+    const r = await inToolCall({ key: 't1', row: { hold: (l) => lines.push(l) }, long: () => 'long' }, () => observe())
     expect(stops).toBe(1)
     expect(ran).toEqual(['computer_observe', 'computer_observe'])
     expect((r as { isError?: boolean }).isError).toBeFalsy()

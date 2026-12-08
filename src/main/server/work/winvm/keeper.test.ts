@@ -286,8 +286,7 @@ describe('wake', () => {
   it("says on a thread's row that its call waits for the wake, and nothing once awake (H6)", async () => {
     const r = make()
     const seen: (string | null)[] = []
-    let line: string | null = null
-    const row = { hold: (l: string | null) => void seen.push((line = l)), held: () => line }
+    const row = { hold: (l: string | null) => void seen.push(l) }
     await inToolCall({ key: 't1', row, long: () => 'long' }, () => r.keeper.wake())
     expect(seen).toEqual([WAKING_WORDS, null])
     await inToolCall({ key: 't1', row, long: () => 'long' }, () => r.keeper.wake())
