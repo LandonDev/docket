@@ -1,5 +1,5 @@
 {
-  "n": 468,
-  "notes": "Scheduling: a draft poll or booking page can be deleted, and every row in the list has a menu",
-  "ts": 1796685288580
+  "n": 469,
+  "notes": "Docket Philosophy, the review pass: Work's moves with no card are one rename that never replaces and Undo moves back only what it moved; a batch's steps run on the commit they name; a thread taken out of a batch takes its held branch with it; the host closing no longer reads as a failed merge",
+  "ts": 1796688622948
 }
