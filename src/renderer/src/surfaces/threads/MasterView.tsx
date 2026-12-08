@@ -31,7 +31,7 @@ import { COLUMN_GUTTER_CLASS, chatOf, columnClass, heldRowOf } from "./chatSlots
 import { ArchiveBatchDialog } from "./master/ArchiveBatchDialog";
 import { BatchAddDialog } from "./master/BatchAddDialogs";
 import { updateUnseen, type BatchState, type FeedSeen, type FeedSummary, type NeedsYou } from "@server/shared/contract-batch";
-import { boardItems, clockOf, expiryOf, expiryParts, isHeading, keptLimitRows, limitRowsOf, limitStopOf, needsLine, openNeeds, rowTimed, runAgainWords, stepRowsOf, stickyHeader, workingOrder, type BoardItem as ListItem, type ComingRow, type LimitRow, type LimitTarget, type WorkingSort } from "./master/boardModel";
+import { boardItems, clockOf, expiryOf, expiryParts, isHeading, keptLimitRows, limitRowsOf, limitStopOf, needsLine, openNeeds, rowTimed, runAgainWords, sortBy, stepRowsOf, stickyHeader, workingOrder, type BoardItem as ListItem, type ComingRow, type LimitRow, type LimitTarget, type WorkingSort } from "./master/boardModel";
 import { accountItems, linesWant, updateTimes, type AccountInput } from "./master/accountModel";
 import { AccountRow, type AccountPresses } from "./master/AccountRows";
 import { useFeedSeen, type RuleSight } from "./master/feedSeen";
@@ -61,7 +61,7 @@ import { ChildPane } from "./master/ChildPane";
 import { MasterRow, type RowMenu, type SelectedAs } from "./master/MasterRow";
 import { pastMenuRows } from "./master/pastTimes";
 import { RowBoundary } from "./master/RowBoundary";
-import { barShape, boardLine } from "./master/rowBody";
+import { barShape, boardLine, rowPercent } from "./master/rowBody";
 import { liveSteps, stepWord } from "./master/steps";
 import { NewPassDialog } from "./master/NewPassDialog";
 import { AgentSummaryContext } from "./master/agentSummary";
@@ -1015,17 +1015,24 @@ function MasterBoardView(props: ThreadViewProps) {
     const timer = setTimeout(() => expire((n) => n + 1), Math.max(nextExpiry - Date.now(), 0) + 50);
     return () => clearTimeout(timer);
   }, [nextExpiry, woke]);
-  // Working by finish, where he asked for it: the order as a word that changes only when the order does (a moved time
-  // that moves no row lays nothing out), then held still while a press is down and through a burst (heldOrder.ts).
+  // Working by finish or by percent done, where he asked for it: the order as a word that changes only when the order
+  // does (a moved time that moves no row lays nothing out), then held still while a press is down and through a burst
+  // (heldOrder.ts). A row goes by what it shows: no finish in view, or no percent from its host, and it comes last.
+  // A percent counts on between pushes, so a sort by it reads the half-minute clock the rows' figures read: the
+  // order follows the figures at each tick, and one render reads one instant however often the store asks.
   const sort = boardView.sort;
+  const byPercent = sortBy(sort) === "percent";
+  const sortClock = useSlowClock(usePaneVisible() && byPercent);
+  const sortAt = sortClock || Date.now();
   const wantOrder = useSyncExternalStore(digests.subscribe, () => {
     if (sort === "board") return "";
     const passed = expiryParts(gone).gone;
-    const dueOf = (row: BoardRowRef): number | null => {
+    const valueOf = (row: BoardRowRef): number | null => {
       const eta = digests.get(row.id).eta;
-      return eta && rowTimed({ ...row, timed: true }, { untimed: !!hostHeld, gone: passed, away: (environmentId) => !!hostOf(environmentId)?.offline }) ? eta.at : null;
+      if (!eta || !rowTimed({ ...row, timed: true }, { untimed: !!hostHeld, gone: passed, away: (environmentId) => !!hostOf(environmentId)?.offline })) return null;
+      return byPercent ? rowPercent(eta, sortAt) : eta.at;
     };
-    return (workingOrder(layout.rows, sort, dueOf) ?? []).join("\n");
+    return (workingOrder(layout.rows, sort, valueOf) ?? []).join("\n");
   });
   const wantKeys = useMemo(() => (sort === "board" ? null : wantOrder ? wantOrder.split("\n") : []), [sort, wantOrder]);
   const sortedOrder = useHeldOrder(wantKeys, `${session.id}:${sort}`);

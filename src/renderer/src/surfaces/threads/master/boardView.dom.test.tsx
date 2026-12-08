@@ -134,7 +134,9 @@ describe("useBoardView", () => {
     });
 
     it("ignores an unknown sort word and keeps the good entries beside it", () => {
-      localStorage.setItem(BOARD_SORT_KEY, JSON.stringify({ m1: "sideways", m2: "latest", m3: 7 }));
+      localStorage.setItem(BOARD_SORT_KEY, JSON.stringify({ m1: "sideways", m2: "latest", m3: 7, m4: "most", m5: "least" }));
+      expect(renderHook(() => useBoardView("m4")).result.current[0].sort).toBe("most");
+      expect(renderHook(() => useBoardView("m5")).result.current[0].sort).toBe("least");
       expect(renderHook(() => useBoardView("m1")).result.current[0].sort).toBe("board");
       expect(renderHook(() => useBoardView("m2")).result.current[0].sort).toBe("latest");
       expect(renderHook(() => useBoardView("m3")).result.current[0].sort).toBe("board");

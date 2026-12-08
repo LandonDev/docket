@@ -11,10 +11,10 @@ import { reveal } from "../../../components/ui/reveal";
 import { StatusMark } from "../../../components/ui/status";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../../components/ui/tooltip";
 import { cn } from "../../../lib/cn";
-import { ageWords, isStale, nextSort, SORT_NAME, type WorkingSort } from "./boardModel";
+import { ageWords, isStale, nextSort, sortBy, SORT_NAME, type SortBy, type WorkingSort } from "./boardModel";
 import { arrive, riseIn } from "./boardMotion";
 import { CutTip } from "../../../components/cutTip";
-import { COLUMN_GAP_CLASS, DONE_COLUMN_CLASS, MODEL_COLUMN_CLASS } from "./columns";
+import { COLUMN_GAP_CLASS, DONE_COLUMN_CLASS, DONE_WIDTH_CLASS, MODEL_COLUMN_CLASS } from "./columns";
 
 /**
  * The parts of the master board that are not rows (docs/LAYOUT.md
@@ -268,14 +268,16 @@ export function GroupHeading({ label, first = false, id, action, atRest = false,
           <span className={MODEL_COLUMN_CLASS} data-group-head="model">
             <span className="@max-[38rem]:hidden">Model</span>
           </span>
-          <span className={DONE_COLUMN_CLASS} data-group-head="done">
-            Done
+          {/* As a press it stays in a pane under 28rem, where the rows have no Done column: a sort by percent can be
+              seen, turned and undone there, beside Done by. As a plain word it goes with its column. */}
+          <span className={times && sort ? cn(DONE_WIDTH_CLASS, "flex shrink-0 @max-[28rem]:w-auto") : cn(DONE_COLUMN_CLASS, "flex")} data-group-head="done">
+            {times && sort ? <SortPress word="Done" by="percent" value={sort.value} onChange={sort.onChange} /> : "Done"}
           </span>
         </>
       ) : null}
       <span className="flex w-24 shrink-0 justify-end">
         {!times ? null : sort ? (
-          <SortPress word={times} value={sort.value} onChange={sort.onChange} />
+          <SortPress word={times} by="finish" value={sort.value} onChange={sort.onChange} />
         ) : (
           <span className="shrink-0" data-group-times>
             {times}
@@ -305,27 +307,41 @@ export function GroupHeading({ label, first = false, id, action, atRest = false,
 }
 
 /**
- * The heading's "Done by" as the press that orders the rows under it by their finish: soonest first, latest first,
- * then the board's own order again. It is the word itself, where a table's sort lives, and no control beside it: at
- * rest in the board's order it reads as it did, and while a sort is on an arrow stands before the word (up: soonest
- * first; down: latest), so the word keeps the clock column's edge. Its name says the order that is on, its tooltip
- * the one a press gives.
+ * A heading's word as the press that orders the rows under it by its column: "Done by" by their finish (soonest
+ * first, latest first, then the board's own order again), "Done" by how far along they are (most done first, least
+ * done first, then the board's order). It is the word itself, where a table's sort lives, and no control beside it:
+ * at rest it reads as it did, and while its sort is on an arrow stands on the word's far side from its column's edge
+ * (before "Done by", after "Done"), so the word keeps that edge. Up is the small end first (soonest; least done),
+ * down the large (latest; most done). One sort at a time: a press on the other word starts that word's. Its name
+ * says the order that is on, its tooltip the one a press gives.
  */
-function SortPress({ word, value, onChange }: { word: string; value: WorkingSort; onChange: (next: WorkingSort) => void }) {
-  const next = nextSort(value);
-  const Arrow = value === "soonest" ? ArrowUpLong : value === "latest" ? ArrowDownLong : null;
+function SortPress({ word, by, value, onChange }: { word: string; by: SortBy; value: WorkingSort; onChange: (next: WorkingSort) => void }) {
+  const next = nextSort(value, by);
+  const on = sortBy(value) === by;
+  const Arrow = !on ? null : value === "soonest" || value === "least" ? ArrowUpLong : ArrowDownLong;
+  const arrow = Arrow ? <Arrow aria-hidden className="size-3" /> : null;
+  const finish = by === "finish";
   return (
     <Tooltip>
       <TooltipTrigger
         render={
-          // A 24px press on the heading's 16px line, its word ending on the clock column's edge as the plain word does.
-          <Button variant="ghost" size="xs" className="-my-1 -me-2 h-6 shrink-0 gap-1 px-2 font-normal text-muted-foreground" onClick={() => onChange(next)} aria-label={`${word}: ${SORT_NAME[value].toLowerCase()}`} data-group-times data-sort={value} />
+          // A 24px press on the heading's 16px line, its word on its column's edge as the plain word is.
+          <Button
+            variant="ghost"
+            size="xs"
+            className={cn("-my-1 h-6 shrink-0 gap-1 px-2 font-normal text-muted-foreground", finish ? "-me-2" : "-ms-2")}
+            onClick={() => onChange(next)}
+            aria-label={`${word}: ${on || value === "board" ? SORT_NAME[value].toLowerCase() : `sorted by ${finish ? "percent done" : "finish"} instead`}`}
+            {...(finish ? { "data-group-times": "" } : { "data-group-done": "" })}
+            data-sort={on || value === "board" ? value : undefined}
+          />
         }
       >
-        {Arrow ? <Arrow aria-hidden className="size-3" /> : null}
+        {finish ? arrow : null}
         {word}
+        {finish ? null : arrow}
       </TooltipTrigger>
-      <TooltipContent>{next === "board" ? "Back to the board's order" : `Sort by finish: ${SORT_NAME[next].toLowerCase()}`}</TooltipContent>
+      <TooltipContent>{next === "board" ? "Back to the board's order" : `Sort by ${finish ? "finish" : "percent done"}: ${SORT_NAME[next].toLowerCase()}`}</TooltipContent>
     </Tooltip>
   );
 }

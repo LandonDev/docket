@@ -21,6 +21,7 @@ import {
   limitStopOf,
   needsLine,
   nextSort,
+  sortBy,
   openNeeds,
   rowTimed,
   SORT_NAME,
@@ -584,9 +585,31 @@ describe("sorting Working by finish", () => {
     expect(nextSort("board")).toBe("soonest");
     expect(nextSort("soonest")).toBe("latest");
     expect(nextSort("latest")).toBe("board");
-    expect(SORT_NAME).toEqual({ board: "In the board's order", soonest: "Soonest first", latest: "Latest first" });
-    expect(["board", "soonest", "latest"].every(isWorkingSort)).toBe(true);
+    expect(SORT_NAME).toEqual({ board: "In the board's order", soonest: "Soonest first", latest: "Latest first", most: "Most done first", least: "Least done first" });
+    expect(["board", "soonest", "latest", "most", "least"].every(isWorkingSort)).toBe(true);
     for (const bad of ["", "Soonest", "earliest", null, undefined, 3, {}]) expect(isWorkingSort(bad)).toBe(false);
+  });
+
+  it("cycles by percent done from the board's order to most done, to least, and back; a press on the other word starts that word's sort", () => {
+    expect(nextSort("board", "percent")).toBe("most");
+    expect(nextSort("most", "percent")).toBe("least");
+    expect(nextSort("least", "percent")).toBe("board");
+    // One sort at a time: from a sort by the other column, the pressed word's first way.
+    expect(nextSort("soonest", "percent")).toBe("most");
+    expect(nextSort("latest", "percent")).toBe("most");
+    expect(nextSort("most", "finish")).toBe("soonest");
+    expect(nextSort("least")).toBe("soonest");
+    expect(["board", "soonest", "latest", "most", "least"].map(sortBy)).toEqual([null, "finish", "finish", "percent", "percent"]);
+  });
+
+  it("orders by percent done each way: most done first or least, ties in the board's order, a row with no percent last both ways", () => {
+    const percent: Record<string, number> = { a: 41, b: 78, d: 41 };
+    const percentOf = (r: ListThread) => percent[r.key] ?? null;
+    expect(workingOrder(threads, "most", percentOf)).toEqual(["b", "a", "d", "c", "e"]);
+    expect(workingOrder(threads, "least", percentOf)).toEqual(["a", "d", "b", "c", "e"]);
+    // Zero is a percent: it sorts, and is never taken for none.
+    expect(workingOrder(threads, "least", (r) => (r.key === "c" ? 0 : percentOf(r)))).toEqual(["c", "a", "d", "b", "e"]);
+    expect(workingOrder(threads, "most", (r) => (r.key === "c" ? 0 : percentOf(r)))).toEqual(["b", "a", "d", "c", "e"]);
   });
 
   it("orders soonest first, ties in the board's order, and the rows with no finish after, in the board's order", () => {

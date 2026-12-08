@@ -94,6 +94,13 @@
   --stage-waiting: var(--waiting);
   --stage-done: var(--success);
   --info: var(--thread-info);
+  /* How far through its work a thread is, as the fill of its bar on the master board: four bands, red, orange,
+     yellow, green (surfaces/threads/master/rowBody.ts `doneBand`). A fill is seen, never read: 3:1 on the bar's
+     track and on the page (lib/tokenContrast.test.ts). Dark takes the status hues; light has fills of its own. */
+  --done-low: var(--thread-danger);
+  --done-some: var(--thread-waiting);
+  --done-most: var(--thread-warning);
+  --done-near: var(--thread-success);
   /* Type identity: one colour per thread type, on its glyph only, never a
      status, a title, a fill or a border. Literals, so retuning a status
      colour never moves a type (lib/typeTint.test.ts). */
@@ -834,6 +841,10 @@ html.theme-light {
   --color-waiting: var(--thread-waiting);
   --color-danger: var(--thread-danger);
   --color-info: var(--thread-info);
+  --color-done-low: var(--done-low);
+  --color-done-some: var(--done-some);
+  --color-done-most: var(--done-most);
+  --color-done-near: var(--done-near);
   --color-violet: var(--thread-violet);
   --color-cyan: var(--thread-cyan);
   /* Motion bar: one duration and one curve for every utility transition.
@@ -913,6 +924,12 @@ html.theme-light {
   /* A waiting task's mark on the project screens is seen, not read (3:1): a lighter, yellower orange,
      so it never reads as late's red beside it. Dark keeps its orange through --waiting. */
   --stage-waiting: #d9620b;
+  /* A bar's fill by how far along. Light's status colours are text-grade, and its red and orange read as one
+     and its amber as brown: fills of their own, each 3:1 on the bar's track, a clear step of hue apart. */
+  --done-low: #dc2626;
+  --done-some: #d9620b;
+  --done-most: #a67c00;
+  --done-near: #158a5f;
   --thread-info: #1d4ed8;
   --thread-violet: #7c3aed;
   --thread-cyan: #0891b2;

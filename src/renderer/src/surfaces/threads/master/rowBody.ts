@@ -253,6 +253,12 @@ export function rowFacts(meta: Partial<Pick<SessionMeta, "busyWith">>, now: numb
   return { late: eta && etaLive(eta, now) ? lateFact(eta) : "", quiet: fact?.warn ? fact.text : "", run: fact && !fact.warn && busy ? fact.text : "" };
 }
 
+/** The bar's fill by how far along (Landon, 2026-12-08: "colored red orange yellow green based on amount done"): four
+ *  bands and no gradient, so a row reads at a glance and two rows a few percent apart look alike. Under 25 red, 25 to
+ *  49 orange, 50 to 74 yellow, 75 and up green. The fill alone: the figure and the tally keep their ink. */
+export type DoneBand = "done-low" | "done-some" | "done-most" | "done-near";
+export const doneBand = (percent: number): DoneBand => (percent < 25 ? "done-low" : percent < 50 ? "done-some" : percent < 75 ? "done-most" : "done-near");
+
 /**
  * How far along a Working row is, as a whole percent, and what its bar fills to: the host's own number, from the
  * estimator's worked clock (`eta.progress`, said by `percentOf`, etaPercent.ts), counted on to `now` so it moves

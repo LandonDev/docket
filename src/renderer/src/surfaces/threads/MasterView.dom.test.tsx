@@ -323,6 +323,7 @@ import { ORDER_OPEN_MS, ORDER_SETTLE_MS } from "./master/heldOrder";
 import { resetTaskFolds } from "./master/taskFold";
 import { clockTime } from "../../lib/duration";
 import { resetClock } from "../../lib/resetClock";
+import { clockForTest } from "../../lib/turnClock";
 import { rendererErrorLine } from "../../lib/rendererErrors";
 import { PAUSE_ALL_BODY } from "../../lib/threadBatch";
 import { COLUMN_GUTTER_CLASS, columnClass } from "./chatSlots";
@@ -1077,8 +1078,8 @@ describe("the master view", () => {
     const done = () => impl().querySelector<HTMLElement>("[data-done='']")!;
     expect([...done().children].map((c) => (c.hasAttribute("data-percent") ? "percent" : c.querySelector("[data-bar]") ? "bar" : c.hasAttribute("data-task-press") ? "press" : "?"))).toEqual(["percent", "bar", "press"]);
     expect(done().querySelector("[data-percent]")?.textContent).toBe("45% done");
-    // The bar fills to the percent, in the foreground while the thread works.
-    expect(done().querySelector("[data-bar]")?.getAttribute("data-fill")).toBe("foreground");
+    // The bar fills to the percent, in its percent's band while the thread works (45: orange).
+    expect(done().querySelector("[data-bar]")?.getAttribute("data-fill")).toBe("done-some");
     expect(done().querySelector<HTMLElement>("[data-bar] [data-slot=progress-indicator]")?.style.transform).toBe("translateX(-55%)");
     expect(done().querySelector("[data-task-press] [data-bar-tally]")?.textContent).toBe("1 of 3 tasks");
     expect(impl().querySelector("[data-tally]")).toBeNull();
@@ -5605,6 +5606,90 @@ describe("Working sorted by finish", () => {
     expect(localStorage.getItem(SORT_KEY)).toBeNull();
   });
 
+  it("Done over Working orders its rows by percent done, most first, then least first, then as the board has them; rows with no percent last both ways; one sort at a time", async () => {
+    const far = (minutes: number, percent: number) => ({ eta: { ...eta(minutes).eta, progress: { worked: percent * 36_000, total: 3_600_000, rate: 0 } } });
+    seed([
+      meta({ id: "c-a", title: "Alpha", status: "running", createdAt: 1 }),
+      meta({ id: "c-b", title: "Bravo", status: "running", createdAt: 2 }),
+      meta({ id: "c-c", title: "Charlie", status: "running", createdAt: 3 }),
+      meta({ id: "c-d", title: "Delta", status: "running", createdAt: 4 }),
+    ]);
+    // a 41%, c 78%, d 12%; b has a finish and no percent (no task list): it sorts by finish and is last by percent.
+    link.digests.set("c-a", far(40, 41));
+    link.digests.set("c-b", eta(10));
+    link.digests.set("c-c", far(20, 78));
+    link.digests.set("c-d", far(90, 12));
+    renderView();
+    await flush();
+    const done = (): HTMLButtonElement | null => document.querySelector<HTMLButtonElement>("[data-group-header='working'] button[data-group-done]");
+    const byDone = async (): Promise<void> => {
+      await act(async () => {
+        fireEvent.click(done()!);
+      });
+    };
+    expect(working()).toEqual(BOARD);
+    expect(done()?.textContent).toBe("Done");
+    expect(done()?.getAttribute("aria-label")).toBe("Done: in the board's order");
+    await byDone();
+    expect(working()).toEqual(["h:working", "s:gate", "r:c-c", "r:c-a", "r:c-d", "r:c-b"]);
+    expect(done()?.getAttribute("aria-label")).toBe("Done: most done first");
+    expect(JSON.parse(localStorage.getItem(SORT_KEY)!)).toEqual({ m: "most" });
+    await byDone();
+    expect(working()).toEqual(["h:working", "s:gate", "r:c-d", "r:c-a", "r:c-c", "r:c-b"]);
+    expect(done()?.getAttribute("aria-label")).toBe("Done: least done first");
+    // A press on Done by takes the sort: soonest first, b's finish now its place.
+    await act(async () => {
+      fireEvent.click(document.querySelector<HTMLButtonElement>("[data-group-header='working'] button[data-group-times]")!);
+    });
+    expect(working()).toEqual(["h:working", "s:gate", "r:c-b", "r:c-c", "r:c-a", "r:c-d"]);
+    expect(done()?.getAttribute("aria-label")).toBe("Done: sorted by finish instead");
+    // And back: Done from a sort by finish starts at most done; twice more is the board's order, and nothing kept.
+    await byDone();
+    expect(done()?.getAttribute("data-sort")).toBe("most");
+    await byDone();
+    await byDone();
+    expect(working()).toEqual(BOARD);
+    expect(localStorage.getItem(SORT_KEY)).toBeNull();
+    cleanup();
+    // Kept like the other: a board opened with it draws that order from the first paint.
+    localStorage.setItem(SORT_KEY, JSON.stringify({ m: "least" }));
+    resetBoardViews();
+    renderView();
+    await flush();
+    expect(done()?.getAttribute("data-sort")).toBe("least");
+    expect(working()).toEqual(["h:working", "s:gate", "r:c-d", "r:c-a", "r:c-c", "r:c-b"]);
+  });
+
+  // Sol: the figures tick on the half-minute clock; an order read only on a push lagged behind them.
+  it("a sort by percent follows the figures on the board's clock: a row that passes another between pushes moves at the tick, once settled", async () => {
+    vi.useFakeTimers({ now: t, toFake: ["Date"] });
+    try {
+      const far = (percent: number, rate: number) => ({ eta: { ...eta(120).eta, progress: { worked: percent * 36_000, total: 3_600_000, rate } } });
+      seed([meta({ id: "c-a", title: "Alpha", status: "running", createdAt: 1 }), meta({ id: "c-b", title: "Bravo", status: "running", createdAt: 2 })]);
+      // Alpha at 50% and working; Bravo at 55% and standing still.
+      link.digests.set("c-a", far(50, 1));
+      link.digests.set("c-b", far(55, 0));
+      localStorage.setItem(SORT_KEY, JSON.stringify({ m: "most" }));
+      resetBoardViews();
+      renderView();
+      await flush();
+      const rows = (): (string | null)[] => working().filter((k) => k?.startsWith("r:"));
+      const figure = (id: string): string | null | undefined => document.querySelector(`[data-menu-id='${id}'] [data-done=''] [data-percent]`)?.textContent;
+      expect(rows()).toEqual(["r:c-b", "r:c-a"]);
+      // Ten minutes on, no push: Alpha's figure has passed Bravo's, and the order follows it.
+      await act(async () => {
+        vi.setSystemTime(t + 10 * 60_000);
+        clockForTest.slowTick();
+      });
+      expect(figure("c-a")).toBe("66% done");
+      expect(figure("c-b")).toBe("55% done");
+      await act(() => new Promise((r) => setTimeout(r, ORDER_SETTLE_MS + 100)));
+      expect(rows()).toEqual(["r:c-a", "r:c-b"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps the choice for this master across an unmount and after the views are reset, and leaves another master's alone", async () => {
     localStorage.setItem(SORT_KEY, JSON.stringify({ other: "latest" }));
     seedTimed();
@@ -5696,6 +5781,8 @@ describe("Working sorted by finish", () => {
     act(() => link.push({ push: "board", masterId: "m", sessionId: "c-run", digest: eta(30) } as unknown as ServerPush));
     await flush();
     expect(press()?.getAttribute("data-sort")).toBe("board");
-    expect(document.querySelectorAll("[data-sort]")).toHaveLength(1);
+    // Working's two words are its two presses, Done by percent and Done by by finish; Waiting's is still a word.
+    expect([...document.querySelectorAll("[data-sort]")].map((el) => el.textContent)).toEqual(["Done", "Done by"]);
+    expect(document.querySelectorAll("[data-group-header='waiting'] [data-sort]")).toHaveLength(0);
   });
 });

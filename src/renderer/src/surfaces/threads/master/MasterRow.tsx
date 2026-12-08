@@ -29,7 +29,7 @@ import { tasksOf } from "../implementationBoard";
 import { LookStrip } from "../prototype/LookStrip";
 import { TypeGlyph } from "../TypeGlyph";
 import { agentTail, useRowAgents, type AgentLine, type RowAgents } from "./agentSummary";
-import { barShape, boardLine, ownStatusLine, rowClock, rowDue, rowFacts, rowPercent, statusWhen, tallyWords, taskDues, taskList } from "./rowBody";
+import { barShape, boardLine, doneBand, ownStatusLine, rowClock, rowDue, rowFacts, rowPercent, statusWhen, tallyWords, taskDues, taskList } from "./rowBody";
 import { useTaskFold } from "./taskFold";
 import { DONE_BY, waitOf, type BoardGroupId } from "./boardModel";
 import { useLiveFade } from "./boardMotion";
@@ -223,6 +223,8 @@ const YIELDS = yields("");
 export { CLOCK_COLUMN_CLASS, COLUMN_GAP_CLASS, DONE_COLUMN_CLASS, DUE_CLOCK_CLASS, DUE_UNSURE_CLASS, FIGURE_CLASS, LEAD_GRID_CLASS, MODEL_COLUMN_CLASS };
 /** What stands under a finish on its right edge: how late it is, in the foreground at medium weight (found in one
  *  place on every row; never amber, which is for what needs him), and the amber quiet fact under that. */
+/** A bar's fill eases to its new band's colour with its slide: this board's bars alone (the usage meter's swap stays at once). */
+const BAND_EASES = "[&_[data-slot=progress-indicator]]:transition-[transform,background-color]";
 const LATE_CLASS = "text-xs leading-4 font-medium whitespace-nowrap text-foreground tabular-nums";
 const QUIET_CLASS = "text-xs leading-4 whitespace-nowrap text-warning tabular-nums";
 /** A Working row is one object: 12px of air above and under it, more than any gap inside it, and a hairline over it. */
@@ -597,14 +599,16 @@ export function MasterRowView({
   const doneCell = (under: boolean) =>
     progress || percent !== null ? (
       <span className={cn("min-w-0 flex-col", under ? "hidden pt-1.5 @max-[28rem]:flex" : cn(DONE_COLUMN_CLASS, "flex"))} data-done={under ? "under" : ""}>
-        {/* The percent and its bar are the host's number alone: with none, the cell says the tally and claims no fill. */}
+        {/* The percent and its bar are the host's number alone: with none, the cell says the tally and claims no fill.
+            The fill wears the band its percent is in (red, orange, yellow, green); a thread that is not at work
+            keeps the muted fill, and the figure its own ink at every percent. */}
         {percent !== null ? (
           <>
             <span className={cn(FIGURE_CLASS, state === "working" ? "text-foreground" : "text-muted-foreground")} data-percent>
               {percent}%<span className="sr-only"> done</span>
             </span>
             <span className="flex h-3 items-center">
-              <Progress value={percent} max={100} fill={state === "working" ? "foreground" : "muted"} aria-hidden data-bar className="w-full" />
+              <Progress value={percent} max={100} fill={state === "working" ? doneBand(percent) : "muted"} aria-hidden data-bar className={cn("w-full", BAND_EASES)} />
             </span>
           </>
         ) : null}

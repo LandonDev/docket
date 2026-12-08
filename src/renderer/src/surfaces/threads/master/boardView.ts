@@ -37,7 +37,7 @@ export type BoardView = {
 const START: BoardView = { board: true, queue: false, landed: false, lines: false, more: false, earlier: false, sort: "board", messages: true };
 const views = new Map<string, BoardView>();
 
-/** Where the boards' sorts are kept: master id to "soonest" or "latest" (the board's own order is no entry). */
+/** Where the boards' sorts are kept: master id to "soonest" or "latest", "most" or "least" (the board's own order is no entry). */
 export const BOARD_SORT_KEY = "docket.boardSort";
 /** The most boards whose sort is kept; the oldest choice goes first. */
 const SORTS_KEPT = 200;

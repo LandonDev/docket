@@ -133,7 +133,8 @@ describe("the task bar", () => {
 
   it("is a working row's alone, a busy one's included: a row under its own word, or one that needs him, says the tally in the Done column", () => {
     const working = view(meta({ status: "running" }), { todos: seven(3), eta: hosted(41) });
-    expect(working.container.querySelector('[data-done=""] [data-slot="progress"]')?.getAttribute("data-fill")).toBe("foreground");
+    // At work the fill wears its percent's band (41: orange).
+    expect(working.container.querySelector('[data-done=""] [data-slot="progress"]')?.getAttribute("data-fill")).toBe("done-some");
     working.unmount();
     // A thread busy without talking is at its plain work: it keeps the bar.
     const busy = view(meta({ status: "watching", activity: null }), { todos: seven(3), eta: hosted(41) });

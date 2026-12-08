@@ -272,14 +272,23 @@ export const landedFoldWords = (n: number): string => `${String(n)} earlier`;
 /** One thread as the list lays it out: where it sits, why it waits, and when it settled. `timed`: its host says when it will be done. */
 export type ListThread = { key: string; id: string; group: BoardGroupId; wait: BoardWait["kind"] | null; at: number; timed?: boolean; environmentId?: string };
 
-/** How the Working group is ordered: the board's own order, or by each row's expected finish, soonest or latest first. */
-export type WorkingSort = "board" | "soonest" | "latest";
-const SORTS: readonly WorkingSort[] = ["board", "soonest", "latest"];
-/** A press on the heading's "Done by": soonest first, latest first, then the board's own order again. */
-export const nextSort = (sort: WorkingSort): WorkingSort => SORTS[(SORTS.indexOf(sort) + 1) % SORTS.length]!;
-export const isWorkingSort = (value: unknown): value is WorkingSort => SORTS.includes(value as WorkingSort);
+/** How the Working group is ordered: the board's own order; by each row's expected finish, soonest or latest first;
+ *  or by how far through its work each row is, most or least done first (Landon, 2026-12-08: "an option to sort
+ *  threads by percent done as well"). One choice: a sort by the one is no sort by the other. */
+export type WorkingSort = "board" | "soonest" | "latest" | "most" | "least";
+/** What a sort goes by, which is the heading's word that is its press: "Done by" (the finish) or "Done" (the percent). */
+export type SortBy = "finish" | "percent";
+const SORTS: Record<SortBy, readonly WorkingSort[]> = { finish: ["board", "soonest", "latest"], percent: ["board", "most", "least"] };
+export const sortBy = (sort: WorkingSort): SortBy | null => (sort === "board" ? null : SORTS.finish.includes(sort) ? "finish" : "percent");
+/** A press on a heading's word: its first way (soonest first; most done first), its other way, then the board's own
+ *  order again. A press on the other word starts that word's sort at its first way. */
+export const nextSort = (sort: WorkingSort, by: SortBy = "finish"): WorkingSort => {
+  const ways = SORTS[by];
+  return ways[(Math.max(ways.indexOf(sort), 0) + 1) % ways.length]!;
+};
+export const isWorkingSort = (value: unknown): value is WorkingSort => [...SORTS.finish, ...SORTS.percent].includes(value as WorkingSort);
 /** What each order is called: the control's name, and what its next press gives. */
-export const SORT_NAME: Record<WorkingSort, string> = { board: "In the board's order", soonest: "Soonest first", latest: "Latest first" };
+export const SORT_NAME: Record<WorkingSort, string> = { board: "In the board's order", soonest: "Soonest first", latest: "Latest first", most: "Most done first", least: "Least done first" };
 
 /** Whether a row shows a finish, as the heading's word and the sort judge it: its host gave one, the master's host
  *  and its own are in reach, and its moment has not passed with no new one (`expiryParts`). */
@@ -288,20 +297,21 @@ export function rowTimed(row: ListThread, at: { untimed?: boolean; gone?: Readon
 }
 
 /**
- * The Working threads' keys in the order a sort by finish draws them; null for the board's own order. `dueOf` says a
- * row's finish in view, or null with none (no time from its host, a host out of reach, a time whose moment passed). A
- * row with a finish goes by it (soonest first, or latest); two with the same finish keep the board's order; a row with
- * none comes after every one that has, in the board's order. Nothing else moves a row: a thread that may be stuck
- * (its amber fact) keeps the place its time gives it.
+ * The Working threads' keys in the order a sort draws them; null for the board's own order. `valueOf` says what the
+ * sort goes by for a row, as the row shows it (`sortBy`): its finish in view, or its percent done; null with none (no
+ * time from its host, a host out of reach, a time whose moment passed; no percent from its host). A row with a value
+ * goes by it (soonest or least first, or latest or most); two with the same keep the board's order; a row with none
+ * comes after every one that has, in the board's order, whichever way the sort runs. Nothing else moves a row: a
+ * thread that may be stuck (its amber fact) keeps the place its value gives it.
  */
-export function workingOrder<T extends ListThread>(rows: readonly T[], sort: WorkingSort, dueOf: (row: T) => number | null): string[] | null {
+export function workingOrder<T extends ListThread>(rows: readonly T[], sort: WorkingSort, valueOf: (row: T) => number | null): string[] | null {
   if (sort === "board") return null;
-  const working = rows.filter((row) => row.group === "working").map((row, place) => ({ key: row.key, place, due: dueOf(row) }));
-  const way = sort === "soonest" ? 1 : -1;
+  const working = rows.filter((row) => row.group === "working").map((row, place) => ({ key: row.key, place, value: valueOf(row) }));
+  const way = sort === "soonest" || sort === "least" ? 1 : -1;
   return working
     .sort((a, b) => {
-      if (a.due === null || b.due === null) return a.due === b.due ? a.place - b.place : a.due === null ? 1 : -1;
-      return a.due === b.due ? a.place - b.place : (a.due - b.due) * way;
+      if (a.value === null || b.value === null) return a.value === b.value ? a.place - b.place : a.value === null ? 1 : -1;
+      return a.value === b.value ? a.place - b.place : (a.value - b.value) * way;
     })
     .map((row) => row.key);
 }

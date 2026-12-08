@@ -118,6 +118,21 @@ as often as fills, so each reaches 4.5:1 as small text on `background`,
 `sidebar`, `card` and a selected (`muted`) row in both themes; the light
 theme's are the darker steps for that (`lib/tokenContrast.test.ts`).
 
+The done bands (`--done-low`, `--done-some`, `--done-most`, `--done-near`)
+colour one thing, the fill of a Working row's bar on the master board, by
+how far through its work the thread is: red under 25%, orange to 49, yellow
+to 74, green from 75 (Landon, 2026-12-08: "I want the percent done progress
+bar to be colored red orange yellow green based on amount done";
+master/rowBody.ts `doneBand`). Four bands and no gradient. A fill is seen,
+never read, so each reaches 3:1 on the bar's track (`muted`), `background`
+and `card` in both themes and stands a clear step of hue from the next
+(`lib/tokenContrast.test.ts`). Dark's are the status hues; light has fills
+of its own, since its status colours are text-grade and its red and orange
+read as one. The colour is the fill's alone: the percent beside it and the
+tally under it keep their ink, so the row reads by place and weight, and
+amber as text still means he is needed. A thread that is not at work keeps
+the muted fill.
+
 The chart tokens (`--chart-1..4`, aliax/charts) colour thin marks, so each
 reaches 3:1 on `background` and `card` in both themes
 (`lib/tokenContrast.test.ts`). Colour follows the entity, never its rank: a

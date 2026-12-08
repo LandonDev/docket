@@ -36,6 +36,8 @@ const wash = (token: string, percent: number): string => `color-mix(in srgb, var
 const HOVER_WASHES = [5, 7, 12].map((percent) => wash("--foreground", percent));
 const CHROME = ["--background", "--sidebar", "--card"];
 const STATUS = ["--thread-success", "--thread-warning", "--thread-danger", "--thread-info"];
+/** A bar's fill by how far along, low to high: red, orange, yellow, green. */
+const DONE_BANDS = ["--done-low", "--done-some", "--done-most", "--done-near"];
 const pairs = (inks: string[], grounds: string[]): Pair[] => inks.flatMap((ink) => grounds.map((on) => ({ ink, on })));
 
 const TIERS: { name: string; floor: number; pairs: Pair[] }[] = [
@@ -106,6 +108,8 @@ const TIERS: { name: string; floor: number; pairs: Pair[] }[] = [
       ...pairs(["--chart-1", "--chart-2", "--chart-3", "--chart-4", "--chart-neutral", "--chart-neutral-rest", "--chart-neutral-stale", "--thread-violet", "--thread-cyan"], PAGE),
       // The project screens' stages of work (a state's glyph, a meter's segment) on the page, a lane and the rail's cards.
       ...pairs(["--stage-doing", "--stage-waiting", "--stage-done"], EDGE_GROUNDS),
+      // A bar's fill by how far along (the master board's rows): on its track, and on the page the track lies on.
+      ...pairs(DONE_BANDS, [...PAGE, "--muted"]),
     ],
   },
   // Paper is white in both themes: its two inks are read on it, and its rule is an edge on it.
@@ -274,6 +278,14 @@ describe("the contrast contract", () => {
     expect(contrast(value(light, "--stage-waiting"), value(light, "--destructive"))).toBeGreaterThanOrEqual(1.5);
     expect(hueDistance(value(light, "--stage-waiting"), value(light, "--destructive"))).toBeGreaterThanOrEqual(20);
     expect(value(dark, "--stage-waiting")).toBe(value(dark, "--waiting"));
+  });
+
+  it("a bar's four bands stand apart in both themes: each a clear step of hue from the next, and dark's are the status hues", () => {
+    for (const [name, theme] of THEMES) {
+      for (let i = 1; i < DONE_BANDS.length; i++) expect(hueDistance(value(theme, DONE_BANDS[i - 1]!), value(theme, DONE_BANDS[i]!)), `${DONE_BANDS[i - 1]} to ${DONE_BANDS[i]} in ${name}`).toBeGreaterThanOrEqual(15);
+    }
+    const [, dark] = THEMES.find(([name]) => name === "dark")!;
+    expect(DONE_BANDS.map((band) => value(dark, band))).toEqual(["--destructive", "--waiting", "--warning", "--success"].map((status) => value(dark, status)));
   });
 
   it("reads the tokens it checks", () => {

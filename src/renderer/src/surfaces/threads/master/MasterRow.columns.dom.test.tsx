@@ -192,7 +192,8 @@ describe("the Done column", () => {
     const bar = barLine!.querySelector("[data-bar]")!;
     expect(bar.getAttribute("aria-valuenow")).toBe("33");
     expect(bar.getAttribute("aria-valuemax")).toBe("100");
-    expect(bar.getAttribute("data-fill")).toBe("foreground");
+    // The fill wears its percent's band (33: orange); the figure keeps the foreground.
+    expect(bar.getAttribute("data-fill")).toBe("done-some");
     expect(bar.getAttribute("aria-hidden")).toBe("true");
     expect(press!.hasAttribute("data-task-press")).toBe(true);
     expect(press!.getAttribute("aria-label")).toBe("Tasks: 2 of 6 done");
@@ -200,6 +201,34 @@ describe("the Done column", () => {
     expect([...press!.children].map((el) => (el.hasAttribute("data-bar-tally") ? "tally" : el.tagName.toLowerCase()))).toEqual(["tally", "svg"]);
     expect(press!.querySelector("[data-bar-tally]")!.textContent).toBe("2 of 6 tasks");
     expect(cell.children).toHaveLength(3);
+  });
+
+  it("colours the bar's fill by how far along, in four bands, and nothing else: red under 25, orange to 49, yellow to 74, green from 75", () => {
+    for (const [percent, fill, tint] of [
+      [0, "done-low", "bg-done-low"],
+      [24, "done-low", "bg-done-low"],
+      [25, "done-some", "bg-done-some"],
+      [49, "done-some", "bg-done-some"],
+      [50, "done-most", "bg-done-most"],
+      [74, "done-most", "bg-done-most"],
+      [75, "done-near", "bg-done-near"],
+      [99, "done-near", "bg-done-near"],
+    ] as const) {
+      const c = draw({ due: true, meta: build, digest: { ...saidAt("Wiring the board"), todos: six(2), eta: HOSTED(percent) } });
+      const cell = done(c);
+      const bar = cell.querySelector("[data-bar]")!;
+      expect(bar.getAttribute("data-fill"), String(percent)).toBe(fill);
+      const indicator = bar.querySelector("[data-slot='progress-indicator']")!;
+      expect(classes(indicator), String(percent)).toContain(tint);
+      // A change of band eases with the fill's slide: the board's bar asks for it, the shared bar's default is the slide alone.
+      expect(classes(bar)).toContain("[&_[data-slot=progress-indicator]]:transition-[transform,background-color]");
+      expect(classes(indicator)).toContain("transition-transform");
+      // The colour is the fill's alone: the figure and the tally keep their ink at every percent.
+      expect(classes(cell.querySelector("[data-percent]"))).toContain("text-foreground");
+      expect(cell.querySelector("[data-percent]")!.className).not.toMatch(/done-|warning|destructive|success/);
+      expect(cell.querySelector("[data-task-press]")!.className).not.toMatch(/done-|warning|destructive|success/);
+      cleanup();
+    }
   });
 
   it("fills the bar muted on a row that does not work itself: a thread whose subagents still work", () => {

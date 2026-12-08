@@ -2604,6 +2604,36 @@ switch in the head; the diagram below still shows that head.)
   already lists what waits and what is coming in the order it will run,
   which is the order its times follow, and a sort there would hide the
   one fact that explains them.
+  **Working by percent done, and the bar's colour** (2026-12-08). Landon:
+  "1) I want the percent done progress bar to be colored red orange
+  yellow green based on amount done 2) I want an option to sort threads
+  by percent done as well". The sort is the same control and the same
+  choice (`WorkingSort`, now also `most` and `least`): the heading's
+  "Done", the word over the Done column, is a press as "Done by" is. A
+  press gives most done first, the next least done first, the next the
+  board's own order; its arrow stands after the word, so the word keeps
+  the column's left edge (down: most done; up: least, the small end
+  first as with soonest). One sort at a time: a press on the other word
+  starts that word's sort, and the word whose sort is off shows no
+  arrow and says so to a reader ("Done by: sorted by percent done
+  instead"). A row goes by the percent it shows (`rowPercent`); two with
+  the same keep the board's order; a row with none (no task list, so no
+  percent from its host; a host out of reach; a time whose moment
+  passed) comes last both ways. It is kept, held still under a press
+  and re-ordered after a burst exactly as the sort by finish is. A
+  percent counts on between pushes, so the order reads the half-minute
+  clock the rows' figures read (MasterView's `sortClock`): a row that
+  passes another with no push moves at the tick, once settled. Under
+  28rem the rows have no Done column; "Done" as a press stays in the
+  heading there, beside "Done by", so a sort by percent can be seen,
+  turned and undone in a narrow pane (as a plain word it goes with its
+  column).
+  The bar's fill wears the band its percent is
+  in (docs/DESIGN.md, the done bands): red under 25, orange 25 to 49,
+  yellow 50 to 74, green from 75, the fill alone. A band's change eases
+  with the fill's slide (240 ms, asked for by the board's bar alone:
+  the shared bar's default is the slide); nothing else moves. The head draws no
+  bar, so it has no colour.
   **The row's fact** is whether the thread is alive, in the thread's own
   words for it (`lineFact` through `rowFact`, `[data-line-fact]`), and it
   stands apart from the status. When what the thread runs has printed

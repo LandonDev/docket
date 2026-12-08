@@ -1,17 +1,23 @@
 import { Progress as ProgressPrimitive } from "@base-ui/react/progress";
 import { cn } from "@renderer/lib/cn";
 
-export type ProgressFill = "foreground" | "muted" | "warning";
+export type ProgressFill = "foreground" | "muted" | "warning" | "done-low" | "done-some" | "done-most" | "done-near";
 
 const FILL_CLASS: Record<ProgressFill, string> = {
   foreground: "bg-primary",
   muted: "bg-muted-foreground",
   warning: "bg-warning",
+  // How far along, in four bands (the master board's rows): red, orange, yellow, green.
+  "done-low": "bg-done-low",
+  "done-some": "bg-done-some",
+  "done-most": "bg-done-most",
+  "done-near": "bg-done-near",
 };
 
 /** A 4px determinate bar. The usage meter and task tallies build on it.
  *  `fill` tints the bar (muted for room that is not news, warning when it
- *  runs low); the fill is a transform, so a live update never relayouts. */
+ *  runs low, a band of colour for how far along); the fill is a transform,
+ *  so a live update never relayouts. */
 /** The indicator slides in from the left inside the clipped, rounded track,
  *  so its round end caps keep their shape (a scaleX squashed them into
  *  ellipses): the share left to fill, as a negative percent, to 0.01. */

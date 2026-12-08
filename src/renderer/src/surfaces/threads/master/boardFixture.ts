@@ -4,7 +4,8 @@ import type { SessionMeta } from "../../../lib/tcserver/types";
 import type { RowAgents } from "./agentSummary";
 import { rowAgents } from "./agentSummary";
 import { accountItems } from "./accountModel";
-import { boardGroupOf, boardItems, expiryOf, limitRows, stepRowsOf, waitOf, type BoardItem, type ListThread, expiryParts, rowTimed, workingOrder, type WorkingSort } from "./boardModel";
+import { boardGroupOf, boardItems, expiryOf, limitRows, sortBy, stepRowsOf, waitOf, type BoardItem, type ListThread, expiryParts, rowTimed, workingOrder, type WorkingSort } from "./boardModel";
+import { rowPercent } from "./rowBody";
 import { modelMarkName } from "../ModelMark";
 
 /**
@@ -205,9 +206,15 @@ export function fixtureItems(
   const looked = board.seen ? Math.max(board.seen.at, board.seen.lookedAt) : board.lookedAt;
   const etas = new Map(board.rows.map((row) => [row.meta.id, row.digest.eta]));
   const expired = expiryOf(threads, (id) => etas.get(id), board.eta?.coming, board.clock ?? LOOK_CLOCK);
-  // Working by finish, as MasterView orders it: each row's finish in view, the board's own order among the rest.
+  // Working by finish or by percent done, as MasterView orders it: each row's finish in view or its percent, the
+  // board's own order among the rest.
   const passed = expiryParts(expired).gone;
-  const order = workingOrder(threads, sort, (row) => (row.row.digest.eta && rowTimed(row, { gone: passed }) ? row.row.digest.eta.at : null));
+  const byPercent = sortBy(sort) === "percent";
+  const order = workingOrder(threads, sort, (row) => {
+    const eta = row.row.digest.eta;
+    if (!eta || !rowTimed(row, { gone: passed })) return null;
+    return byPercent ? rowPercent(eta, board.clock ?? LOOK_CLOCK) : eta.at;
+  });
   return boardItems({ threads, needs: board.batch.needs ?? [], limits, steps: stepRowsOf(board.batch.steps), open, lookedAt: looked, account, eta: board.eta, expired, sort, order });
 }
 

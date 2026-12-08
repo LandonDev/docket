@@ -641,8 +641,9 @@ describe("a group's heading and a fold's line", () => {
     expect(press.hasAttribute("data-group-times")).toBe(true);
     expect(columns.lastElementChild!.contains(press)).toBe(true);
     expect(columns.querySelector("[data-group-head='done']")!.nextElementSibling).toBe(columns.lastElementChild);
-    // The words are no presses.
-    expect(columns.querySelectorAll("button")).toHaveLength(1);
+    // Done is the other press, by percent; Model is a word.
+    expect([...columns.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Done", "Done by"]);
+    expect(columns.querySelector("[data-group-head='model'] button")).toBeNull();
     fireEvent.click(press);
     expect(onChange).toHaveBeenCalledWith("soonest");
   });
@@ -746,6 +747,94 @@ describe("Done by as the sort's press", () => {
       expect(onChange).toHaveBeenCalledWith(next);
       cleanup();
     }
+  });
+
+  describe("Done as the press that sorts by percent done", () => {
+    const done = () => document.querySelector<HTMLButtonElement>("[data-group-done]")!;
+    const both = (value: "board" | "soonest" | "latest" | "most" | "least", onChange = vi.fn()) => {
+      draw(<GroupHeading label="Working" id="working" times="Done by" heads sort={{ value, onChange }} />);
+      return onChange;
+    };
+
+    it("is a button in the Done column, named by the order that is on, its word on the column's left edge", () => {
+      for (const [value, name] of [
+        ["board", "Done: in the board's order"],
+        ["most", "Done: most done first"],
+        ["least", "Done: least done first"],
+        ["soonest", "Done: sorted by finish instead"],
+      ] as const) {
+        both(value);
+        expect(done().tagName).toBe("BUTTON");
+        expect(done().textContent).toBe("Done");
+        expect(done().closest("[data-group-head='done']")).not.toBeNull();
+        expect(screen.getByRole("button", { name })).toBe(done());
+        // The press's padding hangs off the column's left edge, so the word stands on it.
+        expect(classes(done())).toEqual(expect.arrayContaining(["-ms-2", "px-2", "h-6"]));
+        // It keeps the Done column's width, and stays in a pane under 28rem, where the plain word goes with its column.
+        const head = done().closest("[data-group-head='done']")!;
+        expect(classes(head)).toEqual(expect.arrayContaining(["w-[112px]", "shrink-0", "@max-[28rem]:w-auto"]));
+        expect(classes(head)).not.toContain("@max-[28rem]:hidden");
+        cleanup();
+      }
+    });
+
+    it("shows its arrow after the word, and only while its own sort is on: down for most done, up for least", () => {
+      both("most");
+      const down = done().querySelector("svg")!;
+      expect(done().lastElementChild).toBe(down);
+      expect(done().getAttribute("data-sort")).toBe("most");
+      // Done by has none while the sort is Done's, and says so to a reader.
+      expect(press().querySelector("svg")).toBeNull();
+      expect(press().getAttribute("aria-label")).toBe("Done by: sorted by percent done instead");
+      expect(press().hasAttribute("data-sort")).toBe(false);
+      const downShape = down.innerHTML;
+      cleanup();
+      both("least");
+      expect(done().querySelector("svg")!.innerHTML).not.toBe(downShape);
+      cleanup();
+      for (const value of ["board", "soonest", "latest"] as const) {
+        both(value);
+        expect(done().querySelector("svg")).toBeNull();
+        cleanup();
+      }
+      // Up is the small end first on both words: soonest, and least done.
+      both("soonest");
+      const up = press().querySelector("svg")!.innerHTML;
+      cleanup();
+      both("least");
+      expect(done().querySelector("svg")!.innerHTML).toBe(up);
+    });
+
+    it("a press asks for the next order by percent: most done, then least, then the board's; from a sort by finish, most done", () => {
+      for (const [value, next] of [
+        ["board", "most"],
+        ["most", "least"],
+        ["least", "board"],
+        ["soonest", "most"],
+        ["latest", "most"],
+      ] as const) {
+        const onChange = both(value);
+        fireEvent.click(done());
+        expect(onChange).toHaveBeenCalledTimes(1);
+        expect(onChange).toHaveBeenCalledWith(next);
+        cleanup();
+      }
+      // And Done by, from a sort by percent, starts its own.
+      const onChange = both("least");
+      fireEvent.click(press());
+      expect(onChange).toHaveBeenCalledWith("soonest");
+    });
+
+    it("is the plain word with no sort to offer: no times from the host, or no sort handed", () => {
+      draw(<GroupHeading label="Working" id="working" heads />);
+      expect(document.querySelector("[data-group-done]")).toBeNull();
+      expect(document.querySelector("[data-group-head='done']")!.textContent).toBe("Done");
+      expect(classes(document.querySelector("[data-group-head='done']"))).toContain("@max-[28rem]:hidden");
+      cleanup();
+      draw(<GroupHeading label="Working" id="working" times="Done by" heads />);
+      expect(document.querySelector("[data-group-done]")).toBeNull();
+      expect(screen.queryByRole("button")).toBeNull();
+    });
   });
 
   it("without a sort, Done by is the plain word, no press", () => {

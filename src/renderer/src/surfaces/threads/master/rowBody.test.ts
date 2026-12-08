@@ -5,7 +5,7 @@ import type { SessionMeta } from "../../../lib/tcserver/types";
 import { clockTime } from "../../../lib/duration";
 import { PERCENT_CASES, percentOf } from "@shared/etaPercent";
 import { ETA_GRACE_MS, etaLive } from "@shared/etaWords";
-import { barShape, boardLine, passLine, rowClock, rowDue, rowFact, rowFacts, rowPercent, rowStatus, statusWhen, summaryLine, tallyWords, taskDues, taskInHand, taskProgress, taskTally } from "./rowBody";
+import { barShape, boardLine, doneBand, passLine, rowClock, rowDue, rowFact, rowFacts, rowPercent, rowStatus, statusWhen, summaryLine, tallyWords, taskDues, taskInHand, taskProgress, taskTally } from "./rowBody";
 
 const todos: TodoItem[] = [
   { content: "Read the brief", status: "completed" },
@@ -59,6 +59,13 @@ describe("the task bar's share", () => {
 describe("a Working row's percent and tally words", () => {
   const T = 1_000_000;
   const eta = (progress?: NonNullable<BoardDigest["eta"]>["progress"], asOf = T, at = asOf + 3_600_000): NonNullable<BoardDigest["eta"]> => ({ at, low: asOf, high: asOf + 7_200_000, asOf, basis: { from: "history", samples: 9 }, ...(progress ? { progress } : {}) });
+
+  it("names the bar's band by the percent: under 25, 25 to 49, 50 to 74, 75 and up", () => {
+    expect([0, 1, 24].map(doneBand)).toEqual(["done-low", "done-low", "done-low"]);
+    expect([25, 37, 49].map(doneBand)).toEqual(["done-some", "done-some", "done-some"]);
+    expect([50, 63, 74].map(doneBand)).toEqual(["done-most", "done-most", "done-most"]);
+    expect([75, 88, 99, 100].map(doneBand)).toEqual(["done-near", "done-near", "done-near", "done-near"]);
+  });
 
   it("is null with no time from the host, or a time with no percent", () => {
     expect(rowPercent(null, T)).toBeNull();
