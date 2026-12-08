@@ -48,20 +48,31 @@ const DRAG_PRESS_REST: Duration = Duration::from_millis(100);
 /// drops only after the pointer has been over it), then the up. Each rest is a hold the person or a cancel cuts
 /// short, and whatever is down then is let go.
 fn drag_parts(from: (f64, f64), to: (f64, f64), mods: Mods, duration: Option<f64>, dwell: Option<f64>) -> Vec<Part> {
-    let travel = Duration::from_secs_f64(duration.unwrap_or(action_limits::DRAG_DURATION_DEFAULT_SECONDS).clamp(0.05, action_limits::DRAG_DURATION_MAX_SECONDS as f64));
     let dwell = Duration::from_secs_f64(dwell.unwrap_or(action_limits::DRAG_DWELL_DEFAULT_SECONDS).clamp(0.0, action_limits::DRAG_DWELL_MAX_SECONDS as f64));
+    let mut parts = vec![Part::Post(Event::Move { at: from }), Part::Post(Event::Button { at: from, button: Button::Left, down: true, mods }), Part::Hold(DRAG_PRESS_REST)];
+    parts.extend(travel_parts(from, to, duration.unwrap_or(action_limits::DRAG_DURATION_DEFAULT_SECONDS)));
+    parts.push(Part::Hold(dwell));
+    parts.push(Part::Post(Event::Button { at: to, button: Button::Left, down: false, mods }));
+    parts
+}
+
+/// The pointer's travel from `from` to `to` over `seconds`: a move every DRAG_STEP, ten at least, the last on `to`.
+fn travel_parts(from: (f64, f64), to: (f64, f64), seconds: f64) -> Vec<Part> {
+    let travel = Duration::from_secs_f64(seconds.clamp(0.05, action_limits::DRAG_DURATION_MAX_SECONDS as f64));
     let moves = ((travel.as_millis() / DRAG_STEP.as_millis()) as usize).max(10);
     let gap = travel / moves as u32;
-    let mut parts = vec![Part::Post(Event::Move { at: from }), Part::Post(Event::Button { at: from, button: Button::Left, down: true, mods }), Part::Hold(DRAG_PRESS_REST)];
+    let mut parts = Vec::with_capacity(moves * 2);
     for k in 1..=moves {
         let t = k as f64 / moves as f64;
         parts.push(Part::Post(Event::Move { at: (from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t) }));
         parts.push(Part::Hold(gap));
     }
-    parts.push(Part::Hold(dwell));
-    parts.push(Part::Post(Event::Button { at: to, button: Button::Left, down: false, mods }));
     parts
 }
+
+/// A `mouse_move` while the session holds the left button travels this long by default: a split drag's move is
+/// motion an app sees as dragging (several pointer events past its threshold), never one jump (§29.4.3).
+const HELD_MOVE_SECONDS: f64 = 0.3;
 
 /// What one event step did, beyond its tier.
 #[derive(Default)]
@@ -190,7 +201,15 @@ impl<D: Desktop> Service<D> {
             }
             MouseMove => {
                 let (s, p) = need_at()?;
-                events.push(Part::Post(Event::Move { at: s }));
+                // with the button held in this window, the pointer travels from where it is, as left_click_drag's does
+                let from = held.as_ref().filter(|h| h.window == win.id).map(|h| {
+                    let last = guard(&self.state).cursors.get(&key).filter(|(w, _)| *w == win.id).map_or(h.at, |(_, p)| *p);
+                    to_screen(&win.frame, &space, last)
+                });
+                match from {
+                    Some(f) => events.extend(travel_parts(f, s, a.duration.unwrap_or(HELD_MOVE_SECONDS))),
+                    None => events.push(Part::Post(Event::Move { at: s })),
+                }
                 done.cursor = Some(p);
             }
             LeftClickDrag => {
@@ -740,5 +759,16 @@ mod tests {
         assert_eq!(moves(&drag_parts((0.0, 0.0), (100.0, 0.0), Mods::default(), Some(0.01), Some(0.0))).len(), 1 + 10);
         let capped = drag_parts((0.0, 0.0), (100.0, 0.0), Mods::default(), Some(60.0), Some(60.0));
         assert!(rests(&capped) <= Duration::from_millis(15_200));
+    }
+
+    #[test]
+    fn a_held_move_travels_in_paced_moves_to_its_point() {
+        let p = travel_parts((0.0, 0.0), (0.0, 90.0), HELD_MOVE_SECONDS);
+        let m = moves(&p);
+        assert_eq!(m.len(), 18);
+        assert!(m.windows(2).all(|w| w[1].1 > w[0].1));
+        assert_eq!(*m.last().unwrap(), (0.0, 90.0));
+        let total = rests(&p);
+        assert!(total >= Duration::from_millis(290) && total <= Duration::from_millis(310), "{total:?}");
     }
 }

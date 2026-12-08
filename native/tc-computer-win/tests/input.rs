@@ -570,6 +570,10 @@ fn a_drag_in_steps_runs_its_moves_and_its_up_under_its_own_held_button() {
     assert_eq!(r["step"]["status"], json!("ok"), "{r}");
     assert_eq!(session_buttons(&fake), vec![true, false]);
     assert!(read_record(&record_path(&machine_lock_path(&dir, "session"))).is_none(), "the lock and its record go with the up");
+    // the move before the down is one jump; each move with the button held travels in paced moves, as a drag's does
+    let moves: Vec<(f64, f64)> = fake.posted.lock().unwrap().iter().filter_map(|(t, e)| match e { Event::Move { at } if *t == Tier::Session => Some(*at), _ => None }).collect();
+    assert!(moves.len() >= 1 + 2 * 10, "{} moves", moves.len());
+    assert!(moves[1..].windows(2).all(|w| w[1].1 <= w[0].1), "upward all the way: {moves:?}");
 }
 
 #[test]

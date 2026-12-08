@@ -21,7 +21,8 @@ import { ComputerSessions } from './sessions'
  * Proves: one left_click_drag reorders the list and drops into another group;
  * a drag in steps runs its down, moves and up at the session tier (the Work
  * thread's of 2026-12-03 was refused at its first move: its own held button
- * kept the lock from it), though its drop is not proven; a drag the person
+ * kept the lock from it) and drops, since a move with the button held travels
+ * in paced moves as left_click_drag's does; a drag the person
  * stops mid-move leaves no button down; another session's held button refuses
  * a step with who holds it; a `serve` left by another door that holds the lock
  * is stopped and its button let go. `TC_COMPUTER_EXE` runs it on an older
@@ -121,7 +122,7 @@ d('drags in the Windows VM', () => {
     const body = await read()
     expect(await title()).toBe('R:Admin,Coordinator,Varsity,Production G1:general,clips G2:lounge')
     const r = await run('computer_act', { app: 'msedge.exe', action: 'left_click_drag', start_element: idOf(body, 'Production'), element: idOf(body, 'Admin') })
-    console.log('[reorder]', r.steps.join(' | '))
+    console.log('[reorder]', r.steps.join(' | '), '|| body:', (r.body ?? '').slice(0, 400))
     expect(r.isError).toBe(false)
     expect(await title()).toBe('R:Production,Admin,Coordinator,Varsity G1:general,clips G2:lounge')
     expect(await button()).toMatch(/the left button is up/)
@@ -135,7 +136,7 @@ d('drags in the Windows VM', () => {
     expect(await title()).toMatch(/G1:general G2:lounge,clips$/)
   }, 120_000)
 
-  it('a drag in steps runs its moves and its up under its own held button', async () => {
+  it('a drag in steps runs its moves and its up under its own held button, and drops', async () => {
     // the Work thread's split drag of 2026-12-03, on the groups (pointer events): Edge in its own HTML5 drag loop
     // answers no read between steps, so a list held by drag and drop alone takes one left_click_drag
     const body = await read()
@@ -153,9 +154,9 @@ d('drags in the Windows VM', () => {
     console.log('[steps]', r.steps.join(' | '))
     expect(r.steps.slice(0, 5).every((s) => / · session · /.test(s) && !/failed/.test(s))).toBe(true)
     expect(await button()).toMatch(/the left button is up/)
-    // not proven: the drop. Two moves to an element are two jumps, and the page drops only after three moves past its
-    // threshold (run 4 of 2026-12-03 left the groups as they were); a thread uses one left_click_drag
-    console.log('[steps] title:', await title())
+    // each move with the button down travels (the page drops only after three moves past its threshold, which one
+    // jump per move never gave: run 4 of 2026-12-03 left the groups as they were)
+    expect(await title()).toMatch(/G1: G2:lounge,clips,general$/)
   }, 120_000)
 
   it('a drag the person stops mid-move leaves no button down', async () => {
