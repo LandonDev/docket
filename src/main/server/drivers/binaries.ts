@@ -243,7 +243,8 @@ const BIN_NAME: Record<ProviderId, string> = {
   pi: 'pi',
   omp: 'omp',
   fx: 'fx',
-  muse: 'muse'
+  muse: 'muse',
+  antigravity: 'agy'
 }
 
 /** The ported harnesses resolve through their own finders (extra install

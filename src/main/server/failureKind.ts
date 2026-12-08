@@ -103,7 +103,8 @@ const PROVIDER_NAME: Record<ProviderId, string> = {
   pi: 'Pi',
   omp: 'OMP',
   fx: 'FX',
-  muse: 'Meta'
+  muse: 'Meta',
+  antigravity: 'Google'
 }
 
 const HARNESS_NAME: Record<ProviderId, string> = {
@@ -115,7 +116,8 @@ const HARNESS_NAME: Record<ProviderId, string> = {
   pi: 'Pi',
   omp: 'OMP',
   fx: 'FX',
-  muse: 'Muse Code'
+  muse: 'Muse Code',
+  antigravity: 'Antigravity'
 }
 
 /** What the sign-in is called where the account lives. */
