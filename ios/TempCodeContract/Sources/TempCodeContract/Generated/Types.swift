@@ -14423,14 +14423,16 @@ public struct FileDone: Codable, Hashable, Sendable {
     public let gone: [Gone]?
     public let op: String
     public let ids: [String: Id]?
+    public let unlisted: [String]?
 
-    public init(entries: [FileEntry], refused: [Refused], trashed: [String]? = nil, gone: [Gone]? = nil, op: String, ids: [String: Id]? = nil) {
+    public init(entries: [FileEntry], refused: [Refused], trashed: [String]? = nil, gone: [Gone]? = nil, op: String, ids: [String: Id]? = nil, unlisted: [String]? = nil) {
         self.entries = entries
         self.refused = refused
         self.trashed = trashed
         self.gone = gone
         self.op = op
         self.ids = ids
+        self.unlisted = unlisted
     }
 }
 

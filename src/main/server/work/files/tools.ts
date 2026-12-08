@@ -735,11 +735,13 @@ function pressed(act: WorkCtx, p: FileAct, sessionId: string, done: FileDone): {
   // A delete Windows made with no bin entry here says where it went: no Undo or Put back can bring it from this computer.
   const where = p.verb === 'trash' && done.gone?.length ? ` ${goneWords(done.gone, went.length)}` : ''
   const left = done.refused.length ? ` Not done: ${done.refused.map((r) => `${r.name} (${r.text})`).join('; ')}` : ''
+  // What moved and was taken elsewhere since, before it could be listed: it went, and its receipt is the write's.
+  const lost = done.unlisted?.length ? ` ${done.unlisted.join(', ')} could not be found where ${done.unlisted.length === 1 ? 'it' : 'they'} went.` : ''
   // Some went and some this disk could move only as a copy and a removal: those are named, and wait as an item of their own (`hold`).
   const press = done.refused.filter((r) => r.text.includes(IN_PLACE_ONLY)).map((r) => r.name)
   // The rest it refused, each as data: an Undo reads them to say what it did not put back (`undoActs`).
   const refused = done.refused.filter((r) => !r.text.includes(IN_PLACE_ONLY)).map((r) => ({ name: r.name, text: r.text }))
-  return { summary: `${PAST_ACT[p.verb]}: ${went.map((e) => e.name).join(', ')}.${where}${left}`, ref: { keys: went.map((e) => e.key), asked: words.summary, ...(p.verb === 'trash' ? {} : { left: done.entries.map((e) => leftOf(e, done.ids)) }), ...(press.length ? { needPress: press } : {}), ...(refused.length ? { refused } : {}) } }
+  return { summary: `${PAST_ACT[p.verb]}: ${went.map((e) => e.name).join(', ')}.${where}${lost}${left}`, ref: { keys: went.map((e) => e.key), asked: words.summary, ...(p.verb === 'trash' ? {} : { left: done.entries.map((e) => leftOf(e, done.ids)) }), ...(press.length ? { needPress: press } : {}), ...(refused.length ? { refused } : {}) } }
 }
 
 /** One thing a change left, as its Undo must find it again: its key, its name, and a file's version. */

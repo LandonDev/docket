@@ -10,6 +10,7 @@ import { fileMakerFor } from './hooks'
 import { blankOf, formIn, MAKER_KIND, notOffered, offersIn, templateExts, templateRefused } from './make'
 import { fileMoved } from './moved'
 import { folderEntry } from './places/folder'
+import { rowOfStats, type DiskRow } from './places/disk'
 import { trashAfterMove as trashSource, trashInLibrary } from './trash'
 import { libraryEntry, libraryKey, teamsPlaces, type LibraryPlace } from './places/teams'
 import { admitCaller, ASK_FIRST, locate, NO_WORKSPACE, workspaceHere, type DoorPlace, type WorkspaceRow } from './policy'
@@ -472,8 +473,11 @@ export async function moveVerb(ctx: WorkCtx, by: Caller, p: MoveAsk, method: str
     const done: string[] = []
     const moved: NonNullable<MoveDone['moved']> = []
     const refused: FileDone['refused'] = []
-    // Each thing moved inside its place by its identity on its disk, and the folder it left's, by its new path.
+    // Each thing moved inside its place by its identity on its disk, and the folder it left's, by its new path; and
+    // as a look just before its rename said it (a rename keeps its size and time): its receipt where its new name can
+    // no longer be listed.
     const idsAt = new Map<string, { id: string; from: string }>()
+    const rowsAt = new Map<string, DiskRow>()
     const changed = new Set<string>([to.path])
     for (const w of all) {
       const name = basename(w.path)
@@ -492,8 +496,10 @@ export async function moveVerb(ctx: WorkCtx, by: Caller, p: MoveAsk, method: str
             boundThing(p, i, w, { version: true })
             const id = idOf(w.path)
             const from = idOf(dirname(w.path))
+            const row = rowOfStats(name, lstatSync(w.path))
             const there = await moveInside(ctx, w, fenceOf(w.root, to.root), to.path, name, key, inPlaceOnly(p.origin), provedAt(p, i, w, inPlaceOnly(p.origin)))
             if (id && from) idsAt.set(there, { id, from })
+            rowsAt.set(there, { ...row, name: basename(there) })
             return there
           })
         } else {
@@ -512,11 +518,21 @@ export async function moveVerb(ctx: WorkCtx, by: Caller, p: MoveAsk, method: str
       }
     }
     said(ctx, by, p.workspaceId, changed, method)
-    // A thing moved since by another (its folder taken aside by sync) is no longer listed where it went; it still went.
-    const found = await Promise.all(done.map((path) => entryOf(ctx, by, p.workspaceId, path, method).catch(() => null)))
-    const entries = found.filter((e): e is FileEntry => e !== null)
-    const ids = Object.fromEntries(found.flatMap((e, i) => (e && idsAt.has(done[i]!) ? [[e.key, idsAt.get(done[i]!)!]] : [])))
-    return { entries, refused, op: p.op, moved, ...(Object.keys(ids).length ? { ids } : {}) }
+    // A thing moved and then taken elsewhere by another (its folder moved aside by sync) can no longer be listed where it
+    // went: it still went, and keeps its receipt from the write, said (`unlisted`).
+    const unlisted: string[] = []
+    const entries = await Promise.all(
+      done.map(async (path) => {
+        const listed = await entryOf(ctx, by, p.workspaceId, path, method).catch((err: unknown) => (rowsAt.has(path) ? null : Promise.reject(err)))
+        if (listed) return listed
+        const row = rowsAt.get(path)
+        if (!row) throw new Error(`${basename(path)} moved, and is not there now.`)
+        unlisted.push(row.name)
+        return to.library ? libraryEntry(to.library, dirname(path), row) : folderEntry(ctx.host, dirname(path), row)
+      })
+    )
+    const ids = Object.fromEntries(entries.flatMap((e, i) => (idsAt.has(done[i]!) ? [[e.key, idsAt.get(done[i]!)!]] : [])))
+    return { entries, refused, op: p.op, moved, ...(Object.keys(ids).length ? { ids } : {}), ...(unlisted.length ? { unlisted } : {}) }
   })
 }
 

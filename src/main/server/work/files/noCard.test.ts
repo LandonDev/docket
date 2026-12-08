@@ -222,6 +222,28 @@ describe('a tidy in a place others can open, in a thread he asked', () => {
     expect(existsSync(general('Budgets', 'A.txt'))).toBe(false)
   })
 
+  it('a thing moved and then renamed by a teammate before it could be listed keeps its receipt: the Result says so, and his Undo names it as not undone (Sol R3-S4)', async () => {
+    mkdirSync(general('Old'))
+    writeFileSync(general('Old', 'A.txt'), 'A')
+    writeFileSync(general('Old', 'B.txt'), 'B')
+    // After A.txt's rename into Budgets and before B.txt's, a teammate renames A.txt there.
+    writeSeams.beforeRename = (to) => void (to.endsWith(join('Budgets', 'B.txt')) && renameSync(general('Budgets', 'A.txt'), general('Budgets', 'A by them.txt')))
+    try {
+      const got = await call('files_move', { place: GENERAL, paths: ['Old/A.txt', 'Old/B.txt'], to: { place: GENERAL, path: 'Budgets' } }, toolCtx(ctx))
+      expect(got.isError).toBeFalsy()
+    } finally {
+      writeSeams.beforeRename = undefined
+    }
+    const row = outbox.store.list({ show: 'all' }).find((r) => r.via === 'asked')!
+    expect(row.state).toBe('sent')
+    expect((row.result as { summary: string }).summary).toContain('A.txt could not be found where it went.')
+    expect(((row.result as { ref: { left: { name: string }[] } }).ref.left).map((l) => l.name)).toEqual(['A.txt', 'B.txt'])
+    const undone = await undoAsSeen(journal()[0]!.id)
+    expect(undone.summary.slice(undone.summary.indexOf(NOT_UNDONE))).toContain('A.txt')
+    expect(readFileSync(general('Old', 'B.txt'), 'utf8')).toBe('B')
+    expect(readFileSync(general('Budgets', 'A by them.txt'), 'utf8')).toBe('A')
+  })
+
   it('his Undo moves back a folder whose identity was never read by its name and kind, as before, and says it could not check', async () => {
     mkdirSync(general('Drafts'))
     await call('files_move', { place: GENERAL, paths: ['Drafts'], name: 'Archive' }, toolCtx(ctx))

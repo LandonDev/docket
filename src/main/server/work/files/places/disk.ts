@@ -36,6 +36,12 @@ export interface DiskRow {
 /** Names no list shows: dot files, Office's lock files, a desktop's own bookkeeping. */
 export const hiddenName = (name: string): boolean => name.startsWith('.') || name.startsWith('~$') || name === 'Icon\r' || name === 'desktop.ini' || name === 'Thumbs.db' || name.endsWith('.tmp')
 
+/** A row as a look at it says it: its name, kind, size and time. */
+export function rowOfStats(name: string, s: Stats): DiskRow {
+  const dir = s.isDirectory()
+  return { name, dir, kind: dir ? 'folder' : kindOfEntry(name).kind, changed: Math.round(s.mtimeMs), ...(dir ? {} : { size: s.size, local: bytesHere(s) }), stated: true }
+}
+
 /** Whether a file's bytes are on this disk: a cloud-only file (macOS's "dataless") has its full size and no blocks. */
 export const bytesHere = (s: Pick<Stats, 'size' | 'blocks'>): boolean => s.size === 0 || s.blocks > 0
 
@@ -283,10 +289,8 @@ export class DiskLister {
   async row(path: string): Promise<DiskRow | null> {
     try {
       const s = await lstat(path)
-      const name = path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1)
       if (s.isSymbolicLink() || (!s.isDirectory() && !s.isFile())) return null
-      const dir = s.isDirectory()
-      return { name, dir, kind: dir ? 'folder' : kindOfEntry(name).kind, changed: Math.round(s.mtimeMs), ...(dir ? {} : { size: s.size, local: bytesHere(s) }), stated: true }
+      return rowOfStats(path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1), s)
     } catch {
       return null
     }
