@@ -7,15 +7,17 @@ import type { EtaReport, EtaReportOwn } from './contract-eta'
  * computer's page in Settings, the command (scripts/eta-report.ts).
  */
 
+/** A model's family and its harness in his words ("Opus on Claude Code"): the report's lines and its table name a model one way. */
+export const modelWords = (o: { family: string; harness: string }): string => `${FAMILY[o.family] ?? o.family}${o.harness ? ` on ${HARNESS[o.harness] ?? o.harness}` : ''}`
 const FAMILY: Record<string, string> = { opus: 'Opus', fable: 'Fable', gpt: 'GPT', sonnet: 'Sonnet', muse: 'Muse' }
 const HARNESS: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', muse: 'Muse Code' }
-const times = (x: number): string => (x >= 10 ? x.toFixed(0) : x >= 1 ? x.toFixed(1) : x.toFixed(2))
+export const times = (x: number): string => (x >= 10 ? x.toFixed(0) : x >= 1 ? x.toFixed(1) : x.toFixed(2))
 const inTen = (x: number): string => `${Math.round(x * 10)} times in 10`
 /** Which sentence asked for the minutes (track.ts ESTIMATE_WORDS_VERSION): a level is one wording's. */
-const wording = (words: number): string => (words <= 1 ? 'asked with the first wording' : words === 2 ? 'asked with the wording of 2026-12-07' : words === 3 ? 'asked with the wording of 2026-12-08' : `asked with wording ${words}`)
+export const wording = (words: number): string => (words <= 1 ? 'asked with the first wording' : words === 2 ? 'asked with the wording of 2026-12-07' : words === 3 ? 'asked with the wording of 2026-12-08' : `asked with wording ${words}`)
 /** How few looks near a percent make a reading of it. */
-const PERCENT_LOOKS = 5
-const minutes = (ms: number): string => `${Math.max(1, Math.round(ms / 60_000))} min`
+export const PERCENT_LOOKS = 5
+export const minutes = (ms: number): string => `${Math.max(1, Math.round(ms / 60_000))} min`
 
 /** The report as the lines he reads: one a model, the board's, the restarts. Says so where nothing was kept. */
 export function reportWords(r: EtaReport): string[] {

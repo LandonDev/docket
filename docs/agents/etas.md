@@ -551,8 +551,9 @@ a clock time he can read off the board. Read this before changing
   ask, and when the host reckoned the work would end just before and
   just after, read with `leftNow`, which settles nothing: the work left
   alone, no wait and nothing held, so not the time a board showed).
-  **The report** (`EtaReport.restate`, `reportWords`, on a computer's
-  page in Settings): "Minutes kept true, the last 7 days: Opus on Claude
+  **The report** (`EtaReport.restate`: rows of the table on a computer's
+  page in Settings, `reportTable`, and a line the command prints,
+  `reportWords`): "Minutes kept true, the last 7 days: Opus on Claude
   Code, asked 14 times, it said its minutes again after 9. 6 of 9 builds
   restated. The host's reckoning was 12 min from the end after a
   restatement, 31 min before (17 restatements)." Builds and
@@ -1686,10 +1687,27 @@ a clock time he can read off the board. Read this before changing
   `{ reports }`, the last 7 days then the last 30: `Etas.report`,
   `eta/report.ts` `etaReport`, `EtaReport` in contract-eta.ts; a read,
   relayed over a link; no NaN crosses the wire, a number there is none of
-  is null), and every reader says them with one function
-  (`reportWords`, src/shared/etaReportWords.ts): the page, and the
-  command `bun scripts/eta-report.ts [--db <docket.db>] [--days 7]`. A
-  host from before the method draws no section. From what the host kept
+  is null), and two pure functions read them. The page draws a table
+  (`reportTable`, src/shared/etaReportTable.ts, drawn by
+  `ExpectedTimes.tsx` on the design system's `Table`): a row a measure,
+  a column a window ("7 days", "30 days"), each figure right-aligned in
+  tabular figures under its window's name, so the week and the month are
+  read across. Its sections are the lines' own, in their order: Threads'
+  own minutes (a model a row group of its own under its name, which
+  keeps its provider's mark and says which words asked under it; one
+  that gave no minutes after those with figures), The board's
+  times, Minutes kept true, The percent done, The host. A window that
+  kept nothing for a row says "None" there; a section nothing was kept
+  for says so once in its rows' place; a section the host keeps no
+  record for is not drawn. The command
+  `bun scripts/eta-report.ts [--db <docket.db>] [--days 7]` prints the
+  same numbers as sentences (`reportWords`,
+  src/shared/etaReportWords.ts), a window after a window. Both say a
+  figure one way (the words file's `times`, `modelWords`, `wording`),
+  and a part added to `EtaReport` is added to both: etaReportTable.test.ts
+  fails on a part the table does not read (`TABLE_READS`). A
+  host from before the method draws no section. The sentences, as the
+  command prints them: From what the host kept
   and nothing else (numbers, no word of a thread):
   "Threads' own minutes, the last 7 days: Opus on Claude Code ran 1.4
   times long (a run took 0.70 of what its thread said, 0.50 to 3.0 for 8
