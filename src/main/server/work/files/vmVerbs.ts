@@ -17,7 +17,7 @@ import type { ShownWrites } from './copies'
 import { dropName } from './names'
 import { workspaceHere, type DoorPlace } from './policy'
 import type { Caller } from '../modules'
-import { fileLocked, FileRefused, GUEST_UNREAD, HASH_MAX, NAME_TAKEN, NOT_ITS_FOLDER, NOT_ITS_THING, OpLost, withFileLocks } from './write'
+import { fileLocked, FileRefused, GUEST_UNREAD, HASH_MAX, NAME_TAKEN, NOT_ITS_FOLDER, NOT_ITS_THING, OpLost, UNCHECKABLE, withFileLocks } from './write'
 
 /**
  * New, rename, move, edit and delete in a library OneDrive syncs in the Windows VM this host keeps
@@ -185,14 +185,45 @@ async function provedOrBack(ctx: WorkCtx, e: GuestEntry, was: string, i: number,
 }
 
 /**
- * A thing's identity in the guest, whatever its name: its creation time as the helper reads it (`created`, 100 ns
- * ticks), which a rename or a move keeps and a thing made in its place does not. Null from a helper built before it
- * said so: his Undo then goes by name and kind alone, and says so (tools.ts `undoActs`).
+ * A thing's identity in the guest, whatever its name or times: the volume's serial and its file id as the helper reads
+ * them on a handle (`fileId`, FILE_ID_INFO), which a rename or a move keeps and nothing else carries over (Sol R5-S1).
+ * Null from a helper built before it said so. A creation time (`created`, an older receipt's `vm:` id) is no identity:
+ * NTFS can give a thing made in another's place the old one's time.
  */
 export function guestIdOf(e: GuestEntry): string | null {
-  const created = (e as GuestEntry & { created?: unknown }).created
-  return typeof created === 'string' && /^[1-9]\d*$/.test(created) ? `vm:${created}` : null
+  const id = (e as GuestEntry & { fileId?: unknown }).fileId
+  return typeof id === 'string' && /^[0-9a-f]{16}:[0-9a-f]{32}$|^f\d+$/.test(id) ? `vmf:${id}` : null
 }
+/** The helper takes his Undo's identities and checks them on the handles it writes through (TcOffice.cs `MoveProven`). */
+export const PROVEN_VERB = 'files.proven'
+/** The guest's own word for a thing (an identity as `guestIdOf` makes it, without its mark). */
+const guestWord = (id: string | undefined): string | undefined => (id?.startsWith('vmf:') ? id.slice(4) : undefined)
+/** A helper's refusal that the thing or folder is another (it checked it on its handle): his Undo's permanent refusal, in the bound's words. */
+const NOT_THE_ONE = /^(.+) is not the one the change moved, so nothing was done\.$/
+/**
+ * His Undo's way back in the VM goes only to a helper that checks its identities on the handles it writes through
+ * (`PROVEN_VERB`), with each identity it must find: the thing's and, for a move, the folder it goes back into's. One
+ * without a helper's word for them is refused for now (`UNCHECKABLE`), and keeps his Undo.
+ */
+function provenArgs(ctx: WorkCtx, i: number, bound: VmBound | undefined, name: string): Record<string, string> {
+  const id = bound?.id?.(i)
+  if (id === undefined && bound?.intoId === undefined) return {}
+  const expectId = guestWord(id)
+  const intoId = guestWord(bound?.intoId)
+  if (!vmVerbs(ctx.db).includes(PROVEN_VERB) || (id !== undefined && !expectId) || (bound?.intoId !== undefined && !intoId)) throw new Error(UNCHECKABLE(name))
+  return { ...(expectId ? { expectId } : {}), ...(intoId ? { intoId } : {}) }
+}
+/** A guest change of his Undo's way back: the helper's refusal that a thing is another is said as the bound says it. */
+async function provenChange(verb: 'files.rename' | 'files.move', args: Record<string, unknown> & { op: string }, bound: VmBound | undefined): Promise<{ entry: GuestEntry; fromId?: string }> {
+  try {
+    return await guestChange<{ entry: GuestEntry; fromId?: string }>(verb, args)
+  } catch (err) {
+    const other = bound ? NOT_THE_ONE.exec(message(err)) : null
+    if (other) throw new Error(bound!.says(other[1]!))
+    throw err
+  }
+}
+const fromWord = (fromId: unknown): string | null => (typeof fromId === 'string' && fromId ? guestIdOf({ fileId: fromId } as never) : null)
 /** The identity of what lies at a guest path now; null where the helper cannot say (an older one), nothing is there, or the read did not answer. */
 export async function guestIdAt(path: string): Promise<string | null> {
   try {
@@ -220,11 +251,13 @@ export async function vmRename(ctx: WorkCtx, workspaceId: string, w: VmWhere, na
   const to = inDir(dir, name)
   const key = libraryKey(w.library, to)
   const expect = bound?.version(0)
-  // The folder it stays in, read before the change: a folder put at that path after it is not the one recorded.
   let from: string | null = null
   const moved = await withFileLocks([w.key, key], async () => {
-    from = await guestIdAt(dir)
-    const e = (await guestChange<{ entry: GuestEntry }>('files.rename', { path: w.path, name, op: guestOp(op), ...(expect ? { expect } : {}) })).entry
+    const proven = provenArgs(ctx, 0, bound, baseOf(w.path))
+    const answer = await provenChange('files.rename', { path: w.path, name, op: guestOp(op), ...(expect ? { expect } : {}), ...proven }, bound)
+    const e = answer.entry
+    // The folder it stays in, by the helper's word on the handle it held through the rename.
+    from = fromWord(answer.fromId)
     await provedOrBack(ctx, e, w.path, 0, bound, guestOp(`${op}:back`))
     carry(ctx, w, e, key)
     return e
@@ -262,10 +295,12 @@ export async function vmMove(ctx: WorkCtx, workspaceId: string, all: readonly Vm
         // A held act's thing, as the guest finds it now, under its lock: the one before it took its time to move.
         await check?.(i)
         const expect = bound?.version(i)
-        // The folder it leaves, by its identity before the move: one put at that path after it is never recorded as
-        // the folder it left, so his Undo will not put it into that one.
-        const from = await guestIdAt(dirOf(w.path))
-        const e = (await guestChange<{ entry: GuestEntry }>('files.move', { path: w.path, dir: to.path, op: guestOp(op, i), ...(expect ? { expect } : {}) })).entry
+        const proven = provenArgs(ctx, i, bound, name)
+        const answer = await provenChange('files.move', { path: w.path, dir: to.path, op: guestOp(op, i), ...(expect ? { expect } : {}), ...proven }, bound)
+        const e = answer.entry
+        // The folder it left, by the helper's word on the handle it held on it through the move: one put at that path
+        // since is never recorded as the folder it left (Sol R3-S3, R5-S1).
+        const from = fromWord(answer.fromId)
         await provedOrBack(ctx, e, w.path, i, bound, guestOp(`${op}:back`, i))
         carry(ctx, w, e, key)
         return { e, from }

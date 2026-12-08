@@ -105,6 +105,7 @@ public static class Proof {
     using (var k = Registry.CurrentUser.CreateSubKey(Provider)) { k.SetValue("MountPoint", root); k.SetValue("LibraryType", "teamsite"); }
     try {
       Deletes(root);
+      Proven(root);
       Renames(root);
       Carries(root);
     } finally {
@@ -218,6 +219,44 @@ public static class Proof {
     Ask("files.unstage", Args("op", op4), out no);
     Ask("files.unstage", Args("op", op3), out no);
     Say("a copy that stopped lets go of what it staged", Directory.GetFiles(carry, "*.part").Length == before - 2, new object[] { before, Directory.GetFiles(carry, "*.part").Length });
+  }
+
+  // His Undo's way back (`expectId`, `intoId`, Sol R5-S1): the identity the helper reports is the volume's serial and the
+  // file id, read on a handle; a rename or a move checks both on the handles it writes through, and refuses another.
+  static void Proven(string root) {
+    string no;
+    var a = Path.Combine(root, "TempCode proof proven");
+    Directory.CreateDirectory(a);
+    var into = Path.Combine(root, "TempCode proof proven into");
+    Directory.CreateDirectory(into);
+    var stat = Ask("files.stat", Args("path", a), out no) as Dictionary<string, object>;
+    var id = Field(stat, "fileId") as string;
+    var intoId = Field(Ask("files.stat", Args("path", into), out no), "fileId") as string;
+    Say("a folder's identity is its volume and file id, read on a handle", id != null && System.Text.RegularExpressions.Regex.IsMatch(id, "^[0-9a-f]{16}:[0-9a-f]{32}$") && intoId != null && id != intoId, new object[] { id, intoId });
+
+    var got = Ask("files.rename", Args("path", a, "name", "TempCode proof proven 2", "op", Op(), "expectId", id), out no);
+    var renamed = Path.Combine(root, "TempCode proof proven 2");
+    Say("the very folder renames through its checked handle, keeps its id, and the answer names the folder it stayed in", no == null && Directory.Exists(renamed) && Field(Field(got, "entry"), "fileId") as string == id && Field(got, "fromId") is string, got ?? no);
+
+    // Another folder made in its place at once, of the same name: NTFS may give it the old one's creation time; its id is its own.
+    Directory.Move(renamed, Path.Combine(root, "TempCode proof proven aside"));
+    Directory.CreateDirectory(renamed);
+    var sameTime = Directory.GetCreationTimeUtc(renamed) == Directory.GetCreationTimeUtc(Path.Combine(root, "TempCode proof proven aside"));
+    got = Ask("files.rename", Args("path", renamed, "name", "TempCode proof proven 3", "op", Op(), "expectId", id), out no);
+    Say("a folder made in its place is refused by its id, nothing renamed (whatever its creation time)", got == null && no != null && no.EndsWith("is not the one the change moved, so nothing was done.") && Directory.Exists(renamed) && !Directory.Exists(Path.Combine(root, "TempCode proof proven 3")), new object[] { no, sameTime });
+
+    // A move into a folder by its id: the right folder takes it; another at that name refuses it.
+    var f = Path.Combine(root, "TempCode proof proven.txt");
+    File.WriteAllText(f, "proven");
+    var fid = Field(Ask("files.stat", Args("path", f), out no), "fileId") as string;
+    got = Ask("files.move", Args("path", f, "dir", into, "op", Op(), "expectId", fid, "intoId", intoId), out no);
+    Say("a file moves into the very folder named, through its handles", no == null && File.Exists(Path.Combine(into, "TempCode proof proven.txt")), got ?? no);
+    var back = Path.Combine(into, "TempCode proof proven.txt");
+    Directory.Move(into, Path.Combine(root, "TempCode proof proven into aside"));
+    Directory.CreateDirectory(into);
+    File.WriteAllText(f, "theirs");
+    got = Ask("files.move", Args("path", f, "dir", into, "op", Op(), "intoId", intoId), out no);
+    Say("a folder put at that name since is refused by its id, nothing moved", got == null && no != null && no.EndsWith("is not the one the change moved, so nothing was done.") && File.Exists(f) && !File.Exists(Path.Combine(into, "TempCode proof proven.txt")), no);
   }
 
   static void Renames(string root) {

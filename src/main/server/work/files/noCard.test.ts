@@ -321,6 +321,19 @@ describe('a tidy in a place others can open, in a thread he asked', () => {
     expect(existsSync(general('Drafts'))).toBe(false)
   })
 
+  it('a receipt whose identity is a VM creation time proves nothing: the thing is left where it is and Undo kept (Sol R5-S1)', async () => {
+    mkdirSync(general('Drafts'))
+    await call('files_move', { place: GENERAL, paths: ['Drafts'], name: 'Archive' }, toolCtx(ctx))
+    const row = outbox.store.list({ show: 'all' }).find((r) => r.via === 'asked')!
+    const result = row.result as { ref: { left: { id?: string }[] } }
+    for (const l of result.ref.left) l.id = 'vm:132000000000000001'
+    rig.db.prepare('UPDATE work_held_acts SET result = ? WHERE id = ?').run(JSON.stringify(result), row.id)
+    const kept = await undoAsSeen(journal()[0]!.id)
+    expect(kept.undoneAt).toBeNull()
+    expect(kept.summary).toContain('Archive could not be checked as the one the change moved, so it was left as it is.')
+    expect(existsSync(general('Archive')) && !existsSync(general('Drafts'))).toBe(true)
+  })
+
   it('leaves a file that changed since as it is, and says so on the Result', async () => {
     writeFileSync(general('A.txt'), 'a')
     writeFileSync(general('B.txt'), 'b')

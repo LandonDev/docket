@@ -18,7 +18,7 @@ import { setRoots } from '../office/files/library'
 import { makeRig, peer, WS, type Rig } from './testkit'
 import { goneWords, setSystemBin } from './trash'
 import { IN_PLACE_ONLY, writeSeams } from './write'
-import { fileActKind, fileActWords, filesPreamble, filesTools, notSent, NO_PLACE_IN_CHAT, OLDER_IN_PLACE, pressOp, searchWalk } from './tools'
+import { fileActKind, fileActWords, filesPreamble, filesTools, notSent, NO_PLACE_IN_CHAT, OLDER_IN_PLACE, OLDER_PROOF, pressOp, searchWalk } from './tools'
 import { setSearchWake } from './search'
 import { setVmState } from '../office/vm/office'
 
@@ -663,6 +663,31 @@ describe('a change with no card, written on another computer of his (docs/agents
     } finally {
       writeSeams.across = false
     }
+  })
+
+  it("his Undo's way back goes to another computer as `proven`; a writer from before the per-file checks refuses it, nothing changes, and the Undo keeps it (Sol R5-S1)", async () => {
+    const act = { from: 'act' as const, id: 'h1', digest: 'd'.repeat(64), things: [{ key: 'k', version: '1:2:', id: '1:2' }], inPlace: true }
+    expect(wireOrigin(act)).toMatchObject({ from: 'proven' })
+    expect(readOrigin(wireOrigin(act))).toEqual(act)
+    expect(wireOrigin({ ...act, things: [{ key: 'k', version: '1:2:' }], intoId: '3:4' })).toMatchObject({ from: 'proven' })
+    // A writer of rounds before: it knows `inPlace`, and not `proven`.
+    const ROUND4 = z.discriminatedUnion('from', [z.object({ from: z.literal('window') }), z.object({ from: z.literal('act'), id: z.string(), digest: z.string() }), z.object({ from: z.literal('inPlace'), id: z.string(), digest: z.string() })])
+    const sent: unknown[] = []
+    const older = async (verb: string, params: Record<string, unknown>) => {
+      if (['stat', 'places', 'list'].includes(verb)) return farBox(verb, params)
+      sent.push(params.origin)
+      if (!ROUND4.safeParse(params.origin).success) throw new Error(`the arguments do not fit work.files.${verb}: invalid`)
+      return farBox(verb, params)
+    }
+    rig.settings.set(WS, { mayUseDesktop: [rig.ctx.host] })
+    const mac = workCtx({ host: 'env_mac', far: (verb, params) => older(verb, params as Record<string, unknown>) })
+    await call('files_move', { place: TEAM_GENERAL, host: rig.ctx.host, paths: ['Plan.docx'], name: 'Plan v2.docx' }, toolCtx(mac))
+    const row = outbox.store.list({})[0]!
+    const payload = fileActKind.payload.parse(row.payload) as FileAct
+    payload.things[0]!.id = '1:2'
+    await expect(fileActKind.execute(payload, { ...mac, item: { sessionId: 't1', workspaceId: WS, ref: { at: 'host', id: row.id }, via: 'undo' } } as never)).rejects.toThrow(`Plan.docx could not be checked as the one that moved, so nothing was done. ${OLDER_PROOF}`)
+    expect(sent).toEqual([expect.objectContaining({ from: 'proven' })])
+    expect(team('Plan.docx', 'Plan v2.docx')).toEqual(['Plan.docx'])
   })
 
   it('the shape reads back as the act it stands for, and only a rename or a move of an act with no card takes it', () => {

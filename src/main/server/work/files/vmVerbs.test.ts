@@ -35,7 +35,7 @@ vi.mock('../formats/exporter', () => ({ exportDoc: async () => ({ name: 'Minutes
 
 const TOP = 'C:\\Users\\tcuser\\Dummy U\\Esports Staff - Documents'
 const GENERAL = `${TOP}\\General`
-const VERBS = ['files.mkdir', 'files.rename', 'files.move', 'files.write', 'files.recycle', 'files.restore', 'files.outcome']
+const VERBS = ['files.mkdir', 'files.rename', 'files.move', 'files.write', 'files.recycle', 'files.restore', 'files.outcome', 'files.proven']
 const OLD_HELPER = "Files in the Windows VM cannot be changed from here yet. Open it there."
 
 interface Call {
@@ -63,15 +63,21 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
   /** the stand-in helper's staged copies from another computer, by op */
   let staging: Map<string, Buffer>
 
-  /** each thing's creation time as the stand-in keeps it, which a rename or a move keeps; said only where `saysCreated` (a helper from before says none) */
+  /**
+   * Each thing's creation time and its file id as the stand-in keeps them, which a rename or a move keeps; said only
+   * where `saysCreated` (a helper from before says neither). A thing made in another's place may get the old one's
+   * creation time (NTFS's tunnelling), never its file id.
+   */
   let saysCreated = false
   let born = 132_000_000_000_000_000n
+  let fids = 0
   const entryOf = (path: string) => {
-    const f = disk.get(path.toLowerCase())!
-    const created = (f as { created?: string }).created
-    return { name: f.path.slice(f.path.lastIndexOf('\\') + 1), path: f.path, dir: f.dir, size: f.dir ? 0 : Buffer.from(f.data, 'base64').length, modified: f.modified, local: true, link: false, ...(saysCreated && created ? { created } : {}) }
+    const f = disk.get(path.toLowerCase())! as { path: string; dir: boolean; data: string; modified: number; created?: string; fid?: string }
+    return { name: f.path.slice(f.path.lastIndexOf('\\') + 1), path: f.path, dir: f.dir, size: f.dir ? 0 : Buffer.from(f.data, 'base64').length, modified: f.modified, local: true, link: false, ...(saysCreated && f.created ? { created: f.created, fileId: `f${f.fid}` } : {}) }
   }
-  const put = (path: string, dir = false, data = '') => disk.set(path.toLowerCase(), { path, dir, data: Buffer.from(data).toString('base64'), modified: 1000, created: String(++born) } as never)
+  const put = (path: string, dir = false, data = '') => disk.set(path.toLowerCase(), { path, dir, data: Buffer.from(data).toString('base64'), modified: 1000, created: String(++born), fid: String(++fids) } as never)
+  /** The identity the box keeps of what lies at a path (files/vmVerbs.ts `guestIdOf`). */
+  const idOf = (path: string) => `vmf:f${(disk.get(path.toLowerCase()) as unknown as { fid: string }).fid}`
   /** The helper's `VersionOf`: size, change time and the bytes' sha256. */
   const versionOf = (path: string) => {
     const e = entryOf(path)
@@ -134,10 +140,16 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
           const from = args.path as string
           const to = verb === 'files.rename' ? `${dirOf(from)}\\${args.name}` : `${args.dir}\\${from.slice(from.lastIndexOf('\\') + 1)}`
           if (disk.has(to.toLowerCase()) && to.toLowerCase() !== from.toLowerCase()) throw new Error(`A file named "${to.slice(to.lastIndexOf('\\') + 1)}" is already there.`)
-          const f = disk.get(from.toLowerCase())!
+          const f = disk.get(from.toLowerCase())! as { fid?: string }
+          // His Undo's identities, checked on what the helper opened, before anything is written (TcOffice.cs `MoveProven`).
+          const intoDir = dirOf(to)
+          const folder = disk.get(intoDir.toLowerCase()) as { fid?: string } | undefined
+          if (args.intoId && `f${folder?.fid}` !== args.intoId) throw new Error(`${intoDir.slice(intoDir.lastIndexOf('\\') + 1)} is not the one the change moved, so nothing was done.`)
+          if (args.expectId && `f${f.fid}` !== args.expectId) throw new Error(`${from.slice(from.lastIndexOf('\\') + 1)} is not the one the change moved, so nothing was done.`)
+          const parent = disk.get(dirOf(from).toLowerCase()) as { fid?: string } | undefined
           disk.delete(from.toLowerCase())
-          disk.set(to.toLowerCase(), { ...f, path: to })
-          return { entry: entryOf(to) }
+          disk.set(to.toLowerCase(), { ...(f as never), path: to })
+          return { entry: entryOf(to), ...(saysCreated && parent?.fid ? { fromId: `f${parent.fid}` } : {}) }
         }
         case 'files.recycle': {
           if (refuseRecycle) throw new Error('The Recycle Bin refused the file.')
@@ -315,23 +327,23 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
       expect(changes().at(-1)).toMatchObject({ verb: 'files.rename', args: { name: 'Plan v2.txt' } })
     })
 
-    it("keeps the thing's identity when its folder's cannot be read (Sol R4-S1)", async () => {
+    it("keeps the thing's identity when the helper does not say its folder's (Sol R4-S1)", async () => {
       saysCreated = true
       put(`${GENERAL}\\Old`, true)
       put(`${GENERAL}\\Old\\A.txt`, false, 'A')
       setVmCall(async (verb, args) => {
-        const a = (args ?? {}) as Record<string, unknown>
-        if (verb === 'files.stat' && a.path === `${GENERAL}\\Old`) throw new Error('the link dropped')
-        return guest(verb, a)
+        const answer = (await guest(verb, (args ?? {}) as Record<string, unknown>)) as Record<string, unknown>
+        if (verb === 'files.move') delete answer.fromId
+        return answer
       })
       const moved = await call<FileDone>('work.files.move', { refs: [at(`${GENERAL}\\Old\\A.txt`)], to: at(`${GENERAL}\\Budgets`), op: op() })
-      expect(Object.values(moved.ids ?? {})).toEqual([{ id: expect.stringMatching(/^vm:\d+$/) }])
+      expect(Object.values(moved.ids ?? {})).toEqual([{ id: expect.stringMatching(/^vmf:f\d+$/) }])
     })
 
     it("his Undo's read of its folder that does not answer is a refusal for now, never 'is not as it was'; once the VM answers the same way back goes (Sol R5-S2)", async () => {
       saysCreated = true
       put(`${GENERAL}\\Old`, true)
-      const oldId = `vm:${(disk.get(`${GENERAL}\\Old`.toLowerCase()) as unknown as { created: string }).created}`
+      const oldId = idOf(`${GENERAL}\\Old`)
       const file = `${GENERAL}\\Plan.txt`
       const [e] = (await call<{ entries: { key: string; size?: number; changed?: number }[] }>('work.files.stat', { refs: [at(file)] })).entries
       const origin = { from: 'act', id: 'h1', digest: 'd'.repeat(64), things: [{ key: e!.key, version: `${e!.size ?? 0}:${e!.changed ?? 0}:` }], intoId: oldId }
@@ -353,7 +365,7 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
       saysCreated = true
       put(`${GENERAL}\\Old`, true)
       put(`${GENERAL}\\Old\\A.txt`, false, 'A')
-      const oldId = `vm:${(disk.get(`${GENERAL}\\Old`.toLowerCase()) as unknown as { created: string }).created}`
+      const oldId = idOf(`${GENERAL}\\Old`)
       // Once the guest has moved A.txt, sync renames Old and makes a new Old.
       setVmCall(async (verb, args) => {
         const answer = await guest(verb, (args ?? {}) as Record<string, unknown>)
@@ -366,7 +378,7 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
         return answer
       })
       const moved = await call<FileDone>('work.files.move', { refs: [at(`${GENERAL}\\Old\\A.txt`)], to: at(`${GENERAL}\\Budgets`), op: op() })
-      expect(Object.values(moved.ids ?? {})).toEqual([{ id: expect.stringMatching(/^vm:\d+$/), from: oldId }])
+      expect(Object.values(moved.ids ?? {})).toEqual([{ id: expect.stringMatching(/^vmf:f\d+$/), from: oldId }])
     })
 
     it('a rename and a move answer each thing by the guest\'s creation time, and the folder it left; an older helper says none', async () => {
@@ -374,11 +386,11 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
       put(GENERAL, true)
       put(`${GENERAL}\\Drafts`, true)
       const renamed = await call<FileDone>('work.files.rename', { ref: at(`${GENERAL}\\Drafts`), name: 'Archive', op: op() })
-      const folderId = `vm:${(disk.get(`${GENERAL}\\Archive`.toLowerCase()) as unknown as { created: string }).created}`
-      const general = `vm:${(disk.get(GENERAL.toLowerCase()) as unknown as { created: string }).created}`
+      const folderId = idOf(`${GENERAL}\\Archive`)
+      const general = idOf(GENERAL)
       expect(renamed.ids).toEqual({ [renamed.entries[0]!.key]: { id: folderId, from: general } })
       const moved = await call<FileDone>('work.files.move', { refs: [at(`${GENERAL}\\Plan.txt`)], to: at(`${GENERAL}\\Budgets`), op: op() })
-      expect(Object.values(moved.ids ?? {})).toEqual([{ id: expect.stringMatching(/^vm:\d+$/), from: general }])
+      expect(Object.values(moved.ids ?? {})).toEqual([{ id: expect.stringMatching(/^vmf:f\d+$/), from: general }])
       saysCreated = false
       const old = await call<FileDone>('work.files.rename', { ref: at(`${GENERAL}\\Archive`), name: 'Drafts', op: op() })
       expect(old.ids).toBeUndefined()
@@ -388,11 +400,11 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
       saysCreated = true
       put(`${GENERAL}\\Archive`, true)
       const [entry] = (await call<{ entries: { key: string }[] }>('work.files.stat', { refs: [at(`${GENERAL}\\Archive`)] })).entries
-      const moved = `vm:${(disk.get(`${GENERAL}\\Archive`.toLowerCase()) as unknown as { created: string }).created}`
+      const moved = idOf(`${GENERAL}\\Archive`)
       const back = (id: string) => ({ from: 'act', id: 'h1', digest: 'd'.repeat(64), inPlace: true, things: [{ key: entry!.key, version: '0:1000:', unversioned: true, id }] })
       // Another folder at that path: refused before the guest changes anything.
       const before = changes().length
-      await expect(call('work.files.rename', { ref: at(`${GENERAL}\\Archive`), name: 'Drafts', op: op(), origin: back('vm:1') })).rejects.toThrow('Archive is not as it was when this was held')
+      await expect(call('work.files.rename', { ref: at(`${GENERAL}\\Archive`), name: 'Drafts', op: op(), origin: back('vmf:f-1') })).rejects.toThrow('Archive is not as it was when this was held')
       expect(changes()).toHaveLength(before)
       // A helper from before cannot say: a change that kept an identity is refused, never moved by name (Sol R2-S3)…
       saysCreated = false
@@ -409,10 +421,10 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
       expect(disk.has(`${GENERAL}\\Archive`.toLowerCase())).toBe(true)
       // Into a folder: only the one the things left, by the guest's word.
       put(`${GENERAL}\\Old`, true)
-      const oldId = `vm:${(disk.get(`${GENERAL}\\Old`.toLowerCase()) as unknown as { created: string }).created}`
+      const oldId = idOf(`${GENERAL}\\Old`)
       const [plan] = (await call<{ entries: { key: string; size?: number; changed?: number }[] }>('work.files.stat', { refs: [at(`${GENERAL}\\Plan.txt`)] })).entries
       const into = (intoId: string) => ({ from: 'act', id: 'h1', digest: 'd'.repeat(64), things: [{ key: plan!.key, version: `${plan!.size ?? 0}:${plan!.changed ?? 0}:` }], into: undefined, intoId })
-      await expect(call('work.files.move', { refs: [at(`${GENERAL}\\Plan.txt`)], to: at(`${GENERAL}\\Old`), op: op(), asked: true, origin: into('vm:2') })).rejects.toThrow('Old is not as it was when this was held')
+      await expect(call('work.files.move', { refs: [at(`${GENERAL}\\Plan.txt`)], to: at(`${GENERAL}\\Old`), op: op(), asked: true, origin: into('vmf:f-2') })).rejects.toThrow('Old is not as it was when this was held')
       const done = await call<FileDone>('work.files.move', { refs: [at(`${GENERAL}\\Plan.txt`)], to: at(`${GENERAL}\\Old`), op: op(), asked: true, origin: into(oldId) })
       expect(done.entries.map((e) => e.name)).toEqual(['Plan.txt'])
     })
@@ -439,7 +451,7 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
     it("his Undo of two things into a folder: one put at that path between the two moves takes neither the second, nor the first's place (Sol R2-S3)", async () => {
       saysCreated = true
       put(`${GENERAL}\\Old`, true)
-      const oldId = `vm:${(disk.get(`${GENERAL}\\Old`.toLowerCase()) as unknown as { created: string }).created}`
+      const oldId = idOf(`${GENERAL}\\Old`)
       const files = [`${GENERAL}\\Plan.txt`, `${GENERAL}\\Notes.txt`]
       const stat = await Promise.all(files.map(async (f) => (await call<{ entries: { key: string; size?: number; changed?: number }[] }>('work.files.stat', { refs: [at(f)] })).entries[0]!))
       const things = stat.map((e) => ({ key: e.key, version: `${e.size ?? 0}:${e.changed ?? 0}:` }))
@@ -467,49 +479,64 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
       expect(changes().filter((c) => c.verb === 'files.move')).toHaveLength(1)
     })
 
-    it("his Undo's folder swapped after the host's look and before the guest's move: the thing stays where it landed, said, and nothing moves it back by path (Sol R3-S1)", async () => {
+    it("his Undo's folder replaced after the host's look, as the guest writes: the helper finds it another on its handle and writes nothing (Sol R5-S1)", async () => {
       saysCreated = true
       put(`${GENERAL}\\Old`, true)
-      const oldId = `vm:${(disk.get(`${GENERAL}\\Old`.toLowerCase()) as unknown as { created: string }).created}`
+      const oldId = idOf(`${GENERAL}\\Old`)
       const file = `${GENERAL}\\Plan.txt`
       const [e] = (await call<{ entries: { key: string; size?: number; changed?: number }[] }>('work.files.stat', { refs: [at(file)] })).entries
       setVmCall(async (verb, args) => {
         const a = (args ?? {}) as Record<string, unknown>
+        // Sync puts another Old in its place, of the same creation time, while the request is on its way.
         if (verb === 'files.move' && a.path === file) {
-          disk.delete(`${GENERAL}\\Old`.toLowerCase())
-          put(`${GENERAL}\\Old`, true)
+          const was = disk.get(`${GENERAL}\\Old`.toLowerCase())!
+          disk.set(`${GENERAL}\\Old`.toLowerCase(), { ...was, fid: String(++fids) } as never)
         }
-        const answer = await guest(verb, a)
-        // Once it has landed, a teammate's own Plan.txt is put where it was: a return by path would find it taken.
-        if (verb === 'files.move') put(file, false, 'theirs')
-        return answer
+        return guest(verb, a)
       })
       const done = await call<FileDone>('work.files.move', { refs: [at(file)], to: at(`${GENERAL}\\Old`), op: op(), asked: true, origin: { from: 'act', id: 'h1', digest: 'd'.repeat(64), things: [{ key: e!.key, version: `${e!.size ?? 0}:${e!.changed ?? 0}:` }], intoId: oldId } })
-      expect(done).toMatchObject({ entries: [], refused: [{ name: 'Plan.txt', text: 'Plan.txt is now in Old, which is not the folder it left, so it was not undone.' }] })
-      expect(disk.has(`${GENERAL}\\Old\\Plan.txt`.toLowerCase())).toBe(true)
-      expect(Buffer.from(disk.get(file.toLowerCase())!.data, 'base64').toString()).toBe('theirs')
+      expect(done).toMatchObject({ entries: [], refused: [{ name: 'Plan.txt', text: 'Old is not as it was when this was held, so nothing was done.' }] })
+      expect(disk.has(file.toLowerCase()) && !disk.has(`${GENERAL}\\Old\\Plan.txt`.toLowerCase())).toBe(true)
       expect(changes().filter((c) => c.verb === 'files.move' || c.verb === 'files.rename')).toHaveLength(1)
     })
 
-    it("his Undo's thing replaced at the guest's move by another of its name: that one is not moved back by path either (Sol R3-S1)", async () => {
+    it("his Undo's thing replaced by another of its name, size, time and creation time as the guest writes: the helper finds it another by its file id and writes nothing (Sol R5-S1)", async () => {
       saysCreated = true
       put(`${GENERAL}\\Old`, true)
       const file = `${GENERAL}\\Plan.txt`
-      const id = `vm:${(disk.get(file.toLowerCase()) as unknown as { created: string }).created}`
+      const id = idOf(file)
       const [e] = (await call<{ entries: { key: string; size?: number; changed?: number }[] }>('work.files.stat', { refs: [at(file)] })).entries
       setVmCall(async (verb, args) => {
         const a = (args ?? {}) as Record<string, unknown>
-        // A teammate's Plan.txt takes its name, of the same size and time, just before the guest's move.
+        // While Windows tries the move again for a sharing violation, a teammate's Plan.txt takes the name: NTFS gives it
+        // the old one's creation time; only its file id differs.
         if (verb === 'files.move' && a.path === file) {
           const was = disk.get(file.toLowerCase())!
-          disk.set(file.toLowerCase(), { ...was, created: String(++born) } as never)
+          disk.set(file.toLowerCase(), { ...was, fid: String(++fids) } as never)
         }
         return guest(verb, a)
       })
       const done = await call<FileDone>('work.files.move', { refs: [at(file)], to: at(`${GENERAL}\\Old`), op: op(), asked: true, origin: { from: 'act', id: 'h1', digest: 'd'.repeat(64), things: [{ key: e!.key, version: `${e!.size ?? 0}:${e!.changed ?? 0}:`, id }] } })
-      expect(done).toMatchObject({ entries: [], refused: [{ name: 'Plan.txt', text: 'Plan.txt now in Old is not the one the change moved, so it was not undone.' }] })
-      expect(disk.has(`${GENERAL}\\Old\\Plan.txt`.toLowerCase())).toBe(true)
-      expect(changes().filter((c) => c.verb === 'files.move' || c.verb === 'files.rename')).toHaveLength(1)
+      expect(done).toMatchObject({ entries: [], refused: [{ name: 'Plan.txt', text: 'Plan.txt is not as it was when this was held, so nothing was done.' }] })
+      expect(disk.has(file.toLowerCase()) && !disk.has(`${GENERAL}\\Old\\Plan.txt`.toLowerCase())).toBe(true)
+    })
+
+    it("a replacement of the same creation time before the host's look is refused there, and a helper without the checks proves nothing (Sol R5-S1)", async () => {
+      saysCreated = true
+      put(`${GENERAL}\\Old`, true)
+      const file = `${GENERAL}\\Plan.txt`
+      const id = idOf(file)
+      const [e] = (await call<{ entries: { key: string; size?: number; changed?: number }[] }>('work.files.stat', { refs: [at(file)] })).entries
+      const origin = (thingId: string) => ({ from: 'act', id: 'h1', digest: 'd'.repeat(64), things: [{ key: e!.key, version: `${e!.size ?? 0}:${e!.changed ?? 0}:`, id: thingId }] })
+      const was = disk.get(file.toLowerCase())!
+      disk.set(file.toLowerCase(), { ...was, fid: String(++fids) } as never)
+      const before = changes().length
+      await expect(call('work.files.move', { refs: [at(file)], to: at(`${GENERAL}\\Old`), op: op(), asked: true, origin: origin(id) })).rejects.toThrow('Plan.txt is not as it was when this was held')
+      // The thing as it is now, but a helper without the per-file checks: refused for now, nothing written.
+      status(VERBS.filter((v) => v !== 'files.proven'))
+      expect(await call('work.files.move', { refs: [at(file)], to: at(`${GENERAL}\\Old`), op: op(), asked: true, origin: origin(idOf(file)) })).toMatchObject({ entries: [], refused: [{ name: 'Plan.txt', text: 'Plan.txt could not be checked as the one that moved, so nothing was done.' }] })
+      expect(changes()).toHaveLength(before)
+      expect(disk.has(file.toLowerCase())).toBe(true)
     })
 
     it("never moves or renames a file put in the held one's place between the box's look and the helper's change: it goes back, and the press is refused", async () => {

@@ -94,6 +94,20 @@ export const FileOriginSchema = z.discriminatedUnion('from', [
    * changes nothing, so the act keeps his press there, where `inPlace` alone would be dropped and the move made by a
    * copy and a removal.
    */
+  /**
+   * His Undo's way back with no card, as it goes to another host of his to write (`wireOrigin`): `inPlace` holding the
+   * identities the writer must check on each thing and folder at its write. Only a writer with those per-file checks
+   * takes this shape; one from before refuses it and changes nothing, so the Undo keeps the thing where it is.
+   */
+  z.object({
+    from: z.literal('proven'),
+    id: z.string().min(1).max(200),
+    digest: z.string().min(16).max(128),
+    things: z.array(z.object({ key: z.string().max(5000), version: z.string().max(200), shared: z.boolean().optional(), unversioned: z.boolean().optional(), id: FileId.optional() })).max(100).optional(),
+    into: z.string().max(5000).optional(),
+    intoId: FileId.optional(),
+    intoShared: z.boolean().optional()
+  }),
   z.object({
     from: z.literal('inPlace'),
     id: z.string().min(1).max(200),
@@ -106,11 +120,11 @@ export const FileOriginSchema = z.discriminatedUnion('from', [
 ])
 export type FileOrigin = z.infer<typeof FileOriginSchema>
 /** What every verb reads: an `inPlace` origin as the `act` it stands for. */
-export type ReadOrigin = Exclude<FileOrigin, { from: 'inPlace' }>
+export type ReadOrigin = Exclude<FileOrigin, { from: 'inPlace' } | { from: 'proven' }>
 
 /** An origin as the verbs read it: `inPlace` is `act` with `inPlace: true`. */
 export function readOrigin(origin: FileOrigin | undefined): ReadOrigin | undefined {
-  if (origin?.from !== 'inPlace') return origin
+  if (origin?.from !== 'inPlace' && origin?.from !== 'proven') return origin
   const { from: _, ...act } = origin
   return { ...act, from: 'act', inPlace: true }
 }
@@ -119,7 +133,9 @@ export function readOrigin(origin: FileOrigin | undefined): ReadOrigin | undefin
 export function wireOrigin(origin: FileOrigin): FileOrigin {
   if (origin.from !== 'act' || origin.inPlace !== true) return origin
   const { from: _, inPlace: __, ...act } = origin
-  return { ...act, from: 'inPlace' }
+  // His Undo's identities go only to a writer that checks them at its write (`proven`).
+  const proven = act.intoId !== undefined || !!act.things?.some((t) => t.id !== undefined)
+  return { ...act, from: proven ? 'proven' : 'inPlace' }
 }
 
 /**

@@ -21,7 +21,7 @@ import { admitChange, filesHandle, filesState, openAs, placeRoot, restoresShared
 import { formIn } from './make'
 import { admitWrite, ASK_FIRST, changeDigest, locate, NEEDS_PRESS, pressesFor, workspaceHere } from './policy'
 import { vmReadVersioned } from './vmVerbs'
-import { IN_PLACE_ONLY } from './write'
+import { IN_PLACE_ONLY, UNCHECKABLE } from './write'
 import { BYTES_MAX } from '../office/files/library'
 import { bytesSink, copyIn, farBytes, type FarPiece } from '../office/files/handle'
 import { teamsCanvasOf, teamsKindOf } from '@shared/contract-work-office'
@@ -464,6 +464,9 @@ export const fileActKind: ActKindDef<FileAct, never> = {
       }
     } catch (err) {
       // A computer of his on a build from before the bound refused its shape: nothing ran there, and it needs his press.
+      // His Undo's way back to a writer from before the per-file checks (it refuses `proven`): nothing ran, the thing
+      // stays where it is, and his Undo keeps it, never a card for a writer that cannot prove it (Sol R5-S1).
+      if (via === 'undo' && p.host !== act.host && OLDER_WRITER.test(errorText(err))) throw new ActNotSent(`${UNCHECKABLE(names(p.things.map((t) => t.name)))} ${OLDER_PROOF}`)
       if (inPlace && p.host !== act.host && OLDER_WRITER.test(errorText(err))) throw new ActNotSent(`${PRESS_AFTER_ALL}${OLDER_IN_PLACE}`)
       // The name it showed was taken, or a thing it names changed, between the check and the write: nothing was done.
       if (err instanceof Error && (isNameTaken(err.message) || isHeldMoved(err.message))) throw new ActStale(err.message)
@@ -720,6 +723,7 @@ export async function seenAfter(ctx: ToolCtx, p: FileAct): Promise<{ as: 'was' }
 /** A change that went with no card and that its disk could do only as a copy and a removal: it waits for his press (`PRESS_AFTER_ALL`), nothing changed. */
 /** A host from before `inPlace` origins refuses one's shape, in these words (work/peer.ts `contractRequest`). */
 const OLDER_WRITER = /the arguments do not fit work\.files\.(rename|move)\b/
+export const OLDER_PROOF = 'That computer runs an older build.'
 export const OLDER_IN_PLACE = "That computer runs an older build that cannot hold this to one rename, so it needs the owner's press. Nothing changed."
 const needsPress = (text: string): string | null => (text.includes(IN_PLACE_ONLY) ? `${PRESS_AFTER_ALL}${IN_PLACE_ONLY} Nothing changed.` : null)
 
@@ -1709,7 +1713,9 @@ async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[
       // left, by identity (`Bound`). A receipt without one (a VM helper from before it could say, a change from before
       // identities were kept) is never acted on by name: the thing is left as it is, said, and his Undo stays. A
       // Drive's key is its own id.
-      const proved = things.map((t) => t.key.startsWith('google:') || (!!t.id && (p.verb !== 'move' || !!t.from)))
+      // A VM receipt's creation time (`vm:`) is no identity: NTFS can give a thing made in another's place the old one's.
+      const ided = (id: string | undefined): boolean => !!id && !id.startsWith('vm:')
+      const proved = things.map((t) => t.key.startsWith('google:') || (ided(t.id) && (p.verb !== 'move' || ided(t.from))))
       // One an earlier press of this row put back, as it recorded: back, and said no more.
       const was = things.map((t) => !!wentBack.get(id)?.has(t.key))
       things.forEach((t, i) => {

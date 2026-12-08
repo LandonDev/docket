@@ -1573,6 +1573,11 @@ public static class Guest {
     var at = path.TrimEnd('\\');
     var cut = at.LastIndexOf('\\');
     var entry = Entry(at.Substring(0, cut), d);
+    // `fileId`: the volume's serial and the thing's file id (FILE_ID_INFO), what it is whatever its name or times. A
+    // rename or a move keeps it; nothing else carries it over. Read on a handle opened for its attributes alone, so a
+    // cloud file is not downloaded. The box's Undo checks it (files/vmVerbs.ts `guestIdOf`).
+    var id = FileIdAt(at);
+    if (id != null) entry["fileId"] = id;
     // `synced`, not the older `sync`: a helper that read the mark disguised said pending always, and the box trusts only this one.
     if ((d.attrs & DIRECTORY) == 0) { var synced = Synced(at); if (synced.HasValue) entry["synced"] = synced.Value; }
     return entry;
@@ -1734,7 +1739,8 @@ public static class Guest {
   // same id again answers what the first did and does nothing twice (Journalled).
 
   // What this helper changes; the host offers a verb only where the helper lists it (`guest.status`'s `verbs`).
-  public static readonly string[] Changes = { "files.mkdir", "files.rename", "files.move", "files.write", "files.recycle", "files.restore", "files.outcome", "files.carry", "files.land" };
+  // `files.proven`: a rename or a move takes `expectId` and `intoId` and checks them on the handles it writes through (MoveProven).
+  public static readonly string[] Changes = { "files.mkdir", "files.rename", "files.move", "files.write", "files.recycle", "files.restore", "files.outcome", "files.carry", "files.land", "files.proven" };
   public const int WriteMax = 16 * 1024 * 1024;
   const long HashMax = 64L * 1024 * 1024;
 
@@ -1760,6 +1766,77 @@ public static class Guest {
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool DeleteFileW(string path);
   const uint MOVEFILE_WRITE_THROUGH = 8, REPLACEFILE_IGNORE_MERGE_ERRORS = 2;
 
+  [StructLayout(LayoutKind.Sequential)]
+  struct FileIdInfo {
+    public ulong VolumeSerialNumber;
+    [MarshalAs(UnmanagedType.ByValArray, SizeConst = 16)] public byte[] FileId;
+  }
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetFileInformationByHandleEx(Microsoft.Win32.SafeHandles.SafeFileHandle h, int infoClass, out FileIdInfo info, uint size);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetFileInformationByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle h, int infoClass, IntPtr info, uint size);
+  const int FILE_ID_INFO = 18, FILE_RENAME_INFO = 3;
+  const uint DELETE = 0x10000, READ_ATTRIBUTES = 0x80, BACKUP_SEMANTICS = 0x02000000, OPEN_REPARSE_POINT = 0x00200000;
+
+  // A thing's identity on its handle: the volume's serial and its 128-bit file id, as hex. Null where the volume keeps none.
+  static string IdOf(Microsoft.Win32.SafeHandles.SafeFileHandle h) {
+    FileIdInfo info;
+    if (!GetFileInformationByHandleEx(h, FILE_ID_INFO, out info, 24) || info.FileId == null) return null;
+    var id = new StringBuilder(info.VolumeSerialNumber.ToString("x16", CultureInfo.InvariantCulture)).Append(':');
+    foreach (var b in info.FileId) id.Append(b.ToString("x2", CultureInfo.InvariantCulture));
+    return id.ToString();
+  }
+  // The identity of what lies at a path, opened for its attributes alone (a link is not followed); null where it cannot be read.
+  static string FileIdAt(string path) {
+    using (var h = CreateFileW(Long(path), READ_ATTRIBUTES, 7, IntPtr.Zero, 3, BACKUP_SEMANTICS | OPEN_REPARSE_POINT, IntPtr.Zero)) {
+      return h.IsInvalid ? null : IdOf(h);
+    }
+  }
+
+  // Renames or moves the thing open on `h` to `name` inside the folder open on `dir`: through the two handles, never a
+  // path, so what was checked on them is what changes. Never over anything (ReplaceIfExists false).
+  static bool RenameByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle h, Microsoft.Win32.SafeHandles.SafeFileHandle dir, string name) {
+    // FILE_RENAME_INFO: a 4-byte flag, the root directory's handle (pointer-aligned), the name's length in bytes, the name.
+    var chars = Encoding.Unicode.GetBytes(name);
+    var rootAt = IntPtr.Size;
+    var lengthAt = rootAt + IntPtr.Size;
+    var nameAt = lengthAt + 4;
+    var size = nameAt + chars.Length + 2;
+    var buf = Marshal.AllocHGlobal(size);
+    try {
+      for (var i = 0; i < size; i++) Marshal.WriteByte(buf, i, 0);
+      Marshal.WriteIntPtr(buf, rootAt, dir.DangerousGetHandle());
+      Marshal.WriteInt32(buf, lengthAt, chars.Length);
+      Marshal.Copy(chars, 0, IntPtr.Add(buf, nameAt), chars.Length);
+      return SetFileInformationByHandle(h, FILE_RENAME_INFO, buf, (uint)size);
+    } finally { Marshal.FreeHGlobal(buf); }
+  }
+
+  // His Undo's way back (`expectId`, `intoId`): the thing opened and its identity checked on that handle, the folder it
+  // goes into checked on the handle `into` holds, and the rename made through both handles. A thing or folder that is
+  // not the one named refuses, nothing written; one whose identity cannot be read refuses the same, for now. A moment's
+  // sharing violation is tried again on a fresh open, checked again.
+  static void MoveProven(string path, Held into, string name, string expectId, string intoId, string what) {
+    if (intoId != null) {
+      var at = into.Id;
+      if (at == null) throw new Refusal("failed", BaseOf(into.Dir) + " could not be checked as the one that moved, so nothing was done.");
+      if (at != intoId) throw new Refusal("refused", BaseOf(into.Dir) + " is not the one the change moved, so nothing was done.");
+    }
+    for (var i = 0; ; i++) {
+      int err;
+      using (var h = CreateFileW(Long(path), DELETE | READ_ATTRIBUTES, 7, IntPtr.Zero, 3, BACKUP_SEMANTICS | OPEN_REPARSE_POINT, IntPtr.Zero)) {
+        if (h.IsInvalid) err = Marshal.GetLastWin32Error();
+        else {
+          var id = IdOf(h);
+          if (id == null) throw new Refusal("failed", BaseOf(path) + " could not be checked as the one that moved, so nothing was done.");
+          if (expectId != null && id != expectId) throw new Refusal("refused", BaseOf(path) + " is not the one the change moved, so nothing was done.");
+          if (RenameByHandle(h, into.Handle, name)) return;
+          err = Marshal.GetLastWin32Error();
+        }
+      }
+      if (!(err == 5 || err == 32 || err == 33) || i >= MoveWaits.Length) throw StillRefused(what, path, into.Dir + "\\" + name, err);
+      Thread.Sleep(MoveWaits[i]);
+    }
+  }
+
   // A folder's real path, from a handle on it (the volume's own spelling, every link resolved).
   static string FinalOf(Microsoft.Win32.SafeHandles.SafeFileHandle h) {
     var buf = new StringBuilder(1024);
@@ -1771,8 +1848,9 @@ public static class Guest {
   // A folder opened as itself (a link is not followed), held against being renamed or deleted while a change runs in it.
   // Something that holds it for its own delete (a sync engine) leaves it shared; then its real path is checked after too.
   static Microsoft.Win32.SafeHandles.SafeFileHandle OpenFolder(string dir, bool shareDelete) {
-    // FILE_LIST_DIRECTORY, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT
-    return CreateFileW(Long(dir), 1, shareDelete ? 7u : 3u, IntPtr.Zero, 3, 0x02000000 | 0x00200000, IntPtr.Zero);
+    // FILE_LIST_DIRECTORY, FILE_ADD_FILE, FILE_ADD_SUBDIRECTORY, FILE_TRAVERSE and FILE_READ_ATTRIBUTES (its identity, and a
+    // rename into it through the handle, `RenameByHandle`); OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT
+    return CreateFileW(Long(dir), 0xA7, shareDelete ? 7u : 3u, IntPtr.Zero, 3, 0x02000000 | 0x00200000, IntPtr.Zero);
   }
 
   public sealed class Held : IDisposable {
@@ -1802,6 +1880,10 @@ public static class Guest {
         throw new Refusal("not-allowed", "That folder now lies outside OneDrive's folder, so nothing was changed in it.");
     }
     public bool Shared { get { return shared; } }
+    public string Dir { get { return dir; } }
+    public Microsoft.Win32.SafeHandles.SafeFileHandle Handle { get { return h; } }
+    // The folder's identity on the handle held on it: the one a change in it goes through.
+    public string Id { get { return IdOf(h); } }
     public void Dispose() { h.Dispose(); }
   }
 
@@ -2017,13 +2099,22 @@ public static class Guest {
     var dir = ParentOf(path);
     var to = dir + "\\" + name;
     if (to == path) return Office.Obj("entry", Stat(to));
+    var expectId = Named(a, "expectId");
+    var intoId = Named(a, "intoId");
+    string fromId;
     using (var held = new Held(dir)) {
-      int err;
-      if (!MovedRetried(path, to, out err)) throw StillRefused("rename", path, to, err);
+      fromId = held.Id;
+      if (expectId != null || intoId != null) MoveProven(path, held, name, expectId, intoId, "rename");
+      else {
+        int err;
+        if (!MovedRetried(path, to, out err)) throw StillRefused("rename", path, to, err);
+      }
       held.Check();
     }
-    return Office.Obj("entry", Stat(to));
+    return fromId != null ? Office.Obj("entry", Stat(to), "fromId", fromId) : Office.Obj("entry", Stat(to));
   }
+
+  static string Named(Dictionary<string, object> a, string key) { return a.ContainsKey(key) && a[key] is string && ((string)a[key]).Length > 0 ? (string)a[key] : null; }
 
   static object Move(Dictionary<string, object> a) {
     var path = Inner(a["path"]);
@@ -2033,14 +2124,22 @@ public static class Guest {
     if (Within(dir, path)) throw new Refusal("refused", "A folder cannot go inside itself.");
     var to = dir + "\\" + BaseOf(path);
     if (to.Equals(path, StringComparison.OrdinalIgnoreCase)) return Office.Obj("entry", Stat(path));
+    var expectId = Named(a, "expectId");
+    var intoId = Named(a, "intoId");
+    string fromId;
     using (var from = new Held(ParentOf(path)))
     using (var into = new Held(dir)) {
-      int err;
-      if (!MovedRetried(path, to, out err)) throw StillRefused("move", path, to, err);
+      // The folder it leaves, by its identity on the handle held on it through the move: the receipt's `from`.
+      fromId = from.Id;
+      if (expectId != null || intoId != null) MoveProven(path, into, BaseOf(path), expectId, intoId, "move");
+      else {
+        int err;
+        if (!MovedRetried(path, to, out err)) throw StillRefused("move", path, to, err);
+      }
       from.Check();
       into.Check();
     }
-    return Office.Obj("entry", Stat(to));
+    return fromId != null ? Office.Obj("entry", Stat(to), "fromId", fromId) : Office.Obj("entry", Stat(to));
   }
 
   // `{path, data, expect}` replaces a file's bytes while it is still the version `expect` names, beside and then over it
