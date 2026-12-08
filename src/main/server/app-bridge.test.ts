@@ -1,3 +1,4 @@
+import { SKILL_VIEWS } from '../../shared/skills'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -660,6 +661,9 @@ describe('app-mcp-bridge skill tools', () => {
     expect(write.description).toBe(SKILL_WRITE_DESCRIPTION)
     expect(Object.keys(write.inputSchema.properties)).toEqual(Object.keys(SKILL_WRITE_SHAPE))
     for (const [name, schema] of Object.entries(write.inputSchema.properties)) expect(schema.description).toBe(SKILL_WRITE_PARAMS[name as keyof typeof SKILL_WRITE_PARAMS])
+    // The CLIs it may name are the app tools' own (apptools.ts SKILL_WRITE_SHAPE): Antigravity's too, since G10.
+    expect((write.inputSchema.properties as { harnesses: { items: { enum: string[] }; maxItems: number } }).harnesses.items.enum).toEqual(['all', ...SKILL_VIEWS])
+    expect((write.inputSchema.properties as { harnesses: { maxItems: number } }).harnesses.maxItems).toBe(SKILL_VIEWS.length + 1)
     expect(write.inputSchema.required).toEqual(['name'])
     const remove = bridge.TOOLS.find((x) => x.name === SKILL_REMOVE_TOOL)!
     expect(remove.description).toBe(SKILL_REMOVE_DESCRIPTION)

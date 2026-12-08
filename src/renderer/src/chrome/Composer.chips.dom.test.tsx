@@ -34,6 +34,9 @@ const send = () => screen.getByRole("button", { name: /^Send/ });
 beforeEach(resetContextChips);
 afterEach(cleanup);
 
+// On a loaded box the chip row's first draw can take past waitFor's one second (it failed so in a full run).
+const LOADED = { timeout: 10_000 };
+
 describe("the composer's chip row", () => {
   it("is absent, and Send idle, while the composer holds no chip", () => {
     const view = mount();
@@ -47,21 +50,21 @@ describe("the composer's chip row", () => {
       addContextChip("draft-c", task);
       addContextChip("draft-c", selection);
     });
-    await waitFor(() => expect(row(view)).not.toBeNull());
+    await waitFor(() => expect(row(view)).not.toBeNull(), LOADED);
     const chips = [...row(view)!.querySelectorAll<HTMLElement>("[data-chip]")];
     expect(chips.map((chip) => chip.dataset.chip)).toEqual(["task", "selection"]);
     expect(chips.map((chip) => chip.textContent)).toEqual([task.label, selection.label]);
     for (const chip of chips) expect(chip.querySelector("svg")).not.toBeNull();
     fireEvent.click(within(chips[0]).getByRole("button", { name: "Remove the task" }));
     expect(contextChipsOf("draft-c")).toEqual([selection]);
-    await waitFor(() => expect(row(view)!.querySelectorAll("[data-chip]")).toHaveLength(1));
+    await waitFor(() => expect(row(view)!.querySelectorAll("[data-chip]")).toHaveLength(1), LOADED);
   });
 
   it("sends a chip by itself: Send is live with nothing typed, and the message is the chip's line", async () => {
     const onSubmit = vi.fn();
     const view = mount({ onSubmit });
     act(() => addContextChip("draft-c", task));
-    await waitFor(() => expect(row(view)).not.toBeNull());
+    await waitFor(() => expect(row(view)).not.toBeNull(), LOADED);
     expect(send().hasAttribute("disabled")).toBe(false);
     fireEvent.click(send());
     expect(onSubmit).toHaveBeenCalledOnce();

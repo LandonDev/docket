@@ -71,18 +71,24 @@ vi.mock("../../chrome/OrchestrationRules", () => ({
 vi.mock("../../lib/tcserver/projects", () => ({
   setWorkspaceAccounts: (...a: unknown[]) => state.setAccounts(...(a as [])),
 }));
-vi.mock("../../stores/accounts", () => ({
-  useAccounts: () => ({
-    snapshot: {
-      providers: {
-        claude: { profiles: state.noClaude ? [] : [profile("alice"), profile("bob")] },
-        codex: { profiles: [profile("carol")] },
-        cursor: { profiles: [] },
-        meta: { profiles: state.metaKeys },
-      },
-    },
-  }),
-}));
+// As the store holds it: whole, an empty entry for each provider the host did not send (wholeSnapshot), Antigravity's
+// among them since G11 put it in the pin rows.
+vi.mock("../../stores/accounts", async () => {
+  const { wholeSnapshot } = await import("@server/shared/accounts");
+  return {
+    useAccounts: () => ({
+      snapshot: wholeSnapshot({
+        updatedAt: 1,
+        providers: {
+          claude: { profiles: state.noClaude ? [] : [profile("alice"), profile("bob")] },
+          codex: { profiles: [profile("carol")] },
+          cursor: { profiles: [] },
+          meta: { profiles: state.metaKeys },
+        },
+      } as never),
+    }),
+  };
+});
 
 const { WorkspacePage } = await import("./Workspace");
 const { GIVEN_KEY, resetTestKey, testKey } = await import("../../lib/linkMay.testkit");

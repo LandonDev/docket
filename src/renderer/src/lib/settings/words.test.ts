@@ -29,8 +29,10 @@ describe("the words Settings shows", () => {
     const shown = shownWords(`
       const a = <Row description={\`\${host.running} running, \${host.held} waiting\`} />;
       const b = useHostRead(link, () => host.request<State>("admission.get"));
+      const c = closed ? <Button>Reopen mailbox</Button> : host && closable ? <Button>Close mailbox…</Button> : null;
     `);
     expect(shown).toContain("… running, … waiting");
+    expect(shown).toContain("Close mailbox…");
     expect(shown.join("|")).not.toMatch(/host/);
   });
 

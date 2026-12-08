@@ -516,10 +516,10 @@ export const TOOLS = [
         name: { type: 'string', description: 'Lowercase letters, digits and dashes, at most 64 characters; SKILL.md\'s `name` must match.' },
         harnesses: {
           type: 'array',
-          items: { type: 'string', enum: ['all', 'claude', 'codex', 'muse'] },
+          items: { type: 'string', enum: ['all', 'claude', 'codex', 'muse', 'antigravity'] },
           minItems: 1,
-          maxItems: 4,
-          description: 'Which CLIs get it: any of claude, codex, muse, or ["all"] (default).'
+          maxItems: 5,
+          description: 'Which CLIs get it: claude, codex, muse, antigravity (never alone), or ["all"] (default).'
         },
         scope: { type: 'string', enum: ['workspace', 'global'], description: 'workspace (default): threads in this thread\'s workspace. global: every thread.' },
         files: {

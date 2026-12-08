@@ -8,6 +8,8 @@ const lifeos = vi.hoisted(() => ({ startsAt: new Date(2027, 1, 10, 15, 0).getTim
 vi.mock("../shell/lifeos", async (original) => ({
   ...(await original<object>()),
   useLifeosQuery: (_session: unknown, name: string, args: unknown) => {
+    // The list's meetings (`meet:ofEvents`, 1fef26198): none here, and asked apart from the event.
+    if (name === "meet:ofEvents") return { status: "ready", value: [] };
     lifeos.asked.push({ name, args });
     return lifeos.loading ? { status: "loading" } : { status: "ready", value: { startsAt: lifeos.startsAt } };
   },

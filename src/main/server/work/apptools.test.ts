@@ -122,7 +122,8 @@ describe('the tools a Work thread is listed', () => {
     setAppBridge({ port: 1, scriptPath: '/b.mjs', command: 'node', env: {} })
     const env = (id: string): Record<string, string> => (bridgeMcpConfig(id) as { env: Record<string, string> }).env
     expect(env(work.id).TEMP_CODE_SCOPE).toBe('work')
-    expect(env(code.id)).toEqual({ TEMP_CODE_PORT: '1', TEMP_CODE_SESSION: code.id, TEMP_CODE_APP_TOKEN: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/) })
+    // TEMP_CODE_PROVIDERS: the providers its tools may name, which every bridge carries since Antigravity G1 (e5defc897).
+    expect(env(code.id)).toEqual({ TEMP_CODE_PORT: '1', TEMP_CODE_SESSION: code.id, TEMP_CODE_APP_TOKEN: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/), TEMP_CODE_PROVIDERS: expect.any(String) })
   })
 })
 

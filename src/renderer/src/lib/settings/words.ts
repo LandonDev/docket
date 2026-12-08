@@ -38,7 +38,9 @@ export const RETIRED_WORDS: readonly { word: RegExp; now: string }[] = [
   { word: /\bSubagent models\b/i, now: "Models agents may run on" },
   { word: /\bReviewer\b/, now: "Review model" },
   { word: /\bBlocking findings\b/i, now: "Stop the merge for" },
-  { word: /\bMCP servers?\b/i, now: "Add-on" },
+  // An add-on was once an "MCP server". "Your MCP servers" is the other thing: the servers his agent apps' own config
+  // names (computers/UserServers.tsx, 8e88fb6bf), which keep their own name.
+  { word: /(?<!\bYour )\bMCP servers?\b/i, now: "Add-on" },
   { word: /\bToken variable\b/i, now: "Name for the sign-in token" },
   { word: /\bCLIs?\b/, now: "Agent apps" },
   { word: /\bPreamble\b/i, now: "Rules read before the first message" },
@@ -181,6 +183,7 @@ export function shownWords(source: string): string[] {
     if (/^[A-Z]/.test(text) || /\s/.test(text)) out.push(text);
   }
   // Text between a tag's `>` and the next `<`; a stretch of code between an arrow and a generic (`=> host.request<T>`) is not.
-  for (const m of code.matchAll(/>([^<>{}]*[A-Za-z][^<>{}]*)</g)) if (!/[=;]|\b\w+\.\w+(?:\(|$)/.test(m[1].trim())) out.push(m[1].trim());
+  // Nor is a ternary between two elements (`</Button>) : host && closable ? (<Button`).
+  for (const m of code.matchAll(/>([^<>{}]*[A-Za-z][^<>{}]*)</g)) if (!/[=;]|&&|\|\||\b\w+\.\w+(?:\(|$)/.test(m[1].trim())) out.push(m[1].trim());
   return out;
 }

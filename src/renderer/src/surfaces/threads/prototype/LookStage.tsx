@@ -14,7 +14,7 @@ import { Toggle } from "../../../components/ui/toggle";
 import { TooltipProvider } from "../../../components/ui/tooltip";
 import { OVERFLOW_FADE, useOverflowEdges } from "../../../hooks/useOverflowEdges";
 import { cn } from "../../../lib/cn";
-import { bareKey } from "../../../lib/keys";
+import { bareKey, keyHint } from "../../../lib/keys";
 import { useLookImage, useLookOpenUrl } from "../../../lib/looks";
 import { LiveFrame, liveAddress, type LiveApi, type LiveState } from "./LiveFrame";
 import { LookNotes, NotePin, NotesPress, type NotesTarget, type Pending } from "./LookNotes";
@@ -188,7 +188,7 @@ export function LookStage({
           switches too long for one line take a second, at the bar's end. */}
       <div className="flex min-h-10 min-w-0 shrink-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 py-1 pr-6 pl-4">
         <TooltipProvider>
-          <Tip label="All looks" shortcut="Esc">
+          <Tip label="All looks" shortcut={keyHint("Esc")}>
             <Button ref={back} variant="ghost" size="sm" aria-label="All looks" className="shrink-0" onClick={() => onMode({ kind: "grid" })}>
               <ArrowLeft />
               <span className="@max-[30rem]/board:hidden">All looks</span>

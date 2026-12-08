@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { MoveNotice } from "../lib/threadMove";
 import { toast } from "sonner";
@@ -18,6 +18,11 @@ vi.mock("../lib/threadMove", async (importOriginal) => ({
 const scope = vi.hoisted(() => ({ work: false }));
 vi.mock("../lib/workRow", () => ({ useWorkSessionId: () => scope.work }));
 import { MoveThreadConfirm, MoveToasts, moveRows } from "./ThreadHostChip";
+import { dialogsChunk } from "../surfaces/chunks";
+
+// The move confirm is in the dialogs chunk, loaded after the first paint (e2b14f271): loaded here once, so a test reads
+// the confirm itself and not a chunk still coming in under a loaded box.
+beforeAll(() => dialogsChunk.load(), 30_000);
 
 afterEach(() => {
   cleanup();

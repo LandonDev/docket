@@ -506,7 +506,9 @@ it('draws the real decoded-image and agent-detail bodies in static previews', ()
   for (const [target, name, words] of [
     ['surfaces/MediaViewer.fixtures.tsx#MediaViewerPreview', 'MediaViewerPreview', ['320 × 200', 'Before', 'After']],
     ['surfaces/threads/fleet/AgentDetail.fixtures.tsx#AgentDetailPreview', 'AgentDetailPreview', ['The west trail needs a note', "Couldn't steer. Its computer isn't answering.", 'data-preview-window']],
-    ['surfaces/threads/ActivitySection.tsx#ActivityRows', 'ActivityRows', ['All routes passed', 'Loading the output', "Couldn't read the output"]],
+    // Commands' output drawn in the page (the fixtures since 950a63d0e, its output in the run console): the gate's
+    // line still running, and the failed packaging run's last line.
+    ['surfaces/threads/ActivitySection.tsx#ActivityRows', 'ActivityRows', ['unit: renderer 9m 12s so far', 'ENOSPC: no space left on device']],
   ] as const) {
     const result = run(['src/renderer/src/' + target])
     expect(result.status, result.stderr).toBe(0)

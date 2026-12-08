@@ -6,9 +6,9 @@ import { HARNESSES, HARNESS_TITLE } from "../lib/session";
 afterEach(cleanup);
 
 describe("HarnessIcon", () => {
-  it("has a mark for every harness but Antigravity, the Muse one monochrome", () => {
-    for (const id of HARNESSES) if (id !== "antigravity") expect(typeof HARNESS_ICONS[id]).toBe("string");
-    expect(render(<HarnessIcon harness="antigravity" />).container.firstChild).toBeNull();
+  it("has a mark for every harness, Antigravity's too (G11), the Muse one monochrome", () => {
+    for (const id of HARNESSES) expect(typeof HARNESS_ICONS[id]).toBe("string");
+    expect(render(<HarnessIcon harness="antigravity" />).container.firstChild).not.toBeNull();
     expect(MONOCHROME_HARNESSES.has("muse")).toBe(true);
     expect(HARNESS_TITLE.muse).toBe("Muse Code");
   });
