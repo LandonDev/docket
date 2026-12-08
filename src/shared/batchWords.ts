@@ -33,14 +33,16 @@ export function blockedReason(why: Blocked['why'], host?: string | null): string
 }
 
 /** Why a row only waits, in words (a board row's line, the phone's the
- *  same): "Waiting to merge, 2 ahead", "Waiting for Inbox", "Waiting for a
+ *  same): "Waiting to merge, 2 ahead", "Waiting to merge behind a release",
+ *  "Waiting for Inbox", "Waiting for a
  *  free slot", "Stopped on a usage limit until 3:10 PM", "Waiting on the
  *  link to the Mac". `time` writes a clock time the way the reader reads
  *  them (12-hour, his zone). */
 export function waitWords(wait: BoardWait, time: (ms: number) => string): string {
   switch (wait.kind) {
     case 'gate-queue':
-      return wait.ahead && wait.ahead > 0 ? `Waiting to merge, ${wait.ahead} ahead` : 'Waiting to merge'
+      // A batch's gate and its release are one turn at the queue: a landing behind them says which it waits on.
+      return `Waiting to merge${wait.behind ? ` behind a ${wait.behind}` : ''}${wait.ahead && wait.ahead > (wait.behind ? 1 : 0) ? `, ${wait.ahead} ahead` : ''}`
     case 'sibling':
       return `Waiting for ${wait.title?.trim() || 'a sibling'}`
     case 'slot':

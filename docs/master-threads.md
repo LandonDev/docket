@@ -533,7 +533,27 @@ worktree; a thread outside any batch runs `bun scripts/gate.ts --tier
 commit --since <merge-base>` there, the commit tier its preamble used to
 make it run itself. Both run on one `GateQueue` per host
 (src/main/server/gateQueue.ts: FIFO, one run at a time, a waiter told its
-position), so two runs never share the box's cores. The call does not
+position), so two runs never share the box's cores.
+
+**A batch's gate and its release are one turn at the queue (2026-12-07).**
+The two were two turns, so a landing queued behind the gate went in
+between them; the release then found a head the gate had not judged and,
+rightly, tagged nothing, and with landings every few minutes batch_gate
+passed four times in an evening and released nothing. A gate that a
+release follows now keeps its turn when it ends (`Kept`, `keep` and
+`follow` on `GateQueue.run`): the release goes next whoever waits, and a
+landing waits behind both ("Waiting to merge behind a release",
+`BoardWait.behind`, `GateQueue.behind`). So the commit judged is the
+commit tagged. The turn is let go at once when no release follows (the
+gate failed, `release: false`, the end deferred), and by itself after
+`KEEP_MS` if its follower never comes. The refusal stays for what moves the
+branch from outside the queue (a push from another host taken in, a commit
+made by hand): then the gate goes again on the new head by itself, twice at
+most (`MOVED_ROUNDS`), in batch_gate and at the batch's end, before the
+master is told. A landing between the land step and the gate, or right
+after an all-at-once landing, is no hole: the gate reads the head at its
+own turn and judges whatever is there. An each-landing step waits its turn
+behind a release like anything else. The call does not
 hold the child's turn through all that: a message from the master (or
 from him) makes it answer "NOT LANDED YET" at once, the landing runs on,
 and its outcome reaches the child as a `<merge-report>`

@@ -189,6 +189,7 @@ describe('why a child only waits', () => {
       ['l', meta('l', { masterId: 'm', status: 'idle', failure: { kind: 'rate_limited', account: null, summary: 'Limit', cause: '' } })],
       ['c', meta('c', { masterId: 'm', status: 'running' })]
     ])
+    let first: string | null = null
     const d = new BoardDigests({
       children: () => [...sessions.values()],
       meta: (id) => sessions.get(id) ?? null,
@@ -197,12 +198,18 @@ describe('why a child only waits', () => {
       notesText: () => null,
       readTail: async () => [],
       gateAhead: (id) => ahead.get(id) ?? null,
+      gateBehind: () => first,
       watched: () => true
     })
     const w = (id: string) => d.digest(sessions.get(id)!).wait
     expect(w('q1')).toEqual({ kind: 'sibling', sessionId: 's', title: 'Inbox' })
     expect(w('q2')).toEqual({ kind: 'slot' })
     expect(w('l')).toEqual({ kind: 'limit' })
+    expect(w('c')).toEqual({ kind: 'gate-queue', ahead: 2 })
+    // A batch's gate or its release at the head of the line is said; a landing there is not.
+    first = 'release'
+    expect(w('c')).toEqual({ kind: 'gate-queue', ahead: 2, behind: 'release' })
+    first = 'land'
     expect(w('c')).toEqual({ kind: 'gate-queue', ahead: 2 })
     expect(w('s')).toBeUndefined()
   })

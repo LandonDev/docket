@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { GateQueue, LeftQueue, type GateWait } from './gateQueue'
+import { describe, expect, it, vi } from 'vitest'
+import { GateQueue, KEEP_MS, Kept, LeftQueue, type GateWait } from './gateQueue'
 
 const deferred = <T>() => {
   let resolve!: (v: T) => void
@@ -203,5 +203,76 @@ describe('GateQueue', () => {
     })
     expect(await q.run('later', async () => 'ok')).toBe('ok')
     expect(runs).toHaveLength(2)
+  })
+  it('a kept turn goes to its follower ahead of every waiter, and to nobody else', async () => {
+    const q = new GateQueue()
+    const order: string[] = []
+    const gate = deferred<void>()
+    const kept = new Kept()
+    const g = q.run('gate', () => gate.promise.then(() => void order.push('gate')), undefined, undefined, undefined, 'm/gate', { what: 'gate', keep: kept })
+    const land = q.run('land a', async () => void order.push('land a'), undefined, 'A', undefined, undefined, { what: 'land' })
+    await tick()
+    expect(q.behind('A')).toBe('gate')
+    gate.resolve()
+    await g
+    await tick()
+    // The gate ended and its follower is not queued yet: the line stands still for it.
+    expect(order).toEqual(['gate'])
+    expect(q.aheadOf('A')).toBe(0)
+    const release = q.run('release', async () => void order.push('release'), undefined, undefined, undefined, 'm/release', { what: 'release', follow: kept })
+    await Promise.all([release, land])
+    expect(order).toEqual(['gate', 'release', 'land a'])
+    expect(q.busy).toBe(false)
+  })
+
+  it('a follower queued while its gate still runs stands first in the line', async () => {
+    const q = new GateQueue()
+    const order: string[] = []
+    const gate = deferred<void>()
+    const kept = new Kept()
+    const g = q.run('gate', () => gate.promise, undefined, undefined, undefined, undefined, { what: 'gate', keep: kept })
+    const land = q.run('land a', async () => void order.push('land a'), undefined, 'A')
+    const release = q.run('release', async () => void order.push('release'), undefined, undefined, undefined, undefined, { what: 'release', follow: kept })
+    await tick()
+    expect(q.labels).toEqual(['gate', 'release', 'land a'])
+    gate.resolve()
+    await Promise.all([g, release, land])
+    expect(order).toEqual(['release', 'land a'])
+  })
+
+  it('a kept turn let go, or one nobody follows for a minute, moves the line on', async () => {
+    const q = new GateQueue()
+    const order: string[] = []
+    const kept = new Kept()
+    await q.run('gate', async () => undefined, undefined, undefined, undefined, undefined, { keep: kept })
+    const a = q.run('land a', async () => void order.push('a'))
+    await tick()
+    expect(order).toEqual([])
+    kept.release()
+    await a
+    expect(order).toEqual(['a'])
+    // Let go before its run ends: nothing is held at all.
+    const early = new Kept()
+    early.release()
+    await q.run('gate', async () => undefined, undefined, undefined, undefined, undefined, { keep: early })
+    await q.run('land b', async () => void order.push('b'))
+    expect(order).toEqual(['a', 'b'])
+    // A follower that never comes (its caller broke): the line waits KEEP_MS, no longer.
+    vi.useFakeTimers()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const lost = new Kept()
+      await q.run('gate', async () => undefined, undefined, undefined, undefined, undefined, { keep: lost })
+      const c = q.run('land c', async () => void order.push('c'))
+      await vi.advanceTimersByTimeAsync(KEEP_MS - 1)
+      expect(order).toEqual(['a', 'b'])
+      await vi.advanceTimersByTimeAsync(2)
+      await c
+      expect(order).toEqual(['a', 'b', 'c'])
+      expect(warn).toHaveBeenCalledOnce()
+    } finally {
+      warn.mockRestore()
+      vi.useRealTimers()
+    }
   })
 })

@@ -2473,7 +2473,8 @@ export async function startServer(
     (masterId) => batchRuns.stepsOf(masterId),
     (sessionId) => gateQueue().aheadOf(sessionId),
     threadLooks,
-    etas
+    etas,
+    (sessionId) => gateQueue().behind(sessionId)
   )
   // Rows whose time moved with a batch's forecast go out with it, in the same turn (`together`): never a head over
   // a row from the look before.

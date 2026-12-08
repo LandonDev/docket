@@ -4,7 +4,10 @@
  * outside a batch's commit tier, and the batch's own gate and release all
  * run through `run`, so two of them never share the box's cores, and a
  * caller waiting its turn hears where it stands. FIFO; a run that throws
- * answers its caller and never holds the next one back.
+ * answers its caller and never holds the next one back. One exception to
+ * the order: a batch's gate keeps its turn for the release that follows it
+ * (`Kept`), so no landing goes in between and the commit judged is the
+ * commit tagged.
  */
 
 export interface GateWait {
@@ -14,8 +17,35 @@ export interface GateWait {
   ahead: string[]
 }
 
+/** What a run is, for whoever waits behind it ("Waiting to merge behind a release"). */
+export type RunKind = 'gate' | 'release' | 'land'
+
+/**
+ * A turn kept for a follower: the run given it as `keep` holds the line when it ends, and only the run given it as
+ * `follow` starts next, ahead of every waiter. `release` lets the line go when no follower comes (the gate failed,
+ * the batch names no release); a kept turn nobody follows or releases lets go by itself after `KEEP_MS`, so a
+ * caller that broke cannot stop the host's landings.
+ */
+export class Kept {
+  /** set by the queue while this turn holds the line */
+  drop: (() => void) | null = null
+  released = false
+  release(): void {
+    this.released = true
+    this.drop?.()
+  }
+}
+
+/** How long a kept turn waits for its follower before the line moves on without it. */
+export const KEEP_MS = 60_000
+
 interface Entry {
   label: string
+  what?: RunKind
+  keep?: Kept
+  follow?: Kept
+  /** starts the run; set when it is queued */
+  go: () => void
   onWait?: (w: GateWait) => void
   /** the thread the run is for (a batch child's merge_branch): the board says where it waits */
   owner?: string
@@ -31,7 +61,9 @@ export class GateQueue {
   private running: Entry | null = null
   private runningSince: number | null = null
   private readonly waiting: Entry[] = []
-  private tail: Promise<void> = Promise.resolve()
+  /** the turn a finished run kept for its follower, and the timer that lets it go */
+  private kept: Kept | null = null
+  private keptTimer: ReturnType<typeof setTimeout> | null = null
   private readonly listeners = new Set<(owners: string[]) => void>()
   private readonly runListeners = new Set<(run: { label: string; key?: string; owner?: string; ms: number }) => void>()
 
@@ -61,6 +93,13 @@ export class GateQueue {
     if (i < 0) return null
     const said = (e: Entry): { label: string; owner?: string; key?: string } => ({ label: e.label, ...(e.owner ? { owner: e.owner } : {}), ...(e.key ? { key: e.key } : {}) })
     return [...(this.running ? [{ ...said(this.running), ...(this.runningSince !== null ? { running: Date.now() - this.runningSince } : {}) }] : []), ...this.waiting.slice(0, i).map(said)]
+  }
+
+  /** What the owner's waiting run is behind: the run that goes first (the running one, else the head of the line). */
+  behind(owner: string): RunKind | null {
+    const i = this.waiting.findIndex((e) => e.owner === owner)
+    if (i < 0) return null
+    return (this.running ?? this.waiting[0])?.what ?? null
   }
 
   /** How long the owner's run has been running, in ms; null when it is not the one running. */
@@ -99,59 +138,122 @@ export class GateQueue {
    *  `signal` aborting while the run still waits takes it out of the line
    *  at once: it rejects with LeftQueue, those behind move up, and its turn
    *  runs nothing. A run that has started is not touched. `key` names the
-   *  run for `stateOf`. */
-  run<T>(label: string, fn: () => Promise<T>, onWait?: (w: GateWait) => void, owner?: string, signal?: AbortSignal, key?: string): Promise<T> {
-    const entry: Entry = { label, onWait, ...(owner ? { owner } : {}), ...(key ? { key } : {}) }
-    this.waiting.push(entry)
-    this.report(entry)
-    this.changed(entry)
-    let leave: (() => void) | null = null
-    const turn = this.tail.then(async () => {
-      const i = this.waiting.indexOf(entry)
-      // It left the line while it waited: nothing to run.
-      if (i < 0) return undefined as T
-      if (leave) signal?.removeEventListener('abort', leave)
-      this.waiting.splice(i, 1)
-      this.running = entry
-      // Its start is in place before anyone is told: whoever asks how long it has run asks of this run.
-      const began = Date.now()
-      this.runningSince = began
-      this.changed(entry)
-      try {
-        return await fn()
-      } finally {
-        this.runningSince = null
-        // A listener that throws must not take the run's answer with it.
-        for (const l of this.runListeners) {
-          try {
-            l({ label, ...(key ? { key } : {}), ...(owner ? { owner } : {}), ms: Date.now() - began })
-          } catch {
-            // The run ended either way.
-          }
-        }
-        this.running = null
-        for (const w of this.waiting) this.report(w)
-        this.changed(entry)
-      }
-    })
-    this.tail = turn.then(
-      () => undefined,
-      () => undefined
-    )
-    if (!signal) return turn
+   *  run for `stateOf`. `opts.keep` holds the line when this run ends for
+   *  the run queued with the same `Kept` as `opts.follow`, which goes next
+   *  whoever waits (a batch's release after its gate). */
+  run<T>(
+    label: string,
+    fn: () => Promise<T>,
+    onWait?: (w: GateWait) => void,
+    owner?: string,
+    signal?: AbortSignal,
+    key?: string,
+    opts: { what?: RunKind; keep?: Kept; follow?: Kept } = {}
+  ): Promise<T> {
     return new Promise<T>((resolve, reject) => {
-      leave = () => {
-        const i = this.waiting.indexOf(entry)
-        if (i < 0) return
-        this.waiting.splice(i, 1)
-        for (const w of this.waiting) this.report(w)
-        this.changed(entry)
-        reject(new LeftQueue(label))
+      let leave: (() => void) | null = null
+      const entry: Entry = {
+        label,
+        onWait,
+        ...(owner ? { owner } : {}),
+        ...(key ? { key } : {}),
+        ...(opts.what ? { what: opts.what } : {}),
+        ...(opts.keep ? { keep: opts.keep } : {}),
+        ...(opts.follow ? { follow: opts.follow } : {}),
+        go: () => {
+          if (leave) signal?.removeEventListener('abort', leave)
+          // Its start is in place before anyone is told: whoever asks how long it has run asks of this run.
+          const began = Date.now()
+          this.runningSince = began
+          this.changed(entry)
+          // The line has moved on before the caller hears its answer; a run that throws ended all the same.
+          void (async () => {
+            try {
+              return await fn()
+            } finally {
+              this.runningSince = null
+              // A listener that throws must not take the run's answer with it.
+              for (const l of this.runListeners) {
+                try {
+                  l({ label, ...(key ? { key } : {}), ...(owner ? { owner } : {}), ms: Date.now() - began })
+                } catch {
+                  // The run ended either way.
+                }
+              }
+              this.running = null
+              if (entry.keep && !entry.keep.released) this.hold(entry.keep)
+              for (const w of this.waiting) this.report(w)
+              this.changed(entry)
+              this.pump()
+            }
+          })().then(resolve, reject)
+        }
       }
-      if (signal.aborted) leave()
-      else signal.addEventListener('abort', leave, { once: true })
-      turn.then(resolve, reject)
+      // The follower of the turn that holds the line, or of the run still going, stands first; of a run still
+      // waiting, right behind it; anyone else joins the end.
+      const leader = entry.follow ? this.waiting.findIndex((e) => e.keep === entry.follow) : -1
+      if (entry.follow && (this.kept === entry.follow || this.running?.keep === entry.follow)) this.waiting.unshift(entry)
+      else if (leader >= 0) this.waiting.splice(leader + 1, 0, entry)
+      else this.waiting.push(entry)
+      // A follower that took a place ahead of others moved them back one: each hears where it stands now.
+      if (this.waiting.at(-1) === entry) this.report(entry)
+      else for (const w of this.waiting) this.report(w)
+      this.changed(entry)
+      if (signal) {
+        leave = () => {
+          const i = this.waiting.indexOf(entry)
+          if (i < 0) return
+          this.waiting.splice(i, 1)
+          for (const w of this.waiting) this.report(w)
+          this.changed(entry)
+          reject(new LeftQueue(label))
+        }
+        if (signal.aborted) return leave()
+        signal.addEventListener('abort', leave, { once: true })
+      }
+      // Started on a later tick, as a run always was: its caller has its promise before anything of it runs.
+      queueMicrotask(() => this.pump())
     })
+  }
+
+  /** The line stands still for `kept`'s follower until it comes, `kept` lets go, or `KEEP_MS` passes. */
+  private hold(kept: Kept): void {
+    this.kept = kept
+    const drop = (): void => {
+      if (this.kept !== kept) return
+      this.kept = null
+      kept.drop = null
+      if (this.keptTimer) clearTimeout(this.keptTimer)
+      this.keptTimer = null
+      this.pump()
+    }
+    kept.drop = drop
+    this.keptTimer = setTimeout(() => {
+      console.warn('[gate-queue] a kept turn had no follower: the line moves on')
+      drop()
+    }, KEEP_MS)
+    this.keptTimer.unref?.()
+  }
+
+  /** Starts the next run when none is going: the kept turn's follower, else the head of the line. */
+  private pump(): void {
+    if (this.running) return
+    let i = 0
+    if (this.kept) {
+      i = this.waiting.findIndex((e) => e.follow === this.kept)
+      if (i < 0) return
+      // The turn passes to its follower: the line is its own again.
+      const kept = this.kept
+      this.kept = null
+      kept.drop = null
+      if (this.keptTimer) clearTimeout(this.keptTimer)
+      this.keptTimer = null
+    }
+    const entry = this.waiting[i]
+    if (!entry) return
+    this.waiting.splice(i, 1)
+    this.running = entry
+    entry.go()
   }
 
   private changed(moved: Entry): void {

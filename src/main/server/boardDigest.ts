@@ -72,6 +72,8 @@ export interface BoardDigestsDeps {
   afterMet?(meta: SessionMeta): boolean
   /** How many runs are ahead of the thread's merge_branch in the host's gate queue (gateQueue.ts `aheadOf`); null when none waits. */
   gateAhead?(sessionId: string): number | null
+  /** What goes first in that line (gateQueue.ts `behind`): a batch's gate or release is said on the row. */
+  gateBehind?(sessionId: string): string | null
   /** The batch's steps (batch.ts `stepsOf`): a step that began or ended moves the batch. */
   steps?(masterId: string): readonly BatchStep[]
   /** A prototype thread's looks and his pick (looks.ts), as the host holds them. */
@@ -368,7 +370,9 @@ export class BoardDigests {
     }
     if (meta.failure && LIMITS.has(meta.failure.kind) && !WORKING.has(meta.status)) return { kind: 'limit' }
     const ahead = this.deps.gateAhead?.(meta.id)
-    return ahead ? { kind: 'gate-queue', ahead } : null
+    if (!ahead) return null
+    const first = this.deps.gateBehind?.(meta.id)
+    return { kind: 'gate-queue', ahead, ...(first === 'gate' || first === 'release' ? { behind: first } : {}) }
   }
 
   /** The gate queue moved for these threads: their rows say where they wait again. */
@@ -556,7 +560,8 @@ export function hostBoardDigests(
   steps?: (masterId: string) => readonly BatchStep[],
   gateAhead?: (sessionId: string) => number | null,
   looks?: { get(sessionId: string): LooksDoc; onChange(listener: (doc: ThreadLooks) => void): () => void },
-  etas?: { eta(meta: SessionMeta): ThreadEta | null; past?(meta: SessionMeta): EtaPast | null; batchEta(masterId: string): BatchEta; withForecast?(masterId: string, send: (rev?: number, also?: readonly string[]) => void): void }
+  etas?: { eta(meta: SessionMeta): ThreadEta | null; past?(meta: SessionMeta): EtaPast | null; batchEta(masterId: string): BatchEta; withForecast?(masterId: string, send: (rev?: number, also?: readonly string[]) => void): void },
+  gateBehind?: (sessionId: string) => string | null
 ): BoardDigests {
   return new BoardDigests({
     children: (masterId) => registry.batchChildren(masterId),
@@ -578,6 +583,7 @@ export function hostBoardDigests(
     notesAt: (sessionId) => store.getSessionNotes(sessionId)?.updatedAt ?? null,
     steps,
     gateAhead,
+    gateBehind,
     looks: looks ? (sessionId) => looks.get(sessionId) : undefined,
     onLooks: looks ? (listener) => looks.onChange((doc) => listener(doc.sessionId)) : undefined,
     afterMet: (meta) => registry.scheduler.afterState(meta).met,

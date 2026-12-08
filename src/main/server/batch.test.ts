@@ -2220,10 +2220,12 @@ describe('Batches: batch_gate', () => {
     await until(() => steps(b.get('m')).hook?.[0] === 'passed')
     await b.gate(w.sessions.get('m')!)
     b.landed(w.landed('b'))
-    await until(() => steps(b.get('m')).hook?.[1]?.startsWith('passed') && steps(b.get('m')).release?.[0] === 'running', 3000)
+    // The landing's own step waits its turn behind the release (the gate and its release are one turn at the queue).
+    await until(() => steps(b.get('m')).release?.[0] === 'running', 3000)
     expect(await b.gate(w.sessions.get('m')!)).toMatch(/^Already running, nothing new started: Release/)
     letRelease()
     await until(() => w.reports.some((r) => r.text.includes('batch_gate: passed')))
+    await until(() => !!steps(b.get('m')).hook?.[1]?.startsWith('passed'), 3000)
   })
 
   it('helpers: releaseTag', () => {
@@ -3714,7 +3716,7 @@ describe('Batches: a landing while the end runs (R1-O1)', () => {
   const doneReports = (w: ReturnType<typeof world>) => w.reports.filter((r) => r.text.includes('The batch is done'))
 
   for (const then of ['notify', 'archive-children'] as const) {
-    it(`${then}: a landing queued behind the end's gate merges before the release's turn: the release gives way, and the next cycle gates and releases the head that has it`, async () => {
+    it(`${then}: a landing queued behind the end's gate waits for the release too (one turn at the queue): the head judged is tagged, and the next cycle gates and releases the head that has the landing`, async () => {
       const { w } = twoDone(then)
       const queue = new GateQueue()
       let open = (): void => {}
@@ -3742,7 +3744,7 @@ describe('Batches: a landing while the end runs (R1-O1)', () => {
       await landing
       await until(() => doneReports(w).length > 0)
       await flush()
-      expect(order).toEqual(['gate', 'land b', 'gate', 'release'])
+      expect(order).toEqual(['gate', 'release', 'land b', 'gate', 'release'])
       expect(doneReports(w)).toHaveLength(1)
       expect(doneReports(w)[0].text).toContain('2 of 2 landed')
       expect(doneReports(w)[0].text).not.toContain('left out')
@@ -3807,16 +3809,105 @@ describe('Batches: a landing while the end runs (R1-O1)', () => {
 })
 
 describe('Batches: batch_gate and the head it judged (R1-O1, R1-O2, R1-O11)', () => {
-  it('a branch that lands between the gate and the release: nothing is tagged, and the report says to call batch_gate again', async () => {
+  it('a landing that arrives while the gate runs waits behind the release: the gate and its release are one turn at the queue', async () => {
     const w = world()
-    const heads = ['h1aaaaaaaaaa', 'h2bbbbbbbbbb']
-    // The gate's checkout stays at h1 while it runs (HEAD); master moves to h2 before the release's turn.
-    const b = w.make({ revParse: async (_cwd, ref) => (ref === 'HEAD' ? 'h1aaaaaaaaaa' : (heads.shift() ?? 'h2bbbbbbbbbb')) })
+    const queue = new GateQueue()
+    const order: string[] = []
+    let letGate!: () => void
+    const gateOpen = new Promise<void>((r) => (letGate = r))
+    let letRelease!: () => void
+    const releaseOpen = new Promise<void>((r) => (letRelease = r))
+    const b = w.make({
+      queue,
+      runGate: async (o) => {
+        order.push(`${o.step}:start`)
+        await (o.step === 'gate' ? gateOpen : releaseOpen)
+        order.push(`${o.step}:end`)
+        return { ok: true, log: o.step === 'gate' ? '✓ typecheck 12s passed' : 'released v277 (tag release-277, package.json 1.0.277)', ms: 72_000, exitCode: 0 }
+      }
+    })
+    b.landed(w.landed('a'))
+    expect(await b.gate(w.sessions.get('m')!)).toMatch(/^Started: Gate/)
+    await until(() => order.includes('gate:start'))
+    // Another thread's landing joins the line mid-gate, as landings do every few minutes.
+    const waits: string[][] = []
+    const land = queue.run('land br-x', async () => void order.push('land'), (wt) => waits.push(wt.ahead), 'x', undefined, undefined, { what: 'land' })
+    await flush()
+    expect(queue.behind('x')).toBe('gate')
+    letGate()
+    await until(() => order.includes('release:start'))
+    // The release took the turn ahead of the landing, which now waits behind a release, and says so.
+    expect(order).toEqual(['gate:start', 'gate:end', 'release:start'])
+    expect(queue.behind('x')).toBe('release')
+    expect(queue.aheadOf('x')).toBe(1)
+    // A second landing arriving mid-release waits too.
+    const land2 = queue.run('land br-y', async () => void order.push('land2'), undefined, 'y', undefined, undefined, { what: 'land' })
+    await flush()
+    expect(order).toEqual(['gate:start', 'gate:end', 'release:start'])
+    letRelease()
+    await Promise.all([land, land2])
+    expect(order).toEqual(['gate:start', 'gate:end', 'release:start', 'release:end', 'land', 'land2'])
+    await until(() => w.reports.some((r) => r.to === 'm' && r.text.includes('batch_gate:')))
+    expect(w.reports.find((r) => r.text.includes('batch_gate:'))).toMatchObject({ status: 'done', text: expect.stringContaining('release-277 tagged') })
+    expect(waits.at(-1)).toEqual([expect.stringMatching(/^Release /)])
+  })
+
+  it('a gate that fails, or a batch_gate that leaves the release for later, lets the line go at once', async () => {
+    for (const mode of ['fails', 'no release'] as const) {
+      const w = world()
+      const queue = new GateQueue()
+      const b = w.make({ queue })
+      if (mode === 'fails') w.setOutcome(() => ({ ok: false, log: '✗ typecheck failed', exitCode: 1 }))
+      b.landed(w.landed('a'))
+      const out = await gateAndReport(w, b, mode === 'no release' ? { release: false } : {})
+      expect(out.status).toBe(mode === 'fails' ? 'failed' : 'done')
+      // Nothing holds the line: the next run starts without waiting for a follower that will not come.
+      let ran = false
+      await queue.run('land br-x', async () => void (ran = true))
+      expect(ran).toBe(true)
+      expect(w.runs.map((r) => r.step)).toEqual(['gate'])
+    }
+  })
+
+  it('master moved between the gate and the release, from outside the queue: the gate goes again on the new head by itself and that head is tagged', async () => {
+    const w = world()
+    // The gate's checkout is at the head it read; a commit made by hand moves master to h2 before the release's turn.
+    const reads = ['h1aaaaaaaaaa', 'h2bbbbbbbbbb']
+    let head = 'h1aaaaaaaaaa'
+    const b = w.make({
+      revParse: async (_cwd, ref) => {
+        if (ref === 'HEAD') return head
+        head = reads.shift() ?? 'h2bbbbbbbbbb'
+        return head
+      }
+    })
+    b.landed(w.landed('a'))
+    const out = await gateAndReport(w, b)
+    expect(out.status).toBe('done')
+    expect(out.text).toBe('passed on h2bbbbbbbb in 1m 12s (the gate went again once: master moved after it), release-277 tagged')
+    // The first gate judged h1 and tagged nothing; the second judged h2, and the release tagged that.
+    expect(w.runs.map((r) => [r.step, r.expect])).toEqual([['gate', undefined], ['gate', undefined], ['release', 'h2bbbbbbbbbb']])
+  })
+
+  it('master that keeps moving from outside the queue: after two more rounds nothing is tagged, and the report says so', async () => {
+    const w = world()
+    let n = 0
+    let head = ''
+    // Every read of master is a new commit: nothing the queue holds back can explain it.
+    const b = w.make({
+      revParse: async (_cwd, ref) => {
+        if (ref === 'HEAD') return head
+        head = `h${++n}`.padEnd(12, 'c')
+        return head
+      }
+    })
     b.landed(w.landed('a'))
     const out = await gateAndReport(w, b)
     expect(out.status).toBe('failed')
-    expect(out.text).toBe('passed on h1aaaaaaaa in 1m 12s, but master moved after it (now h2bbbbbbbb): a branch landed that the gate did not judge, so nothing was tagged. Call batch_gate again.')
-    expect(w.runs.map((r) => r.step)).toEqual(['gate'])
+    expect(out.text).toBe(
+      'passed on h5cccccccc in 1m 12s (the gate went again twice: master moved after it), but master moved after it 3 times running (now h6cccccccc): a commit came in from outside the queue (a push from another host, or one made by hand) that the gate did not judge, so nothing was tagged. Call batch_gate again.'
+    )
+    expect(w.runs.map((r) => r.step)).toEqual(['gate', 'gate', 'gate'])
     expect(steps(b.get('m')).release).toEqual(['pending', ''])
   })
 

@@ -415,8 +415,10 @@ this is the short one.
   its detail opens no console (`hasConsole`, master/steps.ts). `describeTool` (sessions.ts) words
   every tool the strip can meet, the CLI's task tools, the app's and the
   orchestrator's included; an unknown name is humanized, never printed raw.
-  Steps run in order on the host's `GateQueue`, a gate or release outcome a
-  `gate` notice row on the master; a red step stops the rest and tells the
+  Steps run in order on the host's `GateQueue`, a gate and the release after
+  it as one turn (no landing between them: `Kept`; a branch moved from
+  outside the queue sends the gate round again, `MOVED_ROUNDS`), a gate or
+  release outcome a `gate` notice row on the master; a red step stops the rest and tells the
   master; the steps after land run whenever the batch ends, on the project
   checkout at the project branch's head, however the branches got there (a
   child that fast-forwarded the branch itself never called merge_branch;
@@ -859,7 +861,8 @@ this is the short one.
   that news and `statusFreshLine` (statusWake.ts; never in a turn, held,
   stopped by him, a sub-master, or with a message of his queued; nothing
   new wakes nobody). Each child's digest has `since` and `wait`
-  (`BoardWait`: gate queue behind N, sibling, slot, limit, host link;
+  (`BoardWait`: gate queue behind N, and behind a batch's gate or release
+  when one goes first, sibling, slot, limit, host link;
   `waitWords`). `batch.timeline { masterId, before?, limit? }` pages the
   master's status rows and his messages with the `batch_timeline` facts
   (src/main/server/batchTimeline.ts), and answers `away`, his newest

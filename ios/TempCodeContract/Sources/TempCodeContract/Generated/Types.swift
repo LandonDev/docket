@@ -3213,17 +3213,41 @@ public struct BoardWait: Codable, Hashable, Sendable {
             }
         }
     }
+    public enum Behind: RawRepresentable, Codable, Hashable, Sendable {
+        case gate
+        case release
+        /// A value this build does not know; `rawValue` keeps it.
+        case unknown(String)
+
+        public init(rawValue: String) {
+            switch rawValue {
+            case "gate": self = .gate
+            case "release": self = .release
+            default: self = .unknown(rawValue)
+            }
+        }
+
+        public var rawValue: String {
+            switch self {
+            case .gate: "gate"
+            case .release: "release"
+            case .unknown(let value): value
+            }
+        }
+    }
 
     public let kind: Kind
     public let ahead: Int?
+    public let behind: Behind?
     public let sessionId: String?
     public let title: String?
     public let until: Int?
     public let host: String?
 
-    public init(kind: Kind, ahead: Int? = nil, sessionId: String? = nil, title: String? = nil, until: Int? = nil, host: String? = nil) {
+    public init(kind: Kind, ahead: Int? = nil, behind: Behind? = nil, sessionId: String? = nil, title: String? = nil, until: Int? = nil, host: String? = nil) {
         self.kind = kind
         self.ahead = ahead
+        self.behind = behind
         self.sessionId = sessionId
         self.title = title
         self.until = until

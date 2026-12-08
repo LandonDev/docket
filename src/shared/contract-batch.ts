@@ -260,7 +260,8 @@ export type BoardTodo = z.infer<typeof BoardTodoSchema>
 
 /**
  * Why a child only waits, where its host knows (boardDigest.ts): its
- * merge_branch in the host's gate queue behind `ahead` runs; queued for its
+ * merge_branch in the host's gate queue behind `ahead` runs (`behind`: what
+ * goes first when that is a batch's gate or its release); queued for its
  * sibling `sessionId` (`title`); queued for a free slot under the running
  * cap; stopped on a usage limit (`until` when the host knows the reset); or,
  * for a child on another host, the link to `host` (the board reads that one
@@ -269,6 +270,7 @@ export type BoardTodo = z.infer<typeof BoardTodoSchema>
 export const BoardWaitSchema = z.object({
   kind: z.enum(['gate-queue', 'sibling', 'slot', 'limit', 'host-link']),
   ahead: z.number().int().optional(),
+  behind: z.enum(['gate', 'release']).optional(),
   sessionId: z.string().optional(),
   title: z.string().optional(),
   until: z.number().int().optional(),

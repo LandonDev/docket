@@ -1436,7 +1436,9 @@ ${bundle.diff}
           if (flight.stage.at === 'queue') this.stage(flight, { at: 'queue', since: started, ahead: w.ahead })
         },
         session.id,
-        stop
+        stop,
+        undefined,
+        { what: 'land' }
       )
     } catch (err) {
       if (!(err instanceof LeftQueue)) throw err

@@ -34,6 +34,9 @@ describe('waitWords', () => {
   it('says why a row only waits', () => {
     const time = (ms: number) => `t${ms}`
     expect(waitWords({ kind: 'gate-queue', ahead: 2 }, time)).toBe('Waiting to merge, 2 ahead')
+    // Behind a batch's gate or its release (one turn at the queue), the row says which; the count only when more wait.
+    expect(waitWords({ kind: 'gate-queue', ahead: 1, behind: 'release' }, time)).toBe('Waiting to merge behind a release')
+    expect(waitWords({ kind: 'gate-queue', ahead: 3, behind: 'gate' }, time)).toBe('Waiting to merge behind a gate, 3 ahead')
     expect(waitWords({ kind: 'sibling', sessionId: 's', title: 'Inbox' }, time)).toBe('Waiting for Inbox')
     expect(waitWords({ kind: 'slot' }, time)).toBe('Waiting for a free slot')
     expect(waitWords({ kind: 'limit', until: 5 }, time)).toBe('Stopped on a usage limit until t5')

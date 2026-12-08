@@ -39,7 +39,7 @@ import { STALE_WATCH_MS } from '@shared/watch'
 import { gateLine, type GateNotice, gateFailureDetail } from '@shared/gate'
 import { ADOPT_THREAD_TOOL_NAME, ARCHIVE_THREADS_TOOL_NAME, BATCH_GATE_TOOL_NAME, BATCH_RULES_TOOL_NAME, DEPLOY_WATCH_TOOL_NAME, GATE_TEXT_TAIL, NEEDS_YOU_TOOL_NAME, logTail } from '@shared/gate'
 import { PUBLISH_PHASES, PhaseTracker, deployProgress, formatDuration, redProofsNotice } from '@shared/releasePhases'
-import { gateQueue, type GateQueue, type GateWait } from './gateQueue'
+import { gateQueue, Kept, type GateQueue, type GateWait } from './gateQueue'
 import { runGateStep, type GateRunResult } from './gateRun'
 import { commandShell, posixShell, shellLine, type ShellSpec } from './loginShell'
 import { adoptTree, killTree, treeSpawnOptions } from './procTree'
@@ -139,6 +139,11 @@ export function batchChildren(registry: Pick<SessionRegistry, 'batchChildren'>, 
 /** What names a batch step's run on the gate queue: its master and the step's id. The label it shows ("Tests Batch")
  *  may be another batch's too. */
 export const stepRunKey = (masterId: string, stepId: string): string => `${masterId}/${stepId}`
+
+/** How many times a gate and its release go round again by themselves when the branch moved between them. The two
+ *  are one turn at the queue, so only something outside it moves the branch then (a push from another host, a commit
+ *  made by hand): after these rounds the master is told. */
+export const MOVED_ROUNDS = 2
 
 /** Whether a thread of this type lands a branch of its own: the land step
  *  counts these; a planning thread has no branch, a chat or research
@@ -1974,6 +1979,23 @@ export class Batches {
     target: string | null,
     from: number
   ): Promise<StepsOutcome> {
+    // The gate keeps its turn at the queue for the release after it; however the steps end, the line is let go.
+    const turn: { kept: Kept | null } = { kept: null }
+    try {
+      return await this.stepsFrom(master, row, project, target, from, turn)
+    } finally {
+      turn.kept?.release()
+    }
+  }
+
+  private async stepsFrom(
+    master: SessionMeta,
+    row: StoredBatch,
+    project: { cwd: string; branch: string | null },
+    target: string | null,
+    from: number,
+    turn: { kept: Kept | null }
+  ): Promise<StepsOutcome> {
     const specs = this.specs(row)
     const skip = (id: string, why: string): void => {
       this.end(row, id, 'skipped', why)
@@ -1981,6 +2003,9 @@ export class Batches {
     }
     /** the head this pass's gate ran on: the release tags it, or nothing */
     let judged: string | undefined
+    /** where this pass's gate stands in the list, and the rounds it went again because the branch moved under its release */
+    let gateAt = -1
+    let rounds = 0
     // The steps run on the project checkout at the project branch's head,
     // which does not depend on how the branches got there: a child that
     // fast-forwarded the branch itself never called merge_branch, and
@@ -2001,7 +2026,12 @@ export class Batches {
             this.fail(master, row, spec.id, `The project checkout at ${project.cwd} is not on ${target ?? 'the project branch'}; check it out there, then call batch_rules to run the batch's end again.`)
             return 'failed'
           }
-          const gate = await this.runStep(master, row, spec, { cwd: project.cwd, branch: target, defer: true, head: true })
+          // A release right after it rides the gate's turn: no landing goes in between, so the commit judged is the commit tagged.
+          turn.kept?.release()
+          const next = specs.slice(i + 1).find((s) => s.kind !== 'land' && s.when !== 'each-landing')
+          turn.kept = next?.kind === 'release' ? new Kept() : null
+          gateAt = i
+          const gate = await this.runStep(master, row, spec, { cwd: project.cwd, branch: target, defer: true, head: true, ...(turn.kept ? { keep: turn.kept } : {}) })
           if (gate.deferred) return 'deferred'
           if (gate.off) {
             this.fail(master, row, spec.id, `The batch's gate ${gate.ms ? 'is no pass' : 'did not run'}: ${gate.off}. Put it back on ${target}, then call batch_rules to run the batch's end again.`)
@@ -2017,10 +2047,24 @@ export class Batches {
         case 'release': {
           const notes = this.notes(master, row)
           // The release tags the head this pass's gate judged, or nothing.
-          const release = await this.runStep(master, row, spec, { cwd: project.cwd, branch: target!, notes, defer: true, ...(judged !== undefined ? { expect: judged } : {}) })
+          const release = await this.runStep(master, row, spec, {
+            cwd: project.cwd,
+            branch: target!,
+            notes,
+            defer: true,
+            ...(judged !== undefined ? { expect: judged } : {}),
+            ...(turn.kept ? { follow: turn.kept } : {})
+          })
           if (release.deferred) return 'deferred'
+          // Moved though no landing could go in between: something outside the queue did it. The gate goes again on
+          // the new head by itself, then the master hears.
+          if (release.moved !== undefined && !release.off && gateAt >= 0 && rounds < MOVED_ROUNDS) {
+            rounds++
+            i = gateAt - 1
+            continue
+          }
           if (release.off || release.moved !== undefined) {
-            const why = release.off ?? `${target} moved after the gate (${release.moved ? `now ${release.moved.slice(0, 10)}` : 'its head could not be read'}): a commit the gate did not judge`
+            const why = release.off ?? `${target} moved after the gate ${rounds ? `${rounds + 1} times running ` : ''}(${release.moved ? `now ${release.moved.slice(0, 10)}` : 'its head could not be read'}): a commit the gate did not judge`
             this.fail(master, row, spec.id, `The batch's release tagged nothing: ${why}. Set the rules again with ${BATCH_RULES_TOOL_NAME} (the same steps will do) to run the batch's end again.`)
             return 'failed'
           }
@@ -2612,7 +2656,32 @@ export class Batches {
       if (this.disposed) return { ok: false, text: CLOSED }
       if (why) return { ok: false, text: `nothing ran: ${at.cwd} could not be brought up to origin/${at.branch}, which holds what a thread on another host landed: ${why}. Put that right, then call ${BATCH_GATE_TOOL_NAME} again.` }
     }
-    const gate = await this.runStep(master, row, gateSpec, { ...at, head: true })
+    const releasing = args.release !== false && !!releaseSpec
+    // The gate and its release are one turn at the queue. A branch that still moved between them was moved from
+    // outside it: the pair goes again on the new head by itself, then the master is told.
+    for (let round = 0; ; round++) {
+      const kept = releasing ? new Kept() : null
+      try {
+        const out = await this.gateAndRelease(master, row, gateSpec, releaseSpec, at, args, kept, round)
+        if (out !== 'moved') return out
+      } finally {
+        kept?.release()
+      }
+    }
+  }
+
+  /** One round of batch_gate's gate and release; 'moved' when the branch moved under the release and the round may go again. */
+  private async gateAndRelease(
+    master: SessionMeta,
+    row: StoredBatch,
+    gateSpec: BatchStepSpec,
+    releaseSpec: BatchStepSpec | null,
+    at: { cwd: string; branch: string },
+    args: { notes?: string; release?: boolean },
+    kept: Kept | null,
+    round: number
+  ): Promise<{ ok: boolean; text: string } | 'moved'> {
+    const gate = await this.runStep(master, row, gateSpec, { ...at, head: true, ...(kept ? { keep: kept } : {}) })
     if (gate.off) return { ok: false, text: `${gate.ms ? 'no pass' : 'nothing ran'}: ${gate.off}. Put it back on ${at.branch}, then call ${BATCH_GATE_TOOL_NAME} again.` }
     const on = gate.head ? ` on ${gate.head.slice(0, 10)}` : ''
     if (!gate.ok) {
@@ -2621,7 +2690,8 @@ export class Batches {
         text: `FAILED${on} at ${failedAt(gate.log)} in ${fmtMs(gate.ms)}${gate.waited}; nothing was tagged.\n\n${logTail(gate.log, GATE_TEXT_TAIL)}\n\nFix it on a child branch, land it with merge_branch, and call ${BATCH_GATE_TOOL_NAME} again.`
       }
     }
-    const passed = `passed${on} in ${fmtMs(gate.ms)}${gate.waited}`
+    // A round after the first says why the run took as long as it did.
+    const passed = `passed${on} in ${fmtMs(gate.ms)}${gate.waited}${round ? ` (the gate went again ${round === 1 ? 'once' : 'twice'}: ${at.branch} moved after it)` : ''}`
     if (args.release === false || !releaseSpec) {
       if (releaseSpec) this.reset(row, releaseSpec.id)
       this.save(row)
@@ -2629,12 +2699,13 @@ export class Batches {
     }
     const notes = args.notes?.trim() ? boundNotes(args.notes, []) : this.notes(master, row)
     // The release tags the head the gate judged, or nothing: a branch that landed between the two would ride the tag unchecked.
-    const release = await this.runStep(master, row, releaseSpec, { ...at, notes, expect: gate.head ?? '' })
+    const release = await this.runStep(master, row, releaseSpec, { ...at, notes, expect: gate.head ?? '', ...(kept ? { follow: kept } : {}) })
     if (release.off) return { ok: false, text: `${passed}, but nothing was tagged: ${release.off}. Put it back on ${at.branch}, then call ${BATCH_GATE_TOOL_NAME} again.` }
     if (release.moved !== undefined) {
+      if (round < MOVED_ROUNDS && !this.disposed) return 'moved'
       return {
         ok: false,
-        text: `${passed}, but ${at.branch} moved after it (${release.moved ? `now ${release.moved.slice(0, 10)}` : 'its head could not be read'}): a branch landed that the gate did not judge, so nothing was tagged. Call ${BATCH_GATE_TOOL_NAME} again.`
+        text: `${passed}, but ${at.branch} moved after it ${round ? `${round + 1} times running ` : ''}(${release.moved ? `now ${release.moved.slice(0, 10)}` : 'its head could not be read'}): a commit came in from outside the queue (a push from another host, or one made by hand) that the gate did not judge, so nothing was tagged. Call ${BATCH_GATE_TOOL_NAME} again.`
       }
     }
     if (!release.ok) return { ok: false, text: `${passed}, but the release FAILED: ${lastLine(release.log)}\n\n${logTail(release.log, GATE_TEXT_TAIL)}` }
@@ -2661,6 +2732,9 @@ export class Batches {
       head?: boolean
       /** run only if the branch's head is this when the turn begins, else nothing runs (`moved`: the head now, '' when unread) */
       expect?: string
+      /** a gate: hold the line when it ends for the release queued with the same `Kept` as `follow` */
+      keep?: Kept
+      follow?: Kept
     }
   ): Promise<{ ok: boolean; log: string; ms: number; waited: string; deferred?: true; head?: string; moved?: string; off?: string }> {
     const id = spec.id
@@ -2746,7 +2820,8 @@ export class Batches {
       },
       undefined,
       undefined,
-      stepRunKey(master.id, id)
+      stepRunKey(master.id, id),
+      { what: kind, ...(opts.keep ? { keep: opts.keep } : {}), ...(opts.follow ? { follow: opts.follow } : {}) }
     )
     if (this.disposed) return closed
     if (deferred || moved !== undefined) {

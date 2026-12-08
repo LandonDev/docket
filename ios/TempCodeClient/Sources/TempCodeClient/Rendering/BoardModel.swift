@@ -83,8 +83,15 @@ extension MasterBoard {
         }
         switch wait.kind {
         case .gateQueue:
-            if let ahead = wait.ahead, ahead > 0 { return "Waiting to merge, \(ahead) ahead" }
-            return "Waiting to merge"
+            // A batch's gate and its release are one turn at the queue: a landing behind them says which it waits on.
+            let behind: String
+            switch wait.behind {
+            case .gate?: behind = " behind a gate"
+            case .release?: behind = " behind a release"
+            default: behind = ""
+            }
+            if let ahead = wait.ahead, ahead > (behind.isEmpty ? 0 : 1) { return "Waiting to merge\(behind), \(ahead) ahead" }
+            return "Waiting to merge\(behind)"
         case .sibling: return "Waiting for \(named(wait.title) ?? "a sibling")"
         case .slot: return "Waiting for a free slot"
         case .limit: return wait.until.map { "Stopped on a usage limit until \(time($0))" } ?? "Stopped on a usage limit"
