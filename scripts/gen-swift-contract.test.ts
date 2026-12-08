@@ -43,13 +43,14 @@ describe('named types', () => {
 })
 
 describe('Meta on the wire', () => {
-  it("keeps providers.meta optional, so an older host's accounts snapshot decodes", () => {
+  it("keeps every provider optional on the wire, so an older host's accounts snapshot decodes", () => {
     const providers = { claude: empty(), codex: empty(), cursor: empty() }
     expect(W.AccountsSnapshotSchema.safeParse({ updatedAt: 1, providers }).success).toBe(true)
-    expect(W.AccountsSnapshotSchema.safeParse({ updatedAt: 1, providers: { ...providers, meta: empty() } }).success).toBe(true)
-    expect(files['Types.swift']).toContain('public let meta: ProviderAccounts?')
-    // The optional field keeps its `= nil` default whatever optional providers follow it (muse does now).
-    expect(files['Types.swift']).toContain('cursor: ProviderAccounts, meta: ProviderAccounts? = nil')
+    expect(W.AccountsSnapshotSchema.safeParse({ updatedAt: 1, providers: { ...providers, meta: empty(), antigravity: empty() } }).success).toBe(true)
+    // Providers are keyed by id (da16f7bd4): the phone decodes a dictionary, so a host that reports fewer providers
+    // (no meta, no muse) or more decodes the same, and no provider is a required field.
+    expect(files['Types.swift']).toContain('public let providers: [String: ProviderAccounts]')
+    expect(files['Types.swift']).not.toContain('public let meta: ProviderAccounts')
   })
   it('emits Reasoning.minimal and an optional ModelInfo.vendor', () => {
     const enums = files['Enums.swift']
@@ -230,7 +231,7 @@ describe('the subset', () => {
     expect(files['ServerPush.swift']).toContain('public let blocked: BatchBlocked?')
     expect(files['ServerPush.swift']).not.toContain('public struct Blocked')
     expect(types).toContain('public let progress: Progress?')
-    expect(types).toContain('public let providers: Providers')
+    expect(types).toContain('public let providers: [String: ProviderAccounts]')
     expect(types).toContain('case confirmed')
     expect(types).not.toContain('cONFIRMED')
   })
