@@ -3096,11 +3096,33 @@ describe('the start, and a thread own minutes on the host', () => {
     // A thread nothing was noted for was asked with the first words.
     ran(r, 'old', 60, false)
     expect(r.etas.model.get('ownLevel/w1/gpt/codex')!.n).toBe(1)
+    // Each run that ended is one row of the record the report reads: what it was, its minutes, the level they were read at.
+    const kept = r.db.prepare(`SELECT session_id, worked, type, family, tier, harness, batch, first, clean, tasks, said, words, level FROM eta_runs ORDER BY id`).all() as Record<string, unknown>[]
+    expect(kept[0]).toEqual({ session_id: 'a', worked: 60 * MIN, type: 'implementation', family: 'gpt', tier: 'high/gpt-6.2-sol', harness: 'codex', batch: 1, first: 1, clean: 1, tasks: 3, said: 30 * MIN, words: 2, level: 1.42 })
+    expect(kept[1]).toMatchObject({ session_id: 'old', words: 1 })
+    // A run that came to rest with a step open and was taken up again is one row, written over at its later end.
+    const meta = r.meta('re', { model: 'gpt-6.2-sol', provider: 'codex', masterId: 'm' } as Partial<SessionMeta>)
+    r.row('re', 0, { type: 'user-text', text: 'Build it.' })
+    r.etas.likeLine(meta)
+    r.row('re', 0, { type: 'status', status: 'running' })
+    r.row('re', 1, { type: 'tool-call', callId: 'rep', name: 'update_plan', input: { plan: [{ step: 'Build a (10m)', status: 'in_progress' }] } })
+    r.row('re', 10, { type: 'status', status: 'idle' })
+    r.row('re', 20, { type: 'user-text', text: 'go on' })
+    r.row('re', 20, { type: 'status', status: 'running' })
+    r.row('re', 30, { type: 'tool-call', callId: 'req', name: 'update_plan', input: { plan: [{ step: 'Build a (10m)', status: 'completed' }] } })
+    r.row('re', 31, { type: 'status', status: 'idle' })
+    expect(r.db.prepare(`SELECT clean, worked FROM eta_runs WHERE session_id = 're'`).all()).toEqual([{ clean: 1, worked: 21 * MIN }])
+    // A file that somehow holds a run twice still starts the host: the later row stays.
+    r.db.exec(`DROP INDEX eta_runs_run; INSERT INTO eta_runs (session_id, ended_at, started_at, worked, type, family, batch, first, clean, tasks, words, steers, rounds) SELECT session_id, ended_at + 1, started_at, worked, type, family, batch, first, clean, tasks, words, steers, rounds FROM eta_runs WHERE session_id = 're'`)
+    rig({}, r.db)
+    expect((r.db.prepare(`SELECT count(*) AS n FROM eta_runs WHERE session_id = 're'`).get() as { n: number }).n).toBe(1)
+    // And each start of the host is one row of the restart ledger.
+    expect((r.db.prepare(`SELECT count(*) AS n FROM eta_boots`).get() as { n: number }).n).toBe(3)
     // The run is a first run of a batch thread of an hour: the start table has it. One of three minutes is in neither.
     const starts = (): number => (r.db.prepare(`SELECT count(*) AS n FROM eta_samples WHERE key = 'start/implementation/batch/first'`).get() as { n: number }).n
-    expect(starts()).toBe(2)
+    expect(starts()).toBe(3)
     ran(r, 'b', 3)
-    expect(starts()).toBe(2)
+    expect(starts()).toBe(3)
   })
 
   it('gives a thread waiting to start, the same thread once started, and one the master will start the same class of length', async () => {

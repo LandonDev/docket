@@ -34,9 +34,9 @@ export interface OwnRow {
 export interface EtaReport {
   days: number
   own: OwnRow[]
-  /** threads whose times the board kept and that finished in the window; null with none */
+  /** the runs whose times the board kept and that finished in the window (a thread taken up again is two); null with none */
   board: {
-    threads: number
+    runs: number
     /** the share done by the time first said, and by the time last said before the end */
     heldFirst: number
     heldLast: number
@@ -53,12 +53,13 @@ const MIN = 60_000
 const point = (sorted: readonly number[], p: number): number => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] : NaN)
 const share = (xs: readonly boolean[]): number => (xs.length ? xs.filter(Boolean).length / xs.length : NaN)
 
-/** A read that answers nothing where the table is not there yet (a host from before it kept the record). */
+/** A read that answers nothing where the table is not there yet (a host from before it kept the record). Any other fault is the caller's to hear: a busy or damaged file is not "nothing kept". */
 function rows<T>(db: ReportDb, sql: string, ...params: (string | number)[]): T[] {
   try {
     return db.prepare(sql).all(...params) as T[]
-  } catch {
-    return []
+  } catch (err) {
+    if (/no such table/i.test(String((err as Error)?.message ?? err))) return []
+    throw err
   }
 }
 
@@ -100,20 +101,25 @@ export function etaReport(db: ReportDb, now: number, days = 7): EtaReport {
   // The board: each thread's kept times in order, a run from its first time said to its finish.
   const told = rows<{ session_id: string; at: number; kind: string; eta: number | null }>(db, `SELECT session_id, at, kind, eta FROM eta_history ORDER BY session_id, id`)
   const ended: { first: number; firstAt: number; last: number; finish: number }[] = []
-  let open: { id: string; first: number; firstAt: number; last: number } | null = null
+  let open: { id: string; first: number; firstAt: number; said: { eta: number; at: number }[] } | null = null
   for (const r of told) {
     if (open && open.id !== r.session_id) open = null
-    if (r.kind === 'first' && r.eta !== null) open = { id: r.session_id, first: r.eta, firstAt: r.at, last: r.eta }
-    else if (r.kind === 'move' && r.eta !== null && open) open.last = r.eta
-    else if (r.kind === 'finish' && open) {
-      if (r.at >= since && r.at <= now) ended.push({ first: open.first, firstAt: open.firstAt, last: open.last, finish: r.at })
+    // A time already past when it was said is no promise to score: the run is judged from the next one said.
+    if (r.kind === 'first' && r.eta !== null) open = r.eta > r.at ? { id: r.session_id, first: r.eta, firstAt: r.at, said: [{ eta: r.eta, at: r.at }] } : null
+    else if (r.kind === 'move' && r.eta !== null && open) {
+      if (r.eta > r.at) open.said.push({ eta: r.eta, at: r.at })
+    } else if (r.kind === 'move' && r.eta !== null && r.eta > r.at) open = { id: r.session_id, first: r.eta, firstAt: r.at, said: [{ eta: r.eta, at: r.at }] }
+    else if (r.kind === 'finish') {
+      // Only a time said before the finish is set beside it: the last one said is the newest of those.
+      const before = open?.said.filter((s) => s.at <= r.at) ?? []
+      if (open && before.length && before[0].at === open.firstAt && r.at >= since && r.at <= now) ended.push({ first: open.first, firstAt: open.firstAt, last: before.reduce((a, b) => (b.at >= a.at ? b : a)).eta, finish: r.at })
       open = null
     }
   }
-  const allowed = ended.filter((e) => e.first > e.firstAt)
+  const allowed = ended
   const board = ended.length
     ? {
-        threads: ended.length,
+        runs: ended.length,
         heldFirst: share(ended.map((e) => e.finish <= e.first)),
         heldLast: share(ended.map((e) => e.finish <= e.last)),
         ratio: point(allowed.map((e) => (e.finish - e.firstAt) / (e.first - e.firstAt)).sort((a, b) => a - b), 0.5)
@@ -130,6 +136,8 @@ const FAMILY: Record<string, string> = { opus: 'Opus', fable: 'Fable', gpt: 'GPT
 const HARNESS: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', muse: 'Muse Code' }
 const times = (x: number): string => (x >= 10 ? x.toFixed(0) : x >= 1 ? x.toFixed(1) : x.toFixed(2))
 const inTen = (x: number): string => `${Math.round(x * 10)} times in 10`
+/** Which sentence asked for the minutes (track.ts ESTIMATE_WORDS_VERSION): a level is one wording's. */
+const wording = (words: number): string => (words <= 1 ? 'asked with the first wording' : words === 2 ? 'asked with the wording of 2026-12-07' : `asked with wording ${words}`)
 
 /** The report as the lines he reads: one a model, the board's, the restarts. Says so where nothing was kept. */
 export function reportWords(r: EtaReport): string[] {
@@ -139,14 +147,19 @@ export function reportWords(r: EtaReport): string[] {
   if (!gave.length) lines.push(`Threads' own minutes, ${span}: no build that gave minutes for every step has finished.`)
   for (const o of gave) {
     const who = `${FAMILY[o.family] ?? o.family}${o.harness ? ` on ${HARNESS[o.harness] ?? o.harness}` : ''}`
-    const long = o.ratio < 1 ? `ran ${times(1 / o.ratio)} times long (a run took ${times(o.ratio)} of what its thread said` : `ran ${times(o.ratio)} times short (a run took ${times(o.ratio)} times what its thread said`
+    const long =
+      o.ratio >= 0.95 && o.ratio <= 1.05
+        ? `ran as said (a run took ${times(o.ratio)} times what its thread said`
+        : o.ratio < 1
+          ? `ran ${times(1 / o.ratio)} times long (a run took ${times(o.ratio)} of what its thread said`
+          : `ran ${times(o.ratio)} times short (a run took ${times(o.ratio)} times what its thread said`
     lines.push(
-      `Threads' own minutes, ${span}: ${who} ${long}, ${times(o.low)} to ${times(o.high)} for 8 in 10; ${o.gave} run${o.gave === 1 ? '' : 's'}). Within twice as said ${inTen(o.within)}; ${inTen(o.corrected)} after the host's correction. ${o.gave} of ${o.builds} builds gave minutes${o.words > 1 ? '' : ' (asked with the first wording)'}.`
+      `Threads' own minutes, ${span}: ${who} ${long}, ${times(o.low)} to ${times(o.high)} for 8 in 10; ${o.gave} run${o.gave === 1 ? '' : 's'}). Within twice as said ${inTen(o.within)}; ${inTen(o.corrected)} after the host's correction. ${o.gave} of ${o.builds} builds gave minutes (${wording(o.words)}).`
     )
   }
-  for (const o of r.own.filter((x) => x.gave === 0)) lines.push(`${FAMILY[o.family] ?? o.family}${o.harness ? ` on ${HARNESS[o.harness] ?? o.harness}` : ''}: none of ${o.builds} builds gave minutes for every step.`)
-  if (r.board) lines.push(`The board's times, ${span}: ${r.board.threads} threads. Done by the time first said ${inTen(r.board.heldFirst)}, by the time last said ${inTen(r.board.heldLast)}${Number.isFinite(r.board.ratio) ? `; in the middle a thread took ${times(r.board.ratio)} times what the first time allowed` : ''}.`)
-  else lines.push(`The board's times, ${span}: no thread with a kept time has finished.`)
+  for (const o of r.own.filter((x) => x.gave === 0)) lines.push(`${FAMILY[o.family] ?? o.family}${o.harness ? ` on ${HARNESS[o.harness] ?? o.harness}` : ''}: none of ${o.builds} builds gave minutes for every step (${wording(o.words)}).`)
+  if (r.board) lines.push(`The board's times, ${span}: ${r.board.runs} finished run${r.board.runs === 1 ? '' : 's'}. Done by the time first said ${inTen(r.board.heldFirst)}, by the time last said ${inTen(r.board.heldLast)}${Number.isFinite(r.board.ratio) ? `; in the middle a run took ${times(r.board.ratio)} times what the first time allowed` : ''}.`)
+  else lines.push(`The board's times, ${span}: no run with a kept time has finished.`)
   if (r.bootsPerDay !== null) lines.push(`The host started ${times(r.bootsPerDay)} times a day.`)
   return lines
 }

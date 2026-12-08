@@ -1265,6 +1265,55 @@ a clock time he can read off the board. Read this before changing
   of a moved time: `<eta-moved>` already tells the master, with the clock
   time in his zone.
 
+- **The report** (`eta/report.ts`, `bun scripts/eta-report.ts [--db
+  <docket.db>] [--days 7]`; thread-estimates.md §8). How good the times
+  are, in lines he can read, over the last 7 and 30 days, from what the
+  host kept and nothing else (read only; numbers, no word of a thread):
+  "Threads' own minutes, the last 7 days: Opus on Claude Code ran 1.4
+  times long (a run took 0.70 of what its thread said, 0.50 to 3.0 for 8
+  in 10; 4 runs). Within twice as said 8 times in 10; 8 times in 10
+  after the host's correction. 4 of 5 builds gave minutes (asked with
+  the wording of 2026-12-07)." (one line a
+  model, harness and wording; a model whose builds gave none is named,
+  since a model that drops its minutes is a fault in the words); "The
+  board's times, the last 7 days: 15 finished runs. Done by the time
+  first said 6 times in 10, by the time last said 10 times in 10; in the
+  middle a run took 0.93 times what the first time allowed." (the box's
+  own first read, 2026-12-07; a time already past when it was said is no
+  promise and is not scored, and a thread taken up again is two runs);
+  "The host started 4.0 times a day." A fault reading the file is heard,
+  never read as nothing kept. A build
+  is counted when it is a thread's first run, came to a clean end and
+  worked five minutes or more. Run it after the first five Opus, five
+  GPT and five Fable builds under the new words: the level the report
+  shows is what `LEVEL_SEED` should have said.
+
+- **What is recorded for it** (the research's "what to record" lists;
+  each is something a reader of the history could not answer).
+  `eta_runs`: one row a run that ended here, written over when a run
+  given up is taken up again and ends (`Etas.record`: the thread,
+  when it began and ended, how long it worked, its type, family, effort
+  and version, harness, whether in a batch, whether its first run, clean
+  or given up, its tasks, the minutes it gave, which words asked, the
+  level they were read at, the messages into it and its review rounds;
+  the newest 20,000). `eta_words`: which words asked a thread for its
+  minutes, and when. `eta_boots`: one row a start of the host, the
+  restart ledger. `eta_samples` holds each command's run by kind and
+  workspace with its background end, and each merge-queue run by kind,
+  both at a quiet box's length. `eta_history` (the lane before) holds
+  each thread's first time said, each told move and its finish.
+  **Not recorded yet**, each for a later lane: a reason on every status
+  row the host writes at a reconcile or a restart; a limit's account and
+  who moved the thread on; a background job's kind and exit code, and a
+  row for one that died with the host; a heartbeat, so a silence is a
+  fact; what started each turn; a review round as an event with its
+  seat, score and verdict (the chance of another round needs it); the
+  master's standing rules on each child; the host a Mac child ran on and
+  its own start and end on the box; the count ahead at a landing's
+  enqueue; the load and busy threads beside each command (the load is
+  used and not kept); a minutes field on `post_status`; a master's
+  finish sentence beside the batch's real end.
+
 - **Not built.** The phone (lane P2: t1-notes.md has the fields). A
   thread's time on its own meta: its strip asks `eta.get`. The late mark
   and the promise are in memory: a host restart starts them clean.

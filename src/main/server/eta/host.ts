@@ -25,7 +25,7 @@ import { matchTitle, outlook, sameTitle, sameWords, type Length, type Outlook, t
 import { factsOf, learn, REPLAY_MIN_MS } from './replay'
 import { EtaHistory } from './history'
 import { ESTIMATE_WORDS_VERSION, WORK_ROWS, foldReviewer, foldTrack, isWorking, newTrack, prevWorkSql, REVIEW_ASK_SQL, sawWork, turnAt, workedAt, type Track, type TrackFact } from './track'
-import { calibKey, calibrate, RANGE_UP_Z, runKey, startLength, workLeft, type Blend, type WorkFacts } from './work'
+import { calibKey, calibrate, ownLevel, RANGE_UP_Z, runKey, startLength, workLeft, type Blend, type WorkFacts } from './work'
 import seed from './seed.json'
 
 /**
@@ -52,6 +52,9 @@ export const LOOK_CHAIN_MS = 200
 export const TICK_SLOW_MS = 100
 /** The newest samples kept on disk; older ones have long been outweighed. */
 const SAMPLES_KEPT = 20_000
+/** The newest runs and host starts kept for the report (`eta_runs`, `eta_boots`). */
+const RUNS_KEPT = 20_000
+const BOOTS_KEPT = 2_000
 /** The newest samples kept of one command key: commands end by the thousand a day, and would else push out everything a thread's time rests on. */
 const COMMAND_SAMPLES_KEPT = 300
 /** The rows of a thread the track is folded from (the same cut as scripts/eta-history.ts reads). */
@@ -321,7 +324,20 @@ export class Etas {
       CREATE TABLE IF NOT EXISTS eta_planned (master_id TEXT PRIMARY KEY, json TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS eta_landed (session_id TEXT PRIMARY KEY, turn INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS eta_words (session_id TEXT PRIMARY KEY, words INTEGER NOT NULL, at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS eta_runs (id INTEGER PRIMARY KEY, session_id TEXT NOT NULL, ended_at INTEGER NOT NULL, started_at INTEGER NOT NULL, worked INTEGER NOT NULL,
+        type TEXT NOT NULL, family TEXT NOT NULL, tier TEXT, harness TEXT, batch INTEGER NOT NULL, first INTEGER NOT NULL, clean INTEGER NOT NULL, tasks INTEGER NOT NULL,
+        said INTEGER, words INTEGER NOT NULL, level REAL, steers INTEGER NOT NULL, rounds INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS eta_runs_at ON eta_runs(ended_at);
+      DELETE FROM eta_runs WHERE id NOT IN (SELECT MAX(id) FROM eta_runs GROUP BY session_id, started_at);
+      CREATE UNIQUE INDEX IF NOT EXISTS eta_runs_run ON eta_runs(session_id, started_at);
+      CREATE TABLE IF NOT EXISTS eta_boots (at INTEGER NOT NULL);
     `)
+    // The restart ledger: one row a start of the host, so how often it restarts is a fact (the report reads it).
+    try {
+      deps.db.prepare(`INSERT INTO eta_boots (at) VALUES (?)`).run(this.now())
+    } catch {
+      // A start not noted is one start.
+    }
     for (const r of deps.db.prepare(`SELECT session_id, words FROM eta_words`).all() as unknown as { session_id: string; words: number }[]) this.wordsOf.set(r.session_id, r.words)
     this.history = new EtaHistory(deps.db, (err) => this.failed(err))
     for (const r of deps.db.prepare(`SELECT session_id, turn FROM eta_landed`).all() as unknown as { session_id: string; turn: number }[]) this.landedTurn.set(r.session_id, r.turn)
@@ -709,6 +725,8 @@ export class Etas {
     if (!meta) return
     const ctx = whoOf(meta)
     for (const fact of facts) {
+      // A run's record is written before it teaches: the level kept beside it is the one its minutes were read at.
+      if (fact.fact === 'run') this.record(sessionId, fact, ctx)
       this.teach(fact, ctx)
       if (fact.fact !== 'run') continue
       // A batch thread's run ended with its turn: the finish its expected times are set beside (history.ts). A
@@ -750,6 +768,29 @@ export class Etas {
     return !!meta.failure || !!this.deps.subOpen?.(meta) || (!!meta.isMaster && (this.planned.get(meta.id)?.length ?? 0) > 0)
   }
 
+  /**
+   * One row a run that ended here (`eta_runs`): what it was, how long it worked, the minutes its thread gave and
+   * the level they were read at. Numbers and kinds only. What the report of how good the times are is made from
+   * (report.ts), and what a later change of the words is measured against on live threads. A run is one row: one
+   * that came to rest with steps open and was taken up again is written over at its later end.
+   */
+  private record(sessionId: string, fact: Extract<TrackFact, { fact: 'run' }>, ctx: Who): void {
+    if (fact.took < 20_000) return
+    try {
+      const level = fact.said ? ownLevel({ ...ctx, words: fact.words }, this.model).ratio : null
+      this.deps.db
+        .prepare(
+          `INSERT INTO eta_runs (session_id, ended_at, started_at, worked, type, family, tier, harness, batch, first, clean, tasks, said, words, level, steers, rounds)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(session_id, started_at) DO UPDATE SET ended_at = excluded.ended_at, worked = excluded.worked, clean = excluded.clean, tasks = excluded.tasks,
+             said = excluded.said, words = excluded.words, level = excluded.level, steers = excluded.steers, rounds = excluded.rounds`
+        )
+        .run(sessionId, fact.at, fact.startedAt, Math.round(fact.took), ctx.type, ctx.family, ctx.tier ?? null, ctx.harness ?? null, ctx.batch ? 1 : 0, fact.first ? 1 : 0, fact.clean ? 1 : 0, fact.tasks, fact.said ?? null, fact.words, level, fact.steers, fact.rounds)
+    } catch (err) {
+      this.failed(err)
+    }
+  }
+
   private teach(fact: TrackFact, ctx: Who): void {
     // learn() is the one rule of what a fact teaches; a model that records each add keeps it on disk.
     const adds: [string, number][] = []
@@ -782,6 +823,8 @@ export class Etas {
     this.history.prune(this.now())
     this.deps.db.exec(`
       DELETE FROM eta_samples WHERE key LIKE 'command/%';
+      DELETE FROM eta_runs WHERE id NOT IN (SELECT id FROM eta_runs ORDER BY ended_at DESC, id DESC LIMIT ${RUNS_KEPT});
+      DELETE FROM eta_boots WHERE rowid NOT IN (SELECT rowid FROM eta_boots ORDER BY at DESC LIMIT ${BOOTS_KEPT});
       DELETE FROM eta_samples WHERE key NOT LIKE 'cmd/%' AND rowid NOT IN (SELECT rowid FROM eta_samples WHERE key NOT LIKE 'cmd/%' ORDER BY at DESC LIMIT ${SAMPLES_KEPT});
       DELETE FROM eta_samples WHERE key LIKE 'cmd/%' AND rowid NOT IN (
         SELECT rowid FROM (SELECT rowid, row_number() OVER (PARTITION BY key ORDER BY at DESC) AS place FROM eta_samples WHERE key LIKE 'cmd/%') WHERE place <= ${COMMAND_SAMPLES_KEPT});
