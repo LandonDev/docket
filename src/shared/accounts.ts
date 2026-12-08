@@ -5,11 +5,13 @@ import { isMetaModel, type ProviderId } from './catalog'
  * The account providers: the harnesses that have an Aliax service behind
  * them, `meta`, the Meta Model API, whose keys serve the claude and codex
  * harnesses' Meta rows (catalog `vendor: 'meta'`) and are never a harness of
- * their own, and `muse`, Muse Code, whose login its own harness reads.
+ * their own, `muse`, Muse Code, whose login its own harness reads, and
+ * `antigravity`, whose Google sign-in agy keeps on its host: its rows carry
+ * names and quota alone, and no thread is routed by them yet.
  */
-export type AccountProvider = 'claude' | 'codex' | 'cursor' | 'meta' | 'muse'
+export type AccountProvider = 'claude' | 'codex' | 'cursor' | 'meta' | 'muse' | 'antigravity'
 
-export const ACCOUNT_PROVIDERS: AccountProvider[] = ['claude', 'codex', 'cursor', 'meta', 'muse']
+export const ACCOUNT_PROVIDERS: AccountProvider[] = ['claude', 'codex', 'cursor', 'meta', 'muse', 'antigravity']
 
 /** Account provider ↔ Aliax service id. */
 export const SERVICE_OF: Record<AccountProvider, ServiceId> = {
@@ -17,7 +19,8 @@ export const SERVICE_OF: Record<AccountProvider, ServiceId> = {
   codex: 'codex',
   cursor: 'cursor',
   meta: 'meta',
-  muse: 'muse-code'
+  muse: 'muse-code',
+  antigravity: 'antigravity'
 }
 /** Partial: the `addon` service (add-on grants) is no account provider, so routing, pins and the Accounts page never list it. */
 export const PROVIDER_OF: Partial<Record<ServiceId, AccountProvider>> = {
@@ -25,7 +28,8 @@ export const PROVIDER_OF: Partial<Record<ServiceId, AccountProvider>> = {
   codex: 'codex',
   cursor: 'cursor',
   meta: 'meta',
-  'muse-code': 'muse'
+  'muse-code': 'muse',
+  antigravity: 'antigravity'
 }
 
 export const isAccountProvider = (id: string): id is AccountProvider => id in SERVICE_OF
@@ -164,18 +168,19 @@ export const emptyAccounts = (): AccountsSnapshot => ({
     codex: { pinned: null, profiles: [], reports: [], owner: null },
     cursor: { pinned: null, profiles: [], reports: [], owner: null },
     meta: { pinned: null, profiles: [], reports: [], owner: null },
-    muse: { pinned: null, profiles: [], reports: [], owner: null }
+    muse: { pinned: null, profiles: [], reports: [], owner: null },
+    antigravity: { pinned: null, profiles: [], reports: [], owner: null }
   }
 })
 
 /**
- * A snapshot as an older host sends it, with no `meta` provider (the wire
- * schema leaves it optional for that reason): the empty provider in its
- * place, so every reader indexes the record whole.
+ * A snapshot as an older host sends it, with no `meta` or `antigravity`
+ * provider (the wire schema leaves providers open for that reason): the
+ * empty provider in each place, so every reader indexes the record whole.
  */
 export function wholeSnapshot<T extends { providers: Partial<AccountsSnapshot['providers']> }>(snapshot: T): T & { providers: AccountsSnapshot['providers'] } {
-  if (snapshot.providers.meta) return snapshot as T & { providers: AccountsSnapshot['providers'] }
-  return { ...snapshot, providers: { ...snapshot.providers, meta: { pinned: null, profiles: [], reports: [], owner: null } } as AccountsSnapshot['providers'] }
+  if (ACCOUNT_PROVIDERS.every((p) => snapshot.providers[p])) return snapshot as T & { providers: AccountsSnapshot['providers'] }
+  return { ...snapshot, providers: { ...emptyAccounts().providers, ...snapshot.providers } }
 }
 
 /**

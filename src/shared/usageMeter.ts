@@ -41,11 +41,13 @@ export const GENERAL_LABELS: Record<AccountProvider, string[]> = {
   cursor: [],
   // Pay as you go: no window to pool; the meter shows a Meta row only while a key is throttled.
   meta: [],
-  muse: ['5h', 'Weekly']
+  muse: ['5h', 'Weekly'],
+  // agy usage's two windows (antigravityUsage.ts).
+  antigravity: ['5h', 'Weekly']
 }
 
 /** The provider as the meter names it: the plan the accounts are on, not the harness. */
-export const PROVIDER_NAME: Record<AccountProvider, string> = { claude: 'Claude', codex: 'Codex', cursor: 'Cursor', meta: 'Meta', muse: 'Muse Code' }
+export const PROVIDER_NAME: Record<AccountProvider, string> = { claude: 'Claude', codex: 'Codex', cursor: 'Cursor', meta: 'Meta', muse: 'Muse Code', antigravity: 'Antigravity' }
 
 /** Below this share a bar's fill turns amber. */
 export const LOW_SHARE = 0.1

@@ -81,7 +81,7 @@ describe('AccountsService', () => {
     ;({ cleanup } = fixture())
     const { svc } = service()
     const snap = await svc.list()
-    expect(Object.keys(snap.providers).sort()).toEqual(['claude', 'codex', 'cursor', 'meta', 'muse'])
+    expect(Object.keys(snap.providers).sort()).toEqual(['antigravity', 'claude', 'codex', 'cursor', 'meta', 'muse'])
     const claude = snap.providers.claude
     expect(claude.pinned).toBe('a@x.com')
     expect(claude.profiles.map((p) => p.name)).toEqual(['a@x.com', 'b@x.com'])
@@ -90,6 +90,29 @@ describe('AccountsService', () => {
     expect(snap.providers.codex.profiles.map((p) => p.name)).toEqual(['c@x.com'])
     expect(snap.providers.cursor).toMatchObject({ pinned: null, profiles: [], reports: [] })
     expect(snap.updatedAt).toBeGreaterThan(0)
+  })
+
+  it('lists this host\'s Antigravity rows with their reads, and charges a heard limit to the row', async () => {
+    ;({ cleanup } = fixture())
+    const charged: [string, unknown][] = []
+    const usage = vi.fn<AccountsDeps['usage']>(async (id) =>
+      id === 'antigravity'
+        ? [
+            { profileName: 'a1@env_here', windows: [{ label: '5h', usedPercent: 38 }] },
+            { profileName: 'a1@env_there', windows: [{ label: '5h', usedPercent: 90 }] }
+          ]
+        : reportsFor(id)
+    )
+    const { svc } = service({
+      usage,
+      agyProfiles: () => [{ name: 'a1@env_here', createdAt: 1, active: false, nickname: 'Work' }],
+      agyCharge: (name, limit) => charged.push([name, limit])
+    })
+    const agy = (await svc.list()).providers.antigravity
+    expect(agy.profiles.map((p) => p.name)).toEqual(['a1@env_here'])
+    expect(agy.reports).toEqual([{ profileName: 'a1@env_here', windows: [{ label: '5h', usedPercent: 38 }] }])
+    svc.observeQuota('antigravity', 'a1@env_here', '5h', 5_000)
+    expect(charged).toEqual([['a1@env_here', { window: '5h', resetsAt: 5_000 }]])
   })
 
   it('refresh forces only the asked provider, which core forwards when standby', async () => {

@@ -55,11 +55,13 @@ describe("accounts store", () => {
     expect(foldPush(s1, { push: "accounts", snapshot: snap(20, "c") }).snapshot.providers.claude.pinned).toBe("c");
   });
 
-  it("gives a snapshot from a host before Meta an empty meta provider", () => {
+  it("gives a snapshot from a host before Meta or Antigravity an empty provider for each", () => {
     const old = snap(20, "b");
     delete (old.providers as Partial<AccountsSnapshot["providers"]>).meta;
+    delete (old.providers as Partial<AccountsSnapshot["providers"]>).antigravity;
     const folded = foldPush(initialAccountsState(), { push: "accounts", snapshot: old }).snapshot;
     expect(folded.providers.meta).toEqual({ pinned: null, profiles: [], reports: [], owner: null });
+    expect(folded.providers.antigravity).toEqual({ pinned: null, profiles: [], reports: [], owner: null });
     expect(folded.providers.claude.pinned).toBe("b");
   });
 

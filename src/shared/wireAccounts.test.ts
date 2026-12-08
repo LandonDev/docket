@@ -48,7 +48,8 @@ describe('AccountsSnapshotSchema', () => {
         codex: { pinned: null, profiles: [], reports: [] },
         cursor: { pinned: null, profiles: [], reports: [] },
         meta: { pinned: null, profiles: [], reports: [] },
-        muse: { pinned: null, profiles: [], reports: [] }
+        muse: { pinned: null, profiles: [], reports: [] },
+        antigravity: { pinned: null, profiles: [], reports: [] }
       }
     })
   })
@@ -80,10 +81,10 @@ describe('AccountsSnapshotSchema', () => {
     expect(parsed.updatedAt).toBe(now)
   })
 
-  it('refuses a snapshot missing a provider', () => {
-    const broken = snapshot() as unknown as { providers: Record<string, unknown> }
-    delete broken.providers.cursor
-    expect(AccountsSnapshotSchema.safeParse(broken).success).toBe(false)
+  it('reads an older host’s snapshot, with fewer providers, the same', () => {
+    const older = snapshot() as unknown as { providers: Record<string, unknown> }
+    delete older.providers.cursor
+    expect(AccountsSnapshotSchema.safeParse(older).success).toBe(true)
   })
 })
 

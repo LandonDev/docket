@@ -49,8 +49,35 @@ facts with `setAntigravityHost({ installed })` (fed by G2's binary lookup) and
 - `HarnessIcon` draws nothing for it until G11 adds the mark.
 - `BUILT_IN_DRIVERS.antigravity` is `antigravityDriver` (drivers/antigravity.ts,
   "The driver" below). A thread reaches it only on a host that offers the provider.
-- The CATALOG row has no models; G9 adds them. It is not in
-  `PROBED_PROVIDERS`.
+- The CATALOG row has no models of its own: the probe fills them ("Models"
+  below). It is in `PROBED_PROVIDERS`.
+
+## Models
+
+`agy` alone lists them, over ACP (drivers/harness/antigravityCatalog.ts).
+
+- **The probe** opens a throwaway session in each signed-in profile
+  (`startAgyEngine`, cwd `<profile>/catalog-probe`, no MCP server) and reads
+  `configOptions`: the `model` option's choices and the thinking level's.
+  agy reports the levels of the current model alone, so `readModels` chooses
+  each model once, then the first again so the profile keeps its pick.
+- **Rows** (`agyModels`): agy's id and name, its levels on the shared ladder
+  lowest first, `defaultReasoning` the level agy chose for the model, the
+  default model agy's current one. No context window: agy reports one only in a
+  turn's `usage_update`, and the probe opens no turn.
+- **Another lab's models.** Claude and GPT models agy offers through Google
+  (`isForeignModel`) stay out of every row while `AGY_FOREIGN_MODELS_SHOWN` is
+  false. Whether Docket runs them on his Google account is Landon's call; the
+  probe still names them (`antigravityForeignModels`).
+- **No fallback table.** A host with no signed-in profile lists no models, so the
+  provider stays hidden (rule 5). Gemini 4 Carbon, Gemini 4 Argon and Gemini 3.8
+  Flash appear only when agy lists them.
+- **When.** `PROBES.antigravity` runs with the other probes (boot and
+  `catalog.get {refresh}`), and `probeCatalogOf('antigravity')` once after a
+  sign-in; never on a timer. Several profiles: the union by id, the first
+  profile's order and default first; `antigravityCatalogOf(slot)` keeps each
+  account's own list for G11's pickers. A signed-out profile drops out; any
+  other failure keeps the rows the host had.
 
 ## Accounts
 
@@ -70,10 +97,10 @@ keeps only rows that name and place each account.
   email?, tier?, color?})` writes this host's row (it refuses when the host
   has no environment id); `antigravityAccounts(host)` lists one host's rows.
   Routing (G11) picks only rows whose `host` is the thread's host.
-- **Quota** comes only from `agy usage --json` run on the row's host.
-  `recordAntigravityQuota(name, windows)` keeps it, and refuses a row of
-  another host. `accounts.usage`/`usageOf` return the stored read and never
-  poll; the adapter's own `usage` reads nothing.
+- **Quota** comes only from `agy usage --json` run on the row's host
+  ("Quota" below). `recordAntigravityQuota(name, windows)` keeps it, and
+  refuses a row of another host. `accounts.usage`/`usageOf` return the stored
+  read and never poll; the adapter's own `usage` reads nothing.
 - **Refusals**, each a `NoSecretError` (`vault.holdsNoSecret` names the
   services): `vault.saveSecret`; the adapter's `capture`, `activate` and
   `identify`; `accounts.saveCaptured` (and `capture`/`activate` answer
@@ -290,8 +317,39 @@ copy of the token; Docket must not copy it. `agyUsageRun(dir)` instead returns
 `usage --json` with `HOME=<profile>/usage-home` and makes two links:
 `usage-home/.gemini` to the profile, and `<profile>/antigravity-cli` to
 `antigravity-acp`. agy then finds its own folder, and Docket opens no file in it.
-Whether agy reads its sign-in through the links can be proven only signed in, and
-parsing the output, are G9's.
+Whether agy reads its sign-in through the links can be proven only signed in.
+
+## Quota
+
+src/main/server/antigravityUsage.ts reads it; nothing else runs `agy usage`.
+
+- **The read.** `parseAgyUsage` takes
+  `{command: {data: {groups: [{name, buckets: [{window, remaining_fraction,
+  reset_time}]}]}}}`. Two windows, `5h` and `weekly`, become the ladder's `5h`
+  and `Weekly` (aliax-core `tiersFor`); each is its fullest bucket over every
+  group, used = 100 × (1 − remaining_fraction), with that bucket's reset (ISO,
+  or epoch seconds or milliseconds). Other windows and buckets with no fraction
+  are skipped. No groups and agy's words for signed out: the profile is marked
+  signed out (`antigravitySignIn.markSignedOut`) and nothing is recorded.
+- **How often.** `AgyUsage` ticks every 5 minutes and reads a profile whose
+  read is 15 minutes old (`USAGE_STALE_MS`) or has a window whose reset has
+  come; and once after a sign-in. Never more than once in
+  `USAGE_FLOOR_MS` (5 minutes) per profile, whatever asks, a failed read
+  included. The stored row is the reader's memory, so a restart reads nothing
+  new inside the floor. Nothing runs where agy is not installed.
+- **Where it goes.** The row's `quota` (`recordAntigravityQuota`), then the
+  Accounts snapshot: `antigravity` is an `AccountProvider` whose profiles are
+  this host's rows (`agyProfileViews`) and whose reports are the rows' reads.
+  From there the usage meter (`GENERAL_LABELS.antigravity`), the limits strip,
+  usage samples and headroom read it as they read every provider's. Only these
+  windows cross hosts, in `sync.antigravityNotices`.
+- **A limit a thread hears.** The driver's `ctx.observeLimit` on a quota
+  refusal reaches `accounts.observeQuota`, which for Antigravity writes the
+  window full until its reset onto the thread's row (`chargeAgyLimit`), the
+  read's time kept, so the next tick past the reset reads again. Limit resume
+  (`roomNow`, `limitNow`, `limitKnown` in sessions.ts, through
+  `limitProviderOf`) waits on the thread's own row: its routed account, else
+  the first profile's (`agyRowOf`), as the driver picks until G11 routes.
 
 ## Not yet proven (needs a Google account)
 
@@ -299,6 +357,12 @@ parsing the output, are G9's.
 - The Mac's Keychain left untouched with file storage forced (and whether the fake
   `SSH_CONNECTION` is still needed).
 - `agy usage` reading the sign-in through `agyUsageRun`'s links.
+- The model list and `agy usage --json` as agy really writes them: the parsers
+  and the fixtures `catalog.jsonl`, `usage.json` and `usage-signed-out.json` follow
+  T3 Code's recorded schema, and G8's scrubbed live capture replaces them. Which
+  models agy offers, and whether any is Claude or GPT, is unknown until then.
+- agy's words when `agy usage` runs signed out (`SIGNED_OUT` in
+  antigravityUsage.ts is a guess).
 
 ## The driver
 
@@ -445,11 +509,13 @@ neither.
 
 ### Seams left for later threads
 
-- **Models and quota (G9):** a live session's model list and thinking levels are
-  `engine.state.options` (`configOptionsOf`, `modelOption`, `thoughtOption`),
-  kept current from `config_option_update`. `startAgyEngine` is usable as the
-  short-lived probe. Limits reach routing through `ctx.observeLimit`;
+- **Models and quota (G9, done):** "Models" and "Quota" above.
   `ctx.observeUsage` is not called (agy sends no usage windows over ACP).
+- **For G11:** `antigravityCatalogOf(slot)` and `antigravityForeignModels()`
+  for per-account pickers; `AGY_FOREIGN_MODELS_SHOWN` for his answer on
+  Claude and GPT through agy; `chooseAccount` still answers null for
+  `antigravity` (`pickedProviderOf`), so the snapshot's rows and quota wait for
+  routing and pins; `agyRowOf` is the one place a thread's row is guessed.
 - **Switching (G11):** `antigravityProfile(route)` is the one place a thread's
   account becomes a folder.
 

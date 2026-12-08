@@ -19,7 +19,7 @@ import {
   type ServiceView,
   type UsageReport
 } from 'aliax-core'
-import { dataDir } from 'aliax-core/config'
+import { dataDir, environmentId } from 'aliax-core/config'
 import {
   ACCOUNT_PROVIDERS,
   PROVIDER_OF,
@@ -37,6 +37,7 @@ import {
   type ProviderAccounts, type MintProgress } from '@shared/accounts'
 import type { SessionMeta } from '@shared/events'
 import { chooseAccount, eligible, type ResolvedPin, type RouteOptions } from './accountRouting'
+import { agyProfileViews, chargeAgyLimit } from './antigravityUsage'
 import type { HeadroomStore } from './headroom'
 import type { UsageWindow } from 'aliax-core'
 import { whenLoopIdle } from './stalls'
@@ -78,6 +79,10 @@ export interface AccountsDeps {
   held?: (provider: AccountProvider) => readonly string[]
   /** On a given computer, the Accounts page's one line (AccountsSnapshot.given). */
   given?: () => AccountsSnapshot['given']
+  /** This host's Antigravity rows: Aliax lists no internal service, and another host's rows are not this host's to spend. */
+  agyProfiles: () => ProfileView[]
+  /** Charge an Antigravity row's window: its quota lives on the row, not in the usage cache `observeLimit` charges. */
+  agyCharge: (name: string, limit: Limit) => void
 }
 
 /** The accounts a failover moved between. */
@@ -240,6 +245,10 @@ const defaults = (): AccountsDeps => ({
   homes: () => ({}),
   peers: () => ({}),
   headroom: () => null,
+  agyProfiles: () => agyProfileViews(environmentId()),
+  agyCharge: (name, limit) => {
+    if (limit.window === '5h' || limit.window === 'weekly') chargeAgyLimit(name, limit.window, limit.resetsAt)
+  },
   dataDir,
   pollMs: 60_000,
   now: Date.now
@@ -601,7 +610,7 @@ export class AccountsService {
   /** The provider refused the account until `resetsAt` (Muse's quota stop): charge the window so the picks leave it out. */
   observeQuota(provider: AccountProvider, account: string, window: Limit['window'], resetsAt: number): void {
     const limit: Limit = { window, ...(resetsAt ? { resetsAt } : {}) }
-    observingLimit(limit, () => this.deps.observeLimit(SERVICE_OF[provider], account, limit))
+    observingLimit(limit, () => (provider === 'antigravity' ? this.deps.agyCharge(account, limit) : this.deps.observeLimit(SERVICE_OF[provider], account, limit)))
     void this.rebuild(true, provider)
   }
 
@@ -810,7 +819,7 @@ export class AccountsService {
     const services = await d.listServices().catch(() => [] as ServiceView[])
     for (const p of ACCOUNT_PROVIDERS) {
       const id = SERVICE_OF[p]
-      const view = services.find((s) => s.id === id)
+      const view = p === 'antigravity' ? { profiles: d.agyProfiles(), notice: undefined } : services.find((s) => s.id === id)
       const profiles = view?.profiles ?? []
       let reports: UsageReport[] = []
       let note: string | undefined
@@ -823,6 +832,8 @@ export class AccountsService {
       } else if (profiles.length > 0) {
         try {
           reports = await d.usage(id, force && (!only || only === p))
+          // The vault keeps every host's Antigravity rows; this host's alone are on its books.
+          if (p === 'antigravity') reports = reports.filter((r) => profiles.some((x) => x.name === r.profileName))
         } catch (e) {
           note = `usage unavailable (${(e as Error).message})`
         }

@@ -46,9 +46,12 @@ routed to (aliax-core's `forward`). Two listeners:
   from agy's own words (failureKind.ts, the `antigravity` branch: ACP `-32000`
   is signed out, a spent 5-hour or weekly window is `rate_limited` with the
   reset agy named, a 503 is `rate_limited`/`transient`); there are no response
-  headers to read usage from, so quota comes only from `agy usage --json`; and
-  a limit stop resumes by the host's clock and room rules only once its
-  accounts are on the host's books. [antigravity.md](antigravity.md)
+  headers to read usage from, so quota comes only from `agy usage --json`
+  (antigravityUsage.ts: each profile at most once in 5 minutes, its `5h` and
+  `Weekly` windows on the account's row and from there in the Accounts
+  snapshot); and a limit stop waits on the thread's own row
+  (`limitProviderOf`, `agyRowOf` in sessions.ts) until G11 routes between
+  accounts. [antigravity.md](antigravity.md) "Quota"
 - **The byte path runs in its own process.** On the Mac and the box the
   listeners, the forward, the SSE relay and the upstream pools run in an
   Electron utility process (`out/main/gateway.js`: src/main/gatewayProcess.ts
@@ -488,8 +491,8 @@ routed to (aliax-core's `forward`). Two listeners:
     account or another (`hasRoom`, `roomElsewhere`; where the picture
     cannot say, a switch of account the failover made counts as room; the
     thread takes the best account first,
-    as Route automatically does; a Muse thread counts its own account
-    alone); a `cut` continues on a clock, 30 s, then 2 min, then 10 min
+    as Route automatically does; a Muse or Antigravity thread counts its
+    own account alone); a `cut` continues on a clock, 30 s, then 2 min, then 10 min
     after the stop, and never before the account's cooldown lifts. A
     limit's second and third resumes of a night wait out the same clock.
   - **Fable falls back to Opus 5.5.** A `limit` stop of a `claude-fable-*`

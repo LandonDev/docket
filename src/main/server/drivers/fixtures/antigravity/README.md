@@ -61,6 +61,7 @@ reply's end, `session/request_permission` with `allow_once`, `allow_always` and
 | `turn-steer.jsonl` | a second `session/prompt` mid-turn: the first is answered `end_turn`, the turn goes on under the second |
 | `turn-quota.jsonl` | "5-hour usage limit reached. Resets in 4h12m3s." and `stopReason: refusal` |
 | `turn-select.jsonl` | `session/set_config_option` for the model, then the thinking level |
+| `catalog.jsonl` | the model probe (`antigravityCatalog.ts`): each model chosen once for its thinking levels, then the first again |
 | `turn-compact.jsonl` | a turn, then `/compact` as a prompt with the context reading before and after |
 | `turn-die.jsonl` | the process dying mid-turn with a line on stderr |
 | `turn-own-reply.jsonl` | a command left running when its turn ends; later it ends and agy replies with no prompt open |
@@ -70,6 +71,8 @@ reply's end, `session/request_permission` with `allow_once`, `allow_always` and
 | `resume-refused.jsonl` | resume and load both refused in other words |
 | `resume-signed-out.jsonl` | the recorded `authenticate` refusal, then `session/resume` refused `-32000` |
 | `sign-in-link.jsonl` | a sign-in link on stdout in place of an answer |
+| `usage.json` | `agy usage --json` signed in: two groups, each a `5h` and a `weekly` bucket (`antigravityUsage.ts`); not a transcript |
+| `usage-signed-out.json` | `agy usage --json` with no sign-in, in words assumed from ACP's refusal; not a transcript |
 
 ## 1.1.1 (ACP protocol 2)
 

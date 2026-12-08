@@ -26,7 +26,7 @@ export type ProviderId =
 
 /** Providers whose model list comes from probing the installed CLI at
  *  boot (and on `catalog.get {refresh}`), not from this file. */
-export const PROBED_PROVIDERS: ProviderId[] = ['grok', 'opencode', 'pi', 'omp', 'fx', 'muse']
+export const PROBED_PROVIDERS: ProviderId[] = ['grok', 'opencode', 'pi', 'omp', 'fx', 'muse', 'antigravity']
 
 /** Replace a probed provider's models in place; the object identity of
  *  CATALOG never changes, so every reader sees the update. */

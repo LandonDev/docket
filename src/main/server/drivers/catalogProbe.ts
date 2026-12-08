@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { applyProbedCatalog, PROBED_PROVIDERS, type ProviderId } from '@shared/catalog'
+import { probeCatalog as probeAntigravity } from './harness/antigravityCatalog'
 import { probeCatalog as probeFx } from './harness/fxCatalog'
 import { probeCatalog as probeGrok } from './harness/grokCatalog'
 import { probeCatalog as probeMuse } from './harness/museCatalog'
@@ -7,8 +8,8 @@ import { probeCatalog as probeOpenCode } from './harness/opencodeCatalog'
 import { probeCatalog as probePi } from './harness/piCatalog'
 
 /**
- * The five ported harnesses have no static model list: each driver asks
- * its CLI. Probed once per boot (in the background) and again on
+ * The ported harnesses and Antigravity have no static model list: each
+ * driver asks its CLI. Probed once per boot (in the background) and again on
  * `catalog.get {refresh: true}`; a provider that is not installed keeps
  * an empty list.
  */
@@ -18,7 +19,8 @@ const PROBES: Partial<Record<ProviderId, () => Promise<unknown>>> = {
   pi: () => probePi('pi'),
   omp: () => probePi('omp'),
   fx: probeFx,
-  muse: () => probeMuse()
+  muse: () => probeMuse(),
+  antigravity: () => probeAntigravity()
 }
 
 /**
@@ -72,4 +74,15 @@ export function probeCatalogs(refresh = false): Promise<void> {
       inflight = null
     })
   return inflight
+}
+
+/** One provider's probe again, alone: Antigravity's after a Google account signs in (antigravitySignIn.ts). */
+export async function probeCatalogOf(id: ProviderId): Promise<void> {
+  const probe = PROBES[id]
+  if (providerCliOff() || !probe) return
+  try {
+    applyProbedCatalog(id, (await probe()) as Parameters<typeof applyProbedCatalog>[1])
+  } catch (err) {
+    console.error(`[catalog] ${id} probe failed:`, err instanceof Error ? err.message : err)
+  }
 }

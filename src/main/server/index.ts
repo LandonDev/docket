@@ -217,7 +217,8 @@ import { readPage } from './htmlRender'
 import { configureAgyPath, harnessEnv, resolveAppBridgeLaunch, runDoctor, updateProvider } from './drivers/binaries'
 import { configureAntigravityProfiles, configureAntigravitySkills } from './antigravityProfiles'
 import { antigravitySignIn } from './antigravitySignIn'
-import { probeCatalogs } from './drivers/catalogProbe'
+import { antigravityUsage } from './antigravityUsage'
+import { probeCatalogOf, probeCatalogs } from './drivers/catalogProbe'
 import { codexTiersReady, probeCodexTiers, startCodexTiers } from './drivers/codexTiers'
 import { forgetClaudeTiers, startClaudeTiers } from './drivers/claudeTiers'
 import { forgetCodexVersion, installedCodexVersion } from './drivers/codexVersion'
@@ -859,7 +860,14 @@ export async function startServer(
   configureAntigravityProfiles({ root: join(options.dataDir ?? dirname(dbPath), 'antigravity-accounts') })
   configureAgyPath(() => store.getSetting('antigravity.binaryPath'))
   // Its Google sign-in and sign-out (antigravitySignIn.ts): agy's own login, its link to the asking window, the code back to it.
-  const agySignIn = antigravitySignIn()
+  // A new sign-in has its models probed (the linked hosts hear the rows) and its quota read.
+  const agySignIn = antigravitySignIn((slot) => {
+    void probeCatalogOf('antigravity').then(() => rulesSync.catalogChanged())
+    void agyUsage.read(slot)
+  })
+  // Each account's quota from `agy usage --json`, at most every five minutes a profile (antigravityUsage.ts).
+  const agyUsage = antigravityUsage({ signedOut: (slot) => agySignIn.markSignedOut(slot), changed: () => accounts.nudge() })
+  agyUsage.start()
   // An account gone from the vault explains a thread's 401 outright; with
   // no snapshot yet the host cannot say either way.
   registry.accountKnown = (provider, name) => {
@@ -5686,6 +5694,7 @@ export async function startServer(
       void computerHistory?.close()
       awaySync.close()
       agySignIn.close()
+      agyUsage.close()
       uploads.close()
       sessionMover.close()
       relayServer.close()

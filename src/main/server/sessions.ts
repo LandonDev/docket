@@ -115,6 +115,9 @@ export const CONTINUE_AFTER_COMPACT = 'the conversation outgrowing its context w
 
 /** How long a delta-only stream may run before its fold watermark lands. */
 const FOLD_LAND_MS = 2_000
+/** The account provider whose picture says when a thread's limit lifts: the routed one, or Antigravity, whose rows carry agy's quota but route nothing yet. */
+const limitProviderOf = (meta: Pick<SessionMeta, 'provider' | 'model'>): AccountProvider | null =>
+  pickedProviderOf(meta.provider, meta.model) ?? (meta.provider === 'antigravity' ? 'antigravity' : null)
 const isDelta = (event: AgentEvent): boolean =>
   (event.type === 'assistant-text' || event.type === 'thinking') && event.delta
 import {
@@ -200,6 +203,7 @@ import { SendSpans } from './sendSpans'
 import type { GatewaySendTiming } from './gatewayCore'
 import { applyRowChange, buildSessionIndex, type SessionIndex } from './sessionIndex'
 import type { PickableChange } from './accounts'
+import { agyRowOf } from './antigravityUsage'
 import {
   appendJournal,
   INLINE_DIGEST_MAX_CHARS,
@@ -2594,13 +2598,13 @@ export class SessionRegistry {
 
   /** Whether the thread's model has room now, on its own account or another; null when the host cannot say. */
   private roomNow(meta: SessionMeta): boolean | null {
-    const routed = pickedProviderOf(meta.provider, meta.model)
+    const routed = limitProviderOf(meta)
     if (!routed) return null
     const model = meta.model ?? null
-    const account = meta.account ?? null
+    const account = routed === 'antigravity' ? agyRowOf(meta.account) : (meta.account ?? null)
     if (this.limits?.hasRoom?.(routed, model, account) === true) return true
-    // Muse has no gateway to move a pinned thread's request: its own account's room is the whole answer.
-    return meta.provider === 'muse' ? false : (this.limits?.roomElsewhere?.(routed, model, account) ?? null)
+    // Muse and Antigravity have no gateway to move a thread's request: its own account's room is the whole answer.
+    return routed === 'muse' || routed === 'antigravity' ? false : (this.limits?.roomElsewhere?.(routed, model, account) ?? null)
   }
 
   /** A Fable thread while Opus 5.5 has room: it could go on as Opus now. */
@@ -2612,12 +2616,12 @@ export class SessionRegistry {
    *  model is back and how old that read is, whether it has room, and whether the thread could go on as Opus 5.5.
    *  The last known time stays once room is back; while the model is still out and the picture names no time, none is kept. */
   private limitNow(meta: SessionMeta, limit: NonNullable<Failure['limit']>): NonNullable<Failure['limit']> {
-    const routed = pickedProviderOf(meta.provider, meta.model)
+    const routed = limitProviderOf(meta)
     const model = meta.model ?? null
     const at = routed && !this.limits?.opensRead ? (this.limits?.opensAt?.(routed, model) ?? null) : null
     const opens = routed ? (this.limits?.opensRead?.(routed, model) ?? (at === null ? null : { at, asOf: null })) : null
     const room = this.roomNow(meta)
-    // A provider whose accounts are not on the host's books (antigravity, until they are) keeps the time its own harness named.
+    // A provider whose accounts are not on the host's books keeps the time its own harness named.
     const kept = room === true || !routed ? { resetsAt: limit.resetsAt, asOf: limit.asOf ?? null } : { resetsAt: null, asOf: null }
     return {
       ...(limit.window !== undefined ? { window: limit.window } : {}),
@@ -6470,7 +6474,9 @@ export class SessionRegistry {
           },
           observeLimit: (window, resetsAt) => {
             if (this.closed) return
-            const account = this.store.getSession(sessionId)?.account ?? current
+            const stored = this.store.getSession(sessionId)?.account ?? current
+            // An Antigravity thread is routed to no account yet: it spends the first profile's, as its driver picks.
+            const account = meta.provider === 'antigravity' ? agyRowOf(stored) : stored
             if (account && isAccountProvider(meta.provider)) this.limits?.observeQuota?.(meta.provider, account, window, resetsAt)
           },
           mark: (phase, note) => {
@@ -6672,7 +6678,7 @@ export class SessionRegistry {
       // A failure the host can resume by itself is a stop on its books, and the row says what it is owed (limitResume.ts).
       this.limitReasons.delete(sessionId)
       this.failureGen.set(sessionId, (this.failureGen.get(sessionId) ?? 0) + 1)
-      const resume = this.resumer.stopped(sessionId, failure, { limitKnown: !!this.limits && !!owner && pickedProviderOf(owner.provider, owner.model) !== null })
+      const resume = this.resumer.stopped(sessionId, failure, { limitKnown: !!this.limits && !!owner && limitProviderOf(owner) !== null })
       event = { ...event, failure: resume ? { ...failure, resume } : failure }
     }
     // The settle that ends a stopped turn: what is parked for the thread

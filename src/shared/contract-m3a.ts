@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const AccountProviderSchema = z.enum(['claude', 'codex', 'cursor', 'meta', 'muse'])
+export const AccountProviderSchema = z.enum(['claude', 'codex', 'cursor', 'meta', 'muse', 'antigravity'])
 export const ServiceIdSchema = z.enum(['claude-code', 'codex', 'cursor', 'meta', 'muse-code', 'addon'])
 
 /** aliax-core sync.ts Transfer, as it crosses the wire. */

@@ -125,7 +125,8 @@ const snapshot: AccountsSnapshot = {
     },
     codex: { pinned: null, profiles: [], reports: [], owner: null },
     cursor: { pinned: null, profiles: [], reports: [], owner: null, note: 'vault locked' },
-    muse: { pinned: null, profiles: [], reports: [], owner: null }
+    muse: { pinned: null, profiles: [], reports: [], owner: null },
+    antigravity: { pinned: null, profiles: [], reports: [], owner: null }
   },
   homes: { claude: 'env_b' },
   peers: { env_b: { name: 'The box', connected: true, lastSyncAt: 1_759_999_700_000, error: null, build } }

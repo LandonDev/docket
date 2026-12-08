@@ -30,6 +30,8 @@ export interface AntigravitySignInDeps {
   deleteRow: (name: string) => void
   /** Told whether any account here is signed in (G1's offered rule). */
   setSignedIn: (signedIn: boolean) => void
+  /** An account just signed in: its models and quota are read (G9). */
+  onSignedIn?: (slot: string) => void
   /** How long a login waits for its link, then for its code. */
   linkTimeoutMs?: number
   loginTimeoutMs?: number
@@ -239,6 +241,7 @@ export class AntigravitySignIn {
     this.logins.delete(loginId)
     this.checks.set(login.slot, { signedIn: true, at: this.now() })
     this.report()
+    this.deps.onSignedIn?.(login.slot)
     return { name: row.name, slot: login.slot, label: row.nickname || login.slot, ...(row.email ? { email: row.email } : {}), signedIn: true }
   }
 
@@ -346,7 +349,7 @@ class AcpError extends Error {
 }
 
 /** The service on this host's real agy, Aliax rows and G1 fact. */
-export function antigravitySignIn(): AntigravitySignIn {
+export function antigravitySignIn(onSignedIn?: (slot: string) => void): AntigravitySignIn {
   const host = (): string | null => environmentId()
   return new AntigravitySignIn({
     binary: resolveAgyBinary,
@@ -359,6 +362,7 @@ export function antigravitySignIn(): AntigravitySignIn {
     },
     save: saveAntigravityAccount,
     deleteRow: (name) => vault.deleteProfile(ANTIGRAVITY_SERVICE, name),
-    setSignedIn: (signedIn) => setAntigravityHost({ signedIn })
+    setSignedIn: (signedIn) => setAntigravityHost({ signedIn }),
+    onSignedIn
   })
 }
