@@ -4,7 +4,7 @@ import type { GrantOffer, OutboxItem } from '@shared/contract-work-outbox'
 import type { Tell } from '@shared/work/tell'
 import type { ActKindDef, Caller, WorkCtx } from '../modules'
 import { seenBy } from './index'
-import { discardedNote, failedNote, heldChange, PRIVATE_ERROR, sentNote, staleNote } from './words'
+import { discardedNote, failedNote, heldChange, heldLine, LIKE_ACTS, PRIVATE_ERROR, sentNote, staleNote } from './words'
 import { OfficeCalendarSchema } from '../office/held'
 import { calendarOpKind } from './lifeosHeld'
 import { failedKey, heldKey, offerKey, OUTBOX_TELLS, syncTells, tellFailed, tellHeld, tellOffer, WAITING_MAX, type TellsDeps, type TellsSource } from './tells'
@@ -111,6 +111,16 @@ describe('a held change to a file others can open', () => {
     // Every other kind is listed as before.
     const mail = item()
     expect(seenBy({ kind: 'remote', caps: ['read'] }, mail)).toBe(mail)
+  })
+})
+
+describe('a held computer act', () => {
+  it('tells its thread to hold every like act now, without waiting on a press, and ask for them together; other kinds are told as before', () => {
+    const computer = heldLine({ n: 4, summary: 'Remove Dana from Moderators', why: 'screen', kind: 'computer.act' })
+    expect(computer).toContain(LIKE_ACTS)
+    expect(computer).toContain('without waiting for this one to run')
+    expect(computer).toContain('call outbox_request with all of it')
+    expect(heldLine({ n: 5, summary: 'Post message with Slack', why: 'rule', kind: 'addon.call' })).not.toContain(LIKE_ACTS)
   })
 })
 

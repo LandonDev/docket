@@ -18,8 +18,15 @@ const CARRY_ON =
 export const NOT_SENT = 'Nothing was sent.'
 export const NOT_CHANGED = 'The file has not changed.'
 
+/**
+ * What a held computer act adds: the like acts the job still has are held now, not one per press (his Dec 3 "Why
+ * can't you just queue all the removals together?"), and a confirm the step opens goes with it on his press.
+ */
+export const LIKE_ACTS =
+  "If the job has more acts like this one (more removals, more invites), make each now the same way, without waiting for this one to run: each is held as its own item and runs against the window as it is when he presses. Ask for all of them together. A confirm dialog this step opens is answered as part of it; do not hold the confirm as a step of its own."
+
 /** The answer to the tool call that was held. */
-export function heldLine(row: Pick<HeldRow, 'n' | 'summary' | 'why'> & { decidedBy?: string | null }): string {
+export function heldLine(row: Pick<HeldRow, 'n' | 'summary' | 'why'> & { decidedBy?: string | null; kind?: string }): string {
   if (row.decidedBy === 'auto') return `Approved automatically by the owner's setting: item ${row.n} (${row.summary}) is being carried out now. You will hear how it ended; report that, and do not call outbox_request for it.`
   const why =
     row.why === 'unreviewed'
@@ -27,7 +34,7 @@ export function heldLine(row: Pick<HeldRow, 'n' | 'summary' | 'why'> & { decided
       : row.why === 'screen'
         ? ' The app read this step on the screen as one that sends, posts, pays, deletes or the like.'
         : ''
-  return `Held as item ${row.n}: ${row.summary}. It waits for the owner's press.${why} ${CARRY_ON}`
+  return `Held as item ${row.n}: ${row.summary}. It waits for the owner's press.${why}${row.kind === 'computer.act' ? ` ${LIKE_ACTS}` : ''} ${CARRY_ON}`
 }
 
 /**

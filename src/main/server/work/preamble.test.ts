@@ -31,6 +31,7 @@ describe('the fixed head', () => {
   it('forbids sending by shell, script or browser, and says a held act is a finished step', () => {
     expect(head).toContain('Never use the shell, a script or a browser to send, post, share, upload or submit anything.')
     expect(head).toContain('A held act is a finished step, not a failure')
+    expect(head).toContain('When the work has many acts of one kind (removals, invites, posts), hold every one before you ask, without waiting on a press between them: the owner approves them all on one card.')
     expect(head).toContain('do not look for another way to send it')
     expect(head).toContain('If no tool you have can do the act, say so and stop there.')
   })
