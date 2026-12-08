@@ -606,7 +606,8 @@ function AccountForm({
   );
   const nameWas = (address: string): string => identities.find((i) => i.address.toLowerCase() === address)?.name ?? "";
   const mainWas = identities.find((i) => i.isDefault)?.address.toLowerCase() ?? own;
-  const from = main !== undefined && addresses.includes(main) ? main : addresses.includes(mainWas) ? mainWas : own;
+  const chose = main !== undefined && addresses.includes(main);
+  const from = chose ? main : addresses.includes(mainWas) ? mainWas : own;
   const options = [{ value: NONE, label: "None" }, ...signatures.map((s) => ({ value: s.id, label: s.name }))];
   const ownOptions = [{ value: OWN, label: "Its own signature" }, ...options];
   // A choice for either kind of mail is a choice for the address: the provider's signature is then off for both.
@@ -629,7 +630,8 @@ function AccountForm({
       const chosen = address === from && address !== mainWas;
       if (named || chosen) await actions.setSender({ accountId, address, ...(named && { senderName: typed }), ...(chosen && { isDefault: true }) });
     }
-    const gone = removed.map((address) => ({ address, name: nameWas(address), main: address === mainWas }));
+    // Undo makes a removed default the default again only when its removal moved the default, not when he chose another.
+    const gone = removed.map((address) => ({ address, name: nameWas(address), main: address === mainWas && !chose }));
     for (const { address } of gone) await actions.removeAlias(address);
     const [first] = gone;
     if (!first) return;

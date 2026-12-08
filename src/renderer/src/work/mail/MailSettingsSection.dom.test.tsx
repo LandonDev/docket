@@ -412,6 +412,26 @@ describe("Settings → Mail: notices, views and the mailboxes LifeOS hosts", () 
     await waitFor(() => expect(calls).toContainEqual(["setSender", { accountId: "a-me", address: "hi@landonhale.com", isDefault: true }]));
   });
 
+  it("leaves the default he chose on Undo when he removed the old default in the same save", async () => {
+    const { client, calls } = watched(undefined, { host: true });
+    drawn(client);
+    await act(async () => fireEvent.click(await screen.findByRole("button", { name: "me@landonhale.com" })));
+    await choose(within(await screen.findByRole("dialog")).getByRole("combobox", { name: "Default address" }), "hi@landonhale.com");
+    await act(async () => fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" })));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "me@landonhale.com" })));
+    const dialog = await screen.findByRole("dialog");
+    await choose(within(dialog).getByRole("combobox", { name: "Default address" }), "me@landonhale.com");
+    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Remove hi@landonhale.com" })));
+    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Save" })));
+    await waitFor(() => expect(toasts.actions.at(-1)?.label).toBe("Undo"));
+    expect(calls).toContainEqual(["setSender", { accountId: "a-me", address: "me@landonhale.com", isDefault: true }]);
+    calls.length = 0;
+    await act(async () => toasts.actions.at(-1)!.onClick());
+    await waitFor(() => expect(calls).toContainEqual(["addAlias", { accountId: "a-me", address: "hi@landonhale.com" }]));
+    expect(calls.some(([name]) => name === "setSender")).toBe(false);
+  });
+
   it("asks before closing a mailbox, and closes it only on Close mailbox", async () => {
     const { client, calls } = watched(undefined, { host: true });
     drawn(client);
