@@ -131,6 +131,7 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("here.fableFallback", "here", "", "Switch to Opus 5.5 when Fable runs out", "here", "host", []),
   e("here.apps", "here", "Agent apps", "Agent apps", "here", "none", ["Providers"], "list"),
   e("here.install", "here", "Agent apps", "{n} more you can install", "here", "none", ["Providers › Install command"], "open"),
+  e("here.servers", "here", "Your MCP servers", "Your MCP servers", "here", "host", [], "list"),
   e("here.devices", "here", "Simulators and phones", "Simulators and phones", "here", "none", ["Hosts › Devices"], "list"),
 
   e("sharing.signIns", "sharing", "Who can sign in to {mac}", "Who can sign in to {mac}", "here", "host", ["Hosts › Clients"], "list"),
@@ -213,6 +214,7 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("pc.fableFallback", "computer:*", "Threads on {computer}", "Switch to Opus 5.5 when Fable runs out", "computer", "host", []),
   e("pc.apps", "computer:*", "Agent apps", "Agent apps", "computer", "none", ["Providers on {computer}"], "list"),
   e("pc.install", "computer:*", "Agent apps", "{n} more you can install", "computer", "none", ["Providers › Install command"], "open"),
+  e("pc.servers", "computer:*", "Your MCP servers", "Your MCP servers", "computer", "host", [], "list"),
   e("pc.signIns", "computer:*", "Who can sign in to {computer}", "Who can sign in to {computer}", "computer", "host", ["Hosts › {computer} › Clients"], "list"),
   e("pc.add", "computer:*", "Who can sign in to {computer}", "Add…", "computer", "host", ["Hosts › {computer} › Pair a device…"], "act"),
   e("pc.work", "computer:*", "Work", "Work on {computer}", "computer", "none", ["Settings › Work › Work is on for"], "open"),

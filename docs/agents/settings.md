@@ -155,7 +155,7 @@ back on a refusal, its reason under the row.
   through lib/appshots.ts); a macOS grant only while it is missing (`Permissions missingOnly`).
 - **Computer use** (`Computer.tsx`, Mac desktop; "Available on a Mac" in a window elsewhere). See docs/LAYOUT.md
   "Settings → Computer use".
-- **Threads** (`here`, `computers/ThreadsPage.tsx`): the shared Threads rows ("The pages: computers"), Agent apps, and
+- **Threads** (`here`, `computers/ThreadsPage.tsx`): the shared Threads rows ("The pages: computers"), Agent apps, Your MCP servers, and
   Simulators and phones (`Devices.tsx`) on a Mac that has them: each device's line its OS and state, "In use by “a
   thread”" opening that thread, and a simulator's Shut down and Delete… in a ⋯ menu always in view.
 - **Sharing** (`sharing`, `computers/SharingPage.tsx`): Who can sign in to this Mac; "What other computers may do on
@@ -192,7 +192,12 @@ through `useSaved`.
   hover, `admission.*`; Tell me a thread is stuck after, `remote.status` and `remote.settings.set`, left out for a key
   that cannot read it; Largest attachment, `attachment.settings*`); `AgentApps` (`doctor.get`; the apps it has, Update
   only in the computer's own window, `providers.update`; the rest behind one row, "7 more you can install", whose sheet
-  holds each command behind Copy); `SignIns` ("Who can sign in to <computer>":
+  holds each command behind Copy); `UserServers` ("Your MCP servers", `userServers.get` and `userServers.set`: a row per
+  stdio server his agent apps' config names on that computer, the apps that name it under its name (never its command line), and one menu of that computer's
+  code workspaces with Every workspace over them, whose words are "Every workspace", "Off", the one workspace's name or
+  "3 workspaces"; a server whose program the computer lacks says "Not on the box" and offers nothing; None where the
+  setup names no such server; absent on a Docket from before the method; docs/box.md "His own MCP servers: which
+  threads start one"); `SignIns` ("Who can sign in to <computer>":
   keys, browsers signed in and waiting sign-in links in one list, the links first, then by kind and name, a find field
   past eight; each device's line its kind, what it may do in the plan's words (`mayInLine` in `words.ts`) and when it was
   last used; Remove… asks first and says when it is the last device that can manage the computer; Cancel the link acts
@@ -210,7 +215,7 @@ through `useSaved`.
   these pages whose only body is a read that failed draws nothing (`HIDES_EMPTY`). Then Docket <version> and how far
   behind, with Update… (`computers/update.ts`: a button's bone while its deploy status is read; the press reads how
   many threads run there, then asks: it restarts, they pause about a minute, or "Running threads may pause about a
-  minute." when that read fails) and the update's log; Threads on <computer>; Agent apps; Who can sign in (this
+  minute." when that read fails) and the update's log; Threads on <computer>; Agent apps; Your MCP servers; Who can sign in (this
   window's own key, by its socket's hello, says "this Mac" after its name, "this browser" at /ui, and its Remove…
   says this Mac loses the computer until it signs in again); Work, under its heading, "Work on the box", read of the
   computer itself (`work.get`: bones until it answers, then On or Off as the `work` push keeps it; out of reach, "On

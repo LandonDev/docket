@@ -33,6 +33,7 @@ import { SettingRow, SettingSection } from "../parts/SettingRow";
 import { useSaved } from "../parts/useSaved";
 import { Advanced } from "./Advanced";
 import { AgentApps } from "./AgentApps";
+import { UserServers } from "./UserServers";
 import { ExpectedTimes } from "./ExpectedTimes";
 import { mayHereWords } from "./MaySheet";
 import { SetUpHere } from "./SetUpHere";
@@ -192,6 +193,7 @@ function InReach({ host, web, advancedOpen }: { host: Host; web: boolean; advanc
       {web ? null : <VersionSection host={host} />}
       <ThreadsRows host={host} rows="pc" saysWhoCan={false} />
       <AgentApps host={host} rows="pc" />
+      <UserServers host={host} rows="pc" />
       <SignIns host={host} rows="pc" saysWhoCan={false} />
       <WorkRow environmentId={environmentId} />
       {web ? null : <SetUpHere environmentId={environmentId} />}

@@ -301,7 +301,8 @@ import { workProjectRefusal, type WorkProjectFacts } from './workProjectGate'
 import type { Caller as WorkCaller } from './work/modules'
 import { SkillMaterializer, configureMaterializedSkills } from './skills/materialize'
 import { SkillPointers, configureSkillPointers } from './skills/pointers'
-import { configureClaudeSkillRoots } from './skills/claudeRoots'
+import { configureClaudeSkillRoots, personClaudeJson } from './skills/claudeRoots'
+import { UserServerRules, configureUserServers } from './userServers'
 import { codexLiveRoots, configureCodexSkills } from './skills/codexSkills'
 import { skillTextMap } from './skills/skillText'
 import { workspaceForCwd, workspaceOfThread } from './skills/views'
@@ -1126,6 +1127,17 @@ export async function startServer(
   configureClaudeSkillRoots({ scopeOf: skillScopeOf, pointers: skillScopePointers, root: join(options.dataDir ?? dirname(dbPath), 'harness') })
   configureCodexSkills({ scopeOf: skillScopeOf, pointers: skillScopePointers })
   configureMuseSkills({ scopeOf: skillScopeOf, pointers: skillScopePointers })
+  // His own MCP servers (userServers.ts): which of them a thread of each workspace starts on this computer.
+  const userServers = new UserServerRules({
+    claudeJson: personClaudeJson,
+    codexToml: () => join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'config.toml'),
+    getSetting: (key) => store.getSetting(key),
+    setSetting: (key, value) => store.setSetting(key, value),
+    headless: !!build.headless,
+    workspaces: () => registry.listWorkspaces().filter((w) => w.kind !== 'work').map((w) => ({ id: w.id, name: w.name })),
+    workspaceOf: skillScopeOf
+  })
+  configureUserServers(userServers)
   // The slash menu lists what the CLIs run: the store's skills, never the home folders'.
   configureCommandSkills({
     storeDir: (provider, cwd) => join(skillMaterializer.dirFor(provider, workspaceForCwd(registry.listWorkspaces(), registry.listProjects(), cwd)), 'skills'),
@@ -5161,6 +5173,12 @@ export async function startServer(
           case 'limits.settings.set':
             sendFrame({ id: req.id, ok: true, result: registry.setLimitSettings(req.params) })
             break
+          case 'userServers.get':
+            sendFrame({ id: req.id, ok: true, result: userServers.list() })
+            break
+          case 'userServers.set':
+            sendFrame({ id: req.id, ok: true, result: userServers.set(req.params.name, req.params.rule) })
+            break
           case 'computer.settings.get':
             sendFrame({ id: req.id, ok: true, result: computerSettings.get() })
             break
@@ -5585,6 +5603,7 @@ export async function startServer(
       configureClaudeSkillRoots(null)
       configureCodexSkills(null)
       configureMuseSkills(null)
+      configureUserServers(null)
       skillScopePointers.close()
       configureSkillPointers(null)
       skillMaterializer.close()

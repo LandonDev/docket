@@ -439,6 +439,9 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   // Threads resume by themselves (contract-limits.ts): a computer's two switches on Settings → Threads.
   'limits.settings': 'read',
   'limits.settings.set': 'admin',
+  // His own MCP servers (userServers.ts): which workspaces' threads start each, on Settings → Threads.
+  'userServers.get': 'read',
+  'userServers.set': 'admin',
   // Code-only updates (contract-code.ts): the pack script's word and This Mac's switch stay on the loopback socket; a Mac asks a host for the pack as admin.
   'code.announce': 'local',
   'code.latest': 'admin',

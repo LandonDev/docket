@@ -87,6 +87,16 @@
   (`HARNESS_SET` in `harnessSet.ts`), the exclusions and the status line
   (each set with its file count) are in docs/box.md "Harness config: synced
   from the Mac". Proof: `bun run script:e2e-harness-sync`.
+- His own stdio MCP servers (`mcpServers` of ~/.claude.json, `[mcp_servers.*]`
+  of ~/.codex/config.toml, both synced from the Mac) start per workspace:
+  a rule per server on each computer, none on a headless host until he
+  turns one on, every one on a Mac or PC as before, and never one whose
+  program file the computer lacks (`src/shared/userServers.ts`,
+  `src/main/server/userServers.ts`; `deniedMcpServers` for Claude,
+  `mcp_servers.<name>.enabled = false` in a Codex thread's config). Each
+  thread that loads one runs its own copy: 408 MB and six processes a
+  Claude thread on 2026-12-08. docs/box.md "His own MCP servers: which
+  threads start one".
 - Mobbin MCP (`mobbin`, `https://api.mobbin.com/mcp`) is set up globally
   for Claude Code and Codex on the Mac and box. Harness sync carries the
   server entries; each CLI on each host keeps its own OAuth grant, outside

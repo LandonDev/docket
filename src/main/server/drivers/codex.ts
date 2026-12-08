@@ -28,6 +28,7 @@ import { harnessRoot } from '../skills/claudeRoots'
 import { WORK_STANDING_RULE } from '../work/preamble'
 import { harnessDeniedOf } from '../work/narrowing'
 import { codexSkillRoot, codexSkillScope, disableHomeSkillsArgs, homeSkillFiles, trackCodexSkills } from '../skills/codexSkills'
+import { userServersHeldBack } from '../userServers'
 import { COMPUTER_PICTURES_TEXT, MAX_IMAGE_PARTS, parseShotLine } from '@shared/computer/tools'
 import { addonCallOf } from '@shared/addonNames'
 
@@ -191,6 +192,27 @@ export function ensureCodexWorkHome(dir: string, personHome: string = personCode
     if (existsSync(target)) symlinkSync(target, auth)
   }
   return dir
+}
+
+/**
+ * A thread's `mcp_servers`: the app's bridge, and each of his own servers this thread is not to start, off. Only a
+ * server his config.toml names may be turned off: codex refuses a config whose server has no transport.
+ */
+export function codexServerConfig<B>(bridge: B | null | undefined, held: readonly string[]): Record<string, B | { enabled: false }> {
+  return { ...Object.fromEntries(held.map((name) => [name, { enabled: false as const }])), ...(bridge ? { app: bridge } : {}) }
+}
+
+/**
+ * The held server a refused thread config names ("failed to load configuration: invalid transport in
+ * `mcp_servers.x`"), or null when the refusal is about anything else.
+ */
+export function refusedServer(err: unknown, held: readonly string[]): string | null {
+  const text = err instanceof Error ? err.message : String(err)
+  for (const m of text.matchAll(/mcp_servers\.(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9_-]+))/g)) {
+    const name = m[1] ?? m[2] ?? m[3]
+    if (held.includes(name)) return name
+  }
+  return null
 }
 
 /** What follows the binary for a Work thread: the same switches as the file, so they hold if the file changes between the spawn and the thread's start. */
@@ -1297,6 +1319,9 @@ export const codexDriver: HarnessDriver = {
         const workConfig = work ? codexWorkThreadConfig(session.cwd) : null
         // Read at every start, warm process or cold: thread params are this thread's own.
         const narrow = work ? codexNarrowing(harnessDeniedOf(session.id)) : null
+        // His own servers this thread is not to start (userServers.ts), turned off in the thread's config, which is
+        // read over his config.toml. A fenced thread's home holds none of his.
+        const held = work ? [] : userServersHeldBack('codex', session)
         const threadParams = {
           cwd: session.cwd,
           model: session.model,
@@ -1329,15 +1354,15 @@ export const codexDriver: HarnessDriver = {
             // CLI's model/list for this model; otherwise the user's own
             // codex config chooses.
             ...(serviceTier ? { service_tier: serviceTier } : {}),
-            ...(bridgeEntry ? { mcp_servers: { app: bridgeEntry } } : {}),
+            ...(bridgeEntry || held.length ? { mcp_servers: codexServerConfig(bridgeEntry, held) } : {}),
             // A research tree in a worktree project writes its report and
             // angle files at the workspace root, outside this cwd.
             ...(writeRoots.length ? { sandbox_workspace_write: { writable_roots: writeRoots } } : {}),
             ...metaCodexConfig(session, endpoint)
           }
         }
-        const startFresh = async (): Promise<void> => {
-          const res = (await conn.request('thread/start', threadParams)) as {
+        const startFresh = async (params: typeof threadParams): Promise<void> => {
+          const res = (await conn.request('thread/start', params)) as {
             thread?: { id?: string }
           }
           if (res.thread?.id) {
@@ -1345,18 +1370,32 @@ export const codexDriver: HarnessDriver = {
             ctx.setNativeId(threadId)
           }
         }
-        if (threadId) {
+        const start = async (params: typeof threadParams): Promise<void> => {
+          if (!threadId) return startFresh(params)
           try {
-            await conn.request('thread/resume', { threadId, ...threadParams })
+            await conn.request('thread/resume', { threadId, ...params })
           } catch (err) {
             // A thread that never ran a turn has no rollout file on disk, so
             // it can't be resumed by a new app-server process. Nothing is
             // lost — start fresh.
-            if (String(err).includes('no rollout')) await startFresh()
+            if (String(err).includes('no rollout')) await startFresh(params)
             else throw err
           }
-        } else {
-          await startFresh()
+        }
+        // A server turned off here that codex does not find in his config.toml (the file changed since it was read, or
+        // the reading misnamed one) fails the whole config, and the refusal names it: that one name is let go and the
+        // rest stay held. Any other refusal is the thread's own and is thrown.
+        let off = held
+        for (;;) {
+          try {
+            await start(off === held ? threadParams : { ...threadParams, config: { ...threadParams.config, mcp_servers: codexServerConfig(bridgeEntry, off) } })
+            break
+          } catch (err) {
+            const gone = refusedServer(err, off)
+            if (gone === null) throw err
+            console.warn(`[codex] ${session.id}: config.toml has no MCP server "${gone}" to turn off; starting without naming it`)
+            off = off.filter((name) => name !== gone)
+          }
         }
         booted = true
       } catch (err) {

@@ -168,6 +168,14 @@ const ANSWERS: Record<string, unknown> = {
   "attachment.settings": { maxBytes: 64 * 1024 * 1024 },
   "limits.settings": { resume: true, fableFallback: true },
   "limits.settings.set": { resume: true, fableFallback: false },
+  // His own MCP servers on this Mac: every one starts in every workspace, as before.
+  "userServers.get": {
+    servers: [
+      { name: "convex", apps: ["claude", "codex"], missing: false, rule: "all" },
+      { name: "heroui", apps: ["claude", "codex"], missing: false, rule: "all" },
+    ],
+    workspaces: [{ id: "w_docket", name: "Docket" }, { id: "w_lifeos", name: "LifeOS" }],
+  },
   "power.status": { mode: "while-working", supported: true, holding: true, onBattery: false },
   "power.settings.set": { mode: "never", supported: true, holding: false, onBattery: false },
   "code.settings.get": { host: "env_box", hosts: [{ id: "env_box", name: "The box" }], cannot: null },
@@ -370,6 +378,15 @@ Object.assign(ANSWERS, {
   },
   "env_box:attachment.settings": { maxBytes: 200 * 1024 * 1024 },
   "env_box:limits.settings": { resume: true, fableFallback: true },
+  // The box starts none until he says: one turned on for one workspace, one off, one whose program is a Mac's.
+  "env_box:userServers.get": {
+    servers: [
+      { name: "convex", apps: ["claude", "codex"], missing: false, rule: ["w_lifeos"] },
+      { name: "heroui", apps: ["claude", "codex"], missing: false, rule: [] },
+      { name: "node_repl", apps: ["claude", "codex"], missing: true, rule: [] },
+    ],
+    workspaces: [{ id: "w_docket", name: "Docket" }, { id: "w_lifeos", name: "LifeOS" }, { id: "w_cosmic", name: "CosmicPrisons" }],
+  },
   "env_box:doctor.get": { claude: { found: true, version: "2.4.1 (Claude Code)" }, codex: { found: true, version: "codex-cli 0.164.0" } },
   "env_box:remote.keys.list": [
     { id: "b1", name: "Landon's iPhone", audience: "client", caps: ["read", "operate", "approve"], kind: "bearer", client: "phone", createdAt: 1, lastUsedAt: Date.now() - 3 * MINUTE, revokedAt: null, createdBy: "pairing:p", webhookUrl: null, events: null },
@@ -421,6 +438,7 @@ Object.assign(ANSWERS, {
   "env_box:work.winvm.points": { points: [{ id: "p1", name: "Before the Office update", at: Date.now() - 9 * 24 * 60 * MINUTE }] },
   "env_pc:attachment.settings": { maxBytes: 200 * 1024 * 1024 },
   "env_pc:limits.settings": { resume: true, fableFallback: false },
+  "env_pc:userServers.get": { servers: [{ name: "convex", apps: ["claude"], missing: false, rule: "all" }], workspaces: [{ id: "w_pc", name: "Docket" }] },
   "env_pc:doctor.get": { claude: { found: true, version: "2.4.1 (Claude Code)" }, codex: { found: true, version: "codex-cli 0.164.0" }, muse: { found: true, version: "1.3.0" } },
 });
 // A job's page (`ws:<id>` of a Work workspace) on the box, seen from this Mac: this Mac's bridge refuses the box, so

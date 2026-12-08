@@ -186,7 +186,7 @@ Read the file a task touches before changing that subject.
   pairing, `/ui`; the path fence (`fenceCaller`), never on his desktop's
   Work verbs. [docs/agents/remote-access.md](docs/agents/remote-access.md)
 - **The Linux agent host (the box)** — headless mode, `box-update`, deploy
-  drift, harness and memory sync, the Mac bridge, dev servers, process guard,
+  drift, harness and memory sync, his own MCP servers started per workspace (userServers.ts), the Mac bridge, dev servers, process guard,
   threads across hosts, the relay, devices, restart resume, backups; children
   start below the server through `spawnLowered` (childPriority.ts); what a
   window asks on connect and focus waits on no child or queue (heldAnswer.ts,

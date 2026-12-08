@@ -24,6 +24,7 @@ vi.mock("../../../lib/settings/addComputer", () => ({ openAddComputer: (ask: unk
 
 const { ThreadsRows } = await import("./ThreadsRows");
 const { AgentApps, versionWords } = await import("./AgentApps");
+const { UserServers, ruleWith, ruleWords } = await import("./UserServers");
 const { SignIns } = await import("./SignIns");
 const { Advanced } = await import("./Advanced");
 const { ComputerGate } = await import("./read");
@@ -82,7 +83,7 @@ function hostOf(env: string, name: string, admin = true): Host {
     link,
     connected: true,
     name: { name, own: env === "local" },
-    may: (method) => admin || ["admission.get", "attachment.settings", "limits.settings", "doctor.get"].includes(method),
+    may: (method) => admin || ["admission.get", "attachment.settings", "limits.settings", "doctor.get", "userServers.get"].includes(method),
     request,
   };
 }
@@ -250,6 +251,97 @@ describe("a page about one computer", () => {
     expect(container.querySelector("[data-section]")).not.toBeNull();
     await flush();
     expect(container.querySelector("[data-section]")).not.toBeNull();
+  });
+});
+
+describe("His own MCP servers", () => {
+  const WORKSPACES = [
+    { id: "w1", name: "Docket" },
+    { id: "w2", name: "LifeOS" },
+  ];
+  const servers = (rule: "all" | string[] = []) => ({
+    servers: [
+      { name: "convex", apps: ["claude", "codex"], missing: false, rule },
+      { name: "node_repl", apps: ["claude"], missing: true, rule: [] },
+    ],
+    workspaces: WORKSPACES,
+  });
+
+  it("says where a server starts in one word or name", () => {
+    expect(ruleWords("all", WORKSPACES)).toBe("Every workspace");
+    expect(ruleWords([], WORKSPACES)).toBe("Off");
+    expect(ruleWords(["w2"], WORKSPACES)).toBe("LifeOS");
+    expect(ruleWords(["w1", "w2"], WORKSPACES)).toBe("2 workspaces");
+  });
+
+  it("ticks and clears one workspace, and clearing one under Every workspace names the rest", () => {
+    expect(ruleWith([], WORKSPACES, "w2", true)).toEqual(["w2"]);
+    expect(ruleWith(["w1", "w2"], WORKSPACES, "w1", false)).toEqual(["w2"]);
+    expect(ruleWith("all", WORKSPACES, "w1", false)).toEqual(["w2"]);
+  });
+
+  it("lists that computer's servers, saves a workspace's tick there, and offers no choice for one whose program it lacks", async () => {
+    answers = { "userServers.get": servers(), "userServers.set": (params: { rule: "all" | string[] }) => servers(params.rule) };
+    const { container } = render(<UserServers host={hostOf("env_box", "The box")} rows="pc" />);
+    await flush();
+    expect(container.querySelector("[data-setting='pc.servers']")?.textContent).toContain("Your MCP servers");
+    const convex = container.querySelector("[data-user-server=convex]")!;
+    expect(convex.textContent).toContain("Claude Code and Codex");
+    // An argument can hold a key: no command line is shown.
+    expect(container.textContent).not.toContain("npx");
+    expect(convex.querySelector("button")?.textContent).toBe("Off");
+    const absent = container.querySelector("[data-user-server=node_repl]")!;
+    expect(absent.textContent).toContain("Not on the box");
+    expect(absent.querySelector("button")).toBeNull();
+    fireEvent.click(convex.querySelector("button")!);
+    await flush();
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "LifeOS" }));
+    await flush();
+    expect(requests.filter((r) => r.method === "userServers.set")).toEqual([{ env: "env_box", method: "userServers.set", params: { name: "convex", rule: ["w2"] } }]);
+    expect(container.querySelector("[data-user-server=convex] button")?.textContent).toBe("LifeOS");
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Every workspace" }));
+    await flush();
+    expect(requests.at(-1)).toEqual({ env: "env_box", method: "userServers.set", params: { name: "convex", rule: "all" } });
+  });
+
+  it("builds a second tick on the first when the computer has not answered yet", async () => {
+    const waiting: (() => void)[] = [];
+    answers = {
+      "userServers.get": servers(),
+      "userServers.set": (params: { rule: "all" | string[] }) => new Promise((done) => waiting.push(() => done(servers(params.rule)))),
+    };
+    const { container } = render(<UserServers host={hostOf("env_box", "The box")} rows="pc" />);
+    await flush();
+    fireEvent.click(container.querySelector("[data-user-server=convex] button")!);
+    await flush();
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Docket" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "LifeOS" }));
+    await flush();
+    expect(requests.filter((r) => r.method === "userServers.set").map((r) => (r.params as { rule: unknown }).rule)).toEqual([["w1"], ["w1", "w2"]]);
+    expect(container.querySelector("[data-user-server=convex] button")?.textContent).toBe("2 workspaces");
+    for (const answer of waiting) answer();
+    await flush();
+    expect(container.querySelector("[data-user-server=convex] button")?.textContent).toBe("2 workspaces");
+  });
+
+  it("is words for a key that may only read, and absent on a computer that does not know the method", async () => {
+    answers = { "userServers.get": servers(["w1", "w2"]) };
+    const { container } = render(<UserServers host={hostOf("env_box", "The box", false)} rows="pc" />);
+    await flush();
+    expect(container.querySelector("[data-user-server=convex]")?.textContent).toContain("2 workspaces");
+    expect(container.querySelector("[data-user-server=convex] button")).toBeNull();
+    cleanup();
+    answers = { "userServers.get": () => Promise.reject(new Error("unknown method: userServers.get")) };
+    const old = render(<UserServers host={hostOf("env_box", "The box")} rows="pc" />);
+    await flush();
+    expect(old.container.querySelector("[data-setting]")).toBeNull();
+  });
+
+  it("says None on a computer whose setup names no such server", async () => {
+    answers = { "userServers.get": { servers: [], workspaces: WORKSPACES } };
+    const { container } = render(<UserServers host={hostOf("local", "MacBook Pro")} rows="here" />);
+    await flush();
+    expect(container.querySelector("[data-setting='here.servers']")?.textContent).toContain("None");
   });
 });
 

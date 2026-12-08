@@ -2,6 +2,7 @@ import { LOCAL_ENVIRONMENT_ID } from "../../../lib/connection";
 import { useHostDevicesHosts } from "../../../lib/hostDevices";
 import { useHost } from "../parts/hostRpc";
 import { AgentApps } from "./AgentApps";
+import { UserServers } from "./UserServers";
 import { DevicesGroup, useDevicesPolling } from "./Devices";
 import { ThreadsRows } from "./ThreadsRows";
 import { ComputerGate } from "./read";
@@ -20,6 +21,7 @@ export function ThreadsPage({ onOpenSession }: { onOpenSession?: (sessionId: str
     <ComputerGate host={host}>
       <ThreadsRows host={host} rows="here" />
       <AgentApps host={host} rows="here" />
+      <UserServers host={host} rows="here" />
       {devices ? <DevicesGroup host={devices} onOpenSession={onOpenSession} /> : null}
     </ComputerGate>
   );

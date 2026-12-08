@@ -189,6 +189,8 @@ describe('METHOD_CAPABILITY', () => {
         'host.deployStatus',
         'host.log',
         'limits.settings.set',
+        // His own MCP servers (userServers.ts): which workspaces' threads start each.
+        'userServers.set',
         // A host's running cap (contract-admission.ts): a settings write.
         'admission.set',
         // The add-on registry and the skills store (contract-addons.ts, contract-skills.ts): a stdio add-on runs as the person.

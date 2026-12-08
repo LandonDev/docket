@@ -1222,6 +1222,69 @@ next round with no error shown; a manifest over 20,000 files is refused.
 harnessSyncLoop.test.ts: 20,000 landed files, every synchronous file call
 costing 1 ms, no block of 100 ms (the old code made 60,002 such calls).
 
+### His own MCP servers: which threads start one
+
+The sync above carries `mcpServers` of his `~/.claude.json` and the
+`[mcp_servers.*]` tables of `~/.codex/config.toml` to the box, and each CLI
+starts every stdio server its config names in every thread: an `npx` server
+is three processes (sh, npm exec, node). Measured on the box on 2026-12-08,
+with 37 Claude harnesses alive: `convex` and `heroui` ran 218 processes and
+held 14.0 GiB resident, 5.9 processes and 408 MB a thread, and each start
+fetched from the npm registry; two of four Codex app-servers ran the same
+pair. No thread of this repo uses either.
+
+Now each computer says which workspaces' threads start each of his stdio
+servers (`src/shared/userServers.ts`, `src/main/server/userServers.ts`):
+
+- **The rule**, per server name: every workspace, the workspaces named, or
+  none. Until he sets one a computer with a desk (a Mac, a PC) starts every
+  server in every thread, as before, and a headless host (the box) starts
+  none. A thread of no workspace starts only what every workspace does. It
+  is the setting `threads.userServers` in that computer's database.
+- **A program that is not here.** A server whose command is a path to a
+  file this computer lacks (`/Applications/Codex.app/…/node_repl` on the
+  box) is never started, whatever the rule: it only ever failed. A path
+  that hangs on the folder (`./bin/x`) is judged from the thread's own
+  folder at its start, never for the computer as a whole.
+- **Nothing of his is written.** The Claude driver names the held servers
+  in the settings it already passes on the command line
+  (`deniedMcpServers`, which the CLI checks before it spawns a server); the
+  Codex driver turns each off in the thread's own config
+  (`mcp_servers.<name>.enabled = false`, read over his config.toml at
+  `thread/start` and `thread/resume`; `codexServerConfig`). Codex refuses a
+  config that turns off a server its file does not name, and the refusal
+  names the server: the driver lets that one name go and starts again with
+  the rest still held (`refusedServer`), so a file that changed since it
+  was read, or a server the reading misnamed, costs one more try and never
+  the other rules. The file is read by line (`codexUserServers`: server
+  tables only, lines inside a multi-line string skipped); a server written
+  as an inline table or with dotted keys is not found and starts as before.
+- **What is left alone.** A server with an address (http, sse) costs no
+  process and is never held. A server the thread's own folder names in
+  `.mcp.json` is the project's: its entry is the one Claude runs, so
+  neither the rule nor a missing file in his own entry holds it. A Work
+  thread loads none of his servers at all (the fence). Muse's config holds
+  http servers only, so Muse is not touched. One of the app's own servers
+  (`app`, `orchestrator`, `mac`) is never named.
+- **What a thread loses.** On the box, until he turns a server on for a
+  workspace: the `mcp__convex__*` and `mcp__heroui__*` tools in Claude and
+  Codex threads (and `node_repl`, which never connected there). A server
+  every thread should reach at the cost of one copy belongs in Settings →
+  Add-ons, which runs it once per computer.
+- **Where he sets it.** Settings → the computer's page (Threads on this
+  Mac for this one), "Your MCP servers": a row per server with the agent
+  apps that name it and a menu of that computer's code workspaces
+  (`userServers.get`, any key; `userServers.set`, an admin key). The
+  answer carries names, apps, the rule and whether the program is there,
+  never a command line: an argument can hold a key. A change holds for
+  threads that start after it; a running harness keeps the servers it
+  started.
+- **What the rule is not.** It is a cost control, not a fence. A code
+  thread could always start these servers, and one with a shell can run
+  the same command itself; the fence that keeps his servers from a Work
+  thread is elsewhere and unchanged. Like every setting of this computer,
+  the write is open to this computer's own window socket.
+
 ### Memory: synced both ways
 
 The notes the harnesses write for themselves are the one part of the

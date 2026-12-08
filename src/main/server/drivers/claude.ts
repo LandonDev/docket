@@ -57,6 +57,7 @@ import { routedEndpointFor } from '../endpoint'
 import { gateway } from '../gateway'
 import { spawnOrAdoptClaude } from './claudeWarm'
 import { ROUTED_OAUTH, claudeSkillRootFor, claudeSkillsGeneration } from '../skills/claudeRoots'
+import { userServersHeldBack } from '../userServers'
 import { claudeFastFor, noteClaudeInit } from './claudeTiers'
 import { guardInstanceEnv, unwrapBashCommand, wrapBashCommand } from '../processGuard'
 
@@ -553,7 +554,14 @@ export function claudeSkillEnv(
 /** How long a turn waits for the CLI to re-read its skills before it goes on without them. */
 export const SKILL_RELOAD_MS = 10_000
 
-export function claudeExtraArgs(session: { model: string; context1m?: boolean; fast?: boolean; scope?: 'code' | 'work'; linkFrom?: { by: string } }): Record<string, string> {
+/**
+ * `held` are the servers of his own .claude.json this thread is not to start (userServers.ts): the CLI drops a server
+ * named in `deniedMcpServers` before it spawns anything, and the file itself is never written.
+ */
+export function claudeExtraArgs(
+  session: { model: string; context1m?: boolean; fast?: boolean; scope?: 'code' | 'work'; linkFrom?: { by: string } },
+  held: readonly string[] = []
+): Record<string, string> {
   return {
     'thinking-display': THINKING_DISPLAY,
     settings: JSON.stringify({
@@ -561,7 +569,8 @@ export function claudeExtraArgs(session: { model: string; context1m?: boolean; f
       autoCompactEnabled: true,
       autoCompactWindow: AUTO_COMPACT_WINDOW_OVERRIDE ? clampCompactWindow(AUTO_COMPACT_WINDOW_OVERRIDE) : claudeCompactWindow(claudeWindow(session)),
       // A Work thread never mounts the account's claude.ai connectors (fenceWorkOptions).
-      ...(session.scope === 'work' || session.linkFrom?.by === 'thread' ? { disableClaudeAiConnectors: true } : {})
+      ...(session.scope === 'work' || session.linkFrom?.by === 'thread' ? { disableClaudeAiConnectors: true } : {}),
+      ...(held.length ? { deniedMcpServers: held.map((serverName) => ({ serverName })) } : {})
     })
   }
 }
@@ -2087,6 +2096,12 @@ export const claudeDriver: HarnessDriver = {
     if (!fencedSession(session) || mayUseFarDesktop(session, macToolsHooks.current?.macPeerOf(session.id).macPeer ?? null)) withMacTools(options, session)
     // Work's tools, when the thread's scope has any (apptools.ts): none for a code thread, whose options stay as built.
     withWorkTools(options, session)
+    // His own servers this thread is not to start (userServers.ts), never a name one of the app's own servers bears.
+    // A fenced thread loads none of his at all (fenceWorkOptions): there is nothing to hold back.
+    if (!fencedSession(session)) {
+      const held = userServersHeldBack('claude', session).filter((name) => !Object.hasOwn(options.mcpServers ?? {}, name))
+      if (held.length) options.extraArgs = claudeExtraArgs(session, held)
+    }
     // The fence around a Work thread, last: every server it mounts is in the options by now.
     fenceWorkOptions(options, session, skillRoot, (toolName) => {
       // The Mac bridge's tools, and computer use when this host has none of its own and carries it to a Mac:
