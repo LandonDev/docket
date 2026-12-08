@@ -1,6 +1,6 @@
 import { sep } from 'node:path'
 import type { SkillMeta } from '@shared/contract-skills'
-import { SKILL_HARNESSES, viewDigest, viewDirName, visibleSkills, type SkillHarness } from '@shared/skills'
+import { SKILL_VIEWS, viewDigest, viewDirName, visibleSkills, type SkillViewer } from '@shared/skills'
 import { realSpelling } from '../remote/fence'
 
 /**
@@ -10,10 +10,10 @@ import { realSpelling } from '../remote/fence'
  * Pure but for `workspaceForPath`, which reads real paths.
  */
 
-export type { SkillHarness }
+export type { SkillViewer }
 
 export interface ViewPlan {
-  provider: SkillHarness
+  provider: SkillViewer
   /** viewDirName(workspaceId): 'global' or 'ws-<workspaceId>' */
   view: string
   workspaceId: string | null
@@ -22,13 +22,13 @@ export interface ViewPlan {
   viewDigest: string
 }
 
-const viewOf = (rows: readonly SkillMeta[], provider: SkillHarness, workspaceId: string | null): ViewPlan => {
+const viewOf = (rows: readonly SkillMeta[], provider: SkillViewer, workspaceId: string | null): ViewPlan => {
   const skills = visibleSkills(rows, workspaceId, provider)
   return { provider, view: viewDirName(workspaceId), workspaceId, skills, viewDigest: viewDigest(skills) }
 }
 
 /** The view a `provider` thread in `workspaceId` reads: the workspace's own when its skills differ from the global view's, else the global view. */
-export function planView(rows: readonly SkillMeta[], provider: SkillHarness, workspaceId: string | null): ViewPlan {
+export function planView(rows: readonly SkillMeta[], provider: SkillViewer, workspaceId: string | null): ViewPlan {
   const global = viewOf(rows, provider, null)
   if (workspaceId === null) return global
   const own = viewOf(rows, provider, workspaceId)
@@ -38,7 +38,7 @@ export function planView(rows: readonly SkillMeta[], provider: SkillHarness, wor
 /** Every view to write: each provider's global view, empty or not, and each workspace's that differs from it. */
 export function planViews(rows: readonly SkillMeta[], workspaceIds: readonly string[]): ViewPlan[] {
   const out: ViewPlan[] = []
-  for (const provider of SKILL_HARNESSES) {
+  for (const provider of SKILL_VIEWS) {
     out.push(viewOf(rows, provider, null))
     for (const id of [...new Set(workspaceIds)].sort()) {
       const view = planView(rows, provider, id)

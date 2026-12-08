@@ -1,6 +1,6 @@
 import { lstatSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { basename, join } from 'node:path'
-import { SKILL_HARNESSES, type SkillHarness } from '@shared/skills'
+import { SKILL_VIEWS, type SkillViewer } from '@shared/skills'
 import { JUNCTIONS, linkDir, readDirLink, swapDirLink } from './links'
 import { SCOPE_DIR, type SkillMaterializer } from './materialize'
 
@@ -35,7 +35,7 @@ export interface SkillPointersDeps {
   junctions?: boolean
 }
 
-type MovedFn = (provider: SkillHarness, scope: ScopeKey, generation: string) => void
+type MovedFn = (provider: SkillViewer, scope: ScopeKey, generation: string) => void
 
 const LEFTOVER_RE = /\.lnk-(\d+)-\d+$/
 const SCOPE_RE = /^(global|ws-.+)$/
@@ -76,13 +76,13 @@ export class SkillPointers {
   }
 
   /** <root>/<provider>/scope/<scopeKey>, pointed at the scope's current generation now (made at once if absent). */
-  path(provider: SkillHarness, workspaceId: string | null): string {
+  path(provider: SkillViewer, workspaceId: string | null): string {
     this.point(provider, workspaceId)
     return this.linkPath(provider, scopeKeyOf(workspaceId))
   }
 
   /** The generation the pointer names now (an absolute path), and when it last moved (epoch ms; 0 = never since boot). */
-  current(provider: SkillHarness, workspaceId: string | null): { generation: string; movedAt: number } {
+  current(provider: SkillViewer, workspaceId: string | null): { generation: string; movedAt: number } {
     const scope = scopeKeyOf(workspaceId)
     const link = this.linkPath(provider, scope)
     const target = this.readLink(link) ?? (this.point(provider, workspaceId), this.readLink(link))
@@ -121,7 +121,7 @@ export class SkillPointers {
   private refreshOnce(): void {
     const ids = [...new Set(this.deps.workspaces().map((w) => w.id))]
     const wanted = new Set<string>(['global', ...ids.map((id) => scopeKeyOf(id))])
-    for (const provider of SKILL_HARNESSES) {
+    for (const provider of SKILL_VIEWS) {
       this.pointOrLog(provider, null)
       for (const id of ids) this.pointOrLog(provider, id)
       const dir = join(this.deps.root, provider, SCOPE_DIR)
@@ -154,12 +154,12 @@ export class SkillPointers {
     }
   }
 
-  private linkPath(provider: SkillHarness, scope: ScopeKey): string {
+  private linkPath(provider: SkillViewer, scope: ScopeKey): string {
     return join(this.deps.root, provider, SCOPE_DIR, scope)
   }
 
   /** `point` for a refresh: one scope that cannot be pointed never holds the others back. */
-  private pointOrLog(provider: SkillHarness, workspaceId: string | null): void {
+  private pointOrLog(provider: SkillViewer, workspaceId: string | null): void {
     try {
       this.point(provider, workspaceId)
     } catch (err) {
@@ -168,7 +168,7 @@ export class SkillPointers {
   }
 
   /** Point one scope at its generation; a move fires onMoved. */
-  private point(provider: SkillHarness, workspaceId: string | null): void {
+  private point(provider: SkillViewer, workspaceId: string | null): void {
     if (this.closed) return
     const scope = scopeKeyOf(workspaceId)
     const generation = this.deps.materializer.dirFor(provider, workspaceId)
@@ -200,7 +200,7 @@ export class SkillPointers {
 
   /** The links a process that died mid-move left. */
   private removeLeftovers(): void {
-    for (const provider of SKILL_HARNESSES) {
+    for (const provider of SKILL_VIEWS) {
       const dir = join(this.deps.root, provider, SCOPE_DIR)
       let names: string[]
       try {

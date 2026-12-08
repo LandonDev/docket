@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { SkillFile } from '@shared/contract-skills'
 import { SkillStore } from '../skillStore'
 import { SCOPE_DIR, SkillMaterializer } from './materialize'
 import { SkillPointers, configureSkillPointers, scopeKeyOf, skillPointers } from './pointers'
+import { configureAntigravityProfiles, configureAntigravitySkills, profileDir } from '../antigravityProfiles'
 
 const you = { kind: 'person' } as const
 const md = (name: string, body = ''): SkillFile => ({ path: 'SKILL.md', text: `---\nname: ${name}\ndescription: Use ${name}.\n---\n${body}` })
@@ -96,13 +97,13 @@ describe('scope pointers', () => {
     expect(readdirSync(join(path, 'skills'))).toEqual(['alpha', 'local'])
     expect(p.current('claude', 'w1').movedAt).toBe(2_000_000)
     // The global pointers did not move: one move per provider, the workspace's.
-    expect(moves.map((x) => x.split('→')[0]).sort()).toEqual(['claude/ws-w1', 'codex/ws-w1', 'muse/ws-w1'])
+    expect(moves.map((x) => x.split('→')[0]).sort()).toEqual(['antigravity/ws-w1', 'claude/ws-w1', 'codex/ws-w1', 'muse/ws-w1'])
     expect(moves[0]).toContain(join(root, 'claude', viewGen('claude', 'ws-w1')))
     moves.length = 0
     store.remove(own.id)
     await m.whenSettled()
     expect(readlinkSync(path)).toBe(join('..', viewGen('claude')))
-    expect(moves.length).toBe(3)
+    expect(moves.length).toBe(4)
     // Nothing changed: nothing moves.
     moves.length = 0
     p.refresh()
@@ -118,7 +119,16 @@ describe('scope pointers', () => {
     p.onMoved((provider, scope) => moves.push(`${provider}/${scope}`))
     put('beta')
     await m.whenSettled()
-    expect(moves.sort()).toEqual(['claude/global', 'claude/ws-w1', 'codex/global', 'codex/ws-w1', 'muse/global', 'muse/ws-w1'])
+    expect(moves.sort()).toEqual([
+      'antigravity/global',
+      'antigravity/ws-w1',
+      'claude/global',
+      'claude/ws-w1',
+      'codex/global',
+      'codex/ws-w1',
+      'muse/global',
+      'muse/ws-w1'
+    ])
     expect(readdirSync(join(link('codex', 'ws-w1'), 'skills'))).toEqual(['alpha', 'beta'])
   })
 
@@ -165,5 +175,44 @@ describe('scope pointers', () => {
     const p = pointers()
     configureSkillPointers(p)
     expect(skillPointers()).toBe(p)
+  })
+})
+
+describe("agy's skills in an account's profile", () => {
+  afterEach(() => {
+    configureAntigravitySkills(null)
+    configureAntigravityProfiles(null)
+  })
+
+  it('reads the skills meant for every app at <profile>/config/skills, and follows a write', async () => {
+    put('alpha')
+    store.set({ name: 'claude-only', workspaceId: null, harnesses: ['claude'], files: [md('claude-only')] }, you)
+    put('local', { workspaceId: 'w1' })
+    await m.whenSettled()
+    const p = pointers()
+    p.start()
+    configureAntigravityProfiles({ root: join(tmp, 'antigravity-accounts') })
+    configureAntigravitySkills(p.path('antigravity', null))
+    const skills = join(profileDir('a@x.com'), 'config', 'skills')
+    expect(lstatSync(skills).isSymbolicLink()).toBe(true)
+    // The global view only: a skill named for other apps, or another workspace's, is not agy's.
+    expect(readdirSync(skills)).toEqual(['alpha'])
+    expect(readFileSync(join(skills, 'alpha', 'SKILL.md'), 'utf8')).toContain('name: alpha')
+    put('beta')
+    await m.whenSettled()
+    expect(readdirSync(skills)).toEqual(['alpha', 'beta'])
+    // Asked again, the link stands as it was.
+    profileDir('a@x.com')
+    expect(readdirSync(skills)).toEqual(['alpha', 'beta'])
+  })
+
+  it('leaves a real folder at config/skills alone, and links nothing with no store', () => {
+    configureAntigravityProfiles({ root: join(tmp, 'antigravity-accounts') })
+    expect(existsSync(join(profileDir('none@x.com'), 'config'))).toBe(false)
+    const own = join(tmp, 'antigravity-accounts', 'own@x.com', 'config', 'skills')
+    mkdirSync(own, { recursive: true })
+    configureAntigravitySkills(pointers().path('antigravity', null))
+    profileDir('own@x.com')
+    expect(lstatSync(own).isDirectory()).toBe(true)
   })
 })

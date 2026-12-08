@@ -76,7 +76,8 @@ a clock time he can read off the board. Read this before changing
   (review, council, sol-loop), `land` (land, merge, rebase, release, deploy),
   `proof` (proof, verify, test, typecheck, gate), `docs`, `read` (read,
   explore, set up, plan, design), else `build`. The first rule that matches
-  wins, in that order. A model is kept by family (`fable`, `opus`, `gpt`),
+  wins, in that order. A model is kept by family (`fable`, `opus`, `gpt`;
+  `gemini` for agy, whose threads are harness `antigravity`),
   and under it by the reasoning effort it runs at and its version
   (`tierOf`: `high/opus-5-5`; "Version and effort" below).
 
@@ -537,7 +538,7 @@ a clock time he can read off the board. Read this before changing
   asked about. The line (`askLine`,
   `<estimate-check>`) goes into the thread's live turn at its next tool
   result and starts none (`EtasDeps.ask`, the registry's
-  `whisperBound`: a line its harness does not take is not counted, and
+  `whisperBound`: a line its harness does not take, as agy takes none, is not counted, and
   the next look tries again; a line the turn ends without reading is
   thrown away and uncounted, where any other host line is held for the
   next message, since it speaks of a task of that turn; and an answer

@@ -16,7 +16,7 @@ import {
 import { chmod, copyFile, link, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import type { HistoryMapping } from '../pathMap'
-import { SKILL_HARNESSES, generationDirName, skillDigest, type SkillHarness } from '@shared/skills'
+import { SKILL_VIEWS, generationDirName, skillDigest, type SkillViewer } from '@shared/skills'
 import { writeSkillTree, writeSkillTreeSync } from '../skillFiles'
 import { hostPressure, PRESSURE_MARK } from '../remote/offLoop'
 import type { SkillStore, StoredFile } from '../skillStore'
@@ -92,7 +92,7 @@ export interface MaterializerDeps {
   /** Generation paths a live CLI points at; filled by the drivers thread. */
   inUse?: () => ReadonlySet<string>
   /** Files beside skills/ that a provider's pointer needs (a plugin manifest); filled per the spike. */
-  generationExtras?: (provider: SkillHarness) => { path: string; bytes: Uint8Array }[]
+  generationExtras?: (provider: SkillViewer) => { path: string; bytes: Uint8Array }[]
   now?: () => number
   /** Awaited between skills of an async build; default: a turn of the loop, then a quiet loop. */
   between?: () => Promise<void>
@@ -247,7 +247,7 @@ export class SkillMaterializer {
   // ── what a driver reads ────────────────────────────────────────────────
 
   /** The current generation of the view a `provider` thread in `workspaceId` reads, built now (with no yield) when a change is still pending. */
-  dirFor(provider: SkillHarness, workspaceId: string | null): string {
+  dirFor(provider: SkillViewer, workspaceId: string | null): string {
     const plan = planView(this.deps.skills.list(), provider, workspaceId)
     const name = this.nameFor(plan)
     const dir = join(this.providerDir(provider), name)
@@ -286,7 +286,7 @@ export class SkillMaterializer {
         this.deps.workspaces().map((w) => w.id)
       ).map((p) => `${p.provider}/${p.view}`)
     )
-    for (const provider of SKILL_HARNESSES) {
+    for (const provider of SKILL_VIEWS) {
       for (const view of this.viewsOnDisk(provider)) {
         if (planned.has(`${provider}/${view}`)) continue
         const current = this.currentOf(provider, view)
@@ -298,7 +298,7 @@ export class SkillMaterializer {
     if (!this.closed) this.publish()
   }
 
-  private providerDir(provider: SkillHarness): string {
+  private providerDir(provider: SkillViewer): string {
     return join(this.deps.root, provider)
   }
 
@@ -311,7 +311,7 @@ export class SkillMaterializer {
     }
   }
 
-  private extras(provider: SkillHarness): { path: string; bytes: Uint8Array }[] {
+  private extras(provider: SkillViewer): { path: string; bytes: Uint8Array }[] {
     return this.deps.generationExtras?.(provider) ?? []
   }
 
@@ -320,7 +320,7 @@ export class SkillMaterializer {
   }
 
   /** The generation `<view>` points at, or null. */
-  private currentOf(provider: SkillHarness, view: string): string | null {
+  private currentOf(provider: SkillViewer, view: string): string | null {
     try {
       const target = readDirLink(join(this.providerDir(provider), view), this.junctions)
       return GENERATION_RE.test(target) ? target : null
@@ -330,7 +330,7 @@ export class SkillMaterializer {
   }
 
   /** The views whose symlink is on disk for a provider. */
-  private viewsOnDisk(provider: SkillHarness): string[] {
+  private viewsOnDisk(provider: SkillViewer): string[] {
     try {
       return readdirSync(this.providerDir(provider), { withFileTypes: true })
         .filter((d) => d.isSymbolicLink() && !LEFTOVER_RE.test(d.name) && !GENERATION_RE.test(d.name))
@@ -470,14 +470,14 @@ export class SkillMaterializer {
     renameSync(tmp, path)
   }
 
-  private markSuperseded(provider: SkillHarness, name: string): void {
+  private markSuperseded(provider: SkillViewer, name: string): void {
     const ledger = this.readLedger()
     ledger[`${provider}/${name}`] ??= this.now()
     this.writeLedger(ledger)
   }
 
   /** The generations the scope pointers name (pointers.ts writes them as `../<generation>`). */
-  private pointed(provider: SkillHarness): Set<string> {
+  private pointed(provider: SkillViewer): Set<string> {
     const out = new Set<string>()
     const dir = join(this.providerDir(provider), SCOPE_DIR)
     let names: string[]
@@ -504,7 +504,7 @@ export class SkillMaterializer {
       const inUse = this.deps.inUse?.() ?? new Set<string>()
       const now = this.now()
       const seen = new Set<string>()
-      for (const provider of SKILL_HARNESSES) {
+      for (const provider of SKILL_VIEWS) {
         const dir = this.providerDir(provider)
         let entries: string[]
         try {
@@ -539,7 +539,7 @@ export class SkillMaterializer {
 
   /** What a process that died mid-build left: its tmp folders and links. */
   private async removeLeftovers(): Promise<void> {
-    for (const dir of [this.deps.root, ...SKILL_HARNESSES.map((p) => this.providerDir(p))]) {
+    for (const dir of [this.deps.root, ...SKILL_VIEWS.map((p) => this.providerDir(p))]) {
       let names: string[]
       try {
         names = await readdir(dir)
@@ -657,7 +657,7 @@ export function configureMaterializedSkills(m: SkillMaterializer | null): void {
 }
 
 /** The generation a `provider` CLI in `workspaceId` points at; null before the materializer is configured (tests, a host without the store). */
-export function materializedSkillsDir(provider: SkillHarness, workspaceId: string | null): string | null {
+export function materializedSkillsDir(provider: SkillViewer, workspaceId: string | null): string | null {
   return configured ? configured.dirFor(provider, workspaceId) : null
 }
 

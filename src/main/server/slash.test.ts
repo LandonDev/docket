@@ -34,7 +34,7 @@ describe('expandSlashRefs', () => {
 })
 
 describe('expandSlashRefs by harness and source', () => {
-  it('points codex and muse at a store skill with its path, never its body', async () => {
+  it('points codex, muse and agy at a store skill with its path, never its body', async () => {
     const { mkdtempSync, writeFileSync } = await import('node:fs')
     const { tmpdir } = await import('node:os')
     const { join } = await import('node:path')
@@ -48,7 +48,7 @@ describe('expandSlashRefs by harness and source', () => {
       { name: 'impeccable', source: 'skill', path: skill, description: '', scope: 'user' },
       { name: 'ship', source: 'prompt', path: prompt, description: '', scope: 'user' }
     ] as never)
-    for (const provider of ['codex', 'muse'] as const) {
+    for (const provider of ['codex', 'muse', 'antigravity'] as const) {
       const out = await expandSlashRefs(provider, '/tmp', 'polish it /impeccable then /ship')
       expect(out).toContain(`Where the message says /impeccable: open your "impeccable" skill (${skill}) and follow it`)
       expect(out).not.toContain('SKILL BODY')

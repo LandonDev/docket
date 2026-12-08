@@ -215,7 +215,7 @@ import { deliverOnRecord, forwardMessage } from './forward'
 import { pairable } from '@shared/projectLinks'
 import { readPage } from './htmlRender'
 import { configureAgyPath, harnessEnv, resolveAppBridgeLaunch, runDoctor, updateProvider } from './drivers/binaries'
-import { configureAntigravityProfiles } from './antigravityProfiles'
+import { configureAntigravityProfiles, configureAntigravitySkills } from './antigravityProfiles'
 import { antigravitySignIn } from './antigravitySignIn'
 import { probeCatalogs } from './drivers/catalogProbe'
 import { codexTiersReady, probeCodexTiers, startCodexTiers } from './drivers/codexTiers'
@@ -1137,6 +1137,8 @@ export async function startServer(
   configureClaudeSkillRoots({ scopeOf: skillScopeOf, pointers: skillScopePointers, root: join(options.dataDir ?? dirname(dbPath), 'harness') })
   configureCodexSkills({ scopeOf: skillScopeOf, pointers: skillScopePointers })
   configureMuseSkills({ scopeOf: skillScopeOf, pointers: skillScopePointers })
+  // agy reads one skills folder per account's profile, so the global view: `<profile>/config/skills` (antigravityProfiles.ts).
+  configureAntigravitySkills(skillScopePointers.path('antigravity', null))
   // His own MCP servers (userServers.ts): which of them a thread of each workspace starts on this computer.
   const userServers = new UserServerRules({
     claudeJson: personClaudeJson,
@@ -1150,7 +1152,8 @@ export async function startServer(
   configureUserServers(userServers)
   // The slash menu lists what the CLIs run: the store's skills, never the home folders'.
   configureCommandSkills({
-    storeDir: (provider, cwd) => join(skillMaterializer.dirFor(provider, workspaceForCwd(registry.listWorkspaces(), registry.listProjects(), cwd)), 'skills'),
+    storeDir: (provider, cwd) =>
+      join(skillMaterializer.dirFor(provider, provider === 'antigravity' ? null : workspaceForCwd(registry.listWorkspaces(), registry.listProjects(), cwd)), 'skills'),
     readHome: false
   })
   /** A store write as a thread or the import makes it: storeRpc as this host's own caller, a refusal answered as its words. */
@@ -5658,6 +5661,7 @@ export async function startServer(
       configureClaudeSkillRoots(null)
       configureCodexSkills(null)
       configureMuseSkills(null)
+      configureAntigravitySkills(null)
       configureUserServers(null)
       skillScopePointers.close()
       configureSkillPointers(null)

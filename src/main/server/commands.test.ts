@@ -182,6 +182,15 @@ describe('listCommands: the skills store', () => {
     expect(names).toContain(`${SYNCED_SKILL_PREFIX}pdf`)
   })
 
+  it("lists agy's skills from its global store view alone, never a home folder's", async () => {
+    const dir = generation('antigravity/global@abababababab', { tidy: 'Store tidy' })
+    const asked: string[] = []
+    configureCommandSkills({ storeDir: (p) => (asked.push(p), dir), readHome: true })
+    const names = (await listCommands('antigravity', freshCwd())).map((c) => c.name)
+    expect(asked).toEqual(['antigravity'])
+    expect(names).toEqual(['tidy'])
+  })
+
   it('gives store skills the prefix the drivers name, and follows a new generation at once', async () => {
     const one = generation('claude/global@dddddddddddd', { first: 'One' })
     const two = generation('claude/global@eeeeeeeeeeee', { first: 'One', second: 'Two' })

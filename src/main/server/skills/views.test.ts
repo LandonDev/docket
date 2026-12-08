@@ -28,7 +28,7 @@ const row = (over: Partial<SkillMeta> & { name: string }): SkillMeta => ({
 describe('planViews', () => {
   it('gives every provider a global view, empty or not', () => {
     const views = planViews([], ['w1'])
-    expect(views.map((v) => `${v.provider}/${v.view}`)).toEqual(['claude/global', 'codex/global', 'muse/global'])
+    expect(views.map((v) => `${v.provider}/${v.view}`)).toEqual(['claude/global', 'codex/global', 'muse/global', 'antigravity/global'])
     expect(views[0]!.skills).toEqual([])
     expect(views[0]!.viewDigest).toBe(viewDigest([]))
   })
@@ -36,11 +36,16 @@ describe('planViews', () => {
   it('gives a workspace its own view only when what its threads get differs from the global view', () => {
     const rows = [row({ name: 'tidy' }), row({ name: 'deploy', workspaceId: 'w1', harnesses: ['codex'] })]
     const views = planViews(rows, ['w1', 'w2'])
-    expect(views.map((v) => `${v.provider}/${v.view}`)).toEqual(['claude/global', 'codex/global', 'codex/ws-w1', 'muse/global'])
+    expect(views.map((v) => `${v.provider}/${v.view}`)).toEqual(['claude/global', 'codex/global', 'codex/ws-w1', 'muse/global', 'antigravity/global'])
     expect(views.find((v) => v.view === 'ws-w1')!.skills.map((s) => s.name)).toEqual(['deploy', 'tidy'])
     // A workspace row only claude would read, and an exact copy of the global row, change nothing for codex.
     expect(planView(rows, 'claude', 'w1').view).toBe('global')
     expect(planView(rows, 'codex', 'w2').view).toBe('global')
+  })
+
+  it('gives agy the skills every other app gets, never one named for some of them', () => {
+    const rows = [row({ name: 'tidy' }), row({ name: 'deploy', harnesses: ['claude', 'codex', 'muse'] }), row({ name: 'only', harnesses: ['claude'] })]
+    expect(planView(rows, 'antigravity', null).skills.map((s) => s.name)).toEqual(['deploy', 'tidy'])
   })
 
   it('a disabled or a harness-excluded workspace row shadows the global one of its name', () => {

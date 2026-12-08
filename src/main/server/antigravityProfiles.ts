@@ -1,5 +1,6 @@
-import { chmodSync, lstatSync, mkdirSync, readdirSync, rmSync, symlinkSync } from 'node:fs'
+import { chmodSync, lstatSync, mkdirSync, readdirSync, readlinkSync, rmSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
+import { linkEntry, linkTargetOf } from './skills/links'
 import { museAccountDirName } from '@shared/museSettings'
 import { AGY_NO_UPDATE } from './drivers/binaries'
 
@@ -10,6 +11,7 @@ import { AGY_NO_UPDATE } from './drivers/binaries'
  *
  *   <root>/<account>/                    the profile (0700)
  *   <root>/<account>/config/             agy's settings, MCP config, projects
+ *   <root>/<account>/config/skills       a link to the store's skills for agy
  *   <root>/<account>/antigravity-acp/    `--app-data-dir`: brain, conversations,
  *                                        logs, cache and, once signed in, agy's
  *                                        own token file
@@ -55,14 +57,41 @@ function rootOrThrow(): string {
   return deps.root
 }
 
-/** An account's profile folder, made 0700 (its root too) when missing. */
+/** The store's scope pointer agy's skills link names (skills/pointers.ts, the global scope); null with no store. */
+let skillsPointer: string | null = null
+
+export function configureAntigravitySkills(pointer: string | null): void {
+  skillsPointer = pointer
+}
+
+/** An account's profile folder, made 0700 (its root too) when missing, its skills linked. */
 export function profileDir(account: string): string {
   const root = rootOrThrow()
   const dir = join(root, museAccountDirName(account))
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   chmodSync(root, 0o700)
   chmodSync(dir, 0o700)
+  linkSkills(dir)
   return dir
+}
+
+/**
+ * `<profile>/config/skills`, where agy reads its global skills, as a link to
+ * the store's skills for agy (on Windows a junction). One profile serves an
+ * account's threads in every workspace, so it is the global scope's view. A
+ * real folder there is left alone.
+ */
+function linkSkills(dir: string): void {
+  if (skillsPointer === null) return
+  const config = join(dir, 'config')
+  mkdirSync(config, { recursive: true, mode: 0o700 })
+  const link = join(config, 'skills')
+  const target = join(skillsPointer, 'skills')
+  const st = lstatSync(link, { throwIfNoEntry: false })
+  if (st && !st.isSymbolicLink()) return
+  if (st && linkTargetOf(readlinkSync(link)) === linkTargetOf(target)) return
+  rmSync(link, { force: true })
+  linkEntry(target, link)
 }
 
 /** The accounts that have a profile folder on this computer, by name. A thread no account is routed to runs in the first (drivers/antigravity.ts `antigravityProfile`). */

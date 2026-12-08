@@ -2,6 +2,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import type { ProviderId } from '@shared/catalog'
+import { SKILL_VIEWS, type SkillViewer } from '@shared/skills'
 import type { SlashCommand } from '@shared/domain'
 import { HELD_WAIT_MS, HeldAnswers } from './heldAnswer'
 
@@ -207,7 +208,7 @@ async function claudeAddons(): Promise<SlashCommand[]> {
 
 export interface CommandSkillSources {
   /** The store's skills folder for a thread at cwd (`<generation>/skills`); null when the host has no store. */
-  storeDir(provider: 'claude' | 'codex' | 'muse', cwd: string): string | null
+  storeDir(provider: SkillViewer, cwd: string): string | null
   /** Also read ~/.claude/skills and ~/.codex/skills for names the store lacks. */
   readHome: boolean
   /** The prefix the CLI gives store skills ('' unless the drivers' route is a plugin). */
@@ -239,7 +240,7 @@ const newAnswers = (): HeldAnswers<SlashCommand[]> => new HeldAnswers<SlashComma
 let answers = newAnswers()
 
 export function listCommands(provider: ProviderId, cwd: string): Promise<SlashCommand[]> {
-  const storeDir = (provider === 'claude' || provider === 'codex' || provider === 'muse') && skillSources ? skillSources.storeDir(provider, cwd) : null
+  const storeDir = (SKILL_VIEWS as readonly string[]).includes(provider) && skillSources ? skillSources.storeDir(provider as SkillViewer, cwd) : null
   // A new generation is a new key: a write shows at the next menu open.
   const key = `${provider}:${cwd}:${storeDir ?? ''}`
   return answers.get(key, () => readCommands(provider, cwd, storeDir))
@@ -262,8 +263,8 @@ async function readCommands(provider: ProviderId, cwd: string, storeDir: string 
             mdFilesIn(join(home, '.codex', 'prompts'), 'prompt', 'user'),
             codexAddons()
           ]
-        : provider === 'muse'
-          ? // Muse reads the store's scope pointer (museConfigDirs.ts): its skills, and no home folder.
+        : provider === 'muse' || provider === 'antigravity'
+          ? // Muse reads the store's scope pointer (museConfigDirs.ts), agy the global one in its profile (antigravityProfiles.ts): their skills, and no home folder.
             [storeDir ? flatSkillsIn(storeDir, 'user') : Promise.resolve([])]
           : [
             mdFilesIn(join(home, '.cursor', 'commands'), 'command', 'user'),

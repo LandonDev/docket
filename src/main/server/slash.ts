@@ -66,8 +66,8 @@ export async function expandSlashRefs(
       )
       continue
     }
-    if ((provider === 'codex' || provider === 'muse') && c.source === 'skill') {
-      // Codex and Muse list the scope's skills themselves and load one on
+    if ((provider === 'codex' || provider === 'muse' || provider === 'antigravity') && c.source === 'skill') {
+      // Codex, Muse and agy list the scope's skills themselves and load one on
       // demand: a pointer costs a line where the inlined body cost the
       // whole SKILL.md on every first message (about 15k tokens a thread
       // for two design skills; docs/agents/prompt-overhead.md).

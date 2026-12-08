@@ -22,6 +22,14 @@ A `<system-reminder>` is split on its `Contents of <path>` headings, so each
 instruction file is its own row. Muse Code talks to Meta itself, with no gateway
 lane, so it has no row here.
 
+Antigravity (`agy acp`) takes no gateway lane either. Its standing
+instructions go in agy's system prompt (`_meta.antigravity.systemPrompt.append`,
+docs/agents/antigravity.md), held by the `antigravity.*` and
+`firstMessage.antigravity.implementation` rows of src/shared/promptBudget.ts
+(about 2.2 KB for an implementation thread, 5.4 KB for a master). What a
+signed-in agy's first request weighs is not measured yet: that row waits for a
+live account on the proof profile.
+
 What the isolated instance leaves out: its skills store is empty, so neither the
 skill listing nor a `/skill` expansion shows (the sighting's listing was about
 14k tokens; Codex's first message carried two design skills, about 15k tokens,

@@ -52,6 +52,16 @@ describe('kinds', () => {
     expect(familyOf('claude-opus-5-5')).toBe('opus')
     expect(familyOf('gpt-6.2-sol')).toBe('gpt')
     expect(familyOf('muse-wonder-1.0')).toBe('muse')
+    // agy's models keep their Gemini names: one family, kept apart by its harness.
+    expect(familyOf('gemini-4-carbon')).toBe('gemini')
+    expect(familyOf('gemini-3.8-flash')).toBe('gemini')
+    expect(whoOf({ model: 'gemini-4-argon', provider: 'antigravity', threadType: 'implementation' })).toEqual({
+      type: 'implementation',
+      family: 'gemini',
+      tier: 'default/gemini-4-argon',
+      batch: false,
+      harness: 'antigravity'
+    })
   })
 })
 

@@ -15,7 +15,11 @@ and .temp-code/plan-JBpcLz-eGMhp.md (the drivers).
   for add-ons.
 - **Where it is written** (src/main/server/skills/). views.ts: each
   provider (claude, codex, muse) has a `global` view, and a workspace has
-  a `ws-<id>` view only when what its threads get differs. materialize.ts
+  a `ws-<id>` view only when what its threads get differs. agy has a
+  `global` view too (`SKILL_VIEWS`, shared/skills.ts): the skills every
+  app gets (`'all'`, or a list naming all three), never one named for some
+  of them; the synced `harnesses` field and the picker still name three
+  apps. materialize.ts
   (`SkillMaterializer`) writes each view as a generation,
   `<userData>/harness/<provider>/<view>@<12 hex>/skills/<name>/`, built
   beside its place and renamed in, files 0444, an unchanged skill
@@ -58,9 +62,12 @@ and .temp-code/plan-JBpcLz-eGMhp.md (the drivers).
   home SKILL.md disabled per process (`-c skills.config`), the scope's
   generation as its extra root (`skills/extraRoots/set`), and `needsReboot`
   when a home SKILL.md appeared since the spawn. A `/skill` named in a
-  message reaches Codex and Muse as one line pointing at the skill and its
-  SKILL.md path, never the body (slash.ts `expandSlashRefs`; the Muse driver
-  calls it too, and the slash menu lists a Muse thread's store skills);
+  message reaches Codex, Muse and agy as one line pointing at the skill and its
+  SKILL.md path, never the body (slash.ts `expandSlashRefs`; the Muse and
+  Antigravity drivers call it too, and the slash menu lists their threads'
+  store skills); agy reads `<profile>/config/skills`, which each account's
+  profile links to its global view (antigravityProfiles.ts
+  `configureAntigravitySkills`, a junction on Windows; no workspace scope);
   commands and prompts with no skill behind them are still inlined, and
   Cursor still gets bodies. Muse
   (src/main/server/museConfigDirs.ts): a config dir per (account, scope)

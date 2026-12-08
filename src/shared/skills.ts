@@ -16,6 +16,9 @@ export const SKILL_NAME_RE = /^[a-z0-9][a-z0-9-]{0,63}$/
 export const SKILL_HARNESSES = ['claude', 'codex', 'muse'] as const
 export type SkillHarness = (typeof SKILL_HARNESSES)[number]
 export type SkillHarnesses = 'all' | SkillHarness[]
+/** Every CLI the store writes skills out for: the three a skill can name, and agy, which reads those meant for all of them. */
+export const SKILL_VIEWS = [...SKILL_HARNESSES, 'antigravity'] as const
+export type SkillViewer = (typeof SKILL_VIEWS)[number]
 
 export const SKILL_MAX_FILES = 512
 export const SKILL_MAX_FILE_BYTES = 4 * 1024 * 1024
@@ -156,7 +159,8 @@ export function skillFrontmatter(md: string): { name?: string; description?: str
 
 // ── which skills a CLI gets ─────────────────────────────────────────────
 
-export const runsOn = (harnesses: SkillHarnesses, harness: SkillHarness): boolean => harnesses === 'all' || harnesses.includes(harness)
+export const runsOn = (harnesses: SkillHarnesses, harness: SkillViewer): boolean =>
+  harnesses === 'all' || (harness === 'antigravity' ? SKILL_HARNESSES.every((h) => harnesses.includes(h)) : harnesses.includes(harness))
 
 /** skill_write's `harnesses` argument as the row keeps it: absent, `all` or every CLI named is `all`, else the CLIs in order. */
 export function harnessesFrom(arg: readonly string[] | undefined): SkillHarnesses {
@@ -169,7 +173,7 @@ export function harnessesFrom(arg: readonly string[] | undefined): SkillHarnesse
 export function visibleSkills<T extends Pick<SkillMeta, 'name' | 'workspaceId' | 'enabled' | 'harnesses'>>(
   skills: readonly T[],
   workspaceId: string | null,
-  harness: SkillHarness
+  harness: SkillViewer
 ): T[] {
   return visibleRows(skills, workspaceId).filter((s) => s.enabled && runsOn(s.harnesses, harness))
 }

@@ -261,6 +261,9 @@ src/main/server/antigravityProfiles.ts, set up at boot by
   it believes it runs over SSH. G8 proves, signed in, whether 1.5.26 still needs it
   and removes it if not. A thread's child gets it on every computer anyway (the
   driver's `noBrowser`, "The driver" below), so `authenticate` can open no browser.
+- `profileDir` also links `<profile>/config/skills`, where agy reads its global
+  skills, to the store's skills for agy (`configureAntigravitySkills`, "Instructions,
+  skills, notes and times" below). A real folder there is left alone.
 - `profileSlots()`: the accounts that have a folder here; with no routed account, a
   thread runs in the first.
 - `removeProfile(account)` deletes the folder and everything agy kept there.
@@ -447,13 +450,37 @@ neither.
   kept current from `config_option_update`. `startAgyEngine` is usable as the
   short-lived probe. Limits reach routing through `ctx.observeLimit`;
   `ctx.observeUsage` is not called (agy sends no usage windows over ACP).
-- **Prompts, skills, notes (G10):** `antigravitySystemPrompt(session)` returns the
-  text for `_meta.antigravity.systemPrompt.append`, sent on new, resume and load
-  where agy advertises it. It returns null. Skill expansion belongs in `send()`
-  before `promptBlocks`. The handle has no `whisper`; `engine.steer(blocks)` is
-  the call one would make.
 - **Switching (G11):** `antigravityProfile(route)` is the one place a thread's
   account becomes a folder.
+
+### Instructions, skills, notes and times (G10)
+
+- **Standing instructions.** agy 1.5.26 advertises
+  `_meta.antigravity.systemPrompt.append` in its `initialize` answer.
+  `antigravitySystemPrompt(session)` is `systemPromptMechanics` (threads.ts): the
+  notes, steer and away rules, the computer rules and a master's block, the same text
+  Claude gets in its system prompt. It goes on new, resume and load, and the first
+  message leaves it out (`mechanicsInSystemPrompt`). An agy that does not advertise
+  the append reads it once, as `<thread-instructions>` ahead of its first prompt
+  after each start. The project preamble and the thread type's first message reach
+  it as on every provider. Budgets: the `antigravity.*` rows of
+  src/shared/promptBudget.ts.
+- **App tools.** `reachesAppTools(provider)` (apptools.ts) counts agy with Codex and
+  Muse wherever the app bridge runs, so the first message offers it the app's
+  tools, `update_notes`, `post_status` and the merge note.
+- **Skills.** The store writes a view for agy (`SKILL_VIEWS`, shared/skills.ts):
+  the skills all three apps get. A skill named for some apps only is not agy's,
+  and Settings names no fourth app yet (G11). The global view only, since one
+  profile serves an account's threads in every workspace. A `/skill` in a message
+  becomes a pointer to the skill's path (slash.ts), and the slash menu lists the
+  view (commands.ts). On Windows the link is a junction (`linkEntry`).
+- **Notes and host lines.** The handle has no `whisper`: agy's steer is a second
+  `session/prompt`, which could start a reply to a host line alone. A reminder,
+  a host line or an away change is held for the next message he sends.
+- **Expected times.** agy's models keep their Gemini names, so its family is
+  `gemini` (`familyOf`) and its harness `antigravity` (`whoOf`); nothing else
+  changes. An `<estimate-check>` ask needs a live turn's whisper, so agy is not
+  asked.
 
 ### Proofs
 
@@ -502,7 +529,8 @@ run only against the fake.
     what the context reads after it.
 11. The session log: its path, the `steps` table, error step type 17, for 1.5.26.
 12. The words and reset time of a real 5-hour and weekly limit; a real 503.
-13. `_meta.antigravity.systemPrompt.append` reaching the model.
+13. `_meta.antigravity.systemPrompt.append` reaching the model; the first-request
+    size of a real thread (docs/agents/prompt-overhead.md has no agy row yet).
 14. Images and embedded text reaching the model; a PDF link being opened.
 15. On a Mac: a signed-out start opens no browser, and the sign-in stays in the
     profile's file with `SSH_CONNECTION` set.
@@ -511,6 +539,8 @@ run only against the fake.
 17. A live call of one of the app's tools: agy loading them (lazily, through
     `call_mcp_tool`), the shape of its ask, whether its HTTP client waits out a
     long call (`wait_for_agent`), and that it logs no header.
+18. agy listing and loading a skill from `<profile>/config/skills` through the
+    link, and following a pointer to one.
 
 ## The app's tools
 

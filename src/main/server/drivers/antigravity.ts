@@ -3,6 +3,7 @@ import type { Attachment, SessionMeta } from '@shared/events'
 import { version as appVersion } from '../../../../package.json'
 import { AGY_APP_DATA, agyAcpArgs, agyEnv, profileDir, profileSlots } from '../antigravityProfiles'
 import { guardInstanceEnv, THREAD_MARK } from '../processGuard'
+import { expandSlashRefs } from '../slash'
 import { systemPromptMechanics } from '../threads'
 import { harnessEnv, resolveAgyBinary } from './binaries'
 import { AgySessionLost, startAgyEngine, type AgyEngine, type AgyTurnEnd } from './harness/antigravityEngine'
@@ -281,7 +282,9 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
     emit({ type: 'phase', phase: 'waiting-provider' })
     try {
       await live.select(session.model ?? '', session.reasoning)
-      const said = unread && !squeeze ? `<thread-instructions>\n${unread}\n</thread-instructions>\n\n${text}` : text
+      // A /skill in the message is a pointer to the skill agy lists itself (slash.ts).
+      const asked = squeeze ? text : await expandSlashRefs('antigravity', session.cwd, text)
+      const said = unread && !squeeze ? `<thread-instructions>\n${unread}\n</thread-instructions>\n\n${asked}` : asked
       if (!squeeze) unread = null
       const blocks = await promptBlocks(said, attachments, live.handshake)
       if (squeeze) {
