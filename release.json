@@ -1,5 +1,5 @@
 {
-  "n": 476,
-  "notes": "Docket Philosophy, the review pass: Work's Undo is safer (it never moves a thing it cannot prove is his, keeps the Undo when a read fails, and a restart mid-Undo no longer leaves a row that says Undone).",
-  "ts": 1796708706417
+  "n": 477,
+  "notes": "Docket Philosophy: a percent done for every thread and batch, made from the expected-times system (work done over work expected), shown beside a thread's finish time. The board's new rows draw it in the next release.",
+  "ts": 1796713406054
 }
