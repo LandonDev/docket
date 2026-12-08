@@ -1,5 +1,5 @@
 {
-  "n": 478,
-  "notes": "Docket Philosophy: the board's rows and head show the real percent done from the expected-times system, not tasks ticked; review rounds and the merge queue are counted in a thread's first expected time; every release says whether it is a quick update or needs Publish; the thread strip and Prototypes header re-laid; Summarize on the phone's board.",
-  "ts": 1796720433908
+  "n": 479,
+  "notes": "Docket Philosophy: your text rule over the rest of the master board (head, Needs you, Updates, Waiting, Landed, menus); a thread starts your own helper servers only where they are used (an idle thread drops 6 processes and about 390 MB); TC Probe no longer opens at publishes; the percent is scored on live threads in Settings.",
+  "ts": 1796723031110
 }
