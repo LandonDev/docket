@@ -1469,7 +1469,7 @@ describe('MacBridge: computer use for a host', () => {
     await on.mb.linkUp('env_box')
     on.mb.setPolicy('env_box', 'read')
     await new Promise((ok) => setTimeout(ok, 0))
-    expect(on.offers()).toEqual([['mac-bridge'], ['mac-bridge'], ['mac-bridge', 'computer', 'computer-hold']])
+    expect(on.offers()).toEqual([['mac-bridge'], ['mac-bridge'], ['mac-bridge', 'computer', 'computer-hold', 'computer-code']])
     const missing = linked({ unavailable: 'no tc-computer here' })
     missing.mb.setPolicy('env_box', 'full')
     missing.mb.setComputer('env_box', true)
@@ -1488,7 +1488,7 @@ describe('MacBridge: computer use for a host', () => {
     await new Promise((ok) => setTimeout(ok, 0))
     mb.setShared('env_box', [])
     await new Promise((ok) => setTimeout(ok, 0))
-    expect(offers()).toEqual([['mac-bridge'], ['mac-bridge', 'computer', 'computer-hold'], ['mac-bridge']])
+    expect(offers()).toEqual([['mac-bridge'], ['mac-bridge', 'computer', 'computer-hold', 'computer-code'], ['mac-bridge']])
   })
 
   it('the switch with no link registers nothing', () => {

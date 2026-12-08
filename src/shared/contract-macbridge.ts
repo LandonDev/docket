@@ -9,6 +9,7 @@ import type { HostDevicesCallParams } from './contract-hostdevices'
 import type { RelayCallParams } from './contract-relay'
 import type { VideoPublishCallParams } from './contract-videopublish'
 import { MacPresenceSchema } from './macPresence'
+import { CODE_MAX, type CodeCardInput } from './computer/codeCard'
 import { ordinal } from './statusWords'
 
 // The Mac bridge (docs/box.md "The Mac bridge: what a box thread may touch
@@ -336,6 +337,11 @@ export interface MacBridgeRequest extends MacRunRememberOffer {
    * in words; a live session's app and window last used, with no actions.
    */
   computer?: MacBridgeComputer
+  /**
+   * computer: a card that takes his one-time code rather than Allow (shared/computer/codeCard.ts): the app, the site,
+   * the field and the window's picture on this Mac. Answered by `macBridge.code` alone; Away never answers it.
+   */
+  code?: CodeCardInput
   /** read: the real path asked for. */
   path?: string
   /** read: the folder "allow this folder for this thread" would admit; absent when it would be home or '/'. */
@@ -722,6 +728,11 @@ export const MacBridgeRequestSchemas = [
       remember: MacDecideRememberSchema.optional()
     })
   ),
+  /**
+   * → { taken }: his one-time code for a waiting code card (MacBridgeRequest.code). The Mac types it into the field
+   * the card names; it goes to the card's waiter alone, never to the box, a row or a log.
+   */
+  request('macBridge.code', z.object({ id: z.string().min(1).max(100), code: z.string().min(1).max(CODE_MAX * 4) })),
   /** → MacBridgeHostPolicy[], one per saved host. */
   request('macBridge.policy.get', z.object({}).optional()),
   /** → MacBridgeHostPolicy[]. */

@@ -6476,6 +6476,12 @@ no longer has it), one field named by the page's field ("Code" when it has
 no name) and Cancel and Enter. Settled it reads Code entered, Denied, or No
 longer waiting once the field went or the turn stopped. Its toast's press
 opens the thread, since a toast has no field.
+A box thread's code card on this Mac is a Mac bridge card in the same
+words: "Enter the code for Cloudflare" as its title, the field and the app
+under it (`text field "Code" in Google Chrome`), no window fact since the
+site is the title's, Enter code… and Deny; Enter code… opens the same
+dialog. Its toast's Enter code… opens that dialog where he is, and the
+dialog goes with the card when it lapses.
 A thread's request for his press (its `outbox_request` call) stands in
 the call's place as the question's frame (a hairline on `card`, 12px
 corners, 16px inset): the Outbox glyph, muted, never amber (held is not

@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { codeCardTitle } from '@server/shared/computer/codeCard'
 import { loadToast } from './toastSync'
 import type { MacBridgeRequest } from '@server/shared/contract-macbridge'
 import { Facts } from '../surfaces/settings/hosts/Facts'
 import { leafIds } from '../lib/layout'
 import {
   decideMacBridge,
+  giveMacBridgeCode,
   queueOf,
   quoteArgv,
   startMacBridge,
@@ -13,6 +15,8 @@ import {
 } from '../lib/macBridge'
 import { startMacBridgeRules } from '../lib/macBridgeRules'
 import { thisDesktopName } from '../lib/native'
+import { LOCAL_ENVIRONMENT_ID } from '../lib/connection/registry'
+import { dialogsChunk } from '../surfaces/chunks'
 import { useWorkspaceTabs } from '../stores/workspace'
 
 /**
@@ -40,9 +44,16 @@ const METHOD_TEXT: Record<MacBridgeRequest['method'], string> = {
   'mac.computer': 'use'
 }
 
-/** A command as the person agreed to it: argv quoted, or the command string; a computer card's acting steps, one a line. */
+const CodeAskDialog = dialogsChunk.surface('CodeAskDialog')
+
+/** A code card's field and app: `text field "Code" in Google Chrome` (the site is its title's). */
+const codeWhere = (code: NonNullable<MacBridgeRequest['code']>): string => `${code.field} in ${code.app}`
+
+/** A command as the person agreed to it: argv quoted, or the command string; a computer card's acting steps, one a line; a code card's field. */
 export const requestCode = (request: MacBridgeRequest): string =>
-  request.kind === 'computer'
+  request.code
+    ? codeWhere(request.code)
+    : request.kind === 'computer'
     ? (request.computer?.actions ?? []).join('\n')
     : request.argv
       ? quoteArgv(request.argv)
@@ -53,6 +64,8 @@ export const requestIsCode = (request: MacBridgeRequest): boolean => request.kin
 
 /** "box wants to run on this Mac", "box wants to use TextEdit on this Mac" ("on this PC" on Windows): the line a card and a toast lead with. */
 export const requestTitle = (request: MacBridgeRequest): string => {
+  // a code card says what it asks in the words of a thread's own (shared/computer/codeCard.ts)
+  if (request.code) return codeCardTitle(request.code)
   const here = thisDesktopName() === 'This PC' ? 'this PC' : 'this Mac'
   return request.kind === 'computer'
     ? `${request.hostName} wants to use ${request.computer?.app || 'an app'} on ${here}`
@@ -68,6 +81,7 @@ export const computerSessionLine = (request: MacBridgeRequest): string => {
 
 /** A run's cwd, its timeout and whether stdin stays open; a write's mode and size; a computer card's window. */
 export function requestFacts(request: MacBridgeRequest): string[] {
+  if (request.code) return []
   if (request.kind === 'computer') return request.computer?.window ? [`window ${JSON.stringify(request.computer.window)}`] : []
   if (request.kind === 'run')
     return [
@@ -84,18 +98,33 @@ export function requestFacts(request: MacBridgeRequest): string[] {
   return []
 }
 
+/** A code card's Enter code…: B8's dialog, its code sent to this Mac alone, which types it (`macBridge.code`). */
+export function MacBridgeCodeDialog({ request, onClose }: { request: MacBridgeRequest; onClose: () => void }) {
+  if (!request.code) return null
+  return (
+    <CodeAskDialog
+      host={LOCAL_ENVIRONMENT_ID}
+      give={(code) => giveMacBridgeCode(request.id, code)}
+      ask={request.code}
+      onGiven={() => {}}
+      onClose={onClose}
+    />
+  )
+}
+
 /**
  * The requests of threads not on screen, as sonner toasts: one for each
  * host's oldest waiting request, the whole command with its facts, (Allow, Deny; the remember choice is the thread
- * card's alone), updated as the queue moves and dismissed when nothing waits.
+ * card's alone), updated as the queue moves and dismissed when nothing waits. A code card's first press is Enter
+ * code…, which opens its dialog where he is (`onCode`).
  * `shown` is the set of toast ids up now, kept by the caller.
  */
-export function syncMacBridgeToasts(queue: MacBridgeQueue, shown: Set<string>): void {
+export function syncMacBridgeToasts(queue: MacBridgeQueue, shown: Set<string>, onCode: (request: MacBridgeRequest) => void = () => {}): void {
   // sonner loads on the first toast (toastSync.ts), off the first paint.
-  void loadToast().then((toast) => syncToasts(toast, queue, shown))
+  void loadToast().then((toast) => syncToasts(toast, queue, shown, onCode))
 }
 
-function syncToasts(toast: Awaited<ReturnType<typeof loadToast>>, queue: MacBridgeQueue, shown: Set<string>): void {
+function syncToasts(toast: Awaited<ReturnType<typeof loadToast>>, queue: MacBridgeQueue, shown: Set<string>, onCode: (request: MacBridgeRequest) => void): void {
   const live = new Set<string>()
   for (const request of queue.pending) {
     // One toast per request, never one id reused per host: sonner's exit of an
@@ -117,7 +146,9 @@ function syncToasts(toast: Awaited<ReturnType<typeof loadToast>>, queue: MacBrid
           ) : null}
         </span>
       ),
-      action: { label: 'Allow', onClick: () => void decideMacBridge(request.id, true, false).catch(() => {}) },
+      action: request.code
+        ? { label: 'Enter code…', onClick: () => onCode(request) }
+        : { label: 'Allow', onClick: () => void decideMacBridge(request.id, true, false).catch(() => {}) },
       cancel: { label: 'Deny', onClick: () => void decideMacBridge(request.id, false, false).catch(() => {}) }
     })
   }
@@ -140,7 +171,10 @@ export function MacBridgeToasts() {
   const hidden = useMemo(() => requests.filter((r) => !visible.has(r.sessionId)), [requests, visible])
   const queue = useMemo(() => queueOf(hidden), [hidden])
   const shown = useRef(new Set<string>())
-  useEffect(() => syncMacBridgeToasts(queue, shown.current), [queue])
+  const [asking, setAsking] = useState<string | null>(null)
+  useEffect(() => syncMacBridgeToasts(queue, shown.current, (r) => setAsking(r.id)), [queue])
   useEffect(() => () => syncMacBridgeToasts({ pending: [], more: {} }, shown.current), [])
-  return null
+  // the card it opened from may go meanwhile (lapsed, denied on the thread's card): the dialog goes with it
+  const open = asking ? requests.find((r) => r.id === asking && r.code) : undefined
+  return open ? <MacBridgeCodeDialog request={open} onClose={() => setAsking(null)} /> : null
 }

@@ -1,6 +1,7 @@
 import { browserEndpointsFromReply, type BrowserEndpoints } from '@shared/browserEndpoints'
 import { randomBytes } from 'node:crypto'
 import { leadDetail } from '@shared/statusWords'
+import { isCode } from '@shared/computer/codeCard'
 import { existsSync, statSync } from 'node:fs'
 import { lstat, open, readdir, readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -65,6 +66,7 @@ import {
   COMPUTER_SWITCH_PREFIX,
   MAC_BRIDGE_DEFAULT_MAX_COMPUTER,
   MAC_BRIDGE_MAX_COMPUTER_CAP,
+  MAC_COMPUTER_CODE_OFFER,
   MAC_COMPUTER_HOLD_OFFER,
   MAC_COMPUTER_OFFER,
   MAX_COMPUTER_PREFIX,
@@ -379,7 +381,7 @@ interface Pending {
   decide: (allow: boolean, remember: Remember, byAway?: boolean) => void
   /** Away denies this card instead of allowing it at the flip: a computer act the model flagged as spending money (macComputer.ts). */
   awayDenies?: boolean
-  /** Away leaves this card waiting for the owner: a Work thread's command on the always-ask list. */
+  /** Away leaves this card waiting for the owner: a Work thread's command on the always-ask list, a code card. */
   awayKeeps?: boolean
   /** The asking box thread's kind: only that kind's switch decides this card at the flip; none named, only both. */
   awayKind?: AwayKind
@@ -399,6 +401,8 @@ type Remember = MacDecideRemember
 
 export class MacBridge {
   private readonly pendingById = new Map<string, Pending>()
+  /** A code he gave a code card (`macBridge.code`), held from giveCode to the card's waiter alone: never a row, a push or a log. */
+  private readonly givenCodes = new Map<string, string>()
   /** Calls paused box threads hold (mac.held), as `paused` rows, by row id. */
   private readonly heldRows = new Map<string, MacBridgeRequest>()
   private readonly listeners = new Set<(push: MacBridgePush) => void>()
@@ -668,7 +672,7 @@ export class MacBridge {
         from: this.deps.environmentId,
         offers: [
           MAC_BRIDGE_OFFER,
-          ...(this.computerOffered(envId) ? [MAC_COMPUTER_OFFER, MAC_COMPUTER_HOLD_OFFER] : []),
+          ...(this.computerOffered(envId) ? [MAC_COMPUTER_OFFER, MAC_COMPUTER_HOLD_OFFER, MAC_COMPUTER_CODE_OFFER] : []),
           ...(this.deps.offers?.() ?? [])
         ],
         home: this.home,
@@ -741,9 +745,37 @@ export class MacBridge {
       this.guard.cancel(id)
       return { ok: true }
     }
+    // A code card takes his code itself (giveCode): its Allow is refused, its Deny stands.
+    if (allow && p.request.code) throw new Error('this card takes the code itself')
     // A computer card remembers nothing: every acting call asks, as a Mac thread's does.
     p.decide(allow, p.request.kind === 'computer' ? false : remember)
     return { ok: true }
+  }
+
+  /**
+   * `macBridge.code` (local): his one-time code for a waiting code card. It goes to the card's waiter alone (askCode),
+   * which types it on this Mac; false when no such card waits or the code is not one. The code is never written.
+   */
+  giveCode(id: string, code: string): { taken: boolean } {
+    const p = this.pendingById.get(id)
+    if (!p?.request.code || p.request.status !== 'pending' || !isCode(code)) return { taken: false }
+    this.givenCodes.set(id, code)
+    p.decide(true, false)
+    return { taken: true }
+  }
+
+  /**
+   * A code card for a box thread's `type` with `code: true` (macComputer.ts askCode): a computer card that Away and
+   * Full access never answer, only his code; resolves with it, or null on Deny, the wait running out or a cancel.
+   */
+  private askCode(shape: ComputerRequestShape, until: number, callId?: string): { id: string; answer: Promise<{ code: string | null; outcome: MacBridgeOutcome }> } {
+    const asked = this.ask(shape, until, false, callId, { awayKeeps: true })
+    const answer = asked.answer.then((a) => {
+      const code = a.allow ? (this.givenCodes.get(asked.id) ?? null) : null
+      this.givenCodes.delete(asked.id)
+      return { code, outcome: a.outcome }
+    })
+    return { id: asked.id, answer }
   }
 
   /**
@@ -1334,6 +1366,7 @@ export class MacBridge {
         computerOf: (envId) => this.computerOf(envId),
         away: (kind) => this.deps.away?.(kind) ?? false,
         askComputer: (shape, until, callId, opts) => this.ask(shape, until, false, callId, opts),
+        askCode: (shape, until, callId) => this.askCode(shape, until, callId),
         finishCard: (id, outcome) => this.finish(id, outcome),
         openLive: (shape, stop) => this.openLive(shape, stop),
         holdLive: (envId, id, until, opts) => this.holdLive(envId, id, until, opts),
@@ -1526,6 +1559,9 @@ export function handleMacBridge(
         handled: true,
         result: bridge.decide(req.params.id, req.params.allow, req.params.remember ?? false)
       }
+    case 'macBridge.code':
+      // his one-time code goes to the card's waiter alone: never a row, a log line or the box (computer/codeCard.ts)
+      return { handled: true, result: bridge.giveCode(req.params.id, req.params.code) }
     case 'macBridge.policy.get':
       return { handled: true, result: bridge.hosts() }
     case 'macBridge.policy.set':

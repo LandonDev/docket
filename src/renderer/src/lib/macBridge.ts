@@ -164,6 +164,13 @@ export function decideMacBridge(
   return link.request('macBridge.decide', { id, allow, remember })
 }
 
+/** His one-time code for a box thread's code card (`macBridge.code`, local): the Mac types it; it never reaches the box. */
+export function giveMacBridgeCode(id: string, code: string): Promise<unknown> {
+  const link = local()
+  if (!link) return Promise.reject(new Error('not connected'))
+  return link.request('macBridge.code', { id, code })
+}
+
 /** Stop every running and held command in a list (decide false is Stop, or leaves the line); one failure does not stop the rest. */
 export async function stopMacBridgeAll(requests: MacBridgeRequest[]): Promise<void> {
   const results = await Promise.allSettled(

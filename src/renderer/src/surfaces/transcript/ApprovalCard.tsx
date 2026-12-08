@@ -193,7 +193,13 @@ function WaitingChoices({
   const dialog = !asking || !link ? null : keyAsk ? (
     <KeyAskDialog link={link} ask={keyAsk} onSaved={() => decide("allow")} onClose={() => setAsking(false)} />
   ) : codeAsk && host && sessionId ? (
-    <CodeAskDialog link={link} host={host} sessionId={sessionId} requestId={codeAsk.requestId} ask={codeAsk.ask} onGiven={given} onClose={() => setAsking(false)} />
+    <CodeAskDialog
+      host={host}
+      give={(code) => link.request("computer.code", { sessionId, requestId: codeAsk.requestId, code })}
+      ask={codeAsk.ask}
+      onGiven={given}
+      onClose={() => setAsking(false)}
+    />
   ) : null;
   // Held, the pair shares one tooltip: a disabled button takes no pointer, so the wrapper takes the hover.
   return held ? (

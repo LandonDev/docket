@@ -1450,9 +1450,36 @@ him has the code: the flip to Away leaves it waiting, an Allow is refused,
 and the notifier tells his phone as a `waiting` notice with no Allow. Deny,
 a lapse and the card's five minutes answer with `CODE_LINES`, and nothing is
 typed. A password is his: a code card into a field the book knows as a
-password field is refused, and the thread stops there. A bridged call (a box
-thread on the Mac) is refused with words that ask him in the reply; the
-Mac-side card is not built.
+password field is refused, and the thread stops there.
+
+**A box thread's code, on the Mac** (2026-12-08, CU B13). A box thread
+driving the Mac over the bridge asks the same way, and the card is the
+Mac's: the Mac's run of the call asks through the call's own `askCode`
+(`ComputerToolContext`, set by remote/macComputer.ts), which raises a Mac
+bridge request of kind `computer` carrying `code: { app, site, field,
+picture }` (the picture lands in the bridged landing and is never read back).
+The Mac's desktop app draws it beside the other bridge cards
+(MacBridgeThreadCards above the thread's composer, a toast for a thread not
+on screen) in B8's words, "Enter the code for Cloudflare", with the field
+and the app under it and Enter code… and Deny; Enter code… opens B8's
+dialog, and its code goes by `macBridge.code { id, code }` (local) to the
+card's waiter alone, which types it on the Mac as above. The code never
+crosses to the box: not in `mac.computer`'s call or answer (scrubbed, no
+picture), its `peer.progress` rows (the row's `asking` is the card's
+title), the box's rows, events or logs, the Mac's journal or log, or the
+slow-call span line (macComputer.code.test.ts greps each). The row's
+`asking` holds the box's call (`holdWords`), so a Codex or Muse thread gets
+its held answer at 20 s and reads the result with `computer_result`
+(§17 "A held call on the bridge"); the field is read every 3 s while it
+waits, outside the reader gate, as a card's own wait. `macBridge.decide`
+with Allow on it is refused; Deny, a lapse (the request resolves
+`expired`), a Stop and the card's ten minutes answer with `CODE_LINES`.
+Away never answers it (`awayKeeps`), nor does Full access; the phone's
+`macBridge.activity` counts it as waiting, and nothing more. A password
+field is still refused. A Mac offers `computer-code` in `peer.register`
+(MAC_COMPUTER_CODE_OFFER); to a Mac without it the box sends nothing and
+answers `CODE_LINES.bridged`, which asks him in words, as an older Mac
+running the call would.
 
 **A typed secret is held back.** A `type`, `paste` or `set_value` may carry
 `secret: true`: its text is a length (`‹12 characters›`) on its step line,

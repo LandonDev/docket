@@ -11,6 +11,7 @@ import {
   COMPUTER_ROW_MS,
   ComputerPeerAnswerSchema,
   ComputerPeerProgressSchema,
+  MAC_COMPUTER_CODE_OFFER,
   MAC_COMPUTER_HOLD_OFFER,
   MAC_COMPUTER_OFFER,
   askingWords,
@@ -24,6 +25,7 @@ import type { ComputerPlatform } from '@shared/computer/descriptions'
 import { hostErrorLine } from '@shared/computer/hostErrors'
 import { READER_ACK_MS } from '@shared/computer/heldCalls'
 import type { ComputerToolCall, ComputerToolName } from '@shared/computer/tools'
+import { CODE_LINES } from '@shared/computer/codeCard'
 import { computerActivity, computerApprovalInput, computerApprovalTitle } from '@shared/computer/words'
 import type { SessionMeta, SessionStatus } from '@shared/events'
 import { MAC_AWAY_REFUSAL, MAC_AWAY_REFUSAL_LEGACY } from '../awayPrompts'
@@ -296,6 +298,9 @@ export class ComputerBridge {
     // A Mac from before that would run it unjudged, so to such a Mac a Work thread sends reads and nothing else.
     const work = meta?.scope === 'work'
     if (work && tool !== 'computer_observe' && !this.deps.calls.online(mac, MAC_COMPUTER_HOLD_OFFER)) return refusal(WORK_MAC_TOO_OLD)
+    // His one-time code is asked on the Mac's own card (remote/macComputer.ts askCode); a Mac without it is told nothing
+    // it cannot do, and the thread asks him in words, as B8's refusal says.
+    if (tool === 'computer_act' && args.code === true && !this.deps.calls.online(mac, MAC_COMPUTER_CODE_OFFER)) return refusal(CODE_LINES.bridged)
     const call = { tool, args, threadId: id, permission } as ComputerToolCall
     const now = this.clock.now()
     t.macPeer = mac

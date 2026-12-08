@@ -6,15 +6,14 @@ import { Field } from "../../chrome/DialogField";
 import { Modal, ModalBody, useModalClose } from "../../chrome/Modal";
 import { Bone, Region } from "../../components/bones";
 import { Input } from "../../components/ui/input";
-import type { Link } from "../../lib/connection";
 import { refusalWords } from "../../lib/settingsHome";
 import { useShotMedia, type ShotMedia } from "./ComputerShotRow";
 
 type Props = {
-  link: Link;
+  /** The picture's host: the computer the window is on. */
   host: string;
-  sessionId: string;
-  requestId: string;
+  /** Sends his code to the one waiter that types it (`computer.code`, a bridge card's `macBridge.code`): `{ taken }`. */
+  give: (code: string) => Promise<unknown>;
   ask: CodeCardInput;
   /** The host took the code: the card may say so. */
   onGiven: () => void;
@@ -38,8 +37,9 @@ export function codeAskWhere(ask: Pick<CodeCardInput, "app" | "site">): string {
 
 /**
  * A code card's Enter code…: the window as it was when the thread asked, and one field for the one-time code, sent
- * straight to the thread's host (`computer.code`), which types it into the field. The code lives in this dialog's
- * state alone: it never reaches the thread, the card's answer or a log.
+ * straight to the host that types it into the field (`computer.code` for a thread's own computer, `macBridge.code`
+ * for a box thread's card on this Mac). The code lives in this dialog's state alone: it never reaches the thread,
+ * the card's answer or a log.
  */
 export function CodeAskDialog(props: Props) {
   const [pending, setPending] = useState(false);
@@ -50,7 +50,7 @@ export function CodeAskDialog(props: Props) {
   );
 }
 
-function CodeAskForm({ link, host, sessionId, requestId, ask, onGiven, onClose, media, pending, setPending }: Props & { pending: boolean; setPending: (pending: boolean) => void }) {
+function CodeAskForm({ host, give, ask, onGiven, onClose, media, pending, setPending }: Props & { pending: boolean; setPending: (pending: boolean) => void }) {
   const close = useModalClose();
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -59,7 +59,7 @@ function CodeAskForm({ link, host, sessionId, requestId, ask, onGiven, onClose, 
     if (!value || pending) return;
     setError(null);
     setPending(true);
-    link.request("computer.code", { sessionId, requestId, code: value }).then(
+    give(value).then(
       (answer) => {
         setPending(false);
         if (!(answer as { taken?: boolean } | null)?.taken) {

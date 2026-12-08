@@ -6,7 +6,8 @@ import { Facts } from '../surfaces/settings/hosts/Facts'
 import { decideMacBridge, queueOf, startMacBridge, useMacBridgeRequests } from '../lib/macBridge'
 import { loadMacBridgeRules, useRunRemember } from '../lib/macBridgeRules'
 import { CircleAlert } from './icons'
-import { requestCode, requestFacts, requestIsCode, requestTitle } from './MacBridgeCards'
+import { MacBridgeCodeDialog, requestCode, requestFacts, requestIsCode, requestTitle } from './MacBridgeCards'
+import { dialogsChunk } from '../surfaces/chunks'
 import { RunRememberSelect } from './MacBridgeRemember'
 
 /**
@@ -31,6 +32,8 @@ function MacBridgeCard({
   const runRemember = useRunRemember(request)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  /** A code card's Enter code… is open (MacBridgeCodeDialog). */
+  const [asking, setAsking] = useState(false)
   const decide = async (allow: boolean) => {
     setBusy(true)
     setError(null)
@@ -83,14 +86,22 @@ function MacBridgeCard({
         <RunRememberSelect request={request} value={runRemember.choice} onChange={runRemember.setChoice} />
       ) : null}
       <div className="flex gap-2">
-        <Button size="sm" disabled={busy} onClick={() => void decide(true)}>
-          Allow
-        </Button>
+        {request.code ? (
+          // his code is the card's only yes: the dialog sends it to this Mac, which types it
+          <Button size="sm" disabled={busy} {...dialogsChunk.intent} onClick={() => setAsking(true)}>
+            Enter code…
+          </Button>
+        ) : (
+          <Button size="sm" disabled={busy} onClick={() => void decide(true)}>
+            Allow
+          </Button>
+        )}
         <Button variant="secondary" size="sm" disabled={busy} onClick={() => void decide(false)}>
           Deny
         </Button>
       </div>
       {error ? <div className="text-xs text-destructive">{error}</div> : null}
+      {asking ? <MacBridgeCodeDialog request={request} onClose={() => setAsking(false)} /> : null}
     </div>
   )
 }

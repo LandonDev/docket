@@ -32,6 +32,7 @@ import {
   type MacComputerReaderResult
 } from '@shared/contract-maccomputer'
 import { hostErrorLine } from '@shared/computer/hostErrors'
+import { codeCardTitle, type CodeCardInput } from '@shared/computer/codeCard'
 import type { ComputerToolCall } from '@shared/computer/tools'
 import { needsApproval } from '@shared/computer/words'
 import { askDeciderOf, awayKindOf, awayVerdict, decideAsk, type AwayKind } from '@shared/away'
@@ -100,6 +101,8 @@ export interface MacComputerBridge {
     /** Away denies this card at the flip instead of allowing it (MacBridge.awayChanged): a money act; `awayKind` the box thread's kind, whose switch alone decides it */
     opts?: { awayDenies?: boolean; awayKind?: AwayKind }
   ): { id: string; answer: Promise<{ allow: boolean; outcome: MacBridgeOutcome; byAway?: true }> }
+  /** A code card (MacBridge.askCode): his one-time code typed on this Mac, or null; Away never answers it. */
+  askCode(shape: ComputerRequestShape, until: number, callId?: string): { id: string; answer: Promise<{ code: string | null; outcome: MacBridgeOutcome }> }
   /** Finish a card (allowed, denied, expired): MacBridge.ask leaves an allowed request pending for its caller to finish. */
   finishCard(id: string, outcome: MacBridgeOutcome): void
   /** A running request of kind computer, with Stop; its id. */
@@ -422,6 +425,7 @@ export class MacComputer {
           permission: () => call.permission,
           signal,
           approve: (req) => this.ask(env, thread, st, own, req, ctx.deadlineAt - budget, callId, line),
+          askCode: (input, cardSignal) => this.askCode(env, thread, st, own, input, cardSignal, ctx.deadlineAt - budget, callId, line),
           reader: readerOf(own),
           // a Work thread's call, by its own box's word: this Mac judges each act from the screen and carries out none it reads as outward (run.ts)
           ...(hold?.work ? { work: true, ...(hold.asked ? { asked: true } : {}) } : {}),
@@ -587,6 +591,61 @@ export class MacComputer {
       }
       line(`card ${decision.outcome}${'byAway' in decision && decision.byAway ? ' (away turned on)' : ''}`)
       return decision.allow
+    } finally {
+      if (onAbort) signal.removeEventListener('abort', onAbort)
+      this.deps.bridge.finishCard(id, outcome)
+      st.asking = null
+      own.progress?.poke()
+    }
+  }
+
+  /**
+   * A code card on the Mac for a box thread's `type` with `code: true` (shared/computer/codeCard.ts): he types his
+   * code here and this Mac types it, so it never crosses to the box. Away and Full access never answer it; the row
+   * the box mirrors says a card waits, so its call is held and answers in time (pending.ts). Null on Deny, the wait
+   * running out, or the signal (the field went, the call was cancelled).
+   */
+  private async askCode(
+    env: { id: string; name: string },
+    thread: MacCallThread,
+    st: KeyState,
+    own: CallState,
+    input: CodeCardInput,
+    signal: AbortSignal,
+    leaveBy: number,
+    callId: string,
+    line: (decision: string) => void
+  ): Promise<string | null> {
+    if (signal.aborted) return null
+    const until = Math.min(this.clock.now() + MAC_APPROVAL_WAIT_MS, leaveBy - REPLY_MARGIN_MS)
+    const { id, answer } = this.deps.bridge.askCode(
+      {
+        environmentId: env.id,
+        hostName: env.name,
+        sessionId: thread.id,
+        threadTitle: String(thread.title ?? ''),
+        kind: 'computer',
+        method: 'mac.computer',
+        computer: { app: input.app, window: input.site, actions: [] },
+        code: input
+      },
+      until,
+      callId
+    )
+    st.asking = codeCardTitle(input)
+    own.progress?.poke()
+    let outcome: MacBridgeOutcome = 'expired'
+    let onAbort: (() => void) | null = null
+    const aborted = new Promise<{ code: null; outcome: MacBridgeOutcome }>((resolve) => {
+      onAbort = () => resolve({ code: null, outcome: 'expired' })
+      signal.addEventListener('abort', onAbort, { once: true })
+    })
+    try {
+      const given = await Promise.race([answer, aborted])
+      outcome = given.outcome
+      // the outcome alone: the code is never in a line
+      line(`code card ${given.code !== null ? 'answered' : outcome}`)
+      return given.code
     } finally {
       if (onAbort) signal.removeEventListener('abort', onAbort)
       this.deps.bridge.finishCard(id, outcome)

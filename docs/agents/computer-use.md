@@ -146,7 +146,12 @@ The service uses physical pixels for window geometry and input at every Windows 
   No answer, row, record, picture or log holds it. The card lapses when the
   field goes (read every 3 s); Away and Full access never answer it, and
   his phone hears it as a `waiting` notice. Password fields stay his and are
-  refused; a bridged call is refused in words (no Mac-side card yet). A
+  refused. A box thread on the Mac gets the card on the Mac (§17.6 "A box
+  thread's code, on the Mac", CU B13): `ctx.askCode` from macComputer.ts, a
+  bridge request with `code`, drawn by MacBridgeThreadCards and the bridge's
+  toast with B8's dialog, the code back by `macBridge.code` (local) and
+  typed there; nothing of it crosses to the box. The box sends a `code: true`
+  call only to a Mac offering `computer-code`, else refuses in words. A
   `type`, `paste` or `set_value` may carry `secret: true`; a failed step or
   one into a password field holds its text back from its line and its error
   too (`holdsTextBack`), and the journal's start holds every text back

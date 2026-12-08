@@ -24,6 +24,12 @@ import { BridgeTimingSchema } from './computer/bridgeTiming'
 export const MAC_COMPUTER_OFFER = 'computer'
 /** The offer of a Mac that judges a Work thread's acts itself when a call says `hold.work` (computer/run.ts). */
 export const MAC_COMPUTER_HOLD_OFFER = 'computer-hold'
+/**
+ * The offer of a Mac that asks a box thread's one-time code on its own card (shared/computer/codeCard.ts): he types
+ * it there and the Mac types it, so it never crosses to the box. To a Mac without it the box answers a `code: true`
+ * call with the code card's bridged refusal, as a Mac from before the card would.
+ */
+export const MAC_COMPUTER_CODE_OFFER = 'computer-code'
 export const MAC_COMPUTER_PEER_METHODS = ['mac.computer', 'mac.computerEnd', 'mac.computerReader'] as const
 export type MacComputerPeerMethod = (typeof MAC_COMPUTER_PEER_METHODS)[number]
 export const isMacComputerPeerMethod = (m: string): m is MacComputerPeerMethod =>

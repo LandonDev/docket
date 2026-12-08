@@ -97,6 +97,11 @@ export interface ComputerToolContext {
   signal?: AbortSignal
   /** how a card is asked; default registry.requestApproval for this host's threads. The tier gate's own ask past its bound uses it too. */
   approve?: (req: ApprovalRequest) => Promise<boolean>
+  /**
+   * How a code card is asked (shared/computer/codeCard.ts): his code, or null. Default the registry's card for this
+   * host's threads; a box thread's call on this Mac asks it on the bridge's card (remote/macComputer.ts askCode).
+   */
+  askCode?: (input: CodeCardInput, signal: AbortSignal) => Promise<string | null>
   /** the thread's root for the tier gate; default the host's rootOf (a box thread on the Mac: macComputerKey(box, root)) */
   rootId?: string
   /**
@@ -701,7 +706,7 @@ async function runChecked(
   // a `type` with `code: true` asks him for a one-time code on a card, his entry its only OK (codeCard.ts)
   const coded = tool === 'computer_act' && args.code === true && !ctx.pressed
   if (coded) {
-    if (ctx.approve || ctx.reader || !host.registry.requestCode) return refusal(CODE_LINES.bridged)
+    if (!ctx.askCode && (ctx.approve || ctx.reader || !host.registry.requestCode)) return refusal(CODE_LINES.bridged)
     const field = typeof args.element === 'number' ? app()?.book.brief(args.element) : null
     if (!field) return refusal(CODE_LINES.noRead)
     if (hostNeed) return refusal(CODE_LINES.password(`[${field.index}] ${briefWords(field, field.index)}`))
@@ -1470,13 +1475,15 @@ async function askCodeCard(
   const card = { app: st.name, site: tab?.title ?? args.window ?? st.window?.title ?? null, field: briefWords(brief, element) }
   const ask = (input: CodeCardInput, cardSignal: AbortSignal): Promise<string | null> =>
     holding(LOCAL_CARD_WORDS, async () => {
-      const live = t.live
+      // a box thread's card is the bridge's to say, as its approvals are
+      const live = ctx.askCode ? null : t.live
       const line = codeCardTitle(input)
       if (live) {
         live.asking = line
         host.touched(t)
       }
       try {
+        if (ctx.askCode) return await ctx.askCode(input, cardSignal)
         return await host.registry.requestCode!(ctx.threadId, { input, ...(ctx.callId ? { callId: ctx.callId } : {}), signal: cardSignal })
       } finally {
         if (live && live.asking === line) {

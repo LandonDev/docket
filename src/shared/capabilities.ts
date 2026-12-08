@@ -550,6 +550,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'macBridge.thread.set': 'approve',
   'macBridge.pending': 'local',
   'macBridge.decide': 'local',
+  'macBridge.code': 'local',
   'macBridge.policy.get': 'local',
   'macBridge.policy.set': 'local',
   'macBridge.shared.set': 'local',
