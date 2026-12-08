@@ -120,8 +120,11 @@ export const OUT_OF_DATE = 'out of date'
 export const askAgainNote = (row: Told & Pick<HeldRow, 'error'>): string =>
   `The owner asks you to redo held item ${row.n} (${toldAs(row)}): it went out of date because ${PRIVATE_CHANGE_KINDS.has(row.kind) ? 'the file is not as it was when it was held' : (row.error ?? 'what it was made from moved on').replace(/\.$/, '')}. Draft it again from what is true now; it will be held again for his press.`
 
+/** A computer act that went stale was put away by the host (store.ts `STALE_PUTS_ITSELF_AWAY`): nothing of it waits on him, and the thread stages it again. */
 export const staleNote = (row: Told & Pick<HeldRow, 'error'>): string =>
-  `Held item ${row.n} (${toldAs(row)}) can no longer be carried out as it was shown: ${whyOf(row, 'the screen moved on')}. If it is still needed, ${PRIVATE_CHANGE_KINDS.has(row.kind) ? 'read the file again and propose it again' : 'do the step again'}; it will be held again.`
+  row.kind === 'computer.act'
+    ? `Held item ${row.n} (${toldAs(row)}) can no longer be carried out as it was shown: ${whyOf(row, 'the screen moved on')}. It was put away; nothing waits on the owner for it. If it is still needed, read the window again and stage the step again; it will be held again.`
+    : `Held item ${row.n} (${toldAs(row)}) can no longer be carried out as it was shown: ${whyOf(row, 'the screen moved on')}. If it is still needed, ${PRIVATE_CHANGE_KINDS.has(row.kind) ? 'read the file again and propose it again' : 'do the step again'}; it will be held again.`
 
 /** The notice a phone or a desktop shows for a new held item: "Held", then the act in his words. Never a raw tool name. */
 export const heldNotice = (summary: string): string => `Held: ${cut(summary, 140)}`

@@ -156,7 +156,7 @@ describe('a database from before the mark', () => {
     expect(new HeldStore(db).get('rest')!.pressOnly).toBe(false)
     ensureOutboxTables(db)
     expect(new HeldStore(db).get('rest')!.pressOnly).toBe(true)
-    expect(db.prepare(`SELECT name FROM ${DONE_TABLE}`).all()).toEqual([{ name: 'press_only' }])
+    expect(db.prepare(`SELECT name FROM ${DONE_TABLE} ORDER BY name`).all()).toEqual([{ name: 'press_only' }, { name: 'stale_away' }])
     // done once: a later open leaves the rows as they are
     db.prepare(`UPDATE ${HELD_TABLE} SET press_only = 0 WHERE id = 'rest'`).run()
     ensureOutboxTables(db)

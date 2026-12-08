@@ -114,6 +114,14 @@ describe('a held change to a file others can open', () => {
   })
 })
 
+describe('a computer act that went stale', () => {
+  it('tells its thread it was put away and nothing waits on the owner, and to stage it again from a fresh read', () => {
+    const line = staleNote({ n: 7, kind: 'computer.act', summary: 'Remove Dana from Moderators', error: 'The window changed since it was held. Nothing was sent.' })
+    expect(line).toContain('It was put away; nothing waits on the owner for it.')
+    expect(line).toContain('read the window again and stage the step again')
+  })
+})
+
 describe("a thread's own lines about its held change", () => {
   it('name the item and the plain line, never the file, the words or a reason that could quote them; other kinds as before', () => {
     const row = { n: 3, kind: 'office.edit' as const, summary: 'Make the change in Brief.docx: Replace “Q3 draft” With “Q3 final”', error: 'Brief.docx changed since: "Q3 draft" stands in other paragraphs now.', decidedBy: 'owner' }

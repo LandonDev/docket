@@ -246,6 +246,43 @@ describe('Outbox 2: the store', () => {
     expect(s.get('a')).toMatchObject({ state: 'stale', dismissedAt: 7 })
   })
 
+  it('a computer act that goes stale puts itself away, on the screen moving or at his press; any other kind waits for him', () => {
+    const moved = store.insert(act({ kind: 'computer.act', state: 'live' }))
+    const pressed = store.insert(act({ kind: 'computer.act', state: 'live' }))
+    const file = store.insert(act({ kind: 'file.act' }))
+    expect(store.stale(moved.id, 'the window changed')).toMatchObject({ state: 'stale', dismissedBy: 'host', dismissedAt: expect.any(Number) })
+    store.claim(pressed.id, 'owner')
+    expect(store.settle(pressed.id, 'stale', { error: 'The window changed. Nothing was sent.' })).toMatchObject({ state: 'stale', dismissedBy: 'host', decidedBy: 'owner' })
+    expect(store.stale(file.id, 'the file moved')).toMatchObject({ state: 'stale', dismissedAt: null })
+    expect(store.waiting()).toBe(1)
+    expect(store.list().map((r) => r.id)).toEqual([file.id])
+    expect(store.list({ show: 'decided' }).map((r) => r.id).sort()).toEqual([moved.id, pressed.id].sort())
+    // nothing left for his Discard: it is put away already
+    expect(store.discard(moved.id, 'owner')).toBeNull()
+  })
+
+  it('puts away, once, the stale computer acts an older database left waiting, and nothing else', () => {
+    const old = new DatabaseSync(':memory:')
+    ensureOutboxTables(old)
+    old.exec(`DELETE FROM work_outbox_done WHERE name = 'stale_away'`)
+    const s = new HeldStore(old, () => 50)
+    const lost = s.insert(act({ kind: 'computer.act', state: 'live' }))
+    const file = s.insert(act({ kind: 'file.act' }))
+    const held = s.insert(act({ kind: 'computer.act', state: 'live' }))
+    // as a build before this one left them: stale, and not put away
+    old.prepare(`UPDATE work_held_acts SET state = 'stale', dismissed_at = NULL, dismissed_by = NULL, updated_at = 40 WHERE id IN (?, ?)`).run(lost.id, file.id)
+    expect(s.waiting()).toBe(3)
+    ensureOutboxTables(old)
+    expect(s.get(lost.id)).toMatchObject({ state: 'stale', dismissedBy: 'host', dismissedAt: 40 })
+    expect(s.get(file.id)).toMatchObject({ state: 'stale', dismissedAt: null })
+    expect(s.get(held.id)).toMatchObject({ state: 'live', dismissedAt: null })
+    expect(s.waiting()).toBe(2)
+    // done once: a later open leaves a row a person or a test set back alone
+    old.prepare(`UPDATE work_held_acts SET dismissed_at = NULL, dismissed_by = NULL WHERE id = ?`).run(lost.id)
+    ensureOutboxTables(old)
+    expect(s.get(lost.id)).toMatchObject({ dismissedAt: null })
+  })
+
   it('a claim records where the press was made', () => {
     const a = store.insert(act())
     expect(store.claim(a.id, 'owner', null, { via: 'today' })).toMatchObject({ via: 'today' })

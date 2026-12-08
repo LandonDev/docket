@@ -35,6 +35,14 @@ export const PRESSABLE: readonly HeldState[] = ['held', 'live', 'failed']
 const CLOSABLE: readonly HeldState[] = ['held', 'live', 'failed', 'scheduled']
 /** States that wait on the owner, as the Waiting list shows them; an item that went out of date waits too, until he discards it (`WAITING_SQL`). */
 export const WAITING: readonly HeldState[] = ['held', 'live', 'failed', 'sending']
+/**
+ * The kinds whose out-of-date row needs nothing from him: a computer act is the screen as it was, which no press can
+ * bring back. It is put away by the host the moment it goes stale, and its thread is told to stage it again
+ * (words.ts `staleNote`). Any other kind's stale row waits for his Discard or his Ask the thread again.
+ */
+export const STALE_PUTS_ITSELF_AWAY: readonly string[] = ['computer.act']
+/** The columns a stale row of such a kind takes as it goes stale, in an UPDATE whose `?` is the time. */
+const AWAY_SET = `dismissed_by = CASE WHEN kind IN (${STALE_PUTS_ITSELF_AWAY.map((k) => `'${k}'`).join(', ')}) THEN 'host' ELSE dismissed_by END, dismissed_at = CASE WHEN kind IN (${STALE_PUTS_ITSELF_AWAY.map((k) => `'${k}'`).join(', ')}) THEN ? ELSE dismissed_at END`
 /** What the Waiting list holds, as SQL: the states above, and a stale row he has not discarded. */
 const WAITING_SQL = `(state IN ('held', 'live', 'failed', 'sending', 'scheduled') OR (state = 'stale' AND dismissed_at IS NULL))`
 /** States a time may be set from: a held or failed item, never a live screen's act. */
@@ -89,12 +97,25 @@ export function ensureOutboxTables(db: DatabaseSync): void {
     db.exec(`ALTER TABLE ${HELD_TABLE} ADD COLUMN dismissed_at INTEGER`)
     db.exec(`UPDATE ${HELD_TABLE} SET dismissed_at = updated_at WHERE state = 'stale'`)
   }
+  // A computer act that went stale before it put itself away (2026-12-08) still waits on him for nothing: put away now, once.
+  db.exec(`CREATE TABLE IF NOT EXISTS ${DONE_TABLE} (name TEXT PRIMARY KEY)`)
+  if (columns.includes('id') && !db.prepare(`SELECT 1 FROM ${DONE_TABLE} WHERE name = 'stale_away'`).get()) {
+    db.exec('SAVEPOINT stale_away')
+    try {
+      db.prepare(`UPDATE ${HELD_TABLE} SET dismissed_by = 'host', dismissed_at = updated_at WHERE state = 'stale' AND dismissed_at IS NULL AND kind IN (${marks(STALE_PUTS_ITSELF_AWAY)})`).run(...STALE_PUTS_ITSELF_AWAY)
+      db.exec(`INSERT OR IGNORE INTO ${DONE_TABLE} (name) VALUES ('stale_away')`)
+      db.exec('RELEASE stale_away')
+    } catch (err) {
+      db.exec('ROLLBACK TO stale_away')
+      db.exec('RELEASE stale_away')
+      throw err
+    }
+  }
   // Only his own press lets such a row go (`pressOnly`). A database made before the mark holds two kinds of it: a change
   // with no card its disk refused in place (failed, `PRESS_AFTER_ALL`), and the held rest of one that went in part.
   // The column and its backfill are one step, done once and said done in DONE_TABLE: a database a build before this
   // one cut between them (the column committed, the rows not marked) is marked at its next open. The backfill only
   // ever marks, so running it again over rows marked since changes nothing.
-  db.exec(`CREATE TABLE IF NOT EXISTS ${DONE_TABLE} (name TEXT PRIMARY KEY)`)
   if (columns.includes('id') && !db.prepare(`SELECT 1 FROM ${DONE_TABLE} WHERE name = 'press_only'`).get()) {
     db.exec('SAVEPOINT press_only')
     try {
@@ -544,7 +565,7 @@ export class HeldStore {
     return Number(row.c)
   }
 
-  /** How many rows wait on him (`needsHim`): held, live, failed, and stale until he discards it. */
+  /** How many rows wait on him (`needsHim`): held, live, failed, and stale until he discards it (a computer act's puts itself away). */
   waiting(): number {
     const row = this.db.prepare(`SELECT COUNT(*) AS c FROM ${HELD_TABLE} WHERE ${COUNTED_SQL}`).get() as { c: number }
     return Number(row.c)
@@ -572,6 +593,7 @@ export class HeldStore {
     const done = this.db
       .prepare(`UPDATE ${HELD_TABLE} SET state = ?, result = ?, error = ?, outcome_unknown = ?, updated_at = MAX(updated_at + 1, ?) WHERE id = ? AND state = 'sending'`)
       .run(state, out.result ? JSON.stringify(out.result) : null, out.error ?? null, state === 'failed' && out.unknown ? 1 : 0, this.now(), id)
+    if (Number(done.changes) === 1 && state === 'stale') this.putAwayStale(id)
     return Number(done.changes) === 1 ? this.told(id) : null
   }
 
@@ -745,9 +767,14 @@ export class HeldStore {
   /** The screen or the store a waiting act was read from moved on: it can no longer be carried out as shown. */
   stale(id: string, why: string): HeldRow | null {
     const done = this.db
-      .prepare(`UPDATE ${HELD_TABLE} SET state = 'stale', error = ?, updated_at = MAX(updated_at + 1, ?) WHERE id = ? AND state IN ('held', 'live')`)
-      .run(why, this.now(), id)
+      .prepare(`UPDATE ${HELD_TABLE} SET state = 'stale', error = ?, ${AWAY_SET}, updated_at = MAX(updated_at + 1, ?) WHERE id = ? AND state IN ('held', 'live')`)
+      .run(why, this.now(), this.now(), id)
     return Number(done.changes) === 1 ? this.told(id) : null
+  }
+
+  /** A row that just went stale, of a kind that needs nothing from him then (`STALE_PUTS_ITSELF_AWAY`): put away by the host. */
+  private putAwayStale(id: string): void {
+    this.db.prepare(`UPDATE ${HELD_TABLE} SET ${AWAY_SET} WHERE id = ? AND state = 'stale' AND dismissed_at IS NULL`).run(this.now(), id)
   }
 
   /** A LifeOS send the host recorded as sent came back failed in LifeOS's own lane: it waits on him again. */
@@ -759,6 +786,7 @@ export class HeldStore {
   /** A failed row whose end was learned later (LifeOS says an interrupted send did go, or no longer has the mail). */
   settleFailed(id: string, state: 'sent' | 'stale', error: string | null = null): HeldRow | null {
     const done = this.db.prepare(`UPDATE ${HELD_TABLE} SET state = ?, error = ?, updated_at = MAX(updated_at + 1, ?) WHERE id = ? AND state = 'failed'`).run(state, error, this.now(), id)
+    if (Number(done.changes) === 1 && state === 'stale') this.putAwayStale(id)
     return Number(done.changes) === 1 ? this.told(id) : null
   }
 
