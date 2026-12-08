@@ -44,6 +44,12 @@ vi.mock("work-kit/mail", async (original) => ({ ...(await original<object>()), M
 // The grants' row is Work's page's own, tested there (work/shell/WorkPageSends.dom.test.tsx).
 vi.mock("../shell/WorkPageSends", () => ({ GrantsRow: () => null }));
 
+// The kit's toasts, their actions kept so a test can press Undo.
+const toasts = vi.hoisted(() => ({ actions: [] as { label: string; onClick: () => void }[] }));
+vi.mock("../../components/ui/toaster", () => ({
+  loadToast: async () => Object.assign((_words: unknown, options?: { action?: { label: string; onClick: () => void } }) => void (options?.action && toasts.actions.push(options.action)), { error: () => undefined }),
+}));
+
 const { MailSettingsBody, Section } = await import("./MailSettingsSection");
 
 afterEach(cleanup);
@@ -387,6 +393,23 @@ describe("Settings → Mail: notices, views and the mailboxes LifeOS hosts", () 
     await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Save" })));
     await waitFor(() => expect(calls).toContainEqual(["removeAlias", "hi@landonhale.com"]));
     expect(calls).toContainEqual(["setSender", { accountId: "a-me", address: "me@landonhale.com", senderName: "Landon" }]);
+  });
+
+  it("puts a removed default address back as the default on Undo", async () => {
+    const { client, calls } = watched(undefined, { host: true });
+    drawn(client);
+    await act(async () => fireEvent.click(await screen.findByRole("button", { name: "me@landonhale.com" })));
+    await choose(within(await screen.findByRole("dialog")).getByRole("combobox", { name: "Default address" }), "hi@landonhale.com");
+    await act(async () => fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" })));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "me@landonhale.com" })));
+    const dialog = await screen.findByRole("dialog");
+    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Remove hi@landonhale.com" })));
+    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Save" })));
+    await waitFor(() => expect(toasts.actions.at(-1)?.label).toBe("Undo"));
+    calls.length = 0;
+    await act(async () => toasts.actions.at(-1)!.onClick());
+    await waitFor(() => expect(calls).toContainEqual(["setSender", { accountId: "a-me", address: "hi@landonhale.com", isDefault: true }]));
   });
 
   it("asks before closing a mailbox, and closes it only on Close mailbox", async () => {

@@ -25,14 +25,16 @@ export function emlName(bytes: Uint8Array): string {
   return `${plain || "Original message"}.eml`;
 }
 
-/** The link once LifeOS has the file; its reason when it could not fetch it, or it took too long. */
-export function emlLink(convex: Pick<ConvexReactClient, "watchQuery">, fetchId: string, waitMs = ORIGINAL_WAIT_MS): Promise<string> {
+/** The link once LifeOS has the file; its reason when it could not fetch it, or the signal's when the wait ran out. */
+export function emlLink(convex: Pick<ConvexReactClient, "watchQuery">, fetchId: string, signal: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason);
     const watch = convex.watchQuery(EML, { fetchId });
     let stop = (): void => {};
-    const timer = setTimeout(() => settle(() => reject(new Error("LifeOS did not fetch the original in time"))), waitMs);
+    const late = (): void => settle(() => reject(signal.reason));
+    signal.addEventListener("abort", late, { once: true });
     const settle = (end: () => void): void => {
-      clearTimeout(timer);
+      signal.removeEventListener("abort", late);
       stop();
       end();
     };
@@ -51,15 +53,32 @@ export function emlLink(convex: Pick<ConvexReactClient, "watchQuery">, fetchId: 
   });
 }
 
-/** Asks LifeOS for the original and saves it, with a loading toast while LifeOS fetches it. */
-export async function saveOriginal(convex: Pick<ConvexReactClient, "mutation" | "watchQuery">, messageId: string): Promise<void> {
+/** A step that cannot itself be stopped, ended by the signal's reason when it aborts first. */
+function until<T>(signal: AbortSignal, work: Promise<T>): Promise<T> {
+  return Promise.race([work, new Promise<never>((_, reject) => (signal.aborted ? reject(signal.reason) : signal.addEventListener("abort", () => reject(signal.reason), { once: true })))]);
+}
+
+/**
+ * Asks LifeOS for the original and saves it, with a loading toast while LifeOS fetches it. One deadline covers the
+ * asking, the wait for the link and the transfer, which it aborts.
+ */
+export async function saveOriginal(convex: Pick<ConvexReactClient, "mutation" | "watchQuery">, messageId: string, waitMs = ORIGINAL_WAIT_MS): Promise<void> {
   const toast = await loadToast();
   const waiting = toast.loading("Getting the original…");
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(new Error("LifeOS did not fetch the original in time")), waitMs);
+  const { signal } = deadline;
   try {
-    const url = await emlLink(convex, await convex.mutation(EXPORT, { messageId }));
-    const bytes = new Uint8Array(await (await loadBytes(url)).arrayBuffer());
+    const url = await emlLink(convex, await until(signal, convex.mutation(EXPORT, { messageId })), signal);
+    const file = await loadBytes(url, async (at) => {
+      const res = await fetch(at, { credentials: "omit", referrerPolicy: "no-referrer", signal });
+      if (!res.ok) throw new Error(`file ${res.status}`);
+      return res.blob();
+    });
+    const bytes = new Uint8Array(await file.arrayBuffer());
     await saveDownload(emlName(bytes), bytes);
   } finally {
+    clearTimeout(timer);
     toast.dismiss(waiting);
   }
 }

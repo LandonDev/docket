@@ -629,7 +629,7 @@ function AccountForm({
       const chosen = address === from && address !== mainWas;
       if (named || chosen) await actions.setSender({ accountId, address, ...(named && { senderName: typed }), ...(chosen && { isDefault: true }) });
     }
-    const gone = removed.map((address) => ({ address, name: nameWas(address) }));
+    const gone = removed.map((address) => ({ address, name: nameWas(address), main: address === mainWas }));
     for (const { address } of gone) await actions.removeAlias(address);
     const [first] = gone;
     if (!first) return;
@@ -639,9 +639,9 @@ function AccountForm({
         label: "Undo",
         run: () =>
           void (async () => {
-            for (const { address, name } of gone) {
+            for (const { address, name, main } of gone) {
               await actions.addAlias({ accountId, address });
-              if (name) await actions.setSender({ accountId, address, senderName: name });
+              if (name || main) await actions.setSender({ accountId, address, ...(name && { senderName: name }), ...(main && { isDefault: true }) });
             }
           })().catch((err: unknown) => toast({ message: lifeosWords(err, "LifeOS did not put the addresses back."), state: "error" })),
       },

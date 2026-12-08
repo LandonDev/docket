@@ -692,9 +692,10 @@ to the browser, which would save it under the store's key.
 for its Subject ("Original message.eml" when the subject is encoded or
 missing). Docket's `exportEml` (work/mail/original.ts, wired in client.ts)
 asks LifeOS's `mailSafety:exportEml`, watches `mailSafety:eml` for the
-file's link under a "Getting the original…" toast, and gives up after two
-minutes with LifeOS's reason or "LifeOS did not fetch the original in
-time"; the bytes go into Downloads as above.
+file's link under a "Getting the original…" toast, and fetches the file.
+One two-minute deadline covers all three: past it the transfer is aborted
+and the toast ends with "LifeOS did not fetch the original in time" (or
+LifeOS's reason when it failed sooner); the bytes go into Downloads as above.
 
 Views (a name over some mailboxes) are kept in LifeOS and edited in
 Settings → Mail; Mail here has no view in its menu, since each job's Mail
