@@ -70,9 +70,9 @@ describe("a master's timeline", () => {
     row('m', { type: 'assistant-text', text: 'ok', delta: false, msgId: 'x', blockIndex: 0 } as AgentEvent, 13)
     row('m', { type: 'user-text', text: 'Status?', by: { kind: 'key', keyId: 'phone', owner: true } } as AgentEvent, 14)
     expect((await t.page('m')).entries).toEqual([
-      // His message carries its row's seq: the chat scrolls to it.
+      // His message, and a status, carry their row's seq: the chat scrolls to it.
       { kind: 'message', at: 14, text: 'Status?', seq: 5 },
-      { kind: 'status', at: 12, text: 'Two building.' },
+      { kind: 'status', at: 12, text: 'Two building.', seq: 3 },
       { kind: 'message', at: 10, text: 'Build the board', seq: 1 }
     ])
   })
@@ -194,8 +194,8 @@ describe("a master's timeline", () => {
     const { t, row } = timeline()
     row('m', { type: 'status-update', line: 'Building.' }, 10)
     row('m', { type: 'status-update', line: '' }, 20)
-    expect((await t.page('m')).entries).toEqual([{ kind: 'status', at: 10, text: 'Building.' }])
-    expect((await t.page('m', undefined, 1)).entries).toEqual([{ kind: 'status', at: 10, text: 'Building.' }])
+    expect((await t.page('m')).entries).toEqual([{ kind: 'status', at: 10, text: 'Building.', seq: 1 }])
+    expect((await t.page('m', undefined, 1)).entries).toEqual([{ kind: 'status', at: 10, text: 'Building.', seq: 1 }])
   })
 
   it('keeps a fact to one line of 140 characters, cut at a word', async () => {
