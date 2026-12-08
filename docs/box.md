@@ -1280,6 +1280,22 @@ the Agents' memory switch is the
 box, `tc-local memory.status` and the `[memory-sync]` lines in the journal.
 Proof: the memory step of `bun run script:e2e-harness-sync`.
 
+**Off the loop.** An exchange does no synchronous file work on the host's
+main thread: every check, landing, deletion and the state file go through
+`fs/promises`, a pass gives the loop a turn every 20 ms, and one pass asks
+each directory once (`destination`'s probe). On 2026-12-07 at 23:46Z the box's
+loop stopped 27.5 s, in JavaScript and in disk waits, at a load of 100, while
+a `memory.exchange` from the Mac was in flight: it checked each of the Mac's
+~2,700 files with two `existsSync` and two `realpathSync` (10,720 calls in one
+stretch; 2 ms each, as on that disk, is 23 s). One exchange runs at a time; a
+second, or one while `/proc/pressure` says some task waited on the disk or
+memory 40% of the last ten seconds (`MEMORY_PRESSURE_MARK`), is answered
+`memory.exchange: later`, which the driver logs and retries at its next round
+with no error shown; a set over 20,000 files (`MEMORY_EXCHANGE_MAX_ENTRIES`)
+is refused. memorySyncLoop.test.ts: 20,000 files with every synchronous file
+call costing 1 ms, no block of 100 ms (the old code made 80,003 such calls
+and held the loop about 80 s).
+
 ### Away from computer: one state on every host
 
 Away from computer is the person's state, not a project's, so every host

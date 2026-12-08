@@ -1,6 +1,5 @@
 import { randomBytes, randomUUID, webcrypto } from 'node:crypto'
-import { chmodSync, existsSync, lstatSync, mkdirSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
-import { lstat, open, readFile, realpath, stat } from 'node:fs/promises'
+import { chmod, lstat, mkdir, open, readdir, readFile, realpath, rename, rm, rmdir, stat, unlink, utimes, writeFile } from 'node:fs/promises'
 import { homedir, hostname } from 'node:os'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import type { ClientRequest, ServerPush } from '@shared/contract'
@@ -21,8 +20,7 @@ import type { SessionMeta } from '@shared/events'
 import { LIVE_STATUSES } from '@shared/session-lifecycle'
 import { remapper, stripSlash, type HistoryMapping } from '../pathMap'
 import { noteRequest } from '../stalls'
-import { realSpelling } from './fence'
-import { decodeText, manifestHash, pruneEmptyDirs, type HashEntry } from './harnessSet'
+import { decodeText, manifestHash, type HashEntry } from './harnessSet'
 import { decide, pruneTombstones, unionIndex, type Decision, type LedgerRow } from './memoryMerge'
 import {
   MEMORY_INDEX,
@@ -85,6 +83,68 @@ const REQUEST_TIMEOUT_MS = 120_000
 const STATE_VERSION = 1
 /** Rounds per trigger: the first, plus one for what the receiver made (a union, a conflict copy). */
 const MAX_ROUNDS = 2
+/** The most files one exchange takes: a set past it is refused whole, never walked on the host's loop. */
+export const MEMORY_EXCHANGE_MAX_ENTRIES = 20_000
+/** A receiver that will not take an exchange now (another is under way, the disk or memory is under pressure) says
+ *  this, and the driver tries again at its next round, with no error shown. */
+export const MEMORY_LATER = 'memory.exchange: later'
+/** The share of the last ten seconds some task waited on the disk or on memory (/proc/pressure) past which an
+ *  exchange waits: on 2026-12-07 one held the box's loop 27.5 s at a load of 100. */
+export const MEMORY_PRESSURE_MARK = 40
+/** How long a pass over the files works before it gives the loop a turn. */
+const SLICE_MS = 20
+
+/** A turn of the loop once `SLICE_MS` of work has gone by: sockets and timers run between the slices of a long pass. */
+function slicer(): () => Promise<void> {
+  let at = performance.now()
+  return async () => {
+    if (performance.now() - at < SLICE_MS) return
+    await new Promise((resolve) => setImmediate(resolve))
+    at = performance.now()
+  }
+}
+
+const exists = (path: string): Promise<boolean> => stat(path).then(() => true, () => false)
+
+/** A path's real spelling, its missing tail kept as written (fence.ts `realSpelling`, off the loop). */
+async function realSpellingOf(path: string): Promise<string> {
+  const tail: string[] = []
+  let head = path
+  for (;;) {
+    try {
+      return join(await realpath(head), ...tail.reverse())
+    } catch {
+      const parent = dirname(head)
+      if (parent === head) return path
+      tail.push(basename(head))
+      head = parent
+    }
+  }
+}
+
+/** One pass's answers about directories, by path: a pass over thousands of files asks each directory once. */
+type Probe = Map<string, Promise<unknown>>
+function once<T>(memo: Probe | undefined, key: string, ask: () => Promise<T>): Promise<T> {
+  if (!memo) return ask()
+  let answer = memo.get(key) as Promise<T> | undefined
+  if (!answer) memo.set(key, (answer = ask()))
+  return answer
+}
+
+/** The worst of the disk's and memory's pressure (`some avg10`, percent) on Linux; null where there is none to read. */
+async function hostPressure(): Promise<number | null> {
+  if (process.platform !== 'linux') return null
+  let worst: number | null = null
+  for (const kind of ['io', 'memory']) {
+    try {
+      const some = /^some avg10=([\d.]+)/m.exec(await readFile(`/proc/pressure/${kind}`, 'utf8'))
+      if (some) worst = Math.max(worst ?? 0, Number(some[1]))
+    } catch {
+      /* no pressure file here */
+    }
+  }
+  return worst
+}
 
 type Why = 'manual' | 'periodic' | 'link-up' | 'idle' | 'nudge' | 'again'
 
@@ -187,6 +247,8 @@ export interface MemorySyncDeps {
   now?: () => number
   /** This host's platform (tests); process.platform otherwise. */
   platform?: NodeJS.Platform
+  /** The host's disk and memory pressure, percent (tests); /proc/pressure otherwise. */
+  pressure?: () => Promise<number | null>
 }
 
 /** A Windows host's memory never crosses (docs/agents/windows-host.md): the path map that rewrites a note's paths is POSIX only. */
@@ -537,12 +599,12 @@ export class MemorySync {
     return { version: STATE_VERSION, peers: {}, tombstones: {} }
   }
 
-  private saveState(state: State): void {
-    mkdirSync(this.syncDir, { recursive: true, mode: 0o700 })
+  private async saveState(state: State): Promise<void> {
+    await mkdir(this.syncDir, { recursive: true, mode: 0o700 })
     const path = join(this.syncDir, 'state.json')
     const tmp = `${path}.${randomBytes(4).toString('hex')}`
-    writeFileSync(tmp, JSON.stringify(state), { mode: 0o600 })
-    renameSync(tmp, path)
+    await writeFile(tmp, JSON.stringify(state), { mode: 0o600 })
+    await rename(tmp, path)
   }
 
   private ledgerOf(state: State, peer: string): Record<string, LedgerRow> {
@@ -556,17 +618,19 @@ export class MemorySync {
    * them (or now), and the ledger row goes. A tombstone whose file is back
    * (the harness wrote it again) goes.
    */
-  private noticeDeletions(state: State, peer: string, present: Set<string>): void {
+  private async noticeDeletions(state: State, peer: string, present: Set<string>): Promise<void> {
     const ledger = this.ledgerOf(state, peer)
     const home = this.home()
     const now = this.now()
+    const slice = slicer()
     state.tombstones = pruneTombstones(state.tombstones, now)
     for (const relPath of Object.keys(ledger)) {
+      await slice()
       if (present.has(relPath)) continue
-      if (existsSync(join(home, relPath))) continue
+      if (await exists(join(home, relPath))) continue
       let at = now
       try {
-        at = Math.min(now, Math.floor(statSync(dirname(join(home, relPath))).mtimeMs))
+        at = Math.min(now, Math.floor((await stat(dirname(join(home, relPath)))).mtimeMs))
       } catch {
         /* the dir went too */
       }
@@ -602,50 +666,57 @@ export class MemorySync {
   }
 
   /** The destination of a relPath here, or why it may not land. */
-  private destination(relPath: string): { path: string; root: string } | { refused: string } {
+  /** `memo`: one pass's answers about the directories, shared by every file of the pass. */
+  private async destination(relPath: string, memo?: Probe): Promise<{ path: string; root: string } | { refused: string }> {
     const root = memoryRoot(relPath)
     if (!root) return { refused: 'outside the memory set' }
     const home = this.home()
     const path = join(home, relPath)
     const rootAbs = join(home, root)
+    const there = (dir: string): Promise<boolean> => once(memo, `there:${dir}`, () => exists(dir))
+    const real = (dir: string): Promise<string> => once(memo, `real:${dir}`, () => realSpellingOf(dir))
     // A root that is not there yet (a project memory dir this host has not made) is checked at its nearest existing parent.
     let probe = dirname(path)
-    while (!existsSync(probe) && within(probe, rootAbs) && probe !== rootAbs) probe = dirname(probe)
-    if (existsSync(rootAbs) && !within(realSpelling(probe), realSpelling(rootAbs))) return { refused: 'a symlink out of the set' }
+    while (!(await there(probe)) && within(probe, rootAbs) && probe !== rootAbs) probe = dirname(probe)
+    if ((await there(rootAbs)) && !within(await real(probe), await real(rootAbs))) return { refused: 'a symlink out of the set' }
     return { path, root: rootAbs }
   }
 
   /** Write bytes into place with the sender's mtime; false when the path is in the way. */
   /** `own` learns what was written, for a round that sends it back (a conflict copy). */
-  private land(dest: string, data: Buffer, mode: number, mtime: number, own?: Map<string, Walked>): boolean {
+  private async land(dest: string, data: Buffer, mode: number, mtime: number, own?: Map<string, Walked>): Promise<boolean> {
     const tmp = join(dirname(dest), `.${basename(dest)}.tc-sync-${randomBytes(4).toString('hex')}`)
     try {
-      mkdirSync(dirname(dest), { recursive: true, mode: 0o755 })
-      writeFileSync(tmp, data, { mode })
-      chmodSync(tmp, mode)
+      await mkdir(dirname(dest), { recursive: true, mode: 0o755 })
+      await writeFile(tmp, data, { mode })
+      await chmod(tmp, mode)
       const t = new Date(mtime)
-      utimesSync(tmp, t, t)
+      await utimes(tmp, t, t)
       // A conflict copy this round writes and sends counts as walked, for this round alone.
-      const { dev, ino, size, mtimeMs } = statSync(tmp)
-      renameSync(tmp, dest)
-      this.dropHash(dest)
+      const { dev, ino, size, mtimeMs } = await stat(tmp)
+      await rename(tmp, dest)
+      await this.dropHash(dest)
       const rel = relative(this.home(), dest).split(sep).join('/')
       if (own && !rel.startsWith('..')) own.set(rel, { dev, ino, size, mtimeMs })
       return true
     } catch (err) {
-      rmSync(tmp, { force: true })
+      await rm(tmp, { force: true })
       this.log(`could not land ${JSON.stringify(dest)} (${(err as Error).message})`)
       return false
     }
   }
 
-  private unlink(dest: { path: string; root: string }): boolean {
+  private async unlink(dest: { path: string; root: string }): Promise<boolean> {
     try {
-      const st = lstatSync(dest.path)
+      const st = await lstat(dest.path)
       if (!st.isFile() && !st.isSymbolicLink()) return false
-      this.dropHash(dest.path)
-      unlinkSync(dest.path)
-      pruneEmptyDirs(dirname(dest.path), dest.root, rmdirSync)
+      await this.dropHash(dest.path)
+      await unlink(dest.path)
+      // The dirs it leaves empty go too, up to its root (harnessSet.ts `pruneEmptyDirs`, off the loop).
+      for (let dir = dirname(dest.path); within(dir, dest.root) && dir !== dest.root; dir = dirname(dir)) {
+        if ((await readdir(dir)).length > 0) break
+        await rmdir(dir)
+      }
       return true
     } catch {
       return false
@@ -659,9 +730,9 @@ export class MemorySync {
     return text === null ? data : Buffer.from(remapper(mapping).text(text), 'utf8')
   }
 
-  private dropHash(path: string): void {
+  private async dropHash(path: string): Promise<void> {
     this.cacheVersion++
-    this.cache.delete(realSpelling(path))
+    this.cache.delete(await realSpellingOf(path))
   }
 
   private content<T>(run: () => Promise<T>): Promise<T> {
@@ -764,7 +835,7 @@ export class MemorySync {
     const state = await this.loadState()
     this.skipped = manifest.skipped.length
     const byPath = new Map(manifest.entries.map((e) => [e.relPath, e]))
-    this.noticeDeletions(state, environmentId, new Set(byPath.keys()))
+    await this.noticeDeletions(state, environmentId, new Set(byPath.keys()))
     const tombstones = Object.entries(state.tombstones).map(([relPath, t]) => ({ relPath, at: t.at }))
     const generation = randomUUID()
     this.record(environmentId, { lastAttemptAt: this.now() })
@@ -786,7 +857,9 @@ export class MemorySync {
       // What the receiver wants, read before its pushes land (a conflict pulls the copy its push replaces), in frames of at most 200 files or 2 MiB.
       const frames: MemoryFile[][] = [[]]
       let bytes = 0
+      const slice = slicer()
       for (const relPath of answer.pull) {
+        await slice()
         const entry = byPath.get(relPath)
         if (!entry) throw new Error(`${link.env.name} asked for ${relPath}, which is not in the manifest`)
         const file = await this.fileOf(relPath, entry, walked)
@@ -805,13 +878,15 @@ export class MemorySync {
         const mapping = this.translationFor(answer.home, answer.workRoot)
         const landed: Record<string, string> = {}
         let written = 0
+        const slice = slicer()
         for (const file of answer.push) {
+          await slice()
           const data = Buffer.from(file.dataBase64, 'base64')
           if (await this.hash(data) !== file.sha256) throw new Error(`${file.relPath} from ${link.env.name} does not match its hash`)
           const localRel = translateMemoryPath(file.relPath, mapping)
           const out = this.translated(localRel, data, mapping)
           const sha = await this.hash(out)
-          const dest = this.destination(localRel)
+          const dest = await this.destination(localRel)
           if ('refused' in dest) {
             this.log(`refused ${JSON.stringify(file.relPath)} from ${link.env.name}: ${dest.refused}`)
             continue
@@ -822,7 +897,7 @@ export class MemorySync {
             ledger[localRel] = { remote: file.sha256, local: current.sha256 }
             continue
           }
-          if (!this.land(dest.path, out, file.mode & 0o777, file.mtime)) continue
+          if (!await this.land(dest.path, out, file.mode & 0o777, file.mtime)) continue
           landed[file.relPath] = sha
           ledger[localRel] = { remote: file.sha256, local: sha }
           delete state.tombstones[localRel]
@@ -831,9 +906,9 @@ export class MemorySync {
         }
         const removed: string[] = []
         for (const relPath of answer.remove) {
-          const dest = this.destination(relPath)
+          const dest = await this.destination(relPath)
           if ('refused' in dest) continue
-          this.unlink(dest)
+          await this.unlink(dest)
           removed.push(relPath)
           delete ledger[relPath]
           byPath.delete(relPath)
@@ -861,6 +936,11 @@ export class MemorySync {
       return result.again ? { conflicts } : null
     } catch (err) {
       const message = (err as Error).message
+      // A receiver that cannot take it now: the next round goes as usual, and nothing failed.
+      if (message.includes(MEMORY_LATER)) {
+        this.log(`${link.env.name}: later (${message.slice(message.indexOf(MEMORY_LATER) + MEMORY_LATER.length + 2)})`)
+        return null
+      }
       this.record(environmentId, { error: message })
       this.log(`${link.env.name}: sync failed (${message})`)
       return null
@@ -875,8 +955,20 @@ export class MemorySync {
     return run
   }
 
-  handleExchange(params: MemoryExchangeParams): Promise<MemoryExchangeAnswer> {
-    return this.serial(() => measureMemory((timings) => this.exchange(params, timings)))
+  /** The exchange under way or waiting here: one at a time, and a second is asked to come back later. */
+  private exchanging = false
+
+  async handleExchange(params: MemoryExchangeParams): Promise<MemoryExchangeAnswer> {
+    if (params.entries.length > MEMORY_EXCHANGE_MAX_ENTRIES) throw new Error(`memory.exchange: ${params.entries.length} files is over the ${MEMORY_EXCHANGE_MAX_ENTRIES} one exchange takes`)
+    if (this.exchanging) throw new Error(`${MEMORY_LATER}: another exchange is under way`)
+    this.exchanging = true
+    try {
+      const pressure = await (this.deps.pressure ?? hostPressure)()
+      if (pressure !== null && pressure >= MEMORY_PRESSURE_MARK) throw new Error(`${MEMORY_LATER}: the disk or memory is under pressure (${pressure}%)`)
+      return await this.serial(() => measureMemory((timings) => this.exchange(params, timings)))
+    } finally {
+      this.exchanging = false
+    }
   }
 
   private async exchange(params: MemoryExchangeParams, timings: MemoryTimings): Promise<MemoryExchangeAnswer> {
@@ -892,16 +984,19 @@ export class MemorySync {
     const state = await this.loadState()
     this.notePeerHome(params.from, params.home, params.workRoot)
     const mapping = this.translationFor(params.home, params.workRoot)
-    this.noticeDeletions(state, params.from, new Set(mine.keys()))
+    await this.noticeDeletions(state, params.from, new Set(mine.keys()))
     const ledger = this.ledgerOf(state, params.from)
     const fromName = params.name ?? this.deps.peers.get(params.from)?.env.name ?? params.from
     // The driver's files and tombstones, by this host's spelling of each path.
     const theirs = new Map<string, MemoryEntry>()
     const theirTombs = new Map<string, number>()
     let refused = 0
+    const memo: Probe = new Map()
+    const slice = slicer()
     for (const entry of params.entries) {
+      await slice()
       const localRel = translateMemoryPath(entry.relPath, mapping)
-      const dest = memoryRoot(entry.relPath) && memoryRoot(localRel) ? this.destination(localRel) : { refused: 'outside the memory set' }
+      const dest = memoryRoot(entry.relPath) && memoryRoot(localRel) ? await this.destination(localRel, memo) : { refused: 'outside the memory set' }
       if ('refused' in dest || entry.size > MEMORY_MAX_WIRE_BYTES) {
         refused++
         this.log(`refused ${JSON.stringify(entry.relPath)} from ${fromName}: ${'refused' in dest ? dest.refused : 'over 1 MiB'}`)
@@ -927,6 +1022,7 @@ export class MemorySync {
       g.pushed.set(localRel, file.sha256)
     }
     for (const localRel of [...paths].sort()) {
+      await slice()
       if (!memoryRoot(localRel)) continue
       const remote = theirs.get(localRel)
       const local = mine.get(localRel)
@@ -961,7 +1057,7 @@ export class MemorySync {
           }
           break
         case 'delete-local': {
-          let dest = this.destination(localRel)
+          let dest = await this.destination(localRel)
           if ('refused' in dest) break
           if (d.keep === 'conflict') {
             const copy = conflictName(localRel, this.hostName(), now)
@@ -975,16 +1071,16 @@ export class MemorySync {
                 break
               }
             }
-            dest = this.destination(localRel)
+            dest = await this.destination(localRel)
             if ('refused' in dest) break
-            if (data && this.land(join(home, copy), data, local!.mode & 0o777, local!.mtime, own)) {
+            if (data && await this.land(join(home, copy), data, local!.mode & 0o777, local!.mtime, own)) {
               g.conflicts++
               const mine = own.get(copy)
               if (mine && !walked.has(copy)) walked.set(copy, mine)
               await sendMine(copy, { ...local!, relPath: copy })
             }
           }
-          if (this.unlink(dest)) g.deleted++
+          if (await this.unlink(dest)) g.deleted++
           delete ledger[localRel]
           state.tombstones[localRel] = { at: theirTombs.get(localRel) ?? now }
           break
@@ -999,7 +1095,7 @@ export class MemorySync {
           break
       }
     }
-    this.saveState(state)
+    await this.saveState(state)
     this.generation = g
     if (g.deleted) this.log(`from ${fromName}: ${g.deleted} deleted here (its deletion won)`)
     return { generation: params.generation, name: this.hostName(), home, ...(this.deps.workRoot ? { workRoot: this.deps.workRoot() } : {}), pull, push, remove, refused }
@@ -1035,7 +1131,9 @@ export class MemorySync {
     let merged = 0
     const theirFiles = new Set<string>()
     for (const landing of g.landings.values()) theirFiles.add(landing.localRel)
+    const slice = slicer()
     for (const [remoteRel, landing] of g.landings) {
+      await slice()
       const staged = g.staged.get(remoteRel)
       if (!staged) {
         // The driver skipped it (changed under it, over the budget): the next round asks again.
@@ -1044,7 +1142,7 @@ export class MemorySync {
       const out = this.translated(landing.localRel, staged.data, g.mapping)
       const outSha = await this.hash(out, timings)
       const mode = staged.file.mode & 0o777
-      const dest = this.destination(landing.localRel)
+      const dest = await this.destination(landing.localRel)
       if ('refused' in dest) continue
       let current: Buffer | null = null
       try {
@@ -1058,16 +1156,16 @@ export class MemorySync {
         current = null
       }
       if (landing.as === 'conflict') {
-        if ('refused' in this.destination(landing.localRel)) continue
+        if ('refused' in await this.destination(landing.localRel)) continue
         const copy = join(home, conflictName(landing.localRel, g.fromName, now))
-        if (this.land(copy, out, mode, staged.file.mtime)) {
+        if (await this.land(copy, out, mode, staged.file.mtime)) {
           g.conflicts++
           g.again = true
         }
         continue
       }
       const currentSha = current ? await this.hash(current, timings) : null
-      if ('refused' in this.destination(landing.localRel)) continue
+      if ('refused' in await this.destination(landing.localRel)) continue
       if (currentSha === outSha) {
         // The same bytes once translated: a no-op, remembered as synced.
         ledger[landing.localRel] = { remote: staged.file.sha256, local: outSha }
@@ -1081,15 +1179,17 @@ export class MemorySync {
           landing.as = 'file'
           landing.keepMine = true
         } else {
-          const myMtime = current ? Math.floor(statSync(dest.path).mtimeMs) : 0
+          const myMtime = current ? Math.floor((await stat(dest.path)).mtimeMs) : 0
           const dir = dirname(landing.localRel)
-          const exists = (file: string): boolean => existsSync(join(home, dir, file)) || theirFiles.has(join(dir, file))
+          // The index's links are checked against the dir as listed once, not a file call each.
+          const here = new Set(await readdir(join(home, dir)).catch(() => [] as string[]))
+          const exists = (file: string): boolean => here.has(file) || theirFiles.has(join(dir, file))
           const union = staged.file.mtime >= myMtime ? unionIndex(theirText, myText, exists) : unionIndex(myText, theirText, exists)
           const unionBuf = Buffer.from(union, 'utf8')
           const unionSha = await this.hash(unionBuf, timings)
           if (unionSha !== currentSha) {
-            if ('refused' in this.destination(landing.localRel)) continue
-            if (!this.land(dest.path, unionBuf, mode, Math.max(staged.file.mtime, myMtime, now))) continue
+            if ('refused' in await this.destination(landing.localRel)) continue
+            if (!await this.land(dest.path, unionBuf, mode, Math.max(staged.file.mtime, myMtime, now))) continue
             written++
           }
           // The ledger says the driver's copy landed: the union on disk differs, so the next round sends it back.
@@ -1101,13 +1201,13 @@ export class MemorySync {
       }
       if (landing.keepMine && current) {
         const copy = join(home, conflictName(landing.localRel, this.hostName(), now))
-        const st = statSync(dest.path)
-        if (this.land(copy, current, st.mode & 0o777, Math.floor(st.mtimeMs))) {
+        const st = await stat(dest.path)
+        if (await this.land(copy, current, st.mode & 0o777, Math.floor(st.mtimeMs))) {
           g.conflicts++
           g.again = true
         }
       }
-      if (!this.land(dest.path, out, mode, staged.file.mtime)) continue
+      if (!await this.land(dest.path, out, mode, staged.file.mtime)) continue
       ledger[landing.localRel] = { remote: staged.file.sha256, local: outSha }
       delete state.tombstones[landing.localRel]
       written++
@@ -1117,7 +1217,7 @@ export class MemorySync {
       const landed = params.landed?.[localRel]
       if (landed) ledger[localRel] = { remote: landed, local: sha }
     }
-    this.saveState(state)
+    await this.saveState(state)
     const files = (await this.manifest(home, timings)).entries.length
     if (written || g.deleted || g.conflicts || merged) this.log(`from ${g.fromName}: ${written} written, ${g.deleted} deleted${merged ? `, ${merged} merged` : ''}${g.conflicts ? `, ${g.conflicts} conflict copies` : ''}`)
     return { files, written, deleted: g.deleted, conflicts: g.conflicts, merged, again: g.again }
