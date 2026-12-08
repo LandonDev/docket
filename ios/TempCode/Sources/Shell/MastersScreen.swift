@@ -157,14 +157,21 @@ private struct MasterLines: View {
                     }
                 }
             }
-            // When its batch is expected done, in its board's own words: the time, then how far it has slipped.
+            // When its batch is expected done, in its board's own words: the time, and under it on its edge how
+            // far it has slipped.
             if case .due(let time, let later)? = finish {
-                let due = Text("Done about \(Text(time).fontWeight(.medium))").foregroundStyle(Ink.foreground)
-                (later.isEmpty ? due : Text("\(due)\(Text(", \(later)").foregroundStyle(Ink.muted))"))
+                Text("Done about \(Text(time).fontWeight(.medium))")
+                    .foregroundStyle(Ink.foreground)
                     .font(TextStep.stamp.font)
                     .monospacedDigit()
                     .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                     .accessibilityIdentifier("master-finish-\(row.masterId)")
+                if !later.isEmpty {
+                    Text(later)
+                        .textStep(.stamp)
+                        .monospacedDigit()
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                }
             }
         }
         .padding(.vertical, Layout.rowVertical)

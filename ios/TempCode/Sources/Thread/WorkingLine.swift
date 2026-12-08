@@ -83,10 +83,9 @@ struct TurnLineRow: View {
     }
 
     private func line(_ look: TurnLineModel.Look, busy: SessionMeta.BusyWith? = nil) -> some View {
-        // At an accessibility size the fact stands under the line, on its words' edge: each has the row's width.
-        let stacked = typeSize.isAccessibilitySize
-        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
-        return layout {
+        // The fact stands under the line, on its words' edge, at every size: a second fact goes under the first,
+        // never after it.
+        return VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .leading) {
                 if look.saying {
                     WorkingMark()
@@ -103,16 +102,15 @@ struct TurnLineRow: View {
             if look.saying, let busy, busy.item != nil {
                 Tick(every: MasterLayout.tick) { tick in
                     if let fact = RunWords.lineFact(busy, now: Int(tick.timeIntervalSince1970 * 1000)) {
-                        Text(stacked ? fact.text : ", \(fact.text)")
+                        Text(fact.text)
                             .transcriptType(TranscriptType.line)
                             .foregroundStyle(fact.warn ? Tint.warningText : Ink.muted)
-                            .lineLimit(stacked ? nil : 1)
-                            .padding(.leading, stacked ? TranscriptMetrics.glyphSlot + TranscriptMetrics.glyphGap : 0)
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                            .padding(.leading, TranscriptMetrics.glyphSlot + TranscriptMetrics.glyphGap)
                             .accessibilityIdentifier("working-line-fact")
                     }
                 }
             }
-            if !stacked { Spacer(minLength: 0) }
         }
         .frame(maxWidth: .infinity, minHeight: TranscriptMetrics.line, alignment: .leading)
         .contentShape(Rectangle())
@@ -365,9 +363,9 @@ private final class ShimmerBandView: UIView {
 /// one line (`WatchWords.busyLine`: the host's `busyWith.line`), its lead in
 /// medium ("Running" then "the commit-tier gate"; a line with no lead of ours
 /// said whole), a comma and how long (seconds for the first minute, whole
-/// minutes after, `RunWords.lineAge`), then one fact of whether it is alive
-/// (`RunWords.lineFact`): amber only when it has gone quiet, or the lead itself
-/// when its command never started. A tap opens the agents list when it waits
+/// minutes after, `RunWords.lineAge`), and under the line on its words' edge
+/// one fact of whether it is alive (`RunWords.lineFact`), amber only when it
+/// has gone quiet; the lead itself is amber when its command never started. A tap opens the agents list when it waits
 /// on subagents, and what a command of its own prints when the line names one
 /// (`TaskOutputSheet`). Once shown it stays mounted, folding closed when the wait
 /// ends; folded, its clock stops (`Tick`).
@@ -425,6 +423,7 @@ private struct WatchingLine: View {
             let age = busy.since.map { RunWords.lineAge(ms: max(0, nowMs - $0)) }
             let fact = aged ? RunWords.lineFact(busy.busy, now: nowMs) : nil
             let comma = aged ? "," : ""
+            VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
                 Circle()
                     .strokeBorder(.secondary, lineWidth: 1.5)
@@ -443,14 +442,23 @@ private struct WatchingLine: View {
                 .foregroundStyle(Ink.muted)
                 .lineLimit(1)
                 if aged, let age {
-                    // The line and the age are two facts of one style, a comma between; the fact is amber only when quiet.
-                    Text("\(Text(age))\(Text(fact.map { ", \($0.text)" } ?? "").foregroundStyle(fact?.warn == true ? AnyShapeStyle(Tint.warningText) : AnyShapeStyle(Ink.muted)))")
+                    // The line and the age are two facts of one style, a comma between.
+                    Text(age)
                         .foregroundStyle(Ink.muted)
                         .numeric(age)
                         .padding(.leading, TranscriptMetrics.wordGap)
                         .layoutPriority(1)
                 }
                 Spacer(minLength: 0)
+            }
+            // Whether it is alive stands under the line on its words' edge, amber only when quiet.
+            if let fact {
+                Text(fact.text)
+                    .foregroundStyle(fact.warn ? Tint.warningText : Ink.muted)
+                    .lineLimit(1)
+                    .padding(.leading, TranscriptMetrics.glyphSlot + TranscriptMetrics.glyphGap)
+                    .accessibilityIdentifier("busy-line-fact")
+            }
             }
             .transcriptType(TranscriptType.line)
             .frame(minHeight: TranscriptMetrics.line)

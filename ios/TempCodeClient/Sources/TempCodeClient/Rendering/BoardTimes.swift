@@ -106,38 +106,75 @@ extension MasterBoard {
         time.replacingOccurrences(of: " ", with: "\u{00a0}")
     }
 
-    /// A row's fact. `run`: it is the command's own count or sign of life, said with the line of what the thread
-    /// runs as one comma sentence ("Running the sign-in tests, 14 of 40"); the amber fact and a slip stand apart
-    /// from the row's line, at its end under the row's clock (rowBody.ts `RowFact`).
-    public struct RowFact: Hashable, Sendable {
-        public let text: String
-        /// Quiet past what is normal: the row's one amber thing.
-        public let warn: Bool
-        public let run: Bool
+    /// What a row says of its thread beyond its line, each in its own place (rowBody.ts `rowFacts`; docs/IOS-DESIGN.md
+    /// "The rows, grounded"): `late`, how far its finish has slipped ("28 min late"), under the finish on the row's
+    /// trailing edge; `quiet`, the amber one ("no output for 11m": the thread may be stuck), under that; `run`, the
+    /// command's own count or sign of life ("14 of 40"), which belongs to the line of what the thread runs and is
+    /// one comma sentence with it. A row may be both late and quiet: each is said. "" for a fact the row has not.
+    public struct RowFacts: Hashable, Sendable {
+        public let late: String
+        public let quiet: String
+        public let run: String
 
-        public init(text: String, warn: Bool, run: Bool = false) {
-            self.text = text
-            self.warn = warn
+        public init(late: String = "", quiet: String = "", run: String = "") {
+            self.late = late
+            self.quiet = quiet
             self.run = run
         }
+
+        public static let none = RowFacts()
     }
 
-    /// The one fact a Working row adds about what its thread runs (`RunWords.lineFact`, the thread's own words
-    /// for it): whether it is alive. Gone quiet past what is normal ("no output for 11m", `warn`: the row's one
-    /// amber thing, since the thread may be stuck) is said whichever line the row shows. Then the finish that has
-    /// slipped ("20 min late", muted, from the time its clock shows: `timed`, true only where the row's clock is
-    /// its finish). Either stands apart from the row's line. The quieter facts ("428 of 1471", "last output 4m
-    /// ago", `run`) belong to the line of what it runs, so they are said only when that is the row's line
-    /// (`busy`): a thread that posted a status of its own has said where it stands.
-    public static func fact(_ placed: Placed, now: Int, busy: Bool, timed: Bool) -> RowFact? {
+    /// A Working or Waiting row's facts. Late is said only where the row's clock is its finish (`timed`) and that
+    /// time still stands; the quieter sign of life only where the row's line is what the thread runs (`busy`): a
+    /// thread that posted a status of its own has said where it stands.
+    public static func facts(_ placed: Placed, now: Int, busy: Bool, timed: Bool) -> RowFacts {
         let fact = RunWords.lineFact(placed.row.meta?.busyWith, now: now)
-        if let fact, fact.warn { return RowFact(text: fact.text, warn: true) }
-        if timed, let eta = placed.digest?.eta, EtaWords.etaLive(at: eta.at, now: now) {
-            let late = EtaWords.lateFact(slip: eta.slip)
-            if !late.isEmpty { return RowFact(text: late, warn: false) }
-        }
-        return busy ? fact.map { RowFact(text: $0.text, warn: false, run: true) } : nil
+        var late = ""
+        if timed, let eta = placed.digest?.eta, EtaWords.etaLive(at: eta.at, now: now) { late = EtaWords.lateFact(slip: eta.slip) }
+        return RowFacts(late: late, quiet: fact?.warn == true ? fact?.text ?? "" : "", run: busy && fact?.warn == false ? fact?.text ?? "" : "")
     }
+
+    /// How far along a Working row is, as a whole percent, and what its bar fills to: the host's own number where
+    /// it sends what it is made of (`EtaPercent`, counted on this clock between pushes), else the share of its
+    /// tasks ticked (rowBody.ts `rowPercent`); it never reads 100 on a row that still works. Nil with neither.
+    public static func percent(_ placed: Placed, now: Int) -> Int? {
+        guard placed.group == .working else { return nil }
+        if let said = EtaPercent.of(placed.digest?.eta, now: now) { return said }
+        guard let tally = tally(placed), tally.total > 0 else { return nil }
+        return min(EtaPercent.most, max(0, Int((Double(100 * tally.done) / Double(tally.total)).rounded())))
+    }
+
+    /// "15 of 16 tasks": the tally in words, under the bar (rowBody.ts `tallyWords`).
+    public static func tallyWords(_ tally: Tally) -> String {
+        "\(tally.done) of \(tally.total) \(tally.total == 1 ? "task" : "tasks")"
+    }
+
+    /// One task of a row's open list (docs/IOS-DESIGN.md "The rows, grounded"): its state for its mark, and its
+    /// name as the thread wrote it, the minutes it ends with included: the list has no time column yet to say
+    /// them another way.
+    public struct TaskLine: Hashable, Sendable, Identifiable {
+        public let id: Int
+        public let text: String
+        public let status: TodoStatus
+    }
+
+    /// The tasks a Working row's tally opens in place, in the thread's own order; none where the host sent no
+    /// list (a tally from the thread's count alone has no names to show, so it is no press).
+    public static func taskLines(_ placed: Placed) -> [TaskLine] {
+        guard placed.group == .working, tally(placed) != nil else { return [] }
+        return (placed.digest?.todos ?? []).enumerated().map { index, todo in
+            let status: TodoStatus = switch todo.status {
+            case .completed: .completed
+            case .inProgress: .inProgress
+            default: .pending
+            }
+            return TaskLine(id: index, text: todo.content.trimmingCharacters(in: .whitespacesAndNewlines), status: status)
+        }
+    }
+
+    /// The tally as a reader hears it: "Tasks, 4 of 7 done" (the fold's name), which the eye reads as "4 of 7 tasks".
+    public static func tallySpoken(_ tally: Tally) -> String { "Tasks, \(tally.done) of \(tally.total) done" }
 
     /// A task's name without the estimate it ends with ("Fix the parser (40m)" reads "Fix the parser", and so
     /// does one renamed to what is left, "Fix the parser (4m left)"; the desktop's src/shared/estimate.ts

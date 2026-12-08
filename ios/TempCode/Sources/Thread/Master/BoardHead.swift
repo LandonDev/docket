@@ -8,13 +8,14 @@ import TempCodeContract
 /// board's largest text, the title recipe (`TextStep.screen`), medium once
 /// he has seen it and semibold while he has not, in `foreground` both ways,
 /// whole at every width, with more room over it than under. No badge, no
-/// colour and no "new" label: the weight is the cue. Then one quiet line: first when
-/// the batch will be done ("Done about 9:40 AM", and how far that has
-/// slipped in muted words; with no finish on a host that says why, what
-/// holds it), then how old the update is, and the batch's ⋯ at the line's
-/// end. While something he has not seen is folded or off screen, one press
-/// before the ⋯ says since when it is new ("New since 3:50 AM") and brings
-/// it into view. An old update is no call on him: its age stays
+/// colour and no "new" label: the weight is the cue. Then its quiet facts,
+/// each on a line of its own on the sentence's edge: when the batch will be
+/// done ("Done about 9:40 AM"; with no finish on a host that says why, what
+/// holds it), under that how far the finish has slipped, then how old the
+/// update is, then, while something he has not seen is folded or off
+/// screen, one press that says since when it is new ("New since 3:50 AM")
+/// and brings it into view. The batch's ⋯ stands at the trailing end of the
+/// first of them. An old update is no call on him: its age stays
 /// muted. At an accessibility text size the head is the list's first row
 /// (`MasterView`), so a sentence four lines tall scrolls away with the rest
 /// and nothing of it is cut. Bones before the first answer; "Couldn't load the batch" with
@@ -100,52 +101,31 @@ struct BoardHead<Menu: View>: View {
     /// The update is a summary he asked for (`MasterStatus.summary`): it stands for the updates before it.
     private var summary: Bool { status?.summary == true }
 
-    /// The head's second line: the finish, then the update's age, and at the line's end the way to what he has
-    /// not seen and the batch's menu. The finish is never cut. Beside a finish that says more than a time (a
-    /// slip, a reason) the age gives way; where the press does not fit beside the finish it takes a short line of
-    /// its own under it, the menu staying on the finish's line. A summary's age never gives way: "Summarized 2
-    /// min ago" is its one mark in the head, so it takes that short line when the finish's has no room for it.
+    /// Under the sentence, the head's quiet facts, each on a line of its own on the sentence's edge (grounded:
+    /// a fact goes under the one before it, never beside it): when the batch will be done, or what holds it;
+    /// under that how far the finish has slipped; then how old the update is, where the finish says no more
+    /// than a time, and always for a summary, whose "Summarized 2 min ago" is its one mark here; then the way
+    /// to what he has not seen. The batch's menu stands at the trailing end of the first of them.
     private func facts(now: Int) -> some View {
         let finish = failed ? nil : MasterBoard.headFinish(eta, now: now)
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: MasterLayout.headGap) {
+        return HStack(alignment: .top, spacing: MasterLayout.headGap) {
+            VStack(alignment: .leading, spacing: MasterLayout.lineGap) {
                 finishText(finish)
+                if case .due(_, let later)? = finish, !later.isEmpty {
+                    // Said to a reader with the finish, as one sentence.
+                    Text(later)
+                        .textStep(.stamp)
+                        .monospacedDigit()
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .liveFade(eta?.finish?.slip ?? 0)
+                        .accessibilityHidden(true)
+                }
                 if summary || !says(finish) { age(now: now) }
-                Spacer(minLength: MasterLayout.headGap)
                 press()
-                tucked
-            }
-            VStack(alignment: .leading, spacing: MasterLayout.lineGap) {
-                HStack(spacing: MasterLayout.headGap) {
-                    finishText(finish)
-                    Spacer(minLength: MasterLayout.headGap)
-                    tucked
-                }
-                if summary {
-                    HStack(spacing: MasterLayout.headGap) {
-                        age(now: now)
-                        press()
-                    }
-                } else {
-                    press()
-                }
-            }
-            // On a narrow page the finish and its press can each wrap. A fixed-width press would push the whole head
-            // past the edge of its list row. The menu stays on the finish's line.
-            VStack(alignment: .leading, spacing: MasterLayout.lineGap) {
-                HStack(alignment: .top, spacing: MasterLayout.headGap) {
-                    finishText(finish, lines: nil)
-                    Spacer(minLength: MasterLayout.headGap)
-                    tucked
-                }
-                if summary { age(now: now, wraps: true) }
-                if onShowUnseen != nil {
-                    press(wraps: true)
-                } else if !summary, !says(finish) {
-                    age(now: now, wraps: true)
-                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            tucked
         }
     }
 
@@ -163,39 +143,30 @@ struct BoardHead<Menu: View>: View {
         menu.padding(.vertical, -MasterLayout.menuTuck)
     }
 
+    /// When the batch will be done ("Done about 9:55 PM", the time in medium), or what holds it, whole.
     @ViewBuilder
-    private func finishText(_ finish: MasterBoard.HeadFinish?, lines: Int? = 1) -> some View {
+    private func finishText(_ finish: MasterBoard.HeadFinish?) -> some View {
         switch finish {
-        case .due(let time, let later)?:
-            let due = Text("Done about \(Text(time).fontWeight(.medium))").foregroundStyle(Ink.foreground)
-            Group {
-                if later.isEmpty { due } else { Text("\(due)\(Text(", \(later)").foregroundStyle(Ink.muted))") }
-            }
-            .font(TextStep.stamp.font)
-            .monospacedDigit()
-            .lineLimit(lines)
-            .fixedSize(horizontal: lines != nil, vertical: true)
-            // A finish that moved fades in place: by the host's time and slip, never by the words a tick redraws.
-            .liveFade([eta?.finish?.at ?? 0, eta?.finish?.slip ?? 0])
-            .accessibilityLabel(finish?.plain ?? "")
-            .accessibilityIdentifier("board-finish")
+        case .due(let time, _)?:
+            Text("Done about \(Text(time).fontWeight(.medium))")
+                .foregroundStyle(Ink.foreground)
+                .font(TextStep.stamp.font)
+                .monospacedDigit()
+                // Never cut: at a large size it wraps beside the menu, its time whole (`MasterBoard.whole`).
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                // A finish that moved fades in place: by the host's time, never by the words a tick redraws.
+                .liveFade(eta?.finish?.at ?? 0)
+                .accessibilityLabel(finish?.plain ?? "")
+                .accessibilityIdentifier("board-finish")
         case .held(let lead, let title, let tail)?:
-            // A long name gives way, never what happened to it.
-            Group {
-                if lines == nil {
-                    Text("\(lead)\(title)\(tail)")
-                } else {
-                    HStack(spacing: 0) {
-                        Text(lead).fixedSize()
-                        Text(title).lineLimit(1).truncationMode(.tail)
-                        Text(tail).fixedSize()
-                    }
-                }
-            }
-            .textStep(.stamp)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(finish?.plain ?? "")
-            .accessibilityIdentifier("board-no-finish")
+            // What holds the batch, whole: a cut reason is no reason.
+            Text("\(lead)\(title)\(tail)")
+                .textStep(.stamp)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(finish?.plain ?? "")
+                .accessibilityIdentifier("board-no-finish")
         case nil:
             EmptyView()
         }
@@ -203,16 +174,15 @@ struct BoardHead<Menu: View>: View {
 
     /// The way to what he has not seen, while some of it is out of view: since when it is new, in the rule's words.
     @ViewBuilder
-    private func press(wraps: Bool = false) -> some View {
+    private func press() -> some View {
         if let onShowUnseen {
             // Words of the line's own size, in `foreground` medium; the touch reaches past them, so the line is as
             // tall as its words and nothing under it is covered.
             Button(action: onShowUnseen) {
                 Text(unseenWords)
                     .textStep(.stamp, weight: .medium, tint: Ink.foreground)
-                    .lineLimit(wraps ? nil : 1)
-                    .fixedSize(horizontal: !wraps, vertical: true)
                     .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(MasterLayout.pressReach)
                     .contentShape(Rectangle())
                     .padding(-MasterLayout.pressReach)
@@ -225,13 +195,13 @@ struct BoardHead<Menu: View>: View {
 
     /// How old the update is.
     @ViewBuilder
-    private func age(now: Int, wraps: Bool = false) -> some View {
+    private func age(now: Int) -> some View {
         if let status, !failed, !status.line.isEmpty {
             Text(MasterBoard.updatedWords(ms: now - status.at, summary: summary))
                 .textStep(.stamp)
-                .lineLimit(wraps ? nil : 1)
+                .monospacedDigit()
                 .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: !wraps, vertical: true)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

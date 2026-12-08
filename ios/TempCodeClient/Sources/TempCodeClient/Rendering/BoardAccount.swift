@@ -212,7 +212,8 @@ public enum BoardAccount {
     /// The Updates heading's menu: its one row, ticked while his own messages are listed (Landon: "Add an option
     /// to hide messages from the update timeline"), and the menu's name for a reader.
     public static let myMessagesWords = "Show my messages"
-    public static let updatesMenuLabel = "Updates options"
+    /// The same press while they are listed, which is how a board starts: the word turns, as the thread lines' does.
+    public static let hideMyMessagesWords = "Hide my messages"
 
     /// What a tap on one of the master's updates does, for a reader.
     public static let updateHint = "Opens the chat where this was posted"

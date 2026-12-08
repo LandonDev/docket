@@ -35,6 +35,8 @@ final class BoardFeed {
     private(set) var menuOpen = false
     /// Mark seen is out: the press is busy until the host answers.
     private(set) var marking = false
+    /// The Working rows whose task list he opened in place, by row key: kept while the app runs, as his folds are.
+    private(set) var openTasks: Set<String> = []
     /// Why his last press on Summarize came to nothing, until the board has said it.
     private(set) var summarizeFailure: String?
     /// How he ordered Working (`MasterBoard.WorkingSort`): this device's choice for this master, kept.
@@ -401,6 +403,11 @@ final class BoardFeed {
     /// VoiceOver's double tap elsewhere, a key.
     func menu(_ open: Bool) {
         if menuOpen != open { menuOpen = open }
+    }
+
+    /// His press on a row's tally: its task list opens in place, or closes.
+    func toggleTasks(_ key: String) {
+        if openTasks.contains(key) { openTasks.remove(key) } else { openTasks.insert(key) }
     }
 
     // MARK: his own messages

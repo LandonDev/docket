@@ -42,6 +42,8 @@ struct MasterView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
+    /// The page's ground: a pinned heading stands on it, so rows pass under cleanly.
+    @Environment(\.columnGround) private var ground
     @State private var opened: MasterBoard.Opened
     /// The master's account: its pages, its seen and unseen split, its folds.
     @State private var feed: BoardFeed
@@ -590,39 +592,50 @@ struct MasterView: View {
     }
 
     /// A section's heading: the group's name, with "Done by" over the clock column once its rows show finish
-    /// times; Updates with its one press, Show thread lines.
+    /// times; Updates with its two presses, Show thread lines and Show my messages.
     @ViewBuilder
     private func header(_ section: MasterBoard.Section, input: BoardAccount.Input) -> some View {
         switch section.kind {
         case .updates(let lines):
-            let toggle = ThreadLinesToggle(on: lines, wraps: typeSize.isAccessibilitySize) {
+            let large = typeSize.isAccessibilitySize
+            let lines = HeadingToggle(words: lines ? BoardAccount.hideLinesWords : BoardAccount.linesWords, changed: lines, id: "board-thread-lines", wraps: large) {
                 withAnimation(lines ? Motion.collapse : Motion.expand) { feed.toggleLines(input) }
             }
-            // After the press, one quiet menu: whether his own messages are listed.
-            let menu = UpdatesMenu(messages: feed.messages, onOpen: { feed.menu($0) }) { feed.toggleMessages() }
+            // Beside it, the same control for his own messages: listed is how a board starts.
+            let mine = HeadingToggle(words: feed.messages ? BoardAccount.hideMyMessagesWords : BoardAccount.myMessagesWords, changed: !feed.messages, id: "board-my-messages", wraps: large) {
+                feed.toggleMessages()
+            }
+            // The two presses stand under the heading on its edge where they do not fit beside it (a phone).
+            let under = VStack(alignment: .leading, spacing: 0) {
+                SectionHeader(section.label) { EmptyView() }
+                let presses = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: Layout.rowGap)) : AnyLayout(HStackLayout(spacing: Layout.sectionGap))
+                presses {
+                    lines
+                    mine
+                }
+                .padding(.horizontal, Layout.textEdge)
+                .padding(.bottom, Layout.headingBelow)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(ground.color)
+            }
             Group {
-                if typeSize.isAccessibilitySize {
-                    // Large text: the press stands under the heading, whole, never cut beside it.
-                    VStack(alignment: .leading, spacing: 0) {
-                        SectionHeader(section.label) { EmptyView() }
-                        // The menu stands after the press here too, at the line's end.
-                        HStack(spacing: Layout.rowGap) {
-                            toggle
-                            Spacer(minLength: Layout.rowGap)
-                            menu
-                        }
-                        .padding(.horizontal, Layout.textEdge)
-                    }
+                if large {
+                    under
                 } else {
-                    SectionHeader(section.label) {
-                        HStack(spacing: Layout.rowGap) {
-                            toggle
-                            menu
+                    ViewThatFits(in: .horizontal) {
+                        SectionHeader(section.label) {
+                            HStack(spacing: Layout.sectionGap) {
+                                lines
+                                mine
+                            }
                         }
+                        under
                     }
                 }
             }
-            // What the heading covers of the list's top while it stays there: a row under it cannot be read.
+            .modifier(SectionAir(ground: ground.color))
+            // What the heading covers of the list's top while it stays there, its air included (it is opaque):
+            // a row under it cannot be read.
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { feed.heading($0) }
         case .group(let group):
             SectionHeader(section.label) {
@@ -638,6 +651,7 @@ struct MasterView: View {
                     }
                 }
             }
+            .modifier(SectionAir(ground: ground.color))
         }
     }
 
@@ -1054,5 +1068,17 @@ private struct BoardMenu: View {
             // XCTest still reports the head's identifier for this button, though it is said here too: a proof
             // finds it by its name, "Batch actions".
             .overlay { MenuPress(name: "Batch actions", id: "master-menu", groups: groups, onOpen: onOpen).accessibilityIdentifier("master-menu") }
+    }
+}
+
+/// Sections are parted by air alone: more over a heading than between any two of its rows, on the page's own
+/// ground so rows pass under a pinned heading cleanly.
+private struct SectionAir: ViewModifier {
+    let ground: Color
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.top, MasterLayout.sectionAir - Layout.headingAbove)
+            .background(ground)
     }
 }

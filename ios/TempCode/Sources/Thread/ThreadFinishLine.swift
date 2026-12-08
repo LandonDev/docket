@@ -4,8 +4,8 @@ import TempCodeContract
 
 /// When a thread expects to be done, under its last turn's line (the
 /// desktop's `ThreadFinish` in its strip; docs/agents/etas.md "What he
-/// sees"): "Done about 3:40 PM", the time in medium weight, then how far it
-/// has slipped in muted words. The host's instant (`eta.get`), asked while
+/// sees"): "Done about 3:40 PM", the time in medium weight, and under it on
+/// its edge how far it has slipped. The host's instant (`eta.get`), asked while
 /// the thread works, each minute and when its task tally moves, and said on
 /// this phone's clock (`EtaWords`). Nothing for a master (its board's head
 /// says the batch's finish) or a subagent, for a host that keeps no times,
@@ -28,16 +28,17 @@ struct ThreadFinishLine: View {
             let words = works ? MasterBoard.finish(at: eta?.at, slip: eta?.slip, now: Int(tick.timeIntervalSince1970 * 1000)) : nil
             Group {
                 if case .due(let time, let later)? = words {
-                    let due = Text("Done about \(Text(time).fontWeight(.medium))")
-                    HStack(spacing: 0) {
-                        (later.isEmpty ? due : Text("\(due), \(later)"))
-                            .foregroundStyle(Ink.muted)
-                            // Large text: the finish wraps, its time whole, never cut before its "PM".
-                            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-                            .monospacedDigit()
-                            .padding(.leading, TranscriptMetrics.glyphSlot + TranscriptMetrics.glyphGap)
-                        Spacer(minLength: 0)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Done about \(Text(time).fontWeight(.medium))")
+                        // The slip stands under the finish, never after it.
+                        if !later.isEmpty { Text(later) }
                     }
+                    .foregroundStyle(Ink.muted)
+                    // Large text: the finish wraps, its time whole, never cut before its "PM".
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                    .monospacedDigit()
+                    .padding(.leading, TranscriptMetrics.glyphSlot + TranscriptMetrics.glyphGap)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .transcriptType(TranscriptType.line)
                     .frame(minHeight: TranscriptMetrics.line)
                     .accessibilityElement(children: .combine)

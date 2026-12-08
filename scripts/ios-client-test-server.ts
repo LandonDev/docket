@@ -1585,6 +1585,20 @@ nightRows(NIGHT_WRITES, 3 * HOUR, () => {
   server.registry.append(NIGHT_WRITES, { type: 'user-text', text: 'Go on with the replay.', newPass: true })
   server.registry.append(NIGHT_WRITES, { type: 'status', status: 'running' })
 })
+// Its task list: the row's tally, under its percent.
+nightRows(NIGHT_WRITES, 35 * MIN, () =>
+  at(NIGHT_WRITES, [
+    todos('nw-tasks', [
+      ['Queue a write while offline', 'completed'],
+      ['Keep the queue across a relaunch', 'completed'],
+      ['Replay in order when the network returns', 'completed'],
+      ['Drop a write the server already has', 'completed'],
+      ['Show what is still queued', 'in_progress'],
+      ['Tests for the replay', 'pending'],
+      ['Docs', 'pending']
+    ])
+  ])
+)
 nightState(NIGHT_WRITES, 30 * MIN, 'Writes queue on the phone and replay when the network returns.')
 await nightThread(NIGHT_IPAD, 'iPad layout', THREAD_NIGHT, 7 * HOUR)
 nightRows(NIGHT_IPAD, 5 * HOUR, () => at(NIGHT_IPAD, [{ type: 'user-text', text: 'Lay the offline screens out for the iPad.', newPass: true }, { type: 'status', status: 'running' }]))
@@ -1714,8 +1728,10 @@ const nightShift = new Map<string, number>()
 const shifted = (id: string, inMin: number): number => inMin + (nightShift.get(id) ?? 0)
 const nightTimes = (now: number): Map<string, ThreadEta | null> =>
   new Map<string, ThreadEta | null>([
-    [NIGHT_WRITES, nightEta(now, shifted(NIGHT_WRITES, 40), { basis: { from: 'estimates', samples: 6, ratio: 1.2 }, step: { name: 'Replay queued writes', at: now + 25 * MIN } })],
-    [NIGHT_IPAD, nightEta(now, shifted(NIGHT_IPAD, 55), { slip: 20 * MIN, step: { name: 'Rotation', at: now + 30 * MIN } })],
+    // The percent is the host's own (`progress`, etaPercent.ts): writes at 63 of a hundred with a task list under
+    // it, the iPad layout at 41 with none; Search offline sends none, and has no figure.
+    [NIGHT_WRITES, nightEta(now, shifted(NIGHT_WRITES, 40), { basis: { from: 'estimates', samples: 6, ratio: 1.2 }, step: { name: 'Replay queued writes', at: now + 25 * MIN }, progress: { worked: 63 * MIN, total: 100 * MIN, rate: 0 } })],
+    [NIGHT_IPAD, nightEta(now, shifted(NIGHT_IPAD, 55), { slip: 20 * MIN, step: { name: 'Rotation', at: now + 30 * MIN }, progress: { worked: 41 * MIN, total: 100 * MIN, rate: 0 } })],
     [NIGHT_SEARCH, nightEta(now, shifted(NIGHT_SEARCH, 35))],
     [NIGHT_CONFLICT, nightEta(now, 50, { basis: { from: 'history', samples: 8, waits: [{ kind: 'gate-queue', ms: 20 * MIN, ahead: 2 }] } })],
     [NIGHT_SYNC_LOG, nightEta(now, 85, { startAt: now + 40 * MIN })],

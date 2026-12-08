@@ -517,6 +517,7 @@ private func line(_ kind: TimelineEntry.Kind, title: String? = nil, text: String
         #expect(read(items(earlier: true)).contains("you Go. Use Opus for the reviews."))
         #expect(!read(items(earlier: true, messages: false)).contains { $0.hasPrefix("you ") })
         #expect(BoardAccount.myMessagesWords == "Show my messages")
+        #expect(BoardAccount.hideMyMessagesWords == "Hide my messages")
     }
 
     @Test("hidden, every other row, the rule and the folds are as they were, in Seen updates and with the threads' lines on") func hiddenLeavesTheRest() {

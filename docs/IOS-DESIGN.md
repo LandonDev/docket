@@ -2325,24 +2325,23 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
   every width and text size (the host holds a status to 100 characters; a
   cut sentence can say the opposite of the whole one, and a phone has no
   hover), with more room over it than under: 14 pt over, 6 pt to its
-  quiet line, 10 pt under that. Then one quiet line
-  in the stamp step: first the batch's **finish**, "Done about 9:40 AM" in
-  `foreground` with the time in medium weight, never cut, then how far it
-  has slipped in muted words (", 45 min later than planned"; no colour for
-  late, since amber is for what needs him); with no finish on a host that
-  says why, one muted phrase stands in its place ("No finish yet: iPad
-  layout has no estimate", the name giving way before what happened to
-  it); with neither, nothing. A finish whose moment passed two minutes ago
-  with no new one is not drawn, and none is while the master's host is
-  out of reach. After it the update's **age** ("Updated 20 min ago",
-  muted; past a day "Updated 26 hr ago", past two "Updated 3 days ago"),
-  which gives way beside a finish that says more than a time (a slip, a
-  reason): two muted facts side by side read as one. At the line's end
-  the batch's **⋯** as a bare glyph in a 44 pt touch that reaches past
-  the line (the line is as tall as its words), the glyph on the text edge
-  where every clock ends. At a large text size, or with a long reason,
-  the finish takes its own lines, whole, its time never broken before its
-  "PM" (`MasterBoard.whole`).
+  quiet facts, 10 pt under those. Then its **quiet facts**, each on a
+  line of its own on the sentence's edge, in the stamp step (grounded
+  text: a fact goes under the one before it, never beside it): first the
+  batch's **finish**, "Done about 9:40 AM" in `foreground` with the time
+  in medium weight, never cut; under it how far it has slipped in muted
+  words ("45 min later than planned"; no colour for late, since amber is
+  for what needs him); with no finish on a host that says why, one muted
+  phrase stands in the finish's place, whole ("No finish yet: iPad
+  layout has no estimate"); with neither, nothing. A finish whose moment
+  passed two minutes ago with no new one is not drawn, and none is while
+  the master's host is out of reach. Then the update's **age** ("Updated
+  20 min ago", muted; past a day "Updated 26 hr ago", past two "Updated
+  3 days ago"), left out under a finish that says more than a time (a
+  slip, a reason) unless the update is a summary; then the way to what
+  he has not seen. At the trailing end of the first of them the batch's
+  **⋯** as a bare glyph in a 44 pt touch that reaches past its line, the
+  glyph on the text edge where every clock ends.
   While something besides the head's update is unseen and either some of
   it is folded ("N more" closed, or older ones still on the host) or the
   rule under the unseen updates cannot be read on screen (measured as a
@@ -2428,65 +2427,80 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
   reads in `foreground`, not muted, while it was written after his last
   look (`BoardDigest.stateAt` against the drawn mark): the one sign of
   something new on a thread, which never raises a mark of its own.
-  **A status and when** (Landon: "separate the latest status from the
-  rest of the stuff on the board and make it easier what time it came in,
-  it kind of just clumps together"): where a Working row's line is the
-  thread's own status, when it was posted stands **first**, in a quiet
-  68 pt column of its own after the mark (the stamp step, muted even
-  while the status reads new, never wrapped), then the sentence alone,
-  whole on up to four lines, with nothing after it: the Updates list's
-  own pattern, time then words, so a status and when read one way down
-  the board. The time is `MasterBoard.statusWhen` (rowBody.ts
-  `statusWhen`, from `BoardDigest.stateAt`): how long ago under an hour
-  in the head's words for an age ("just now", "4 min ago"), then its
-  clock time today ("3:40 AM"), "Yesterday", the short weekday inside a
-  week ("Sat") and the day alone before that ("Dec 1"), read again at
-  the board's half-minute tick. A line that is not the thread's own
-  status (what it runs, a task in hand, a question) has no time and
-  starts on the title's edge: it reads as another kind of thing, and no
-  row outside Working has one. At an accessibility size the time stands
-  over its sentence, as in Updates.
-  **The row's fact** stands apart from the line: a command gone quiet
-  past what is normal, "no output for 11m", in `warning` (the row's one
-  amber thing besides a mark: the thread may be stuck) whichever line
-  shows; else a finish that has slipped, "20 min late", muted. Either
-  stands at the line's trailing end, under the row's clock, while all of
-  it fits one line (a wide desk), and on a line of its own at that same
-  edge where it does not (a phone), so the eye finds an amber one down
-  one edge of the board and a slip under the time it is about. The
-  quieter facts, the command's count or sign of life ("428 of 1471",
-  "last output 4m ago"), belong to the line of what the thread runs and
-  are one comma sentence with it ("Running the sign-in tests, 14 of
-  40"; `MasterBoard.RowFact.run`). A row whose command has gone quiet keeps its finish muted, so two
-  signals on one row do not disagree. Under "Done by" the clock keeps a
-  column of its own (62 pt in the stamp step), empty for a row with no
-  finish, so the model mark never stands under that word. A task thread's tally
-  ("3/7") ends the line. The mark is the one amber thing on a waiting row;
-  its words are never amber. The model mark (provider glyph and short
-  name) stands beside the title only while the whole title fits: the
-  title's words come first. A child on another host carries that host's
-  glyph after its title. A stopped thread shows **Resume** at the row's
-  end (under its words at an accessibility size, where the clock also goes
-  under the title once both no longer fit one line); every other verb is in
-  the row's menu. A subagent that waits on him
-  is one line under its thread's row (the amber mark, its title, what it
-  asks) and opens the agent's own thread; working subagents are not
-  listed: they are in the thread.
-- **A row that waits or landed** is one line read down the list as
-  columns, with no status mark (the heading says the state): the type
-  glyph, the title, its cause right after it in muted ("In the gate queue
-  behind 2", "Waiting for Rollup writer", "Fable 5.2 limit", "Waiting on
-  the link to Mac"; a landed thread's "Not landed" or a research thread's
-  summary) and its clock at the row's end (a landing's time today, its day
-  before). On a wide list (an iPad's board) the causes start on one edge, 240 pt
-  from the title's (`MasterLayout.causeEdge`; a longer title pushes its
-  own); on a phone the cause goes under the title. The words sit at the top of the row's 44 pt, so a heading is
-  as far from a one-line row as from a two-line one. A landing since his
-  last look reads in `foreground` medium; one he has seen, muted, its glyph
-  too. His last look is the host's (the later of the drawn mark's `at` and
-  `lookedAt`), so the phone and the desktop agree; on a host that keeps no
-  mark nothing reads new. A waiting row whose finish has slipped says so
-  after its cause.
+  **The rows, grounded** (2026-12-08; this replaces the row's two lines
+  and its comma facts). Landon: "everything looks way too clumped
+  together … present ALL of the same information but in a much better
+  way that is much easier to see and understand (emphasis on ETA and
+  percentage and the x late)", and his rule, which every text on the
+  board is held to (docs/DESIGN.md "Grounded text"): no texts of
+  different size or weight side by side unless each stands in its own
+  column on its own edge; every text shares an edge with what is over
+  and under it; a second fact goes under the first, never after it; two
+  sizes at most; the model keeps its mark. The desktop's row has five
+  columns (docs/LAYOUT.md "The rows, on columns"); a phone has two, and
+  the edges still hold. **The thread's column**: the type glyph and the
+  title in medium, whole on up to two lines, a far host's glyph after
+  it; under the title, on its edge, the status mark (in the lead column)
+  and the row's line in the row's own size, whole on up to four lines;
+  under the line **when the status was said** ("21 min ago", the stamp
+  step, muted even while the status reads new: `MasterBoard.statusWhen`,
+  the words and rule as before, only for a line that is the thread's own
+  status); under that **how far along it is**: the percent in the row's
+  size, semibold ("63%"), under it a bar of one length on every row
+  whose fill is the percent, under the bar the tally of its tasks in
+  words ("15 of 16 tasks", `MasterBoard.tallyWords`), which is the
+  press that opens the thread's task list in place where the host sent
+  one (`MasterBoard.taskLines`, `BoardFeed.openTasks`): each task's mark
+  in the lead column, its words on the title's edge; a reader hears
+  "Tasks, 4 of 7 done". A task's own expected time is not on the
+  phone's list yet. The percent is the
+  host's own where it sends what it is made of (`EtaPercent`, the twin
+  of src/shared/etaPercent.ts `percentOf` held to its cases; it counts
+  on at the board's tick between pushes), else the share of the tasks
+  ticked; never 100 on a row that works; with neither there is no
+  figure and no bar. The figure never animates; the fill slides to its
+  new length (not under Reduce Motion). **The trailing column**, every
+  text of it ending on the board's right edge under "Done by": the
+  provider's mark (with the model's name where the board is wide, an
+  iPad; the name is said to a reader everywhere) and the **finish** in
+  the row's size, semibold (76 pt, kept empty for a row with no finish
+  so nothing else stands under that word); under the finish **how late**
+  it is in `foreground` medium ("28 min late", never amber); under that
+  the amber **"no output for 11m"** of a command gone quiet past what is
+  normal, the row's one amber thing besides a mark. A row both late and
+  quiet says both (`MasterBoard.facts`, rowBody.ts `rowFacts`), and
+  beside a quiet command the finish and its lateness read muted, so two
+  signals on a row do not disagree. The command's count or sign of life
+  ("428 of 1471", "last output 4m ago") belongs to the line of what the
+  thread runs and is one comma sentence with it. Two sizes only: the
+  row's (`title`) and the caption (`stamp`); emphasis is weight and ink.
+  A Working row is one object: 12 pt of air over and under it, more than
+  any gap inside it, and a hairline over it. At an accessibility size
+  there is one column: the finish, its lateness and the quiet fact stand
+  first under the title on its edge. A stopped thread shows **Resume**
+  at the row's end (under its words at an accessibility size); every
+  other verb is in the row's menu. A subagent that waits on him is one
+  line under its thread's row (the amber mark, its title, what it asks)
+  and opens the agent's own thread; working subagents are not listed:
+  they are in the thread.
+- **A row that waits or landed** keeps the same edges, with no status
+  mark (the heading says the state): the type glyph and the title, whole
+  on up to two lines; under the title on its edge its cause in the stamp
+  step ("In the gate queue behind 2", "Waiting for Rollup writer", "Fable
+  5.2 limit", "Waiting on the link to Mac"; a landed thread's "Not
+  landed" or a research thread's summary); on the trailing edge its
+  clock (a finish under "Done by" in the row's size, semibold; a
+  landing's time today, its day before, in the stamp step) with how late
+  the finish is under it. A thing that has not started
+  (`BoardComingRow`) reads the same way. The words sit at the top of the
+  row's 44 pt, so a heading is as far from a one-line row as from a
+  two-line one. A landing since his last look reads in `foreground`
+  medium; one he has seen, muted, its glyph too. His last look is the
+  host's (the later of the drawn mark's `at` and `lookedAt`), so the
+  phone and the desktop agree; on a host that keeps no mark nothing
+  reads new. **Sections** are parted by air alone: 36 pt over each
+  heading, more than any gap between its rows, no rule and no card; the
+  board is one column at every width, the iPad's too.
 - **The folds**: Waiting shows the rows with a cause, then the queue's next
   three over "57 more in the queue"; Landed shows what is new to him over
   "64 earlier" once more than three are seen. A fold is a row with a
@@ -2569,26 +2583,31 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
   place with his own messages to the master as "You …" lines (a tap brings
   the chat forward at that message) and Older, which pages back about ten
   lines a press. **His own messages can be left out** (Landon: "Add an option to
-  hide messages from the update timeline"): after Show thread lines the
-  heading holds one quiet menu (a small ⋯, `UpdatesMenu`) with one row,
-  "Show my messages", ticked while they are listed, which is the default.
-  Unticked, his "You …" entries are no rows at all: the folds, the day
-  headings and the "You last looked" rule are laid out without them
+  hide messages from the update timeline", then "When I asked for the
+  toggle 'Show thread lines' I meant my responses not the models"):
+  beside Show thread lines the heading holds a second press of the same
+  kind, "Hide my messages" while they are listed, which is how a board
+  starts, and "Show my messages" in `foreground` once he has hidden
+  them (`HeadingToggle`; there is no menu). The two presses stand
+  beside the heading where they fit (an iPad, most phones), on a line
+  under it on its edge where they do not, and one over the other at an
+  accessibility size. Hidden,
+  his "You …" entries are no rows at all: the folds, the day headings
+  and the "You last looked" rule are laid out without them
   (`BoardAccount.Input.messages`, as accountModel.ts `timedOf` drops
   them), with the thread lines on or off and inside Seen updates, and
   nothing says what is hidden (no "3 hidden"). With his messages hidden
-  and nothing else to list the heading stands alone, so the menu stays
-  in reach. At an accessibility size the press takes a second line
-  sooner than lose its end beside the menu. The choice is his for this board, kept on the device across
+  and nothing else to list the heading stands alone, so the press stays
+  in reach. The choice is his for this board, kept on the device across
   launches (`BoardFeed.messages`, UserDefaults), not on the wire.
   Hidden, they fill no page either: a first read and Older go on past
-  them (`BoardTimeline.accountLines`). While this menu or the batch's ⋯
-  is open over the rows the visit rests (`BoardFeed.menuOpen`): a row
-  under a menu is not before him, though the press that opened it was a
-  touch. Both are the system's menus behind a press that tells when its
-  menu is about to show and when it has ended (`MenuPress`, a `UIButton`
-  over the glyph), so the rest holds however the menu was opened: a
-  finger, VoiceOver, a key.
+  them (`BoardTimeline.accountLines`). While the batch's ⋯ is open over
+  the rows the visit rests (`BoardFeed.menuOpen`): a row under a menu
+  is not before him, though the press that opened it was a touch. It is
+  the system's menu behind a press that tells when its menu is about to
+  show and when it has ended (`MenuPress`, a `UIButton` over the
+  glyph), so the rest holds however the menu was opened: a finger,
+  VoiceOver, a key.
   **Summarize** (Landon: "I want a 'summarize' button to press when
   there is more than 2 unread status updates that will turn ALL the past
   status updates into one status line for me and archive the rest"; the
@@ -2657,11 +2676,11 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
   as it stands; a step's end or the batch's moved time is of no thread
   and takes no tap. An entry from a host that names no row is plain. While the pages held stop short of the mark, the unseen
   side ends in "Load older updates". On a host that keeps no mark nothing
-  reads unseen and the section is that history alone. The heading's one
-  press, **Show thread lines** ("Hide thread lines" in `foreground` while
-  they show: a phone has no pressed look to trust, so the word turns; no
-  fill; its touch reaches past its words without making the heading
-  taller; at an accessibility size it stands under the heading, whole),
+  reads unseen and the section is that history alone. The heading's
+  first press, **Show thread lines** ("Hide thread lines" in `foreground`
+  while they show: a phone has no pressed look to trust, so the word
+  turns; no fill; its touch reaches past its words without making the
+  heading taller),
   lays what the threads said and what happened to them in its place
   in time between the updates, one quieter line each in the meta step
   (two lines at most, 6 pt between lines of different threads): a

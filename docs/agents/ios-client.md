@@ -773,6 +773,10 @@
   Menus: the board's two menus (the batch's and Updates', which holds "Show my messages") are `MenuPress`
   (MasterStyles.swift), a `UIButton` whose presenter says when its menu shows and has gone, so the visit rests
   while one is open (`BoardFeed.menu`); the box cannot compile it, so a change there needs a Mac build.
+  Grounded text (docs/DESIGN.md; IOS-DESIGN.md "The rows, grounded"): a board row is two columns of stacked
+  facts (`LiveRowLabel`, `DenseRowLabel` in BoardRows.swift), `MasterBoard.facts` says each fact for its own
+  place, and `Rendering/EtaPercent.swift` is the percent's twin of src/shared/etaPercent.ts, held to its cases
+  (EtaPercentTests); re-port it when that file's `PERCENT_CASES` change.
   Summarize: `Rendering/BoardSummary.swift` (`SummaryHold`, the twin of useTimeline.ts `took`: what each answer
   about a summary means, pure and run on the box) under `BoardTimelineReader.summarize`; the archive is
   `BoardAccount.archivedBy` in `items`. No model runs under the test server, so it plays the master:

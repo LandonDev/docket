@@ -19,9 +19,16 @@ enum MasterLayout {
     static let headTop: CGFloat = 10
     /// Between a row's two lines.
     static let lineGap: CGFloat = 2
-    /// Where a waiting or landed row's cause starts after its title on a wide list (an iPad's board); a phone's
-    /// row is narrower than this and a cause, so there it goes under the title.
-    static let causeEdge: CGFloat = 240
+    /// A Working row is one object: this much air over and under it, more than any gap inside it, and a hairline
+    /// over it.
+    static let rowAir: CGFloat = 12
+    /// Over each section's heading: more than any gap between its rows, so sections are parted by air alone.
+    static let sectionAir: CGFloat = 36
+    /// A finish's column on a row's trailing edge, wide enough for "12:40 PM" in the row's own size, semibold.
+    static let finishColumn: CGFloat = 76
+    /// A Working row's bar: one length on every row, so the eye can run down them.
+    static let barWidth: CGFloat = 112
+    static let barHeight: CGFloat = 4
     /// The account's time column, wide enough for "59 min ago" and "12:08 PM" in the stamp step.
     static let timeColumn: CGFloat = 68
     /// How often the rows' clocks and the status's age are read again, in seconds.
@@ -31,19 +38,14 @@ enum MasterLayout {
     /// How far the head's menu and its press reach past their line, above and below: their touch stays 44 pt and
     /// 32 pt while the line is as tall as its words.
     static let menuTuck: CGFloat = 12
-    /// A clock's column under "Done by", wide enough for "12:40 PM" in the stamp step: a row with no finish keeps
-    /// it empty, so nothing else stands under that word.
-    static let clockColumn: CGFloat = 62
     /// How far a heading's press reaches past its words, each way, without making the heading taller.
     static let pressReach: CGFloat = 10
     /// The unseen foot of a console's text, which a follow-the-tail scroll lands on.
     static let tailAnchor: CGFloat = 1
     /// How long the batch must hold still before the account's newest page is read again.
     static let feedSettle: Duration = .milliseconds(400)
-    /// How many lines a live row's status may take: a thread's status of the cap's hundred characters is whole on a phone.
-    static let statusLines = 2
-    /// How many lines a thread's own status may take beside its time column: the column narrows the sentence, and a
-    /// status of the cap's hundred characters is still whole.
+    /// How many lines a live row's line may take beside the row's trailing column: a status of the cap's hundred
+    /// characters is whole.
     static let postedLines = 4
     /// The longest his Stop of a step holds the board still while its process ends; a step that stops sooner, or a
     /// refusal, lets go at once.

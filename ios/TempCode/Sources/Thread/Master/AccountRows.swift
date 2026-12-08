@@ -330,57 +330,34 @@ struct BoardAccountRow: View {
 /// The bones' sample: an update of the usual length.
 private let accountSample = "The new board is built; I am fixing its rows."
 
-/// The Updates heading's one press: Show thread lines, and Hide thread lines while they show (a phone has no
-/// pressed look to trust, so the word turns; no fill either way: a filled pill beside a heading would read as a
-/// badge). Its touch reaches past its words without making the heading taller than the others.
-struct ThreadLinesToggle: View {
-    let on: Bool
-    /// Large text: the words take a second line sooner than lose their end beside the menu.
+/// One of the Updates heading's two presses (docs/IOS-DESIGN.md "Updates"; Landon: "When I asked for the toggle
+/// 'Show thread lines' I meant my responses not the models"): "Show thread lines", and "Show my messages" for his
+/// own "You …" lines, the same control side by side, each ruling its own thing. A phone has no pressed look to
+/// trust, so the word turns ("Hide …" while they show); no fill either way: a filled pill beside a heading would
+/// read as a badge. The words read in `foreground` while the press stands off its default (thread lines shown,
+/// his messages hidden), muted at rest. Its touch reaches past its words without making the heading taller.
+struct HeadingToggle: View {
+    let words: String
+    /// The press stands off its default.
+    let changed: Bool
+    let id: String
+    /// Large text: the words take a second line sooner than lose their end.
     var wraps = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Text(on ? BoardAccount.hideLinesWords : BoardAccount.linesWords)
-                .textStep(.heading, tint: on ? Ink.foreground : Ink.muted)
+            Text(words)
+                .textStep(.heading, tint: changed ? Ink.foreground : Ink.muted)
                 .lineLimit(wraps ? nil : 1)
                 .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
+                .fixedSize(horizontal: !wraps, vertical: true)
                 .padding(MasterLayout.pressReach)
                 .contentShape(Rectangle())
                 .padding(-MasterLayout.pressReach)
         }
         .buttonStyle(.pressableStatic)
-        .accessibilityIdentifier("board-thread-lines")
-    }
-}
-
-/// The Updates heading's one quiet menu, after Show thread lines (docs/IOS-DESIGN.md "Updates"; Landon: "Add an
-/// option to hide messages from the update timeline"): one row, "Show my messages", ticked while his own "You …"
-/// lines are listed, which is the default. Nothing says what is hidden.
-struct UpdatesMenu: View {
-    let messages: Bool
-    /// The menu opened over the board's rows, or closed: nothing under it is before him while it is up.
-    let onOpen: (Bool) -> Void
-    let onToggle: () -> Void
-
-    var body: some View {
-        Glyph(.ellipsis, size: .small)
-            .foregroundStyle(Ink.muted)
-            .accessibilityHidden(true)
-            .padding(MasterLayout.pressReach)
-            // The press reaches past the glyph without making the heading taller.
-            .overlay {
-                MenuPress(
-                    name: BoardAccount.updatesMenuLabel,
-                    id: "board-updates-menu",
-                    groups: [[.init(title: BoardAccount.myMessagesWords, on: messages, id: "board-show-my-messages", action: onToggle)]],
-                    onOpen: onOpen
-                )
-                // Said here too: a container's identifier would else stand in for the UIKit button's own.
-                .accessibilityIdentifier("board-updates-menu")
-            }
-            .padding(-MasterLayout.pressReach)
+        .accessibilityIdentifier(id)
     }
 }
 

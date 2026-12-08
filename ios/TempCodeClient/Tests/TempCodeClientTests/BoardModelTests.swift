@@ -809,20 +809,48 @@ private let evening = 1_796_614_260_000
         #expect(MasterBoard.finishLine(at: nil, slip: nil, now: now, zone: chicago) == "")
     }
 
-    @Test("a row's one fact: gone quiet first, then how late, then the command's sign of life where the line is what it runs") func rowFact() {
+    @Test("a row's facts, each in its own place: how late, gone quiet, and the command's sign of life where the line is what it runs") func rowFacts() {
         let quiet = SessionMeta.BusyWith(line: "Running the whole suite", since: now - 34 * 60_000, quietSince: now - 11 * 60_000, lastOutputAt: now - 11 * 60_000)
         let alive = SessionMeta.BusyWith(line: "Running the whole suite", since: now - 34 * 60_000, lastOutputAt: now - 4 * 60_000)
         func row(_ busy: SessionMeta.BusyWith?, late: Int? = nil) -> MasterBoard.Placed {
             let eta = ThreadEta(at: now + 20 * 60_000, low: now, high: now + 40 * 60_000, asOf: now, slip: late, basis: basis)
             return placed([thread("work", status: .running, busyWith: busy)], digests: ["work": BoardDigest(eta: eta)])[0]
         }
-        #expect(MasterBoard.fact(row(quiet, late: 20 * 60_000), now: now, busy: false, timed: true) == MasterBoard.RowFact(text: "no output for 11m", warn: true))
-        #expect(MasterBoard.fact(row(alive, late: 20 * 60_000), now: now, busy: true, timed: true) == MasterBoard.RowFact(text: "20 min late", warn: false))
+        // A row both late and quiet says both.
+        #expect(MasterBoard.facts(row(quiet, late: 20 * 60_000), now: now, busy: false, timed: true) == MasterBoard.RowFacts(late: "20 min late", quiet: "no output for 11m"))
+        #expect(MasterBoard.facts(row(alive, late: 20 * 60_000), now: now, busy: true, timed: true) == MasterBoard.RowFacts(late: "20 min late", run: "last output 4m ago"))
         // Late is said only where the row's clock is its finish.
-        #expect(MasterBoard.fact(row(alive, late: 20 * 60_000), now: now, busy: true, timed: false) == MasterBoard.RowFact(text: "last output 4m ago", warn: false, run: true))
+        #expect(MasterBoard.facts(row(alive, late: 20 * 60_000), now: now, busy: true, timed: false) == MasterBoard.RowFacts(run: "last output 4m ago"))
         // A thread that posted a status of its own has said where it stands: the quieter fact is left off.
-        #expect(MasterBoard.fact(row(alive), now: now, busy: false, timed: true) == nil)
-        #expect(MasterBoard.fact(row(nil), now: now, busy: true, timed: true) == nil)
+        #expect(MasterBoard.facts(row(alive), now: now, busy: false, timed: true) == .none)
+        #expect(MasterBoard.facts(row(nil), now: now, busy: true, timed: true) == .none)
+        // Gone quiet is said whichever line the row shows.
+        #expect(MasterBoard.facts(row(quiet), now: now, busy: true, timed: false) == MasterBoard.RowFacts(quiet: "no output for 11m"))
+    }
+
+    @Test("a row's percent: the host's own where it sends what it is made of, else the share of tasks ticked, never 100") func rowPercent() {
+        func row(progress: ThreadEta.Progress? = nil, todos: [BoardDigest.Todo] = [], status: SessionStatus = .running) -> MasterBoard.Placed {
+            let eta = ThreadEta(at: now + 20 * 60_000, low: now, high: now + 40 * 60_000, asOf: now, basis: basis, progress: progress)
+            return placed([thread("work", status: status)], digests: ["work": BoardDigest(todos: todos, eta: eta)])[0]
+        }
+        func todo(_ done: Bool) -> BoardDigest.Todo { BoardDigest.Todo(content: "t", status: done ? .completed : .pending) }
+        #expect(MasterBoard.percent(row(progress: .init(worked: 1_800_000, total: 3_600_000, rate: 1)), now: now) == 50)
+        // It counts on between pushes.
+        #expect(MasterBoard.percent(row(progress: .init(worked: 1_800_000, total: 3_600_000, rate: 1)), now: now + 60_000) == 51)
+        // The host's number wins over the tally's share.
+        #expect(MasterBoard.percent(row(progress: .init(worked: 900_000, total: 3_600_000, rate: 0), todos: [todo(true), todo(false)]), now: now) == 25)
+        // No number from the host: the share of the tasks ticked, and never 100 while it works.
+        #expect(MasterBoard.percent(row(todos: [todo(true), todo(true), todo(false)]), now: now) == 67)
+        #expect(MasterBoard.percent(row(todos: [todo(true), todo(true)]), now: now) == 99)
+        #expect(MasterBoard.percent(row(), now: now) == nil)
+        #expect(MasterBoard.tallyWords(.init(done: 15, total: 16)) == "15 of 16 tasks")
+        #expect(MasterBoard.tallyWords(.init(done: 0, total: 1)) == "0 of 1 task")
+        #expect(MasterBoard.tallySpoken(.init(done: 4, total: 7)) == "Tasks, 4 of 7 done")
+        // The open list: the host's tasks in order, each as the thread wrote it (its minutes kept: no column says them yet); none without a list.
+        let listed = row(todos: [BoardDigest.Todo(content: "Queue a write (40m)", status: .completed), BoardDigest.Todo(content: "Replay", status: .inProgress), todo(false)])
+        #expect(MasterBoard.taskLines(listed).map(\.text) == ["Queue a write (40m)", "Replay", "t"])
+        #expect(MasterBoard.taskLines(listed).map(\.status) == [.completed, .inProgress, .pending])
+        #expect(MasterBoard.taskLines(row()).isEmpty)
     }
 
     @Test("a task's name loses the minutes it ends with") func estimates() {
