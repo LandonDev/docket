@@ -72,18 +72,6 @@ enum LiveTabs {
     }
 }
 
-/// The live, top-level document URL, from AXWebArea rather than editable browser chrome (§25.12's `BrowserAddress`).
-public func activeBrowserURL(_ window: AXUIElement) -> String? {
-    let found = LiveTabs.scan(window)
-    let areas = found.webAreas.map { el in
-        let a = AX.batch(el, ["AXTitle", "AXURL"])
-        return BrowserAddress.Area(title: AX.string(a["AXTitle"]?.value), url: AX.string(a["AXURL"]?.value))
-    }
-    return BrowserAddress.page(capped: found.capped, areas: areas) {
-        found.tabs.map(LiveTabs.info).first { $0.selected }.map { PageRule.Tab(title: $0.title) }
-    }
-}
-
 /// §25.4's tab selection, for the ComputerService handlers: they call it under the app's exclusive action
 /// slot (§1), held from the selection through the wait, the steps and the observation, so two threads
 /// never switch each other's tab between a selection and a read. Resolution (`AppWindows.resolveTarget`)

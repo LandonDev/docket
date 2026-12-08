@@ -501,7 +501,8 @@ the local socket, as it can for every held act (the "shell: not caught" row
 above). Every other path is closed: no tool names `decide` or `decline`, Away
 answers questions and permission cards and a request is neither, a far
 parent's `thread.answer` answers cards and questions only, and the box
-browser and computer use refuse TempCode's own pages.
+browser refuses TempCode's own pages. Computer use on a Mac or PC does not
+(below, "What this cannot catch").
 
 **The tools** (the outbox module's own `tools`, in every Work thread, on the
 one mount: Claude in-process, Codex and Muse through `app.workTools`; a mail
@@ -588,12 +589,10 @@ and asks LifeOS again once Work is on: with Work off the host holds no
 LifeOS session, so a removed thread's mail he scheduled can go at his time
 while Work stays off, the schedule he set being what lets it go); Mail's own scheduled controls
 (work-kit's) name no revision, so Send now, Move and Cancel from an older
-Mail window act on the schedule as it stands; the browser fence checks a
-step's address once, as the step begins, so a page that moves focus to a
-`/ui` window during the step's own keys is not caught (Mac and PC alike: a
-per-key check needs the native services). It needs his `/ui` signed in, in
-a browser on a machine a Work thread drives: never sign `/ui` in there and
-it is closed.
+Mail window act on the schedule as it stands; and computer use on a Mac or
+PC reaches Docket's own pages in a browser (accepted by the owner on
+2026-12-08, below). That needs his `/ui` signed in, in a browser on a
+machine a Work thread drives: never sign `/ui` in there and it is closed.
 
 Each round of the hold's review also closed: a later send refused on a
 LifeOS draft whose thread is gone; every unmarked LifeOS schedule checked
@@ -672,17 +671,22 @@ outbox.test.ts): a thread (no tool names `decide` or `decline`, and a
 thread), a guest or read key, a key made for an MCP client and another host
 over the link (`mustBePerson`), a far parent (`thread.answer` answers cards
 and questions only; a request is neither), Away by any kind and its flips
-(a request never enters the card stream), and computer use or a browser an
-agent drives (the fences: the box browser refuses TempCode's own origins at
-network dispatch, and the computer tools refuse a browser on one).
+(a request never enters the card stream), and the box browser (it refuses
+TempCode's own origins at network dispatch).
 
 **What this cannot catch.** A thread's shell runs as the same user as the
 server and can reach the local socket, as it can for every held act; a
 press there is a press. A thread may list more than he meant: it is still
-only a card he reads and ticks, each row bound to what it shows. A browser the
-computer service cannot recognize, or one at an address this host does not
-know as its own (a new tunnel name before the host learns it), is outside
-the fences.
+only a card he reads and ticks, each row bound to what it shows. Computer use
+on a Mac or PC can reach Docket's own pages in a browser, a Work thread's
+included: a thread set on it could open `/ui` where he is signed in and
+press his own held act there. The owner accepted that on 2026-12-08 ("I
+honestly don't even care about having the rule"), after the check that
+stood here from 2026-11-24 refused 17 to 23 real calls (background tabs,
+every Electron app, pages not yet drawn) and sent threads to scripts of
+their own (docs/computer-protocol.md §25.12). The box browser's fence still
+stands, and an address it does not know as this host's (a new tunnel name
+before the host learns it) is outside it.
 
 ## Approve everything automatically
 

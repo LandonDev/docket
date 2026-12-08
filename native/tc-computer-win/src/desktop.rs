@@ -58,11 +58,6 @@ pub trait Desktop: Send + Sync + 'static {
     /// The left button let go where the pointer is, as real input carrying the service's tag.
     fn left_up(&self) {}
 
-    /// The active, top-level browser document URL, if UI Automation can read it.
-    fn browser_url(&self, _pid: i64, _window: Option<&WindowRef>) -> Option<String> {
-        None
-    }
-
     // ── input (§29.4) ───────────────────────────────────────────────────
 
     /// The window of `pid` that `window` names (none: its main window), for input and capture.

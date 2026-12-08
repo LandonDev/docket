@@ -33,7 +33,7 @@ func roundTrip<T: Codable>(_ type: T.Type, _ value: JSONValue, sourceLocation: S
 func allMethods() -> [any ContractMethod.Type] { [
     Methods.Initialize.self, Methods.Shutdown.self, Methods.PermissionsGet.self, Methods.PermissionsRequest.self,
     Methods.AppsList.self, Methods.AppsLaunch.self, Methods.SessionOpen.self, Methods.SessionClose.self,
-    Methods.BrowserTarget.self, Methods.StateGet.self, Methods.ActionRun.self, Methods.ActionBatch.self, Methods.CaptureScreenshot.self,
+    Methods.StateGet.self, Methods.ActionRun.self, Methods.ActionBatch.self, Methods.CaptureScreenshot.self,
     Methods.CaptureStreamStart.self, Methods.CaptureStreamStop.self, Methods.InputProbe.self,
     Methods.InputRestoreSession.self, Methods.ClipboardState.self
 ] }

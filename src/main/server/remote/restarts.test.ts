@@ -9,7 +9,7 @@ const deferred = () => {
 const flush = () => new Promise((r) => setTimeout(r, 0))
 
 describe('a restart of the fixed port', () => {
-  it('is listening before its endpoints are published, so the boot goes on while the old proofs expire', async () => {
+  it('is listening before its endpoints are published, so the boot goes on while linked hosts take them', async () => {
     const publish = deferred()
     const steps: string[] = []
     const restart = chainRestart(Promise.resolve(), async () => void steps.push('listen'), async () => {

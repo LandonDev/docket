@@ -1,5 +1,4 @@
 import { KNOWN_APP_NAMES } from '@shared/appName'
-import { resolvesToTempCodeOrigin, TEMPCODE_ORIGIN_REFUSAL, type TempCodeOrigins } from '../remote/tempcodeOrigins'
 import { errorLine } from '@shared/computer/errorWords'
 import { hostErrorLine } from '@shared/computer/hostErrors'
 import type { ConfirmNeed } from '@shared/computer/policy'
@@ -247,26 +246,6 @@ export function refusedTarget(app: { pid: number; bundleId: string | null; name?
   if (work && ((id && mirrors(id)) || MIRROR_WORDS.test(app.name ?? ''))) return hostErrorLine('refused_app', 'mirror')
   if (use === 'act' && id && (WINDOWS_PROMPT_EXES.includes(id) || REFUSED_ACT_BUNDLES.some((b) => b.toLowerCase() === id))) return hostErrorLine('refused_app', promptsOf(id))
   return null
-}
-
-export const BROWSER_ADDRESS_UNAVAILABLE = 'refused: the computer service could not verify this browser tab’s address.'
-
-export const BROWSER_PEER_UNCONFIRMED = 'refused: a linked computer has not said where it serves yet.'
-
-export async function refusedBrowserTarget(target: { browser: boolean; url?: string }, origins: TempCodeOrigins, input = false): Promise<string | null> {
-  if (!target.browser) return null
-  if (input && origins.linkedEndpointsUnknown) return BROWSER_PEER_UNCONFIRMED
-  if (!target.url || !URL.canParse(target.url)) return BROWSER_ADDRESS_UNAVAILABLE
-  try {
-    return await resolvesToTempCodeOrigin(target.url, origins) ? TEMPCODE_ORIGIN_REFUSAL : null
-  } catch {
-    return BROWSER_ADDRESS_UNAVAILABLE
-  }
-}
-
-/** Old native services cannot read a browser address. Known browsers stay off limits until the service is updated. */
-export function knownBrowser(app: { bundleId: string | null; name: string }): boolean {
-  return /chrome|chromium|safari|firefox|msedge|microsoft edge|brave|opera|vivaldi|waterfox|librewolf|zen browser|floorp|tor browser|thebrowser\.browser|\barc\b|\borion\b|\baside(browser)?\b/i.test(`${app.bundleId ?? ''} ${app.name}`)
 }
 
 const promptsOf = (id: string): 'prompts' | 'windows-prompts' => (WINDOWS_PROMPT_EXES.includes(id) ? 'windows-prompts' : 'prompts')

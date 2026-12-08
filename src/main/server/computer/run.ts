@@ -1,4 +1,3 @@
-import type { TempCodeOrigins } from '../remote/tempcodeOrigins'
 import type { z } from 'zod'
 import {
   COMPUTER_WAIT,
@@ -23,7 +22,7 @@ import {
 import { buildPrior, lastInputEffect } from '@shared/computer/batchStop'
 import { COMPUTER_ACTIONS, COMPUTER_TOOLS, formatStepLine, mayRunAtAx, type ActionClass, type ComputerToolName } from '@shared/computer/tools'
 import { actionWords, asFourTool, computerActivity, computerApprovalInput, computerApprovalTitle, computerHeldTitle, needsApproval, type AppsOutcome, type TitleContext } from '@shared/computer/words'
-import { BROWSER_PROOF_EXPIRED, errorLine, type ErrorContext } from '@shared/computer/errorWords'
+import { errorLine, type ErrorContext } from '@shared/computer/errorWords'
 import { hostErrorLine, noObservationLine, noReadForTextLine, sessionRefusedLine } from '@shared/computer/hostErrors'
 import { FAILED_WORDS, maskedTexts, planWords, plannedSteps, readSummary, settledSteps, type PlannedStep } from '@shared/computer/historyWords'
 import { approvalLine } from '@shared/approvalLine'
@@ -41,9 +40,6 @@ import {
   passwordTarget,
   refusedLaunch,
   refusedLaunchList,
-  BROWSER_PEER_UNCONFIRMED,
-  refusedBrowserTarget,
-  knownBrowser,
   refusedVmKey,
   vmLaunchFile,
   refusedOpenItem,
@@ -294,16 +290,7 @@ export interface ThreadComputer {
   pointer?: PointerAt
 }
 
-export interface BrowserInputProof {
-  origins: TempCodeOrigins
-  /** Deadline in the host's monotonic clock. */
-  expiresAt: number
-  valid(): boolean
-}
-
 export interface RunHost {
-  origins?: () => TempCodeOrigins
-  confirmBrowserInput?: () => Promise<BrowserInputProof>
   service: ComputerService
   verdicts: TierVerdicts
   gate(): SessionTierGate
@@ -614,33 +601,11 @@ async function runChecked(
   const stays = (read: OutwardRead | null, kind: string | null): boolean =>
     computerActStays(read, kind) && (ctx.work === true ? ctx.asked === true : threadAsked(threadId))
 
-  // QEMU's guest gateway stands for the box's loopback.
-  const withVmOrigin = (origins: TempCodeOrigins): TempCodeOrigins =>
-    host.vm ? { ...origins, lanAddresses: [...origins.lanAddresses, '10.0.2.2'] } : origins
-  const browserOrigins = (): TempCodeOrigins | undefined => {
-    const origins = host.origins?.()
-    return origins && withVmOrigin(origins)
-  }
-  const webOpenItems = (items: string[]): string[] => items.filter((item) => /^https?:/i.test(item))
-  async function checkBrowserTargets(targets: { browser: boolean; url?: string }[], input: boolean): Promise<{ refusal: string | null; expiresAt?: number }> {
-    const proof = input ? await host.confirmBrowserInput?.() : undefined
-    const origins = proof ? withVmOrigin(proof.origins) : browserOrigins()
-    if (!origins) return { refusal: null }
-    const lines = await Promise.all(targets.map((target) => refusedBrowserTarget(target, origins, input)))
-    const refusal = proof && !proof.valid() ? BROWSER_PEER_UNCONFIRMED : lines.find((line) => line !== null) ?? null
-    return { refusal, expiresAt: proof?.expiresAt }
-  }
-
   // an app no call may touch, or an item that is no page, file or folder: refused before the card
   if (tool === 'computer_apps') {
     const line =
       (typeof args.launch === 'string' ? refusedLaunch(args.launch, !!host.vm, work) : null) ?? (openOf(args).map((item) => refusedOpenItem(item, !!host.vm)).find((l) => l !== null) ?? null)
     if (line) return refusalOf(line)
-    const URLs = webOpenItems(openOf(args))
-    if (URLs.length) {
-      const checked = await checkBrowserTargets(URLs.map((url) => ({ browser: true, url })), true)
-      if (checked.refusal) return refusal(checked.refusal)
-    }
     // a Work thread opens no Forms page: only the msform tools reach Forms
     if (work && openOf(args).some(isFormsUrl)) return refusal(FORMS_OPEN_REFUSED)
     if (work && openOf(args).some(isMirrorUrl)) return refusalOf(hostErrorLine('refused_app', 'mirror'))
@@ -762,7 +727,7 @@ async function runChecked(
     return null
   }
   // A code thread's card comes here, before anything is asked of the service, as it always did.
-  if (!work && (!host.origins || tool === 'computer_apps')) {
+  if (!work) {
     const notAllowed = await askCard()
     if (notAllowed) return notAllowed
   }
@@ -808,29 +773,6 @@ async function runChecked(
       return await timed(method, params)
     }
   }
-  /** Check a browser target without reading its content or switching tabs. The native service binds checks to its steps. */
-  async function browserGuard(target: Pick<TargetBase, 'session' | 'app' | 'window'>, input = false): Promise<Pick<ComputerParams<'action.run'>, 'browserUrl' | 'browserInputBudget'> | undefined> {
-    if (!host.origins) return
-    const report = await send('browser.target', { session: target.session, app: target.app, window: target.window }).catch((error: unknown) => {
-      if (!(error instanceof ComputerRpcError) || error.code !== -32601) throw error
-      return { browser: resolvedApp !== undefined && knownBrowser(resolvedApp), url: undefined, proofClock: undefined }
-    })
-    if (!report.browser) return
-    const receivedAt = performance.now()
-    const { refusal: line, expiresAt } = await checkBrowserTargets([report], input)
-    const failure = (message: string) => new ComputerRpcError(-32000, message, { kind: 'browser_refused', message })
-    if (line) throw failure(line)
-    if (!report.url) return
-    if (expiresAt === undefined) return { browserUrl: report.url }
-    if (!report.proofClock) throw failure('refused: update the computer service to check when browser input expires.')
-    const remainingMs = Math.floor(expiresAt - performance.now())
-    if (remainingMs <= 0) throw failure(BROWSER_PROOF_EXPIRED)
-    return {
-      browserUrl: report.url,
-      browserInputBudget: { remainingMs, sampleBudgetMs: Math.floor(expiresAt - receivedAt), sample: report.proofClock }
-    }
-  }
-
   /** On the bridge, requests wait for a reader so nothing runs unread. */
   async function withReader<T>(request: () => Promise<T>): Promise<T> {
     const reader = ctx.reader
@@ -840,19 +782,7 @@ async function runChecked(
   }
 
   async function call<M extends ComputerMethod>(method: M, params: ComputerParams<M>): Promise<ComputerResult<M>> {
-    return await withReader(async () => {
-      if (host.origins && (method === 'state.get' || method === 'action.run' || method === 'action.batch' || method === 'input.probe')) {
-        const input = method === 'action.run' || method === 'action.batch'
-        const guard = await browserGuard(params as TargetBase, input)
-        if (guard) return send(method, { ...params, ...guard })
-      }
-      if (host.origins && method === 'apps.launch') {
-        const urls = webOpenItems((params as ComputerParams<'apps.launch'>).open ?? [])
-        const line = urls.length ? (await checkBrowserTargets(urls.map((url) => ({ browser: true, url })), true)).refusal : null
-        if (line) throw new ComputerRpcError(-32000, line, { kind: 'browser_refused', message: line })
-      }
-      return send(method, params)
-    })
+    return await withReader(() => send(method, params))
   }
 
   const errCtx: ErrorContext = {
@@ -911,15 +841,6 @@ async function runChecked(
     note.person = person
     const offLimits = refusedTarget(pin.app, steps.some(sendsInput) ? 'act' : 'read', process.pid, work)
     if (offLimits) return refusalOf(offLimits)
-    if (host.origins && tool !== 'computer_observe') {
-      const current = app()?.window
-      const window = args.window ? { title: args.window } : current ? { id: current.id } : undefined
-      await withReader(() => browserGuard({ session: t.serviceSession, app: { pid: pin.app.pid }, window }, steps.some(sendsInput)))
-      if (!work) {
-        const notAllowed = await askCard()
-        if (notAllowed) return notAllowed
-      }
-    }
     /**
      * The one window a call made again after a restart was verified to mean (below): every read and every step of the
      * call goes to it by its id, never by its title again.
@@ -1698,9 +1619,6 @@ async function runActions(host: RunHost, run: ActionsRun): Promise<StepsResult &
     from = failedAt
   }
 
-  // a step that moved the tab to another page fails the batch's closing read, which holds the address checked before
-  // it: read once more, the new address checked as any read's is (§17.6)
-  if (ranAny && observationError?.kind === 'browser_refused' && !observationError.reason) observationError = undefined
   // a batch that ended before its last segment, or a refusal after steps that ran: read the window once
   if (ranAny && !observation && !observationError && !signal.aborted) {
     try {

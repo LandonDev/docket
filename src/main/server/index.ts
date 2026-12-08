@@ -107,8 +107,8 @@ import { AwaySync } from './remote/awaySync'
 import { SessionMover, handleSessionMove } from './remote/sessionMover'
 import { claudeConfigDir, codexHomeDir, registerMoveModule } from './sessionMove'
 import { limitMoveModule } from './limitMove'
-import { browserEndpointsFromReply, type BrowserEndpoints } from '@shared/browserEndpoints'
-import { BROWSER_ENDPOINT_ACK_MS, BROWSER_INPUT_PROOF_MS, OwnerBrowserEndpoints } from './remote/ownerBrowserEndpoints'
+import type { BrowserEndpoints } from '@shared/browserEndpoints'
+import { BROWSER_ENDPOINT_ACK_MS, OwnerBrowserEndpoints } from './remote/ownerBrowserEndpoints'
 import { PeerBrowserEndpoints } from './remote/peerBrowserEndpoints'
 import { PeerCalls, handlePeerRequest, type LinkRequest } from './remote/peerCalls'
 import { handlePeerPull, macWriteStages } from './macWriteStage'
@@ -942,7 +942,6 @@ export async function startServer(
         linkOpened(id, true, workspaces)
       },
       onClose: (id, code) => {
-        peerBrowserEndpoints.disconnect('outbound', id)
         relayServer.linkDown(id)
         macBridge.linkDown(id)
         macPorts.linkDown(id)
@@ -1328,7 +1327,6 @@ export async function startServer(
   })
   sessionMover.thawStale()
   const peerCalls = new PeerCalls(environmentId)
-  peerCalls.onDrop((id) => peerBrowserEndpoints.disconnect('inbound', id))
   // How another host's main process is reached, whichever way the socket runs
   // (remote/hostLinks.ts): a peer.call down a socket it registered here, or a
   // request on its listener over this host's own link to it.
@@ -1350,39 +1348,6 @@ export async function startServer(
       return { id, direction: 'inbound' as const, link }
     })
     return [...dialed, ...registered]
-  }
-  const confirmBrowserInput = async () => {
-    const expiresAt = performance.now() + BROWSER_INPUT_PROOF_MS
-    const wall = Date.now()
-    const links = browserPeerLinks()
-    const unexpired = () => performance.now() < expiresAt && Date.now() - wall < BROWSER_INPUT_PROOF_MS
-    const identities = links.map(({ direction, id }) => `${direction}:${id}`)
-    const valid = () => {
-      if (!unexpired()) return false
-      const current = browserPeerLinks()
-      return current.length === identities.length && current.every(({ direction, id, link }, index) => link && `${direction}:${id}` === identities[index])
-    }
-    const confirmed = await Promise.all(links.map(async ({ id, direction, link }) => {
-      try {
-        const result = await link?.('relay.browserEndpoints', { from: environmentId, args: {} }, { timeoutMs: BROWSER_INPUT_PROOF_MS })
-        const endpoints = browserEndpointsFromReply(result)
-        if (endpoints && unexpired()) peerBrowserEndpoints.receive(direction, id, endpoints)
-        return endpoints
-      } catch {
-        return undefined
-      }
-    }))
-    const origins = tempCodeOrigins()
-    const proofs = confirmed.filter((endpoints) => endpoints !== undefined)
-    return {
-      origins: {
-        ...origins,
-        linkedEndpoints: [...(origins.linkedEndpoints ?? []), ...proofs],
-        linkedEndpointsUnknown: origins.linkedEndpointsUnknown || proofs.length !== links.length
-      },
-      valid,
-      expiresAt
-    }
   }
   const hostLinks = new HostLinks({ calls: peerCalls, offer: CROSS_HOST_OFFER, link: peerRequest, linkIds: () => listEnvironments(store).map((e) => e.id), features: (id) => peers.get(id)?.features ?? null })
   // The hosts this one knows: the ones it saved (and dials), and the ones
@@ -1839,8 +1804,6 @@ export async function startServer(
     const computerAwayFor = (id: string): boolean => (parseMacComputerKey(id) ? macBridge.computer.awayFor(id) : registry.awayFor(id))
     const sessions = new ComputerSessions({
       service,
-      origins: tempCodeOrigins,
-      confirmBrowserInput,
       registry: { get: (id) => registry.get(id), requestApproval: (id, req) => registry.requestApproval(id, req), awayFor: computerAwayFor },
       store,
       dataDir: computerData,
@@ -2259,7 +2222,7 @@ export async function startServer(
     void Promise.all([import('./work/winvm/vm'), import('./work/winvm/host')]).then(
       ([m, h]) => {
         const dataDir = options.dataDir ?? dirname(dbPath)
-        const vm = m.wireVm({ registry, store, dataDir, origins: tempCodeOrigins, confirmBrowserInput })
+        const vm = m.wireVm({ registry, store, dataDir })
         const picture = h.wireVmPicture({ dataDir, video: { relay: videoRelay, rpc: videoRpc }, holder: () => vm.lease.holderPane(), log: (line) => console.log(`[winvm] ${line}`) })
         vmPreviews = picture.previews
         computerRpc.setBox(h.joinRows(vm.rows, picture))
@@ -3040,11 +3003,9 @@ export async function startServer(
     const endpoints = localBrowserEndpoints()
     const links = browserPeerLinks(true)
     return ownerBrowserEndpoints.publish(endpoints, links.length > 0, () =>
-      links.flatMap(({ id, direction, link }) => link ? [(async () => {
+      links.flatMap(({ link }) => link ? [(async () => {
         const reply = await link('relay.browserEndpoints', { from: environmentId, args: { browserEndpoints: endpoints } }, { timeoutMs: BROWSER_ENDPOINT_ACK_MS }).catch(() => undefined)
-        if (reply && typeof reply === 'object' && 'ack' in reply && reply.ack === true) return true
-        peerBrowserEndpoints.disconnect(direction, id)
-        return false
+        return !!reply && typeof reply === 'object' && 'ack' in reply && reply.ack === true
       })()] : [])
     )
   }
@@ -3058,7 +3019,7 @@ export async function startServer(
   const offLearnedBrowserOrigin = store.onSettingSet('remote.learnedOrigin', browserOriginChanged)
   const offPublicBrowserOrigin = store.onSettingSet('remote.publicOrigin', browserOriginChanged)
   const restartRemote = (): Promise<void> => restartRemoteSteps().published
-  /** The fixed port again (remote/restarts.ts): the listener, then the owner endpoints once old proofs expired. */
+  /** The fixed port again (remote/restarts.ts): the listener, then the owner endpoints once linked hosts have them. */
   const restartRemoteSteps = (): RemoteRestart => {
     ownerBrowserEndpoints.invalidate()
     remote?.closeBrowserSockets()
@@ -3564,10 +3525,8 @@ export async function startServer(
             if (refused) throw new Error(refused)
           }
           const peerSocket = { connection, keyId: principal.kind === 'remote' ? principal.keyId : null, keyName: principal.kind === 'remote' ? principal.name : null, remote: principal.kind === 'remote', send: sendFrame, buffered: () => ws.bufferedAmount }
-          const newRegistration = req.method === 'peer.register' && peerCalls.connectionOf(req.params.from) !== connection
           const result = handlePeerRequest(peerCalls, peerSocket, req)
           if (req.method === 'peer.register') {
-            if (newRegistration) peerBrowserEndpoints.disconnect('inbound', req.params.from)
             if (req.params.browserEndpoints) {
               peerBrowserEndpoints.receive('inbound', req.params.from, req.params.browserEndpoints)
               return sendFrame({ id: req.id, ok: true, result: { environmentId, browserEndpoints: localBrowserEndpoints() } })
@@ -5488,8 +5447,8 @@ export async function startServer(
   ownPort = port
   stampBoot('hello-ready')
   bootMark('listening')
-  // The boot waits for the fixed port's listener, not for the endpoints' publish behind it: that waits out older
-  // browser proofs (1.5 s, ownerBrowserEndpoints.ts) and until it lands the endpoints read undefined, as in any restart.
+  // The boot waits for the fixed port's listener, not for the endpoints' publish behind it: that waits for linked
+  // hosts to take them (ownerBrowserEndpoints.ts) and until it lands the endpoints read undefined, as in any restart.
   const bootRemote = restartRemoteSteps()
   const remotePublished = bootRemote.published.catch((err: unknown) => console.error('[remote] browser endpoints not published:', err))
   await bootRemote.listening

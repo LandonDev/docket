@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BROWSER_PROOF_EXPIRED, BUTTON_LET_GO, COMPUTER_ERROR_WORDS, ERROR_LINE_MAX, errorLine } from './errorWords'
+import { BUTTON_LET_GO, COMPUTER_ERROR_WORDS, ERROR_LINE_MAX, errorLine } from './errorWords'
 import { COMPUTER_ERROR_KINDS, type ComputerAction, type ComputerError, type ComputerErrorKind } from './protocol'
 
 const SERVICE = 'the service said so'
@@ -236,6 +236,3 @@ describe('on a Windows PC (§29.5)', () => {
   })
 })
 
-it('explains when the browser proof expired before a queued step', () => {
-  expect(errorLine({ kind: 'browser_refused', message: 'native', reason: 'browser-proof-expired' }, { step: true })).toBe(BROWSER_PROOF_EXPIRED)
-})

@@ -315,9 +315,7 @@ export const TargetSchema = z.object({
   /** an installed app that is not running is launched in the background */
   launch: z.boolean().optional(),
   /** the epoch of the observation the call's element indices came from; required when a call names an element */
-  epoch: z.string().min(1).optional(),
-  /** The native service must still see this browser URL before it reads or acts. */
-  browserUrl: z.string().min(1).optional()
+  epoch: z.string().min(1).optional()
 })
 export type Target = z.infer<typeof TargetSchema>
 
@@ -748,7 +746,6 @@ export const ErrorReasonSchema = z.enum([
   'scheme',
   'app',
   'browser-field',
-  'browser-proof-expired',
   'moved',
   'unplanned',
   'secure',
@@ -1088,23 +1085,8 @@ export const PriorSchema = z.object({
 })
 export type Prior = z.infer<typeof PriorSchema>
 
-/** A sample of the service clock. The sleep bound comes from the same sample. */
-export const BrowserProofClockSchema = z.object({
-  elapsedUs: int().nonnegative(),
-  sleepUpperUs: int().nonnegative()
-})
-
-export const BrowserInputBudgetSchema = z.object({
-  remainingMs: int().positive(),
-  /** The same deadline measured from receipt of the service's clock sample. */
-  sampleBudgetMs: int().positive(),
-  sample: BrowserProofClockSchema
-})
-
 /** The wait rows of §27.3 and the facts of §27.6, §27.7b every `action.run` and `action.batch` may carry. */
 const FewerCallsParams = {
-  /** Browser input must start before this budget expires in the native service. */
-  browserInputBudget: BrowserInputBudgetSchema.optional(),
   /** the wait after the last step when every step went in at `ax` (§27.3) */
   axWait: WaitOptionsSchema.optional(),
   /** the wait after a step that went in at `ax` and is not the last (§27.3) */
@@ -1330,10 +1312,6 @@ export const COMPUTER_METHODS = {
   },
   'session.open': { params: SessionRefSchema, result: EmptySchema },
   'session.close': { params: SessionRefSchema, result: EmptySchema },
-  'browser.target': {
-    params: TargetSchema,
-    result: z.object({ browser: z.boolean(), url: z.string().min(1).optional(), proofClock: BrowserProofClockSchema.optional() })
-  },
   'state.get': { params: StateGetParamsSchema, result: ObservationSchema },
   'action.run': { params: ActionRunParamsSchema, result: ActionResultSchema },
   'action.batch': { params: ActionBatchParamsSchema, result: BatchResultSchema },

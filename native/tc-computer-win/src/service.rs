@@ -184,82 +184,6 @@ impl ClipWatch {
     }
 }
 
-/// An elapsed deadline plus the bound on sleep when the URL was sampled.
-#[derive(Clone, Copy)]
-pub(crate) struct BrowserDeadline {
-    elapsed_us: i64,
-    sleep_upper_us: i64,
-}
-
-fn browser_deadline(budget: Option<BrowserInputBudget>, required: bool) -> Result<Option<BrowserDeadline>, ComputerError> {
-    let Some(budget) = budget else {
-        return if required { Err(browser_proof_expired()) } else { Ok(None) };
-    };
-    let (now, sleep_floor_us) = browser_clock();
-    let deadline = BrowserDeadline::at_receipt(&budget, now.elapsed_us).ok_or_else(browser_proof_expired)?;
-    if deadline.expired(now.elapsed_us, sleep_floor_us) {
-        return Err(browser_proof_expired());
-    }
-    Ok(Some(deadline))
-}
-
-impl BrowserDeadline {
-    fn at_receipt(budget: &BrowserInputBudget, elapsed_us: i64) -> Option<Self> {
-        if budget.remaining_ms <= 0 || budget.sample_budget_ms < budget.remaining_ms ||
-            budget.sample.elapsed_us < 0 || budget.sample.elapsed_us > elapsed_us ||
-            budget.sample.sleep_upper_us < 0 {
-            return None;
-        }
-        let from_receipt = elapsed_us.checked_add(budget.remaining_ms.checked_mul(1_000)?)?;
-        let from_sample = budget.sample.elapsed_us.checked_add(budget.sample_budget_ms.checked_mul(1_000)?)?;
-        Some(Self {
-            elapsed_us: from_receipt.min(from_sample),
-            sleep_upper_us: budget.sample.sleep_upper_us,
-        })
-    }
-
-    fn expired(&self, elapsed_us: i64, sleep_floor_us: i64) -> bool {
-        elapsed_us >= self.elapsed_us || sleep_floor_us > self.sleep_upper_us
-    }
-}
-
-fn browser_proof_expired() -> ComputerError {
-    ComputerError {
-        reason: Some(ErrorReason::BrowserProofExpired),
-        ..fail(ComputerErrorKind::BrowserRefused, "refused: the browser input check expired before the step ran.")
-    }
-}
-
-pub(crate) fn check_browser_deadline(deadline: Option<BrowserDeadline>) -> Result<(), ComputerError> {
-    if let Some(deadline) = deadline {
-        let (now, sleep_floor_us) = browser_clock();
-        if deadline.expired(now.elapsed_us, sleep_floor_us) {
-            return Err(browser_proof_expired());
-        }
-    }
-    Ok(())
-}
-
-#[cfg(windows)]
-fn browser_clock() -> (BrowserProofClock, i64) {
-    use windows::Win32::System::WindowsProgramming::{QueryInterruptTimePrecise, QueryUnbiasedInterruptTimePrecise};
-    // Both clocks use 100 ns units. Only interrupt time advances through sleep.
-    let (before, elapsed, after) = unsafe {
-        (QueryUnbiasedInterruptTimePrecise(), QueryInterruptTimePrecise(), QueryUnbiasedInterruptTimePrecise())
-    };
-    let sleep_floor_us = (elapsed.saturating_sub(after) / 10) as i64;
-    let sleep_upper_us = elapsed.saturating_sub(before).div_ceil(10) as i64;
-    (BrowserProofClock { elapsed_us: (elapsed / 10) as i64, sleep_upper_us }, sleep_floor_us)
-}
-
-#[cfg(not(windows))]
-fn browser_clock() -> (BrowserProofClock, i64) {
-    // The Linux fake desktop has no Windows suspend clock.
-    static START: OnceLock<Instant> = OnceLock::new();
-    let elapsed_us = START.get_or_init(Instant::now).elapsed().as_micros() as i64;
-    (BrowserProofClock { elapsed_us, sleep_upper_us: 0 }, 0)
-}
-
 pub(crate) fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
@@ -488,15 +412,6 @@ impl<D: Desktop> Service<D> {
                 st.cursors.retain(|(s, _), _| *s != p.session);
                 encode(json!({}))
             }
-            "browser.target" => {
-                let p: Target = decode(params)?;
-                gate()?;
-                self.check_session(&p)?;
-                let app = self.resolve(&p.app)?;
-                let browser = browser_app(&app);
-                let url = if browser { self.desktop.browser_url(app.pid, p.window.as_ref()) } else { None };
-                encode(BrowserTargetResult { browser, url, proof_clock: browser.then(|| browser_clock().0) })
-            }
             "state.get" => {
                 let p: StateGetParams = decode(params)?;
                 gate()?;
@@ -508,9 +423,9 @@ impl<D: Desktop> Service<D> {
                     return Err(RpcError::std(rpc_error::INVALID_PARAMS, "invalid params: at least one tier"));
                 }
                 gate()?;
-                let target = Target { session: p.session, app: p.app, window: p.window, launch: p.launch, epoch: p.epoch, browser_url: p.browser_url };
+                let target = Target { session: p.session, app: p.app, window: p.window, launch: p.launch, epoch: p.epoch };
                 let wait = p.ax_wait.or(p.wait);
-                let r = self.run_steps(&target, &[p.action], &p.tiers, None, wait, p.observe.as_ref(), p.expect_focus.is_some(), p.paste_quiet_ms, browser_deadline(p.browser_input_budget, target.browser_url.is_some())?, cancel)?;
+                let r = self.run_steps(&target, &[p.action], &p.tiers, None, wait, p.observe.as_ref(), p.expect_focus.is_some(), p.paste_quiet_ms, cancel)?;
                 encode(ActionResult { step: r.steps.into_iter().next().unwrap(), observation: r.observation, observation_error: r.observation_error, ..Default::default() })
             }
             "action.batch" => {
@@ -519,24 +434,23 @@ impl<D: Desktop> Service<D> {
                     return Err(RpcError::std(rpc_error::INVALID_PARAMS, format!("invalid params: 1 to {} actions and at least one tier", limits::BATCH_MAX_ACTIONS)));
                 }
                 gate()?;
-                let target = Target { session: p.session, app: p.app, window: p.window, launch: p.launch, epoch: p.epoch, browser_url: p.browser_url };
-                let r = self.run_steps(&target, &p.actions, &p.tiers, p.ax_step_wait.or(p.step_wait), p.ax_wait.or(p.wait), p.observe.as_ref(), p.expect_focus.is_some(), p.paste_quiet_ms, browser_deadline(p.browser_input_budget, target.browser_url.is_some())?, cancel)?;
+                let target = Target { session: p.session, app: p.app, window: p.window, launch: p.launch, epoch: p.epoch };
+                let r = self.run_steps(&target, &p.actions, &p.tiers, p.ax_step_wait.or(p.step_wait), p.ax_wait.or(p.wait), p.observe.as_ref(), p.expect_focus.is_some(), p.paste_quiet_ms, cancel)?;
                 encode(r)
             }
             "capture.screenshot" => {
                 let p: CaptureScreenshotParams = decode(params)?;
                 gate()?;
-                let target = Target { session: p.session.clone(), app: p.app.clone(), window: p.window.clone(), launch: p.launch, epoch: p.epoch.clone(), browser_url: p.browser_url.clone() };
+                let target = Target { session: p.session.clone(), app: p.app.clone(), window: p.window.clone(), launch: p.launch, epoch: p.epoch.clone() };
                 self.check_session(&target)?;
                 let app = self.resolve(&p.app)?;
-                self.check_browser(app.pid, p.window.as_ref(), p.browser_url.as_deref())?;
                 let win = self.desktop.window(app.pid, p.window.as_ref())?;
                 encode(self.shoot(&p.session, &win, p.max_edge, p.region.as_ref(), p.format, "screenshot")?)
             }
             "capture.stream.start" => {
                 let p: CaptureStreamStartParams = decode(params)?;
                 gate()?;
-                let target = Target { session: p.session.clone(), app: p.app.clone(), window: p.window.clone(), launch: p.launch, epoch: p.epoch.clone(), browser_url: p.browser_url.clone() };
+                let target = Target { session: p.session.clone(), app: p.app.clone(), window: p.window.clone(), launch: p.launch, epoch: p.epoch.clone() };
                 self.check_session(&target)?;
                 let me = self.me.get().and_then(Weak::upgrade).ok_or_else(|| fail(ComputerErrorKind::CaptureFailed, "the service is not serving"))?;
                 encode(me.stream_start(p)?)
@@ -545,7 +459,7 @@ impl<D: Desktop> Service<D> {
             "capture.video.start" => {
                 let p: CaptureVideoStartParams = decode(params)?;
                 gate()?;
-                let target = Target { session: p.session.clone(), app: p.app.clone(), window: p.window.clone(), launch: p.launch, epoch: p.epoch.clone(), browser_url: p.browser_url.clone() };
+                let target = Target { session: p.session.clone(), app: p.app.clone(), window: p.window.clone(), launch: p.launch, epoch: p.epoch.clone() };
                 self.check_session(&target)?;
                 let me = self.me.get().and_then(Weak::upgrade).ok_or_else(|| fail(ComputerErrorKind::CaptureFailed, "the service is not serving"))?;
                 encode(me.video_start(p)?)
@@ -573,7 +487,6 @@ impl<D: Desktop> Service<D> {
                 let p: InputProbeParams = decode(params)?;
                 gate()?;
                 let app = self.resolve(&p.app)?;
-                self.check_browser(app.pid, p.window.as_ref(), p.browser_url.as_deref())?;
                 // posted messages reach a background window's controls whatever has the focus: nothing to probe
                 encode(ProbeReport { pid: app.pid, bundle_id: app.bundle_id, key_window: KeyWindowState::None, results: vec![] })
             }
@@ -868,40 +781,22 @@ impl<D: Desktop> Service<D> {
         })
     }
 
-    fn check_browser(&self, pid: i64, window: Option<&WindowRef>, expected: Option<&str>) -> Result<(), ComputerError> {
-        if let Some(url) = expected {
-            if self.desktop.browser_url(pid, window).as_deref() != Some(url) {
-                return Err(fail(ComputerErrorKind::BrowserRefused, "refused: the browser tab’s address changed or could not be verified."));
-            }
-        }
-        Ok(())
-    }
-
-    fn guarded_read(&self, pid: i64, window: Option<&WindowRef>, from: Option<&D::Handle>, browser_url: Option<&str>) -> Result<RawWindow<D::Handle>, ComputerError> {
-        self.check_browser(pid, window, browser_url)?;
-        let raw = self.read(pid, window, from)?;
-        self.check_browser(pid, window, browser_url)?;
-        Ok(raw)
-    }
-
     fn state_get(&self, p: StateGetParams, cancel: &AtomicBool) -> Result<Value, RpcError> {
-        let target = Target { session: p.session.clone(), app: p.app.clone(), window: p.window.clone(), launch: p.launch, epoch: p.epoch.clone(), browser_url: p.browser_url.clone() };
+        let target = Target { session: p.session.clone(), app: p.app.clone(), window: p.window.clone(), launch: p.launch, epoch: p.epoch.clone() };
         self.check_session(&target)?;
         if p.element.is_some() {
             self.check_epoch(&target)?;
         }
         let app = self.resolve(&p.app)?;
         let _read = self.slots.read(app.pid);
-        self.check_browser(app.pid, p.window.as_ref(), p.browser_url.as_deref())?;
         let waited = match &p.wait {
             Some(w) => Some(self.wait(app.pid, p.window.as_ref(), w, cancel)?),
             None => None,
         };
         let from = p.element.map(|i| self.element(&p.session, app.pid, i)).transpose()?;
-        let raw = self.guarded_read(app.pid, p.window.as_ref(), from.as_ref(), p.browser_url.as_deref())?;
+        let raw = self.read(app.pid, p.window.as_ref(), from.as_ref())?;
         let shots = (from.is_none()).then(|| Shots { policy: p.screenshot.unwrap_or(ScreenshotPolicy::Auto), max_edge: p.max_edge });
         let obs = self.observe(&p.session, raw, from.is_some(), p.geometry.unwrap_or(false), p.budget.map(|b| b.bytes), waited, shots)?;
-        self.check_browser(app.pid, p.window.as_ref(), p.browser_url.as_deref())?;
         encode(obs)
     }
 
@@ -955,7 +850,6 @@ impl<D: Desktop> Service<D> {
         observe: Option<&ObserveOptions>,
         expect_focus: bool,
         paste_quiet_ms: Option<i64>,
-        browser_deadline: Option<BrowserDeadline>,
         cancel: &AtomicBool,
     ) -> Result<BatchResult, RpcError> {
         self.check_session(target)?;
@@ -988,7 +882,7 @@ impl<D: Desktop> Service<D> {
                 failed = true;
                 continue;
             }
-            match self.step(target, pid, action, tiers, observe.and_then(|o| o.max_edge), paste_quiet_ms, browser_deadline, cancel) {
+            match self.step(target, pid, action, tiers, observe.and_then(|o| o.max_edge), paste_quiet_ms, cancel) {
                 Ok(ok) => {
                     steps.push(StepResult::Ok(OkStep { index, ..ok }));
                     let changes_screen = !matches!(action.action, ComputerActionName::Wait | ComputerActionName::CursorPosition | ComputerActionName::Screenshot | ComputerActionName::Zoom);
@@ -1014,11 +908,10 @@ impl<D: Desktop> Service<D> {
         if cancel.load(Ordering::SeqCst) {
             observation_error = Some(cancelled());
         } else if mode != ObserveMode::None {
-            match self.guarded_read(pid, target.window.as_ref(), None, target.browser_url.as_deref()) {
+            match self.read(pid, target.window.as_ref(), None) {
                 Ok(raw) => {
                     let shots = Shots { policy: observe.and_then(|o| o.screenshot).unwrap_or(ScreenshotPolicy::Auto), max_edge: observe.and_then(|o| o.max_edge) };
                     let o = self.observe(&target.session, raw, false, observe.and_then(|o| o.geometry).unwrap_or(false), observe.and_then(|o| o.budget.clone()).map(|b| b.bytes), Some(waited.clone()), Some(shots))?;
-                    self.check_browser(pid, target.window.as_ref(), target.browser_url.as_deref())?;
                     // a step's effect: whether the window's text moved from the last one the session got
                     for s in steps.iter_mut() {
                         if let StepResult::Ok(ok) = s {
@@ -1052,8 +945,7 @@ impl<D: Desktop> Service<D> {
 
     /// One step: at the `ax` tier when it takes the step, else at the first allowed event tier (act.rs).
     #[allow(clippy::too_many_arguments)]
-    fn step(&self, target: &Target, pid: i64, a: &ComputerAction, tiers: &[Tier], max_edge: Option<i64>, paste_quiet_ms: Option<i64>, browser_deadline: Option<BrowserDeadline>, cancel: &AtomicBool) -> Result<OkStep, ComputerError> {
-        self.check_browser(pid, target.window.as_ref(), target.browser_url.as_deref())?;
+    fn step(&self, target: &Target, pid: i64, a: &ComputerAction, tiers: &[Tier], max_edge: Option<i64>, paste_quiet_ms: Option<i64>, cancel: &AtomicBool) -> Result<OkStep, ComputerError> {
         let ok = |tier: Option<Tier>| OkStep { action: a.action, tier, effect: StepEffect::Unknown, ..Default::default() };
         match a.action {
             ComputerActionName::Wait => {
@@ -1078,25 +970,24 @@ impl<D: Desktop> Service<D> {
             }
             _ => {}
         }
-        check_browser_deadline(browser_deadline)?;
         let ax_form = AX_VERBS.contains(&a.action) && a.element.is_some() && a.coordinate.is_none() && a.duration.is_none() && (a.action != ComputerActionName::LeftClick || a.text.is_none());
         let ax_only = matches!(a.action, ComputerActionName::SetValue | ComputerActionName::Perform | ComputerActionName::SelectText);
         let event = crate::input::event_tier(tiers, a);
         if a.action == ComputerActionName::SetValue && self.no_person && tiers.contains(&Tier::Session) {
-            if let Some(r) = self.set_value_by_keys(target, pid, a, paste_quiet_ms, browser_deadline, cancel) {
+            if let Some(r) = self.set_value_by_keys(target, pid, a, paste_quiet_ms, cancel) {
                 return r;
             }
         }
         if ax_form && tiers.contains(&Tier::Ax) {
-            match self.ax_step(target, pid, a, tiers, browser_deadline) {
+            match self.ax_step(target, pid, a, tiers) {
                 // a click or typing the element takes no other way goes on to an event tier
                 Err(e) if e.kind == ComputerErrorKind::ActionUnsupported && !ax_only && event.is_some() => {}
                 r => return r,
             }
         } else if ax_only {
-            return if tiers.contains(&Tier::Ax) { self.ax_step(target, pid, a, tiers, browser_deadline) } else { Err(ComputerError { needed: Some(Tier::Ax), ..fail(ComputerErrorKind::NeedsTier, "this step runs only at the ax tier") }) };
+            return if tiers.contains(&Tier::Ax) { self.ax_step(target, pid, a, tiers) } else { Err(ComputerError { needed: Some(Tier::Ax), ..fail(ComputerErrorKind::NeedsTier, "this step runs only at the ax tier") }) };
         }
-        let (tier, done) = self.event_step(&target.session, pid, target.window.as_ref(), a, tiers, paste_quiet_ms, browser_deadline, cancel)?;
+        let (tier, done) = self.event_step(&target.session, pid, target.window.as_ref(), a, tiers, paste_quiet_ms, cancel)?;
         let input = done.via.map(|via| OkStepInput { via, clipboard: done.clipboard, on: None });
         let element = a.element.map(|index| ElementBrief { index, line: String::new() });
         Ok(OkStep { element, input, session: done.session, cursor: done.cursor.map(|p| vec![p.0, p.1]), ..ok(Some(tier)) })
@@ -1106,7 +997,7 @@ impl<D: Desktop> Service<D> {
     /// typed (or Delete for none), then read back. A Save dialog's File name box shows a value UI Automation
     /// sets but saves the name it had, and only real keys reach the dialog itself (the box's Work run of
     /// 2026-11-22). None when the element is not a text field: the `ax` tier takes it as before.
-    fn set_value_by_keys(&self, target: &Target, pid: i64, a: &ComputerAction, paste_quiet_ms: Option<i64>, browser_deadline: Option<BrowserDeadline>, cancel: &AtomicBool) -> Option<Result<OkStep, ComputerError>> {
+    fn set_value_by_keys(&self, target: &Target, pid: i64, a: &ComputerAction, paste_quiet_ms: Option<i64>, cancel: &AtomicBool) -> Option<Result<OkStep, ComputerError>> {
         let index = a.element?;
         let handle = self.element(&target.session, pid, index).ok()?;
         let deadline = Instant::now() + Duration::from_millis(1000);
@@ -1118,13 +1009,13 @@ impl<D: Desktop> Service<D> {
             let want = a.value.clone().unwrap_or_default();
             let tiers = [Tier::Session];
             let all = ComputerAction { action: ComputerActionName::Key, element: Some(index), text: Some("ctrl+a".into()), ..Default::default() };
-            self.event_step(&target.session, pid, target.window.as_ref(), &all, &tiers, paste_quiet_ms, browser_deadline, cancel)?;
+            self.event_step(&target.session, pid, target.window.as_ref(), &all, &tiers, paste_quiet_ms, cancel)?;
             let put = if want.is_empty() {
                 ComputerAction { action: ComputerActionName::Key, element: Some(index), text: Some("Delete".into()), ..Default::default() }
             } else {
                 ComputerAction { action: ComputerActionName::Type, element: Some(index), text: Some(want.clone()), ..Default::default() }
             };
-            let (tier, done) = self.event_step(&target.session, pid, target.window.as_ref(), &put, &tiers, paste_quiet_ms, browser_deadline, cancel)?;
+            let (tier, done) = self.event_step(&target.session, pid, target.window.as_ref(), &put, &tiers, paste_quiet_ms, cancel)?;
             // the field's own value once it has taken the keys, for up to 300 ms
             let until = Instant::now() + Duration::from_millis(300);
             let mut got = None;
@@ -1144,22 +1035,18 @@ impl<D: Desktop> Service<D> {
     }
 
     /// One step at the `ax` tier.
-    fn ax_step(&self, target: &Target, pid: i64, a: &ComputerAction, tiers: &[Tier], browser_deadline: Option<BrowserDeadline>) -> Result<OkStep, ComputerError> {
+    fn ax_step(&self, target: &Target, pid: i64, a: &ComputerAction, tiers: &[Tier]) -> Result<OkStep, ComputerError> {
         let ok = |tier: Option<Tier>| OkStep { action: a.action, tier, effect: StepEffect::Unknown, ..Default::default() };
         if a.action == ComputerActionName::Perform && a.name.as_deref() == Some("raise") && !tiers.contains(&Tier::Session) {
             return Err(ComputerError { needed: Some(Tier::Session), ..fail(ComputerErrorKind::NeedsTier, "raise needs the session tier") });
         }
         let index = a.element.ok_or_else(|| fail(ComputerErrorKind::ActionUnsupported, "this step needs an element"))?;
         let handle = self.element(&target.session, pid, index)?;
-        check_browser_deadline(browser_deadline)?;
         let click = if self.no_person && a.action == ComputerActionName::LeftClick {
             self.desktop.frame_of(&handle).filter(|f| f.w > 0.0 && f.h > 0.0)
         } else {
             None
         };
-        if click.is_some() {
-            check_browser_deadline(browser_deadline)?;
-        }
         let acted = self.desktop.act(pid, &handle, a)?;
         if let Some(f) = click {
             self.desktop_click(f.x + f.w / 2.0, f.y + f.h / 2.0);
@@ -1178,14 +1065,6 @@ impl<D: Desktop> Service<D> {
 }
 
 /// Two texts the same but for how their line breaks are written: a RichEdit keeps `\r` where it was given `\r\n`.
-fn browser_app(app: &AppInfo) -> bool {
-    matches!(
-        app.bundle_id.as_deref(),
-        Some("chrome.exe" | "msedge.exe" | "firefox.exe" | "brave.exe" | "opera.exe" | "vivaldi.exe" | "chromium.exe" |
-             "waterfox.exe" | "librewolf.exe" | "zen.exe" | "floorp.exe" | "arc.exe" | "safari.exe" | "browser.exe")
-    )
-}
-
 pub fn same_text(a: &str, b: &str) -> bool {
     let norm = |s: &str| s.replace("\r\n", "\n").replace('\r', "\n");
     norm(a) == norm(b)
@@ -1227,32 +1106,7 @@ pub fn signature<H>(w: &RawWindow<H>) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{same_text, BrowserDeadline};
-    use crate::wire::{BrowserInputBudget, BrowserProofClock};
-
-    #[test]
-    fn browser_proof_uses_the_earlier_deadline_when_delivery_runs_late() {
-        let mut budget = BrowserInputBudget {
-            remaining_ms: 70,
-            sample_budget_ms: 100,
-            sample: BrowserProofClock { elapsed_us: 100_000, sleep_upper_us: 0 },
-        };
-        let delayed = BrowserDeadline::at_receipt(&budget, 150_000).unwrap();
-        assert!(!delayed.expired(199_999, 0));
-        assert!(delayed.expired(200_000, 0));
-
-        budget.remaining_ms = 20;
-        let immediate = BrowserDeadline::at_receipt(&budget, 150_000).unwrap();
-        assert!(immediate.expired(170_000, 0));
-    }
-
-    #[test]
-    fn browser_proof_expires_on_resume_even_before_the_deadline() {
-        let deadline = BrowserDeadline { elapsed_us: 250_000, sleep_upper_us: 1_120 };
-        assert!(!deadline.expired(200_000, 1_120));
-        assert!(deadline.expired(200_000, 1_121));
-    }
-
+    use super::same_text;
 
     #[test]
     fn a_value_read_back_is_the_same_whatever_its_line_breaks() {

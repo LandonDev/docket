@@ -3,10 +3,10 @@
   "id": 61,
   "error": {
     "code": -32000,
-    "message": "refused: TempCode pages are off limits to computer tools.",
+    "message": "refused: Docket pages are off limits to the box browser.",
     "data": {
       "kind": "browser_refused",
-      "message": "refused: TempCode pages are off limits to computer tools."
+      "message": "refused: Docket pages are off limits to the box browser."
     }
   }
 }

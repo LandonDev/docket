@@ -1,8 +1,7 @@
-import type { TempCodeOrigins } from '../../remote/tempcodeOrigins'
 import { join } from 'node:path'
 import type { ComputerClickPush, ComputerSessionRow } from '@shared/contract-computer'
 import type { SessionMeta, SessionStatus } from '@shared/events'
-import { configureHeldComputer, type BrowserInputProof, type ComputerRegistry } from '../../computer/run'
+import { configureHeldComputer, type ComputerRegistry } from '../../computer/run'
 import { ComputerService } from '../../computer/service'
 import { ComputerSessions } from '../../computer/sessions'
 import type { SettingsStore } from '../../computer/verdicts'
@@ -34,8 +33,6 @@ export interface VmRegistry extends ComputerRegistry {
 }
 
 export interface VmWiring {
-  origins?: () => TempCodeOrigins
-  confirmBrowserInput?: () => Promise<BrowserInputProof>
   registry: VmRegistry
   store: SettingsStore
   /** <userData>: the service's pictures land in `winvm/computer` */
@@ -94,8 +91,6 @@ export function wireVm(o: VmWiring): VmHost {
     dataDir,
     rootOf: (id) => o.registry.rootSessionOf(id),
     gate: () => VM_TIER_GATE,
-    origins: o.origins,
-    confirmBrowserInput: o.confirmBrowserInput,
     vm: true,
     via: 'vm',
     log,

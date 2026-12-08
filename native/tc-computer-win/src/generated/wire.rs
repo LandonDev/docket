@@ -704,8 +704,6 @@ pub enum ErrorReason {
     App,
     #[serde(rename = "browser-field")]
     BrowserField,
-    #[serde(rename = "browser-proof-expired")]
-    BrowserProofExpired,
     #[serde(rename = "moved")]
     Moved,
     #[serde(rename = "unplanned")]
@@ -738,7 +736,6 @@ impl ErrorReason {
             ErrorReason::Scheme => "scheme",
             ErrorReason::App => "app",
             ErrorReason::BrowserField => "browser-field",
-            ErrorReason::BrowserProofExpired => "browser-proof-expired",
             ErrorReason::Moved => "moved",
             ErrorReason::Unplanned => "unplanned",
             ErrorReason::Secure => "secure",
@@ -1009,8 +1006,6 @@ pub struct Target {
     pub launch: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub epoch: Option<String>,
-    #[serde(rename = "browserUrl", default, skip_serializing_if = "Option::is_none")]
-    pub browser_url: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -1291,23 +1286,6 @@ pub struct Prior {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Budget {
     pub bytes: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-pub struct BrowserProofClock {
-    #[serde(rename = "elapsedUs")]
-    pub elapsed_us: i64,
-    #[serde(rename = "sleepUpperUs")]
-    pub sleep_upper_us: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-pub struct BrowserInputBudget {
-    #[serde(rename = "remainingMs")]
-    pub remaining_ms: i64,
-    #[serde(rename = "sampleBudgetMs")]
-    pub sample_budget_ms: i64,
-    pub sample: BrowserProofClock,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -2310,15 +2288,6 @@ pub struct AppsLaunchResult {
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-pub struct BrowserTargetResult {
-    pub browser: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub url: Option<String>,
-    #[serde(rename = "proofClock", default, skip_serializing_if = "Option::is_none")]
-    pub proof_clock: Option<BrowserProofClock>,
-}
-
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct StateGetParams {
     pub session: String,
     pub app: AppRef,
@@ -2328,8 +2297,6 @@ pub struct StateGetParams {
     pub launch: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub epoch: Option<String>,
-    #[serde(rename = "browserUrl", default, skip_serializing_if = "Option::is_none")]
-    pub browser_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<ObservationMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2360,8 +2327,6 @@ pub struct ActionRunParams {
     pub launch: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub epoch: Option<String>,
-    #[serde(rename = "browserUrl", default, skip_serializing_if = "Option::is_none")]
-    pub browser_url: Option<String>,
     pub action: ComputerAction,
     pub tiers: Vec<Tier>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2378,8 +2343,6 @@ pub struct ActionRunParams {
     pub tabs: Option<TabsMode>,
     #[serde(rename = "expectFocus", default, skip_serializing_if = "Option::is_none")]
     pub expect_focus: Option<i64>,
-    #[serde(rename = "browserInputBudget", default, skip_serializing_if = "Option::is_none")]
-    pub browser_input_budget: Option<BrowserInputBudget>,
     #[serde(rename = "axWait", default, skip_serializing_if = "Option::is_none")]
     pub ax_wait: Option<WaitOptions>,
     #[serde(rename = "axStepWait", default, skip_serializing_if = "Option::is_none")]
@@ -2400,8 +2363,6 @@ pub struct ActionBatchParams {
     pub launch: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub epoch: Option<String>,
-    #[serde(rename = "browserUrl", default, skip_serializing_if = "Option::is_none")]
-    pub browser_url: Option<String>,
     pub actions: Vec<ComputerAction>,
     pub tiers: Vec<Tier>,
     #[serde(rename = "stepWait", default, skip_serializing_if = "Option::is_none")]
@@ -2420,8 +2381,6 @@ pub struct ActionBatchParams {
     pub tabs: Option<TabsMode>,
     #[serde(rename = "expectFocus", default, skip_serializing_if = "Option::is_none")]
     pub expect_focus: Option<i64>,
-    #[serde(rename = "browserInputBudget", default, skip_serializing_if = "Option::is_none")]
-    pub browser_input_budget: Option<BrowserInputBudget>,
     #[serde(rename = "axWait", default, skip_serializing_if = "Option::is_none")]
     pub ax_wait: Option<WaitOptions>,
     #[serde(rename = "axStepWait", default, skip_serializing_if = "Option::is_none")]
@@ -2442,8 +2401,6 @@ pub struct CaptureScreenshotParams {
     pub launch: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub epoch: Option<String>,
-    #[serde(rename = "browserUrl", default, skip_serializing_if = "Option::is_none")]
-    pub browser_url: Option<String>,
     #[serde(rename = "maxEdge", default, skip_serializing_if = "Option::is_none")]
     pub max_edge: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2464,8 +2421,6 @@ pub struct CaptureStreamStartParams {
     pub launch: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub epoch: Option<String>,
-    #[serde(rename = "browserUrl", default, skip_serializing_if = "Option::is_none")]
-    pub browser_url: Option<String>,
     pub stream: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fps: Option<i64>,
@@ -2495,8 +2450,6 @@ pub struct CaptureVideoStartParams {
     pub launch: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub epoch: Option<String>,
-    #[serde(rename = "browserUrl", default, skip_serializing_if = "Option::is_none")]
-    pub browser_url: Option<String>,
     #[serde(rename = "maxEdge")]
     pub max_edge: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2528,8 +2481,6 @@ pub struct InputProbeParams {
     pub launch: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub epoch: Option<String>,
-    #[serde(rename = "browserUrl", default, skip_serializing_if = "Option::is_none")]
-    pub browser_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub classes: Option<Vec<ActionClass>>,
 }
@@ -2602,8 +2553,6 @@ pub mod methods {
     pub type SessionOpenResult = super::Empty;
     pub type SessionCloseParams = super::SessionRef;
     pub type SessionCloseResult = super::Empty;
-    pub type BrowserTargetParams = super::Target;
-    pub type BrowserTargetResult = super::BrowserTargetResult;
     pub type StateGetParams = super::StateGetParams;
     pub type StateGetResult = super::Observation;
     pub type ActionRunParams = super::ActionRunParams;
@@ -2647,7 +2596,6 @@ pub mod methods {
             "apps.launch" => serde_json::from_value::<AppsLaunchParams>(v).and_then(serde_json::to_value).map_err(|e| e.to_string()),
             "session.open" => serde_json::from_value::<SessionOpenParams>(v).and_then(serde_json::to_value).map_err(|e| e.to_string()),
             "session.close" => serde_json::from_value::<SessionCloseParams>(v).and_then(serde_json::to_value).map_err(|e| e.to_string()),
-            "browser.target" => serde_json::from_value::<BrowserTargetParams>(v).and_then(serde_json::to_value).map_err(|e| e.to_string()),
             "state.get" => serde_json::from_value::<StateGetParams>(v).and_then(serde_json::to_value).map_err(|e| e.to_string()),
             "action.run" => serde_json::from_value::<ActionRunParams>(v).and_then(serde_json::to_value).map_err(|e| e.to_string()),
             "action.batch" => serde_json::from_value::<ActionBatchParams>(v).and_then(serde_json::to_value).map_err(|e| e.to_string()),
@@ -2678,7 +2626,6 @@ pub mod methods {
             "apps.launch" => serde_json::from_value::<AppsLaunchResult>(v).and_then(serde_json::to_value).map_err(|e| e.to_string()),
             "session.open" => serde_json::from_value::<SessionOpenResult>(v).and_then(serde_json::to_value).map_err(|e| e.to_string()),
             "session.close" => serde_json::from_value::<SessionCloseResult>(v).and_then(serde_json::to_value).map_err(|e| e.to_string()),
-            "browser.target" => serde_json::from_value::<BrowserTargetResult>(v).and_then(serde_json::to_value).map_err(|e| e.to_string()),
             "state.get" => serde_json::from_value::<StateGetResult>(v).and_then(serde_json::to_value).map_err(|e| e.to_string()),
             "action.run" => serde_json::from_value::<ActionRunResult>(v).and_then(serde_json::to_value).map_err(|e| e.to_string()),
             "action.batch" => serde_json::from_value::<ActionBatchResult>(v).and_then(serde_json::to_value).map_err(|e| e.to_string()),
@@ -2699,5 +2646,5 @@ pub mod methods {
         }
     }
     /// The wire names, in COMPUTER_METHODS' order.
-    pub const NAMES: &[&str] = &["initialize", "shutdown", "permissions.get", "permissions.request", "apps.list", "apps.launch", "session.open", "session.close", "browser.target", "state.get", "action.run", "action.batch", "capture.screenshot", "capture.stream.start", "capture.stream.stop", "capture.video.start", "capture.video.stop", "input.probe", "input.restoreSession", "clipboard.state", "clipboard.read", "clipboard.write", "display.get", "display.set", "escape.watch"];
+    pub const NAMES: &[&str] = &["initialize", "shutdown", "permissions.get", "permissions.request", "apps.list", "apps.launch", "session.open", "session.close", "state.get", "action.run", "action.batch", "capture.screenshot", "capture.stream.start", "capture.stream.stop", "capture.video.start", "capture.video.stop", "input.probe", "input.restoreSession", "clipboard.state", "clipboard.read", "clipboard.write", "display.get", "display.set", "escape.watch"];
 }

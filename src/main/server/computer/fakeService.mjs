@@ -11,8 +11,6 @@ const initial = JSON.parse(fixture('wire/initialize.response.json')).result
 const streamJpeg = JSON.parse(fixture('wire/notify-capture-frame.json')).params.data
 const startedAt = Date.now()
 let clipboardText = null
-// FAKE_BROWSER_NAVIGATES=<url>: a Webby step that runs moves its tab there
-let navigatedTo = null
 const epoch = 'e-' + Array.from({ length: 8 }, () => randomInt(36).toString(36)).join('')
 const frame = { x: 100, y: 100, w: 800, h: 670 }
 const space = { width: 1280, height: 1072, scale: 1.6 }
@@ -32,6 +30,8 @@ const apps = [
   { name: 'Closey', pid: 16900, bundleId: 'dev.fake.closey', windows: [windowInfo(169000, 'Closey Doc'), windowInfo(169001, 'Closey Plain')] },
   { name: 'Preview', pid: 17000, bundleId: 'com.apple.Preview', windows: [windowInfo(170000, 'Preview')] },
   { name: 'Webby', pid: 17100, bundleId: 'dev.fake.webby', windows: [{ ...windowInfo(171000, 'Web front - Webby'), tabs: [{ title: 'Web front', selected: true }, { title: 'Web report', selected: false }] }] },
+  // an Electron app: Chromium inside, no address bar
+  { name: 'Electrony', pid: 17300, bundleId: 'dev.fake.electrony', windows: [windowInfo(173000, 'Electrony')] },
   // §26: Fronty's File › Save runs only in front, Committy's rename reaches the disk only when committed in front,
   // Panely saves through its panel, Menuy leaves a menu open
   ...['Fronty', 'Committy', 'Panely', 'Menuy'].map((name, i) => ({
@@ -309,7 +309,7 @@ function observation(ctx, options = {}, action = 'observe') {
     state.focused ??= 3
     text = `app "Webby" · window ${JSON.stringify(ctx.window.title)} · 1280×1072 · focused [${state.focused}]` +
       (pageState === 'loading' ? ' · still loading' : pageState === 'not-drawn' ? ' · page not drawn' : '') +
-      `\n[1] window ${JSON.stringify(ctx.window.title)}\n  [3] input "Name" = ""\n  [4] input "Blocked value" = "Original"\n  [9] input "Address and search bar"\n  [19] pop up "Plan" = ${JSON.stringify(state.plan ?? 'Choose a plan')}\n  [20] table "Report"`
+      `\n[1] window ${JSON.stringify(ctx.window.title)}\n  [3] input "Name" = ""\n  [4] input "Blocked value" = "Original"\n  [9] input "Address and search bar"${process.env.FAKE_BROWSER_URL ? ` = ${JSON.stringify(process.env.FAKE_BROWSER_URL)}` : ''}\n  [19] pop up "Plan" = ${JSON.stringify(state.plan ?? 'Choose a plan')}\n  [20] table "Report"`
   }
   if (FEWER[ctx.app.name]) {
     kind = 'full'
@@ -622,10 +622,7 @@ function actionResult(ctx, params, method, wasCancelled = false) {
   const closed = ctx.app.name === 'Closey' && steps.some((s, i) => s.status === 'ok' && actions[i].action === 'left_click' && s.element?.line === 'button "close"')
   if (closed) ctx.app.windows = ctx.app.windows.filter((w) => w.id !== ctx.window.id)
   if (ctx.menusLeftOpen) result.menusLeftOpen = ctx.menusLeftOpen
-  if (ctx.app.name === 'Webby' && process.env.FAKE_BROWSER_NAVIGATES && steps.some((s) => s.status === 'ok')) navigatedTo = process.env.FAKE_BROWSER_NAVIGATES
   if (wasCancelled) result.observationError = cancelled()
-  // the closing read checks the address the request carried, as the service's checkBrowser does
-  else if (params.observe?.mode !== 'none' && params.browserUrl && navigatedTo && params.browserUrl !== navigatedTo) result.observationError = failure('browser_refused', 'refused: the browser tab’s address changed or could not be verified.')
   else if (closed && !ctx.app.windows.length) result.observationError = failure('window_not_found', 'Closey has no window open.', { reason: 'gone' })
   else if (closed) result.observation = observation({ ...ctx, window: ctx.app.windows[0] }, { ...params.observe, mode: 'full' }, 'action')
   else if (params.observe?.mode !== 'none' && ctx.app.name === 'Secret' && process.env.FAKE_SECRET_NO_OBS === '1') result.observationError = failure('timeout', 'Secret did not answer.')
@@ -742,14 +739,6 @@ function handle({ id, method, params = {} }) {
       return reply(id, { ...displayMode, taken: true })
     case 'clipboard.read': return reply(id, { text: clipboardText, truncated: false })
     case 'clipboard.write': clipboardText = params.text ?? null; return reply(id, {})
-    case 'browser.target': {
-      if (process.env.FAKE_OLD_BROWSER_SERVICE === '1') return reply(id, { code: -32601, message: 'no method browser.target' }, true)
-      const ctx = target(params)
-      if (ctx.app.name !== 'Webby') return reply(id, { browser: false })
-      const proofClock = process.env.FAKE_BROWSER_CLOCK === 'missing' ? undefined :
-        { elapsedUs: 5_000_000, sleepUpperUs: 20 }
-      return reply(id, { browser: true, url: navigatedTo ?? (process.env.FAKE_BROWSER_URL || undefined), proofClock })
-    }
     case 'state.get': case 'action.run': case 'action.batch': case 'capture.screenshot': case 'capture.stream.start': case 'capture.video.start': case 'input.probe': {
       const ctx = target(params)
       if (ctx.app.name === 'Slow' && ['state.get', 'action.run', 'action.batch'].includes(method)) {

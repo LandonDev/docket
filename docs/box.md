@@ -2332,6 +2332,12 @@ thread's own status says the Mac's line: the rail, the board, the phone and
 `check_agent` ("running: Waiting for the Mac, …") read it, and it clears when
 the call runs, answers, is stopped, or the Mac's link drops.
 
+No page is off limits. Since 2026-12-08 a bridged call is not refused for
+the page a Mac browser shows, a background tab, an Electron app, or an
+address the service cannot read, and the box no longer waits for the Mac to
+say where it serves before browser input (docs/computer-protocol.md §25.12).
+Docket's own window and the system's password prompts stay refused.
+
 A covered browser window. Chrome stops drawing a window other windows
 cover, and a tab selected there may get neither pixels nor a tree: the
 field test's blank pages came from box threads whose scratch Chrome sat

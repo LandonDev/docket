@@ -172,7 +172,7 @@
   nothing of Work's mount or pillars is in main's static graph
   (scripts/mainEntryGraph.test.ts names the few helpers that are). The boot
   waits for the fixed port's listener, not for its browser endpoints'
-  publish, which waits out older proofs (1.5 s, remote/restarts.ts). The
+  publish, which waits for linked hosts to take them (remote/restarts.ts). The
   `[boot]` marks: boot-mirror (the read's ms) and window-create before
   server-start; then db-open, store, registry, services-a to -c,
   work-loaded, work-started, listening, remote-ready, server-ready,

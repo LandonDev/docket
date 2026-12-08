@@ -1,5 +1,4 @@
 import { expect, it, vi } from 'vitest'
-import { RELAY_HEARTBEAT_MS } from '@shared/contract-relay'
 import { PeerBrowserEndpoints } from './peerBrowserEndpoints'
 
 const first = {
@@ -9,7 +8,7 @@ const first = {
 }
 const next = { ...first, listenerPorts: [8192] }
 
-it('keeps a missing peer unknown, refreshes its set, and keeps old denials after expiry or restart', () => {
+it('keeps each peer’s last set, saved once per change, across a restart', () => {
   const rows = new Map<string, string>()
   const store = {
     getSetting: (key: string) => rows.get(key) ?? null,
@@ -17,47 +16,20 @@ it('keeps a missing peer unknown, refreshes its set, and keeps old denials after
       if (value !== null) rows.set(key, value)
     })
   }
-  let now = 100
-  const endpoints = new PeerBrowserEndpoints(store, () => now)
-  expect(endpoints.snapshot(['peer'], [])).toEqual({
-    linkedEndpoints: [],
-    linkedEndpointsUnknown: true
-  })
+  const endpoints = new PeerBrowserEndpoints(store)
+  expect(endpoints.snapshot(['peer'], [])).toEqual({ linkedEndpoints: [] })
   endpoints.receive('outbound', 'peer', first)
-  expect(endpoints.snapshot(['peer'], [])).toEqual({
-    linkedEndpoints: [first],
-    linkedEndpointsUnknown: false
-  })
-  now += 2 * RELAY_HEARTBEAT_MS
   endpoints.receive('outbound', 'peer', first)
   expect(store.setSetting).toHaveBeenCalledTimes(1)
-  now += 2 * RELAY_HEARTBEAT_MS
-  expect(endpoints.snapshot(['peer'], []).linkedEndpointsUnknown).toBe(false)
+  expect(endpoints.snapshot(['peer'], [])).toEqual({ linkedEndpoints: [first] })
   endpoints.receive('outbound', 'peer', next)
-  expect(endpoints.snapshot(['peer'], []).linkedEndpoints).toEqual([next])
-  now += 3 * RELAY_HEARTBEAT_MS
-  expect(endpoints.snapshot(['peer'], [])).toEqual({
-    linkedEndpoints: [next],
-    linkedEndpointsUnknown: true
-  })
-  expect(new PeerBrowserEndpoints(store).snapshot(['peer'], [])).toEqual({
-    linkedEndpoints: [next],
-    linkedEndpointsUnknown: true
-  })
+  expect(new PeerBrowserEndpoints(store).snapshot(['peer'], [])).toEqual({ linkedEndpoints: [next] })
 })
 
-it('treats a disconnected peer as incomplete and takes saved host endpoints only from the dialed link', () => {
+it('takes a saved host’s endpoints only from the dialed link', () => {
   const endpoints = new PeerBrowserEndpoints({ getSetting: () => null, setSetting: () => {} })
   endpoints.receive('inbound', 'peer', first)
-  expect(endpoints.snapshot([], ['peer']).linkedEndpointsUnknown).toBe(false)
-  expect(endpoints.snapshot(['peer'], ['peer'])).toEqual({
-    linkedEndpoints: [],
-    linkedEndpointsUnknown: true
-  })
-  endpoints.disconnect('inbound', 'peer')
-  expect(endpoints.snapshot([], ['peer'])).toEqual({
-    linkedEndpoints: [first],
-    linkedEndpointsUnknown: true
-  })
-  expect(endpoints.snapshot([], [])).toEqual({ linkedEndpoints: [], linkedEndpointsUnknown: false })
+  expect(endpoints.snapshot([], ['peer'])).toEqual({ linkedEndpoints: [first] })
+  expect(endpoints.snapshot(['peer'], ['peer'])).toEqual({ linkedEndpoints: [] })
+  expect(endpoints.snapshot([], [])).toEqual({ linkedEndpoints: [] })
 })

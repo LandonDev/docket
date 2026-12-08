@@ -8,7 +8,6 @@ import { request as httpRequest } from 'node:http'
 import { WebSocket } from 'ws'
 import type { RunningServer } from '../index'
 import { FAILURE_LIMIT } from './auth'
-import { BROWSER_INPUT_PROOF_MS } from './ownerBrowserEndpoints'
 
 /**
  * The fixed port end to end against a real startServer on a temp database
@@ -167,7 +166,7 @@ function open(
 const waitForOwnerUi = (headers: Record<string, string>, status = 200): Promise<void> =>
   vi.waitFor(async () => {
     expect((await call('GET', '/ui/', { headers })).status).toBe(status)
-  }, { timeout: BROWSER_INPUT_PROOF_MS + 1000 })
+  }, { timeout: 2000 })
 
 const upgradeStatus = async (
   url: string,
@@ -730,7 +729,7 @@ describe('/ui and /pair', () => {
     }
   }, 10_000)
 
-  it('holds a restored owner socket for the proof lifetime with no linked peers', async () => {
+  it('takes back a restored origin with no linked peers', async () => {
     const previous = server.store.getSetting('remote.publicOrigin')
     const cookie = await cookieFor(['approve'])
     const Host = 'standalone.example'
@@ -746,7 +745,6 @@ describe('/ui and /pair', () => {
       await waitForOwnerUi({ Cookie: cookie })
       expect(await upgradeStatus(socket, headers)).toBe(403)
       server.store.setSetting('remote.publicOrigin', Origin)
-      expect(await upgradeStatus(socket, headers)).toBe(503)
       await waitForOwnerUi(headers)
       expect(await upgradeStatus(socket, headers)).toBe(101)
     } finally {
@@ -1122,7 +1120,7 @@ describe('the relay (remote/relay.ts): a lane to another host through this one',
       await old.closed
       expect((await call('GET', '/ui/', { headers })).status).toBe(503)
       expect(await upgradeStatus(`${wsBase()}/ws`, headers)).toBe(503)
-      await sleep(BROWSER_INPUT_PROOF_MS)
+      await sleep(500)
       expect((await call('GET', '/ui/', { headers })).status).toBe(503)
 
       expect((await peer.request('peer.reply', { callId: move.callId, ok: true, result: { ack: true } })).ok).toBe(true)

@@ -177,38 +177,23 @@ The service uses physical pixels for window geometry and input at every Windows 
   `MIRROR_EXES`, `MIRROR_WORDS`, Chrome Remote Desktop's page), which
   may show a TempCode client whose presses are his. Service errors read
   through `errorLine` (src/shared/computer/errorWords.ts).
-- **TempCode pages.** Reads and acts in a browser on a TempCode address
-  are refused in every access and Away mode. The host checks the current
-  document address the Mac or Windows service reports, and the service
-  checks it again before reading or sending input. If a known browser
-  cannot give the address, the call stops. This includes background tabs
-  whose address the Mac cannot read before switching to them. If a step
-  changes the address, further steps stop. The closing read then runs
-  again at the new address, checked like any read's (run.ts `runActions`),
-  so a click that follows a link reads the next page and a TempCode page
-  stays refused. Aside (`at.studio.AsideBrowser`) is in the browser lists.
-  Its tabs sit 13 levels down, so the tab scan reads 24. With its
-  assistant open, the window holds a second page beside the tab's. The
-  service names the tab's page only when every other pane is the
-  browser's own (`chrome-extension:` and the like) and the selected tab
-  names that page. Anything else stays refused (`BrowserAddress`,
-  docs/computer-protocol.md §25.12). Opened the normal way, Aside shows
-  no page tree to the service, so it stays refused. Launched with
-  `--force-renderer-accessibility`, it reads and acts like Chrome. Linked hosts share their listener ports,
-  LAN addresses and names, and tunnel names when they connect and on each
-  heartbeat. Before browser input the host confirms the lists over the
-  live peer links. A missing or stale list stops input on every site,
-  including public sites. Reads still follow the address check. When a
-  listener changes port or public origin, it waits for peers to acknowledge
-  the new list or for a short timeout before it serves owner pages. It also
-  waits for earlier input checks to expire, including on a standalone
-  host. The native service uses a clock that counts time asleep and refuses
-  pending input on wake. It checks the deadline after waiting for the app
-  and before each input step. A
-  peer that missed the update must confirm the new list before it can send
-  browser input. A failed lookup stops the call. The listener requires a
-  known Host for the owner UI and its browser socket. The UI refuses to
-  load in a frame.
+- **Docket's own pages.** No call is refused for the page a browser
+  shows. The host never asks a service for a tab's address and sends it
+  none to hold a step to, so even an old service checks nothing. A call
+  that names a background tab selects it and goes on. An Electron app
+  (Claude Desktop, LifeOS, Slack) is read and driven like any other app. A
+  page on a Docket address is reached like any site, in a Work thread too.
+  The check of 2026-11-24 (`2eb2595ca`) came out on 2026-12-08 at the
+  owner's word: it had refused 17 to 23 real calls and sent threads to
+  scripts of their own, which printed keys (`browserPages.test.ts`).
+  Docket's own app window and the system's password prompts stay refused
+  (`refused_app`), and the box browser keeps its own fence
+  ([work-browser.md](work-browser.md) "TempCode pages"). Aside's tabs sit
+  13 levels down, so the tab scan reads 24. Opened the normal way, Aside
+  shows the service no page tree; launched with
+  `--force-renderer-accessibility`, it reads and acts like Chrome. The
+  listener requires a known Host for the owner UI and its browser socket,
+  and the UI refuses to load in a frame.
 - **The hold in a Work thread** (docs/computer-protocol.md §19.3 "The hold
   in a Work thread", [work-outbox.md](work-outbox.md)). The host classes
   each call from the screen, whatever the model flagged
