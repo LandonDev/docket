@@ -244,6 +244,43 @@ a clock time he can read off the board. Read this before changing
   now). A master's minutes for a thread it plans stand as before
   (`masterLength`); the one judged case (0.75) is not seeded.
 
+- **Waits as their own things** (the research's slice C; thread-lengths.md
+  §2: long threads are long because they wait, and the model's share of
+  the time falls from 60% in short runs to 18% past two hours).
+  **Load** (`loadStretch`, operations.ts; hardware-and-load.md §2): what
+  the box's cores do takes `1 + slope × (load − 8)` times as long past a
+  1-minute load of 8 (a typecheck and a batch thread's landing 0.05,
+  vitest 0.03, the gate, a release and a landing outside a batch 0.025, a
+  build 0.02; a proof, git and an install not at all: a proof waits on
+  fixed timeouts; a chain of commands as the slowest-moving of them). The
+  host reads the load in one call (`EtasDeps.load`, `os.loadavg`). A
+  command's run, a merge-queue run and a batch step's run are kept at the
+  length they would have had on a quiet box (divided by the stretch at
+  their start or end), and read at the load now: `eta.usual`, the runs
+  ahead on the merge queue, a batch's gate and release (`stepUsual`).
+  (Runs kept in the hours before this, 2026-12-07, are as they ran; a
+  merge-queue run kept with no kind is read by nothing.) A step an hour off will meet a load
+  nobody knows; it is read at the load now. **The landing line** by its
+  entries is "The clock" above. **Review rounds** are read from the plain
+  words the review skills post since 2026-12-07, which name no number
+  (`reviewRound`: "In review: …" names no pass, the first or the one a
+  review is in; "In review, second pass: …" the second, the pass read
+  before the colon alone; "Reviewed and ready to merge" and "Review
+  ended …" end it and give the last round its length, which nothing told
+  before). The first
+  wording ("Review round 2 of 5") is read as it was. **The typecheck's
+  two piles** are under "Commands". Not built, with why: the chance of
+  another round from a round's score (thread-lengths.md §4: 6% after a 9,
+  half after an 8, 86% after a 7): one status line in 432 names a score,
+  so it needs the round as an event with its score (listed under "What
+  is not recorded"); Mac work by its shape (operations.md §5.12): a Mac
+  child's start and end are not on the box; the re-land risk and the
+  restart hazard on the far end (operations.md §5.9, §5.14): each widens
+  a range that already holds the truth 8 times in 10 and is 12 times
+  wide, for a risk the range has already paid for in its misses; a
+  limit's reset from the provider's text: the limits lane fills
+  `resetsAt` (failureKind.ts `opensAt`).
+
 - **Every answer judged counts alike** (`calibrate`). The replay judges
   each finished run at a quarter, half and three quarters of its length;
   the host remembers the answers it gave along a run (`Etas.shoot`: each a
@@ -284,9 +321,21 @@ a clock time he can read off the board. Read this before changing
 - **The clock** (`eta/estimate.ts`, pure). `threadEta`: now plus the work
   left for a working thread, with **the waits the host knows, never
   guessed**:
-  - the gate queue: `ahead` runs and its own, each taking what a check has
-    been taking tonight (`Etas.gateEach`: the middle of the newest five runs
-    here, from `GateQueue.onRun`), and once its own runs, what is left of it
+  - the gate queue: the runs ahead and its own, **each priced by what it
+    is** (`gateAheadMs`, `gateKindOf`: a batch's step by its kind
+    whatever it is named, from the run's key, so a gate called Tests is a
+    gate; a landing by its thread, `land` for a batch thread's, whose
+    check is a typecheck, `solo` for one outside a batch, which runs the
+    commit tier; the queue says who is ahead, gateQueue.ts `aheadRuns`).
+    A kind takes the middle of its own newest five runs here
+    (`Etas.gateEach(kind)`, from `GateQueue.onRun`, kept as
+    `gate/<kind>`), else its own kept runs from before this boot, else
+    the middle of every kind's, else 2.5 min, what a landing ahead has
+    cost; the one running, what is left of it and a fifth of its length
+    at least. Where the line the queue names is not the line the count is
+    of, each run is priced as the thread's own. (The newest five of every kind mixed a
+    landing's one-minute check with a commit tier's 3.4 and a release's 8:
+    operations.md §3.2, §5.8.) Once its own runs, what is left of it
     (`GateQueue.runningFor`); the landing cannot answer sooner;
   - a usage limit: the work starts at the reset (`failure.limit.resetsAt`);
     with room already back, now; a reset the host does not know, or a stop

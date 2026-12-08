@@ -114,6 +114,9 @@ describe('GateQueue', () => {
     await Promise.resolve()
     await Promise.resolve()
     expect(q.aheadOf('C')).toBe(2)
+    // The runs ahead of C, in the order they will go: the one that runs with how long it has, then the waiter.
+    expect(q.aheadRuns('C')).toEqual([{ label: 'land a', owner: 'A', running: expect.any(Number) }, { label: 'land b', owner: 'B' }])
+    expect(q.aheadRuns('A')).toBeNull()
     stop.abort()
     await expect(rb).rejects.toBeInstanceOf(LeftQueue)
     expect(q.labels).toEqual(['land a', 'land c'])

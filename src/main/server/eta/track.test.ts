@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { kindOf, familyOf, minutesIn, stripEstimate, tierOf, whoOf } from './kinds'
-import { foldReviewer, foldTrack, newTrack, reviewAsk, sawWork, STALE_MS, workedAt, type Track, type TrackFact } from './track'
+import { foldReviewer, foldTrack, newTrack, reviewAsk, reviewRound, sawWork, STALE_MS, workedAt, type Track, type TrackFact } from './track'
 
 const MIN = 60_000
 const T0 = 1_000_000_000_000
@@ -120,6 +120,40 @@ describe('the worked clock where the work stopped', () => {
     const stored = threeSteps()
     stored.at(200, { ...status('idle'), prev: T0 + 190 * MIN })
     expect(stored.t.worked).toBe(200 * MIN)
+  })
+})
+
+describe('a review round from a status line', () => {
+  it('reads the round from the first wording and from the plain words the review skills post now', () => {
+    expect(reviewRound('Review round 2 of 5: fixing')).toEqual({ round: 2, cap: 5 })
+    expect(reviewRound('Sol round 3')).toEqual({ round: 3, cap: null })
+    expect(reviewRound('In review: a reviewer is reading the change')).toEqual({ round: null, cap: null })
+    expect(reviewRound('In review, second pass: fixing two things the reviewer found')).toEqual({ round: 2, cap: null })
+    expect(reviewRound('In review, third pass on the live output view')).toEqual({ round: 3, cap: null })
+    expect(reviewRound('In review, pass 4: one thing left')).toEqual({ round: 4, cap: null })
+    expect(reviewRound('Reviewed and ready to merge')).toBe('over')
+    expect(reviewRound('Review ended with two things left, written in my final message')).toBe('over')
+    expect(reviewRound('Reviewed round 2 and ready to merge')).toBe('over')
+    // A line that only speaks of a review names no round, and one that begins "Reviewed" ends nothing by that alone.
+    expect(reviewRound('The estimator is built; the review is next')).toBeNull()
+    expect(reviewRound('Round 2 of the tests')).toBeNull()
+    expect(reviewRound('Reviewed the logs; tests are next')).toBeNull()
+    expect(reviewRound('Reviewed the logs to see whether it is ready to merge')).toBeNull()
+    expect(reviewRound('In review: running round 1 of tests')).toEqual({ round: null, cap: null })
+    // The pass is named before the colon: a sentence that speaks of another pass after it names none.
+    expect(reviewRound('In review: fixing what the second pass found')).toEqual({ round: null, cap: null })
+  })
+
+  it('times each round from the plain words, the last one too when the review is said over', () => {
+    const p = threeSteps()
+    p.at(10, { type: 'status-update', line: 'In review: a reviewer is reading the change' })
+    expect(p.t.review).toMatchObject({ round: 1 })
+    expect(p.at(22, { type: 'status-update', line: 'In review, second pass: fixing two things' })).toEqual([{ fact: 'round', took: 12 * MIN, at: T0 + 22 * MIN }])
+    // More said of the second pass, with no pass named: the round stands, and nothing is timed twice.
+    expect(p.at(25, { type: 'status-update', line: 'In review: one thing left of what the reviewer found' })).toEqual([])
+    expect(p.t.review).toMatchObject({ round: 2, worked: 22 * MIN })
+    expect(p.at(30, { type: 'status-update', line: 'Reviewed and ready to merge' })).toEqual([{ fact: 'round', took: 8 * MIN, at: T0 + 30 * MIN }])
+    expect(p.t.review).toBeNull()
   })
 })
 

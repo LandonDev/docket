@@ -18,7 +18,7 @@ import { budgeted, FORECAST_BUDGET_MS, ForecastStopped, pass } from './bound'
 import { PLAN_HOLD_MAX_MS, planShape, stands } from './schedule'
 import { ESTIMATE_MAX_MINUTES, kindOf, whoOf, type Who } from './kinds'
 import { classifyCommand, commandKey } from './commands'
-import { STEP_DEFAULT_MS, halfLifeOf, seedOperations } from './operations'
+import { STEP_DEFAULT_MS, halfLifeOf, loadStretch, seedOperations } from './operations'
 import { setLikeLine } from './like'
 import { leftOf, Model, phiInv, type Stats } from './model'
 import { matchTitle, outlook, sameTitle, sameWords, type Length, type Outlook, type OutlookChild, type OutlookInput } from './outlook'
@@ -72,6 +72,8 @@ export const TRACK_PAYLOAD_SQL = `CASE json_extract(payload, '$.type')
 export const TRACK_ROWS_MAX = 50_000
 /** The newest gate runs kept for "how long a check has been taking tonight". */
 const GATE_RUNS_KEPT = 5
+/** What a run on the merge queue takes with nothing known of any: a landing ahead cost about this at the middle (operations.md §3.2). */
+const GATE_RUN_MS = 2.5 * MIN
 /** A command shorter than this teaches nothing: nobody waits on it. */
 const COMMAND_MIN_MS = 2_000
 /** A command the harness moved to the background, or began there: the task its result names. */
@@ -97,6 +99,10 @@ export interface EtasDeps {
   onRemoved?(listener: (sessionIds: string[]) => void): () => void
   /** How many runs are ahead of the thread's landing in the gate queue; null when it waits for none. */
   gateAhead?(sessionId: string): number | null
+  /** The runs ahead of a thread's waiting landing, in order, each with its label and the running one with how long it has run (gateQueue.ts `aheadRuns`); absent: each is priced alike. */
+  gateAheadRuns?(sessionId: string): QueueRun[] | null
+  /** The host's 1-minute load average; absent or 0: not known, and nothing is stretched by it. */
+  load?(): number
   /** How long the thread's own check has been running on the gate queue, in ms; null when it is not the one running. */
   gateRunning?(sessionId: string): number | null
   /** Where a batch step's run stands on the gate queue, by the run's own key (batch.ts `stepRunKey`: the master and the step's id): running and for how long, waiting and behind how many, or not on it. */
@@ -228,13 +234,14 @@ export class Etas {
   /** the minutes a master gave a thread while it was planned */
   private readonly plannedMinutes = new Map<string, number>()
   private readonly planned = new Map<string, Planned[]>()
-  private readonly commands = new Map<string, CommandRun & { at: number }>()
+  private readonly commands = new Map<string, CommandRun & { at: number; load: number }>()
   /** commands that run in the background, by thread and task id */
-  private readonly background = new Map<string, CommandRun & { at: number }>()
+  private readonly background = new Map<string, CommandRun & { at: number; load: number }>()
   /** by checkout: whether its tree changed since the last whole typecheck there (`commandRun`) */
   private readonly treeChanged = new Map<string, boolean>()
   private readonly stepSeen = new Map<string, string>()
-  private readonly gateRuns: number[] = []
+  /** the newest runs on the merge queue, by what each was (`gateKind`), at the length it would have had on a quiet box */
+  private readonly gateRuns = new Map<string, number[]>()
   private readonly threadListeners = new Set<(sessionIds: string[], together?: boolean, forecast?: { masterId: string; rev: number }) => void>()
   private readonly batchListeners = new Set<(masterId: string, eta: BatchEta, rev: number) => void>()
   /** The number of each batch's forecast as last told: its head carries it, and so do the rows that left with it,
@@ -273,7 +280,7 @@ export class Etas {
   private readonly looking = new Set<string>()
   /** How long each batch step's last run on the gate queue took, by the run's key, as the queue said when it
    *  ended: its length is that, never the time since the step began to wait its turn. */
-  private readonly stepTook = new Map<string, number>()
+  private readonly stepTook = new Map<string, { ms: number; load: number }>()
   private readonly batchSent = new Map<string, string>()
   /** the times of each batch's threads on other hosts, as their hosts last answered */
   private readonly farTimes = new Map<string, Record<string, ThreadEta>>()
@@ -328,6 +335,8 @@ export class Etas {
         .all() as unknown as { at: number; key: string; value: number }[])
     ].sort((a, b) => b.at - a.at)
     for (const r of rows.reverse()) {
+      // A merge-queue run kept before runs were kept by kind and set to a quiet box's length: read by nothing.
+      if (r.key === 'gate') continue
       // A master's minutes were first kept under the step ratios' tree: read under their own.
       const key = r.key.replace(/^ratio\/thread\//, 'planRatio/')
       this.model.add(key, r.value, Math.pow(0.5, Math.max(now - r.at, 0) / halfLifeOf(key)))
@@ -870,9 +879,42 @@ export class Etas {
   }
 
   /** A check's length tonight: the middle of the newest runs here, else what the model has for one. */
-  gateEach(): number {
-    if (this.gateRuns.length) return [...this.gateRuns].sort((a, b) => a - b)[Math.floor((this.gateRuns.length - 1) / 2)]
-    return this.model.read('gate')?.median ?? this.model.read('landing')?.median ?? 3 * MIN
+  gateEach(kind?: string): number {
+    return this.gateBase(kind) * loadStretch(kind ?? 'gate', this.load())
+  }
+
+  /**
+   * A run's length on a quiet box: the middle of the newest runs of its kind here, else of every kind (a landing's
+   * check is 1 min, a run of the commit tier 3.4, a batch's release 8: the newest five of all of them mixed said
+   * little of any), else what the model has, else what a landing ahead has cost.
+   */
+  private gateBase(kind?: string): number {
+    const middle = (runs: number[]): number => [...runs].sort((a, b) => a - b)[Math.floor((runs.length - 1) / 2)]
+    const own = kind ? this.gateRuns.get(kind) : undefined
+    if (own?.length) return middle(own)
+    // Its own kind's runs from before this boot, ahead of tonight's runs of another kind.
+    const kept = kind ? this.model.get(`gate/${kind}`) : undefined
+    if (kept && kept.n > 0) return Math.exp(kept.mean)
+    const all = [...this.gateRuns.values()].flat()
+    if (all.length) return middle(all)
+    return this.model.read('gate')?.median ?? GATE_RUN_MS
+  }
+
+  /** What the runs ahead of a landing take: each by its own kind, the one running by what is left of it (a fifth of its length at least). */
+  private gateAheadMs(runs: readonly QueueRun[]): number {
+    return runs.reduce((sum, run) => {
+      const each = this.gateEach(this.gateKindOf(run))
+      return sum + (run.running === undefined ? each : Math.max(each - run.running, each * 0.2))
+    }, 0)
+  }
+
+  /** The box's load now, as far as it is known. */
+  private load(): number {
+    try {
+      return this.deps.load?.() ?? 0
+    } catch {
+      return 0
+    }
   }
 
   /** A gate run ended on this host (gateQueue.ts `onRun`). */
@@ -928,17 +970,37 @@ export class Etas {
     return out
   }
 
-  /** A batch step's run on the gate queue ended (`key`: batch.ts `stepRunKey`): how long it ran, kept until the step is seen over. */
+  /** A batch step's run on the gate queue ended (`key`: batch.ts `stepRunKey`): how long it ran and the box's load as it ended, kept until the step is seen over. */
   stepRan(key: string, ms: number): void {
-    if (ms > 0) this.stepTook.set(key, ms)
+    if (ms > 0) this.stepTook.set(key, { ms, load: this.load() })
     if (this.stepTook.size > 500) this.stepTook.delete(this.stepTook.keys().next().value!)
   }
 
-  gateRan(ms: number): void {
+  /**
+   * What a run on the merge queue is. A batch's step by its kind, whatever it is named (a gate called Tests is a
+   * gate: the run's key names the master and the step, batch.ts `stepRunKey`); a landing by its thread: `land`
+   * for a batch thread's, whose check is a typecheck, `solo` for one outside a batch, which runs the commit tier.
+   */
+  private gateKindOf(run: Pick<QueueRun, 'label' | 'owner' | 'key'>): string {
+    const cut = run.key?.indexOf('/') ?? -1
+    if (run.key && cut > 0) {
+      const step = this.deps.steps?.(run.key.slice(0, cut)).find((s) => s.id === run.key!.slice(cut + 1))
+      if (step) return step.kind
+    }
+    if (run.owner) return this.deps.meta(run.owner)?.masterId ? 'land' : 'solo'
+    return /^land\b/i.test(run.label) || !run.label ? 'land' : (/^[A-Za-z]+/.exec(run.label.trim())?.[0].toLowerCase() ?? 'land').slice(0, 24)
+  }
+
+  gateRan(ms: number, run: Pick<QueueRun, 'label' | 'owner' | 'key'> = { label: '' }): void {
     if (!(ms > 1_000)) return
-    this.gateRuns.push(ms)
-    if (this.gateRuns.length > GATE_RUNS_KEPT) this.gateRuns.shift()
-    this.sample('gate', ms)
+    // Kept by what the run was, at the length it would have had on a quiet box: the load it ran under is put back when it is read.
+    const kind = this.gateKindOf(run)
+    const base = ms / loadStretch(kind, this.load())
+    const runs = this.gateRuns.get(kind) ?? []
+    runs.push(base)
+    if (runs.length > GATE_RUNS_KEPT) runs.shift()
+    this.gateRuns.set(kind, runs)
+    this.sample(`gate/${kind}`, base)
   }
 
   /**
@@ -969,7 +1031,9 @@ export class Etas {
     const working = isWorking(meta.status)
     const gateAhead = working ? (this.deps.gateAhead?.(meta.id) ?? 0) : 0
     const gateRunning = working ? (this.deps.gateRunning?.(meta.id) ?? null) : null
-    const waits: KnownWaits = { gate: gateAhead || gateRunning !== null ? { ahead: gateAhead, each: this.gateEach(), ...(gateRunning !== null ? { running: gateRunning } : {}) } : null, limit }
+    const aheadRuns = gateAhead ? (this.deps.gateAheadRuns?.(meta.id) ?? null) : null
+    const gate = gateAhead || gateRunning !== null ? { ahead: gateAhead, each: this.gateEach(this.gateKindOf({ label: 'land', owner: meta.id })), ...(gateRunning !== null ? { running: gateRunning } : {}), ...(aheadRuns?.length === gateAhead ? { aheadMs: this.gateAheadMs(aheadRuns) } : {}) } : null
+    const waits: KnownWaits = { gate, limit }
     const eta = threadEta({ now, status: meta.status, work, steps: track.steps, waits })
     // A time held from before stands only inside what the host knows: never before the merge queue or a limit's
     // reset allows, and while what the thread runs has gone quiet (runWatch.ts `quietSince`) never sooner than it was.
@@ -1344,7 +1408,8 @@ export class Etas {
     const stat = this.model.get(`bstep/${kind}`)
     if (!stat || stat.n <= 0) return null
     const sd = stat.n >= 2 ? Math.min(Math.max(Math.sqrt(stat.m2 / (stat.n - 1)), 0.2), 1) : 0.5
-    return { median: Math.exp(stat.mean), sd, n: stat.n }
+    // A gate and a release are the box's cores at work: stretched by its load now (a step an hour off will meet another load, not known).
+    return { median: Math.exp(stat.mean) * loadStretch(kind, this.load()), sd, n: stat.n }
   }
 
   /**
@@ -1956,7 +2021,7 @@ export class Etas {
       // The land step is open from the first landing: only the engine's own pass at the end has a length.
       if (step.kind === 'land') {
         const since = this.landPass.get(masterId)
-        if (since) this.sample('bstep/land', Math.max(step.endedAt - since, 1_000))
+        if (since) this.sample('bstep/land', Math.max(step.endedAt - since, 1_000) / loadStretch('land', this.load()))
         this.landPass.delete(masterId)
         continue
       }
@@ -1965,7 +2030,9 @@ export class Etas {
       // are not five minutes of the step, and would be taught as its length.
       const ran = this.stepTook.get(`${masterId}/${step.id}`)
       this.stepTook.delete(`${masterId}/${step.id}`)
-      this.sample(`bstep/${step.kind}`, Math.max(Math.min(ran ?? Infinity, step.endedAt - step.startedAt), 1_000))
+      // Kept at the length it would have had on a quiet box, as `stepUsual` reads it: by the load as its run on the
+      // queue ended (the reading the queue's own sample of that run took), else the load now.
+      this.sample(`bstep/${step.kind}`, Math.max(Math.min(ran?.ms ?? Infinity, step.endedAt - step.startedAt), 1_000) / loadStretch(step.kind, ran?.load ?? this.load()))
     }
   }
 
@@ -1995,7 +2062,7 @@ export class Etas {
       const dir = [input?.cwd, input?.workdir].find((d): d is string => typeof d === 'string' && d.startsWith('/'))
       const run = this.commandRun(command, dir ?? meta?.cwd ?? '')
       if (!run) return
-      this.commands.set(e.callId, { ...run, ...(run.key ? { key: `${run.key}/${meta?.workspaceId || 'none'}` } : {}), at: row.ts })
+      this.commands.set(e.callId, { ...run, ...(run.key ? { key: `${run.key}/${meta?.workspaceId || 'none'}` } : {}), at: row.ts, load: this.load() })
       if (this.commands.size > 2_000) this.commands.delete(this.commands.keys().next().value!)
       return
     }
@@ -2020,10 +2087,11 @@ export class Etas {
     this.commandRan(began, row.ts)
   }
 
-  private commandRan(began: CommandRun & { at: number }, at: number): void {
+  private commandRan(began: CommandRun & { at: number; load: number }, at: number): void {
     if (began.typecheck) this.treeChanged.set(began.typecheck, false)
     if (began.moves) this.treeMoved(began.moves)
-    if (began.key && at - began.at >= COMMAND_MIN_MS) this.sample(`cmd/${began.key}`, at - began.at)
+    // Kept at the length it would have had on a quiet box: by the load at its start (`usual` puts the load back).
+    if (began.key && at - began.at >= COMMAND_MIN_MS) this.sample(`cmd/${began.key}`, (at - began.at) / loadStretch(began.key, began.load))
   }
 
   /** What a command is kept as (`CommandRun`). Null for one that is nothing to time and moves no tree. */
@@ -2051,7 +2119,8 @@ export class Etas {
     if (!/^(gate|landing|review-round|bstep\/[a-z]+|cmd\/.+)$/.test(key)) return null
     const stat = this.model.get(key)
     if (!stat || stat.n < (key.startsWith('cmd/') ? 3 : 1)) return null
-    const median = key === 'gate' ? this.gateEach() : Math.exp(stat.mean)
+    // As it would run now: a kind the box's load slows is stretched by the load at this moment.
+    const median = key === 'gate' ? this.gateEach() : Math.exp(stat.mean) * (key.startsWith('cmd/') ? loadStretch(key.slice(4), this.load()) : 1)
     const sd = stat.n >= 2 ? Math.sqrt(stat.m2 / (stat.n - 1)) : 0.5
     return { median: Math.round(median), low: Math.round(median * Math.exp(-Z90 * sd)), high: Math.round(median * Math.exp(Z90 * sd)), samples: Math.round(stat.n) }
   }
@@ -2340,6 +2409,14 @@ function byMinutes<T extends { left: number; raw: number; low: number; high: num
   const left = Math.max(leftOf(said.median, said.sd, worked), MIN)
   const scale = left / Math.max(work.left, 1)
   return { ...work, left, low: work.low * scale, high: work.high * scale }
+}
+
+/** A run on the merge queue as the queue has it (gateQueue.ts `aheadRuns`, `onRun`). */
+export interface QueueRun {
+  label: string
+  owner?: string
+  key?: string
+  running?: number
 }
 
 /** What a command is kept as: its key (null: nothing to time), the checkout a whole typecheck clears, the checkout it changes the tree of. */

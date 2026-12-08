@@ -14,8 +14,8 @@ const MIN = 60_000
 
 /** The waits the host knows for one thread, now. */
 export interface KnownWaits {
-  /** its landing's check on the gate queue: `ahead` runs before it (0 once its own has begun), each taking about `each` ms, and its own running for `running` ms when it has begun */
-  gate?: { ahead: number; each: number; running?: number } | null
+  /** its landing's check on the gate queue: `ahead` runs before it (0 once its own has begun), its own taking about `each` ms and running for `running` ms when it has begun; `aheadMs`: what the runs ahead take, each by its own kind and the running one by what is left of it (absent: `each` apiece) */
+  gate?: { ahead: number; each: number; running?: number; aheadMs?: number } | null
   /** it is stopped on a usage limit: `until` the reset the host knows, null when it knows none */
   limit?: { until: number | null } | null
   /** it has not started: when it should (outlook.ts), and why it waits */
@@ -46,8 +46,9 @@ export function threadEta(t: ThreadNow): ThreadEta | null {
     if (gate && gate.each > 0 && (gate.ahead > 0 || gate.running !== undefined)) {
       // The runs ahead, then what is left of its own: the landing cannot answer sooner.
       const own = gate.running === undefined ? gate.each : Math.max(gate.each - gate.running, gate.each * 0.2)
-      floor = gate.ahead * gate.each + own
-      if (gate.ahead > 0) waits.push({ kind: 'gate-queue', ms: Math.round(gate.ahead * gate.each), ahead: gate.ahead })
+      const ahead = gate.aheadMs ?? gate.ahead * gate.each
+      floor = ahead + own
+      if (gate.ahead > 0) waits.push({ kind: 'gate-queue', ms: Math.round(ahead), ahead: gate.ahead })
     }
   } else if (t.waits?.limit) {
     const until = t.waits.limit.until
@@ -100,7 +101,7 @@ export function earliest(t: Pick<ThreadNow, 'now' | 'status' | 'waits'>): number
     const gate = t.waits?.gate
     if (!gate || !(gate.each > 0) || !(gate.ahead > 0 || gate.running !== undefined)) return 0
     const own = gate.running === undefined ? gate.each : Math.max(gate.each - gate.running, gate.each * 0.2)
-    return minute(t.now + gate.ahead * gate.each + own)
+    return minute(t.now + (gate.aheadMs ?? gate.ahead * gate.each) + own)
   }
   const until = t.waits?.limit?.until
   if (until !== undefined && until !== null) return minute(Math.max(t.now, until))

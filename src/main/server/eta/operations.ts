@@ -77,9 +77,41 @@ export function seedOperations(model: Model): void {
  */
 export const STEP_DEFAULT_MS: Record<string, number> = { gate: 4 * MIN, release: 8 * MIN, publish: 12 * MIN, deploy: 2 * MIN, shell: 5 * MIN, land: 4 * MIN }
 
+/**
+ * How a kind of run stretches with the box's load: `1 + slope × (load − 8)` past a 1-minute load of 8, flat below
+ * (.temp-code/reports/eta/hardware-and-load.md §2, checked against its measured bands: every kind 1.30 at load
+ * 20, 1.50 at 28, 1.70 at 36; a build 1.40 at 28). A typecheck is one thread a project, so it slows most; a proof
+ * (an e2e script, a journey, a preview shot) waits on fixed timeouts and windows and does not stretch; git and an
+ * install do not either.
+ */
+const LOAD_SLOPE: Record<string, number> = {
+  typecheck: 0.05,
+  typecheck_node: 0.05,
+  typecheck_web: 0.05,
+  tsc_other: 0.05,
+  // A batch thread's landing: its check is a typecheck.
+  land: 0.05,
+  vitest: 0.03,
+  bun_test: 0.03,
+  gate: 0.025,
+  release: 0.025,
+  // A landing outside a batch: the commit tier of the gate.
+  solo: 0.025,
+  build: 0.02
+}
+const LOAD_FLAT = 8
+
+/** What a run of `kind` (a command key's first part, a gate queue run's kind) is stretched by at a 1-minute load of `load`; 1 for a kind that does not stretch, and for a load not known. */
+export function loadStretch(kind: string, load: number): number {
+  const [head, rest] = kind.split('/')
+  // A chain of commands stretches as the slowest-moving of them does.
+  const slope = head === 'chain' ? Math.max(0, ...(rest ?? '').split('+').map((k) => LOAD_SLOPE[k] ?? 0)) : (LOAD_SLOPE[head] ?? 0)
+  return load > LOAD_FLAT && slope ? 1 + slope * (load - LOAD_FLAT) : 1
+}
+
 const DAY = 24 * 3_600_000
 /** The keys whose lengths grow with the tree: the whole typecheck rose fourfold in five weeks, the build threefold, the guards twofold (operations.md §5.5). */
-const GROWS = /^(cmd\/(typecheck|tsc_other|build|gate|vitest\/whole|chain)\b|gate$|landing$|bstep\/(gate|release)$)/
+const GROWS = /^(cmd\/(typecheck|tsc_other|build|gate|vitest\/whole|chain)\b|gate(\/|$)|landing$|bstep\/(gate|release)$)/
 
 /** After how long a kept sample counts for half: a week for what grows with the tree, a month for the rest. */
 export const halfLifeOf = (key: string): number => (GROWS.test(key) ? 7 * DAY : 30 * DAY)

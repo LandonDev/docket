@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { BatchStep } from '@shared/contract-batch'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import { Etas, marksOf, TRACK_PAYLOAD_SQL, type EtasDeps } from './host'
+import { loadStretch } from './operations'
 
 const MIN = 60_000
 /** Monday 2026-12-07, 3:00 PM Central. */
@@ -216,6 +217,90 @@ describe('a thread time on the host', () => {
     expect(r.etas.gateEach()).toBe(10 * MIN)
     r.gate.set('a', 2)
     expect(r.etas.eta(meta)!.basis.waits).toEqual([{ kind: 'gate-queue', ms: 20 * MIN, ahead: 2 }])
+  })
+
+  it('prices each run ahead on the merge queue by what it is, and the one running by what is left of it', () => {
+    const ahead = new Map<string, { label: string; owner?: string; key?: string; running?: number }[]>()
+    const r = rig({ gateAheadRuns: (id) => ahead.get(id) ?? null })
+    r.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
+    const meta = started(r, 'a', { masterId: 'm' } as Partial<SessionMeta>)
+    r.meta('b', { masterId: 'm' } as Partial<SessionMeta>)
+    r.meta('lone')
+    // A batch's steps by their kind, whatever they are called: a gate named Tests is a gate.
+    const step = (id: string, name: string, kind: BatchStep['kind']): BatchStep => ({ id, name, kind, status: 'pending', detail: '', at: null, log: [] })
+    r.steps.set('m', [step('t', 'Tests', 'gate'), step('r', 'Release', 'release')])
+    // A batch thread's landing has been a minute here, one outside a batch (the commit tier) three, a release eight.
+    for (let i = 0; i < 3; i++) r.etas.gateRan(1 * MIN, { label: 'land dp-b', owner: 'b' })
+    r.etas.gateRan(3 * MIN, { label: 'land fix', owner: 'lone' })
+    for (let i = 0; i < 2; i++) r.etas.gateRan(8 * MIN, { label: 'Release Docket Philosophy', key: 'm/r' })
+    expect([r.etas.gateEach('land'), r.etas.gateEach('solo'), r.etas.gateEach('release')]).toEqual([1 * MIN, 3 * MIN, 8 * MIN])
+    expect((r.db.prepare(`SELECT key FROM eta_samples WHERE key LIKE 'gate/%' ORDER BY rowid`).all() as { key: string }[]).map((k) => k.key)).toEqual(['gate/land', 'gate/land', 'gate/land', 'gate/solo', 'gate/release', 'gate/release'])
+    // Two ahead: the release five minutes into its eight, and a landing from outside a batch. Three minutes and three, then its own minute.
+    r.gate.set('a', 2)
+    ahead.set('a', [{ label: 'Release Docket Philosophy', key: 'm/r', running: 5 * MIN }, { label: 'land fix', owner: 'lone' }])
+    expect(r.etas.eta(meta)!.basis.waits).toEqual([{ kind: 'gate-queue', ms: 6 * MIN, ahead: 2 }])
+    // (A batch's look is kept for a second: each case is a later moment.)
+    r.clock.now += 2_000
+    // A run past its usual length is given a fifth of it more; a gate called Tests, never run here, the middle of every kind.
+    ahead.set('a', [{ label: 'Release Docket Philosophy', key: 'm/r', running: 30 * MIN }, { label: 'Tests Docket Philosophy', key: 'm/t' }])
+    expect(r.etas.eta(meta)!.basis.waits).toEqual([{ kind: 'gate-queue', ms: Math.round(1.6 * MIN + 1 * MIN), ahead: 2 }])
+    r.clock.now += 2_000
+    // The line as the host heard it must be the line the count is of: else each run is priced as its own, as before.
+    ahead.set('a', [{ label: 'land dp-b', owner: 'b' }])
+    expect(r.etas.eta(meta)!.basis.waits).toEqual([{ kind: 'gate-queue', ms: 2 * MIN, ahead: 2 }])
+    // After a restart a kind's own kept runs are read ahead of tonight's first run of another kind.
+    const again = rig({}, r.db)
+    again.meta('b', { masterId: 'm' } as Partial<SessionMeta>)
+    again.etas.gateRan(1 * MIN, { label: 'land dp-b', owner: 'b' })
+    expect(again.etas.gateEach('release')).toBeCloseTo(8 * MIN, 0)
+    // A run kept before runs had kinds is read by nothing.
+    r.db.prepare(`INSERT INTO eta_samples (at, key, value) VALUES (?, 'gate', ?)`).run(T0, 40 * MIN)
+    expect(Math.exp(rig({}, r.db).etas.model.get('gate')!.mean) / MIN).toBeLessThan(9)
+  })
+
+  it('stretches what the box cores do by its load, and keeps a run at the length it would have had on a quiet box', () => {
+    let load = 0
+    const r = rig({ load: () => load, stepDefaults: undefined })
+    r.meta('a', { workspaceId: 'w1', cwd: '/x' } as Partial<SessionMeta>)
+    const usual = (kind: string): number => r.etas.usual(kind)!.median
+    const quiet = { typecheck: usual('command/bun run typecheck'), build: usual('command/bun run build'), shot: usual('command/bun run ui:preview --shot'), gate: usual('step/gate') }
+    // A 1-minute load of 28: a typecheck twice as long, a build 1.4 times, a batch's gate 1.5; a proof shot waits on windows and is as it was.
+    load = 28
+    expect(usual('command/bun run typecheck') / quiet.typecheck).toBeCloseTo(2, 5)
+    expect(usual('command/bun run build') / quiet.build).toBeCloseTo(1.4, 5)
+    expect(usual('command/bun run ui:preview --shot')).toBe(quiet.shot)
+    expect((r.etas as unknown as { stepUsual(kind: string): { median: number } }).stepUsual('gate').median / quiet.gate).toBeCloseTo(1.5, 5)
+    // Under 8 nothing stretches.
+    load = 7
+    expect(usual('command/bun run build')).toBe(quiet.build)
+    // A build that took 280 s under a load of 28 is kept as the 200 s it would have taken on a quiet box.
+    load = 28
+    r.row('a', 0, { type: 'tool-call', callId: 'b1', name: 'Bash', input: { command: 'bun run build' } })
+    r.clock.now = T0 + 280_000
+    r.row('a', 280 / 60, { type: 'tool-result', callId: 'b1', output: 'ok' })
+    const kept = r.db.prepare(`SELECT value FROM eta_samples WHERE key = 'cmd/build/w1'`).get() as { value: number }
+    expect(kept.value).toBeCloseTo(200_000, 0)
+    // A landing's check the same way: kept quiet, read at the load now.
+    r.etas.gateRan(2 * MIN, { label: 'land x' })
+    expect(r.etas.gateEach('land')).toBeCloseTo(2 * MIN, 0)
+    load = 0
+    expect(r.etas.gateEach('land')).toBeCloseTo(MIN, 0)
+    // A batch's gate that ran six minutes under that load is kept as the four it would have taken, and read so on a quiet box.
+    load = 28
+    r.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
+    const gate = (status: BatchStep['status'], more: Partial<BatchStep> = {}): BatchStep => ({ id: 'gate', name: 'Gate', kind: 'gate', status, detail: '', at: null, log: [], ...more })
+    r.steps.set('m', [gate('running', { startedAt: r.clock.now })])
+    r.etas.tick()
+    // Its run on the queue ends under the load of 28; the tick that sees the step over comes when the box is quiet.
+    r.etas.stepRan('m/gate', 6 * MIN)
+    load = 0
+    r.steps.set('m', [gate('passed', { startedAt: r.clock.now, endedAt: r.clock.now + 6 * MIN })])
+    r.etas.tick()
+    const kept2 = r.db.prepare(`SELECT value FROM eta_samples WHERE key = 'bstep/gate'`).get() as { value: number }
+    expect(kept2.value).toBeCloseTo(4 * MIN, 0)
+    // A chain of git commands does not stretch; one with a typecheck in it does as a typecheck.
+    expect(loadStretch('chain/git_commit+git_fetch', 28)).toBe(1)
+    expect(loadStretch('chain/typecheck+vitest', 28)).toBe(2)
   })
 
   it('starts a thread stopped on a limit at the reset, and has no time once the host resumes it no more', () => {
@@ -3177,7 +3262,7 @@ describe('a thing of a known kind', () => {
     r.etas.prune()
     const count = (like: string): number => (db.prepare(`SELECT count(*) AS n FROM eta_samples WHERE key LIKE ?`).get(like) as { n: number }).n
     expect(count('cmd/vitest/1/explicit/w1')).toBe(300)
-    expect(count('gate')).toBe(1)
+    expect(count('gate/%')).toBe(1)
     // Read back at boot the same way, before any prune: the newest 300 of a busy key, and a quiet key's one run beside them.
     for (let i = 0; i < 40; i++) db.prepare(`INSERT INTO eta_samples (at, key, value) VALUES (?, 'cmd/vitest/1/explicit/w1', 6000)`).run(T0 + 400 * MIN + i)
     db.prepare(`INSERT INTO eta_samples (at, key, value) VALUES (?, 'cmd/build/w1', 200000)`).run(T0 - 60 * MIN)

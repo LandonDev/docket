@@ -338,14 +338,3 @@ export function commandKey(c: CommandClass): string | null {
   if (names.length > 1 && !c.kinds.some((k) => UNTIMED.has(k))) return `chain/${names.slice(0, 3).sort().join('+')}`
   return kindKey(c.primary, c.detail)
 }
-
-const LOAD_CLASS: Record<string, 'tsc' | 'build' | 'tests'> = {
-  typecheck: 'tsc', typecheck_node: 'tsc', typecheck_web: 'tsc', tsc_other: 'tsc', gate: 'tsc',
-  build: 'build', e2e: 'build', journeys: 'build', docket_walk: 'build', preview_smoke: 'build',
-  vitest: 'tests', vitest_files: 'tests', vitest_suite: 'tests', bun_test: 'tests'
-}
-
-/** How a kind stretches with the box's load: 'tsc' and 'build' are CPU-bound runs, 'tests' spread over the cores; null for git, installs and the rest. */
-export function loadClass(kind: string): 'tsc' | 'build' | 'tests' | null {
-  return LOAD_CLASS[kind] ?? null
-}

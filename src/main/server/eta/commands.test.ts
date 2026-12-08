@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { classifyCommand, commandKey, loadClass } from './commands'
+import { classifyCommand, commandKey } from './commands'
 
 /** classify.py's EXAMPLES: command, primary, pure, and the detail (or top-level field) it checks. */
 const EXAMPLES: [string, string, boolean, Record<string, unknown>][] = [
@@ -97,16 +97,5 @@ describe('commandKey', () => {
     expect(key('git fetch origin && git rebase origin/master')).toBe('chain/git_fetch+git_rebase')
     expect(key('bun run build && bun run typecheck && bunx vitest run a.test.ts && git commit -m x')).toBe('chain/build+typecheck+vitest')
     expect(key('until test -f x; do sleep 5; done; bun run build')).toBe('build')
-  })
-})
-
-describe('loadClass', () => {
-  it('names the kinds that stretch with load', () => {
-    expect(loadClass('typecheck')).toBe('tsc')
-    expect(loadClass('gate')).toBe('tsc')
-    expect(loadClass('e2e')).toBe('build')
-    expect(loadClass('vitest_files')).toBe('tests')
-    expect(loadClass('git_commit')).toBeNull()
-    expect(loadClass('bun_install')).toBeNull()
   })
 })

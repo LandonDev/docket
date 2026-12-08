@@ -50,6 +50,19 @@ export class GateQueue {
     return i < 0 ? null : i + (this.running ? 1 : 0)
   }
 
+  /**
+   * The runs ahead of the owner's waiting run, in the order they will go: each as it was queued (its label, the
+   * thread it is for, the key that names a batch's step), and for the one that runs now how long it has run. Null
+   * when it waits for none. A run is priced by what it is (a landing's check, a batch's gate, a release), which
+   * its key or its owner says (eta/host.ts `gateKindOf`).
+   */
+  aheadRuns(owner: string): { label: string; owner?: string; key?: string; running?: number }[] | null {
+    const i = this.waiting.findIndex((e) => e.owner === owner)
+    if (i < 0) return null
+    const said = (e: Entry): { label: string; owner?: string; key?: string } => ({ label: e.label, ...(e.owner ? { owner: e.owner } : {}), ...(e.key ? { key: e.key } : {}) })
+    return [...(this.running ? [{ ...said(this.running), ...(this.runningSince !== null ? { running: Date.now() - this.runningSince } : {}) }] : []), ...this.waiting.slice(0, i).map(said)]
+  }
+
   /** How long the owner's run has been running, in ms; null when it is not the one running. */
   runningFor(owner: string): number | null {
     return this.running?.owner === owner && this.runningSince !== null ? Date.now() - this.runningSince : null

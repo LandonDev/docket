@@ -1,4 +1,4 @@
-import { homedir, hostname } from 'node:os'
+import { homedir, hostname, loadavg } from 'node:os'
 import { dropAnswers, failAnswers, FAILED_ANSWER } from './answerSeams'
 import { vault } from 'aliax-core'
 import { configureMuseDirs, configureMuseSkills, migrateMuseDirs, removeGivenMuseDirs } from './museConfigDirs'
@@ -2394,6 +2394,8 @@ export async function startServer(
     onMeta: (listener) => registry.onMeta(listener),
     onRemoved: (listener) => registry.onRemoved(listener),
     gateAhead: (sessionId) => gateQueue().aheadOf(sessionId),
+    gateAheadRuns: (sessionId) => gateQueue().aheadRuns(sessionId),
+    load: () => loadavg()[0],
     gateRunning: (sessionId) => gateQueue().runningFor(sessionId),
     stepQueue: (masterId, stepId) => gateQueue().stateOf(stepRunKey(masterId, stepId)),
     slots: () => {
@@ -2456,7 +2458,7 @@ export async function startServer(
   etas.prune()
   setEtas(etas)
   const offGateRuns = gateQueue().onRun((run) => {
-    etas.gateRan(run.ms)
+    etas.gateRan(run.ms, run)
     // A batch step's own run: how long it ran, for its length once the step is marked over.
     if (run.key) etas.stepRan(run.key, run.ms)
     etas.waitsChanged()

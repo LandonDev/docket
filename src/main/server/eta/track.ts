@@ -173,6 +173,34 @@ export function turnAt(t: Pick<Track, 'starts'>, at: number): number | undefined
 /** Reviewers spawned within this long of each other are one round. */
 const ROUND_BURST_MS = 3 * 60_000
 const REVIEW_LINE = /\bround (\d+)(?: of (\d+))?/i
+const PASSES = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth']
+const PASS_WORD = new RegExp(`\\b(${PASSES.join('|')}) (?:pass|round|read)\\b`, 'i')
+
+/**
+ * The review round a status line names, and the cap it names: the first
+ * wording ("Review round 2 of 5"), and the plain words the review skills
+ * post since 2026-12-07, which name no number ("In review: a reviewer is
+ * reading the change" names none: the first pass, or the pass a review
+ * already begun is in; "In review, second pass: fixing two things" the
+ * second). `over` for the line that ends a review ("Reviewed and ready
+ * to merge", "Review ended with two things left"). Null for a line that
+ * says nothing of a review.
+ */
+export function reviewRound(line: string): { round: number | null; cap: number | null } | 'over' | null {
+  // The end first, in the skills' own words: a line that merely begins "Reviewed" ("Reviewed the logs to see
+  // whether it is ready to merge") ends nothing.
+  if (/^\s*(reviewed\b[\w ]{0,20}\band ready to (merge|land)\b|review ended\b)/i.test(line)) return 'over'
+  // The plain words next: the pass is named before the colon ("In review, second pass: …"), and what follows it
+  // is the thread's own sentence, whatever rounds it speaks of.
+  const head = /^\s*in review\b([^:]*)/i.exec(line)
+  if (head) {
+    const word = PASS_WORD.exec(head[1])
+    const numbered = /\b(?:pass|round) (\d+)\b/i.exec(head[1])
+    return { round: word ? PASSES.indexOf(word[1].toLowerCase()) + 1 : numbered ? Number(numbered[1]) : null, cap: null }
+  }
+  const m = REVIEW_LINE.exec(line)
+  return m && /review|sol|council/i.test(line) ? { round: Number(m[1]), cap: m[2] ? Number(m[2]) : null } : null
+}
 
 const STEP_STATUS = new Set(['pending', 'in_progress', 'completed'])
 
@@ -358,13 +386,18 @@ export function foldTrack(t: Track, e: AgentEvent | { type: string; [k: string]:
       break
     }
     case 'status-update': {
-      const m = REVIEW_LINE.exec(event.line ?? '')
-      if (m && /review|sol|council/i.test(event.line)) {
-        const round = Number(m[1])
+      const said = reviewRound(event.line ?? '')
+      if (said === 'over') {
+        // The review is done: its last round's length too, which no later round would have told.
+        if (t.review && t.worked > t.review.worked) facts.push({ fact: 'round', took: t.worked - t.review.worked, at: ts })
+        t.review = null
+      } else if (said) {
+        // A line that names no pass is the first, or says more of the pass the review is in.
+        const round = said.round ?? t.review?.round ?? 1
         if (!t.review || round !== t.review.round) {
           // The round before it is over: what it took, the fixes after the read included.
           if (t.review && round === t.review.round + 1 && t.worked > t.review.worked) facts.push({ fact: 'round', took: t.worked - t.review.worked, at: ts })
-          t.review = { round, cap: m[2] ? Number(m[2]) : (t.review?.cap ?? null), at: ts, worked: t.worked }
+          t.review = { round, cap: said.cap ?? t.review?.cap ?? null, at: ts, worked: t.worked }
         }
       }
       break

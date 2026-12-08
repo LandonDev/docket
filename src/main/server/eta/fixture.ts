@@ -1,5 +1,6 @@
 import { kindOf, minutesIn, stripEstimate } from './kinds'
 import type { Trace } from './replay'
+import { reviewRound } from './track'
 
 /**
  * A trace with nothing of its thread's words left in it, for the replay
@@ -37,8 +38,10 @@ export function packTrace(trace: Trace): Trace {
       case 'turn-complete':
         return [[ts, { type: 'turn-complete' }]]
       case 'status-update': {
-        const m = /\bround (\d+)(?: of (\d+))?/i.exec(String(e.line ?? ''))
-        return m && /review|sol|council/i.test(String(e.line)) ? [[ts, { type: 'status-update', line: `review round ${m[1]}${m[2] ? ` of ${m[2]}` : ''}` }]] : []
+        // A status line is kept as the round it names, or that the review is over: nothing else of it is read.
+        const said = reviewRound(String(e.line ?? ''))
+        if (!said) return []
+        return [[ts, { type: 'status-update', line: said === 'over' ? 'Reviewed and ready to merge' : said.round === null ? 'In review' : `review round ${said.round}${said.cap ? ` of ${said.cap}` : ''}` }]]
       }
       case 'tool-result': {
         const n = /#(\d+)/.exec(String(e.output ?? ''))
