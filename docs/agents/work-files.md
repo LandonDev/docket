@@ -1720,8 +1720,8 @@ anything else. Then:
   and proved after the rename by `provedAt`). An Undo acts only on what it
   can prove at the write and never repairs by path: one that landed in
   another folder put at that path in the moment between, or that is not the
-  thing the change moved, stays where it landed, what hangs on it follows
-  it there, and the row says where ("A.txt is now in Old, which is not the
+  thing the change moved, stays where it landed (on a disk what hangs on it
+  follows it there), and the row says where ("A.txt is now in Old, which is not the
   folder it left, so it was not undone.", `NOT_ITS_FOLDER`, `NOT_ITS_THING`)
   and keeps its Undo. A held rest of an Undo keeps each thing's own
   identity. A thing moved and then taken elsewhere by another before it
