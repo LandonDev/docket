@@ -98,6 +98,8 @@ export const HELD_MOVED = (name: string): string => `${name} is not as it was wh
 export const CHANGED_SINCE = (name: string): string => `${name} changed since, so it was left as it is.`
 /** The sentence for a thing not as its act named it: a held act's, or his Undo's. */
 export const notAsNamed = (origin: { from: string } | undefined, name: string): string => (origin?.from === 'act' ? HELD_MOVED(name) : CHANGED_SINCE(name))
+/** His Undo's thing, or the folder it goes back into, whose identity the change kept and the writer cannot read now (a Windows VM helper from before it said one): it stays, never moved by name in its place. */
+export const UNCHECKABLE = (name: string): string => `${name} could not be checked as the one that moved, so nothing was done.`
 export const isHeldMoved = (text: string): boolean => / is not as it was when this was held, so nothing was done\.$/.test(text)
 
 /** Throws FileRefused('name') with nameProblem's sentence when `name` is not one path component a place takes. */

@@ -13,11 +13,11 @@ import { folderEntry } from './places/folder'
 import { trashAfterMove as trashSource, trashInLibrary } from './trash'
 import { libraryEntry, libraryKey, teamsPlaces, type LibraryPlace } from './places/teams'
 import { admitCaller, ASK_FIRST, locate, NO_WORKSPACE, workspaceHere, type DoorPlace, type WorkspaceRow } from './policy'
-import { guestIdAt, isTop, vmMake, vmMove, vmRename, VM_NO_TEMPLATE, type VmBound, type VmWhere } from './vmVerbs'
+import { guestIdHere, isTop, vmMake, vmMove, vmRename, VM_NO_TEMPLATE, type VmBound, type VmWhere } from './vmVerbs'
 import { vmStat } from '../office/vm/files'
 import { accountOfPlace } from './places/drive'
 import { DRIVE_APART } from './driveVerbs'
-import { checkName, FileRefused, HELD_MOVED, IN_PLACE_ONLY, isHeldMoved, notAsNamed, isNameTaken, NAME_TAKEN, copyNoReplace, fileLocked, makeFile, makeFileReceipt, makeFolder, moveNoReplace, runOp, withFileLocks, type WriteFence } from './write'
+import { checkName, FileRefused, HELD_MOVED, IN_PLACE_ONLY, isHeldMoved, notAsNamed, UNCHECKABLE, isNameTaken, NAME_TAKEN, copyNoReplace, fileLocked, makeFile, makeFileReceipt, makeFolder, moveNoReplace, runOp, withFileLocks, type WriteFence } from './write'
 import { versionWord } from './save'
 import { moveRefusalOf } from './readOnly'
 
@@ -178,23 +178,33 @@ export async function boundGuest(p: { origin?: FileOrigin }, i: number, w: Where
     now = null
   }
   if (now === null || (!unversioned(t) && now !== t.version)) throw new Error(notAsNamed(p.origin, guestName(w.path)))
-  // His Undo's way back: the guest's identity of it, where it can say one, must be the one the change moved.
-  if (t.id !== undefined) {
-    const id = await guestIdAt(w.path)
-    if (id !== null && id !== t.id) throw new Error(notAsNamed(p.origin, guestName(w.path)))
-  }
+  // His Undo's way back: the guest's identity of it must be the one the change moved. A change that kept one is never
+  // moved by name where the guest cannot say it now (a helper from before it said one): refused, not guessed.
+  if (t.id !== undefined) guestIdIs(await guestIdHere(w.path), t.id, p.origin, w.path)
 }
-/** `boundInto` in the VM: the folder his Undo goes back into, by the guest's identity of it where it can say one. */
+/** `boundInto` in the VM: the folder his Undo goes back into, by the guest's identity of it; one it cannot say is refused. */
 export async function boundGuestInto(p: { origin?: FileOrigin }, to: Where): Promise<void> {
   const intoId = p.origin && 'intoId' in p.origin ? p.origin.intoId : undefined
-  if (intoId === undefined) return
-  const id = await guestIdAt(to.path)
-  if (id !== null && id !== intoId) throw new Error(notAsNamed(p.origin, guestName(to.path)))
+  if (intoId !== undefined) guestIdIs(await guestIdHere(to.path), intoId, p.origin, to.path)
+}
+/** What the guest said of a path (`guestIdHere`) is the identity a change kept, or the refusal: gone or another, or not one it can say. */
+function guestIdIs(here: { id: string | null } | null, id: string, origin: FileOrigin | undefined, path: string): void {
+  if (here && here.id === null) throw new Error(UNCHECKABLE(guestName(path)))
+  if (here?.id !== id) throw new Error(notAsNamed(origin, guestName(path)))
 }
 const guestName = (path: string): string => path.slice(path.lastIndexOf('\\') + 1)
 /** What a held act (or his Undo) bound each thing to, for the helper's change and the proof of its answer (vmVerbs.ts `VmBound`). */
-const guestBound = (p: { origin?: FileOrigin }): VmBound | undefined =>
-  p.origin?.things ? { version: (i) => (unversioned(p.origin!.things![i]) ? undefined : p.origin!.things![i]?.version), says: (name) => notAsNamed(p.origin, name) } : undefined
+const guestBound = (p: { origin?: FileOrigin }): VmBound | undefined => {
+  const things = p.origin?.things
+  const intoId = p.origin && 'intoId' in p.origin ? p.origin.intoId : undefined
+  if (!things && intoId === undefined) return undefined
+  return {
+    version: (i) => (!things || unversioned(things[i]) ? undefined : things[i]?.version),
+    says: (name) => notAsNamed(p.origin, name),
+    id: (i) => things?.[i]?.id,
+    ...(intoId !== undefined ? { intoId } : {})
+  }
+}
 /** A held act's thing whose version is not held: a folder's rename (tools.ts `renamesFolder`). */
 const unversioned = (t: NonNullable<FileOrigin['things']>[number] | undefined): boolean => !!t && 'unversioned' in t && t.unversioned === true
 /** The folder a held act's move or copy was held to go to, by its key, as this host finds it at the write. */
@@ -203,6 +213,21 @@ export function boundInto(p: { origin?: FileOrigin }, to: Where): void {
   // His Undo's way back goes only into the folder the things left: one made again under its name since is another.
   const intoId = p.origin && 'intoId' in p.origin ? p.origin.intoId : undefined
   if (intoId !== undefined && !to.vm && idOf(to.path) !== intoId) throw new Error(notAsNamed(p.origin, basename(to.path)))
+}
+
+/**
+ * His Undo's way back, proved where the disk made it: what now lies at the new path is in the folder it left (`intoId`)
+ * and, moved as the one rename that keeps it (`inPlace`), is the thing the change moved. One that is not (a folder put
+ * at that path in the moment between the check and the rename) is moved back by `moveInside` and refused.
+ */
+function provedAt(p: { origin?: FileOrigin }, i: number, w: Where, inPlace: boolean): ((moved: string) => void) | undefined {
+  const intoId = p.origin && 'intoId' in p.origin ? p.origin.intoId : undefined
+  const id = inPlace ? p.origin?.things?.[i]?.id : undefined
+  if (intoId === undefined && id === undefined) return undefined
+  return (moved) => {
+    if (intoId !== undefined && idOf(dirname(moved)) !== intoId) throw new Error(notAsNamed(p.origin, basename(dirname(moved))))
+    if (id !== undefined && idOf(moved) !== id) throw new Error(notAsNamed(p.origin, basename(w.path)))
+  }
 }
 
 /** A thing's identity on its disk, whatever its name: its device and file number (`FileDone.ids`), or null where it cannot be read. */
@@ -366,10 +391,11 @@ function madeEntry(host: string, path: string): FileEntry {
 const inPlaceOnly = (origin: FileOrigin | undefined): boolean => origin?.from === 'act' && origin.inPlace === true
 
 /** Moves one thing to `dir`/`name` in its own place and carries what hangs on it; a fault in the carrying moves it back. */
-async function moveInside(ctx: WorkCtx, w: Where, fence: WriteFence, dir: string, name: string, key: string, inPlace = false): Promise<string> {
+async function moveInside(ctx: WorkCtx, w: Where, fence: WriteFence, dir: string, name: string, key: string, inPlace = false, prove?: (moved: string) => void): Promise<string> {
   const moved = await moveNoReplace(fence, w.path, dir, name, { inPlace })
   if (moved === w.path) return moved
   try {
+    prove?.(moved)
     fileMoved(ctx, { path: w.path, key: w.key }, { path: moved, key })
   } catch (err) {
     // Back by the same bound: what went as one rename goes back as one.
@@ -395,7 +421,7 @@ export async function renameVerb(ctx: WorkCtx, by: Caller, p: RenameAsk, method:
       boundThing(p, 0, w, { version: true })
       const id = idOf(w.path)
       const from = idOf(dir)
-      return { moved: await moveInside(ctx, w, fenceOf(w.root), dir, p.name, key, inPlaceOnly(p.origin)), id, from }
+      return { moved: await moveInside(ctx, w, fenceOf(w.root), dir, p.name, key, inPlaceOnly(p.origin), provedAt(p, 0, w, inPlaceOnly(p.origin))), id, from }
     })
     said(ctx, by, p.workspaceId, [dir], method)
     const entry = await entryOf(ctx, by, p.workspaceId, moved, method)
@@ -420,10 +446,11 @@ export async function moveVerb(ctx: WorkCtx, by: Caller, p: MoveAsk, method: str
     boundInto(p, to)
     await boundGuestInto(p, to)
     return runOp(ctx.db, { id: p.op, workspaceId: p.workspaceId, verb: 'move', refs: journalled('move', p) }, async () => {
-      // Every thing as held before any moves, and each again just before its own move: one replaced while the ones
-      // before it moved is refused, never moved in its place.
+      // Every thing as held before any moves, and each again just before its own move, with the folder his Undo goes
+      // back into: one replaced while the ones before it moved is refused, never moved in its place. The helper's
+      // answer is then proved by the same identities (vmVerbs.ts `provedOrBack`).
       for (const [i, w] of all.entries()) await boundGuest(p, i, w)
-      return vmMove(ctx, p.workspaceId, all.map(vmOf), vmOf(to), p.op, (i) => boundGuest(p, i, all[i]!), guestBound(p))
+      return vmMove(ctx, p.workspaceId, all.map(vmOf), vmOf(to), p.op, async (i) => (await boundGuestInto(p, to), await boundGuest(p, i, all[i]!)), guestBound(p))
     })
   }
   asFolder(to)
@@ -447,10 +474,13 @@ export async function moveVerb(ctx: WorkCtx, by: Caller, p: MoveAsk, method: str
         let now: string
         if (w.place.id === to.place.id) {
           now = await withFileLocks([w.key, key], async () => {
+            // His Undo's folder and thing, each again at this thing's own write: the one before it took its time to
+            // move, and a folder put at that path meanwhile is another (Sol R2-S3).
+            boundInto(p, to)
             boundThing(p, i, w, { version: true })
             const id = idOf(w.path)
             const from = idOf(dirname(w.path))
-            const there = await moveInside(ctx, w, fenceOf(w.root, to.root), to.path, name, key, inPlaceOnly(p.origin))
+            const there = await moveInside(ctx, w, fenceOf(w.root, to.root), to.path, name, key, inPlaceOnly(p.origin), provedAt(p, i, w, inPlaceOnly(p.origin)))
             if (id && from) idsAt.set(there, { id, from })
             return there
           })
@@ -470,7 +500,8 @@ export async function moveVerb(ctx: WorkCtx, by: Caller, p: MoveAsk, method: str
       }
     }
     said(ctx, by, p.workspaceId, changed, method)
-    const found = await Promise.all(done.map((path) => entryOf(ctx, by, p.workspaceId, path, method)))
+    // A thing moved since by another (its folder taken aside by sync) is no longer listed where it went; it still went.
+    const found = await Promise.all(done.map((path) => entryOf(ctx, by, p.workspaceId, path, method).catch(() => null)))
     const entries = found.filter((e): e is FileEntry => e !== null)
     const ids = Object.fromEntries(found.flatMap((e, i) => (e && idsAt.has(done[i]!) ? [[e.key, idsAt.get(done[i]!)!]] : [])))
     return { entries, refused, op: p.op, moved, ...(Object.keys(ids).length ? { ids } : {}) }

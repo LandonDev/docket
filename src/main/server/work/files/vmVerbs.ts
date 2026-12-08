@@ -153,13 +153,26 @@ async function makerBytes(ctx: WorkCtx, kind: Exclude<FileMakeKind, 'folder' | '
 export interface VmBound {
   version: (i: number) => string | undefined
   says: (name: string) => string
+  /** his Undo's way back: the identity the change kept of each thing, and of the folder it goes back into */
+  id?: (i: number) => string | undefined
+  intoId?: string
 }
 
 const guestVersion = (e: GuestEntry): string => `${e.dir ? 0 : e.size}:${e.modified}:`
 
-/** The helper moved `e` from `was` as bound, or it goes back there and the change is refused. */
-async function provedOrBack(ctx: WorkCtx, e: GuestEntry, was: string, expect: string | undefined, says: string, op: string): Promise<void> {
-  if (expect === undefined || guestVersion(e) === expect) return
+/**
+ * The helper moved `e` from `was` as bound, or it goes back there and the change is refused: its version, and on his
+ * Undo's way back the identities the change kept, the thing's by the helper's answer and the folder it now lies in by
+ * a look right after (the guest does not compare them itself, so the host reads them on each side of its change). One
+ * the guest cannot say is not proved.
+ */
+async function provedOrBack(ctx: WorkCtx, e: GuestEntry, was: string, i: number, bound: VmBound | undefined, op: string): Promise<void> {
+  const expect = bound?.version(i)
+  const id = bound?.id?.(i)
+  const thing = (expect === undefined || guestVersion(e) === expect) && (id === undefined || guestIdOf(e) === id)
+  const into = !thing || bound?.intoId === undefined || (await guestIdAt(dirOf(e.path))) === bound.intoId
+  if (thing && into) return
+  const says = bound?.says(baseOf(thing ? dirOf(e.path) : was)) ?? ''
   try {
     if (!sameGuest(e.path, was)) await guestChange('files.move', { path: e.path, dir: dirOf(was), op })
     if (baseOf(e.path) !== baseOf(was)) await guestChange('files.rename', { path: inDir(dirOf(was), baseOf(e.path)), name: baseOf(was), op: `${op}:name` })
@@ -180,8 +193,12 @@ export function guestIdOf(e: GuestEntry): string | null {
 }
 /** The identity of what lies at a guest path now; null where the helper cannot say (an older one) or nothing is there. */
 export async function guestIdAt(path: string): Promise<string | null> {
+  return (await guestIdHere(path))?.id ?? null
+}
+/** What lies at a guest path now, by its identity (null where the helper cannot say one); null where nothing is there. */
+export async function guestIdHere(path: string): Promise<{ id: string | null } | null> {
   try {
-    return guestIdOf((await vmCall('files.stat', { path })) as GuestEntry)
+    return { id: guestIdOf((await vmCall('files.stat', { path })) as GuestEntry) }
   } catch {
     return null
   }
@@ -194,7 +211,7 @@ export async function vmRename(ctx: WorkCtx, workspaceId: string, w: VmWhere, na
   const expect = bound?.version(0)
   const moved = await withFileLocks([w.key, key], async () => {
     const e = (await guestChange<{ entry: GuestEntry }>('files.rename', { path: w.path, name, op: guestOp(op), ...(expect ? { expect } : {}) })).entry
-    await provedOrBack(ctx, e, w.path, expect, bound?.says(baseOf(w.path)) ?? '', guestOp(`${op}:back`))
+    await provedOrBack(ctx, e, w.path, 0, bound, guestOp(`${op}:back`))
     carry(ctx, w, e, key)
     return e
   })
@@ -234,7 +251,7 @@ export async function vmMove(ctx: WorkCtx, workspaceId: string, all: readonly Vm
           await check?.(i)
           const expect = bound?.version(i)
           const e = (await guestChange<{ entry: GuestEntry }>('files.move', { path: w.path, dir: to.path, op: guestOp(op, i), ...(expect ? { expect } : {}) })).entry
-          await provedOrBack(ctx, e, w.path, expect, bound?.says(name) ?? '', guestOp(`${op}:back`, i))
+          await provedOrBack(ctx, e, w.path, i, bound, guestOp(`${op}:back`, i))
           carry(ctx, w, e, key)
           return e
         })
