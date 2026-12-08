@@ -1,5 +1,5 @@
 {
-  "n": 475,
-  "notes": "Docket Philosophy: Summarize on the master board turns the past updates into one line the master writes, and archives the rest one move away",
-  "ts": 1796705025634
+  "n": 476,
+  "notes": "Docket Philosophy, the review pass: Work's Undo is safer (it never moves a thing it cannot prove is his, keeps the Undo when a read fails, and a restart mid-Undo no longer leaves a row that says Undone).",
+  "ts": 1796708706417
 }
