@@ -323,7 +323,7 @@
     "unified": "^11.0.5",
     "vite": "^7.2.6",
     "vitest": "^3.2.4",
-    "work-kit": "git+https://www.github.com/LandonDev/work-kit.git#b6cead39613f56d56826cb8d0913ff2401ece5b5",
+    "work-kit": "git+https://www.github.com/LandonDev/work-kit.git#3dc22e7db06a47e3eca77d3f2c7996270b78e98b",
     "y-prosemirror": "1.3.7",
     "y-protocols": "1.0.7",
     "zustand": "^5.0.15"

@@ -150,6 +150,7 @@
 @source "../../../node_modules/work-kit/src/mail/face.tsx";
 @source "../../../node_modules/work-kit/src/mail/fixtures/corpus.ts";
 @source "../../../node_modules/work-kit/src/mail/fixtures/faces.ts";
+@source "../../../node_modules/work-kit/src/mail/fixtures/host-fixtures.ts";
 @source "../../../node_modules/work-kit/src/mail/fixtures/index.ts";
 @source "../../../node_modules/work-kit/src/mail/fixtures/mail-fixtures.ts";
 @source "../../../node_modules/work-kit/src/mail/fixtures/outbox-fixtures.ts";
@@ -194,6 +195,10 @@
 @source "../../../node_modules/work-kit/src/mail/proof/index.ts";
 @source "../../../node_modules/work-kit/src/mail/reading-pane.tsx";
 @source "../../../node_modules/work-kit/src/mail/settings.tsx";
+@source "../../../node_modules/work-kit/src/mail/settings/account-dialog.tsx";
+@source "../../../node_modules/work-kit/src/mail/settings/addresses.tsx";
+@source "../../../node_modules/work-kit/src/mail/settings/mailbox-dialog.tsx";
+@source "../../../node_modules/work-kit/src/mail/settings/parts.tsx";
 @source "../../../node_modules/work-kit/src/mail/thread-list.tsx";
 @source "../../../node_modules/work-kit/src/mail/time-picker.tsx";
 @source "../../../node_modules/work-kit/src/mail/types.ts";
