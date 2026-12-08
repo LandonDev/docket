@@ -78,7 +78,8 @@ export type LinkCheck = 'linked' | 'not-linked' | 'unasked'
  * this host's rows first; then, when they are a copy (`owner`, the job's host, is another), a pull from that host,
  * bounded to `pullMs`, and the rows again. A copy can lag his press (a lost tell, a host that just came back), so a
  * host that could not be asked is asked again after a pause, `tries` times in all; the job host's own "not linked"
- * is final at once. The refusal is the job host's word, or says it could not be asked.
+ * is final at once. The refusal is the job host's word, or says it could not be asked. `confirm` (a marked thread's
+ * start): a copy's "linked" counts only once the job's host has answered, so his unlink the copy missed stops it.
  */
 export async function checkLinked(
   facts: ScopeFacts,
@@ -86,15 +87,17 @@ export async function checkLinked(
   b: LinkSide,
   owner: string,
   pull: ((host: string) => Promise<readonly { host: string }[] | null>) | null,
-  wait: Partial<typeof LINK_WAIT> = {}
+  wait: Partial<typeof LINK_WAIT> = {},
+  o: { confirm?: boolean } = {}
 ): Promise<LinkCheck> {
-  if (workspacesLinked(facts, a, b)) return 'linked'
-  if (!pull || owner === hostOf(facts)) return 'not-linked'
+  const own = owner === hostOf(facts)
+  if ((!o.confirm || own) && workspacesLinked(facts, a, b)) return 'linked'
+  if (!pull || own) return own || !o.confirm ? 'not-linked' : 'unasked'
   const { pullMs, tries, pauseMs } = { ...LINK_WAIT, ...wait }
   for (let n = 0; n < tries; n++) {
     if (n) {
       await new Promise((resolve) => setTimeout(resolve, pauseMs))
-      if (workspacesLinked(facts, a, b)) return 'linked'
+      if (!o.confirm && workspacesLinked(facts, a, b)) return 'linked'
     }
     let asked = false
     let timer: NodeJS.Timeout | undefined
@@ -110,7 +113,7 @@ export async function checkLinked(
       clearTimeout(timer)
     }
     // The tell may have landed while this waited: the rows are read again after every try.
-    if (workspacesLinked(facts, a, b)) return 'linked'
+    if ((asked || !o.confirm) && workspacesLinked(facts, a, b)) return 'linked'
     if (asked) return 'not-linked'
   }
   return 'unasked'

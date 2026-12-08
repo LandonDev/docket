@@ -14,7 +14,7 @@ import { orchSpawnAgent, setCrossHostAgents, setOrchestrationRegistry } from '..
 import { SessionRegistry } from '../../sessions'
 import { fenced, marked, setLinkSource } from '../scope'
 import { notLinkedWords } from './rule'
-import { addLink, allLinks, ensureLinksRows } from './store'
+import { addLink, allLinks, dropLink, ensureLinksRows } from './store'
 
 /**
  * Threads across a workspace link on a real registry and database, with fake harnesses
@@ -150,6 +150,36 @@ describe('Work → code across a link', () => {
     const inLink = (await start(into.threadId, { threadType: 'implementation', projectId: project.id })) as { threadId: string }
     expect(registry.get(inLink.threadId)).toMatchObject({ projectId: project.id, linkFrom: { by: 'thread' } })
   })
+})
+
+describe("a marked thread's start for a job of another host (Sol R3-S2)", () => {
+  async function farJob() {
+    const code = await registry.createWorkspace(checkout('site'), 'Site')
+    const project = await registry.createProject(code.id, 'main', 'local')
+    const pair = { workHost: 'box', workWorkspaceId: 'job', codeHost: HERE, codeWorkspaceId: code.id, codeLinkId: null }
+    // This host's copy of the box's link row.
+    addLink(db, { ...pair, workName: 'Purdue', workSector: 'purdue', codeName: code.name })
+    const marked = await registry.startWith({ threadType: 'chat', workspaceId: code.id }, 'over to you', { linkFrom: { host: 'box', workspaceId: 'job', by: 'thread' } })
+    return { project, pair, marked }
+  }
+
+  it("is refused once the job's host says the link is gone, though this host's copy still has it", async () => {
+    const { project, pair, marked } = await farJob()
+    // He unlinked on the box; this host missed the tell, and its pull now brings the box's rows.
+    registry.setLinkPull(async () => (dropLink(db, pair), []), () => 'box')
+    const before = registry.list().length
+    expect(await start(marked.id, { threadType: 'implementation', projectId: project.id })).toBe(notLinkedWords('Site', 'Purdue'))
+    expect(registry.list()).toHaveLength(before)
+  })
+
+  it("is refused when the job's host cannot be asked; starts once it confirms the link", async () => {
+    const { project, marked } = await farJob()
+    registry.setLinkPull(async () => [{ host: 'box' }], () => 'box')
+    expect(await start(marked.id, { threadType: 'implementation', projectId: project.id })).toMatch(/^refused: box keeps the links of Purdue and could not be asked/)
+    registry.setLinkPull(async () => [], () => 'box')
+    const ran = (await start(marked.id, { threadType: 'implementation', projectId: project.id })) as { threadId: string }
+    expect(registry.get(ran.threadId)).toMatchObject({ projectId: project.id, linkFrom: { host: 'box', by: 'thread' } })
+  }, 20_000)
 })
 
 describe('code → Work across a link', () => {

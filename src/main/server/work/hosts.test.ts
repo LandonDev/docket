@@ -23,7 +23,7 @@ import { loadWorkModules, WORK_MODULES, type ToolCtx, type WorkModule } from './
 import { moveRefusal, peerCaps, servePeerWork, hostReadOf } from './peer'
 import { WORK_PREAMBLE_HEADING } from './preamble'
 import { checkLinked, LINK_WAIT, setLinkSource, WORK_OFF } from './scope'
-import { addLink, allLinks, ensureLinksRows } from './links/store'
+import { addLink, allLinks, dropLink, ensureLinksRows } from './links/store'
 import { codeHostsOf, links, pullLinks, setLink, tellCodeHost } from './links'
 import { unaskedWords } from './links/rule'
 
@@ -417,6 +417,25 @@ describe('threads across a workspace link, on two hosts', () => {
     const caller = await box.registry.startWith({ threadType: 'chat', workspaceId: job }, 'go')
     const answer = await appStartThread(box.registry, box.registry.get(caller.id)!, { threadType: 'implementation', provider: 'claude', firstMessage: 'x', environmentId: MAC, workspaceId: code.id, projectId: 'box-project' })
     expect(answer).toBe(`refused: project "box-project" is not a project of Site on this host. Its projects here: main (${project.id}), Offline mode (${second.id}).`)
+    expect(mac.registry.list()).toEqual([])
+  })
+
+  it("a start already on its way when he unlinks on the box is refused on the Mac, whose copy still has the link (Sol R3-S2)", async () => {
+    const { box, mac, job, code, project, row } = await linkedPair()
+    // The Mac's copy of the box's row, and the box's own unlink whose tell the Mac missed.
+    addLink(mac.db, row)
+    const { workName: _n, workSector: _s, codeName: _c, ...pair } = row
+    dropLink(box.db, pair)
+    expect(allLinks(mac.db)).toHaveLength(1)
+    const start = mac.threads.handle(
+      'thread.start',
+      {
+        caller: { environmentId: BOX, sessionId: 'box-thread', title: 'A job thread', permission: 'auto' },
+        args: { threadType: 'implementation', provider: 'claude', firstMessage: '', cwd: '/x', projectId: null, link: { kind: 'code', message: 'fix the form', from: { host: BOX, workspaceId: job, linkId: null }, workspaceId: code.id, projectId: project.id } }
+      } as never,
+      { from: BOX, deadlineAt: Date.now() + 60_000 }
+    )
+    await expect(start).rejects.toThrow(/^refused: Site is not linked to/)
     expect(mac.registry.list()).toEqual([])
   })
 

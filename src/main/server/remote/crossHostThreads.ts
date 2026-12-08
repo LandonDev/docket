@@ -155,7 +155,7 @@ export interface CrossHostThreadsDeps {
     | 'lastTurnStopped'
     | 'turnStartedBy'
   > &
-    Partial<Pick<SessionRegistry, 'pauseRun' | 'resumePausedRun' | 'setArchived' | 'setBatchMembership' | 'titleFromTask' | 'stopSubtree' | 'listWorkspaces' | 'delete' | 'resumesItself' | 'onResumeEnded' | 'masterRules' | 'batchChildren'>>
+    Partial<Pick<SessionRegistry, 'pauseRun' | 'resumePausedRun' | 'setArchived' | 'setBatchMembership' | 'titleFromTask' | 'stopSubtree' | 'listWorkspaces' | 'delete' | 'resumesItself' | 'onResumeEnded' | 'masterRules' | 'batchChildren' | 'setLinkPull'>>
   /** The saved hosts (remote.environments), by id and name. */
   environments: () => { id: string; name: string }[]
   /** How to send on the link to a host, while it is up: the reply path of a `peer.call` served here. */
@@ -344,6 +344,8 @@ export class CrossHostThreads {
   private linkAsks: LinkAskHandler | null = null
   serveLinks(handler: LinkAskHandler | null): void {
     this.linkAsks = handler
+    // A marked thread's own start here confirms its link through the same pull (sessions.ts `create`).
+    this.deps.registry.setLinkPull?.(this.linkPull(), (host) => this.hostName(host))
   }
   /** Work's handler for a `call` from another host; unset, every such call is refused. */
   serveWork(handler: WorkCallHandler | null): void {
@@ -868,8 +870,9 @@ export class CrossHostThreads {
     const code = (this.deps.registry.listWorkspaces?.() ?? []).find((w) => w.id === link.workspaceId)
     if (!code || workspaceKindOf(code) === 'work') throw new Error(`this host has no code workspace ${link.workspaceId}`)
     if (link.from.host !== caller.environmentId) throw new Error('the start names another host as its job')
-    // This host's rows are a copy of the job host's: one pull from it before any refusal (work/scope.ts checkLinked).
-    const found = await checkLinked(facts, link.from, sideOf(facts, code), link.from.host, this.linkPull())
+    // This host's rows are a copy of the job host's, which can lag his unlink while this start was on its way: the job
+    // host confirms the link before the start (work/scope.ts checkLinked `confirm`, Sol R3-S2).
+    const found = await checkLinked(facts, link.from, sideOf(facts, code), link.from.host, this.linkPull(), {}, { confirm: true })
     if (found === 'unasked') throw new Error(unaskedWords(code.name, 'the calling job', this.hostName(link.from.host)))
     if (found === 'not-linked') throw new Error(notLinkedWords(code.name, 'the calling job'))
     const project = link.projectId ? this.deps.registry.listProjects().find((p) => p.id === link.projectId) : null

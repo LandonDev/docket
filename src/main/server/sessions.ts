@@ -212,7 +212,8 @@ import { removePages } from './htmlRender'
 import { composePreambled, decidePreamble, normalizePreamble } from './projectPreamble'
 import { MasterRules } from './masterRules'
 import { fencedSession, sessionScopeOf, workspaceKindOf, type ContextChip } from '@shared/work'
-import { batchMayHold, hostOf, linkedWorkspaceName, marked, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, type ScopeFacts } from './work/scope'
+import { notLinkedWords, unaskedWords } from './work/links/rule'
+import { batchMayHold, checkLinked, hostOf, linkedWorkspaceName, marked, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, type ScopeFacts } from './work/scope'
 import { composeWorkPreambled, linkPreambleHead, WORK_OWNER_NAME_SETTING, workPreamble } from './work/preamble'
 import {
   newProjectLinkId,
@@ -938,6 +939,13 @@ export class SessionRegistry {
   /** A tool call held before it runs, per thread and per hold (computer/schedule.ts: "Waiting for the Mac to be free";
    *  Work's waiting.ts: "Waking the Windows VM"), newest last; setToolHold. */
   private readonly toolHolds = new Map<string, Map<ToolHoldSlot, string>>()
+  /** One pull of a job host's link rows (remote/crossHostThreads.ts `serveLinks`): a marked start confirms its link through it. */
+  private linkPull: ((host: string) => Promise<readonly { host: string }[] | null>) | null = null
+  private linkHostName: (host: string) => string = (host) => host
+  setLinkPull(pull: ((host: string) => Promise<readonly { host: string }[] | null>) | null, hostName?: (host: string) => string): void {
+    this.linkPull = pull
+    if (hostName) this.linkHostName = hostName
+  }
   /** The shell commands each thread's open turn waits on, as rows of what it runs (runItems.ts). */
   private readonly runsInFlight = new RunsInFlight()
   /** The tasks of each thread that ended a short while ago (runItems.ts). */
@@ -3622,6 +3630,20 @@ export class SessionRegistry {
       enabled: workEnabled(this.store)
     })
     const stamp = stamped?.scope === 'work' ? stamped : null
+    // A marked thread's own start in a code workspace, for a job of another host: this host's rows are a copy that can
+    // lag his unlink, so the link is confirmed with the job's host first, and refused when it cannot be (Sol R3-S2).
+    if (stamped?.scope === 'code' && stamped.linkFrom?.by === 'thread' && !params.parentId && stamped.linkFrom.host !== hostOf(this.scopeFacts())) {
+      const named = project ? this.store.listWorkspaces().find((w) => w.id === project.workspaceId) : workspace
+      if (named) {
+        const facts = this.scopeFacts()
+        const from = stamped.linkFrom
+        // Named before the pull, which may take this host's copy of the row away.
+        const job = linkedWorkspaceName(facts, from, 'work')
+        const found = await checkLinked(facts, { host: from.host, workspaceId: from.workspaceId }, sideOf(facts, named), from.host, this.linkPull, {}, { confirm: true })
+        if (found === 'unasked') throw new WorkRefused(unaskedWords(named.name, job, this.linkHostName(from.host)))
+        if (found === 'not-linked') throw new WorkRefused(notLinkedWords(named.name, job))
+      }
+    }
     // A Work build's plan is one its own Work home wrote, or it has none (work/scope.ts `workPlanRefusal`).
     if (stamp && params.planPath && !params.parentId && !['planning', 'project-plan', 'research'].includes(params.threadType ?? '')) {
       const refused = workPlanRefusal(this.scopeFacts(), this.store.listSessions(), stamp.workspace, params.planPath)
