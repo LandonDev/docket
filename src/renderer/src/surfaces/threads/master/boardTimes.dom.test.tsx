@@ -6,6 +6,7 @@ import { cleanup, render } from "@testing-library/react";
 import { computeAccessibleName } from "dom-accessibility-api";
 import type { BoardDigest } from "@server/shared/contract-batch";
 import type { Eta } from "@server/shared/contract-eta";
+import { percentOf } from "@shared/etaPercent";
 import { dueClock, etaWords } from "@shared/etaWords";
 import { TooltipProvider } from "../../../components/ui/tooltip";
 import type { TodoItem } from "../../../lib/tcserver/todos";
@@ -176,6 +177,85 @@ describe("the head's finish", () => {
     draw(<HeadFinish eta={{ finish: eta(-1), coming: [] }} now={NOW} />);
     expect(document.querySelector("[data-finish]")!.textContent).toBe(`Done ${etaWords(NOW - MIN, NOW - MIN)}`);
     expect(etaWords(NOW - MIN, NOW)).toBe(etaWords(NOW - MIN, NOW - MIN));
+  });
+});
+
+describe("the head's percent", () => {
+  // The batch's own percent as the host sends it: 58% of five hours of expected work behind it, five clocks running.
+  const progress = { worked: 58 * 180_000, total: 18_000_000, rate: 5 };
+  const percent = () => document.querySelector("[data-head-percent]");
+
+  it("leads the finish with how far through its work the batch is: the host's number, said as done to a reader", () => {
+    const finish = eta(60);
+    draw(<HeadFinish eta={{ finish, progress, coming: [] }} now={NOW} />);
+    const el = percent()!;
+    const said = percentOf(progress, finish.asOf, NOW);
+    expect(said).toBe(58);
+    expect(el.textContent).toBe(`${said}% done`);
+    expect(el.querySelector(".sr-only")?.textContent).toBe(" done");
+    // Before the finish line, beside it: the first fact of the head's second line.
+    expect(el.nextElementSibling).toBe(document.querySelector("[data-finish-line]"));
+    expect(el.compareDocumentPosition(document.querySelector("[data-finish]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The finish's size and the time's weight, in the foreground, never cut.
+    expect(classes(el)).toEqual(expect.arrayContaining(["shrink-0", "text-xs", "font-medium", "whitespace-nowrap", "text-foreground", "tabular-nums"]));
+  });
+
+  it("stands first on the head's second line, before the finish", () => {
+    const status = { line: "Four of nine are done.", at: NOW - 2 * MIN, movedAt: null, stale: false };
+    draw(<StatusHead status={status} now={NOW} finish={<HeadFinish eta={{ finish: eta(60), progress, coming: [] }} now={NOW} />} />);
+    const line = document.querySelector("[data-finish-line]")!;
+    expect(line.parentElement!.firstElementChild).toBe(percent());
+    expect(percent()!.nextElementSibling).toBe(line);
+  });
+
+  it("reads on the clock it is handed: the host's worked clock counted on to now", () => {
+    const finish = eta(60);
+    const later = NOW + 6 * MIN;
+    const { rerender } = draw(<HeadFinish eta={{ finish, progress, coming: [] }} now={NOW} />);
+    expect(percent()!.textContent).toBe("58% done");
+    rerender(
+      <TooltipProvider>
+        <HeadFinish eta={{ finish, progress, coming: [] }} now={later} />
+      </TooltipProvider>,
+    );
+    const moved = percentOf(progress, finish.asOf, later);
+    expect(moved).toBeGreaterThan(58);
+    expect(percent()!.textContent).toBe(`${moved}% done`);
+  });
+
+  it("is the host's number as percentOf says it, floor and ceiling included", () => {
+    for (const p of [
+      { worked: 2_220_000, total: 3_600_000, rate: 0 },
+      { worked: 1_800_000, total: 4_000_000, rate: 1, floor: 50 },
+      { worked: 3_600_000, total: 3_600_000, rate: 1 },
+    ]) {
+      const finish = eta(60);
+      draw(<HeadFinish eta={{ finish, progress: p, coming: [] }} now={NOW} />);
+      expect(percent()!.textContent).toBe(`${percentOf(p, finish.asOf, NOW)}% done`);
+      cleanup();
+    }
+    // Never 100 while the work goes on.
+    draw(<HeadFinish eta={{ finish: eta(60), progress: { worked: 3_600_000, total: 3_600_000, rate: 1 }, coming: [] }} now={NOW} />);
+    expect(percent()!.textContent).toBe("99% done");
+  });
+
+  it("is not drawn without the host's progress, without a finish, or with a finish whose moment has passed", () => {
+    draw(<HeadFinish eta={{ finish: eta(60), coming: [] }} now={NOW} />);
+    expect(percent()).toBeNull();
+    expect(document.querySelector("[data-finish]")).not.toBeNull();
+    cleanup();
+    // No finish: what holds it, and no percent.
+    draw(<HeadFinish eta={{ progress, heldBy: { title: "iPad layout", more: 0, why: "no-time" }, coming: [] }} now={NOW} />);
+    expect(percent()).toBeNull();
+    expect(document.querySelector("[data-no-finish]")).not.toBeNull();
+    cleanup();
+    draw(<HeadFinish eta={{ progress, coming: [] }} now={NOW} />);
+    expect(percent()).toBeNull();
+    cleanup();
+    // A finish no longer live: the head is bare, the percent with it.
+    const { container } = draw(<HeadFinish eta={{ finish: eta(-15), progress, coming: [] }} now={NOW} />);
+    expect(percent()).toBeNull();
+    expect(container.textContent).toBe("");
   });
 });
 

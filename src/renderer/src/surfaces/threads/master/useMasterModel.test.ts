@@ -474,6 +474,48 @@ describe("the master's status in the holder", () => {
     expect(batch).toBe(0);
   });
 
+  it("takes a look worked out later as a new look while the batch's percent runs, and as the same look while it stands or is not sent", () => {
+    const at = 100;
+    const look = (asOf: number, progress?: { worked: number; total: number; rate: number }) => ({
+      finish: { at, low: at - 1, high: at + 1, asOf, basis: { from: "history" as const, samples: 3 } },
+      ...(progress ? { progress } : {}),
+      coming: [],
+    });
+    const running = { worked: 600, total: 1_000, rate: 2 };
+    // The percent runs: it is read from the finish's own instant, so a later look moves it and is told.
+    const holder = new BatchHolder("m1");
+    let told = 0;
+    holder.subscribeEta(() => told++);
+    holder.setEta(look(5, running));
+    expect(told).toBe(1);
+    holder.setEta(look(9, running));
+    expect(told).toBe(2);
+    expect(holder.etaOf()?.finish?.asOf).toBe(9);
+    // The same instant again is still no change.
+    holder.setEta(look(9, running));
+    expect(told).toBe(2);
+    // A look that only now starts its clock (rate 0 to rate > 0) is new as well.
+    const starts = new BatchHolder("m2");
+    let startTold = 0;
+    starts.subscribeEta(() => startTold++);
+    starts.setEta(look(5, { ...running, rate: 0 }));
+    starts.setEta(look(9, running));
+    expect(startTold).toBe(2);
+
+    // A percent that stands (rate 0), and a look with no percent: a later instant is the same look, and keeps the held one.
+    for (const progress of [{ ...running, rate: 0 }, undefined]) {
+      const still = new BatchHolder("m3");
+      let stillTold = 0;
+      still.subscribeEta(() => stillTold++);
+      const first = look(5, progress);
+      still.setEta(first);
+      still.setEta(look(9, progress));
+      expect(stillTold).toBe(1);
+      expect(still.etaOf()).toBe(first);
+      expect(still.etaOf()?.finish?.asOf).toBe(5);
+    }
+  });
+
   it("stops telling a status subscriber once it unsubscribed", () => {
     const holder = new BatchHolder("m1");
     let told = 0;

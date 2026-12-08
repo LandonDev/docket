@@ -10,6 +10,7 @@ import { lineFact, olderWatchLine, type LineFact } from "@shared/runWords";
 import { watchPhrase } from "@shared/watch";
 import { clockTime } from "../../../lib/duration";
 import { dueClock, etaLive, lateFact } from "@shared/etaWords";
+import { percentOf } from "@shared/etaPercent";
 import { minutesIn, stripEstimate } from "@shared/estimate";
 import { ageWords, causeWords, clockOf, landedWhen, STAMP_AGO_MS, type BoardGroupId } from "./boardModel";
 
@@ -253,13 +254,18 @@ export function rowFacts(meta: Partial<Pick<SessionMeta, "busyWith">>, now: numb
 }
 
 /**
- * How far along a Working row is, as a whole percent, and what its bar fills to. Until the host's own number is on
- * the wire (the estimator's worked clock, `eta.progress`), it is the share of the tasks ticked; it never reads 100
- * on a row that still works.
+ * How far along a Working row is, as a whole percent, and what its bar fills to: the host's own number, from the
+ * estimator's worked clock (`eta.progress`, said by `percentOf`, etaPercent.ts), counted on to `now` so it moves
+ * between pushes on the board's half-minute clock. Never the share of tasks ticked: the tally under the bar says
+ * that, and the two differ (a list four of five done whose last task is the review may read 55%). Null where the
+ * host sends none (a thread at work with no task list, a thread with no time, an older host) and where the row
+ * draws no time (`eta` is passed only where its clock is its finish): the row then says no percent and draws no bar.
  */
-export function rowPercent(bar: { done: number; total: number } | null): number | null {
-  if (!bar || bar.total <= 0) return null;
-  return Math.min(99, Math.max(0, Math.round((100 * bar.done) / bar.total)));
+export function rowPercent(eta: BoardDigest["eta"] | null | undefined, now: number): number | null {
+  if (!eta?.progress) return null;
+  const at = now > 0 ? now : eta.asOf;
+  // A time whose moment has passed with no new one is not drawn (`rowDue`): no percent stands beside a blank finish.
+  return etaLive(eta, at) ? percentOf(eta.progress, eta.asOf, at) : null;
 }
 
 /** "15 of 16 tasks": the tally in words, under the bar and as the fold's handle. */

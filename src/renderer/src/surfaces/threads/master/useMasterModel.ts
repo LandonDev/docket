@@ -632,8 +632,10 @@ export function useMasterStatus(holder: BatchHolder): MasterStatus | null {
   return useSyncExternalStore(holder.subscribeStatus, holder.statusOf);
 }
 
-/** The same times, whenever each look worked them out. */
-const sameTimes = (a: BatchEta | null, b: BatchEta | null): boolean => a === b || (!!a && !!b && JSON.stringify(a, sansAsOf) === JSON.stringify(b, sansAsOf));
+/** The same times, whenever each look worked them out. A batch whose percent runs is read from its finish's own
+ *  instant (`percentOf(progress, finish.asOf, now)`), so there a look worked out later is a new look. */
+const sameTimes = (a: BatchEta | null, b: BatchEta | null): boolean =>
+  a === b || (!!a && !!b && JSON.stringify(a, sansAsOf) === JSON.stringify(b, sansAsOf) && (!(a.progress?.rate || b.progress?.rate) || a.finish?.asOf === b.finish?.asOf));
 const sansAsOf = (key: string, value: unknown): unknown => (key === "asOf" ? undefined : value);
 
 /** When the batch is done and what has not started, followed: the head's finish and the rows for what is coming. */

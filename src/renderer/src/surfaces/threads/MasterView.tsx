@@ -1095,7 +1095,8 @@ function MasterBoardView(props: ThreadViewProps) {
       const open = taskFoldOpen(taskFoldKey(session.id, item.row.key));
       const shape = barShape(meta, digest, boardLine(meta, digest, { group: "working", landed: false, blocked: null, wait: null, model: "" }), "working", open);
       if (!shape.bar) return WORKING_ROW_PX;
-      return BAR_ROW_PX + (open ? shape.bar.total * TASK_ROW_PX + TASK_FOLD_PAD_PX : 0);
+      // With the host's percent the Done cell is the row's tallest (the figure, the bar, the tally); with the tally alone the row is its title and line.
+      return (digest?.eta?.progress ? BAR_ROW_PX : WORKING_ROW_PX) + (open ? shape.bar.total * TASK_ROW_PX + TASK_FOLD_PAD_PX : 0);
     },
     [digests, session.id, needsById],
   );

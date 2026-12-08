@@ -35,6 +35,8 @@ const COUNTING = { line: "Running the sign-in tests on a phone", since: NOW - 30
 const LATE: NonNullable<BoardDigest["eta"]> = { at: NOW + 40 * MIN, low: NOW, high: NOW + 80 * MIN, asOf: NOW, slip: 20 * MIN, basis: { from: "history", samples: 9 } };
 /** The count joins the sentence with no-break spaces, so "14 of 40" never breaks across lines. */
 const NB = "\u00a0";
+/** The host's time with its percent: `percent` of an hour's work behind it at NOW, its clock standing. */
+const HOSTED = (percent: number): NonNullable<BoardDigest["eta"]> => ({ ...LATE, slip: undefined, progress: { worked: percent * 36_000, total: 3_600_000, rate: 0 } });
 const saidAt = (state: string, minutes = 4): BoardDigest => ({ since: 0, state, stateAt: NOW - minutes * MIN });
 
 const draw = (over: Over = {}) => render(<MasterRowView {...base} agents={null} now={NOW} {...over} />).container;
@@ -176,8 +178,9 @@ describe("the Model column", () => {
 describe("the Done column", () => {
   const done = (c: HTMLElement) => c.querySelector<HTMLElement>('[data-done=""]')!;
 
-  it("holds the percent, its bar and the press that opens the tasks, in that order", () => {
-    const c = draw({ meta: build, digest: { ...saidAt("Wiring the board"), todos: six(2) } });
+  it("holds the host's percent, its bar and the press that opens the tasks, in that order", () => {
+    // The host says 33%; the tally is the tasks ticked, said apart.
+    const c = draw({ due: true, meta: build, digest: { ...saidAt("Wiring the board"), todos: six(2), eta: HOSTED(33) } });
     const cell = done(c);
     expect(columnsOf(c).children[2]).toBe(cell);
     expect(classes(cell)).toEqual(expect.arrayContaining([...split(DONE_COLUMN_CLASS), "flex", "flex-col"]));
@@ -201,16 +204,16 @@ describe("the Done column", () => {
 
   it("fills the bar muted on a row that does not work itself: a thread whose subagents still work", () => {
     const meta = { ...build, status: "idle", busySince: null, activity: null, background: { tasks: [], agents: ["s1"] } } as unknown as SessionMeta;
-    const c = draw({ meta, digest: { since: 0, todos: seven(7) } });
+    const c = draw({ due: true, meta, digest: { since: 0, todos: seven(7), eta: HOSTED(120) } });
     expect(done(c).querySelector("[data-bar]")!.getAttribute("data-fill")).toBe("muted");
     expect(classes(done(c).querySelector("[data-percent]"))).toContain("text-muted-foreground");
-    // Every task ticked on a row still at work reads 99, never 100.
+    // Past all its expected work, a row still at work reads 99, never 100.
     expect(done(c).querySelector("[data-percent]")!.textContent).toBe("99% done");
     expect(done(c).querySelector("[data-bar-tally]")!.textContent).toBe("7 of 7 tasks");
   });
 
   it("has a twin under the thread's status for a pane under 28rem, where the column itself is gone", () => {
-    const c = draw({ meta: build, digest: { ...saidAt("Wiring the board"), todos: six(2) } });
+    const c = draw({ due: true, meta: build, digest: { ...saidAt("Wiring the board"), todos: six(2), eta: HOSTED(33) } });
     const under = c.querySelector<HTMLElement>('[data-done="under"]')!;
     expect(columnsOf(c).firstElementChild!.contains(under)).toBe(true);
     expect(classes(under)).toEqual(expect.arrayContaining(["hidden", "@max-[28rem]:flex"]));
@@ -218,6 +221,18 @@ describe("the Done column", () => {
     expect(classes(done(c))).toContain("@max-[28rem]:hidden");
     expect(under.querySelector("[data-percent]")!.textContent).toBe("33% done");
     expect(under.querySelector("[data-task-press]")!.getAttribute("aria-label")).toBe("Tasks: 2 of 6 done");
+  });
+
+  it("with tasks and no percent from the host is the tally press alone, at the row's 20px line", () => {
+    const c = draw({ due: true, meta: build, digest: { ...saidAt("Wiring the board"), todos: six(2), eta: LATE } });
+    const cell = done(c);
+    expect(cell.querySelector("[data-percent], [data-bar]")).toBeNull();
+    expect(cell.children).toHaveLength(1);
+    const press = cell.firstElementChild!;
+    expect(press.hasAttribute("data-task-press")).toBe(true);
+    expect(classes(press)).toEqual(expect.arrayContaining(["h-5", "leading-5", "after:-inset-y-0.5"]));
+    expect(classes(press)).not.toContain("after:-top-3");
+    expect(press.querySelector("[data-bar-tally]")!.textContent).toBe("2 of 6 tasks");
   });
 
   it("says a row's tasks with no bar as a tally in the column", () => {

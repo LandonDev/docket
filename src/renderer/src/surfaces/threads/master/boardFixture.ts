@@ -459,6 +459,8 @@ const NIGHT_TASKS = ["Read the brief", "Find the cause", "Write the rule", "Test
 
 /** A time as the host says it: the range 8 in 10 land inside, and what it rests on. */
 const due = (at: number, over: Partial<ThreadEta> = {}): ThreadEta => ({ at, low: at - 10 * MIN, high: at + 35 * MIN, asOf: NIGHT_CLOCK, basis: { from: "history", samples: 240 }, ...over });
+/** The host's percent as its parts: `percent` of an hour's work behind it at the night's clock, its clock running. */
+const far = (percent: number, rate = 1): Pick<ThreadEta, "progress"> => ({ progress: { worked: percent * 36_000, total: 3_600_000, rate } });
 /** The steps a thread has left, each with when it should end: the tasks not done, in the list's order. */
 const stepsLeft = (names: readonly string[], ends: readonly number[]): NonNullable<ThreadEta["steps"]> => names.map((name, i) => ({ name, status: i === 0 ? ("in_progress" as const) : ("pending" as const), at: ends[i] }));
 
@@ -469,9 +471,9 @@ const NIGHT_ROWS: FixtureRow[] = [
     state: "Found why the second edit wins; writing the rule that keeps both.",
     stateAt: night(6, 58),
     todos: todos(2, 6, NIGHT_TASKS),
-    eta: due(night(8, 20), { basis: { from: "estimates", samples: 31, ratio: 1.3 }, step: { name: "Write the rule", at: night(7, 35) }, steps: stepsLeft(NIGHT_TASKS.slice(2), [night(7, 35), night(7, 50), night(8, 10), night(8, 20)]) }),
+    eta: due(night(8, 20), { ...far(41), basis: { from: "estimates", samples: 31, ratio: 1.3 }, step: { name: "Write the rule", at: night(7, 35) }, steps: stepsLeft(NIGHT_TASKS.slice(2), [night(7, 35), night(7, 50), night(8, 10), night(8, 20)]) }),
   }),
-  nightRow("search", "Search offline", { ...OPUS, status: "running" }, { since: night(4, 12), state: "The index is stored on the phone; wiring the search box to it.", stateAt: night(7, 1), todos: todos(3, 5, ["Read the brief", "Store the index", "Build the index", "Wire the search box", "Tests"]), eta: due(night(7, 40)) }),
+  nightRow("search", "Search offline", { ...OPUS, status: "running" }, { since: night(4, 12), state: "The index is stored on the phone; wiring the search box to it.", stateAt: night(7, 1), todos: todos(3, 5, ["Read the brief", "Store the index", "Build the index", "Wire the search box", "Tests"]), eta: due(night(7, 40), far(63)) }),
   // What it runs has printed nothing for eleven minutes: its own status stays, and the row ends in the one amber fact.
   // It is also past the time it last promised: a row has one fact, and the amber one comes first. Its clock is
   // muted, since a thread that may be stuck may well be later.
@@ -479,13 +481,13 @@ const NIGHT_ROWS: FixtureRow[] = [
     "files",
     "Attachments offline",
     { ...OPUS, status: "running", busyWith: { line: "Running the upload test on a slow link", since: night(6, 40), item: "t1", quietSince: night(7, 1), lastOutputAt: night(7, 1) } },
-    { since: night(3, 50), state: "Large files stall on cellular; trying smaller pieces.", stateAt: night(7, 5), todos: todos(4, 7, ["Read the brief", "Cache small files", "Open from the cache", "Photos", "Large files", "Tests", "Review"]), eta: due(night(8, 5), { slip: 25 * MIN }) },
+    { since: night(3, 50), state: "Large files stall on cellular; trying smaller pieces.", stateAt: night(7, 5), todos: todos(4, 7, ["Read the brief", "Cache small files", "Open from the cache", "Photos", "Large files", "Tests", "Review"]), eta: due(night(8, 5), { ...far(52), slip: 25 * MIN }) },
   ),
-  nightRow("bar", "Sync status bar", { ...SOL, status: "running" }, { since: night(4, 2), state: "In review: fixing two things the reviewer found.", stateAt: night(6, 44), todos: todos(4, 6, ["Read the brief", "Draw the bar", "Wire it to sync", "Tests", "Review", "Merge"]), eta: due(night(7, 30)) }),
+  nightRow("bar", "Sync status bar", { ...SOL, status: "running" }, { since: night(4, 2), state: "In review: fixing two things the reviewer found.", stateAt: night(6, 44), todos: todos(4, 6, ["Read the brief", "Draw the bar", "Wire it to sync", "Tests", "Review", "Merge"]), eta: due(night(7, 30), far(78)) }),
   // It has posted no status of its own: the row says what it runs, so he can tell it is alive.
   nightRow("signin", "Sign-in offline", { ...SOL, status: "running", busyWith: { line: "Running the sign-in tests on a phone", since: night(6, 55), item: "t1", lastOutputAt: NIGHT_CLOCK - 20_000, count: { done: 14, total: 40 } } }, { since: night(6, 30), eta: due(night(7, 55)) }),
   // Its line is older than his last look: it reads muted, as every line he has seen does.
-  nightRow("ipad", "iPad layout", { ...OPUS, status: "running" }, { since: night(22, 10, true), state: "Two columns work in landscape; portrait is next.", stateAt: night(22, 35, true), todos: todos(1, 4, ["Read the brief", "Landscape", "Portrait", "Tests"]), eta: due(night(9, 5)) }),
+  nightRow("ipad", "iPad layout", { ...OPUS, status: "running" }, { since: night(22, 10, true), state: "Two columns work in landscape; portrait is next.", stateAt: night(22, 35, true), todos: todos(1, 4, ["Read the brief", "Landscape", "Portrait", "Tests"]), eta: due(night(9, 5), far(22)) }),
   nightRow("banner", "Offline banner", { ...OPUS, status: "running" }, { since: night(7, 2), wait: { kind: "gate-queue", ahead: 1 }, eta: due(night(7, 25), { basis: { from: "history", samples: 240, waits: [{ kind: "gate-queue", ms: 9 * MIN, ahead: 1 }] } }) }),
   nightRow("conflict", "Conflict screen", { ...OPUS, status: "queued" }, { since: night(5, 20), wait: { kind: "sibling", title: "Two-device edits" }, eta: due(night(9, 0), { startAt: night(8, 20), basis: { from: "history", samples: 240, waits: [{ kind: "sibling", ms: 68 * MIN }] } }) }),
   nightRow("retry", "Retry failed sends", { ...OPUS, status: "idle", updatedAt: night(6, 10) }, { since: night(6, 10) }, { landed: true }),
@@ -531,6 +533,8 @@ const measured = (at: number, samples: number): Eta => ({ at, low: at - 8 * MIN,
 /** The batch's own times: done about 9:45 AM, after a thread the master will start and the three steps that end it. */
 const NIGHT_ETA: BatchEta = {
   finish: { at: night(9, 45), low: night(9, 25), high: night(10, 40), asOf: NIGHT_CLOCK, basis: { from: "history", samples: 312 } },
+  // The batch's own percent: 58% of its expected work behind it, five clocks running.
+  progress: { worked: 58 * 180_000, total: 18_000_000, rate: 5 },
   coming: [
     { kind: "planned", id: "p1", title: "Release notes", threadType: "chat", after: ["Conflict screen"], startAt: night(9, 0), eta: measured(night(9, 15), 0) },
     { kind: "step", id: "gate", title: "Gate", stepKind: "gate", startAt: night(9, 15), eta: measured(night(9, 27), 40) },

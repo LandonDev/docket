@@ -404,7 +404,8 @@ export function MasterRowView({
   const ageLine = useLiveFade(ownStatus ? detail : "", "[data-line-age]");
   const finishClock = useLiveFade(due ? clock : "");
   const tally = dense || progress || group === "landed" || tasks.length === 0 ? null : tallyWords(tasks.filter((t) => t.status === "completed").length, tasks.length);
-  const percent = rowPercent(progress);
+  // The host's percent, on the row's clock: only on a Working row whose times are drawn.
+  const percent = !dense && group === "working" ? rowPercent(finish, now) : null;
   const fresher = newLine && ownStatus;
   // A row of a host that is away, and a landing he has seen, read muted by the title.
   const quiet = !!host?.offline || (group === "landed" && !fresh);
@@ -593,27 +594,40 @@ export function MasterRowView({
   // Done: the percent, the bar under it on the same left edge (its fill is the percent), and under the bar the tally,
   // which is the handle that opens the tasks. `under`: its place in a pane under 28rem, under the thread's status.
   const doneCell = (under: boolean) =>
-    progress && percent !== null ? (
+    progress || percent !== null ? (
       <span className={cn("min-w-0 flex-col", under ? "hidden pt-1.5 @max-[28rem]:flex" : cn(DONE_COLUMN_CLASS, "flex"))} data-done={under ? "under" : ""}>
-        <span className={cn(FIGURE_CLASS, state === "working" ? "text-foreground" : "text-muted-foreground")} data-percent>
-          {percent}%<span className="sr-only"> done</span>
-        </span>
-        <span className="flex h-3 items-center">
-          <Progress value={percent} max={100} fill={state === "working" ? "foreground" : "muted"} aria-hidden data-bar className="w-full" />
-        </span>
-        {/* The whole tally line is the press; its hit area reaches up over the bar. Its click and keys stay off the row, which would open the thread. */}
-        <CollapsibleTrigger
-          aria-label={`Tasks: ${String(progress.done)} of ${String(progress.total)} done`}
-          onClick={stop}
-          onKeyDown={stop}
-          className={cn("relative -mx-1 flex h-4 w-fit max-w-[calc(100%+8px)] min-w-0 items-center gap-1 rounded-sm px-1 text-xs leading-4 text-muted-foreground tabular-nums after:absolute after:inset-x-0 after:-top-3 after:bottom-0 after:content-['']", ROW_PRESS)}
-          data-task-press
-        >
-          <span className="min-w-0 truncate" dir="ltr" data-bar-tally>
-            {tallyWords(progress.done, progress.total)}
+        {/* The percent and its bar are the host's number alone: with none, the cell says the tally and claims no fill. */}
+        {percent !== null ? (
+          <>
+            <span className={cn(FIGURE_CLASS, state === "working" ? "text-foreground" : "text-muted-foreground")} data-percent>
+              {percent}%<span className="sr-only"> done</span>
+            </span>
+            <span className="flex h-3 items-center">
+              <Progress value={percent} max={100} fill={state === "working" ? "foreground" : "muted"} aria-hidden data-bar className="w-full" />
+            </span>
+          </>
+        ) : null}
+        {/* The whole tally line is the press, its hit area 24px or more at every shape: it reaches up over the bar, or
+            2px above and under its own line. Its click and keys stay off the row, which would open the thread. */}
+        {progress ? (
+          <CollapsibleTrigger
+            aria-label={`Tasks: ${String(progress.done)} of ${String(progress.total)} done`}
+            onClick={stop}
+            onKeyDown={stop}
+            className={cn("relative -mx-1 flex w-fit max-w-[calc(100%+8px)] min-w-0 items-center gap-1 rounded-sm px-1 text-xs text-muted-foreground tabular-nums after:absolute after:inset-x-0 after:content-['']", percent !== null ? "h-4 leading-4 after:-top-3 after:bottom-0" : "h-5 leading-5 after:-inset-y-0.5", ROW_PRESS)}
+            data-task-press
+          >
+            <span className="min-w-0 truncate" dir="ltr" data-bar-tally>
+              {tallyWords(progress.done, progress.total)}
+            </span>
+            <ChevronRight aria-hidden className={cn("size-3 shrink-0", DISCLOSURE_CHEVRON, tasksOpen && "rotate-90")} />
+          </CollapsibleTrigger>
+        ) : tally ? (
+          // A row with tasks and no fold (a paused thread, a chat with a list) keeps its tally under the host's figure.
+          <span className="min-w-0 truncate text-xs leading-4 text-muted-foreground tabular-nums" data-tally={under ? "under" : ""}>
+            {tally}
           </span>
-          <ChevronRight aria-hidden className={cn("size-3 shrink-0", DISCLOSURE_CHEVRON, tasksOpen && "rotate-90")} />
-        </CollapsibleTrigger>
+        ) : null}
       </span>
     ) : tally ? (
       <span className={cn("min-w-0 truncate text-xs leading-5 text-muted-foreground tabular-nums", under ? "hidden @max-[28rem]:block" : cn(DONE_COLUMN_CLASS, "block"))} data-tally={under ? "under" : ""}>

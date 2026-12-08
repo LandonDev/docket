@@ -29,7 +29,8 @@ afterEach(cleanup);
 describe("a Working row's new line", () => {
   it("on a bar row, says the sentence in the foreground and marks the row", () => {
     const c = row({ meta: { ...base.meta, threadType: "implementation", statusDetail: undefined }, digest: { since: 0, todos, state: "Wiring the board's two columns" } });
-    expect(c.querySelector("[data-bar]")).not.toBeNull();
+    // A bar row by its shape: the tally press (no host percent here, so no figure or bar).
+    expect(c.querySelector("[data-task-press]")).not.toBeNull();
     expect(said(c)!.textContent).toBe("Wiring the board's two columns");
     expect(classes(said(c))).toContain("text-foreground");
     expect(classes(said(c))).not.toContain("text-muted-foreground");

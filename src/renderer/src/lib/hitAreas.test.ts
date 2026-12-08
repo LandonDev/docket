@@ -9,9 +9,12 @@ const STRETCH = "after:absolute after:inset-x-0 after:-inset-y-1 after:content-[
 
 describe("hit areas and insets", () => {
   it("stretch the small targets to 24px with an ::after", () => {
-    // A Working row's task press: its 16px tally line, and 12px more up over the bar above it (28px), stopping at its own
-    // line's foot, so a near miss on the bar folds instead of opening the thread.
-    expect(read("surfaces/threads/master/MasterRow.tsx")).toContain("relative -mx-1 flex h-4 w-fit max-w-[calc(100%+8px)] min-w-0 items-center gap-1 rounded-sm px-1 text-xs leading-4 text-muted-foreground tabular-nums after:absolute after:inset-x-0 after:-top-3 after:bottom-0 after:content-['']");
+    // A Working row's task press, 24px or more at every shape: with the host's percent and bar over it, its 16px tally
+    // line and 12px more up over the bar (28px), stopping at its own line's foot, so a near miss on the bar folds
+    // instead of opening the thread; with the tally alone, its 20px line and 2px above and under (24px).
+    const row = read("surfaces/threads/master/MasterRow.tsx");
+    expect(row).toContain("relative -mx-1 flex w-fit max-w-[calc(100%+8px)] min-w-0 items-center gap-1 rounded-sm px-1 text-xs text-muted-foreground tabular-nums after:absolute after:inset-x-0 after:content-['']");
+    expect(row).toContain('percent !== null ? "h-4 leading-4 after:-top-3 after:bottom-0" : "h-5 leading-5 after:-inset-y-0.5"');
     // A file tab's 16px close: 4px every side.
     expect(read("chrome/SurfaceTabs.tsx")).toContain("pointer-events-auto relative size-4 rounded-sm text-muted-foreground after:absolute after:-inset-1 after:content-['']");
     // 20px actions: 2px above and below.

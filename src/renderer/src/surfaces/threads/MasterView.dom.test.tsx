@@ -426,6 +426,13 @@ async function pick(trigger: HTMLElement, name: string): Promise<void> {
   });
 }
 
+/** A thread's time from its host with the host's percent in its parts (etaPercent.ts `percentOf`): `percent` of an
+ *  hour's expected work behind it, its worked clock standing still unless `rate` says it runs. Done in 40 minutes. */
+const withPercent = (percent: number, rate = 0) => {
+  const t = Date.now();
+  return { at: t + 40 * 60_000, low: t, high: t + 80 * 60_000, asOf: t, basis: { from: "history", samples: 40 }, progress: { worked: percent * 36_000, total: 3_600_000, rate } };
+};
+
 const rows = (sessionId: string, events: AgentEvent[]): EventRow[] =>
   events.map((event, i) => ({ sessionId, seq: i + 1, ts: 1_000 + i, event }));
 
@@ -1049,7 +1056,7 @@ describe("the master view", () => {
     expect(headers().map((h) => h.getAttribute("data-group-header"))).toEqual(["working"]);
   });
 
-  it("an implementation row seats its task bar on line two with 1/3, its line under the bar; the list stays folded until a press opens it, naming the task in hand once", async () => {
+  it("an implementation row's Done column says the host's percent, its bar, and the 1 of 3 tally that opens the list in place; the list stays folded until that press, naming the task in hand once", async () => {
     seed([
       meta({ id: "c-impl", title: "Home screen", status: "running", activity: "Running bun" }),
       meta({ id: "c-chat", title: "A question", status: "running", threadType: "chat", activity: "Reading" }),
@@ -1059,7 +1066,9 @@ describe("the master view", () => {
       { content: "Write the view", status: "in_progress" },
       { content: "Tests", status: "pending" },
     ];
-    for (const id of ["c-impl", "c-chat"]) link.digests.set(id, { todos });
+    // The host says how far through its run the build is: 45%, its own number, not the share of tasks ticked.
+    link.digests.set("c-impl", { todos, eta: withPercent(45) });
+    link.digests.set("c-chat", { todos });
     renderView();
     await flush();
     await flush();
@@ -1067,10 +1076,10 @@ describe("the master view", () => {
     // Its Done column: the percent, the bar under it, and under the bar the tally that is the list's press.
     const done = () => impl().querySelector<HTMLElement>("[data-done='']")!;
     expect([...done().children].map((c) => (c.hasAttribute("data-percent") ? "percent" : c.querySelector("[data-bar]") ? "bar" : c.hasAttribute("data-task-press") ? "press" : "?"))).toEqual(["percent", "bar", "press"]);
-    expect(done().querySelector("[data-percent]")?.textContent).toBe("33% done");
+    expect(done().querySelector("[data-percent]")?.textContent).toBe("45% done");
     // The bar fills to the percent, in the foreground while the thread works.
     expect(done().querySelector("[data-bar]")?.getAttribute("data-fill")).toBe("foreground");
-    expect(done().querySelector<HTMLElement>("[data-bar] [data-slot=progress-indicator]")?.style.transform).toBe("translateX(-67%)");
+    expect(done().querySelector<HTMLElement>("[data-bar] [data-slot=progress-indicator]")?.style.transform).toBe("translateX(-55%)");
     expect(done().querySelector("[data-task-press] [data-bar-tally]")?.textContent).toBe("1 of 3 tasks");
     expect(impl().querySelector("[data-tally]")).toBeNull();
     // The row's line under its title is the task in hand, in the thread's column, not beside the bar. Its glyph names
@@ -1292,19 +1301,23 @@ describe("the master view", () => {
 
   it("a board push changes that one row's digest", async () => {
     seed([meta({ id: "c-impl", title: "Home screen", status: "running", createdAt: 1 }), meta({ id: "c-two", title: "Inbox", status: "running", createdAt: 2 })]);
-    link.digests.set("c-impl", { todos: [{ content: "Write the view", status: "in_progress" }] });
+    link.digests.set("c-impl", { todos: [{ content: "Write the view", status: "in_progress" }], eta: withPercent(10) });
     renderView();
     await flush();
     const impl = () => screen.getByRole("button", { name: /Home screen/ });
     const tally = () => impl().querySelector("[data-done=''] [data-bar-tally]")?.textContent;
     const percent = () => impl().querySelector("[data-done=''] [data-percent]")?.textContent;
+    const fill = () => impl().querySelector<HTMLElement>("[data-done=''] [data-bar] [data-slot=progress-indicator]")?.style.transform;
     expect(tally()).toBe("0 of 1 task");
-    expect(percent()).toBe("0% done");
+    expect(percent()).toBe("10% done");
+    expect(fill()).toBe("translateX(-90%)");
     rowReads.length = 0;
-    const digest: BoardDigest = { todos: [{ content: "Write the view", status: "completed" }, { content: "Tests", status: "in_progress" }] };
+    // The host's percent moves with its push: the figure and the bar's fill with it.
+    const digest = { todos: [{ content: "Write the view", status: "completed" }, { content: "Tests", status: "in_progress" }], eta: withPercent(62) } as BoardDigest;
     act(() => link.push({ push: "board", masterId: "m", sessionId: "c-impl", digest } as ServerPush));
     expect(tally()).toBe("1 of 2 tasks");
-    expect(percent()).toBe("50% done");
+    expect(percent()).toBe("62% done");
+    expect(fill()).toBe("translateX(-38%)");
     // The folded row's line names the new task in hand, once.
     expect(within(impl()).getAllByText("Tests")).toHaveLength(1);
     expect(impl().querySelector("[data-row-said]")?.textContent).toBe("Tests");
@@ -3189,6 +3202,12 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     });
     return { head, newest: head.at, messageAt: now - 20 * 60_000, /** The two updates under the head's, by their times. */ updateAt: now - 10 * 60_000, oldestAt: now - 2 * 60 * 60_000 };
   }
+  /** What the rule says of the night account's mark (30 minutes ago): its clock time, "yesterday" before it when a
+   *  run just past midnight puts the mark on the day before. */
+  const lastLooked = (): string => {
+    const at = Date.now() - 30 * 60_000;
+    return `You last looked ${new Date(at).toDateString() === new Date().toDateString() ? "" : "yesterday "}at ${clockTime(at)}`;
+  };
   /** The kinds the account lists for entries at these times, with the day heading the list puts before the first
    *  entry of an earlier day (a run just past midnight puts one before an update of two hours ago). */
   const withDays = (entries: [string, number][]): string[] => {
@@ -3371,7 +3390,7 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     const unseen = document.querySelector<HTMLElement>("[data-account='update']")!;
     expect(unseen.textContent).toContain("Search landed and the gate runs.");
     expect(unseen.hasAttribute("data-unseen")).toBe(true);
-    expect(document.querySelector("[data-account='rule']")?.textContent).toContain("You last looked at");
+    expect(document.querySelector("[data-account='rule']")?.textContent).toContain(lastLooked());
     // The head's own update is newer than his mark: it reads unseen in the head, and is not listed again.
     expect(head().querySelector("[data-status-words]")?.hasAttribute("data-unseen")).toBe(true);
     expect(document.querySelector("[data-board-column='all']")!.textContent).not.toContain("Started three threads.");
@@ -3423,7 +3442,7 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     expect(mine().getAttribute("aria-pressed")).toBe("false");
     expect(lines().getAttribute("aria-pressed")).toBe("false");
     expect(accountKinds()).toEqual(["update", "rule", "earlier"]);
-    expect(document.querySelector("[data-account='rule']")?.textContent).toContain("You last looked at");
+    expect(document.querySelector("[data-account='rule']")?.textContent).toContain(lastLooked());
     expect(updates()!.textContent).not.toMatch(/hidden|\d/);
     expect(JSON.parse(localStorage.getItem("docket.boardNoMessages") ?? "null")).toEqual(["m"]);
     // The threads' lines are their own press: on, they come with his messages still hidden; off, they go again.
@@ -5166,6 +5185,143 @@ describe("the orders and the selection (lane E3)", () => {
   });
 });
 
+// How far through its run a Working row is, and the batch in the head, is the host's number (etaPercent.ts
+// `percentOf` over `eta.progress`), never the share of tasks ticked: the tally under the bar says that.
+describe("the host's percent", () => {
+  const rowOf = (id: string) => document.querySelector<HTMLElement>(`[data-menu-id='${id}']`)!;
+  const done = (id: string) => rowOf(id).querySelector<HTMLElement>("[data-done='']");
+  const tasks = (finished: number, total: number) => Array.from({ length: total }, (_, i) => ({ content: `Task ${i + 1}`, status: i < finished ? "completed" : i === finished ? "in_progress" : "pending" }));
+
+  it("says the host's percent over the tally's own words: 41% done with 2 of 6 tasks", async () => {
+    settleSteps();
+    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
+    link.digests.set("c-run", { todos: tasks(2, 6), eta: withPercent(41) });
+    renderView();
+    await flush();
+    await flush();
+    expect(done("c-run")?.querySelector("[data-percent]")?.textContent).toBe("41% done");
+    expect(done("c-run")?.querySelector<HTMLElement>("[data-bar] [data-slot=progress-indicator]")?.style.transform).toBe("translateX(-59%)");
+    expect(done("c-run")?.querySelector("[data-task-press] [data-bar-tally]")?.textContent).toBe("2 of 6 tasks");
+    expect(done("c-run")?.querySelector("[data-task-press]")?.getAttribute("aria-label")).toBe("Tasks: 2 of 6 done");
+  });
+
+  it("a row with tasks and a time but no percent from its host draws no figure and no bar; its tally is still the press that opens the list", async () => {
+    settleSteps();
+    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
+    const { progress: _p, ...noPercent } = withPercent(41);
+    link.digests.set("c-run", { todos: tasks(2, 6), eta: noPercent });
+    renderView();
+    await flush();
+    await flush();
+    // Its finish is drawn: the board has its time, only not its percent.
+    expect(rowOf("c-run").querySelector("[data-clock]")?.hasAttribute("data-due")).toBe(true);
+    const cell = done("c-run")!;
+    expect(cell.querySelector("[data-percent]")).toBeNull();
+    expect(cell.querySelector("[data-bar]")).toBeNull();
+    expect(rowOf("c-run").querySelector("[data-percent], [data-bar]")).toBeNull();
+    // The tally alone, on the line's 20px (no bar above it to reach over).
+    expect([...cell.children].map((c) => c.hasAttribute("data-task-press"))).toEqual([true]);
+    const press = () => cell.querySelector<HTMLElement>("[data-task-press]")!;
+    expect(press().querySelector("[data-bar-tally]")?.textContent).toBe("2 of 6 tasks");
+    expect(press().className.split(/\s+/)).toEqual(expect.arrayContaining(["h-5", "leading-5"]));
+    fireEvent.click(press());
+    await flush();
+    expect(press().getAttribute("aria-expanded")).toBe("true");
+    expect(within(rowOf("c-run").querySelector<HTMLElement>("[data-task-fold]")!).getAllByRole("listitem")).toHaveLength(6);
+    expect(document.querySelector("[data-child-pane]")).toBeNull();
+  });
+
+  it("the head says the batch's percent before its finish while it has both, and none with no percent or no live finish", async () => {
+    settleSteps();
+    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
+    link.status = { line: "Home is half done.", at: Date.now() - 60_000, movedAt: null, stale: false };
+    const t = Date.now();
+    const finish = { at: t + 100 * 60_000, low: t, high: t + 200 * 60_000, asOf: t, basis: { from: "history", samples: 40 } };
+    // 58% of the batch's expected work behind it, its clocks standing still for the case.
+    link.eta = { finish, progress: { worked: 58 * 180_000, total: 18_000_000, rate: 0 }, coming: [] };
+    const view = renderView();
+    await flush();
+    const head = () => document.querySelector<HTMLElement>("[data-status-head]")!;
+    const percent = head().querySelector("[data-head-percent]")!;
+    expect(percent.textContent).toBe("58% done");
+    expect(percent.querySelector(".sr-only")?.textContent).toBe(" done");
+    expect(percent.compareDocumentPosition(head().querySelector("[data-finish]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // No percent from the host: the finish alone.
+    view.unmount();
+    link.eta = { finish, coming: [] };
+    const again = renderView();
+    await flush();
+    expect(head().querySelector("[data-finish]")).toBeTruthy();
+    expect(head().querySelector("[data-head-percent]")).toBeNull();
+    // A percent with no finish, or one whose moment has passed: no percent either.
+    again.unmount();
+    link.eta = { progress: { worked: 58 * 180_000, total: 18_000_000, rate: 0 }, coming: [] };
+    const third = renderView();
+    await flush();
+    expect(head().querySelector("[data-head-percent]")).toBeNull();
+    third.unmount();
+    link.eta = { finish: { ...finish, at: t - 24 * 60 * 60_000, low: t - 25 * 60 * 60_000, high: t - 23 * 60 * 60_000 }, progress: { worked: 58 * 180_000, total: 18_000_000, rate: 0 }, coming: [] };
+    renderView();
+    await flush();
+    expect(head().querySelector("[data-finish]")).toBeNull();
+    expect(head().querySelector("[data-head-percent]")).toBeNull();
+  });
+
+  it("a paused row with tasks keeps its plain tally under the host's figure and its bar, the bar muted", async () => {
+    settleSteps();
+    seed([meta({ id: "c-held", title: "Held", status: "paused", createdAt: 1 })]);
+    link.digests.set("c-held", { todos: tasks(2, 6), eta: withPercent(41) });
+    renderView();
+    await flush();
+    await flush();
+    expect(rowOf("c-held").getAttribute("data-group")).toBe("working");
+    const cell = done("c-held")!;
+    expect([...cell.children].map((c) => (c.hasAttribute("data-percent") ? "percent" : c.querySelector("[data-bar]") ? "bar" : c.hasAttribute("data-tally") ? "tally" : "?"))).toEqual(["percent", "bar", "tally"]);
+    expect(cell.querySelector("[data-percent]")?.textContent).toBe("41% done");
+    expect(cell.querySelector("[data-bar]")?.getAttribute("data-fill")).toBe("muted");
+    expect(cell.querySelector("[data-tally]")?.textContent).toBe("2 of 6 tasks");
+    // No fold on a paused row: the tally is words, not a press.
+    expect(rowOf("c-held").querySelector("[data-task-press]")).toBeNull();
+  });
+
+  it("a row whose time's moment has passed with no new one draws no percent and no bar beside its blank finish; its tally press stays", async () => {
+    settleSteps();
+    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
+    const t = Date.now();
+    link.digests.set("c-run", { todos: tasks(2, 6), eta: { ...withPercent(41), at: t - 24 * 60 * 60_000, low: t - 25 * 60 * 60_000, high: t - 23 * 60 * 60_000, asOf: t - 26 * 60 * 60_000 } });
+    renderView();
+    await flush();
+    await flush();
+    expect(rowOf("c-run").querySelector("[data-clock]")?.textContent).not.toMatch(/Done by/);
+    expect(rowOf("c-run").querySelector("[data-percent], [data-bar]")).toBeNull();
+    expect(done("c-run")?.querySelector("[data-task-press] [data-bar-tally]")?.textContent).toBe("2 of 6 tasks");
+  });
+
+  it("a row on a host out of reach says no percent and draws no bar, its tally kept", async () => {
+    seed([meta({ id: "c-home", title: "Home", status: "running" })]);
+    seedBox([boxMeta({ id: "c-box", title: "Inbox", status: "running" })], true);
+    boxLink.digests.set("c-box", { todos: tasks(2, 6), eta: withPercent(41) });
+    const { rerender } = renderView();
+    await flush();
+    await flush();
+    expect(done("c-box")?.querySelector("[data-percent]")?.textContent).toBe("41% done");
+    // The box drops: what it said of its percent is from when it was last heard, so the row says none.
+    hosts.statuses = new Map([
+      ["local", { transport: "open", fresh: true }],
+      ["box", { transport: "offline", fresh: false }],
+    ]);
+    rerender(
+      <SessionActionsContext.Provider value={actions}>
+        <MasterView {...props} />
+      </SessionActionsContext.Provider>,
+    );
+    await flush();
+    expect(rowOf("c-box").getAttribute("data-host-offline")).toBe("true");
+    expect(rowOf("c-box").querySelector("[data-percent], [data-bar]")).toBeNull();
+    expect(done("c-box")?.querySelector("[data-task-press] [data-bar-tally]")?.textContent).toBe("2 of 6 tasks");
+  });
+});
+
 // The board is one column at every width (Landon: "always above each other"). What the two-column groups proved that
 // still holds is proven here on the one list: Back lands on the row that opened a child, the arrows and Shift walk
 // from Needs you into Working, and a pane that grows past the old two-column width keeps its list and its keyboard.
@@ -5268,7 +5424,7 @@ describe("one column at every width", () => {
     expect(document.activeElement).toBe(row);
   });
 
-  it("guesses each item's height before it is measured: headings 56px (the first 28), a Working row 60, 72 with its Done cell and 20 a task more and 6 with its list open, a Waiting row and a coming one 48, a Landed row 32", async () => {
+  it("guesses each item's height before it is measured: headings 56px (the first 28), a Working row 60 (with a tally alone too), 72 with the host's percent over its tally, 20 a task more and 6 with its list open, a Waiting row and a coming one 48, a Landed row 32", async () => {
     settleSteps();
     const t = Date.now();
     link.eta = { coming: [{ kind: "planned", id: "p1", title: "Release notes", after: ["Search"], eta: { at: t + 3_600_000, low: t, high: t + 2 * 3_600_000, asOf: t, basis: { from: "estimates", samples: 0 } } }] };
@@ -5276,16 +5432,18 @@ describe("one column at every width", () => {
       meta({ id: "c-ask", title: "Live Activity", status: "waiting", createdAt: 1 }),
       meta({ id: "c-run", title: "Home", status: "running", createdAt: 2 }),
       meta({ id: "c-bar", title: "Inbox", status: "running", createdAt: 3 }),
-      meta({ id: "c-q", title: "Search", status: "queued", after: "c-run", createdAt: 4 }),
-      meta({ id: "c-done", title: "Design foundations", status: "idle", createdAt: 5, updatedAt: LANDED_AT }),
+      meta({ id: "c-pct", title: "Tabs", status: "running", createdAt: 4 }),
+      meta({ id: "c-q", title: "Search", status: "queued", after: "c-run", createdAt: 5 }),
+      meta({ id: "c-done", title: "Design foundations", status: "idle", createdAt: 6, updatedAt: LANDED_AT }),
     ]);
-    link.digests.set("c-bar", {
-      todos: [
-        { content: "Read the brief", status: "completed" },
-        { content: "Write the view", status: "in_progress" },
-        { content: "Tests", status: "pending" },
-      ],
-    });
+    const todos = [
+      { content: "Read the brief", status: "completed" },
+      { content: "Write the view", status: "in_progress" },
+      { content: "Tests", status: "pending" },
+    ];
+    // Inbox has a task list and no percent from its host: its Done cell is the tally alone. Tabs has the host's percent.
+    link.digests.set("c-bar", { todos });
+    link.digests.set("c-pct", { todos, eta: withPercent(45) });
     /** Each item's name and the height the list gave it: the next item's offset less its own (jsdom measures nothing,
      *  and the suite's ResizeObserver never answers, so each is the list's first guess). */
     const heights = (): [string, number][] => {
@@ -5301,27 +5459,34 @@ describe("one column at every width", () => {
     const view = renderView();
     await flush();
     await flush();
+    expect(document.querySelector("[data-menu-id='c-bar'] [data-percent]")).toBeNull();
+    expect(document.querySelector("[data-menu-id='c-pct'] [data-done=''] [data-percent]")?.textContent).toBe("45% done");
     expect(heights()).toEqual([
       ["heading needs", 28],
       ["c-ask", 48],
       ["heading working", 56],
       ["c-run", 60],
-      ["c-bar", 72],
+      ["c-bar", 60],
+      ["c-pct", 72],
       ["heading waiting", 56],
       ["c-q", 48],
       ["coming", 48],
       ["heading landed", 56],
       ["c-done", 32],
     ]);
-    // Its list open, the bar row's guess grows by its three tasks and the list's air; a board opened afresh reads it.
-    fireEvent.click(document.querySelector<HTMLElement>("[data-menu-id='c-bar'] [data-done=''] [data-task-press]")!);
-    await flush();
+    // Their lists open, each row's guess grows by its three tasks and the list's air; a board opened afresh reads it.
+    for (const id of ["c-bar", "c-pct"]) {
+      fireEvent.click(document.querySelector<HTMLElement>(`[data-menu-id='${id}'] [data-done=''] [data-task-press]`)!);
+      await flush();
+    }
     view.unmount();
     renderView();
     await flush();
     await flush();
-    expect(document.querySelector("[data-menu-id='c-bar'] [data-task-fold]")).toBeTruthy();
-    expect(heights().find(([name]) => name === "c-bar")?.[1]).toBe(72 + 3 * 20 + 6);
+    for (const id of ["c-bar", "c-pct"]) expect(document.querySelector(`[data-menu-id='${id}'] [data-task-fold]`)).toBeTruthy();
+    const of = (id: string) => heights().find(([name]) => name === id)?.[1];
+    expect(of("c-bar")).toBe(60 + 3 * 20 + 6);
+    expect(of("c-pct")).toBe(72 + 3 * 20 + 6);
   });
 });
 

@@ -67,8 +67,11 @@ describe("the row's fact", () => {
   });
 
   it("on a row with a task bar stands under the finish too, the sentence alone in the thread's column", () => {
-    const c = row({ meta: { ...base.meta, threadType: "implementation", statusDetail: undefined, busyWith: busyWith("Running the upload test", QUIET) }, digest: { since: 0, todos, state: "Wiring the board" } });
-    expect(c.querySelector("[data-bar]")).not.toBeNull();
+    // The host's percent, so the Done column holds the figure and the bar as well as the press.
+    const eta = { at: NOW + 40 * MIN, low: NOW, high: NOW + 80 * MIN, asOf: NOW, basis: { from: "history" as const, samples: 9 }, progress: { worked: 41 * 36_000, total: 3_600_000, rate: 0 } };
+    const c = row({ due: true, clock: "7:52 AM", meta: { ...base.meta, threadType: "implementation", statusDetail: undefined, busyWith: busyWith("Running the upload test", QUIET) }, digest: { since: 0, todos, state: "Wiring the board", eta } });
+    expect(c.querySelector('[data-done=""] [data-bar]')).not.toBeNull();
+    expect(c.querySelector('[data-done=""] [data-task-press]')).not.toBeNull();
     const f = fact(c)!;
     expect(f.closest("[data-due-cell]")).not.toBeNull();
     expect(c.querySelector('[data-done=""]')!.contains(f)).toBe(false);

@@ -2471,11 +2471,22 @@ switch in the head; the diagram below still shows that head.)
   lines; four under 38rem), then what it runs (the subagent lines); in
   Model the provider's mark and the model's name and effort, with the
   row's hover actions over them, so no figure is ever covered; in Done
-  the percent in semibold (`rowPercent`: the share of the tasks ticked
-  until the host's own number is on the wire, never 100 on a row that
-  works), under it the bar, whose fill is the percent, and under the
-  bar the tally in words ("15 of 16 tasks") with the chevron: that line
-  is the press that opens the task list in place (`[data-task-press]`);
+  the percent in semibold, under it the bar, whose fill is the percent,
+  and under the bar the tally in words ("15 of 16 tasks") with the
+  chevron: that line is the press that opens the task list in place
+  (`[data-task-press]`). The percent is the host's number and never the
+  tasks' share (`rowPercent`: `percentOf` over `eta.progress`,
+  src/shared/etaPercent.ts, the estimator's worked clock; docs/agents/
+  etas.md "The percent"): it counts on between pushes on the board's
+  half-minute clock, never reads 100 on a row that works, and stands
+  still while the thread does. The tally is the tasks ticked, so the
+  two may differ ("41%" over "2 of 6 tasks"). Where the host sends no
+  progress (a thread with no time, an older host, a host out of reach)
+  the cell says the tally and its press alone: no figure, and no bar,
+  since a bar filled by the tasks would claim a percent nobody
+  measured. The head says the batch's percent the same way
+  (`BatchEta.progress`, `[data-head-percent]`), as a fact of its own
+  before "Done about …", only with a finish;
   in Done by the finish in semibold, right-aligned (a day is part of
   the time: "Tue 5:50 AM"), under it how late it is in the foreground
   at medium weight ("28 min late", `[data-line-late]`: found in one

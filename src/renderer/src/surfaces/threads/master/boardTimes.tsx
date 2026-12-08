@@ -1,6 +1,7 @@
 import type { BatchEta, Eta } from "@server/shared/contract-eta";
 import { dueClock, etaHover, etaLive, etaTitle, etaWords, noFinishParts, noFinishWords } from "@shared/etaWords";
 import { FinishLate, FinishWords } from "../../../components/finishWords";
+import { percentOf } from "@shared/etaPercent";
 import { CircleDashed, Terminal } from "../../../chrome/icons";
 import { CutTip } from "../../../components/cutTip";
 import { Item } from "../../../components/ui/item";
@@ -65,7 +66,21 @@ export function FinishLine({ finish, now, tip = false }: { finish: Eta; now: num
  * has no estimate"); else nothing.
  */
 export function HeadFinish({ eta, now }: { eta: BatchEta; now: number }) {
-  if (eta.finish) return etaLive(eta.finish, now) ? <FinishLine finish={eta.finish} now={now} tip /> : null;
+  if (eta.finish) {
+    if (!etaLive(eta.finish, now)) return null;
+    // How far through its work the batch is leads its finish, as a fact of its own in the finish's size and the
+    // time's weight: the host's number (`percentOf` over `BatchEta.progress`), only there with a finish.
+    return (
+      <>
+        {eta.progress ? (
+          <span className="shrink-0 text-xs font-medium whitespace-nowrap text-foreground tabular-nums" data-head-percent>
+            {percentOf(eta.progress, eta.finish.asOf, now)}%<span className="sr-only"> done</span>
+          </span>
+        ) : null}
+        <FinishLine finish={eta.finish} now={now} tip />
+      </>
+    );
+  }
   if (!eta.heldBy) return null;
   const { lead, title, tail } = noFinishParts(eta.heldBy);
   return (

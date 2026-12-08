@@ -3,6 +3,8 @@ import type { TodoItem } from "../../../lib/tcserver/todos";
 import type { BoardDigest } from "@server/shared/contract-batch";
 import type { SessionMeta } from "../../../lib/tcserver/types";
 import { clockTime } from "../../../lib/duration";
+import { PERCENT_CASES, percentOf } from "@shared/etaPercent";
+import { ETA_GRACE_MS, etaLive } from "@shared/etaWords";
 import { barShape, boardLine, passLine, rowClock, rowDue, rowFact, rowFacts, rowPercent, rowStatus, statusWhen, summaryLine, tallyWords, taskDues, taskInHand, taskProgress, taskTally } from "./rowBody";
 
 const todos: TodoItem[] = [
@@ -55,32 +57,59 @@ describe("the task bar's share", () => {
 });
 
 describe("a Working row's percent and tally words", () => {
-  it("is null with no bar, and with a bar of no tasks", () => {
-    expect(rowPercent(null)).toBeNull();
-    expect(rowPercent({ done: 0, total: 0 })).toBeNull();
+  const T = 1_000_000;
+  const eta = (progress?: NonNullable<BoardDigest["eta"]>["progress"], asOf = T, at = asOf + 3_600_000): NonNullable<BoardDigest["eta"]> => ({ at, low: asOf, high: asOf + 7_200_000, asOf, basis: { from: "history", samples: 9 }, ...(progress ? { progress } : {}) });
+
+  it("is null with no time from the host, or a time with no percent", () => {
+    expect(rowPercent(null, T)).toBeNull();
+    expect(rowPercent(undefined, T)).toBeNull();
+    expect(rowPercent(eta(), T)).toBeNull();
   });
 
-  it("is the tasks ticked rounded to a whole percent, from 0, and never 100 on a row that still works", () => {
-    expect(rowPercent({ done: 0, total: 7 })).toBe(0);
-    expect(rowPercent({ done: 2, total: 6 })).toBe(33);
-    expect(rowPercent({ done: 4, total: 6 })).toBe(67);
-    expect(rowPercent({ done: 2, total: 3 })).toBe(67);
-    expect(rowPercent({ done: 3, total: 7 })).toBe(43);
-    expect(rowPercent({ done: 6, total: 7 })).toBe(86);
-    expect(rowPercent({ done: 1, total: 8 })).toBe(13);
-    expect(rowPercent({ done: 15, total: 16 })).toBe(94);
-    expect(rowPercent({ done: 7, total: 7 })).toBe(99);
-    // Near the ends: a tiny share rounds to 0 or 1, and one short of all is held at 99, never 100.
-    expect(rowPercent({ done: 1, total: 400 })).toBe(0);
-    expect(rowPercent({ done: 1, total: 150 })).toBe(1);
-    expect(rowPercent({ done: 199, total: 200 })).toBe(99);
-    expect(rowPercent({ done: 399, total: 400 })).toBe(99);
-    // Held in range whatever the host says.
-    expect(rowPercent({ done: 9, total: 7 })).toBe(99);
-    expect(rowPercent({ done: -1, total: 7 })).toBe(0);
-    // One task: none ticked is 0, the one ticked still 99.
-    expect(rowPercent({ done: 0, total: 1 })).toBe(0);
-    expect(rowPercent({ done: 1, total: 1 })).toBe(99);
+  it("is the host's percent, said by percentOf: every shared case agrees", () => {
+    for (const [progress, asOf, now, percent] of PERCENT_CASES) {
+      // A board with no clock (now 0) reads the percent at the host's instant: only cases with a clock of their own here.
+      if (now <= 0) continue;
+      // Its time still ahead, so the percent is drawn.
+      const live = eta(progress, asOf, now + 3_600_000);
+      expect(rowPercent(live, now), JSON.stringify([progress, asOf, now])).toBe(percent);
+      expect(rowPercent(live, now)).toBe(percentOf(progress, asOf, now));
+    }
+  });
+
+  it("is never the share of tasks ticked: the host's 41% while 2 of 6 are done", () => {
+    expect(rowPercent(eta({ worked: 41 * 36_000, total: 3_600_000, rate: 0 }), T)).toBe(41);
+  });
+
+  it("counts on with the board's clock while the host's runs, and stands while it stands", () => {
+    const running = eta({ worked: 1_800_000, total: 3_600_000, rate: 1 });
+    expect(rowPercent(running, T)).toBe(50);
+    expect(rowPercent(running, T + 360_000)).toBe(60);
+    const standing = eta({ worked: 1_800_000, total: 3_600_000, rate: 0 });
+    expect(rowPercent(standing, T + 360_000)).toBe(50);
+    // No board clock yet: read at the host's instant, never at the epoch.
+    expect(rowPercent(running, 0)).toBe(50);
+  });
+
+  it("is never 100, and holds at the host's floor", () => {
+    expect(rowPercent(eta({ worked: 3_600_000, total: 3_600_000, rate: 1 }), T)).toBe(99);
+    expect(rowPercent(eta({ worked: 1_800_000, total: 3_600_000, rate: 1 }, T, T + 11 * 3_600_000), T + 10 * 3_600_000)).toBe(99);
+    expect(rowPercent(eta({ worked: 1_000_000, total: 3_600_000, rate: 0, floor: 40 }), T)).toBe(40);
+    expect(rowPercent(eta({ worked: 0, total: 0, rate: 0 }), T)).toBe(0);
+  });
+
+  it("is null once its time is no longer live: its moment passed, beyond the grace, with no new one", () => {
+    const progress = { worked: 1_800_000, total: 3_600_000, rate: 0 };
+    const at = T + 3_600_000;
+    expect(etaLive({ at }, at + ETA_GRACE_MS - 1)).toBe(true);
+    expect(rowPercent(eta(progress, T, at), at)).toBe(50);
+    expect(rowPercent(eta(progress, T, at), at + ETA_GRACE_MS - 1)).toBe(50);
+    expect(etaLive({ at }, at + ETA_GRACE_MS)).toBe(false);
+    expect(rowPercent(eta(progress, T, at), at + ETA_GRACE_MS)).toBeNull();
+    expect(rowPercent(eta(progress, T, at), at + 10 * 3_600_000)).toBeNull();
+    // No board clock: judged at the host's own instant, where a time behind it is already gone.
+    expect(rowPercent(eta(progress, T, T + 3_600_000), 0)).toBe(50);
+    expect(rowPercent(eta(progress, T, T - ETA_GRACE_MS), 0)).toBeNull();
   });
 
   it("says the tally in words, one task in the singular", () => {
