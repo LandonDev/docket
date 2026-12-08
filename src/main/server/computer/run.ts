@@ -230,6 +230,9 @@ export const HELD_UNAVAILABLE =
   "held: this step sends, posts, pays, deletes or the like, and it cannot be kept for the owner's press from here, so it was not carried out. Do not reach the same effect another way; say what is ready to go and carry on with the rest."
 export const HELD_STALE = 'the window no longer holds what was shown when this was held'
 export const HELD_PARTIAL = "refused: a field's text is longer than the window's read shows, and it could not be read whole, so nothing could bind what would go. Nothing was sent. Read the window with computer_observe and try again."
+/** The host's own read before a Work thread's step is made this many times, FRESH_READ_RETRY_MS apart. */
+export const FRESH_READ_TRIES = 2
+export const FRESH_READ_RETRY_MS = 300
 export const HELD_UNREAD = 'refused: the window could not be read just now, and in a Work thread nothing acts on a window the host has not read. Read it with computer_observe and try again.'
 /** Microsoft Forms is reached only through the msform tools' own browser (docs/agents/work-msforms.md): a Work thread's step on a Forms page, or its open of a Forms address, is refused. */
 export const FORMS_STEP_REFUSED = 'refused: Microsoft Forms pages are reached only through the msform tools; nothing was pressed.'
@@ -858,27 +861,41 @@ async function runChecked(
     if (work && tool !== 'computer_observe') {
       const identity = { bundleId: pin.app.bundleId, name: pin.app.name }
       /** The window as it is now, whole and with frames. The model never sees this read, so the app's next read is full: no diff is taken against it. */
+      /** Why the last fresh read failed, in the service's words, for the refusal to name. */
+      let unreadWhy: string | null = null
+      /**
+       * A read that fails is made once more, a moment later: in the Discord job of 2026-12 a Work thread's own read of
+       * the window answered while 25 of the host's reads for its clicks failed. A bound window that is gone falls back
+       * to the app's main window, as `targeted` does; a window pinned or named stays as it is.
+       */
       const fresh = async (picture: boolean): Promise<Observation | null> => {
         const st = app()
-        const window = pinned ?? (args.window ? { title: args.window } : st?.window ? { id: st.window.id } : undefined)
-        try {
-          const obs = await call('state.get', {
-            session: t.serviceSession,
-            app: { pid: pin.app.pid },
-            ...(window ? { window } : {}),
-            launch: false,
-            tabs: 'background',
-            mode: 'full',
-            geometry: true,
-            screenshot: picture ? 'always' : 'never',
-            wait: COMPUTER_WAIT.observe
-          })
-          const now = app()
-          if (now) now.needsFull = true
-          return obs
-        } catch (error) {
-          if (error instanceof ComputerRpcError && error.data?.kind === 'browser_refused') throw error
-          return null
+        let window = pinned ?? (args.window ? { title: args.window } : st?.window ? { id: st.window.id } : undefined)
+        for (let attempt = 1; ; attempt++) {
+          try {
+            const obs = await call('state.get', {
+              session: t.serviceSession,
+              app: { pid: pin.app.pid },
+              ...(window ? { window } : {}),
+              launch: false,
+              tabs: 'background',
+              mode: 'full',
+              geometry: true,
+              screenshot: picture ? 'always' : 'never',
+              wait: COMPUTER_WAIT.observe
+            })
+            const now = app()
+            if (now) now.needsFull = true
+            unreadWhy = null
+            return obs
+          } catch (error) {
+            if (error instanceof ComputerRpcError && error.data?.kind === 'browser_refused') throw error
+            unreadWhy = (error as Error).message
+            host.log(`the hold's read of ${args.app} failed in ${threadId} (try ${attempt}): ${error instanceof ComputerRpcError ? `${error.data?.kind ?? error.code} ` : ''}${unreadWhy}`)
+            if (attempt === FRESH_READ_TRIES || signal?.aborted) return null
+            if (error instanceof ComputerRpcError && error.data?.kind === 'window_not_found' && !pinned && !args.window) window = undefined
+            await new Promise((r) => setTimeout(r, FRESH_READ_RETRY_MS))
+          }
         }
       }
       /**
@@ -954,7 +971,7 @@ async function runChecked(
           const obs = await fresh(false)
           const now = obs ? screenOfObservation(obs.text, identity) : null
           // Never judged against a stale book or an empty screen: a read that failed holds nothing back, so nothing runs.
-          if (!now) return refusal(HELD_UNREAD)
+          if (!now) return refusal(unreadWhy ? `${HELD_UNREAD} The read failed: ${unreadWhy}` : HELD_UNREAD)
           screen = now
         }
         // Forms is reached only through the msform tools: no step of a Work thread on its pages, held or run

@@ -1,3 +1,4 @@
+import { ComputerRpcError } from './connection'
 import { existsSync } from 'node:fs'
 import { afterEach, describe, expect, it } from 'vitest'
 import { cutValue } from '@shared/computer/observation'
@@ -1036,10 +1037,46 @@ describe('the attacker under full access', () => {
     // Return to the focus and a click by position each need that read
     const keyed = await h.run('computer_act', { app: 'TextEdit', action: 'key', text: 'Return' })
     const pointed = await h.run('computer_act', { app: 'TextEdit', action: 'left_click', coordinate: [500, 300] })
-    expect(keyed).toMatchObject({ isError: true, body: HELD_UNREAD })
-    expect(pointed).toMatchObject({ isError: true, body: HELD_UNREAD })
+    expect(keyed).toMatchObject({ isError: true, body: `${HELD_UNREAD} The read failed: timed out reading the window` })
+    expect(pointed).toMatchObject({ isError: true, body: `${HELD_UNREAD} The read failed: timed out reading the window` })
     expect(held).toHaveLength(0)
     expect(acts(h)).toBe(0)
+  })
+
+  it("reads the window once more when the host's fresh read fails, and acts on the second read", async () => {
+    useHold()
+    const { h } = await thread('work')
+    const service = h.service as unknown as { request: (m: string, p: unknown, o?: unknown) => Promise<unknown> }
+    const request = service.request.bind(service)
+    let reads = 0
+    service.request = async (m, p, o) => {
+      if (m === 'state.get' && (p as { geometry?: boolean }).geometry === true && ++reads === 1) throw new Error('timed out reading the window')
+      return request(m, p, o)
+    }
+    const pointed = await h.run('computer_act', { app: 'TextEdit', action: 'left_click', coordinate: [500, 300] })
+    expect(pointed.isError).toBe(false)
+    expect(reads).toBe(2)
+    expect(acts(h)).toBe(1)
+  })
+
+  it("reads the app's main window when the bound one is gone", async () => {
+    useHold()
+    const { h } = await thread('work')
+    await h.run('computer_observe', { app: 'TextEdit' })
+    const service = h.service as unknown as { request: (m: string, p: unknown, o?: unknown) => Promise<unknown> }
+    const request = service.request.bind(service)
+    const reads: boolean[] = []
+    service.request = async (m, p, o) => {
+      const q = p as { geometry?: boolean; window?: unknown }
+      if (m === 'state.get' && q.geometry === true) {
+        reads.push('window' in q)
+        if (q.window) throw new ComputerRpcError(-32000, 'no window of the app matches', { kind: 'window_not_found', message: 'no window of the app matches' })
+      }
+      return request(m, p, o)
+    }
+    const pointed = await h.run('computer_act', { app: 'TextEdit', action: 'left_click', coordinate: [500, 300] })
+    expect(pointed.isError).toBe(false)
+    expect(reads).toEqual([true, false])
   })
 
   it('refuses to hold a call whose target the window does not have: a press never runs a raw index or point on whatever took its place', async () => {
