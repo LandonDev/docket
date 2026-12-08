@@ -135,9 +135,41 @@ export function subscribeResults(listener: () => void): () => void {
   return () => void listeners.delete(listener);
 }
 
+/**
+ * Results a view holds apart from a thread's list (the return from Away), by host and id: the newest the host told of
+ * each, while something follows it (`useLiveResult`).
+ */
+const followed = new Map<string, { count: number; row: HostResult | null }>();
+const followKey = (environmentId: string, id: string): string => `${environmentId}|${id}`;
+
+/** One Result as the host tells it now: the row given, until a push or a read says more (a batch grown, an Undo elsewhere). */
+export function useLiveResult(row: HostResult): HostResult {
+  const key = followKey(row.environmentId, row.id);
+  useEffect(() => {
+    const f = followed.get(key) ?? { count: 0, row: null };
+    f.count++;
+    followed.set(key, f);
+    return () => {
+      f.count--;
+      if (!f.count) followed.delete(key);
+    };
+  }, [key]);
+  const read = () => followed.get(key)?.row ?? row;
+  return useSyncExternalStore(subscribeResults, read, read);
+}
+
+/** A Result read again from its host (a press refused for what changed since the view drew it): into every view of it. */
+export async function refreshResult(row: HostResult): Promise<void> {
+  const answer = await registry.linkOf(row.environmentId).request<{ results: WorkResult[] }>("work.outbox.results", { sessionId: row.sessionId });
+  const fresh = answer.results.find((r) => r.id === row.id);
+  if (fresh) applyResult(row.environmentId, fresh);
+}
+
 /** A result the host made or undid: into the list of its root thread and of the thread that wrote it, where loaded. */
 export function applyResult(environmentId: string, result: WorkResult): void {
   const row = { ...result, environmentId };
+  const follow = followed.get(followKey(environmentId, result.id));
+  if (follow) follow.row = row;
   moves++;
   rootMoves.set(`${environmentId}|${result.rootId}`, moves);
   hostMoves.set(environmentId, moves);

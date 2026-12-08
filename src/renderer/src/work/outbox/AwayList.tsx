@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { AwayDecided } from "@shared/away";
-import { needsHim } from "@shared/work";
+import { needsHim, NOT_UNDONE } from "@shared/work";
 import { BusyLabel, Button } from "../../components/ui/button";
 import { DialogFooter } from "../../chrome/ConfirmDialog";
 import { Modal, ModalBody } from "../../chrome/Modal";
@@ -14,7 +14,7 @@ import { workSwitch } from "../../lib/workSwitch";
 import { storeTitleOf } from "../../lib/threadMentions";
 import { useWorkspaces } from "../../lib/tcserver/workspaces";
 import { AWAY_HEADING, awayLine, awaySections, byWorkspace, spanWords, WORK_CHATS_KEY, type AwayCounts } from "./model";
-import { partlyUndone, resultsSince, undoResult, type HostResult } from "./results";
+import { partlyUndone, refreshResult, resultsSince, undoResult, useLiveResult, type HostResult } from "./results";
 import { loadHost, outboxNow, useOutbox, wantOutboxItem, type HostItem } from "./store";
 import { askedItemKeys, loadRequests, openRequestsNow, requestKey, requestName, useOpenRequests } from "./requests";
 import { rowWords } from "./OutboxView";
@@ -277,23 +277,30 @@ function Row({ title, line, tone, media, children }: { title: string; line?: str
 
 function WrittenRow({ row }: { row: HostResult }) {
   const [busy, setBusy] = useState(false);
-  // The row is the Result the host answered last: an Undo that left some as they were keeps its words and its Undo.
-  const [shown, setShown] = useState(row);
+  // The Result as the host tells it now: what an Undo answered, a batch grown since, an Undo pressed elsewhere.
+  const shown = useLiveResult(row);
   const undo = async () => {
     setBusy(true);
     try {
-      const done = await undoResult(shown);
-      setShown({ ...shown, ...done });
+      await undoResult(shown);
     } catch (err) {
+      // Refused for what changed since this view drew it (a batch grown): the row reads the host again and waits for his next press.
+      void refreshResult(shown).catch(() => undefined);
       toastError(err);
     } finally {
       setBusy(false);
     }
   };
+  // What an Undo left as it was goes on the row's line, whole on hover; the title keeps the Result's own words.
+  const cut = shown.summary.indexOf(NOT_UNDONE);
+  const title = cut >= 0 ? shown.summary.slice(0, cut) : shown.summary;
+  const left = cut >= 0 ? shown.summary.slice(cut + NOT_UNDONE.length) : "";
+  const partly = partlyUndone(shown);
+  const line = partly && left ? (shown.undoneAt ? left : `Partly undone: ${left}`) : shown.account;
   return (
-    <Row title={shown.summary} line={shown.account}>
+    <Row title={title} line={line}>
       {shown.undoneAt ? (
-        <span className="text-xs text-muted-foreground">{partlyUndone(shown) ? "Partly undone" : "Undone"}</span>
+        <span className="text-xs text-muted-foreground">{partly ? "Partly undone" : "Undone"}</span>
       ) : shown.undo ? (
         <Button variant="ghost" size="xs" disabled={busy} onClick={() => void undo()}>
           <BusyLabel busy={busy} label={shown.undo.label ?? "Undo"} />

@@ -44,7 +44,7 @@ vi.mock("../../lib/connection", async (original) => {
 import { setWorkOn, workSwitch } from "../../lib/workSwitch";
 import { AwayReturnWork, gatherAway, OUTBOX_DOWN_LINE, UNREAD_LINE } from "./AwayList";
 import { ResultsSection } from "./ResultsSection";
-import { loadResults, resetResults, resultsListed } from "./results";
+import { applyResult, loadResults, resetResults, resultsListed } from "./results";
 import { tooltipChunk, warmTooltips } from "../../components/ui/tooltip";
 import { resetOutboxStore } from "./store";
 
@@ -188,13 +188,56 @@ describe("the return from Away", () => {
     render(<AwayReturnWork report={found!.report} onClose={() => undefined} onOpenSession={() => undefined} onOpenOutbox={() => undefined} />);
     const written = within(await screen.findByRole("dialog")).getByRole("region", { name: "Written on your files" });
     await act(async () => fireEvent.click(within(written).getByRole("button", { name: "Undo" })));
-    expect(within(written).getByText(kept)).toBeTruthy();
+    // The Result's own words are the title; what was left, and that it was partly undone, are its line (Sol R5-S4).
+    expect(within(written).getByText("Moved 2 things in General")).toBeTruthy();
+    expect(written.querySelector("[data-row-line]")!.textContent).toBe('Partly undone: B.txt: A file named "B.txt" is already there.');
+    expect(within(written).getByRole("button", { name: "Undo" })).toBeTruthy();
     expect(within(written).queryByText("Undone")).toBeNull();
     // Pressed again once the name is free, the host says it is all back.
     world.undoAnswer = (r) => ({ ...r, summary: "Moved 2 things in General", undoneAt: 99, ref: { partly: true, notUndone: false } });
     await act(async () => fireEvent.click(within(written).getByRole("button", { name: "Undo" })));
     expect(within(written).getByText("Undone")).toBeTruthy();
     expect(within(written).queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("keeps the whole reason on the row's line, which says the rest on hover, when the Result's words fill the row (Sol R5-S4)", async () => {
+    const found = await gatherAway([{ environmentId: "box", decided: { since: 1_500, threads: [] } }], 3_000);
+    const long = `Moved 12 things in General; each moved thing takes its new folder's permissions${"; not done: a long file name.txt".repeat(8)}`;
+    const reason = 'B.txt: A file named "B.txt" is already there.';
+    world.undoAnswer = (r) => ({ ...r, summary: `${long}. Not undone: ${reason}`, undoneAt: null, ref: { partly: true, notUndone: true } });
+    const width = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(400);
+    const client = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(100);
+    await act(async () => {
+      warmTooltips();
+      await tooltipChunk.load();
+    });
+    render(<AwayReturnWork report={found!.report} onClose={() => undefined} onOpenSession={() => undefined} onOpenOutbox={() => undefined} />);
+    const written = within(await screen.findByRole("dialog")).getByRole("region", { name: "Written on your files" });
+    await act(async () => fireEvent.click(within(written).getByRole("button", { name: "Undo" })));
+    const line = written.querySelector("[data-row-line]")!;
+    expect(line.textContent).toBe(`Partly undone: ${reason}`);
+    await waitFor(() => expect(line.getAttribute("data-slot")).toBe("tooltip-trigger"));
+    expect(within(written).getByRole("button", { name: "Undo" })).toBeTruthy();
+    width.mockRestore();
+    client.mockRestore();
+  });
+
+  it("follows the live Result: a batch grown while the dialog is open shows, and a press refused for a stale count reads it again (Sol R5-S5)", async () => {
+    const found = await gatherAway([{ environmentId: "box", decided: { since: 1_500, threads: [] } }], 3_000);
+    render(<AwayReturnWork report={found!.report} onClose={() => undefined} onOpenSession={() => undefined} onOpenOutbox={() => undefined} />);
+    const written = within(await screen.findByRole("dialog")).getByRole("region", { name: "Written on your files" });
+    // A push of the same Result, grown since the dialog drew it.
+    await act(async () => applyResult("box", { ...world.results[0]!, summary: "Added Dietary needs and 1 more" }));
+    expect(within(written).getByText("Added Dietary needs and 1 more")).toBeTruthy();
+    // The host grew it again without a push this window heard: the press is refused, and the row reads the host again.
+    world.results[0]!.summary = "Added Dietary needs and 2 more";
+    world.undoAnswer = () => {
+      throw new Error("More was done since you opened this. Look at it again, then undo.");
+    };
+    await act(async () => fireEvent.click(within(written).getByRole("button", { name: "Undo" })));
+    await waitFor(() => expect(within(written).getByText("Added Dietary needs and 2 more")).toBeTruthy());
+    expect(world.calls.filter((c) => c.method === "work.outbox.undo")).toHaveLength(1);
+    expect(within(written).getByRole("button", { name: "Undo" })).toBeTruthy();
   });
 
   it("says Partly undone for an Undo from there that left something as it was (Sol R4-S3)", async () => {
