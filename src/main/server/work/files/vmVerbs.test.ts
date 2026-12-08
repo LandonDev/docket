@@ -328,6 +328,27 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
       expect(Object.values(moved.ids ?? {})).toEqual([{ id: expect.stringMatching(/^vm:\d+$/) }])
     })
 
+    it("his Undo's read of its folder that does not answer is a refusal for now, never 'is not as it was'; once the VM answers the same way back goes (Sol R5-S2)", async () => {
+      saysCreated = true
+      put(`${GENERAL}\\Old`, true)
+      const oldId = `vm:${(disk.get(`${GENERAL}\\Old`.toLowerCase()) as unknown as { created: string }).created}`
+      const file = `${GENERAL}\\Plan.txt`
+      const [e] = (await call<{ entries: { key: string; size?: number; changed?: number }[] }>('work.files.stat', { refs: [at(file)] })).entries
+      const origin = { from: 'act', id: 'h1', digest: 'd'.repeat(64), things: [{ key: e!.key, version: `${e!.size ?? 0}:${e!.changed ?? 0}:` }], intoId: oldId }
+      // The link drops on the writer's look at Old.
+      let down = true
+      setVmCall(async (verb, args) => {
+        const a = (args ?? {}) as Record<string, unknown>
+        if (down && verb === 'files.stat' && a.path === `${GENERAL}\\Old`) throw new VmUnreachable('the link dropped')
+        return guest(verb, a)
+      })
+      await expect(call('work.files.move', { refs: [at(file)], to: at(`${GENERAL}\\Old`), op: op(), asked: true, origin })).rejects.toThrow('Old could not be read in the Windows VM just now, so nothing was done.')
+      expect(disk.has(file.toLowerCase())).toBe(true)
+      down = false
+      const done = await call<FileDone>('work.files.move', { refs: [at(file)], to: at(`${GENERAL}\\Old`), op: op(), asked: true, origin })
+      expect(done.entries.map((x) => x.name)).toEqual(['Plan.txt'])
+    })
+
     it('records the folder a thing left as it was before its move: one put at that path after it is never recorded (Sol R3-S3)', async () => {
       saysCreated = true
       put(`${GENERAL}\\Old`, true)

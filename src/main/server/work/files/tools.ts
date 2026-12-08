@@ -1644,7 +1644,7 @@ export function batchOf(acts: readonly { id: string; payload: FileAct; result: {
 }
 
 /** A writer's refusal of his Undo's way back it could not prove (write.ts `NOT_ITS_FOLDER`, `NOT_ITS_THING`, `UNCHECKABLE`). */
-const UNPROVED = / so it was not undone\.| could not be checked as the one that moved, so nothing was done\./
+const UNPROVED = / so it was not undone\.| could not be checked as the one that moved, so nothing was done\.| could not be read in the Windows VM just now, so nothing was done\./
 
 /** A held thing found otherwise than held, in a refusal's words (write.ts `HELD_MOVED`): it never comes back. */
 const HELD_NOT_AS = (text: string): boolean => / is not as it was when this was held, so nothing was done\./.test(text)

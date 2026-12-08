@@ -6,6 +6,7 @@ import { freeName, refKey, UNTITLED, type FileEntry } from '@shared/work/files'
 import type { WorkCtx } from '../modules'
 import { entryOfGuest, vmList, vmVerbs, type GuestEntry } from '../office/vm/files'
 import { vmCall, VmUnreachable } from '../office/vm/link'
+import { OfficeError } from '../office/carrier'
 import { filesState, withMarks } from './handle'
 import { fileMakerFor } from './hooks'
 import { blankOf, formIn, MAKER_KIND } from './make'
@@ -16,7 +17,7 @@ import type { ShownWrites } from './copies'
 import { dropName } from './names'
 import { workspaceHere, type DoorPlace } from './policy'
 import type { Caller } from '../modules'
-import { fileLocked, FileRefused, HASH_MAX, NAME_TAKEN, NOT_ITS_FOLDER, NOT_ITS_THING, OpLost, withFileLocks } from './write'
+import { fileLocked, FileRefused, GUEST_UNREAD, HASH_MAX, NAME_TAKEN, NOT_ITS_FOLDER, NOT_ITS_THING, OpLost, withFileLocks } from './write'
 
 /**
  * New, rename, move, edit and delete in a library OneDrive syncs in the Windows VM this host keeps
@@ -192,16 +193,25 @@ export function guestIdOf(e: GuestEntry): string | null {
   const created = (e as GuestEntry & { created?: unknown }).created
   return typeof created === 'string' && /^[1-9]\d*$/.test(created) ? `vm:${created}` : null
 }
-/** The identity of what lies at a guest path now; null where the helper cannot say (an older one) or nothing is there. */
+/** The identity of what lies at a guest path now; null where the helper cannot say (an older one), nothing is there, or the read did not answer. */
 export async function guestIdAt(path: string): Promise<string | null> {
-  return (await guestIdHere(path))?.id ?? null
+  try {
+    return (await guestIdHere(path))?.id ?? null
+  } catch {
+    return null
+  }
 }
-/** What lies at a guest path now, by its identity (null where the helper cannot say one); null where nothing is there. */
+/**
+ * What lies at a guest path now, by its identity (null where the helper cannot say one); null where the helper answered
+ * that nothing is there. A read that did not answer proves nothing either way: it throws `GUEST_UNREAD`, a refusal his
+ * Undo keeps for (Sol R5-S2).
+ */
 export async function guestIdHere(path: string): Promise<{ id: string | null } | null> {
   try {
     return { id: guestIdOf((await vmCall('files.stat', { path })) as GuestEntry) }
-  } catch {
-    return null
+  } catch (err) {
+    if (err instanceof OfficeError && err.code === 'not-found') return null
+    throw new Error(GUEST_UNREAD(baseOf(path)))
   }
 }
 

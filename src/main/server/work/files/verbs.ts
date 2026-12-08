@@ -18,7 +18,8 @@ import { guestIdHere, isTop, vmMake, vmMove, vmRename, VM_NO_TEMPLATE, type VmBo
 import { vmStat } from '../office/vm/files'
 import { accountOfPlace } from './places/drive'
 import { DRIVE_APART } from './driveVerbs'
-import { checkName, FileRefused, HELD_MOVED, IN_PLACE_ONLY, isHeldMoved, notAsNamed, NOT_ITS_FOLDER, NOT_ITS_THING, UNCHECKABLE, isNameTaken, NAME_TAKEN, copyNoReplace, fileLocked, makeFile, makeFileReceipt, makeFolder, moveNoReplace, runOp, withFileLocks, type WriteFence } from './write'
+import { OfficeError } from '../office/carrier'
+import { checkName, FileRefused, GUEST_UNREAD, HELD_MOVED, IN_PLACE_ONLY, isHeldMoved, notAsNamed, NOT_ITS_FOLDER, NOT_ITS_THING, UNCHECKABLE, isNameTaken, NAME_TAKEN, copyNoReplace, fileLocked, makeFile, makeFileReceipt, makeFolder, moveNoReplace, runOp, withFileLocks, type WriteFence } from './write'
 import { versionWord } from './save'
 import { moveRefusalOf } from './readOnly'
 
@@ -175,7 +176,9 @@ export async function boundGuest(p: { origin?: FileOrigin }, i: number, w: Where
   try {
     const e = await vmStat(w.library!.library.id, w.path)
     now = `${e.kind === 'folder' ? 0 : e.size}:${e.modified}:`
-  } catch {
+  } catch (err) {
+    // Only the helper's own "not there" proves it gone; a read that did not answer is refused for now (Sol R5-S2).
+    if (!(err instanceof OfficeError && err.code === 'not-found')) throw new Error(GUEST_UNREAD(guestName(w.path)))
     now = null
   }
   if (now === null || (!unversioned(t) && now !== t.version)) throw new Error(notAsNamed(p.origin, guestName(w.path)))
