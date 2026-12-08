@@ -993,7 +993,8 @@ export class Batches {
       away = r.away ?? []
       result = { attempted: [...result.attempted, ...remote.map((m) => m.id)], succeeded: [...result.succeeded, ...r.succeeded], failed: [...result.failed, ...r.failed] }
     }
-    this.leave(this.row(masterId), [...result.succeeded, ...away])
+    // Only a far thread out of the batch here takes its hold with it: a local one archived still lands at the end.
+    this.leave(this.row(masterId), away)
     this.schedule(masterId)
     return { result, away }
   }
@@ -1029,8 +1030,8 @@ export class Batches {
         result = { attempted: [...result.attempted, ...far], succeeded: [...result.succeeded, ...r.succeeded], failed: [...result.failed, ...r.failed] }
       }
       this.schedule(master.id)
+      this.leave(this.row(master.id), [...result.succeeded, ...away])
     }
-    this.leave(this.row(master.id), [...result.succeeded, ...away])
     const lines: string[] = []
     if (result.succeeded.length) lines.push(`Archived ${result.succeeded.length}: ${result.succeeded.map(titleOf).join(', ')}.`)
     if (away.length) lines.push(`Out of your batch, its host out of reach: ${away.map(titleOf).join(', ')}. ${away.length === 1 ? 'It stays' : 'They stay'} on that host, and ${away.length === 1 ? 'is' : 'are'} archived there once it answers.`)
@@ -1040,8 +1041,10 @@ export class Batches {
     return lines.join(' ')
   }
 
-  /** Threads that left the batch: a hold of theirs the end has not begun to merge goes with them (one merging now
-   *  finishes, and the end records it). */
+  /** Threads taken out of the batch by name (`archive_threads` with ids), or far ones out of it here while their
+   *  host was out of reach: a hold of theirs the end has not begun to merge goes with them (one merging now
+   *  finishes, and the end records it). A thread archived as done, or by him from the rail, keeps its hold: it was
+   *  told its work is recorded, and the end lands it. */
   private leave(row: StoredBatch, ids: readonly string[]): void {
     const gone = ids.filter((id) => row.holds[id] && !this.merging.has(`${row.masterId}\0${id}`))
     if (!gone.length) return
@@ -1528,12 +1531,16 @@ export class Batches {
   }
 
   /** Done, and nothing of his still waits in it: what Archive done and
-   *  `archive-children` take. A prototype that is showing looks stays
+   *  `archive-children` take. One whose branch the batch holds stays until
+   *  the end has landed it. A prototype that is showing looks stays
    *  until he has picked one (looks.ts): archiving it would take the looks
    *  off his board. One on another host stays, its looks being that host's
    *  to know. */
   private archivable(m: BatchMember): boolean {
     if (!this.memberDone(m)) return false
+    // Its branch is held for the end: that still waits in it, and archiving it as done must not lose it.
+    const masterId = m.local?.masterId ?? m.remote?.masterId
+    if (masterId && this.rows.get(masterId)?.holds[m.id]) return false
     if (!isPrototype(m)) return true
     if (!m.local) return false
     const doc = this.deps.looks?.(m.local.id)
@@ -1785,9 +1792,11 @@ export class Batches {
       for (const [i, id] of toMerge.entries()) {
         let h = row.holds[id]
         if (!h) continue
-        // Read at the merge, not from the list above: a thread taken out of the batch since it held (archived, or
-        // out of the batch here while its host was out of reach) is no longer the batch's to land.
-        if (!this.members(master.id).some((m) => m.id === id)) {
+        // Read at the merge, not from the list above: a far thread whose record left the batch since it held is no
+        // longer the batch's to land, nor a local one that names another master now. A local thread only
+        // archived (or deleted since) was told its work is recorded, and lands.
+        const here = h.host ? null : this.deps.registry.get(id)
+        if (h.host ? !this.members(master.id).some((m) => m.id === id) : !!here && here.masterId !== master.id) {
           this.leave(row, [id])
           continue
         }

@@ -676,8 +676,14 @@ an older answer that says all is well starts no end past a newer one.
 The watch asks for no new read while one is still out, so a host slower
 than the timer is not outrun. The host back with every thread done runs the end; back
 with its thread working, the end waits for the thread as for any other.
-A thread that leaves the batch no longer holds it, and a host gone for
-good need not hold it for ever: `archive_threads` of its thread takes it
+A thread that leaves the batch no longer holds it. One taken out by name
+(`archive_threads` with its id) takes its held branch with it; one whose
+branch is held is not a "done" thread, so Archive done and
+`archive_threads` `which: 'done'` leave it until the end has landed it, and
+one he archives from the rail himself still lands (it was told its work is
+recorded; 2026-12-07, after an Archive done dropped every held branch and
+the batch shipped without them). A host gone for
+good need not hold the batch for ever: `archive_threads` of its thread takes it
 out of the batch here (`away`), the answer says it stays on its host, and
 the archive is made there once the host answers, only if the thread is
 still at rest (`retryArchives`, on the same minute timer). The block's

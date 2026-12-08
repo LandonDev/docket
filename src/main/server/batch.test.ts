@@ -4262,6 +4262,27 @@ describe('Batches: a held branch whose thread left the batch (R2-S1)', () => {
     expect(b.get('m').steps[0].log).toContain('far-branch: its thread left the batch, so its held branch does not land')
   })
 
+  it('Archive done leaves a thread whose branch the batch holds, and one he archives himself still lands at the end (R3-O1)', async () => {
+    const w = world({ children: [meta('m'), meta('a', { masterId: 'm', createdAt: 2, status: 'idle' }), meta('b', { masterId: 'm', createdAt: 3, status: 'running' })] })
+    w.registry.hasCompletedTurn = () => true
+    const b = w.make()
+    b.setRules('m', { land: 'all-at-once' })
+    expect(b.hold(w.sessions.get('a')!, { cwd: '/wt-a', branch: 'near', target: 'master', push: true, subjects: ['a: near'], head: 'c0ffee0000000000000000000000000000000000' })).toContain('HELD')
+    // Held and idle, it was told its work is recorded: it is no "done" thread to tidy away.
+    expect(b.get('m').done).toEqual([])
+    expect(await b.archive('m', 'done')).toEqual({ attempted: [], succeeded: [], failed: [] })
+    expect(await b.archiveTool(w.sessions.get('m')!, { which: 'done' })).toContain('Nothing to archive')
+    expect(w.sessions.get('a')?.archived).toBeFalsy()
+    expect(b.get('m').held).toEqual(['a'])
+    // He archives it from the rail: it still names this master, and its branch still lands.
+    await w.registry.setArchived!('a', true)
+    w.set('b', { status: 'idle' })
+    await b.review('m')
+    expect(w.merges.map((m) => m.branch)).toEqual(['near'])
+    expect(b.get('m').landed).toEqual(['a'])
+    expect(w.runs.map((r) => r.step)).toEqual(['gate', 'release'])
+  })
+
   it('gone from the batch some other way before the end: the end reads the batch again and leaves its hold out', async () => {
     const { w, remote, fromOrigin, b } = setup()
     // Its record left the batch here (its host said it is gone), with no call through the batch.
