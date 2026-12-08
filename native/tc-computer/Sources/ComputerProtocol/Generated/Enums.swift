@@ -120,6 +120,7 @@ public enum WaitReason: RawRepresentable, Codable, Hashable, Sendable {
     case busyMax
     case cancelled
     case skipped
+    case met
     /// A value this build does not know; `rawValue` keeps it.
     case unknown(String)
 
@@ -130,6 +131,7 @@ public enum WaitReason: RawRepresentable, Codable, Hashable, Sendable {
         case "busy-max": self = .busyMax
         case "cancelled": self = .cancelled
         case "skipped": self = .skipped
+        case "met": self = .met
         default: self = .unknown(rawValue)
         }
     }
@@ -141,6 +143,7 @@ public enum WaitReason: RawRepresentable, Codable, Hashable, Sendable {
         case .busyMax: "busy-max"
         case .cancelled: "cancelled"
         case .skipped: "skipped"
+        case .met: "met"
         case .unknown(let value): value
         }
     }

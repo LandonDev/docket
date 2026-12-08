@@ -361,19 +361,7 @@ public final class AppReader: AppReading, @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         guard !closed else { throw ComputerFailure(.unknownSession, "This reader is closed") }
-        let walker = Walker(handles: handles)
-        walker.begin()
-        var candidates: [NamedTarget.Candidate] = []
-        for entry in monitor.recorded() where alive(entry.element) {
-            if let n = try walker.walk(root: entry.element, clip: nil, menuBar: false, isWindow: entry.kind == .window) {
-                candidates += NamedTarget.candidates(n, madeAppear: true)
-            }
-        }
-        let frame = AX.frame(AX.copy(window, "AXPosition").value, AX.copy(window, "AXSize").value)
-        if let n = try walker.walk(root: window, clip: frame, menuBar: false, isWindow: true) { candidates += NamedTarget.candidates(n, madeAppear: false) }
-        for extra in attached(to: window, menus: false) {
-            if let n = try walker.walk(root: extra, clip: nil, menuBar: false, isWindow: false) { candidates += NamedTarget.candidates(n, madeAppear: false) }
-        }
+        let candidates = try namedCandidates(window: window, recorded: true)
         switch NamedTarget.match(name, among: candidates) {
         case .one(let c):
             guard let el = handles.element(c.id) else { throw noMatch(name, close: []) }
@@ -387,6 +375,43 @@ public final class AppReader: AppReading, @unchecked Sendable {
             let close = NamedTarget.close(name, among: candidates).compactMap { c in handles.element(c.id).flatMap { try? describe(book.intern(c.id), $0).brief } }
             throw noMatch(name, close: close)
         }
+    }
+
+    /// §27.9's candidates: what the call's steps made appear (`recorded`), then the window as clipped and what is attached to it.
+    private func namedCandidates(window: AXUIElement, recorded: Bool) throws -> [NamedTarget.Candidate] {
+        let walker = Walker(handles: handles)
+        walker.begin()
+        var candidates: [NamedTarget.Candidate] = []
+        if recorded {
+            for entry in monitor.recorded() where alive(entry.element) {
+                if let n = try walker.walk(root: entry.element, clip: nil, menuBar: false, isWindow: entry.kind == .window) {
+                    candidates += NamedTarget.candidates(n, madeAppear: true)
+                }
+            }
+        }
+        let frame = AX.frame(AX.copy(window, "AXPosition").value, AX.copy(window, "AXSize").value)
+        if let n = try walker.walk(root: window, clip: frame, menuBar: false, isWindow: true) { candidates += NamedTarget.candidates(n, madeAppear: false) }
+        for extra in attached(to: window, menus: false) {
+            if let n = try walker.walk(root: extra, clip: nil, menuBar: false, isWindow: false) { candidates += NamedTarget.candidates(n, madeAppear: false) }
+        }
+        return candidates
+    }
+
+    /// §7.1: the words show in the window as `namedCandidates` reads it.
+    public func shows(_ name: String, window: AXUIElement) throws -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !closed else { throw ComputerFailure(.unknownSession, "This reader is closed") }
+        return NamedTarget.shows(name, among: try namedCandidates(window: window, recorded: false))
+    }
+
+    /// §7.1: the window's title now, and its selected tab's address when asked; `gone` when the window does not answer.
+    public func look(window: AXUIElement, address: Bool) -> WindowLook {
+        let slot = AX.copy(window, "AXTitle")
+        if case .gone = slot { return WindowLook(title: nil, gone: true) }
+        let title = AX.string(slot.value)
+        guard address, let page = LiveTabs.reading(window, ids: HandleTable(capacity: 64))?.0.page else { return WindowLook(title: title) }
+        return WindowLook(title: title, address: page.url)
     }
 
     private func noMatch(_ name: String, close: [ElementBrief]) -> ComputerFailure {

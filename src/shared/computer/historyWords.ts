@@ -327,14 +327,15 @@ export function planWords(tool: ComputerToolName, planned: readonly PlannedStep[
 
 const seconds = (ms: number): string => `${(ms / 1000).toFixed(1).replace(/\.0$/, '')} s`
 
-/** A wait that ran out says so; one that settled says nothing. */
-const waitFact = (w: WaitReport | undefined): string | null => (w && !w.settled ? `still changing after ${seconds(w.waitedMs)}` : null)
+/** A wait that ran out says so; one that settled says nothing. A wait with `until` says whether its thing happened (§7.1). */
+const waitFact = (w: WaitReport | undefined, until = false): string | null =>
+  !w ? null : until ? (w.reason === 'met' ? `happened after ${seconds(w.waitedMs)}` : `still not there after ${seconds(w.waitedMs)}`) : !w.settled ? `still changing after ${seconds(w.waitedMs)}` : null
 
 /** How a step that ran went, each a fact of one comma run; the plain case (`changed`, its own tier, no route) says nothing. */
 export function resultFacts(step: Extract<StepResult, { status: 'ok' }>, action: ComputerAction): string[] {
   const facts: string[] = []
   if (action.action === 'wait') {
-    const w = waitFact(step.waited)
+    const w = waitFact(step.waited, action.until !== undefined)
     return w ? [w] : []
   }
   if (!sendsInput(action)) return facts

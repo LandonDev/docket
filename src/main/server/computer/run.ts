@@ -73,7 +73,7 @@ import { isFormsUrl } from '@shared/work/msforms'
 import { computerActStays } from '@shared/work/leaves'
 import { OS_APP_NAME } from '@shared/appName'
 import { CODE_LINES, codeCardTitle, type CodeCardInput } from '@shared/computer/codeCard'
-import type { StepMarks } from '@shared/computer/stepLines'
+import { WAIT_UNTIL_IN_BATCH, WAIT_UNTIL_UNSERVED, waitingUntilLine, type StepMarks } from '@shared/computer/stepLines'
 import { askForCode } from './codeAsk'
 import { parseElementLine } from '@shared/computer/observation'
 
@@ -460,6 +460,8 @@ export function checkComputerCall(toolName: string, rawArgs: unknown): { ok: tru
   const spec = COMPUTER_TOOLS.find((s) => s.name === four.tool)!
   const parsed = spec.input.safeParse(four.args)
   if (!parsed.success) return { ok: false, line: hostErrorLine('invalid_args', issueWords(parsed.error)) }
+  const batch = four.tool === 'computer_batch' ? ((parsed.data as Args).actions as ComputerAction[] | undefined) : undefined
+  if (batch?.some((a) => a.action === 'wait' && a.until)) return { ok: false, line: hostErrorLine('invalid_args', WAIT_UNTIL_IN_BATCH) }
   return { ok: true, tool: four.tool, args: parsed.data as Args }
 }
 
@@ -1213,6 +1215,51 @@ async function runChecked(
         return refusal(stopped)
       }
       const out = outcomeOf([], { steps: [], observation: obs }, shots, undefined, errCtx)
+      return { ...out, steps: [...out.steps, ...notes] }
+    }
+
+    // §7.1: a wait for a thing. It sends nothing, so it runs outside the reader gate under its own held line, and a
+    // bridged call answers held at 20 s as any hold does; the read after it waits for a reader as every read does.
+    const waitFor = tool === 'computer_act' && steps[0]?.action === 'wait' && steps[0].until ? steps[0] : null
+    if (waitFor) {
+      if (host.service.serves?.('wait-until') !== true) return refusal(WAIT_UNTIL_UNSERVED)
+      const r = await holding(waitingUntilLine(waitFor), () =>
+        slowly(() =>
+          send('action.run', { ...target(), action: wireAction(waitFor), tiers: ['ax'], tabs: 'background', wait: waitActionWait(waitFor.duration!), observe: { mode: 'none' } })
+        )
+      )
+      const step = r.step
+      note.results = [step]
+      if (step.status === 'ok' && step.opened) {
+        // a window that opened is where the read goes, and the thread binds it (§27.5)
+        followed = { id: step.opened.id }
+        const st = app()
+        if (st) st.window = { id: step.opened.id, title: step.opened.title }
+      }
+      let observation: Observation | undefined
+      let observationError: ComputerError | undefined
+      if (step.status === 'ok' && !signal.aborted) {
+        try {
+          observation = await targeted('state.get', (tg) => ({
+            ...tg,
+            tabs: 'background',
+            mode: app()?.needsFull ? 'full' : 'auto',
+            screenshot: shotPolicy(args.screenshot),
+            wait: COMPUTER_WAIT.observe
+          }))
+        } catch (e) {
+          if (!(e instanceof ComputerRpcError) || !e.data) throw e
+          observationError = e.data
+          note.unread = e.data
+        }
+      }
+      await take(observation)
+      const stopped = abortedLine(signal)
+      if (stopped) {
+        if (observation) discarded()
+        return refusal(stopped)
+      }
+      const out = outcomeOf([waitFor], { steps: [step], observation, observationError }, shots, undefined, errCtx, person)
       return { ...out, steps: [...out.steps, ...notes] }
     }
 

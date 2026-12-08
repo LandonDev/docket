@@ -25,6 +25,9 @@ use crate::stream::Stream;
 use crate::text::{brief_of, render, RawWindow, TextOptions};
 use crate::wire::*;
 
+/// §7.1: what a `wait` with `until` answers here, as the host words it for a service without `wait-until`.
+pub const UNTIL_UNSUPPORTED: &str = "this computer's service cannot wait for a thing yet. Use wait without until: it waits for the window to settle.";
+
 /// The verbs the `ax` tier takes on Windows (§29.4).
 const AX_VERBS: &[ComputerActionName] = &[
     ComputerActionName::LeftClick,
@@ -948,6 +951,10 @@ impl<D: Desktop> Service<D> {
     fn step(&self, target: &Target, pid: i64, a: &ComputerAction, tiers: &[Tier], max_edge: Option<i64>, paste_quiet_ms: Option<i64>, cancel: &AtomicBool) -> Result<OkStep, ComputerError> {
         let ok = |tier: Option<Tier>| OkStep { action: a.action, tier, effect: StepEffect::Unknown, ..Default::default() };
         match a.action {
+            // §7.1: a wait for a thing is the Mac service's alone; the host sends none here, since this service does not speak `wait-until`
+            ComputerActionName::Wait if a.until.is_some() => {
+                return Err(fail(ComputerErrorKind::ActionUnsupported, UNTIL_UNSUPPORTED));
+            }
             ComputerActionName::Wait => {
                 let ms = (a.duration.unwrap_or(1.0) * 1000.0) as i64;
                 let waited = self.wait(pid, target.window.as_ref(), &WaitOptions { min_ms: 0, quiet_ms: 300, max_ms: ms, busy_max_ms: ms }, cancel)?;

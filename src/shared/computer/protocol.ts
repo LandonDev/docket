@@ -226,7 +226,7 @@ export const FRONT = {
 } as const
 
 /** What a host or a service can speak beyond protocol 1 (§3, `initialize`); each side sends a field only when the other listed it. */
-export const COMPUTER_FEATURES = ['front', 'commit', 'save_as', 'video', 'ax-timeout'] as const
+export const COMPUTER_FEATURES = ['front', 'commit', 'save_as', 'video', 'ax-timeout', 'wait-until'] as const
 export type ComputerFeature = (typeof COMPUTER_FEATURES)[number]
 
 /**
@@ -391,7 +391,8 @@ export const WaitOptionsSchema = z
   .refine((w) => w.minMs <= w.maxMs && w.maxMs <= w.busyMaxMs, 'a wait needs minMs ≤ maxMs ≤ busyMaxMs')
 export type WaitOptions = z.infer<typeof WaitOptionsSchema>
 
-export const WaitReasonSchema = z.enum(['quiet', 'max', 'busy-max', 'cancelled', 'skipped'])
+/** `met`: a `wait` with `until` saw its thing happen (§7.1) */
+export const WaitReasonSchema = z.enum(['quiet', 'max', 'busy-max', 'cancelled', 'skipped', 'met'])
 
 /**
  * The upper edges of the buckets a wait counts the gaps between adjacent changes into (§27.2); one more bucket counts
@@ -466,6 +467,15 @@ export type ComputerActionName = z.infer<typeof ComputerActionNameSchema>
 
 export const ScrollDirectionSchema = z.enum(['up', 'down', 'left', 'right'])
 
+/**
+ * What a `wait` waits for in place of the window settling (§7.1): any change, a new title or tab address, a new window
+ * of the app, or `named` showing or gone.
+ */
+export const WaitUntilSchema = z.enum(['change', 'title', 'window', 'shown', 'gone'])
+export type WaitUntil = z.infer<typeof WaitUntilSchema>
+/** The two that take `named`: the words or element name to wait for. */
+export const WAIT_UNTIL_NAMED: readonly WaitUntil[] = ['shown', 'gone']
+
 /** `select_text`: select the match, or put the caret before or after it with nothing selected. */
 export const PlacementSchema = z.enum(['select', 'before', 'after'])
 export type Placement = z.infer<typeof PlacementSchema>
@@ -516,7 +526,9 @@ export const COMPUTER_ACTION_SHAPE = {
   /** a target by its name in the tree, resolved when the step runs (§27.9) */
   named: z.string().min(1).max(NAMED_MAX).optional(),
   /** a menu-bar item by its path, `File > Save…`, picked over AX with no menu open (§27.10) */
-  menu: z.string().min(1).max(MENU_PATH_MAX).optional()
+  menu: z.string().min(1).max(MENU_PATH_MAX).optional(),
+  /** `wait`: end when this happens, not when the window settles (§7.1) */
+  until: WaitUntilSchema.optional()
 }
 export type ActionParam = Exclude<keyof typeof COMPUTER_ACTION_SHAPE, 'action'>
 
@@ -555,7 +567,7 @@ export const ACTION_PARAMS: Record<
   type: { required: ['text'], optional: ['element', 'named'] },
   key: { required: ['text'], optional: ['repeat', 'element', 'named'] },
   hold_key: { required: ['text', 'duration'], optional: ['element', 'named'] },
-  wait: { required: ['duration'], optional: [] },
+  wait: { required: ['duration'], optional: ['until', 'named'] },
   set_value: { required: ['value'], optional: ['element', 'named'], oneOf: [['element', 'named']] },
   perform: { required: ['name'], optional: ['element', 'named', 'menu'], oneOf: [['element', 'named', 'menu']] },
   select_text: {
@@ -612,6 +624,10 @@ export function refineAction(value: { action: ComputerActionName } & Partial<Rec
     ctx.addIssue({ code: 'custom', path: ['path'], message: 'save_as takes an absolute path or one under ~/' })
   if (value.action === 'save_as' && typeof value.path === 'string' && /[\\/]$/.test(value.path))
     ctx.addIssue({ code: 'custom', path: ['path'], message: 'save_as needs the file name at the end of path' })
+  if (value.action === 'wait' && value.named !== undefined && !WAIT_UNTIL_NAMED.includes(value.until as WaitUntil))
+    ctx.addIssue({ code: 'custom', path: ['named'], message: 'wait takes named only with until shown or gone' })
+  if (value.action === 'wait' && WAIT_UNTIL_NAMED.includes(value.until as WaitUntil) && value.named === undefined)
+    ctx.addIssue({ code: 'custom', path: ['named'], message: `wait until ${value.until} needs named` })
   if (value.action === 'perform' && value.menu !== undefined && value.name !== 'pick')
     ctx.addIssue({ code: 'custom', path: ['menu'], message: 'perform takes menu only with name pick' })
   const range = value.range as number[] | undefined

@@ -522,6 +522,8 @@ An AX notification stamped after the step's input began and before t0 is the ste
 | `observe` (a plain `state.get`) | 0 | 300 | 1,000 | 5,000 |
 | `wait` action | 0 | 450 | `duration × 1000` | `duration × 1000` |
 
+A `wait` with `until` runs no smart wait: §7.1.
+
 Two rules of the service shell refine this (§16.3): **pixels count only while accessibility is weak** (a change in the window's pixels, from Capture's watch stream, restarts the quiet clock only while the last read of the app was thin or no AX change has been seen since the action, and never moves the cap), and **a busy indicator holds the wait** (while one shows, quiet does not end the wait; once one has shown, the wait ends at `busyMaxMs`, or once the indicator is gone and the window is quiet). A copy or cut step's change list also holds **a pasteboard change that is not the service's own** (§24.10).
 
 So an action that changes nothing returns in about 0.75 s, a click that redraws in about a second, a page load when it has loaded or at 5 s with ` · still loading` in the header. The Task benchmark tunes these four rows and nothing else moves. No model ever needs to sleep; the tool descriptions say so.
@@ -533,6 +535,26 @@ So an action that changes nothing returns in about 0.75 s, a click that redraws 
 - Between the two, a cell dirty in three small frames within 2 s is ambient (a spinner, a ticking clock), and a small frame counts when at least two of its cells are not ambient: a spinner counts twice, then goes quiet; a progress bar moving into new cells keeps counting.
 
 A counting frame stamps `lastChange` with its display time, the mach clock AX's `ChangeSignal.lastChange` uses. The shell calls `watch` at every `state.get` and before posting each action's input, awaits `waitLive` (at most 300 ms) when the signal is not live yet, and reads the signal or calls `watch` at least every 10 s while an action runs and through its wait; the stream stops 30 s after its last use, and at once when the window goes. While the signal is live, a `lastChange` later than the quiet clock's last restart restarts it, exactly as an AX notification does, never past `maxMs` (a busy indicator still extends to `busyMaxMs`). A watch that is not live (starting, stopped, or a window the compositor does not draw) adds nothing, and the wait runs on AX alone. Every number of the judge is `CaptureTuning.changeRule`, for the Task benchmark to tune.
+
+### 7.1 Waiting for a thing
+
+The smart wait ends when the window goes quiet; a thread that waits for something to happen (a sign-in to finish, a page to load, a dialog to open) used to read again and again: one thread took 24 pictures in a row through a sign-in, another read one tab ten times over 147 minutes, and 35 of 434 `wait` steps ran out their time with the window still changing (CU 1 §5, CU 4 §3). So `wait` takes `until`, and ends the moment its thing happens, with `duration` as its longest time:
+
+| `until` | ends when |
+|---|---|
+| `change` | anything changes: an AX notification, a new signature, a pixel change that counts, or the window closing |
+| `title` | the window's title changes, or a browser window's selected tab's address |
+| `window` | a window of the app opens that was not there at the start; the step reports it as `opened` and the call follows it (§27.5) |
+| `shown` | `named` shows in the window or a sheet or popover of it: a name or a text's value, whole or a part of at least three characters, case-blind (`NamedTarget.shows`) |
+| `gone` | `named` no longer shows, or the window closed or the app quit |
+
+`named` goes only with `shown` and `gone`, and they need it (protocol.ts `refineAction`). It sends nothing: no front, no pointer, no keys; its tier is null.
+
+**The service** (`ComputerService.waitUntil`, Handlers/Until.swift; the rule `UntilRule` in ComputerServiceKit). It reads a baseline (the signature, the title, the tab's address, the app's window ids), then looks every tick: the AX change stamp and the pixel watch from memory, the signature and the title every 100 ms, the address every 500 ms (a tab scan), the window list every 250 ms, and the names (a walk of the window, §27.9's candidates without the call's record) at once, then at most every 250 ms after a change was heard and every second regardless. Met, the step is ok with `effect: changed` and `waited.reason: met`; at `duration` it is ok with `effect: none` and `reason: max`; a window that closes or an app that quits ends `change` and `gone` met and fails the others `window_not_found` `gone`; a cancel fails it `cancelled`. The service lists the feature `wait-until`.
+
+**The host** (run.ts, the `waitFor` branch). It runs only as `computer_act`: a batch with it is refused before anything runs (`WAIT_UNTIL_IN_BATCH`), and a service that does not list `wait-until` (an older Mac service, the Windows service, the box's browser) is refused in words (`WAIT_UNTIL_UNSERVED`). The wait is one `action.run` with `observe: none`, sent **outside the reader gate** under the held line `Waiting until "Signed in" shows, up to 2m`, since it reads nothing back and sends nothing; the read after it is a plain `state.get` (the `observe` row: a page that just loaded settles) through the gate, as every read is. So on the bridge (§17.8) a long wait answers `Held after 20s: Waiting until …` with its id while it goes on waiting, each `computer_result` answers `Still held` after its 20 s or the result once the wait ended and a reader took the read, and the thread's next other computer call cancels it. The step line says `wait up to 60 s until "Signed in" shows · happened after 4.2 s`, or `· still not there after 60 s` with the window as it stands.
+
+Tests: UntilRuleTests (each condition and the time limit), NamedShowsTests, the Windows refusal (tests/input.rs), and run.until.test.ts over the fake (`FAKE_UNTIL_MS`, `FAKE_NO_WAIT_UNTIL`), the bridge's held path included. No live proof yet.
 
 ## 8. Errors and notifications
 
@@ -1456,7 +1478,7 @@ Codex runs an MCP tool inside a code-mode cell that yields after about 30 s with
 - **Held and running.** A call is held while it waits on a card, the session tier (its freedom or its slot), the clipboard, or the Mac's admission (the load guard, the session cap): whatever its row's held line says (`running.held`; a local card sets `Waiting for your approval` while it waits, `LOCAL_CARD_WORDS`). It is running while one of its service requests is out. A reader is the call's own request, or a `computer_result` for it, still in flight.
 - **The 20 s answer.** Every call gets an id (`c1`, `c2`… per socket). Held `HELD_ANSWER_MS` (20 s) after it began with nothing out, it answers anyway, a plain result: `Held after 20s: Waiting for the Mac to be free. Nothing runs until you ask for it: call computer_result with id "c4". Your next other computer call cancels it.` A call running at 20 s keeps its reader until its request ends, then answers, or answers held if a later hold began. A call done inside 20 s answers as it always did.
 - **`computer_result { id, cancel? }`.** While the call is held it waits `WAIT_ANSWER_MS` (20 s) and answers `Still held, 1m 5s: <line>. Call computer_result again, or go on: your next other computer call cancels it.`; once the call runs it waits for the end; done, it answers the call's own result, pictures too. `cancel: true` cancels it and answers `Cancelled c4 (perform raise in TextEdit) before it ran.`, or the steps that ran before a later hold. An unknown or spent id: `nothing held under "c9": its result was given, or it was cancelled`.
-- **Nothing runs unread.** Every service request a call makes, a read or an input, goes through `ctx.reader.request` (run.ts): with a reader it goes at once, without one it waits, the row saying `Ready, waiting for the thread` (`READER_WAIT_WORDS`), until a reader comes or the call is cancelled. The check and the count are one step, so a reader leaves only with nothing out. A `computer_result` cancelled by the harness ends that read only while the call is held; one it was running for cancels the call. The session tier checks the reader after admission (§20.3).
+- **Nothing runs unread.** Every service request a call makes, a read or an input, goes through `ctx.reader.request` (run.ts), but a `wait` with `until`'s own wait, which reads and sends nothing (§7.1): with a reader it goes at once, without one it waits, the row saying `Ready, waiting for the thread` (`READER_WAIT_WORDS`), until a reader comes or the call is cancelled. The check and the count are one step, so a reader leaves only with nothing out. A `computer_result` cancelled by the harness ends that read only while the call is held; one it was running for cancels the call. The session tier checks the reader after admission (§20.3).
 - **The unread cancel.** A pending call with no reader for `UNREAD_CANCEL_MS` (60 s) is cancelled (`cancelled: the thread stopped waiting for it`); its card is withdrawn and its hold dropped. The thread's next computer answer opens with what became of it, once.
 - **The next call wins.** Any other computer call of the thread cancels its pending calls first, waits for them to end, then runs; its answer opens with `Cancelled c4 (perform raise in TextEdit) before it ran.`, or `Cancelled c4 (…); these steps ran first:` and their lines, or, for a call that ended unread (a Stop, a denied card), `c4 (…) ended before its result was read: <its line>`.
 - **The status line.** While a call answered early and nobody reads it, the thread's status no longer says its tool hold (`ComputerRpc.toolHold` filters `registry.setToolHold`, and says it again when a reader comes back); the Activity row keeps it. A pending card keeps its approval request and the thread's Needs you. When a card resolves, the registry appends `running` only while the row still reads `waiting` and no other card of the thread waits, so a card withdrawn after the turn settled leaves the thread idle.
@@ -2277,6 +2299,8 @@ a non-Mac host drawable on that host's link (lib/computerSessions.ts).
 (there is no person's input to watch or restore); `clipboard.state` never
 changes. No notification is sent.
 
+It lists no features, so a `wait` with `until` is refused on the host in words before it is sent (§7.1).
+
 The service has no `video` feature and is never asked `capture.video.start`
 (§30). The box's video is not the service's: with the tools installed the
 browser runs headed on a private display, screen-relay's engine captures
@@ -2500,6 +2524,8 @@ app's job object and ends with it.
   value asked for is `changed`.
 
 ### 29.4 Actions
+
+A `wait` with `until` (§7.1) is the Mac service's alone: this service does not list `wait-until`, so the host refuses it in words before it is sent, and one that came anyway fails `action_unsupported` with the same words (`UNTIL_UNSUPPORTED`, service.rs).
 
 Every step goes to the `ax` tier first when it is an `ax` form (§29.4.1);
 a click or typing the element takes no other way goes on to the first

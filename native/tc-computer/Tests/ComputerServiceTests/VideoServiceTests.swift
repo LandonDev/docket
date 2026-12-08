@@ -28,7 +28,7 @@ import Testing
 
         let bare = ServiceRig()
         let without = try #require(await bare.call("initialize", #"{"protocol":1,"client":{"name":"t","version":"0"},"dataDir":"\#(bare.dataDir.path)","features":["video"]}"#).result)
-        #expect(without["features"]?.arrayValue?.compactMap(\.stringValue) == ["front", "commit", "save_as", "ax-timeout"])
+        #expect(without["features"]?.arrayValue?.compactMap(\.stringValue) == ["front", "commit", "save_as", "ax-timeout", "wait-until"])
         await bare.call("session.open", #"{"session":"s1"}"#)
         #expect(await start(bare).error?.code == ComputerDefaults.RPCErrorCode.methodNotFound)
 

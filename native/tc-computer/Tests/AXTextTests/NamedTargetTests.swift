@@ -103,3 +103,23 @@ import Testing
 extension NamedTarget.Answer {
     var isOne: Bool { if case .one = self { true } else { false } }
 }
+
+/// §7.1: the words a `wait` until shown or gone waits for.
+@Suite struct NamedShowsTests {
+    func c(_ id: NodeID, _ name: String, byValue: Bool = false) -> NamedTarget.Candidate {
+        NamedTarget.Candidate(id: id, name: name, actionable: false, madeAppear: false, byValue: byValue)
+    }
+
+    @Test func aWholeNameOrAPartOfOneShows() {
+        let all = [c(1, "Sign in"), c(2, "Welcome back, Ana", byValue: true)]
+        #expect(NamedTarget.shows("sign in", among: all))
+        #expect(NamedTarget.shows("Welcome", among: all))
+        #expect(NamedTarget.shows("welcome back", among: all))
+        #expect(!NamedTarget.shows("Signed in", among: all))
+    }
+
+    @Test func aShortPartIsNoMatch() {
+        #expect(!NamedTarget.shows("We", among: [c(1, "Welcome")]))
+        #expect(NamedTarget.shows("OK", among: [c(1, "OK")]))
+    }
+}

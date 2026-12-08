@@ -75,6 +75,16 @@ public enum NamedTarget {
         return Array((near.filter(\.actionable) + near.filter { !$0.actionable }).prefix(candidatesMax))
     }
 
+    /// §7.1: whether the words show among the candidates: a name or a text's value that matches as `match` would, or
+    /// holds them case-blind when they are at least `closeMin` characters long ("Welcome" in "Welcome back, Ana").
+    /// A secure field's name counts; its value is never a candidate.
+    public static func shows(_ name: String, among candidates: [Candidate]) -> Bool {
+        if match(name, among: candidates) != .none { return true }
+        let want = normal(name).lowercased()
+        guard want.count >= closeMin else { return false }
+        return candidates.contains { normal($0.name).lowercased().contains(want) }
+    }
+
     /// A close name shorter than this lists nothing: one letter is in every word.
     public static let closeMin = 3
 

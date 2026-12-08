@@ -105,7 +105,7 @@ import Testing
     @Test func theServiceNamesWhatItSpeaks() async throws {
         let rig = ServiceRig()
         let result = try #require(await rig.call("initialize", #"{"protocol":1,"client":{"name":"test","version":"0"},"dataDir":"\#(rig.dataDir.path)"}"#).result)
-        #expect(result["features"]?.arrayValue?.compactMap(\.stringValue) == ["front", "commit", "save_as", "ax-timeout"])
+        #expect(result["features"]?.arrayValue?.compactMap(\.stringValue) == ["front", "commit", "save_as", "ax-timeout", "wait-until"])
     }
 
     @Test func aHostThatListedFrontReadsTheFrontTier() async throws {

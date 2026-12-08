@@ -414,6 +414,20 @@ public struct OpenMenu: @unchecked Sendable {
     }
 }
 
+/// §7.1: what a `wait` with `until` reads of its window each look. `gone`: the window no longer answers.
+public struct WindowLook: Sendable, Equatable {
+    public var title: String?
+    /// a browser window's selected tab's address; nil for a window with no tab strip, or when not asked
+    public var address: String?
+    public var gone: Bool
+
+    public init(title: String?, address: String? = nil, gone: Bool = false) {
+        self.title = title
+        self.address = address
+        self.gone = gone
+    }
+}
+
 /// The AX reader: one per session × pid.
 public protocol AppReading: AnyObject {
     func observe(_ request: ObserveRequest) throws -> ObservationText
@@ -458,6 +472,11 @@ public protocol AppReading: AnyObject {
     func liveFocus(window: AXUIElement, windows: [AXUIElement], targeted: [Int]) -> LiveFocus?
     /// the menus the last whole-window read walked, open then (§26.11)
     var openMenus: [OpenMenu] { get }
+    /// §7.1: the window's title now, with its selected tab's address when `address`
+    func look(window: AXUIElement, address: Bool) -> WindowLook
+    /// §7.1: whether `name` shows in `window` or a sheet or popover of it, by a name or a text's value, whole or a
+    /// part of at least `NamedTarget.closeMin` characters, case-blind
+    func shows(_ name: String, window: AXUIElement) throws -> Bool
 }
 
 extension AppReading {
@@ -480,6 +499,8 @@ extension AppReading {
     }
     public func liveFocus(window: AXUIElement, windows: [AXUIElement], targeted: [Int]) -> LiveFocus? { nil }
     public var openMenus: [OpenMenu] { [] }
+    public func look(window: AXUIElement, address: Bool) -> WindowLook { WindowLook(title: nil) }
+    public func shows(_ name: String, window: AXUIElement) throws -> Bool { false }
 }
 
 /// Input. Every call is synchronous and runs off the main thread; every failure is a `ComputerFailure`.

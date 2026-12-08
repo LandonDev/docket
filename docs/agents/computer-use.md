@@ -115,6 +115,18 @@ The service uses physical pixels for window geometry and input at every Windows 
   step its wait's length in the journal. Proven by unit tests (Swift on the
   box and the Mac, vitest over the fake's `Sleepy` and `Renamey`); none of it
   has run live yet.
+- **Waiting for a thing** (docs/computer-protocol.md §7.1, CU B9, 2026-12-08).
+  `wait` takes `until`: `change`, `title` (or a tab's address), `window` (a
+  new one, followed), `shown` or `gone` (the words in `named`); it ends the
+  moment that happens, or at `duration` with `still not there`, and sends
+  nothing. The service looks every tick (`UntilRule`, Handlers/Until.swift,
+  feature `wait-until`); the host sends it as `computer_act` alone, outside
+  the reader gate under its held line, so a bridged Codex or Muse call
+  answers held at 20 s while it waits, and reads the window after it through
+  the gate (run.ts `waitFor`). A batch with it, and a service without the
+  feature (the Windows service, the box's browser, the Mac's until its next
+  signed release), refuse in words. Proven by unit tests (Swift on the box
+  and the Mac, cargo, vitest over the fake's `FAKE_UNTIL_MS`); not live yet.
 - **The host** (src/main/server/computer/, §17). On a Mac with a screen,
   one `ComputerService` (binary.ts; respawned with backoff, down five
   minutes after five crashes in two, shut down after ten idle minutes).

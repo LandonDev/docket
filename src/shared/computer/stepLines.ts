@@ -7,6 +7,7 @@
  */
 import { parseElementLine } from './observation'
 import { COMPUTER_ACTION_NAMES, NO_INPUT_ACTION_NAMES as NO_INPUT_ACTIONS } from './protocolValues'
+import { waitedWords } from './waitedWords'
 import type {
   ComputerAction,
   ComputerActionName,
@@ -166,7 +167,7 @@ export function stepTarget(action: ComputerAction, brief?: ElementBrief, resolve
     case 'hold_key':
       return `${action.text} for ${action.duration} s${action.named !== undefined ? ` on ${at}` : ''}`
     case 'wait':
-      return `up to ${action.duration} s`
+      return `up to ${action.duration} s${action.until ? ` ${untilWords(action)}` : ''}`
     case 'set_value':
       return `${at} to ${said(action.value!)}`
     case 'perform':
@@ -197,8 +198,37 @@ export function diskWords(disk: DiskChange | undefined): string | null {
   return parts.length ? parts.join(', ').split(STEP_SEPARATOR).join(' ') : null
 }
 
-function waitWords(w: WaitReport | undefined): string | null {
+/** What a `wait` with `until` waits for (§7.1): `until "Signed in" shows`. */
+export function untilWords(action: Pick<ComputerAction, 'until' | 'named'>): string {
+  switch (action.until) {
+    case 'change':
+      return 'until the window changes'
+    case 'title':
+      return 'until the title changes'
+    case 'window':
+      return 'until a window opens'
+    case 'shown':
+      return `until ${quoteShort(action.named ?? '')} shows`
+    case 'gone':
+      return `until ${quoteShort(action.named ?? '')} is gone`
+    default:
+      return ''
+  }
+}
+
+/** A batch step that waits with `until`: it runs alone, since a bridged batch could not answer while it waits (§7.1). */
+export const WAIT_UNTIL_IN_BATCH = 'wait with until runs alone: send it as computer_act, after the batch.'
+/** A service that does not speak `wait-until`: an older Mac service, the Windows service, the box's browser (§7.1). */
+export const WAIT_UNTIL_UNSERVED = "this computer's service cannot wait for a thing yet. Use wait without until: it waits for the window to settle."
+
+/** The row's held line while a `wait` with `until` runs: `Waiting until "Signed in" shows, up to 2m`. */
+export function waitingUntilLine(action: Pick<ComputerAction, 'until' | 'named' | 'duration'>): string {
+  return `Waiting ${untilWords(action)}, up to ${waitedWords((action.duration ?? 0) * 1000)}`
+}
+
+function waitWords(w: WaitReport | undefined, until?: boolean): string | null {
   if (!w) return null
+  if (until) return w.reason === 'met' ? `happened after ${seconds(w.waitedMs)}` : `still not there after ${seconds(w.waitedMs)}`
   return w.settled ? `settled after ${seconds(w.waitedMs)}` : `still changing after ${seconds(w.waitedMs)}`
 }
 
@@ -215,7 +245,7 @@ export function formatStepLine(step: StepResult, action: ComputerAction): string
   const parts = [head]
   if (action.action === 'cursor_position' && step.text) parts.push(step.text)
   else if (action.action === 'wait') {
-    const w = waitWords(step.waited)
+    const w = waitWords(step.waited, action.until !== undefined)
     if (w) parts.push(w)
   } else if (!NO_INPUT_ACTIONS.includes(action.action)) {
     parts.push(howWords(action, step))

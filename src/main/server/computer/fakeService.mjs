@@ -87,6 +87,27 @@ const shots = new Map()
 const pending = new Map()
 // replies held for the closing wait: a cancel answers them at once with what ran
 const delayed = new Map()
+// a wait with `until` (§7.1): the thing happens FAKE_UNTIL_MS after the request (0), else the wait runs out its duration;
+// `until: 'window'` opens a window, which the step reports. A cancel answers the step cancelled.
+const untilWaits = new Map()
+function waitUntil(id, ctx, params) {
+  const action = params.action
+  const at = Number(process.env.FAKE_UNTIL_MS ?? 0)
+  const limit = Math.round(action.duration * 1000)
+  const met = at <= limit
+  const waitedMs = met ? at : limit
+  const answer = () => {
+    untilWaits.delete(id)
+    const step = { index: 0, action: 'wait', status: 'ok', tier: null, effect: met ? 'changed' : 'none', waited: { waitedMs, settled: false, busy: false, reason: met ? 'met' : 'max' } }
+    if (met && action.until === 'window') {
+      const opened = windowInfo(ctx.window.id + 7, 'Opened')
+      if (!ctx.app.windows.some((w) => w.id === opened.id)) ctx.app.windows.push(opened)
+      step.opened = { id: opened.id, title: opened.title }
+    }
+    reply(id, { step })
+  }
+  untilWaits.set(id, setTimeout(answer, waitedMs))
+}
 // capture.screenshot answers held by FAKE_SHOT_MS: a cancel answers them cancelled
 const slowShots = new Map()
 const permissions = { accessibility: true, screenRecording: process.env.FAKE_SCREEN_RECORDING !== '0' }
@@ -638,6 +659,13 @@ function actionResult(ctx, params, method, wasCancelled = false) {
 }
 function handle({ id, method, params = {} }) {
   if (method === '$/cancel' && id === undefined) {
+    const until = untilWaits.get(params.id)
+    if (until) {
+      untilWaits.delete(params.id)
+      clearTimeout(until)
+      reply(params.id, { step: { index: 0, action: 'wait', status: 'failed', error: cancelled() } })
+      return
+    }
     const held = delayed.get(params.id)
     if (held) {
       delayed.delete(params.id)
@@ -673,7 +701,7 @@ function handle({ id, method, params = {} }) {
       dataDir = params.dataDir
       hostFeatures = new Set(params.features ?? [])
       // `video` only when there is a pipe for its bytes
-      const features = process.env.FAKE_NO_FEATURES === '1' ? [] : ['front', 'commit', 'save_as', ...(videoPipe ? ['video'] : []), 'ax-timeout'].filter((f) => hostFeatures.has(f))
+      const features = process.env.FAKE_NO_FEATURES === '1' ? [] : ['front', 'commit', 'save_as', ...(videoPipe ? ['video'] : []), 'ax-timeout', ...(process.env.FAKE_NO_WAIT_UNTIL === '1' ? [] : ['wait-until'])].filter((f) => hostFeatures.has(f))
       reply(id, { ...initial, protocol: 1, epoch, permissions, ...(features.length ? { features } : {}) })
       if (exiting) return
       if (process.env.FAKE_GARBAGE === '1') process.stdout.write('this is not json\n')
@@ -764,6 +792,7 @@ function handle({ id, method, params = {} }) {
       // FAKE_FIELD_GONE=1: a read of one element finds it gone, as a code field the page took away (codeAsk.ts)
       if (method === 'state.get' && params.element !== undefined && process.env.FAKE_FIELD_GONE === '1') return refuse(id, failure('no_such_element', 'Read the app before using this element.', { element: params.element }))
       if (method === 'state.get') return reply(id, observation(ctx, params))
+      if (method === 'action.run' && params.action.action === 'wait' && params.action.until) return waitUntil(id, ctx, params)
       if (method.startsWith('action.')) {
         const result = actionResult(ctx, params, method)
         // FAKE_SLEEPY_CLOSING=1: Sleepy's steps run and its closing read does not answer in time ("Slow apps")

@@ -333,6 +333,8 @@ extension ComputerService {
             } catch {
                 return StepRun(step: failed(index, action, error, or: .captureFailed))
             }
+        case .wait where action.until != nil:
+            return StepRun(step: await waitUntil(index, action, target: target, cancel: ctx.cancel))
         case .wait:
             let t0 = MachTime.now()
             let options = ComputerDefaults.Wait.waitAction(seconds: action.duration ?? 0)
@@ -618,7 +620,7 @@ extension ComputerService {
     }
 
     /// Touches capture's watch every 10 s while a step and its wait run, so no action outlives its watch.
-    private func keepWatchAlive(_ target: Resolved, while live: Bool) -> Task<Void, Never>? {
+    func keepWatchAlive(_ target: Resolved, while live: Bool) -> Task<Void, Never>? {
         guard live else { return nil }
         let capture = self.capture
         let windowID = target.windowID

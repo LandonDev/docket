@@ -700,3 +700,16 @@ fn the_clock_counts_from_the_sessions_last_step_so_a_slow_drag_in_steps_is_not_c
     assert_eq!(r["step"]["status"], json!("ok"), "{r}");
     assert_eq!(session_buttons(&fake), vec![true, false]);
 }
+
+#[test]
+fn a_wait_until_a_thing_is_refused_in_plain_words() {
+    let fake = Fake::default();
+    let (mut w, epoch) = start(&fake);
+    let r = w.ok("action.run", act(&epoch, json!(["ax"]), json!({ "action": "wait", "duration": 5, "until": "change" })));
+    assert_eq!(r["step"]["status"], json!("failed"), "{r}");
+    assert_eq!(r["step"]["error"]["kind"], json!("action_unsupported"));
+    assert_eq!(r["step"]["error"]["message"], json!(tc_computer_win::service::UNTIL_UNSUPPORTED));
+    // a plain wait still waits
+    let plain = w.ok("action.run", act(&epoch, json!(["ax"]), json!({ "action": "wait", "duration": 0.1 })));
+    assert_eq!(plain["step"]["status"], json!("ok"), "{plain}");
+}

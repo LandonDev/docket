@@ -173,6 +173,16 @@ final class FakeReader: AppReading, @unchecked Sendable {
         return try resolve(index)
     }
 
+    /// §7.1: the titles a `wait` with `until` sees, one per look; the last stays once the rest are used
+    var titles: [String] = []
+    private(set) var looks = 0
+    func look(window: AXUIElement, address: Bool) -> WindowLook {
+        lock.withLock {
+            looks += 1
+            return WindowLook(title: titles.count > 1 ? titles.removeFirst() : titles.first)
+        }
+    }
+
     func liveFocus(window: AXUIElement, windows: [AXUIElement], targeted: [Int]) -> LiveFocus? {
         guard let l = lock.withLock({ live }) else { return nil }
         return LiveFocus(element: AXUIElementCreateApplication(pid), inScope: l.inScope, insideTargeted: l.targeted, secure: l.secure, role: l.secure ? "password" : "input",

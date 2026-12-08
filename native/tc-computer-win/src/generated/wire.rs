@@ -129,6 +129,8 @@ pub enum WaitReason {
     Cancelled,
     #[serde(rename = "skipped")]
     Skipped,
+    #[serde(rename = "met")]
+    Met,
     /// a value this build does not know (a newer host); never sent
     #[serde(other)]
     #[default]
@@ -144,6 +146,7 @@ impl WaitReason {
             WaitReason::BusyMax => "busy-max",
             WaitReason::Cancelled => "cancelled",
             WaitReason::Skipped => "skipped",
+            WaitReason::Met => "met",
             WaitReason::Unrecognized => "unrecognized",
         }
     }
@@ -1217,6 +1220,38 @@ pub struct DiskChange {
     pub unknown: Option<bool>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum ComputerActionUntil {
+    #[serde(rename = "change")]
+    Change,
+    #[serde(rename = "title")]
+    Title,
+    #[serde(rename = "window")]
+    Window,
+    #[serde(rename = "shown")]
+    Shown,
+    #[serde(rename = "gone")]
+    Gone,
+    /// a value this build does not know (a newer host); never sent
+    #[serde(other)]
+    #[default]
+    Unrecognized,
+}
+
+impl ComputerActionUntil {
+    /// The wire word.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ComputerActionUntil::Change => "change",
+            ComputerActionUntil::Title => "title",
+            ComputerActionUntil::Window => "window",
+            ComputerActionUntil::Shown => "shown",
+            ComputerActionUntil::Gone => "gone",
+            ComputerActionUntil::Unrecognized => "unrecognized",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct ComputerAction {
     pub action: ComputerActionName,
@@ -1264,6 +1299,8 @@ pub struct ComputerAction {
     pub named: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub menu: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<ComputerActionUntil>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

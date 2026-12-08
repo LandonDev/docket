@@ -257,6 +257,9 @@ describe('resultFacts', () => {
   it('a wait that ran out says so, and a step that sends no input says nothing else', () => {
     expect(facts({ waited: { waitedMs: 1500, settled: false, busy: true, reason: 'max' } }, { action: 'wait', duration: 2 })).toEqual(['still changing after 1.5 s'])
     expect(facts({ waited: { waitedMs: 400, settled: true, busy: false, reason: 'quiet' } }, { action: 'wait', duration: 2 })).toEqual([])
+    // a wait with until says whether its thing happened (§7.1)
+    expect(facts({ waited: { waitedMs: 4200, settled: false, busy: false, reason: 'met' } }, { action: 'wait', duration: 60, until: 'shown', named: 'Done' })).toEqual(['happened after 4.2 s'])
+    expect(facts({ waited: { waitedMs: 60000, settled: false, busy: false, reason: 'max' } }, { action: 'wait', duration: 60, until: 'change' })).toEqual(['still not there after 60 s'])
     expect(facts({ effect: 'none' }, { action: 'screenshot' })).toEqual([])
   })
 
