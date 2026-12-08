@@ -857,7 +857,11 @@ set at its width's end (`align="end"`) so the word stands over Send; a held
 row's glyph sits in the `+` button's 28px box, on `+`'s axis (the row
 carries the box's 1px sides, unseen), its word 8px after that box (the
 open turn's time starts on that same column, 36px in, so a pause or a
-continue never moves it), and its
+continue never moves it, and is a column itself, 92px with the word
+column's 36px, wide enough for "59m 59s" in tabular figures, so the
+thread's finish after it starts on one edge whatever the time reads; in
+a strip too narrow for the time, the finish and Stop, the finish is what
+cuts, at its end), and its
 detail, the tally and the frozen time one comma run ("Stopped The harness
 is gone, 1m 35s"); a narrow row cuts the detail's words, never the frozen
 time, which keeps its place after them. The queue's grip sits in the same box, centred on its

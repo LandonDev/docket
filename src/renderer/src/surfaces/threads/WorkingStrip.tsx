@@ -174,9 +174,10 @@ export const WorkingStrip = memo(function WorkingStrip({
   // worked. Asked of its host only then, and only for a thread of a batch (a subagent's time is its thread's).
   const rested = !view && shown && !session.parentId && !!session.masterId && !session.busy && (status === "idle" || status === "done");
 
-  // The running time starts on a held row's word column (`HELD_WORD`), so a pause or a continue never moves it.
+  // The running time starts on a held row's word column (`HELD_WORD`), so a pause or a continue never moves it,
+  // and stands in a column of its own (`TIME_COLUMN`), so what follows it starts on one edge whatever the time reads.
   const time = (ms: number) => (
-    <span role="timer" className={cn("shrink-0 tabular-nums text-muted-foreground", HELD_WORD)}>
+    <span role="timer" className={STRIP_TIME}>
       {duration(ms)}
     </span>
   );
@@ -324,6 +325,10 @@ export function heldDetail(status: Pick<RowView["status"], "detail" | "tally">, 
 const ON_PLUS_AXIS = "*:data-[slot=status-glyph]:w-7";
 /** Where a held row's word starts: past the 28px glyph box and the mark's 8px. */
 const HELD_WORD = "pl-9";
+/** The turn's time as a column: the word column's 36px and 56px for the longest time it reads short of a day ("59m 59s", "23h 59m"), so the finish after it stands on one edge in every strip. A longer one grows it. */
+const TIME_COLUMN = "min-w-[5.75rem]";
+/** The turn's time in the strip: muted tabular figures on the word column, in its own column. */
+export const STRIP_TIME = cn("shrink-0 tabular-nums text-muted-foreground", HELD_WORD, TIME_COLUMN);
 
 /** The row's actions, at its end. */
 function Actions({ children }: { children: ReactNode }) {

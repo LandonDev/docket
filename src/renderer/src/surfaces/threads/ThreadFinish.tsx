@@ -18,7 +18,8 @@ const STEPS_SHOWN = 6;
  * (", 62%": `percentOf`, counted on at each tick of the strip's clock). The hover says the range it
  * likely falls in, what it rests on, and each step left with when that one
  * should end, in the list's order. Late is the same ink: the hover says by
- * how much.
+ * how much. In a strip too narrow for it the finish is what cuts, at its
+ * end: the turn's time and Stop stay whole.
  */
 /** The hover's words: the range and what the time rests on, then each step left with when it should end. */
 export function FinishHover({ eta, now }: { eta: ThreadEta; now: number }) {
@@ -60,7 +61,7 @@ export function ThreadFinish({ eta, now }: { eta: ThreadEta; now: number }) {
   return (
     <Tooltip>
       {/* The range and what the time rests on are a screen reader's too: a hover is the pointer's alone. */}
-      <TooltipTrigger render={<span className="ms-2 shrink-0 text-xs whitespace-nowrap text-foreground tabular-nums" aria-description={hover} data-thread-finish data-late={eta.slip ? true : undefined} />}>
+      <TooltipTrigger render={<span className="ms-2 min-w-0 truncate text-xs text-foreground tabular-nums" aria-description={hover} data-thread-finish data-late={eta.slip ? true : undefined} />}>
         <FinishWords at={eta.at} now={now} />
         {eta.progress ? (
           <span className="text-muted-foreground" data-finish-percent>

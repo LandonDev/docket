@@ -2033,7 +2033,8 @@ title bar's ⋯ menu on any code thread of the project. It is the
 project's, so it has no rail row: the rail holds what is every project's.
 
 Under the 40px title strip (the gallery glyph, "Prototypes" in 13px
-medium, the project's name after it in 12px muted), a `max-w-5xl` column
+medium, the project's name after it in the same size and weight, muted:
+two texts on one line share a size, and the ink says which is the name), a `max-w-5xl` column
 on a 32px inset (16px under 576px), 24px from the strip:
 
 - one 24px line in 12px muted: "New looks use Kobra on Base UI" with
@@ -2088,7 +2089,8 @@ prototypes", with Retry.
   "Orchestrator log".
   Under the transcript sit the timer slot and the composer, as on any
   thread: the elapsed time and Stop mid-turn (and, once its host can say
-  it, when its result is expected, "Done about 3:40 PM", after the time:
+  it, when its result is expected, "Done about 3:40 PM", after the time,
+  which stands in a column of its own so the finish starts on one edge:
   `ThreadFinish`, never for a master or a subagent), Paused with Stop and
   Continue; while it waits on its agents the slot is empty and the
   transcript's closing line says what it waits on ("Waiting on Review the

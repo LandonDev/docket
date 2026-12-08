@@ -202,7 +202,8 @@ export function PrototypesPage({
         <h1 className="m-0 flex min-w-0 flex-1 items-baseline gap-2 px-3 text-[13px] font-medium">
           <GalleryHorizontal aria-hidden className="size-3.5 shrink-0 self-center text-muted-foreground" />
           <span className="shrink-0">Prototypes</span>
-          {name ? <span className="min-w-0 truncate text-xs font-normal text-muted-foreground">{name}</span> : null}
+          {/* The workspace beside the page's name, in the name's own size and weight: its ink alone says which is which. */}
+          {name ? <span className="min-w-0 truncate text-muted-foreground">{name}</span> : null}
         </h1>
         {IS_MAC || !onClose ? null : <WindowControls />}
       </div>

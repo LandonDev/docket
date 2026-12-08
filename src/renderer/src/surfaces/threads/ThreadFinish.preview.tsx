@@ -5,6 +5,7 @@
 import type { ThreadEta } from "@server/shared/contract-eta";
 import { Button } from "../../components/ui/button";
 import { FinishHover, ThreadFinish } from "./ThreadFinish";
+import { STRIP_TIME } from "./WorkingStrip";
 
 const MIN = 60_000;
 const NOW = new Date(2026, 11, 7, 15, 0).getTime();
@@ -25,7 +26,7 @@ const eta = (over: Partial<ThreadEta> = {}): ThreadEta => ({
 function Strip({ time, value }: { time: string; value: ThreadEta }) {
   return (
     <div className="flex h-7 w-full max-w-[768px] items-center gap-1 border-x border-transparent px-1.5 text-xs">
-      <span role="timer" className="shrink-0 pl-9 text-muted-foreground tabular-nums">
+      <span role="timer" className={STRIP_TIME}>
         {time}
       </span>
       <ThreadFinish eta={value} now={NOW} />

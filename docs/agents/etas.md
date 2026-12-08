@@ -1239,7 +1239,8 @@ a clock time he can read off the board. Read this before changing
   batch's own as "The batch is now due about …" (`saidOf`). Nothing is
   drawn at the end of an old update: a finish printed beside a past update
   would age into a wrong time. A thread's own strip above its composer:
-  "Done about 3:40 PM" after the turn's time, asked with `eta.get` while it
+  "Done about 3:40 PM" after the turn's time (a column of its own,
+  `STRIP_TIME` in WorkingStrip.tsx, so the finish starts on one edge), asked with `eta.get` while it
   works, each minute and when its tally moves (`useThreadEta`,
   `ThreadFinish`); its hover lists each step left with its time. Never for
   a subagent, nor for a master, whose batch's finish is its board's head.

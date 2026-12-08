@@ -124,6 +124,13 @@ describe("the strip above the composer", () => {
     expect(finish()!.textContent).toBe(`Done ${etaWords(now + 40 * MIN, Date.now())}`);
     // After the time, before Stop.
     const timer = document.querySelector("[role='timer']")!;
+    // The time is a column of its own, in tabular figures: the finish starts on one edge whatever the time reads.
+    expect(timer.className).toMatch(/\bmin-w-\[5\.75rem\]/);
+    expect(timer.className).toContain("tabular-nums");
+    // In a strip too narrow for all three the finish is what cuts: the time and Stop keep their width.
+    expect(timer.className).toContain("shrink-0");
+    expect(finish()!.className).toMatch(/\bmin-w-0\b.*\btruncate\b/);
+    expect(finish()!.className).not.toContain("shrink-0");
     expect(timer.compareDocumentPosition(finish()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(finish()!.compareDocumentPosition(document.querySelector("button")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });

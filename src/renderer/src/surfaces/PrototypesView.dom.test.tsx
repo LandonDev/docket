@@ -114,6 +114,10 @@ describe("PrototypesPage", () => {
     const { onOpen } = page();
     expect(listed()).toEqual(["rail", "menu"]);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Prototypesmenu");
+    // Grounded: the workspace beside the page's name takes the heading's own size and weight; its ink alone says which is the name.
+    const workspace = within(screen.getByRole("heading", { level: 1 })).getByText("menu");
+    expect(workspace.className).toContain("text-muted-foreground");
+    expect(workspace.className).not.toMatch(/text-xs|text-\[|font-/);
     const facts = (id: string) => document.querySelector(`[data-prototype="${id}"] [data-slot="facts"]`)!.textContent;
     expect(facts("rail")).toBe(`Showing you 1 look2 rounds${dayTime(NOW - 30_000, NOW)}`);
     expect(facts("menu")).toBe(`Picked Bfrom The master${dayTime(NOW - 60_000, NOW)}`);
