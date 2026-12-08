@@ -59,6 +59,8 @@ struct MasterView: View {
     @State private var reveal: Reveal?
     /// The limit rows with a press out.
     @State private var pressing: Set<String> = []
+    /// His finger is on the list: Working is not ordered again under it.
+    @State private var fingerDown = false
     /// The threads he ticked while he selects; nil at rest.
     @State private var selection: MasterBoard.Selection?
     /// The reviews "End reviews and land" asked to end, waiting for his confirm.
@@ -330,7 +332,7 @@ struct MasterView: View {
         var gap: String?
         for item in account {
             switch item {
-            case .update(_, _, _, true): oldest = item.id
+            case .update(_, _, _, true, _): oldest = item.id
             case .more(_, false): folded = true
             case .older(_, true): gap = item.id
             default: break
@@ -360,7 +362,7 @@ struct MasterView: View {
             let input = accountInput(client.board(sessionId), headAt: client.board(sessionId)?.status.flatMap { $0.line.isEmpty ? nil : $0.at }, seen: feed.seen)
             let items = BoardAccount.items(input, moveWords: BoardFeed.moveWords)
             let gap = items.first { if case .older(_, true) = $0 { true } else { false } }
-            let oldest = items.last { if case .update(_, _, _, true) = $0 { true } else { false } }
+            let oldest = items.last { if case .update(_, _, _, true, _) = $0 { true } else { false } }
             reveal = Reveal(id: gap?.id ?? oldest?.id ?? target, anchor: .center)
         }
     }
@@ -372,6 +374,12 @@ struct MasterView: View {
         let steps = BatchSteps.liveSteps(state)
         let untimed = client.status.transport != .open
         let lookedAt = MasterBoard.lookedAt(feed.seen)
+        let away = { (row: MasterBoard.Row) in row.environmentId.map { app.registry.client($0)?.status.transport != .open } ?? false }
+        // Working as he sorted it: by each row's finish in view; nil is the board's own order.
+        let dueOf = { (row: MasterBoard.Placed) in MasterBoard.sortDue(row, untimed: untimed, away: away(row.row), now: now) }
+        let wanted = MasterBoard.workingOrder(placed, sort: feed.sort, dueOf: dueOf)
+        // What the settle waits on: the sort, every Working row's finish, and whether the page is at rest.
+        let orderKey = feed.sort == .board ? "board" : "\(feed.sort.rawValue)|\(onScreen && atRest)|" + placed.filter { $0.group == .working }.map { "\($0.id)=\(dueOf($0) ?? 0)" }.joined(separator: "\u{1f}")
         let sections = MasterBoard.sections(
             threads: placed,
             needs: needs,
@@ -384,8 +392,9 @@ struct MasterView: View {
             eta: board?.eta,
             settled: MasterBoard.settledSteps(steps),
             untimed: untimed,
-            away: { row in row.environmentId.map { app.registry.client($0)?.status.transport != .open } ?? false },
-            now: now
+            away: away,
+            now: now,
+            order: feed.held(wanted)
         )
         let agents = MasterBoard.waitingAgents(rows) { env in env.map { app.registry.client($0)?.listedSessions ?? [] } ?? client.listedSessions }
         // The threads a tick can reach are the rows drawn: none folded away.
@@ -445,6 +454,22 @@ struct MasterView: View {
             // A drag that goes on is his finger on the board still; a scroll the code made is no touch.
             .onScrollPhaseChange { _, phase in
                 if phase == .interacting || phase == .tracking { TouchClock.shared.touched() }
+                fingerDown = phase == .interacting || phase == .tracking
+            }
+            // His own press on "Done by", and the board's first draw, are ordered at once. A time that moved
+            // re-orders Working once it has held still, and never under his finger.
+            .task(id: orderKey) {
+                if feed.orderSettled {
+                    // With the board away (the Chat in front, a swipe under way) nothing is ordered and nothing
+                    // wakes: its return changes the key and starts this wait again.
+                    guard onScreen, atRest else { return }
+                    // 400 ms after the last finish moved, and never under his finger.
+                    repeat {
+                        try? await Task.sleep(for: MasterLayout.orderSettle)
+                        if Task.isCancelled { return }
+                    } while fingerDown
+                }
+                feed.settle(wanted)
             }
             // A thread that leaves the list, or folds away, leaves the selection.
             .onChange(of: tickable) { _, shown in selection?.prune(shown) }
@@ -515,13 +540,18 @@ struct MasterView: View {
             }
             // What the heading covers of the list's top while it stays there: a row under it cannot be read.
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { feed.heading($0) }
-        case .group:
+        case .group(let group):
             SectionHeader(section.label) {
                 if section.times {
-                    Text(MasterBoard.doneBy)
-                        .textStep(.stamp)
-                        .lineLimit(1)
-                        .accessibilityHidden(true)
+                    if group == .working {
+                        // Working sorts by finish on a press: soonest first, latest first, the board's own order.
+                        DoneByPress(sort: feed.sort) { feed.cycleSort() }
+                    } else {
+                        Text(MasterBoard.doneBy)
+                            .textStep(.stamp)
+                            .lineLimit(1)
+                            .accessibilityHidden(true)
+                    }
                 }
             }
         }
@@ -577,13 +607,18 @@ struct MasterView: View {
                 item: line,
                 feed: feed,
                 now: now,
-                link: { id in
+                link: { id, seq in
                     guard let row = rows.first(where: { $0.sessionId == id || $0.batchKey == id }) else { return nil }
-                    return .thread(environmentId: row.environmentId ?? client.environment.id, sessionId: row.sessionId, seq: nil)
+                    return .thread(environmentId: row.environmentId ?? client.environment.id, sessionId: row.sessionId, seq: seq)
                 },
                 block: client.operateBlock,
                 onJump: { seq in
                     if let seq { onJump(seq) } else { onReply() }
+                },
+                onUpdate: { at, seq in
+                    // An update he pressed has been before him: seen, as one that dwelt.
+                    feed.see(at)
+                    onJump(seq)
                 },
                 onMarkSeen: { markSeen($0) },
                 onOlder: { retry in

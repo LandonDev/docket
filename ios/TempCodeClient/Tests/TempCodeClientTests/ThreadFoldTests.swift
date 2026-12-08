@@ -376,6 +376,23 @@ import TempCodeContract
         #expect(fold.items.isEmpty)
     }
 
+    @Test func `a status update's row stands at the last entry born at or before it`() {
+        let all = rows([
+            user("go"),
+            .statusUpdate(StatusUpdateEvent(line: "Gate running")),
+            user("and then"),
+            .statusUpdate(StatusUpdateEvent(line: "Gate passed")),
+        ])
+        let fold = ThreadFold.fold(all)
+        #expect(fold.items.count == 2)
+        // The post has no entry of its own; it lands on the words it was said after.
+        #expect(fold.entryID(for: all[1]) == nil)
+        #expect(fold.entryID(atOrBefore: all[1].seq) == fold.items[0].id)
+        #expect(fold.entryID(atOrBefore: all[3].seq) == fold.items[1].id)
+        // Before anything was said there is nowhere to land.
+        #expect(ThreadFold.fold(rows([.statusUpdate(StatusUpdateEvent(line: "Gate running")), user("go")])).entryID(atOrBefore: 1) == nil)
+    }
+
     @Test func `a user row keeps its preamble stamp`() {
         let stamp = PreambleStamp(text: "- Work in your own worktree.", words: 212)
         let fold = ThreadFold.fold(rows([

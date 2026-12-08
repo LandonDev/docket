@@ -28,10 +28,12 @@ public enum BoardAccount {
     public enum Item: Hashable, Sendable, Identifiable {
         /// The section's heading, with the press that shows the thread lines.
         case head(lines: Bool)
-        /// One update of the master's; `unseen` reads in medium weight.
-        case update(key: String, at: Int, text: String, unseen: Bool)
+        /// One update of the master's; `unseen` reads in medium weight. `seq`: its row on the master's log, which
+        /// the chat goes to on a tap; nil from a host that sends none.
+        case update(key: String, at: Int, text: String, unseen: Bool, seq: Int? = nil)
         /// A thread's own words (`who` then `text`), or one thing that happened, as a sentence in `text` with an empty `who`.
-        case said(key: String, at: Int, who: String, text: String, mark: SaidMark?, sessionId: String?)
+        /// `seq`: the row on that thread's own log (its post, its decision), where its transcript opens.
+        case said(key: String, at: Int, who: String, text: String, mark: SaidMark?, sessionId: String?, seq: Int? = nil)
         /// His message to the master; `seq` is its row, which the chat scrolls to.
         case you(key: String, at: Int, text: String, seq: Int?)
         case day(key: String, label: String)
@@ -55,7 +57,7 @@ public enum BoardAccount {
         public var id: String {
             switch self {
             case .head: "a:head"
-            case .update(let key, _, _, _), .said(let key, _, _, _, _, _), .you(let key, _, _, _): key
+            case .update(let key, _, _, _, _), .said(let key, _, _, _, _, _, _), .you(let key, _, _, _): key
             case .day(let key, _): key
             case .more: "a:more"
             case .rule: "a:rule"
@@ -69,13 +71,13 @@ public enum BoardAccount {
         /// A timed row's time: an update, a thread line, his message; nil for the rest.
         public var at: Int? {
             switch self {
-            case .update(_, let at, _, _), .said(_, let at, _, _, _, _), .you(_, let at, _, _): at
+            case .update(_, let at, _, _, _), .said(_, let at, _, _, _, _, _), .you(_, let at, _, _): at
             default: nil
             }
         }
 
         var isUpdate: Bool { if case .update = self { true } else { false } }
-        var isUnseenUpdate: Bool { if case .update(_, _, _, true) = self { true } else { false } }
+        var isUnseenUpdate: Bool { if case .update(_, _, _, true, _) = self { true } else { false } }
         var isSaid: Bool { if case .said = self { true } else { false } }
     }
 
@@ -179,6 +181,9 @@ public enum BoardAccount {
 
     /// The press for older pages: above the rule, what is new to him still on the host; inside Earlier, the history's.
     public static func olderWords(unseen: Bool) -> String { unseen ? "Load older updates" : "Older" }
+
+    /// What a tap on one of the master's updates does, for a reader.
+    public static let updateHint = "Opens the chat where this was posted"
 
     /// A press on his message lands on it in the chat. `time` is the row's own words, an age or a clock time ("from 4 min ago", "from 10:38 PM").
     public static func jumpLabel(time: String, text: String) -> String { "Go to your message from \(time): \(text)" }
@@ -296,13 +301,15 @@ public enum BoardAccount {
                 // The head's own update is said there. A post is named by its time; where the head's words are known,
                 // another post of that same time (an old pair from before the host kept them apart) is still listed.
                 let inHead = input.headAt.map { e.at == $0 && (input.headLine == nil || input.headLine == text) } ?? false
-                if !text.isEmpty, !inHead { out.append(.update(key: key, at: e.at, text: text, unseen: input.seen.map { updateUnseen($0, e.at) } ?? false)) }
+                if !text.isEmpty, !inHead { out.append(.update(key: key, at: e.at, text: text, unseen: input.seen.map { updateUnseen($0, e.at) } ?? false, seq: e.seq)) }
             case .message:
                 let text = BoardTimeline.trimmed(e.text)
                 if !text.isEmpty { out.append(.you(key: key, at: e.at, text: text, seq: e.seq)) }
             default:
                 if input.lines, let said = said(e, now: input.now, moveWords: moveWords) {
-                    out.append(.said(key: key, at: e.at, who: said.who, text: said.text, mark: said.mark, sessionId: said.sessionId))
+                    // A thread's own row (its post, its decision) is where its transcript opens; what happened to it has none.
+                    let seq = (e.kind == .threadStatus || e.kind == .decision) && said.sessionId != nil ? e.seq : nil
+                    out.append(.said(key: key, at: e.at, who: said.who, text: said.text, mark: said.mark, sessionId: said.sessionId, seq: seq))
                 }
             }
         }

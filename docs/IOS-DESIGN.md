@@ -2316,10 +2316,16 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
 `SessionMeta.busyWith`): the phone composes neither.
 
 - **The head**, under the segment control with no rule under it. The
-  master's **newest update** in its own words in the title step, whole at
+  master's **newest update** in its own words **leads the board**
+  (Landon: the status line did "not look very good or commanding"): it is
+  the board's largest text, the title recipe (the `screen` step:
+  `headline`, tracked), one step over every row, in `foreground`, medium
+  weight once he has seen it and semibold while he has not. No badge, no
+  colour and no "new" label: the weight is the cue. It is whole at
   every width and text size (the host holds a status to 100 characters; a
   cut sentence can say the opposite of the whole one, and a phone has no
-  hover), in medium weight while he has not seen it. Then one quiet line
+  hover), with more room over it than under: 14 pt over, 6 pt to its
+  quiet line, 10 pt under that. Then one quiet line
   in the stamp step: first the batch's **finish**, "Done about 9:40 AM" in
   `foreground` with the time in medium weight, never cut, then how far it
   has slipped in muted words (", 45 min later than planned"; no colour for
@@ -2388,6 +2394,22 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
   board, so every title stands on one edge: a thread's type glyph on its
   first line and its status mark on its second, a step's terminal glyph and
   then its mark the same way, a request's mark, a fold's chevron.
+- **Working by finish** (Landon: "an option to sort the working threads
+  by estimate done time each way"). Working's "Done by" over its clock
+  column is a press that cycles soonest first, latest first and the
+  board's own order (`MasterBoard.WorkingSort`, `workingOrder`, the twin
+  of boardModel.ts). While a sort is on an arrow stands before the word
+  (up for soonest, down for latest) and the word reads in `foreground`;
+  its name says the order on ("Done by, Soonest first"). A row goes by
+  its finish in view; two with the same finish keep the board's order; a
+  row with none (no time from its host, a host out of reach, a time whose
+  moment passed) comes after every one that has; the running steps stay
+  first, and Waiting is never sorted. The choice is this device's, kept
+  per master (`BoardFeed.sort`, UserDefaults), not on the wire. His own
+  press orders the rows at once; a time that moves orders them again once
+  it has held still for 400 ms and never while his finger is on the list
+  (`BoardFeed.held`, `settle`); a thread that just began to work stands
+  after the ordered ones until then.
 - **A live row** (Needs you, Working) is two lines: the type glyph (a crown
   for a master in the batch) and the title in the title step, medium, with
   its clock in the stamp step at the row's end (its time in its state,
@@ -2405,24 +2427,37 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
   first. No line is led by "Watching". Its own status
   reads in `foreground`, not muted, while it was written after his last
   look (`BoardDigest.stateAt` against the drawn mark): the one sign of
-  something new on a thread, which never raises a mark of its own. A
-  Working row whose line is the thread's own status says **how long ago
-  it was posted**, in the head's words for an age ("just now", "4 min
-  ago", "2 hr 5 min ago"; `MasterBoard.statusAge`, from
-  `BoardDigest.stateAt`), muted even while the status reads new and never
-  cut: a sentence a minute old and one that has stood two hours must not
-  read alike. It comes last, after the row's fact ("20 min late, 12 min
-  ago"). A line of what it runs says no such age (its own fact says
-  whether it is alive), and no row outside Working has one. The
-  line ends in **one fact** when it has one. The fact and the age follow
-  the line after a comma while all of it fits one line (a wide desk) and
-  stand on a line of their own under it where it does not (a phone; at an
-  accessibility size that line wraps too). The fact: a command gone quiet past what is normal,
-  "no output for 11m", in `warning` (the row's one amber thing besides a
-  mark: the thread may be stuck) whichever line shows; else a finish that
-  has slipped, "20 min late", muted; else, where the line is what it runs,
-  the command's count or sign of life ("428 of 1471", "last output 4m
-  ago"). A row whose command has gone quiet keeps its finish muted, so two
+  something new on a thread, which never raises a mark of its own.
+  **A status and when** (Landon: "separate the latest status from the
+  rest of the stuff on the board and make it easier what time it came in,
+  it kind of just clumps together"): where a Working row's line is the
+  thread's own status, when it was posted stands **first**, in a quiet
+  68 pt column of its own after the mark (the stamp step, muted even
+  while the status reads new, never wrapped), then the sentence alone,
+  whole on up to four lines, with nothing after it: the Updates list's
+  own pattern, time then words, so a status and when read one way down
+  the board. The time is `MasterBoard.statusWhen` (rowBody.ts
+  `statusWhen`, from `BoardDigest.stateAt`): how long ago under an hour
+  in the head's words for an age ("just now", "4 min ago"), then its
+  clock time today ("3:40 AM"), "Yesterday", the short weekday inside a
+  week ("Sat") and the day alone before that ("Dec 1"), read again at
+  the board's half-minute tick. A line that is not the thread's own
+  status (what it runs, a task in hand, a question) has no time and
+  starts on the title's edge: it reads as another kind of thing, and no
+  row outside Working has one. At an accessibility size the time stands
+  over its sentence, as in Updates.
+  **The row's fact** stands apart from the line: a command gone quiet
+  past what is normal, "no output for 11m", in `warning` (the row's one
+  amber thing besides a mark: the thread may be stuck) whichever line
+  shows; else a finish that has slipped, "20 min late", muted. Either
+  stands at the line's trailing end, under the row's clock, while all of
+  it fits one line (a wide desk), and on a line of its own at that same
+  edge where it does not (a phone), so the eye finds an amber one down
+  one edge of the board and a slip under the time it is about. The
+  quieter facts, the command's count or sign of life ("428 of 1471",
+  "last output 4m ago"), belong to the line of what the thread runs and
+  are one comma sentence with it ("Running the sign-in tests, 14 of
+  40"; `MasterBoard.RowFact.run`). A row whose command has gone quiet keeps its finish muted, so two
   signals on one row do not disagree. Under "Done by" the clock keeps a
   column of its own (62 pt in the stamp step), empty for a row with no
   finish, so the model mark never stands under that word. A task thread's tally
@@ -2533,7 +2568,17 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
   seen updates stay listed and the fold is "Earlier updates"; it opens in
   place with his own messages to the master as "You …" lines (a tap brings
   the chat forward at that message) and Older, which pages back about ten
-  lines a press. While the pages held stop short of the mark, the unseen
+  lines a press. **A tap goes to that moment** (Landon: "Clicking on a
+  message in the timeline should jump the transcript to then"): a tap on
+  one of the master's updates brings the chat forward where it was
+  posted (the entry's `seq`, its row on the master's log; a post is no
+  transcript row itself, so the chat lands on the words it was said
+  after, `ThreadFold.entryID(atOrBefore:)`), and an update he taps counts
+  as seen, told to the host as one that dwelt (`SeenVisit.see`). A
+  thread's line opens that thread at the row of its post or its decision;
+  a landing, a failure, a limit or a thread's moved time opens the thread
+  as it stands; a step's end or the batch's moved time is of no thread
+  and takes no tap. An entry from a host that names no row is plain. While the pages held stop short of the mark, the unseen
   side ends in "Load older updates". On a host that keeps no mark nothing
   reads unseen and the section is that history alone. The heading's one
   press, **Show thread lines** ("Hide thread lines" in `foreground` while

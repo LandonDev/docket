@@ -51,7 +51,7 @@ struct BoardThreadRow: View {
         // The quieter facts belong to the line of what it runs; a thread that posted a status has said where it stands.
         let busy = placed.group == .working && !line.own && line.detail == StatusDetail.text(row.meta?.busyWith?.line)
         let fact = placed.group == .landed ? nil : MasterBoard.fact(placed, now: now, busy: busy, timed: due?.isEmpty == false)
-        let age = MasterBoard.statusAge(placed, line: line, now: now)
+        let when = MasterBoard.statusWhen(of: placed, line: line, now: now)
         // A stopped thread under Needs you shows its one verb at rest; every other verb is in the row's menu.
         let verb = tick == nil && placed.group == .needs && row.environmentId == nil ? MasterBoard.verb(row.status) : nil
         let press: (title: String, action: () -> Void)? = verb.map { verb in (title: verb.rawValue, action: { act(verb) }) }
@@ -69,7 +69,7 @@ struct BoardThreadRow: View {
                     due: due != nil && fact?.warn != true,
                     timed: due != nil,
                     fact: fact,
-                    age: age,
+                    when: when,
                     newLine: MasterBoard.newLine(placed, line: line, lookedAt: lookedAt),
                     tally: MasterBoard.tally(placed),
                     agents: agents,
@@ -235,10 +235,12 @@ private struct LiveRowLabel: View {
     /// The row stands under "Done by": its clock keeps its column even with no time, so the model never stands
     /// under that word.
     var timed = false
-    /// The line's one fact: gone quiet (amber), late, or the command's sign of life.
-    var fact: RunWords.LineFact?
-    /// How long ago the thread posted the status the line shows ("12 min ago"); nil for any other line.
-    var age: String?
+    /// The row's one fact: gone quiet (amber) or late, which stand apart from the line; or the command's sign of
+    /// life (`run`), said with the line of what it runs.
+    var fact: MasterBoard.RowFact?
+    /// When the thread posted the status the line shows ("12 min ago", "3:40 AM"), which stands first on the
+    /// line; nil for any other line.
+    var when: String?
     /// The thread's own status was written after his last look.
     var newLine = false
     let tally: MasterBoard.Tally?
@@ -248,6 +250,7 @@ private struct LiveRowLabel: View {
     let block: ActionBlock?
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .caption) private var clockColumn = MasterLayout.clockColumn
+    @ScaledMetric(relativeTo: .caption) private var whenColumn = MasterLayout.timeColumn
 
     /// A line's glyph sits on its one line of text; where the text may wrap (an accessibility size), at its top.
     private var lineAlignment: VerticalAlignment { typeSize.isAccessibilitySize ? .top : .center }
@@ -319,15 +322,20 @@ private struct LiveRowLabel: View {
     private var titleLine: some View {
         if typeSize.isAccessibilitySize {
             // Beside the title while both fit (a wide desk); stacked where the clock would leave it two letters.
+            // The row's fact stands under its clock on whichever edge the clock takes here.
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
                     title.lineLimit(1)
                     Spacer(minLength: Layout.rowGap)
-                    clockText
+                    VStack(alignment: .trailing, spacing: MasterLayout.lineGap) {
+                        clockText
+                        if let apartFact { factText(apartFact) }
+                    }
                 }
                 VStack(alignment: .leading, spacing: MasterLayout.lineGap) {
                     title.lineLimit(2)
                     clockText
+                    if let apartFact { factText(apartFact) }
                 }
             }
         } else {
@@ -355,32 +363,43 @@ private struct LiveRowLabel: View {
     /// alone. What he must answer reads in `foreground`, a failure in
     /// `destructive`, a status new to him in `foreground`, everything else
     /// muted: the mark is the one amber thing, but for the fact of a command
-    /// gone quiet. After the line come its facts, muted but for that one: the
-    /// fact, then how long ago the thread posted the status ("20 min late,
-    /// 12 min ago"; the age is never cut). They follow the line after a comma
-    /// while all of it fits one line (a wide desk), and stand on a line of
-    /// their own under it where it does not (a phone).
+    /// gone quiet.
+    ///
+    /// **A status and when.** Where the line is the thread's own status, when
+    /// it was posted stands first in a quiet column of its own (the Updates
+    /// list's pattern: time, then words), then the sentence alone, whole on
+    /// up to four lines, with nothing after it. **The row's fact** stands
+    /// apart: amber "no output for 11m", else a muted "20 min late", at the
+    /// line's trailing end under the row's clock while everything fits one
+    /// line (a wide desk), and on a line of its own at that same edge where
+    /// it does not (a phone). A count or a sign of life belongs to the line
+    /// of what the thread runs and is one comma sentence with it; such a
+    /// line has no time before it.
     private var statusLine: some View {
         let ink: Color = line.toned ? (line.state == .failed ? Tint.destructiveText : Ink.foreground) : newLine ? Ink.foreground : Ink.muted
         let detail = Text(line.detail).font(TextStep.meta.font).foregroundStyle(ink)
         let lead = Text(line.word ?? line.state.word).font(TextStep.meta.font.weight(.medium)).foregroundStyle(line.state == .failed ? Tint.destructiveText : Ink.muted)
-        let words: Text = line.word != nil ? (line.detail.isEmpty ? lead : Text("\(lead) \(detail)")) : (line.detail.isEmpty ? lead : detail)
-        let said = line.detail.isEmpty ? (line.word ?? line.state.word) : line.plain
+        let stated: Text = line.word != nil ? (line.detail.isEmpty ? lead : Text("\(lead) \(detail)")) : (line.detail.isEmpty ? lead : detail)
+        let run = fact.flatMap { $0.run ? $0 : nil }
+        // What it runs and its count are two facts of a kind: one sentence.
+        let words: Text = run.map { Text("\(stated)\(Text(", \($0.text)").font(TextStep.meta.font).foregroundStyle(Ink.muted))") } ?? stated
         let large = typeSize.isAccessibilitySize
-        let comma = Text(", ").font(TextStep.meta.font).foregroundStyle(Ink.muted)
-        let factText = fact.map { Text($0.text).font(TextStep.meta.font).foregroundStyle($0.warn ? Tint.warningText : Ink.muted) }
-        // Muted whatever the sentence's ink: it is when, not what.
-        let ageText = age.map { Text($0).font(TextStep.meta.font).foregroundStyle(Ink.muted) }
-        let facts: Text? = if let factText, let ageText { Text("\(factText)\(comma)\(ageText)") } else { factText ?? ageText }
+        // At an accessibility size the fact stands under the row's clock, with the title (`titleLine`).
+        let apart = large ? nil : apartFact
+        let said = [line.detail.isEmpty ? (line.word ?? line.state.word) : line.plain, run?.text ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")
         return Group {
-            if let facts {
+            if let when {
+                posted(words, when: when, apart: apart, large: large)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel(([said, when, apart?.text ?? ""].filter { !$0.isEmpty }).joined(separator: ", "))
+            } else if let apart {
                 ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
-                        Text("\(words)\(comma)\(facts)")
-                            .lineLimit(1)
-                            .fixedSize()
+                    HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
+                        words.lineLimit(1).fixedSize()
                         Spacer(minLength: Layout.rowGap)
+                        // The fact ends the line, under the row's clock; a tally stands before it.
                         tallyText
+                        factText(apart)
                     }
                     VStack(alignment: .leading, spacing: MasterLayout.lineGap) {
                         HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
@@ -389,12 +408,11 @@ private struct LiveRowLabel: View {
                             Spacer(minLength: Layout.rowGap)
                             tallyText
                         }
-                        facts.lineLimit(large ? nil : 1)
-                            .multilineTextAlignment(.leading)
+                        factText(apart).frame(maxWidth: .infinity, alignment: .trailing)
                     }
                 }
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel(([said, fact?.text ?? "", age ?? ""].filter { !$0.isEmpty }).joined(separator: ", "))
+                .accessibilityLabel("\(said), \(apart.text)")
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
                     // A thread's own words are whole on a phone, which has no hover: two lines hold a status of the cap.
@@ -407,6 +425,56 @@ private struct LiveRowLabel: View {
                 }
             }
         }
+    }
+
+    /// The thread's own status: its time, then its sentence, and the row's fact apart from both.
+    @ViewBuilder
+    private func posted(_ words: Text, when: String, apart: MasterBoard.RowFact?, large: Bool) -> some View {
+        // Muted whatever the sentence's ink, never wrapped: it is when, not what.
+        let time = Text(when).textStep(.stamp).lineLimit(1)
+        if large {
+            // Large text stacks: the time over its sentence, as the Updates list has it, and the fact under them.
+            VStack(alignment: .leading, spacing: MasterLayout.lineGap) {
+                time
+                HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
+                    words.multilineTextAlignment(.leading)
+                    Spacer(minLength: Layout.rowGap)
+                    tallyText
+                }
+            }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
+                    time.frame(width: whenColumn, alignment: .leading)
+                    words.lineLimit(1).fixedSize()
+                    Spacer(minLength: Layout.rowGap)
+                    tallyText
+                    if let apart { factText(apart) }
+                }
+                VStack(alignment: .leading, spacing: MasterLayout.lineGap) {
+                    HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
+                        time.frame(width: whenColumn, alignment: .leading)
+                        words
+                            .lineLimit(MasterLayout.postedLines)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        tallyText
+                    }
+                    if let apart { factText(apart).frame(maxWidth: .infinity, alignment: .trailing) }
+                }
+            }
+        }
+    }
+
+    /// The row's fact that stands apart from its line (gone quiet, or late); nil for a count, which is the line's.
+    private var apartFact: MasterBoard.RowFact? { fact.flatMap { $0.run ? nil : $0 } }
+
+    /// The fact that stands apart from the line: amber once the command has gone quiet, else muted.
+    private func factText(_ fact: MasterBoard.RowFact) -> some View {
+        Text(fact.text)
+            .textStep(.stamp, tint: fact.warn ? Tint.warningText : nil)
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+            .multilineTextAlignment(.leading)
     }
 
     @ViewBuilder

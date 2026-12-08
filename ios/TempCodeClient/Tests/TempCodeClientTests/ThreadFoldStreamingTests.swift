@@ -28,6 +28,25 @@ private func tool(_ fold: ThreadFold, _ index: Int) -> ToolItem? {
 }
 
 @Suite struct ThreadFoldStreamingTests {
+    @Test func `a status post stands at the prose before it, never at a tool call or a live preview`() {
+        var fold = ThreadFold()
+        fold.apply(row(1, user("go")))
+        fold.apply(row(2, call("c1", "Read", ["file_path": .string("src/a.ts")])))
+        fold.apply(row(3, .statusUpdate(StatusUpdateEvent(line: "Reading the source."))))
+        // A call still streaming: its row is provisional, born after the post.
+        fold.apply(partial("c2", "Bash", ["command": .string("ls")]))
+        #expect(fold.items.count == 3)
+        #expect(fold.entryID(atOrBefore: 3) == fold.items[0].id)
+        // An answer with words is the place; one with none yet draws nothing and is passed over.
+        var said = ThreadFold()
+        said.apply(row(1, user("go")))
+        said.apply(row(2, answer("Reading it now.", msgId: "a")))
+        said.apply(row(3, answer("  ", msgId: "b")))
+        said.apply(row(4, .statusUpdate(StatusUpdateEvent(line: "Reading the source."))))
+        #expect(said.items.count == 3)
+        #expect(said.entryID(atOrBefore: 4) == said.items[1].id)
+    }
+
     @Test func `a partial call gets a provisional id of its own and the final row stamps the real seq`() {
         var fold = ThreadFold()
         fold.apply(row(1, user("go")))

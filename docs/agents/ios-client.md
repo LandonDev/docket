@@ -728,8 +728,14 @@
   and gives `Section.times` ("Done by") and the `.coming` and `.account`
   items; `MasterBoard.line` says `digest.state`, else `busyWith.line`, with
   `own` (rowBody.ts `ownStatusLine`: the line is the status the thread posted, by where its words came from) for
-  the new-line ink (`newLine`, `lookedAt`) and for the status's age (`statusAge`, `agoWords`: "12 min ago", on a
-  Working row alone, after the row's fact).
+  the new-line ink (`newLine`, `lookedAt`) and for when the status was posted, which stands first on the line
+  (`statusWhen`, the twin of rowBody.ts `statusWhen`; on a Working row alone). `MasterBoard.fact` answers a
+  `RowFact`: the amber fact and a slip stand apart from the line, a count (`run`) is one sentence with it.
+  Working sorts by finish on its "Done by" (`WorkingSort`, `workingOrder`, `inOrder`, `sortDue`; the choice and
+  the held order are `BoardFeed.sort`, `held`, `settle`). An Updates entry carries the row a tap goes to
+  (`BoardAccount.Item.update` and `.said` `seq`); a tapped update is seen (`SeenVisit.see`), and a row that is
+  never a transcript row lands on the words before it (`ThreadFold.entryID(atOrBefore:)`, in
+  `EnvironmentClient.reveal`).
   `Client/Boards.swift` keeps `BoardHeld.eta`, `seen` (`take(seen:)`, the
   newer of two answers) and `past`, lands `board-eta` and `board-seen`,
   and adds `markSeen` (`batch.seen`), `taskLog` (`session.taskLog`) and

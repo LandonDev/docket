@@ -48,6 +48,8 @@ struct ThreadScreen: View {
     @State private var landingSeq: Int?
     /// Beside: the board line's ask for that row (`BesideRules.ChatLanding`), so each tap is one landing and the newest wins.
     @State private var landingAsk = 0
+    /// His taps on the board's Updates: each is an ask of its own, so a second tap on the same update lands again.
+    @State private var jumpAsk = 0
     @State private var page: ThreadSegment?
     @State private var launchPush: LaunchPush?
     /// A thread this screen created (a build from the plan), pushed over it.
@@ -1090,8 +1092,9 @@ struct ThreadScreen: View {
         case .board:
             if kind == .master {
                 MasterView(client: client, sessionId: sessionId, session: session, onScreen: onScreen, atRest: atRest, boardBottom: boardBottom, onReply: { select(.chat) }, onShow: { select(.board) }, onSelecting: { boardSelecting = $0 }, onJump: { seq in
-                    // His own message in the board's account: the chat comes forward at that row.
+                    // His own message or one of the master's updates in the board's account: the chat comes forward at that row.
                     landingSeq = seq
+                    jumpAsk &+= 1
                     select(.chat)
                 })
             } else {
@@ -1127,7 +1130,7 @@ struct ThreadScreen: View {
     @ViewBuilder
     private func transcript(measured: Bool = false) -> some View {
         if let held = client.thread(sessionId) {
-            TranscriptView(client: client, sessionId: sessionId, thread: held, targetSeq: landingSeq, measured: measured, landingAsk: landingAsk)
+            TranscriptView(client: client, sessionId: sessionId, thread: held, targetSeq: landingSeq, measured: measured, landingAsk: landingAsk &+ jumpAsk)
                 .environment(\.openAgents, DeskDevice.pad ? { cue(.agents) } : { showAgents = true })
         } else {
             Color.clear

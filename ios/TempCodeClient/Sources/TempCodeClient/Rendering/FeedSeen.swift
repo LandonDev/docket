@@ -164,6 +164,13 @@ public final class SeenVisit {
         if since != nil, may { shownAt.insert(at) }
     }
 
+    /// The update of time `at` has been before him by his own act (he pressed it to go to that moment): seen, as
+    /// one that dwelt, and told to the host at once with no wait for the dwell (feedSeen.ts `see`).
+    public func see(_ at: Int) {
+        shown(at)
+        advance()
+    }
+
     /// Tell the host which updates have been before him: each by its time, and the mark itself moved up through an
     /// unbroken run of seen ones from the oldest unseen. The split stays.
     public func advance() {

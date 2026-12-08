@@ -364,6 +364,23 @@ public struct ThreadFold: Sendable, Hashable {
         return items.first { $0.seq == row.seq }?.id
     }
 
+    /// Where a row that is never a transcript row itself (a thread's status post) stands in the transcript: the
+    /// last prose of a kept row born at or before it, his words or the thread's, which the transcript always
+    /// draws (the desktop's lib/transcriptJump.ts `blockForSeq`: the last user or assistant block). A tool call,
+    /// a thought or a wait may be folded away or left out, and a live preview's seq is provisional and below
+    /// zero: none of them is the place. nil with no prose that early among the rows held.
+    public func entryID(atOrBefore seq: Int) -> Int? {
+        items.last { entry in
+            guard entry.seq > 0, entry.seq <= seq else { return false }
+            switch entry.item {
+            case .user: return true
+            // An answer with no words yet draws nothing (as `TranscriptRows.ignored` has it).
+            case .assistant(let block): return !block.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            default: return false
+            }
+        }?.id
+    }
+
     public mutating func apply(_ row: EventRow) {
         switch row.event {
         case .userText(let event):

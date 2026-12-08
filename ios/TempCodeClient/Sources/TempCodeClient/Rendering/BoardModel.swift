@@ -440,6 +440,64 @@ extension MasterBoard {
         }
     }
 
+    // MARK: Working by finish
+
+    /// How the Working group is ordered (boardModel.ts `WorkingSort`; Landon: "an option to sort the working
+    /// threads by estimate done time each way"): the board's own order, or by each row's expected finish,
+    /// soonest or latest first. A choice of this device, kept per master.
+    public enum WorkingSort: String, Sendable, Hashable, CaseIterable {
+        case board, soonest, latest
+
+        /// A press on the heading's "Done by": soonest first, latest first, then the board's own order again.
+        public var next: WorkingSort {
+            switch self {
+            case .board: .soonest
+            case .soonest: .latest
+            case .latest: .board
+            }
+        }
+
+        /// What the order is called: the control's name says the order on.
+        public var name: String {
+            switch self {
+            case .board: "In the board's order"
+            case .soonest: "Soonest first"
+            case .latest: "Latest first"
+            }
+        }
+    }
+
+    /// A Working row's finish as the sort and the clock judge it: its host gave one that still stands, and the
+    /// master's host (`untimed`) and its own (`away`) are in reach. nil with none.
+    public static func sortDue(_ placed: Placed, untimed: Bool, away: Bool, now: Int) -> Int? {
+        guard !untimed, !away, timed(placed, now: now) else { return nil }
+        return placed.digest?.eta?.at
+    }
+
+    /// The Working threads' keys in the order a sort by finish draws them; nil for the board's own order
+    /// (boardModel.ts `workingOrder`). `dueOf` says a row's finish in view, or nil with none. A row with a finish
+    /// goes by it (soonest first, or latest); two with the same finish keep the board's order; a row with none
+    /// comes after every one that has, in the board's order. Nothing else moves a row: a thread that may be stuck
+    /// keeps the place its time gives it.
+    public static func workingOrder(_ rows: [Placed], sort: WorkingSort, dueOf: (Placed) -> Int?) -> [String]? {
+        if sort == .board { return nil }
+        let working = rows.filter { $0.group == .working }.enumerated().map { (key: $0.element.id, place: $0.offset, due: dueOf($0.element)) }
+        return working.sorted { a, b in
+            guard let x = a.due, let y = b.due else { return a.due == nil && b.due == nil ? a.place < b.place : a.due != nil }
+            if x == y { return a.place < b.place }
+            return sort == .soonest ? x < y : x > y
+        }.map(\.key)
+    }
+
+    /// Rows in a held order (`workingOrder`, as the view holds it): the ones it names, in its order; any it does
+    /// not name yet (a thread that just began to work) after them, in the board's own.
+    public static func inOrder(_ rows: [Placed], order: [String]?) -> [Placed] {
+        guard let order else { return rows }
+        let place = Dictionary(order.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
+        let known = rows.filter { place[$0.id] != nil }.sorted { place[$0.id]! < place[$1.id]! }
+        return known + rows.filter { place[$0.id] == nil }
+    }
+
     public struct Section: Hashable, Sendable, Identifiable {
         public enum Kind: Hashable, Sendable {
             case group(Group)
@@ -495,10 +553,13 @@ extension MasterBoard {
     /// and every row under it shows its finish or nothing: an elapsed time
     /// under that word would lie. `untimed`: the master's host is out of
     /// reach, so every time it gave is from when it was last heard and none
-    /// is drawn; `away` says the same of one row's own host.
+    /// is drawn; `away` says the same of one row's own host. `order`: the
+    /// Working threads as he sorted them (`workingOrder`); nil is the
+    /// board's own order. Waiting is never sorted.
     public static func sections(
         threads: [Placed], needs: [NeedsYou], limits: [LimitRow], steps: (working: [BatchSteps.LiveStep], needs: [BatchSteps.LiveStep]), open: Opened, lookedAt: Int,
-        account: [BoardAccount.Item] = [], eta: BatchEta? = nil, settled: [String] = [], untimed: Bool = false, away: (Row) -> Bool = { _ in false }, now: Int = 0
+        account: [BoardAccount.Item] = [], eta: BatchEta? = nil, settled: [String] = [], untimed: Bool = false, away: (Row) -> Bool = { _ in false }, now: Int = 0,
+        order: [String]? = nil
     ) -> [Section] {
         func of(_ group: Group) -> [Placed] { threads.filter { $0.group == group } }
         func timed(_ placed: Placed) -> Bool { !untimed && !away(placed.row) && MasterBoard.timed(placed, now: now) }
@@ -518,7 +579,8 @@ extension MasterBoard {
             out.append(Section(kind: .updates(lines: lines), items: account.dropFirst().map(Item.account)))
         }
 
-        let working = of(.working)
+        // His order for Working (`workingOrder`, as the view holds it); the running steps stay first.
+        let working = inOrder(of(.working), order: order)
         if !working.isEmpty || !steps.working.isEmpty {
             let times = working.contains(where: timed) || steps.working.contains { stepTimed.contains($0.id) }
             out.append(Section(id: .working, items: steps.working.map { .step($0, times: times) } + working.map { .thread($0, dense: false, fresh: false, times: times) }, times: times))
@@ -810,15 +872,35 @@ extension MasterBoard {
         return at > lookedAt
     }
 
-    /// How long ago a thread posted the status its row shows, in the head's words for an age ("just now", "4 min
-    /// ago", "2 hr 5 min ago"; MasterRow.tsx, rowBody.ts `ownStatusLine`), from `BoardDigest.stateAt`: muted on the
-    /// row, so he can tell a sentence written a minute ago from one that has stood two hours. Only on a Working
-    /// row whose line is the thread's own status (`BoardLine.own`): a line of what it runs has its own fact, and
-    /// no row outside Working has one. nil on a host that sends no time for it; a time ahead of this clock reads
-    /// "just now".
-    public static func statusAge(_ placed: Placed, line: BoardLine, now: Int) -> String? {
+    /// When a status was posted, as a row's time column says it (rowBody.ts `statusWhen`): how long ago under an
+    /// hour, in the head's words for an age ("just now", "4 min ago"), then its clock time today ("3:40 AM"),
+    /// "Yesterday", the short weekday inside a week ("Sat") and the day alone before that ("Dec 1"). The Updates
+    /// list's rule (`BoardAccount.timeWords`) with the day said in the column, since a row has no day's heading
+    /// over it. A time ahead of this clock reads "just now". `calendar` carries the zone and locale a test fixes.
+    public static func statusWhen(_ at: Int, now: Int, calendar: Calendar = .current) -> String {
+        if now - at < BoardAccount.agoMs { return agoWords(ms: now - at) }
+        let date = Date(timeIntervalSince1970: Double(at) / 1000)
+        let today = calendar.startOfDay(for: Date(timeIntervalSince1970: Double(now) / 1000))
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: today).day ?? 0
+        if days <= 0 { return clockTime(at, calendar: calendar) }
+        if days == 1 { return "Yesterday" }
+        if days >= 7 { return landedWhen(at, now: now, calendar: calendar) }
+        var style = Date.FormatStyle.dateTime.weekday(.abbreviated)
+        style.locale = calendar.locale ?? .current
+        style.timeZone = calendar.timeZone
+        style.calendar = calendar
+        return date.formatted(style)
+    }
+
+    /// When the thread posted the status its row shows (`statusWhen`, from `BoardDigest.stateAt`), which stands
+    /// first on the line in a column of its own, the sentence alone after it (Landon: "separate the latest status
+    /// from the rest of the stuff on the board and make it easier what time it came in"). Only on a Working row
+    /// whose line is the thread's own status (`BoardLine.own`; rowBody.ts `ownStatusLine`): a line of what it runs,
+    /// a task in hand or a question has no time and reads as another kind of thing. nil on a host that sends no
+    /// time for it.
+    public static func statusWhen(of placed: Placed, line: BoardLine, now: Int, calendar: Calendar = .current) -> String? {
         guard line.own, placed.group == .working, let at = placed.digest?.stateAt, at > 0 else { return nil }
-        return agoWords(ms: now - at)
+        return statusWhen(at, now: now, calendar: calendar)
     }
 
     /// When he last looked at the board, by the mark it draws from: the later of what he has seen and when one of

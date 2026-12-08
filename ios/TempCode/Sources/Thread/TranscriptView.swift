@@ -261,7 +261,7 @@ struct TranscriptView: View {
             // Keyed by the target too: a new row named to an open transcript lands again. And by
             // whether rows are held: a row named before the thread's first page has landed is looked
             // for when the page arrives, not in an empty thread.
-            .task(id: "\(flags.isLoading)|\(flags.hasRows)|\(flags.isLive)|\(targetSeq ?? -1)\(DeskDevice.pad ? "|\(landingAsk)" : "")") {
+            .task(id: "\(flags.isLoading)|\(flags.hasRows)|\(flags.isLive)|\(targetSeq ?? -1)|\(landingAsk)") {
                 guard !flags.isLoading, flags.hasRows || flags.isLive else { return }
                 await land(proxy: proxy)
             }

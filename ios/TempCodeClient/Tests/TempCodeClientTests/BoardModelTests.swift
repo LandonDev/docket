@@ -498,27 +498,92 @@ private let evening = 1_796_614_260_000
         #expect(!MasterBoard.isStale(MasterStatus(line: "x", at: at, movedAt: nil, stale: false), now: old))
     }
 
-    @Test("a Working row's own status says how long ago it was posted, in the head's words; no other line or row does") func statusAge() {
+    @Test("says when a status was posted: an age under an hour, then the clock time today, Yesterday, the weekday, the day") func statusWhen() {
+        // rowBody.test.ts, case for case. Monday, December 7, 2026, 7:12 AM, in Chicago.
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "America/Chicago")!
+        cal.locale = Locale(identifier: "en_US")
+        func at(_ month: Int, _ day: Int, _ hour: Int, _ minute: Int) -> Int {
+            Int(cal.date(from: DateComponents(year: 2026, month: month, day: day, hour: hour, minute: minute))!.timeIntervalSince1970) * 1000
+        }
+        let now = at(12, 7, 7, 12)
+        let min = 60_000
+        func when(_ t: Int) -> String { MasterBoard.statusWhen(t, now: now, calendar: cal).replacingOccurrences(of: "\u{202f}", with: " ") }
+        #expect(when(now - 20_000) == "just now")
+        #expect(when(now - 4 * min) == "4 min ago")
+        #expect(when(now - 59 * min) == "59 min ago")
+        #expect(when(now - 60 * min) == "6:12 AM")
+        #expect(when(now - 125 * min) == "5:07 AM")
+        // Just after midnight, a status from before it is yesterday's, though under a day ago.
+        #expect(when(at(12, 6, 22, 41)) == "Yesterday")
+        #expect(when(at(12, 6, 0, 5)) == "Yesterday")
+        // Inside a week: the short weekday; a week or more back, the day alone.
+        #expect(when(at(12, 5, 15, 0)) == "Sat")
+        #expect(when(at(12, 1, 9, 0)) == "Tue")
+        #expect(when(at(11, 30, 9, 0)) == "Nov 30")
+        // A host clock ahead of this one: just now.
+        #expect(when(now + 5 * min) == "just now")
+    }
+
+    @Test("a Working row's own status says when it was posted; no other line or row has a time before it") func statusWhenOfRow() {
         let now = 10_000_000
-        func age(_ row: MasterBoard.Placed) -> String? { MasterBoard.statusAge(row, line: MasterBoard.line(row, time: clock), now: now) }
-        #expect(age(one(thread("w", status: .running), digest: BoardDigest(state: "Two left.", stateAt: now - 4 * 60_000))) == "4 min ago")
-        #expect(age(one(thread("f", status: .running), digest: BoardDigest(state: "Two left.", stateAt: now - 20_000))) == "just now")
-        #expect(age(one(thread("l", status: .running), digest: BoardDigest(state: "Two left.", stateAt: now - 125 * 60_000))) == "2 hr 5 min ago")
+        func when(_ row: MasterBoard.Placed) -> String? { MasterBoard.statusWhen(of: row, line: MasterBoard.line(row, time: clock), now: now) }
+        #expect(when(one(thread("w", status: .running), digest: BoardDigest(state: "Two left.", stateAt: now - 4 * 60_000))) == "4 min ago")
+        #expect(when(one(thread("f", status: .running), digest: BoardDigest(state: "Two left.", stateAt: now - 20_000))) == "just now")
         // The host's clock ahead of the phone's.
-        #expect(age(one(thread("a", status: .running), digest: BoardDigest(state: "Two left.", stateAt: now + 30_000))) == "just now")
-        // What it runs is not a status it posted: its line has its own fact.
-        #expect(age(one(thread("b", status: .running, busyWith: .init(line: "Running tests")), digest: BoardDigest(stateAt: now - 12 * 60_000))) == nil)
+        #expect(when(one(thread("a", status: .running), digest: BoardDigest(state: "Two left.", stateAt: now + 30_000))) == "just now")
+        // What it runs is not a status it posted: its line has its own fact, and no time.
+        #expect(when(one(thread("b", status: .running, busyWith: .init(line: "Running tests")), digest: BoardDigest(stateAt: now - 12 * 60_000))) == nil)
         // A host that sends no time for the status.
-        #expect(age(one(thread("u", status: .running), digest: BoardDigest(state: "Two left."))) == nil)
+        #expect(when(one(thread("u", status: .running), digest: BoardDigest(state: "Two left."))) == nil)
         // A master in the batch says its own status wherever it works, under a word or not.
         let sub = one(thread("sub", status: .running, isMaster: true), digest: BoardDigest(state: "Both threads are building.", stateAt: now - 12 * 60_000))
         #expect(sub.group == .working)
-        #expect(age(sub) == "12 min ago")
-        // No row outside Working has one: a landed master's line is its status, with no age; a question is no status.
+        #expect(when(sub) == "12 min ago")
+        // No row outside Working has one: a landed master's line is its status, with no time; a question is no status.
         let landed = one(thread("done", status: .idle, isMaster: true), state: state(landed: ["done"]), digest: BoardDigest(state: "Both threads merged.", stateAt: now - 12 * 60_000))
         #expect(landed.group == .landed)
-        #expect(age(landed) == nil)
-        #expect(age(one(thread("q", status: .waiting), digest: BoardDigest(state: "Two left.", question: "Which copy?", stateAt: now - 12 * 60_000))) == nil)
+        #expect(when(landed) == nil)
+        #expect(when(one(thread("q", status: .waiting), digest: BoardDigest(state: "Two left.", question: "Which copy?", stateAt: now - 12 * 60_000))) == nil)
+    }
+
+    @Test("Working sorts by finish: soonest or latest first, ties and rows with no finish in the board's order, a new row after the held ones") func workingSort() {
+        // boardModel.test.ts "sorting Working by finish". Working, in the board's own order: a, b, c, d, e. Their
+        // finishes, minutes from now; c and e have none.
+        let due: [String: Int] = ["a": 30, "b": 10, "d": 30]
+        let metas = [thread("ask", status: .waiting)] + ["a", "b", "c", "d", "e"].map { thread($0, status: .running) } + [thread("q1", status: .queued), thread("old", status: .idle)]
+        let threads = placed(metas, state: state(landed: ["old"]))
+        func dueOf(_ row: MasterBoard.Placed) -> Int? { due[row.id] }
+        #expect(MasterBoard.WorkingSort.board.next == .soonest)
+        #expect(MasterBoard.WorkingSort.soonest.next == .latest)
+        #expect(MasterBoard.WorkingSort.latest.next == .board)
+        #expect(MasterBoard.WorkingSort.allCases.map(\.name) == ["In the board's order", "Soonest first", "Latest first"])
+        #expect(MasterBoard.WorkingSort(rawValue: "earliest") == nil)
+        // Soonest first, ties in the board's order, the rows with no finish after, in the board's order.
+        #expect(MasterBoard.workingOrder(threads, sort: .soonest, dueOf: dueOf) == ["b", "a", "d", "c", "e"])
+        // Latest first, ties still in the board's order, the rows with no finish still last.
+        #expect(MasterBoard.workingOrder(threads, sort: .latest, dueOf: dueOf) == ["a", "d", "b", "c", "e"])
+        // No order at all for the board's own; only Working's threads are named, though another row has a finish.
+        #expect(MasterBoard.workingOrder(threads, sort: .board, dueOf: dueOf) == nil)
+        #expect(MasterBoard.workingOrder(threads, sort: .soonest) { $0.group == .working ? dueOf($0) : 1 } == ["b", "a", "d", "c", "e"])
+        // The list draws Working's threads in the held order; the other groups keep their own.
+        let order = MasterBoard.workingOrder(threads, sort: .soonest, dueOf: dueOf)
+        func keys(_ order: [String]?) -> [String] {
+            MasterBoard.sections(threads: threads, needs: [], limits: [], steps: ([], []), open: .init(), lookedAt: 0, order: order).flatMap { $0.items.map(\.id) }
+        }
+        #expect(keys(order) == ["r:ask", "r:b", "r:a", "r:d", "r:c", "r:e", "r:q1", "r:old"])
+        #expect(keys(nil) == ["r:ask", "r:a", "r:b", "r:c", "r:d", "r:e", "r:q1", "r:old"])
+        // A row the held order does not name yet goes after the named ones, in the board's order.
+        let working = threads.filter { $0.group == .working }
+        #expect(MasterBoard.inOrder(working, order: ["d", "b", "a"]).map(\.id) == ["d", "b", "a", "c", "e"])
+        #expect(MasterBoard.inOrder(working, order: nil) == working)
+        // A row's finish for the sort: its host's, while it stands and both hosts are in reach.
+        let now = 1_000_000
+        let timed = one(thread("t", status: .running), digest: BoardDigest(eta: ThreadEta(at: now + 60_000, low: now, high: now + 120_000, asOf: now, basis: EtaBasis(from: .history, samples: 3))))
+        #expect(MasterBoard.sortDue(timed, untimed: false, away: false, now: now) == now + 60_000)
+        #expect(MasterBoard.sortDue(timed, untimed: true, away: false, now: now) == nil)
+        #expect(MasterBoard.sortDue(timed, untimed: false, away: true, now: now) == nil)
+        #expect(MasterBoard.sortDue(timed, untimed: false, away: false, now: now + 10 * 60_000) == nil)
     }
 
     @Test("a Working row's own status is new once written after his last look; a host with no mark has nothing new") func newLine() {
@@ -749,10 +814,10 @@ private let evening = 1_796_614_260_000
             let eta = ThreadEta(at: now + 20 * 60_000, low: now, high: now + 40 * 60_000, asOf: now, slip: late, basis: basis)
             return placed([thread("work", status: .running, busyWith: busy)], digests: ["work": BoardDigest(eta: eta)])[0]
         }
-        #expect(MasterBoard.fact(row(quiet, late: 20 * 60_000), now: now, busy: false, timed: true) == RunWords.LineFact(text: "no output for 11m", warn: true))
-        #expect(MasterBoard.fact(row(alive, late: 20 * 60_000), now: now, busy: true, timed: true) == RunWords.LineFact(text: "20 min late", warn: false))
+        #expect(MasterBoard.fact(row(quiet, late: 20 * 60_000), now: now, busy: false, timed: true) == MasterBoard.RowFact(text: "no output for 11m", warn: true))
+        #expect(MasterBoard.fact(row(alive, late: 20 * 60_000), now: now, busy: true, timed: true) == MasterBoard.RowFact(text: "20 min late", warn: false))
         // Late is said only where the row's clock is its finish.
-        #expect(MasterBoard.fact(row(alive, late: 20 * 60_000), now: now, busy: true, timed: false) == RunWords.LineFact(text: "last output 4m ago", warn: false))
+        #expect(MasterBoard.fact(row(alive, late: 20 * 60_000), now: now, busy: true, timed: false) == MasterBoard.RowFact(text: "last output 4m ago", warn: false, run: true))
         // A thread that posted a status of its own has said where it stands: the quieter fact is left off.
         #expect(MasterBoard.fact(row(alive), now: now, busy: false, timed: true) == nil)
         #expect(MasterBoard.fact(row(nil), now: now, busy: true, timed: true) == nil)

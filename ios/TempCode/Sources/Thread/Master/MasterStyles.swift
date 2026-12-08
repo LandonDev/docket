@@ -13,7 +13,7 @@ enum MasterLayout {
     static let consolePadding: CGFloat = 10
     /// A step's console starts at its row's text: past the row's leading column.
     static let stepInset: CGFloat = Layout.textEdge + Layout.glyphWidth + Layout.rowGap
-    /// The head: the sentence, 8 pt, then its one line of controls.
+    /// Between the things on the head's quiet line; and a page's room over its first words.
     static let headGap: CGFloat = 8
     static let headTop: CGFloat = 10
     /// Between a row's two lines.
@@ -41,6 +41,16 @@ enum MasterLayout {
     static let feedSettle: Duration = .milliseconds(400)
     /// How many lines a live row's status may take: a thread's status of the cap's hundred characters is whole on a phone.
     static let statusLines = 2
+    /// How many lines a thread's own status may take beside its time column: the column narrows the sentence, and a
+    /// status of the cap's hundred characters is still whole.
+    static let postedLines = 4
+    /// How long a moved time must hold still before Working, sorted by finish, is ordered again.
+    static let orderSettle: Duration = .milliseconds(400)
+    /// The board's head: 14 pt over the sentence, 6 pt to its quiet line, 10 pt under that. More room over it than
+    /// under: the sentence leads the board.
+    static let leadTop: CGFloat = 14
+    static let leadGap: CGFloat = 6
+    static let leadFoot: CGFloat = 10
     /// How many lines one of the master's updates may take in the account: a status of the cap's hundred characters is whole.
     static let updateLines = 3
     /// What the heading that stays at the list's top covers of it: a row under it cannot be read.

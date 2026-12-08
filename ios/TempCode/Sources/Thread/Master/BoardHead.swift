@@ -3,8 +3,12 @@ import TempCodeClient
 import TempCodeContract
 
 /// The board's head (docs/IOS-DESIGN.md "Master: the batch is the hero"):
-/// the master's newest update in its own words, whole at every width and in
-/// medium weight while he has not seen it; then one quiet line: first when
+/// the master's newest update in its own words, which leads the board
+/// (Landon: the status line did "not look very good or commanding"): the
+/// board's largest text, the title recipe (`TextStep.screen`), medium once
+/// he has seen it and semibold while he has not, in `foreground` both ways,
+/// whole at every width, with more room over it than under. No badge, no
+/// colour and no "new" label: the weight is the cue. Then one quiet line: first when
 /// the batch will be done ("Done about 9:40 AM", and how far that has
 /// slipped in muted words; with no finish on a host that says why, what
 /// holds it), then how old the update is, and the batch's ⋯ at the line's
@@ -32,16 +36,16 @@ struct BoardHead<Menu: View>: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: MasterLayout.headGap) {
+        VStack(alignment: .leading, spacing: MasterLayout.leadGap) {
             sentence
             Tick(every: MasterLayout.tick) { tick in
                 facts(now: Int(tick.timeIntervalSince1970 * 1000))
             }
         }
         .padding(.horizontal, Layout.textEdge)
-        .padding(.top, MasterLayout.headTop)
+        .padding(.top, MasterLayout.leadTop)
         // The list starts under the head's last line, never against it.
-        .padding(.bottom, Layout.rowVertical)
+        .padding(.bottom, MasterLayout.leadFoot)
         .accessibilityIdentifier("board-head")
     }
 
@@ -50,21 +54,21 @@ struct BoardHead<Menu: View>: View {
         if failed {
             HStack(spacing: Layout.rowGap) {
                 Text("Couldn't load the batch")
-                    .textStep(.title, tint: Tint.destructiveText)
+                    .textStep(.screen, weight: .medium, tint: Tint.destructiveText)
                 Spacer(minLength: Layout.rowGap)
                 PillButton("Retry", icon: .arrowClockwise, action: onRetry)
             }
         } else if loading {
             Bones(label: "Loading the status") {
                 Text(boardHeadSample)
-                    .textStep(.title)
+                    .textStep(.screen, weight: .medium)
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         } else if let line = status?.line, !line.isEmpty {
             // Never cut: a cut sentence can say the opposite of the whole one, and a phone has no hover.
             Text(line)
-                .textStep(.title, weight: unseen ? .medium : .regular)
+                .textStep(.screen, weight: unseen ? .semibold : .medium)
                 .multilineTextAlignment(.leading)
                 // Its whole height, whatever the page has left: a squeezed sentence would end in an ellipsis.
                 .fixedSize(horizontal: false, vertical: true)
@@ -73,7 +77,7 @@ struct BoardHead<Menu: View>: View {
                 .accessibilityIdentifier("board-status")
         } else {
             Text("No status yet")
-                .textStep(.title, tint: Ink.muted)
+                .textStep(.screen, weight: .regular, tint: Ink.muted)
         }
     }
 

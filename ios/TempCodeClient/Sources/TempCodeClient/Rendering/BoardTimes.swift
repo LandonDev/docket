@@ -106,24 +106,37 @@ extension MasterBoard {
         time.replacingOccurrences(of: " ", with: "\u{00a0}")
     }
 
-    /// The one fact a Working row adds to its line about what its thread
-    /// runs (`RunWords.lineFact`, the thread's own words for it): whether it
-    /// is alive. Gone quiet past what is normal ("no output for 11m",
-    /// `warn`: the row's one amber thing, since the thread may be stuck) is
-    /// said whichever line the row shows. The quieter facts ("428 of 1471",
-    /// "last output 4m ago") belong to the line of what it runs, so they are
-    /// said only when that is the row's line (`busy`): a thread that posted
-    /// a status of its own has said where it stands. Between the two comes
-    /// the finish that has slipped ("20 min late", muted, from the time its
-    /// clock shows: `timed`, true only where the row's clock is its finish).
-    public static func fact(_ placed: Placed, now: Int, busy: Bool, timed: Bool) -> RunWords.LineFact? {
+    /// A row's fact. `run`: it is the command's own count or sign of life, said with the line of what the thread
+    /// runs as one comma sentence ("Running the sign-in tests, 14 of 40"); the amber fact and a slip stand apart
+    /// from the row's line, at its end under the row's clock (rowBody.ts `RowFact`).
+    public struct RowFact: Hashable, Sendable {
+        public let text: String
+        /// Quiet past what is normal: the row's one amber thing.
+        public let warn: Bool
+        public let run: Bool
+
+        public init(text: String, warn: Bool, run: Bool = false) {
+            self.text = text
+            self.warn = warn
+            self.run = run
+        }
+    }
+
+    /// The one fact a Working row adds about what its thread runs (`RunWords.lineFact`, the thread's own words
+    /// for it): whether it is alive. Gone quiet past what is normal ("no output for 11m", `warn`: the row's one
+    /// amber thing, since the thread may be stuck) is said whichever line the row shows. Then the finish that has
+    /// slipped ("20 min late", muted, from the time its clock shows: `timed`, true only where the row's clock is
+    /// its finish). Either stands apart from the row's line. The quieter facts ("428 of 1471", "last output 4m
+    /// ago", `run`) belong to the line of what it runs, so they are said only when that is the row's line
+    /// (`busy`): a thread that posted a status of its own has said where it stands.
+    public static func fact(_ placed: Placed, now: Int, busy: Bool, timed: Bool) -> RowFact? {
         let fact = RunWords.lineFact(placed.row.meta?.busyWith, now: now)
-        if let fact, fact.warn { return fact }
+        if let fact, fact.warn { return RowFact(text: fact.text, warn: true) }
         if timed, let eta = placed.digest?.eta, EtaWords.etaLive(at: eta.at, now: now) {
             let late = EtaWords.lateFact(slip: eta.slip)
-            if !late.isEmpty { return RunWords.LineFact(text: late, warn: false) }
+            if !late.isEmpty { return RowFact(text: late, warn: false) }
         }
-        return busy ? fact : nil
+        return busy ? fact.map { RowFact(text: $0.text, warn: false, run: true) } : nil
     }
 
     /// A task's name without the estimate it ends with ("Fix the parser (40m)" reads "Fix the parser"; the

@@ -180,6 +180,30 @@ private final class Flag: @unchecked Sendable { var hit = false }
         #expect(w.host == FeedSeen(at: 100, lookedAt: w.now, also: [600, 700, 800, 900, 1_000]))
     }
 
+    @Test("an update he pressed is seen at once, as one that dwelt; outside a visit, or for a key that may not mark, it tells nothing")
+    func pressed() async {
+        w.post(200, 300, 400)
+        // Before any visit: nothing is told.
+        w.visit.see(300)
+        await w.flush()
+        #expect(w.marks.isEmpty)
+        w.visit.attend(true)
+        // The middle one pressed: told by its time, the mark staying under the one he has not read.
+        w.visit.see(300)
+        await w.flush()
+        #expect(w.marks == [Ask(100, [300])])
+        // The oldest pressed next: the mark moves through the unbroken run.
+        w.visit.see(200)
+        await w.flush()
+        #expect(w.marks == [Ask(100, [300]), Ask(300, [])])
+        #expect(w.host?.at == 300)
+        // A key that may not move the mark tells nothing by a press.
+        w.visit.allow(false)
+        w.visit.see(400)
+        await w.flush()
+        #expect(w.marks.count == 2)
+    }
+
     @Test("once the ones missing are shown too, the mark moves to the newest and tells none one by one")
     func missingShown() async {
         w.post(200, 300, 400, 500, 600, 700, 800, 900, 1_000)

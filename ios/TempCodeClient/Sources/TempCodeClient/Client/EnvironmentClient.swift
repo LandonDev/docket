@@ -959,7 +959,8 @@ public final class EnvironmentClient {
     }
 
     /// Fetches backwards until the exact search row is held. The bound and
-    /// progress check keep a missing row or a broken host from looping.
+    /// progress check keep a missing row or a broken host from looping. A
+    /// status post answers the entry before it (`ThreadFold.entryID(atOrBefore:)`).
     public func reveal(_ id: String, seq: Int, maxPages: Int = 100) async -> Int? {
         while peek(id)?.isLoading == true || peek(id)?.isLoadingOlder == true {
             guard !Task.isCancelled else { return nil }
@@ -968,7 +969,14 @@ public final class EnvironmentClient {
         for page in 0...max(0, maxPages) {
             guard !Task.isCancelled, let state = peek(id) else { return nil }
             if let row = state.rows.first(where: { $0.seq == seq && $0.ephemeral != true }) {
-                return state.fold.entryID(for: row)
+                // A status post (the row the board's Updates name) is never a transcript row: it lands on the words
+                // it was said after. Those may be a page further back; every other row resolves exactly, as before.
+                guard case .statusUpdate = row.event else { return state.fold.entryID(for: row) }
+                if let near = state.fold.entryID(atOrBefore: row.seq) { return near }
+                guard page < maxPages, state.moreBefore, let first = state.rows.first(where: { $0.ephemeral != true })?.seq else { return nil }
+                await loadOlder(id)
+                guard let now = peek(id)?.rows.first(where: { $0.ephemeral != true })?.seq, now < first else { return nil }
+                continue
             }
             guard page < maxPages, state.moreBefore,
                   let first = state.rows.first(where: { $0.ephemeral != true })?.seq, seq < first else { return nil }

@@ -75,8 +75,8 @@ private func read(_ list: [BoardAccount.Item]) -> [String] {
     list.map { item in
         switch item {
         case .head: "head"
-        case .update(_, _, let text, let unseen): "\(unseen ? "NEW" : "seen") \(text)"
-        case .said(_, _, let who, let text, _, _): "said \(who.isEmpty ? "" : "\(who): ")\(text)"
+        case .update(_, _, let text, let unseen, _): "\(unseen ? "NEW" : "seen") \(text)"
+        case .said(_, _, let who, let text, _, _, _): "said \(who.isEmpty ? "" : "\(who): ")\(text)"
         case .you(_, _, let text, _): "you \(text)"
         case .day(_, let label): "day \(label)"
         case .more(let count, _): "more \(count)"
@@ -481,6 +481,32 @@ private func line(_ kind: TimelineEntry.Kind, title: String? = nil, text: String
         #expect(words(5 * 60 * 60_000) == "9:12 AM")
         // The host's clock ahead of the phone's.
         #expect(words(-45_000) == "just now")
+    }
+
+    @Test("an entry carries the row a tap goes to: an update's on the master, a thread's post or decision on its own log") func rowsToGoTo() {
+        func entry(_ kind: TimelineEntry.Kind, _ at: Int, seq: Int?, sessionId: String? = nil) -> TimelineEntry {
+            TimelineEntry(kind: kind, at: at, text: "Words.", sessionId: sessionId, title: sessionId == nil ? nil : "Thread", seq: seq)
+        }
+        let entries = [
+            entry(.status, 50, seq: 7), entry(.status, 40, seq: nil),
+            entry(.threadStatus, 30, seq: 3, sessionId: "t"), entry(.decision, 20, seq: 4, sessionId: "t"),
+            // What happened to a thread has no row of its own, though the host sent one; a line of no thread has none.
+            entry(.landed, 10, seq: 9, sessionId: "t"), entry(.threadStatus, 5, seq: 2)
+        ]
+        let input = BoardAccount.Input(entries: entries, headAt: nil, seen: nil, now: NOW, lines: true, earlier: true, more: true)
+        var seqs: [Int: Int?] = [:]
+        for item in BoardAccount.items(input, moveWords: { _, _ in "" }) {
+            switch item {
+            case .update(_, let at, _, _, let seq), .said(_, let at, _, _, _, _, let seq): seqs[at] = seq
+            default: break
+            }
+        }
+        #expect(seqs[50] == .some(7))
+        #expect(seqs[40] == .some(nil))
+        #expect(seqs[30] == .some(3))
+        #expect(seqs[20] == .some(4))
+        #expect(seqs[10] == .some(nil))
+        #expect(seqs[5] == .some(nil))
     }
 
     @Test("a day heading's key names its label and the row under it") func dayKey() {

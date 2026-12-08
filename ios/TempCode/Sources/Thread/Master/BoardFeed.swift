@@ -30,6 +30,13 @@ final class BoardFeed {
     var lines = false
     /// Mark seen is out: the press is busy until the host answers.
     private(set) var marking = false
+    /// How he ordered Working (`MasterBoard.WorkingSort`): this device's choice for this master, kept.
+    private(set) var sort: MasterBoard.WorkingSort
+    /// Working's order as drawn (`MasterBoard.workingOrder`), held still until a moved time has settled.
+    private(set) var order: [String]?
+    /// The sort the held order was taken under. Under another (his press, the board's first draw) the order
+    /// wanted is drawn at once.
+    @ObservationIgnored private var orderOf: MasterBoard.WorkingSort?
     /// The rule under the unseen updates can be read on screen.
     private(set) var ruleShown = false
 
@@ -75,6 +82,7 @@ final class BoardFeed {
         self.client = client
         self.masterId = masterId
         self.reader = reader
+        sort = UserDefaults.standard.string(forKey: Self.sortKey(client, masterId)).flatMap(MasterBoard.WorkingSort.init(rawValue:)) ?? .board
         visit = SeenVisit(deps: .init(
             host: { [weak client] in client?.board(masterId)?.seen },
             mark: { [weak client] at, also in
@@ -290,6 +298,37 @@ final class BoardFeed {
     }
 
     // MARK: his presses
+
+    /// He pressed an update to go to that moment: it has been before him by his own act, and counts as seen.
+    func see(_ at: Int) {
+        visit.see(at)
+    }
+
+    // MARK: Working by finish
+
+    private static func sortKey(_ client: EnvironmentClient, _ masterId: String) -> String {
+        "board.workingSort.\(client.environment.id).\(masterId)"
+    }
+
+    /// His press on Working's "Done by": soonest first, latest first, the board's own order.
+    func cycleSort() {
+        sort = sort.next
+        UserDefaults.standard.set(sort.rawValue, forKey: Self.sortKey(client, masterId))
+    }
+
+    /// Whether the held order belongs to the sort in use; false after his press and on a first draw.
+    var orderSettled: Bool { orderOf == sort }
+
+    /// The order Working is drawn in: the held one, or `wanted` at once where none was taken under this sort.
+    func held(_ wanted: [String]?) -> [String]? {
+        orderSettled ? order : wanted
+    }
+
+    /// Take `wanted` as the order drawn.
+    func settle(_ wanted: [String]?) {
+        if order != wanted { order = wanted }
+        orderOf = sort
+    }
 
     /// Mark seen: everything up to the newest update known at the press. The split goes with the host's answer; a
     /// refusal is thrown and leaves it.

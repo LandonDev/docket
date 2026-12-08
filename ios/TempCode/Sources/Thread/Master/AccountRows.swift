@@ -16,11 +16,14 @@ struct BoardAccountRow: View {
     let item: BoardAccount.Item
     let feed: BoardFeed
     let now: Int
-    /// Where a thread line's thread opens; nil when the board no longer lists it.
-    let link: (String) -> Route?
+    /// Where a thread line's thread opens, at the row of its post or its decision where the host names one; nil
+    /// when the board no longer lists it.
+    let link: (String, Int?) -> Route?
     let block: ActionBlock?
     /// His message's row in the master's chat.
     let onJump: (Int?) -> Void
+    /// A tap on one of the master's updates: the chat goes to where it was posted (its time, its row).
+    let onUpdate: (Int, Int) -> Void
     let onMarkSeen: (Int) -> Void
     let onOlder: (_ retry: Bool) -> Void
     let onRetry: () -> Void
@@ -31,8 +34,8 @@ struct BoardAccountRow: View {
         switch item {
         case .head:
             EmptyView()
-        case .update(_, let at, let text, let unseen):
-            timed(at) {
+        case .update(_, let at, let text, let unseen, let seq):
+            let row = timed(at) {
                 Text(text)
                     .textStep(.title, weight: unseen ? .medium : .regular, tint: unseen ? Ink.foreground : Ink.muted)
                     // The master's own words are what he came for: three lines hold a status of the cap's hundred characters.
@@ -41,9 +44,20 @@ struct BoardAccountRow: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel(unseen ? "\(BoardAccount.unseenLabel). \(time(at)). \(text)" : "\(time(at)). \(text)")
+            // A tap goes to that moment in the master's chat (Landon: "Clicking on a message in the timeline should
+            // jump the transcript to then"); from a host that names no row the update is plain.
+            Group {
+                if let seq {
+                    Button { onUpdate(at, seq) } label: { row }
+                        .buttonStyle(.pressableStatic)
+                        .accessibilityHint(BoardAccount.updateHint)
+                } else {
+                    row
+                }
+            }
             .modifier(SeenWatch(at: unseen ? at : nil, feed: feed))
             .accessibilityIdentifier(unseen ? "board-update-unseen" : "board-update")
-        case .said(_, let at, let who, let text, let mark, let sessionId):
+        case .said(_, let at, let who, let text, let mark, let sessionId, let seq):
             let line = timed(at, quiet: true) {
                 HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
                     saidMark(mark)
@@ -59,7 +73,7 @@ struct BoardAccountRow: View {
                 }
             }
             .accessibilityElement(children: .combine)
-            if let route = sessionId.flatMap(link) {
+            if let route = sessionId.flatMap({ link($0, seq) }) {
                 line.background(NavigationLink(value: route) { EmptyView() }.opacity(0))
             } else {
                 line
@@ -277,6 +291,37 @@ struct ThreadLinesToggle: View {
         }
         .buttonStyle(.pressableStatic)
         .accessibilityIdentifier("board-thread-lines")
+    }
+}
+
+/// Working's "Done by" over its clock column, as a press (docs/IOS-DESIGN.md "Working by finish"; Landon: "an
+/// option to sort the working threads by estimate done time each way"): it cycles soonest first, latest first and
+/// the board's own order. While a sort is on an arrow stands before the word (up for soonest, down for latest) and
+/// the word reads in `foreground`; its name says the order on.
+struct DoneByPress: View {
+    let sort: MasterBoard.WorkingSort
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Layout.tagGap) {
+                if sort != .board {
+                    Glyph(sort == .soonest ? .arrowUp : .arrowDown, size: .small)
+                        .foregroundStyle(Ink.foreground)
+                        .accessibilityHidden(true)
+                }
+                Text(MasterBoard.doneBy)
+                    .textStep(.stamp, tint: sort == .board ? nil : Ink.foreground)
+                    .lineLimit(1)
+            }
+            .padding(MasterLayout.pressReach)
+            .contentShape(Rectangle())
+            .padding(-MasterLayout.pressReach)
+        }
+        .buttonStyle(.pressableStatic)
+        .accessibilityLabel("\(MasterBoard.doneBy), \(sort.name)")
+        .accessibilityHint("Changes the order of Working")
+        .accessibilityIdentifier("board-working-sort")
     }
 }
 
