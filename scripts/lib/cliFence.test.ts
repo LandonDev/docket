@@ -14,6 +14,11 @@ it('refuses every provider CLI start but a bare --version or --help', () => {
   expect(isProviderCli('/Users/landon/.local/bin/claude', ['--version'])).toBe(false)
   expect(isProviderCli('/Users/landon/.local/bin/fx', ['--help'])).toBe(false)
   expect(isProviderCli('/Users/landon/.local/bin/fx', ['--help', 'acp'])).toBe(true)
+  // Google's agy under either name (the installer's `agy`, the tarball's `antigravity`): no test server starts one.
+  expect(isProviderCli('/home/agents/.local/bin/agy', ['acp', '--gemini-dir', '/p', '--app-data-dir', 'antigravity-acp'])).toBe(true)
+  expect(isProviderCli('/tmp/agy-probe/bin/antigravity', ['acp'])).toBe(true)
+  expect(isProviderCli('C:\\Users\\x\\AppData\\Local\\agy\\bin\\agy.exe', ['usage', '--json'])).toBe(true)
+  expect(isProviderCli('/home/agents/.local/bin/agy', ['--version'])).toBe(false)
   expect(isProviderCli('git', ['status'])).toBe(false)
   expect(isProviderCli('/usr/bin/claude-wrapper', ['x'])).toBe(false)
 })

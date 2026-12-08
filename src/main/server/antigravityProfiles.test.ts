@@ -10,6 +10,7 @@ import {
   agyUsageRun,
   configureAntigravityProfiles,
   profileDir,
+  profileSlots,
   removeProfile
 } from './antigravityProfiles'
 
@@ -35,6 +36,14 @@ describe('an Antigravity account has a profile folder of its own', () => {
     expect(dir).toBe(join(root, 'landon@example.com'))
     expect(modeOf(root)).toBe(0o700)
     expect(modeOf(dir)).toBe(0o700)
+  })
+
+  it('lists the accounts with a folder here, by name, and none before the root exists', () => {
+    expect(profileSlots()).toEqual([])
+    profileDir('work')
+    profileDir('spare')
+    writeFileSync(join(root, 'stray.txt'), 'x')
+    expect(profileSlots()).toEqual(['spare', 'work'])
   })
 
   it('names an unsafe account safely and keeps two accounts apart', () => {

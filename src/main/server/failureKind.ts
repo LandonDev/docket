@@ -4,6 +4,7 @@ import { isRoutedProvider, routedProviderOf, SIGN_IN_NAME, type RoutedProvider }
 import { CONTEXT_THRASH_SUMMARY, fallbackFailure, TURN_ENDED_SUMMARY } from '@shared/failureFallback'
 import { CLI_THRASH, parseContextThrashRow } from '@shared/contextThrash'
 import { splitPath } from 'aliax-core'
+import { AGY_MODEL_REFUSED, AGY_NO_CAPACITY, AGY_PROTOCOL_UNKNOWN, AGY_SIGNED_OUT, resetIn } from './drivers/harness/antigravityWords'
 import type { NetworkInfo } from './gatewayCore'
 
 /**
@@ -146,6 +147,14 @@ export function failureKindOf(ctx: FailureContext): FailureKind {
     if (gateway?.status === 402 || QUOTA.test(text)) return 'quota'
     if (gateway?.status === 429 || ctx.limit || RATE_LIMITED.test(text)) return 'rate_limited'
   }
+  if (ctx.provider === 'antigravity') {
+    // agy's own refusals, in the words its driver's rows carry (drivers/antigravity.ts). It takes no gateway lane,
+    // so there is no refusal of ours to read: ACP's -32000 "Authentication required" is the whole of "signed out".
+    if (text.includes(AGY_SIGNED_OUT) || /Authentication required/i.test(text)) return 'oauth_expired'
+    if (text.includes(AGY_PROTOCOL_UNKNOWN) || AGY_MODEL_REFUSED.test(text)) return 'model_unavailable'
+    // A 503: no room for the model at Google. It lifts by itself, as a per-minute limit does.
+    if (text.includes(AGY_NO_CAPACITY)) return 'rate_limited'
+  }
   if (gateway?.status === 401 && gateway.code && TOKEN_EXPIRED.test(gateway.code)) return 'token_expired'
   if (TOKEN_EXPIRED.test(text)) return 'token_expired'
   if (OAUTH_EXPIRED.test(text) || gateway?.status === 401 || gateway?.status === 403) return 'oauth_expired'
@@ -221,6 +230,9 @@ export function describeFailure(kind: FailureKind, ctx: FailureContext, room: bo
   const model = ctx.model ?? 'The model'
   switch (kind) {
     case 'oauth_expired':
+      if (ctx.provider === 'antigravity') {
+        return { summary: 'Not signed in to Antigravity', cause: 'No Google account is signed in for it on this computer. agy keeps its own sign-in, and each computer signs in for itself.' }
+      }
       if (!account && isRoutedProvider(ctx.provider) && NOT_SIGNED_IN.test(ctx.message)) {
         return { summary: `Not signed in to ${SIGN_IN_NAME[ctx.provider]}`, cause: 'No account on this host is signed in.' }
       }
@@ -261,6 +273,15 @@ export function describeFailure(kind: FailureKind, ctx: FailureContext, room: bo
           cause: "The team's per-minute request or token limit is spent; the thread retries once it lifts."
         }
       }
+      if (ctx.provider === 'antigravity') {
+        if (ctx.message.includes(AGY_NO_CAPACITY)) {
+          return { summary: `Google has no capacity for ${ctx.model || 'this model'} right now`, cause: "Google's servers are full for this model. Another model can take the thread." }
+        }
+        return {
+          summary: `${account ?? 'The Google account'} hit its Antigravity ${limitLabel(ctx.limit?.window)}`,
+          cause: 'The usage window is spent until it resets. Another model can take the thread.'
+        }
+      }
       const label = limitLabel(ctx.limit?.window)
       return {
         summary: account ? `${account} hit its ${label}` : `${provider} answered with a ${label}`,
@@ -282,6 +303,9 @@ export function describeFailure(kind: FailureKind, ctx: FailureContext, room: bo
             : 'The plan has nothing left to spend; top it up or route the thread to another account.'
       }
     case 'model_unavailable':
+      if (ctx.provider === 'antigravity' && ctx.message.includes(AGY_PROTOCOL_UNKNOWN)) {
+        return { summary: 'The installed agy speaks a protocol Docket does not know', cause: 'Update Docket, or install an agy version it was proven with. Another model can take the thread.' }
+      }
       return {
         summary: `${model} is not available on this host`,
         cause:
@@ -348,7 +372,8 @@ export function classifyFailure(ctx: FailureContext): Failure {
   const room = cap ? (ctx.roomElsewhere?.() ?? null) : null
   const { summary, cause } = describeFailure(kind, ctx, room)
   // The stop a board reads: which window, and when the model is back (src/shared/limitResume.ts).
-  const resetsAt = cap ? (ctx.opensAt?.() ?? null) : null
+  // Antigravity's accounts are not on the host's books: the reset is the one agy itself named, kept in the row's words.
+  const resetsAt = cap ? (ctx.opensAt?.() ?? (ctx.provider === 'antigravity' ? resetIn(ctx.message) : null)) : null
   const limit = cap && (ctx.limit || resetsAt !== null) ? { limit: { ...(ctx.limit ? { window: ctx.limit.window } : {}), resetsAt } } : {}
   return { kind, account: refusedAccount(ctx), summary, cause, ...(room === null ? {} : { roomElsewhere: room }), ...limit }
 }

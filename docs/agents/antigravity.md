@@ -47,9 +47,8 @@ facts with `setAntigravityHost({ installed })` (fed by G2's binary lookup) and
   models for it. The model picker, Settings → Model picker, a computer's agent
   apps, the provider select and second-opinion targets all go through them.
 - `HarnessIcon` draws nothing for it until G11 adds the mark.
-- `BUILT_IN_DRIVERS.antigravity` is `antigravityPlaceholderDriver`
-  (drivers/antigravity.ts), which refuses every start with
-  `ANTIGRAVITY_NOT_BUILT` ("Antigravity is not built yet") until G4 replaces it.
+- `BUILT_IN_DRIVERS.antigravity` is `antigravityDriver` (drivers/antigravity.ts,
+  "The driver" below). A thread reaches it only on a host that offers the provider.
 - The CATALOG row has no models; G9 adds them. It is not in
   `PROBED_PROVIDERS`.
 
@@ -162,7 +161,10 @@ src/main/server/antigravityProfiles.ts, set up at boot by
 - On macOS only, `SSH_CONNECTION` is set to `MAC_FAKE_SSH_CONNECTION` unless a real
   one is inherited: agy 1.5 keeps every profile's sign-in in one keyring entry unless
   it believes it runs over SSH. G8 proves, signed in, whether 1.5.26 still needs it
-  and removes it if not.
+  and removes it if not. A thread's child gets it on every computer anyway (the
+  driver's `noBrowser`, "The driver" below), so `authenticate` can open no browser.
+- `profileSlots()`: the accounts that have a folder here; with no routed account, a
+  thread runs in the first.
 - `removeProfile(account)` deletes the folder and everything agy kept there.
   Signing out first (ACP `logout`) is G5's.
 
@@ -196,6 +198,221 @@ parsing the output, are G9's.
 - The Mac's Keychain left untouched with file storage forced (and whether the fake
   `SSH_CONNECTION` is still needed).
 - `agy usage` reading the sign-in through `agyUsageRun`'s links.
+
+## The driver
+
+`src/main/server/drivers/antigravity.ts` is the `HarnessDriver`. Under it,
+`drivers/harness/antigravityEngine.ts` is the wire (one child, one ACP session),
+`antigravityProtocol.ts` the pure mapping both ways, `antigravityOutcome.ts` the
+one read of agy's own session log, and `antigravityWords.ts` the words its error
+rows carry. It speaks newline JSON-RPC through `JsonRpcClient`
+(`harness/jsonRpc.ts`, which now keeps a refusal's code as `JsonRpcError` and
+hands a stdout line that is no JSON to `onText`).
+
+What it never does: read, hold, copy, log or send a Google token; open agy's
+token file; call a Google endpoint; take a gateway lane. The child makes its own
+calls under the sign-in in its own profile. A test reads the five source files
+and fails on a token file's name or a Google API address.
+
+### Start
+
+1. `resolveAgyBinary()`, then the profile: `antigravityProfile(route)` is the
+   routed account's folder by its slot (a row `<slot>@<host>` uses the slot's
+   folder, so sign-in must use `profileDir(slot)`); with no route yet, the first
+   folder under `antigravity-accounts` (`profileSlots()`); with none, the start
+   fails "Antigravity is not signed in on this computer".
+2. `agy acp --gemini-dir <profile> --app-data-dir antigravity-acp` in the thread's
+   folder, below the server (`spawnChild` → `spawnLowered('harness')`), with
+   `agyEnv` over the login PATH and the process guard's marks.
+   **`SSH_CONNECTION` is always set** (`noBrowser`): on 1.5.26 `authenticate`
+   opens a browser when agy thinks one can be reached, and answers `-32603` "No
+   browser is available here" when it thinks it runs over SSH. A thread start
+   must never begin a Google sign-in.
+3. `initialize` as `clientInfo {name: "docket", title: "Docket", version: <the
+   app's>}` with `fs.readTextFile: false`, `fs.writeTextFile: false`,
+   `terminal: false`: agy runs its own shell and writes files itself.
+   `readHandshake` refuses a protocol not in `AGY_PROTOCOLS` (1 today) before any
+   other call: "This agy (…) speaks an ACP protocol this Docket does not know: it
+   answered protocol 2, and Docket knows 1."
+4. `authenticate {methodId: "oauth-personal"}`, before any session call, as T3
+   Code does. Its answer is not judged: the words of a refusal move between
+   versions.
+5. The session. With a native id: `session/resume`, and if agy refuses that in
+   any way but "no such session", `session/load`, whose replayed updates make no
+   rows. With none: `session/new`. `-32000` "Authentication required" on the
+   session call is the one sign of a signed-out profile.
+
+A session agy has no record of (`-32002`, or resume and load both refused) is
+**lost**: the engine throws `AgySessionLost`, the driver tells the registry
+(`nativeSessionLost`) and fails the start with words that say what comes next.
+The registry forgets the id and starts fresh with the thread's own transcript
+(`antigravity` is in `NATIVE_RESUME_PROVIDERS`, sessions.ts). This is what a
+switch of Google account will do, since a session lives in one account's profile
+on one computer.
+
+### A turn
+
+- **Prompt** (`promptBlocks`): an image agy takes (png, jpeg, webp, bmp, up to
+  10 MiB) inline; a text file up to 1 MiB that decodes as UTF-8 as an embedded
+  resource; a PDF as a `resource_link` that names its type, which is what T3's
+  adapter sends; everything else, and whatever is too large or unreadable, as a
+  `resource_link`. 50 MiB inline in one message. No attachment fails a send.
+- **Model and effort**, before each prompt (`engine.select`):
+  `session/set_config_option` on the session's `model` select, then on its
+  `thought_level` select (the levels are the current model's own). Nothing is
+  sent for what the session already has. `session/set_model` only for an agy that
+  lists models the old way (`models.availableModels`). A model the account is not
+  offered fails the turn: "Antigravity model X is not available for this Google
+  account".
+- **Updates** (`eventsOfUpdate`): `agent_message_chunk` → text,
+  `agent_thought_chunk` → thinking, `tool_call` and `tool_call_update` → a tool
+  row and its result (agy's `CommandLine`/`Cwd` become `command`/`cwd`, its
+  `combinedOutput` the result), `plan` and agy's own `update_steps` calls → the
+  plan, `usage_update` → the context reading and the end of a reply. An update
+  for another session id (a subagent's) is dropped. The tokens of a turn come
+  from the `session/prompt` answer's `usage` (input plus cached reads; output
+  already holds the thinking).
+- **Approvals.** agy refuses the `yolo` and `auto_edit` modes, so its session
+  stays in `default`, where it asks, and the thread's access is answered here.
+  Every ask goes to `ctx.requestApproval`, where the registry decides for Away
+  and for Full access by the rule every provider follows (`askDeciderOf`,
+  `decideAsk`, src/shared/away.ts): no card, agy gets its `allow_once` option.
+  Auto-accept edits answers what touches files itself (`editsAllow`: edit, read,
+  search, delete, move) and asks for a command, a fetch and anything unnamed.
+  Supervised asks for all of it. A Deny sends `reject_once`; an ask with no such
+  option, and every ask open at a Stop, is answered `cancelled`.
+- **Questions.** agy's own questions come through the permission method with a
+  call id that starts `interaction_`; their choices are answers. They are
+  question cards, never approvals.
+- **Stop** is `session/cancel`, after every open ask is answered `cancelled`; agy
+  then answers the prompt `cancelled`. A prompt it does not answer within 10 s
+  ends the turn and puts the process down; the next message resumes the session.
+- **Steer.** A send into an open turn with a steer id is a second
+  `session/prompt` (agy 1.5.0 and later). agy answers the running prompt
+  `end_turn` and carries on under the new one, so the turn ends when no prompt is
+  open, and the tokens of both count. The registry stamps the steer received at
+  the turn's next output.
+- **Compaction** is agy's own `/compact`, sent as a prompt: by `compact()`, or
+  when he types it. The turn is bracketed by compaction rows with the context
+  reading before and after. A session that has said what commands it offers, with
+  no `compact` among them, refuses.
+- **A reply agy starts by itself** (a command it kept running past its turn ended)
+  opens a turn with no prompt of ours and ends at its `usage_update`.
+
+### How a turn that failed is told
+
+agy reports an upstream failure as a chat message and `end_turn`. Only a spent
+quota is typed on the wire (`stopReason: "refusal"`). So at a turn's end the
+engine also reads agy's own record of it: the last step the prompt added to
+`<profile>/antigravity-acp/conversations/<session id>.db`, when that step is an
+error (`antigravityOutcome.ts`, after T3's `AntigravityTurnOutcome.ts`). The read
+is the only one Docket makes in agy's folder: read-only, a plain file and never a
+link, the `steps` table alone, one row, 16 KiB of its text.
+
+| what agy said | the row | the failure (`failureKind.ts`) |
+|---|---|---|
+| `-32000` "Authentication required", or a 401 in the log | "Antigravity is not signed in on this computer: …" | `oauth_expired`, "Not signed in to Antigravity" |
+| `refusal`, `QUOTA_EXHAUSTED`, "5-hour usage limit reached" | agy's words, plus "(resets <time>)" when it gave one | `rate_limited`, window `5h`, with `limit.resetsAt` |
+| the same with "weekly", or a reset more than a day off | as above | `rate_limited`, window `weekly` |
+| a 429 that names no quota | "Antigravity rate limit (429): …" | `rate_limited`, window `transient` |
+| a 503 or `UNAVAILABLE` | "Google has no capacity for this model right now (503): …" | `rate_limited`, window `transient`: the host tries again on its clock |
+| a protocol with no fixture | "This agy … speaks an ACP protocol this Docket does not know…" | `model_unavailable`, with its own two lines |
+| a model the account lacks | "Antigravity model X is not available…" | `model_unavailable` |
+| the process died, or 15 quiet minutes | "agy exited unexpectedly (…)", "…the harness was lost" | `harness_crashed` |
+
+The reset comes from agy's own words: a `quotaResetTimeStamp`, a Go duration
+(`quotaResetDelay`, `retryDelay`, "Resets in 4h12m3s"), or "Resets in 2 days".
+It rides in the row's words (`withReset`), and `classifyFailure` reads it back
+(`resetIn`) while the account is not on the host's books; `ctx.observeLimit` is
+called too, so routing has it once the account is.
+
+agy's words pass `redact` before they reach a row. Its stderr is kept only as the
+last three lines of an exit's words, redacted, and is never logged.
+`TEMP_CODE_AGY_TRACE=1` logs one line per frame, the method alone.
+
+### Versions and fixtures
+
+`drivers/fixtures/antigravity/<version>/` holds transcripts
+(`README.md` there says which are recorded and which are written);
+`harness/antigravityFakeAcp.mjs` plays one as a stand-in `agy acp`. 1.5.26's
+signed-out handshake is a recording. The handshake has moved between versions
+(protocol 2 on T3's 1.1.1 fixture, 1 on 1.5.26): a new pinned version gets its
+own folder before its protocol number is added to `AGY_PROTOCOLS`.
+
+`scripts/lib/cliFence.ts` knows `agy` and `antigravity`: a test server starts
+neither.
+
+### Seams left for later threads
+
+- **App tools over MCP (G7):** `antigravityMcpServers(session)` in
+  drivers/antigravity.ts returns the session's `mcpServers` for `session/new`,
+  `session/resume` and `session/load` alike (`sessionParams`). It returns none.
+  An entry is `AgyMcpServer` (`type: "http"`, name, url, headers); the engine
+  sends none to an agy that does not advertise HTTP MCP. The asks for the app's
+  own tools arrive in `onPermission` like any other; a rule that lets them pass
+  with no card belongs there, beside `editsAllow`.
+- **Models and quota (G9):** a live session's model list and thinking levels are
+  `engine.state.options` (`configOptionsOf`, `modelOption`, `thoughtOption`),
+  kept current from `config_option_update`. `startAgyEngine` is usable as the
+  short-lived probe. Limits reach routing through `ctx.observeLimit`;
+  `ctx.observeUsage` is not called (agy sends no usage windows over ACP).
+- **Prompts, skills, notes (G10):** `antigravitySystemPrompt(session)` returns the
+  text for `_meta.antigravity.systemPrompt.append`, sent on new, resume and load
+  where agy advertises it. It returns null. Skill expansion belongs in `send()`
+  before `promptBlocks`. The handle has no `whisper`; `engine.steer(blocks)` is
+  the call one would make.
+- **Switching (G11):** `antigravityProfile(route)` is the one place a thread's
+  account becomes a folder.
+
+### Proofs
+
+- `harness/antigravityProtocol.test.ts`, `antigravityOutcome.test.ts`: the mapping
+  and the log read.
+- `harness/antigravityEngine.test.ts`, `drivers/antigravity.test.ts`: the wire and
+  the driver against the fake agy: handshake, signed out, a streamed turn, a tool
+  call, an approval asked and answered, cancel, a steer, resume, load, a lost
+  session, a quota stop, an unknown protocol, the model and effort, compaction, a
+  death mid-turn.
+- `drivers/antigravity.registry.test.ts`: the registry with the real driver: Full
+  access and Away answer agy's asks with no card, a signed-out start lands as a
+  row whose failure is `oauth_expired`.
+- `drivers/antigravity.real.test.ts`: Google's real signed-out binary through the
+  driver, opt-in: `TEMP_CODE_AGY_REAL=/tmp/agy-probe/bin/antigravity NODE_ENV=test
+  bunx vitest run src/main/server/drivers/antigravity.real.test.ts`. Run on the box
+  2026-12-08: "Antigravity is not signed in on this computer: Authentication
+  required" → `oauth_expired`. Never run it on a Mac that holds a Google sign-in
+  in its Keychain until the live proof shows the profile keeps agy out of it.
+
+### Not yet proven (needs a signed-in Google account)
+
+Everything below is written from T3 Code's source and agy's changelog, and has
+run only against the fake.
+
+1. `authenticate` on a signed-in profile answers at once, and `session/new` then
+   returns a session with `configOptions`.
+2. A streamed turn: the update kinds and their fields, and `usage_update` at each
+   reply's end.
+3. Tool calls: `rawInput.CommandLine`, `rawOutput.combinedOutput`, an edit's diff
+   content, the `update_steps` checklist, the titles ("Running …", "Run …?").
+4. A permission request's option kinds and ids, and that `selected` with the
+   `allow_once` or `reject_once` id is taken.
+5. A question's shape (`interaction_` call ids).
+6. `session/cancel` ending a turn with `stopReason: "cancelled"`, and within 10 s.
+7. A second `session/prompt` mid-turn steering, the first answered `end_turn`.
+8. `session/resume` after a restart with no replay; what agy answers for an id it
+   does not have (`-32002` is from its changelog).
+9. `session/set_config_option` for the model and for the thinking level, and the
+   ids those options carry.
+10. `/compact` as a prompt, whether `available_commands_update` lists it, and
+    what the context reads after it.
+11. The session log: its path, the `steps` table, error step type 17, for 1.5.26.
+12. The words and reset time of a real 5-hour and weekly limit; a real 503.
+13. `_meta.antigravity.systemPrompt.append` reaching the model.
+14. Images and embedded text reaching the model; a PDF link being opened.
+15. On a Mac: a signed-out start opens no browser, and the sign-in stays in the
+    profile's file with `SSH_CONNECTION` set.
+16. A reply agy starts by itself after a background command, and whether an idle
+    thread's handle is kept long enough to see it.
 
 ## The slices and who builds them
 

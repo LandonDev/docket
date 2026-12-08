@@ -1,4 +1,4 @@
-import { chmodSync, lstatSync, mkdirSync, rmSync, symlinkSync } from 'node:fs'
+import { chmodSync, lstatSync, mkdirSync, readdirSync, rmSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { museAccountDirName } from '@shared/museSettings'
 import { AGY_NO_UPDATE } from './drivers/binaries'
@@ -63,6 +63,18 @@ export function profileDir(account: string): string {
   chmodSync(root, 0o700)
   chmodSync(dir, 0o700)
   return dir
+}
+
+/** The accounts that have a profile folder on this computer, by name. A thread no account is routed to runs in the first (drivers/antigravity.ts `antigravityProfile`). */
+export function profileSlots(): string[] {
+  try {
+    return readdirSync(rootOrThrow(), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort()
+  } catch {
+    return []
+  }
 }
 
 /** Deletes an account's profile folder and all agy kept in it. Sign-out first is G5's (ACP `logout`). */

@@ -339,15 +339,63 @@ describe('context_overflow', () => {
   })
 })
 
+// Antigravity takes no gateway lane: its verdicts come from the words its driver's rows carry (drivers/antigravity.ts).
+describe("antigravity's rows", () => {
+  const agy = (over: Partial<FailureContext> = {}): FailureContext => ctx({ provider: 'antigravity', model: 'gemini-4-carbon', account: null, accountKnown: null, ...over })
+
+  it('signed out: ACP -32000 "Authentication required", from the recorded 1.5.26 answers', () => {
+    for (const message of [
+      'Antigravity is not signed in on this computer: No browser is available here (this is a remote (SSH) session, so the browser\'s sign-in redirect can\'t reach this machine). Run `agy acp --login` in a terminal on this machine, then retry; or use a Gemini API key.',
+      'Antigravity is not signed in on this computer: Authentication required',
+      'Antigravity is not signed in on this computer: no Google account has a profile here',
+      'Authentication required'
+    ]) {
+      expect(classifyFailure(agy({ message })), message).toMatchObject({ kind: 'oauth_expired', summary: 'Not signed in to Antigravity', account: null })
+    }
+    // The same words from another provider keep that provider's reading.
+    expect(failureKindOf(ctx({ message: 'Authentication required' }))).toBe('unknown')
+  })
+
+  it('the 5-hour and the weekly limit, each with the reset time agy gave', () => {
+    const five = classifyFailure(agy({ message: 'Antigravity: 5-hour usage limit reached (resets 2026-12-08T13:00:00.000Z)', limit: { window: '5h' } }))
+    expect(five).toMatchObject({ kind: 'rate_limited', summary: 'The Google account hit its Antigravity 5-hour limit', limit: { window: '5h', resetsAt: Date.UTC(2026, 11, 8, 13) } })
+    const weekly = classifyFailure(agy({ message: 'Antigravity: weekly usage limit reached (resets 2026-12-11T09:00:00.000Z)', limit: { window: 'weekly' }, account: 'spare@env_box' }))
+    expect(weekly).toMatchObject({ kind: 'rate_limited', summary: 'spare@env_box hit its Antigravity weekly limit', limit: { window: 'weekly', resetsAt: Date.UTC(2026, 11, 11, 9) } })
+    // No time from agy: the window alone, and no reset is made up.
+    expect(classifyFailure(agy({ message: 'Antigravity: 5-hour usage limit reached', limit: { window: '5h' } })).limit).toEqual({ window: '5h', resetsAt: null })
+    // The host's own books win once the account is on them.
+    expect(classifyFailure(agy({ message: 'Antigravity: 5-hour usage limit reached (resets 2026-12-08T13:00:00.000Z)', limit: { window: '5h' }, opensAt: () => 42 })).limit?.resetsAt).toBe(42)
+    // A reset in another provider's words is not read.
+    expect(classifyFailure(ctx({ message: 'usage limit reached (resets 2026-12-08T13:00:00.000Z)', limit: { window: '5h' } })).limit?.resetsAt).toBeNull()
+  })
+
+  it('a 503 is a limit that lifts by itself, named as capacity', () => {
+    const failure = classifyFailure(agy({ message: 'Google has no capacity for this model right now (503): No capacity available for model gemini-4-carbon on the server', limit: { window: 'transient' } }))
+    expect(failure).toMatchObject({ kind: 'rate_limited', summary: 'Google has no capacity for gemini-4-carbon right now', limit: { window: 'transient', resetsAt: null } })
+    expect(failure.cause).toBe("Google's servers are full for this model. Another model can take the thread.")
+  })
+
+  it('an agy whose protocol Docket does not know, and a model the account is not offered', () => {
+    const protocol = classifyFailure(agy({ message: 'This agy (agy_acp_server_1.1.1) speaks an ACP protocol this Docket does not know: it answered protocol 2, and Docket knows 1. Update Docket, or install an agy it was proven with.' }))
+    expect(protocol).toMatchObject({ kind: 'model_unavailable', summary: 'The installed agy speaks a protocol Docket does not know' })
+    expect(classifyFailure(agy({ message: 'Antigravity model gemini-3.8-flash is not available for this Google account', model: 'gemini-3.8-flash' }))).toMatchObject({ kind: 'model_unavailable', summary: 'gemini-3.8-flash is not available on this host' })
+  })
+
+  it('a dead or silent agy is a crashed harness', () => {
+    expect(failureKindOf(agy({ message: 'agy exited unexpectedly (2): panic: runtime error' }))).toBe('harness_crashed')
+    expect(failureKindOf(agy({ message: 'Antigravity sent nothing for 15 minutes with a turn open: the harness was lost' }))).toBe('harness_crashed')
+  })
+})
+
 // Council round 4 (O F3.1): the card's cause read "…no reason." for one kind and "…in a row" for another.
 describe('every cause', () => {
   it('is a sentence that ends in a period, for every kind and its variants', () => {
-    const messages = ['', 'context thrash: 4 compactions in 6 min; first request 167k of 200k', 'context thrash: 4 compactions in 1 min', 'Claude Code: context refilled', 'Credit balance is too low', 'error_max_turns', 'something odd']
+    const messages = ['', 'context thrash: 4 compactions in 6 min; first request 167k of 200k', 'context thrash: 4 compactions in 1 min', 'Claude Code: context refilled', 'Credit balance is too low', 'error_max_turns', 'something odd', 'Google has no capacity for this model right now (503)', 'speaks an ACP protocol this Docket does not know']
     const causes = new Set<string>([fallbackFailure().cause])
     for (const kind of FailureKindSchema.options)
       for (const message of messages)
         for (const room of [true, false, null])
-          for (const over of [{}, { provider: 'codex', model: 'gpt-6.1-sol' }, { account: 'work' }] as Partial<FailureContext>[])
+          for (const over of [{}, { provider: 'codex', model: 'gpt-6.1-sol' }, { account: 'work' }, { provider: 'antigravity', model: 'gemini-4-carbon' }] as Partial<FailureContext>[])
             causes.add(describeFailure(kind, ctx({ message, ...over }), room).cause)
     expect([...causes].filter((c) => !/[.?!]$/.test(c))).toEqual([])
   })

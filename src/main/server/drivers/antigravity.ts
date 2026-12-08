@@ -1,15 +1,342 @@
-import type { HarnessDriver } from './types'
-
-/** What a start says until the real driver lands (G4 of the Antigravity batch, docs/agents/antigravity.md). */
-export const ANTIGRAVITY_NOT_BUILT = 'Antigravity is not built yet'
+import { join } from 'node:path'
+import type { Attachment, SessionMeta } from '@shared/events'
+import { version as appVersion } from '../../../../package.json'
+import { AGY_APP_DATA, agyAcpArgs, agyEnv, profileDir, profileSlots } from '../antigravityProfiles'
+import { guardInstanceEnv, THREAD_MARK } from '../processGuard'
+import { harnessEnv, resolveAgyBinary } from './binaries'
+import { AgySessionLost, startAgyEngine, type AgyEngine, type AgyTurnEnd } from './harness/antigravityEngine'
+import { AGY_SIGNED_OUT, agyToolName, editsAllow, optionFor, promptBlocks, type AgyMcpServer, type AgyPermission } from './harness/antigravityProtocol'
+import { withReset } from './harness/antigravityWords'
+import { createTranslator } from './harness/toAgentEvent'
+import type { HarnessEvent } from './harness/types'
+import type { DriverCtx, DriverHandle, HarnessDriver, SendOpts } from './types'
 
 /**
- * Antigravity's place in BUILT_IN_DRIVERS: it refuses every start in plain
- * words. The provider shows nowhere until this host offers it
- * (`antigravityOffered`), so only a hand-made session reaches it. The ACP
- * driver over `agy acp` replaces it.
+ * HarnessDriver for Google's Antigravity CLI: one unmodified `agy acp` per
+ * thread, spoken to over ACP on its stdin and stdout
+ * (harness/antigravityEngine.ts is the wire, harness/antigravityProtocol.ts
+ * the pure mapping, docs/agents/antigravity.md the account of it). agy does
+ * everything that touches Google. This file holds no Google token, opens no
+ * token file, calls no Google endpoint, and takes no gateway lane: the child
+ * makes its own calls under the sign-in in its own profile folder.
+ *
+ *   start      `agy acp --gemini-dir <profile> --app-data-dir antigravity-acp`
+ *              in the thread's folder, below the server; `initialize` as
+ *              `docket`; the thread's session taken up by its native id
+ *              (`session/resume`, else `session/load`), or a new one. A
+ *              session agy has no record of is lost: the registry forgets
+ *              the id and starts fresh with the thread's own transcript.
+ *   send       the model and thinking level (`session/set_config_option`),
+ *              then `session/prompt`: images inline, text files embedded,
+ *              the rest as links. A send into an open turn is the steer.
+ *   interrupt  `session/cancel`.
+ *   compact    agy's own `/compact`, as a turn.
+ *   approvals  `session/request_permission` → ctx.requestApproval → the
+ *              option agy offered for Allow or Deny. agy refuses the `yolo`
+ *              and `auto_edit` modes, so its session always asks and the
+ *              thread's access is answered here: Full access and Away by the
+ *              registry inside requestApproval (@shared/away `decideAsk`, as
+ *              for every provider), Auto-accept edits for what touches
+ *              files, Supervised for nothing.
+ *   questions  agy's own questions come through the same method, with
+ *              choices that are answers: a question card, never an approval.
  */
-export const antigravityPlaceholderDriver: HarnessDriver = {
-  id: 'antigravity',
-  start: () => Promise.reject(new Error(ANTIGRAVITY_NOT_BUILT))
+export const antigravityDriver: HarnessDriver = { id: 'antigravity', start }
+
+/**
+ * The MCP servers a thread's session is given, on `session/new` and on every
+ * resume or load. None yet: the app's tools over HTTP MCP are G7's
+ * (docs/agents/antigravity.md "Seams"). agy 1.5.26 takes HTTP servers alone,
+ * and the engine sends none to an agy that does not say it takes them.
+ */
+export function antigravityMcpServers(_session: SessionMeta): AgyMcpServer[] {
+  return []
+}
+
+/**
+ * What is appended to agy's own system prompt for a thread
+ * (`_meta.antigravity.systemPrompt.append`, sent only where agy advertises
+ * it). Nothing yet: the preamble and its byte budget are G10's.
+ */
+export function antigravitySystemPrompt(_session: SessionMeta): string | null {
+  return null
+}
+
+/**
+ * The profile folder a thread's agy runs in: the routed account's, by its
+ * slot (an Aliax row is `<slot>@<host>`; the folder is the slot's, as the
+ * sign-in made it); with no route yet, the first profile on this computer.
+ * None at all means nobody has signed in here.
+ */
+export function antigravityProfile(route: DriverCtx['route']): string {
+  const slot = route?.account.replace(/@env_[^@]*$/, '') || profileSlots()[0]
+  if (!slot) throw new Error(`${AGY_SIGNED_OUT}: no Google account has a profile here`)
+  return profileDir(slot)
+}
+
+/** The row's words for a session agy has no record of; the registry then replays the thread's transcript into a fresh one. */
+export const AGY_SESSION_LOST = "this computer's Antigravity profile has no record of the thread's session; a fresh one starts with the thread's own history as context"
+
+/** A reply agy began by itself, silent this long with nothing running, is over. */
+export const OWN_REPLY_QUIET_MS = 2 * 60_000
+const TOOL_ENDED = new Set(['completed', 'failed', 'cancelled', 'canceled'])
+
+/** A tool's name where ACP gives only a kind, for the approval card and the host's rules. */
+const KIND_NAMES: Record<string, string> = { execute: 'Bash', edit: 'Edit', read: 'Read', search: 'Grep', fetch: 'WebFetch', delete: 'Delete', move: 'Move', think: 'Think' }
+
+async function start(ctx: DriverCtx): Promise<DriverHandle> {
+  const { session, emit } = ctx
+  const translator = createTranslator(ctx, { toolName: agyToolName })
+  const binary = await resolveAgyBinary()
+  const profile = antigravityProfile(ctx.route)
+
+  let disposed = false
+  let engine: AgyEngine | null = null
+  /** A turn is open here: a prompt of ours, or a reply agy started by itself (a background command of its own ended). */
+  let turnOpen = false
+  let ownReply = false
+  let firstFrame = false
+  /** The turn in flight is agy's `/compact`: its end is the compaction's. */
+  let compacting: { before: number | null; startedAt: number } | null = null
+  /** Withdraws the turn's open approval cards when it is stopped or ends. */
+  let cards = new AbortController()
+  const questions = new Map<string, { ask: AgyPermission; resolve: (optionId: string | null) => void }>()
+  let questionSeq = 0
+  let ownReplyEnd: NodeJS.Timeout | null = null
+
+  const sawFrame = (): void => {
+    if (firstFrame) return
+    firstFrame = true
+    ctx.mark?.('first-message')
+  }
+
+  const dismissQuestions = (): void => {
+    for (const [requestId, q] of [...questions]) {
+      questions.delete(requestId)
+      emit({ type: 'question-resolved', requestId, answers: null })
+      q.resolve(null)
+    }
+  }
+
+  const settle = (): void => {
+    if (!turnOpen) return
+    turnOpen = false
+    ownReply = false
+    compacting = null
+    if (ownReplyEnd) clearTimeout(ownReplyEnd)
+    ownReplyEnd = null
+    cards.abort()
+    cards = new AbortController()
+    dismissQuestions()
+    emit({ type: 'phase', phase: null })
+    translator.settleTurn()
+  }
+
+  /** A reply agy began by itself ends at its usage reading; one that sends none ends after this long with nothing said and nothing running. */
+  const armOwnReplyEnd = (): void => {
+    if (ownReplyEnd) clearTimeout(ownReplyEnd)
+    ownReplyEnd = setTimeout(() => {
+      ownReplyEnd = null
+      if (disposed || !ownReply || !engine || engine.turnOpen()) return
+      if (engine.state.openTools.size > 0) armOwnReplyEnd()
+      else settle()
+    }, OWN_REPLY_QUIET_MS)
+    ownReplyEnd.unref?.()
+  }
+
+  const onUpdate = (events: HarnessEvent[], replyEnded: boolean): void => {
+    if (disposed) return
+    for (const ev of events) {
+      sawFrame()
+      const content = ev.type === 'message.delta' || ev.type === 'reasoning.delta' || ev.type === 'tool.started' || ev.type === 'plan'
+      if (!turnOpen) {
+        // No prompt of ours is open. A call from an earlier turn that ends now (a command agy kept running) only gets
+        // its result; anything agy says or starts is a reply of its own, a turn like any other.
+        if (ev.type === 'tool.updated') {
+          if (ev.status && TOOL_ENDED.has(ev.status)) emit({ type: 'tool-result', callId: ev.callId, output: ev.detail ?? '', isError: ev.status !== 'completed' })
+          continue
+        }
+        if (content) {
+          turnOpen = true
+          ownReply = true
+          translator.beginTurn()
+        }
+      }
+      if (content && ev.type !== 'plan') {
+        ctx.mark?.('first-content')
+        emit({ type: 'phase', phase: null })
+      }
+      translator.push(ev)
+    }
+    if (ownReply) armOwnReplyEnd()
+    if (!replyEnded) return
+    translator.push({ type: 'reasoning.completed' })
+    translator.push({ type: 'message.completed' })
+    // agy ends each reply with a usage reading; a reply of its own has no prompt answer to end it.
+    if (ownReply && engine && !engine.turnOpen() && engine.state.openTools.size === 0) settle()
+  }
+
+  const onQuestion = (ask: AgyPermission): Promise<string | null> =>
+    new Promise((resolve) => {
+      const requestId = `agy-q${++questionSeq}`
+      questions.set(requestId, { ask, resolve })
+      emit({ type: 'question-request', requestId, questions: [{ question: ask.title ?? 'Choose an option.', multiSelect: false, allowFreeform: false, options: ask.options.map((o) => ({ label: o.name })) }], ...(ask.callId ? { callId: ask.callId } : {}) })
+      emit({ type: 'status', status: 'waiting', detail: 'awaiting answer' })
+    })
+
+  const onPermission = async (ask: AgyPermission): Promise<string | null> => {
+    if (disposed) return null
+    sawFrame()
+    if (ask.question) return onQuestion(ask)
+    if (editsAllow(session.permission, ask.kind)) return optionFor(true, ask.options)
+    const toolName = agyToolName(ask) ?? KIND_NAMES[(ask.kind ?? '').toLowerCase()] ?? 'tool'
+    // Away and Full access are decided in there, by the rules every provider follows; otherwise it is his card.
+    const allow = await ctx.requestApproval({ toolName, input: ask.input, ...(ask.title ? { title: ask.title } : {}), ...(ask.callId ? { callId: ask.callId } : {}), signal: cards.signal })
+    return optionFor(allow, ask.options)
+  }
+
+  const onTurnEnd = (end: AgyTurnEnd): void => {
+    if (disposed) return
+    sawFrame()
+    if (end.usage) emit({ type: 'usage', inputTokens: end.usage.inputTokens, outputTokens: end.usage.outputTokens })
+    const squeeze = compacting
+    const failure = end.failure
+    if (squeeze) {
+      const after = engine?.state.contextTokens ?? null
+      emit({
+        type: 'compaction',
+        phase: failure || end.cancelled ? 'failed' : 'done',
+        ...(squeeze.before !== null ? { preTokens: squeeze.before } : {}),
+        ...(!failure && after !== null ? { postTokens: after } : {}),
+        durationMs: Date.now() - squeeze.startedAt,
+        ...(failure ? { error: failure.message } : {})
+      })
+    }
+    if (failure?.kind === 'limit') {
+      // The account is refused until then: routing keeps it out, and the card says when (failureKind.ts reads the words).
+      if (failure.window !== 'transient' && failure.resetsAt !== null) ctx.observeLimit?.(failure.window, failure.resetsAt)
+      emit({ type: 'error', message: withReset(failure.message, failure.resetsAt), limit: { window: failure.window } })
+    } else if (failure) emit({ type: 'error', message: failure.message, ...(failure.kind === 'capacity' ? { limit: { window: 'transient' as const } } : {}) })
+    settle()
+  }
+
+  // ── boot ────────────────────────────────────────────────────────
+  emit({ type: 'phase', phase: 'cli-starting' })
+  ctx.mark?.('handle', 'cold')
+  try {
+    engine = await startAgyEngine({
+      threadId: session.id,
+      cwd: session.cwd,
+      binary: binary.path,
+      args: agyAcpArgs(profile),
+      // The login PATH and none of this server's build variables, the guard's marks, then the profile's own scrubbed environment.
+      env: agyEnv(profile, { ...(await harnessEnv()), ...guardInstanceEnv(), [THREAD_MARK]: session.id }),
+      appVersion,
+      nativeId: session.nativeId ?? null,
+      session: { mcpServers: antigravityMcpServers(session), systemPromptAppend: antigravitySystemPrompt(session) },
+      appDataDir: join(profile, AGY_APP_DATA),
+      onUpdate,
+      onPermission,
+      onExit: (words, inTurn) => {
+        // A prompt in flight ends with these words as its failure (onTurnEnd).
+        if (disposed || inTurn) return
+        if (turnOpen) {
+          emit({ type: 'error', message: words })
+          settle()
+          return
+        }
+        // Between turns only the handle is gone. agy's own last lines stay out of the log.
+        console.log(`[agy] ${session.id}: agy exited between turns`)
+        ctx.harnessGone?.()
+      },
+      onPhase: (phase) => {
+        if (phase !== 'initialized') return
+        ctx.mark?.('init')
+        emit({ type: 'phase', phase: 'initializing' })
+      }
+    })
+  } catch (err) {
+    emit({ type: 'phase', phase: null })
+    if (!(err instanceof AgySessionLost)) throw err
+    ctx.nativeSessionLost?.()
+    throw new Error(AGY_SESSION_LOST)
+  }
+  if (engine.opened === 'new') {
+    session.nativeId = engine.nativeId
+    ctx.setNativeId(engine.nativeId)
+  }
+  emit({ type: 'phase', phase: null })
+  const live = engine
+
+  /** Opens a turn with these blocks; `squeeze` marks it agy's `/compact`. */
+  const openTurn = async (text: string, attachments: Attachment[], squeeze: boolean): Promise<void> => {
+    turnOpen = true
+    firstFrame = false
+    translator.beginTurn()
+    emit({ type: 'phase', phase: 'waiting-provider' })
+    try {
+      await live.select(session.model ?? '', session.reasoning)
+      const blocks = await promptBlocks(text, attachments, live.handshake)
+      if (squeeze) {
+        compacting = { before: live.state.contextTokens, startedAt: Date.now() }
+        emit({ type: 'compaction', phase: 'start', trigger: 'manual' })
+      }
+      void live.prompt(blocks).then(onTurnEnd)
+    } catch (err) {
+      // agy died under the call: its exit has said so and ended the turn already.
+      if (disposed || !turnOpen) return
+      emit({ type: 'error', message: err instanceof Error ? err.message : String(err) })
+      settle()
+    }
+  }
+
+  /** Whether this session can run `/compact`: yes unless it has said what it offers and that is not among it. */
+  const compacts = (): boolean => live.state.commands.size === 0 || live.state.commands.has('compact')
+
+  return {
+    async send(text: string, attachments: Attachment[] = [], opts: SendOpts = {}): Promise<void> {
+      if (disposed || !live.alive()) throw new Error('agy is gone')
+      if (live.turnOpen()) {
+        // A prompt sent mid-turn is the steer (agy 1.5.0 and later): the turn goes on under it.
+        if (!opts.steerId) throw new Error('Antigravity is still running a turn')
+        if (live.steer(await promptBlocks(text, attachments, live.handshake))) return
+      }
+      // A steer that found no prompt open is a turn of its own.
+      if (opts.steerId) opts.notInTurn?.()
+      // A reply agy began by itself is still streaming: this message opens the next turn.
+      if (turnOpen) settle()
+      await openTurn(text, attachments, /^\/compact(?:\s|$)/.test(text.trim()) && compacts())
+    },
+    interrupt(): void {
+      cards.abort()
+      dismissQuestions()
+      void live.cancel()
+      // A reply agy began by itself has no prompt whose answer would end it.
+      if (ownReply) settle()
+    },
+    answer(requestId: string, answers: string[][] | null): boolean {
+      const q = questions.get(requestId)
+      if (!q) return false
+      questions.delete(requestId)
+      emit({ type: 'question-resolved', requestId, answers })
+      emit({ type: 'status', status: 'running' })
+      const label = answers?.[0]?.[0]
+      q.resolve(q.ask.options.find((o) => o.name === label)?.optionId ?? null)
+      return true
+    },
+    async compact(): Promise<void> {
+      if (disposed || !live.alive()) throw new Error('agy is gone')
+      if (!compacts()) throw new Error('this agy offers no /compact for the session')
+      if (live.turnOpen() || turnOpen) throw new Error('Antigravity is still running a turn')
+      await openTurn('/compact', [], true)
+    },
+    alive: () => live.alive(),
+    pid: () => live.pid(),
+    async dispose(): Promise<void> {
+      disposed = true
+      if (ownReplyEnd) clearTimeout(ownReplyEnd)
+      cards.abort()
+      await live.close()
+    }
+  }
 }

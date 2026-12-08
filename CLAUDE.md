@@ -181,6 +181,8 @@ Read the file a task touches before changing that subject.
   Google token and Docket never reads, syncs or logs it. Hidden until `agy` is installed and signed in on
   that host (`antigravityOffered`, src/shared/antigravity.ts; `offeredProviders`, catalog.ts); aliax-core's
   `antigravity` rows are host-local metadata with no secret (`<slot>@<host>`, `NoSecretError` refusals).
+  The driver (drivers/antigravity.ts, harness/antigravityEngine.ts) takes no gateway lane; fixtures per
+  pinned agy version under drivers/fixtures/antigravity, played by harness/antigravityFakeAcp.mjs.
   [docs/agents/antigravity.md](docs/agents/antigravity.md)
 - **The giver** — `give`, `device` (devices/). [docs/agents/pc-setup.md](docs/agents/pc-setup.md)
 - **Remote access** — the listener behind the tunnel, keys, capabilities,

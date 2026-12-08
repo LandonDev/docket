@@ -30,6 +30,25 @@ routed to (aliax-core's `forward`). Two listeners:
   (src/main/server/gatewayShape.ts). Without the flag no body is parsed.
   `bun run script:measure-first-request` reads these lines
   (docs/agents/prompt-overhead.md).
+- **Antigravity takes no gateway lane.** A thread on provider `antigravity`
+  runs Google's unmodified `agy acp` (drivers/antigravity.ts), and that child
+  makes its own calls to Google under the sign-in in its own profile folder.
+  Nothing of it passes through the gateway: no port, no scope on a path, no
+  bearer swapped in, no account header, no `routedEndpointFor`, and
+  `harnessEnv`'s gateway variables mean nothing to it (`agyEnv` drops every
+  inherited `GEMINI_*`, `GOOGLE_*` and `AGY_*`). The reason is Google's terms
+  for Antigravity, section 6: running the unmodified harness behind another
+  interface over ACP is allowed; using its OAuth token in other software, or
+  making the harness a model proxy, is not, and accounts are suspended for it.
+  So Docket never holds the token and never stands between agy and Google, and
+  `agy`'s `--cloud_code_endpoint` flag is never set. What follows from that:
+  the gateway sees no refusal of an Antigravity turn, so its failure kinds come
+  from agy's own words (failureKind.ts, the `antigravity` branch: ACP `-32000`
+  is signed out, a spent 5-hour or weekly window is `rate_limited` with the
+  reset agy named, a 503 is `rate_limited`/`transient`); there are no response
+  headers to read usage from, so quota comes only from `agy usage --json`; and
+  a limit stop resumes by the host's clock and room rules only once its
+  accounts are on the host's books. [antigravity.md](antigravity.md)
 - **The byte path runs in its own process.** On the Mac and the box the
   listeners, the forward, the SSE relay and the upstream pools run in an
   Electron utility process (`out/main/gateway.js`: src/main/gatewayProcess.ts

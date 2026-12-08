@@ -135,9 +135,11 @@ export function unwatchChild(sessionId: string): void {
 
 /** Spawn the session's child. Resolves once the process is running and
  *  rejects if it cannot start (missing binary). A child already running
- *  under this session is killed and its exit never reaches the watcher. */
-export async function spawnChild(sessionId: string, command: string, args: string[], cwd: string): Promise<void> {
-  const env = await harnessEnv()
+ *  under this session is killed and its exit never reaches the watcher.
+ *  `env` replaces harnessEnv() whole (antigravity: the account's profile and
+ *  a scrubbed environment, antigravityProfiles.ts). */
+export async function spawnChild(sessionId: string, command: string, args: string[], cwd: string, env?: NodeJS.ProcessEnv): Promise<void> {
+  env ??= await harnessEnv()
   const previous = children.get(sessionId)
   if (previous) terminate(previous)
   // Below the server (childPriority.ts), as every harness.
@@ -159,6 +161,12 @@ export async function spawnChild(sessionId: string, command: string, args: strin
       reject(err)
     })
   })
+}
+
+/** The session's child's pid while it runs, for the admission sampler; null when there is none. */
+export function childPid(sessionId: string): number | null {
+  const proc = children.get(sessionId)
+  return proc && proc.exitCode === null && proc.signalCode === null ? (proc.pid ?? null) : null
 }
 
 export function writeChild(sessionId: string, line: string): Promise<void> {

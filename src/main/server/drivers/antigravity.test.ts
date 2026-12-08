@@ -1,16 +1,409 @@
-import { describe, expect, it } from 'vitest'
-import type { DriverCtx } from './types'
-import { ANTIGRAVITY_NOT_BUILT, antigravityPlaceholderDriver } from './antigravity'
-import { BUILT_IN_DRIVERS } from './index'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AgentEvent, SessionMeta } from '@shared/events'
+import type { DriverCtx, DriverHandle } from './types'
 
-describe('the Antigravity placeholder driver', () => {
-  it('refuses every start with words a person can read, and spawns nothing', async () => {
-    expect(antigravityPlaceholderDriver.id).toBe('antigravity')
-    await expect(antigravityPlaceholderDriver.start({} as DriverCtx)).rejects.toThrow(ANTIGRAVITY_NOT_BUILT)
-    expect(ANTIGRAVITY_NOT_BUILT).toBe('Antigravity is not built yet')
+// The driver against a stand-in `agy` (harness/antigravityFakeAcp.mjs) that
+// plays the transcripts under fixtures/antigravity. A shell wrapper is the
+// binary the lookup "finds"; the profile folders are real ones under a scratch
+// root. Nothing here reaches Google, and no account is signed in.
+const scratch = mkdtempSync(join(tmpdir(), 'agy-driver-'))
+const fakeBin = join(scratch, 'agy')
+const fakeScript = join(process.cwd(), 'src/main/server/drivers/harness/antigravityFakeAcp.mjs')
+writeFileSync(fakeBin, `#!/bin/sh\nexec "${process.execPath}" "${fakeScript}" "$@"\n`)
+chmodSync(fakeBin, 0o755)
+const fixture = (name: string): string => join(process.cwd(), 'src/main/server/drivers/fixtures/antigravity', name)
+
+const play = { transcript: '', seen: '' }
+vi.mock('./binaries', () => ({
+  AGY_NO_UPDATE: { AGY_CLI_DISABLE_AUTO_UPDATE: 'true' },
+  resolveAgyBinary: async () => ({ path: fakeBin, version: '1.5.26' }),
+  // What this server's environment could hold: a Gemini key and a Google project that must never reach agy.
+  harnessEnv: async () => ({ PATH: process.env.PATH, FAKE_AGY_TRANSCRIPT: play.transcript, FAKE_AGY_SEEN: play.seen, GEMINI_API_KEY: 'k-inherited', GOOGLE_CLOUD_PROJECT: 'p-inherited', AGY_ACCOUNT: 'someone' })
+}))
+
+const { antigravityDriver, antigravityMcpServers, antigravityProfile, antigravitySystemPrompt, AGY_SESSION_LOST } = await import('./antigravity')
+const { configureAntigravityProfiles, profileDir } = await import('../antigravityProfiles')
+const { NO_BROWSER_SSH } = await import('./harness/antigravityEngine')
+
+const SID = '5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11'
+const of = <T extends AgentEvent['type']>(events: AgentEvent[], type: T) => events.filter((e): e is Extract<AgentEvent, { type: T }> => e.type === type)
+const waitFor = async (pred: () => boolean, label: string, ms = 10_000): Promise<void> => {
+  const until = Date.now() + ms
+  while (Date.now() < until) {
+    if (pred()) return
+    await new Promise((r) => setTimeout(r, 5))
+  }
+  throw new Error(`timed out waiting for ${label}`)
+}
+
+let dir = ''
+let root = ''
+let cwd = ''
+let n = 0
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'agy-run-'))
+  root = join(dir, 'antigravity-accounts')
+  cwd = join(dir, 'work')
+  mkdirSync(cwd)
+  configureAntigravityProfiles({ root })
+})
+const handles: DriverHandle[] = []
+afterEach(async () => {
+  for (const h of handles.splice(0)) await h.dispose().catch(() => undefined)
+})
+
+function ctxFor(transcript: string, over: Partial<SessionMeta> = {}, hooks: Partial<DriverCtx> = {}) {
+  // Each start plays its own transcript and keeps its own record of what the client sent.
+  const seen = join(dir, `seen-${n + 1}.jsonl`)
+  const events: AgentEvent[] = []
+  const nativeIds: string[] = []
+  const approvals: Array<{ title?: string; toolName: string; input: unknown; callId?: string }> = []
+  let decide: (allow: boolean) => void = () => {}
+  const session = { id: `agy-t${++n}`, cwd, provider: 'antigravity', model: 'gemini-4-carbon', reasoning: 'high', permission: 'safe', nativeId: null, ...over } as unknown as SessionMeta
+  const ctx: DriverCtx = {
+    session,
+    emit: (e) => events.push(e),
+    setNativeId: (id) => nativeIds.push(id),
+    requestApproval: (req) => {
+      approvals.push({ title: req.title, toolName: req.toolName, input: req.input, callId: req.callId })
+      return new Promise<boolean>((resolve) => {
+        decide = resolve
+        req.signal?.addEventListener('abort', () => resolve(false), { once: true })
+      })
+    },
+    ...hooks
+  }
+  const sent = (): Array<{ method?: string; id?: unknown; params?: Record<string, unknown>; result?: unknown }> =>
+    readFileSync(seen, 'utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => JSON.parse(l))
+      .filter((l) => !('started' in l))
+  const started = (): { args: string[]; cwd: string; env: Record<string, string | null> } => JSON.parse(readFileSync(seen, 'utf8').split('\n')[0]).started
+  const start = async (): Promise<DriverHandle> => {
+    play.transcript = fixture(transcript)
+    play.seen = seen
+    const h = await antigravityDriver.start(ctx)
+    handles.push(h)
+    return h
+  }
+  return { ctx, events, nativeIds, approvals, decide: (allow: boolean) => decide(allow), sent, started, start }
+}
+
+const turns = (events: AgentEvent[]): number => of(events, 'turn-complete').length
+const said = (events: AgentEvent[]): string[] => of(events, 'assistant-text').filter((e) => !e.delta).map((e) => e.text)
+
+describe('the antigravity driver over the fake agy', () => {
+  it('starts `agy acp` in the thread\'s folder, in the account\'s profile, with a scrubbed environment', async () => {
+    profileDir('spare')
+    const t = ctxFor('1.5.26/open.jsonl')
+    const h = await t.start()
+    const profile = join(root, 'spare')
+    expect(t.started().args).toEqual(['acp', '--gemini-dir', profile, '--app-data-dir', 'antigravity-acp'])
+    expect(t.started().cwd).toBe(cwd)
+    expect(t.started().env).toEqual({ SSH_CONNECTION: NO_BROWSER_SSH, GEMINI_HOME: profile, AGY_CLI_DISABLE_AUTO_UPDATE: 'true', GEMINI_API_KEY: null, GOOGLE_API_KEY: null })
+    expect(t.sent()[0].params).toMatchObject({ clientInfo: { name: 'docket', title: 'Docket' }, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } })
+    expect((t.sent()[0].params?.clientInfo as { version: string }).version).toMatch(/^\d+\.\d+\.\d+/)
+    // No MCP server and no system-prompt append yet: the two seams answer nothing.
+    expect(t.sent()[2]).toMatchObject({ method: 'session/new', params: { cwd, mcpServers: [] } })
+    expect(t.sent()[2].params).not.toHaveProperty('_meta')
+    expect([antigravityMcpServers(t.ctx.session), antigravitySystemPrompt(t.ctx.session)]).toEqual([[], null])
+    expect(t.nativeIds).toEqual([SID])
+    expect(h.alive?.()).toBe(true)
+    expect(typeof h.pid?.()).toBe('number')
+    expect(of(t.events, 'phase').map((e) => e.phase)).toEqual(['cli-starting', 'initializing', null])
   })
 
-  it('is the driver every antigravity thread finds', () => {
-    expect(BUILT_IN_DRIVERS.antigravity).toBe(antigravityPlaceholderDriver)
+  it('the profile is the routed account\'s slot, else the first one on this computer; none is "not signed in"', async () => {
+    expect(() => antigravityProfile(null)).toThrow('Antigravity is not signed in on this computer: no Google account has a profile here')
+    profileDir('work')
+    profileDir('spare')
+    expect(antigravityProfile(null)).toBe(join(root, 'spare'))
+    expect(antigravityProfile({ account: 'work@env_box123', pin: false })).toBe(join(root, 'work'))
+    expect(antigravityProfile({ account: 'third', pin: true })).toBe(join(root, 'third'))
+    await expect(ctxFor('1.5.26/open.jsonl', {}, { route: { account: 'work@env_box123', pin: false } }).start()).resolves.toBeTruthy()
+  })
+
+  it('a streamed turn: thinking, text, the context reading, the tokens, then idle', async () => {
+    profileDir('spare')
+    const t = ctxFor('1.5.26/turn-stream.jsonl')
+    const h = await t.start()
+    await h.send('say hello')
+    await waitFor(() => turns(t.events) === 1, 'the turn')
+    expect(of(t.events, 'thinking').filter((e) => !e.delta).map((e) => e.text)).toEqual(['The user wants a greeting.'])
+    expect(said(t.events)).toEqual(['Hello from Gemini.'])
+    expect(of(t.events, 'context').at(-1)).toMatchObject({ tokens: 15300, window: 1048576 })
+    expect(of(t.events, 'usage').at(-1)).toMatchObject({ inputTokens: 1500, outputTokens: 80 })
+    expect(of(t.events, 'status').map((e) => e.status)).toEqual(['running', 'idle'])
+    expect(of(t.events, 'phase').map((e) => e.phase).slice(3, 5)).toEqual(['waiting-provider', null])
+    expect(of(t.events, 'error')).toEqual([])
+    // The session already had the thread's model and effort: nothing was set.
+    expect(t.sent().map((f) => f.method)).toEqual(['initialize', 'authenticate', 'session/new', 'session/prompt'])
+  })
+
+  it('a tool call: the shell row with its command and output, the edit with its diff, the checklist as a plan', async () => {
+    profileDir('spare')
+    const t = ctxFor('1.5.26/turn-tool.jsonl')
+    const h = await t.start()
+    await h.send('list the files, then fix the typo')
+    await waitFor(() => turns(t.events) === 1, 'the turn')
+    const calls = of(t.events, 'tool-call')
+    expect(calls.find((c) => c.callId === 'tc-shell-1')).toMatchObject({ name: 'Bash', input: { command: 'ls -la', cwd: '/work' } })
+    expect(calls.find((c) => c.callId === 'tc-edit-1')).toMatchObject({ name: 'Edit' })
+    expect(of(t.events, 'tool-result').map((r) => [r.callId, r.output, r.isError])).toEqual([
+      ['tc-shell-1', 'total 8\nREADME.md', false],
+      ['tc-edit-1', '', false]
+    ])
+    expect(of(t.events, 'plan').map((p) => p.text)).toEqual(['[…] List the files\n[ ] Fix the typo', '[x] List the files\n[x] Fix the typo'])
+    expect(said(t.events)).toEqual(['Listing the files.', 'Fixed the typo.'])
+  })
+
+  it('an approval asked and answered: the card carries the command; Allow and Deny send the option agy offered', async () => {
+    profileDir('spare')
+    const t = ctxFor('1.5.26/turn-approval.jsonl')
+    const h = await t.start()
+    await h.send('clean the build folder')
+    await waitFor(() => t.approvals.length === 1, 'the card')
+    expect(t.approvals[0]).toMatchObject({ toolName: 'Bash', title: 'Run rm -rf build?', callId: 'tc-rm-1', input: { command: 'rm -rf build' } })
+    t.decide(true)
+    await waitFor(() => turns(t.events) === 1, 'the allowed turn')
+    expect(said(t.events).at(-1)).toBe('Removed build.')
+
+    await h.send('again')
+    await waitFor(() => t.approvals.length === 2, 'the second card')
+    t.decide(false)
+    await waitFor(() => turns(t.events) === 2, 'the denied turn')
+    expect(said(t.events).at(-1)).toBe('Left it alone.')
+    expect(of(t.events, 'tool-result').at(-1)).toMatchObject({ callId: 'tc-rm-2', isError: true })
+    expect(t.sent().filter((f) => f.method === undefined).map((f) => f.result)).toEqual([{ outcome: { outcome: 'selected', optionId: 'proceed_once' } }, { outcome: { outcome: 'selected', optionId: 'cancel' } }])
+  })
+
+  it('Auto-accept edits answers an edit itself and still asks for a command; Supervised asks for the edit too', async () => {
+    profileDir('spare')
+    const edits = ctxFor('1.5.26/turn-approval-edit.jsonl', { permission: 'edits' })
+    await (await edits.start()).send('fix the typo')
+    await waitFor(() => turns(edits.events) === 1, 'the turn')
+    expect(edits.approvals).toEqual([])
+    expect(edits.sent().find((f) => f.method === undefined)?.result).toEqual({ outcome: { outcome: 'selected', optionId: 'proceed_once' } })
+
+    const command = ctxFor('1.5.26/turn-approval.jsonl', { permission: 'edits' })
+    await (await command.start()).send('clean')
+    await waitFor(() => command.approvals.length === 1, 'the card for the command')
+
+    const safe = ctxFor('1.5.26/turn-approval-edit.jsonl', { permission: 'safe' })
+    await (await safe.start()).send('fix the typo')
+    await waitFor(() => safe.approvals.length === 1, 'the card for the edit')
+    expect(safe.approvals[0]).toMatchObject({ toolName: 'Edit', title: 'Edit README.md?' })
+  })
+
+  it("agy's own question is a question card: answered by its label, or dismissed", async () => {
+    profileDir('spare')
+    const t = ctxFor('1.5.26/turn-question.jsonl')
+    const h = await t.start()
+    await h.send('set up the linter')
+    await waitFor(() => of(t.events, 'question-request').length === 1, 'the question')
+    const q = of(t.events, 'question-request')[0]
+    expect(q.questions).toEqual([{ question: 'Tabs or spaces?', multiSelect: false, allowFreeform: false, options: [{ label: 'Tabs' }, { label: 'Spaces' }] }])
+    expect(t.approvals).toEqual([])
+    expect(of(t.events, 'status').at(-1)).toMatchObject({ status: 'waiting', detail: 'awaiting answer' })
+    expect(h.answer?.('nope', [['Tabs']])).toBe(false)
+    expect(h.answer?.(q.requestId, [['Spaces']])).toBe(true)
+    await waitFor(() => turns(t.events) === 1, 'the answered turn')
+    expect(t.sent().find((f) => f.method === undefined)?.result).toEqual({ outcome: { outcome: 'selected', optionId: 'opt_spaces' } })
+    expect(of(t.events, 'question-resolved')).toEqual([{ type: 'question-resolved', requestId: q.requestId, answers: [['Spaces']] }])
+  })
+
+  it('Stop: the open card is withdrawn, `session/cancel` goes out, the turn settles with no error, and the process stays for the next message', async () => {
+    profileDir('spare')
+    const t = ctxFor('1.5.26/turn-cancel.jsonl')
+    const h = await t.start()
+    await h.send('wait ten minutes')
+    await waitFor(() => t.approvals.length === 1, 'the card')
+    h.interrupt()
+    await waitFor(() => turns(t.events) === 1, 'the stopped turn')
+    expect(t.sent().slice(-2)).toEqual([
+      { jsonrpc: '2.0', id: 9001, result: { outcome: { outcome: 'cancelled' } } },
+      { jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: SID } }
+    ])
+    expect(of(t.events, 'error')).toEqual([])
+    expect(of(t.events, 'status').at(-1)).toMatchObject({ status: 'idle' })
+    expect(h.alive?.()).toBe(true)
+  })
+
+  it('a steer mid-turn is a second prompt into the open turn, and the turn settles once', async () => {
+    profileDir('spare')
+    const t = ctxFor('1.5.26/turn-steer.jsonl')
+    const h = await t.start()
+    await h.send('write the report')
+    await waitFor(() => of(t.events, 'assistant-text').some((e) => e.text.includes('Drafting')), 'the first words')
+    // With no steer id it is a plain send into a busy turn, which the registry never makes.
+    await expect(h.send('make it short')).rejects.toThrow('Antigravity is still running a turn')
+    const notInTurn = vi.fn()
+    await h.send('make it short', [], { steerId: 'steer-1', notInTurn })
+    await waitFor(() => turns(t.events) === 1, 'the turn')
+    expect(notInTurn).not.toHaveBeenCalled()
+    expect(said(t.events).join('')).toBe('Drafting the report. Understood: keeping it short.')
+    expect(turns(t.events)).toBe(1)
+    expect(of(t.events, 'usage').at(-1)).toMatchObject({ inputTokens: 2450, outputTokens: 100 })
+    // The registry stamps the steer received at the turn's next output: this driver confirms none itself.
+    expect(h.confirmsSteers).toBeUndefined()
+  })
+
+  it('a steer that finds no turn open says so and runs as a turn of its own', async () => {
+    profileDir('spare')
+    const t = ctxFor('1.5.26/turn-stream.jsonl')
+    const h = await t.start()
+    const notInTurn = vi.fn()
+    await h.send('say hello', [], { steerId: 'steer-late', notInTurn })
+    await waitFor(() => turns(t.events) === 1, 'the turn')
+    expect(notInTurn).toHaveBeenCalledTimes(1)
+  })
+
+  it('resume after a restart: the thread\'s native id is taken up, no new id is written', async () => {
+    profileDir('spare')
+    const t = ctxFor('1.5.26/resume.jsonl', { nativeId: SID })
+    const h = await t.start()
+    expect(t.sent()[2]).toMatchObject({ method: 'session/resume', params: { sessionId: SID, cwd, mcpServers: [] } })
+    expect(t.nativeIds).toEqual([])
+    await h.send('where were we')
+    await waitFor(() => turns(t.events) === 1, 'the turn')
+    expect(said(t.events)).toEqual(['Picking up where we left off.'])
+  })
+
+  it('a session agy has no record of: the registry is told, and the start fails in words that say what comes next', async () => {
+    profileDir('spare')
+    const lost = vi.fn()
+    const t = ctxFor('1.5.26/resume-lost.jsonl', { nativeId: SID }, { nativeSessionLost: lost })
+    await expect(t.start()).rejects.toThrow(AGY_SESSION_LOST)
+    expect(lost).toHaveBeenCalledTimes(1)
+    expect(t.nativeIds).toEqual([])
+  })
+
+  it('signed out: the start fails with the signed-out words, and no id is written', async () => {
+    profileDir('spare')
+    const t = ctxFor('1.5.26/signed-out.jsonl')
+    await expect(t.start()).rejects.toThrow(/^Antigravity is not signed in on this computer: Authentication required$/)
+    expect(t.nativeIds).toEqual([])
+    expect(of(t.events, 'phase').at(-1)).toMatchObject({ phase: null })
+  })
+
+  it('an unknown protocol is refused in plain words', async () => {
+    profileDir('spare')
+    await expect(ctxFor('1.1.1/handshake.jsonl').start()).rejects.toThrow('This agy (agy_acp_server_1.1.1) speaks an ACP protocol this Docket does not know: it answered protocol 2, and Docket knows 1. Update Docket, or install an agy it was proven with.')
+  })
+
+  it('a quota stop: the row names the window and the reset, and routing is told when the account is back', async () => {
+    profileDir('spare')
+    const limits: Array<[unknown, number]> = []
+    const t = ctxFor('1.5.26/turn-quota.jsonl', {}, { observeLimit: (window, resetsAt) => limits.push([window, resetsAt]) })
+    const h = await t.start()
+    const before = Date.now()
+    await h.send('keep going')
+    await waitFor(() => turns(t.events) === 1, 'the turn')
+    const error = of(t.events, 'error')[0]
+    expect(error.limit).toEqual({ window: '5h' })
+    expect(error.message).toMatch(/^5-hour usage limit reached\. Resets in 4h12m3s\. Select another model to continue\. \(resets 20\d\d-\d\d-\d\dT[\d:.]+Z\)$/)
+    expect(limits).toHaveLength(1)
+    expect(limits[0][0]).toBe('5h')
+    expect(limits[0][1]).toBeGreaterThanOrEqual(before + 15_123_000)
+    expect(limits[0][1]).toBeLessThanOrEqual(Date.now() + 15_123_000)
+    expect(of(t.events, 'status').at(-1)).toMatchObject({ status: 'idle' })
+  })
+
+  it('the model and the effort go out as config options before the prompt, and an unoffered model fails the turn', async () => {
+    profileDir('spare')
+    const t = ctxFor('1.5.26/turn-select.jsonl', { model: 'gemini-3.8-flash', reasoning: 'low' })
+    const h = await t.start()
+    await h.send('quick one')
+    await waitFor(() => turns(t.events) === 1, 'the turn')
+    expect(t.sent().slice(3).map((f) => [f.method, f.params?.configId, f.params?.value])).toEqual([
+      ['session/set_config_option', 'model', 'gemini-3.8-flash'],
+      ['session/set_config_option', 'thought_level', 'low'],
+      ['session/prompt', undefined, undefined]
+    ])
+
+    const refused = ctxFor('1.5.26/open.jsonl', { model: 'claude-opus-5-5' })
+    await (await refused.start()).send('hi')
+    await waitFor(() => turns(refused.events) === 1, 'the refused turn')
+    expect(of(refused.events, 'error')[0].message).toBe('Antigravity model claude-opus-5-5 is not available for this Google account')
+    expect(refused.sent().some((f) => f.method === 'session/prompt')).toBe(false)
+  })
+
+  it("compaction is agy's own /compact, as a turn with the context before and after", async () => {
+    profileDir('spare')
+    const t = ctxFor('1.5.26/turn-compact.jsonl')
+    const h = await t.start()
+    await h.send('long work')
+    await waitFor(() => turns(t.events) === 1, 'the first turn')
+    await h.compact?.()
+    await waitFor(() => turns(t.events) === 2, 'the compaction')
+    expect(t.sent().at(-1)).toMatchObject({ method: 'session/prompt', params: { prompt: [{ type: 'text', text: '/compact' }] } })
+    const rows = of(t.events, 'compaction')
+    expect(rows[0]).toEqual({ type: 'compaction', phase: 'start', trigger: 'manual' })
+    expect(rows[1]).toMatchObject({ phase: 'done', preTokens: 900000, postTokens: 120000 })
+  })
+
+  it('agy dying mid-turn is the turn\'s failure; between turns it only tells the registry the harness is gone', async () => {
+    profileDir('spare')
+    const gone = vi.fn()
+    const t = ctxFor('1.5.26/turn-die.jsonl', {}, { harnessGone: gone })
+    const h = await t.start()
+    await h.send('crash')
+    await waitFor(() => turns(t.events) === 1, 'the failed turn')
+    expect(of(t.events, 'error').map((e) => e.message)).toEqual(['agy exited unexpectedly (2): panic: runtime error: invalid memory address'])
+    expect(gone).not.toHaveBeenCalled()
+    expect(h.alive?.()).toBe(false)
+    await expect(h.send('again')).rejects.toThrow('agy is gone')
+  })
+
+  it('a command agy keeps running past its turn: its late result lands on its row, and the reply agy then starts is a turn of its own', async () => {
+    profileDir('spare')
+    const t = ctxFor('1.5.26/turn-own-reply.jsonl')
+    const h = await t.start()
+    await h.send('build in the background')
+    await waitFor(() => turns(t.events) === 1, 'the turn')
+    expect(of(t.events, 'status').at(-1)).toMatchObject({ status: 'idle' })
+    expect(of(t.events, 'tool-result')).toEqual([])
+    await waitFor(() => turns(t.events) === 2, "agy's own reply")
+    expect(of(t.events, 'tool-result')).toEqual([{ type: 'tool-result', callId: 'tc-bg-1', output: 'built in 4s', isError: false }])
+    expect(said(t.events)).toEqual(['The build is running.', 'The build finished.'])
+    expect(of(t.events, 'status').map((e) => e.status)).toEqual(['running', 'idle', 'running', 'idle'])
+    // The late result made no second row for the call.
+    expect(of(t.events, 'tool-call').filter((c) => c.callId === 'tc-bg-1')).toHaveLength(1)
+  })
+
+  it('an image goes inline and another file as a link, in the prompt agy is sent', async () => {
+    profileDir('spare')
+    const t = ctxFor('1.5.26/turn-stream.jsonl')
+    const h = await t.start()
+    const png = join(cwd, 'shot.png')
+    writeFileSync(png, Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+    const zip = join(cwd, 'bundle.zip')
+    writeFileSync(zip, 'PK')
+    await h.send('look', [
+      { path: png, name: 'shot.png', kind: 'image' },
+      { path: zip, name: 'bundle.zip', kind: 'file' }
+    ])
+    await waitFor(() => turns(t.events) === 1, 'the turn')
+    const prompt = t.sent().at(-1)?.params?.prompt as Array<{ type: string }>
+    expect(prompt.map((b) => b.type)).toEqual(['text', 'image', 'resource_link'])
+    expect(prompt[1]).toMatchObject({ mimeType: 'image/png', data: 'iVBORw==' })
+  })
+
+  it('is the driver every antigravity thread finds', async () => {
+    const { BUILT_IN_DRIVERS } = await import('./index')
+    expect(BUILT_IN_DRIVERS.antigravity).toBe(antigravityDriver)
+  })
+
+  it("nothing of agy's profile is opened but the session's own step log", async () => {
+    // The driver's sources name no token file and no Google endpoint.
+    for (const file of ['antigravity.ts', 'harness/antigravityEngine.ts', 'harness/antigravityProtocol.ts', 'harness/antigravityOutcome.ts', 'harness/antigravityWords.ts']) {
+      const source = readFileSync(join(process.cwd(), 'src/main/server/drivers', file), 'utf8')
+      expect(source, file).not.toMatch(/oauth-token|acp_token|googleapis\.com\/|cloudcode-pa\.googleapis\.com\/v1|refresh_token"|https:\/\/[a-z-]*cloudcode/)
+      expect(existsSync(join(process.cwd(), 'src/main/server/drivers', file))).toBe(true)
+    }
   })
 })

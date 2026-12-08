@@ -1,0 +1,9 @@
+{"dir":"include","file":"open.jsonl"}
+{"dir":"client","frame":{"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11","prompt":[{"type":"text","text":"fix the typo"}]}}}
+{"dir":"agent","frame":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11","update":{"sessionUpdate":"tool_call","toolCallId":"tc-edit-9","title":"Edit README.md?","kind":"edit","status":"pending","locations":[{"path":"/work/README.md"}],"rawInput":{"TargetFile":"/work/README.md"}}}}}
+{"dir":"agent","frame":{"jsonrpc":"2.0","id":9001,"method":"session/request_permission","params":{"sessionId":"5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11","toolCall":{"toolCallId":"tc-edit-9","title":"Edit README.md?","kind":"edit","status":"pending","rawInput":{"TargetFile":"/work/README.md"}},"options":[{"optionId":"proceed_once","name":"Allow","kind":"allow_once"},{"optionId":"proceed_always","name":"Allow for this session","kind":"allow_always"},{"optionId":"cancel","name":"Reject","kind":"reject_once"}]}}}
+{"dir":"client","frame":{"jsonrpc":"2.0","id":9001,"result":{}}}
+{"dir":"agent","frame":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11","update":{"sessionUpdate":"tool_call_update","toolCallId":"tc-edit-9","status":"completed"}}}}
+{"dir":"agent","frame":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Fixed."}}}}}
+{"dir":"agent","frame":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11","update":{"sessionUpdate":"usage_update","used":15500,"size":1048576}}}}
+{"dir":"agent","frame":{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn","usage":{"inputTokens":1200,"outputTokens":80,"cachedReadTokens":300,"thoughtTokens":20,"totalTokens":1580}}}}

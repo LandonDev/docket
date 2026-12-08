@@ -1,0 +1,10 @@
+{"dir":"include","file":"open.jsonl"}
+{"dir":"client","frame":{"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11","prompt":[{"type":"text","text":"build in the background"}]}}}
+{"dir":"agent","frame":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11","update":{"sessionUpdate":"tool_call","toolCallId":"tc-bg-1","title":"Running npm run build","kind":"execute","status":"in_progress","rawInput":{"CommandLine":"npm run build","Cwd":"/work","IsDaemon":false}}}}}
+{"dir":"agent","frame":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"The build is running."}}}}}
+{"dir":"agent","frame":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11","update":{"sessionUpdate":"usage_update","used":16000,"size":1048576}}}}
+{"dir":"agent","frame":{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn","usage":{"inputTokens":1200,"outputTokens":80,"cachedReadTokens":300,"thoughtTokens":20,"totalTokens":1580}}}}
+{"dir":"wait","ms":120}
+{"dir":"agent","frame":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11","update":{"sessionUpdate":"tool_call_update","toolCallId":"tc-bg-1","status":"completed","rawOutput":{"combinedOutput":"built in 4s\n","exitCode":0}}}}}
+{"dir":"agent","frame":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"The build finished."}}}}}
+{"dir":"agent","frame":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11","update":{"sessionUpdate":"usage_update","used":16500,"size":1048576}}}}

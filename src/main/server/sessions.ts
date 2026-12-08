@@ -242,8 +242,10 @@ const HANDOFF_MAX_CHARS = 24_000
 
 /** Providers whose harness resumes a thread by the native id the driver
  *  persists on every boot. One of their threads with history but no id has
- *  lost its native session (see recoverLostNativeSession). */
-const NATIVE_RESUME_PROVIDERS = new Set<string>(['claude', 'codex', 'cursor'])
+ *  lost its native session (see recoverLostNativeSession). Antigravity's
+ *  sessions live in one Google account's profile on one computer, so a
+ *  thread that moved to another of either starts over from its transcript. */
+const NATIVE_RESUME_PROVIDERS = new Set<string>(['claude', 'codex', 'cursor', 'antigravity'])
 
 /**
  * Serialize the dialogue for a cross-provider switch: the new harness has no
@@ -2613,7 +2615,8 @@ export class SessionRegistry {
     const at = routed && !this.limits?.opensRead ? (this.limits?.opensAt?.(routed, model) ?? null) : null
     const opens = routed ? (this.limits?.opensRead?.(routed, model) ?? (at === null ? null : { at, asOf: null })) : null
     const room = this.roomNow(meta)
-    const kept = room === true ? { resetsAt: limit.resetsAt, asOf: limit.asOf ?? null } : { resetsAt: null, asOf: null }
+    // A provider whose accounts are not on the host's books (antigravity, until they are) keeps the time its own harness named.
+    const kept = room === true || !routed ? { resetsAt: limit.resetsAt, asOf: limit.asOf ?? null } : { resetsAt: null, asOf: null }
     return {
       ...(limit.window !== undefined ? { window: limit.window } : {}),
       ...(opens ? { resetsAt: opens.at, asOf: opens.asOf } : kept),

@@ -16,6 +16,18 @@ export type JsonRpcMessage = {
   error?: { code?: number; message?: string; data?: unknown };
 };
 
+/** A refusal the peer answered a request with: its words as the message, its code and data kept. */
+export class JsonRpcError extends Error {
+  constructor(
+    message: string,
+    readonly code: number | undefined,
+    readonly data?: unknown,
+  ) {
+    super(message);
+    this.name = "JsonRpcError";
+  }
+}
+
 export type JsonRpcHandlers = {
   onNotification?: (method: string, params: unknown) => void;
   onRequest?: (
@@ -23,6 +35,8 @@ export type JsonRpcHandlers = {
     method: string,
     params: unknown,
   ) => void | Promise<void>;
+  /** A stdout line that is no JSON (agy prints a sign-in link there). Absent: logged at debug. */
+  onText?: (line: string) => void;
 };
 
 export type JsonRpcClientOptions = {
@@ -58,10 +72,12 @@ export class JsonRpcClient {
     try {
       msg = JSON.parse(trimmed) as JsonRpcMessage;
     } catch {
-      console.debug(
-        `[${this.label} ${this.sessionId}] non-json`,
-        trimmed.slice(0, 200),
-      );
+      if (this.handlers.onText) this.handlers.onText(trimmed);
+      else
+        console.debug(
+          `[${this.label} ${this.sessionId}] non-json`,
+          trimmed.slice(0, 200),
+        );
       return;
     }
     this.handle(msg);
@@ -174,8 +190,10 @@ export class JsonRpcClient {
       this.pending.delete(key);
       if (msg.error) {
         pending.reject(
-          new Error(
+          new JsonRpcError(
             msg.error.message || `${this.label} error ${msg.error.code ?? ""}`,
+            msg.error.code,
+            msg.error.data,
           ),
         );
         return;

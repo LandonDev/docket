@@ -1,0 +1,5 @@
+{"dir":"include","file":"open.jsonl"}
+{"dir":"client","frame":{"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11","prompt":[{"type":"text","text":"crash"}]}}}
+{"dir":"agent","frame":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"5f0c1a52-7d0e-4c1b-9a53-2f6f0f4e9b11","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"About to"}}}}}
+{"dir":"stderr","text":"panic: runtime error: invalid memory address"}
+{"dir":"exit","code":2}

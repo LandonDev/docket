@@ -1,0 +1,254 @@
+import { mkdtempSync, readFileSync, truncateSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { describe, expect, it } from 'vitest'
+import type { Attachment } from '@shared/events'
+import {
+  AGY_MAX_IMAGE_BYTES,
+  AGY_NO_CAPACITY,
+  AGY_SIGNED_OUT,
+  agyToolName,
+  configOptionsOf,
+  editsAllow,
+  eventsOfUpdate,
+  isSessionLost,
+  isSignInLink,
+  isSignedOut,
+  limitWindowOf,
+  newUpdateState,
+  optionFor,
+  permissionOf,
+  promptBlocks,
+  promptUsage,
+  readHandshake,
+  redact,
+  resetOf,
+  sessionParams,
+  turnFailure
+} from './antigravityProtocol'
+import { JsonRpcError } from './jsonRpc'
+
+const fixture = (name: string): Array<{ dir: string; frame: { result?: unknown; error?: { code: number; message: string } } }> =>
+  readFileSync(join(process.cwd(), 'src/main/server/drivers/fixtures/antigravity', name), 'utf8')
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => JSON.parse(l))
+
+const NOW = Date.UTC(2026, 11, 8, 9, 0, 0)
+
+describe('the recorded handshake of agy 1.5.26', () => {
+  const recorded = fixture('1.5.26/signed-out.jsonl')
+
+  it('is protocol 1 with resume, load, images, embedded context, HTTP MCP and the system-prompt append', () => {
+    expect(readHandshake(recorded[1].frame.result)).toMatchObject({ protocol: 1, agentVersion: '1.5.26', resume: true, load: true, image: true, embeddedContext: true, httpMcp: true, systemPromptAppend: true })
+  })
+
+  it('the signed-in transcripts open with that same answer, byte for byte', () => {
+    expect(fixture('1.5.26/open.jsonl')[1]).toEqual(recorded[1])
+  })
+
+  it('its signed-out answers read as signed out: -32603 "No browser" on authenticate, -32000 on the session call', () => {
+    const errors = recorded.flatMap((l) => (l.frame.error ? [new JsonRpcError(l.frame.error.message, l.frame.error.code)] : []))
+    expect(errors.map((e) => [e.code, e.message.slice(0, 31)])).toEqual([
+      [-32603, 'No browser is available here (t'],
+      [-32000, 'Authentication required']
+    ])
+    expect(errors.every(isSignedOut)).toBe(true)
+    // With a display and no SSH, 1.5.26 tried a browser and said this instead.
+    expect(isSignedOut(new JsonRpcError('Couldn\'t sign in: couldn\'t open a web browser: exec: "xdg-open": executable file not found in $PATH.', -32603))).toBe(true)
+    expect(isSignedOut(new JsonRpcError('Internal error', -32603))).toBe(false)
+    expect(isSignedOut(new Error('Authentication required'))).toBe(false)
+  })
+})
+
+describe('session params', () => {
+  const shake = readHandshake(fixture('1.5.26/signed-out.jsonl')[1].frame.result)
+  const server = { type: 'http' as const, name: 'docket', url: 'http://127.0.0.1:1/mcp', headers: [] }
+
+  it('carry the MCP servers and the append only where the handshake offers them', () => {
+    expect(sessionParams({ cwd: '/w', mcpServers: [server], systemPromptAppend: ' rules ' }, shake, 'sid')).toEqual({ sessionId: 'sid', cwd: '/w', mcpServers: [server], _meta: { antigravity: { systemPrompt: { append: 'rules' } } } })
+    expect(sessionParams({ cwd: '/w', mcpServers: [server], systemPromptAppend: 'rules' }, { ...shake, httpMcp: false, systemPromptAppend: false })).toEqual({ cwd: '/w', mcpServers: [] })
+    expect(sessionParams({ cwd: '/w', mcpServers: [] }, shake)).toEqual({ cwd: '/w', mcpServers: [] })
+  })
+
+  it('config options: flat and grouped selects, the rest left out', () => {
+    expect(
+      configOptionsOf([
+        { id: 'model', type: 'select', category: 'model', currentValue: 'a', options: [{ group: 'g', name: 'Gemini', options: [{ value: 'a', name: 'A' }] }, { value: 'b' }] },
+        { id: 'fast', type: 'boolean', currentValue: true }
+      ])
+    ).toEqual([
+      { id: 'model', category: 'model', current: 'a', choices: [
+        { value: 'a', name: 'A' },
+        { value: 'b', name: 'b' }
+      ] }
+    ])
+  })
+})
+
+describe('prompt blocks', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-blocks-'))
+  const file = (name: string, body: string | Buffer): string => {
+    const path = join(dir, name)
+    writeFileSync(path, body)
+    return path
+  }
+  const caps = { image: true, embeddedContext: true }
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3])
+  const att = (path: string, kind: Attachment['kind'], mime?: string): Attachment => ({ path, name: path.split('/').pop()!, kind, ...(mime ? { mime } : {}) })
+
+  it('an image goes inline, a text file embedded, a PDF and everything else as a link', async () => {
+    const image = file('shot.png', png)
+    const notes = file('notes.md', '# Notes\n')
+    const pdf = file('paper.pdf', '%PDF-1.7')
+    const zip = file('bundle.zip', Buffer.from([0x50, 0x4b, 3, 4]))
+    const blocks = await promptBlocks('look', [att(image, 'image'), att(notes, 'file', 'text/markdown'), att(pdf, 'file', 'application/pdf'), att(zip, 'file')], caps)
+    expect(blocks).toEqual([
+      { type: 'text', text: 'look' },
+      { type: 'image', data: png.toString('base64'), mimeType: 'image/png' },
+      { type: 'resource', resource: { uri: pathToFileURL(notes).href, mimeType: 'text/markdown', text: '# Notes\n' } },
+      { type: 'resource_link', uri: pathToFileURL(pdf).href, name: 'paper.pdf', mimeType: 'application/pdf', size: 8 },
+      { type: 'resource_link', uri: pathToFileURL(zip).href, name: 'bundle.zip', size: 4 }
+    ])
+  })
+
+  it('an image over 10 MiB, a kind agy does not take, binary under a text name and a missing file are links, never a failed send', async () => {
+    const big = file('big.png', png)
+    truncateSync(big, AGY_MAX_IMAGE_BYTES + 1)
+    const gif = file('anim.gif', 'GIF89a')
+    const binary = file('data.txt', Buffer.from([0x66, 0x00, 0xff, 0xfe]))
+    const blocks = await promptBlocks('', [att(big, 'image'), att(gif, 'image', 'image/gif'), att(binary, 'file'), att(join(dir, 'gone.md'), 'file')], caps)
+    expect(blocks.map((b) => b.type)).toEqual(['resource_link', 'resource_link', 'resource_link', 'resource_link'])
+    expect(blocks[0]).toMatchObject({ size: AGY_MAX_IMAGE_BYTES + 1, mimeType: 'image/png' })
+    expect(blocks[3]).toEqual({ type: 'resource_link', uri: pathToFileURL(join(dir, 'gone.md')).href, name: 'gone.md' })
+  })
+
+  it('an agy that takes no images or embedded context gets links', async () => {
+    const blocks = await promptBlocks('x', [att(file('a.png', png), 'image'), att(file('a.md', 'hi'), 'file')], { image: false, embeddedContext: false })
+    expect(blocks.map((b) => b.type)).toEqual(['text', 'resource_link', 'resource_link'])
+  })
+})
+
+describe('session updates', () => {
+  const update = (u: Record<string, unknown>, sessionId = 's1') => ({ sessionId, update: u })
+
+  it("another session's update (a subagent's) is dropped", () => {
+    const state = newUpdateState()
+    const chunk = { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'hi' } }
+    expect(eventsOfUpdate(update(chunk, 'child'), state, 's1').events).toEqual([])
+    expect(eventsOfUpdate(update(chunk), state, 's1').events).toEqual([{ type: 'message.delta', text: 'hi' }])
+  })
+
+  it('a usage_update is the context reading and the end of a reply', () => {
+    const state = newUpdateState()
+    expect(eventsOfUpdate(update({ sessionUpdate: 'usage_update', used: 100, size: 1000 }), state)).toEqual({ events: [{ type: 'context', used: 100, window: 1000 }], replyEnded: true })
+    expect(state.contextTokens).toBe(100)
+  })
+
+  it('a tool is open from its first frame to an ended status; an ACP plan update is the plan', () => {
+    const state = newUpdateState()
+    eventsOfUpdate(update({ sessionUpdate: 'tool_call', toolCallId: 't1', title: 'Running npm test', kind: 'execute', status: 'in_progress', rawInput: { CommandLine: 'npm test' } }), state)
+    expect([...state.openTools]).toEqual(['t1'])
+    const done = eventsOfUpdate(update({ sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'failed', content: [{ type: 'content', content: { type: 'text', text: '1 failed' } }] }), state)
+    expect(done.events).toEqual([{ type: 'tool.updated', callId: 't1', status: 'failed', detail: '1 failed' }])
+    expect(state.openTools.size).toBe(0)
+    expect(eventsOfUpdate(update({ sessionUpdate: 'plan', entries: [{ content: 'One', status: 'completed' }, { content: 'Two', status: 'pending' }] }), state).events).toEqual([{ type: 'plan', text: '[x] One\n[ ] Two' }])
+  })
+
+  it('names a tool from its title when the kind says nothing', () => {
+    expect(agyToolName({ title: 'Run mcp_docket_app_list_threads?', kind: 'other' })).toBe('mcp_docket_app_list_threads')
+    expect(agyToolName({ title: 'Running client_view_file' })).toBe('client_view_file')
+    expect(agyToolName({ title: 'MCP Tool note_decision', kind: 'other' })).toBe('note_decision')
+    expect(agyToolName({ title: 'Running ls', kind: 'execute' })).toBeUndefined()
+    expect(agyToolName({ title: 'Edit README.md' })).toBeUndefined()
+  })
+})
+
+describe('asks', () => {
+  const params = fixture('1.5.26/turn-question.jsonl').find((l) => (l.frame as { method?: string } | undefined)?.method === 'session/request_permission')!.frame as { params: unknown }
+
+  it("agy's own question comes through the permission method and is no approval", () => {
+    expect(permissionOf(params.params)).toMatchObject({ callId: 'interaction_1', title: 'Tabs or spaces?', question: true, options: [{ optionId: 'opt_tabs', name: 'Tabs' }, { optionId: 'opt_spaces', name: 'Spaces' }] })
+  })
+
+  it('Allow takes the once option, Deny the reject one; none offered is null', () => {
+    const options = [
+      { optionId: 'always', name: 'Always', kind: 'allow_always' },
+      { optionId: 'once', name: 'Once', kind: 'allow_once' },
+      { optionId: 'no', name: 'No', kind: 'reject_once' }
+    ]
+    expect(optionFor(true, options)).toBe('once')
+    expect(optionFor(false, options)).toBe('no')
+    expect(optionFor(true, options.slice(0, 1))).toBe('always')
+    expect(optionFor(false, options.slice(0, 2))).toBeNull()
+  })
+
+  it('Auto-accept edits answers what touches files and asks for a command, a fetch and anything unnamed', () => {
+    expect(['edit', 'read', 'search', 'delete', 'move'].map((k) => editsAllow('edits', k))).toEqual([true, true, true, true, true])
+    expect(['execute', 'fetch', 'other', undefined].map((k) => editsAllow('edits', k))).toEqual([false, false, false, false])
+    // Supervised asks for all of it; Full access is the registry's to decide, never answered here.
+    expect([editsAllow('safe', 'edit'), editsAllow('auto', 'edit')]).toEqual([false, false])
+  })
+})
+
+describe("a turn's end", () => {
+  it('a finished turn with no error step is no failure', () => {
+    expect(turnFailure('end_turn', null, NOW)).toBeNull()
+    expect(turnFailure('max_tokens', null, NOW)).toBeNull()
+  })
+
+  it('a spent quota, as agy logs Google\'s answer: the window from the reset, the reset from its timestamp', () => {
+    const text = 'Error 429, Message: You have exhausted your capacity on this model. Your quota will reset after 3h59m58s., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.ErrorInfo domain:cloudcode-pa.googleapis.com metadata:map[model:gemini-4-carbon quotaResetDelay:3h59m58.5s quotaResetTimeStamp:2026-12-08T13:00:00Z] reason:QUOTA_EXHAUSTED]]'
+    expect(turnFailure('end_turn', text, NOW)).toEqual({ kind: 'limit', window: '5h', resetsAt: Date.UTC(2026, 11, 8, 13, 0, 0), message: 'You have exhausted your capacity on this model. Your quota will reset after 3h59m58s.' })
+  })
+
+  it('the weekly limit, by name or by a reset days away', () => {
+    expect(turnFailure('refusal', 'Weekly usage limit reached. Resets in 3 days.', NOW)).toMatchObject({ kind: 'limit', window: 'weekly', resetsAt: NOW + 3 * 86_400_000 })
+    expect(turnFailure('end_turn', 'RESOURCE_EXHAUSTED (code 429): Quota exceeded. {"reason": "QUOTA_EXHAUSTED", "quotaResetDelay": "70h0m0s"}', NOW)).toMatchObject({ kind: 'limit', window: 'weekly', resetsAt: NOW + 70 * 3_600_000 })
+  })
+
+  it('the typed refusal alone is still a limit: the 5-hour window, no reset time', () => {
+    expect(turnFailure('refusal', null, NOW)).toEqual({ kind: 'limit', window: '5h', resetsAt: null, message: 'Antigravity: 5-hour usage limit reached' })
+  })
+
+  it('a 503 is no capacity, a 401 is signed out, a plain 429 is the limiter that lifts by itself, anything else keeps its words', () => {
+    expect(turnFailure('end_turn', 'UNAVAILABLE (code 503): No capacity available for model gemini-4-carbon on the server', NOW)).toEqual({ kind: 'capacity', message: `${AGY_NO_CAPACITY} (503): No capacity available for model gemini-4-carbon on the server` })
+    expect(turnFailure('end_turn', 'Error 401, Message: Request had invalid authentication credentials., Status: UNAUTHENTICATED', NOW)).toEqual({ kind: 'signed-out', message: `${AGY_SIGNED_OUT}: Request had invalid authentication credentials.` })
+    expect(turnFailure('end_turn', 'Error 429, Message: Too many requests, Status: RESOURCE_EXHAUSTED, Details: [retryDelay:12s]', NOW)).toEqual({ kind: 'limit', window: 'transient', resetsAt: NOW + 12_000, message: 'Antigravity rate limit (429): Too many requests' })
+    expect(turnFailure('end_turn', 'Error 400, Message: Invalid argument: tool schema, Status: INVALID_ARGUMENT', NOW)).toEqual({ kind: 'error', message: 'Antigravity: Invalid argument: tool schema (400)' })
+    expect(turnFailure(undefined, 'Internal error: stream closed\nat goroutine', NOW)).toEqual({ kind: 'error', message: 'Antigravity: Internal error: stream closed' })
+  })
+
+  it('reads a reset from a timestamp, a Go duration, or words in days', () => {
+    expect(resetOf('quotaResetTimeStamp: 2026-12-09T00:00:00Z', NOW)).toBe(Date.UTC(2026, 11, 9))
+    expect(resetOf('"quotaResetDelay": "4m42s"', NOW)).toBe(NOW + 282_000)
+    expect(resetOf('Resets in 2 days.', NOW)).toBe(NOW + 2 * 86_400_000)
+    expect(resetOf('Resets in 1h30m', NOW)).toBe(NOW + 90 * 60_000)
+    expect(resetOf('no reset here', NOW)).toBeNull()
+    expect(limitWindowOf('usage limit reached', NOW + 5 * 3_600_000, NOW)).toBe('5h')
+    expect(limitWindowOf('usage limit reached', NOW + 30 * 3_600_000, NOW)).toBe('weekly')
+  })
+
+  it("counts a prompt's tokens with the cached reads agy leaves out of its input", () => {
+    expect(promptUsage({ stopReason: 'end_turn', usage: { inputTokens: 1000, outputTokens: 50, cachedReadTokens: 400, thoughtTokens: 30 } })).toEqual({ inputTokens: 1400, outputTokens: 50 })
+    expect(promptUsage({ stopReason: 'end_turn' })).toBeNull()
+  })
+})
+
+describe('what never reaches a row', () => {
+  it("anything shaped like a Google token, or a sign-in link's secret parts, is cut from agy's words", () => {
+    const line = 'refresh failed for ya29.a0AfH6SMBx-secret_part token 1//0gAbCdEfGhIjKlMnOpQrStUv at https://accounts.google.com/o/oauth2/auth?client_id=x&code=4/0Abc&state=xyz'
+    const out = redact(line)
+    expect(out).not.toMatch(/ya29\.a0|1\/\/0gAb|4\/0Abc|state=xyz/)
+    expect(out).toContain('code=[redacted]')
+  })
+
+  it('knows a sign-in link line and a lost session', () => {
+    expect(isSignInLink('Open the following link to authenticate the ACP server: https://accounts.google.com/o/oauth2/auth?x=1')).toBe(true)
+    expect(isSignInLink('Open this link in a browser to log in with Google:')).toBe(true)
+    expect(isSignInLink('{"jsonrpc":"2.0"}')).toBe(false)
+    expect(isSessionLost(new JsonRpcError('Session not found: abc', -32002))).toBe(true)
+    expect(isSessionLost(new JsonRpcError('Authentication required', -32000))).toBe(false)
+  })
+})

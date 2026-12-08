@@ -8,7 +8,7 @@ import cp from 'node:child_process'
 import { syncBuiltinESMExports } from 'node:module'
 import { promisify } from 'node:util'
 
-const PROVIDER_CLI = /(^|[/\\])(claude|codex|muse|cursor-agent|opencode|grok|omp|pi|fx)(\.exe|\.cmd)?$/
+const PROVIDER_CLI = /(^|[/\\])(claude|codex|muse|cursor-agent|opencode|grok|omp|pi|fx|agy|antigravity)(\.exe|\.cmd)?$/
 /** The Agent SDK's own CLI, run as `node <path>/cli.js` when no standalone `claude` is installed. */
 const SDK_CLI = /claude-(agent-sdk|code)[/\\]cli\.js$/
 
