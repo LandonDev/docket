@@ -99,6 +99,22 @@ The service uses physical pixels for window geometry and input at every Windows 
   the shared table fixtures/batch-stop.json). Every wait reports its first
   change and its gaps; `axAction` and `axStep` rows wait after ax steps
   (seam `TEMP_CODE_COMPUTER_WAIT_AX`, JSON rows, isolated instances only).
+- **The failures that led in real use** (docs/computer-protocol.md §31, CU B6,
+  2026-12-08). A request the app did not answer in time ran nothing, so the
+  host marks the app slow (`slowAt` on its verdict), waits a second and asks
+  once more, with `axTimeoutMs` (8 s on the app's own element) for a service
+  that lists `ax-timeout`; a slow app's later calls carry it from the start
+  (run.ts `slowly`, `appTimedOut`). An index the re-read lost is found by its
+  role, name and place (AXText `Refind`); several alike fail with them listed.
+  A page's own menu is never closed at a call's end. A ref that is part of a
+  title the window answered to before still names it (`WindowAliases`), and a
+  window the service cannot tell apart says so (`unidentified`). `named`
+  matches a text's value after every name, and a miss lists close names
+  (`NamedTarget.close`). A page field that does not take the focus is pressed
+  once for it (`FocusPress`). A failed step keeps the tier it tried and every
+  step its wait's length in the journal. Proven by unit tests (Swift on the
+  box and the Mac, vitest over the fake's `Sleepy` and `Renamey`); none of it
+  has run live yet.
 - **The host** (src/main/server/computer/, §17). On a Mac with a screen,
   one `ComputerService` (binary.ts; respawned with backoff, down five
   minutes after five crashes in two, shut down after ten idle minutes).

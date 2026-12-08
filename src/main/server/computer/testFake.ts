@@ -40,6 +40,7 @@ export const FAKE_APPS = {
   Panely: { name: 'Panely', pid: 17202, bundleId: 'dev.fake.panely', windowId: 172020 },
   Menuy: { name: 'Menuy', pid: 17203, bundleId: 'dev.fake.menuy', windowId: 172030 },
   Finder: { name: 'Finder', pid: 400, bundleId: 'com.apple.finder', windowId: null },
+  Sleepy: { name: 'Sleepy', pid: 16830, bundleId: 'dev.fake.sleepy', windowId: 168300 },
   // §27's scenarios (fakeService.mjs FEWER)
   Menuful: { name: 'Menuful', pid: 16820, bundleId: 'dev.fake.menuful', windowId: 168200 },
   Newdoc: { name: 'Newdoc', pid: 16821, bundleId: 'dev.fake.newdoc', windowId: 168210 },

@@ -58,7 +58,7 @@ extension ComputerService {
 
     func stateGet(_ p: Methods.StateGet.Params, _ ctx: RequestContext) async throws -> Observation {
         if let failure = EpochCheck.check(names: p.element, epoch: p.epoch, current: epoch) { throw failure }
-        let target = try await resolveTarget(session: p.session, app: p.app, window: p.window, launch: p.launch ?? false, ctx: ctx)
+        let target = try await resolveTarget(session: p.session, app: p.app, window: p.window, launch: p.launch ?? false, axTimeoutMs: p.axTimeoutMs, ctx: ctx)
         let options = p.wait ?? ComputerDefaults.Wait.observe
         // a read that must select a tab holds the exclusive slot through its observation (§25.4)
         let hold = try await readHold(target, tabs: p.tabs, waitMs: options.busyMaxMs)
@@ -87,7 +87,8 @@ extension ComputerService {
 
     /// The session open, Accessibility on, the app found (launched in the background when asked, then its
     /// first window waited for), the window resolved on the session × pid worker, which keeps its element.
-    func resolveTarget(session: String, app: AppRef, window: WindowRef?, launch: Bool, ctx: RequestContext) async throws -> Resolved {
+    /// `axTimeoutMs`: "Slow apps", the app's first questions wait this long (the host learned it answers late).
+    func resolveTarget(session: String, app: AppRef, window: WindowRef?, launch: Bool, axTimeoutMs: Int? = nil, ctx: RequestContext) async throws -> Resolved {
         try requireSession(session)
         lock.withLock { sessionRequests[session, default: [:]][ctx.id] = ctx.cancel }
         ctx.afterAnswer { [self] in
@@ -100,6 +101,7 @@ extension ComputerService {
         let (pid, launched) = try await inventory.resolve(app, launch: launch, session: session)
         let worker = workers.worker(session, pid)
         let source = modules.windows
+        source.slow(pid: pid, timeoutMs: axTimeoutMs)
         let readers = self.readers
         if launched { try await waitForFirstWindow(pid: pid, worker: worker) }
         let (info, tab) = try await worker.run { state -> (WindowInfo, TabRef?) in

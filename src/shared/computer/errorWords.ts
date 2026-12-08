@@ -103,6 +103,9 @@ const OPEN_REFUSED: Words = (e, ctx) => {
   }
 }
 
+/** The end of the service's refusal of a key or text for an element that would not take the focus (RenameEditor.noFocus). */
+const NO_FOCUS = " can't take keyboard focus."
+
 const NOT_READY: Words = () => 'the computer service is not ready; try the call again'
 
 export const COMPUTER_ERROR_WORDS: Readonly<Record<ComputerErrorKind, Words>> = {
@@ -126,20 +129,35 @@ export const COMPUTER_ERROR_WORDS: Readonly<Record<ComputerErrorKind, Words>> = 
     if (e.reason === 'gone') return null
     // a step's: blind keys or text in a window other than the one the thread last read (§27.6)
     if (ctx.step) return noReadForTextLine(quoteApp(ctx.app), ctx.window ?? e.candidates?.[0])
+    // "Windows found again": the window is there and could not be told apart from the app's others
+    if (e.reason === 'unidentified')
+      return `${quoteApp(ctx.app)}'s window ${quote(e.candidates?.[0] ?? ctx.window ?? '', 60)} is there, but could not be told apart from its other windows; try again, or name it by another part of its title`
     const head = `no window of ${ctx.app ?? 'the app'} matches ${ctx.window ? quote(ctx.window) : 'that title'}`
     if (!e.candidates?.length) return `${head}; computer_apps lists its windows`
     const lead = `${head}; its windows: `
     return `${lead}${fitList(e.candidates.map((t) => quote(t, 30)), ERROR_LINE_MAX - lead.length)}`
   },
   window_minimized: () => "the window is minimized, so it can't be read or used; pick another window or ask the person to restore it",
-  stale_element: (e, ctx) =>
-    e.reason === 'service-restarted'
-      ? 'the computer service restarted, so every index is stale; read the window again'
-      : `${index(e, ctx)} is gone from the window; read it again and use the new index`,
+  stale_element: (e, ctx) => {
+    if (e.reason === 'service-restarted') return 'the computer service restarted, so every index is stale; read the window again'
+    // "Elements found again": the service looked for it by role and name in a fresh read; several alike are listed
+    if (e.elementCandidates?.length) {
+      const lead = `${index(e, ctx)} is gone from the window, and several elements are like it now; use element: `
+      return `${lead}${fitList(e.elementCandidates.map((c) => `[${c.index}] ${cutLine(c.line)}`), ERROR_LINE_MAX - lead.length)}`
+    }
+    // a step's call carries its closing read, which shows the window as it is now
+    return ctx.step
+      ? `${index(e, ctx)} is gone from the window and nothing like it is there now; the read below shows the window as it is`
+      : `${index(e, ctx)} is gone from the window; read it again and use the new index`
+  },
   no_such_element: (e, ctx) => `${index(e, ctx)} was never in this window's tree; read it again`,
   action_unsupported: (e, ctx) => {
     // a shortcut whose menu item is disabled with the app in front (§24.2)
     if (e.menu?.length) return menuLine(e.menu, ' is disabled now; try another way')
+    // "Focus by a press": the element would not take keyboard focus, even pressed when it is a page's field; a tab, a
+    // group or a heading never does, so the keys aimed at it would land on whatever has the focus
+    if (e.message.endsWith(NO_FOCUS))
+      return `${index(e, ctx)} can't take keyboard focus, so nothing was sent; send keys meant for the window with no element, or name the field they are for`
     if (!e.available) return null
     const what = ctx.action?.action === 'perform' && ctx.action.name ? quote(ctx.action.name) : ctx.action?.action ?? 'that action'
     const lead = `${index(e, ctx)} can't do ${what}; `
@@ -171,7 +189,12 @@ export const COMPUTER_ERROR_WORDS: Readonly<Record<ComputerErrorKind, Words>> = 
   cancelled: () => 'cancelled before it finished',
   clipboard_busy: () => 'the clipboard was busy; try again',
   capture_failed: () => 'the window could not be captured; read the tree instead, or try the screenshot again',
-  timeout: (_e, ctx) => `${ctx.app ?? 'the app'} did not answer within 2 s and may be hung; try again, or work in another window`,
+  // a request the app did not answer was asked once more after a pause, with a longer wait ("Slow apps"); a step's own
+  // question is never asked twice, since what it sent may have landed
+  timeout: (_e, ctx) =>
+    ctx.step
+      ? `${ctx.app ?? 'the app'} did not answer within 2 s and may be hung; the step may still have gone through, so read the window before trying again`
+      : `${ctx.app ?? 'the app'} did not answer within 2 s and may be hung; it was asked again after a longer wait and still did not answer. Try again in a little while, or work in another window`,
   text_not_found: (e, ctx) => {
     const a = ctx.action
     const i = e.element ?? a?.element
@@ -207,6 +230,11 @@ export const COMPUTER_ERROR_WORDS: Readonly<Record<ComputerErrorKind, Words>> = 
   named_target: (e, ctx) => {
     const path = ctx.action?.menu
     const what = quote(ctx.action?.named ?? path ?? '')
+    if (e.reason !== 'several' && !path && e.elementCandidates?.length) {
+      // the close names the service found (`NamedTarget.close`), by their lines
+      const lead = `nothing named ${ctx.action?.named ? what : 'that'} in the window; close: `
+      return `${lead}${fitList(e.elementCandidates.map((c) => `[${c.index}] ${cutLine(c.line)}`), ERROR_LINE_MAX - lead.length - 20)}; use element`
+    }
     if (e.reason !== 'several' || !e.elementCandidates?.length)
       return path
         ? `the menu bar has no item ${what}; read it with menus: true and use an element`

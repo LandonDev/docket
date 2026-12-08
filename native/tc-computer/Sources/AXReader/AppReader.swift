@@ -134,6 +134,7 @@ public final class AppReader: AppReading, @unchecked Sendable {
 
     /// One walk of the request's window (or of one element's subtree) as a snapshot.
     private func read(_ request: ObserveRequest) throws -> (AXSnapshot, WalkNotes, AXUIElement) {
+        AppTimeouts.apply(app, pid: pid)
         let target = try resolver.resolve(app: app, pid: pid, ref: request.window)
         let walker = Walker(handles: handles)
         walker.begin()
@@ -178,7 +179,8 @@ public final class AppReader: AppReading, @unchecked Sendable {
         }
         lastCounts = walker.counts
         let walked = walker.notes.menus + extraMenus
-        let menus = request.element == nil ? walked + blockMenus.filter { b in !walked.contains { CFEqual($0.menu, b.menu) } } : []
+        // a page's own menu (§26.11, "Page menus stay open") blocks nothing and has no opener to reach it again by: never closed
+        let menus = request.element == nil ? (walked + blockMenus.filter { b in !walked.contains { CFEqual($0.menu, b.menu) } }).filter { !Self.inWebArea($0.menu) } : []
         let menuNodes = menus.map { handles.intern($0.menu) }
         if request.element == nil { lastMenus = menus }
         let snapshot = AXSnapshot(
@@ -248,7 +250,9 @@ public final class AppReader: AppReading, @unchecked Sendable {
         return el
     }
 
-    /// An index, live (plan §5.4): a rebuilt element is found by one re-read of its window.
+    /// An index, live (plan §5.4): a rebuilt element is found by one re-read of its window; one the re-read's match lost
+    /// is found by its role, name and place ("Elements found again", `Refind`), and keeps its number. Several alike fail
+    /// `stale_element` with them as `elementCandidates`.
     public func resolve(_ index: Int) throws -> ResolvedElement {
         lock.lock()
         defer { lock.unlock() }
@@ -259,8 +263,21 @@ public final class AppReader: AppReading, @unchecked Sendable {
                 let (snapshot, _, _) = try read(ObserveRequest(window: ComputerProtocol.WindowRef(id: base.windowID), mode: .auto, element: nil,
                                                              budgetBytes: ComputerDefaults.ObservationBudget.defaultBytes, geometry: false, menus: false,
                                                              space: CoordinateSpace(width: 1, height: 1, scale: 1)))
-                _ = book.assign(Keep.tree(snapshot), base: base, sameWindow: true)
+                let tree = Keep.tree(snapshot)
+                _ = book.assign(tree, base: base, sameWindow: true)
                 el = try element(index)
+                if el == nil, let want = Refind.want(index, in: base.structure) {
+                    switch Refind.match(want, in: tree) {
+                    case .one(let id):
+                        book.rebind(index, to: id)
+                        el = handles.element(id)
+                    case .several(let ids):
+                        let briefs = ids.compactMap { id in handles.element(id).flatMap { try? describe(book.intern(id), $0).brief } }
+                        throw ComputerFailure(ComputerError(kind: .staleElement, message: "[\(index)] is gone; several elements now match its role and name.",
+                                                            element: index, reason: .gone, elementCandidates: briefs))
+                    case .none: break
+                    }
+                }
             } catch let f as ComputerFailure where f.error.kind == .windowNotFound {}
         }
         guard let el else { throw ComputerFailure(ComputerError(kind: .staleElement, message: "[\(index)] is gone; read the tree again", element: index, reason: .gone)) }
@@ -359,19 +376,22 @@ public final class AppReader: AppReading, @unchecked Sendable {
         }
         switch NamedTarget.match(name, among: candidates) {
         case .one(let c):
-            guard let el = handles.element(c.id) else { throw noMatch(name) }
+            guard let el = handles.element(c.id) else { throw noMatch(name, close: []) }
             return try describe(book.intern(c.id), el)
         case .several(let all):
             let briefs = all.compactMap { c in handles.element(c.id).flatMap { try? describe(book.intern(c.id), $0).brief } }
             throw ComputerFailure(ComputerError(kind: .namedTarget, message: "Several elements are named \(Quote.json(name)); use element.",
                                                 reason: .several, elementCandidates: briefs))
         case .none:
-            throw noMatch(name)
+            // the close names, by their lines, so the model need not read again to find what it meant
+            let close = NamedTarget.close(name, among: candidates).compactMap { c in handles.element(c.id).flatMap { try? describe(book.intern(c.id), $0).brief } }
+            throw noMatch(name, close: close)
         }
     }
 
-    private func noMatch(_ name: String) -> ComputerFailure {
-        ComputerFailure(ComputerError(kind: .namedTarget, message: "Nothing named \(Quote.json(name)) in the window or what this call opened.", reason: .noMatch))
+    private func noMatch(_ name: String, close: [ElementBrief]) -> ComputerFailure {
+        ComputerFailure(ComputerError(kind: .namedTarget, message: "Nothing named \(Quote.json(name)) in the window or what this call opened.", reason: .noMatch,
+                                      elementCandidates: close.isEmpty ? nil : close))
     }
 
     /// §27.10: the menu bar walked as a `menus: true` read walks it, no menu opened, and the path matched in it. The

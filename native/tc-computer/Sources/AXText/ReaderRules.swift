@@ -32,15 +32,24 @@ public enum WindowMatch {
     /// a palette or TC Probe's windows float above ordinary windows. Menus, the Dock and the menu bar sit higher.
     public static let windowLayers: Set<Int> = [0, 3]
 
+    /// How far CG's bounds may stray from AX's frame in the last pass ("Windows found again").
+    public static let looseFrame = 4.0
+
     /// The one window of `pid` on an ordinary or floating layer whose bounds equal `frame` within a point and whose
-    /// title, when CG gives one, is `title`; nil when none or several.
+    /// title, when CG gives one, is `title`; when none is, the one whose CG title is `title` whatever its bounds (a window
+    /// that moved between the two reads), else the one within `looseFrame` points; nil when none or several.
     public static func pick(_ entries: [WindowListEntry], pid: Int32, title: String, frame: Rect) -> Int? {
-        let near = { (a: Double, b: Double) in abs(a - b) <= 1 }
-        let hits = entries.filter { e in
-            e.pid == pid && windowLayers.contains(e.layer) && (e.title.isEmpty || e.title == title)
-                && near(e.bounds.x, frame.x) && near(e.bounds.y, frame.y) && near(e.bounds.w, frame.w) && near(e.bounds.h, frame.h)
+        let own = entries.filter { $0.pid == pid && windowLayers.contains($0.layer) }
+        let near = { (e: WindowListEntry, by: Double) in
+            abs(e.bounds.x - frame.x) <= by && abs(e.bounds.y - frame.y) <= by && abs(e.bounds.w - frame.w) <= by && abs(e.bounds.h - frame.h) <= by
         }
-        return hits.count == 1 ? hits[0].id : nil
+        let titled = { (e: WindowListEntry) in e.title.isEmpty || e.title == title }
+        let hits = own.filter { titled($0) && near($0, 1) }
+        if !hits.isEmpty { return hits.count == 1 ? hits[0].id : nil }
+        let named = title.isEmpty ? [] : own.filter { $0.title == title }
+        if named.count == 1 { return named[0].id }
+        let loose = own.filter { titled($0) && near($0, looseFrame) }
+        return loose.count == 1 ? loose[0].id : nil
     }
 }
 

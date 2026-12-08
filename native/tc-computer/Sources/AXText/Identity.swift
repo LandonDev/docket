@@ -1,3 +1,4 @@
+import ComputerProtocol
 import Foundation
 
 /// The numbers of one session × app key (bundle id, else name): never repeated,
@@ -33,14 +34,17 @@ public struct BaseNode: Sendable, Equatable {
     public var role: String
     public var subrole: String?
     public var name: String
+    /// global points, for "Elements found again" (`Refind`); no part of the match key
+    public var frame: Rect?
 
-    public init(parent: Int, position: Int, dom: String?, role: String, subrole: String?, name: String) {
+    public init(parent: Int, position: Int, dom: String?, role: String, subrole: String?, name: String, frame: Rect? = nil) {
         self.parent = parent
         self.position = position
         self.dom = dom
         self.role = role
         self.subrole = subrole
         self.name = name
+        self.frame = frame
     }
 
     /// A DOM id alone when there is one; else role, subrole, name and position.
@@ -129,7 +133,7 @@ public final class IndexBook: @unchecked Sendable {
             var position = 0
             for n in nodes where n.kind == .element {
                 let i = flat.count
-                let node = BaseNode(parent: 0, position: position, dom: n.domIdentifier, role: n.facts.line.role, subrole: n.subrole, name: n.facts.rawName ?? "")
+                let node = BaseNode(parent: 0, position: position, dom: n.domIdentifier, role: n.facts.line.role, subrole: n.subrole, name: n.facts.rawName ?? "", frame: n.frame)
                 flat.append(Flat(id: n.id, parent: parent, node: node, key: node.key))
                 position += 1
                 walk(n.children, parent: i)

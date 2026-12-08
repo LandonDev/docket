@@ -371,6 +371,25 @@ describe('settledSteps', () => {
     expect(steps.map((s) => [s.verb, s.state, s.reason])).toEqual([['Clicked', 'ok', undefined], ['Type', 'failed', 'The element was gone'], ['Press', 'not-run', undefined]])
   })
 
+  it('a failed step keeps the tier it was trying, and every step how long its wait took, as records with no words', () => {
+    const steps = settledSteps({
+      tool: 'computer_batch',
+      args: batch,
+      ctx,
+      planned,
+      results: [
+        ok('left_click', { waited: { waitedMs: 640, settled: true, busy: false, reason: 'quiet' } }),
+        { index: 1, action: 'type', status: 'failed', tier: 'process', error: { kind: 'action_unsupported', message: "[33] can't take keyboard focus.", element: 33 } }
+      ]
+    })
+    expect(steps[0]).toMatchObject({ state: 'ok', tier: 'ax', waitedMs: 640 })
+    // a settle that ended in time says nothing, as before
+    expect(steps[0].facts).toBeUndefined()
+    expect(steps[1]).toMatchObject({ state: 'failed', tier: 'process' })
+    // an older service names no tier
+    expect(settledSteps({ tool: 'computer_batch', args: batch, ctx, planned, results: [failed('left_click', { kind: 'timeout' })] })[0].tier).toBeUndefined()
+  })
+
   it("the person's touch stops a step", () => {
     const steps = settledSteps({ tool: 'computer_act', args: { app: 'TextEdit', action: 'left_click', element: 44 }, ctx, results: [failed('left_click', { kind: 'interrupted', by: 'person' })] })
     expect(steps[0]).toMatchObject({ verb: 'Click', state: 'stopped', reason: 'Stopped when you used the mouse or keyboard' })

@@ -69,6 +69,8 @@ export const AX_WALK = {
   maxMs: 2_000,
   /** AXUIElementSetMessagingTimeout per app: a hung app answers `timeout` */
   messagingTimeoutMs: 2_000,
+  /** an app the host learned is slow (`axTimeoutMs`, "Slow apps"): its first questions wait this long */
+  slowTimeoutMs: 8_000,
   /** inside a web area the viewport cut reads this many visible heights above the visible rect… (§25.5) */
   webReadAheadAbove: 1,
   /** …and this many below it */
@@ -224,7 +226,7 @@ export const FRONT = {
 } as const
 
 /** What a host or a service can speak beyond protocol 1 (§3, `initialize`); each side sends a field only when the other listed it. */
-export const COMPUTER_FEATURES = ['front', 'commit', 'save_as', 'video'] as const
+export const COMPUTER_FEATURES = ['front', 'commit', 'save_as', 'video', 'ax-timeout'] as const
 export type ComputerFeature = (typeof COMPUTER_FEATURES)[number]
 
 /**
@@ -315,7 +317,9 @@ export const TargetSchema = z.object({
   /** an installed app that is not running is launched in the background */
   launch: z.boolean().optional(),
   /** the epoch of the observation the call's element indices came from; required when a call names an element */
-  epoch: z.string().min(1).optional()
+  epoch: z.string().min(1).optional(),
+  /** "Slow apps": the app's messaging timeout for this call, for an app the host learned answers late; only to a service that speaks `ax-timeout` */
+  axTimeoutMs: int().min(AX_WALK.messagingTimeoutMs).max(AX_WALK.slowTimeoutMs).optional()
 })
 export type Target = z.infer<typeof TargetSchema>
 
@@ -731,7 +735,9 @@ export const InterruptedBySchema = z.enum(['person', 'timeout'])
  * `clipboard_busy`: recent-copy. `open_refused`: missing, executable, scheme, app (§23.2).
  * `focus_moved`: browser-field (the keys would go to the browser's own field), moved (since the model's read) (§25.9),
  * unplanned (a focus no step of the call aimed at, §27.7), secure (a password field reached by name or by focus, §27.7a).
- * `named_target`: no-match, several (§27.9).
+ * `named_target`: no-match, several (§27.9). `window_not_found`: unidentified (the window is there and could not be told
+ * apart from the app's others, "Windows found again"). `stale_element`'s `elementCandidates`: the elements of the fresh
+ * read that matched its role and name, several of them ("Elements found again").
  */
 export const ErrorReasonSchema = z.enum([
   'gone',
@@ -750,7 +756,8 @@ export const ErrorReasonSchema = z.enum([
   'unplanned',
   'secure',
   'no-match',
-  'several'
+  'several',
+  'unidentified'
 ])
 export type ErrorReason = z.infer<typeof ErrorReasonSchema>
 
@@ -959,7 +966,9 @@ export const StepFailedSchema = z.object({
   index: int().nonnegative(),
   action: ComputerActionNameSchema,
   status: z.literal('failed'),
-  error: ComputerErrorSchema
+  error: ComputerErrorSchema,
+  /** the last tier the step tried before it failed; absent when it failed before any tier (a resolve, a refusal) */
+  tier: TierSchema.optional()
 })
 export const StepNotRunSchema = z.object({
   index: int().nonnegative(),

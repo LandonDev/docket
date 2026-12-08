@@ -17,6 +17,8 @@ import ApplicationServices
 /// step's error or a `-32000` JSON-RPC error.
 public struct ComputerFailure: Error, Hashable, Sendable {
     public let error: ComputerError
+    /// the tier the step was trying when it failed, for the step's answer (`FailedStep.tier`); nil before any tier
+    public var tier: Tier?
 
     public init(_ error: ComputerError) {
         self.error = error
@@ -25,6 +27,17 @@ public struct ComputerFailure: Error, Hashable, Sendable {
     public init(_ kind: ComputerErrorKind, _ message: String) {
         self.error = ComputerError(kind: kind, message: message)
     }
+
+    /// The same failure, met at `tier`; one that already names a tier keeps it.
+    public func at(_ tier: Tier) -> ComputerFailure {
+        var f = self
+        f.tier = f.tier ?? tier
+        return f
+    }
+
+    /// Two failures are the same by their error: the tier is a record, not a part of what failed.
+    public static func == (a: ComputerFailure, b: ComputerFailure) -> Bool { a.error == b.error }
+    public func hash(into hasher: inout Hasher) { hasher.combine(error) }
 }
 
 /// What the Service shell asks the AX reader for, built from `state.get` or `ObserveOptions`.

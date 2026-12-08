@@ -270,7 +270,8 @@ Read the file a task touches before changing that subject.
   the journal of each call's steps and pictures (computer/history.ts, §17.9) behind the
   right panel's Computer section. Work holds edits in desktop Office and on listed
   co-authoring hosts (`coauthorRead`, src/shared/computer/outward.ts), with a fresh
-  browser read and no grant. [docs/agents/computer-use.md](docs/agents/computer-use.md)
+  browser read and no grant. A slow app is asked once more with a longer wait (`slowAt`, `axTimeoutMs`), and a lost
+  element, window or name is found again (§31). [docs/agents/computer-use.md](docs/agents/computer-use.md)
 - **Live video** — the computer an agent drives as H.264 video on screen-relay's NSL1 wire
   (src/shared/video/nsl1.ts): `video.open`, `.close`, `.paste`, `.copy`, `.size` (shared/video/guestSize.ts), a ticket per stream, the
   `/video/<stream>` socket and `VideoRelay` (src/main/server/video/), who may watch (`mayWatch`); the

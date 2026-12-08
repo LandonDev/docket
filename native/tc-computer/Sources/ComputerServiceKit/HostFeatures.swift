@@ -41,7 +41,7 @@ public struct HostFeatures: Hashable, Sendable {
                 opened: ok.opened, resolved: ok.resolved, focusTo: ok.focusTo
             ))
         case .failed(let failed):
-            return .failed(FailedStep(index: failed.index, action: failed.action, error: fit(failed.error)))
+            return .failed(FailedStep(index: failed.index, action: failed.action, error: fit(failed.error), tier: fit(failed.tier)))
         case .notRun, .unknown:
             return step
         }

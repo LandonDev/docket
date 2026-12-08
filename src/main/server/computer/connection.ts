@@ -83,6 +83,16 @@ export class ComputerRpcError extends Error {
   }
 }
 
+/** The host's own deadline ran out (`timeout`): the request may have run, unlike the service's own `timeout`. */
+export class ComputerDeadlineError extends ComputerRpcError {}
+
+/** The words of the host's deadline, which a bridge carries across as data (not as the class). */
+const DEADLINE_WORDS = 'did not answer in time'
+
+/** The service's own `timeout`: the app did not answer its first questions, so nothing of the request ran ("Slow apps"). */
+export const appTimedOut = (e: unknown): boolean =>
+  e instanceof ComputerRpcError && !(e instanceof ComputerDeadlineError) && e.data?.kind === 'timeout' && !e.data.message.endsWith(DEADLINE_WORDS)
+
 /** The service never answered `initialize`; `exit` says how it ended when it did. */
 export class ComputerStartError extends Error {
   constructor(
@@ -395,7 +405,7 @@ export class ComputerConnection {
         p.timer = setTimeout(() => {
           if (!this.pending.delete(id)) return
           this.opts.onTimeout?.(method)
-          reject(new ComputerRpcError(RPC_ERROR.computer, `${method} did not answer in ${Math.round(deadline / 1000)} s`, { kind: 'timeout', message: `${method} did not answer in time` }))
+          reject(new ComputerDeadlineError(RPC_ERROR.computer, `${method} did not answer in ${Math.round(deadline / 1000)} s`, { kind: 'timeout', message: `${method} ${DEADLINE_WORDS}` }))
         }, this.opts.cancelGraceMs ?? CANCEL_GRACE_MS)
       }, deadline)
       if (opts.signal) {

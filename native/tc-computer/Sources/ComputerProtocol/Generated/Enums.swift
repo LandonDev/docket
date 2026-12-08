@@ -693,6 +693,7 @@ public enum ErrorReason: RawRepresentable, Codable, Hashable, Sendable {
     case secure
     case noMatch
     case several
+    case unidentified
     /// A value this build does not know; `rawValue` keeps it.
     case unknown(String)
 
@@ -715,6 +716,7 @@ public enum ErrorReason: RawRepresentable, Codable, Hashable, Sendable {
         case "secure": self = .secure
         case "no-match": self = .noMatch
         case "several": self = .several
+        case "unidentified": self = .unidentified
         default: self = .unknown(rawValue)
         }
     }
@@ -738,6 +740,7 @@ public enum ErrorReason: RawRepresentable, Codable, Hashable, Sendable {
         case .secure: "secure"
         case .noMatch: "no-match"
         case .several: "several"
+        case .unidentified: "unidentified"
         case .unknown(let value): value
         }
     }

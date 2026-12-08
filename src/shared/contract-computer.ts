@@ -134,8 +134,10 @@ export const ComputerHistoryStepSchema = z.object({
   /** the same with the app, as the transcript's row reads: "Save in TextEdit", "TextEdit" */
   inApp: z.string(),
   state: z.enum(COMPUTER_STEP_STATES).optional(),
-  /** the tier the step ran at; the reader words it (COMPUTER_TIER_WORDS) */
+  /** the tier the step ran at, or a failed step's last tried; the reader words it (COMPUTER_TIER_WORDS) */
   tier: TierSchema.optional(),
+  /** how long the wait after the step took, settled or not, ms: a record for the next look, never words */
+  waitedMs: z.number().int().nonnegative().optional(),
   /** what it acted on, more exactly than the words: `a button in the "Save As" sheet`, `at 500, 300` */
   target: z.string().optional(),
   /** how it went, each a fact of one comma run */

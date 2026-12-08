@@ -41,16 +41,23 @@ enum ProcessTier {
     }
 
     /// `type` and `paste` naming an element: AXFocused on it, then up to 200 ms for the app's
-    /// AXFocusedUIElement to be it; else nothing is posted.
+    /// AXFocusedUIElement to be it; a field that did not take it is pressed once and given as long again
+    /// (`FocusPress`); else nothing is posted.
     static func confirmFocus(_ e: ResolvedElement, pid: pid_t, clock: InputClock) throws {
         let app = AX.app(pid)
         if AX.same(AX.element(app, "AXFocusedUIElement"), e.element) { return }
+        let took = {
+            let deadline = clock.seconds() + Double(InputTiming.focusConfirmMs) / 1000
+            repeat {
+                if AX.same(AX.element(app, "AXFocusedUIElement"), e.element) { return true }
+                clock.sleep(ms: 10)
+            } while clock.seconds() < deadline
+            return false
+        }
         AX.set(e.element, "AXFocused", kCFBooleanTrue)
-        let deadline = clock.seconds() + Double(InputTiming.focusConfirmMs) / 1000
-        repeat {
-            if AX.same(AX.element(app, "AXFocusedUIElement"), e.element) { return }
-            clock.sleep(ms: 10)
-        } while clock.seconds() < deadline
+        if took() { return }
+        if FocusPress.applies(role: e.role, actions: e.actions, secure: e.secure, inPage: AX.ancestor(e.element, role: "AXWebArea") != nil),
+           AX.perform(e.element, "AXPress") == .success, took() { return }
         throw ComputerFailure(ComputerError(kind: .actionUnsupported, message: "[\(e.index)]\(RenameEditor.noFocus)", element: e.index))
     }
 

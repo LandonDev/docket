@@ -714,6 +714,8 @@ pub enum ErrorReason {
     NoMatch,
     #[serde(rename = "several")]
     Several,
+    #[serde(rename = "unidentified")]
+    Unidentified,
     /// a value this build does not know (a newer host); never sent
     #[serde(other)]
     #[default]
@@ -741,6 +743,7 @@ impl ErrorReason {
             ErrorReason::Secure => "secure",
             ErrorReason::NoMatch => "no-match",
             ErrorReason::Several => "several",
+            ErrorReason::Unidentified => "unidentified",
             ErrorReason::Unrecognized => "unrecognized",
         }
     }
@@ -1006,6 +1009,8 @@ pub struct Target {
     pub launch: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub epoch: Option<String>,
+    #[serde(rename = "axTimeoutMs", default, skip_serializing_if = "Option::is_none")]
+    pub ax_timeout_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -1779,6 +1784,8 @@ pub struct FailedStep {
     pub index: i64,
     pub action: ComputerActionName,
     pub error: ComputerError,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tier: Option<Tier>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -2297,6 +2304,8 @@ pub struct StateGetParams {
     pub launch: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub epoch: Option<String>,
+    #[serde(rename = "axTimeoutMs", default, skip_serializing_if = "Option::is_none")]
+    pub ax_timeout_ms: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<ObservationMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2327,6 +2336,8 @@ pub struct ActionRunParams {
     pub launch: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub epoch: Option<String>,
+    #[serde(rename = "axTimeoutMs", default, skip_serializing_if = "Option::is_none")]
+    pub ax_timeout_ms: Option<i64>,
     pub action: ComputerAction,
     pub tiers: Vec<Tier>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2363,6 +2374,8 @@ pub struct ActionBatchParams {
     pub launch: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub epoch: Option<String>,
+    #[serde(rename = "axTimeoutMs", default, skip_serializing_if = "Option::is_none")]
+    pub ax_timeout_ms: Option<i64>,
     pub actions: Vec<ComputerAction>,
     pub tiers: Vec<Tier>,
     #[serde(rename = "stepWait", default, skip_serializing_if = "Option::is_none")]
@@ -2401,6 +2414,8 @@ pub struct CaptureScreenshotParams {
     pub launch: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub epoch: Option<String>,
+    #[serde(rename = "axTimeoutMs", default, skip_serializing_if = "Option::is_none")]
+    pub ax_timeout_ms: Option<i64>,
     #[serde(rename = "maxEdge", default, skip_serializing_if = "Option::is_none")]
     pub max_edge: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2421,6 +2436,8 @@ pub struct CaptureStreamStartParams {
     pub launch: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub epoch: Option<String>,
+    #[serde(rename = "axTimeoutMs", default, skip_serializing_if = "Option::is_none")]
+    pub ax_timeout_ms: Option<i64>,
     pub stream: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fps: Option<i64>,
@@ -2450,6 +2467,8 @@ pub struct CaptureVideoStartParams {
     pub launch: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub epoch: Option<String>,
+    #[serde(rename = "axTimeoutMs", default, skip_serializing_if = "Option::is_none")]
+    pub ax_timeout_ms: Option<i64>,
     #[serde(rename = "maxEdge")]
     pub max_edge: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2481,6 +2500,8 @@ pub struct InputProbeParams {
     pub launch: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub epoch: Option<String>,
+    #[serde(rename = "axTimeoutMs", default, skip_serializing_if = "Option::is_none")]
+    pub ax_timeout_ms: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub classes: Option<Vec<ActionClass>>,
 }

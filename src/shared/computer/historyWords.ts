@@ -516,14 +516,23 @@ export function settledSteps(s: SettleInput): ComputerHistoryStep[] {
       (resolved ? stepTargetWords(actions, k, s.ctx.book, resolved, !went) : undefined) ??
       stepTargetWords(actions, k, s.ctx.book, undefined, !went)
     const element = a.element ?? (r?.status === 'ok' ? r.resolved : undefined)
-    const base = { ...words, ...(target ? { target } : {}), ...(element !== undefined ? { element } : {}) }
+    // a failed step keeps the tier it was trying, where the service names it
+    const tried = r?.status === 'failed' && r.tier ? { tier: r.tier } : {}
+    const base = { ...words, ...(target ? { target } : {}), ...(element !== undefined ? { element } : {}), ...tried }
     // A text step whose field is known only now (named by name, or found by focus) and is a password field: its
     // planned target was a length, made before anyone knew; not even that is kept.
     const passwordTarget = (found: ElementBrief | undefined): { target?: string } =>
       isTextStep(a) && isPasswordLine(found?.line) ? { target: 'a password' } : {}
     if (r?.status === 'ok') {
       const facts = resultFacts(r, a)
-      return { ...base, ...passwordTarget(r.element), state: 'ok', ...(r.tier ? { tier: r.tier } : {}), ...(facts.length ? { facts } : {}) }
+      return {
+        ...base,
+        ...passwordTarget(r.element),
+        state: 'ok',
+        ...(r.tier ? { tier: r.tier } : {}),
+        ...(r.waited ? { waitedMs: r.waited.waitedMs } : {}),
+        ...(facts.length ? { facts } : {})
+      }
     }
     if (r?.status === 'failed') {
       ended = true

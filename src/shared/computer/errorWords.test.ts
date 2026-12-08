@@ -78,7 +78,32 @@ describe('the error words', () => {
     expect(errorLine(err('stale_element', { element: 12, reason: 'service-restarted' }))).toBe(
       'the computer service restarted, so every index is stale; read the window again'
     )
+    // "Elements found again": a step's failure points at its own closing read, and several alike are listed
+    expect(errorLine(err('stale_element', { element: 12, reason: 'gone' }), { step: true })).toBe(
+      '[12] is gone from the window and nothing like it is there now; the read below shows the window as it is'
+    )
+    const alike = [
+      { index: 40, line: 'button "Open"' },
+      { index: 44, line: 'button "Open"' }
+    ]
+    expect(errorLine(err('stale_element', { element: 12, reason: 'gone', elementCandidates: alike }), { step: true })).toBe(
+      '[12] is gone from the window, and several elements are like it now; use element: [40] button "Open", [44] button "Open"'
+    )
     expect(errorLine(err('no_such_element', { element: 12 }))).toBe("[12] was never in this window's tree; read it again")
+    // a key aimed at an element that would not take the focus sent nothing
+    expect(errorLine(err('action_unsupported', { element: 1654, message: "[1654] can't take keyboard focus." }), { action: { action: 'key', text: 'alt+Down', element: 1654 } })).toBe(
+      "[1654] can't take keyboard focus, so nothing was sent; send keys meant for the window with no element, or name the field they are for"
+    )
+    // a missed name lists the close ones the service found
+    expect(
+      errorLine(err('named_target', { reason: 'no-match', elementCandidates: [{ index: 31, line: 'image "Ready for testing"' }] }), {
+        action: { action: 'left_click', named: 'Move this to Ready for testing' }
+      })
+    ).toBe('nothing named "Move this to Ready for testing" in the window; close: [31] image "Ready for testing"; use element')
+    // "Windows found again": a window that is there is never said to match nothing
+    expect(errorLine(err('window_not_found', { reason: 'unidentified', candidates: ['Safari'] }), { app: 'Safari', window: 'Safari' })).toBe(
+      "Safari's window \"Safari\" is there, but could not be told apart from its other windows; try again, or name it by another part of its title"
+    )
     expect(errorLine(err('out_of_bounds', SAMPLES.out_of_bounds))).toBe("1400,300 is outside the window's 1280×800 picture; aim inside it or take a new screenshot")
     expect(errorLine(err('permission_missing', { which: 'screenRecording' }))).toContain('Screen Recording')
     expect(errorLine(err('session_unavailable', { reason: 'secure-input' }))).toContain('secure input is on')
@@ -103,7 +128,12 @@ describe('the error words', () => {
     expect(errorLine(err('text_not_found'), { action: select })).toBe('no ‹6 characters› in [12]; read its text with computer_observe element 12')
     const perform = { action: 'perform', element: 12, name: 'expand' } as ComputerAction
     expect(errorLine(err('action_unsupported', SAMPLES.action_unsupported), { action: perform })).toBe('[12] can\'t do "expand"; it lists: show menu, press')
-    expect(errorLine(err('timeout'), { app: 'Mail' })).toBe('Mail did not answer within 2 s and may be hung; try again, or work in another window')
+    expect(errorLine(err('timeout'), { app: 'Mail' })).toBe(
+      'Mail did not answer within 2 s and may be hung; it was asked again after a longer wait and still did not answer. Try again in a little while, or work in another window'
+    )
+    expect(errorLine(err('timeout'), { app: 'Mail', step: true })).toBe(
+      'Mail did not answer within 2 s and may be hung; the step may still have gone through, so read the window before trying again'
+    )
   })
 
   it('cut a long list of names to fit', () => {

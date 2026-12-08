@@ -407,6 +407,11 @@ export const TierVerdictSchema = z.object({
     .optional(),
   /** when the host last ran `input.probe` on this app, epoch ms: a probe runs once per app */
   probedAt: z.number().int().optional(),
+  /**
+   * When the app last failed to answer the service in time, epoch ms ("Slow apps"): a call to it waits longer
+   * (`axTimeoutMs`) from its first question, and a call that times out waits and asks once more.
+   */
+  slowAt: z.number().int().optional(),
   /** epoch ms */
   updatedAt: z.number().int()
 })

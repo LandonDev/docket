@@ -135,8 +135,15 @@ public final class InputEngine: InputPerforming, @unchecked Sendable {
                     continue
                 } catch let failure as ComputerFailure where Self.retriesForKeyWindow(failure, action: action, at: step) {
                     // §5.2, decision 10: a key or paste the background window refused goes to `front`, which makes it key
-                    guard let retry = keyWindowRetry(rest) else { throw failure }
-                    return try run(action, step: retry, rest: [], target: target, tiers: tiers, facts: facts, held: held, live: live)
+                    guard let retry = keyWindowRetry(rest) else { throw failure.at(step.tier) }
+                    do {
+                        return try run(action, step: retry, rest: [], target: target, tiers: tiers, facts: facts, held: held, live: live)
+                    } catch let failure as ComputerFailure {
+                        throw failure.at(retry.tier)
+                    }
+                } catch let failure as ComputerFailure {
+                    // the journal's record of a failed step names the tier it was trying
+                    throw failure.at(step.tier)
                 }
             }
             throw needsTier(action, needed ?? .session, menu: menu, pid: target.pid)

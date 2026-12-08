@@ -113,4 +113,6 @@ struct LiveWindows: WindowSource {
     func tabSelected(_ tab: TabHandle) -> Bool { AppWindows.tabSelected(tab.element) }
 
     func chromium(pid: pid_t) -> Bool { AppWindows.isChromium(pid: pid) }
+
+    func slow(pid: pid_t, timeoutMs: Int?) { AppTimeouts.set(pid: pid, ms: timeoutMs) }
 }

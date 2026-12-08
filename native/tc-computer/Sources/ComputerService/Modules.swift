@@ -27,6 +27,8 @@ public protocol WindowSource: Sendable {
     func tabSelected(_ tab: TabHandle) -> Bool
     /// §25.1: the process is Chromium, by its bundle
     func chromium(pid: pid_t) -> Bool
+    /// "Slow apps": the app's messaging timeout for its first questions, nil for the default (`axTimeoutMs`)
+    func slow(pid: pid_t, timeoutMs: Int?)
 }
 
 extension WindowSource {
@@ -42,6 +44,8 @@ extension WindowSource {
     public func tabSelected(_ tab: TabHandle) -> Bool { tab.selected }
 
     public func chromium(pid: pid_t) -> Bool { false }
+
+    public func slow(pid: pid_t, timeoutMs: Int?) {}
 }
 
 /// A tab a window ref matched: its element (which stays on the session × pid's worker), title and selection.

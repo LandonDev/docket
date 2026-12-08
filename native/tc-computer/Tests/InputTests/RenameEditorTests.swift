@@ -28,6 +28,19 @@ import Testing
         #expect(!RenameEditor.isFocusRefusal(ComputerError(kind: .needsTier, message: "[6]\(RenameEditor.noFocus)", element: 6)))
     }
 
+    /// "Focus by a press": Aside's `input "New task" actions: press` and `text area "Title" actions: press` (11-12)
+    @Test func aPageFieldThatListsThePressIsPressedForTheFocusAndNothingElseIs() {
+        #expect(FocusPress.applies(role: "AXTextField", actions: ["AXPress", "AXShowMenu"], secure: false, inPage: true))
+        #expect(FocusPress.applies(role: "AXTextArea", actions: ["AXPress"], secure: false, inPage: true))
+        #expect(FocusPress.applies(role: "AXComboBox", actions: ["AXPress"], secure: false, inPage: true))
+        // a field with no press, a password field, and the tab, group, heading and scroll area the month's other refusals named
+        #expect(!FocusPress.applies(role: "AXTextField", actions: [], secure: false, inPage: true))
+        #expect(!FocusPress.applies(role: "AXTextField", actions: ["AXPress"], secure: true, inPage: true))
+        // an app's own field, as Finder's row name, has its own way in
+        #expect(!FocusPress.applies(role: "AXTextField", actions: ["AXPress"], secure: false, inPage: false))
+        for role in ["AXRadioButton", "AXGroup", "AXHeading", "AXScrollArea"] { #expect(!FocusPress.applies(role: role, actions: ["AXPress"], secure: false, inPage: true)) }
+    }
+
     @Test func theEditorIsAnotherTextField() {
         #expect(RenameEditor.isEditor(role: "AXTextField", sameAsField: false))
         #expect(!RenameEditor.isEditor(role: "AXTextField", sameAsField: true))

@@ -90,11 +90,13 @@ public struct FailedStep: Codable, Hashable, Sendable {
     public let index: Int
     public let action: ComputerActionName
     public let error: ComputerError
+    public let tier: Tier?
 
-    public init(index: Int, action: ComputerActionName, error: ComputerError) {
+    public init(index: Int, action: ComputerActionName, error: ComputerError, tier: Tier? = nil) {
         self.index = index
         self.action = action
         self.error = error
+        self.tier = tier
     }
 }
 

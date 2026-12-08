@@ -5,7 +5,7 @@
 public let computerProtocol: Int = 1
 
 /// What each side may speak beyond protocol 1 (COMPUTER_FEATURES); `initialize` names them both ways.
-public let computerFeatures: [String] = ["front", "commit", "save_as", "video"]
+public let computerFeatures: [String] = ["front", "commit", "save_as", "video", "ax-timeout"]
 
 /// Every number the service applies when the host leaves a field out, and its own limits.
 public enum ComputerDefaults {
@@ -35,6 +35,7 @@ public enum ComputerDefaults {
         public static let maxNodes = 5000
         public static let maxMs = 2000
         public static let messagingTimeoutMs = 2000
+        public static let slowTimeoutMs = 8000
         public static let webReadAheadAbove = 1
         public static let webReadAheadBelow = 3
         public static let tabScanMaxDepth = 24

@@ -244,6 +244,18 @@ export class TierVerdicts {
     this.save(named({ ...(this.get(bundleId) ?? empty(bundleId, now)), probedAt: now, updatedAt: now }, name))
   }
 
+  /** "Slow apps": the app did not answer the service in time; its later calls wait longer from their first question. */
+  markSlow(bundleId: string | null, name?: string): void {
+    if (!bundleId) return
+    const now = this.clock.now()
+    this.save(named({ ...(this.get(bundleId) ?? empty(bundleId, now)), slowAt: now, updatedAt: now }, name))
+  }
+
+  /** Whether the app was seen slow within the verdict's keep. */
+  isSlow(bundleId: string | null): boolean {
+    return this.get(bundleId)?.slowAt !== undefined
+  }
+
   /** No verdict and never probed. */
   needsProbe(bundleId: string | null): boolean {
     const v = this.get(bundleId)

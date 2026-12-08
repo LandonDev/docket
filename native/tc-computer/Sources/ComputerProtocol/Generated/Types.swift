@@ -61,13 +61,15 @@ public struct Target: Codable, Hashable, Sendable {
     public let window: WindowRef?
     public let launch: Bool?
     public let epoch: String?
+    public let axTimeoutMs: Int?
 
-    public init(session: String, app: AppRef, window: WindowRef? = nil, launch: Bool? = nil, epoch: String? = nil) {
+    public init(session: String, app: AppRef, window: WindowRef? = nil, launch: Bool? = nil, epoch: String? = nil, axTimeoutMs: Int? = nil) {
         self.session = session
         self.app = app
         self.window = window
         self.launch = launch
         self.epoch = epoch
+        self.axTimeoutMs = axTimeoutMs
     }
 }
 

@@ -4,6 +4,19 @@ import ComputerCore
 import ComputerProtocol
 import Foundation
 
+/// "Focus by a press" (docs/computer-protocol.md §25.9): a page's text field in a background Chromium window does
+/// not take keyboard focus from AXFocused alone (Aside's inputs and text areas, 6 of the month's 10 refusals); its
+/// own click, which AXPress sends with no pointer, focuses it. Only a text field, area or combo box in a page that
+/// lists the press, never a password field: a press on anything else does what pressing it does, and an app's own
+/// field (Finder's row name) has its own way in (`RenameEditor`).
+public enum FocusPress {
+    public static let roles: Set<String> = ["AXTextField", "AXTextArea", "AXComboBox"]
+
+    public static func applies(role: String, actions: [String], secure: Bool, inPage: Bool) -> Bool {
+        inPage && !secure && roles.contains(role) && actions.contains("AXPress")
+    }
+}
+
 /// A rename that commits only in the app's own editor (docs/computer-protocol.md §26.9). Finder's list view keeps
 /// a row's name in a field that takes `set_value` but never keyboard focus; Return on the selected row opens Finder's
 /// editor, a field outside the window holding the name on disk, and Return there commits it (macOS 27.2). A commit

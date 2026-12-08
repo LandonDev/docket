@@ -88,7 +88,8 @@ struct WindowResolver {
         let title = AX.string(a["AXTitle"]?.value) ?? ""
         guard let frame = AX.frame(a["AXPosition"]?.value, a["AXSize"]?.value),
               let id = lookup.id(of: w, pid: pid, title: title, frame: frame, list: { list }) else {
-            throw ComputerFailure(ComputerError(kind: .windowNotFound, message: "Can't tell which window \"\(title)\" is", candidates: titles(app)))
+            // "Windows found again": the window is there; the words must not say no window matched
+            throw ComputerFailure(ComputerError(kind: .windowNotFound, message: "Can't tell which window \"\(title)\" is", candidates: [title], reason: .unidentified))
         }
         let minimized = AX.bool(a["AXMinimized"]?.value) ?? false
         let onScreen = list.first { $0.id == id }?.onScreen ?? false
@@ -136,6 +137,26 @@ struct WindowResolver {
     }
 }
 
+/// "Slow apps" (docs/computer-protocol.md): the messaging timeout of each app's own element, the default 2 s unless
+/// the host named a longer one for an app it learned answers late. The app's first questions (its windows, its focus)
+/// go to that element; the rest of a walk keeps the system-wide 2 s.
+public enum AppTimeouts {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var byPid: [pid_t: Int] = [:]
+
+    /// `ms` nil, or no longer than the default, forgets the app's.
+    public static func set(pid: pid_t, ms: Int?) {
+        lock.withLock { byPid[pid] = ms.flatMap { $0 > ComputerDefaults.AXWalk.messagingTimeoutMs ? min($0, ComputerDefaults.AXWalk.slowTimeoutMs) : nil } }
+    }
+
+    public static func ms(pid: pid_t) -> Int { lock.withLock { byPid[pid] } ?? ComputerDefaults.AXWalk.messagingTimeoutMs }
+
+    /// The app's element set to its timeout.
+    static func apply(_ app: AXUIElement, pid: pid_t) {
+        AXUIElementSetMessagingTimeout(app, Float(ms(pid: pid)) / 1_000)
+    }
+}
+
 /// Every window of an app, for `apps.list { windows: true }`, and the window resolution the Service shell's
 /// `WindowSource` answers with.
 public enum AppWindows {
@@ -144,7 +165,7 @@ public enum AppWindows {
     static func appElement(_ pid: pid_t) -> AXUIElement {
         _ = timeoutSet
         let app = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(app, Float(ComputerDefaults.AXWalk.messagingTimeoutMs) / 1_000)
+        AppTimeouts.apply(app, pid: pid)
         return app
     }
 

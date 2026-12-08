@@ -97,7 +97,7 @@ extension ComputerService {
             let result = try await runActions(
                 session: p.session, app: p.app, window: p.window, launch: p.launch ?? false, epoch: p.epoch,
                 actions: [p.action], tiers: p.tiers, stepWait: nil, wait: p.wait, observe: p.observe, pasteQuietMs: p.pasteQuietMs, personIdleMs: p.personIdleMs, ignored: p.ignored,
-                tabs: p.tabs, expectFocus: p.expectFocus, axWait: p.axWait, prior: p.prior, textWindowId: p.textWindowId, ctx: ctx
+                tabs: p.tabs, expectFocus: p.expectFocus, axWait: p.axWait, prior: p.prior, textWindowId: p.textWindowId, axTimeoutMs: p.axTimeoutMs, ctx: ctx
             )
             return features.fit(ActionResult(
                 step: result.steps[0], observation: result.observation, observationError: result.observationError, front: result.front,
@@ -108,7 +108,7 @@ extension ComputerService {
             features.fit(try await runActions(
                 session: p.session, app: p.app, window: p.window, launch: p.launch ?? false, epoch: p.epoch,
                 actions: p.actions, tiers: p.tiers, stepWait: p.stepWait, wait: p.wait, observe: p.observe, pasteQuietMs: p.pasteQuietMs, personIdleMs: p.personIdleMs, ignored: p.ignored,
-                tabs: p.tabs, expectFocus: p.expectFocus, axWait: p.axWait, axStepWait: p.axStepWait, prior: p.prior, textWindowId: p.textWindowId, ctx: ctx
+                tabs: p.tabs, expectFocus: p.expectFocus, axWait: p.axWait, axStepWait: p.axStepWait, prior: p.prior, textWindowId: p.textWindowId, axTimeoutMs: p.axTimeoutMs, ctx: ctx
             ))
         }
     }
@@ -126,7 +126,7 @@ extension ComputerService {
         session: String, app: AppRef, window: WindowRef?, launch: Bool, epoch callEpoch: String?, actions: [ComputerAction],
         tiers: [Tier], stepWait: WaitOptions?, wait: WaitOptions?, observe: ObserveOptions?, pasteQuietMs: Int? = nil, personIdleMs: Int? = nil, ignored: IgnoredRoutes? = nil,
         tabs: TabsMode? = nil, expectFocus: Int? = nil, axWait: WaitOptions? = nil, axStepWait: WaitOptions? = nil, prior: Prior? = nil, textWindowId: Int? = nil,
-        ctx: RequestContext
+        axTimeoutMs: Int? = nil, ctx: RequestContext
     ) async throws -> BatchResult {
         let guarded = FrontRun(front, actions: actions, tiers: tiers, tail: env.timing.frontActionTail)
         do {
@@ -134,7 +134,7 @@ extension ComputerService {
             let result = try await runActions(
                 session: session, app: app, window: window, launch: launch, epoch: callEpoch, actions: actions, tiers: tiers,
                 rows: rows, observe: observe, pasteQuietMs: pasteQuietMs, personIdleMs: personIdleMs, ignored: ignored,
-                tabs: tabs, expectFocus: expectFocus, prior: prior, textWindowId: textWindowId, ctx: ctx, front: guarded
+                tabs: tabs, expectFocus: expectFocus, prior: prior, textWindowId: textWindowId, axTimeoutMs: axTimeoutMs, ctx: ctx, front: guarded
             )
             return result.with(front: guarded.answered(result, cancelled: ctx.cancel.isSet))
         } catch {
@@ -146,11 +146,11 @@ extension ComputerService {
     private func runActions(
         session: String, app: AppRef, window: WindowRef?, launch: Bool, epoch callEpoch: String?, actions: [ComputerAction],
         tiers: [Tier], rows: WaitRows, observe: ObserveOptions?, pasteQuietMs: Int?, personIdleMs: Int?, ignored: IgnoredRoutes?,
-        tabs: TabsMode?, expectFocus: Int?, prior: Prior?, textWindowId: Int?, ctx: RequestContext, front: FrontRun
+        tabs: TabsMode?, expectFocus: Int?, prior: Prior?, textWindowId: Int?, axTimeoutMs: Int?, ctx: RequestContext, front: FrontRun
     ) async throws -> BatchResult {
         // every index the call names, `expectFocus` with them, against the call's epoch (§4.2, §25.9)
         if let failure = CallIndexes.check(actions, expectFocus: expectFocus, epoch: callEpoch, current: epoch) { throw failure }
-        let target = try await resolveTarget(session: session, app: app, window: window, launch: launch, ctx: ctx)
+        let target = try await resolveTarget(session: session, app: app, window: window, launch: launch, axTimeoutMs: axTimeoutMs, ctx: ctx)
         front.watch(target)
         // a click this call makes is carried for a stream that starts until clickCarryMs after its answer
         ctx.afterAnswer { [self] in clickCallAnswered(ctx.id) }
@@ -678,7 +678,7 @@ extension ComputerService {
     }
 
     private func failed(_ index: Int, _ action: ComputerAction, _ error: any Error, or kind: ComputerErrorKind) -> StepResult {
-        .failed(FailedStep(index: index, action: action.action, error: ComputerService.failure(error, or: kind)))
+        .failed(FailedStep(index: index, action: action.action, error: ComputerService.failure(error, or: kind), tier: (error as? ComputerFailure)?.tier))
     }
 
     private func notRun(_ actions: [ComputerAction], from start: Int, first: StepResult? = nil) -> [StepResult] {

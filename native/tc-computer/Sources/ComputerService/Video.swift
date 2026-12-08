@@ -278,7 +278,7 @@ extension ComputerService {
 
     /// A video stream on the window: its own encoder on the window's one capture.
     private func startVideo(_ p: Methods.CaptureVideoStart.Params, pipe: VideoPipe, _ ctx: RequestContext) async throws -> Methods.CaptureVideoStart.Output {
-        let target = try await resolveTarget(session: p.session, app: p.app, window: p.window, launch: p.launch ?? false, ctx: ctx)
+        let target = try await resolveTarget(session: p.session, app: p.app, window: p.window, launch: p.launch ?? false, axTimeoutMs: p.axTimeoutMs, ctx: ctx)
         try await captureGuard(target)
         guard !pipe.isLost else { throw ComputerError(kind: .captureFailed, message: "The bytes pipe for video is closed; restart the service.") }
         guard let lease = await slots.slot(target.pid).acquire(.shared, timeout: nil) else { throw Router.cancelledError }

@@ -71,6 +71,16 @@ import Testing
         #expect(new.error == error)
     }
 
+    /// The journal's record of a failed step names the tier it tried; an old host reads `front` as `session`
+    @Test func aFailedStepKeepsTheTierItTriedAsTheHostCanReadIt() {
+        let step = StepResult.failed(FailedStep(index: 0, action: .key, error: ComputerError(kind: .actionUnsupported, message: "[83] can't take keyboard focus.", element: 83), tier: .front))
+        guard case .failed(let old) = HostFeatures.none.fit(step), case .failed(let new) = HostFeatures.all.fit(step) else { Issue.record("not failed"); return }
+        #expect(old.tier == .session && new.tier == .front)
+        let process = StepResult.failed(FailedStep(index: 0, action: .key, error: ComputerError(kind: .timeout, message: "slow"), tier: .process))
+        guard case .failed(let kept) = HostFeatures.none.fit(process) else { Issue.record("not failed"); return }
+        #expect(kept.tier == .process)
+    }
+
     @Test func theSavePanelsKindsReadActionUnsupportedWithoutSaveAs() {
         for kind in [ComputerErrorKind.notCommitted, .fileExists] {
             let error = ComputerError(kind: kind, message: "~/run/note.rtf exists; pass replace to overwrite it.")

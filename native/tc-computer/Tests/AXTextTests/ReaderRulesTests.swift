@@ -24,6 +24,19 @@ import Testing
         #expect(WindowMatch.pick([entry(7), entry(12, layer: 3)], pid: 42, title: "Untitled", frame: frame) == nil)
     }
 
+    /// "Windows found again": Safari's "Safari" and Minecraft Launcher's one window were refused as untold (11-10, 11-26)
+    @Test func aWindowWhoseBoundsStrayIsFoundByItsTitleElseNearby() {
+        // moved between the AX read and CG's list: its title alone, when no other window of the pid has it
+        #expect(WindowMatch.pick([entry(7, title: "Safari", dx: 40), entry(8, title: "Other")], pid: 42, title: "Safari", frame: frame) == 7)
+        #expect(WindowMatch.pick([entry(7, title: "Safari", dx: 40), entry(8, title: "Safari", dx: 80)], pid: 42, title: "Safari", frame: frame) == nil)
+        // CG hides the title (no Screen Recording): a few points off still matches, one alone
+        #expect(WindowMatch.pick([entry(7, title: "", dx: 3)], pid: 42, title: "Safari", frame: frame) == 7)
+        #expect(WindowMatch.pick([entry(7, title: "", dx: 3), entry(8, title: "", dx: -3)], pid: 42, title: "Safari", frame: frame) == nil)
+        #expect(WindowMatch.pick([entry(7, title: "", dx: 12)], pid: 42, title: "Safari", frame: frame) == nil)
+        // the exact pass still wins over both
+        #expect(WindowMatch.pick([entry(7), entry(9, title: "Untitled", dx: 40)], pid: 42, title: "Untitled", frame: frame) == 7)
+    }
+
     @Test func noneOrTwoIsNoMatch() {
         #expect(WindowMatch.pick([entry(8, pid: 43)], pid: 42, title: "Untitled", frame: frame) == nil)
         #expect(WindowMatch.pick([entry(7), entry(8, title: "")], pid: 42, title: "Untitled", frame: frame) == nil)

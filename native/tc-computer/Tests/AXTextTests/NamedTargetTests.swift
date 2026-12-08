@@ -36,6 +36,38 @@ import Testing
         #expect(NamedTarget.match("  ", among: [c(1, " ")]) == .none)
     }
 
+    /// Device Hub's sidebar, as the journal read it on 11-17: each row shows its device as a text's value, not a name
+    @Test func aTextsValueAnswersOnlyWhenNoNameDoes() {
+        let t = Tree()
+        let row = { (device: String, y: Double) in
+            t.node("AXRow", frame: Rect(x: 0, y: y, w: 200, h: 24), [t.node("AXStaticText", value: .string(device), frame: Rect(x: 8, y: y, w: 180, h: 24))])
+        }
+        let window = t.window(title: "CA duo inner – iOS 27.1", [
+            t.node("AXOutline", description: "Devices", frame: Rect(x: 0, y: 40, w: 200, h: 200), [row("CA duo inner", 40), row("CA duo outer land", 64)]),
+            t.node("AXButton", title: "Open", frame: Rect(x: 300, y: 40, w: 60, h: 24), actions: ["AXPress"])
+        ])
+        let candidates = NamedTarget.candidates(window, madeAppear: false)
+        guard case .one(let inner) = NamedTarget.match("CA duo inner", among: candidates) else { Issue.record("one row text"); return }
+        #expect(inner.byValue && inner.name == "CA duo inner")
+        // a name always wins over a value
+        let named = candidates + [NamedTarget.Candidate(id: 999, name: "CA duo inner", actionable: true, madeAppear: false)]
+        #expect(NamedTarget.match("CA duo inner", among: named) == .one(named.last!))
+        #expect(NamedTarget.match("Open", among: candidates).isOne)
+    }
+
+    /// The journal's misses that asked for more words than the name had, or a part of it
+    @Test func aMissListsTheCloseNamesActionableFirst() {
+        let all = [c(1, "Ready for testing", actionable: false), c(2, "Ready"), c(3, "To do"), c(4, "Apple TV", actionable: false), c(5, "Go")]
+        #expect(NamedTarget.match("Move this to Ready for testing", among: all) == .none)
+        #expect(NamedTarget.close("Move this to Ready for testing", among: all).map(\.id) == [2, 1])
+        #expect(NamedTarget.close("Stream to Apple TV", among: all).map(\.id) == [4])
+        // a short name is in too many words to be close
+        #expect(NamedTarget.close("Go to the page", among: all).isEmpty)
+        #expect(NamedTarget.close("Nothing near", among: all).isEmpty)
+        // a password field is never listed
+        #expect(NamedTarget.close("Password", among: [NamedTarget.Candidate(id: 9, name: "Password", actionable: true, madeAppear: false, secure: true)]).isEmpty)
+    }
+
     @Test func threeDotsFindAnEllipsis() {
         let all = [c(1, "Save…")]
         #expect(NamedTarget.match("Save...", among: all) == .one(all[0]))
@@ -66,4 +98,8 @@ import Testing
         #expect(candidates.map(\.name) == ["Untitled", "Password", "Plan"])
         #expect(candidates.first { $0.name == "Password" }?.secure == true)
     }
+}
+
+extension NamedTarget.Answer {
+    var isOne: Bool { if case .one = self { true } else { false } }
 }

@@ -423,7 +423,7 @@ impl<D: Desktop> Service<D> {
                     return Err(RpcError::std(rpc_error::INVALID_PARAMS, "invalid params: at least one tier"));
                 }
                 gate()?;
-                let target = Target { session: p.session, app: p.app, window: p.window, launch: p.launch, epoch: p.epoch };
+                let target = Target { session: p.session, app: p.app, window: p.window, launch: p.launch, epoch: p.epoch, ax_timeout_ms: None };
                 let wait = p.ax_wait.or(p.wait);
                 let r = self.run_steps(&target, &[p.action], &p.tiers, None, wait, p.observe.as_ref(), p.expect_focus.is_some(), p.paste_quiet_ms, cancel)?;
                 encode(ActionResult { step: r.steps.into_iter().next().unwrap(), observation: r.observation, observation_error: r.observation_error, ..Default::default() })
@@ -434,14 +434,14 @@ impl<D: Desktop> Service<D> {
                     return Err(RpcError::std(rpc_error::INVALID_PARAMS, format!("invalid params: 1 to {} actions and at least one tier", limits::BATCH_MAX_ACTIONS)));
                 }
                 gate()?;
-                let target = Target { session: p.session, app: p.app, window: p.window, launch: p.launch, epoch: p.epoch };
+                let target = Target { session: p.session, app: p.app, window: p.window, launch: p.launch, epoch: p.epoch, ax_timeout_ms: None };
                 let r = self.run_steps(&target, &p.actions, &p.tiers, p.ax_step_wait.or(p.step_wait), p.ax_wait.or(p.wait), p.observe.as_ref(), p.expect_focus.is_some(), p.paste_quiet_ms, cancel)?;
                 encode(r)
             }
             "capture.screenshot" => {
                 let p: CaptureScreenshotParams = decode(params)?;
                 gate()?;
-                let target = Target { session: p.session.clone(), app: p.app.clone(), window: p.window.clone(), launch: p.launch, epoch: p.epoch.clone() };
+                let target = Target { session: p.session.clone(), app: p.app.clone(), window: p.window.clone(), launch: p.launch, epoch: p.epoch.clone(), ax_timeout_ms: None };
                 self.check_session(&target)?;
                 let app = self.resolve(&p.app)?;
                 let win = self.desktop.window(app.pid, p.window.as_ref())?;
@@ -450,7 +450,7 @@ impl<D: Desktop> Service<D> {
             "capture.stream.start" => {
                 let p: CaptureStreamStartParams = decode(params)?;
                 gate()?;
-                let target = Target { session: p.session.clone(), app: p.app.clone(), window: p.window.clone(), launch: p.launch, epoch: p.epoch.clone() };
+                let target = Target { session: p.session.clone(), app: p.app.clone(), window: p.window.clone(), launch: p.launch, epoch: p.epoch.clone(), ax_timeout_ms: None };
                 self.check_session(&target)?;
                 let me = self.me.get().and_then(Weak::upgrade).ok_or_else(|| fail(ComputerErrorKind::CaptureFailed, "the service is not serving"))?;
                 encode(me.stream_start(p)?)
@@ -459,7 +459,7 @@ impl<D: Desktop> Service<D> {
             "capture.video.start" => {
                 let p: CaptureVideoStartParams = decode(params)?;
                 gate()?;
-                let target = Target { session: p.session.clone(), app: p.app.clone(), window: p.window.clone(), launch: p.launch, epoch: p.epoch.clone() };
+                let target = Target { session: p.session.clone(), app: p.app.clone(), window: p.window.clone(), launch: p.launch, epoch: p.epoch.clone(), ax_timeout_ms: None };
                 self.check_session(&target)?;
                 let me = self.me.get().and_then(Weak::upgrade).ok_or_else(|| fail(ComputerErrorKind::CaptureFailed, "the service is not serving"))?;
                 encode(me.video_start(p)?)
@@ -782,7 +782,7 @@ impl<D: Desktop> Service<D> {
     }
 
     fn state_get(&self, p: StateGetParams, cancel: &AtomicBool) -> Result<Value, RpcError> {
-        let target = Target { session: p.session.clone(), app: p.app.clone(), window: p.window.clone(), launch: p.launch, epoch: p.epoch.clone() };
+        let target = Target { session: p.session.clone(), app: p.app.clone(), window: p.window.clone(), launch: p.launch, epoch: p.epoch.clone(), ax_timeout_ms: None };
         self.check_session(&target)?;
         if p.element.is_some() {
             self.check_epoch(&target)?;
@@ -865,7 +865,7 @@ impl<D: Desktop> Service<D> {
         let slot = self.slots.act(pid, Duration::from_millis(limits::APP_SLOT_WAIT_MS as u64));
         let mut failed = slot.is_none();
         if failed {
-            steps.push(StepResult::Failed(FailedStep { index: 0, action: actions[0].action, error: fail(ComputerErrorKind::AppBusy, format!("{} is busy with another action", app.name)) }));
+            steps.push(StepResult::Failed(FailedStep { index: 0, action: actions[0].action, tier: None, error: fail(ComputerErrorKind::AppBusy, format!("{} is busy with another action", app.name)) }));
         }
         let before = {
             let mut st = guard(&self.state);
@@ -878,7 +878,7 @@ impl<D: Desktop> Service<D> {
                 continue;
             }
             if cancel.load(Ordering::SeqCst) {
-                steps.push(StepResult::Failed(FailedStep { index, action: action.action, error: cancelled() }));
+                steps.push(StepResult::Failed(FailedStep { index, action: action.action, tier: None, error: cancelled() }));
                 failed = true;
                 continue;
             }
@@ -893,7 +893,7 @@ impl<D: Desktop> Service<D> {
                     }
                 }
                 Err(error) => {
-                    steps.push(StepResult::Failed(FailedStep { index, action: action.action, error }));
+                    steps.push(StepResult::Failed(FailedStep { index, action: action.action, tier: None, error }));
                     failed = true;
                 }
             }

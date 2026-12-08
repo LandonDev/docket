@@ -38,6 +38,8 @@ const apps = [
     name, pid: 17200 + i, bundleId: `dev.fake.${name.toLowerCase()}`, windows: [windowInfo((17200 + i) * 10, `${name} Doc`)]
   })),
   { name: 'Finder', pid: 400, bundleId: 'com.apple.finder', windows: [] },
+  // Sleepy: a slow app ("Slow apps"), Device Hub switching simulators: see `sleepyLeft`
+  { name: 'Sleepy', pid: 16830, bundleId: 'dev.fake.sleepy', windows: [windowInfo(168300, 'Sleepy')] },
   // §27's scenarios: each reads its own small tree (FEWER below)
   ...['Menuful', 'Newdoc', 'Renamey', 'Blindy', 'Unplanned', 'Secret', 'Splitty'].map((name, i) => ({
     name, pid: 16820 + i, bundleId: `dev.fake.${name.toLowerCase()}`,
@@ -234,7 +236,10 @@ function target(params) {
   // a title a live window once answered to, when no live title or tab matched and no other live window shared it
   const keptWindow = () => {
     const once = app.windows.filter((w) => kept.get(w.id)?.has(ref.title))
-    return once.length === 1 ? once[0] : undefined
+    if (once.length) return once.length === 1 ? once[0] : undefined
+    // "Windows found again": else a kept title the ref is part of, one window's alone
+    const part = app.windows.filter((w) => [...(kept.get(w.id) ?? [])].some((t) => t.includes(ref.title)))
+    return part.length === 1 ? part[0] : undefined
   }
   const window = ref.id !== undefined ? app.windows.find((w) => w.id === ref.id) : ref.title !== undefined ?
     app.windows.find((w) => w.title === ref.title) ?? tabWindow(true) ?? app.windows.find((w) => w.title.includes(ref.title)) ?? tabWindow(false) ?? keptWindow() : app.windows[0]
@@ -353,6 +358,7 @@ function elementLine(index, ctx) {
 let hits = 0
 // what the host said it speaks at initialize (§26, decision 14); FAKE_NO_FEATURES=1 plays an older service
 let hostFeatures = new Set()
+let sleepyLeft = Number(process.env.FAKE_SLEEPY_TIMEOUTS ?? 1)
 const speaks = (feature) => process.env.FAKE_NO_FEATURES !== '1' && hostFeatures.has(feature)
 // a front hold, shared by a batch's run of front steps until 2,000 ms (§26.2)
 const FRONT_STEP_MS = 700
@@ -625,7 +631,7 @@ function actionResult(ctx, params, method, wasCancelled = false) {
   if (wasCancelled) result.observationError = cancelled()
   else if (closed && !ctx.app.windows.length) result.observationError = failure('window_not_found', 'Closey has no window open.', { reason: 'gone' })
   else if (closed) result.observation = observation({ ...ctx, window: ctx.app.windows[0] }, { ...params.observe, mode: 'full' }, 'action')
-  else if (params.observe?.mode !== 'none' && ctx.app.name === 'Secret' && process.env.FAKE_SECRET_NO_OBS === '1') result.observationError = failure('timeout', 'Secret did not answer.')
+  else if (params.observe?.mode !== 'none' && ctx.app.name === 'Secret' && process.env.FAKE_SECRET_NO_OBS === '1') result.observationError = failure('window_minimized', 'Secret was minimized before its closing read.')
   // a window the call opened is read whole (§27.5)
   else if (params.observe?.mode !== 'none') result.observation = observation(ctx, ctx.opened.size ? { ...params.observe, mode: 'full' } : params.observe, 'action')
   return result
@@ -667,7 +673,7 @@ function handle({ id, method, params = {} }) {
       dataDir = params.dataDir
       hostFeatures = new Set(params.features ?? [])
       // `video` only when there is a pipe for its bytes
-      const features = process.env.FAKE_NO_FEATURES === '1' ? [] : ['front', 'commit', 'save_as', ...(videoPipe ? ['video'] : [])].filter((f) => hostFeatures.has(f))
+      const features = process.env.FAKE_NO_FEATURES === '1' ? [] : ['front', 'commit', 'save_as', ...(videoPipe ? ['video'] : []), 'ax-timeout'].filter((f) => hostFeatures.has(f))
       reply(id, { ...initial, protocol: 1, epoch, permissions, ...(features.length ? { features } : {}) })
       if (exiting) return
       if (process.env.FAKE_GARBAGE === '1') process.stdout.write('this is not json\n')
@@ -741,6 +747,12 @@ function handle({ id, method, params = {} }) {
     case 'clipboard.write': clipboardText = params.text ?? null; return reply(id, {})
     case 'state.get': case 'action.run': case 'action.batch': case 'capture.screenshot': case 'capture.stream.start': case 'capture.video.start': case 'input.probe': {
       const ctx = target(params)
+      // Sleepy's first FAKE_SLEEPY_TIMEOUTS requests (1) at the default wait answer the service's own `timeout`; one that
+      // waits the slow app's longer wait (`axTimeoutMs`, a host the fake told `ax-timeout`) is answered
+      if (ctx.app.name === 'Sleepy' && sleepyLeft > 0 && !(params.axTimeoutMs >= 8000)) {
+        sleepyLeft--
+        return refuse(id, failure('timeout', 'The app did not answer in 2 s'))
+      }
       if (ctx.app.name === 'Slow' && ['state.get', 'action.run', 'action.batch'].includes(method)) {
         pending.set(id, { ctx, params, method })
         return
@@ -754,6 +766,11 @@ function handle({ id, method, params = {} }) {
       if (method === 'state.get') return reply(id, observation(ctx, params))
       if (method.startsWith('action.')) {
         const result = actionResult(ctx, params, method)
+        // FAKE_SLEEPY_CLOSING=1: Sleepy's steps run and its closing read does not answer in time ("Slow apps")
+        if (ctx.app.name === 'Sleepy' && process.env.FAKE_SLEEPY_CLOSING === '1' && params.observe?.mode !== 'none') {
+          delete result.observation
+          result.observationError = failure('timeout', 'The app did not answer in 2 s')
+        }
         // FAKE_ACT_STEAL=1: the app came forward during the call (§23.4), unless a step raises it by design
         const raises = (params.actions ?? [params.action]).some((a) => a.action === 'perform' && a.name === 'raise')
         if (process.env.FAKE_ACT_STEAL === '1' && !raises) result.front = { raised: true, restored: 'restored', ms: 60 }

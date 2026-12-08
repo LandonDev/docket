@@ -1,5 +1,6 @@
 import type { z } from 'zod'
 import {
+  AX_WALK,
   COMPUTER_WAIT,
   NO_INPUT_ACTIONS,
   actionElements,
@@ -35,7 +36,7 @@ import { RUN_BOX_EXES, clicksBlind, confirmOf, cutFields, formsPageHost, heldTar
 import type { PermissionPolicy, SessionMeta } from '@shared/events'
 import type { ApprovalRequest } from '../drivers/types'
 import { computerAxWaits, planBatch, stoppedBefore, type AxWaitRows } from './batchPlan'
-import { ComputerHostError, ComputerRpcError } from './connection'
+import { ComputerHostError, ComputerRpcError, appTimedOut } from './connection'
 import { ElementBook } from './elements'
 import {
   passwordTarget,
@@ -391,6 +392,20 @@ const issueWords = (error: z.ZodError): string => {
 const shotPolicy = (screenshot: boolean | undefined): 'always' | 'never' | 'auto' =>
   screenshot === true ? 'always' : screenshot === false ? 'never' : 'auto'
 
+/** "Slow apps": how long a call waits before it asks an app that did not answer once more. */
+export const SLOW_RETRY_MS = 1_000
+/** A wait a Stop cuts short. */
+const pause = (ms: number, signal: AbortSignal): Promise<void> =>
+  new Promise((resolve) => {
+    if (signal.aborted) return resolve()
+    const timer = setTimeout(done, ms)
+    function done(): void {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', done)
+      resolve()
+    }
+    signal.addEventListener('abort', done, { once: true })
+  })
 const sendsInput = (a: ComputerAction): boolean => !NO_INPUT_ACTIONS.includes(a.action)
 const classOf = (a: ComputerAction): ActionClass | null => COMPUTER_ACTIONS[a.action].class
 
@@ -429,6 +444,7 @@ interface TargetBase {
   window?: { id: number } | { title: string }
   launch: boolean
   epoch?: string
+  axTimeoutMs?: number
 }
 type Targeted = <M extends ComputerMethod>(method: M, params: (target: TargetBase) => ComputerParams<M>) => Promise<ComputerResult<M>>
 
@@ -1102,7 +1118,24 @@ async function runChecked(
         app: { pid: pin.app.pid },
         ...(window ? { window } : {}),
         launch: false,
-        ...((named.length || expectFocus !== undefined) && epoch ? { epoch } : {})
+        ...((named.length || expectFocus !== undefined) && epoch ? { epoch } : {}),
+        // "Slow apps": an app seen slow waits longer from its first question, where the service speaks it
+        ...(host.service.serves?.('ax-timeout') === true && host.verdicts.isSlow(pin.app.bundleId) ? { axTimeoutMs: AX_WALK.slowTimeoutMs } : {})
+      }
+    }
+    /**
+     * "Slow apps": the service's own `timeout` ran nothing of the request, so the app is marked slow and asked once
+     * more after a pause, with the longer wait.
+     */
+    const slowly = async <T>(send: () => Promise<T>): Promise<T> => {
+      try {
+        return await send()
+      } catch (e) {
+        if (!appTimedOut(e) || signal.aborted) throw e
+        host.verdicts.markSlow(pin.app.bundleId, pin.app.name)
+        await pause(SLOW_RETRY_MS, signal)
+        if (signal.aborted) throw e
+        return await send()
       }
     }
     /**
@@ -1111,7 +1144,7 @@ async function runChecked(
      */
     const targeted: Targeted = async (method, params) => {
       try {
-        return await call(method, params(target()))
+        return await slowly(() => call(method, params(target())))
       } catch (e) {
         const gone = e instanceof ComputerRpcError && e.data?.kind === 'window_not_found'
         if (gone && followed) {
@@ -1215,6 +1248,7 @@ async function runChecked(
       gateCtx,
       wordsOf: (a) => actionWords(a, titleCtx()),
       callKey: `${threadId}:${++callSeq}`,
+      slow: () => host.verdicts.markSlow(pin.app.bundleId, pin.app.name),
       // what the service has confirmed is the journal's whatever comes after: a later request of the batch that
       // fails leaves these steps as they ran, and a step the gate refused keeps the gate's reason
       onSteps: (steps, gate, did) => {
@@ -1535,6 +1569,8 @@ interface ActionsRun {
   wordsOf: (action: ComputerAction) => string
   /** this call, unique on the host: the gate keys a paste's deadline by it */
   callKey: string
+  /** "Slow apps": the app did not answer a closing read in time */
+  slow: () => void
 }
 
 let callSeq = 0
@@ -1802,8 +1838,12 @@ async function runActions(host: RunHost, run: ActionsRun): Promise<StepsResult &
     from = failedAt
   }
 
-  // a batch that ended before its last segment, or a refusal after steps that ran: read the window once
-  if (ranAny && !observation && !observationError && !signal.aborted) {
+  // a batch that ended before its last segment, or a refusal after steps that ran: read the window once; a closing
+  // read the app did not answer in time is asked again the same way ("Slow apps")
+  const slowRead = observationError?.kind === 'timeout'
+  if (slowRead) run.slow()
+  if (ranAny && !observation && (!observationError || slowRead) && !signal.aborted) {
+    observationError = undefined
     try {
       observation = await run.targeted('state.get', (tg) => ({
         ...tg,
