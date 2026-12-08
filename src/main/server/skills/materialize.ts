@@ -13,10 +13,12 @@ import {
   statSync,
   writeFileSync
 } from 'node:fs'
+import { chmod, copyFile, link, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import type { HistoryMapping } from '../pathMap'
 import { SKILL_HARNESSES, generationDirName, skillDigest, type SkillHarness } from '@shared/skills'
-import { writeSkillTreeSync } from '../skillFiles'
+import { writeSkillTree, writeSkillTreeSync } from '../skillFiles'
+import { hostPressure, PRESSURE_MARK } from '../remote/offLoop'
 import type { SkillStore, StoredFile } from '../skillStore'
 import { untilLoopIdle } from '../stalls'
 import { JUNCTIONS, linkDir, readDirLink, swapDirLink } from './links'
@@ -97,9 +99,24 @@ export interface MaterializerDeps {
   log?: (line: string) => void
   /** Links are junctions (links.ts); default: on win32. */
   junctions?: boolean
+  /** The host's disk and memory pressure, percent (tests); /proc/pressure otherwise. */
+  pressure?: () => Promise<number | null>
 }
 
-type Steps = Generator<void, BuildResult, void>
+/**
+ * A build step's file work: done at once by `dirFor` (a thread that starts needs its folder now), awaited off the
+ * loop by a run (docs/agents/skills.md "Off the loop"): a run writes a generation of hundreds of files and once held
+ * every one of those writes on the host's main thread.
+ */
+interface Io {
+  now(): void
+  later(): Promise<void>
+}
+const io = (now: () => void, later: () => Promise<void>): Io => ({ now, later })
+type Steps = Generator<Io | void, BuildResult, void>
+/** How long a run waits for the disk or memory to come out of pressure before it builds anyway, and how often it looks. */
+const CALM_WAIT_MS = 5 * 60_000
+const CALM_POLL_MS = 10_000
 type BuildResult = { name: string; dir: string; written: number; linked: number; built: boolean; stale: boolean; swapped: boolean }
 
 const GENERATION_RE = /^(.+)@([0-9a-f]{12})$/
@@ -137,16 +154,16 @@ export class SkillMaterializer {
     if (this.closed) return
     try {
       mkdirSync(this.deps.root, { recursive: true })
-      this.removeLeftovers()
     } catch (err) {
       // The boot goes on without the skills; the next write-out tries again.
       this.log(`start failed: ${err instanceof Error ? err.message : String(err)}`)
     }
+    void this.removeLeftovers().catch((err) => this.log(`start failed: ${err instanceof Error ? err.message : String(err)}`))
     this.offs.push(this.deps.skills.onChange(() => this.markDirty()))
     if (this.deps.onTextMap) this.offs.push(this.deps.onTextMap(() => this.markDirty()))
     this.markDirty()
-    this.gc()
-    this.gcTimer = setInterval(() => this.gc(), GC_EVERY_MS)
+    void this.gc()
+    this.gcTimer = setInterval(() => void this.gc(), GC_EVERY_MS)
     this.gcTimer.unref?.()
   }
 
@@ -201,6 +218,7 @@ export class SkillMaterializer {
       await new Promise<void>((resolve) => setImmediate(resolve))
       try {
         while (this.dirty && !this.closed) {
+          await this.calm()
           this.dirty = false
           await this.runOnce()
         }
@@ -212,6 +230,18 @@ export class SkillMaterializer {
         else this.markDirty()
       }
     })()
+  }
+
+  /** A run waits while the disk or memory is under pressure (/proc/pressure at `PRESSURE_MARK` or more), up to
+   *  `CALM_WAIT_MS`: a thread that starts meanwhile builds its own view at once (`dirFor`). */
+  private async calm(): Promise<void> {
+    const pressure = this.deps.pressure ?? hostPressure
+    for (let waited = 0; waited < CALM_WAIT_MS && !this.closed; waited += CALM_POLL_MS) {
+      const now = await pressure()
+      if (now === null || now < PRESSURE_MARK) return
+      if (waited === 0) this.log(`waiting: the disk or memory is under pressure (${now}%)`)
+      await new Promise<void>((resolve) => setTimeout(resolve, CALM_POLL_MS).unref?.())
+    }
   }
 
   // ── what a driver reads ────────────────────────────────────────────────
@@ -322,10 +352,19 @@ export class SkillMaterializer {
     const dir = join(providerDir, name)
     const result: BuildResult = { name, dir, written: 0, linked: 0, built: false, stale: false, swapped: false }
     if (!existsSync(dir)) {
-      mkdirSync(providerDir, { recursive: true })
       const tmp = `${dir}.tmp-${process.pid}-${++this.seq}`
-      rmSync(tmp, { recursive: true, force: true })
-      mkdirSync(join(tmp, 'skills'), { recursive: true })
+      yield io(
+        () => {
+          mkdirSync(providerDir, { recursive: true })
+          rmSync(tmp, { recursive: true, force: true })
+          mkdirSync(join(tmp, 'skills'), { recursive: true })
+        },
+        async () => {
+          await mkdir(providerDir, { recursive: true })
+          await rm(tmp, { recursive: true, force: true })
+          await mkdir(join(tmp, 'skills'), { recursive: true })
+        }
+      )
       // The view's current generation: an unchanged skill is linked from there.
       const prevName = this.currentOf(plan.provider, plan.view)
       const prev = prevName ? readManifest(join(providerDir, prevName)) : null
@@ -340,7 +379,8 @@ export class SkillMaterializer {
           const sameMentions = was && was.mentions.filter(inView).join('\0') === was.mentions.filter((n) => prevNames.has(n)).join('\0')
           const target = join(tmp, 'skills', skill.name)
           if (was && was.digest === skill.digest && sameMentions && prevName) {
-            linkTree(join(providerDir, prevName, 'skills', skill.name), target)
+            const from = join(providerDir, prevName, 'skills', skill.name)
+            yield io(() => linkTree(from, target), () => linkTreeAsync(from, target))
             manifest.skills[skill.name] = was
             result.linked++
             continue
@@ -357,12 +397,21 @@ export class SkillMaterializer {
             for (const m of local.mentions) mentions.add(m)
             return local.file
           })
-          writeSkillTreeSync(target, out, { readOnly: true })
+          yield io(() => writeSkillTreeSync(target, out, { readOnly: true }), () => writeSkillTree(target, out, { readOnly: true }))
           manifest.skills[skill.name] = { digest: skill.digest, mentions: [...mentions].sort() }
           result.written++
         }
-        if (extras.length) writeSkillTreeSync(tmp, extras.map((e) => ({ path: e.path, bytes: e.bytes, executable: false })), { readOnly: true })
-        writeFileSync(join(tmp, GENERATION_MANIFEST), JSON.stringify(manifest), { mode: 0o444 })
+        const extraFiles = extras.map((e) => ({ path: e.path, bytes: e.bytes, executable: false }))
+        yield io(
+          () => {
+            if (extraFiles.length) writeSkillTreeSync(tmp, extraFiles, { readOnly: true })
+            writeFileSync(join(tmp, GENERATION_MANIFEST), JSON.stringify(manifest), { mode: 0o444 })
+          },
+          async () => {
+            if (extraFiles.length) await writeSkillTree(tmp, extraFiles, { readOnly: true })
+            await writeFile(join(tmp, GENERATION_MANIFEST), JSON.stringify(manifest), { mode: 0o444 })
+          }
+        )
         try {
           renameSync(tmp, dir)
           result.built = true
@@ -449,7 +498,7 @@ export class SkillMaterializer {
   }
 
   /** Remove each generation no view or scope pointer points at, no live CLI holds, superseded more than a day ago. */
-  gc(): void {
+  async gc(): Promise<void> {
     try {
       const ledger = this.readLedger()
       const inUse = this.deps.inUse?.() ?? new Set<string>()
@@ -475,7 +524,8 @@ export class SkillMaterializer {
           }
           const since = (ledger[key] ??= now)
           if (now - since <= SUPERSEDED_KEEP_MS) continue
-          rmSync(join(dir, name), { recursive: true, force: true })
+          // A generation is hundreds of files: removed off the loop.
+          await rm(join(dir, name), { recursive: true, force: true })
           delete ledger[key]
           seen.delete(key)
         }
@@ -488,17 +538,17 @@ export class SkillMaterializer {
   }
 
   /** What a process that died mid-build left: its tmp folders and links. */
-  private removeLeftovers(): void {
+  private async removeLeftovers(): Promise<void> {
     for (const dir of [this.deps.root, ...SKILL_HARNESSES.map((p) => this.providerDir(p))]) {
       let names: string[]
       try {
-        names = readdirSync(dir)
+        names = await readdir(dir)
       } catch {
         continue
       }
       for (const name of names) {
         const m = LEFTOVER_RE.exec(name)
-        if (m && Number(m[2]) !== process.pid) rmSync(join(dir, name), { recursive: true, force: true })
+        if (m && Number(m[2]) !== process.pid) await rm(join(dir, name), { recursive: true, force: true })
       }
     }
   }
@@ -513,6 +563,7 @@ function drive(steps: Steps): BuildResult {
   for (;;) {
     const r = steps.next()
     if (r.done) return r.value
+    if (r.value) r.value.now()
   }
 }
 
@@ -520,7 +571,8 @@ async function driveAsync(steps: Steps, between: () => Promise<void>): Promise<B
   for (;;) {
     const r = steps.next()
     if (r.done) return r.value
-    await between()
+    if (r.value) await r.value.later()
+    else await between()
   }
 }
 
@@ -567,6 +619,31 @@ function linkTree(from: string, to: string, copies = JUNCTIONS): void {
       if (code !== 'EXDEV' && code !== 'EPERM') throw err
       copyFileSync(src, dst)
       chmodSync(dst, statSync(src).mode & 0o777)
+    }
+  }
+}
+
+/** linkTree off the loop: the same tree, each call awaited. */
+async function linkTreeAsync(from: string, to: string, copies = JUNCTIONS): Promise<void> {
+  await mkdir(to, { recursive: true })
+  for (const entry of await readdir(from, { withFileTypes: true })) {
+    const src = join(from, entry.name)
+    const dst = join(to, entry.name)
+    if (entry.isDirectory()) {
+      await linkTreeAsync(src, dst, copies)
+      continue
+    }
+    if (copies) {
+      await copyFile(src, dst)
+      continue
+    }
+    try {
+      await link(src, dst)
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code
+      if (code !== 'EXDEV' && code !== 'EPERM') throw err
+      await copyFile(src, dst)
+      await chmod(dst, (await stat(src)).mode & 0o777)
     }
   }
 }

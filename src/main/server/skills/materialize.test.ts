@@ -399,12 +399,12 @@ describe('gc', () => {
     const g4 = current()
     // A folder no ledger knows: superseded from the first gc that sees it.
     mkdirSync(join(root, 'claude', 'global@ffffffffffff'))
-    m.gc()
+    await m.gc()
     // g1 went past a day; g2 is in use; g3 superseded under a day ago; g4 is current.
     expect(gens()).toEqual([g2, g3, g4, 'global@ffffffffffff'].sort())
     expect(gens()).not.toContain(g1)
     clock += SUPERSEDED_KEEP_MS + 1
-    m.gc()
+    await m.gc()
     expect(gens()).toEqual([g2, g4].sort())
     const ledger = JSON.parse(readFileSync(join(root, 'generations.json'), 'utf8'))
     expect(Object.keys(ledger)).toEqual([])
@@ -449,12 +449,12 @@ describe('gc and the scope pointers', () => {
     put('alpha', { body: '2' })
     await m.whenSettled()
     clock += SUPERSEDED_KEEP_MS + 1
-    m.gc()
+    await m.gc()
     expect(gens()).toContain(g1)
     rmSync(join(root, 'claude', SCOPE_DIR, 'ws-old'))
-    m.gc()
+    await m.gc()
     clock += SUPERSEDED_KEEP_MS + 1
-    m.gc()
+    await m.gc()
     expect(gens()).not.toContain(g1)
   })
 

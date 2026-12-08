@@ -148,7 +148,7 @@ describe('the skills store with junctions', () => {
     expect(moves).toContain('claude/global')
     // A day on, gc takes the superseded generation and spares the one the junctions name.
     clock += SUPERSEDED_KEEP_MS + 1
-    m.gc()
+    await m.gc()
     expect(existsSync(join(root, 'claude', gen))).toBe(false)
     expect(existsSync(join(root, 'claude', next))).toBe(true)
     expect(lstatSync(view).isSymbolicLink()).toBe(true)

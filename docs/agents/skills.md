@@ -24,7 +24,14 @@ and .temp-code/plan-JBpcLz-eGMhp.md (the drivers).
   text map's) builds every view's changed generation in the background, a
   skill a slice, so a spawn's `dirFor` finds it ready and builds nothing;
   it builds at once only for a change the background run has not reached,
-  and its freshness check stays synchronous (materialize.test.ts). pointers.ts keeps one
+  and its freshness check stays synchronous (materialize.test.ts). **Off the
+  loop:** a step yields its file work (`Io`): `dirFor` does it at once, a
+  background run awaits it through `fs/promises`, and `gc()` and the boot's
+  leftover sweep remove old generations the same way; a run waits while
+  /proc/pressure is at 40% or more (remote/offLoop.ts, up to five minutes),
+  and one run at a time. materializeLoop.test.ts writes about 18,000 files
+  with every synchronous file call costing 1 ms and holds the loop under
+  100 ms; the old run held it 1.1 s at a time. pointers.ts keeps one
   stable path per (provider, scope),
   `<userData>/harness/<provider>/scope/<global|ws-<id>>`, re-pointed by
   rename. skillText.ts localizes the other host's paths in text files
