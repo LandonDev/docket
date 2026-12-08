@@ -407,6 +407,31 @@ private final class BatchRig {
         #expect(!reader.pages.hasOlder)
     }
 
+    @Test("his hidden messages fill no page: Older reads on past a page of them, counting one way though he shows them again while it is out") func timelineHiddenMessages() async throws {
+        let rig = try BatchRig()
+        let fake = await rig.open()
+        let reader = BoardTimelineReader()
+        reader.messages = false
+        func asked() -> [(id: String, method: String, params: JSONValue)] { fake.sentRequests.filter { $0.method == "batch.timeline" } }
+        let first = Task { await reader.refresh(rig.client, masterId: "m") }
+        let head = try #require(await rig.request(fake, "batch.timeline"))
+        let entries = (0..<BoardTimeline.fill).map { #"{"kind":"status","at":\#(900 - $0),"text":"s\#($0)"}"# }.joined(separator: ",")
+        fake.answer(id: head.id, result: #"{"entries":[\#(entries)],"before":800}"#)
+        await first.value
+        let older = Task { await reader.older(rig.client, masterId: "m") }
+        #expect(await rig.wait { asked().count == 2 })
+        // He shows his messages again while the page is out; the page that lands is ten of them.
+        reader.messages = true
+        let his = (0..<BoardTimeline.earlierLines).map { #"{"kind":"message","at":\#(700 - $0),"text":"Note \#($0).","seq":\#($0 + 1)}"# }.joined(separator: ",")
+        fake.answer(id: asked()[1].id, result: #"{"entries":[\#(his)],"before":600}"#)
+        // The read counts as it began, with his messages hidden: the page added no line, so it reads on.
+        #expect(await rig.wait { asked().count == 3 })
+        fake.answer(id: asked()[2].id, result: #"{"entries":[{"kind":"status","at":500,"text":"old"}],"before":null}"#)
+        await older.value
+        #expect(!reader.pages.hasOlder)
+        #expect(reader.pages.entries.last?.at == 500)
+    }
+
     @Test("a head read asked for while an older page is out runs when the page lands") func timelineHeadDuringOlder() async throws {
         let rig = try BatchRig()
         let fake = await rig.open()

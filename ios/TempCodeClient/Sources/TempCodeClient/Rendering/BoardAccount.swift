@@ -121,11 +121,13 @@ public enum BoardAccount {
         public var failed: Bool
         /// The zone and locale the day headings are said in.
         public var calendar: Calendar
+        /// His own messages are listed ("You …"); false while he has hidden them.
+        public var messages: Bool
 
         public init(
             entries: [TimelineEntry], headAt: Int?, headLine: String? = nil, seen: FeedSeen?, now: Int, lines: Bool = false, earlier: Bool = false,
             more: Bool = false, hasOlder: Bool = false, reached: Bool? = nil, busy: Bool = false, loading: Bool = false, failed: Bool = false,
-            calendar: Calendar = .current
+            calendar: Calendar = .current, messages: Bool = true
         ) {
             self.entries = entries
             self.headAt = headAt
@@ -141,6 +143,7 @@ public enum BoardAccount {
             self.loading = loading
             self.failed = failed
             self.calendar = calendar
+            self.messages = messages
         }
     }
 
@@ -181,6 +184,11 @@ public enum BoardAccount {
 
     /// The press for older pages: above the rule, what is new to him still on the host; inside Earlier, the history's.
     public static func olderWords(unseen: Bool) -> String { unseen ? "Load older updates" : "Older" }
+
+    /// The Updates heading's menu: its one row, ticked while his own messages are listed (Landon: "Add an option
+    /// to hide messages from the update timeline"), and the menu's name for a reader.
+    public static let myMessagesWords = "Show my messages"
+    public static let updatesMenuLabel = "Updates options"
 
     /// What a tap on one of the master's updates does, for a reader.
     public static let updateHint = "Opens the chat where this was posted"
@@ -303,7 +311,9 @@ public enum BoardAccount {
                 let inHead = input.headAt.map { e.at == $0 && (input.headLine == nil || input.headLine == text) } ?? false
                 if !text.isEmpty, !inHead { out.append(.update(key: key, at: e.at, text: text, unseen: input.seen.map { updateUnseen($0, e.at) } ?? false, seq: e.seq)) }
             case .message:
-                let text = BoardTimeline.trimmed(e.text)
+                // Hidden, his messages are no rows at all: the folds, the day headings and the rule are laid out
+                // without them (accountModel.ts `timedOf`).
+                let text = input.messages ? BoardTimeline.trimmed(e.text) : ""
                 if !text.isEmpty { out.append(.you(key: key, at: e.at, text: text, seq: e.seq)) }
             default:
                 if input.lines, let said = said(e, now: input.now, moveWords: moveWords) {
@@ -376,7 +386,10 @@ public enum BoardAccount {
         let above = { (t: Item) -> Bool in t.isUpdate ? t.isUnseenUpdate : (t.at ?? 0) > looked }
         let fresh = timed.filter(above)
         let old = timed.filter { !above($0) }
-        if timed.isEmpty, !anyUnseen, !input.hasOlder, !hasLines(input, moveWords: moveWords) { return [] }
+        // With his messages hidden and nothing else to list, the heading stands alone: it holds the way to show them
+        // again, and says nothing of what is hidden.
+        let hidden = !input.messages && input.entries.contains { $0.kind == .message && !BoardTimeline.trimmed($0.text).isEmpty }
+        if timed.isEmpty, !anyUnseen, !input.hasOlder, !hasLines(input, moveWords: moveWords) { return hidden ? [head] : [] }
 
         var items: [Item] = [head]
         var day = "Today"

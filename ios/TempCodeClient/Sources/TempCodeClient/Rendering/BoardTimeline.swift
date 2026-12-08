@@ -80,9 +80,11 @@ public enum BoardTimeline {
     /// How many lines one press of "Earlier updates" or "Load older updates" tries to add.
     public static let earlierLines = 10
 
-    /// The lines a page count is judged by: the master's updates and his messages, which the account always draws.
-    public static func accountLines(_ entries: [TimelineEntry]) -> Int {
-        entries.count { ($0.kind == .status || $0.kind == .message) && !trimmed($0.text).isEmpty }
+    /// The lines a page count is judged by: the master's updates and his messages, which the account draws.
+    /// `messages` false: he has hidden his own, so they fill no page, and a first read and Older go on past them
+    /// (timelineModel.ts `accountLines`).
+    public static func accountLines(_ entries: [TimelineEntry], messages: Bool = true) -> Int {
+        entries.count { ($0.kind == .status || (messages && $0.kind == .message)) && !trimmed($0.text).isEmpty }
     }
 
     /// Whether a read should go on to reach `mark`, the time of the newest update he has seen: every entry newer

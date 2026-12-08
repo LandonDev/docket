@@ -1,6 +1,7 @@
 import SwiftUI
 import TempCodeClient
 import TempCodeContract
+import UIKit
 
 /// The pieces the master board shares (docs/IOS-DESIGN.md "Master: the batch
 /// is the hero"): its lengths, a step's mark, the model mark beside a row's
@@ -58,6 +59,71 @@ enum MasterLayout {
     static let updateLines = 3
     /// What the heading that stays at the list's top covers of it: a row under it cannot be read.
     static let stickyHeading: CGFloat = 32
+}
+
+// MARK: - a menu that says when it opens and closes
+
+/// The press that opens one of the board's menus, laid clear over the glyph SwiftUI draws for it: a `UIButton`
+/// whose menu is its primary action, so the menu is the system's own, and whose presenter tells when the menu is
+/// about to show and when it has ended (`onOpen`). SwiftUI's `Menu` tells neither, and the board must know: a
+/// row under an open menu is not before him (`BoardFeed.menu`), however the menu was opened, by a finger, by
+/// VoiceOver or by a key. It is the control a reader hears (`name`); the glyph under it is hidden from one.
+struct MenuPress: UIViewRepresentable {
+    /// One row of the menu. `on`: a tick while true, for a row that is a choice; nil for a plain action.
+    struct Row {
+        let title: String
+        var icon: Icon?
+        var on: Bool?
+        var disabled = false
+        var id: String?
+        /// nil: a line of words that does nothing (why the menu's rows are off).
+        var action: (() -> Void)?
+    }
+
+    let name: String
+    let id: String
+    /// The menu's rows in groups, a hairline between groups.
+    let groups: [[Row]]
+    let onOpen: (Bool) -> Void
+
+    func makeUIView(context: Context) -> Button {
+        let button = Button(type: .custom)
+        button.showsMenuAsPrimaryAction = true
+        return button
+    }
+
+    func updateUIView(_ button: Button, context: Context) {
+        button.onOpen = onOpen
+        button.accessibilityLabel = name
+        button.accessibilityIdentifier = id
+        button.menu = UIMenu(children: groups.filter { !$0.isEmpty }.map { rows in
+            UIMenu(options: .displayInline, children: rows.map { row in
+                let action = UIAction(title: row.title, image: row.icon.flatMap { UIImage(icon: $0) }, state: row.on == true ? .on : .off) { _ in row.action?() }
+                if row.disabled || row.action == nil { action.attributes = .disabled }
+                action.accessibilityIdentifier = row.id
+                return action
+            })
+        })
+    }
+
+    final class Button: UIButton {
+        var onOpen: (Bool) -> Void = { _ in }
+
+        override func contextMenuInteraction(_ interaction: UIContextMenuInteraction, willDisplayMenuFor configuration: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?) {
+            super.contextMenuInteraction(interaction, willDisplayMenuFor: configuration, animator: animator)
+            onOpen(true)
+        }
+
+        override func contextMenuInteraction(_ interaction: UIContextMenuInteraction, willEndFor configuration: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?) {
+            super.contextMenuInteraction(interaction, willEndFor: configuration, animator: animator)
+            // Gone once its dismissal has finished: while it still slides away it covers what is under it.
+            if let animator {
+                animator.addCompletion { [weak self] in self?.onOpen(false) }
+            } else {
+                onOpen(false)
+            }
+        }
+    }
 }
 
 // MARK: - motion when something changes while he looks

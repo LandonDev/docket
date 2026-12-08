@@ -90,6 +90,8 @@ struct MasterView: View {
     /// stopped looking; a notice is no look either.
     private var visiting: Bool {
         onScreen && atRest && scenePhase == .active && selection == nil && sheet == nil && !pausing && ending.isEmpty && failure == nil && !KeyboardWatch.shared.up
+            // A menu of the board open over its rows: what it covers is not before him.
+            && !feed.menuOpen
     }
 
     var body: some View {
@@ -138,7 +140,8 @@ struct MasterView: View {
                     // The sheet edits the batch's own rules: before they are read it would save the defaults over them.
                     onRules: client.batchState(sessionId) == nil ? nil : { sheet = .rules },
                     // A status is posted when something happens, so an old one is no call on him; he may still ask.
-                    onAsk: board?.status.map { MasterBoard.isStale($0, now: Self.nowMs) } == true ? { tell(MasterBoard.askStatus) } : nil
+                    onAsk: board?.status.map { MasterBoard.isStale($0, now: Self.nowMs) } == true ? { tell(MasterBoard.askStatus) } : nil,
+                    onOpen: { feed.menu($0) }
                 )
             }
         VStack(spacing: 0) {
@@ -332,7 +335,8 @@ struct MasterView: View {
             reached: seen.map { feed.reader.reaches($0.at) },
             busy: feed.reader.busy && pages.read,
             loading: !pages.read && !feed.reader.failed,
-            failed: !pages.read && feed.reader.failed
+            failed: !pages.read && feed.reader.failed,
+            messages: feed.messages
         )
     }
 
@@ -555,18 +559,31 @@ struct MasterView: View {
     private func header(_ section: MasterBoard.Section, input: BoardAccount.Input) -> some View {
         switch section.kind {
         case .updates(let lines):
-            let toggle = ThreadLinesToggle(on: lines) {
+            let toggle = ThreadLinesToggle(on: lines, wraps: typeSize.isAccessibilitySize) {
                 withAnimation(lines ? Motion.collapse : Motion.expand) { feed.toggleLines(input) }
             }
+            // After the press, one quiet menu: whether his own messages are listed.
+            let menu = UpdatesMenu(messages: feed.messages, onOpen: { feed.menu($0) }) { feed.toggleMessages() }
             Group {
                 if typeSize.isAccessibilitySize {
                     // Large text: the press stands under the heading, whole, never cut beside it.
                     VStack(alignment: .leading, spacing: 0) {
                         SectionHeader(section.label) { EmptyView() }
-                        toggle.padding(.horizontal, Layout.textEdge)
+                        // The menu stands after the press here too, at the line's end.
+                        HStack(spacing: Layout.rowGap) {
+                            toggle
+                            Spacer(minLength: Layout.rowGap)
+                            menu
+                        }
+                        .padding(.horizontal, Layout.textEdge)
                     }
                 } else {
-                    SectionHeader(section.label) { toggle }
+                    SectionHeader(section.label) {
+                        HStack(spacing: Layout.rowGap) {
+                            toggle
+                            menu
+                        }
+                    }
                 }
             }
             // What the heading covers of the list's top while it stays there: a row under it cannot be read.
@@ -962,47 +979,41 @@ private struct BoardMenu: View {
     let onRules: (() -> Void)?
     /// His message to the master for a fresh status; nil while its status is current.
     var onAsk: (() -> Void)?
+    /// The menu opened over the board's rows, or closed.
+    var onOpen: (Bool) -> Void = { _ in }
 
     var body: some View {
         let pausable = BoardActions.pausableRows(rows)
         let paused = BoardActions.pausedRows(rows)
         let done = BoardActions.doneRows(rows)
-        Menu {
-            Button(action: onAdd) { Label("New thread…", icon: .plusBubble) }
-                .disabled(block != nil)
-            Button(action: onAdopt) { Label("Add existing thread…", icon: .trayAndArrowDown) }
-                .disabled(block != nil || candidates.isEmpty)
-            Divider()
-            Button { onSelect?() } label: { Label("Select threads", icon: .checkmarkCircle) }
-                .disabled(onSelect == nil)
-            Button(action: onPause) { Label("Pause all", icon: .pause) }
-                .disabled(pausable.isEmpty || block != nil)
-            Button(action: onResume) { Label("Resume all", icon: .play) }
-                .disabled(paused.isEmpty || block != nil)
-            Divider()
-            Button { onArchive(.done) } label: { Label("Archive done…", icon: .archivebox) }
-                .disabled(done.isEmpty || block != nil)
-            Button { onArchive(.all) } label: { Label("Archive all…", icon: .archivebox) }
-                .disabled(rows.isEmpty || block != nil)
-            Divider()
-            Button { onRules?() } label: { Label("When done…", icon: .checklist) }
-                .disabled(onRules == nil)
-            if let onAsk {
-                Divider()
-                Button(action: onAsk) { Label("Ask for a status", icon: .arrowClockwise) }
-                    .disabled(block != nil)
-                    .accessibilityIdentifier("board-ask")
-            }
-            if let block { Text(block.text(now: Date().timeIntervalSince1970 * 1000)) }
-        } label: {
-            // A quiet control in content: the glyph alone, flat, in a 44 pt touch.
-            Glyph(.ellipsis, size: .large)
-                .foregroundStyle(Ink.foreground)
-                // The glyph ends on the text edge, where every clock ends; its touch is still 44 pt.
-                .frame(minWidth: Layout.hitTarget, minHeight: Layout.hitTarget, alignment: .trailing)
-                .contentShape(Rectangle())
-        }
-        .accessibilityLabel("Batch actions")
-        .accessibilityIdentifier("master-menu")
+        let groups: [[MenuPress.Row]] = [
+            [
+                .init(title: "New thread…", icon: .plusBubble, disabled: block != nil, action: onAdd),
+                .init(title: "Add existing thread…", icon: .trayAndArrowDown, disabled: block != nil || candidates.isEmpty, action: onAdopt)
+            ],
+            [
+                .init(title: "Select threads", icon: .checkmarkCircle, disabled: onSelect == nil, action: { onSelect?() }),
+                .init(title: "Pause all", icon: .pause, disabled: pausable.isEmpty || block != nil, action: onPause),
+                .init(title: "Resume all", icon: .play, disabled: paused.isEmpty || block != nil, action: onResume)
+            ],
+            [
+                .init(title: "Archive done…", icon: .archivebox, disabled: done.isEmpty || block != nil, action: { onArchive(.done) }),
+                .init(title: "Archive all…", icon: .archivebox, disabled: rows.isEmpty || block != nil, action: { onArchive(.all) })
+            ],
+            [.init(title: "When done…", icon: .checklist, disabled: onRules == nil, action: { onRules?() })],
+            onAsk.map { [MenuPress.Row(title: "Ask for a status", icon: .arrowClockwise, disabled: block != nil, id: "board-ask", action: $0)] } ?? [],
+            // Why its rows are off, as the menu's last line.
+            block.map { [MenuPress.Row(title: $0.text(now: Date().timeIntervalSince1970 * 1000))] } ?? []
+        ]
+        // A quiet control in content: the glyph alone, flat, in a 44 pt touch.
+        Glyph(.ellipsis, size: .large)
+            .foregroundStyle(Ink.foreground)
+            .accessibilityHidden(true)
+            // The glyph ends on the text edge, where every clock ends; its touch is still 44 pt.
+            .frame(minWidth: Layout.hitTarget, minHeight: Layout.hitTarget, alignment: .trailing)
+            // The menu is the system's; its press tells when it opens over the board's rows and when it has gone.
+            // XCTest still reports the head's identifier for this button, though it is said here too: a proof
+            // finds it by its name, "Batch actions".
+            .overlay { MenuPress(name: "Batch actions", id: "master-menu", groups: groups, onOpen: onOpen).accessibilityIdentifier("master-menu") }
     }
 }

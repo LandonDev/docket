@@ -28,6 +28,11 @@ final class BoardFeed {
     var earlier = false
     /// He asked for the thread lines. Kept across visits, as he left it.
     var lines = false
+    /// His own messages are listed in Updates ("You …"). His choice for this board, kept on the device across
+    /// launches; not on the wire.
+    private(set) var messages: Bool
+    /// A menu of the board is open over its rows: nothing under it is before him until it is gone.
+    private(set) var menuOpen = false
     /// Mark seen is out: the press is busy until the host answers.
     private(set) var marking = false
     /// How he ordered Working (`MasterBoard.WorkingSort`): this device's choice for this master, kept.
@@ -95,6 +100,9 @@ final class BoardFeed {
         self.masterId = masterId
         self.reader = reader
         sort = UserDefaults.standard.string(forKey: Self.sortKey(client, masterId)).flatMap(MasterBoard.WorkingSort.init(rawValue:)) ?? .board
+        let showMessages = !UserDefaults.standard.bool(forKey: Self.noMessagesKey(client, masterId))
+        messages = showMessages
+        reader.messages = showMessages
         visit = SeenVisit(deps: .init(
             host: { [weak client] in client?.board(masterId)?.seen },
             mark: { [weak client] at, also in
@@ -383,6 +391,27 @@ final class BoardFeed {
     func scrolled(finger: Bool) {
         fingerOn = finger
         motion.input(now: Self.nowMs)
+    }
+
+    /// A menu of the board opened over its rows, or closed. A row it covers cannot be read, though the list's
+    /// geometry says it is in view and the press that opened it counted as a touch: the visit rests while it is
+    /// up. Told by the menu's own presenter (`MenuPress`), so it holds however the menu was opened: a finger,
+    /// VoiceOver's double tap elsewhere, a key.
+    func menu(_ open: Bool) {
+        if menuOpen != open { menuOpen = open }
+    }
+
+    // MARK: his own messages
+
+    private static func noMessagesKey(_ client: EnvironmentClient, _ masterId: String) -> String {
+        "board.noMessages.\(client.environment.id).\(masterId)"
+    }
+
+    /// The Updates menu's one row: list his own messages, or leave them out.
+    func toggleMessages() {
+        messages.toggle()
+        reader.messages = messages
+        UserDefaults.standard.set(!messages, forKey: Self.noMessagesKey(client, masterId))
     }
 
     // MARK: Working by finish

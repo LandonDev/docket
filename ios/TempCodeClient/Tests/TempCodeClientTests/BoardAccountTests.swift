@@ -47,20 +47,20 @@ private func moveWords(_ e: TimelineEntry, _ asOf: Int) -> String { "Now MARK@\(
 
 private func input(
     entries: [TimelineEntry] = NIGHT, headAt: Int? = HEAD, headLine: String? = nil, seen: FeedSeen? = SEEN, lines: Bool = false, earlier: Bool = false,
-    more: Bool = false, hasOlder: Bool = false, reached: Bool? = nil, busy: Bool = false, loading: Bool = false, failed: Bool = false
+    more: Bool = false, hasOlder: Bool = false, reached: Bool? = nil, busy: Bool = false, loading: Bool = false, failed: Bool = false, messages: Bool = true
 ) -> BoardAccount.Input {
     BoardAccount.Input(
         entries: entries, headAt: headAt, headLine: headLine, seen: seen, now: NOW, lines: lines, earlier: earlier, more: more, hasOlder: hasOlder,
-        reached: reached, busy: busy, loading: loading, failed: failed, calendar: calendar
+        reached: reached, busy: busy, loading: loading, failed: failed, calendar: calendar, messages: messages
     )
 }
 
 private func items(
     entries: [TimelineEntry] = NIGHT, headAt: Int? = HEAD, headLine: String? = nil, seen: FeedSeen? = SEEN, lines: Bool = false, earlier: Bool = false,
-    more: Bool = false, hasOlder: Bool = false, reached: Bool? = nil, busy: Bool = false, loading: Bool = false, failed: Bool = false
+    more: Bool = false, hasOlder: Bool = false, reached: Bool? = nil, busy: Bool = false, loading: Bool = false, failed: Bool = false, messages: Bool = true
 ) -> [BoardAccount.Item] {
     BoardAccount.items(
-        input(entries: entries, headAt: headAt, headLine: headLine, seen: seen, lines: lines, earlier: earlier, more: more, hasOlder: hasOlder, reached: reached, busy: busy, loading: loading, failed: failed),
+        input(entries: entries, headAt: headAt, headLine: headLine, seen: seen, lines: lines, earlier: earlier, more: more, hasOlder: hasOlder, reached: reached, busy: busy, loading: loading, failed: failed, messages: messages),
         moveWords: moveWords
     )
 }
@@ -507,6 +507,63 @@ private func line(_ kind: TimelineEntry.Kind, title: String? = nil, text: String
         #expect(seqs[20] == .some(4))
         #expect(seqs[10] == .some(nil))
         #expect(seqs[5] == .some(nil))
+    }
+
+    // accountModel.test.ts "his own messages hidden", case for case.
+
+    @Test("his messages are listed unless he hides them") func messagesHidden() {
+        #expect(read(items(earlier: true)).contains("you Go. Use Opus for the reviews."))
+        #expect(!read(items(earlier: true, messages: false)).contains { $0.hasPrefix("you ") })
+        #expect(BoardAccount.myMessagesWords == "Show my messages")
+    }
+
+    @Test("hidden, every other row, the rule and the folds are as they were, in Seen updates and with the threads' lines on") func hiddenLeavesTheRest() {
+        func without(_ rows: [String]) -> [String] { rows.filter { !$0.hasPrefix("you ") } }
+        #expect(read(items(messages: false)) == without(read(items())))
+        #expect(read(items(earlier: true, messages: false)) == without(read(items(earlier: true))))
+        #expect(read(items(lines: true, messages: false)) == without(read(items(lines: true))))
+        #expect(read(items(lines: true, earlier: true, messages: false)) == without(read(items(lines: true, earlier: true))))
+        #expect(read(items(seen: nil, earlier: true, messages: false)) == without(read(items(seen: nil, earlier: true))))
+        #expect(read(items(seen: CAUGHT, earlier: true, messages: false)) == without(read(items(seen: CAUGHT, earlier: true))))
+        // The rule still says when he last looked and names the newest update.
+        func rule(_ list: [BoardAccount.Item]) -> BoardAccount.Item? { list.first { if case .rule = $0 { true } else { false } } }
+        #expect(rule(items(messages: false)) == rule(items()))
+        #expect(rule(items()) != nil)
+    }
+
+    @Test("no day heading for a day whose only rows were his messages; one whose first row was his keeps it") func hiddenDays() {
+        func you(_ time: Int, _ text: String) -> TimelineEntry { TimelineEntry(kind: .message, at: time, text: text, seq: 1) }
+        let entries = [update(HEAD, "head"), update(at(5, 0), "Today's update."), you(at(23, 50, true), "Night note."), update(at(23, 0, true), "Late update."), you(time(2026, 12, 5, 9, 0), "Two days back.")]
+        #expect(read(items(entries: entries, seen: nil, earlier: true)) == ["head", "seen Today's update.", "day Yesterday", "you Night note.", "seen Late update.", "day Sat, Dec 5", "you Two days back."])
+        // Yesterday keeps its heading over the update that is left; Saturday, his message's alone, has none.
+        #expect(read(items(entries: entries, seen: nil, earlier: true, messages: false)) == ["head", "seen Today's update.", "day Yesterday", "seen Late update."])
+    }
+
+    @Test("the folds are counted without them: a fold of only his messages is gone, and N more counts updates alone") func hiddenFolds() {
+        func you(_ time: Int, _ text: String) -> TimelineEntry { TimelineEntry(kind: .message, at: time, text: text, seq: 1) }
+        // Seen: three shown, then a fold whose rows are all his messages.
+        let entries = [update(HEAD, "head"), update(at(5, 0), "One."), update(at(4, 0), "Two."), update(at(3, 0), "Three.")] + (0..<BoardAccount.seenRows).map { you(at(2, 30 - $0), "Note \($0).") }
+        #expect(read(items(entries: entries, seen: nil)).last == "earlier")
+        #expect(read(items(entries: entries, seen: nil, messages: false)) == ["head", "seen One.", "seen Two.", "seen Three."])
+        // Unseen: his messages among them take no place in the newest five nor in the count behind them.
+        let many = [update(HEAD, "head")] + (0..<(BoardAccount.unseenShown + 2)).flatMap { [update(at(6, 40 - $0 * 2), "U\($0)"), you(at(6, 39 - $0 * 2), "Y\($0)")] }
+        let more = items(entries: many, messages: false).compactMap { item -> Int? in if case .more(let count, _) = item { count } else { nil } }
+        #expect(more == [2])
+        #expect(read(items(entries: many, more: true, messages: false)).filter { $0.hasPrefix("NEW ") }.count == BoardAccount.unseenShown + 2)
+    }
+
+    @Test("a hidden message newer than his last look draws no rule by itself, and nothing says what is hidden") func hiddenAlone() {
+        func you(_ time: Int, _ text: String) -> TimelineEntry { TimelineEntry(kind: .message, at: time, text: text, seq: 1) }
+        let entries = [update(HEAD, "head"), you(at(7, 5), "Ship it.")]
+        #expect(read(items(entries: entries, seen: CAUGHT)).contains("you Ship it."))
+        // Nothing else to list: the heading stands alone, since its menu is the way to show them again.
+        let rows = items(entries: entries, seen: CAUGHT, messages: false)
+        #expect(read(rows) == ["head"])
+        #expect(!"\(rows)".contains("Ship it"))
+        // With no message at all the section is no section, as before.
+        #expect(items(entries: [update(HEAD, "head")], seen: CAUGHT, messages: false).isEmpty)
+        // A message of no words holds no heading.
+        #expect(items(entries: [update(HEAD, "head"), you(at(7, 5), "  ")], seen: CAUGHT, messages: false).isEmpty)
     }
 
     @Test("a day heading's key names its label and the row under it") func dayKey() {

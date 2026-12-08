@@ -282,19 +282,52 @@ private let accountSample = "The new board is built; I am fixing its rows."
 /// badge). Its touch reaches past its words without making the heading taller than the others.
 struct ThreadLinesToggle: View {
     let on: Bool
+    /// Large text: the words take a second line sooner than lose their end beside the menu.
+    var wraps = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Text(on ? BoardAccount.hideLinesWords : BoardAccount.linesWords)
                 .textStep(.heading, tint: on ? Ink.foreground : Ink.muted)
-                .lineLimit(1)
+                .lineLimit(wraps ? nil : 1)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(MasterLayout.pressReach)
                 .contentShape(Rectangle())
                 .padding(-MasterLayout.pressReach)
         }
         .buttonStyle(.pressableStatic)
         .accessibilityIdentifier("board-thread-lines")
+    }
+}
+
+/// The Updates heading's one quiet menu, after Show thread lines (docs/IOS-DESIGN.md "Updates"; Landon: "Add an
+/// option to hide messages from the update timeline"): one row, "Show my messages", ticked while his own "You …"
+/// lines are listed, which is the default. Nothing says what is hidden.
+struct UpdatesMenu: View {
+    let messages: Bool
+    /// The menu opened over the board's rows, or closed: nothing under it is before him while it is up.
+    let onOpen: (Bool) -> Void
+    let onToggle: () -> Void
+
+    var body: some View {
+        Glyph(.ellipsis, size: .small)
+            .foregroundStyle(Ink.muted)
+            .accessibilityHidden(true)
+            .padding(MasterLayout.pressReach)
+            // The press reaches past the glyph without making the heading taller.
+            .overlay {
+                MenuPress(
+                    name: BoardAccount.updatesMenuLabel,
+                    id: "board-updates-menu",
+                    groups: [[.init(title: BoardAccount.myMessagesWords, on: messages, id: "board-show-my-messages", action: onToggle)]],
+                    onOpen: onOpen
+                )
+                // Said here too: a container's identifier would else stand in for the UIKit button's own.
+                .accessibilityIdentifier("board-updates-menu")
+            }
+            .padding(-MasterLayout.pressReach)
     }
 }
 

@@ -2568,7 +2568,28 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
   seen updates stay listed and the fold is "Earlier updates"; it opens in
   place with his own messages to the master as "You …" lines (a tap brings
   the chat forward at that message) and Older, which pages back about ten
-  lines a press. **A tap goes to that moment** (Landon: "Clicking on a
+  lines a press. **His own messages can be left out** (Landon: "Add an option to
+  hide messages from the update timeline"): after Show thread lines the
+  heading holds one quiet menu (a small ⋯, `UpdatesMenu`) with one row,
+  "Show my messages", ticked while they are listed, which is the default.
+  Unticked, his "You …" entries are no rows at all: the folds, the day
+  headings and the "You last looked" rule are laid out without them
+  (`BoardAccount.Input.messages`, as accountModel.ts `timedOf` drops
+  them), with the thread lines on or off and inside Seen updates, and
+  nothing says what is hidden (no "3 hidden"). With his messages hidden
+  and nothing else to list the heading stands alone, so the menu stays
+  in reach. At an accessibility size the press takes a second line
+  sooner than lose its end beside the menu. The choice is his for this board, kept on the device across
+  launches (`BoardFeed.messages`, UserDefaults), not on the wire.
+  Hidden, they fill no page either: a first read and Older go on past
+  them (`BoardTimeline.accountLines`). While this menu or the batch's ⋯
+  is open over the rows the visit rests (`BoardFeed.menuOpen`): a row
+  under a menu is not before him, though the press that opened it was a
+  touch. Both are the system's menus behind a press that tells when its
+  menu is about to show and when it has ended (`MenuPress`, a `UIButton`
+  over the glyph), so the rest holds however the menu was opened: a
+  finger, VoiceOver, a key.
+  **A tap goes to that moment** (Landon: "Clicking on a
   message in the timeline should jump the transcript to then"): a tap on
   one of the master's updates brings the chat forward where it was
   posted (the entry's `seq`, its row on the master's log; a post is no

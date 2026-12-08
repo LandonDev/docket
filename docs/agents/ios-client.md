@@ -770,6 +770,9 @@
   moment a change is drawn, never handed down as a value; `liveFade`, `ArrivalWash` and the list's
   `.transaction(value:)` in MasterView draw it. The test server's `POST /night-live` posts a status or moves a
   finish while the board is open.
+  Menus: the board's two menus (the batch's and Updates', which holds "Show my messages") are `MenuPress`
+  (MasterStyles.swift), a `UIButton` whose presenter says when its menu shows and has gone, so the visit rests
+  while one is open (`BoardFeed.menu`); the box cannot compile it, so a change there needs a Mac build.
   Proof: `TC_PROOF_SET=board` (the test server's `ios-night` "Ship the
   offline mode", a batch left eight hours ago, and `ios-night-held`, one
   with no finish), on the phone and under `TC_PAD`, light, dark and the

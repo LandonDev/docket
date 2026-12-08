@@ -106,6 +106,11 @@ private let hour = 3_600_000
         ]
         #expect(BoardTimeline.accountLines(entries) == 2)
         #expect(BoardTimeline.accountLines([]) == 0)
+        // His messages hidden: they are no lines, so a page of them fills nothing and the read goes on past it.
+        #expect(BoardTimeline.accountLines(entries, messages: false) == 1)
+        let hisOnly = (0..<10).map { TimelineEntry(kind: .message, at: 100 - $0, text: "Note \($0).", seq: $0) }
+        #expect(BoardTimeline.accountLines(hisOnly) == 10)
+        #expect(BoardTimeline.accountLines(hisOnly, messages: false) == 0)
     }
 
     @Test("a read goes on to reach his mark while older pages remain, the oldest held is newer and pages are left") func wantsReach() {

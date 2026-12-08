@@ -31,6 +31,9 @@ public final class BoardTimelineReader {
     @ObservationIgnored private var drawn: Int?
     /// The timeline is off screen: no read asks the host until the next call for one.
     @ObservationIgnored private var resting = false
+    /// The account lists his own messages: hidden, they fill no page (a first read and Older go on past them).
+    /// What a read counts as lines drawn, starting with its next page.
+    @ObservationIgnored public var messages = true
     /// Bumped by `owe`: a read of the newest page pays a debt only when it was asked after the debt was made.
     @ObservationIgnored private var debt = 0
     /// Called when a read of the newest page asked since the last `owe` has answered and been laid in, whoever
@@ -102,6 +105,8 @@ public final class BoardTimelineReader {
         let first = !pages.read
         let head = headAt(client, masterId) ?? 0
         let owed = debt
+        // One read counts its lines one way throughout, whatever he chooses while it is out.
+        let messages = self.messages
         do {
             pages = BoardTimeline.withHead(pages, try await page(client, masterId))
             failed = false
@@ -115,7 +120,7 @@ public final class BoardTimelineReader {
         var asked = 1
         while !resting, !Task.isCancelled,
               BoardTimeline.wantsReach(pages, mark: mark(client.board(masterId)?.seen?.at), asked: asked)
-                || (first && BoardTimeline.wantsMore(pages, lines: BoardTimeline.accountLines(pages.entries), asked: asked)),
+                || (first && BoardTimeline.wantsMore(pages, lines: BoardTimeline.accountLines(pages.entries, messages: messages), asked: asked)),
               let before = pages.before {
             guard let older = try? await page(client, masterId, before: before) else { break }
             pages = BoardTimeline.withOlder(pages, older)
@@ -134,12 +139,14 @@ public final class BoardTimelineReader {
         resting = false
         busy = true
         defer { busy = false }
-        let from = BoardTimeline.accountLines(pages.entries)
+        // The lines before and after are counted one way, whatever he chooses while the pages are out.
+        let messages = self.messages
+        let from = BoardTimeline.accountLines(pages.entries, messages: messages)
         var asked = 0
         olderFailed = false
         while !resting, let before = pages.before,
               BoardTimeline.wantsReach(pages, mark: mark(client.board(masterId)?.seen?.at), asked: asked)
-                || BoardTimeline.wantsMore(pages, lines: BoardTimeline.accountLines(pages.entries) - from, asked: asked, fill: BoardTimeline.earlierLines) {
+                || BoardTimeline.wantsMore(pages, lines: BoardTimeline.accountLines(pages.entries, messages: messages) - from, asked: asked, fill: BoardTimeline.earlierLines) {
             do {
                 pages = BoardTimeline.withOlder(pages, try await page(client, masterId, before: before))
             } catch {
