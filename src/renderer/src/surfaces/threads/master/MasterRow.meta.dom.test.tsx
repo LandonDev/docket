@@ -2,7 +2,8 @@ import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { sessionStore } from "../../../lib/tcserver/store";
 import { FakeMetaLink } from "../../../test/fakeMetaLink";
-import { MasterRow, MasterRowView } from "./MasterRow";
+import { CLOCK_COLUMN_CLASS, MODEL_COLUMN_CLASS, MasterRow, MasterRowView } from "./MasterRow";
+import { COLUMNS_CLASS } from "./columns";
 import FIXTURES from "./MasterRow.fixtures";
 import { modelMarkName, modelMarkTip } from "../ModelMark";
 import { standInMeta, type BoardRowRef } from "./useMasterModel";
@@ -85,30 +86,35 @@ describe("a board row's model mark", () => {
     ]);
   });
 
-  it("gives the title's width up first, down to 64px: the model's column and the clock's keep theirs", () => {
+  it("gives the title's width up first: the thread's column is the grid's one that shrinks, Model and Done by keep theirs", () => {
     const { container } = render(<MasterRowView {...(FIXTURES[0].props as Parameters<typeof MasterRowView>[0])} />);
     const title = container.querySelector("[data-row-title]")!;
     expect(title.className.split(/\s+/)).toEqual(expect.arrayContaining(["truncate", "min-w-0"]));
-    expect(title.parentElement!.className.split(/\s+/)).toEqual(expect.arrayContaining(["min-w-16", "flex-1"]));
-    expect(container.querySelector("[data-model-column]")!.className.split(/\s+/)).toEqual(expect.arrayContaining(["w-32", "shrink-0"]));
-    expect(container.querySelector("[data-clock]")!.className.split(/\s+/)).toEqual(expect.arrayContaining(["w-16", "shrink-0"]));
+    const columns = container.querySelector("[data-model-column]")!.parentElement!;
+    expect(columns.className.split(/\s+/)).toEqual(expect.arrayContaining(COLUMNS_CLASS.split(" ")));
+    expect(COLUMNS_CLASS.split(" ")[0]).toBe("grid-cols-[minmax(0,1fr)_124px_112px_96px]");
+    expect(columns.firstElementChild!.contains(title)).toBe(true);
+    expect(container.querySelector("[data-model-column]")!.className.split(/\s+/)).toEqual(expect.arrayContaining(MODEL_COLUMN_CLASS.split(" ")));
+    expect(container.querySelector("[data-clock]")!.className.split(/\s+/)).toEqual(expect.arrayContaining(["w-24", "shrink-0"]));
+    expect(CLOCK_COLUMN_CLASS.split(" ")).toContain("w-24");
   });
 
   it("draws no model mark on its subagent lines", () => {
     const { container } = render(<MasterRowView {...(FIXTURES[0].props as Parameters<typeof MasterRowView>[0])} />);
     expect(container.querySelectorAll("[data-model]")).toHaveLength(1);
   });
-  it("the model mark yields with the same delay as the actions arrive", () => {
+  it("the model mark yields with the same delay as the actions arrive; a live row's clock is never under them", () => {
     const meta = standInMeta({ sessionId: "w", environmentId: "local", title: "Wonder", status: "running", provider: "claude", model: "claude-opus-5-5", reasoning: "high" }, "m");
     const { container } = render(<MasterRow masterId="m" rowRef={ref(meta)} landed={false} host={null} onOpen={() => {}} menu={menu} />);
     const mark = container.querySelector("[data-model]")!.className;
     const clock = container.querySelector("[data-clock]")!.className;
     const actions = container.querySelector("[data-actions]")!.className;
     expect(mark).toContain("group-hover:opacity-0");
-    // The clock sits under the actions too: it gives way with the model.
-    expect(clock).toContain("group-hover:opacity-0");
+    // The actions stand over the Model column alone: the clock and the figures stay.
+    expect(clock).not.toContain("group-hover:opacity-0");
+    expect(container.querySelector("[data-actions]")!.parentElement!.hasAttribute("data-model-column")).toBe(true);
     expect(actions).toContain("group-hover:opacity-100");
-    for (const cls of [mark, clock, actions]) {
+    for (const cls of [mark, actions]) {
       expect(cls).toContain("group-hover:delay-(--delay-hover)");
       expect(cls).toContain("group-focus-visible:delay-(--dur-instant)");
       expect(cls).toContain("group-has-focus-visible:delay-(--dur-instant)");
@@ -123,6 +129,13 @@ describe("a board row's model mark", () => {
     expect(actions).toContain("transition-[opacity,pointer-events]");
     expect(actions).toContain("transition-discrete");
   });
+
+  it("on a dense row the clock sits under the actions too, and gives way with the model", () => {
+    const props = FIXTURES[0].props as Parameters<typeof MasterRowView>[0];
+    const { container } = render(<MasterRowView {...props} group="waiting" dense meta={{ ...props.meta, status: "queued" }} />);
+    const clock = container.querySelector("[data-clock]")!.className;
+    for (const c of ["group-hover:opacity-0", "group-hover:delay-(--delay-hover)", "group-focus-visible:delay-(--dur-instant)", "duration-(--dur-fast)"]) expect(clock).toContain(c);
+  });
 });
 
 describe("a watching row with agent lines", () => {
@@ -136,11 +149,11 @@ describe("a watching row with agent lines", () => {
     const status = withLines.container.querySelector("[data-row-status]")!;
     // No word on the board, and no line: the agent's own line says what it waits on.
     expect(status.querySelector("[data-slot=status-word]")).toBeNull();
-    expect(status.querySelector("[data-slot=status-detail]")).toBeNull();
+    expect(status.querySelector("[data-slot=status-detail], [data-row-said]")).toBeNull();
     expect(withLines.container.textContent?.match(/Rail rows/g)).toHaveLength(1);
     withLines.unmount();
     // Alone, the line is whole.
     const alone = draw(null);
-    expect(alone.container.querySelector("[data-row-status] [data-slot=status-detail]")?.textContent).toBe("Waiting on Rail rows");
+    expect(alone.container.querySelector("[data-row-status] [data-row-said]")?.textContent).toBe("Waiting on Rail rows");
   });
 });

@@ -20,7 +20,7 @@ import { setHarnessModels } from "../../../lib/models";
 import { SplitShell } from "../SplitShell";
 import { AGE_BOARD, BOARD_FIXTURE_CLOCK, FIXTURE_BOARD, FIXTURE_ROWS, LARGE_BOARD, LOOK_CLOCK, NIGHT_BOARD, NIGHT_LATE_BOARD, NIGHT_LONG_BOARD, NIGHT_NO_FINISH_BOARD, NIGHT_OWED_BOARD, NIGHT_SEEN_BOARD, NIGHT_SUMMED, NIGHT_SUMMED_BOARD, NIGHT_SUMMING, NIGHT_UNTIMED_BOARD, SMALL_BOARD, STALE_BOARD, TASK_BAR_ROWS, TASK_BAR_WIDTH_ROWS, WEEKEND_BOARD, WEEKEND_READ_BOARD, fixtureItems, type FixtureBoard, type FixtureRow, type FixtureView } from "./boardFixture";
 import { AccountNow, AccountRow, type AccountPresses } from "./AccountRows";
-import { boardColumns, clockOf, needsLine, type BoardGroupId, type WorkingSort } from "./boardModel";
+import { clockOf, needsLine, type BoardGroupId, type WorkingSort } from "./boardModel";
 import { FoldLine, GroupHeading, StatusHead, StatusStrip } from "./boardParts";
 import { ComingRowView, FinishLine, HeadFinish } from "./boardTimes";
 import { dueClock } from "@shared/etaWords";
@@ -68,7 +68,6 @@ export function BoardPreview({
   selected,
   ending = false,
   view,
-  column,
   sort = "board",
 }: {
   /** How Working is ordered (the heading's "Done by" press). */
@@ -76,8 +75,6 @@ export function BoardPreview({
   board?: FixtureBoard;
   /** How he left the Updates section. */
   view?: FixtureView;
-  /** One column of a wide board: what is for him, or the work. */
-  column?: "his" | "work";
   /** Other rows over the same batch. */
   rows?: readonly FixtureRow[];
   clock?: number;
@@ -116,18 +113,18 @@ export function BoardPreview({
   const held = access === "held" ? "This Mac is not connected" : null;
   let brokeOne = false;
   const whole = fixtureItems(shown, open, view, sort);
-  const all = column ? boardColumns(whole)[column] : whole;
+  const all = whole;
   const start = from ? Math.max(0, all.findIndex((item) => item.kind === "header" && item.group === from)) : 0;
   const shownItems = all.slice(start);
   // The heading's press is drawn by the board's own rule: two or more Working threads in a review round.
   const inRound = whole.filter((item) => item.kind === "thread" && item.row.group === "working" && rowOrders(item.row.row.meta, "working", item.row.row.digest.state).endReview).length;
   return (
     <div ref={frame} className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto bg-background px-1 ${picked.size ? "pb-14" : "pb-2"}`} data-board-scroller>
-      <div className="@container" data-board-pane>
+      <div className="@container mx-auto w-full max-w-[1120px]" data-board-pane>
         {shownItems.map((item, index) => {
           if (item.kind === "header")
             return (
-              <div key={item.key} className="sticky top-0 z-10">
+              <div key={item.key} className={index === 0 ? "sticky top-0 z-10" : "sticky -top-6 z-10"}>
                 <GroupHeading
                   label={item.label}
                   id={item.group}
@@ -135,6 +132,7 @@ export function BoardPreview({
                   action={ending && item.group === "working" && inRound >= 2 ? <Button variant="ghost" size="xs">End reviews and land</Button> : undefined}
                   times={item.times}
                   sort={item.sort ? { value: item.sort, onChange: noop } : undefined}
+                  heads={item.group === "working"}
                 />
               </div>
             );
@@ -191,21 +189,16 @@ export function BoardPreview({
   );
 }
 
-/** The board column as MasterView draws it: the head, then the list, or (`wide`) what is for him beside the work. */
-function BoardColumn({ board, wide = false, list, foot, loaded = true, failed = false, access = "owner", view, backlog = false }: { board: FixtureBoard; wide?: boolean; list?: ReactNode; /** The selection bar, over the rows' foot. */ foot?: ReactNode; loaded?: boolean; failed?: boolean; access?: Access; view?: FixtureView; /** The end of what he has not seen is off screen: the head offers the way to it. */ backlog?: boolean }) {
+/** The board column as MasterView draws it: the head, then the one list, at every width. */
+function BoardColumn({ board, list, foot, loaded = true, failed = false, access = "owner", view, backlog = false }: { board: FixtureBoard; list?: ReactNode; /** The selection bar, over the rows' foot. */ foot?: ReactNode; loaded?: boolean; failed?: boolean; access?: Access; view?: FixtureView; /** The end of what he has not seen is off screen: the head offers the way to it. */ backlog?: boolean }) {
   const now = board.clock ?? (board === FIXTURE_BOARD ? BOARD_FIXTURE_CLOCK : LOOK_CLOCK);
   const unseen = !!board.status && !!board.seen && updateUnseen(board.seen, board.status.at);
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <StatusHead status={board.status} now={now} finish={board.eta?.finish || board.eta?.heldBy ? <HeadFinish eta={board.eta} now={now} /> : undefined} finishLong={!!board.eta && (board.eta.finish ? !!board.eta.finish.slip : !!board.eta.heldBy)} unseen={unseen} onShowUnseen={backlog ? noop : undefined} onAsk={access === "read" ? undefined : never} held={access === "held" ? "This Mac is not connected" : null} loaded={loaded} failed={failed} onRetry={never} />
       <div className="relative flex min-h-0 min-w-0 flex-1">
-        {wide ? (
-          <div className="flex w-1/2 max-w-[min(760px,calc(100%-528px))] min-w-[480px] shrink-0 flex-col border-r border-border" data-board-column="his">
-            <BoardPreview board={board} access={access} view={view} column="his" />
-          </div>
-        ) : null}
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-board-column={wide ? "work" : "all"}>
-          {list ?? <BoardPreview board={board} access={access} view={view} column={wide ? "work" : undefined} />}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-board-column="all">
+          {list ?? <BoardPreview board={board} access={access} view={view} />}
         </div>
         {foot}
       </div>
@@ -311,9 +304,9 @@ export function BoardReviews() {
   return <Frame crop={HALF} height={860} column={<BoardColumn board={SMALL_BOARD} list={<BoardPreview board={SMALL_BOARD} rows={REVIEW_ROWS} ending />} />} />;
 }
 
-/** The chat folded on a wide window: what is for him on the left, the work on the right. */
+/** The chat folded on a wide window: the board is still one column, at its measure. */
 export function BoardWide() {
-  return <Frame collapsed column={<BoardColumn board={SMALL_BOARD} wide />} />;
+  return <Frame collapsed column={<BoardColumn board={SMALL_BOARD} />} />;
 }
 
 /** Back after a night away: the head's update and four more unseen above the rule, the rest behind Earlier updates. */
@@ -321,9 +314,28 @@ export function BoardNight() {
   return <Frame crop={HALF} height={1180} column={<BoardColumn board={NIGHT_BOARD} />} />;
 }
 
-/** The same on a wide board: Needs you and Updates on the left, the work on the right. */
-export function BoardNightWide() {
-  return <Frame collapsed height={640} title="Offline mode for the phone app" column={<BoardColumn board={NIGHT_BOARD} wide />} />;
+/** The same in a very wide window (`width`, 1440 by default): one column still, Updates above Working, at the
+ *  column's measure. */
+export function BoardNightWide({ width = 1440, height = 1500 }: { width?: number; height?: number }) {
+  return <Frame collapsed width={width} height={height} title="Offline mode for the phone app" column={<BoardColumn board={NIGHT_BOARD} />} />;
+}
+
+/** The Updates heading's two presses, each on or off: the threads' lines, and his own messages. */
+export function BoardUpdatesHead({ lines = false, messages = true, width = 720 }: { lines?: boolean; messages?: boolean; width?: number }) {
+  return (
+    <div data-board-shot className="flex h-[620px] w-full flex-col border-r border-border bg-background" style={{ maxWidth: width }}>
+      <BoardColumn board={NIGHT_SEEN_BOARD} view={{ lines, messages, earlier: true }} />
+    </div>
+  );
+}
+
+/** The night's board at a pane's width with nothing else: `width` 800, 560 or 400. */
+export function BoardAt({ width = 800, height = 1500 }: { width?: number; height?: number }) {
+  return (
+    <div data-board-shot className="flex w-full flex-col border-r border-border bg-background" style={{ maxWidth: width, height }}>
+      <BoardColumn board={AGE_BOARD} />
+    </div>
+  );
 }
 
 /** The same in a 400px pane: the head whole, each update whole, a waiting row's cause under its title. */
@@ -397,7 +409,7 @@ export function BoardTimesTasks({ width = 720 }: { width?: number }) {
  *  yesterday), then the sentence alone; an amber fact at the end of line two, under the clock, on a bar row and on one
  *  with no bar; a count with the line of what the thread runs. `at`: the board's half, a 400px pane, the wide board. */
 export function BoardRowStatus({ at = "half" }: { at?: "half" | "narrow" | "wide" }) {
-  const column = <BoardColumn board={AGE_BOARD} wide={at === "wide"} />;
+  const column = <BoardColumn board={AGE_BOARD} />;
   if (at === "wide") return <Frame collapsed height={760} title="Offline mode for the phone app" column={column} />;
   if (at === "half") return <Frame crop={HALF} height={1180} column={column} />;
   return (
@@ -411,7 +423,7 @@ export function BoardRowStatus({ at = "half" }: { at?: "half" | "narrow" | "wide
  *  medium once he has (`seen`), its finish and age on the quiet line under it. `at` as `BoardRowStatus`. */
 export function BoardHead({ seen = false, at = "half" }: { seen?: boolean; at?: "half" | "narrow" | "wide" }) {
   const board = seen ? { ...AGE_BOARD, seen: NIGHT_SEEN_BOARD.seen } : AGE_BOARD;
-  const column = <BoardColumn board={board} wide={at === "wide"} />;
+  const column = <BoardColumn board={board} />;
   if (at === "wide") return <Frame collapsed height={560} title="Offline mode for the phone app" column={column} />;
   if (at === "half") return <Frame crop={HALF} height={620} column={column} />;
   return (

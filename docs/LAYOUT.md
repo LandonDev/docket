@@ -2157,8 +2157,15 @@ brought into view even when it moved group meanwhile.
 
 The board is one list under one head: Needs you, then Updates (the
 master's account, with what he has not seen above one rule), then Working,
-Waiting and Landed. A board 1040px wide or more is two columns: what is
-for him on the left, the work on the right. There is no switch. (Until
+Waiting and Landed. It is one column at every width (Landon, 2026-12-08:
+"the view shouldn't ever become side by side with the timeline and the
+working, always above each other and make the separation look better"):
+a very wide pane gives the column a measure, 1120px, centred
+(`BOARD_MEASURE_CLASS`; the head's words keep the same edges), never a
+second column. The sections are parted by air alone: 36px over each
+section's heading (`GroupHeading`, 56px tall after the first), more than
+any gap between its rows, with no rule and no box; a heading kept at the
+list's top shows its word's 32px. There is no switch. (Until
 2026-12-07 the board had two readings, Threads and Timeline, behind a
 switch in the head; the diagram below still shows that head.)
 
@@ -2440,6 +2447,53 @@ switch in the head; the diagram below still shows that head.)
   is removed when its fade ends, and a mark that is replaced, or whose
   host has left the page, has its fade cut: nothing runs when nothing
   changed.
+  **The rows, on columns** (2026-12-08; this replaces the row's three
+  lines described above and the bar's own line below). Landon:
+  "everything looks way too clumped together … present ALL of the same
+  information but in a much better way that is much easier to see and
+  understand (emphasis on ETA and percentage and the x late)", then the
+  rule every part of a row is held to (docs/DESIGN.md "Grounded text"),
+  "I still want to be able to see tasks and expand tasks", and "Also
+  needs to be a spot for when that status line was said". The columns
+  are one set on every row and under every heading (master/columns.ts):
+  the lead column, 72px, the width and edge of the Updates list's time
+  column, so every title on the board starts where its sentences do;
+  the thread; Model, 124px; Done, 112px; Done by, 96px, on the board's
+  right edge; 12px between them. A Working row (`MasterRowView`): in
+  the lead column the type's glyph and the state's glyph on line one,
+  and under them, on the status's own line, when the status was said
+  (`[data-line-age]`: the same words and rule as before, in the same
+  column the Updates keep their times in, so "when it was said" reads
+  down the whole board); in the thread column the title in medium, the
+  host's glyph, and under the title on its edge the status, whole (two
+  lines; four under 38rem), then what it runs (the subagent lines); in
+  Model the provider's mark and the model's name and effort, with the
+  row's hover actions over them, so no figure is ever covered; in Done
+  the percent in semibold (`rowPercent`: the share of the tasks ticked
+  until the host's own number is on the wire, never 100 on a row that
+  works), under it the bar, whose fill is the percent, and under the
+  bar the tally in words ("15 of 16 tasks") with the chevron: that line
+  is the press that opens the task list in place (`[data-task-press]`);
+  in Done by the finish in semibold, right-aligned (a day is part of
+  the time: "Tue 5:50 AM"), under it how late it is in the foreground
+  at medium weight ("28 min late", `[data-line-late]`: found in one
+  place on every row, never amber), and under that the amber quiet fact
+  ("no output for 11m"); a row both late and quiet says both
+  (`rowFacts`). The command's own count is part of its sentence
+  ("Running the sign-in tests on a phone, 14 of 40"). Two sizes only,
+  13px and 12px; the strong figures are the row's 13px in semibold
+  (`FIGURE_CLASS`). A Working row is one object: 12px above and under
+  it and a hairline over it. The open task list lies on the same
+  columns under the row's lines: each task's mark in the lead column,
+  its words on the thread's edge, when it is expected done on the Done
+  by edge (`TASK_FOLD_CLASS`). The Working heading says each column in
+  a quiet word on its edge ("Model", "Done", and "Done by", which is
+  still the sort's press). A Waiting or Landed row keeps the same lead,
+  Model and Done by edges: its title, under it why it waits, its finish
+  on the right edge with its lateness under it. Narrow: under 38rem
+  the model keeps its mark and gives up its name; under 28rem the lead
+  column is the glyph's 16px, the age goes under the sentence on its
+  edge, and Done goes under the status.
   **A status and when.** Landon: "separate the latest status from the
   rest of the stuff on the board and make it easier what time it came
   in, it kind of just clumps together." Where a Working row's line is
@@ -2746,10 +2800,12 @@ switch in the head; the diagram below still shows that head.)
   Show thread lines (a `Toggle`: one name, pressed while they show). The heading
   stands while the timeline holds anything the switch can show.
   **His own messages.** Landon: "Add an option to hide messages from the
-  update timeline." After the toggle the heading holds one quiet menu
-  (the app's More button, "Updates options"), so it grows no row of
-  switches: its one row is "Show my messages", ticked while they are
-  listed, which is how a board starts. Unticked, his "You …" entries are
+  update timeline.", and when the first build hid it in a menu: "When I
+  asked for the toggle 'Show thread lines' I meant my responses not the
+  models". So the heading holds two presses of one kind, each ruling its
+  own thing alone: "Show thread lines" and after it "Show my messages"
+  (`[data-my-messages]`), pressed while his messages are listed, which
+  is how a board starts. There is no menu. Off, his "You …" entries are
   no rows at all (`AccountInput.messages`, dropped in `timedOf` before
   anything is laid out), so the folds count without them, a day whose
   only rows were his has no heading, and the rule and the unseen marks
@@ -2921,22 +2977,8 @@ switch in the head; the diagram below still shows that head.)
   or Mark seen: the one sign of something new on a thread, which never
   raises a mark of its own. A question, a failure, a cause and a line
   that is not the thread's own status keep their tone.
-- **Wide**: a board 1040px wide or more (`WIDE_BOARD_PX`, read by a
-  ResizeObserver) is two columns (`boardColumns`), each its own scroller:
-  what is for him, Needs you then Updates, on the left at half the
-  board, 480px to 760px and never so wide that the work has under 528px
-  (its one-line rows need it), left of a hairline; the work, Working,
-  Waiting and Landed, on the right. With nothing for him, or no work, it
-  is the one list. The two lists are one board to the keyboard: the
-  arrows step from the last thread of the left column to the first of the
-  right and back (`onCross`), Shift and ⌘A select across both, and Back
-  from a thread puts the focus on its row in the column that draws it
-  (`bringRef`). A board that crosses 1040px keeps its place: the item at
-  the old list's top (a row, or the line of the Updates he was reading)
-  is brought to the top of its column and the keyboard returns to the
-  control it was on, a row or a press of the Updates (`ListLeave`; of the
-  two columns, the one that held the keyboard says where it stood, else
-  the one he scrolled last).
+- **Wide**: one column still (see the top of this section): a pane wider
+  than 1120px centres the column at that measure.
 - **Narrow**: in a pane under 32.5rem a Waiting or Landed row's cause has
   no room beside its title and goes on a line of its own under it, whole.
   Under 32rem a Needs you row's title and what it asks take a second line

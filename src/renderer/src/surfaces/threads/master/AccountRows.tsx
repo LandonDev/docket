@@ -1,6 +1,5 @@
 import { createContext, memo, useCallback, useContext, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { Check, Clock, MoreHorizontal } from "../../../chrome/icons";
-import { RowsMenu } from "../../../chrome/menuRows";
+import { Check, Clock } from "../../../chrome/icons";
 import { Region } from "../../../components/bones";
 import { CutTip } from "../../../components/cutTip";
 import { BusyLabel, Button } from "../../../components/ui/button";
@@ -308,23 +307,13 @@ export const AccountRow = memo(function AccountRow({ item, presses, first = fals
               <Toggle size="xs" className="px-2 font-normal data-pressed:bg-transparent data-pressed:hover:bg-foreground/7" pressed={item.lines} onPressedChange={presses.onLines} data-thread-lines>
                 Show thread lines
               </Toggle>
-              {/* What else the list may leave out lives behind one quiet press, so the heading grows no row of switches:
-                  his own messages, listed unless he hides them. */}
+              {/* His own messages have the same kind of press beside it, each ruling its own thing alone (Landon:
+                  "When I asked for the toggle 'Show thread lines' I meant my responses not the models"): pressed
+                  while his "You …" entries are listed, which is how a board starts. */}
               {presses.onMessages ? (
-                <RowsMenu
-                  label="Updates options"
-                  tip={{ label: "More" }}
-                  trigger={
-                    <Button variant="ghost" size="icon-xs" aria-label="Updates options" data-updates-menu>
-                      <MoreHorizontal />
-                    </Button>
-                  }
-                  rows={() => [{ kind: "item", id: "messages", label: "Show my messages", checked: item.messages }]}
-                  onPick={(pick) => {
-                    if (pick === "messages") presses.onMessages?.();
-                  }}
-                  align="end"
-                />
+                <Toggle size="xs" className="px-2 font-normal data-pressed:bg-transparent data-pressed:hover:bg-foreground/7" pressed={item.messages} onPressedChange={presses.onMessages} data-my-messages>
+                  Show my messages
+                </Toggle>
               ) : null}
             </>
           }

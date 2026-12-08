@@ -14,6 +14,7 @@ import { cn } from "../../../lib/cn";
 import { ageWords, isStale, nextSort, SORT_NAME, type WorkingSort } from "./boardModel";
 import { arrive, riseIn } from "./boardMotion";
 import { CutTip } from "../../../components/cutTip";
+import { COLUMN_GAP_CLASS, DONE_COLUMN_CLASS, MODEL_COLUMN_CLASS } from "./columns";
 
 /**
  * The parts of the master board that are not rows (docs/LAYOUT.md
@@ -156,6 +157,8 @@ export function StatusHead({
   }, [at, loaded]);
   return (
     <div ref={seenWhenShown} className="@container/head relative shrink-0 border-b border-border px-3 pt-3 pb-2.5" data-status-head data-stale={stale || undefined}>
+      {/* In a very wide pane the head's words keep the rows' measure and stand on their left edge (MasterView's BOARD_MEASURE_CLASS, less the rows' own 8px each side). */}
+      <div className="mx-auto w-full max-w-[1104px]">
       {loaded && failed ? (
         <BoardReadFailed onRetry={onRetry} />
       ) : (
@@ -197,6 +200,7 @@ export function StatusHead({
           ) : null}
         </>
       )}
+      </div>
     </div>
   );
 }
@@ -232,13 +236,34 @@ const HEADING_REVEALS = reveal("", { overlay: true });
  *  (`atRest`: Updates' Show thread lines, the one way to the threads' lines). `times`: one quiet word over the rows'
  *  clock column, saying what the times under it are ("Done by"); the ETA lane sets it where its times show. `sort`:
  *  the word is also the press that orders the rows under it by those times (`SortPress`). */
-export function GroupHeading({ label, first = false, id, action, atRest = false, times, sort }: { label: string; first?: boolean; id?: string; action?: ReactNode; atRest?: boolean; times?: string; sort?: { value: WorkingSort; onChange: (next: WorkingSort) => void } }) {
-  const box = cn("flex items-end bg-background px-2 pb-1 text-xs leading-4 font-medium text-muted-foreground", first ? "h-7" : "h-8");
-  const column = !times ? null : sort ? (
-    <SortPress word={times} value={sort.value} onChange={sort.onChange} />
-  ) : (
-    <span className="shrink-0 font-normal" data-group-times>
-      {times}
+export function GroupHeading({ label, first = false, id, action, atRest = false, times, sort, heads = false }: { label: string; first?: boolean; id?: string; action?: ReactNode; atRest?: boolean; times?: string; sort?: { value: WorkingSort; onChange: (next: WorkingSort) => void }; /** The rows under it have the Model and Done columns: each gets its quiet word, on its column's own edge. */ heads?: boolean }) {
+  // A section's word stands 36px under what is above it: the air parts the sections, and nothing else does.
+  const box = cn("flex items-end bg-background px-2 pb-1 text-xs leading-4 font-medium text-muted-foreground", first ? "h-7" : "h-14");
+  // Each column's word stands on the edge its column keeps on every row under it (MasterRow.tsx, the columns): Model
+  // and Done on their left edges, Done by on the board's right edge. The words follow their columns as a pane narrows.
+  // With no times to say (a host that keeps none) the Model and Done words still stand over their columns, the Done
+  // by column's place kept empty.
+  const column = !times && !heads ? null : (
+    <span className={cn("flex shrink-0 items-end font-normal", COLUMN_GAP_CLASS)} data-group-columns>
+      {heads ? (
+        <>
+          <span className={MODEL_COLUMN_CLASS} data-group-head="model">
+            <span className="@max-[38rem]:hidden">Model</span>
+          </span>
+          <span className={DONE_COLUMN_CLASS} data-group-head="done">
+            Done
+          </span>
+        </>
+      ) : null}
+      <span className="flex w-24 shrink-0 justify-end">
+        {!times ? null : sort ? (
+          <SortPress word={times} value={sort.value} onChange={sort.onChange} />
+        ) : (
+          <span className="shrink-0" data-group-times>
+            {times}
+          </span>
+        )}
+      </span>
     </span>
   );
   if (!action)
@@ -252,8 +277,8 @@ export function GroupHeading({ label, first = false, id, action, atRest = false,
     // Named by its word alone: the press inside is its own control, not part of the heading's name.
     <h3 className={cn("group gap-2", box)} aria-label={label} data-group-header={id}>
       <span className="min-w-0 flex-1">{label}</span>
-      {/* A 24px press on a 16px line: 4px of its own above and under; its word ends on the clock column's edge. */}
-      <span className={cn("-my-1 -me-2 flex shrink-0", atRest ? "" : HEADING_REVEALS)} data-group-action>
+      {/* A 24px press on a 16px line: 4px of its own above and under; with no columns after it its word ends on the board's right edge. */}
+      <span className={cn("-my-1 flex shrink-0", column ? "" : "-me-2", atRest ? "" : HEADING_REVEALS)} data-group-action>
         {action}
       </span>
       {column}
@@ -298,11 +323,11 @@ export function FoldLine({ label, open, onToggle, name, lead = "glyph", ref }: {
       size="xs"
       aria-expanded={open}
       onClick={onToggle}
-      className={cn("grid h-7 w-full justify-start gap-x-2 px-2 text-left font-normal text-muted-foreground aria-expanded:bg-transparent aria-expanded:hover:bg-foreground/7", lead === "time" ? "grid-cols-[72px_1fr]" : "grid-cols-[16px_1fr]")}
+      className={cn("grid h-7 w-full justify-start gap-x-2 px-2 text-left font-normal text-muted-foreground aria-expanded:bg-transparent aria-expanded:hover:bg-foreground/7", lead === "time" ? "grid-cols-[72px_1fr]" : "grid-cols-[72px_1fr] @max-[28rem]:grid-cols-[16px_1fr]")}
       data-fold={name}
     >
       {/* In the time column the chevron stands at its end, beside the word it opens. */}
-      <span className={cn("flex", lead === "time" ? "justify-end" : "justify-center")}>
+      <span className={cn("flex", lead === "time" ? "justify-end" : "w-4 justify-center")}>
         <ChevronRight aria-hidden className={cn("size-3", DISCLOSURE_CHEVRON, open && "rotate-90")} />
       </span>
       <span className="tabular-nums">{label}</span>

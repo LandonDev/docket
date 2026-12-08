@@ -8,7 +8,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../../../components/ui/
 import { cn } from "../../../lib/cn";
 import { DONE_BY, type ComingRow } from "./boardModel";
 import { useLiveFade } from "./boardMotion";
-import { CLOCK_COLUMN_CLASS, DUE_CLOCK_CLASS, MODEL_COLUMN_CLASS, TITLE_COLUMN_CLASS } from "./MasterRow";
+import { CLOCK_COLUMN_CLASS, COLUMN_GAP_CLASS, DONE_COLUMN_CLASS, DUE_CLOCK_CLASS, LEAD_GRID_CLASS, MODEL_COLUMN_CLASS } from "./columns";
 
 /**
  * The board's expected times (docs/agents/etas.md "What he sees"): when the
@@ -95,38 +95,40 @@ export function ComingRowView({ coming, now }: { coming: ComingRow; now: number 
   return (
     // A waiting thread row's own box (Item, as MasterRow lays it out), so the glyphs, the titles and the lines stand
     // under each other at every width.
-    <Item size="xs" className="grid cursor-default grid-cols-[16px_1fr] items-start gap-x-2 gap-y-0 rounded-md px-2 py-1" data-coming={coming.kind} data-dense>
-      <span className="flex h-6 items-center justify-center text-muted-foreground">
+    <Item size="xs" className={cn("grid cursor-default items-start gap-x-2 gap-y-0 rounded-md px-2 py-1.5", LEAD_GRID_CLASS)} data-coming={coming.kind} data-dense>
+      <span className="flex h-5 items-center text-muted-foreground">
         {coming.kind === "step" ? <Terminal aria-hidden className="size-4" /> : <CircleDashed aria-hidden className="size-4" />}
       </span>
-      <span className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-2 @min-[32.5rem]:flex-nowrap">
-        <span className={cn("flex min-w-0 items-center", TITLE_COLUMN_CLASS, "@max-[32.5rem]:w-auto @max-[32.5rem]:flex-1 @max-[32.5rem]:shrink")}>
+      <span className={cn("flex min-w-0 items-start", COLUMN_GAP_CLASS)}>
+        {/* The title, and under it on the same left edge what it waits for. */}
+        <span className="flex min-w-0 flex-1 flex-col">
           <CutTip text={coming.title}>
-            <span className="min-w-0 truncate text-[13px] font-medium text-foreground" data-row-title>
+            <span className="min-w-0 truncate text-[13px] leading-5 font-medium text-foreground" data-row-title>
               {coming.title}
             </span>
           </CutTip>
+          <CutTip text={coming.cause}>
+            <span className="min-w-0 truncate text-xs leading-4 text-muted-foreground @max-[32rem]:line-clamp-2 @max-[32rem]:whitespace-normal" data-row-status>
+              {coming.cause}
+            </span>
+          </CutTip>
         </span>
-        <CutTip text={coming.cause}>
-          <span
-            className="min-w-0 flex-1 truncate text-xs text-muted-foreground @max-[32.5rem]:order-last @max-[32.5rem]:line-clamp-2 @max-[32.5rem]:basis-full @max-[32.5rem]:pb-1 @max-[32.5rem]:whitespace-normal"
-            data-row-status
-          >
-            {coming.cause}
-          </span>
-        </CutTip>
-        <span className={MODEL_COLUMN_CLASS} />
-        {eta ? (
-          <Tooltip>
-            <TooltipTrigger render={<span className={cn(CLOCK_COLUMN_CLASS, DUE_CLOCK_CLASS)} aria-description={etaHover(eta, now)} data-clock data-due />}>
-              <span className="sr-only">{DONE_BY} </span>
-              <span ref={dueWords}>{due}</span>
-            </TooltipTrigger>
-            <TooltipContent className={HOVER}>{etaHover(eta, now)}</TooltipContent>
-          </Tooltip>
-        ) : (
-          <span className={CLOCK_COLUMN_CLASS} data-clock />
-        )}
+        {/* The same three columns as a thread's row, on the same edges: no model, nothing done yet, its finish. */}
+        <span className={cn("flex shrink-0 items-start", COLUMN_GAP_CLASS)}>
+          <span className={MODEL_COLUMN_CLASS} />
+          <span className={DONE_COLUMN_CLASS} />
+          {eta ? (
+            <Tooltip>
+              <TooltipTrigger render={<span className={cn(CLOCK_COLUMN_CLASS, DUE_CLOCK_CLASS)} aria-description={etaHover(eta, now)} data-clock data-due />}>
+                <span className="sr-only">{DONE_BY} </span>
+                <span ref={dueWords}>{due}</span>
+              </TooltipTrigger>
+              <TooltipContent className={HOVER}>{etaHover(eta, now)}</TooltipContent>
+            </Tooltip>
+          ) : (
+            <span className={CLOCK_COLUMN_CLASS} data-clock />
+          )}
+        </span>
       </span>
     </Item>
   );

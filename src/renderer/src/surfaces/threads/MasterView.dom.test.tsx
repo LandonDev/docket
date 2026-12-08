@@ -311,7 +311,8 @@ import { sessionStore } from "../../lib/tcserver/store";
 import { resetNotesStore } from "../../lib/threadNotes";
 import { resetChatFolds } from "../../lib/chatFold";
 import { SessionActionsContext, type SessionActions } from "../threadChat";
-import { ASK_STATUS, MasterView, runAgainWords, WIDE_BOARD_PX } from "./MasterView";
+import { ASK_STATUS, BOARD_MEASURE_CLASS, MasterView, runAgainWords } from "./MasterView";
+import { CLOCK_COLUMN_CLASS, COLUMNS_CLASS, COLUMN_GAP_CLASS, DONE_COLUMN_CLASS, LEAD_GRID_CLASS, MODEL_COLUMN_CLASS, MODEL_NAME_CLASS } from "./master/columns";
 import { AgentsCue } from "../../chrome/AgentsCue";
 import { rightPanel } from "../../lib/rightPanel";
 import { BoardFolded, BoardLarge, BoardLargeLanded, BoardNight, BoardNightSeen, BoardPreview, BoardSmall, BoardStale, BoardWeekend, BoardWeekendRead } from "./master/board.preview";
@@ -431,6 +432,14 @@ const rows = (sessionId: string, events: AgentEvent[]): EventRow[] =>
 /** The board's section headers, in order. */
 const headers = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>("[data-group-header]")];
 const header = (group: string): HTMLElement => document.querySelector<HTMLElement>(`[data-group-header='${group}']`)!;
+/** A heading's name: its word, the column words over Working's rows apart (they are the heading's, not its name). */
+const headingName = (h: HTMLElement): string | null => h.getAttribute("aria-label") ?? h.textContent;
+/** The words a heading stands over its rows' columns, by column: Model, Done and Done by. */
+const columnWords = (h: HTMLElement) => ({
+  model: h.querySelector("[data-group-head='model']")?.textContent ?? null,
+  done: h.querySelector("[data-group-head='done']")?.textContent ?? null,
+  times: h.querySelector("[data-group-times]")?.textContent ?? null,
+});
 /** The rows of one section. */
 const rowsIn = (group: string): HTMLElement[] => [...document.querySelectorAll<HTMLElement>(`[data-group='${group}'] [role='button'][tabindex='0']`)];
 /** What a board must never ask a host for. */
@@ -792,8 +801,14 @@ describe("the master view", () => {
     renderView();
     await flush();
     expect(headers().map((h) => h.getAttribute("data-group-header"))).toEqual(["needs", "working", "waiting", "landed"]);
-    expect(headers().map((h) => h.textContent)).toEqual(["Needs you", "Working", "Waiting", "Landed"]);
+    expect(headers().map(headingName)).toEqual(["Needs you", "Working", "Waiting", "Landed"]);
     expect(header("working").tagName).toBe("H3");
+    // Working's heading stands Model and Done over its rows' columns though this host keeps no times (no Done by);
+    // the others have no such columns, and none says a count.
+    expect(columnWords(header("working"))).toEqual({ model: "Model", done: "Done", times: null });
+    expect(header("working").querySelector("[data-group-columns]")).toBeTruthy();
+    for (const group of ["needs", "waiting", "landed"]) expect(header(group).querySelector("[data-group-columns]")).toBeNull();
+    for (const h of headers()) expect(h.textContent).not.toMatch(/\d/);
     expect(document.querySelector("[data-view-detail]")).toBeNull();
     // A live row's line two: the activity of a running one. A waiting one's cause on its one line: its sibling, without the
     // scheduler's lead. A landed one says nothing; its clock says when it landed, and no line says "Landed" with a time.
@@ -841,20 +856,38 @@ describe("the master view", () => {
     }
   });
 
-  it("the title takes what the fixed model and clock columns leave and truncates, down to 64px; the model's column gives way in a narrow pane", async () => {
+  it("lays a Working row on the board's columns: the lead, then the thread, Model, Done and Done by; the title truncates and the model's name gives way under 38rem, its mark never", async () => {
     seed([meta({ id: "c-run", title: "A batch thread with a long title", status: "running", createdAt: 1 })]);
     renderView();
     await flush();
     const row = document.querySelector<HTMLElement>("[data-status=running]")!;
+    const classes = (el: Element) => el.className.split(/\s+/);
+    // The row is the lead column and the rest; the rest is the thread's column and the three fixed ones.
+    expect(classes(row)).toEqual(expect.arrayContaining(LEAD_GRID_CLASS.split(" ")));
+    const lead = row.querySelector<HTMLElement>("[data-row-lead]")!;
+    expect(lead.querySelector("[data-row-glyph]")).toBeTruthy();
+    const columns = lead.nextElementSibling as HTMLElement;
+    expect(classes(columns)).toEqual(expect.arrayContaining([...COLUMNS_CLASS.split(" "), COLUMN_GAP_CLASS]));
     const title = row.querySelector("[data-row-title]")!;
-    expect(title.className.split(/\s+/)).toEqual(expect.arrayContaining(["truncate", "min-w-0"]));
-    // Its column grows into what is left and never under 64px.
-    const column = title.closest(".min-w-16")!;
-    expect(column.className.split(/\s+/)).toContain("flex-1");
-    // The model and the clock are one width on every row, so they read down the board.
-    const model = row.querySelector<HTMLElement>("[data-model-column]")!;
-    expect(model.className.split(/\s+/)).toEqual(expect.arrayContaining(["w-32", "shrink-0", "@max-[26rem]:hidden"]));
-    expect(row.querySelector("[data-clock]")!.className.split(/\s+/)).toEqual(expect.arrayContaining(["w-16", "shrink-0", "tabular-nums"]));
+    expect(classes(title)).toEqual(expect.arrayContaining(["truncate", "min-w-0"]));
+    // In order: the thread (its title and line), Model, Done, Done by.
+    const cells = [...columns.children] as HTMLElement[];
+    expect(cells).toHaveLength(4);
+    expect(cells[0]!.contains(title)).toBe(true);
+    expect(cells[0]!.querySelector("[data-row-status]")).toBeTruthy();
+    expect(cells[1]!.hasAttribute("data-model-column")).toBe(true);
+    expect(classes(cells[1]!)).toEqual(expect.arrayContaining(MODEL_COLUMN_CLASS.split(" ")));
+    expect(classes(cells[2]!)).toEqual(expect.arrayContaining(DONE_COLUMN_CLASS.split(" ")));
+    expect(cells[3]!.hasAttribute("data-due-cell")).toBe(true);
+    expect(classes(cells[3]!.querySelector("[data-clock]")!)).toEqual(expect.arrayContaining(CLOCK_COLUMN_CLASS.split(" ")));
+    // The model's name and effort hide under 38rem; the provider's mark has no such class.
+    const model = cells[1]!;
+    expect(classes(model.querySelector("[data-model-name]")!)).toContain(MODEL_NAME_CLASS);
+    expect(model.querySelector("[data-model-name]")?.textContent).toBe("Opus 5.5");
+    // The hover actions stand in the Model column, never over the figures.
+    expect(model.querySelector("[data-actions]")).toBeTruthy();
+    expect(cells[2]!.querySelector("[data-actions]")).toBeNull();
+    expect(cells[3]!.querySelector("[data-actions]")).toBeNull();
   });
 
   it("a landed row is one dense line: no glyph and no line, the state word kept for readers, its clock when it landed", async () => {
@@ -899,11 +932,13 @@ describe("the master view", () => {
     await flush();
     const line = (name: RegExp) => screen.getByRole("button", { name }).querySelector("[data-row-status]")!;
     expect(line(/C3/).textContent).toBe("Ended its turn without completing");
+    // Busy without talking: its state is the glyph's in the lead column, and its line the whole sentence, plain, with
+    // no word before it.
+    const sleeper = screen.getByRole("button", { name: /Sleeper/ });
+    expect(sleeper.querySelector("[data-row-lead] [data-row-glyph] [data-slot=status-mark]")?.getAttribute("data-state")).toBe("watching");
     const watching = line(/Sleeper/);
-    expect(watching.querySelector("[data-slot=status-mark]")?.getAttribute("data-state")).toBe("watching");
-    // Busy without talking: the whole line, with no word before it.
     expect(watching.querySelector("[data-slot=status-word]")).toBeNull();
-    expect(watching.querySelector("[data-slot=status-detail]")?.textContent).toBe("Waiting on Sleep 180 seconds in the background");
+    expect(watching.querySelector("[data-row-said]")?.textContent).toBe("Waiting on Sleep 180 seconds in the background");
     const paused = line(/Held/);
     expect(paused.querySelector("[data-slot=status-word]")?.textContent).toBe("Paused");
     expect(paused.querySelector("[data-slot=status-detail]")?.textContent).toBe("Running bun test");
@@ -921,9 +956,9 @@ describe("the master view", () => {
     await flush();
     const rowOf = (id: string) => document.querySelector<HTMLElement>(`[data-menu-id='${id}']`)!;
     expect(rowOf("c-run").getAttribute("data-group")).toBe("working");
-    // Apart from the line, with no comma.
-    expect(rowOf("c-run").querySelector("[data-quiet]")?.textContent).toBe("no output for 11m");
-    expect(rowOf("c-run").querySelector("[data-row-status] [data-slot=status-detail]")?.textContent).toBe("Running the upload test on a slow link");
+    // Apart from the line: under the finish, on the Done by edge; the line is the sentence alone.
+    expect(rowOf("c-run").querySelector("[data-due-cell] [data-line-fact][data-quiet]")?.textContent).toBe("no output for 11m");
+    expect(rowOf("c-run").querySelector("[data-row-status] [data-row-said]")?.textContent).toBe("Running the upload test on a slow link");
     expect(rowOf("c-queued").getAttribute("data-group")).toBe("waiting");
     expect(rowOf("c-queued").querySelector("[data-quiet]")).toBeNull();
     expect(rowOf("c-done").getAttribute("data-group")).toBe("landed");
@@ -931,17 +966,62 @@ describe("the master view", () => {
     expect(rowOf("c-done").querySelector("[data-line-fact]")).toBeNull();
   });
 
-  it("a Working child with no status, whose run printed a moment ago with a count, ends its line in the muted count", async () => {
+  it("a Working child both late and gone quiet says both under its finish, on the Done by edge: the clock, how late, then the amber fact", async () => {
+    settleSteps();
+    const t = Date.now();
+    const quiet = { line: "Running the upload test on a slow link", since: t - 30 * 60_000, item: "t1", quietSince: t - 11 * 60_000 };
+    seed([
+      meta({ id: "c-run", title: "Uploads", status: "running", threadType: "chat", busyWith: quiet, createdAt: 1 } as Partial<SessionMeta>),
+      meta({ id: "c-late", title: "Downloads", status: "running", threadType: "chat", createdAt: 2 }),
+    ]);
+    const late = { at: t + 40 * 60_000, low: t, high: t + 80 * 60_000, asOf: t, slip: 25 * 60_000, basis: { from: "history", samples: 40 } };
+    link.digests.set("c-run", { eta: late });
+    link.digests.set("c-late", { eta: late });
+    link.eta = { finish: { at: t + 100 * 60_000, low: t, high: t + 200 * 60_000, asOf: t, basis: { from: "history", samples: 40 } }, coming: [] };
+    renderView();
+    await flush();
+    await flush();
+    const row = document.querySelector<HTMLElement>("[data-menu-id='c-run']")!;
+    const cell = row.querySelector<HTMLElement>("[data-due-cell]")!;
+    expect([...cell.children].map((c) => (c.hasAttribute("data-clock") ? "clock" : c.hasAttribute("data-line-late") ? "late" : c.hasAttribute("data-quiet") ? "quiet" : "?"))).toEqual(["clock", "late", "quiet"]);
+    expect(cell.querySelector("[data-line-late]")?.textContent).toBe("25 min late");
+    expect(cell.querySelector("[data-quiet]")?.textContent).toBe("no output for 11m");
+    // Read off a finish that may itself be later, the slip is muted with it; on a row still talking it is a fact, in
+    // the foreground, with no quiet fact under it.
+    const classes = (el: Element | null | undefined) => el?.className.split(/\s+/) ?? [];
+    expect(classes(cell.querySelector("[data-line-late]"))).toContain("text-muted-foreground");
+    expect(classes(cell.querySelector("[data-line-late]"))).not.toContain("text-foreground");
+    const sure = document.querySelector<HTMLElement>("[data-menu-id='c-late'] [data-due-cell]")!;
+    expect(sure.querySelector("[data-line-late]")?.textContent).toBe("25 min late");
+    expect(classes(sure.querySelector("[data-line-late]"))).toContain("text-foreground");
+    expect(classes(sure.querySelector("[data-line-late]"))).not.toContain("text-muted-foreground");
+    expect(sure.querySelector("[data-quiet]")).toBeNull();
+    expect(sure.querySelector("[data-clock]")?.hasAttribute("data-unsure")).toBe(false);
+    // Gone quiet, the finish may well be later: it reads unsure, muted.
+    const clock = cell.querySelector<HTMLElement>("[data-clock]")!;
+    expect(clock.hasAttribute("data-unsure")).toBe(true);
+    expect(clock.textContent).toBe(`Done by ${dueClock(t + 40 * 60_000, Date.now())}`);
+    // The line is the sentence alone; a reader hears it, then how late, then the fact, in the line's one name.
+    expect(row.querySelector("[data-row-said]")?.textContent).toBe("Running the upload test on a slow link");
+    const label = row.querySelector("[data-row-status]")?.getAttribute("aria-label") ?? "";
+    expect(label.indexOf("25 min late")).toBeGreaterThan(label.indexOf("Running the upload test"));
+    expect(label.indexOf("no output for 11m")).toBeGreaterThan(label.indexOf("25 min late"));
+  });
+
+  it("a Working child with no status, whose run printed a moment ago with a count, says the count with its line as one sentence", async () => {
     settleSteps();
     const counting = { line: "Running the sign-in tests on a phone", since: Date.now() - 10 * 60_000, item: "t1", lastOutputAt: Date.now() - 20_000, count: { done: 14, total: 40 } };
     seed([meta({ id: "c-run", title: "Sign-in", status: "running", threadType: "chat", busyWith: counting, createdAt: 1 } as Partial<SessionMeta>)]);
     renderView();
     await flush();
     const row = document.querySelector<HTMLElement>("[data-menu-id='c-run']")!;
-    const fact = row.querySelector<HTMLElement>("[data-line-fact]")!;
-    expect(fact.textContent).toBe(", 14 of 40");
-    expect(fact.hasAttribute("data-quiet")).toBe(false);
-    expect(fact.className).toContain("text-muted-foreground");
+    // One text, one size: no fact apart, nothing late or quiet under the clock.
+    // The count never breaks across lines: its words are joined by no-break spaces, after an ordinary comma and space.
+    expect(row.querySelector("[data-row-said]")?.textContent).toBe("Running the sign-in tests on a phone, 14\u00a0of\u00a040");
+    expect(row.querySelector("[data-line-fact]")).toBeNull();
+    expect(row.querySelector("[data-line-late]")).toBeNull();
+    // A reader hears the sentence and its count once, in the line's name.
+    expect(row.querySelector("[data-row-status]")?.getAttribute("aria-label")).toContain("14 of 40");
   });
 
   it("a settled child whose subagents still work sits under Working and says what it waits on, then moves to Landed once they settle", async () => {
@@ -954,7 +1034,7 @@ describe("the master view", () => {
     expect(headers().map((h) => h.getAttribute("data-group-header"))).toEqual(["working"]);
     const row = () => screen.getByRole("button", { name: /Overseer/ }).querySelector("[data-row-status]")!;
     expect(row().querySelector("[data-slot=status-word]")).toBeNull();
-    expect(row().querySelector("[data-slot=status-detail]")?.textContent).toBe("Waiting on a subagent");
+    expect(row().querySelector("[data-row-said]")?.textContent).toBe("Waiting on a subagent");
     const { environmentId: _e, ...settled } = meta({ id: "c-over", title: "Overseer", status: "idle", background: { ...agents, agents: [] } } as Partial<SessionMeta>);
     act(() => link.push({ push: "session", session: settled } as unknown as ServerPush));
     await act(() => new Promise((r) => setTimeout(r, 50)));
@@ -984,29 +1064,53 @@ describe("the master view", () => {
     await flush();
     await flush();
     const impl = () => screen.getByRole("button", { name: /Home screen/ });
-    // The bar sits on line two, right after the status glyph, and the row's line is under it: the task in hand.
-    expect(impl().querySelector("[data-row-glyph]")?.nextElementSibling?.hasAttribute("data-task-bar")).toBe(true);
-    expect(impl().querySelector("[data-bar-tally]")?.textContent).toBe("1/3");
-    expect(impl().querySelector("[data-bar-aside]")?.textContent).toBe("Write the view");
-    expect(impl().querySelector("[data-bar-line] [data-bar-aside]")).toBeNull();
-    expect(impl().querySelector("[data-bar-line]")?.nextElementSibling?.querySelector("[data-bar-aside]")).toBeTruthy();
+    // Its Done column: the percent, the bar under it, and under the bar the tally that is the list's press.
+    const done = () => impl().querySelector<HTMLElement>("[data-done='']")!;
+    expect([...done().children].map((c) => (c.hasAttribute("data-percent") ? "percent" : c.querySelector("[data-bar]") ? "bar" : c.hasAttribute("data-task-press") ? "press" : "?"))).toEqual(["percent", "bar", "press"]);
+    expect(done().querySelector("[data-percent]")?.textContent).toBe("33% done");
+    // The bar fills to the percent, in the foreground while the thread works.
+    expect(done().querySelector("[data-bar]")?.getAttribute("data-fill")).toBe("foreground");
+    expect(done().querySelector<HTMLElement>("[data-bar] [data-slot=progress-indicator]")?.style.transform).toBe("translateX(-67%)");
+    expect(done().querySelector("[data-task-press] [data-bar-tally]")?.textContent).toBe("1 of 3 tasks");
     expect(impl().querySelector("[data-tally]")).toBeNull();
+    // The row's line under its title is the task in hand, in the thread's column, not beside the bar. Its glyph names
+    // the status for a reader, so the words on screen are hidden from one.
+    expect(impl().querySelector("[data-row-status] [data-row-said]")?.textContent).toBe("Write the view");
+    expect(impl().querySelector("[data-row-status]")?.getAttribute("aria-hidden")).toBe("true");
+    expect(impl().querySelector("[data-row-glyph] [data-slot=status-mark]")?.getAttribute("aria-label")).toContain("Write the view");
+    expect(done().textContent).not.toContain("Write the view");
     // Folded at rest: no list, the task in hand said once, by the line.
-    const toggle = within(impl()).getByRole("button", { name: "Tasks: 1 of 3 done" });
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    const toggle = () => done().querySelector<HTMLElement>("[data-task-press]")!;
+    expect(toggle().getAttribute("aria-label")).toBe("Tasks: 1 of 3 done");
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    expect(impl().querySelector("[data-task-fold]")).toBeNull();
     expect(within(impl()).queryAllByRole("listitem")).toHaveLength(0);
     expect(within(impl()).getAllByText("Write the view")).toHaveLength(1);
-    // His press opens it, without opening the thread; the list names the task in hand, so the line leaves it to the list.
-    fireEvent.click(toggle);
+    // His press opens it in place, without opening the thread; the list names the task in hand, so the line leaves it to the list.
+    fireEvent.click(toggle());
     await flush();
     expect(document.querySelector("[data-child-pane]")).toBeNull();
-    expect(within(impl()).getByRole("button", { name: "Tasks: 1 of 3 done" }).getAttribute("aria-expanded")).toBe("true");
-    expect(within(impl()).getAllByRole("listitem")).toHaveLength(3);
+    expect(document.querySelector("[data-child-view]")).toBeNull();
+    expect(toggle().getAttribute("aria-expanded")).toBe("true");
+    const fold = impl().querySelector<HTMLElement>("[data-task-fold]")!;
+    expect(fold.className.split(/\s+/)).toContain("col-span-full");
+    expect(within(fold).getAllByRole("listitem")).toHaveLength(3);
     expect(within(impl()).getAllByText("Write the view")).toHaveLength(1);
-    expect(impl().querySelector("[data-bar-aside]")).toBeNull();
-    // A chat keeps its activity; the tally still ends its line.
+    expect(impl().querySelector("[data-row-said]")).toBeNull();
+    // A second press folds it again.
+    fireEvent.click(toggle());
+    await flush();
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    expect(document.querySelector("[data-child-pane]")).toBeNull();
+    // A chat has no bar: it keeps its activity as its line, and the tally stands alone in its Done column.
     const chat = screen.getByRole("button", { name: /A question/ });
-    expect(chat.querySelector("[data-row-status]")?.textContent).toBe("Reading1/3");
+    expect(chat.querySelector("[data-row-status]")?.textContent).toBe("Reading");
+    expect(chat.querySelector("[data-done]")).toBeNull();
+    expect(chat.querySelector("[data-tally='']")?.textContent).toBe("1 of 3 tasks");
+    // The row's own press still opens the thread.
+    fireEvent.click(impl());
+    await flush();
+    expect(document.querySelector("[data-child-pane='c-impl']")).toBeTruthy();
   });
 
   it("research and orchestration rows say their summary once settled and their activity while working, from the one answer", async () => {
@@ -1044,6 +1148,10 @@ describe("the master view", () => {
     expect(ask.textContent).toBe("Which build, ad hoc or debug?");
     expect(askRow.querySelector("[data-row-glyph] [data-slot=status-mark]")?.getAttribute("data-state")).toBe("waiting");
     expect(ask.querySelector("[data-slot=status-mark]")?.className).toContain("text-warning");
+    // A question is said whole at every width (up to four lines), not cut to one in a wide pane.
+    const askLine = ask.querySelector("[data-slot=status-mark]")!.className.split(/\s+/);
+    expect(askLine).toEqual(expect.arrayContaining(["**:data-[slot=status-detail]:line-clamp-4", "**:data-[slot=status-detail]:whitespace-normal"]));
+    expect(askLine.filter((c) => c.startsWith("@max-[32rem]:**:data-[slot=status-detail]"))).toEqual([]);
     const errRow = screen.getByRole("button", { name: /Inbox/ });
     const err = errRow.querySelector("[data-row-status]")!;
     expect(err.textContent).toBe("FailedRate limited until 14:00");
@@ -1160,9 +1268,9 @@ describe("the master view", () => {
     const board = document.querySelector("[data-board]")!;
     const walker = document.createTreeWalker(board, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) expect(node.textContent ?? "").not.toMatch(/\S {2,}\S/);
-    // A live row's detail, and a dense row's cause.
+    // A live row's detail, a Working row's plain sentence, and a dense row's cause.
     const details = [
-      ...[...board.querySelectorAll("[data-row-status] [data-slot=status-detail]")].map((d) => d.textContent ?? ""),
+      ...[...board.querySelectorAll("[data-row-status] [data-slot=status-detail], [data-row-status] [data-row-said]")].map((d) => d.textContent ?? ""),
       ...[...board.querySelectorAll("[data-dense] [data-row-status]:not(.sr-only)")].map((d) => d.textContent ?? ""),
     ];
     expect(details.length).toBeGreaterThan(3);
@@ -1188,18 +1296,22 @@ describe("the master view", () => {
     renderView();
     await flush();
     const impl = () => screen.getByRole("button", { name: /Home screen/ });
-    expect(within(impl()).getByText("0/1")).toBeTruthy();
+    const tally = () => impl().querySelector("[data-done=''] [data-bar-tally]")?.textContent;
+    const percent = () => impl().querySelector("[data-done=''] [data-percent]")?.textContent;
+    expect(tally()).toBe("0 of 1 task");
+    expect(percent()).toBe("0% done");
     rowReads.length = 0;
     const digest: BoardDigest = { todos: [{ content: "Write the view", status: "completed" }, { content: "Tests", status: "in_progress" }] };
     act(() => link.push({ push: "board", masterId: "m", sessionId: "c-impl", digest } as ServerPush));
-    expect(within(impl()).getByText("1/2")).toBeTruthy();
-    // The folded bar's line names the new task in hand, once.
+    expect(tally()).toBe("1 of 2 tasks");
+    expect(percent()).toBe("50% done");
+    // The folded row's line names the new task in hand, once.
     expect(within(impl()).getAllByText("Tests")).toHaveLength(1);
-    expect(impl().querySelector("[data-bar-aside]")?.textContent).toBe("Tests");
+    expect(impl().querySelector("[data-row-said]")?.textContent).toBe("Tests");
     // Only that row rendered again; another master's push changes nothing.
     expect(new Set(rowReads.filter(Boolean))).toEqual(new Set(["c-impl"]));
     act(() => link.push({ push: "board", masterId: "other", sessionId: "c-impl", digest: {} } as ServerPush));
-    expect(within(impl()).getByText("1/2")).toBeTruthy();
+    expect(tally()).toBe("1 of 2 tasks");
   });
 
   it("scrolling the board renders its list alone, never the board around it", async () => {
@@ -2273,7 +2385,8 @@ describe("the board's static preview", () => {
 
   it("draws the fixture through the board's own rules: its four groups, a limit as one Needs you row, the running step's row with its console, all in the vocabulary", () => {
     render(<BoardPreview />);
-    expect(headers().map((h) => h.textContent)).toEqual(["Needs you", "Working", "Waiting", "Landed"]);
+    expect(headers().map(headingName)).toEqual(["Needs you", "Working", "Waiting", "Landed"]);
+    expect([columnWords(header("working")).model, columnWords(header("working")).done]).toEqual(["Model", "Done"]);
     // Each thread where it waits on him, works, only waits, or has landed.
     expect(Object.fromEntries(["pricing", "home", "sleeper", "tabs", "inbox", "search", "foundations"].map((id) => [id, groupOf(id)]))).toEqual({
       pricing: "needs",
@@ -2298,7 +2411,7 @@ describe("the board's static preview", () => {
     fireEvent.click(document.querySelector<HTMLElement>("[data-step='smoke']")!);
     expect(document.querySelector("[data-step='smoke'] [data-console='smoke']")?.textContent?.split("\n")).toHaveLength(8);
     // The working implementation row seats its bar, folded; the landed one draws no bar and no tally.
-    expect([...document.querySelectorAll("[data-bar-tally]")].map((t) => t.textContent)).toEqual(["2/7"]);
+    expect([...document.querySelectorAll("[data-done=''] [data-bar-tally]")].map((t) => t.textContent)).toEqual(["2 of 7 tasks"]);
     expect(document.querySelector("[data-menu-id='foundations'] [data-tally]")).toBeNull();
     // Home's three subagents all have lines, the settled one uncounted: no tail.
     expect(document.querySelector("[data-agents-tail]")).toBeNull();
@@ -2383,18 +2496,23 @@ describe("the board's static preview", () => {
     render(<BoardNight />);
     const signin = document.querySelector<HTMLElement>("[data-menu-id='signin']")!;
     expect(signin.getAttribute("data-group")).toBe("working");
-    expect(signin.querySelector("[data-row-status] [data-slot=status-detail]")?.textContent).toBe("Running the sign-in tests on a phone");
-    // Its line is the busy line: the count it printed a moment ago follows it, muted.
+    // Its line is the busy line: the count it printed a moment ago is part of the sentence.
+    expect(signin.querySelector("[data-row-status] [data-row-said]")?.textContent).toBe("Running the sign-in tests on a phone, 14\u00a0of\u00a040");
     expect(signin.querySelector("[data-quiet]")).toBeNull();
-    expect(signin.querySelector("[data-line-fact]")?.textContent).toBe(", 14 of 40");
+    expect(signin.querySelector("[data-line-fact]")).toBeNull();
     const files = document.querySelector<HTMLElement>("[data-menu-id='files']")!;
-    // Its own status stays its line, its time first; the quiet fact stands apart at the end of the bar's line.
-    expect(files.querySelector("[data-bar-aside]")?.textContent).toBe("Large files stall on cellular; trying smaller pieces");
-    const filesStatus = files.querySelector("[data-bar-aside]")!.closest("[data-row-status]")!;
-    expect(filesStatus.firstElementChild?.getAttribute("data-line-age")).not.toBeNull();
-    expect(filesStatus.firstElementChild?.textContent).toBe("7 min ago");
-    expect(files.querySelector("[data-quiet]")?.textContent).toBe("no output for 11m");
-    expect(files.querySelector("[data-bar-line]")!.lastElementChild).toBe(files.querySelector("[data-quiet]")!.parentElement);
+    // Its own status stays its line, under the title; when it was said stands in the lead column, under the glyphs;
+    // the quiet fact stands under the finish on the Done by edge.
+    expect(files.querySelector("[data-row-status] [data-row-said]")?.textContent).toBe("Large files stall on cellular; trying smaller pieces");
+    expect(files.querySelector("[data-row-lead] [data-line-age]")?.textContent).toBe("7 min ago");
+    expect(files.querySelector("[data-row-status] [data-line-age]")).toBeNull();
+    // In a pane under 28rem the lead column is the glyph's alone: the age goes under the sentence, on its edge.
+    const under = files.querySelector<HTMLElement>("[data-line-age='under']")!;
+    expect(under.textContent).toBe("7 min ago");
+    expect(under.previousElementSibling?.hasAttribute("data-row-status")).toBe(true);
+    expect(under.className.split(/\s+/)).toEqual(expect.arrayContaining(["hidden", "@max-[28rem]:block"]));
+    expect(files.querySelector("[data-due-cell] [data-line-fact][data-quiet]")?.textContent).toBe("no output for 11m");
+    expect(files.querySelector("[data-row-said]")?.textContent).not.toContain("no output");
     // No row on the board says Watching.
     expect([...document.querySelectorAll("[data-slot=status-word]")].map((w) => w.textContent)).not.toContain("Watching");
   });
@@ -2480,10 +2598,12 @@ describe("a fleet of 300", () => {
     const mounted = document.querySelectorAll("[data-status]");
     expect(mounted.length).toBeGreaterThan(5);
     expect(mounted.length).toBeLessThan(30);
-    expect(header("working").textContent).toBe("Working");
-    // The list is as tall as every row, though most are not in the DOM.
+    // The heading's word with no count; Model and Done over the columns, no Done by from a host that keeps no times.
+    expect(headingName(header("working"))).toBe("Working");
+    expect(columnWords(header("working"))).toEqual({ model: "Model", done: "Done", times: null });
+    // The list is as tall as every row (a Working row's first guess is 60px), though most are not in the DOM.
     const sized = document.querySelector("[data-board-scroller] > div") as HTMLElement;
-    expect(parseInt(sized.style.height, 10)).toBeGreaterThanOrEqual(300 * 48);
+    expect(parseInt(sized.style.height, 10)).toBeGreaterThanOrEqual(300 * 60);
     expect(link.calls.filter((c) => PER_ROW_READS.includes(c.method))).toEqual([]);
     expect(link.calls.filter((c) => c.method === "batch.board")).toHaveLength(1);
   });
@@ -2694,12 +2814,13 @@ describe("the batch across hosts", () => {
     renderView();
     await flush();
     const box = screen.getByRole("button", { name: /Inbox/ });
-    expect(within(box).getByText("0/2")).toBeTruthy();
+    const tally = () => screen.getByRole("button", { name: /Inbox/ }).querySelector("[data-done=''] [data-bar-tally]")?.textContent;
+    expect(tally()).toBe("0 of 2 tasks");
     expect(within(box).getAllByText("Swipe")).toHaveLength(1);
     expect(boxLink.calls.filter((c) => c.method === "batch.board").map((c) => c.params)).toEqual([{ masterId: "m" }]);
     // Its board push moves the row; nothing is read per row on either host.
     act(() => boxLink.push({ push: "board", masterId: "m", sessionId: "c-box", digest: { todos: [{ content: "Swipe", status: "completed" }] } } as ServerPush));
-    expect(within(screen.getByRole("button", { name: /Inbox/ })).getByText("1/1")).toBeTruthy();
+    expect(tally()).toBe("1 of 1 task");
     expect([...link.calls, ...boxLink.calls].filter((c) => PER_ROW_READS.includes(c.method))).toEqual([]);
     cleanup();
     boxLink.calls = [];
@@ -3066,8 +3187,19 @@ describe("the board's head, its timeline, its fold and what the master raises", 
       ],
       before: null,
     });
-    return { head, newest: head.at, messageAt: now - 20 * 60_000 };
+    return { head, newest: head.at, messageAt: now - 20 * 60_000, /** The two updates under the head's, by their times. */ updateAt: now - 10 * 60_000, oldestAt: now - 2 * 60 * 60_000 };
   }
+  /** The kinds the account lists for entries at these times, with the day heading the list puts before the first
+   *  entry of an earlier day (a run just past midnight puts one before an update of two hours ago). */
+  const withDays = (entries: [string, number][]): string[] => {
+    let day = new Date().toDateString();
+    return entries.flatMap(([kind, at]) => {
+      const d = new Date(at).toDateString();
+      if (d === day) return [kind];
+      day = d;
+      return ["day", kind];
+    });
+  };
   /** Make the master's pane the one he attends: the focused pane, the window in front, him at the machine (feedSeen.ts). */
   async function attend() {
     commands.focusSignal.pane("local", "m");
@@ -3179,26 +3311,42 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     expect(timelineReads().length).toBe(reads + 1);
   });
 
-  it("a board 1040px wide is two columns: Needs you and Updates on the left, the work on the right", async () => {
-    // jsdom has no layout: the board column (the head's parent) reads as wide as asked.
+  it("a board 1440px wide is one column, above each other: the head, Needs you, Updates, Working, Waiting, Landed, on a centred measure", async () => {
+    // jsdom has no layout: the shell and the board column (the head's parent) read as wide as asked.
+    shell.width = 1440;
     const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
-      return this.querySelector(":scope > [data-status-head]") ? WIDE_BOARD_PX : 0;
+      return this.querySelector(":scope > [data-status-head]") ? 1440 : 0;
     });
     onTestFinished(() => width.mockRestore());
-    seed([meta({ id: "c-ask", title: "Live Activity", status: "waiting", createdAt: 1 }), meta({ id: "c-run", title: "Home", status: "running", createdAt: 2 })]);
+    seed([
+      meta({ id: "c-ask", title: "Live Activity", status: "waiting", createdAt: 1 }),
+      meta({ id: "c-run", title: "Home", status: "running", createdAt: 2 }),
+      meta({ id: "c-queued", title: "Search", status: "queued", createdAt: 3, after: "c-run" }),
+      meta({ id: "c-done", title: "Design foundations", status: "idle", createdAt: 4, updatedAt: LANDED_AT }),
+    ]);
     nightAccount();
     renderView();
     await flush();
     await flush();
-    const his = document.querySelector<HTMLElement>("[data-board-column='his']")!;
-    const work = document.querySelector<HTMLElement>("[data-board-column='work']")!;
-    expect([...his.querySelectorAll("[data-group-header]")].map((h) => h.getAttribute("data-group-header"))).toEqual(["needs", "updates"]);
-    expect(his.querySelector("[data-menu-id='c-ask']")).toBeTruthy();
-    expect(his.querySelector("[data-account='update']")).toBeTruthy();
-    expect(work.querySelector("[data-group-header='working']")).toBeTruthy();
-    expect(work.querySelector("[data-menu-id='c-run']")).toBeTruthy();
-    expect(work.querySelector("[data-account]")).toBeNull();
-    expect(document.querySelector("[data-board-column='all']")).toBeNull();
+    // No second column, at any width: one list, named "all".
+    expect(document.querySelector("[data-board-column='his']")).toBeNull();
+    expect(document.querySelector("[data-board-column='work']")).toBeNull();
+    const columns = [...document.querySelectorAll<HTMLElement>("[data-board-column]")];
+    expect(columns.map((c) => c.getAttribute("data-board-column"))).toEqual(["all"]);
+    expect(document.querySelectorAll("[data-board-scroller]")).toHaveLength(1);
+    // The head stands above the list, and the sections follow one another down it.
+    const list = columns[0]!;
+    expect(head().compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect([...list.querySelectorAll("[data-group-header]")].map((h) => h.getAttribute("data-group-header"))).toEqual(["needs", "updates", "working", "waiting", "landed"]);
+    const at = (el: Element | null) => [...list.querySelectorAll("[data-item-key]")].findIndex((item) => item === el || item.contains(el));
+    const order = [list.querySelector("[data-menu-id='c-ask']"), list.querySelector("[data-account='update']"), list.querySelector("[data-menu-id='c-run']"), list.querySelector("[data-menu-id='c-queued']"), list.querySelector("[data-menu-id='c-done']")].map(at);
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    // A very wide pane gives the column a measure, centred, and the head's words keep the same one.
+    const pane = list.querySelector<HTMLElement>("[data-board-pane]")!;
+    expect(pane.className.split(/\s+/)).toEqual(expect.arrayContaining(BOARD_MEASURE_CLASS.split(" ")));
+    expect(pane.className.split(/\s+/)).toEqual(expect.arrayContaining(["mx-auto", "max-w-[1120px]"]));
+    expect(head().querySelector(".mx-auto.max-w-\\[1104px\\]")?.querySelector("[data-status-words]")).toBeTruthy();
   });
 
   it("a narrow board is one list with Updates between Needs you and Working", async () => {
@@ -3248,41 +3396,60 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     expect(document.querySelector("[data-account='said']")).toBeNull();
   });
 
-  it("the Updates menu hides his own messages and shows them again; hidden, the choice outlives the app's memory", async () => {
+  it("the Updates heading holds two toggles, Show thread lines then Show my messages, each ruling its own thing; his messages hidden, the choice outlives the app's memory", async () => {
     seed([meta({ id: "c-run", title: "Home", status: "running" })]);
     nightAccount();
     onTestFinished(() => localStorage.removeItem("docket.boardNoMessages"));
     const view = renderView();
     await flush();
     await flush();
-    const pick = async () => {
-      fireEvent.click(document.querySelector<HTMLElement>("[data-updates-menu]")!);
-      const row = await screen.findByRole("menuitemcheckbox", { name: "Show my messages" });
-      const was = row.getAttribute("aria-checked");
-      fireEvent.click(row);
-      await flush();
-      return was;
-    };
+    const lines = () => document.querySelector<HTMLElement>("[data-thread-lines]")!;
+    const mine = () => document.querySelector<HTMLElement>("[data-my-messages]")!;
+    // Both in the heading, in that order, as presses that say whether they are on; no menu behind a ⋯.
+    expect(updates()!.contains(lines())).toBe(true);
+    expect(updates()!.contains(mine())).toBe(true);
+    expect(lines().compareDocumentPosition(mine()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(mine().textContent).toBe("Show my messages");
+    expect(document.querySelector("[data-updates-menu]")).toBeNull();
+    expect(within(updates()!).queryByRole("button", { name: "Updates options" })).toBeNull();
+    // A board starts with his messages listed and the threads' lines folded.
+    expect(mine().getAttribute("aria-pressed")).toBe("true");
+    expect(lines().getAttribute("aria-pressed")).toBe("false");
     expect(accountKinds()).toEqual(["update", "you", "rule", "earlier"]);
-    expect(await pick()).toBe("true");
+    fireEvent.click(mine());
+    await flush();
     // The update, the rule and the fold stand as they did; his message is no row, and nothing says one is hidden.
+    // The threads' lines are untouched by it.
+    expect(mine().getAttribute("aria-pressed")).toBe("false");
+    expect(lines().getAttribute("aria-pressed")).toBe("false");
     expect(accountKinds()).toEqual(["update", "rule", "earlier"]);
     expect(document.querySelector("[data-account='rule']")?.textContent).toContain("You last looked at");
     expect(updates()!.textContent).not.toMatch(/hidden|\d/);
-    // With the threads' lines on, the same.
-    fireEvent.click(document.querySelector<HTMLElement>("[data-thread-lines]")!);
+    expect(JSON.parse(localStorage.getItem("docket.boardNoMessages") ?? "null")).toEqual(["m"]);
+    // The threads' lines are their own press: on, they come with his messages still hidden; off, they go again.
+    fireEvent.click(lines());
+    expect(lines().getAttribute("aria-pressed")).toBe("true");
+    expect(mine().getAttribute("aria-pressed")).toBe("false");
     expect(accountKinds()).toEqual(["said", "update", "rule", "earlier"]);
-    fireEvent.click(document.querySelector<HTMLElement>("[data-thread-lines]")!);
+    fireEvent.click(lines());
+    expect(accountKinds()).toEqual(["update", "rule", "earlier"]);
     // A relaunch: the board opens with them hidden still.
     view.unmount();
     resetBoardViews();
     renderView();
     await flush();
     await flush();
+    expect(mine().getAttribute("aria-pressed")).toBe("false");
     expect(accountKinds()).toEqual(["update", "rule", "earlier"]);
-    expect(await pick()).toBe("false");
+    fireEvent.click(mine());
+    await flush();
+    expect(mine().getAttribute("aria-pressed")).toBe("true");
     expect(accountKinds()).toEqual(["update", "you", "rule", "earlier"]);
     expect(localStorage.getItem("docket.boardNoMessages")).toBeNull();
+    // With his messages listed, the threads' lines still come and go by their own press alone.
+    fireEvent.click(lines());
+    expect(accountKinds()).toEqual(["said", "update", "you", "rule", "earlier"]);
+    expect(mine().getAttribute("aria-pressed")).toBe("true");
   });
 
   /** `batch.seen` answered by hand. */
@@ -3296,7 +3463,7 @@ describe("the board's head, its timeline, its fold and what the master raises", 
 
   it("Mark seen tells the master's host the newest update's time; the split stays until the host answers, then goes", async () => {
     seed([meta({ id: "c-run", title: "Home", status: "running" })]);
-    const { newest } = nightAccount();
+    const { newest, updateAt, messageAt, oldestAt } = nightAccount();
     const host = holdSeen();
     renderView();
     await flush();
@@ -3315,7 +3482,7 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     expect(document.querySelector("[data-account='rule']")).toBeNull();
     expect(document.querySelector("[data-unseen]")).toBeNull();
     // What he has now seen stays in view: two updates and his message, no fold.
-    expect(accountKinds()).toEqual(["update", "you", "update"]);
+    expect(accountKinds()).toEqual(withDays([["update", updateAt], ["you", messageAt], ["update", oldestAt]]));
     // The press left with the rule: the keyboard goes to the section's own press, there being no Earlier updates.
     await settle(50);
     expect(document.activeElement).toBe(document.querySelector("[data-thread-lines]"));
@@ -3628,7 +3795,7 @@ describe("the board's head, its timeline, its fold and what the master raises", 
 
   it("while he does not attend it, the board draws the host's mark as it moves", async () => {
     seed([meta({ id: "c-run", title: "Home", status: "running" })]);
-    nightAccount();
+    const { updateAt, messageAt, oldestAt } = nightAccount();
     renderView();
     await flush();
     await flush();
@@ -3640,7 +3807,7 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     act(() => link.push({ push: "board-seen", masterId: "m", seen: { at: Date.now(), lookedAt: Date.now() } } as unknown as ServerPush));
     await flush();
     // All seen: the newest few stay in view, none of them unseen, no rule.
-    expect(accountKinds()).toEqual(["update", "you", "update"]);
+    expect(accountKinds()).toEqual(withDays([["update", updateAt], ["you", messageAt], ["update", oldestAt]]));
     expect(document.querySelector("[data-unseen]")).toBeNull();
   });
 
@@ -4252,10 +4419,25 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     renderView();
     await flush();
     const first = header("needs");
-    expect(first.className).toContain("h-7");
-    expect(header("working").className).toContain("h-8");
-    expect(first.closest("[data-index]")!.className.split(/\s+/)).toEqual(expect.arrayContaining(["sticky", "top-0"]));
-    expect(header("working").closest("[data-index]")!.className).not.toContain("sticky");
+    const classes = (el: Element) => el.className.split(/\s+/);
+    // The first heading 28px; every other one 56px, the air over its word parting it from the section above.
+    expect(classes(first)).toContain("h-7");
+    expect(classes(header("working"))).toContain("h-14");
+    expect(classes(header("working"))).not.toContain("h-8");
+    expect(classes(first.closest("[data-index]")!)).toEqual(expect.arrayContaining(["sticky", "top-0"]));
+    expect(classes(header("working").closest("[data-index]")!)).not.toContain("sticky");
+    // Scrolled past Needs you (28 + 48px) into Working, Working's heading is the one held: 24px above the list's edge,
+    // so its word's own 32px shows and its air passes under the edge.
+    const scroller = document.querySelector<HTMLElement>("[data-board-scroller]")!;
+    let top = 0;
+    Object.defineProperty(scroller, "scrollTop", { configurable: true, get: () => top, set: (v: number) => (top = v) });
+    top = 140;
+    act(() => void fireEvent.scroll(scroller));
+    await flush();
+    const held = header("working").closest("[data-index]")!;
+    expect(classes(held)).toEqual(expect.arrayContaining(["sticky", "-top-6"]));
+    expect(classes(held)).not.toContain("top-0");
+    expect((held as HTMLElement).style.transform).toBe("");
   });
 
   it("a sub-master's row wears the Master star and says its own status with no word before it", async () => {
@@ -4984,23 +5166,28 @@ describe("the orders and the selection (lane E3)", () => {
   });
 });
 
-describe("a wide board's two columns", () => {
-  /** The board reads as wide as asked (jsdom lays nothing out): its element is the head's parent. */
-  function wide(px = WIDE_BOARD_PX) {
-    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+// The board is one column at every width (Landon: "always above each other"). What the two-column groups proved that
+// still holds is proven here on the one list: Back lands on the row that opened a child, the arrows and Shift walk
+// from Needs you into Working, and a pane that grows past the old two-column width keeps its list and its keyboard.
+describe("one column at every width", () => {
+  /** The board reads as wide as asked (jsdom lays nothing out): the shell, and the board's element (the head's parent). */
+  let px = 1440;
+  function wide(width = 1440) {
+    px = width;
+    shell.width = width;
+    const spy = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
       return this.querySelector(":scope > [data-status-head]") ? px : 0;
     });
-    onTestFinished(() => width.mockRestore());
+    onTestFinished(() => spy.mockRestore());
   }
-  const column = (name: "his" | "work") => document.querySelector<HTMLElement>(`[data-board-column='${name}']`)!;
-  const rowIn = (name: "his" | "work", id: string) => column(name).querySelector<HTMLElement>(`[data-menu-id='${id}']`);
+  const rowIn = (id: string) => document.querySelector<HTMLElement>(`[data-board-column='all'] [data-menu-id='${id}']`);
   const focused = () => document.activeElement?.getAttribute("data-menu-id");
   const selectedIds = (): (string | null)[] => [...document.querySelectorAll("[data-selected]")].map((r) => r.getAttribute("data-menu-id"));
   const back = async () => {
     fireEvent.click(screen.getByRole("button", { name: /Back/ }));
     await act(() => new Promise((r) => setTimeout(r, 100)));
   };
-  /** Two asks on the left, three working threads on the right. */
+  /** Two asks under Needs you, two working threads under Working. */
   const seedBoth = () =>
     seed([
       meta({ id: "c-ask", title: "Live Activity", status: "waiting", createdAt: 1 }),
@@ -5009,134 +5196,44 @@ describe("a wide board's two columns", () => {
       meta({ id: "c-two", title: "Inbox", status: "running", createdAt: 4 }),
     ]);
 
-  it("is two columns at WIDE_BOARD_PX and one list a pixel under it", async () => {
-    wide(WIDE_BOARD_PX - 1);
-    seedBoth();
-    renderView();
-    await flush();
-    expect(column("his")).toBeNull();
-    cleanup();
-    sessionStore.reset();
+  it("Back from a thread opened from Needs you, or from Working, puts the keyboard back on its row in the one list", async () => {
     wide();
     seedBoth();
     renderView();
     await flush();
-    expect(rowIn("his", "c-ask")).toBeTruthy();
-    expect(rowIn("work", "c-run")).toBeTruthy();
+    for (const id of ["c-ask2", "c-two"]) {
+      fireEvent.click(rowIn(id)!);
+      await flush();
+      expect(document.querySelector(`[data-child-pane='${id}']`)).toBeTruthy();
+      await back();
+      expect(document.activeElement).toBe(rowIn(id));
+    }
   });
 
-  // The board comes back in the columns it left in (`useWide` keeps its answer while the board's element is away).
-  it("Back from a thread opened from the left column puts the keyboard back on its row there", async () => {
+  it("the arrows walk from Needs you's last thread to Working's first and back, and Shift takes a run across the two", async () => {
     wide();
     seedBoth();
     renderView();
     await flush();
-    fireEvent.click(rowIn("his", "c-ask2")!);
-    await flush();
-    expect(document.querySelector("[data-child-pane='c-ask2']")).toBeTruthy();
-    await back();
-    expect(document.activeElement).toBe(rowIn("his", "c-ask2"));
-  });
-
-  it("Back from a thread opened from the right column puts the keyboard back on its row there", async () => {
-    wide();
-    seedBoth();
-    renderView();
-    await flush();
-    fireEvent.click(rowIn("work", "c-two")!);
-    await flush();
-    await back();
-    expect(document.activeElement).toBe(rowIn("work", "c-two"));
-  });
-
-  it("Back finds the row in its own column when it moved past the rows that column had drawn", async () => {
-    // Each column 400px tall, so each draws a window of its rows, and scrollers that scroll.
-    const tall = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
-      return this.hasAttribute("data-board-scroller") ? 400 : 0;
-    });
-    const board = (el: Element) => el.hasAttribute("data-board-scroller");
-    const client = vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(function (this: Element) {
-      return board(this) ? 400 : 0;
-    });
-    const content = vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(function (this: Element) {
-      return board(this) ? 2_000 : 0;
-    });
-    const tops = new WeakMap<Element, number>();
-    const top = vi.spyOn(Element.prototype, "scrollTop", "get").mockImplementation(function (this: Element) {
-      return tops.get(this) ?? 0;
-    });
-    const setTop = vi.spyOn(Element.prototype, "scrollTop", "set").mockImplementation(function (this: Element, v: number) {
-      tops.set(this, v);
-    });
-    const scrollTo = Element.prototype.scrollTo;
-    Element.prototype.scrollTo = function (this: Element, options?: ScrollToOptions | number) {
-      tops.set(this, typeof options === "object" ? (options.top ?? 0) : 0);
-      this.dispatchEvent(new Event("scroll"));
-    } as Element["scrollTo"];
-    onTestFinished(() => {
-      for (const spy of [tall, client, content, top, setTop]) spy.mockRestore();
-      Element.prototype.scrollTo = scrollTo;
-    });
-    wide();
-    const title = (i: number) => `Row ${String.fromCharCode(65 + i)} task`;
-    // Asks on the left, so the left column's rows come before the right's in the combined list: an index of the whole
-    // board would point past the right column's own rows.
-    seed([
-      ...Array.from({ length: 6 }, (_, i) => meta({ id: `c-ask${i}`, title: `Ask ${i}`, status: "waiting", createdAt: i })),
-      ...Array.from({ length: 16 }, (_, i) => meta({ id: `c-${i}`, title: title(i), status: "running", createdAt: 10 + i })),
-    ]);
-    renderView();
-    await flush();
-    fireEvent.click(rowIn("work", "c-0")!);
-    await flush();
-    // While the child is open, it settles and moves to Landed, after every running row.
-    const { environmentId: _e, ...settled } = meta({ id: "c-0", title: title(0), status: "done", createdAt: 10 });
-    act(() => link.push({ push: "session", session: settled } as unknown as ServerPush));
-    await act(() => new Promise((r) => setTimeout(r, 50)));
-    await back();
-    expect(document.activeElement).toBe(rowIn("work", "c-0"));
-    expect(rowIn("work", "c-0")?.getAttribute("data-group")).toBe("landed");
-  });
-
-  it("the arrows walk from the left column's last thread to the right column's first, and back", async () => {
-    wide();
-    seedBoth();
-    renderView();
-    await flush();
-    rowIn("his", "c-ask2")!.focus();
+    rowIn("c-ask2")!.focus();
     fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
     await flush();
     expect(focused()).toBe("c-run");
-    expect(column("work").contains(document.activeElement)).toBe(true);
     fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
     await flush();
     expect(focused()).toBe("c-ask2");
-    expect(column("his").contains(document.activeElement)).toBe(true);
     expect(selectedIds()).toEqual([]);
-  });
-
-  it("Shift and the arrows take a run across the two columns", async () => {
-    wide();
-    seedBoth();
-    renderView();
-    await flush();
-    rowIn("his", "c-ask")!.focus();
+    rowIn("c-ask")!.focus();
     fireEvent.keyDown(document.activeElement!, { key: "ArrowDown", shiftKey: true });
     fireEvent.keyDown(document.activeElement!, { key: "ArrowDown", shiftKey: true });
     await flush();
     expect(focused()).toBe("c-run");
     expect(selectedIds().sort()).toEqual(["c-ask", "c-ask2", "c-run"]);
-    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown", shiftKey: true });
-    await flush();
-    expect(selectedIds().sort()).toEqual(["c-ask", "c-ask2", "c-run", "c-two"]);
   });
 
-  it("going from one column to two and back keeps the keyboard on the row, or the press of the Updates, it was on", async () => {
-    let px = WIDE_BOARD_PX - 200;
-    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
-      return this.querySelector(":scope > [data-status-head]") ? px : 0;
-    });
-    // The board's own ResizeObserver, told by hand: the suite's stand-in never calls back.
+  it("a pane that grows past the old two-column width keeps its one list and the keyboard on its row", async () => {
+    wide(800);
+    // Every ResizeObserver the board holds, told by hand: the suite's stand-in never calls back.
     const observers: { tell: ResizeObserverCallback; els: Element[] }[] = [];
     const Real = globalThis.ResizeObserver;
     globalThis.ResizeObserver = class {
@@ -5154,157 +5251,77 @@ describe("a wide board's two columns", () => {
       }
     } as unknown as typeof ResizeObserver;
     onTestFinished(() => {
-      width.mockRestore();
       globalThis.ResizeObserver = Real;
     });
-    const resize = () => act(() => observers.forEach((o) => o.els.length && o.tell([], o as unknown as ResizeObserver)));
-    // An account with something unseen, so the Updates have their presses: the Thread lines toggle and Mark seen.
-    const now = Date.now();
-    link.status = { line: "Home is half done.", at: now - 60_000, movedAt: null, stale: false };
-    link.seen = { at: now - 30 * 60_000, lookedAt: now - 30 * 60_000 };
-    link.timeline.set("head", { entries: [{ kind: "status", at: now - 60_000, text: "Home is half done." }, { kind: "status", at: now - 10 * 60_000, text: "Search is done." }], before: null });
     seedBoth();
     renderView();
     await flush();
-    expect(column("his")).toBeNull();
-    document.querySelector<HTMLElement>("[data-board-column='all'] [data-menu-id='c-two']")!.focus();
-    px = WIDE_BOARD_PX + 100;
-    await resize();
+    const list = document.querySelector("[data-board-column='all'] [data-board-scroller]");
+    const row = rowIn("c-two")!;
+    row.focus();
+    px = 1440;
+    shell.width = 1440;
+    await act(() => observers.forEach((o) => o.els.length && o.tell([], o as unknown as ResizeObserver)));
     await act(() => new Promise((r) => setTimeout(r, 50)));
-    expect(column("his")).toBeTruthy();
-    expect(document.activeElement).toBe(rowIn("work", "c-two"));
-    // And back to one: the keyboard stays on that row in the one list.
-    px = WIDE_BOARD_PX - 200;
-    await resize();
-    await act(() => new Promise((r) => setTimeout(r, 50)));
-    expect(column("his")).toBeNull();
-    expect(focused()).toBe("c-two");
-    // A press of the Updates goes across too: the Thread lines toggle, then Mark seen.
-    for (const selector of ["[data-thread-lines]", "[data-mark-seen]"]) {
-      document.querySelector<HTMLElement>(`[data-board-column='all'] ${selector}`)!.focus();
-      px = WIDE_BOARD_PX + 100;
-      await resize();
-      await act(() => new Promise((r) => setTimeout(r, 50)));
-      expect(document.activeElement).toBe(column("his").querySelector(selector));
-      px = WIDE_BOARD_PX - 200;
-      await resize();
-      await act(() => new Promise((r) => setTimeout(r, 50)));
-      expect(document.activeElement).toBe(document.querySelector(`[data-board-column='all'] ${selector}`));
-    }
+    expect([...document.querySelectorAll("[data-board-column]")].map((c) => c.getAttribute("data-board-column"))).toEqual(["all"]);
+    expect(document.querySelector("[data-board-column='all'] [data-board-scroller]")).toBe(list);
+    expect(document.activeElement).toBe(row);
   });
-});
 
-describe("two columns leaving together", () => {
-  /** A board whose width the test sets, told to its ResizeObserver by hand; scrollers that scroll; scrollIntoView recorded. */
-  function rig() {
-    let px = WIDE_BOARD_PX + 100;
-    const spies = [
-      vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
-        return this.querySelector(":scope > [data-status-head]") ? px : 0;
-      }),
-      vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
-        return this.hasAttribute("data-board-scroller") ? 300 : 0;
-      }),
-      vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(function (this: Element) {
-        return this.hasAttribute("data-board-scroller") ? 300 : 0;
-      }),
-      vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(function (this: Element) {
-        return this.hasAttribute("data-board-scroller") ? 3_000 : 0;
-      }),
-    ];
-    const tops = new WeakMap<Element, number>();
-    spies.push(
-      vi.spyOn(Element.prototype, "scrollTop", "get").mockImplementation(function (this: Element) {
-        return tops.get(this) ?? 0;
-      }),
-      vi.spyOn(Element.prototype, "scrollTop", "set").mockImplementation(function (this: Element, v: number) {
-        tops.set(this, v);
-      }),
-    );
-    // The virtualizer scrolls its list with scrollTo: it moves the list here as a browser would.
-    const scrollTo = Element.prototype.scrollTo;
-    Element.prototype.scrollTo = function (this: Element, options?: ScrollToOptions | number) {
-      tops.set(this, typeof options === "object" ? (options.top ?? 0) : 0);
-      this.dispatchEvent(new Event("scroll"));
-    } as Element["scrollTo"];
-    const brought: { key: string | null; block: unknown }[] = [];
-    const had = Object.prototype.hasOwnProperty.call(Element.prototype, "scrollIntoView");
-    const scrollIntoView = Element.prototype.scrollIntoView;
-    Element.prototype.scrollIntoView = function (this: Element, options?: boolean | ScrollIntoViewOptions) {
-      brought.push({ key: this.getAttribute("data-item-key"), block: typeof options === "object" ? options.block : options });
-    } as Element["scrollIntoView"];
-    const observers: { tell: ResizeObserverCallback; els: Element[] }[] = [];
-    const Real = globalThis.ResizeObserver;
-    globalThis.ResizeObserver = class {
-      private readonly me: { tell: ResizeObserverCallback; els: Element[] };
-      constructor(tell: ResizeObserverCallback) {
-        this.me = { tell, els: [] };
-        observers.push(this.me);
-      }
-      observe(el: Element) {
-        this.me.els.push(el);
-      }
-      unobserve() {}
-      disconnect() {
-        this.me.els = [];
-      }
-    } as unknown as typeof ResizeObserver;
-    const real = Date.now.bind(Date);
-    let ahead = 0;
-    spies.push(vi.spyOn(Date, "now").mockImplementation(() => real() + ahead));
-    onTestFinished(() => {
-      for (const spy of spies) spy.mockRestore();
-      globalThis.ResizeObserver = Real;
-      Element.prototype.scrollTo = scrollTo;
-      if (had) Element.prototype.scrollIntoView = scrollIntoView;
-      else delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
-    });
-    const scroll = (column: "his" | "work", top: number) =>
-      act(() => {
-        const el = document.querySelector<HTMLElement>(`[data-board-column='${column}'] [data-board-scroller]`)!;
-        el.scrollTop = top;
-        el.dispatchEvent(new Event("scroll"));
-        ahead += 1_000;
-      });
-    const narrow = async () => {
-      px = WIDE_BOARD_PX - 200;
-      await act(() => observers.forEach((o) => o.els.length && o.tell([], o as unknown as ResizeObserver)));
-      await act(() => new Promise((r) => setTimeout(r, 50)));
-    };
-    /** The item the board brought to the top of the one list. */
-    const top = () => brought.filter((b) => b.block === "start").at(-1)?.key ?? null;
-    return { scroll, narrow, top };
-  }
-  const seedMany = () =>
+  it("guesses each item's height before it is measured: headings 56px (the first 28), a Working row 60, 72 with its Done cell and 20 a task more and 6 with its list open, a Waiting row and a coming one 48, a Landed row 32", async () => {
+    settleSteps();
+    const t = Date.now();
+    link.eta = { coming: [{ kind: "planned", id: "p1", title: "Release notes", after: ["Search"], eta: { at: t + 3_600_000, low: t, high: t + 2 * 3_600_000, asOf: t, basis: { from: "estimates", samples: 0 } } }] };
     seed([
-      ...Array.from({ length: 12 }, (_, i) => meta({ id: `c-ask${i}`, title: `Ask ${i}`, status: "waiting", createdAt: i })),
-      ...Array.from({ length: 16 }, (_, i) => meta({ id: `c-${i}`, title: `Row ${i}`, status: "running", createdAt: 20 + i })),
+      meta({ id: "c-ask", title: "Live Activity", status: "waiting", createdAt: 1 }),
+      meta({ id: "c-run", title: "Home", status: "running", createdAt: 2 }),
+      meta({ id: "c-bar", title: "Inbox", status: "running", createdAt: 3 }),
+      meta({ id: "c-q", title: "Search", status: "queued", after: "c-run", createdAt: 4 }),
+      meta({ id: "c-done", title: "Design foundations", status: "idle", createdAt: 5, updatedAt: LANDED_AT }),
     ]);
-
-  it("with no row focused, the column he scrolled last says where it stood: the right one", async () => {
-    const board = rig();
-    seedMany();
+    link.digests.set("c-bar", {
+      todos: [
+        { content: "Read the brief", status: "completed" },
+        { content: "Write the view", status: "in_progress" },
+        { content: "Tests", status: "pending" },
+      ],
+    });
+    /** Each item's name and the height the list gave it: the next item's offset less its own (jsdom measures nothing,
+     *  and the suite's ResizeObserver never answers, so each is the list's first guess). */
+    const heights = (): [string, number][] => {
+      const pane = document.querySelector<HTMLElement>("[data-board-pane]")!;
+      const items = [...pane.querySelectorAll<HTMLElement>(":scope > [data-item-key]")]
+        .map((el) => ({ el, start: Number(/translateY\((-?[\d.]+)px\)/.exec(el.style.transform)?.[1] ?? 0) }))
+        .sort((a, b) => a.start - b.start);
+      const total = parseFloat(pane.style.height);
+      const nameOf = (el: HTMLElement) =>
+        el.querySelector("[data-group-header]") ? `heading ${el.querySelector("[data-group-header]")!.getAttribute("data-group-header")}` : el.querySelector("[data-coming]") ? "coming" : (el.querySelector("[data-menu-id]")?.getAttribute("data-menu-id") ?? "?");
+      return items.map(({ el, start }, i) => [nameOf(el), (items[i + 1]?.start ?? total) - start]);
+    };
+    const view = renderView();
+    await flush();
+    await flush();
+    expect(heights()).toEqual([
+      ["heading needs", 28],
+      ["c-ask", 48],
+      ["heading working", 56],
+      ["c-run", 60],
+      ["c-bar", 72],
+      ["heading waiting", 56],
+      ["c-q", 48],
+      ["coming", 48],
+      ["heading landed", 56],
+      ["c-done", 32],
+    ]);
+    // Its list open, the bar row's guess grows by its three tasks and the list's air; a board opened afresh reads it.
+    fireEvent.click(document.querySelector<HTMLElement>("[data-menu-id='c-bar'] [data-done=''] [data-task-press]")!);
+    await flush();
+    view.unmount();
     renderView();
     await flush();
-    expect(document.querySelector("[data-board-column='his']")).toBeTruthy();
-    await board.scroll("his", 200);
-    await board.scroll("work", 150);
-    await board.narrow();
-    expect(document.querySelector("[data-board-column='his']")).toBeNull();
-    // 150px down the right column, past its 32px heading: the thread whose row ends first below 182px.
-    expect(board.top()).toBe("r:c-2");
-  });
-
-  it("with no row focused, the column he scrolled last says where it stood: the left one", async () => {
-    const board = rig();
-    seedMany();
-    renderView();
     await flush();
-    await board.scroll("work", 150);
-    await board.scroll("his", 200);
-    await board.narrow();
-    // 200px down the left column: Ask 4's row, 220 to 268px.
-    expect(board.top()).toBe("r:c-ask4");
+    expect(document.querySelector("[data-menu-id='c-bar'] [data-task-fold]")).toBeTruthy();
+    expect(heights().find(([name]) => name === "c-bar")?.[1]).toBe(72 + 3 * 20 + 6);
   });
 });
 

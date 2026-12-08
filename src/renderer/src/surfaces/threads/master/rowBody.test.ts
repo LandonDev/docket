@@ -3,7 +3,7 @@ import type { TodoItem } from "../../../lib/tcserver/todos";
 import type { BoardDigest } from "@server/shared/contract-batch";
 import type { SessionMeta } from "../../../lib/tcserver/types";
 import { clockTime } from "../../../lib/duration";
-import { barShape, boardLine, passLine, rowClock, rowDue, rowFact, rowStatus, statusWhen, summaryLine, taskDues, taskInHand, taskProgress, taskTally } from "./rowBody";
+import { barShape, boardLine, passLine, rowClock, rowDue, rowFact, rowFacts, rowPercent, rowStatus, statusWhen, summaryLine, tallyWords, taskDues, taskInHand, taskProgress, taskTally } from "./rowBody";
 
 const todos: TodoItem[] = [
   { content: "Read the brief", status: "completed" },
@@ -51,6 +51,44 @@ describe("the task bar's share", () => {
     for (const threadType of ["planning", "chat", "research", "project-plan"] as const) {
       expect(taskProgress(m({ status: "running", threadType }), { todos: seven(3) })).toBeNull();
     }
+  });
+});
+
+describe("a Working row's percent and tally words", () => {
+  it("is null with no bar, and with a bar of no tasks", () => {
+    expect(rowPercent(null)).toBeNull();
+    expect(rowPercent({ done: 0, total: 0 })).toBeNull();
+  });
+
+  it("is the tasks ticked rounded to a whole percent, from 0, and never 100 on a row that still works", () => {
+    expect(rowPercent({ done: 0, total: 7 })).toBe(0);
+    expect(rowPercent({ done: 2, total: 6 })).toBe(33);
+    expect(rowPercent({ done: 4, total: 6 })).toBe(67);
+    expect(rowPercent({ done: 2, total: 3 })).toBe(67);
+    expect(rowPercent({ done: 3, total: 7 })).toBe(43);
+    expect(rowPercent({ done: 6, total: 7 })).toBe(86);
+    expect(rowPercent({ done: 1, total: 8 })).toBe(13);
+    expect(rowPercent({ done: 15, total: 16 })).toBe(94);
+    expect(rowPercent({ done: 7, total: 7 })).toBe(99);
+    // Near the ends: a tiny share rounds to 0 or 1, and one short of all is held at 99, never 100.
+    expect(rowPercent({ done: 1, total: 400 })).toBe(0);
+    expect(rowPercent({ done: 1, total: 150 })).toBe(1);
+    expect(rowPercent({ done: 199, total: 200 })).toBe(99);
+    expect(rowPercent({ done: 399, total: 400 })).toBe(99);
+    // Held in range whatever the host says.
+    expect(rowPercent({ done: 9, total: 7 })).toBe(99);
+    expect(rowPercent({ done: -1, total: 7 })).toBe(0);
+    // One task: none ticked is 0, the one ticked still 99.
+    expect(rowPercent({ done: 0, total: 1 })).toBe(0);
+    expect(rowPercent({ done: 1, total: 1 })).toBe(99);
+  });
+
+  it("says the tally in words, one task in the singular", () => {
+    expect(tallyWords(2, 6)).toBe("2 of 6 tasks");
+    expect(tallyWords(0, 7)).toBe("0 of 7 tasks");
+    expect(tallyWords(7, 7)).toBe("7 of 7 tasks");
+    expect(tallyWords(0, 1)).toBe("0 of 1 task");
+    expect(tallyWords(1, 1)).toBe("1 of 1 task");
   });
 });
 
@@ -183,6 +221,35 @@ describe("rowStatus", () => {
     expect(rowFact(counting, at, true, null)).toEqual({ text: "14 of 40", warn: false, run: true });
     expect(rowFact({}, at, false, { ...late, at: at - 15 * 60_000 })).toBeNull();
     expect(rowFact(counting, 0, true)).toBeNull();
+  });
+
+  it("the row's facts, each in its own place: late and quiet under the finish, the count with the line it runs", () => {
+    const busy = (over: Partial<NonNullable<SessionMeta["busyWith"]>>) => ({ busyWith: { line: "Running tests", since: at - 3_600_000, item: "t1", ...over } as SessionMeta["busyWith"] });
+    const quiet = busy({ quietSince: at - 11 * 60_000, lastOutputAt: at - 11 * 60_000 });
+    const counting = busy({ lastOutputAt: at - 20_000, count: { done: 14, total: 40 } });
+    const late = { at: at + 40 * 60_000, low: at, high: at + 80 * 60_000, asOf: at, slip: 20 * 60_000, basis: { from: "history" as const, samples: 9 } };
+    // Nothing to say: no command, no finish, or no clock.
+    expect(rowFacts({}, at, true)).toEqual({ late: "", quiet: "", run: "" });
+    expect(rowFacts(counting, 0, true)).toEqual({ late: "", quiet: "", run: "" });
+    // Late alone, only while the finish still stands and has slipped.
+    expect(rowFacts({}, at, false, late)).toEqual({ late: "20 min late", quiet: "", run: "" });
+    expect(rowFacts({}, at, false, { ...late, slip: undefined })).toEqual({ late: "", quiet: "", run: "" });
+    expect(rowFacts({}, at, false, { ...late, at: at - 15 * 60_000 })).toEqual({ late: "", quiet: "", run: "" });
+    expect(rowFacts({}, at, false, null)).toEqual({ late: "", quiet: "", run: "" });
+    // Quiet, whichever line the row shows; never a count beside it.
+    expect(rowFacts(quiet, at, false)).toEqual({ late: "", quiet: "no output for 11m", run: "" });
+    expect(rowFacts(quiet, at, true)).toEqual({ late: "", quiet: "no output for 11m", run: "" });
+    expect(rowFacts(busy({ quietSince: at - 31 * 60_000, neverPrinted: true }), at, false).quiet).toBe("no output in 31m");
+    // Both late and quiet: each is said, where rowFact said only the amber one.
+    expect(rowFacts(quiet, at, true, late)).toEqual({ late: "20 min late", quiet: "no output for 11m", run: "" });
+    expect(rowFact(quiet, at, true, late)).toEqual({ text: "no output for 11m", warn: true });
+    // The run: the count or the last output, only when the line is the busy one, and beside a slip too.
+    expect(rowFacts(counting, at, true)).toEqual({ late: "", quiet: "", run: "14 of 40" });
+    expect(rowFacts(counting, at, false)).toEqual({ late: "", quiet: "", run: "" });
+    expect(rowFacts(busy({ lastOutputAt: at - 4 * 60_000 }), at, true).run).toBe("last output 4m ago");
+    expect(rowFacts(counting, at, true, late)).toEqual({ late: "20 min late", quiet: "", run: "14 of 40" });
+    // A command not started yet says nothing.
+    expect(rowFacts(busy({ notStarted: true, quietSince: at - 11 * 60_000 }), at, true)).toEqual({ late: "", quiet: "", run: "" });
   });
 
   it("says when a status was posted: an age under an hour, then the clock time today, Yesterday, the weekday, the day", () => {

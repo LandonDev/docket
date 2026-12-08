@@ -7,6 +7,7 @@ import { resetTooltips, tooltipChunk, TooltipProvider, warmTooltips } from "../.
 import { FoldLine, GroupHeading, StatusAge, StatusHead, StatusStrip } from "./boardParts";
 import { settleBoardMotionForTest } from "./boardMotion";
 import { LimitRowView, NeedRow } from "./BoardRows";
+import { COLUMN_GAP_CLASS, DONE_COLUMN_CLASS, MODEL_COLUMN_CLASS } from "./columns";
 
 afterEach(() => {
   cleanup();
@@ -72,6 +73,24 @@ describe("the board's head", () => {
     expect(classes(words())).toEqual(expect.arrayContaining(["line-clamp-2", "@max-[32rem]/head:line-clamp-3", "@max-[22rem]/head:line-clamp-4"]));
     // The narrow rule is a container query on the head itself, so the head must be that container.
     expect(classes(head())).toContain("@container/head");
+  });
+
+  it("keeps its content in the rows' measure: one box, 1104px at most, centred, holding the words and the line under them", () => {
+    draw(<StatusHead status={fresh()} now={NOW} onShowUnseen={noop} />);
+    const measure = head().firstElementChild!;
+    expect(head().children).toHaveLength(1);
+    expect(classes(measure)).toEqual(expect.arrayContaining(["mx-auto", "w-full", "max-w-[1104px]"]));
+    expect(measure.contains(words())).toBe(true);
+    expect(measure.contains(age())).toBe(true);
+    expect(measure.contains(document.querySelector("[data-show-unseen]"))).toBe(true);
+    // The head's own frame stays outside it: the rule under it runs the pane's width.
+    expect(classes(head())).toEqual(expect.arrayContaining(["border-b", "px-3"]));
+    expect(classes(measure)).not.toContain("border-b");
+    cleanup();
+    // A read that failed says so in the same measure.
+    draw(<StatusHead status={null} now={NOW} failed onRetry={async () => {}} />);
+    expect(head().firstElementChild!.contains(document.querySelector("[data-board-read-failed]"))).toBe(true);
+    expect(classes(head().firstElementChild)).toContain("max-w-[1104px]");
   });
 
   it("keeps a 140-character status whole in the DOM: only the clamp cuts it, never the text", () => {
@@ -469,17 +488,22 @@ describe("the strip above the composer", () => {
 });
 
 describe("a group's heading and a fold's line", () => {
-  it("a heading is the state's word once, a little shorter when it leads the list", () => {
+  it("a heading is the state's word once: 28px when it leads the list, 56px after a section, the air that parts them", () => {
     const { rerender } = draw(<GroupHeading label="Working" id="working" first />);
     const heading = screen.getByRole("heading", { name: "Working" });
     expect(heading.getAttribute("data-group-header")).toBe("working");
     expect(classes(heading)).toContain("h-7");
+    expect(classes(heading)).not.toContain("h-14");
     rerender(
       <TooltipProvider>
         <GroupHeading label="Working" id="working" />
       </TooltipProvider>,
     );
-    expect(classes(screen.getByRole("heading", { name: "Working" }))).toContain("h-8");
+    const later = screen.getByRole("heading", { name: "Working" });
+    expect(classes(later)).toContain("h-14");
+    expect(classes(later)).not.toContain("h-7");
+    // Its words stand on the box's foot, so the 36px of air is above them.
+    expect(classes(later)).toEqual(expect.arrayContaining(["items-end", "pb-1"]));
   });
 
   it("a heading with a press of its own keeps its name and its box, and shows the press on its hover or the keyboard's focus", () => {
@@ -487,7 +511,7 @@ describe("a group's heading and a fold's line", () => {
     // Named by its word alone: the press is its own control.
     const heading = screen.getByRole("heading", { name: "Working" });
     expect(heading.getAttribute("data-group-header")).toBe("working");
-    expect(classes(heading)).toEqual(expect.arrayContaining(["h-8", "group"]));
+    expect(classes(heading)).toEqual(expect.arrayContaining(["h-14", "group"]));
     const action = heading.querySelector("[data-group-action]")!;
     expect(action.contains(screen.getByRole("button", { name: "End reviews and land" }))).toBe(true);
     // Hidden at rest, shown by the heading's hover and by focus-visible inside it: never by a click's focus.
@@ -510,19 +534,86 @@ describe("a group's heading and a fold's line", () => {
     const heading = screen.getByRole("heading", { name: "Working" });
     const times = heading.querySelector("[data-group-times]")!;
     expect(times.textContent).toBe("Done by");
-    expect(heading.lastElementChild).toBe(times);
-    // With a press too, the word still closes the line, after the press.
+    // The word closes the line in the columns' group, on the clock column's right edge (its 96px, the rows' w-24).
+    const columns = heading.querySelector("[data-group-columns]")!;
+    expect(heading.lastElementChild).toBe(columns);
+    expect(columns.lastElementChild!.contains(times)).toBe(true);
+    expect(classes(columns.lastElementChild)).toEqual(expect.arrayContaining(["w-24", "shrink-0", "justify-end"]));
+    // With a press too, the columns still close the line, after the press; the press then keeps the board's edge off.
     rerender(
       <TooltipProvider>
         <GroupHeading label="Working" id="working" times="Done by" action={<button type="button">End reviews and land</button>} />
       </TooltipProvider>,
     );
     const withAction = screen.getByRole("heading", { name: "Working" });
-    expect(withAction.lastElementChild?.hasAttribute("data-group-times")).toBe(true);
+    expect(withAction.lastElementChild?.hasAttribute("data-group-columns")).toBe(true);
+    expect(withAction.lastElementChild?.querySelector("[data-group-times]")).not.toBeNull();
     expect(withAction.querySelector("[data-group-action]")?.nextElementSibling).toBe(withAction.lastElementChild);
+    expect(classes(withAction.querySelector("[data-group-action]"))).not.toContain("-me-2");
     cleanup();
     draw(<GroupHeading label="Working" id="working" />);
     expect(document.querySelector("[data-group-times]")).toBeNull();
+    expect(document.querySelector("[data-group-columns]")).toBeNull();
+    cleanup();
+    // A press with no columns after it ends on the board's right edge.
+    draw(<GroupHeading label="Working" id="working" action={<button type="button">End reviews and land</button>} />);
+    expect(classes(document.querySelector("[data-group-action]"))).toContain("-me-2");
+  });
+
+  it("with heads, names the Model and Done columns on their own edges before Done by, with times or without; none without the prop", () => {
+    draw(<GroupHeading label="Working" id="working" times="Done by" heads />);
+    const heading = screen.getByRole("heading", { name: "Working" });
+    const columns = heading.querySelector("[data-group-columns]")!;
+    const model = columns.querySelector("[data-group-head='model']")!;
+    const done = columns.querySelector("[data-group-head='done']")!;
+    // In the rows' order: Model, Done, then Done by on the right edge.
+    expect([...columns.children]).toEqual([model, done, columns.lastElementChild]);
+    expect(columns.lastElementChild!.querySelector("[data-group-times]")?.textContent).toBe("Done by");
+    expect(model.textContent).toBe("Model");
+    expect(done.textContent).toBe("Done");
+    // Each word stands in its column's own box, the rows' widths and gap, so it sits on the edge the rows keep.
+    expect(classes(model)).toEqual(expect.arrayContaining(MODEL_COLUMN_CLASS.split(" ")));
+    expect(classes(done)).toEqual(expect.arrayContaining(DONE_COLUMN_CLASS.split(" ")));
+    expect(classes(columns)).toEqual(expect.arrayContaining(COLUMN_GAP_CLASS.split(" ")));
+    // Under 38rem the Model column is the mark's 16px: its word gives way, its column stays; under 28rem Done goes.
+    expect(classes(model.firstElementChild)).toContain("@max-[38rem]:hidden");
+    expect(classes(done)).toContain("@max-[28rem]:hidden");
+    // The words are the columns' names to the eye; the heading is still named by its label alone.
+    expect(heading.getAttribute("aria-label")).toBe("Working");
+    cleanup();
+    draw(<GroupHeading label="Working" id="working" times="Done by" />);
+    expect(document.querySelector("[data-group-head]")).toBeNull();
+    expect(document.querySelector("[data-group-columns]")!.children).toHaveLength(1);
+    cleanup();
+    // With no times (a host that keeps none) the Model and Done words still stand over their columns; the Done by
+    // column's place is kept, empty, with no sort press.
+    draw(<GroupHeading label="Working" id="working" heads sort={{ value: "board", onChange: vi.fn() }} />);
+    const bare = document.querySelector("[data-group-columns]")!;
+    expect([...bare.querySelectorAll("[data-group-head]")].map((h) => h.getAttribute("data-group-head"))).toEqual(["model", "done"]);
+    expect(bare.children).toHaveLength(3);
+    expect(classes(bare.lastElementChild)).toEqual(expect.arrayContaining(["w-24", "shrink-0"]));
+    expect(bare.lastElementChild!.childNodes).toHaveLength(0);
+    expect(document.querySelector("[data-group-times]")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Working" }).getAttribute("aria-label")).toBe("Working");
+    cleanup();
+    // Neither heads nor times: no columns at all.
+    draw(<GroupHeading label="Working" id="working" />);
+    expect(document.querySelector("[data-group-columns]")).toBeNull();
+  });
+
+  it("with heads and the sort, Done by is still the press, after the two words", () => {
+    const onChange = vi.fn();
+    draw(<GroupHeading label="Working" id="working" times="Done by" heads sort={{ value: "board", onChange }} />);
+    const columns = document.querySelector("[data-group-columns]")!;
+    const press = screen.getByRole("button", { name: "Done by: in the board's order" });
+    expect(press.hasAttribute("data-group-times")).toBe(true);
+    expect(columns.lastElementChild!.contains(press)).toBe(true);
+    expect(columns.querySelector("[data-group-head='done']")!.nextElementSibling).toBe(columns.lastElementChild);
+    // The words are no presses.
+    expect(columns.querySelectorAll("button")).toHaveLength(1);
+    fireEvent.click(press);
+    expect(onChange).toHaveBeenCalledWith("soonest");
   });
 
   it("a fold says what it holds, says whether it is open, and turns its chevron when it is", () => {
@@ -553,17 +644,21 @@ describe("a fold's ref", () => {
 });
 
 describe("a fold's lead column", () => {
-  it("stands its chevron in the rows' glyph column, or at the end of the Updates' time column with lead time", () => {
+  it("stands its chevron in the rows' 72px lead column on the glyph's 16px, or at the end of that column with lead time", () => {
     const { rerender } = draw(<FoldLine label="3 more" open={false} onToggle={noop} name="unseen" />);
     const fold = () => document.querySelector("[data-fold='unseen']")!;
-    expect(classes(fold())).toContain("grid-cols-[16px_1fr]");
-    expect(classes(fold().firstElementChild)).toContain("justify-center");
+    // The rows' lead column (LEAD_GRID_CLASS): 72px, the glyph's 16px alone in a pane under 28rem.
+    expect(classes(fold())).toEqual(expect.arrayContaining(["grid-cols-[72px_1fr]", "@max-[28rem]:grid-cols-[16px_1fr]"]));
+    // The chevron stands where a row's type glyph does: the column's first 16px, centred there.
+    expect(classes(fold().firstElementChild)).toEqual(expect.arrayContaining(["w-4", "justify-center"]));
     rerender(
       <TooltipProvider>
         <FoldLine label="3 more" open={false} onToggle={noop} name="unseen" lead="time" />
       </TooltipProvider>,
     );
     expect(classes(fold())).toContain("grid-cols-[72px_1fr]");
+    expect(classes(fold())).not.toContain("@max-[28rem]:grid-cols-[16px_1fr]");
+    expect(classes(fold().firstElementChild)).not.toContain("w-4");
     // At the time column's end, beside the word it opens.
     expect(classes(fold().firstElementChild)).toContain("justify-end");
   });

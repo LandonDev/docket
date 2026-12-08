@@ -2,6 +2,11 @@
 import { act, cleanup, render, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BOARD_LIVE, DUR, WRITTEN } from "../../../lib/ease";
+import type { BoardDigest } from "@server/shared/contract-batch";
+import { TooltipProvider } from "../../../components/ui/tooltip";
+import type { SessionMeta } from "../../../lib/tcserver/types";
+import { wireMeta } from "../../../test/fakeMetaLink";
+import { MasterRowView } from "./MasterRow";
 import { arrive, fadeIn, liveChange, liveMove, ownRequest, riseIn, settleBoardMotionForTest, useBoardMotion, useListMotion, useLiveFade, type Entering } from "./boardMotion";
 
 /**
@@ -233,6 +238,63 @@ describe("a line that changes in place", () => {
     const view = render(<Row value="a" />);
     view.rerender(<Row value="b" />);
     expect(played.map((p) => (p.el as HTMLElement).tagName)).toEqual(["I", "B"]);
+  });
+
+  describe("on a Working row", () => {
+    const NOW = new Date(2026, 11, 7, 7, 12).getTime();
+    const MIN = 60_000;
+    const menu = { rowsFor: () => [], onPick: () => {}, onOpenChange: () => {} };
+    const meta = (over: Partial<SessionMeta> = {}) => ({ ...wireMeta("c1"), environmentId: "local", status: "running", activity: "Editing", ...over }) as SessionMeta;
+    const Row = ({ m = meta(), digest }: { m?: SessionMeta; digest: BoardDigest }) => (
+      <TooltipProvider>
+        <MasterRowView meta={m} digest={digest} agents={null} landed={false} host={null} hostGlyph={() => null} onOpen={() => {}} menu={menu} group="working" clock="41m" now={NOW} />
+      </TooltipProvider>
+    );
+    // The working spinner's turn is the mark's own, endless by design; every other animation here is a fade.
+    const faded = () => played.filter((p) => p.el.getAttribute("data-slot") !== "spinner").map((p) => p.el);
+
+    it("fades the status's sentence (`[data-row-said]`) when the thread says something new, and nothing else of the row", () => {
+      board();
+      const view = render(<Row digest={{ state: "Wiring the list.", stateAt: NOW - 2 * MIN }} />);
+      expect(faded()).toEqual([]);
+      view.rerender(<Row digest={{ state: "Wiring the list.", stateAt: NOW - 2 * MIN }} />);
+      expect(faded()).toEqual([]);
+      view.rerender(<Row digest={{ state: "The list is wired.", stateAt: NOW - MIN }} />);
+      const said = document.querySelector("[data-row-said]")!;
+      expect(said.textContent).toBe("The list is wired");
+      expect(faded()).toContain(said);
+      // Only the status's words and when they were said: never the title, the clock, the percent or the row.
+      for (const el of faded()) expect(el.matches("[data-row-said], [data-slot=status-mark], [data-line-age]")).toBe(true);
+      for (const part of ["[data-row-title]", "[data-clock]", "[data-percent]", "[data-board-key], [data-menu-id]"]) {
+        const el = document.querySelector(part);
+        if (el) expect(faded()).not.toContain(el);
+      }
+      expect(document.querySelector("[data-bar-aside]")).toBeNull();
+    });
+
+    it("fades the status's age with its sentence: its place in the lead column, and the one under the sentence for a narrow pane", () => {
+      board();
+      const view = render(<Row digest={{ state: "Wiring the list.", stateAt: NOW - 2 * MIN }} />);
+      view.rerender(<Row digest={{ state: "The list is wired.", stateAt: NOW - MIN }} />);
+      const age = document.querySelector("[data-line-age]:not([data-line-age='under'])")!;
+      expect(age.textContent).toBe("1 min ago");
+      expect(age.closest("[data-row-lead]")).not.toBeNull();
+      expect(faded()).toContain(age);
+      const under = document.querySelector("[data-line-age='under']")!;
+      expect(under.closest("[data-row-thread]")).not.toBeNull();
+      expect(faded()).toContain(under);
+      // Each faded once.
+      expect(new Set(faded()).size).toBe(faded().length);
+    });
+
+    it("fades the count's sentence with the words it joins, but not for a tick of the count alone", () => {
+      board();
+      const busy = (count: number) => meta({ busyWith: { line: "Running the sign-in tests", since: NOW - 5 * MIN, item: "t1", lastOutputAt: NOW - 20_000, count: { done: count, total: 40 } } });
+      const view = render(<Row m={busy(14)} digest={{}} />);
+      view.rerender(<Row m={busy(15)} digest={{}} />);
+      // The busy line is no status of the thread's own: the fade is a status's alone.
+      expect(faded()).toEqual([]);
+    });
   });
 
   it("changes at once when the change is his own act", () => {

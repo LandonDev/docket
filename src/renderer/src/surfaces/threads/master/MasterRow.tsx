@@ -1,4 +1,4 @@
-import { memo, useContext, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type Ref } from "react";
+import { memo, useContext, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { BusyLabel, Button } from "../../../components/ui/button";
 import { linkMay } from "../../../lib/linkMayCore";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger, DISCLOSURE_CHEVRON } from "../../../components/ui/collapsible";
@@ -29,63 +29,60 @@ import { tasksOf } from "../implementationBoard";
 import { LookStrip } from "../prototype/LookStrip";
 import { TypeGlyph } from "../TypeGlyph";
 import { agentTail, useRowAgents, type AgentLine, type RowAgents } from "./agentSummary";
-import { barShape, boardLine, ownStatusLine, rowClock, rowDue, rowFact, statusWhen, taskDues, taskList, taskTally } from "./rowBody";
+import { barShape, boardLine, ownStatusLine, rowClock, rowDue, rowFacts, rowPercent, statusWhen, tallyWords, taskDues, taskList } from "./rowBody";
 import { useTaskFold } from "./taskFold";
 import { DONE_BY, waitOf, type BoardGroupId } from "./boardModel";
 import { useLiveFade } from "./boardMotion";
 import type { PickHow } from "./boardSelection";
 import { SeenMarkContext, typeWord, useBoardDigest, useRowMeta, type BoardRowRef, type RowHost } from "./useMasterModel";
 import { CutTip } from "../../../components/cutTip";
+import { CLOCK_COLUMN_CLASS, COLUMNS_CLASS, COLUMN_GAP_CLASS, DONE_COLUMN_CLASS, DUE_CLOCK_CLASS, DUE_UNSURE_CLASS, FIGURE_CLASS, LEAD_GRID_CLASS, MODEL_COLUMN_CLASS, MODEL_NAME_CLASS } from "./columns";
 import { pastDescription } from "./pastTimes";
 
 /**
- * One thread of the batch (docs/LAYOUT.md "Master"), its glyph column 12px
- * from the pane, in one of two shapes by the group it sits in.
+ * One thread of the batch (docs/LAYOUT.md "Master", "The rows, on columns"),
+ * on the board's columns (columns.ts): every text on an edge that repeats
+ * down the board, what belongs with it stacked under it on that edge, two
+ * sizes (docs/DESIGN.md "Grounded text").
  *
- * A live row (Needs you, Working) is two lines, 48px. Line one (20px): the
- * type's glyph (its word on hover; a star for a master of its own batch),
- * the title in 13px medium, the host's glyph, then two columns that read
- * down the board: the provider's mark with the model and its effort, and
- * the row's clock, its time in its state ("41m"). Line two (16px): the
- * status glyph hanging under the type's, then the thread's own line, one
- * line cut with an ellipsis and whole on hover (rowBody.ts `boardLine`): a
- * question or an approval in amber, a failure in red after its word, a
- * working thread's own status. A row with a one-press fix shows it at rest,
- * at the line's end (Resume on a stopped thread). An implementation row
- * with a task list that works plainly is three lines, 64px: its bar, "4/7"
- * and a chevron keep line two, and its own line goes under the bar at the
- * row's full text width (his word: the status reads badly squeezed beside
- * the bar). That third line keeps its 16px with nothing to say, so every
- * bar row is one height and the list never moves as a status comes or
- * goes (in a pane under 32rem a row's own line takes a second line, so a
- * sentence is whole there). The task list is folded until he opens it (taskFold.ts), under
- * both lines. Any other live row with tasks ends line two in the tally.
- * Under the lines its live subagents, one still line each (AgentLines), and
- * for a prototype showing looks the newest round as small pictures
+ * A live row (Needs you, Working). The lead column: the type's glyph (its
+ * word on hover; a star for a master of its own batch) and the state's
+ * glyph, and under them, on the status's own line, when the status was
+ * said. The thread: the title in 13px medium with the host's glyph, and
+ * under it on the same edge the thread's own line, whole (rowBody.ts
+ * `boardLine`): a question or an approval in amber, a failure in red after
+ * its word, a working thread's own status; a row with a one-press fix
+ * shows it at that line's end (Resume on a stopped thread). Model: the
+ * provider's mark with the model and its effort. Done: on a Working row
+ * with a task list the percent, under it the bar, under that the tally,
+ * which is the press that opens the list (taskFold.ts); any other live row
+ * with tasks says its tally there. Done by: the row's clock, a Working
+ * row's finish as a figure, and under it how late it is, then the amber
+ * quiet fact. A Working row is one object: 12px above and under it and a
+ * hairline over it. Under its lines, its live subagents, one still line
+ * each (AgentLines), the open task list on the same columns, and for a
+ * prototype showing looks the newest round as small pictures
  * (prototype/LookStrip.tsx): they take no press of their own, so the row's
  * press opens the thread, where he picks.
  *
- * A row that only waits or has landed is one 32px line, read down as
- * columns: the title, its cause (or, landed, its summary if it has one),
- * the model, the clock (a landed row's is when it landed). A landed row he
- * has seen is muted by its title; one new to him is not (`fresh`). In a pane
- * under 32.5rem the cause goes on a line of its own under the title, whole.
- * A working row whose own status line was written after what he has seen
- * of the batch says it in the foreground, not muted (`newLine`), until his
- * next visit: the one sign of something new on a thread.
+ * A row that only waits or has landed: its title, under it on the same
+ * edge why it waits (a landed row its summary, if it has one), and the
+ * same Model and Done by edges (a landed row's clock is when it landed). A
+ * landed row he has seen is muted by its title; one new to him is not
+ * (`fresh`). A working row whose own status line was written after what he
+ * has seen of the batch says it in the foreground, not muted (`newLine`),
+ * until his next visit: the one sign of something new on a thread.
  *
- * Nothing here wraps: a row is never taller than its lines at rest (two,
- * or a bar row's three). A row
- * of a host out of reach is muted by its title and keeps Message alone. A
- * click opens the thread's full view in the board's place; on hover the
- * model and the clock give way to Message, the one verb the state calls for
- * (Pause, Continue, Resume, Start now) and ⋯, the thread's menu
- * (lib/threadMenu.ts), which a right-click on the row or an agent line
- * opens too (MasterView's one context menu reads `data-menu-id`). Every
- * action goes to the row's own host. A ⌘-click adds the row to the
- * selection or takes it out and a Shift-click takes the run
- * (boardSelection.ts); a selected row is filled `muted`, a run of them as
- * one block.
+ * A row of a host out of reach is muted by its title and keeps Message
+ * alone. A click opens the thread's full view in the board's place; on
+ * hover Message, the one verb the state calls for (Pause, Continue,
+ * Resume, Start now) and ⋯, the thread's menu (lib/threadMenu.ts), stand
+ * over the Model column (a one-line row's end), never over a figure; a
+ * right-click on the row or an agent line opens the menu too (MasterView's
+ * one context menu reads `data-menu-id`). Every action goes to the row's
+ * own host. A ⌘-click adds the row to the selection or takes it out and a
+ * Shift-click takes the run (boardSelection.ts); a selected row is filled
+ * `muted`, a run of them as one block.
  *
  * `MasterRow` reads its own meta, its plan's, its digest (the host's
  * `batch.board`) and its agents' lines, and takes nothing else that
@@ -215,6 +212,7 @@ export const MasterRow = memo(function MasterRow({
 });
 
 const stop = (e: { stopPropagation(): void }) => e.stopPropagation();
+const NO_FACTS = { late: "", quiet: "", run: "" } as const;
 
 /** The row's actions over line one's end: the shared hover reveal, at once
  *  on the row's keyboard focus, taking no pointer at rest; the model mark
@@ -222,17 +220,13 @@ const stop = (e: { stopPropagation(): void }) => e.stopPropagation();
 const REVEALS = reveal("", { row: true, overlay: true });
 const YIELDS = yields("");
 
-/** The model's column and the clock's: one width each on every row, so the marks and the times stand under each other. */
-export const MODEL_COLUMN_CLASS = "flex w-32 shrink-0 items-center @max-[26rem]:hidden";
-export const CLOCK_COLUMN_CLASS = "w-16 shrink-0 text-right text-xs whitespace-nowrap text-muted-foreground tabular-nums";
-/** The clock as a finish time, a fact he reads: in the foreground. A time on another day ("Tue 12:20 AM") is wider
- *  than the column: it keeps the column's right edge and takes the room from the gap before it, never a second line. */
-export const DUE_CLOCK_CLASS = "flex justify-end text-foreground";
-/** The finish of a thread whose command has gone quiet (the row's amber fact): it may well be later, so it stays
- *  the column's muted ink and is no fact to read against the others. */
-export const DUE_UNSURE_CLASS = "flex justify-end";
-/** A dense row's title column: 32% of the pane, so the causes after it read down as one column. */
-export const TITLE_COLUMN_CLASS = "w-[max(132px,32cqw)] shrink-0";
+export { CLOCK_COLUMN_CLASS, COLUMN_GAP_CLASS, DONE_COLUMN_CLASS, DUE_CLOCK_CLASS, DUE_UNSURE_CLASS, FIGURE_CLASS, LEAD_GRID_CLASS, MODEL_COLUMN_CLASS };
+/** What stands under a finish on its right edge: how late it is, in the foreground at medium weight (found in one
+ *  place on every row; never amber, which is for what needs him), and the amber quiet fact under that. */
+const LATE_CLASS = "text-xs leading-4 font-medium whitespace-nowrap text-foreground tabular-nums";
+const QUIET_CLASS = "text-xs leading-4 whitespace-nowrap text-warning tabular-nums";
+/** A Working row is one object: 12px of air above and under it, more than any gap inside it, and a hairline over it. */
+const WORKING_ROW_CLASS = "py-3 before:pointer-events-none before:absolute before:inset-x-2 before:top-0 before:h-px before:bg-border before:content-['']";
 /** Amber and red say their detail in the state's tone; every other detail is muted. */
 const TONED = "**:data-[slot=status-detail]:text-current";
 /** A line newer than he has seen says its detail in the foreground. */
@@ -240,16 +234,11 @@ const NEW_LINE = "**:data-[slot=status-detail]:text-foreground";
 /** In a pane under 32rem a line that says something takes a second line, since a cut sentence can say the opposite of
  *  the whole one: a Needs you row's title, and every live row's own line (what it asks, where its work stands). */
 const ASK_TITLE = "leading-5 @max-[32rem]:line-clamp-2 @max-[32rem]:whitespace-normal";
-const WHOLE_LINE = "@max-[32rem]:**:data-[slot=status-detail]:line-clamp-2 @max-[32rem]:**:data-[slot=status-detail]:whitespace-normal";
+const WHOLE_LINE = "**:data-[slot=status-detail]:line-clamp-4 **:data-[slot=status-detail]:whitespace-normal **:data-[slot=status-detail]:[overflow-wrap:anywhere]";
 const WHOLE_TEXT = "@max-[32rem]:line-clamp-2 @max-[32rem]:whitespace-normal";
-/** Beside its time's column a status has less room: it wraps whole there, a long word broken where it must be (a
- *  status is a hundred characters at most; an older, longer one stops at four lines and is whole on hover). */
-const WHOLE_STATUS_LINE =
-  "@max-[32rem]:**:data-[slot=status-detail]:line-clamp-4 @max-[32rem]:**:data-[slot=status-detail]:whitespace-normal @max-[32rem]:**:data-[slot=status-detail]:[overflow-wrap:anywhere]";
-const WHOLE_STATUS_TEXT = "@max-[32rem]:line-clamp-4 @max-[32rem]:whitespace-normal @max-[32rem]:[overflow-wrap:anywhere]";
 /** When a row's status was posted: one quiet column before the sentence on every row, the Updates list's own width,
  *  so "when, then what" reads one way down the board and no sentence moves as a time ticks. */
-export const WHEN_COLUMN_CLASS = "w-[72px] shrink-0 truncate text-xs leading-4 text-muted-foreground tabular-nums";
+export const WHEN_COLUMN_CLASS = "truncate text-xs leading-4 text-muted-foreground tabular-nums";
 
 /** The view, drawn again only when what it is handed changes: the row's own
  *  subscriptions wake it on every push of its thread, most of which it keeps. */
@@ -337,7 +326,7 @@ export function MasterRowView({
   clock?: string;
   /** The clock is when the row will be done (rowBody.ts `rowDue`), under a heading that says so: in the foreground, as a fact he reads. */
   due?: boolean;
-  /** The row's clock, for the one fact a Working row says of what its thread runs (rowBody.ts `rowFact`), and what its open task list says each task's end against; 0 says none. */
+  /** The row's clock, for what a Working row says of its thread beyond its line (rowBody.ts `rowFacts`), and what its open task list says each task's end against; 0 says none. */
   now?: number;
   /** He opened the task list under the bar. */
   tasksOpen?: boolean;
@@ -367,50 +356,55 @@ export function MasterRowView({
   const finish = due && !host?.offline ? digest.eta : null;
   // The line is the thread's own status, by where its words came from (a question, a failure and a cause are not).
   const ownStatus = !dense && !!detail && ownStatusLine(meta, digest, line, group);
-  const fact = dense ? (group === "waiting" && due ? rowFact(meta, now, false, finish) : null) : group === "working" ? rowFact(meta, now, !ownStatus && !!detail && detail === detailText(meta.busyWith?.line), finish) : null;
+  const facts =
+    dense && group === "waiting" && due
+      ? rowFacts(meta, now, false, finish)
+      : !dense && group === "working"
+        ? rowFacts(meta, now, !ownStatus && !!detail && detail === detailText(meta.busyWith?.line), finish)
+        : NO_FACTS;
   // A status says when the thread posted it, from the row that carried the line (`stateAt`): how long ago under an
   // hour, its clock time after (`statusWhen`), on the board's half-minute clock. The line of what a thread runs has its
   // own age instead, which is why a status never takes the command's count or last output as its fact.
   const when = ownStatus && digest.stateAt !== undefined && now > 0 ? statusWhen(digest.stateAt, now) : "";
-  const statusLabel = [lineSaid, when, fact?.text].filter(Boolean).join(", ");
-  // Said once to a reader: the row's label holds the time and the fact, so the words on screen are the eye's alone.
-  // A status stands apart: its time first, in a quiet column of its own, then the sentence alone on its line (his
-  // word: the status, a fact and its age "clump together" as one comma sentence). So an amber fact or a slip is no
-  // part of that line: it stands at the end of the row's second line (the bar's line, or the line itself on a row with
-  // no bar), under the row's clock, where the eye finds an amber one down one edge of the board.
+  const statusLabel = [lineSaid, when, facts.run, facts.late, facts.quiet].filter(Boolean).join(", ");
+  // Said once to a reader: the row's label holds the time and the facts, so the words on screen are the eye's alone.
+  // When the status was said has one place on every row: the lead column, on the sentence's own line, the column the
+  // Updates list keeps its times in. In a pane under 28rem that column is the glyph's alone and the age goes under
+  // the sentence, on its edge.
   const whenMark = when ? (
-    <span aria-hidden className={WHEN_COLUMN_CLASS} data-line-age>
+    <span aria-hidden className={cn(WHEN_COLUMN_CLASS, "basis-full @max-[28rem]:hidden")} data-line-age>
       {when}
     </span>
   ) : null;
-  const apart = !dense && !!fact && !fact.run;
-  const factEnd = apart ? (
-    <span aria-hidden className={cn("shrink-0 text-xs leading-4 whitespace-nowrap tabular-nums", fact.warn ? "text-warning" : "text-muted-foreground")} data-line-fact data-quiet={fact.warn || undefined}>
-      {fact.text}
+  const whenUnder = when ? (
+    <span aria-hidden className={cn(WHEN_COLUMN_CLASS, "hidden @max-[28rem]:block")} data-line-age="under">
+      {when}
     </span>
   ) : null;
-  // Two facts of a kind are one comma sentence (DESIGN.md: two facts on a line never differ by space alone): a
-  // Waiting row's cause and its fact ("Waiting to merge, 1 ahead, 55 min late"), and what a thread runs with the
-  // command's own count or sign of life ("Running the sign-in tests, 14 of 40"). The fact hugs the words; in a pane
-  // under 32rem it goes on a line of its own under them and needs no comma.
-  const lineEnd =
-    fact && !apart ? (
-      <span
-        aria-hidden
-        className={cn("-ms-2 shrink-0 text-xs leading-4 tabular-nums @max-[32rem]:order-last @max-[32rem]:ms-0 @max-[32rem]:basis-full", fact.warn ? "text-warning" : "text-muted-foreground")}
-        data-line-fact
-        data-quiet={fact.warn || undefined}
-      >
-        <span className="text-muted-foreground @max-[32rem]:hidden">, </span>
-        {fact.text}
-      </span>
-    ) : null;
+  // How late and whether it has gone quiet stand under the finish, on the Done by edge: one place on every row.
+  const lateMark = facts.late ? (
+    // Read off a finish that may itself be later (the thread has gone quiet), it is no surer than that finish: muted with it.
+    <span aria-hidden className={cn(LATE_CLASS, due && !!facts.quiet && "text-muted-foreground")} data-line-late>
+      {facts.late}
+    </span>
+  ) : null;
+  const quietMark = facts.quiet ? (
+    <span aria-hidden className={QUIET_CLASS} data-line-fact data-quiet>
+      {facts.quiet}
+    </span>
+  ) : null;
+  // The command's own count is part of the sentence of what the thread runs: one text, one size.
+  // The count never breaks across lines ("14 of 40").
+  const said13 = facts.run && detail ? `${detail}, ${facts.run.replace(/ /g, "\u00a0")}` : detail;
   // A status that changes while he looks, and a finish that moves, fade their new words in, in place: no row moves
   // for them, and a tick of an age or of an elapsed clock is no change (boardMotion.ts). Only the words that changed
   // fade: the status and its age, never the count or the fact beside them.
-  const statusLine = useLiveFade(ownStatus ? detail : "", "[data-line-age], [data-bar-aside], [data-slot=status-mark]");
+  const statusLine = useLiveFade(ownStatus ? detail : "", "[data-line-age], [data-row-said], [data-slot=status-mark]");
+  // When it was said changes with the words: its place in the lead column fades with them.
+  const ageLine = useLiveFade(ownStatus ? detail : "", "[data-line-age]");
   const finishClock = useLiveFade(due ? clock : "");
-  const tally = dense || progress || group === "landed" ? null : taskTally(tasks);
+  const tally = dense || progress || group === "landed" || tasks.length === 0 ? null : tallyWords(tasks.filter((t) => t.status === "completed").length, tasks.length);
+  const percent = rowPercent(progress);
   const fresher = newLine && ownStatus;
   // A row of a host that is away, and a landing he has seen, read muted by the title.
   const quiet = !!host?.offline || (group === "landed" && !fresh);
@@ -440,7 +434,7 @@ export function MasterRowView({
   const fixing = useBusy(fix ? () => fix.run().catch((err: unknown) => actionFailed(fix.failed, meta.title || "Untitled", err)) : undefined);
 
   const lead = (
-    <span className={cn("flex items-center justify-center", dense ? "h-6" : "h-5")}>
+    <span className="flex h-5 shrink-0 items-center">
       {meta.isMaster ? (
         <Tooltip>
           <TooltipTrigger render={<span className="flex text-muted-foreground" role="img" aria-label="Master" />}>
@@ -466,20 +460,37 @@ export function MasterRowView({
       </span>
     </CutTip>
   );
+  const unsure = due && !!facts.quiet;
+  const clockMark = (
+    <span className={cn(CLOCK_COLUMN_CLASS, dense && YIELDS, ask && "leading-5", due && (unsure ? DUE_UNSURE_CLASS : DUE_CLOCK_CLASS))} data-clock data-due={due || undefined} data-unsure={unsure || undefined} aria-description={group === "landed" ? pastDescription(digest.past, now) : undefined}>
+      {due && clock ? <span className="sr-only">{DONE_BY} </span> : null}
+      {/* The fade of a finish that moved is the words' own: the column's opacity is what yields it to the hover actions. */}
+      <span ref={finishClock}>{clock}</span>
+    </span>
+  );
+  // The finish, and under it on the same right edge how late it is, then the amber quiet fact.
+  const dueCell = (
+    <span className="flex min-w-0 flex-col items-end" data-due-cell>
+      {clockMark}
+      {lateMark}
+      {quietMark}
+    </span>
+  );
+  const modelMark = <ModelMark meta={meta} effort nameClassName={MODEL_NAME_CLASS} effortClassName={MODEL_NAME_CLASS} />;
+  // A one-line row's end: the same three columns on the same edges, the Done column's place kept empty.
   const ends = (
-    <>
-      <span className={MODEL_COLUMN_CLASS} data-model-column>
-        <ModelMark meta={meta} effort />
+    <span className={cn("flex shrink-0 items-start", COLUMN_GAP_CLASS)}>
+      <span className={cn(MODEL_COLUMN_CLASS, "h-5")} data-model-column>
+        {modelMark}
       </span>
-      <span className={cn(CLOCK_COLUMN_CLASS, YIELDS, ask && "leading-5", due && (fact?.warn ? DUE_UNSURE_CLASS : DUE_CLOCK_CLASS))} data-clock data-due={due || undefined} data-unsure={(due && fact?.warn) || undefined} aria-description={group === "landed" ? pastDescription(digest.past, now) : undefined}>
-        {due && clock ? <span className="sr-only">{DONE_BY} </span> : null}
-        {/* The fade of a finish that moved is the words' own: the column's opacity is what yields it to the hover actions. */}
-        <span ref={finishClock}>{clock}</span>
-      </span>
-    </>
+      <span className={DONE_COLUMN_CLASS} />
+      {dueCell}
+    </span>
   );
   const actions = (
-    <span data-actions onKeyDown={stop} className={`absolute top-1 right-2 flex gap-0.5 ${REVEALS}`}>
+    // On a one-line row the actions stand over its end, which yields; on a Working row over the Model column alone,
+    // so its figures are never covered.
+    <span data-actions onKeyDown={stop} className={cn("absolute flex gap-0.5", dense ? "top-1 right-2" : "-top-0.5 right-0", REVEALS)}>
       <RowAction label="Message" onClick={() => onOpen(meta.id, true)}>
         <MessageSquare />
       </RowAction>
@@ -540,46 +551,35 @@ export function MasterRowView({
   // A press on a control inside the row (its actions, the task bar) is that control's: the row keeps its hover fill.
   // Selected is `muted`, darker than the hover wash and in its place (DESIGN.md: rest, hover, selected).
   const ROW = cn(
-    "group relative grid cursor-default grid-cols-[16px_1fr] gap-x-2 gap-y-0 rounded-md px-2",
+    "group relative grid cursor-default gap-x-2 gap-y-0 rounded-md px-2",
+    LEAD_GRID_CLASS,
     selected ? cn("bg-muted", RUN_CORNERS[selected]) : cn(ROW_PRESS, "[&:has(button:active)]:bg-foreground/5"),
   );
   const picked = selected ? <span className="sr-only">Selected</span> : null;
 
   if (dense) {
     return (
-      <Item {...rowProps} data-dense className={cn(ROW, "items-start py-1")}>
+      <Item {...rowProps} data-dense className={cn(ROW, "items-start py-1.5")}>
         {lead}
-        {/* In a pane under 32.5rem the line has no room beside the title: it goes under it, whole. */}
-        <span className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-2 @min-[32.5rem]:flex-nowrap">
-          {/* Titles keep one column while a line follows them, so the lines read down as one. */}
-          <span className={cn("flex min-w-0 items-center gap-2", detail ? cn(TITLE_COLUMN_CLASS, "@max-[32.5rem]:w-auto @max-[32.5rem]:flex-1 @max-[32.5rem]:shrink") : "flex-1")}>
-            {titleText}
-            {hostGlyph(meta.environmentId, host?.offline ? `${host.name} is offline` : undefined)}
-          </span>
-          {detail && fact ? (
-            // The fact follows the cause's words and goes under the title with them in a narrow pane.
-            <span className="flex min-w-0 flex-1 items-center gap-2 @max-[32rem]:flex-wrap @max-[32.5rem]:order-last @max-[32.5rem]:basis-full @max-[32.5rem]:pb-1">
+        <span className={cn("flex min-w-0 items-start", COLUMN_GAP_CLASS)}>
+          {/* The title, and under it on the same left edge why the row waits: stacked at every width, never trailing it. */}
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="flex h-5 min-w-0 items-center gap-2">
+              {titleText}
+              {hostGlyph(meta.environmentId, host?.offline ? `${host.name} is offline` : undefined)}
+            </span>
+            {detail ? (
               <CutTip text={detail}>
-                <span className={cn("min-w-0 truncate text-xs text-muted-foreground", WHOLE_TEXT)} data-row-status aria-label={statusLabel}>
+                <span className={cn("min-w-0 truncate text-xs leading-4 text-muted-foreground", WHOLE_TEXT)} data-row-status aria-label={statusLabel}>
                   {detail}
                 </span>
               </CutTip>
-              {lineEnd}
-            </span>
-          ) : detail ? (
-            <CutTip text={detail}>
-              <span className={cn("min-w-0 flex-1 truncate text-xs text-muted-foreground @max-[32.5rem]:order-last @max-[32.5rem]:basis-full @max-[32.5rem]:pb-1", WHOLE_TEXT)} data-row-status aria-label={statusLabel}>
-                {detail}
-              </span>
-            </CutTip>
-          ) : (
-            <>
+            ) : (
               <span className="sr-only" data-row-status>
                 {statusLabel}
               </span>
-              {lineEnd}
-            </>
-          )}
+            )}
+          </span>
           {ends}
         </span>
         {picked}
@@ -589,175 +589,134 @@ export function MasterRowView({
   }
 
   const glyph = marksAtRest(state) ? <StatusMark state={state} word={false} {...(progress ? { "aria-label": statusLabel } : { "aria-hidden": true })} /> : null;
+  const working = group === "working";
+  // Done: the percent, the bar under it on the same left edge (its fill is the percent), and under the bar the tally,
+  // which is the handle that opens the tasks. `under`: its place in a pane under 28rem, under the thread's status.
+  const doneCell = (under: boolean) =>
+    progress && percent !== null ? (
+      <span className={cn("min-w-0 flex-col", under ? "hidden pt-1.5 @max-[28rem]:flex" : cn(DONE_COLUMN_CLASS, "flex"))} data-done={under ? "under" : ""}>
+        <span className={cn(FIGURE_CLASS, state === "working" ? "text-foreground" : "text-muted-foreground")} data-percent>
+          {percent}%<span className="sr-only"> done</span>
+        </span>
+        <span className="flex h-3 items-center">
+          <Progress value={percent} max={100} fill={state === "working" ? "foreground" : "muted"} aria-hidden data-bar className="w-full" />
+        </span>
+        {/* The whole tally line is the press; its hit area reaches up over the bar. Its click and keys stay off the row, which would open the thread. */}
+        <CollapsibleTrigger
+          aria-label={`Tasks: ${String(progress.done)} of ${String(progress.total)} done`}
+          onClick={stop}
+          onKeyDown={stop}
+          className={cn("relative -mx-1 flex h-4 w-fit max-w-[calc(100%+8px)] min-w-0 items-center gap-1 rounded-sm px-1 text-xs leading-4 text-muted-foreground tabular-nums after:absolute after:inset-x-0 after:-top-3 after:bottom-0 after:content-['']", ROW_PRESS)}
+          data-task-press
+        >
+          <span className="min-w-0 truncate" dir="ltr" data-bar-tally>
+            {tallyWords(progress.done, progress.total)}
+          </span>
+          <ChevronRight aria-hidden className={cn("size-3 shrink-0", DISCLOSURE_CHEVRON, tasksOpen && "rotate-90")} />
+        </CollapsibleTrigger>
+      </span>
+    ) : tally ? (
+      <span className={cn("min-w-0 truncate text-xs leading-5 text-muted-foreground tabular-nums", under ? "hidden @max-[28rem]:block" : cn(DONE_COLUMN_CLASS, "block"))} data-tally={under ? "under" : ""}>
+        {tally}
+      </span>
+    ) : under ? null : (
+      <span className={DONE_COLUMN_CLASS} />
+    );
+  // The row's line, under the title on its left edge. A thread's own words are whole: two lines, four where the
+  // column is narrow (a status is a hundred characters at most), and whole on hover when an older one is longer.
+  const plainLine = working && line.word === false;
+  const saidLine = !detail ? null : plainLine ? (
+    <CutTip text={said13}>
+      <span className={cn("line-clamp-4 min-w-0 text-xs leading-4 text-pretty [overflow-wrap:anywhere]", fresher ? "text-foreground" : "text-muted-foreground")} data-row-said>
+        {said13}
+      </span>
+    </CutTip>
+  ) : (
+    <CutTip text={detail}>
+      <StatusMark state={state} glyph={false} word={line.word} detail={detail || undefined} className={cn("min-w-0 flex-1", toned && TONED, fresher && NEW_LINE, WHOLE_LINE)} />
+    </CutTip>
+  );
   return (
-    <Item {...rowProps} className={cn(ROW, "items-start py-1.5")}>
-      {/* Line one: the type's glyph, the title, the host; then the model's column and the clock's. */}
-      {lead}
-      <span className={cn("flex min-w-0 gap-2", ask ? "min-h-5 items-center @max-[32rem]:items-start" : "h-5 items-center")}>
-        <span className="flex min-w-16 flex-1 items-center gap-2">
-          {titleText}
-          {hostGlyph(meta.environmentId, host?.offline ? `${host.name} is offline` : undefined)}
-        </span>
-        {ends}
-      </span>
-
-      {/* Line two: the status glyph hangs under the type's, so the line starts under the title. */}
-      <span className="flex h-4 items-center justify-center" data-row-glyph>
-        {glyph}
-      </span>
-      {progress ? (
-        <TaskBar bar={progress} working={state === "working"} todos={tasks} open={tasksOpen} onOpenChange={(next) => onTasksOpen?.(next ? true : undefined)} aside={detail} asideNew={fresher} asideLead={whenMark} asideEnd={lineEnd} asideRef={statusLine} barEnd={factEnd} eta={due && !host?.offline ? digest.eta : undefined} now={now || undefined} />
-      ) : (
-        <span ref={statusLine} className="flex min-h-4 min-w-0 items-center gap-x-2 @max-[32rem]:flex-wrap @max-[32rem]:items-start" data-row-status>
+    <Item {...rowProps} className={cn(ROW, "items-start", working ? WORKING_ROW_CLASS : "py-1.5")}>
+      {/* The task list's press is in the Done cell and its list under the row's lines: one disclosure around both, with no box of its own. */}
+      <Collapsible open={tasksOpen} onOpenChange={(next) => onTasksOpen?.(next ? true : undefined)} className="contents" data-task-bar={progress ? "" : undefined}>
+        {/* The lead column: the type's glyph and the state's on line one; under them, on the status's own line, when it was said. */}
+        <span ref={ageLine} className="flex min-w-0 flex-wrap content-start items-center gap-x-1.5" data-row-lead>
+          {lead}
+          <span className="flex h-5 shrink-0 items-center @max-[28rem]:h-4" data-row-glyph>
+            {glyph}
+          </span>
           {whenMark}
-          <CutTip text={detail}>
-            <StatusMark state={state} glyph={false} word={line.word} detail={detail || undefined} aria-label={statusLabel} className={cn("min-w-0", lineEnd ? "@max-[32rem]:flex-1" : "flex-1", toned && TONED, fresher && NEW_LINE, when ? WHOLE_STATUS_LINE : WHOLE_LINE)} />
-          </CutTip>
-          {/* A count follows the words of what the thread runs; what ends the line (the tally, a fix) stays at its end. */}
-          {lineEnd}
-          {lineEnd ? <span className="flex-1 @max-[32rem]:hidden" /> : null}
-          {tally ? (
-            <span className="shrink-0 text-xs text-muted-foreground tabular-nums" data-tally>
-              {tally}
-            </span>
-          ) : null}
-          {/* An amber fact or a slip stands at the line's very end, under the row's clock, apart from the words. In a
-              narrow pane there is no room for it beside them: it takes a line of its own, at the same edge. */}
-          {factEnd ? <span className="flex shrink-0 @max-[32rem]:order-last @max-[32rem]:basis-full @max-[32rem]:justify-end">{factEnd}</span> : null}
-          {fix ? (
-            // 20px in a 16px line: the button's own 2px above and under, so the row keeps its 48px.
-            <Button variant="secondary" size="xs" className="-my-0.5 h-5 shrink-0" onClick={fixing.press} onKeyDown={stop} disabled={fixing.busy} aria-busy={fixing.busy || undefined} data-fix>
-              <BusyLabel busy={fixing.busy} label={fix.label} />
-            </Button>
-          ) : null}
         </span>
-      )}
+        <span className={cn("grid min-w-0 items-start", COLUMN_GAP_CLASS, COLUMNS_CLASS)}>
+          {/* The thread: its title, and under it on the same left edge its line. */}
+          <span ref={statusLine} className="flex min-w-0 flex-col" data-row-thread>
+            <span className={cn("flex min-w-0 gap-2", ask ? "min-h-5 items-center @max-[32rem]:items-start" : "h-5 items-center")}>
+              {titleText}
+              {hostGlyph(meta.environmentId, host?.offline ? `${host.name} is offline` : undefined)}
+            </span>
+            {/* A bar row's glyph names its status for a reader, so the words here are the eye's alone; any other row's line carries the name. */}
+            <span aria-hidden={progress ? true : undefined} aria-label={progress ? undefined : statusLabel} role={progress ? undefined : "group"} className="flex min-h-4 min-w-0 items-start gap-x-2" data-row-status>
+              {saidLine}
+              {fix ? (
+                // 20px in a 16px line: the button's own 2px above and under.
+                <Button variant="secondary" size="xs" className="-my-0.5 ms-auto h-5 shrink-0" onClick={fixing.press} onKeyDown={stop} disabled={fixing.busy} aria-busy={fixing.busy || undefined} data-fix>
+                  <BusyLabel busy={fixing.busy} label={fix.label} />
+                </Button>
+              ) : null}
+            </span>
+            {whenUnder}
+            {doneCell(true)}
+          </span>
+          {/* Model: the provider's mark and the model's name, and over them on hover the row's actions. */}
+          <span className={cn(MODEL_COLUMN_CLASS, "relative h-5")} data-model-column>
+            {modelMark}
+            {actions}
+          </span>
+          {doneCell(false)}
+          {dueCell}
+        </span>
 
-      {agents ? (
-        <>
-          <span />
-          <AgentLines agents={agents} hostGlyph={hostGlyph} onOpen={onOpen} />
-        </>
-      ) : null}
+        {agents ? (
+          <>
+            <span />
+            <AgentLines agents={agents} hostGlyph={hostGlyph} onOpen={onOpen} />
+          </>
+        ) : null}
 
-      {/* A prototype showing looks: the pictures he is asked to pick from, 6px under the line that says how many. */}
-      {digest.looks?.showing ? (
-        <>
-          <span />
-          <LookStrip environmentId={meta.environmentId} looks={digest.looks} className="pt-1.5 pb-0.5" />
-        </>
-      ) : null}
+        {/* The open task list, on the row's own columns: each task's mark in the lead column, its words on the
+            thread's edge, when it is expected done on the Done by edge. */}
+        {progress ? (
+          <CollapsibleContent className="col-span-full" data-task-fold>
+            <TaskRows size="compact" tasks={timedTasks(tasks, state === "working", due && !host?.offline ? digest.eta : undefined, now || undefined)} className={TASK_FOLD_CLASS} />
+          </CollapsibleContent>
+        ) : null}
+
+        {/* A prototype showing looks: the pictures he is asked to pick from, 6px under the line that says how many. */}
+        {digest.looks?.showing ? (
+          <>
+            <span />
+            <LookStrip environmentId={meta.environmentId} looks={digest.looks} className="pt-1.5 pb-0.5" />
+          </>
+        ) : null}
+      </Collapsible>
 
       {picked}
-      {actions}
     </Item>
   );
 }
 
-/** The bar is 35% of the board pane, never under 160px: the pane is the
- *  board's row list, a size container (`@container` on MasterView's
- *  `data-board-pane`, the width of the scroller's content box), so `cqw` reads the same pane on every row and every bar is
- *  one width. No cap: in a column too narrow for the bar, its tally and
- *  chevron, the bar shrinks and they never do. The open list keeps the
- *  column's width, its rows truncating at the column's edge.
- *  Literal classes: Tailwind reads no built ones. */
-export const TASK_BAR_CLASS = "min-w-0 shrink w-[max(160px,35cqw)]";
-export const TASK_FOLD_CLASS = "py-0.5";
+/** The open task list on the row's columns: each task's mark stands in the lead column and its words on the
+ *  thread's edge (the mark's 12px, this margin and the list's 8px gap make the lead column and its gap); what it
+ *  ends with is on the Done by edge. Literal classes: Tailwind reads no built ones. */
+export const TASK_FOLD_CLASS = "pt-1.5 [&_.task-mark]:me-[60px] @max-[28rem]:[&_.task-mark]:me-1";
 
-/** A bar row's two lines under its title and the task list they fold open.
- *  The bar line: the 4px bar (foreground while the thread works, muted in
- *  every other state), the tally and a chevron, one button. Under it, on
- *  the bar's left edge and at the row's full text width, the row's own line
- *  in the muted ink, one line cut with an ellipsis and whole on hover. That
- *  line keeps its 16px with nothing to say, so a bar row at rest is always
- *  64px; with the list open and nothing to say it gives way, the list's
- *  running row saying the task. The list is folded until he opens it, on
- *  the standard Fold row (DESIGN.md), under both lines; the bar's fill is
- *  Progress's own and moves only when a task ticks. Its click and keys stay
- *  off the row, which would open the thread. */
 /** The fold's tasks, each one not done with when it is expected to end. */
 function timedTasks(todos: ReturnType<typeof taskList>, working: boolean, eta: BoardDigest["eta"], now = Date.now()): ReturnType<typeof tasksOf> {
   const tasks = tasksOf(todos, 0, working);
   if (!eta?.steps?.length) return tasks;
   const dues = taskDues(todos, eta, now);
   return tasks.map((task, i) => (dues[i] ? { ...task, due: dues[i] } : task));
-}
-
-function TaskBar({
-  bar,
-  working,
-  todos,
-  open,
-  onOpenChange,
-  aside,
-  asideNew = false,
-  asideLead,
-  asideEnd,
-  asideRef,
-  barEnd,
-  eta,
-  now,
-}: {
-  /** The line under the bar, for the fade of a status that changed (boardMotion.ts `useLiveFade`). */
-  asideRef?: Ref<HTMLDivElement>;
-  bar: { done: number; total: number };
-  /** The thread's times, where its row shows them: each task not done ends its line with when it is expected done. */
-  eta?: BoardDigest["eta"];
-  now?: number;
-  /** The row's line, under the bar. */
-  aside?: string;
-  /** The line is newer than he has seen. */
-  asideNew?: boolean;
-  /** What stands before the line, in a column of its own (when the status was posted). */
-  asideLead?: ReactNode;
-  /** What follows the line's words, uncut (a count, with the line of what the thread runs). */
-  asideEnd?: ReactNode;
-  /** What stands at the bar line's end, apart from the bar and its tally (the row's fact). */
-  barEnd?: ReactNode;
-  working: boolean;
-  todos: ReturnType<typeof taskList>;
-  open: boolean;
-  onOpenChange?: (open: boolean) => void;
-}) {
-  return (
-    <Collapsible open={open} onOpenChange={(next) => onOpenChange?.(next)} className="min-w-0" data-task-bar>
-      <div className="flex h-4 min-w-0 items-center gap-2" data-bar-line>
-        {/* Its hit area reaches 4px up into the title's line and stops at the bar line's foot: the status line under it is the row's press. */}
-        <CollapsibleTrigger
-          aria-label={`Tasks: ${String(bar.done)} of ${String(bar.total)} done`}
-          onClick={stop}
-          onKeyDown={stop}
-          className={cn("relative -mx-1 flex h-4 w-fit max-w-[calc(100%+8px)] min-w-0 shrink items-center gap-2 rounded-sm px-1 after:absolute after:inset-x-0 after:-top-1 after:bottom-0 after:content-['']", ROW_PRESS)}
-        >
-          <Progress value={bar.done} max={bar.total} fill={working ? "foreground" : "muted"} aria-hidden data-bar className={TASK_BAR_CLASS} />
-          <span className="shrink-0 text-xs text-muted-foreground tabular-nums" dir="ltr" data-bar-tally>
-            {bar.done}/{bar.total}
-          </span>
-          <ChevronRight aria-hidden className={cn("size-3 shrink-0 text-muted-foreground", DISCLOSURE_CHEVRON, open && "rotate-90")} />
-        </CollapsibleTrigger>
-        {/* At the line's end, under the row's clock: the bar gives way, never the fact. */}
-        {barEnd ? <span className="ms-auto flex shrink-0">{barEnd}</span> : null}
-      </div>
-      {aside || asideEnd || !open ? (
-        // A count wraps under the words of what the thread runs in a narrow pane; a status keeps its time beside it.
-        // The glyph's label names the row's status for a reader: the words on this line are the eye's alone.
-        <div ref={asideRef} aria-hidden className={cn("flex min-h-4 min-w-0 items-center gap-x-2 @max-[32rem]:items-start", asideEnd ? "@max-[32rem]:flex-wrap" : undefined)} data-row-status>
-          {aside ? asideLead : null}
-          {aside ? (
-            <CutTip text={aside}>
-              <span className={cn("min-w-0 truncate text-xs leading-4", asideLead ? WHOLE_STATUS_TEXT : WHOLE_TEXT, asideNew ? "text-foreground" : "text-muted-foreground")} data-bar-aside>
-                {aside}
-              </span>
-            </CutTip>
-          ) : null}
-          {asideEnd}
-        </div>
-      ) : null}
-      <CollapsibleContent data-task-fold>
-        <TaskRows size="compact" tasks={timedTasks(todos, working, eta, now)} className={TASK_FOLD_CLASS} />
-      </CollapsibleContent>
-    </Collapsible>
-  );
 }
 
 function RowAction({

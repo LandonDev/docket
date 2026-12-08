@@ -725,6 +725,32 @@ A run of facts of one kind is one comma sentence (`Facts`,
 surfaces/settings/hosts/Facts.tsx: a span each, 4px apart, the comma drawn
 after all but the last), never facts set apart by space alone.
 
+**Grounded text.** Landon, 2026-12-08: "I don't like things next to each
+other that is different fonts/sizes without being grounded to something …
+All text should be grounded to right/left/top/under/etc." Every text sits
+on an edge it shares with what is above and below it, and this rule wins
+over any older line above that lets a smaller fact trail a larger one.
+A secondary fact stacks under its primary on the same edge; it never
+follows it on the line in a smaller or lighter face. Two texts of
+different size or weight share a line only when each stands in its own
+column, on that column's own left or right edge, and the column is the
+same on every row under a quiet heading on that edge. A component uses
+two sizes at most (the row's 13px and 12px); hierarchy is weight and ink
+first, then position, never a third size. A mark with its name (a model's
+image and its name) and one sentence with its count are one size and may
+share a line. Numbers and times are right-aligned in tabular figures.
+There is more room between two objects than inside one. An identity image
+(a provider's mark) stays with its name. The test: cover all but one
+text; you can name the edge it sits on and what is right above or below
+it on that edge. "It is next to the other thing" fails. The example is
+the board's Working row (src/renderer/src/surfaces/threads/master/
+columns.ts and MasterRow.tsx; docs/LAYOUT.md "Master", "The rows, on
+columns"): a lead column with the row's glyphs and under them when its
+status was said; the thread with its title and under it its status; the
+Model column; Done with the percent, under it the bar, under that the
+tally; Done by with the finish and under it how late it is. A council
+that reviews board work is given this rule and its test as a check.
+
 Other rules: nothing is said twice (a count in the title is not repeated in
 the body); nothing is explained that the layout already shows; labels are
 nouns, buttons are verbs; a chip or badge exists only when it carries a

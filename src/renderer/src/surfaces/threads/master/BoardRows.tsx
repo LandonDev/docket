@@ -16,7 +16,7 @@ import { tallyRender } from "../../../lib/devRenders";
 import { useNow } from "../../../lib/duration";
 import { clockOf, DONE_BY, type LimitRow } from "./boardModel";
 import { useLiveFade } from "./boardMotion";
-import { CLOCK_COLUMN_CLASS, DUE_CLOCK_CLASS, useBusy } from "./MasterRow";
+import { CLOCK_COLUMN_CLASS, DUE_CLOCK_CLASS, LEAD_GRID_CLASS, useBusy } from "./MasterRow";
 import { consoleLines, hasConsole, nearBottom, stepDetail, stepState, stepTime, stepWord, type LiveStep } from "./steps";
 import type { Rules } from "./useMasterModel";
 import { CutTip } from "../../../components/cutTip";
@@ -37,11 +37,11 @@ import { CutTip } from "../../../components/cutTip";
  * and until when, with its one press at rest.
  */
 
-const ROW = "group relative grid grid-cols-[16px_1fr] items-start gap-x-2 gap-y-0 rounded-md px-2 py-1.5";
+const ROW = cn("group relative grid items-start gap-x-2 gap-y-0 rounded-md px-2 py-1.5", LEAD_GRID_CLASS);
 const REVEALS = reveal("", { row: true, overlay: true });
 const YIELDS = yields("");
 const TONED = "**:data-[slot=status-detail]:text-current";
-const LEAD = "flex h-5 items-center justify-center text-muted-foreground";
+const LEAD = "flex h-5 items-center text-muted-foreground";
 const stop = (e: { stopPropagation(): void }) => e.stopPropagation();
 /** A word button in a 16px line: 20px tall with 2px of its own above and under, so the row keeps its 48px. */
 const LINE_BUTTON = "-my-0.5 h-5 shrink-0";
@@ -150,7 +150,7 @@ export const StepRow = memo(function StepRow({ step, rules, onStop, onRerun, hel
         )}
       </span>
 
-      <span className="flex h-4 items-center justify-center">
+      <span className="flex h-4 items-center">
         <StatusMark state={stepState(step.status)} word={false} aria-hidden />
       </span>
       <span className="flex h-4 min-w-0 items-center gap-2" data-step-detail>
@@ -296,7 +296,7 @@ export const NeedRow = memo(function NeedRow({
   return (
     <Item size="xs" role="button" tabIndex={0} onClick={onReply} onKeyDown={onKey} className={cn(ROW, "cursor-default", ROW_PRESS, "[&:has(button:active)]:bg-foreground/5")} data-need={need.id} data-kind="need">
       {/* The ask is his: the amber mark leads it, where a thread's type glyph would sit. */}
-      <span className="flex h-5 items-center justify-center">
+      <span className="flex h-5 items-center">
         <StatusMark state="waiting" word={false} aria-hidden />
       </span>
       {/* In a pane under 32rem the ask and its detail take a second line: the part a narrow pane cuts is the part he must answer. */}
@@ -381,7 +381,7 @@ export const LimitRowView = memo(function LimitRowView({
           {clock}
         </span>
       </span>
-      <span className="flex h-4 items-center justify-center">
+      <span className="flex h-4 items-center">
         <StatusMark state={state} word={false} aria-hidden />
       </span>
       <span className="flex h-4 min-w-0 items-center gap-2">

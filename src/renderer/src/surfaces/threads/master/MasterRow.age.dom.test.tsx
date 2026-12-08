@@ -7,12 +7,13 @@ import FIXTURES from "./MasterRow.fixtures";
 
 /**
  * A Working row whose line is the thread's own status says when the thread
- * posted it, first, in a quiet column of its own (`[data-line-age]`,
- * rowBody.ts `statusWhen`), then the sentence alone. An amber fact or a
- * slip stands apart at the end of the row's second line, with no comma; the
- * row's name says all three to a reader. A line that says what the thread
- * runs has no time of its own, nor has a question, a cause or a landed
- * row's summary.
+ * posted it in the lead column, on the sentence's own line (`[data-line-age]`,
+ * rowBody.ts `statusWhen`), and the sentence alone in the thread's column; in
+ * a pane under 28rem the age goes under the sentence instead
+ * (`[data-line-age="under"]`). An amber fact or a slip stands under the
+ * finish on the Done by edge, never on the sentence's line; the row's name
+ * says all three to a reader. A line that says what the thread runs has no
+ * time of its own, nor has a question, a cause or a landed row's summary.
  */
 const base = FIXTURES[0].props as Parameters<typeof MasterRowView>[0];
 // Monday, December 7, 2026, 7:12 AM in America/Chicago.
@@ -32,10 +33,11 @@ const build = { ...base.meta, threadType: "implementation" as const, statusDetai
 const saidAt = (at: number, state = "Two tests are left"): BoardDigest => ({ since: 0, state, stateAt: at });
 const said = (minutes: number, state?: string): BoardDigest => saidAt(NOW - minutes * MIN, state);
 const QUIET = { line: "Running the upload test", since: NOW - 30 * MIN, item: "t1", quietSince: NOW - 11 * MIN, lastOutputAt: NOW - 11 * MIN } as Busy;
-const age = (c: HTMLElement) => c.querySelector<HTMLElement>("[data-line-age]");
-/** The status line under the bar: the one that holds the status's words. */
-const barStatus = (c: HTMLElement) => c.querySelector("[data-bar-aside]")!.closest<HTMLElement>("[data-row-status]")!;
-const NARROW_END = ["@max-[32rem]:order-last", "@max-[32rem]:basis-full", "@max-[32rem]:justify-end"];
+/** The age in the lead column (its twin under the sentence is `[data-line-age="under"]`). */
+const age = (c: HTMLElement) => c.querySelector<HTMLElement>("[data-row-lead] [data-line-age]");
+/** The count joins the sentence with no-break spaces, so "14 of 40" never breaks across lines. */
+const NB = "\u00a0";
+const sentence = (c: HTMLElement) => c.querySelector<HTMLElement>("[data-row-said]");
 
 afterEach(cleanup);
 
@@ -62,125 +64,121 @@ describe("a row's status time", () => {
     }
   });
 
-  it("stands first on a row with no bar, in its own column, then the sentence alone with no comma", () => {
+  it("stands in the lead column on the sentence's line, the sentence alone in the thread's column with no comma", () => {
     const c = row({ meta: chat, digest: said(4) });
-    const status = c.querySelector<HTMLElement>("[data-row-status]")!;
     const a = age(c)!;
-    expect(status.firstElementChild).toBe(a);
     expect(a.textContent).toBe("4 min ago");
-    expect(status.textContent).toBe("4 min agoTwo tests are left");
-    expect(status.textContent).not.toContain(",");
-    // A column that never wraps or gives way, muted, and the eye's alone.
-    expect(classes(a)).toEqual(expect.arrayContaining(["w-[72px]", "shrink-0", "truncate", "text-muted-foreground"]));
+    // After the glyphs, on its own line of the lead column.
+    expect(a.previousElementSibling!.hasAttribute("data-row-glyph")).toBe(true);
+    expect(classes(a)).toEqual(expect.arrayContaining(["basis-full", "truncate", "text-muted-foreground", "tabular-nums"]));
     expect(a.getAttribute("aria-hidden")).toBe("true");
-    // Beside the column the status wraps whole in a narrow pane.
-    expect(classes(status.querySelector("[aria-label]"))).toEqual(expect.arrayContaining(["@max-[32rem]:**:data-[slot=status-detail]:line-clamp-4", "@max-[32rem]:**:data-[slot=status-detail]:whitespace-normal"]));
+    const status = c.querySelector<HTMLElement>("[data-row-status]")!;
+    expect(status.textContent).toBe("Two tests are left");
+    expect(status.contains(a)).toBe(false);
     expect(c.querySelector("[data-line-fact]")).toBeNull();
+    // Under 28rem the lead column is the glyph's alone: the age goes under the sentence, on its edge.
+    expect(classes(a)).toContain("@max-[28rem]:hidden");
+    const under = c.querySelector('[data-line-age="under"]')!;
+    expect(under.textContent).toBe("4 min ago");
+    expect(status.nextElementSibling).toBe(under);
+    expect(classes(under)).toEqual(expect.arrayContaining(["hidden", "@max-[28rem]:block"]));
   });
 
-  it("stands first on the status line under the task bar", () => {
+  it("stands in the lead column on a bar row too, the sentence whole in up to four lines at every width", () => {
     const c = row({ meta: build, digest: { ...said(125, "Wiring the board"), todos } });
-    const status = barStatus(c);
-    expect(status.firstElementChild).toBe(age(c));
     expect(age(c)!.textContent).toBe("5:07 AM");
-    const words = c.querySelector("[data-bar-aside]")!;
+    const words = sentence(c)!;
     expect(words.textContent).toBe("Wiring the board");
-    expect(classes(words)).toEqual(expect.arrayContaining(["@max-[32rem]:line-clamp-4", "@max-[32rem]:whitespace-normal", "@max-[32rem]:[overflow-wrap:anywhere]"]));
+    expect(classes(words)).toEqual(expect.arrayContaining(["line-clamp-4", "[overflow-wrap:anywhere]"]));
+    expect(classes(words).some((x) => x.includes("line-clamp-2"))).toBe(false);
   });
 
   it("stays muted on a status he has not seen, whose words read in the foreground", () => {
     const c = row({ newLine: true, meta: build, digest: { ...said(0, "Wiring the board"), todos } });
-    expect(classes(c.querySelector("[data-bar-aside]"))).toContain("text-foreground");
+    expect(classes(sentence(c))).toContain("text-foreground");
     expect(age(c)!.textContent).toBe("just now");
     expect(classes(age(c))).toContain("text-muted-foreground");
     expect(classes(age(c))).not.toContain("text-foreground");
   });
 
-  it("leaves the amber fact apart at the end of the bar's line, with no comma", () => {
+  it("leaves the amber fact under the finish on a bar row, off the sentence's line", () => {
     const c = row({ meta: { ...build, busyWith: QUIET }, digest: { ...said(7, "Wiring the board"), todos } });
     const fact = c.querySelector<HTMLElement>("[data-line-fact]")!;
     expect(fact.textContent).toBe("no output for 11m");
     expect(fact.getAttribute("data-quiet")).toBe("true");
     expect(classes(fact)).toContain("text-warning");
-    expect(c.querySelector("[data-bar-line]")!.lastElementChild).toBe(fact.parentElement);
-    expect(classes(fact.parentElement)).toContain("ms-auto");
-    // Not on the status's line: that line is its time and the sentence.
-    expect(barStatus(c).querySelector("[data-line-fact]")).toBeNull();
-    expect(barStatus(c).textContent).toBe("7 min agoWiring the board");
+    const cell = c.querySelector("[data-due-cell]")!;
+    expect(cell.lastElementChild).toBe(fact);
+    expect(cell.firstElementChild!.hasAttribute("data-clock")).toBe(true);
+    expect(c.querySelector("[data-row-status]")!.textContent).toBe("Wiring the board");
   });
 
-  it("leaves the amber fact apart at the end of a row with no bar, on a line of its own in a narrow pane", () => {
+  it("leaves the amber fact under the finish on a row with no bar, whether its line has a time or not", () => {
     const c = row({ meta: { ...chat, busyWith: QUIET }, digest: said(7, "Large files stall") });
-    const status = c.querySelector<HTMLElement>("[data-row-status]")!;
     const fact = c.querySelector<HTMLElement>("[data-line-fact]")!;
     expect(fact.textContent).toBe("no output for 11m");
-    expect(fact.getAttribute("data-quiet")).toBe("true");
-    expect(classes(fact)).toContain("text-warning");
     expect(fact.getAttribute("aria-hidden")).toBe("true");
-    const wrapper = fact.parentElement!;
-    expect(status.lastElementChild).toBe(wrapper);
-    expect(classes(wrapper)).toEqual(expect.arrayContaining(NARROW_END));
-    expect(status.firstElementChild).toBe(age(c));
-    expect(status.textContent).toBe("7 min agoLarge files stallno output for 11m");
+    expect(fact.closest("[data-due-cell]")).not.toBeNull();
+    expect(c.querySelector("[data-row-status]")!.textContent).toBe("Large files stall");
+    expect(age(c)!.textContent).toBe("7 min ago");
     cleanup();
-    // Beside a line with no time too: an amber fact never squeezes the words in a narrow pane.
+    // Beside a line with no time too: what it runs, alone, and the amber fact in its own place.
     const untimed = row({ meta: { ...chat, busyWith: QUIET }, digest: { since: 0 } });
-    expect(untimed.querySelector("[data-row-status] [data-slot=status-detail]")?.textContent).toBe("Running the upload test");
-    expect(classes(untimed.querySelector("[data-line-fact]")!.parentElement)).toEqual(expect.arrayContaining(NARROW_END));
+    expect(sentence(untimed)?.textContent).toBe("Running the upload test");
+    expect(untimed.querySelector("[data-line-fact]")!.closest("[data-due-cell]")).not.toBeNull();
   });
 
-  it("stands after the tally, at the line's very end under the clock, on a row with no bar that has tasks", () => {
+  it("each in its own column on a row with no bar that has tasks: the age in the lead, the tally in Done, the fact in Done by", () => {
     const c = row({ meta: { ...chat, busyWith: QUIET }, digest: { ...said(7, "Large files stall"), todos } });
-    const status = c.querySelector<HTMLElement>("[data-row-status]")!;
-    const tally = status.querySelector("[data-tally]")!;
-    const wrapper = status.querySelector("[data-line-fact]")!.parentElement!;
-    expect(tally.textContent).toBe("1/3");
-    expect(tally.nextElementSibling).toBe(wrapper);
-    expect(status.lastElementChild).toBe(wrapper);
+    expect(c.querySelector('[data-tally=""]')!.textContent).toBe("1 of 3 tasks");
+    expect(c.querySelector("[data-row-status] [data-tally], [data-row-status] [data-line-fact]")).toBeNull();
+    expect(c.querySelector("[data-due-cell] [data-line-fact]")).not.toBeNull();
+    expect(age(c)!.textContent).toBe("7 min ago");
   });
 
   it("keeps a status and its time under the open task list though the task in hand has the same words", () => {
     const c = row({ tasksOpen: true, meta: build, digest: { ...said(4, "Wire the board"), todos } });
-    expect(c.querySelector("[data-bar-aside]")?.textContent).toBe("Wire the board");
+    expect(sentence(c)?.textContent).toBe("Wire the board");
     expect(age(c)?.textContent).toBe("4 min ago");
     cleanup();
     // The task in hand alone is said by the open list's running row, not twice.
     const task = row({ tasksOpen: true, meta: build, digest: { since: 0, todos } });
-    expect(task.querySelector("[data-bar-aside]")).toBeNull();
+    expect(sentence(task)).toBeNull();
   });
 
   it("keeps a run line's count though the host wrote the line with a full stop", () => {
     const busy = { line: "Running the sign-in tests.", since: NOW - 30 * MIN, item: "t1", lastOutputAt: NOW - 20_000, count: { done: 14, total: 40 } } as Busy;
     const c = row({ meta: { ...chat, busyWith: busy }, digest: { since: 0 } });
-    expect(c.querySelector("[data-row-status]")!.textContent).toBe("Running the sign-in tests, 14 of 40");
+    expect(c.querySelector("[data-row-status]")!.textContent).toBe(`Running the sign-in tests, 14${NB}of${NB}40`);
   });
 
-  it("names a bar row's status once for a reader: the glyph's label, with the words on screen hidden from one", () => {
+  it("names a bar row's status for a reader on the glyph, with its time and the fact", () => {
     const c = row({ meta: { ...build, busyWith: QUIET }, digest: { ...said(7, "Wiring the board"), todos } });
-    expect(barStatus(c).getAttribute("aria-hidden")).toBe("true");
     expect(c.querySelectorAll('[aria-label*="Wiring the board"]')).toHaveLength(1);
+    expect(c.querySelector("[data-row-glyph] [aria-label]")?.getAttribute("aria-label")).toBe("Working: Wiring the board, 7 min ago, no output for 11m");
   });
 
   it("is said to a reader after the status, then the fact", () => {
     const plain = row({ meta: chat, digest: said(4) });
-    expect(plain.querySelector("[data-row-status] [aria-label]")?.getAttribute("aria-label")).toBe("Working: Two tests are left, 4 min ago");
+    expect(plain.querySelector("[data-row-status]")?.getAttribute("aria-label")).toBe("Working: Two tests are left, 4 min ago");
     cleanup();
     const quiet = row({ meta: { ...build, busyWith: QUIET }, digest: { ...said(7, "Wiring the board"), todos } });
     expect(quiet.querySelector('[aria-label$=", no output for 11m"]')?.getAttribute("aria-label")).toMatch(/Wiring the board, 7 min ago, no output for 11m$/);
   });
 
-  it("is not shown where the line is what the thread runs: that line keeps its count or last output after a comma", () => {
+  it("is not shown where the line is what the thread runs: that line keeps its last output after a comma, as one text", () => {
     const busy = { line: "Running the sign-in tests", since: NOW - 30 * MIN, item: "t1", lastOutputAt: NOW - 4 * MIN } as Busy;
     const c = row({ meta: { ...chat, busyWith: busy }, digest: { since: 0, stateAt: NOW - 9 * MIN } });
-    expect(c.querySelector('[data-slot="status-detail"]')?.textContent).toBe("Running the sign-in tests");
+    expect(sentence(c)?.textContent).toBe(`Running the sign-in tests, last${NB}output${NB}4m${NB}ago`);
     expect(age(c)).toBeNull();
-    expect(c.querySelector("[data-line-fact]")?.textContent).toBe(", last output 4m ago");
+    expect(c.querySelector("[data-line-fact]")).toBeNull();
   });
 
   it("takes no fact of the command when the status and the line it runs say the same words", () => {
     const busy = { line: "Running the tests", since: NOW - 30 * MIN, item: "t1", lastOutputAt: NOW - 20_000, count: { done: 14, total: 40 } } as Busy;
     const c = row({ meta: { ...chat, busyWith: busy }, digest: { since: 0, state: "Running the tests", stateAt: NOW - 20_000 } });
-    expect(c.querySelector("[data-row-status]")!.textContent).toBe("just nowRunning the tests");
+    expect(c.querySelector("[data-row-status]")!.textContent).toBe("Running the tests");
+    expect(age(c)!.textContent).toBe("just now");
     expect(c.querySelector("[data-line-fact]")).toBeNull();
   });
 
@@ -213,7 +211,7 @@ describe("a row's status time", () => {
       { group: "landed", dense: true, meta: { ...chat, threadType: "research", status: "idle" }, digest: said(4) },
     ] as Over[]) {
       const c = row(over);
-      expect(age(c)).toBeNull();
+      expect(c.querySelector("[data-line-age]")).toBeNull();
       cleanup();
     }
   });

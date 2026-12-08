@@ -4,10 +4,26 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../../../components/ui/tooltip";
 import { LimitRowView, NeedRow } from "./BoardRows";
+import { CLOCK_COLUMN_CLASS, LEAD_GRID_CLASS } from "./columns";
 
 afterEach(cleanup);
 
 const draw = (ui: React.ReactElement) => render(<TooltipProvider>{ui}</TooltipProvider>);
+const classes = (el: Element | null) => (el?.getAttribute("class") ?? "").split(/\s+/);
+/** The row stands on the board's lead column (72px, the glyph's 16px under 28rem); its mark sits at the column's
+ *  start, where a thread's type glyph does, and its clock ends its first line on the Done by column's right edge. */
+function onColumns(row: HTMLElement) {
+  expect(classes(row)).toEqual(expect.arrayContaining(LEAD_GRID_CLASS.split(" ")));
+  expect(classes(row)).not.toContain("grid-cols-[16px_1fr]");
+  const lead = row.firstElementChild!;
+  expect(lead.querySelector("svg, [data-slot='status-mark']")).not.toBeNull();
+  expect(classes(lead)).not.toContain("justify-center");
+  const clock = row.querySelector("[data-clock]")!;
+  expect(clock.parentElement!.lastElementChild).toBe(clock);
+  expect(clock.parentElement).toBe(row.children[1]);
+  expect(classes(clock)).toEqual(expect.arrayContaining(["w-24", "shrink-0", "text-right", "tabular-nums"]));
+  expect(classes(clock)).toEqual(expect.arrayContaining(CLOCK_COLUMN_CLASS.split(" ")));
+}
 const NEED = { id: "n1", title: "Enter the code Apple sent to your phone", detail: "Push notifications, on the Mac" };
 
 describe("a needs-you item", () => {
@@ -20,6 +36,16 @@ describe("a needs-you item", () => {
     expect(row.querySelector('[data-slot="status-mark"]')?.getAttribute("data-state")).toBe("waiting");
     // One line each, cut with an ellipsis: nothing here wraps.
     for (const part of ["[data-row-title]", "[data-need-detail]"]) expect(row.querySelector(part)!.className.split(/\s+/)).toContain("truncate");
+  });
+
+  it("stands on the board's columns: its amber mark in the lead column, its clock on the Done by edge, its detail under the title", () => {
+    const { container } = draw(<NeedRow need={NEED} clock="3m" onReply={() => {}} onDismiss={() => {}} />);
+    const row = container.querySelector('[data-need="n1"]') as HTMLElement;
+    onColumns(row);
+    // The detail's line keeps the lead column empty, so it starts on the title's edge.
+    const detail = row.querySelector("[data-need-detail]")!;
+    expect(detail.previousElementSibling?.tagName).toBe("SPAN");
+    expect(detail.previousElementSibling?.textContent).toBe("");
   });
 
   it("with no detail is its title's line alone", () => {
@@ -88,6 +114,16 @@ describe("a model's limit", () => {
     expect(fix.disabled).toBe(true);
     await act(async () => finish());
     expect(fix.disabled).toBe(false);
+  });
+
+  it("stands on the board's columns: its clock glyph and its state's mark in the lead column, its clock on the Done by edge", () => {
+    draw(<LimitRowView limit={LIMIT} clock="18m" />);
+    const row = document.querySelector<HTMLElement>("[data-kind='limit']")!;
+    onColumns(row);
+    // Line two's mark hangs under the glyph, at the column's start too.
+    const mark = row.children[2];
+    expect(mark.querySelector("[data-slot='status-mark']")).not.toBeNull();
+    expect(classes(mark)).not.toContain("justify-center");
   });
 
   it("sets a second way on beside the first when the threads split: both held while either runs", async () => {

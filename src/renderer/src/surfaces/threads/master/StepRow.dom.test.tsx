@@ -17,6 +17,7 @@ vi.mock("../../../components/ui/collapsible", async (importOriginal) => {
 
 import { TooltipProvider } from "../../../components/ui/tooltip";
 import { StepRow } from "./BoardRows";
+import { CLOCK_COLUMN_CLASS, LEAD_GRID_CLASS } from "./columns";
 import type { LiveStep } from "./steps";
 
 afterEach(cleanup);
@@ -46,6 +47,22 @@ const draw = (ui: React.ReactElement) => render(<TooltipProvider>{ui}</TooltipPr
 const row = () => document.querySelector('[data-step="gate"]') as HTMLElement;
 
 describe("a running step", () => {
+  it("stands on the board's columns: its glyph and its state's mark in the 72px lead column, its clock on the Done by edge", () => {
+    draw(<StepRow step={runningGate()} rules={RULES} clock={NOW} onStop={noop} />);
+    const classes = (el: Element | null) => (el?.getAttribute("class") ?? "").split(/\s+/);
+    expect(classes(row())).toEqual(expect.arrayContaining(LEAD_GRID_CLASS.split(" ")));
+    const [glyph, line, mark] = [...row().children];
+    expect(glyph.querySelector("svg")).not.toBeNull();
+    expect(mark.querySelector("[data-slot='status-mark']")).not.toBeNull();
+    // At the column's start, where a thread's type glyph and state mark stand, not centred in it.
+    for (const lead of [glyph, mark]) expect(classes(lead)).not.toContain("justify-center");
+    // The clock ends line one in the Done by column's 96px.
+    const clock = row().querySelector("[data-clock]")!;
+    expect(line.lastElementChild).toBe(clock);
+    expect(classes(clock)).toEqual(expect.arrayContaining(CLOCK_COLUMN_CLASS.split(" ")));
+    expect(classes(clock)).toContain("w-24");
+  });
+
   it("is a row with its progress and its time so far, its console closed at rest and opened by a press of the row", () => {
     draw(<StepRow step={runningGate()} rules={RULES} clock={NOW} onStop={noop} />);
     expect(row().dataset.stepStatus).toBe("running");

@@ -525,6 +525,7 @@ describe("the Updates section", () => {
     expect(words(boardItems({ ...input, account: undefined }))).not.toContain("@ head");
   });
 
+  // boardColumns is no longer drawn (the board is one column at every width); it stays until the next slice removes it.
   it("a wide board's columns cut at the first heading that is not Needs you: Needs you and Updates on his side", () => {
     const { his, work } = boardColumns(boardItems(input));
     expect(words(his)).toEqual(["# Needs you", "need n1", "ask", "@ head", "@ update", "@ rule", "@ earlier"]);

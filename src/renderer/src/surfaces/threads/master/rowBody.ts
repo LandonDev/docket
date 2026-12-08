@@ -240,6 +240,31 @@ export function rowFact(meta: Partial<Pick<SessionMeta, "busyWith">>, now: numbe
   return fact && busy ? { ...fact, run: true } : null;
 }
 
+/**
+ * What a row says of its thread beyond its line, each in its own place (docs/LAYOUT.md "Master", "The rows"):
+ * `late`, how far its finish has slipped ("28 min late"), under the finish on the Done by edge; `quiet`, the amber
+ * one ("no output for 11m": the thread may be stuck), under that; `run`, the command's own count or sign of life
+ * ("14 of 40"), which belongs to the line of what the thread runs and is said with it (`busy`: that line is the
+ * row's). A row may be both late and quiet: each is said.
+ */
+export function rowFacts(meta: Partial<Pick<SessionMeta, "busyWith">>, now: number, busy: boolean, eta?: BoardDigest["eta"] | null): { late: string; quiet: string; run: string } {
+  const fact = lineFact(meta.busyWith, now);
+  return { late: eta && etaLive(eta, now) ? lateFact(eta) : "", quiet: fact?.warn ? fact.text : "", run: fact && !fact.warn && busy ? fact.text : "" };
+}
+
+/**
+ * How far along a Working row is, as a whole percent, and what its bar fills to. Until the host's own number is on
+ * the wire (the estimator's worked clock, `eta.progress`), it is the share of the tasks ticked; it never reads 100
+ * on a row that still works.
+ */
+export function rowPercent(bar: { done: number; total: number } | null): number | null {
+  if (!bar || bar.total <= 0) return null;
+  return Math.min(99, Math.max(0, Math.round((100 * bar.done) / bar.total)));
+}
+
+/** "15 of 16 tasks": the tally in words, under the bar and as the fold's handle. */
+export const tallyWords = (done: number, total: number): string => `${String(done)} of ${String(total)} ${total === 1 ? "task" : "tasks"}`;
+
 /** A bar row's shape, one rule for the row and for the list's first guess at
  *  its height. `bar`: a Working row at its plain work (its line has no word)
  *  with a task list; null on every other row. `status`: whether the line

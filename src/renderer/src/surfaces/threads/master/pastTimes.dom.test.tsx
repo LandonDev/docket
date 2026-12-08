@@ -77,6 +77,14 @@ describe("a Landed row", () => {
     expect(clock.textContent).toBe("3:34 AM");
     expect(clock.getAttribute("aria-description")).toBe("Expected 2:10 AM at first; finished 3:34 AM, 1 hr 25 min later");
     expect(container.querySelector("[data-past-times]")).toBeNull();
+    // The clock stands in the row's last column, on the Done by edge, after the Model column and an empty Done one.
+    const cell = clock.closest("[data-due-cell]")!;
+    expect(cell.firstElementChild).toBe(clock);
+    const ends = cell.parentElement!;
+    expect(ends.lastElementChild).toBe(cell);
+    expect(ends.firstElementChild!.hasAttribute("data-model-column")).toBe(true);
+    expect(ends.children[1].textContent).toBe("");
+    expect(clock.getAttribute("class")!.split(/\s+/)).toContain("w-24");
     rerender(row());
     expect(container.querySelector("[data-clock]")!.hasAttribute("aria-description")).toBe(false);
   });

@@ -9,9 +9,9 @@ const STRETCH = "after:absolute after:inset-x-0 after:-inset-y-1 after:content-[
 
 describe("hit areas and insets", () => {
   it("stretch the small targets to 24px with an ::after", () => {
-    // The task bar's 16px fold: 4px more above and below, so a near miss folds instead of opening the thread.
-    // The task bar's press reaches 4px up into the title's line and stops at the bar line's foot: the status line under it is the row's press.
-    expect(read("surfaces/threads/master/MasterRow.tsx")).toContain("relative -mx-1 flex h-4 w-fit max-w-[calc(100%+8px)] min-w-0 shrink items-center gap-2 rounded-sm px-1 after:absolute after:inset-x-0 after:-top-1 after:bottom-0 after:content-['']");
+    // A Working row's task press: its 16px tally line, and 12px more up over the bar above it (28px), stopping at its own
+    // line's foot, so a near miss on the bar folds instead of opening the thread.
+    expect(read("surfaces/threads/master/MasterRow.tsx")).toContain("relative -mx-1 flex h-4 w-fit max-w-[calc(100%+8px)] min-w-0 items-center gap-1 rounded-sm px-1 text-xs leading-4 text-muted-foreground tabular-nums after:absolute after:inset-x-0 after:-top-3 after:bottom-0 after:content-['']");
     // A file tab's 16px close: 4px every side.
     expect(read("chrome/SurfaceTabs.tsx")).toContain("pointer-events-auto relative size-4 rounded-sm text-muted-foreground after:absolute after:-inset-1 after:content-['']");
     // 20px actions: 2px above and below.

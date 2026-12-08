@@ -31,7 +31,7 @@ import { COLUMN_GUTTER_CLASS, chatOf, columnClass, heldRowOf } from "./chatSlots
 import { ArchiveBatchDialog } from "./master/ArchiveBatchDialog";
 import { BatchAddDialog } from "./master/BatchAddDialogs";
 import { updateUnseen, type BatchState, type FeedSeen, type FeedSummary, type NeedsYou } from "@server/shared/contract-batch";
-import { boardColumns, boardItems, clockOf, expiryOf, expiryParts, isHeading, keptLimitRows, limitRowsOf, limitStopOf, needsLine, openNeeds, rowTimed, runAgainWords, stepRowsOf, stickyHeader, workingOrder, type BoardItem as ListItem, type ComingRow, type LimitRow, type LimitTarget, type WorkingSort } from "./master/boardModel";
+import { boardItems, clockOf, expiryOf, expiryParts, isHeading, keptLimitRows, limitRowsOf, limitStopOf, needsLine, openNeeds, rowTimed, runAgainWords, stepRowsOf, stickyHeader, workingOrder, type BoardItem as ListItem, type ComingRow, type LimitRow, type LimitTarget, type WorkingSort } from "./master/boardModel";
 import { accountItems, linesWant, updateTimes, type AccountInput } from "./master/accountModel";
 import { AccountRow, type AccountPresses } from "./master/AccountRows";
 import { useFeedSeen, type RuleSight } from "./master/feedSeen";
@@ -110,8 +110,10 @@ import { nameInLine } from "../../lib/hostWords";
  * heading kept at the list's top while its rows pass under it. The rows
  * are the batch's children on every host the renderer knows, a step of the
  * batch while it runs or once it failed, what the master raised for him,
- * and a model's limit. A board 1040px wide or more is two columns: what is
- * for him (Needs you, Updates) on the left, the work on the right. Folded,
+ * and a model's limit. The board is one column at every width (Landon: "the
+ * view shouldn't ever become side by side with the timeline and the
+ * working, always above each other"); a very wide pane gives the column a
+ * measure (`BOARD_MEASURE_CLASS`), not a second column. Folded,
  * the board gives the pane to the chat and its status sits above the
  * composer with the way back.
  *
@@ -297,27 +299,26 @@ const EndReviews = memo(function EndReviews({ layout, digests, held, onPress }: 
   );
 });
 
-/** A group heading is 32px, its words on the last 16px with 4px under them;
- *  the first one 28px. A live row is 48px (MasterRow), 64px with a task
- *  bar (its status line sits under the bar), a Waiting or Landed row 32px, and 20px a task more with its list open (the compact
- *  TaskRows, 2px above and under); a step's row holds its console
- *  under it once he opens it; rows sit flush. */
-const HEADER_PX = 32;
+/** A group heading is 56px, its words on the last 16px with 4px under them: 36px of air over a section's word, more
+ *  than any gap between its rows, is what parts one section from the next (no rule, no box). The first one is 28px.
+ *  A Working row is 60px (12px above and under its title and line) and 72px with its Done cell (the percent, the
+ *  bar, the tally); a Needs you row 48px, a Waiting or Landed row 32px, and 20px a task more with its list open (the
+ *  compact TaskRows, 6px above them); a step's row holds its console under it once he opens it. */
+const HEADER_PX = 56;
 const FIRST_HEADER_PX = 28;
 const ROW_PX = 48;
-/** A row with a task bar: the bar's line, then its status line under it. */
-const BAR_ROW_PX = 64;
-const STATUS_LINE_PX = 16;
+const WORKING_ROW_PX = 60;
+/** A Working row with a task list: its Done cell is the taller of its cells. */
+const BAR_ROW_PX = 72;
 const DENSE_ROW_PX = 32;
 const FOLD_PX = 28;
-const NO_ITEMS: BoardItem[] = [];
 /** The Updates section's rows: an update is one line or two, a thread line one. */
 const UPDATE_LINE_PX = 28;
 const UPDATE_TWO_PX = 48;
 const SAID_PX = 24;
 const RULE_PX = 32;
 const TASK_ROW_PX = 20;
-const TASK_FOLD_PAD_PX = 4;
+const TASK_FOLD_PAD_PX = 6;
 
 /** Row sizes come from the ResizeObserver (WorkspaceSessions' rule): a row
  *  mounting while the list scrolls keeps its cached or estimated size
@@ -363,7 +364,6 @@ const BoardList = memo(function BoardList({
   account,
   order,
   onCross,
-  leave,
 }: {
   items: BoardItem[];
   /** The board's scroller, drawn here, so the virtualizer finds it attached in its first layout effect. */
@@ -396,8 +396,6 @@ const BoardList = memo(function BoardList({
   order: readonly string[];
   /** The arrows stepped to a thread another column draws. */
   onCross: (key: string) => void;
-  /** Where this list stood as it left (a board changing between one column and two): the thread at its top and the row the keyboard was on. */
-  leave: RefObject<ListLeave>;
 }) {
   const getItemKey = useCallback((i: number) => items[i]?.key ?? i, [items]);
   // A change that arrives by itself moves: rows travel to their new places and what is new comes in (boardMotion.ts).
@@ -430,29 +428,6 @@ const BoardList = memo(function BoardList({
       api.current = null;
     };
   }, [api, virtualizer]);
-  // As the list leaves (the board goes from one column to two, or back) it says where it stood: the item at its top
-  // and the control the keyboard was on, a row or a press of the Updates. This runs before its rows leave the
-  // document, so that control is still the focused one.
-  const live = useRef({ items, virtualizer });
-  live.current = { items, virtualizer };
-  /** When he last scrolled this list. */
-  const scrolledAt = useRef(0);
-  useLayoutEffect(
-    () => () => {
-      const el = scroller.current;
-      if (!el) return;
-      const at = document.activeElement;
-      const holder = at instanceof HTMLElement && el.contains(at) ? at.closest<HTMLElement>("[data-item-key]") : null;
-      const focused = holder?.dataset.itemKey ? { key: holder.dataset.itemKey, nth: Math.max(0, stopsIn(holder).indexOf(at as HTMLElement)) } : null;
-      const top = el.scrollTop > 0 ? live.current.virtualizer.getVirtualItems().find((v) => v.end > el.scrollTop + HEADER_PX) : undefined;
-      // Two columns leave together and one list takes their place: the column the keyboard was in says where it
-      // stood, else the one he scrolled last.
-      const other = leave.current;
-      if (!focused && (other.focused || other.at > scrolledAt.current)) return;
-      leave.current = { top: (top ? live.current.items[top.index]?.key : null) ?? null, focused, at: scrolledAt.current };
-    },
-    [scroller, leave],
-  );
   const shown = virtualizer.getVirtualItems();
   // While rows are selected the bar floats over the list's foot: the list keeps 56px under its last row (the Files
   // place's rule), and a row brought into view stops above the bar. The row the keyboard stands on when the bar
@@ -504,7 +479,6 @@ const BoardList = memo(function BoardList({
       onScroll={(e) => {
         // Where the list stood, for its return from a child or from the timeline.
         savedScroll.current = e.currentTarget.scrollTop;
-        scrolledAt.current = Date.now();
       }}
       // A row brought into view stops under the heading that stays at the list's top (scroll-pt), never behind it.
       className={cn("min-h-0 min-w-0 flex-1 scroll-pt-8 overflow-x-hidden overflow-y-auto px-1", selecting ? "scroll-pb-14 pb-14" : "pb-2")}
@@ -518,7 +492,7 @@ const BoardList = memo(function BoardList({
         onOpenChange={(open, id) => id && menu.onOpenChange(id, open)}
       >
         {/* The board pane: a size container, so a bar's 35% and a title's 32% read the same pane on every row. */}
-        <div className="@container relative w-full" style={{ height: virtualizer.getTotalSize() }} data-board-pane>
+        <div className={cn("@container relative", BOARD_MEASURE_CLASS)} style={{ height: virtualizer.getTotalSize() }} data-board-pane>
           {shown.map((v) => {
             const item = items[v.index];
             if (!item) return null;
@@ -530,12 +504,13 @@ const BoardList = memo(function BoardList({
                 data-item-key={item.key}
                 data-group={item.kind === "thread" ? item.row.group : item.kind === "header" || item.kind === "step" ? item.group : item.kind === "coming" ? "waiting" : undefined}
                 ref={virtualizer.measureElement}
-                className={stuck ? "sticky top-0 z-10 w-full" : moving ? "absolute top-0 left-0 w-full transition-transform duration-(--dur-slow) ease-(--ease-in-out)" : "absolute top-0 left-0 w-full"}
+                // A heading kept at the top shows its word's 32px: the air over it is above the list's edge.
+                className={stuck ? cn("sticky z-10 w-full", v.index === 0 ? "top-0" : "-top-6") : moving ? "absolute top-0 left-0 w-full transition-transform duration-(--dur-slow) ease-(--ease-in-out)" : "absolute top-0 left-0 w-full"}
                 data-moving={moving && !stuck ? true : undefined}
                 style={stuck ? undefined : { transform: `translateY(${v.start}px)` }}
               >
                 {item.kind === "header" ? (
-                  <GroupHeading label={item.label} id={item.group} first={v.index === 0} action={item.group === "working" ? workingAction : undefined} times={item.times} sort={item.sort ? { value: item.sort, onChange: onSort } : undefined} />
+                  <GroupHeading label={item.label} id={item.group} first={v.index === 0} action={item.group === "working" ? workingAction : undefined} times={item.times} sort={item.sort ? { value: item.sort, onChange: onSort } : undefined} heads={item.group === "working"} />
                 ) : item.kind === "thread" ? (
                   <BoardRow
                     masterId={masterId}
@@ -574,11 +549,6 @@ const BoardList = memo(function BoardList({
     </div>
   );
 });
-
-/** What a list says as it leaves: the item at its top (null at its start) and the control the keyboard stood on, as
- *  its item and which of the item's stops it was. Of two columns leaving together, one says it (BoardList). */
-type ListLeave = { top: string | null; focused: { key: string; nth: number } | null; /** When he last scrolled it. */ at: number };
-const NO_LEAVE: ListLeave = { top: null, focused: null, at: 0 };
 
 /** The keyboard's stops inside one item of the list, in order: a thread's row itself first, then its presses. */
 const stopsIn = (holder: HTMLElement): HTMLElement[] => [...holder.querySelectorAll<HTMLElement>("[tabindex], button, a[href]")].filter((el) => !el.hasAttribute("disabled"));
@@ -675,27 +645,13 @@ const LiveStrip = memo(function LiveStrip({ holder, needsOf, onShow, held }: { h
   );
 });
 
-/** From this width the board is two columns: what is for him, and the work. */
-export const WIDE_BOARD_PX = 1040;
-
-/** Whether the element is at least `min` wide, moving only as it crosses; false before there is one. While the element
- *  is away (the board gives the pane to an opened thread) the last answer stands, so the board comes back in the
- *  columns it left in and Back finds its row there. */
-function useWide(el: HTMLElement | null, min: number): boolean {
-  const [wide, setWide] = useState(false);
-  useLayoutEffect(() => {
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const read = () => setWide(el.clientWidth >= min);
-    read();
-    const ro = new ResizeObserver(read);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [el, min]);
-  return wide;
-}
 
 // What Run again sends the master (the step starts through its own tools and its chat says what it did): boardModel.ts, shared with the Masters page.
 export { runAgainWords };
+
+/** The board's column in a very wide pane: its rows keep a measure the eye can cross, centred, and the head's words
+ *  stand on the same edges. */
+export const BOARD_MEASURE_CLASS = "mx-auto w-full max-w-[1120px]";
 
 /** What Ask sends the master for a stale status: his message, as if typed. */
 export const ASK_STATUS = "Post your status now: one plain sentence saying what works, what comes next, and the one thing you need from me, if any.";
@@ -862,9 +818,6 @@ function MasterBoardView(props: ThreadViewProps) {
   const [boardView, setBoardView] = useBoardView(session.id);
   useBoardMotion();
   const showBoard = hasBoard && boardView.board;
-  // A board wide enough is two columns. The column comes and goes with the board's fold, so it is held as state.
-  const [boardEl, setBoardEl] = useState<HTMLDivElement | null>(null);
-  const wide = useWide(boardEl, WIDE_BOARD_PX);
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
   const openMeta = useMetaById(openId);
@@ -977,7 +930,6 @@ function MasterBoardView(props: ThreadViewProps) {
   const entries = timeline.state.pages.entries;
   const mayMarkSeen = useLinkMay(masterHost, "batch.seen");
   const scroller = useRef<HTMLDivElement>(null);
-  const hisScroller = useRef<HTMLDivElement>(null);
   // A new look with updates he has not seen opens on them: Needs you and Updates are the top of their list.
   const timelineStore = timeline.store;
   // Its folds start closed again (the thread lines are a way of reading and stay): a fold left open would make the
@@ -985,7 +937,7 @@ function MasterBoardView(props: ThreadViewProps) {
   const onVisit = useCallback(() => {
     setBoardView({ more: false, earlier: false });
     const host = batch.seenOf();
-    if (host && updateTimes(timelineStore.get().pages.entries, batch.statusOf()?.at ?? null).some((at) => updateUnseen(host, at))) (hisScroller.current ?? scroller.current)?.scrollTo({ top: 0 });
+    if (host && updateTimes(timelineStore.get().pages.entries, batch.statusOf()?.at ?? null).some((at) => updateUnseen(host, at))) scroller.current?.scrollTo({ top: 0 });
   }, [batch, timelineStore, setBoardView]);
   const feed = useFeedSeen(batch, session.id, masterHost, rowsShown, mayMarkSeen, onVisit);
   const seenAt = feed.seen?.at ?? null;
@@ -1087,9 +1039,6 @@ function MasterBoardView(props: ThreadViewProps) {
     () => boardItems({ threads: layout.rows, needs, limits, steps, open: { queue: boardView.queue, landed: boardView.landed }, lookedAt: looked ?? Infinity, account, eta: batchEta, untimed: !!hostHeld, away: (environmentId) => !!hostOf(environmentId)?.offline, expired: gone, sort, order: sortedOrder }),
     [layout, needs, limits, steps, boardView.queue, boardView.landed, looked, account, batchEta, hostHeld, hostOf, gone, sort, sortedOrder],
   );
-  // A wide board's two columns; a narrow one is the one list.
-  const columns = useMemo(() => (wide ? boardColumns(items) : null), [wide, items]);
-  const twoColumns = !!columns && columns.his.length > 0 && columns.work.length > 0;
   // The rows he selected, by their threads; a thread the list no longer shows (archived, folded away, a plan whose
   // row its build took) leaves the selection.
   const keyOrder = useMemo(() => threadKeys(items), [items]);
@@ -1134,29 +1083,23 @@ function MasterBoardView(props: ThreadViewProps) {
         return FOLD_PX;
       }
       if (item.kind === "step") return ROW_PX;
-      if (item.kind === "coming") return DENSE_ROW_PX;
+      if (item.kind === "coming") return ROW_PX;
       if (item.kind === "need") return needsById.get(item.id)?.detail ? ROW_PX : DENSE_ROW_PX;
       if (item.kind === "limit") return ROW_PX;
-      if (item.dense) return DENSE_ROW_PX;
+      // A Waiting row says why it waits under its title; a Landed row is its title alone.
+      if (item.dense) return item.row.group === "waiting" ? ROW_PX : DENSE_ROW_PX;
       // The row's own rule for its bar and the line under it (rowBody.ts `barShape`), so the guess is the row it will draw.
       const meta = sessionStore.metaOf(item.row.id) ?? item.row.fallback;
       if (!meta || item.row.group !== "working") return ROW_PX;
       const digest = digests.get(item.row.id);
       const open = taskFoldOpen(taskFoldKey(session.id, item.row.key));
       const shape = barShape(meta, digest, boardLine(meta, digest, { group: "working", landed: false, blocked: null, wait: null, model: "" }), "working", open);
-      if (!shape.bar) return ROW_PX;
-      return BAR_ROW_PX - (shape.status ? 0 : STATUS_LINE_PX) + (open ? shape.bar.total * TASK_ROW_PX + TASK_FOLD_PAD_PX : 0);
+      if (!shape.bar) return WORKING_ROW_PX;
+      return BAR_ROW_PX + (open ? shape.bar.total * TASK_ROW_PX + TASK_FOLD_PAD_PX : 0);
     },
     [digests, session.id, needsById],
   );
-  // The list the main scroller draws: the work on a two-column board, everything on a narrow one.
-  const mainItems = twoColumns ? columns.work : items;
-  const hisItems = twoColumns ? columns.his : NO_ITEMS;
-  const estimateSize = useCallback((i: number) => sizeOf(mainItems[i], i), [sizeOf, mainItems]);
-  const estimateHis = useCallback((i: number) => sizeOf(hisItems[i], i), [sizeOf, hisItems]);
-  // The left column's own offset and virtualizer.
-  const hisScroll = useRef(0);
-  const hisList = useRef<Virtualizer<HTMLDivElement, HTMLDivElement> | null>(null);
+  const estimateSize = useCallback((i: number) => sizeOf(items[i], i), [sizeOf, items]);
   const list = useRef<Virtualizer<HTMLDivElement, HTMLDivElement> | null>(null);
 
   // An item of the board brought into view in the column that draws it, by its key, and one of its stops focused when
@@ -1164,10 +1107,9 @@ function MasterBoardView(props: ThreadViewProps) {
   // found once it is. The answer cancels what is still to come.
   const bringRef = useRef<(key: string, focus: number | null, block?: "nearest" | "start" | "end") => () => void>(() => () => {});
   bringRef.current = (key, focus, block = "nearest") => {
-    const inHis = hisItems.findIndex((item) => item.key === key);
-    const index = inHis >= 0 ? inHis : mainItems.findIndex((item) => item.key === key);
-    const el = (inHis >= 0 ? hisScroller : scroller).current;
-    const api = (inHis >= 0 ? hisList : list).current;
+    const index = items.findIndex((item) => item.key === key);
+    const el = scroller.current;
+    const api = list.current;
     if (index < 0 || !el) return () => {};
     const itemOf = () => el.querySelector<HTMLElement>(`[data-item-key="${CSS.escape(key)}"]`);
     const land = (holder: HTMLElement) => {
@@ -1218,36 +1160,11 @@ function MasterBoardView(props: ThreadViewProps) {
     const id = returnTo.current;
     returnTo.current = null;
     if (scroller.current) scroller.current.scrollTop = savedScroll.current;
-    if (hisScroller.current) hisScroller.current.scrollTop = hisScroll.current;
     if (!id) return;
     return bringRowRef.current(id);
     // Only a return from a child decides this; the rows and the virtualizers are read as they stand.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openId]);
-
-  // The board went from one column to two, or back: the lists are new ones. The item that stood at the old list's
-  // top (a row, or a line of the Updates he was reading) is brought to the top of the column that draws it now, and
-  // the keyboard goes back to the control it was on. A
-  // list says where it stood whenever it leaves (a child opening, the board's fold): read in the commit it left in,
-  // and only a change of columns acts on it.
-  const leave = useRef<ListLeave>(NO_LEAVE);
-  const wasTwo = useRef(twoColumns);
-  const bringing = useRef<(() => void)[]>([]);
-  useLayoutEffect(() => {
-    const { top, focused } = leave.current;
-    leave.current = NO_LEAVE;
-    if (wasTwo.current === twoColumns) return;
-    wasTwo.current = twoColumns;
-    for (const cancel of bringing.current) cancel();
-    for (const el of [scroller.current, hisScroller.current]) if (el) el.scrollTop = 0;
-    bringing.current = [top ? bringRef.current(top, null, "start") : null, focused ? bringRef.current(focused.key, focused.nth) : null].filter((cancel): cancel is () => void => !!cancel);
-  });
-  useEffect(
-    () => () => {
-      for (const cancel of bringing.current) cancel();
-    },
-    [],
-  );
 
   // The first complete paint: the answer is in and its rows are on screen.
   const openedAt = useRef(performance.now());
@@ -1273,7 +1190,6 @@ function MasterBoardView(props: ThreadViewProps) {
   const openRef = useRef<(id: string, focus?: boolean) => void>(() => {});
   openRef.current = (id: string, focus = false) => {
     if (scroller.current) savedScroll.current = scroller.current.scrollTop;
-    if (hisScroller.current) hisScroll.current = hisScroller.current.scrollTop;
     returnTo.current = id;
     setFocusComposer(focus);
     setOpenId(id);
@@ -1455,7 +1371,7 @@ function MasterBoardView(props: ThreadViewProps) {
   // Clear, from the bar or by Escape. The bar leaves with the selection, so a focus inside it goes back to the list: to
   // a row he can see, a selected one first (the selected ones may be scrolled away), else to any row still drawn.
   const clearSelection = () => {
-    const lists = [hisScroller.current, scroller.current].filter((el): el is HTMLDivElement => !!el);
+    const lists = [scroller.current].filter((el): el is HTMLDivElement => !!el);
     if (lists.length > 0 && document.activeElement?.closest("[data-selection-bar]")) {
       const inView = (row: HTMLElement): boolean => {
         const box = row.closest("[data-board-scroller]")?.getBoundingClientRect();
@@ -1691,24 +1607,16 @@ function MasterBoardView(props: ThreadViewProps) {
     account: accountPresses,
     order: keyOrder,
     onCross: crossTo,
-    leave,
   };
   const board = (
-    <div ref={setBoardEl} className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <LiveHead holder={batch} seen={feed.seen} watch={watch} sight={sight} folded={foldedUnseen} onShowUnseen={backlog ? showUnseen : undefined} onAsk={maySend ? askStatus : undefined} held={hostHeld} />
       <div className="relative flex min-h-0 min-w-0 flex-1" onKeyDown={onListKey}>
         <BoardDigestContext.Provider value={digests}>
           <AgentSummaryContext.Provider value={summaries}>
             <SeenMarkContext.Provider value={looked}>
-              {/* A wide board: what is for him on the left, a column of its own with half the board (the work keeps
-                  the 528px its one-line rows need); the work on the right. */}
-              {twoColumns ? (
-                <div className="flex w-1/2 max-w-[min(760px,calc(100%-528px))] min-w-[480px] shrink-0 flex-col border-r border-border" data-board-column="his">
-                  <BoardList key="his" items={hisItems} scroller={hisScroller} savedScroll={hisScroll} estimateSize={estimateHis} api={hisList} {...listProps} />
-                </div>
-              ) : null}
-              <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-board-column={twoColumns ? "work" : "all"}>
-                <BoardList key={twoColumns ? "work" : "all"} items={mainItems} scroller={scroller} savedScroll={savedScroll} estimateSize={estimateSize} api={list} {...listProps} />
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-board-column="all">
+                <BoardList items={items} scroller={scroller} savedScroll={savedScroll} estimateSize={estimateSize} api={list} {...listProps} />
               </div>
             </SeenMarkContext.Provider>
           </AgentSummaryContext.Provider>

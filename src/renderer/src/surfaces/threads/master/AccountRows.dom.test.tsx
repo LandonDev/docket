@@ -385,29 +385,45 @@ describe("the section's heading", () => {
     expect(classes(document.querySelector("[data-thread-lines]"))).toContain("data-pressed:bg-transparent");
   });
 
-  it("holds one quiet menu after the toggle, whose one row lists or hides his own messages and says which is on", async () => {
+  it("holds a second toggle after the first, for his own messages: pressed while they are listed, its press calling onMessages alone", () => {
+    const onLines = vi.fn();
     const onMessages = vi.fn();
-    const { rerender } = draw({ kind: "head", key: "head", lines: false, messages: true }, { onMessages });
-    const more = document.querySelector<HTMLButtonElement>("[data-updates-menu]")!;
-    expect(more.getAttribute("aria-label")).toBe("Updates options");
-    // After the toggle, in the heading's one action place: no second switch beside the first.
-    expect(more.compareDocumentPosition(document.querySelector("[data-thread-lines]")!) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
-    expect(document.querySelectorAll("[data-group-action] [aria-pressed]")).toHaveLength(1);
-    fireEvent.click(more);
-    const row = await screen.findByRole("menuitemcheckbox", { name: "Show my messages" });
-    expect(row.getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(row);
+    const { rerender } = draw({ kind: "head", key: "head", lines: false, messages: true }, { onLines, onMessages });
+    const action = document.querySelector("[data-group-action]")!;
+    const lines = action.querySelector<HTMLButtonElement>("[data-thread-lines]")!;
+    const mine = action.querySelector<HTMLButtonElement>("[data-my-messages]")!;
+    // Two presses in the heading's one action place, in this order, each a toggle named by its words.
+    expect([...action.querySelectorAll("[aria-pressed]")]).toEqual([lines, mine]);
+    expect(mine.textContent).toBe("Show my messages");
+    expect(screen.getByRole("button", { name: "Show my messages" })).toBe(mine);
+    // Each says its own state: his messages listed, the threads' lines not.
+    expect(lines.getAttribute("aria-pressed")).toBe("false");
+    expect(mine.getAttribute("aria-pressed")).toBe("true");
+    // The same quiet look as the first: no fill when pressed.
+    expect(classes(mine)).toContain("data-pressed:bg-transparent");
+    fireEvent.click(mine);
     expect(onMessages).toHaveBeenCalledTimes(1);
-    rerender(ui({ kind: "head", key: "head", lines: false, messages: false }, { onMessages }));
-    fireEvent.click(document.querySelector<HTMLButtonElement>("[data-updates-menu]")!);
-    expect((await screen.findByRole("menuitemcheckbox", { name: "Show my messages" })).getAttribute("aria-checked")).toBe("false");
+    expect(onLines).not.toHaveBeenCalled();
+    fireEvent.click(lines);
+    expect(onLines).toHaveBeenCalledTimes(1);
+    expect(onMessages).toHaveBeenCalledTimes(1);
+    rerender(ui({ kind: "head", key: "head", lines: true, messages: false }, { onLines, onMessages }));
+    expect(document.querySelector("[data-thread-lines]")!.getAttribute("aria-pressed")).toBe("true");
+    expect(document.querySelector("[data-my-messages]")!.getAttribute("aria-pressed")).toBe("false");
+    // The state is the press's own, not its words.
+    expect(document.querySelector("[data-my-messages]")!.textContent).toBe("Show my messages");
+    // No menu holds it any more.
+    expect(document.querySelector("[data-updates-menu]")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Updates options" })).toBeNull();
     // Nothing on the heading says that anything is hidden.
     expect(document.querySelector("[data-group-header]")!.textContent).not.toMatch(/hidden|\d/);
   });
 
-  it("has no menu where nothing takes its press", () => {
+  it("has no messages toggle where nothing takes its press", () => {
     draw({ kind: "head", key: "head", lines: false, messages: true });
+    expect(document.querySelector("[data-my-messages]")).toBeNull();
     expect(document.querySelector("[data-updates-menu]")).toBeNull();
+    expect(document.querySelectorAll("[data-group-action] [aria-pressed]")).toHaveLength(1);
   });
 
   it("shows its press at rest, without the heading's hover", () => {
