@@ -20,7 +20,7 @@ export const LimitSettingsSchema = z.object({
 })
 export type LimitSettings = z.infer<typeof LimitSettingsSchema>
 
-export const DEFAULT_LIMIT_SETTINGS = { resume: true, fableFallback: true, agySwitch: false } satisfies Required<LimitSettings>
+export const DEFAULT_LIMIT_SETTINGS = { resume: true, fableFallback: true, agySwitch: true } satisfies Required<LimitSettings>
 
 const request = <M extends string, P extends z.ZodType>(method: M, params: P) =>
   z.object({ id: z.string(), method: z.literal(method), params })

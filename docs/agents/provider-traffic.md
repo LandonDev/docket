@@ -54,7 +54,7 @@ routed to (aliax-core's `forward`). Two listeners:
   account (`hold` in `chooseAccount`): it moves only by his pick (the composer's
   Google account control, the failure card, the limits strip's Switch account,
   all `session.reroute {account}`), or at a quota stop by the host's switch
-  `limits.agySwitch`, off by default. [antigravity.md](antigravity.md) "Quota",
+  `limits.agySwitch`, on by default. [antigravity.md](antigravity.md) "Quota",
   "Holding and switching"
 - **The byte path runs in its own process.** On the Mac and the box the
   listeners, the forward, the SSE relay and the upstream pools run in an
@@ -583,8 +583,8 @@ routed to (aliax-core's `forward`). Two listeners:
   "Resume after a usage limit or a dropped turn" (under it "Up to 3 times
   in 12 hours") and "Switch to Opus 5.5 when Fable runs out" (`limits.settings`, `limits.settings.set`, admin;
   src/shared/contract-limits.ts; the settings rows `limits.resume` and
-  `limits.fableFallback`). Where agy is offered a third row, off until he turns
-  it on: "Switch Google accounts when Antigravity runs out" (`limits.agySwitch`,
+  `limits.fableFallback`). Where agy is offered a third row, on until he turns
+  it off: "Switch Google accounts when Antigravity runs out" (`limits.agySwitch`,
   antigravity.md "Holding and switching"). A switch turned off lets go of what its waiting
   stops held back (`switched`). A computer on an older Docket does not
   know the method and draws neither row (`lacksMethod`); any other failed

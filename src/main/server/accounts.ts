@@ -436,7 +436,7 @@ export class AccountsService {
     const routed = routedProviderOf(meta.provider, meta.model)
     // A muse or Antigravity thread is picked by its windows alone: no gateway load marks, no headroom.
     const picked = pickedProviderOf(meta.provider, meta.model)
-    // A Google account moves only by his pick, or by the switch he turned on; and then only off an account without room.
+    // A Google account moves only by his pick, or by the switch (on unless he turned it off); and then only off an account without room.
     const held = isHeldProvider(picked)
     return chooseAccount({
       pin: pin?.name ?? null,

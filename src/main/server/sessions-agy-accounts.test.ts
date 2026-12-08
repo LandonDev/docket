@@ -103,6 +103,7 @@ const continues = (id: string) => sends.filter((s) => s.id === id && s.text.incl
 
 describe('an Antigravity quota stop', () => {
   it('with the switch off keeps its account, asks no failover, and resumes there at the reset', async () => {
+    registry.setLimitSettings({ agySwitch: false })
     const id = await agyThread()
     await fail(id, QUOTA)
     expect(failovers).toEqual([])
@@ -118,8 +119,7 @@ describe('an Antigravity quota stop', () => {
     expect(store.getSession(id)?.account).toBe(WORK)
   })
 
-  it('with the switch on moves to the account with room and goes on', async () => {
-    registry.setLimitSettings({ agySwitch: true })
+  it('with the switch unset moves to the account with room and goes on', async () => {
     const id = await agyThread()
     await fail(id, QUOTA)
     await sleep(100)
@@ -129,7 +129,6 @@ describe('an Antigravity quota stop', () => {
   })
 
   it('with the switch on never leaves a pin', async () => {
-    registry.setLimitSettings({ agySwitch: true })
     const id = await agyThread()
     registry.pinOf = () => ({ name: WORK, level: 'project' })
     await fail(id, QUOTA)
@@ -137,9 +136,10 @@ describe('an Antigravity quota stop', () => {
     expect(continues(id)).toHaveLength(0)
   })
 
-  it('the switch is off until he turns it on', () => {
+  it('the switch is on until he turns it off, and his off stays off', () => {
+    expect(registry.limitSettings().agySwitch).toBe(true)
+    expect(registry.setLimitSettings({ agySwitch: false }).agySwitch).toBe(false)
     expect(registry.limitSettings().agySwitch).toBe(false)
-    expect(registry.setLimitSettings({ agySwitch: true }).agySwitch).toBe(true)
   })
 })
 

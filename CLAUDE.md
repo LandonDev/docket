@@ -185,7 +185,7 @@ Read the file a task touches before changing that subject.
   pinned agy version under drivers/fixtures/antigravity, played by harness/antigravityFakeAcp.mjs.
   Sign-in is agy's own `--login`, its link out and his code to its stdin alone (server/antigravitySignIn.ts,
   `antigravity.signIn.*`, aliax/views/GoogleSignInDialog.tsx).
-  A thread holds its Google account: his pick moves it (`session.reroute {account}`), failover is a switch off
+  A thread holds its Google account: his pick moves it (`session.reroute {account}`), failover is a switch on
   by default (`limits.agySwitch`), never off a pin (`hold` in `chooseAccount`).
   [docs/agents/antigravity.md](docs/agents/antigravity.md)
 - **The giver** — `give`, `device` (devices/). [docs/agents/pc-setup.md](docs/agents/pc-setup.md)

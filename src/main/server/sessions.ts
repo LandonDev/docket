@@ -2559,7 +2559,7 @@ export class SessionRegistry {
 
   // ── threads resume by themselves (limitResume.ts) ───────────────────
 
-  /** The computer's switches: the first two on until he turns one off, the Google one off until he turns it on. */
+  /** The computer's switches: each on until he turns it off. */
   limitSettings(): Required<LimitSettings> {
     const on = (key: string, fallback: boolean): boolean => {
       const raw = this.store.getSetting(key)

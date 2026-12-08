@@ -360,7 +360,8 @@ src/main/server/antigravityUsage.ts reads it; nothing else runs `agy usage`.
 
 Google's forum names using several accounts in turn as one cause of a
 suspension, and a second suspension is for good. So an Antigravity thread
-keeps its Google account, and moves only when he says so.
+keeps its Google account, and moves only by his pick or, at a quota stop, by
+the switch (on by default since G12, his choice: work going on beats the risk).
 
 - **A thread holds its account.** `isHeldProvider` (shared/accounts.ts) marks
   Antigravity; `AccountsService.routeFor` passes `hold` to `chooseAccount`
@@ -368,8 +369,8 @@ keeps its Google account, and moves only when he says so.
   whether or not it has room, else a first pick among this host's rows. The
   driver turns the account into its profile folder (`antigravityProfile`,
   `agySlotOf`) at each start, so a change takes effect at the thread's next
-  start. A quota stop asks no failover: the thread waits on its own row and
-  limit resume continues it there at the reset.
+  start. With the switch off, a quota stop asks no failover: the thread waits
+  on its own row and limit resume continues it there at the reset.
 - **Pins.** A project or workspace may pin a Google account of its host
   (`PIN_PROVIDERS`, AccountPinFields.tsx). A pinned thread never leaves it.
 - **His pick.** `session.reroute {sessionId, account}` (`registry.reroute`)
@@ -382,7 +383,8 @@ keeps its Google account, and moves only when he says so.
   whose threads share one host (LimitStrip.tsx `useGooglePick`: each thread
   moves and goes on).
 - **The switch.** Settings → Threads on each computer: "Switch Google accounts
-  when Antigravity runs out" (`limits.agySwitch`, off by default, `LimitSettings.agySwitch`;
+  when Antigravity runs out" (`limits.agySwitch`, on by default, `LimitSettings.agySwitch`;
+  an absent value reads as on, his off is stored as `0` and stays off;
   a host from before it sends none and the row is not drawn, nor where agy is not offered).
   On, an unpinned thread at a quota stop moves to another of the host's
   accounts with room (`agySwitchFor` in sessions.ts, the stopped account
@@ -570,6 +572,7 @@ neither.
 - **Switching (G11, done):** "Holding and switching" above.
   `antigravityProfile(route)` is the one place a thread's account becomes a
   folder, and `agyRowOf` the one place a thread's row is guessed.
+- **Failover on by default (G12, done):** `DEFAULT_LIMIT_SETTINGS.agySwitch` is true.
 - **Left:** `antigravityCatalogOf(slot)` for a picker that lists one account's
   models (the pickers use the union); `AGY_FOREIGN_MODELS_SHOWN` waits for his
   answer on Claude and GPT through agy.
