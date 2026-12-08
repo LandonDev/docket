@@ -517,9 +517,21 @@ names `windows_*` where the shared words say `computer_*`.
   (`duration`, `dwell`), lets go of the button on any failure, at the end of serving and after a holder that died
   with it down, says who holds the lock when another does (`holder`), and stops a `serve` left by another door;
   `cursor_position` says whether the button is down. docs/computer-protocol.md §29.4.3 has the rules; the tools'
-  head (`DRAGS`) and `VM_PREAMBLE` tell a thread. Proven in the rig by `winRig.drag.test.ts`. It reaches the VM
-  with a box deploy from master (box-update rebuilds tc-computer.exe and the keeper copies it in at the next wake),
-  a PC with a signed release.
+  head (`DRAGS`) and `VM_PREAMBLE` tell a thread. Since 2026-12-08 a `mouse_move` with the button held travels in
+  paced moves (§29.4.3), so a drag in steps drops in an app that drags by its own pointer events; before, the steps
+  ran and nothing moved. `winRig.drag.test.ts` passed whole in a fresh rig on 2026-12-08 (6 of 6, the split drag's
+  drop asserted; the run of 2026-12-03 had 3 of 6 failing). Not proven: a drag in Discord itself (the rig has no
+  signed-in Discord), and a second run of the file on the same machine, where Edge's first read timed out twice and
+  the one-step reorder failed. It reaches the VM with a box deploy from master: box-update rebuilds tc-computer.exe,
+  the deploy's stop hibernates the VM, and at its next wake the keeper copies the new file in when its SHA-256
+  differs (`serviceUp`, keeper.ts). Nothing is asked of him. A PC takes it with a signed release.
+- **A failed read before a step is made again** (2026-12-08): a Work thread's step is judged on the host's own
+  read of the window (`fresh`, run.ts). In the Discord job (2026-12-02 to 12-06) 25 calls were refused "the window
+  could not be read just now" while the thread's own read of the same window answered, and the service's error was
+  never kept. The read is now made once more 300 ms later (`FRESH_READ_TRIES`), a bound window the service no
+  longer finds falls back to the app's main window as every other request does, the refusal ends "The read
+  failed: …" in the service's words, and the host log has each try. Its cause is still not known: Discord's
+  signed-out window answered every read in the rig.
 - **Return in a chat app stays held**: Discord's colour box sat alone in a button-less modal "Pick a Color", and
   on Windows every edit field reads `input` (the message box too), while HTML submits a lone-field form on Enter;
   nothing tells such a field from a composer or a form for certain, so `returnSends` is unchanged and the tools'
@@ -677,8 +689,9 @@ In order, once the box runs a build with all of Track B:
 
 ## The whole job, proven
 
-`scripts/e2e-winvm-work.ts` (run from the repo root after `electron-vite build`, under
-`flock -o -n /srv/agents/win-vm/standing/.lock`; it refuses a standing machine that runs or has a disk) runs
+`scripts/e2e-winvm-work.ts` (run from the repo root after `electron-vite build`, on a scratch machine of its own:
+`WINVM_DIR=/tmp/<root>` with `base`, `iso`, `keys` and `payload` linked in, `WINVM_TPM_DIR` and `WINVM_SSH_PORT`
+of its own, or `requireScratchMachine` refuses to start; it refuses a standing machine that runs or has a disk) runs
 the job on an isolated windowed instance of the built tree under xvfb, with its own /tmp root, HOME, userData
 and ports, the box's tools linked read-only and the box's Claude login copied into its own config. It builds
 `tc-computer.exe` from the tree unless `TEMP_CODE_WINVM_EXE` names one (a build from before the door's
@@ -689,18 +702,23 @@ Claude Opus 5.5 at low effort: type a line in Notepad and save it with Ctrl+S, t
 in Edge. At the end the rule is put back, the instance killed and its root removed, and the standing folder
 deleted, so his Set up starts clean.
 
-Run 2026-11-20 (pictures and numbers in `.temp-code/plans/landed/computers-vm/b10/`, `results.md`):
+**Run 2026-12-08: all 22 checks pass** (220 s; pictures, numbers, the thread's calls and the whole log in
+`.temp-code/plans/landed/computers-vm/b10-rerun-2026-12-08/`, `results.md` and `run.log`). The first run, of
+2026-11-20, is beside it in `b10/`:
 
-| Check | Result |
-|---|---|
-| setup, from no disk to Awake | 81 s (45 to 81 s across seven runs) |
-| the thread's turn | 38 s, 30 tool calls, $0.72; the one model process of the run |
-| the submit | held as a `computer.act` with its picture 33 s in; nothing posted before the press; Send posted it once, 0.4 s after, with what the thread filled |
-| a viewer of `vm:windows` through the relay | 328 frames in 56 s, every one acked; 43 in the busiest second; none while still |
-| his Take over | `computer.drive` owner, a drive stream, his line typed into Notepad, Hand back |
-| Notepad's save | FAILS: see below |
+| Check | 2026-12-08 | 2026-11-20 |
+|---|---|---|
+| setup, from no disk to Awake | 92 s, on the virtio display | 81 s (45 to 81 s across seven runs) |
+| the thread's turn | 57 s, 69 tool calls, $0.65; the one model process of the run | 38 s, 30 tool calls, $0.72 |
+| Notepad's save | ran with no hold; the admin read the file back with the line | FAILED: held as "Forward", and no file |
+| the submit | held as a `computer.act` with its picture 51 s in; nothing posted before the press; Send posted it once, 0.8 s after, with what the thread filled | the same, 33 s in, 0.4 s after |
+| a viewer of `vm:windows` through the relay | 418 frames in 75 s, every one acked; 40 in the busiest second | 328 frames in 56 s |
+| his Take over | `computer.drive` owner, a drive stream, his line typed into Notepad, Hand back | the same |
 
-**Found by the run, and fixed since** (not yet run again end to end):
+None of the thread's 69 calls was refused. Not proven by it: Office, Discord or any app signed in as him (the
+scratch machine has none), and his own standing machine, which no proof touches.
+
+**Found by the first run, and fixed** (proven by the run of 2026-12-08):
 - Notepad's Save in its Save dialog was held as "Forward": the hold's reading of a navigation button
   (`navForward`, shared/computer/outward.ts) did not know Windows' own "Back to … (Alt + Left Arrow)" and
   "Forward to … (Alt + Right Arrow)". It does now, by the key in the name; a Forward with no key in its name (a

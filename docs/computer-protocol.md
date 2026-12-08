@@ -2636,7 +2636,12 @@ A drag in steps reads the app between its steps, and an app inside its own
 drag and drop loop answers no read: in the rig Edge, mid HTML5 drag, said
 "did not answer within 2 s" to every read until the call gave up. A list
 held by drag and drop alone takes one `left_click_drag`; the split calls
-work where the app tracks the pointer itself (pointer events). A drag the
+work where the app tracks the pointer itself (pointer events). A `mouse_move`
+while the session holds the button in that window travels from where the
+pointer is in paced moves (act.rs `travel_parts`: one every 16 ms over 0.3 s,
+ten at least, or the step's `duration`), so such an app sees a drag past its
+threshold, not one jump: before 2026-12-08 a split drag ran its steps and
+dropped nothing. A move with the button up still jumps. A drag the
 person or a cancel stops lets go where the pointer is, which the app reads as
 a drop there.
 

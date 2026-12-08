@@ -331,6 +331,8 @@ On the box (Linux, xvfb), 2026-11-19, on the branch's build over master with mil
 | switchoff | Work off is the app before Work | 2 of 2 (17) |
 | sweep | nothing a proof made is left in LifeOS | nothing live left; 20 proof tasks in LifeOS, all dropped |
 | Windows hold | a Work thread's flagged submit on a Windows PC waits for his press | 2 of 2 in the rig |
+| Windows VM job | a real Work thread on the keeper's VM saves a file in Notepad and submits a held form | 1 of 1 on 2026-12-08 (22 checks; the run of 2026-11-20 failed 2) |
+| Windows drags | one-step and split drags, a stopped drag, another session's held button, a stale serve | 6 of 6 in a fresh rig, 2026-12-08 |
 | Mac | the document job under the Mac's Electron | 2 of 2 |
 | Phone | the whole work set in the iOS simulator (45 shots), ios:test, ios:test:client | 2 of 2 |
 
@@ -444,6 +446,21 @@ Away the page stayed unsubmitted; his press submitted it once and a second
 press posted nothing. The rig was stopped after.
 
 ![Edge in the rig after the press: Submitted 1](work-proofs/windows-submitted.jpg)
+
+The whole job on the Windows VM, `scripts/e2e-winvm-work.ts`, on a scratch
+machine on 2026-12-08: the keeper set a fresh disk up in 92 s; one Work
+thread on Claude Opus 5.5 at low effort typed a line into Notepad and saved
+it with no hold (read back as the admin), and filled the form in Edge, whose
+Submit was held with its picture; Send posted it once. A viewer's
+`vm:windows` stream and his Take over ran beside it. All 22 checks passed;
+the first run, of 2026-11-20, failed Notepad's save. Results:
+`.temp-code/plans/landed/computers-vm/b10-rerun-2026-12-08/`.
+
+Drags, `TC_WIN_RIG=1 … computer/winRig.drag.test.ts`, 6 of 6 in a fresh
+rig on 2026-12-08, the split drag's drop asserted. A second run of the file
+on the same machine failed its first test twice (Edge's first read timed
+out), so it is run on a fresh `up.sh`. A drag in a signed-in Discord is not
+proven.
 
 The other Windows jobs do not apply: the rig has no Office, by the owner's
 choice, so a workbook in real Excel on Windows is his PC's (below).

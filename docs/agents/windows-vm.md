@@ -187,3 +187,13 @@ PowerShell on stdin and the Windows quoting, the in-session task scripts, and th
 QEMU. The machine itself is proven by hand (`.temp-code/plans/landed/M11.md`); the two instances side by side by
 plan B1 (2026-11-20: rig up in 22 s, standing up beside it in 25 s, both answering SSH, the standing machine's
 TPM saved after Windows shut itself down).
+
+The Windows service's own suite (`cargo test` in native/tc-computer-win, 154 tests, about 9 s warm) runs on the
+box with no machine: the gate's commit row `computer-win` (scripts/computer-win-test.sh) runs it on every commit
+that changes native/tc-computer-win (`commitPathSkips`, docs/release-gate.md), since 2026-12-08.
+
+Proofs that need the rig run on a scratch root of their own, never `/srv/agents/win-vm` itself while another
+thread may use it: `WINVM_DIR=/tmp/<root>` with `base`, `iso`, `keys` and `payload` linked in, `WINVM_TPM_DIR`
+and `WINVM_SSH_PORT` of their own, then `up.sh`. `computer/winRig.drag.test.ts` (TC_WIN_RIG=1) passed 6 of 6 in a
+fresh one on 2026-12-08; a second run of it on the same machine failed its first test twice (Edge's first read
+timed out), so run it on a fresh `up.sh`.
