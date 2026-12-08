@@ -1327,7 +1327,16 @@ row's way back becomes those alone: pressed again, it runs only them, so a
 folder renamed twice in the batch, back at its first name, is not looked for
 again at its second. Within an act, a thing an earlier press put back is
 skipped only because that press recorded it (`rest.back`, by act and key);
-nothing is taken as back from what lies at a path. `work.outbox.undo` takes `shown`, how many acts the batch held as
+nothing is taken as back from what lies at a path. An Undo under way is
+its own mark (`undoing_at`), apart from one finished (`undone_at`, set only
+when the way back has ended): a second press finds it under way, a batch
+does not grow onto it, and the row is told what is still to go as each act
+ends (`ToolCtx.undoProgress`). A stop in the middle is put right at the next
+start (`Results.recover`): what went back stays back, the row says "A
+restart cut this Undo short. Press Undo for the rest." (`UNDO_CUT`) and keeps
+its Undo, which runs again nothing that ended. The return from Away shows the
+Result the host answers for its Undo, by the same rule as a thread's Results
+(`partlyUndone`), its Undo kept while the host keeps it. `work.outbox.undo` takes `shown`, how many acts the batch held as
 his window drew it: a batch is undone only as it was seen, so one that grew
 since is refused (`BATCH_GREW`), and so is a press that names no count
 (`BATCH_UNSEEN`; the phone sends its count too, `WorkHost.undo`). The batch's words count

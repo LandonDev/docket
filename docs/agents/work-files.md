@@ -1724,10 +1724,13 @@ anything else. Then:
   follows it there), and the row says where ("A.txt is now in Old, which is not the
   folder it left, so it was not undone.", `NOT_ITS_FOLDER`, `NOT_ITS_THING`)
   and keeps its Undo. A held rest of an Undo keeps each thing's own
-  identity. A thing moved and then taken elsewhere by another before it
-  could be listed keeps its receipt from the write (its row from a look just
-  before its rename, `rowOfStats`; `FileDone.unlisted`): the Result says it
-  "could not be found where it went", and his Undo names it as not undone. It deletes nothing (a folder the
+  identity. A thing moved or renamed and then taken elsewhere by another
+  before it could be listed keeps its receipt from the write (its row from a
+  look just before its rename, `rowOfStats`, and its identity;
+  `FileDone.unlisted`): the Result says it "could not be found where it
+  went", a batch it joins says "not found where it went: …", and his Undo
+  names it as not undone. Each identity the writer reads is kept even where
+  the other fails (`FileDone.ids`' `from` is optional). It deletes nothing (a folder the
   batch made is left and said), a thing that is no longer the one the change
   left is left as it is ("B.txt changed since, so it was left as it is."), a
   folder put at that path since, or one made again under the old folder's
@@ -1736,12 +1739,21 @@ anything else. Then:
   and now differs, or where the change kept one the writer cannot read now
   (a VM helper from before `created`: "Archive could not be checked as the
   one that moved, so nothing was done.", `UNCHECKABLE`; the row keeps its
-  Undo). A folder whose identity was never read (a change made before this
-  build, or through such a helper) goes back by its name and kind as
-  before, and the Result says so ("Archive moved back;
-  could not check it was the same folder.", kept on its ref as `unchecked`
-  beside its own words, `base`). A file with no identity read still goes
-  back by its version. A thread's own call for it is refused.
+  Undo). A receipt that holds no identity for the thing (a change made
+  before identities were kept, or through such a helper), or for a move none
+  for the folder it left, is never acted on by name: the thing is left as it
+  is, the row says "Archive could not be checked as the one the change
+  moved, so it was left as it is.", and keeps its Undo (`UNDO_UNPROVED`;
+  a Drive's key is its own id). Only a thing read and found otherwise is
+  proven changed; one a read did not find (a VM call dropped, a peer away,
+  taken elsewhere) is "could not be found where the change left it", and a
+  read that fails keeps the Undo for its whole act. A writer's refusal it
+  could not prove (`NOT_ITS_*`, `UNCHECKABLE`) stays a refusal through the
+  Outbox, and an Undo's inverse counts as done only on the writer's answer,
+  never on what the paths show after (`seenAfter`). A retry drops what the
+  row recorded as back before it checks anything, so a thing a teammate
+  moved again since is not taken twice. A thread's own call for it is
+  refused.
   Not free, and held as below: a delete; a copy, wherever it lands (a new
   file that takes the rights of its new folder); a move off a drive with no
   bin or to another computer (it deletes the originals); a new file; a move
