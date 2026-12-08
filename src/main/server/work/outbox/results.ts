@@ -47,9 +47,16 @@ export function ensureResults(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS work_results_session ON ${RESULTS_TABLE} (session_id);
     CREATE INDEX IF NOT EXISTS work_results_created ON ${RESULTS_TABLE} (created_at);
   `)
+  // An Undo under way is its own mark, apart from one finished (`undone_at`): a stop in the middle leaves it to put
+  // right at the next start (`Results.recover`), never a row that says Undone for what may not have gone back.
+  const columns = (db.prepare(`SELECT name FROM pragma_table_info('${RESULTS_TABLE}')`).all() as { name: string }[]).map((c) => c.name)
+  if (!columns.includes('undoing_at')) db.exec(`ALTER TABLE ${RESULTS_TABLE} ADD COLUMN undoing_at INTEGER`)
 }
 
-type Row = { id: string; session_id: string; root_id: string; workspace_id: string | null; kind: string; summary: string; account: string | null; ref: string | null; undo: string | null; undone_at: number | null; created_at: number }
+/** What a stop in the middle of an Undo leaves on its row: what went back stays back, and his Undo stays for the rest. */
+export const UNDO_CUT = 'A restart cut this Undo short. Press Undo for the rest.'
+
+type Row = { id: string; session_id: string; root_id: string; workspace_id: string | null; kind: string; summary: string; account: string | null; ref: string | null; undo: string | null; undone_at: number | null; undoing_at?: number | null; created_at: number }
 
 const json = (text: string | null): unknown => {
   if (text === null) return null
@@ -155,8 +162,11 @@ export class Results {
 
   /**
    * Runs a result's way back, once: the row is claimed by one UPDATE before
-   * the call starts, so a second press finds it undone and runs nothing. A
-   * call that fails gives the claim back, so he can try again.
+   * the call starts (`undoing_at`), so a second press finds it under way and
+   * runs nothing. It reads undone only once the call has ended (`undone_at`).
+   * A call that fails gives the claim back, so he can try again. What goes back
+   * is written to the row as each part of it ends (`undoProgress`), so a stop in
+   * the middle keeps it (`recover`).
    */
   async undo(id: string, signal: AbortSignal, shown?: number): Promise<WorkResult> {
     const result = this.get(id)
@@ -166,10 +176,13 @@ export class Results {
     // claimed it gains nothing more (`batched` joins only a row not undone).
     const batch = (result.ref as { batch?: unknown } | null)?.batch
     if (Array.isArray(batch) && batch.length !== shown) throw new Error(shown === undefined ? BATCH_UNSEEN : BATCH_GREW)
-    const claimed = this.db.prepare(`UPDATE ${RESULTS_TABLE} SET undone_at = ? WHERE id = ? AND undone_at IS NULL`).run(this.now(), id)
+    const claimed = this.db.prepare(`UPDATE ${RESULTS_TABLE} SET undoing_at = ? WHERE id = ? AND undone_at IS NULL AND undoing_at IS NULL`).run(this.now(), id)
     if (Number(claimed.changes) !== 1) throw new Error(ALREADY_UNDONE)
+    const spec = result.undo
+    // What is still to go back, as the way back says after each part: the row's way back from then on.
+    const progress = (rest: Record<string, unknown>): void => void this.db.prepare(`UPDATE ${RESULTS_TABLE} SET undo = ? WHERE id = ? AND undoing_at IS NOT NULL`).run(JSON.stringify({ ...spec, args: rest }), id)
     try {
-      const { kept, again, unchecked, rest } = await this.runBack(result.sessionId, result.undo, signal)
+      const { kept, again, unchecked, rest } = await this.runBack(result.sessionId, spec, signal, progress)
       // An Undo of many that left some as they are says which, on the row he pressed. One the disk refused for now (a
       // name taken since) keeps the row's Undo for it: pressed again it puts back the rest, and the row never joins a
       // later batch (`partly`).
@@ -182,12 +195,12 @@ export class Results {
       const said = fitSaid(base, `${checked ? `. ${checked}` : ''}${kept ? `${NOT_UNDONE}${kept}` : ''}`)
       const nextRef = JSON.stringify({ ...ref, base, ...(checked ? { unchecked: checked } : {}), notUndone: !!kept, ...(kept && again ? { partly: true } : {}) })
       // What did go back is not run again: the way back the tool says is still to go (`rest`) is the row's from now.
-      const undo = kept && again && rest ? JSON.stringify({ ...result.undo, args: rest }) : JSON.stringify(result.undo)
-      if (kept && again) this.db.prepare(`UPDATE ${RESULTS_TABLE} SET summary = ?, ref = ?, undo = ?, undone_at = NULL WHERE id = ?`).run(said, nextRef, undo, id)
-      // Pressed again, it put back the rest: what an earlier press left is no longer said.
-      else if (said !== result.summary) this.db.prepare(`UPDATE ${RESULTS_TABLE} SET summary = ?, ref = ? WHERE id = ?`).run(said, nextRef, id)
+      const undo = kept && again && rest ? JSON.stringify({ ...spec, args: rest }) : JSON.stringify(spec)
+      if (kept && again) this.db.prepare(`UPDATE ${RESULTS_TABLE} SET summary = ?, ref = ?, undo = ?, undoing_at = NULL WHERE id = ?`).run(said, nextRef, undo, id)
+      // Undone; pressed again, it put back the rest: what an earlier press left is no longer said.
+      else this.db.prepare(`UPDATE ${RESULTS_TABLE} SET summary = ?, ref = ?, undone_at = ?, undoing_at = NULL WHERE id = ?`).run(said, nextRef, this.now(), id)
     } catch (err) {
-      this.db.prepare(`UPDATE ${RESULTS_TABLE} SET undone_at = NULL WHERE id = ?`).run(id)
+      this.db.prepare(`UPDATE ${RESULTS_TABLE} SET undoing_at = NULL WHERE id = ?`).run(id)
       throw new Error(`couldn't undo: ${errorText(err)}`)
     }
     const done = this.get(id)!
@@ -197,12 +210,29 @@ export class Results {
   }
 
   /**
+   * At start: a row whose Undo a stop cut off. Nothing is run again: its way back is what the last part that ended
+   * left (`undoProgress`), what went back stays back, and the row says so and keeps its Undo for the rest. A write
+   * whose answer the stop lost is the Outbox's (it reads may-or-may-not-have-gone there); the next press finds its
+   * thing by identity, so it never moves anything twice. Answers how many it put right.
+   */
+  recover(): number {
+    const cut = this.db.prepare(`SELECT * FROM ${RESULTS_TABLE} WHERE undoing_at IS NOT NULL AND undone_at IS NULL`).all() as Row[]
+    for (const row of cut) {
+      const ref = (json(row.ref) as { base?: string } | null) ?? {}
+      const base = ref.base ?? row.summary.split(NOT_UNDONE)[0]!
+      const said = fitSaid(base, `${NOT_UNDONE}${UNDO_CUT}`)
+      this.db.prepare(`UPDATE ${RESULTS_TABLE} SET summary = ?, ref = ?, undoing_at = NULL WHERE id = ?`).run(said, JSON.stringify({ ...ref, base, notUndone: true, partly: true }), row.id)
+    }
+    return cut.length
+  }
+
+  /**
    * The inverse call is a tool of the pillar that wrote, run as the thread that wrote, and marked as his own press
    * (`ToolCtx.pressed`): only a person with approve reaches an Undo (index.ts). Answers what it left as it was, if
    * the tool said so (`structuredContent.notUndone`), else null, and whether its Undo stays for that (`again`: the
    * disk refused it for now), with the arguments of the way back still to go where the tool names them (`rest`).
    */
-  private async runBack(sessionId: string, undo: UndoSpec, signal: AbortSignal): Promise<{ kept: string | null; again: boolean; unchecked: string | null; rest: Record<string, unknown> | null }> {
+  private async runBack(sessionId: string, undo: UndoSpec, signal: AbortSignal, undoProgress?: (rest: Record<string, unknown>) => void): Promise<{ kept: string | null; again: boolean; unchecked: string | null; rest: Record<string, unknown> | null }> {
     const scope = this.ctx.scopeOf(sessionId)
     if (!scope) throw new Error('the thread that wrote it is gone')
     const mod = WORK_MODULES.find((m) => m.id === undo.pillar)
@@ -210,7 +240,7 @@ export class Results {
     if (!tool) throw new Error(`${undo.pillar} has no ${undo.verb} on this host`)
     const parsed = tool.input.safeParse(undo.args ?? {})
     if (!parsed.success) throw new Error(`the way back no longer fits ${tool.name}`)
-    const answer = await tool.run(parsed.data, { ...this.ctx, scope, sessionId, signal, pressed: true })
+    const answer = await tool.run(parsed.data, { ...this.ctx, scope, sessionId, signal, pressed: true, ...(undoProgress ? { undoProgress } : {}) })
     if (answer.isError) throw new Error(answer.content.map((c) => ('text' in c ? c.text : '')).join(' ').trim() || 'it failed')
     const { notUndone: kept, again, unchecked, rest } = (answer.structuredContent as { notUndone?: unknown; again?: unknown; unchecked?: unknown; rest?: unknown } | undefined) ?? {}
     const said = typeof unchecked === 'string' && unchecked ? unchecked : null
@@ -228,7 +258,7 @@ export class Results {
     const root = this.rootOf(item.sessionId)
     const at = this.now()
     const last = this.db.prepare(`SELECT * FROM ${RESULTS_TABLE} WHERE root_id = ? AND kind = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`).get(root, item.kind) as Row | undefined
-    const was = last && last.undone_at === null ? (json(last.ref) as { batch?: string[]; last?: number; partly?: true } | null) : null
+    const was = last && last.undone_at === null && !last.undoing_at ? (json(last.ref) as { batch?: string[]; last?: number; partly?: true } | null) : null
     const open = was && !was.partly && Array.isArray(was.batch) && was.batch.length < BATCH_MOST && typeof was.last === 'number' && at - was.last <= BATCH_GAP_MS ? was.batch : null
     const ids = [...(open ?? []), item.ref.id]
     const acts = ids.flatMap((id) => {
@@ -241,7 +271,7 @@ export class Results {
       this.add({ sessionId: item.sessionId, kind: item.kind, summary: told.summary, ref: { batch: ids, last: at }, ...(told.undo ? { undo: told.undo } : {}) })
       return true
     }
-    this.db.prepare(`UPDATE ${RESULTS_TABLE} SET summary = ?, ref = ?, undo = ? WHERE id = ? AND undone_at IS NULL`).run(told.summary, ref, told.undo ? JSON.stringify(told.undo) : null, last.id)
+    this.db.prepare(`UPDATE ${RESULTS_TABLE} SET summary = ?, ref = ?, undo = ? WHERE id = ? AND undone_at IS NULL AND undoing_at IS NULL`).run(told.summary, ref, told.undo ? JSON.stringify(told.undo) : null, last.id)
     const result = this.get(last.id)!
     this.ctx.push({ push: 'work.outbox.result', result }, { need: 'read' })
     this.told(result)
@@ -278,6 +308,13 @@ export const resultsOf = (ctx: WorkCtx): Results | null => parts.get(ctx) ?? nul
 export const resultsPart: CtxPart<'results'> = (ctx, deps) => {
   const results = new Results(deps.db, ctx)
   parts.set(ctx, results)
+  // An Undo a stop cut off reads as cut off, with its Undo, never as Undone.
+  try {
+    const cut = results.recover()
+    if (cut) ctx.log(`results: ${cut} Undo(s) were cut off by a stop; their rows keep Undo for the rest`)
+  } catch (err) {
+    ctx.log(`results: could not put right an Undo a stop cut off: ${errorText(err)}`)
+  }
   // A send that left, from any thread on this host, while Work is on (the hold sends nothing while it is off).
   deps.whileOn(() => ctx.held.onDecided((item) => results.sent(item as OutboxItem)))
   return {

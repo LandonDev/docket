@@ -6,7 +6,7 @@ import { NOT_UNDONE, type WorkToolResult } from '@shared/work'
 import type { ActKindDef, ToolCtx, WorkCtx } from '../modules'
 import { ActKinds, PRESS_AFTER_ALL } from '../outbox/kinds'
 import { Outbox } from '../outbox/outbox'
-import { BATCH_GAP_MS, BATCH_GREW, BATCH_UNSEEN, ensureResults, Results } from '../outbox/results'
+import { BATCH_GAP_MS, BATCH_GREW, BATCH_UNSEEN, ensureResults, Results, UNDO_CUT } from '../outbox/results'
 import { ensureOutboxTables, HeldStore } from '../outbox/store'
 import { setThreadsMayWrite } from './policy'
 import { makeRig, WS, type Rig } from './testkit'
@@ -555,6 +555,39 @@ describe('a disk that can move a thing only as a copy and a removal', () => {
     expect(done.undoneAt).toBeTruthy()
     expect(done.summary).not.toContain(NOT_UNDONE)
     expect(readFileSync(general('Old', 'C.txt'), 'utf8')).toBe('C')
+  })
+
+  it('an Undo a restart cut off after its first part reads cut off with its Undo for the rest, and the next press does only the rest (Sol R4-S4)', async () => {
+    const t = toolCtx(ctx)
+    mkdirSync(general('Old'))
+    writeFileSync(general('Old', 'C.txt'), 'C')
+    await call('files_move', { place: GENERAL, paths: ['A.txt'], name: 'A2.txt' }, t)
+    await call('files_move', { place: GENERAL, paths: ['Old/C.txt'], to: { place: GENERAL, path: 'Budgets' } }, t)
+    const id = journal()[0]!.id
+    const row = () => rig.db.prepare('SELECT * FROM work_results WHERE id = ?').get(id) as Record<string, unknown>
+    // The stop comes as the second part (A2.txt's rename back) is about to write: what the database holds then is what
+    // the next start finds. C.txt's part has ended.
+    let atStop: Record<string, unknown> | null = null
+    writeSeams.beforeRename = (to) => void (to.endsWith('A.txt') && !atStop && (atStop = { ...row() }))
+    try {
+      await undoAsSeen(id)
+    } finally {
+      writeSeams.beforeRename = undefined
+    }
+    expect(atStop!.undoing_at).toBeTruthy()
+    expect(atStop!.undone_at).toBeNull()
+    // As the stop left it: A2.txt's rename never ran, and the row is as it was then.
+    renameSync(general('A.txt'), general('A2.txt'))
+    rig.db.prepare('UPDATE work_results SET summary = ?, ref = ?, undo = ?, undone_at = ?, undoing_at = ? WHERE id = ?').run(atStop!.summary as string, atStop!.ref as string | null, atStop!.undo as string, atStop!.undone_at as number | null, atStop!.undoing_at as number, id)
+    expect(new Results(rig.db, ctx, () => now).recover()).toBe(1)
+    const cut = results.get(id)!
+    expect(cut.undoneAt).toBeNull()
+    expect(cut.summary).toContain(`${NOT_UNDONE}${UNDO_CUT}`)
+    expect((cut.undo!.args as { acts: string[] }).acts).toHaveLength(1)
+    const done = await undoAsSeen(id)
+    expect(done.undoneAt).toBeTruthy()
+    expect(done.summary).not.toContain(NOT_UNDONE)
+    expect(existsSync(general('A.txt')) && readFileSync(general('Old', 'C.txt'), 'utf8') === 'C').toBe(true)
   })
 
   it('nothing goes, one for the disk and one for another reason: it waits for his press, and his press runs it afresh', async () => {

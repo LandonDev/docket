@@ -1752,10 +1752,14 @@ async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[
       again = true
     }
   }
+  const ended = new Set<string>()
   for (const id of [...ids].reverse()) {
     const mark = left.length
     await one(id)
     if (left.length > mark) outstanding.add(id)
+    ended.add(id)
+    // What is still to go, written to the row as each act ends: a stop before the next keeps what went back.
+    ctx.undoProgress?.(restOf(ids.filter((x) => !ended.has(x) || outstanding.has(x)), wentBack))
   }
   if (!back.length && !again) return fail(left.join(' ') || 'Nothing was undone.')
   const structured = left.length ? { notUndone: left.join(' '), ...(again ? { again: true, rest: restOf(ids.filter((id) => outstanding.has(id)), wentBack) } : {}) } : null

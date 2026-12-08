@@ -404,6 +404,11 @@ export interface ToolCtx extends WorkCtx {
    * with approve reaches. No thread's call carries it. A change it makes where others can open goes as his press.
    */
   pressed?: boolean
+  /**
+   * A Result's Undo: the way back still to go, said as each part of it ends (outbox/results.ts `undo`), so a stop in
+   * the middle keeps what went back. Absent elsewhere.
+   */
+  undoProgress?(rest: Record<string, unknown>): void
 }
 
 /** What an act's `execute` gets: the context, the held item and who decided. */
