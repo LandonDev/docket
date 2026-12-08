@@ -731,8 +731,10 @@
   the new-line ink (`newLine`, `lookedAt`) and for when the status was posted, which stands first on the line
   (`statusWhen`, the twin of rowBody.ts `statusWhen`; on a Working row alone). `MasterBoard.fact` answers a
   `RowFact`: the amber fact and a slip stand apart from the line, a count (`run`) is one sentence with it.
-  Working sorts by finish on its "Done by" (`WorkingSort`, `workingOrder`, `inOrder`, `sortDue`; the choice and
-  the held order are `BoardFeed.sort`, `held`, `settle`). An Updates entry carries the row a tap goes to
+  Working sorts by finish on its "Done by" and by percent on its "Done" (`WorkingSort`, five values as boardModel.ts,
+  `next(_:)`, `sortValue`, `workingOrder(valueOf:)`; the choice and the held order are `BoardFeed.sort`, `held`,
+  `settle`). The bar's band is `MasterBoard.DoneBand` in the `done-*` tokens (`Tint.doneLow`…), a task's time
+  `MasterBoard.taskDues` (the twin of rowBody.ts `taskDues`, with `minutesIn`). An Updates entry carries the row a tap goes to
   (`BoardAccount.Item.update` and `.said` `seq`); a tapped update is seen (`SeenVisit.see`), and a row that is
   never a transcript row lands on the words before it (`ThreadFold.entryID(atOrBefore:)`, in
   `EnvironmentClient.reveal`).

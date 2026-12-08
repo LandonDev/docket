@@ -2333,23 +2333,26 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
   every width and text size (the host holds a status to 100 characters; a
   cut sentence can say the opposite of the whole one, and a phone has no
   hover), with more room over it than under: 14 pt over, 6 pt to its
-  quiet facts, 10 pt under those. Then its **quiet facts**, each on a
-  line of its own on the sentence's edge, in the stamp step (grounded
-  text: a fact goes under the one before it, never beside it): first the
-  batch's **finish**, "Done about 9:40 AM" in `foreground` with the time
-  in medium weight, never cut; under it how far it has slipped in muted
-  words ("45 min later than planned"; no colour for late, since amber is
-  for what needs him); with no finish on a host that says why, one muted
-  phrase stands in the finish's place, whole ("No finish yet: iPad
-  layout has no estimate"); with neither, nothing. A finish whose moment
-  passed two minutes ago with no new one is not drawn, and none is while
-  the master's host is out of reach. Then the update's **age** ("Updated
+  quiet facts, 10 pt under those. Then its **quiet facts**, each on an
+  edge it shares (grounded text; the desktop's head at its narrow
+  width): under the sentence on its edge the update's **age** ("Updated
   20 min ago", muted; past a day "Updated 26 hr ago", past two "Updated
-  3 days ago"), left out under a finish that says more than a time (a
-  slip, a reason) unless the update is a summary; then the way to what
-  he has not seen. At the trailing end of the first of them the batch's
-  **⋯** as a bare glyph in a 44 pt touch that reaches past its line, the
-  glyph on the text edge where every clock ends.
+  3 days ago"; "Summarized 2 min ago" for a summary), at every width,
+  then the way to what he has not seen, with the batch's **⋯** at the
+  trailing end of the first of them, a bare glyph in a 44 pt touch that
+  reaches past its line. Then the batch's two figures as stacks of
+  their own, each a quiet word over its figure in the row's size,
+  semibold: **"Done" over the batch's percent** on the leading edge
+  (`MasterBoard.batchPercent`: `BatchEta.progress` counted on from the
+  finish's own instant by `EtaPercent`; only with a finish, and only
+  where the host sends it), and **"Done about" over the finish** on the
+  trailing edge, the edge every row's finish keeps, with **how late** it
+  is under the time in `foreground` medium ("45 min late", never amber).
+  With no finish on a host that says why, one muted phrase stands under
+  the age on the sentence's edge, whole ("No finish yet: iPad layout has
+  no estimate"); with neither, nothing. A finish whose moment passed two
+  minutes ago with no new one is not drawn, and none is while the
+  master's host is out of reach.
   While something besides the head's update is unseen and either some of
   it is folded ("N more" closed, or older ones still on the host) or the
   rule under the unseen updates cannot be read on screen (measured as a
@@ -2401,22 +2404,30 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
   board, so every title stands on one edge: a thread's type glyph on its
   first line and its status mark on its second, a step's terminal glyph and
   then its mark the same way, a request's mark, a fold's chevron.
-- **Working by finish** (Landon: "an option to sort the working threads
-  by estimate done time each way"). Working's "Done by" over its clock
-  column is a press that cycles soonest first, latest first and the
-  board's own order (`MasterBoard.WorkingSort`, `workingOrder`, the twin
-  of boardModel.ts). While a sort is on an arrow stands before the word
-  (up for soonest, down for latest) and the word reads in `foreground`;
-  its name says the order on ("Done by, Soonest first"). A row goes by
-  its finish in view; two with the same finish keep the board's order; a
-  row with none (no time from its host, a host out of reach, a time whose
-  moment passed) comes after every one that has; the running steps stay
-  first, and Waiting is never sorted. The choice is this device's, kept
-  per master (`BoardFeed.sort`, UserDefaults), not on the wire. His own
-  press orders the rows at once; a time that moves orders them again once
-  it has held still for 400 ms and never while his finger is on the list
-  (`BoardFeed.held`, `settle`); a thread that just began to work stands
-  after the ordered ones until then.
+- **Working by finish, and by percent done** (Landon: "an option to
+  sort the working threads by estimate done time each way", then "an
+  option to sort threads by percent done as well"). Working's heading
+  holds two words, each a press (`SortPress`): "Done", which cycles most
+  done first, least done first and the board's own order, and "Done by",
+  over the finish column, which cycles soonest first, latest first and
+  the board's own (`MasterBoard.WorkingSort`, five values, `workingOrder`,
+  the twins of boardModel.ts). One sort at a time: a press on the other
+  word starts that word's sort at its first way. While a word's sort is
+  on an arrow stands before it (up for the small end first: soonest,
+  least done) and it reads in `foreground`; its name says the order on
+  ("Done, Most done first"). A row goes by its finish in view or its
+  percent on this clock (`MasterBoard.sortValue`); two with the same
+  value keep the board's order; a row with none (no time or no percent
+  from its host, a host out of reach, a time whose moment passed) comes
+  after every one that has, whichever way the sort runs; zero is a
+  percent. The running steps stay first, and Waiting is never sorted.
+  The choice is this device's, kept per master (`BoardFeed.sort`,
+  UserDefaults, the same key), not on the wire. His own press orders the
+  rows at once; a time or a percent that moves (the percents count on at
+  the board's tick) orders them again once it has held still for 400 ms
+  and never while his finger is on the list (`BoardFeed.held`,
+  `settle`); a thread that just began to work stands after the ordered
+  ones until then.
 - **A live row** (Needs you, Working) is two lines: the type glyph (a crown
   for a master in the batch) and the title in the title step, medium, with
   its clock in the stamp step at the row's end (its time in its state,
@@ -2459,15 +2470,26 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
   words ("15 of 16 tasks", `MasterBoard.tallyWords`), which is the
   press that opens the thread's task list in place where the host sent
   one (`MasterBoard.taskLines`, `BoardFeed.openTasks`): each task's mark
-  in the lead column, its words on the title's edge; a reader hears
-  "Tasks, 4 of 7 done". A task's own expected time is not on the
-  phone's list yet. The percent is the
-  host's own where it sends what it is made of (`EtaPercent`, the twin
-  of src/shared/etaPercent.ts `percentOf` held to its cases; it counts
-  on at the board's tick between pushes), else the share of the tasks
-  ticked; never 100 on a row that works; with neither there is no
-  figure and no bar. The figure never animates; the fill slides to its
-  new length (not under Reduce Motion). **The trailing column**, every
+  in the lead column, its words on the title's edge, and when it is
+  expected done on the row's trailing edge (`MasterBoard.taskDues`, the
+  twin of rowBody.ts `taskDues`: the host's steps are the tasks not done
+  in the list's order; where the list moved since the host looked no
+  task is given a time; a timed task's name drops the minutes it ends
+  with, an untimed one keeps them); a reader hears "Tasks, 4 of 7 done".
+  The percent is the host's own (`EtaPercent`, the twin of
+  src/shared/etaPercent.ts `percentOf` held to its cases; it counts on at
+  the board's tick between pushes), never the share of tasks ticked (the
+  tally says that, and the two differ), and only beside a finish that
+  still stands; never 100 on a row that works; with none there is no
+  figure and no bar, the tally and its press alone. The bar's fill, and
+  only its fill, wears a band by the percent (Landon: "colored red
+  orange yellow green based on amount done"; `MasterBoard.DoneBand`):
+  under 25 red, 25 to 49 orange, 50 to 74 yellow, 75 and up green, bands
+  and no gradient, in the kit's tokens `doneLow`, `doneSome`, `doneMost`,
+  `doneNear` (index.css `--done-*` through `gen:ios-tokens`); a thread
+  that is not at work keeps the muted fill. The figure never animates;
+  the fill and its band slide to their new length (not under Reduce
+  Motion). **The trailing column**, every
   text of it ending on the board's right edge under "Done by": the
   provider's mark (with the model's name where the board is wide, an
   iPad; the name is said to a reader everywhere) and the **finish** in
@@ -2584,7 +2606,7 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
   the press; at an accessibility size the words take a line of their own
   above the hairline and the press, since large text stacks and drops no
   words). Under the rule one
-  fold, closed: "Seen updates" (everything he has seen, under day
+  fold, closed, its chevron on the leading edge where a row's glyph stands: "Seen updates" (everything he has seen, under day
   headings; it can hold an update newer than one above the rule that he
   has not reached). With nothing unseen there is no rule: the newest three
   seen updates stay listed and the fold is "Earlier updates"; it opens in
@@ -2659,8 +2681,8 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
   its bones and the covered update is already a row of the history
   (`BoardAccount.headCovered`); with the host out of reach the head
   keeps what it has. There is no second fold. Once a newer update takes the head the summary is a row
-  of the list, its sentence led by the word "Summary" in the tone the
-  sentence is not, as a thread's line is led by its name; an older
+  of the list, the word "Summary" under its time in the time column so
+  its sentence keeps the updates' edge; an older
   summary stands in the history among the updates it covered. A
   refusal (the master is stopped, paused or waiting on a question;
   there are not yet two updates) is said at once in the host's words
@@ -2691,8 +2713,10 @@ in Swift), and a busy thread's words are the host's (`RunWords`,
   heading taller),
   lays what the threads said and what happened to them in its place
   in time between the updates, one quieter line each in the meta step
-  (two lines at most, 6 pt between lines of different threads): a
-  thread's own status as its name (medium) then its words (muted), a
+  (6 pt between lines of different threads): a thread's own status with
+  its name (medium) on a line of its own over its words (muted, whole on
+  two lines), both on the words' edge, as his own messages put "You"
+  over theirs; a
   decision ("Decided: …"), and what happened as a plain sentence with a
   muted check, a clock for a limit or the red failed glyph ("Outbox is
   done and merged", "Inbox failed: …", "Tests passed 4m 12s", "Tests

@@ -60,7 +60,8 @@ struct BoardThreadRow: View {
         // A stopped thread under Needs you shows its one verb at rest; every other verb is in the row's menu.
         let verb = tick == nil && placed.group == .needs && row.environmentId == nil ? MasterBoard.verb(row.status) : nil
         let press: (title: String, action: () -> Void)? = verb.map { verb in (title: verb.rawValue, action: { act(verb) }) }
-        let tasks = dense ? [] : MasterBoard.taskLines(placed)
+        // A host out of reach draws no time (`times`), so no percent and no task time either: they are made of it.
+        let tasks = dense ? [] : MasterBoard.taskLines(placed, now: times ? now : nil)
         let label = Group {
             if dense {
                 DenseRowLabel(row: row, group: placed.group, cause: line.detail, clock: clock, due: due != nil, dueAt: placed.digest?.eta?.at ?? 0, late: facts.late, quiet: facts.quiet, fresh: fresh)
@@ -76,7 +77,7 @@ struct BoardThreadRow: View {
                     dueAt: placed.digest?.eta?.at ?? 0,
                     timed: due != nil,
                     facts: facts,
-                    percent: MasterBoard.percent(placed, now: now),
+                    percent: times ? MasterBoard.percent(placed, now: now) : nil,
                     ruled: placed.group == .working,
                     when: when,
                     newLine: MasterBoard.newLine(placed, line: line, lookedAt: lookedAt),
@@ -348,9 +349,17 @@ private struct LiveRowLabel: View {
                                     .textStep(.stamp, tint: task.status == .completed ? Ink.muted : Ink.foreground)
                                     .multilineTextAlignment(.leading)
                                     .frame(maxWidth: .infinity, alignment: .leading)
+                                // When the task is expected done, on the row's trailing edge, where every finish ends.
+                                if let due = task.due {
+                                    Text(due)
+                                        .textStep(.stamp)
+                                        .monospacedDigit()
+                                        .lineLimit(1)
+                                        .fixedSize()
+                                }
                             }
                             .accessibilityElement(children: .combine)
-                            .accessibilityLabel("\(task.text), \(task.status == .completed ? "done" : task.status == .inProgress ? "in progress" : "not started")")
+                            .accessibilityLabel("\(task.text), \(task.status == .completed ? "done" : task.status == .inProgress ? "in progress" : "not started")\(task.due.map { ", \(MasterBoard.doneBy.lowercased()) \($0)" } ?? "")")
                         }
                     }
                     .padding(.top, Layout.rowVertical)
@@ -509,7 +518,9 @@ private struct LiveRowLabel: View {
                         .monospacedDigit()
                         .lineLimit(1)
                         .accessibilityLabel("\(percent) percent done")
-                    RowBar(fraction: Double(percent) / Double(EtaPercent.most + 1))
+                    // The fill wears a band by how far along while the thread is at work; one that is not keeps
+                    // the muted fill. The figure keeps its ink at every percent.
+                    RowBar(fraction: Double(percent) / Double(EtaPercent.most + 1), band: line.state == .working ? MasterBoard.DoneBand.of(percent) : nil)
                         .animation(reduced ? nil : Motion.boardTravel, value: percent)
                         .accessibilityHidden(true)
                 }
@@ -549,10 +560,23 @@ private struct LiveRowLabel: View {
 }
 
 /// A Working row's bar: how far along it is, on a track of one length on every row, never wider than the room
-/// the row has (a large text size).
+/// the row has (a large text size). Its fill, and only its fill, wears a band by the percent (Landon: "colored
+/// red orange yellow green based on amount done"; `MasterBoard.DoneBand`): bands, no gradient; nil (a thread not
+/// at work) is the muted fill.
 private struct RowBar: View {
     let fraction: Double
+    var band: MasterBoard.DoneBand?
     @ScaledMetric(relativeTo: .caption) private var width = MasterLayout.barWidth
+
+    private var fill: Color {
+        switch band {
+        case .low?: Tint.doneLow
+        case .some?: Tint.doneSome
+        case .most?: Tint.doneMost
+        case .near?: Tint.doneNear
+        case nil: Ink.muted
+        }
+    }
 
     var body: some View {
         Capsule()
@@ -562,7 +586,7 @@ private struct RowBar: View {
             .overlay(alignment: .leading) {
                 GeometryReader { track in
                     Capsule()
-                        .fill(Tint.primary)
+                        .fill(fill)
                         .frame(width: track.size.width * min(max(fraction, 0), 1))
                 }
             }

@@ -8,14 +8,15 @@ import TempCodeContract
 /// board's largest text, the title recipe (`TextStep.screen`), medium once
 /// he has seen it and semibold while he has not, in `foreground` both ways,
 /// whole at every width, with more room over it than under. No badge, no
-/// colour and no "new" label: the weight is the cue. Then its quiet facts,
-/// each on a line of its own on the sentence's edge: when the batch will be
-/// done ("Done about 9:40 AM"; with no finish on a host that says why, what
-/// holds it), under that how far the finish has slipped, then how old the
-/// update is, then, while something he has not seen is folded or off
-/// screen, one press that says since when it is new ("New since 3:50 AM")
-/// and brings it into view. The batch's ⋯ stands at the trailing end of the
-/// first of them. An old update is no call on him: its age stays
+/// colour and no "new" label: the weight is the cue. Under it on its edge
+/// how old the update is ("Updated 20 min ago", "Summarized …") and, while
+/// something he has not seen is folded or off screen, one press that says
+/// since when it is new ("New since 3:50 AM"), the batch's ⋯ at the trailing
+/// end of the first of them. Then the batch's two figures, each a quiet word
+/// over its figure: "Done" over the percent on the leading edge, "Done
+/// about" over the finish on the trailing edge with how late under it (with
+/// no finish on a host that says why, what holds it, on the sentence's
+/// edge). An old update is no call on him: its age stays
 /// muted. At an accessibility text size the head is the list's first row
 /// (`MasterView`), so a sentence four lines tall scrolls away with the rest
 /// and nothing of it is cut. Bones before the first answer; "Couldn't load the batch" with
@@ -32,6 +33,8 @@ struct BoardHead<Menu: View>: View {
     let onShowUnseen: (() -> Void)?
     /// That press's words: since when the updates under it are new (`BoardAccount.unseenWords`).
     var unseenWords = "Show unseen"
+    /// Where the sentence is on screen, for the seen dwell: the update is the sentence, not the figures under it.
+    var onSentence: ((CGRect?) -> Void)?
     let onRetry: () -> Void
     @ViewBuilder let menu: Menu
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -43,6 +46,8 @@ struct BoardHead<Menu: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: MasterLayout.leadGap) {
             sentence
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onSentence?($0) }
+                .onDisappear { onSentence?(nil) }
             Tick(every: MasterLayout.tick) { tick in
                 facts(now: Int(tick.timeIntervalSince1970 * 1000))
             }
@@ -101,41 +106,81 @@ struct BoardHead<Menu: View>: View {
     /// The update is a summary he asked for (`MasterStatus.summary`): it stands for the updates before it.
     private var summary: Bool { status?.summary == true }
 
-    /// Under the sentence, the head's quiet facts, each on a line of its own on the sentence's edge (grounded:
-    /// a fact goes under the one before it, never beside it): when the batch will be done, or what holds it;
-    /// under that how far the finish has slipped; then how old the update is, where the finish says no more
-    /// than a time, and always for a summary, whose "Summarized 2 min ago" is its one mark here; then the way
-    /// to what he has not seen. The batch's menu stands at the trailing end of the first of them.
+    /// Under the sentence, the head's quiet facts, each on an edge it shares (docs/IOS-DESIGN.md "The head";
+    /// the desktop's `HeadCells` at its narrow width): on the sentence's edge how old the update is ("Updated 20
+    /// min ago", "Summarized …") and the way to what he has not seen, with the batch's menu at the trailing end
+    /// of the first of them; then the batch's two figures as stacks of their own, each a quiet word over its
+    /// figure in the row's size, semibold: "Done" over the percent on the leading edge, "Done about" over the
+    /// finish on the trailing edge, the edge every row's finish keeps, with how late it is under the time. With
+    /// no finish on a host that says why, what holds the batch stands whole on the sentence's edge.
     private func facts(now: Int) -> some View {
         let finish = failed ? nil : MasterBoard.headFinish(eta, now: now)
-        return HStack(alignment: .top, spacing: MasterLayout.headGap) {
-            VStack(alignment: .leading, spacing: MasterLayout.lineGap) {
-                finishText(finish)
-                if case .due(_, let later)? = finish, !later.isEmpty {
-                    // Said to a reader with the finish, as one sentence.
-                    Text(later)
-                        .textStep(.stamp)
-                        .monospacedDigit()
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .liveFade(eta?.finish?.slip ?? 0)
-                        .accessibilityHidden(true)
+        let percent = failed ? nil : MasterBoard.batchPercent(eta, now: now)
+        return VStack(alignment: .leading, spacing: MasterLayout.leadGap) {
+            HStack(alignment: .top, spacing: MasterLayout.headGap) {
+                VStack(alignment: .leading, spacing: MasterLayout.lineGap) {
+                    age(now: now)
+                    if case .held? = finish { finishText(finish) }
+                    press()
                 }
-                if summary || !says(finish) { age(now: now) }
-                press()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                tucked
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            tucked
+            if case .due(let time, _)? = finish {
+                // Side by side on the rows' two edges; stacked on the sentence's edge when they cannot both stand whole.
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: MasterLayout.headGap) {
+                        if let percent { done(percent) }
+                        Spacer(minLength: MasterLayout.headGap)
+                        doneAbout(time, finish: finish, alignment: .trailing)
+                    }
+                    VStack(alignment: .leading, spacing: MasterLayout.leadGap) {
+                        if let percent { done(percent) }
+                        doneAbout(time, finish: finish, alignment: .leading)
+                    }
+                }
+            }
         }
     }
 
-    /// The finish says more than a time: how far it has slipped, or why there is none.
-    private func says(_ finish: MasterBoard.HeadFinish?) -> Bool {
-        switch finish {
-        case .due(_, let later)?: !later.isEmpty
-        case .held?: true
-        case nil: false
+    /// "Done" over the batch's percent.
+    private func done(_ percent: Int) -> some View {
+        VStack(alignment: .leading, spacing: MasterLayout.lineGap) {
+            Text(MasterBoard.doneWord).textStep(.stamp).lineLimit(1)
+            Text(EtaPercent.words(percent))
+                .textStep(.title, weight: .semibold)
+                .monospacedDigit()
+                .lineLimit(1)
         }
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(percent) percent done")
+        .accessibilityIdentifier("board-percent")
+    }
+
+    /// "Done about" over the finish, how late it is under the time; each whole on one line, or the stack wraps.
+    private func doneAbout(_ time: String, finish: MasterBoard.HeadFinish?, alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: MasterLayout.lineGap) {
+            Text(MasterBoard.doneAbout).textStep(.stamp).lineLimit(1)
+            Text(time)
+                .textStep(.title, weight: .semibold)
+                .monospacedDigit()
+                // A finish that moved fades in place: by the host's time, never by the words a tick redraws.
+                .liveFade(eta?.finish?.at ?? 0)
+            let late = EtaWords.lateFact(slip: eta?.finish?.slip)
+            if !late.isEmpty {
+                Text(late)
+                    .textStep(.stamp, weight: .medium, tint: Ink.foreground)
+                    .monospacedDigit()
+                    .liveFade(eta?.finish?.slip ?? 0)
+            }
+        }
+        // Whole: side by side this sizes the row, so a finish too wide stacks the pair instead of cutting.
+        .fixedSize(horizontal: alignment == .trailing, vertical: true)
+        .multilineTextAlignment(alignment == .trailing ? .trailing : .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(finish?.plain ?? "")
+        .accessibilityIdentifier("board-finish")
     }
 
     /// The menu's 44 pt touch reaches past its line, so the line is as tall as its words and the head a line shorter.
@@ -143,32 +188,16 @@ struct BoardHead<Menu: View>: View {
         menu.padding(.vertical, -MasterLayout.menuTuck)
     }
 
-    /// When the batch will be done ("Done about 9:55 PM", the time in medium), or what holds it, whole.
+    /// What holds a batch with no finish, whole: a cut reason is no reason.
     @ViewBuilder
     private func finishText(_ finish: MasterBoard.HeadFinish?) -> some View {
-        switch finish {
-        case .due(let time, _)?:
-            Text("Done about \(Text(time).fontWeight(.medium))")
-                .foregroundStyle(Ink.foreground)
-                .font(TextStep.stamp.font)
-                .monospacedDigit()
-                // Never cut: at a large size it wraps beside the menu, its time whole (`MasterBoard.whole`).
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                // A finish that moved fades in place: by the host's time, never by the words a tick redraws.
-                .liveFade(eta?.finish?.at ?? 0)
-                .accessibilityLabel(finish?.plain ?? "")
-                .accessibilityIdentifier("board-finish")
-        case .held(let lead, let title, let tail)?:
-            // What holds the batch, whole: a cut reason is no reason.
+        if case .held(let lead, let title, let tail)? = finish {
             Text("\(lead)\(title)\(tail)")
                 .textStep(.stamp)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel(finish?.plain ?? "")
                 .accessibilityIdentifier("board-no-finish")
-        case nil:
-            EmptyView()
         }
     }
 

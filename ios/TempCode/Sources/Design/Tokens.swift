@@ -78,6 +78,12 @@ enum Tint {
     static let destructive = Color(token: TokenValues.destructive)
     /// Added, passed, `+n`.
     static let success = Color(token: TokenValues.success)
+    /// A bar's fill by how far along, on the master board: red, orange, yellow, green (index.css `--done-low` …).
+    /// A fill is seen, never read.
+    static let doneLow = Color(token: TokenValues.doneLow)
+    static let doneSome = Color(token: TokenValues.doneSome)
+    static let doneMost = Color(token: TokenValues.doneMost)
+    static let doneNear = Color(token: TokenValues.doneNear)
     /// Informs.
     static let info = Color(token: TokenValues.info)
     static let violet = Color(token: TokenValues.threadViolet)

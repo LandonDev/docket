@@ -15,6 +15,10 @@ import TempCodeContract
 extension MasterBoard {
     /// What the times in a group's clock column are, said once over it.
     public static let doneBy = "Done by"
+    /// What the percents are, said once: over the head's figure, and as Working's other sorting word.
+    public static let doneWord = "Done"
+    /// What the head's finish is, over its time.
+    public static let doneAbout = "Done about"
 
     // MARK: what has not started
 
@@ -135,14 +139,69 @@ extension MasterBoard {
         return RowFacts(late: late, quiet: fact?.warn == true ? fact?.text ?? "" : "", run: busy && fact?.warn == false ? fact?.text ?? "" : "")
     }
 
-    /// How far along a Working row is, as a whole percent, and what its bar fills to: the host's own number where
-    /// it sends what it is made of (`EtaPercent`, counted on this clock between pushes), else the share of its
-    /// tasks ticked (rowBody.ts `rowPercent`); it never reads 100 on a row that still works. Nil with neither.
+    /// How far along a Working row is, as a whole percent, and what its bar fills to (rowBody.ts `rowPercent`):
+    /// the host's own number, from the estimator's worked clock (`eta.progress`, said by `EtaPercent`), counted
+    /// on to `now` so it moves between pushes on the board's tick. Never the share of tasks ticked: the tally
+    /// under the bar says that, and the two differ. Nil where the host sends none, where the row is not at work,
+    /// and for a time whose moment has passed with no new one: no percent stands beside a blank finish.
     public static func percent(_ placed: Placed, now: Int) -> Int? {
-        guard placed.group == .working else { return nil }
-        if let said = EtaPercent.of(placed.digest?.eta, now: now) { return said }
-        guard let tally = tally(placed), tally.total > 0 else { return nil }
-        return min(EtaPercent.most, max(0, Int((Double(100 * tally.done) / Double(tally.total)).rounded())))
+        guard placed.group == .working, let eta = placed.digest?.eta, EtaWords.etaLive(at: eta.at, now: now) else { return nil }
+        return EtaPercent.of(eta, now: now)
+    }
+
+    /// The batch's percent, for the head (boardTimes.tsx): the work behind its threads over all that is expected,
+    /// from `BatchEta.progress` counted on from the finish's own instant; only with a finish that still stands.
+    public static func batchPercent(_ eta: BatchEta?, now: Int) -> Int? {
+        guard let eta, let finish = eta.finish, let p = eta.progress, EtaWords.etaLive(at: finish.at, now: now) else { return nil }
+        return EtaPercent.percent(worked: p.worked, total: p.total, rate: p.rate, floor: p.floor, asOf: finish.asOf, now: now)
+    }
+
+    /// A bar's fill by how far along (rowBody.ts `doneBand`; Landon: "colored red orange yellow green based on
+    /// amount done"): four bands and no gradient, so a row reads at a glance and two rows a few percent apart
+    /// look alike. Under 25 red, 25 to 49 orange, 50 to 74 yellow, 75 and up green. The fill alone: the figure
+    /// and the tally keep their ink.
+    public enum DoneBand: String, Sendable, Hashable {
+        case low, some, most, near
+
+        public static func of(_ percent: Int) -> DoneBand {
+            percent < 25 ? .low : percent < 50 ? .some : percent < 75 ? .most : .near
+        }
+    }
+
+    /// The minutes a task's name ends with ("(40m)", "(1h 30m)", "(4m left)"; src/shared/estimate.ts
+    /// `minutesIn`); nil when it names none, or none above 0 and within a week.
+    public static func minutesIn(_ name: String) -> Double? {
+        guard let match = estimateMatch(name) else { return nil }
+        func number(_ group: Int) -> Double? { Range(match.range(at: group), in: name).flatMap { Double(name[$0]) } }
+        guard number(1) != nil || number(2) != nil else { return nil }
+        let minutes = (number(1) ?? 0) * 60 + (number(2) ?? 0)
+        return minutes > 0 && minutes <= 7 * 24 * 60 ? minutes : nil
+    }
+
+    /// When each task of a row's list is expected to end, by the task's place in the list, as its line's end
+    /// says it (rowBody.ts `taskDues`): the host's steps are the tasks not done, in the list's order. The times
+    /// are one list's: where any task not done is not its step (another name, other minutes of its own, another
+    /// state, or a count that differs: the list moved since the host looked), no task is given a time, since
+    /// each step's end rests on the ones before it. A list longer than the host lists (`more`) is timed as far
+    /// as its steps go. A time that has outlived its moment says nothing.
+    public static func taskDues(_ todos: [BoardDigest.Todo], eta: ThreadEta?, now: Int, zone: TimeZone = .autoupdatingCurrent) -> [String?] {
+        let none = [String?](repeating: nil, count: todos.count)
+        let steps = eta?.steps ?? []
+        let open = todos.filter { $0.status != .completed }
+        guard let eta, EtaWords.etaLive(at: eta.at, now: now), !steps.isEmpty, open.count == steps.count + (eta.more ?? 0) else { return none }
+        for (step, todo) in zip(steps, open) {
+            guard step.name == stripEstimate(todo.content).trimmingCharacters(in: .whitespacesAndNewlines),
+                  step.minutes == minutesIn(todo.content), step.status.rawValue == todo.status.rawValue
+            else { return none }
+        }
+        var next = 0
+        return todos.map { todo in
+            guard todo.status != .completed else { return nil }
+            defer { next += 1 }
+            // A step's own time that has passed with no new one says nothing, whatever the thread's finish.
+            guard next < steps.count, let at = steps[next].at, EtaWords.etaLive(at: at, now: now) else { return nil }
+            return whole(EtaWords.dueClock(at, now: now, zone: zone))
+        }
     }
 
     /// "15 of 16 tasks": the tally in words, under the bar (rowBody.ts `tallyWords`).
@@ -150,41 +209,54 @@ extension MasterBoard {
         "\(tally.done) of \(tally.total) \(tally.total == 1 ? "task" : "tasks")"
     }
 
-    /// One task of a row's open list (docs/IOS-DESIGN.md "The rows, grounded"): its state for its mark, and its
-    /// name as the thread wrote it, the minutes it ends with included: the list has no time column yet to say
-    /// them another way.
+    /// One task of a row's open list (docs/IOS-DESIGN.md "The rows, grounded"): its state for its mark, its name,
+    /// and when it is expected done. Where its time is said the name drops the minutes it ends with (the time
+    /// says the same and more); with no time it keeps them, as the thread wrote it.
     public struct TaskLine: Hashable, Sendable, Identifiable {
         public let id: Int
         public let text: String
         public let status: TodoStatus
+        /// When the task is expected done ("3:20 PM"), on the line's trailing edge; nil where the host says none.
+        public let due: String?
     }
 
     /// The tasks a Working row's tally opens in place, in the thread's own order; none where the host sent no
     /// list (a tally from the thread's count alone has no names to show, so it is no press).
-    public static func taskLines(_ placed: Placed) -> [TaskLine] {
+    public static func taskLines(_ placed: Placed, now: Int? = nil, zone: TimeZone = .autoupdatingCurrent) -> [TaskLine] {
         guard placed.group == .working, tally(placed) != nil else { return [] }
-        return (placed.digest?.todos ?? []).enumerated().map { index, todo in
+        let todos = placed.digest?.todos ?? []
+        let dues = now.map { taskDues(todos, eta: placed.digest?.eta, now: $0, zone: zone) } ?? [String?](repeating: nil, count: todos.count)
+        return todos.enumerated().map { index, todo in
             let status: TodoStatus = switch todo.status {
             case .completed: .completed
             case .inProgress: .inProgress
             default: .pending
             }
-            return TaskLine(id: index, text: todo.content.trimmingCharacters(in: .whitespacesAndNewlines), status: status)
+            let due = dues[index]
+            let name = due == nil ? todo.content : stripEstimate(todo.content)
+            return TaskLine(id: index, text: name.trimmingCharacters(in: .whitespacesAndNewlines), status: status, due: due)
         }
     }
 
     /// The tally as a reader hears it: "Tasks, 4 of 7 done" (the fold's name), which the eye reads as "4 of 7 tasks".
     public static func tallySpoken(_ tally: Tally) -> String { "Tasks, \(tally.done) of \(tally.total) done" }
 
+    /// The estimate a task's name ends with, as estimate.ts `ESTIMATE` matches it: group 1 its hours, group 2 its
+    /// minutes; nil when the name ends with none (a bracket with neither is no estimate).
+    private static func estimateMatch(_ name: String) -> NSTextCheckingResult? {
+        let pattern = #"\s*\(\s*~?\s*(?:([0-9]+(?:\.[0-9]+)?)\s*h(?:rs?|ours?)?\.?)?\s*(?:([0-9]+(?:\.[0-9]+)?)\s*m(?:ins?|inutes?)?\.?)?\s*(?:left|more|to go|remaining)?\s*\)\s*\.?\s*$"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
+        guard let match = regex.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)),
+              match.range(at: 1).location != NSNotFound || match.range(at: 2).location != NSNotFound
+        else { return nil }
+        return match
+    }
+
     /// A task's name without the estimate it ends with ("Fix the parser (40m)" reads "Fix the parser", and so
     /// does one renamed to what is left, "Fix the parser (4m left)"; the desktop's src/shared/estimate.ts
     /// `stripEstimate`): the step's clock time says the same and more.
     public static func stripEstimate(_ name: String) -> String {
-        let pattern = #"\s*\(\s*~?\s*(?:([0-9]+(?:\.[0-9]+)?)\s*h(?:rs?|ours?)?\.?)?\s*(?:([0-9]+(?:\.[0-9]+)?)\s*m(?:ins?|inutes?)?\.?)?\s*(?:left|more|to go|remaining)?\s*\)\s*\.?\s*$"#
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return name }
-        let whole = NSRange(name.startIndex..., in: name)
-        guard let match = regex.firstMatch(in: name, range: whole), match.range(at: 1).location != NSNotFound || match.range(at: 2).location != NSNotFound,
-              let cut = Range(match.range, in: name) else { return name }
+        guard let match = estimateMatch(name), let cut = Range(match.range, in: name) else { return name }
         var kept = String(name[..<cut.lowerBound])
         while kept.last?.isWhitespace == true { kept.removeLast() }
         return kept

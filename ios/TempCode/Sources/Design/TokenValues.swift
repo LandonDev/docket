@@ -43,6 +43,12 @@ enum TokenValues {
     static let threadViolet = TokenValue(dark: TokenColor(0xa78bfa), light: TokenColor(0x7c3aed))
     static let threadCyan = TokenValue(dark: TokenColor(0x22d3ee), light: TokenColor(0x0891b2))
 
+    // How far along
+    static let doneLow = TokenValue(dark: TokenColor(0xf87171), light: TokenColor(0xdc2626))
+    static let doneSome = TokenValue(dark: TokenColor(0xfb923c), light: TokenColor(0xd9620b))
+    static let doneMost = TokenValue(dark: TokenColor(0xfbbf24), light: TokenColor(0xa67c00))
+    static let doneNear = TokenValue(dark: TokenColor(0x34d399), light: TokenColor(0x158a5f))
+
     // A thread's type
     static let typeChat = TokenValue(dark: TokenColor(0x60a5fa), light: TokenColor(0x2563eb))
     static let typePlanning = TokenValue(dark: TokenColor(0xa78bfa), light: TokenColor(0x7c3aed))

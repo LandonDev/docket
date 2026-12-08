@@ -556,20 +556,30 @@ private let evening = 1_796_614_260_000
         let metas = [thread("ask", status: .waiting)] + ["a", "b", "c", "d", "e"].map { thread($0, status: .running) } + [thread("q1", status: .queued), thread("old", status: .idle)]
         let threads = placed(metas, state: state(landed: ["old"]))
         func dueOf(_ row: MasterBoard.Placed) -> Int? { due[row.id] }
-        #expect(MasterBoard.WorkingSort.board.next == .soonest)
-        #expect(MasterBoard.WorkingSort.soonest.next == .latest)
-        #expect(MasterBoard.WorkingSort.latest.next == .board)
-        #expect(MasterBoard.WorkingSort.allCases.map(\.name) == ["In the board's order", "Soonest first", "Latest first"])
+        #expect(MasterBoard.WorkingSort.board.next() == .soonest)
+        #expect(MasterBoard.WorkingSort.soonest.next() == .latest)
+        #expect(MasterBoard.WorkingSort.latest.next() == .board)
+        #expect(MasterBoard.WorkingSort.allCases.map(\.name) == ["In the board's order", "Soonest first", "Latest first", "Most done first", "Least done first"])
+        // By percent done: from the board's order to most done, to least, and back; a press on the other word
+        // starts that word's sort (boardModel.test.ts).
+        #expect(MasterBoard.WorkingSort.board.next(.percent) == .most)
+        #expect(MasterBoard.WorkingSort.most.next(.percent) == .least)
+        #expect(MasterBoard.WorkingSort.least.next(.percent) == .board)
+        #expect(MasterBoard.WorkingSort.soonest.next(.percent) == .most)
+        #expect(MasterBoard.WorkingSort.latest.next(.percent) == .most)
+        #expect(MasterBoard.WorkingSort.most.next(.finish) == .soonest)
+        #expect(MasterBoard.WorkingSort.least.next() == .soonest)
+        #expect(MasterBoard.WorkingSort.allCases.map(\.by) == [nil, .finish, .finish, .percent, .percent])
         #expect(MasterBoard.WorkingSort(rawValue: "earliest") == nil)
         // Soonest first, ties in the board's order, the rows with no finish after, in the board's order.
-        #expect(MasterBoard.workingOrder(threads, sort: .soonest, dueOf: dueOf) == ["b", "a", "d", "c", "e"])
+        #expect(MasterBoard.workingOrder(threads, sort: .soonest, valueOf: dueOf) == ["b", "a", "d", "c", "e"])
         // Latest first, ties still in the board's order, the rows with no finish still last.
-        #expect(MasterBoard.workingOrder(threads, sort: .latest, dueOf: dueOf) == ["a", "d", "b", "c", "e"])
+        #expect(MasterBoard.workingOrder(threads, sort: .latest, valueOf: dueOf) == ["a", "d", "b", "c", "e"])
         // No order at all for the board's own; only Working's threads are named, though another row has a finish.
-        #expect(MasterBoard.workingOrder(threads, sort: .board, dueOf: dueOf) == nil)
+        #expect(MasterBoard.workingOrder(threads, sort: .board, valueOf: dueOf) == nil)
         #expect(MasterBoard.workingOrder(threads, sort: .soonest) { $0.group == .working ? dueOf($0) : 1 } == ["b", "a", "d", "c", "e"])
         // The list draws Working's threads in the held order; the other groups keep their own.
-        let order = MasterBoard.workingOrder(threads, sort: .soonest, dueOf: dueOf)
+        let order = MasterBoard.workingOrder(threads, sort: .soonest, valueOf: dueOf)
         func keys(_ order: [String]?) -> [String] {
             MasterBoard.sections(threads: threads, needs: [], limits: [], steps: ([], []), open: .init(), lookedAt: 0, order: order).flatMap { $0.items.map(\.id) }
         }
@@ -828,29 +838,105 @@ private let evening = 1_796_614_260_000
         #expect(MasterBoard.facts(row(quiet), now: now, busy: true, timed: false) == MasterBoard.RowFacts(quiet: "no output for 11m"))
     }
 
-    @Test("a row's percent: the host's own where it sends what it is made of, else the share of tasks ticked, never 100") func rowPercent() {
-        func row(progress: ThreadEta.Progress? = nil, todos: [BoardDigest.Todo] = [], status: SessionStatus = .running) -> MasterBoard.Placed {
-            let eta = ThreadEta(at: now + 20 * 60_000, low: now, high: now + 40 * 60_000, asOf: now, basis: basis, progress: progress)
+    @Test("a row's percent is the host's own number, counted on between pushes; none where the host sends none or its time has passed") func rowPercent() {
+        func row(progress: ThreadEta.Progress? = nil, todos: [BoardDigest.Todo] = [], status: SessionStatus = .running, inMin: Int = 20) -> MasterBoard.Placed {
+            let eta = ThreadEta(at: now + inMin * 60_000, low: now, high: now + 40 * 60_000, asOf: now, basis: basis, progress: progress)
             return placed([thread("work", status: status)], digests: ["work": BoardDigest(todos: todos, eta: eta)])[0]
         }
         func todo(_ done: Bool) -> BoardDigest.Todo { BoardDigest.Todo(content: "t", status: done ? .completed : .pending) }
-        #expect(MasterBoard.percent(row(progress: .init(worked: 1_800_000, total: 3_600_000, rate: 1)), now: now) == 50)
+        let half = ThreadEta.Progress(worked: 1_800_000, total: 3_600_000, rate: 1)
+        #expect(MasterBoard.percent(row(progress: half), now: now) == 50)
         // It counts on between pushes.
-        #expect(MasterBoard.percent(row(progress: .init(worked: 1_800_000, total: 3_600_000, rate: 1)), now: now + 60_000) == 51)
-        // The host's number wins over the tally's share.
+        #expect(MasterBoard.percent(row(progress: half), now: now + 60_000) == 51)
+        // Never the share of tasks ticked: the tally says that, and the two differ.
         #expect(MasterBoard.percent(row(progress: .init(worked: 900_000, total: 3_600_000, rate: 0), todos: [todo(true), todo(false)]), now: now) == 25)
-        // No number from the host: the share of the tasks ticked, and never 100 while it works.
-        #expect(MasterBoard.percent(row(todos: [todo(true), todo(true), todo(false)]), now: now) == 67)
-        #expect(MasterBoard.percent(row(todos: [todo(true), todo(true)]), now: now) == 99)
+        #expect(MasterBoard.percent(row(todos: [todo(true), todo(true), todo(false)]), now: now) == nil)
         #expect(MasterBoard.percent(row(), now: now) == nil)
+        // A time whose moment has passed with no new one is not drawn: no percent stands beside a blank finish.
+        #expect(MasterBoard.percent(row(progress: half, inMin: -10), now: now) == nil)
         #expect(MasterBoard.tallyWords(.init(done: 15, total: 16)) == "15 of 16 tasks")
         #expect(MasterBoard.tallyWords(.init(done: 0, total: 1)) == "0 of 1 task")
         #expect(MasterBoard.tallySpoken(.init(done: 4, total: 7)) == "Tasks, 4 of 7 done")
-        // The open list: the host's tasks in order, each as the thread wrote it (its minutes kept: no column says them yet); none without a list.
+        // The open list: the host's tasks in order; with no time said, each as the thread wrote it; none without a list.
         let listed = row(todos: [BoardDigest.Todo(content: "Queue a write (40m)", status: .completed), BoardDigest.Todo(content: "Replay", status: .inProgress), todo(false)])
         #expect(MasterBoard.taskLines(listed).map(\.text) == ["Queue a write (40m)", "Replay", "t"])
         #expect(MasterBoard.taskLines(listed).map(\.status) == [.completed, .inProgress, .pending])
+        #expect(MasterBoard.taskLines(listed, now: now).map(\.due) == [nil, nil, nil])
         #expect(MasterBoard.taskLines(row()).isEmpty)
+    }
+
+    @Test("a bar's band by how far along: under 25, 25 to 49, 50 to 74, 75 and up") func doneBand() {
+        #expect([0, 24, 25, 49, 50, 74, 75, 99].map(MasterBoard.DoneBand.of) == [.low, .low, .some, .some, .most, .most, .near, .near])
+    }
+
+    @Test("the batch's percent, only with a finish that still stands, counted on from the finish's own instant") func batchPercent() {
+        let finish = Eta(at: now + 40 * 60_000, low: now, high: now + 80 * 60_000, asOf: now, basis: basis)
+        let progress = BatchEta.Progress(worked: 3_600_000, total: 14_400_000, rate: 3)
+        #expect(MasterBoard.batchPercent(BatchEta(finish: finish, progress: progress, coming: []), now: now) == 25)
+        #expect(MasterBoard.batchPercent(BatchEta(finish: finish, progress: progress, coming: []), now: now + 20 * 60_000) == 50)
+        #expect(MasterBoard.batchPercent(BatchEta(finish: finish, coming: []), now: now) == nil)
+        #expect(MasterBoard.batchPercent(BatchEta(progress: progress, coming: []), now: now) == nil)
+        let past = Eta(at: now - 10 * 60_000, low: now, high: now, asOf: now - 60 * 60_000, basis: basis)
+        #expect(MasterBoard.batchPercent(BatchEta(finish: past, progress: progress, coming: []), now: now) == nil)
+        #expect(MasterBoard.batchPercent(nil, now: now) == nil)
+    }
+
+    @Test("orders by percent done each way: most done first or least, ties in the board's order, a row with no percent last both ways") func byPercent() {
+        let rows = placed(["a", "b", "c", "d", "e"].map { thread($0, status: .running) })
+        let percent = ["a": 41, "b": 78, "d": 41]
+        #expect(MasterBoard.workingOrder(rows, sort: .most) { percent[$0.id] } == ["b", "a", "d", "c", "e"])
+        #expect(MasterBoard.workingOrder(rows, sort: .least) { percent[$0.id] } == ["a", "d", "b", "c", "e"])
+        // Zero is a percent: it sorts, and is never taken for none.
+        #expect(MasterBoard.workingOrder(rows, sort: .least) { $0.id == "c" ? 0 : percent[$0.id] } == ["c", "a", "d", "b", "e"])
+        #expect(MasterBoard.workingOrder(rows, sort: .most) { $0.id == "c" ? 0 : percent[$0.id] } == ["b", "a", "d", "c", "e"])
+    }
+
+    @Test("the minutes a task's name ends with") func minutes() {
+        #expect(MasterBoard.minutesIn("Write the view (40m)") == 40)
+        #expect(MasterBoard.minutesIn("Port the words (1h 10m to go)") == 70)
+        #expect(MasterBoard.minutesIn("Review (2.5 hr)") == 150)
+        #expect(MasterBoard.minutesIn("Fix the parser (4m left)") == 4)
+        #expect(MasterBoard.minutesIn("Merge") == nil)
+        #expect(MasterBoard.minutesIn("Decide what is (left)") == nil)
+        #expect(MasterBoard.minutesIn("Nothing (0m)") == nil)
+    }
+
+    // rowBody.test.ts "gives each task not done its step's end, by its place among the tasks not done".
+    @Test("gives each task not done its step's end, by its place among the tasks not done") func taskTimes() {
+        let chicago = TimeZone(identifier: "America/Chicago")!
+        func todo(_ content: String, _ status: BoardDigest.Todo.Status) -> BoardDigest.Todo { BoardDigest.Todo(content: content, status: status) }
+        func step(_ name: String, _ status: EtaStep.Status, in minutes: Int? = nil, own: Double? = nil) -> EtaStep {
+            EtaStep(name: name, status: status, at: minutes.map { now + $0 * 60_000 }, minutes: own)
+        }
+        func eta(_ inMin: Int, steps: [EtaStep]? = nil, more: Int? = nil) -> ThreadEta {
+            ThreadEta(at: now + inMin * 60_000, low: now, high: now + 2 * inMin * 60_000, asOf: now, basis: basis, steps: steps, more: more)
+        }
+        func clock(_ inMin: Int) -> String { MasterBoard.whole(EtaWords.dueClock(now + inMin * 60_000, now: now, zone: chicago)) }
+        let list = [todo("Read the brief", .completed), todo("Write the view (40m)", .inProgress), todo("Tests (15m)", .pending), todo("Merge", .pending)]
+        let steps = [step("Write the view", .inProgress, in: 20, own: 40), step("Tests", .pending, in: 43, own: 15), step("Merge", .pending)]
+        func dues(_ todos: [BoardDigest.Todo], _ eta: ThreadEta?) -> [String?] { MasterBoard.taskDues(todos, eta: eta, now: now, zone: chicago) }
+        #expect(dues(list, eta(50, steps: steps)) == [nil, clock(20), clock(43), nil])
+        // The list moved since the host looked: each end rests on the steps before it, so no task is given a time.
+        #expect(dues([list[0], todo("Rework the view", .inProgress), list[2], list[3]], eta(50, steps: steps)) == [nil, nil, nil, nil])
+        // An earlier task's own minutes grew: the one after it, unchanged, keeps no old end.
+        #expect(dues([list[0], todo("Write the view (2h)", .inProgress), list[2], list[3]], eta(50, steps: steps)) == [nil, nil, nil, nil])
+        // A task finished since: the list is one shorter than the steps.
+        #expect(dues([list[0], todo("Write the view (40m)", .completed), todo("Tests (15m)", .inProgress), list[3]], eta(50, steps: steps)) == [nil, nil, nil, nil])
+        // Two tasks of one name swapped since the host looked: their own minutes tell them apart, and neither is said.
+        let twins = [todo("Review (60m)", .inProgress), todo("Review (10m)", .pending)]
+        let twinSteps = [step("Review", .inProgress, in: 10, own: 10), step("Review", .pending, in: 70, own: 60)]
+        #expect(dues(twins, eta(80, steps: twinSteps)) == [nil, nil])
+        #expect(dues([todo("Review (10m)", .inProgress), todo("Review (60m)", .pending)], eta(80, steps: twinSteps)) == [clock(10), clock(70)])
+        // A list longer than the host lists is timed as far as its steps go, and a thread with no steps or no time has none.
+        #expect(dues(list, eta(50, steps: Array(steps.prefix(1)), more: 2)) == [nil, clock(20), nil, nil])
+        #expect(dues(list, eta(50, steps: Array(steps.prefix(1)))) == [nil, nil, nil, nil])
+        #expect(dues(list, eta(50)) == [nil, nil, nil, nil])
+        #expect(dues(list, nil) == [nil, nil, nil, nil])
+        // On the open list a timed task drops the minutes its name ends with; its line says the time.
+        let row = placed([thread("work", status: .running)], digests: ["work": BoardDigest(todos: list, eta: eta(50, steps: steps))])[0]
+        let lines = MasterBoard.taskLines(row, now: now, zone: chicago)
+        #expect(lines.map(\.text) == ["Read the brief", "Write the view", "Tests", "Merge"])
+        #expect(lines.map(\.due) == [nil, clock(20), clock(43), nil])
     }
 
     @Test("a task's name loses the minutes it ends with") func estimates() {

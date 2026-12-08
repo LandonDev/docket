@@ -35,6 +35,8 @@ export const TOKENS: { group: string; names: string[] }[] = [
   { group: 'Edges', names: ['border', 'input'] },
   { group: 'The primary and the accent', names: ['primary', 'primary-foreground', 'accent', 'accent-foreground', 'link', 'link-color'] },
   { group: 'Status', names: ['destructive', 'destructive-foreground', 'success', 'warning', 'waiting', 'info', 'thread-violet', 'thread-cyan'] },
+  // A Working row's bar on the master board, by how far along (rowBody.ts `doneBand`): red, orange, yellow, green.
+  { group: 'How far along', names: ['done-low', 'done-some', 'done-most', 'done-near'] },
   { group: "A thread's type", names: ['type-chat', 'type-planning', 'type-implementation', 'type-orchestration', 'type-research', 'type-prototype'] },
   { group: "A file's kind", names: ['kind-doc', 'kind-sheet', 'kind-slides', 'kind-pdf', 'kind-image', 'kind-video', 'kind-audio', 'kind-text', 'kind-folder'] },
   { group: "A job's sector", names: ['sector-cosmic', 'sector-hypixel', 'sector-purdue', 'sector-ref', 'sector-unify', 'sector-life'] },

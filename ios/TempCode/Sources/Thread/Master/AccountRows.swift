@@ -9,7 +9,7 @@ import TempCodeContract
 /// once he has; no dot, no bar, no count. Under the unseen ones stands the
 /// rule ("You last looked at 10:41 PM", a hairline, Mark seen, and before it
 /// Summarize while more than two are unseen), then what he has seen behind
-/// one fold. A summary he asked for is led by the word "Summary". A thread's line (shown on his press) is one
+/// one fold. A summary he asked for says "Summary" under its time. A thread's line (shown on his press) is one
 /// quieter line: the thread's name, then its words; what happened to a
 /// thread is a sentence with its glyph. His own message reads "You …" and
 /// lands on it in the chat.
@@ -43,13 +43,9 @@ struct BoardAccountRow: View {
         case .head:
             EmptyView()
         case .update(_, let at, let text, let unseen, let seq, let summary):
-            // A summary says so before its sentence, as a thread's line names its thread: in the tone the
-            // sentence is not.
-            let lead: Text = Text(BoardAccount.summaryWord)
-                .font(TextStep.title.font.weight(unseen ? .regular : .medium))
-                .foregroundStyle(unseen ? Ink.muted : Ink.foreground)
-            let row = timed(at) {
-                (summary ? Text("\(lead) \(text)") : Text(text))
+            // A summary says so under its time, in the time column, so its sentence keeps the updates' edge.
+            let row = timed(at, mark: summary ? BoardAccount.summaryWord : nil) {
+                Text(text)
                     .textStep(.title, weight: unseen ? .medium : .regular, tint: unseen ? Ink.foreground : Ink.muted)
                     // The master's own words are what he came for: three lines hold a status of the cap's hundred characters.
                     .lineLimit(typeSize.isAccessibilitySize ? nil : MasterLayout.updateLines)
@@ -76,15 +72,17 @@ struct BoardAccountRow: View {
             let line = timed(at, quiet: true) {
                 HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
                     saidMark(mark)
-                    Group {
-                        if who.isEmpty {
-                            Text(text).font(TextStep.meta.font).foregroundStyle(Ink.muted)
-                        } else {
-                            Text("\(Text(who).font(TextStep.meta.font.weight(.medium)).foregroundStyle(Ink.foreground)) \(Text(text).font(TextStep.meta.font).foregroundStyle(Ink.muted))")
+                    // Who said it on its own line over the words, on the words' edge; what happened keeps its glyph
+                    // leading its words on one line.
+                    VStack(alignment: .leading, spacing: MasterLayout.lineGap) {
+                        if !who.isEmpty {
+                            Text(who).textStep(.meta, weight: .medium, tint: Ink.foreground).lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                         }
+                        Text(text)
+                            .textStep(.meta)
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                            .multilineTextAlignment(.leading)
                     }
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                    .multilineTextAlignment(.leading)
                 }
             }
             .accessibilityElement(children: .combine)
@@ -96,9 +94,14 @@ struct BoardAccountRow: View {
         case .you(_, let at, let text, let seq):
             Button { onJump(seq) } label: {
                 timed(at, quiet: true) {
-                    Text("\(Text(BoardAccount.youWord).font(TextStep.meta.font.weight(.medium)).foregroundStyle(Ink.foreground)) \(Text(text).font(TextStep.meta.font).foregroundStyle(Ink.muted))")
-                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                        .multilineTextAlignment(.leading)
+                    // "You" on its own line over his words, on their edge.
+                    VStack(alignment: .leading, spacing: MasterLayout.lineGap) {
+                        Text(BoardAccount.youWord).textStep(.meta, weight: .medium, tint: Ink.foreground).lineLimit(1)
+                        Text(text)
+                            .textStep(.meta)
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                            .multilineTextAlignment(.leading)
+                    }
                 }
             }
             .buttonStyle(.pressableStatic)
@@ -148,18 +151,24 @@ struct BoardAccountRow: View {
     }
 
     /// A line led by its time on the time column; at an accessibility size the time stands over the words, which
-    /// then keep the whole width. `quiet`: a thread's line, tighter than an update.
-    private func timed(_ at: Int, quiet: Bool = false, @ViewBuilder words: () -> some View) -> some View {
+    /// then keep the whole width. `quiet`: a thread's line, tighter than an update. `mark`: a word that stands
+    /// under the time on its edge ("Summary").
+    private func timed(_ at: Int, quiet: Bool = false, mark: String? = nil, @ViewBuilder words: () -> some View) -> some View {
         let large = typeSize.isAccessibilitySize
         let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: MasterLayout.lineGap)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Layout.rowGap))
         return layout {
             // Its age under an hour, its clock time after; the column is as wide as the widest of them, so a
             // time that changes its words moves nothing beside it.
-            Text(at > 0 ? time(at) : "12:08 PM")
-                .textStep(.stamp)
-                .monospacedDigit()
-                .lineLimit(1)
-                .frame(width: large ? nil : timeColumn, alignment: .leading)
+            VStack(alignment: .leading, spacing: MasterLayout.lineGap) {
+                Text(at > 0 ? time(at) : "12:08 PM")
+                    .textStep(.stamp)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                if let mark {
+                    Text(mark).textStep(.stamp, weight: .medium, tint: Ink.foreground).lineLimit(1)
+                }
+            }
+            .frame(width: large ? nil : timeColumn, alignment: .leading)
             words()
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -185,7 +194,8 @@ struct BoardAccountRow: View {
         }
     }
 
-    /// A fold's line: its chevron at the end of the time column, its words where the lines it opens start.
+    /// A fold's line: its chevron on the leading edge, where a row's glyph stands; its words where the lines it
+    /// opens start.
     private func fold(_ words: String, open: Bool, action: @escaping () -> Void) -> some View {
         Button {
             withAnimation(open ? Motion.collapse : Motion.expand, action)
@@ -194,7 +204,7 @@ struct BoardAccountRow: View {
                 Glyph(.chevronRight, size: .small)
                     .foregroundStyle(Ink.muted)
                     .rotationEffect(.degrees(open ? 90 : 0))
-                    .frame(width: typeSize.isAccessibilitySize ? nil : timeColumn, alignment: .trailing)
+                    .frame(width: typeSize.isAccessibilitySize ? nil : timeColumn, alignment: .leading)
                 Text(words)
                     .textStep(.meta)
                     .monospacedDigit()
@@ -361,24 +371,30 @@ struct HeadingToggle: View {
     }
 }
 
-/// Working's "Done by" over its clock column, as a press (docs/IOS-DESIGN.md "Working by finish"; Landon: "an
-/// option to sort the working threads by estimate done time each way"): it cycles soonest first, latest first and
-/// the board's own order. While a sort is on an arrow stands before the word (up for soonest, down for latest) and
-/// the word reads in `foreground`; its name says the order on.
-struct DoneByPress: View {
+/// One of the Working heading's two words, each a press that sorts the rows (docs/IOS-DESIGN.md "Working by
+/// finish"; Landon: "an option to sort the working threads by estimate done time each way", then "an option to
+/// sort threads by percent done as well"): "Done by", over the finish column, cycles soonest first, latest first
+/// and the board's own order; "Done" cycles most done first, least done first and the board's own. One sort at
+/// a time: a press on the other word starts that word's sort. While its sort is on an arrow stands before the
+/// word (up for the small end first: soonest, least done) and the word reads in `foreground`; its name says the
+/// order on.
+struct SortPress: View {
+    let by: MasterBoard.WorkingSort.By
     let sort: MasterBoard.WorkingSort
     let action: () -> Void
 
     var body: some View {
+        let on = sort.by == by
+        let word = by == .finish ? MasterBoard.doneBy : MasterBoard.doneWord
         Button(action: action) {
             HStack(spacing: Layout.tagGap) {
-                if sort != .board {
-                    Glyph(sort == .soonest ? .arrowUp : .arrowDown, size: .small)
+                if on {
+                    Glyph(sort == .soonest || sort == .least ? .arrowUp : .arrowDown, size: .small)
                         .foregroundStyle(Ink.foreground)
                         .accessibilityHidden(true)
                 }
-                Text(MasterBoard.doneBy)
-                    .textStep(.stamp, tint: sort == .board ? nil : Ink.foreground)
+                Text(word)
+                    .textStep(.stamp, tint: on ? Ink.foreground : nil)
                     .lineLimit(1)
             }
             .padding(MasterLayout.pressReach)
@@ -386,9 +402,9 @@ struct DoneByPress: View {
             .padding(-MasterLayout.pressReach)
         }
         .buttonStyle(.pressableStatic)
-        .accessibilityLabel("\(MasterBoard.doneBy), \(sort.name)")
+        .accessibilityLabel(on ? "\(word), \(sort.name)" : word)
         .accessibilityHint("Changes the order of Working")
-        .accessibilityIdentifier("board-working-sort")
+        .accessibilityIdentifier(by == .finish ? "board-working-sort" : "board-working-sort-percent")
     }
 }
 

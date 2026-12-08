@@ -1736,11 +1736,17 @@ const nightEta = (now: number, inMin: number, extra: Partial<ThreadEta> = {}): T
 // Minutes added to a thread's seeded finish while the server runs (`POST /night-live { shift }`).
 const nightShift = new Map<string, number>()
 const shifted = (id: string, inMin: number): number => inMin + (nightShift.get(id) ?? 0)
+// The open tasks of Offline writes in its list's order, each with its time: the open list says when each is done.
+const nightSteps = (now: number): NonNullable<ThreadEta['steps']> => [
+  { name: 'Show what is still queued', status: 'in_progress', at: now + 12 * MIN },
+  { name: 'Tests for the replay', status: 'pending', at: now + 28 * MIN },
+  { name: 'Docs', status: 'pending', at: now + 40 * MIN }
+]
 const nightTimes = (now: number): Map<string, ThreadEta | null> =>
   new Map<string, ThreadEta | null>([
     // The percent is the host's own (`progress`, etaPercent.ts): writes at 63 of a hundred with a task list under
     // it, the iPad layout at 41 with none; Search offline sends none, and has no figure.
-    [NIGHT_WRITES, nightEta(now, shifted(NIGHT_WRITES, 40), { basis: { from: 'estimates', samples: 6, ratio: 1.2 }, step: { name: 'Replay queued writes', at: now + 25 * MIN }, progress: { worked: 63 * MIN, total: 100 * MIN, rate: 0 } })],
+    [NIGHT_WRITES, nightEta(now, shifted(NIGHT_WRITES, 40), { basis: { from: 'estimates', samples: 6, ratio: 1.2 }, step: { name: 'Replay queued writes', at: now + 25 * MIN }, progress: { worked: 63 * MIN, total: 100 * MIN, rate: 0 }, steps: nightSteps(now) })],
     [NIGHT_IPAD, nightEta(now, shifted(NIGHT_IPAD, 55), { slip: 20 * MIN, step: { name: 'Rotation', at: now + 30 * MIN }, progress: { worked: 41 * MIN, total: 100 * MIN, rate: 0 } })],
     [NIGHT_SEARCH, nightEta(now, shifted(NIGHT_SEARCH, 35))],
     [NIGHT_CONFLICT, nightEta(now, 50, { basis: { from: 'history', samples: 8, waits: [{ kind: 'gate-queue', ms: 20 * MIN, ahead: 2 }] } })],
@@ -1754,6 +1760,7 @@ const nightBatches = (now: number): Map<string, BatchEta> =>
       THREAD_NIGHT,
       {
         finish: { ...nightEta(now, 130), slip: 45 * MIN },
+        progress: { worked: 56 * MIN, total: 100 * MIN, rate: 0 },
         coming: [
           { kind: 'planned', id: 'night-plan-settings', title: 'Settings toggle', threadType: 'implementation', after: ['Conflict screen'], startAt: now + 50 * MIN, eta: nightEta(now, 80) },
           { kind: 'planned', id: 'night-plan-help', title: 'Help page', threadType: 'implementation', startAt: now + 85 * MIN, eta: nightEta(now, 110) },

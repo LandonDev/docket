@@ -429,9 +429,11 @@ final class BoardFeed {
         "board.workingSort.\(client.environment.id).\(masterId)"
     }
 
-    /// His press on Working's "Done by": soonest first, latest first, the board's own order.
-    func cycleSort() {
-        sort = sort.next
+    /// His press on one of Working's two words: "Done by" (soonest first, latest first, the board's own order) or
+    /// "Done" (most done first, least done first, the board's own). A press on the other word starts that
+    /// word's sort.
+    func cycleSort(_ by: MasterBoard.WorkingSort.By = .finish) {
+        sort = sort.next(by)
         UserDefaults.standard.set(sort.rawValue, forKey: Self.sortKey(client, masterId))
     }
 

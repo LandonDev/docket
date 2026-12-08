@@ -450,18 +450,36 @@ extension MasterBoard {
     // MARK: Working by finish
 
     /// How the Working group is ordered (boardModel.ts `WorkingSort`; Landon: "an option to sort the working
-    /// threads by estimate done time each way"): the board's own order, or by each row's expected finish,
-    /// soonest or latest first. A choice of this device, kept per master.
+    /// threads by estimate done time each way", then "an option to sort threads by percent done as well"): the
+    /// board's own order; by each row's expected finish, soonest or latest first; or by how far through its work
+    /// each row is, most or least done first. One choice: a sort by the one is no sort by the other. A choice of
+    /// this device, kept per master.
     public enum WorkingSort: String, Sendable, Hashable, CaseIterable {
-        case board, soonest, latest
+        case board, soonest, latest, most, least
 
-        /// A press on the heading's "Done by": soonest first, latest first, then the board's own order again.
-        public var next: WorkingSort {
+        /// What a sort goes by, which is the heading's word that is its press: "Done by" (the finish) or "Done"
+        /// (the percent).
+        public enum By: Sendable, Hashable {
+            case finish, percent
+
+            var ways: [WorkingSort] { self == .finish ? [.board, .soonest, .latest] : [.board, .most, .least] }
+        }
+
+        /// What this sort goes by; nil for the board's own order.
+        public var by: By? {
             switch self {
-            case .board: .soonest
-            case .soonest: .latest
-            case .latest: .board
+            case .board: nil
+            case .soonest, .latest: .finish
+            case .most, .least: .percent
             }
+        }
+
+        /// A press on a heading's word (boardModel.ts `nextSort`): its first way (soonest first; most done first),
+        /// its other way, then the board's own order again. A press on the other word starts that word's sort at
+        /// its first way.
+        public func next(_ by: By = .finish) -> WorkingSort {
+            let ways = by.ways
+            return ways[((ways.firstIndex(of: self) ?? 0) + 1) % ways.count]
         }
 
         /// What the order is called: the control's name says the order on.
@@ -470,6 +488,8 @@ extension MasterBoard {
             case .board: "In the board's order"
             case .soonest: "Soonest first"
             case .latest: "Latest first"
+            case .most: "Most done first"
+            case .least: "Least done first"
             }
         }
     }
@@ -481,18 +501,29 @@ extension MasterBoard {
         return placed.digest?.eta?.at
     }
 
-    /// The Working threads' keys in the order a sort by finish draws them; nil for the board's own order
-    /// (boardModel.ts `workingOrder`). `dueOf` says a row's finish in view, or nil with none. A row with a finish
-    /// goes by it (soonest first, or latest); two with the same finish keep the board's order; a row with none
-    /// comes after every one that has, in the board's order. Nothing else moves a row: a thread that may be stuck
-    /// keeps the place its time gives it.
-    public static func workingOrder(_ rows: [Placed], sort: WorkingSort, dueOf: (Placed) -> Int?) -> [String]? {
+    /// What a sort goes by for a row, as the row shows it: its finish in view, or its percent done on this clock;
+    /// nil with none, and for the board's own order.
+    public static func sortValue(_ placed: Placed, sort: WorkingSort, untimed: Bool, away: Bool, now: Int) -> Int? {
+        switch sort.by {
+        case .finish?: sortDue(placed, untimed: untimed, away: away, now: now)
+        case .percent?: untimed || away ? nil : percent(placed, now: now)
+        case nil: nil
+        }
+    }
+
+    /// The Working threads' keys in the order a sort draws them; nil for the board's own order (boardModel.ts
+    /// `workingOrder`). `valueOf` says what the sort goes by for a row, or nil with none. A row with a value goes
+    /// by it (soonest or least first, or latest or most); two with the same keep the board's order; a row with
+    /// none comes after every one that has, in the board's order, whichever way the sort runs. Nothing else
+    /// moves a row: a thread that may be stuck keeps the place its value gives it.
+    public static func workingOrder(_ rows: [Placed], sort: WorkingSort, valueOf: (Placed) -> Int?) -> [String]? {
         if sort == .board { return nil }
-        let working = rows.filter { $0.group == .working }.enumerated().map { (key: $0.element.id, place: $0.offset, due: dueOf($0.element)) }
+        let working = rows.filter { $0.group == .working }.enumerated().map { (key: $0.element.id, place: $0.offset, value: valueOf($0.element)) }
+        let rising = sort == .soonest || sort == .least
         return working.sorted { a, b in
-            guard let x = a.due, let y = b.due else { return a.due == nil && b.due == nil ? a.place < b.place : a.due != nil }
+            guard let x = a.value, let y = b.value else { return a.value == nil && b.value == nil ? a.place < b.place : a.value != nil }
             if x == y { return a.place < b.place }
-            return sort == .soonest ? x < y : x > y
+            return rising ? x < y : x > y
         }.map(\.key)
     }
 

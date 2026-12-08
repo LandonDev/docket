@@ -139,6 +139,8 @@ struct MasterView: View {
                 eta: client.status.transport == .open ? board?.eta : nil,
                 onShowUnseen: hidden.map { target in { showUnseen(target) } },
                 unseenWords: unseenWords(account),
+                // As the list's first row the update is before him only while its sentence is in the list's window.
+                onSentence: large ? { feed.headFrame($0) } : nil,
                 onRetry: { Task { if await client.loadBoard(sessionId) { feed.boardRead() } } }
             ) {
                 BoardMenu(
@@ -430,11 +432,13 @@ struct MasterView: View {
         let untimed = client.status.transport != .open
         let lookedAt = MasterBoard.lookedAt(feed.seen)
         let away = { (row: MasterBoard.Row) in row.environmentId.map { app.registry.client($0)?.status.transport != .open } ?? false }
-        // Working as he sorted it: by each row's finish in view; nil is the board's own order.
-        let dueOf = { (row: MasterBoard.Placed) in MasterBoard.sortDue(row, untimed: untimed, away: away(row.row), now: now) }
-        let wanted = MasterBoard.workingOrder(placed, sort: feed.sort, dueOf: dueOf)
-        // What the settle waits on: the sort, every Working row's finish, and whether the page is at rest.
-        let orderKey = feed.sort == .board ? "board" : "\(feed.sort.rawValue)|\(onScreen && atRest)|" + placed.filter { $0.group == .working }.map { "\($0.id)=\(dueOf($0) ?? 0)" }.joined(separator: "\u{1f}")
+        // Working as he sorted it: by each row's finish in view, or by its percent done on this clock (the
+        // figures tick between pushes, so the order is read again at each of the board's ticks); nil is the
+        // board's own order.
+        let valueOf = { (row: MasterBoard.Placed) in MasterBoard.sortValue(row, sort: feed.sort, untimed: untimed, away: away(row.row), now: now) }
+        let wanted = MasterBoard.workingOrder(placed, sort: feed.sort, valueOf: valueOf)
+        // What the settle waits on: the sort, every Working row's value under it, and whether the page is at rest.
+        let orderKey = feed.sort == .board ? "board" : "\(feed.sort.rawValue)|\(onScreen && atRest)|" + placed.filter { $0.group == .working }.map { "\($0.id)=\(valueOf($0) ?? -1)" }.joined(separator: "\u{1f}")
         let sections = MasterBoard.sections(
             threads: placed,
             needs: needs,
@@ -472,9 +476,6 @@ struct MasterView: View {
                         .listRowInsets(EdgeInsets())
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
-                        // As the list's first row it is before him only while it is in the list's window.
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { feed.headFrame($0) }
-                        .onDisappear { feed.headFrame(nil) }
                         .id(MasterView.topId)
                 }
                 if sections.isEmpty {
@@ -529,8 +530,8 @@ struct MasterView: View {
             // An entrance owed to a displaced update is spent once the timeline holds its row, drawn or folded.
             .onChange(of: heldUpdates, initial: true) { feed.rose(heldUpdates) }
             .onChange(of: input.headAt, initial: true) { feed.headDrew(input.headAt, held: heldUpdates) }
-            // His own press on "Done by", and the board's first draw, are ordered at once. A time that moved
-            // re-orders Working once it has held still, and never under his finger.
+            // His own press on "Done by" or "Done", and the board's first draw, are ordered at once. A time or a
+            // percent that moved re-orders Working once it has held still, and never under his finger.
             .task(id: orderKey) {
                 if feed.orderSettled {
                     // With the board away (the Chat in front, a swipe under way) nothing is ordered and nothing
@@ -641,8 +642,11 @@ struct MasterView: View {
             SectionHeader(section.label) {
                 if section.times {
                     if group == .working {
-                        // Working sorts by finish on a press: soonest first, latest first, the board's own order.
-                        DoneByPress(sort: feed.sort) { feed.cycleSort() }
+                        // Working sorts on a press of either word: "Done" by how far along, "Done by" by finish.
+                        HStack(spacing: Layout.sectionGap) {
+                            SortPress(by: .percent, sort: feed.sort) { feed.cycleSort(.percent) }
+                            SortPress(by: .finish, sort: feed.sort) { feed.cycleSort(.finish) }
+                        }
                     } else {
                         Text(MasterBoard.doneBy)
                             .textStep(.stamp)
