@@ -17,7 +17,7 @@ import { guestIdHere, isTop, vmMake, vmMove, vmRename, VM_NO_TEMPLATE, type VmBo
 import { vmStat } from '../office/vm/files'
 import { accountOfPlace } from './places/drive'
 import { DRIVE_APART } from './driveVerbs'
-import { checkName, FileRefused, HELD_MOVED, IN_PLACE_ONLY, isHeldMoved, notAsNamed, UNCHECKABLE, isNameTaken, NAME_TAKEN, copyNoReplace, fileLocked, makeFile, makeFileReceipt, makeFolder, moveNoReplace, runOp, withFileLocks, type WriteFence } from './write'
+import { checkName, FileRefused, HELD_MOVED, IN_PLACE_ONLY, isHeldMoved, notAsNamed, NOT_ITS_FOLDER, NOT_ITS_THING, UNCHECKABLE, isNameTaken, NAME_TAKEN, copyNoReplace, fileLocked, makeFile, makeFileReceipt, makeFolder, moveNoReplace, runOp, withFileLocks, type WriteFence } from './write'
 import { versionWord } from './save'
 import { moveRefusalOf } from './readOnly'
 
@@ -217,16 +217,18 @@ export function boundInto(p: { origin?: FileOrigin }, to: Where): void {
 
 /**
  * His Undo's way back, proved where the disk made it: what now lies at the new path is in the folder it left (`intoId`)
- * and, moved as the one rename that keeps it (`inPlace`), is the thing the change moved. One that is not (a folder put
- * at that path in the moment between the check and the rename) is moved back by `moveInside` and refused.
+ * and, moved as the one rename that keeps it (`inPlace`), is the thing the change moved. Answers the sentence for one
+ * that is not (a folder put at that path in the moment between the check and the rename), else null. Such a thing is
+ * left where it lies and said so: an Undo never moves anything back by path (`moveInside`).
  */
-function provedAt(p: { origin?: FileOrigin }, i: number, w: Where, inPlace: boolean): ((moved: string) => void) | undefined {
+function provedAt(p: { origin?: FileOrigin }, i: number, w: Where, inPlace: boolean): ((moved: string) => string | null) | undefined {
   const intoId = p.origin && 'intoId' in p.origin ? p.origin.intoId : undefined
   const id = inPlace ? p.origin?.things?.[i]?.id : undefined
   if (intoId === undefined && id === undefined) return undefined
   return (moved) => {
-    if (intoId !== undefined && idOf(dirname(moved)) !== intoId) throw new Error(notAsNamed(p.origin, basename(dirname(moved))))
-    if (id !== undefined && idOf(moved) !== id) throw new Error(notAsNamed(p.origin, basename(w.path)))
+    if (intoId !== undefined && idOf(dirname(moved)) !== intoId) return NOT_ITS_FOLDER(basename(w.path), basename(dirname(moved)))
+    if (id !== undefined && idOf(moved) !== id) return NOT_ITS_THING(basename(moved), basename(dirname(moved)))
+    return null
   }
 }
 
@@ -391,11 +393,21 @@ function madeEntry(host: string, path: string): FileEntry {
 const inPlaceOnly = (origin: FileOrigin | undefined): boolean => origin?.from === 'act' && origin.inPlace === true
 
 /** Moves one thing to `dir`/`name` in its own place and carries what hangs on it; a fault in the carrying moves it back. */
-async function moveInside(ctx: WorkCtx, w: Where, fence: WriteFence, dir: string, name: string, key: string, inPlace = false, prove?: (moved: string) => void): Promise<string> {
+async function moveInside(ctx: WorkCtx, w: Where, fence: WriteFence, dir: string, name: string, key: string, inPlace = false, prove?: (moved: string) => string | null): Promise<string> {
   const moved = await moveNoReplace(fence, w.path, dir, name, { inPlace })
   if (moved === w.path) return moved
+  // His Undo's way back that its proof does not hold: what hangs on the thing follows it to where it lies, and it stays
+  // there, said, never moved again by a path that may name another's by now.
+  const unproved = prove?.(moved) ?? null
+  if (unproved !== null) {
+    try {
+      fileMoved(ctx, { path: w.path, key: w.key }, { path: moved, key })
+    } catch (err) {
+      ctx.log(`files: what hangs on ${basename(w.path)} could not follow it: ${message(err)}`)
+    }
+    throw new Error(unproved)
+  }
   try {
-    prove?.(moved)
     fileMoved(ctx, { path: w.path, key: w.key }, { path: moved, key })
   } catch (err) {
     // Back by the same bound: what went as one rename goes back as one.

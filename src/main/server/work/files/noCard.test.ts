@@ -196,28 +196,30 @@ describe('a tidy in a place others can open, in a thread he asked', () => {
     expect(readdirSync(general('Old'))).toEqual([])
   })
 
-  it('his Undo of two files into a folder: one put at that path after the first went back takes nothing, and nothing is said undone (Sol R2-S3)', async () => {
+  it('his Undo that lands where its proof does not hold leaves it there and says so: it moves nothing back by path, and keeps Undo (Sol R3-S1)', async () => {
     mkdirSync(general('Old'))
     writeFileSync(general('Old', 'A.txt'), 'A')
-    writeFileSync(general('Old', 'B.txt'), 'B')
-    await call('files_move', { place: GENERAL, paths: ['Old/A.txt', 'Old/B.txt'], to: { place: GENERAL, path: 'Budgets' } }, toolCtx(ctx))
-    // A.txt has gone back; sync moves Old aside and makes another folder at its name before B.txt's rename.
+    await call('files_move', { place: GENERAL, paths: ['Old/A.txt'], to: { place: GENERAL, path: 'Budgets' } }, toolCtx(ctx))
+    // In the moment before A.txt's rename, sync moves Old aside and makes another folder at its name. Nothing is
+    // renamed after: no return by path, which could take a teammate's file put at A.txt's name meanwhile.
+    let renames = 0
     writeSeams.beforeRename = (to) => {
-      if (!to.endsWith(join('Old', 'B.txt'))) return
-      writeSeams.beforeRename = undefined
+      renames++
+      if (renames > 1) return
       renameSync(general('Old'), general('Old gone'))
       mkdirSync(general('Old'))
     }
     try {
-      // B.txt is refused; A.txt went with the folder sync moved aside, so nothing is said undone.
-      await expect(undoAsSeen(journal()[0]!.id)).rejects.toThrow('B.txt: Old is not as it was when this was held, so nothing was done.')
-      expect(journal()[0]!.undoneAt).toBeNull()
+      await expect(undoAsSeen(journal()[0]!.id)).rejects.toThrow('A.txt is now in Old, which is not the folder it left, so it was not undone.')
     } finally {
       writeSeams.beforeRename = undefined
     }
-    expect(readdirSync(general('Old'))).toEqual([])
-    expect(readdirSync(general('Old gone'))).toEqual(['A.txt'])
-    expect(readFileSync(general('Budgets', 'B.txt'), 'utf8')).toBe('B')
+    expect(renames).toBe(1)
+    expect(journal()[0]!.undoneAt).toBeNull()
+    expect(journal()[0]!.undo).toBeTruthy()
+    expect(readFileSync(general('Old', 'A.txt'), 'utf8')).toBe('A')
+    expect(readdirSync(general('Old gone'))).toEqual([])
+    expect(existsSync(general('Budgets', 'A.txt'))).toBe(false)
   })
 
   it('his Undo moves back a folder whose identity was never read by its name and kind, as before, and says it could not check', async () => {

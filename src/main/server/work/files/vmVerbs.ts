@@ -16,7 +16,7 @@ import type { ShownWrites } from './copies'
 import { dropName } from './names'
 import { workspaceHere, type DoorPlace } from './policy'
 import type { Caller } from '../modules'
-import { fileLocked, FileRefused, HASH_MAX, NAME_TAKEN, OpLost, withFileLocks } from './write'
+import { fileLocked, FileRefused, HASH_MAX, NAME_TAKEN, NOT_ITS_FOLDER, NOT_ITS_THING, OpLost, withFileLocks } from './write'
 
 /**
  * New, rename, move, edit and delete in a library OneDrive syncs in the Windows VM this host keeps
@@ -161,10 +161,11 @@ export interface VmBound {
 const guestVersion = (e: GuestEntry): string => `${e.dir ? 0 : e.size}:${e.modified}:`
 
 /**
- * The helper moved `e` from `was` as bound, or it goes back there and the change is refused: its version, and on his
- * Undo's way back the identities the change kept, the thing's by the helper's answer and the folder it now lies in by
- * a look right after (the guest does not compare them itself, so the host reads them on each side of its change). One
- * the guest cannot say is not proved.
+ * The helper moved `e` from `was` as bound, or the change is refused: its version, and on his Undo's way back the
+ * identities the change kept, the thing's by the helper's answer and the folder it now lies in by a look right after
+ * (the guest does not compare them itself, so the host reads them on each side of its change). A held act's thing that
+ * is not that version goes back where it was. His Undo's that its proof does not hold is left where it lies, said:
+ * an Undo never moves anything back by a path that may name another's by now.
  */
 async function provedOrBack(ctx: WorkCtx, e: GuestEntry, was: string, i: number, bound: VmBound | undefined, op: string): Promise<void> {
   const expect = bound?.version(i)
@@ -172,14 +173,14 @@ async function provedOrBack(ctx: WorkCtx, e: GuestEntry, was: string, i: number,
   const thing = (expect === undefined || guestVersion(e) === expect) && (id === undefined || guestIdOf(e) === id)
   const into = !thing || bound?.intoId === undefined || (await guestIdAt(dirOf(e.path))) === bound.intoId
   if (thing && into) return
-  const says = bound?.says(baseOf(thing ? dirOf(e.path) : was)) ?? ''
+  if (id !== undefined || bound?.intoId !== undefined) throw new Error(thing ? NOT_ITS_FOLDER(baseOf(was), baseOf(dirOf(e.path))) : NOT_ITS_THING(baseOf(e.path), baseOf(dirOf(e.path))))
   try {
     if (!sameGuest(e.path, was)) await guestChange('files.move', { path: e.path, dir: dirOf(was), op })
     if (baseOf(e.path) !== baseOf(was)) await guestChange('files.rename', { path: inDir(dirOf(was), baseOf(e.path)), name: baseOf(was), op: `${op}:name` })
   } catch (err) {
     ctx.log(`files: ${baseOf(was)} was not as held and could not be moved back from ${e.path}: ${message(err)}`)
   }
-  throw new Error(says)
+  throw new Error(bound?.says(baseOf(was)) ?? '')
 }
 
 /**
