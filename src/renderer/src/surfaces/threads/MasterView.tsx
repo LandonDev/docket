@@ -30,7 +30,7 @@ import { sessionStore, useSessionMetasWhen } from "../../lib/tcserver/store";
 import { COLUMN_GUTTER_CLASS, chatOf, columnClass, heldRowOf } from "./chatSlots";
 import { ArchiveBatchDialog } from "./master/ArchiveBatchDialog";
 import { BatchAddDialog } from "./master/BatchAddDialogs";
-import { updateUnseen, type BatchState, type FeedSeen, type NeedsYou } from "@server/shared/contract-batch";
+import { updateUnseen, type BatchState, type FeedSeen, type FeedSummary, type NeedsYou } from "@server/shared/contract-batch";
 import { boardColumns, boardItems, clockOf, expiryOf, expiryParts, isHeading, keptLimitRows, limitRowsOf, limitStopOf, needsLine, openNeeds, rowTimed, runAgainWords, stepRowsOf, stickyHeader, workingOrder, type BoardItem as ListItem, type ComingRow, type LimitRow, type LimitTarget, type WorkingSort } from "./master/boardModel";
 import { accountItems, linesWant, updateTimes, type AccountInput } from "./master/accountModel";
 import { AccountRow, type AccountPresses } from "./master/AccountRows";
@@ -880,6 +880,7 @@ function MasterBoardView(props: ThreadViewProps) {
   const mayStopStep = useLinkMay(masterHost, "batch.stopStep");
   const mayClearNeed = useLinkMay(masterHost, "batch.clearNeed");
   const maySend = useLinkMay(masterHost, "session.send");
+  const maySummarize = useLinkMay(masterHost, "batch.summarize");
   // The header's ⋯ (Pause all, Resume all, the archives: operate, as session.batch) and + rows go there too.
   const mayBatch = useLinkMay(masterHost, "session.batch");
   const mayCreate = useLinkMay(masterHost, "session.create");
@@ -1006,13 +1007,15 @@ function MasterBoardView(props: ThreadViewProps) {
       earlier: boardView.earlier,
       more: boardView.more,
       messages: boardView.messages,
+      summary: timeline.state.summary,
       hasOlder: timeline.state.pages.before != null,
-      reached: seenAt === null || reaches(timeline.state.pages, seenAt),
+      // What a summary covers is seen: the pages need reach back no further than its edge for the unseen side to be whole.
+      reached: seenAt === null || reaches(timeline.state.pages, Math.max(seenAt, timeline.state.summary?.through ?? 0)),
       busy: timeline.state.busy,
       loading: timeline.state.loading,
       failed: timeline.state.failed,
     }),
-    [entries, headAt, status?.line, feed.seen, seenAt, today, boardView.lines, boardView.earlier, boardView.more, boardView.messages, timeline.state.pages, timeline.state.busy, timeline.state.loading, timeline.state.failed],
+    [entries, headAt, status?.line, feed.seen, seenAt, today, boardView.lines, boardView.earlier, boardView.more, boardView.messages, timeline.state.summary, timeline.state.pages, timeline.state.busy, timeline.state.loading, timeline.state.failed],
   );
   const account = useMemo(() => accountItems(accountInput), [accountInput]);
   const accountRef = useRef(account);
@@ -1542,8 +1545,19 @@ function MasterBoardView(props: ThreadViewProps) {
   const accountInputRef = useRef(accountInput);
   accountInputRef.current = accountInput;
   const { markSeen, see, watch, sight } = feed;
+  // Summarize is his order to the master: offered where he may write to it, on a host that knows the order.
+  const canSummarize = maySend && maySummarize && timeline.state.summary !== null;
   const accountPresses = useMemo<AccountPresses>(
-    () => ({
+    () => {
+      // A press that leaves with what it did (Mark seen, Summarize) hands the keyboard on: to what he has seen, or
+      // to the section's own press; with the whole section gone, to the first row.
+      const handOn = (): void =>
+        void requestAnimationFrame(() => {
+          if (document.activeElement && document.activeElement !== document.body) return;
+          const root = shell.current;
+          (root?.querySelector<HTMLElement>('[data-fold="earlier"]') ?? root?.querySelector<HTMLElement>("[data-thread-lines]") ?? root?.querySelector<HTMLElement>("[data-board-key]"))?.focus();
+        });
+      return {
       onLines: () => {
         const on = !viewRef.current.lines;
         // Turned on with every line the threads wrote behind a fold: that fold opens too, or the press shows nothing.
@@ -1557,20 +1571,28 @@ function MasterBoardView(props: ThreadViewProps) {
       onMarkSeen: markSeen
         ? (newest) =>
             // The split folding away is the answer to his own press, however late it comes: nothing glides for it.
-            ownRequest(markSeen(newest)).then(
-              // The rule leaves with its press: the keyboard goes on to what he has seen, or to the section's own press.
-              () =>
-                void requestAnimationFrame(() => {
-                  if (document.activeElement && document.activeElement !== document.body) return;
-                  const root = shell.current;
-                  // With only the head's update the whole section leaves with the rule: the first row takes the keyboard.
-                  (root?.querySelector<HTMLElement>('[data-fold="earlier"]') ?? root?.querySelector<HTMLElement>("[data-thread-lines]") ?? root?.querySelector<HTMLElement>("[data-board-key]"))?.focus();
-                }),
-              (err: unknown) => {
-                actionFailed("mark the updates seen", batchTitle, err);
+            ownRequest(markSeen(newest)).then(handOn, (err: unknown) => {
+              actionFailed("mark the updates seen", batchTitle, err);
+              throw err;
+            })
+        : undefined,
+      onSummarize: canSummarize
+        ? () =>
+            timelineStore
+              .summarize(
+                () => {
+                  const link = registry.link(masterHost);
+                  if (!link) throw new Error("The master's host is not connected");
+                  return link.request<FeedSummary>("batch.summarize", { masterId });
+                },
+                // The summary takes the head and the updates it covers fold away; with none in the time the host
+                // gives the master, he is told, and everything stands as it was.
+                (written) => (written ? handOn() : actionFailed("summarize", batchTitle, new Error("The master did not answer in time. Nothing was archived"))),
+              )
+              .catch((err: unknown) => {
+                actionFailed("summarize", batchTitle, err);
                 throw err;
-              },
-            )
+              })
         : undefined,
       onOpen: openFromTimeline,
       opens: (id) => openableRef.current.has(id),
@@ -1587,8 +1609,9 @@ function MasterBoardView(props: ThreadViewProps) {
       },
       watch,
       ruleRef: sight.ref,
-    }),
-    [setBoardView, timelineStore, markSeen, see, watch, sight, openFromTimeline, setChatOpen, masterId, batchTitle],
+      };
+    },
+    [setBoardView, timelineStore, markSeen, see, watch, sight, openFromTimeline, setChatOpen, masterId, masterHost, batchTitle, canSummarize],
   );
   // Something of the master's besides the head's update is unseen: the head offers the way to it while some of it is
   // folded away or still on the host, or its end (the rule) is off screen. The press opens what "N more" folds and

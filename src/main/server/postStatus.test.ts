@@ -1,9 +1,9 @@
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyBatch, STATUS_MAX_CHARS } from '@shared/contract-batch'
-import type { AgentEvent } from '@shared/events'
+import type { AgentEvent, SessionMeta } from '@shared/events'
 import { POST_STATUS_DESCRIPTION, POST_STATUS_PARAMS, sectionBody } from '@shared/notes'
 import { APP_TOOLS, appPostStatus, appUpdateNotes } from './apptools'
 import { hostBoardDigests } from './boardDigest'
@@ -12,6 +12,7 @@ import { cancelMirrors } from './mirror'
 import { isPostStatusCall, NOTES_MECHANICS, STATUS_BACK_LINE, STATUS_STALE_LINE, WORK_NOTES_MECHANICS } from './notesPrompts'
 import { MASTER_MECHANICS } from './orchestration'
 import { SessionRegistry } from './sessions'
+import { StatusSummaries, SUMMARY_WAIT_MS } from './statusSummary'
 
 /**
  * post_status (lane S1): a status is posted as a thing happens, never
@@ -141,4 +142,233 @@ it('the words about a status ask for a post in plain words, never a rewrite at e
   expect(MASTER_MECHANICS).toContain('Post when the picture changes')
   expect(MASTER_MECHANICS).toContain('not only at\nmilestones, not at every wake: post_status, one plain sentence')
   expect(MASTER_MECHANICS).not.toMatch(/rewrite your status|At every wake/)
+})
+
+describe('post_status with summary: <order id> (Summarize)', () => {
+  const caller = { id: 'm', isMaster: true } as SessionMeta
+  /** appPostStatus over a fake registry: notes in memory, postSummary answering as told. */
+  function fake(answer: boolean) {
+    let text = ''
+    const reg = {
+      notes: { read: () => ({ text }), write: vi.fn((_id: string, next: string) => void (text = next)) },
+      postSummary: vi.fn((_id: string, _line: string, _order: string) => answer)
+    }
+    return { reg, call: (args: { status: string; summary?: string }) => appPostStatus(reg as unknown as Parameters<typeof appPostStatus>[0], caller, args) }
+  }
+
+  it('posts the summary he asked for through postSummary, with the order it names', () => {
+    const { reg, call } = fake(true)
+    expect(call({ status: 'Both built; the gate runs.', summary: 'a1b2c3' })).toMatch(/^posted: /)
+    expect(reg.postSummary).toHaveBeenCalledWith('m', 'Both built; the gate runs.', 'a1b2c3')
+    expect(reg.notes.write).not.toHaveBeenCalled()
+  })
+
+  it('with no such order standing, posts it as a plain status', () => {
+    const { reg, call } = fake(false)
+    expect(call({ status: 'Both built; the gate runs.', summary: 'a1b2c3' })).toBe('posted')
+    expect(reg.postSummary).toHaveBeenCalledOnce()
+    expect(reg.notes.write).toHaveBeenCalledOnce()
+  })
+
+  it('refuses an empty or over-long line before any summary', () => {
+    const { reg, call } = fake(true)
+    expect(call({ status: '   ', summary: 'a1b2c3' })).toMatch(/^refused/)
+    expect(call({ status: 'x'.repeat(STATUS_MAX_CHARS + 1), summary: 'a1b2c3' })).toMatch(/^refused: that is/)
+    expect(reg.postSummary).not.toHaveBeenCalled()
+  })
+
+  it("without an order, or with a blank one, never asks for one", () => {
+    const { reg, call } = fake(true)
+    expect(call({ status: 'Both built.' })).toBe('posted')
+    expect(call({ status: 'Both built; the gate next.', summary: '' })).toBe('posted')
+    expect(call({ status: 'Both built; the gate after.', summary: '  ' })).toBe('posted')
+    expect(reg.postSummary).not.toHaveBeenCalled()
+  })
+})
+
+describe("the registry's postSummary", () => {
+  const span = { through: 5_000, count: 3 }
+  const rows = (id: string) => registry.eventsAfter(id, 0).flatMap((r) => (r.event.type === 'status-update' ? [r.event] : []))
+  async function master() {
+    const m = await registry.create({ projectId: 'p1', provider: 'claude', threadType: 'chat' })
+    registry.setMaster(m.id, true)
+    const posts: string[] = []
+    registry.onMasterPost((id, line) => id === m.id && posts.push(line))
+    return { id: m.id, posts }
+  }
+
+  it('writes one status row carrying the span, and tells the master-post listeners once', async () => {
+    const { id, posts } = await master()
+    const asked: [string, string][] = []
+    registry.setSummaryClaim((masterId, order) => (asked.push([masterId, order]), span))
+    expect(registry.postSummary(id, 'Both built; the gate runs.', 'a1b2c3')).toBe(true)
+    expect(asked).toEqual([[id, 'a1b2c3']])
+    expect(rows(id)).toEqual([{ type: 'status-update', line: 'Both built; the gate runs.', summary: span }])
+    expect(registry.notes.stateLine(id)).toBe('Both built; the gate runs.')
+    expect(posts).toEqual(['Both built; the gate runs.'])
+  })
+
+  it('writes the row even when the line is already the status: the row is what archives', async () => {
+    const { id, posts } = await master()
+    expect(post(id, 'Both built; the gate runs.')).toBe('posted')
+    registry.setSummaryClaim(() => span)
+    expect(registry.postSummary(id, 'Both built; the gate runs.', 'a1b2c3')).toBe(true)
+    expect(rows(id)).toEqual([
+      { type: 'status-update', line: 'Both built; the gate runs.' },
+      { type: 'status-update', line: 'Both built; the gate runs.', summary: span }
+    ])
+    expect(posts).toEqual(['Both built; the gate runs.', 'Both built; the gate runs.'])
+  })
+
+  it('a span claimed once rides one row only: the next post is plain', async () => {
+    const { id } = await master()
+    let claim: typeof span | null = span
+    registry.setSummaryClaim(() => claim)
+    registry.postSummary(id, 'Both built; the gate runs.', 'a1b2c3')
+    claim = null
+    expect(post(id, 'The gate passed.')).toBe('posted')
+    expect(rows(id).map((r) => r.summary ?? null)).toEqual([span, null])
+  })
+
+  it('writes nothing and answers false with no claim set, or a claim of null', async () => {
+    const { id, posts } = await master()
+    expect(registry.postSummary(id, 'Both built.', 'a1b2c3')).toBe(false)
+    registry.setSummaryClaim(() => null)
+    expect(registry.postSummary(id, 'Both built.', 'a1b2c3')).toBe(false)
+    expect(rows(id)).toEqual([])
+    expect(registry.notes.stateLine(id)).toBeFalsy()
+    expect(posts).toEqual([])
+  })
+
+  it('a notes write that throws writes no row, tells no one, and the span does not leak into the next post', async () => {
+    const { id, posts } = await master()
+    registry.setSummaryClaim(() => span)
+    const write = vi.spyOn(registry.notes, 'write').mockImplementationOnce(() => {
+      throw new Error('the disk is full')
+    })
+    expect(() => registry.postSummary(id, 'Both built; the gate runs.', 'a1b2c3')).toThrow('the disk is full')
+    expect(rows(id)).toEqual([])
+    expect(posts).toEqual([])
+    write.mockRestore()
+    registry.setSummaryClaim(() => null)
+    expect(post(id, 'Both built; the gate runs.')).toBe('posted')
+    expect(rows(id)).toEqual([{ type: 'status-update', line: 'Both built; the gate runs.' }])
+  })
+
+  it("through post_status: the board's master status says it is a summary, until a later plain status", async () => {
+    const { id } = await master()
+    const digests = hostBoardDigests(registry, store, () => true)
+    const detach = digests.attach()
+    const board = () => digests.board(id, () => emptyBatch(id))
+    expect(post(id, 'Outbox built.')).toBe('posted')
+    expect((await board()).status?.summary).toBeUndefined()
+    let claim: typeof span | null = span
+    registry.setSummaryClaim((_m, order) => (order === 'a1b2c3' ? claim : null))
+    expect(appPostStatus(registry, registry.get(id)!, { status: 'Both built; the gate runs.', summary: 'a1b2c3' })).toMatch(/^posted: /)
+    expect((await board()).status).toMatchObject({ line: 'Both built; the gate runs.', summary: true })
+    // A host that reads the row fresh (a restart) says the same.
+    const fresh = hostBoardDigests(registry, store, () => true)
+    expect((await fresh.board(id, () => emptyBatch(id))).status?.summary).toBe(true)
+    expect(await fresh.lineOf(id)).toMatchObject({ summary: true })
+    claim = null
+    expect(post(id, 'The gate passed.')).toBe('posted')
+    const after = (await board()).status
+    expect(after?.line).toBe('The gate passed.')
+    expect(after && 'summary' in after).toBe(false)
+    detach()
+  })
+})
+
+/** What the newest summary row covers up to, read from the rows as server/index.ts reads it. */
+const lastSummaryOf = async (masterId: string): Promise<number> => {
+  const [row] = await store.readRows(masterId, { afterSeq: 0, limit: 1, newest: true, whereSql: `json_extract(payload, '$.type') = 'status-update' AND json_extract(payload, '$.summary.through') IS NOT NULL` })
+  return row?.event.type === 'status-update' ? (row.event.summary?.through ?? 0) : 0
+}
+
+/** StatusSummaries over the real registry and store, wired as server/index.ts wires it. */
+function wired() {
+  const sent: string[] = []
+  const seen: number[] = []
+  const summaries = new StatusSummaries({
+    store,
+    meta: (id) => registry.get(id),
+    paused: (id) => registry.isTreePaused(id),
+    statuses: async (masterId, after, limit) => {
+      store.settleStatusTimes(masterId)
+      const rows = await store.readRows(masterId, { afterSeq: 0, limit, newest: true, whereSql: `ts > ${Math.floor(after)} AND json_extract(payload, '$.type') = 'status-update' AND json_extract(payload, '$.line') != ''` })
+      return rows.flatMap((row) => (row.event.type === 'status-update' ? [{ at: row.ts, line: row.event.line }] : []))
+    },
+    lastSummary: lastSummaryOf,
+    send: (_id, text) => void sent.push(text),
+    markSeen: (_id, at) => void seen.push(at),
+    flush: () => store.flushEvents(),
+    // Read through the global each time, so a faked clock reaches it.
+    now: () => Date.now()
+  })
+  const off = registry.onEvent((row) => summaries.row(row))
+  registry.setSummaryClaim((id, order) => summaries.claim(id, order))
+  return { summaries, sent, seen, off, orderId: () => /\(order ([0-9a-z]{6})\)/.exec(sent.at(-1)!)![1] }
+}
+const tickMs = () => new Promise((r) => setTimeout(r, 2))
+
+it('wired as the host wires it: the press, the answer, the archive, and a phone not told', async () => {
+  const m = await registry.create({ projectId: 'p1', provider: 'claude', threadType: 'chat' })
+  registry.setMaster(m.id, true)
+  const { summaries, sent, seen, off, orderId } = wired()
+  // What the notifier asks when the master's post goes out.
+  const quiet: boolean[] = []
+  registry.onMasterPost((id) => void quiet.push(summaries.askedOnPhone(id)))
+
+  expect(post(m.id, 'Outbox built.')).toBe('posted')
+  await tickMs()
+  expect(post(m.id, 'Search built.')).toBe('posted')
+  const newest = registry.eventsAfter(m.id, 0).at(-1)!.ts
+  await summaries.ask(m.id, { kind: 'key', keyId: 'phone', owner: true })
+  expect(sent).toHaveLength(1)
+  expect(appPostStatus(registry, registry.get(m.id)!, { status: 'Both built; the gate runs.', summary: orderId() })).toMatch(/^posted: /)
+  expect(await summaries.state(m.id)).toEqual({ through: newest })
+  expect(seen).toEqual([newest])
+  await tickMs()
+  expect(post(m.id, 'The gate passed.')).toBe('posted')
+  // The summary's notice alone is quiet: the plain post after it tells the phone.
+  expect(quiet).toEqual([false, false, true, false])
+  expect(history(m.id)).toEqual(['Outbox built.', 'Search built.', 'Both built; the gate runs.', 'The gate passed.'])
+  // A restart reads the edge from the rows.
+  const again = new StatusSummaries({ store, meta: (id) => registry.get(id), paused: () => false, statuses: async () => [], lastSummary: lastSummaryOf, send: () => {}, markSeen: () => {} })
+  expect(await again.state(m.id)).toEqual({ through: newest })
+  off()
+})
+
+it('wired: an order that lapsed is answered late, after a second press: no claim, a plain status, nothing archived; the second order archives', async () => {
+  const m = await registry.create({ projectId: 'p1', provider: 'claude', threadType: 'chat' })
+  registry.setMaster(m.id, true)
+  const { summaries, seen, off, orderId } = wired()
+  expect(post(m.id, 'Outbox built.')).toBe('posted')
+  await tickMs()
+  expect(post(m.id, 'Search built.')).toBe('posted')
+  await summaries.ask(m.id, { kind: 'owner' })
+  const a = orderId()
+  // A's wait runs out; the master posts once more; he presses again.
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    vi.setSystemTime(Date.now() + SUMMARY_WAIT_MS + 1_000)
+    expect(post(m.id, 'The gate passed.')).toBe('posted')
+    const newest = registry.eventsAfter(m.id, 0).at(-1)!.ts
+    await summaries.ask(m.id, { kind: 'owner' })
+    const b = orderId()
+    expect(b).not.toBe(a)
+    expect(appPostStatus(registry, registry.get(m.id)!, { status: 'Late answer to the first.', summary: a })).toBe('posted')
+    expect(registry.eventsAfter(m.id, 0).at(-1)!.event).toEqual({ type: 'status-update', line: 'Late answer to the first.' })
+    expect((await summaries.state(m.id)).through).toBe(0)
+    expect(seen).toEqual([])
+    vi.setSystemTime(Date.now() + 5)
+    expect(appPostStatus(registry, registry.get(m.id)!, { status: 'Three built; landing next.', summary: b })).toMatch(/^posted: /)
+    // B covers the three updates up to its press; the late plain answer came after it and stays above.
+    expect(registry.eventsAfter(m.id, 0).at(-1)!.event).toEqual({ type: 'status-update', line: 'Three built; landing next.', summary: { through: newest, count: 3 } })
+    expect((await summaries.state(m.id)).through).toBe(newest)
+    expect(seen).toEqual([newest])
+  } finally {
+    vi.useRealTimers()
+  }
+  off()
 })

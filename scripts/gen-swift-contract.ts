@@ -61,6 +61,7 @@ import {
   BoardDigestSchema,
   BoardWaitSchema,
   FeedSeenSchema,
+  FeedSummarySchema,
   MasterBriefSchema,
   MasterBriefsSchema,
   MasterStatusSchema,
@@ -266,6 +267,7 @@ export const SUBSET: SubsetEntry[] = [
   type('TimelineEntry', TimelineEntrySchema),
   // named so batch.timeline, batch.board, batch.seen and the board-seen push share one mark
   type('FeedSeen', FeedSeenSchema),
+  type('FeedSummary', FeedSummarySchema),
   type('AwayStretch', AwayStretchSchema),
   type('BatchTimeline', BatchTimelineSchema),
   // expected times (contract-eta.ts)
@@ -410,6 +412,8 @@ export const SUBSET: SubsetEntry[] = [
   method('batch.timeline', BatchTimelineSchema),
   // the seen mark of a master's account: the host keeps it, the phone moves it as the desktop does
   method('batch.seen', FeedSeenSchema),
+  // Summarize: the phone's press is the desktop's, and what it archived rides every timeline answer
+  method('batch.summarize', FeedSummarySchema),
   method('batch.masters', MasterBriefsSchema),
   method('eta.get', EtaGetResultSchema),
   method('eta.board', EtaBoardResultSchema),

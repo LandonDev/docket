@@ -851,10 +851,22 @@ public struct ErrorsClearedEvent: Codable, Hashable, Sendable {
 }
 
 public struct StatusUpdateEvent: Codable, Hashable, Sendable {
-    public let line: String
+    public struct Summary: Codable, Hashable, Sendable {
+        public let through: Int
+        public let count: Int
 
-    public init(line: String) {
+        public init(through: Int, count: Int) {
+            self.through = through
+            self.count = count
+        }
+    }
+
+    public let line: String
+    public let summary: Summary?
+
+    public init(line: String, summary: Summary? = nil) {
         self.line = line
+        self.summary = summary
     }
 }
 

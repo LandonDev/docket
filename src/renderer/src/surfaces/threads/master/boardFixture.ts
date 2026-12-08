@@ -1,4 +1,4 @@
-import type { BatchState, BoardDigest, FeedSeen, MasterStatus, NeedsYou, TimelineEntry } from "@server/shared/contract-batch";
+import type { BatchState, BoardDigest, FeedSeen, FeedSummary, MasterStatus, NeedsYou, TimelineEntry } from "@server/shared/contract-batch";
 import type { BatchEta, Eta, ThreadEta } from "@server/shared/contract-eta";
 import type { SessionMeta } from "../../../lib/tcserver/types";
 import type { RowAgents } from "./agentSummary";
@@ -167,7 +167,7 @@ export type FixtureBoard = {
 };
 
 /** How he left the Updates section. */
-export type FixtureView = { lines?: boolean; earlier?: boolean; more?: boolean; messages?: boolean };
+export type FixtureView = { lines?: boolean; earlier?: boolean; more?: boolean; messages?: boolean; /** What Summarize has archived, and whether a summary is being written. */ summary?: FeedSummary };
 
 const threadOf = (row: FixtureRow): FixtureThread => {
   const wait = waitOf(row.meta, row.digest.wait);
@@ -197,6 +197,7 @@ export function fixtureItems(
     earlier: !!view.earlier,
     more: !!view.more,
     messages: view.messages !== false,
+    summary: view.summary ?? { through: 0 },
     hasOlder: false,
     busy: false,
   });
@@ -549,6 +550,19 @@ export const NIGHT_BOARD: FixtureBoard = {
   seen: NIGHT_SEEN,
   clock: NIGHT_CLOCK,
   eta: NIGHT_ETA,
+};
+/** The same morning a moment after he pressed Summarize: the master's newest update is the summary it wrote (the
+ *  head's, not yet seen), every update before it is archived behind "Seen updates", and the host has marked those
+ *  seen. `NIGHT_SUMMED` is the host's word on it. */
+const SUMMED_AT = NIGHT_CLOCK - 20_000;
+export const NIGHT_SUMMED: FeedSummary = { through: NIGHT_STATUS.at };
+/** He pressed Summarize eight seconds ago and the master is writing: nothing is archived yet. */
+export const NIGHT_SUMMING: FeedSummary = { through: 0, asking: { at: NIGHT_CLOCK - 8_000, until: NIGHT_CLOCK + 172_000 } };
+export const NIGHT_SUMMED_BOARD: FixtureBoard = {
+  ...NIGHT_BOARD,
+  status: { line: "Reading, the outbox and search work offline; two-device edits is in review; tests and release are left.", at: SUMMED_AT, movedAt: night(6, 44), stale: false, summary: true },
+  timeline: [{ kind: "status", at: SUMMED_AT, text: "Reading, the outbox and search work offline; two-device edits is in review; tests and release are left.", summary: { through: NIGHT_STATUS.at, count: 7 } }, ...NIGHT_TIMELINE],
+  seen: { at: NIGHT_STATUS.at, lookedAt: NIGHT_CLOCK - 60_000 },
 };
 /** A status and when, on a Working row, in every case: posted a moment ago, minutes ago, yesterday and seen (muted);
  *  a stuck row with a bar and one with none (the amber fact apart, at line two's end); and the row whose line is what

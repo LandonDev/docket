@@ -10,11 +10,13 @@ import {
   type BatchStep,
   type BatchTimeline as TimelinePage,
   type FeedSeen,
+  type FeedSummary,
   type TimelineEntry
 } from '@shared/contract-batch'
 import { writtenByOwner, type EventRow, type FailureKind, type SessionMeta } from '@shared/events'
 import { durationOf } from '@shared/work/duration'
 import type { Store } from './db'
+import { isSummaryOrder } from './statusSummary'
 
 /**
  * A master's timeline (`batch.timeline`, contract-batch.ts): its status
@@ -86,8 +88,10 @@ export const messageLine = (text: string): string => {
 export function rowEntry(row: EventRow): TimelineEntry | null {
   const e = row.event
   // `seq`: the row itself, which the master's chat scrolls to when he presses the update.
-  if (e.type === 'status-update') return e.line ? { kind: 'status', at: row.ts, text: e.line, seq: row.seq } : null
-  if (e.type === 'user-text' && e.by && writtenByOwner(e.by)) return { kind: 'message', at: row.ts, text: messageLine(e.text), seq: row.seq }
+  if (e.type === 'status-update') return e.line ? { kind: 'status', at: row.ts, text: e.line, seq: row.seq, ...(e.summary ? { summary: e.summary } : {}) } : null
+  // His press on Summarize reaches the master as a message in his name (statusSummary.ts): the transcript keeps it,
+  // and the account, which lists what he wrote, leaves it out.
+  if (e.type === 'user-text' && e.by && writtenByOwner(e.by) && !isSummaryOrder(e.text)) return { kind: 'message', at: row.ts, text: messageLine(e.text), seq: row.seq }
   return null
 }
 
@@ -163,6 +167,8 @@ export class BatchTimeline {
   private readonly now: () => number
   private detach: (() => void) | null = null
   private readonly seenListeners = new Set<(masterId: string, seen: FeedSeen) => void>()
+  /** What Summarize has archived for a master and whether one is asked (statusSummary.ts), said with every page as the seen mark is. */
+  summaryOf: ((masterId: string) => Promise<FeedSummary>) | null = null
 
   constructor(private readonly deps: BatchTimelineDeps) {
     this.now = deps.now ?? Date.now
@@ -315,8 +321,9 @@ export class BatchTimeline {
   /** `batch.seen`: his screens have shown every update of the master's up to `at`, and each of the ones of the
    *  times in `also`. `at` only moves forward and never past now; the times seen one by one are kept for as long as
    *  they are newer than it, every one (an update he read never reads unseen again). A call that moves nothing still
-   *  says he looked. */
-  markSeen(masterId: string, at: number, also: readonly number[] = []): FeedSeen {
+   *  says he looked. `looked` false: the host's own mark (a summary landed: what it covers is seen), which says
+   *  nothing of when he last looked, so what his threads said meanwhile is still new to him. */
+  markSeen(masterId: string, at: number, also: readonly number[] = [], looked = true): FeedSeen {
     if (!this.deps.meta(masterId)) throw new Error(`unknown session: ${masterId}`)
     const now = this.now()
     const held = this.seenOf(masterId)
@@ -327,7 +334,7 @@ export class BatchTimeline {
     const upTo = Math.max(held.at, Math.min(Math.floor(at), newest))
     const added = also.map(Math.floor).filter((t) => t <= newest)
     const one = [...new Set([...(held.also ?? []), ...added])].filter((t) => t > upTo).sort((a, b) => a - b)
-    const seen: FeedSeen = { at: upTo, lookedAt: now, ...(one.length ? { also: one } : {}) }
+    const seen: FeedSeen = { at: upTo, lookedAt: looked ? now : held.lookedAt, ...(one.length ? { also: one } : {}) }
     this.deps.store.setSetting?.(FEED_SEEN_PREFIX + masterId, JSON.stringify(seen))
     const moved = seen.at !== held.at || one.length !== (held.also?.length ?? 0) || one.some((t, i) => t !== held.also?.[i])
     if (moved) for (const listener of this.seenListeners) listener(masterId, seen)
@@ -418,10 +425,11 @@ export class BatchTimeline {
     const page = mergePage(first.entries, n, first.full)
     const away = this.awayStretch(kind)
     const seen = this.seenOf(masterId)
-    if (page.overflow === undefined) return { entries: page.entries, before: page.before, away, seen }
+    const summary = this.summaryOf ? { summary: await this.summaryOf(masterId) } : {}
+    if (page.overflow === undefined) return { entries: page.entries, before: page.before, away, seen, ...summary }
     // More than a page in one millisecond: that millisecond whole, then on below it.
     const ms = await read(page.overflow + 1, page.overflow, TIMELINE_MS_MAX)
-    return { entries: ms.entries.sort((a, b) => b.at - a.at), before: page.overflow, away, seen }
+    return { entries: ms.entries.sort((a, b) => b.at - a.at), before: page.overflow, away, seen, ...summary }
   }
 
   /** His newest stretch away for a kind: the newest flip on, and the flip off after it, if any (the host writes a kind's flips alternating). */

@@ -160,7 +160,7 @@ export class BoardDigests {
   private readonly listeners = new Set<(push: BoardPush) => void>()
   private readonly statusListeners = new Set<(push: BoardStatusPush) => void>()
   /** each master's newest `status-update` row (line and time), null when it has none; absent until read */
-  private readonly masterLines = new Map<string, { line: string; at: number } | null>()
+  private readonly masterLines = new Map<string, { line: string; at: number; summary?: true } | null>()
   private readonly masterReads = new Map<string, Promise<void>>()
   /** masters whose status may have moved, and the status last pushed per master (JSON) */
   private readonly statusDirty = new Set<string>()
@@ -266,32 +266,32 @@ export class BoardDigests {
    * The master's status line and when it wrote it, alone: no thread of its batch is read, so nothing is decorated
    * and no batch is loaded (the menu bar's brief, mastersBrief.ts, which must change nothing). Null with no line.
    */
-  async lineOf(masterId: string): Promise<Pick<MasterStatus, 'line' | 'at'> | null> {
+  async lineOf(masterId: string): Promise<Pick<MasterStatus, 'line' | 'at' | 'summary'> | null> {
     await this.ensureMaster(masterId)
     return this.ownLine(masterId) ?? null
   }
 
   /** The master's own line and its time from what is held; undefined before its row was read, null with no line. */
-  private ownLine(masterId: string): Pick<MasterStatus, 'line' | 'at'> | null | undefined {
+  private ownLine(masterId: string): Pick<MasterStatus, 'line' | 'at' | 'summary'> | null | undefined {
     const own = this.masterLines.get(masterId)
     if (own === undefined) return undefined
     const line = fitLine(own?.line ?? this.stateOf(masterId) ?? '', STATUS_MAX_CHARS)
     const at = own?.at ?? this.deps.notesAt?.(masterId) ?? null
-    return line && at !== null ? { line, at } : null
+    return line && at !== null ? { line, at, ...(own?.summary ? { summary: true as const } : {}) } : null
   }
 
   /** The master's status from what is held; undefined before its row was read. */
   statusNow(masterId: string, now = this.now()): MasterStatus | null | undefined {
     const own = this.ownLine(masterId)
     if (!own) return own
-    const { line, at } = own
+    const { line, at, summary } = own
     let movedAt: number | null = null
     const later = (t: number | null | undefined): void => {
       if (t && (movedAt === null || t > movedAt)) movedAt = t
     }
     for (const child of this.deps.children(masterId)) later(this.lines.get(child.id)?.status?.at ?? this.sinceOf(child))
     for (const step of this.deps.steps?.(masterId) ?? []) later(step.at)
-    return { line, at, movedAt, stale: statusStale(at, movedAt, now) }
+    return { line, at, movedAt, stale: statusStale(at, movedAt, now), ...(summary ? { summary } : {}) }
   }
 
   /** The batch moved outside the rows (a step began or ended, a landing): the master's status is looked at again. */
@@ -449,7 +449,7 @@ export class BoardDigests {
 
   private onRow(row: EventRow): void {
     if (row.event.type === 'status-update' && (this.masterLines.has(row.sessionId) || this.deps.meta(row.sessionId)?.isMaster)) {
-      this.masterLines.set(row.sessionId, { line: row.event.line, at: row.ts })
+      this.masterLines.set(row.sessionId, { line: row.event.line, at: row.ts, ...(row.event.summary ? { summary: true as const } : {}) })
       this.statusMoved(row.sessionId)
     }
     const reading = this.reading.get(row.sessionId)
@@ -491,7 +491,7 @@ export class BoardDigests {
         this.masterReads.delete(masterId)
         // A row that arrived during the read already set the newer line.
         if (this.masterLines.has(masterId)) return
-        this.masterLines.set(masterId, row?.event.type === 'status-update' ? { line: row.event.line, at: row.ts } : null)
+        this.masterLines.set(masterId, row?.event.type === 'status-update' ? { line: row.event.line, at: row.ts, ...(row.event.summary ? { summary: true as const } : {}) } : null)
       })
     this.masterReads.set(masterId, done)
     return done

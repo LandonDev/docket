@@ -1084,10 +1084,13 @@ export function appUpdateNotes(reg: SessionRegistry, caller: SessionMeta, args: 
  * (sessions.ts) writes its `status-update` row, so the board, the feed and every reader of State follow. The line
  * it already has posts nothing.
  */
-export function appPostStatus(reg: Pick<SessionRegistry, 'notes'>, caller: SessionMeta, args: { status: string }): string {
+export function appPostStatus(reg: Pick<SessionRegistry, 'notes'> & Partial<Pick<SessionRegistry, 'postSummary'>>, caller: SessionMeta, args: { status: string; summary?: string }): string {
   const line = statusText(args.status)
   if (!line) return 'refused: say where things stand in one sentence.'
   if (line.length > STATUS_MAX_CHARS) return `refused: that is ${line.length} characters; a status is one sentence of at most ${STATUS_MAX_CHARS}.`
+  // The summary he asked for (statusSummary.ts): its row carries the updates it stands for. With no such order
+  // standing (none asked, the wait over, an earlier order's id), it is a status like any other.
+  if (args.summary?.trim() && reg.postSummary?.(caller.id, line, args.summary)) return 'posted: it stands for your updates before it, which are archived behind it.'
   const current = reg.notes.read(caller.id).text
   const next = withStateLine(current || emptyNotes(), line)
   if (stateLine(next) === stateLine(current)) return 'not posted: that is already your status.'
@@ -1107,7 +1110,8 @@ function statusEta(caller: SessionMeta, line: string): string {
 }
 
 export const POST_STATUS_SHAPE = {
-  status: z.string().min(1).describe(POST_STATUS_PARAMS.status)
+  status: z.string().min(1).describe(POST_STATUS_PARAMS.status),
+  summary: z.string().optional().describe(POST_STATUS_PARAMS.summary)
 }
 
 /** note_decision: one away row on the caller (sessions.ts awayNotice), counted toward the return toast. */

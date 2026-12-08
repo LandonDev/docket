@@ -42,7 +42,7 @@ const { startThread, batch, link, boxLink, hosts, catalog, rowReads, shellRender
     /** The head's status in the `batch.board` answer; undefined answers as an older host, with none. */
     status: unknown = undefined;
     /** The timeline's pages, by the `before` that asks for each ("head" for the newest). */
-    timeline = new Map<number | "head", { entries: unknown[]; before: number | null; seen?: unknown }>();
+    timeline = new Map<number | "head", { entries: unknown[]; before: number | null; seen?: unknown; summary?: unknown }>();
     /** What he has seen of the master's account in the `batch.board` answer; undefined answers as an older host. */
     seen: unknown = undefined;
     /** Whether the master has ever run a batch, in the `batch.board` answer; undefined answers as an older host. */
@@ -4286,6 +4286,193 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     expect(row.getAttribute("data-group")).toBe("waiting");
     expect(row.hasAttribute("data-dense")).toBe(true);
     expect(row.querySelector("[data-row-status]")?.textContent).toMatch(/the box/i);
+  });
+
+  describe("Summarize", () => {
+    /** Three of the master's updates unseen (the head's and two more) and one he has seen, on a host that knows
+     *  Summarize; `summary` null answers as an older host, with none. */
+    function threeUnseen(summary: unknown = { through: 0 }) {
+      const now = Date.now();
+      const shown = status("Home is half done.", 60_000);
+      link.status = shown;
+      link.seen = { at: now - 30 * 60_000, lookedAt: now - 30 * 60_000 };
+      const entries = [
+        { kind: "status", at: shown.at, text: shown.line },
+        { kind: "status", at: now - 5 * 60_000, text: "Search landed." },
+        { kind: "status", at: now - 10 * 60_000, text: "Inbox landed." },
+        { kind: "status", at: now - 2 * 60 * 60_000, text: "Started three threads." },
+      ];
+      link.timeline.set("head", { entries, before: null, ...(summary === null ? {} : { summary }) });
+      return { shown, entries, now };
+    }
+    const press = () => document.querySelector<HTMLButtonElement>("[data-summarize]");
+    const summarizeCalls = () => link.calls.filter((c) => c.method === "batch.summarize").map((c) => c.params);
+    /** The host takes the order: the master has a minute to write the summary. */
+    const asking = (until = 60_000) => {
+      const at = Date.now();
+      link.answers.set("batch.summarize", { through: 0, asking: { at, until: at + until } });
+    };
+    const open = async () => {
+      renderView();
+      await flush();
+      await flush();
+    };
+
+    it("is offered on the rule while more than two updates are unseen, the head's counted", async () => {
+      seed([meta({ id: "c-run", title: "Home", status: "running" })]);
+      threeUnseen();
+      await open();
+      expect(accountKinds()).toEqual(["update", "update", "rule", "earlier"]);
+      expect(press()).toBeTruthy();
+      expect(press()!.closest("[data-account='rule']")).toBeTruthy();
+      expect(press()!.disabled).toBe(false);
+      expect(press()!.textContent).toContain("Summarize");
+    });
+
+    /** A summary landed at the head and covers the two updates under it; older pages are still on the host and his
+     *  seen mark is older than all of them. `through` 0 answers as though none had landed. */
+    function landedOverOlder(through: "edge" | 0) {
+      const now = Date.now();
+      const shown = { ...status("Search and Inbox landed; Home is half done.", 60_000), summary: true as const };
+      link.status = shown;
+      link.seen = { at: now - 5 * 60 * 60_000, lookedAt: now - 5 * 60 * 60_000 };
+      const edge = now - 30 * 60_000;
+      const entries = [
+        { kind: "status", at: shown.at, text: shown.line, seq: 90, ...(through === "edge" ? { summary: { through: edge, count: 2 } } : {}) },
+        { kind: "status", at: now - 40 * 60_000, text: "Search landed." },
+        { kind: "status", at: now - 50 * 60_000, text: "Inbox landed." },
+      ];
+      link.timeline.set("head", { entries, before: 500, summary: { through: through === "edge" ? edge : 0 } });
+      link.timeline.set(500, { entries: [], before: 500 });
+    }
+
+    it("once a summary lands, older pages on the host behind its edge are no unseen loader: what it covers is seen", async () => {
+      seed([meta({ id: "c-run", title: "Home", status: "running" })]);
+      landedOverOlder("edge");
+      await open();
+      expect(document.querySelector("[data-account='older'][data-unseen]")).toBeNull();
+      expect(accountKinds()).not.toContain("older");
+      expect(document.querySelector("[data-account='update'][data-unseen]")).toBeNull();
+    });
+
+    it("without one, the same pages short of his mark end the unseen side in Load older updates", async () => {
+      seed([meta({ id: "c-run", title: "Home", status: "running" })]);
+      landedOverOlder(0);
+      await open();
+      expect(document.querySelector("[data-account='older'][data-unseen]")?.textContent).toBe("Load older updates");
+    });
+
+    it("a press sends one batch.summarize and reads busy while the master writes; a second press sends nothing", async () => {
+      seed([meta({ id: "c-run", title: "Home", status: "running" })]);
+      threeUnseen();
+      asking();
+      await open();
+      fireEvent.click(press()!);
+      expect(summarizeCalls()).toEqual([{ masterId: "m" }]);
+      await flush();
+      expect(press()!.disabled).toBe(true);
+      expect(press()!.getAttribute("aria-busy")).toBe("true");
+      fireEvent.click(press()!);
+      await flush();
+      expect(summarizeCalls()).toHaveLength(1);
+      expect(toasts).toEqual([]);
+    });
+
+    it("the summary landing archives the updates it covers behind the fold and takes the press away; its row says Summary", async () => {
+      seed([meta({ id: "c-run", title: "Home", status: "running" })]);
+      const { shown, entries } = threeUnseen();
+      asking();
+      await open();
+      fireEvent.click(press()!);
+      await flush();
+      expect(press()!.getAttribute("aria-busy")).toBe("true");
+      // The master writes the summary as its next status; the host's next answer archives what it covers.
+      const written = { line: "Search and Inbox landed; Home is half done.", at: Date.now(), movedAt: null, stale: false, summary: true };
+      const summaryEntry = { kind: "status", at: written.at, text: written.line, seq: 90, summary: { through: shown.at, count: 3 } };
+      link.timeline.set("head", { entries: [summaryEntry, ...entries], before: null, summary: { through: shown.at } });
+      act(() => link.push({ push: "board-status", masterId: "m", status: written } as unknown as ServerPush));
+      await settle(550);
+      await flush();
+      expect(timelineReads()).toHaveLength(2);
+      // The summary heads the board; every update it covers is behind the fold, none above the rule.
+      expect(head().querySelector("[data-status-words]")?.textContent).toBe(written.line);
+      expect(head().querySelector("[data-status-age]")?.hasAttribute("data-summary")).toBe(true);
+      expect(head().querySelector("[data-status-age]")?.textContent).toBe("Summarized just now");
+      expect(accountKinds()).toEqual(["rule", "earlier"]);
+      expect(press()).toBeNull();
+      expect(document.querySelector("[data-account='update'][data-unseen]")).toBeNull();
+      fireEvent.click(document.querySelector<HTMLElement>("[data-fold='earlier']")!);
+      await flush();
+      const list = document.querySelector<HTMLElement>("[data-board-column='all']")!;
+      expect(list.textContent).toContain("Search landed.");
+      expect(list.textContent).toContain("Inbox landed.");
+      expect(toasts).toEqual([]);
+      // The master moves on: the summary is a row now, and says what it is.
+      const next = status("Home landed.", 0);
+      link.timeline.set("head", { entries: [{ kind: "status", at: next.at, text: next.line }, summaryEntry, ...entries], before: null, summary: { through: shown.at } });
+      act(() => link.push({ push: "board-status", masterId: "m", status: next } as unknown as ServerPush));
+      await settle(550);
+      await flush();
+      const row = [...document.querySelectorAll<HTMLElement>("[data-account='update']")].find((u) => u.textContent?.includes(written.line))!;
+      expect(row).toBeTruthy();
+      expect(row.querySelector("[data-summary]")?.textContent?.trim()).toBe("Summary");
+      expect(row.getAttribute("aria-label")).toMatch(/^Go to the summary of /);
+      // Two unseen (the head's and the summary): no press.
+      expect(press()).toBeNull();
+    });
+
+    it("a refusal says so and leaves the press to press again", async () => {
+      seed([meta({ id: "c-run", title: "Home", status: "running" })]);
+      threeUnseen();
+      link.fail.set("batch.summarize", "the master is paused");
+      await open();
+      fireEvent.click(press()!);
+      await flush();
+      await waitFor(() => expect(toasts).toEqual([{ message: "Couldn't summarize", description: "iOS batch 2: The master is paused" }]));
+      expect(press()!.disabled).toBe(false);
+      expect(press()!.hasAttribute("aria-busy")).toBe(false);
+      fireEvent.click(press()!);
+      await flush();
+      expect(summarizeCalls()).toHaveLength(2);
+    });
+
+    it("a wait that ends with no summary says nothing was archived, and the press is pressable again", async () => {
+      seed([meta({ id: "c-run", title: "Home", status: "running" })]);
+      const { entries } = threeUnseen();
+      asking(100);
+      await open();
+      fireEvent.click(press()!);
+      await flush();
+      expect(press()!.getAttribute("aria-busy")).toBe("true");
+      // The host's wait is over and the master wrote nothing: the read after it (1.5 s past the end) says so.
+      link.timeline.set("head", { entries, before: null, summary: { through: 0 } });
+      await settle(1_800);
+      await flush();
+      await waitFor(() => expect(toasts).toEqual([{ message: "Couldn't summarize", description: "iOS batch 2: The master did not answer in time. Nothing was archived" }]));
+      expect(accountKinds()).toEqual(["update", "update", "rule", "earlier"]);
+      expect(press()!.disabled).toBe(false);
+      expect(press()!.hasAttribute("aria-busy")).toBe(false);
+    });
+
+    it("an older host, whose timeline says nothing of Summarize, offers no press", async () => {
+      seed([meta({ id: "c-run", title: "Home", status: "running" })]);
+      threeUnseen(null);
+      await open();
+      expect(accountKinds()).toEqual(["update", "update", "rule", "earlier"]);
+      expect(press()).toBeNull();
+    });
+
+    it("a key that may only read is offered no press", async () => {
+      access.hello = { environmentId: "local", contract: 1, caps: ["read"], key: { id: "k" } };
+      onTestFinished(() => {
+        access.hello = null;
+      });
+      seed([meta({ id: "c-run", title: "Home", status: "running" })]);
+      threeUnseen();
+      await open();
+      expect(document.querySelector("[data-account='rule']")).toBeTruthy();
+      expect(press()).toBeNull();
+    });
   });
 });
 

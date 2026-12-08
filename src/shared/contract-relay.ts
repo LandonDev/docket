@@ -252,6 +252,7 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   'batch.stopStep': 'link',
   'batch.clearNeed': 'link',
   'batch.seen': 'link',
+  'batch.summarize': 'link',
   'batch.adopt': 'link',
   'batch.archive': 'link',
   'looks.build': 'link',

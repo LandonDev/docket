@@ -335,7 +335,9 @@ export const MasterStatusSchema = z.object({
   line: z.string(),
   at: z.number().int(),
   movedAt: z.number().int().nullable(),
-  stale: z.boolean()
+  stale: z.boolean(),
+  /** the status is a summary he asked for (statusSummary.ts): it stands for the updates before it */
+  summary: z.literal(true).optional()
 })
 export type MasterStatus = z.infer<typeof MasterStatusSchema>
 
@@ -495,9 +497,26 @@ export const TimelineEntrySchema = z.object({
   why: EtaMoveWhySchema.optional(),
   /** the row the entry was read from, which a press scrolls a transcript to: a `message`'s and a `status`'s on the
    *  master's log, a `thread-status`'s and a `decision`'s on that thread's own log; absent on a fact with no row */
-  seq: z.number().int().optional()
+  seq: z.number().int().optional(),
+  /** a `status` the master wrote as a summary at his press: it stands for its `count` updates up to `through` */
+  summary: z.object({ through: z.number().int(), count: z.number().int() }).optional()
 })
 export type TimelineEntry = z.infer<typeof TimelineEntrySchema>
+
+/**
+ * What Summarize has done to a master's account (statusSummary.ts), kept by the host as the seen mark is, so every
+ * client folds the same lines away: `through`, every entry at or before it is archived behind the newest summary
+ * (0 with none): it is drawn only in the account's history; `asking`, he pressed Summarize at `at` and the master
+ * has until `until` to write it (absent with none asked, and once it is written or the wait is over).
+ */
+export const FeedSummarySchema = z.object({
+  through: z.number().int(),
+  asking: z.object({ at: z.number().int(), until: z.number().int() }).optional()
+})
+export type FeedSummary = z.infer<typeof FeedSummarySchema>
+
+/** Whether a timeline entry is archived behind a summary: it is at or before what the newest one covers. */
+export const archivedBy = (summary: Pick<FeedSummary, 'through'> | null | undefined, at: number): boolean => !!summary && at <= summary.through
 
 /**
  * What he has seen of a master's account (batchTimeline.ts `FeedSeen`): `at`, every update of the master's at
@@ -549,7 +568,9 @@ export const BatchTimelineSchema = z.object({
   before: z.number().int().nullable(),
   away: AwayStretchSchema.nullable().optional(),
   /** what he has seen of the account (absent from an older host) */
-  seen: FeedSeenSchema.optional()
+  seen: FeedSeenSchema.optional(),
+  /** what Summarize has archived, and whether a summary is being written (absent from an older host) */
+  summary: FeedSummarySchema.optional()
 })
 export type BatchTimeline = z.infer<typeof BatchTimelineSchema>
 
@@ -592,6 +613,11 @@ export const BatchRequestSchemas = [
   //   the ones of the times in `also` each have; `at` only moves forward, never past now. A call that moves nothing
   //   (the mark's own `at`) says he looked.
   request('batch.seen', z.object({ masterId: z.string(), at: z.number().int(), also: z.array(z.number().int()).max(FEED_SEEN_CALL_MAX).optional() })),
+  // → FeedSummary: his press on Summarize. The host sends the master his order with the updates to cover, and
+  //   answers at once with `asking`; the summary arrives as the master's next status, and the timeline's next
+  //   answer says what it archived. A second press while one is asked joins it. Refused in plain words when the
+  //   master cannot take the order now (stopped, paused, waiting on a question) or there is nothing to sum up.
+  request('batch.summarize', z.object({ masterId: z.string() })),
   // → BatchState: he clears a needs-you item himself (the board's Dismiss); an id not open changes nothing.
   request('batch.clearNeed', z.object({ masterId: z.string(), id: z.string() })),
   // → BatchAdoptResult: existing unarchived root threads join the batch: this host's by id, another

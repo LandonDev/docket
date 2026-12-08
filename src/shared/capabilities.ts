@@ -373,6 +373,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'batch.stopStep': 'operate',
   'batch.clearNeed': 'operate',
   'batch.seen': 'operate',
+  'batch.summarize': 'operate',
   'batch.adopt': 'operate',
   'batch.archive': 'operate',
   // A prototype thread's looks (looks.ts): the reads, his pick, which starts a thread, and his notes, which reach it.

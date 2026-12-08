@@ -318,6 +318,7 @@ import { repoFacts } from './designSystemDetect'
 import { hostBoardDigests } from './boardDigest'
 import { Etas, etas as etasNow, setEtas, TRACK_PAYLOAD_SQL, TRACK_ROWS_MAX, TRACK_ROWS_SQL, type FarState } from './eta/host'
 import { hisZone, sayZone, workDeskZone } from './zone'
+import { StatusSummaries } from './statusSummary'
 import { mastersBrief } from './mastersBrief'
 import { MastersWatch } from './mastersWatch'
 import type { MasterBriefs } from '@shared/contract-batch'
@@ -2313,6 +2314,32 @@ export async function startServer(
   batchTimeline.attach()
   // A master reads what its threads said and did since its last wake, as one block at its next (never a wake of its own).
   registry.setBatchNews((id) => batchTimeline.news(id))
+  // Summarize: his press is an order to the master, whose answer archives the updates it covers (statusSummary.ts).
+  const statusSummaries = new StatusSummaries({
+    store,
+    meta: (id) => registry.get(id),
+    paused: (id) => registry.isTreePaused(id),
+    statuses: async (masterId, after, limit) => {
+      // Statuses stored with one time, from before the host kept them apart, get times of their own first (once).
+      store.settleStatusTimes(masterId)
+      const rows = await store.readRows(masterId, { afterSeq: 0, limit, newest: true, whereSql: `ts > ${Math.floor(after)} AND json_extract(payload, '$.type') = 'status-update' AND json_extract(payload, '$.line') != ''` })
+      return rows.flatMap((row) => (row.event.type === 'status-update' ? [{ at: row.ts, line: row.event.line }] : []))
+    },
+    lastSummary: async (masterId) => {
+      const [row] = await store.readRows(masterId, { afterSeq: 0, limit: 1, newest: true, whereSql: `json_extract(payload, '$.type') = 'status-update' AND json_extract(payload, '$.summary.through') IS NOT NULL` })
+      return row?.event.type === 'status-update' ? (row.event.summary?.through ?? 0) : 0
+    },
+    // As a question of his: it answers no card the master may open meanwhile, and changes nothing in its work.
+    send: (masterId, text, by) => void registry.queueAdd(masterId, text, { by, steer: true, ask: true }),
+    markSeen: (masterId, at) => void batchTimeline.markSeen(masterId, at, [], false),
+    flush: () => store.flushEvents(),
+    // A phone is a key that registered for notices: a desktop paired by key is not one.
+    phone: (keyId) => pushRegistry.status(keyId).registered,
+    zone: () => hisZone(store, () => workDeskZone(db))
+  })
+  registry.onEvent((row) => statusSummaries.row(row))
+  registry.setSummaryClaim((id, order) => statusSummaries.claim(id, order))
+  batchTimeline.summaryOf = (id) => statusSummaries.state(id)
   away.onChange((_snapshot, changed) => {
     for (const kind of changed) batchTimeline.away(kind, away.on(kind))
   })
@@ -3618,6 +3645,12 @@ export async function startServer(
         }
         const planned = handleProjectPlan(req, projectPlans)
         if (planned.handled) return sendFrame({ id: req.id, ok: true, result: planned.result })
+        if (req.method === 'batch.summarize') {
+          // It archives his updates and marks them seen: his press alone, never a thread's shell or a key that is not his.
+          const by = userTextByOf(principal)
+          if (!writtenByOwner(by)) throw new Error('Only the owner can ask for a summary.')
+          return sendFrame({ id: req.id, ok: true, result: await statusSummaries.ask(req.params.masterId, by) })
+        }
         if (req.method === 'batch.board') boardWatch.ask(connection, req.params.masterId)
         const batched = await handleBatch(req, batchRuns, registry, boardDigests, batchTimeline, localMasters)
         if (batched.handled) return sendFrame({ id: req.id, ok: true, result: batched.result })
@@ -5346,6 +5379,7 @@ export async function startServer(
     hostName: () => hostLabel(),
     // A thread a window shows its person right now: the phone hears nothing of it (attention.ts, FocusSignal).
     onScreen: (id) => focus.isNamed(id),
+    quietPost: (id) => statusSummaries.askedOnPhone(id),
     // A person is at a window of this machine's own app with a thread in front: a Work interrupt shows there. A phone
     // reading a thread, or a browser at /ui, is not that: neither shows the toast.
     present: () => hasDesktop() && deskFocus.size > 0,

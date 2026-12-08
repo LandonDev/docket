@@ -925,3 +925,36 @@ describe('the gate', () => {
     expect(kept.lines.some((l) => l.includes('(waits for the digest)'))).toBe(true)
   })
 })
+
+describe("a summary he asked for on a phone (quietPost)", () => {
+  it("stamps only the master's own post it answers for on screen; a thread's notice is never asked", () => {
+    const quiet = new Set<string>()
+    const asked: string[] = []
+    notifier.stop()
+    notifier = new Notifier({
+      registry: reg,
+      stuckMinutes: () => 10,
+      // One-use, as statusSummary.ts askedOnPhone is.
+      quietPost: (id) => (asked.push(id), quiet.delete(id)),
+      now: () => Date.now(),
+      log: () => {}
+    })
+    notifier.onNotice((n) => void notices.push(n))
+    reg.add('m', { title: 'Offline mode', threadType: 'chat', isMaster: true, status: 'watching' })
+    reg.add('r', { status: 'running' })
+    notifier.start()
+    quiet.add('m')
+    quiet.add('r')
+    notifier.masterPost('m', 'Both built; the gate runs.')
+    notifier.masterPost('m', 'The gate passed.')
+    reg.row('r', { type: 'approval-request', requestId: 'a', toolName: 'Bash', input: { command: 'bun test' } })
+    reg.status('r', 'waiting')
+    settle()
+    expect(notices.map((n) => [n.threadId, n.body, n.onScreen])).toEqual([
+      ['m', 'Both built; the gate runs.', true],
+      ['m', 'The gate passed.', undefined],
+      ['r', 'Run bun test?', undefined]
+    ])
+    expect(asked).toEqual(['m', 'm'])
+  })
+})

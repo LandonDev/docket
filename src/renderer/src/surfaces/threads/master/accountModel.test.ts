@@ -181,7 +181,8 @@ describe("the account", () => {
     expect(ruleOf(at(0, 10), at(0, 10))).toMatchObject({ lookedAt: at(0, 10), day: "" });
     expect(ruleOf(at(22, 41, true)).day).toBe("yesterday");
     expect(ruleOf(new Date(2026, 11, 4, 22, 41).getTime()).day).toBe("Fri, Dec 4");
-    expect(Object.keys(ruleOf(at(6, 0))).sort()).toEqual(["day", "key", "kind", "lookedAt", "never", "newest"]);
+    // Five unseen (the head's among them): the rule offers Summarize too, and still no time of its own.
+    expect(Object.keys(ruleOf(at(6, 0))).sort()).toEqual(["day", "key", "kind", "lookedAt", "never", "newest", "summarize"]);
     // Never looked: no day.
     expect(ruleOf(0)).toMatchObject({ lookedAt: 0, never: true, day: "" });
     // A look since the oldest unseen update (it was never on screen): no time to name, so New to you.
@@ -346,6 +347,135 @@ describe("his own messages hidden", () => {
     expect(hidden({ entries: [update(HEAD, "head")], seen: CAUGHT })).toEqual([]);
     // A message of no words holds no heading.
     expect(hidden({ entries: [update(HEAD, "head"), you(at(7, 5), "  ")], seen: CAUGHT })).toEqual([]);
+  });
+});
+
+describe("a summary", () => {
+  /** The summary he asked for is the head; it covers everything up to 6:00 AM. */
+  const SUM = at(7, 5);
+  const THROUGH = at(6, 0);
+  const SUMMED: TimelineEntry[] = [
+    { kind: "status", at: SUM, text: "Four threads landed; sync is fixed and the outbox ships.", summary: { through: THROUGH, count: 4 } },
+    update(at(6, 30), "Arrived while it wrote."),
+    said(at(6, 10), "Outbox", "Sending."),
+    update(THROUGH, "The sync fix landed."),
+    said(at(5, 30), "Inbox", "Writing tests."),
+    { kind: "message", at: at(5, 0), text: "Keep going.", seq: 20 },
+    { kind: "status", at: at(3, 0), text: "Two threads are done.", summary: { through: at(1, 0), count: 2 } },
+    update(at(1, 0), "Offline reading is done."),
+    update(at(23, 0, true), "Started the six threads."),
+  ];
+  const summed = (over: Partial<AccountInput> = {}): AccountItem[] => items({ entries: SUMMED, headAt: SUM, summary: { through: THROUGH }, ...over });
+  /** Rows by kind and words, without the weight: where each stands, not how it reads. */
+  const plain = (list: AccountItem[]): string[] => read(list).map((row) => row.replace(/^(NEW|seen) /, "update "));
+  const ruleIn = (list: AccountItem[]) => list.find((i) => i.kind === "rule") as Extract<AccountItem, { kind: "rule" }> | undefined;
+
+  it("archives what it covers: updates, thread lines and his messages are only in the open fold, in order under their days", () => {
+    const list = summed({ lines: true, earlier: true });
+    expect(plain(list)).toEqual([
+      "head",
+      "update Arrived while it wrote.",
+      "said Outbox: Sending.",
+      "rule",
+      "earlier",
+      "update The sync fix landed.",
+      "said Inbox: Writing tests.",
+      "you Keep going.",
+      "update Two threads are done.",
+      "update Offline reading is done.",
+      "day Yesterday",
+      "update Started the six threads.",
+    ]);
+    // The fold under the rule says it holds what was seen.
+    expect(list.find((i) => i.kind === "earlier")).toMatchObject({ seen: true });
+    // Folded, none of it is drawn; his message is newer than his last look, yet archived it is not above the rule.
+    expect(plain(summed({ lines: true }))).toEqual(["head", "update Arrived while it wrote.", "said Outbox: Sending.", "rule", "earlier"]);
+    // The older summary stands among the updates it once covered, and says what it is; the others say nothing.
+    expect(list.find((i) => i.kind === "update" && i.text === "Two threads are done.")).toMatchObject({ summary: true });
+    expect(list.filter((i) => i.kind === "update" && "summary" in i)).toHaveLength(1);
+  });
+
+  it("an archived update reads seen in the fold, whatever mark the visit draws from", () => {
+    const rows = read(summed({ earlier: true })).filter((row) => /^(NEW|seen) /.test(row));
+    expect(rows).toEqual(["NEW Arrived while it wrote.", "seen The sync fix landed.", "seen Two threads are done.", "seen Offline reading is done.", "seen Started the six threads."]);
+  });
+
+  it("at rest with nothing unseen keeps nothing archived in view, and the fold line stands", () => {
+    const rest = summed({ seen: { at: SUM, lookedAt: NOW }, lines: true });
+    expect(read(rest)).toEqual(["head", "seen Arrived while it wrote.", "said Outbox: Sending.", "earlier"]);
+    expect(rest.find((i) => i.kind === "earlier")).toMatchObject({ seen: false, open: false });
+    expect(ruleIn(rest)).toBeUndefined();
+    // Lines off: the one update after the summary's edge, then the fold, though SEEN_SHOWN would keep three.
+    expect(read(summed({ seen: { at: SUM, lookedAt: NOW } }))).toEqual(["head", "seen Arrived while it wrote.", "earlier"]);
+    // Opened, the archive is behind it in its place.
+    expect(plain(summed({ seen: { at: SUM, lookedAt: NOW }, earlier: true })).slice(3)).toEqual(["update The sync fix landed.", "you Keep going.", "update Two threads are done.", "update Offline reading is done.", "day Yesterday", "update Started the six threads."]);
+  });
+
+  it("with the visit's mark older than its edge, nothing archived reads unseen above the rule nor counts toward Summarize", () => {
+    const list = summed();
+    const rule = list.indexOf(ruleIn(list)!);
+    // Above the rule only the update that came after the edge, and it alone reads unseen there.
+    expect(read(list.slice(0, rule))).toEqual(["head", "NEW Arrived while it wrote."]);
+    // The head's and that one: two unseen, so no Summarize, though the mark leaves six unseen without the archive.
+    expect(ruleIn(list)?.summarize).toBeUndefined();
+    expect(ruleIn(summed({ summary: null }))?.summarize).toBe(true);
+    // The rule's time is said of the oldest unseen update that is not archived: a look before it still names it.
+    expect(ruleIn(summed({ seen: { at: SEEN.at, lookedAt: at(6, 20) } }))).toMatchObject({ lookedAt: at(6, 20) });
+  });
+
+  it("an update later than the edge, which came while the master wrote, stays out of the archive", () => {
+    const list = summed({ seen: { at: SUM, lookedAt: NOW } });
+    expect(list.find((i) => i.kind === "update" && i.text === "Arrived while it wrote.")).toBeDefined();
+    // Unseen, it stands above the rule.
+    const seen: FeedSeen = { at: SEEN.at, lookedAt: SEEN.lookedAt, also: [SUM] };
+    expect(read(summed({ seen }))).toEqual(["head", "NEW Arrived while it wrote.", "rule", "earlier"]);
+  });
+
+  it("offers Summarize at more than two unseen, the head's counted: not at two, at three", () => {
+    const head = update(HEAD, "head");
+    const two = [head, update(at(5, 0), "One.")];
+    const three = [head, update(at(5, 0), "One."), update(at(4, 0), "Two.")];
+    expect(unseenCount(two, HEAD, SEEN)).toBe(2);
+    expect(ruleIn(items({ entries: two }))?.summarize).toBeUndefined();
+    expect(unseenCount(three, HEAD, SEEN)).toBe(3);
+    expect(ruleIn(items({ entries: three }))).toMatchObject({ summarize: true });
+    // The head seen, three others unseen: three still.
+    const four = [...three, update(at(3, 0), "Three.")];
+    expect(ruleIn(items({ entries: four, seen: { ...SEEN, also: [HEAD] } }))).toMatchObject({ summarize: true });
+    expect(ruleIn(items({ entries: three, seen: { ...SEEN, also: [HEAD] } }))?.summarize).toBeUndefined();
+  });
+
+  it("keeps Summarize, busy, while the master writes, though fewer are unseen", () => {
+    const asking = { through: 0, asking: { at: at(7, 0), until: at(7, 10) } };
+    const only = [update(HEAD, "head")];
+    expect(ruleIn(items({ entries: only, summary: asking }))).toMatchObject({ summarize: true, summarizing: true });
+    // Not asked: one unseen offers nothing.
+    expect(ruleIn(items({ entries: only, summary: { through: 0 } }))).not.toHaveProperty("summarize");
+    expect(ruleIn(items({ entries: only, summary: { through: 0 } }))).not.toHaveProperty("summarizing");
+  });
+
+  // The question: he marks everything seen while the master writes. With nothing unseen and no gap there is no rule,
+  // so neither Summarize nor its busy state is drawn until the summary lands and draws one again.
+  it("with nothing unseen while the master writes, draws no rule, so no busy press", () => {
+    const asking = { through: 0, asking: { at: at(7, 0), until: at(7, 10) } };
+    const list = items({ seen: CAUGHT, summary: asking });
+    expect(ruleIn(list)).toBeUndefined();
+    expect(list.some((i) => i.kind === "rule" && !!i.summarizing)).toBe(false);
+  });
+
+  it("with no summary, or one at 0, changes nothing", () => {
+    for (const over of [{}, { earlier: true }, { lines: true }, { lines: true, earlier: true }, { seen: CAUGHT, earlier: true }, { seen: CAUGHT, lines: true }, { seen: null, earlier: true }, { hasOlder: true, reached: false }] satisfies Partial<AccountInput>[]) {
+      const base = items(over);
+      expect(items({ ...over, summary: null })).toEqual(base);
+      expect(items({ ...over, summary: { through: 0 } })).toEqual(base);
+    }
+    expect(read(items({ summary: { through: 0 } }))).toEqual(["head", "NEW Sync broke; a new thread is fixing it.", "NEW The outbox is done.", "NEW Offline reading is done.", "day Yesterday", "NEW Started the six threads.", "rule", "earlier"]);
+  });
+
+  it("archives a line at its edge, and not one a millisecond after it", () => {
+    const entries = [update(HEAD, "head"), update(at(5, 0), "At the edge.")];
+    expect(read(items({ entries, summary: { through: at(5, 0) } }))).toEqual(["head", "rule", "earlier"]);
+    expect(read(items({ entries, summary: { through: at(5, 0) - 1 } }))).toEqual(["head", "NEW At the edge.", "rule"]);
   });
 });
 

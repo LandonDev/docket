@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { BatchTimeline, TimelineEntry } from "@server/shared/contract-batch";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { BatchTimeline, FeedSummary, TimelineEntry } from "@server/shared/contract-batch";
 import { TIMELINE_FILL, TIMELINE_FILL_PAGES, TIMELINE_REACH_PAGES } from "./timelineModel";
 import { EARLIER_LINES, TimelineStore } from "./useTimeline";
 
@@ -49,7 +49,7 @@ beforeEach(() => {
 describe("the first read", () => {
   it("starts loading, with nothing held and no cursor yet", () => {
     const store = new TimelineStore(host([], 10).ask);
-    expect(store.get()).toEqual({ pages: { entries: [], before: undefined }, loading: true, failed: false, busy: false });
+    expect(store.get()).toEqual({ pages: { entries: [], before: undefined }, loading: true, failed: false, busy: false, summary: null });
   });
 
   it("goes on to older pages until about twenty lines show, then stops though more pages exist", async () => {
@@ -718,5 +718,330 @@ describe("a head read and Earlier at once", () => {
     expect(store.get().pages.entries[0].at).toBe(sec(0));
     expect(store.get().pages.entries.at(-1)?.at).toBe(sec(40));
     expect(store.get().pages.before).toBeNull();
+  });
+});
+
+describe("Summarize", () => {
+  // took() sets a timer for the end of the host's wait: fake timers keep it from outliving a case, and fake Date
+  // lets the wait be measured from a known now.
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const WAIT = 60_000;
+  const SLACK = 1_500;
+  const AGAIN = 10_000;
+  const asking = (at = NOW, wait = WAIT) => ({ at, until: at + wait });
+
+  /** host() whose every answer carries what `said.summary` holds then; absent while it is undefined (an older host). */
+  function summing(list: TimelineEntry[], size = 25) {
+    const said: { summary?: FeedSummary } = {};
+    const h = host(list, size);
+    const real = h.ask.getMockImplementation()!;
+    h.ask.mockImplementation(async (before?: number) => ({ ...(await real(before)), ...(said.summary ? { summary: said.summary } : {}) }));
+    return { ask: h.ask, said };
+  }
+
+  /** A store that has read once, holding `summary`, with the ask's calls cleared. */
+  async function holding(summary?: FeedSummary) {
+    const h = summing(statuses(30));
+    h.said.summary = summary;
+    const store = new TimelineStore(h.ask);
+    await store.head();
+    h.ask.mockClear();
+    return { store, ...h };
+  }
+
+  describe("the host's word", () => {
+    it("is null at start and before an answer, then taken from the head page and from older pages, the newest standing", async () => {
+      const ask = vi
+        .fn<(before?: number) => Promise<BatchTimeline>>()
+        .mockResolvedValueOnce({ entries: statuses(5), before: sec(4), summary: { through: sec(100) } })
+        .mockResolvedValueOnce({ entries: statuses(5, 5), before: null, summary: { through: sec(50), asking: asking() } });
+      const store = new TimelineStore(ask);
+      expect(store.get().summary).toBeNull();
+      await store.head();
+      // The first read filled on to an older page, whose answer came last.
+      expect(ask).toHaveBeenCalledTimes(2);
+      expect(store.get().summary).toEqual({ through: sec(50), asking: asking() });
+      // Earlier's pages say it too.
+      ask.mockResolvedValueOnce({ entries: statuses(25), before: sec(24) }).mockResolvedValueOnce({ entries: [status(sec(30))], before: null, summary: { through: sec(1) } });
+      const later = new TimelineStore(ask);
+      await later.head();
+      expect(later.get().summary).toBeNull();
+      await later.older();
+      expect(later.get().summary).toEqual({ through: sec(1) });
+    });
+
+    it("an answer without it (an older host) leaves it as it was, and one that says the same again tells no one", async () => {
+      const { store, said } = await holding({ through: sec(10), asking: asking() });
+      const held = store.get();
+      const listener = vi.fn();
+      store.subscribe(listener);
+      said.summary = undefined;
+      await store.head();
+      expect(store.get()).toBe(held);
+      said.summary = { through: sec(10), asking: asking() };
+      await store.head();
+      expect(store.get()).toBe(held);
+      expect(listener).not.toHaveBeenCalled();
+      // A host that never says stays null.
+      const older = new TimelineStore(host(statuses(3), 25).ask);
+      await older.head();
+      expect(older.get().summary).toBeNull();
+    });
+  });
+
+  describe("the press", () => {
+    it("settles once the order is answered, and calls outcome(true) when a later read moves the archive's edge", async () => {
+      const { store, said } = await holding({ through: sec(100) });
+      const order = deferred<FeedSummary>();
+      const outcome = vi.fn();
+      let settled = false;
+      const pressed = store.summarize(() => order.promise, outcome).then(() => (settled = true));
+      await Promise.resolve();
+      expect(settled).toBe(false);
+      order.resolve({ through: sec(100), asking: asking() });
+      await pressed;
+      // Taken as the host's word, and nothing decided yet.
+      expect(store.get().summary).toEqual({ through: sec(100), asking: asking() });
+      expect(outcome).not.toHaveBeenCalled();
+      // A read while the master writes: still asking, the edge where it was.
+      said.summary = { through: sec(100), asking: asking() };
+      await store.head();
+      expect(outcome).not.toHaveBeenCalled();
+      said.summary = { through: sec(1) };
+      await store.head();
+      expect(outcome).toHaveBeenCalledTimes(1);
+      expect(outcome).toHaveBeenCalledWith(true);
+    });
+
+    it("calls outcome(false) when a later read says the wait is over with the edge unmoved", async () => {
+      const { store, said } = await holding({ through: sec(100) });
+      const outcome = vi.fn();
+      await store.summarize(async () => ({ through: sec(100), asking: asking() }), outcome);
+      said.summary = { through: sec(100) };
+      await store.head();
+      expect(outcome.mock.calls).toEqual([[false]]);
+    });
+
+    it("from a host that has not said yet, the edge stands at 0: any summary written moves it", async () => {
+      const { store, said } = await holding();
+      const outcome = vi.fn();
+      await store.summarize(async () => ({ through: 0, asking: asking() }), outcome);
+      expect(outcome).not.toHaveBeenCalled();
+      said.summary = { through: sec(5) };
+      await store.head();
+      expect(outcome.mock.calls).toEqual([[true]]);
+    });
+
+    it("rejects with the host's refusal, calls no outcome, and leaves the summary as it was", async () => {
+      const { store, said } = await holding({ through: sec(100) });
+      const held = store.get().summary;
+      const outcome = vi.fn();
+      await expect(store.summarize(() => Promise.reject(new Error("The master is paused")), outcome)).rejects.toThrow("The master is paused");
+      expect(store.get().summary).toBe(held);
+      // Nothing waits on a later read either.
+      said.summary = { through: sec(1) };
+      await store.head();
+      said.summary = { through: sec(0) };
+      await store.head();
+      expect(outcome).not.toHaveBeenCalled();
+    });
+
+    it("calls outcome once: reads after it, the edge moving again or the wait ending, call nothing more", async () => {
+      const { store, said } = await holding({ through: sec(100) });
+      const outcome = vi.fn();
+      await store.summarize(async () => ({ through: sec(100), asking: asking() }), outcome);
+      said.summary = { through: sec(50), asking: asking() };
+      await store.head();
+      said.summary = { through: sec(10) };
+      await store.head();
+      said.summary = { through: sec(1), asking: asking(NOW + 1) };
+      await store.head();
+      said.summary = { through: sec(1) };
+      await store.head();
+      expect(outcome.mock.calls).toEqual([[true]]);
+    });
+
+    it("decides at once when the order's own answer already says: the edge moved, or no wait", async () => {
+      const moved = await holding({ through: sec(100) });
+      const written = vi.fn();
+      await moved.store.summarize(async () => ({ through: sec(1) }), written);
+      expect(written.mock.calls).toEqual([[true]]);
+      const still = await holding({ through: sec(100) });
+      const none = vi.fn();
+      await still.store.summarize(async () => ({ through: sec(100) }), none);
+      expect(none.mock.calls).toEqual([[false]]);
+      // Neither listens on: a later read that moves the edge calls nothing more.
+      still.said.summary = { through: sec(1) };
+      await still.store.head();
+      expect(none).toHaveBeenCalledTimes(1);
+    });
+
+    it("a second press while one is asked joins it: each press hears the outcome once", async () => {
+      const { store, said } = await holding({ through: sec(100) });
+      const one = vi.fn();
+      const two = vi.fn();
+      await store.summarize(async () => ({ through: sec(100), asking: asking() }), one);
+      await store.summarize(async () => ({ through: sec(100), asking: asking() }), two);
+      said.summary = { through: sec(1) };
+      await store.head();
+      await store.head();
+      expect(one.mock.calls).toEqual([[true]]);
+      expect(two.mock.calls).toEqual([[true]]);
+    });
+
+    // A read sent before the order's answer came back says what stood before the press: it cannot end the wait.
+    it("a head read asked before the press and answered after it decides nothing", async () => {
+      const { store, ask } = await holding({ through: sec(100) });
+      const page = deferred<BatchTimeline>();
+      ask.mockImplementationOnce(() => page.promise);
+      const read = store.head();
+      await Promise.resolve();
+      expect(ask).toHaveBeenCalledTimes(1);
+      const outcome = vi.fn();
+      await store.summarize(async () => ({ through: sec(100), asking: asking() }), outcome);
+      page.resolve({ entries: statuses(30), before: null, summary: { through: sec(100) } });
+      await read;
+      expect(outcome).not.toHaveBeenCalled();
+      expect(store.get().summary?.asking).toEqual(asking());
+    });
+
+    it("a read out at the press may still move the edge on, and that decides the press", async () => {
+      const { store, ask } = await holding({ through: sec(100) });
+      const page = deferred<BatchTimeline>();
+      ask.mockImplementationOnce(() => page.promise);
+      const read = store.head();
+      await Promise.resolve();
+      const outcome = vi.fn();
+      await store.summarize(async () => ({ through: sec(100), asking: asking() }), outcome);
+      page.resolve({ entries: statuses(30), before: null, summary: { through: sec(1) } });
+      await read;
+      expect(outcome.mock.calls).toEqual([[true]]);
+      expect(store.get().summary).toEqual({ through: sec(1) });
+    });
+
+    it("the edge never moves back: an answer with a smaller edge is ignored, its wait too", async () => {
+      const { store, said } = await holding({ through: sec(10) });
+      said.summary = { through: sec(100) };
+      await store.head();
+      said.summary = { through: sec(100), asking: asking() };
+      await store.head();
+      expect(store.get().summary).toEqual({ through: sec(10) });
+      // Nor does it decide a press: the next answer at the edge it held does.
+      const outcome = vi.fn();
+      await store.summarize(async () => ({ through: sec(10), asking: asking() }), outcome);
+      said.summary = { through: sec(100) };
+      await store.head();
+      expect(outcome).not.toHaveBeenCalled();
+      said.summary = { through: sec(10) };
+      await store.head();
+      expect(outcome.mock.calls).toEqual([[false]]);
+    });
+  });
+
+  describe("the read after the wait", () => {
+    it("reads the head again just after the host's wait ends, once", async () => {
+      const { store, ask } = await holding({ through: sec(100) });
+      await store.summarize(async () => ({ through: sec(100), asking: asking() }), vi.fn());
+      await vi.advanceTimersByTimeAsync(WAIT + SLACK - 1);
+      expect(ask).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(ask).toHaveBeenCalledTimes(1);
+      expect(ask).toHaveBeenCalledWith(undefined);
+    });
+
+    it("and that read settles the press nobody answered: outcome(false)", async () => {
+      const { store, said } = await holding({ through: sec(100) });
+      const outcome = vi.fn();
+      await store.summarize(async () => ({ through: sec(100), asking: asking() }), outcome);
+      said.summary = { through: sec(100) };
+      await vi.advanceTimersByTimeAsync(WAIT + SLACK);
+      expect(outcome.mock.calls).toEqual([[false]]);
+    });
+
+    it("measures the wait on the host's clock, never longer than the wait itself", async () => {
+      // This clock ahead of the host's by fifty seconds: ten are left.
+      vi.setSystemTime(NOW + 50_000);
+      const ahead = await holding({ through: 0, asking: asking() });
+      await vi.advanceTimersByTimeAsync(10_000 + SLACK - 1);
+      expect(ahead.ask).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(ahead.ask).toHaveBeenCalledTimes(1);
+      ahead.said.summary = { through: 0 };
+      await ahead.store.head();
+      // Behind it by thirty: the wait's own length, not ninety seconds.
+      vi.setSystemTime(NOW - 30_000);
+      const behind = await holding({ through: 0, asking: asking() });
+      await vi.advanceTimersByTimeAsync(WAIT + SLACK);
+      expect(behind.ask).toHaveBeenCalledTimes(1);
+      behind.said.summary = { through: 0 };
+      await behind.store.head();
+      // A wait already over: the slack alone.
+      vi.setSystemTime(NOW + 2 * WAIT);
+      const over = await holding({ through: 0, asking: asking() });
+      await vi.advanceTimersByTimeAsync(SLACK);
+      expect(over.ask).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not read while the timeline rests, and the next read once it is back still settles the press", async () => {
+      const { store, ask, said } = await holding({ through: sec(100) });
+      const outcome = vi.fn();
+      await store.summarize(async () => ({ through: sec(100), asking: asking() }), outcome);
+      store.rest();
+      await vi.advanceTimersByTimeAsync(WAIT + SLACK);
+      expect(ask).not.toHaveBeenCalled();
+      said.summary = { through: sec(100) };
+      await store.head();
+      expect(outcome.mock.calls).toEqual([[false]]);
+    });
+
+    it("a read that still says asked after the timer arms it again, further apart: the host's clock behind this one", async () => {
+      const { store, ask, said } = await holding({ through: sec(100) });
+      const outcome = vi.fn();
+      await store.summarize(async () => ({ through: sec(100), asking: asking() }), outcome);
+      // The host has not reached the end of its wait when this clock has: its reads still say asked.
+      said.summary = { through: sec(100), asking: asking() };
+      await vi.advanceTimersByTimeAsync(WAIT + SLACK);
+      expect(ask).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(AGAIN - 1);
+      expect(ask).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(ask).toHaveBeenCalledTimes(2);
+      expect(outcome).not.toHaveBeenCalled();
+      // Its wait over at last: the next read says none, and the press hears so once.
+      said.summary = { through: sec(100) };
+      await vi.advanceTimersByTimeAsync(AGAIN);
+      expect(ask).toHaveBeenCalledTimes(3);
+      expect(outcome.mock.calls).toEqual([[false]]);
+      await vi.advanceTimersByTimeAsync(10 * WAIT);
+      expect(ask).toHaveBeenCalledTimes(3);
+      expect(outcome).toHaveBeenCalledTimes(1);
+    });
+
+    it("a new answer clears the timer: one with no wait sets none, one with a new wait moves it", async () => {
+      const { store, ask, said } = await holding({ through: sec(100) });
+      await store.summarize(async () => ({ through: sec(100), asking: asking() }), vi.fn());
+      // The summary lands halfway through the wait.
+      await vi.advanceTimersByTimeAsync(WAIT / 2);
+      said.summary = { through: sec(1) };
+      await store.head();
+      ask.mockClear();
+      await vi.advanceTimersByTimeAsync(10 * WAIT);
+      expect(ask).not.toHaveBeenCalled();
+      // A second press with a wait of its own: only the newer timer reads.
+      const now = Date.now();
+      await store.summarize(async () => ({ through: sec(1), asking: asking(now - WAIT / 2) }), vi.fn());
+      await store.summarize(async () => ({ through: sec(1), asking: asking(now, 2 * WAIT) }), vi.fn());
+      await vi.advanceTimersByTimeAsync(WAIT / 2 + SLACK);
+      expect(ask).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(2 * WAIT - WAIT / 2);
+      expect(ask).toHaveBeenCalledTimes(1);
+    });
   });
 });

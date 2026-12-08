@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { MasterStatus } from "@server/shared/contract-batch";
 import { resetTooltips, tooltipChunk, TooltipProvider, warmTooltips } from "../../../components/ui/tooltip";
-import { FoldLine, GroupHeading, StatusHead, StatusStrip } from "./boardParts";
+import { FoldLine, GroupHeading, StatusAge, StatusHead, StatusStrip } from "./boardParts";
 import { settleBoardMotionForTest } from "./boardMotion";
 import { LimitRowView, NeedRow } from "./BoardRows";
 
@@ -268,6 +268,30 @@ describe("the board's head", () => {
     const word = age()!.querySelector("span")!;
     expect(word.textContent).toBe("Updated ");
     expect(classes(word)).toContain("@max-[22rem]/head:hidden");
+  });
+
+  it("says Summarized for a summary he asked for, and Updated for any other status", () => {
+    draw(<StatusHead status={{ ...fresh(), summary: true }} now={NOW} />);
+    expect(age()?.textContent).toBe("Summarized 2 min ago");
+    expect(age()?.getAttribute("data-summary")).toBe("true");
+    // The summary's one mark in the head: it stays in the narrowest board, where "Updated" gives way.
+    expect(classes(age()!.querySelector("span"))).not.toContain("@max-[22rem]/head:hidden");
+    cleanup();
+    draw(<StatusHead status={fresh()} now={NOW} />);
+    expect(age()?.textContent).toBe("Updated 2 min ago");
+    expect(age()?.hasAttribute("data-summary")).toBe(false);
+    expect(classes(age()!.querySelector("span"))).toContain("@max-[22rem]/head:hidden");
+  });
+
+  it("StatusAge alone says the same", () => {
+    draw(<StatusAge status={{ ...stale(), summary: true }} now={NOW} />);
+    expect(age()?.textContent).toBe("Summarized 15 min ago");
+    expect(age()?.getAttribute("data-summary")).toBe("true");
+    expect(age()?.getAttribute("data-stale")).toBe("true");
+    cleanup();
+    draw(<StatusAge status={stale()} now={NOW} />);
+    expect(age()?.textContent).toBe("Updated 15 min ago");
+    expect(age()?.hasAttribute("data-summary")).toBe(false);
   });
 
   it("is bones before the board's first answer: no words, no age, no Ask", () => {

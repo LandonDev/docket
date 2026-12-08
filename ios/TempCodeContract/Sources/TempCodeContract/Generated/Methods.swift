@@ -1500,6 +1500,20 @@ public enum Methods {
         public typealias Output = FeedSeen
     }
 
+    public enum BatchSummarize: ContractMethod {
+        public static let name = "batch.summarize"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let masterId: String
+
+            public init(masterId: String) {
+                self.masterId = masterId
+            }
+        }
+
+        public typealias Output = FeedSummary
+    }
+
     public enum BatchMasters: ContractMethod {
         public static let name = "batch.masters"
 

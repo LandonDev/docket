@@ -259,6 +259,106 @@ describe("the rule", () => {
     draw(rule(AT));
     expect(row("rule").querySelector("[data-mark-seen]")).toBeNull();
   });
+
+  describe("Summarize", () => {
+    const offered = (over: Partial<Extract<AccountItem, { kind: "rule" }>> = {}): AccountItem => ({ ...(rule(AT) as Extract<AccountItem, { kind: "rule" }>), summarize: true, ...over });
+    const press = () => row("rule").querySelector("[data-summarize]") as HTMLButtonElement | null;
+
+    it("stands while the rule offers it and the press is handed, before Mark seen", () => {
+      draw(offered(), { onSummarize: () => Promise.resolve(), onMarkSeen: () => Promise.resolve() });
+      const button = press()!;
+      expect(button.querySelector('[data-slot="busy-label"]')?.getAttribute("data-idle")).toBe("Summarize");
+      expect(button.disabled).toBe(false);
+      expect(button.hasAttribute("aria-busy")).toBe(false);
+      expect(button.compareDocumentPosition(row("rule").querySelector("[data-mark-seen]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it("is absent when the rule does not offer it, and without the press", () => {
+      draw(rule(AT), { onSummarize: () => Promise.resolve() });
+      expect(press()).toBeNull();
+      cleanup();
+      draw(offered({ summarize: false }), { onSummarize: () => Promise.resolve() });
+      expect(press()).toBeNull();
+      cleanup();
+      draw(offered(), { onMarkSeen: () => Promise.resolve() });
+      expect(press()).toBeNull();
+      expect(row("rule").querySelector("[data-mark-seen]")).not.toBeNull();
+    });
+
+    it("is busy from the press until the host takes it, and sends once", async () => {
+      let answer: () => void = noop;
+      const onSummarize = vi.fn(() => new Promise<void>((resolve) => (answer = resolve)));
+      draw(offered(), { onSummarize });
+      const button = press()!;
+      fireEvent.click(button);
+      expect(onSummarize).toHaveBeenCalledTimes(1);
+      expect(button.disabled).toBe(true);
+      expect(button.getAttribute("aria-busy")).toBe("true");
+      fireEvent.click(button);
+      expect(onSummarize).toHaveBeenCalledTimes(1);
+      await act(async () => answer());
+      expect(button.disabled).toBe(false);
+      expect(button.hasAttribute("aria-busy")).toBe(false);
+    });
+
+    it("is busy while the master writes, and presses nothing", () => {
+      const onSummarize = vi.fn(() => Promise.resolve());
+      const { rerender } = draw(offered({ summarizing: true }), { onSummarize });
+      expect(press()!.disabled).toBe(true);
+      expect(press()!.getAttribute("aria-busy")).toBe("true");
+      fireEvent.click(press()!);
+      expect(onSummarize).not.toHaveBeenCalled();
+      // Written: pressable again.
+      rerender(ui(offered(), { onSummarize }));
+      expect(press()!.disabled).toBe(false);
+      expect(press()!.hasAttribute("aria-busy")).toBe(false);
+    });
+
+    it("refused, is pressable again", async () => {
+      let refuse: () => void = noop;
+      const onSummarize = vi.fn(() => new Promise<void>((_resolve, reject) => (refuse = () => reject(new Error("The master is paused")))));
+      draw(offered(), { onSummarize });
+      fireEvent.click(press()!);
+      expect(press()!.disabled).toBe(true);
+      await act(async () => refuse());
+      expect(press()!.disabled).toBe(false);
+      fireEvent.click(press()!);
+      expect(onSummarize).toHaveBeenCalledTimes(2);
+    });
+  });
+});
+
+describe("a summary among the updates", () => {
+  const summary = (unseen: boolean, over: Partial<Extract<AccountItem, { kind: "update" }>> = {}): AccountItem => ({ ...(update(unseen) as Extract<AccountItem, { kind: "update" }>), summary: true, ...over });
+  const label = () => row("update").querySelector("[data-summary]");
+
+  it("says Summary before its sentence, in the tone the sentence is not: muted and regular while unseen", () => {
+    draw(summary(true));
+    expect(label()?.textContent).toBe("Summary ");
+    expect(row("update").textContent).toContain("Summary Offline reading is done");
+    expect(classes(label())).toEqual(expect.arrayContaining(["pe-1", "font-normal", "text-muted-foreground"]));
+    expect(classes(label())).not.toContain("font-medium");
+  });
+
+  it("seen, says it in medium weight in the foreground", () => {
+    draw(summary(false));
+    expect(classes(label())).toEqual(expect.arrayContaining(["font-medium", "text-foreground"]));
+    expect(classes(label())).not.toContain("text-muted-foreground");
+  });
+
+  it("names itself a summary as a press, seen and unseen", () => {
+    draw(summary(false, { seq: 912 }), { onUpdate: noop });
+    expect(screen.getByRole("button", { name: "Go to the summary of 10:41 PM: Offline reading is done: threads, notes and files open with no connection." })).toBe(row("update"));
+    cleanup();
+    draw(summary(true, { seq: 912 }), { onUpdate: noop });
+    expect(row("update").getAttribute("aria-label")).toBe("Go to the summary of 10:41 PM, not seen yet: Offline reading is done: threads, notes and files open with no connection.");
+  });
+
+  it("an update that is no summary says nothing of one", () => {
+    draw(update(true));
+    expect(label()).toBeNull();
+    expect(row("update").textContent).not.toContain("Summary");
+  });
 });
 
 describe("the section's heading", () => {

@@ -2776,6 +2776,15 @@ public struct TimelineEntry: Codable, Hashable, Sendable {
             }
         }
     }
+    public struct Summary: Codable, Hashable, Sendable {
+        public let through: Int
+        public let count: Int
+
+        public init(through: Int, count: Int) {
+            self.through = through
+            self.count = count
+        }
+    }
 
     public let kind: Kind
     public let at: Int
@@ -2789,8 +2798,9 @@ public struct TimelineEntry: Codable, Hashable, Sendable {
     public let was: Int?
     public let why: Why?
     public let seq: Int?
+    public let summary: Summary?
 
-    public init(kind: Kind, at: Int, text: String? = nil, sessionId: String? = nil, title: String? = nil, stepId: String? = nil, stepStatus: BatchStepStatus? = nil, on: Bool? = nil, eta: Int? = nil, was: Int? = nil, why: Why? = nil, seq: Int? = nil) {
+    public init(kind: Kind, at: Int, text: String? = nil, sessionId: String? = nil, title: String? = nil, stepId: String? = nil, stepStatus: BatchStepStatus? = nil, on: Bool? = nil, eta: Int? = nil, was: Int? = nil, why: Why? = nil, seq: Int? = nil, summary: Summary? = nil) {
         self.kind = kind
         self.at = at
         self.text = text
@@ -2803,6 +2813,7 @@ public struct TimelineEntry: Codable, Hashable, Sendable {
         self.was = was
         self.why = why
         self.seq = seq
+        self.summary = summary
     }
 }
 
@@ -2815,6 +2826,26 @@ public struct FeedSeen: Codable, Hashable, Sendable {
         self.at = at
         self.lookedAt = lookedAt
         self.also = also
+    }
+}
+
+public struct FeedSummary: Codable, Hashable, Sendable {
+    public struct Asking: Codable, Hashable, Sendable {
+        public let at: Int
+        public let until: Int
+
+        public init(at: Int, until: Int) {
+            self.at = at
+            self.until = until
+        }
+    }
+
+    public let through: Int
+    public let asking: Asking?
+
+    public init(through: Int, asking: Asking? = nil) {
+        self.through = through
+        self.asking = asking
     }
 }
 
@@ -2843,16 +2874,18 @@ public struct BatchTimeline: Codable, Hashable, Sendable {
     public let before: Int?
     public let away: AwayStretch?
     public let seen: FeedSeen?
+    public let summary: FeedSummary?
 
-    public init(entries: [TimelineEntry], before: Int?, away: AwayStretch? = nil, seen: FeedSeen? = nil) {
+    public init(entries: [TimelineEntry], before: Int?, away: AwayStretch? = nil, seen: FeedSeen? = nil, summary: FeedSummary? = nil) {
         self.entries = entries
         self.before = before
         self.away = away
         self.seen = seen
+        self.summary = summary
     }
 
     private enum CodingKeys: String, CodingKey {
-        case entries, before, away, seen
+        case entries, before, away, seen, summary
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -2861,6 +2894,7 @@ public struct BatchTimeline: Codable, Hashable, Sendable {
         try container.encode(before, forKey: .before)
         try container.encodeIfPresent(away, forKey: .away)
         try container.encodeIfPresent(seen, forKey: .seen)
+        try container.encodeIfPresent(summary, forKey: .summary)
     }
 }
 
@@ -3448,16 +3482,18 @@ public struct MasterStatus: Codable, Hashable, Sendable {
     public let at: Int
     public let movedAt: Int?
     public let stale: Bool
+    public let summary: Bool?
 
-    public init(line: String, at: Int, movedAt: Int?, stale: Bool) {
+    public init(line: String, at: Int, movedAt: Int?, stale: Bool, summary: Bool? = nil) {
         self.line = line
         self.at = at
         self.movedAt = movedAt
         self.stale = stale
+        self.summary = summary
     }
 
     private enum CodingKeys: String, CodingKey {
-        case line, at, movedAt, stale
+        case line, at, movedAt, stale, summary
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -3466,6 +3502,7 @@ public struct MasterStatus: Codable, Hashable, Sendable {
         try container.encode(at, forKey: .at)
         try container.encode(movedAt, forKey: .movedAt)
         try container.encode(stale, forKey: .stale)
+        try container.encodeIfPresent(summary, forKey: .summary)
     }
 }
 

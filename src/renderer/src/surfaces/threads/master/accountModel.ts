@@ -1,4 +1,4 @@
-import { updateUnseen, type FeedSeen, type TimelineEntry } from "@server/shared/contract-batch";
+import { archivedBy, updateUnseen, type FeedSeen, type FeedSummary, type TimelineEntry } from "@server/shared/contract-batch";
 import { detailText, sentenceStart } from "@shared/statusWords";
 import { etaMoveWords } from "@shared/etaWords";
 import { clockTime } from "../../../lib/duration";
@@ -26,6 +26,8 @@ export const UNSEEN_SHOWN = 5;
 /** How many updates he has seen stay in view when nothing is unseen, and how many rows they and what lies between them may take. */
 export const SEEN_SHOWN = 3;
 export const SEEN_ROWS = 8;
+/** Summarize is offered while more than this many of the master's updates are unseen (Landon: "more than 2"). */
+export const SUMMARIZE_OVER = 2;
 
 /** What a thread line is about, for its glyph: a thread that is done, one that failed, a limit; null for words alone. */
 export type SaidMark = "done" | "failed" | "limit" | null;
@@ -33,8 +35,9 @@ export type SaidMark = "done" | "failed" | "limit" | null;
 export type AccountItem =
   /** The section's heading, with the press that shows the thread lines and, in its menu, whether his own messages are listed. */
   | { kind: "head"; key: string; lines: boolean; messages: boolean }
-  /** One update of the master's; `unseen` reads in medium weight. `seq`: its row, which the chat scrolls to. */
-  | { kind: "update"; key: string; at: number; text: string; unseen: boolean; seq?: number }
+  /** One update of the master's; `unseen` reads in medium weight. `seq`: its row, which the chat scrolls to.
+   *  `summary`: the master wrote it at his press on Summarize, to stand for the updates before it. */
+  | { kind: "update"; key: string; at: number; text: string; unseen: boolean; seq?: number; summary?: true }
   /** A thread's own words (`who` then `text`), or one thing that happened, as a sentence in `text` with no `who`.
    *  `seq`: the row on that thread's log (a post, a decision), where its transcript opens. */
   | { kind: "said"; key: string; at: number; who: string; text: string; mark: SaidMark; sessionId?: string; seq?: number }
@@ -46,8 +49,10 @@ export type AccountItem =
   /** Where what he has seen begins. `newest` is the newest update the board holds: what Mark seen marks seen.
    *  `lookedAt`: when he last looked, said only when that was before everything above the rule (0 otherwise: a
    *  line with no words); `never`: he has not looked at this board yet. `day` names the day he last looked when it
-   *  was not today ("yesterday", "Fri, Dec 4"), as the headings under it do. */
-  | { kind: "rule"; key: string; lookedAt: number; never: boolean; newest: number; day: string }
+   *  was not today ("yesterday", "Fri, Dec 4"), as the headings under it do. `summarize`: more than
+   *  `SUMMARIZE_OVER` updates are unseen, so the rule offers Summarize; `summarizing`: he pressed it and the master
+   *  has yet to write the summary. */
+  | { kind: "rule"; key: string; lookedAt: number; never: boolean; newest: number; day: string; summarize?: boolean; summarizing?: boolean }
   /** What he has seen, behind one line: past the newest few at rest ("Earlier updates"), and all of it under the rule
    *  (`seen`, "Seen updates": an update he read can be newer than one above the rule that he has not reached). */
   | { kind: "earlier"; key: string; open: boolean; seen: boolean }
@@ -131,7 +136,7 @@ function timedOf(entries: readonly TimelineEntry[], head: { at: number; line?: s
       // The head's own update is said there. A post is named by its time; where the head's words are known, another
       // post of that same time (an old pair from before the host kept them apart) is still listed.
       const inHead = !!head && e.at === head.at && (head.line === undefined || head.line === text);
-      if (text && !inHead) out.push({ kind: "update", key, at: e.at, text, unseen: !!seen && updateUnseen(seen, e.at), ...(e.seq !== undefined ? { seq: e.seq } : {}) });
+      if (text && !inHead) out.push({ kind: "update", key, at: e.at, text, unseen: !!seen && updateUnseen(seen, e.at), ...(e.seq !== undefined ? { seq: e.seq } : {}), ...(e.summary ? { summary: true as const } : {}) });
     } else if (e.kind === "message") {
       // Hidden, his messages are no rows at all: the folds, the day headings and the rule are laid out without them.
       const text = messages ? e.text?.trim() : "";
@@ -187,6 +192,8 @@ export type AccountInput = {
   more: boolean;
   /** His own messages are listed ("You …"); false while he has hidden them. Absent: listed. */
   messages?: boolean;
+  /** What Summarize has archived, and whether a summary is being written (the host's word, `batch.timeline`). */
+  summary?: FeedSummary | null;
   /** Older pages remain on the host. */
   hasOlder: boolean;
   /** The pages held go back to what he has seen: everything new to him is here. False with older pages still to read. */
@@ -213,6 +220,13 @@ export type AccountInput = {
  * update he has seen show at the top with no rule, once he asks for them.
  * The heading stands while there is anything its press can show; with
  * nothing at all there is no section.
+ *
+ * What a summary covers (`summary.through`: every line at or before it) is
+ * archived: it is never above the rule nor among the few kept in view, and
+ * is read only in the history behind "Seen updates" or "Earlier updates",
+ * where the older summaries stand among the updates they once covered. It
+ * counts as seen from the moment the summary lands, whatever mark this
+ * visit still draws its split from.
  */
 export function accountItems(input: AccountInput): AccountItem[] {
   // His messages and the thread lines are above the rule when they came after his last look.
@@ -222,11 +236,13 @@ export function accountItems(input: AccountInput): AccountItem[] {
   if (input.failed) return [head, { kind: "failed", key: "a:failed" }];
   if (input.loading) return input.headAt === null ? [] : [head, { kind: "loading", key: "a:loading" }];
 
-  const timed = timedOf(input.entries, input.headAt === null ? null : { at: input.headAt, line: input.headLine }, input.seen, input.lines, input.now, messages);
+  const archived = (t: Timed): boolean => archivedBy(input.summary, t.at);
+  // What a summary covers is seen from the moment it lands, whatever mark this visit still draws its split from.
+  const timed = timedOf(input.entries, input.headAt === null ? null : { at: input.headAt, line: input.headLine }, input.seen, input.lines, input.now, messages).map((t) => (t.kind === "update" && t.unseen && archived(t) ? { ...t, unseen: false } : t));
   const headUnseen = input.headAt !== null && !!input.seen && updateUnseen(input.seen, input.headAt);
   const unseen = timed.filter((t) => t.kind === "update" && t.unseen).length;
   const anyUnseen = headUnseen || unseen > 0;
-  const above = (t: Timed): boolean => (t.kind === "update" ? t.unseen : t.at > looked);
+  const above = (t: Timed): boolean => !archived(t) && (t.kind === "update" ? t.unseen : t.at > looked);
   const fresh = timed.filter(above);
   const old = timed.filter((t) => !above(t));
   // With his messages hidden and nothing else to list, the heading stands alone: it holds the way to show them again,
@@ -262,6 +278,7 @@ export function accountItems(input: AccountInput): AccountItem[] {
     // "You last looked" is said of a look before everything above the rule. After a look that did not reach an
     // update (it was folded, or under the screen's foot), the rule is a line with no words.
     const oldest = Math.min(headUnseen ? (input.headAt ?? Infinity) : Infinity, ...timed.filter((t) => t.kind === "update" && t.unseen).map((t) => t.at));
+    const summarizing = !!input.summary?.asking;
     const said = input.seen?.lookedAt ?? 0;
     // With more still on the host the oldest unseen one is not known: no time is claimed.
     const lookedAt = !gap && said < oldest ? said : 0;
@@ -274,13 +291,16 @@ export function accountItems(input: AccountInput): AccountItem[] {
       newest: newestUpdate(input.entries, input.headAt),
       // "at 10:41 PM" today, "yesterday at 10:41 PM", "Fri, Dec 4 at 10:41 PM": the day as the headings under it say it.
       day: ago === 0 ? "" : ago === 1 ? "yesterday" : dayLabel(lookedAt, input.now, input.locale),
+      // The press stays, busy, while the master writes, though a look meanwhile left fewer unseen.
+      ...(unseen + (headUnseen ? 1 : 0) > SUMMARIZE_OVER || summarizing ? { summarize: true } : {}),
+      ...(summarizing ? { summarizing: true } : {}),
     });
   }
 
   // What he has seen: with nothing new above it the newest few stay in view; the rest is behind one line.
   let seenUpdates = 0;
   const split = anyUnseen || gap;
-  const keep = split ? 0 : old.findIndex((t, i) => i >= SEEN_ROWS || (t.kind === "update" && ++seenUpdates > SEEN_SHOWN));
+  const keep = split ? 0 : old.findIndex((t, i) => archived(t) || i >= SEEN_ROWS || (t.kind === "update" && ++seenUpdates > SEEN_SHOWN));
   const shown = keep < 0 ? old : old.slice(0, keep);
   const behind = keep < 0 ? [] : old.slice(keep);
   for (const t of shown) push(t);

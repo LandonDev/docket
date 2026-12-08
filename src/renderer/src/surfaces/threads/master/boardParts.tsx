@@ -26,10 +26,12 @@ import { CutTip } from "../../../components/cutTip";
 /** "Updated 2 min ago", muted. In a board too narrow for the words, the age alone. A status the batch has moved past
  *  (`data-stale`) keeps the tone: a status is posted when something happens, so an old one is no call on him, and
  *  amber is kept for what needs him. */
-export function StatusAge({ status, now, className }: { status: Pick<MasterStatus, "at" | "movedAt">; now: number; className?: string }) {
+export function StatusAge({ status, now, className }: { status: Pick<MasterStatus, "at" | "movedAt" | "summary">; now: number; className?: string }) {
   return (
-    <span className={cn("min-w-0 truncate text-xs text-muted-foreground tabular-nums", className)} data-status-age data-stale={isStale(status, now) || undefined}>
-      <span className="@max-[22rem]/head:hidden">Updated </span>
+    <span className={cn("min-w-0 truncate text-xs text-muted-foreground tabular-nums", className)} data-status-age data-stale={isStale(status, now) || undefined} data-summary={status.summary || undefined}>
+      {/* A summary he asked for says so in the one word that changes: it stands for the updates before it. That
+          word is its one mark in the head, so it stays in the narrowest board, where "Updated" gives way. */}
+      {status.summary ? <span>Summarized </span> : <span className="@max-[22rem]/head:hidden">Updated </span>}
       {ageWords(now - status.at)}
     </span>
   );

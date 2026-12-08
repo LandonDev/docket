@@ -1322,6 +1322,71 @@ row at the top of Needs you (docs/LAYOUT.md "Master").
   only if something happened that he would want to know, and for nothing
   otherwise; `STATUS_BACK_LINE`, held when Away turns off, asks the same
   way.
+- **Summarize** (`statusSummary.ts`). Landon: "I want a 'summarize'
+  button to press when there is more than 2 unread status updates that
+  will turn ALL the past status updates into one status line for me and
+  archive the rest." The press (`batch.summarize`) is his order to the
+  master, a message in his name as Run again is; no host call writes the
+  sentence. The host gathers what the order needs: the master's updates
+  since the last summary, oldest first, each with its time in his zone
+  (`summaryOrder`: the newest `SUMMARY_LINES_MAX`, 500, and a line that
+  says older ones are left out when there are more), under one line
+  that asks for a single status that stands for all of them and says
+  where things are now, and that names the order's id. Those words ride
+  in the message, not in the master's standing prompt. It goes as a
+  question of his (`ask`), so it answers no question card the master
+  opens meanwhile and arms no review pass; since a question's wrapper
+  says to change nothing, the order says that its whole answer is that
+  one `post_status` call. A master in a turn takes it
+  as a steer and carries on; a settled one takes a turn for it. It
+  answers with `post_status` and `summary: "<id>"`; the registry asks
+  the summaries what that stands for (`claim`: the span, only while the
+  order of that id stands, so an answer to an earlier order never
+  claims a later one's updates) and writes the `status-update` row with
+  its span (`summary: { through, count }`, `postSummary`), even when the
+  sentence is the status it already had. **The edge:** `through` is the
+  time of the master's newest update at the press. Every line of its
+  timeline at or before it is archived once the row is written: its
+  updates seen or unseen, the threads' lines and his own messages
+  between them. An update the master posts while it writes the summary
+  is later than `through`: it is not covered and stays above the
+  summary. A second summary covers everything after the first's
+  `through`, so the first summary's own line folds under it, its covered
+  updates still in the history below. **What the host keeps:** an order
+  not yet answered (`statusSummaryAsk:<master>` in the settings table:
+  its id, when, until when, the span, the phone's key), so a restart
+  between the press and the answer loses nothing and the master's post
+  after it is still the summary. The archive's edge is kept nowhere but
+  in the rows: it is read from the master's newest summary row
+  (`lastSummary`) and held in memory from then on, so it can never say
+  more than the log holds. Every `batch.timeline` answer carries the
+  state (`FeedSummary`: `through`, and `asking` while one is being
+  written), as it carries the seen mark, so the phone and a second
+  window fold the same lines away and both show the press as working.
+  **Seen:** pressing is his act of dealing with them, so when the row
+  lands the host marks everything up to `through` seen
+  (`BatchTimeline.markSeen` with `looked` false: when he last looked
+  stays as it was, so what his threads said while the master wrote is
+  still new to him); the summary itself arrives unseen, as any update
+  does. Only his own press may ask (`writtenByOwner`): a thread's shell
+  or a key that is not his is refused. **Refused, in his words, with
+  nothing kept** (`summaryRefusal`): a master that is stopped, failed,
+  paused, archived, or waiting on a question (it is his to answer
+  first; the order would wait behind it past the host's three minutes);
+  fewer than two updates to cover. **A master that does not answer**
+  within `SUMMARY_WAIT_MS` (3 minutes): the order is over, nothing is
+  archived, the press may be made again, and a late answer posts as a
+  plain status. A press while an order stands, or while one is being
+  made (two windows at one moment), joins it and sends nothing more. The order's own row is in the master's transcript and is left
+  out of its account (`isSummaryOrder`, `rowEntry`: the lead with the
+  order's id, which no sentence he typed carries): it is the press's,
+  not words he wrote. A summary is the master's newest status to the
+  Masters page, the menu bar and a notice (`MasterStatus.summary` marks
+  it); phones are not sent one he asked for on a phone within the last
+  minute (`askedOnPhone`, used up by that one notice through the
+  notifier's `quietPost`, which stamps it `onScreen`; a phone is a key
+  with a push registration; the host cannot address one phone apart
+  from another, so with two neither is told).
 - **A status kept fresh while the batch moves** (`statusWake.ts`).
   Landon: "I also want it to update more frequently." A master posts when
   it is woken, so a long stretch with no settle left its sentence

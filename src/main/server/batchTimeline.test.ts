@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { fitLine, type BatchStep, type TimelineEntry } from '@shared/contract-batch'
+import { BatchTimelineSchema, fitLine, type BatchStep, type TimelineEntry } from '@shared/contract-batch'
 import type { AgentEvent, SessionMeta } from '@shared/events'
-import { BatchTimeline, hostBatchTimeline, mergePage, messageLine } from './batchTimeline'
+import { BatchTimeline, hostBatchTimeline, mergePage, messageLine, rowEntry } from './batchTimeline'
 import { openDb, Store } from './db'
+import { summaryOrder } from './statusSummary'
 
 let db: ReturnType<typeof openDb>
 let store: Store
@@ -225,5 +226,66 @@ describe('fitLine', () => {
     expect(fitLine('alpha beta gamma delta', 12)).toBe('alpha beta…')
     expect(fitLine('x'.repeat(20), 10)).toBe(`${'x'.repeat(9)}…`)
     expect(fitLine(`${'x'.repeat(8)}😀tail`, 10)).toBe(`${'x'.repeat(8)}…`)
+  })
+})
+describe('Summarize in the timeline', () => {
+  const at = (event: AgentEvent, ts = 10) => rowEntry({ sessionId: 'm', seq: 4, ts, event })
+
+  it('a status row that stands for earlier ones carries its span; a plain one carries none', () => {
+    expect(at({ type: 'status-update', line: 'Half built.', summary: { through: 9, count: 3 } })).toEqual({ kind: 'status', at: 10, text: 'Half built.', seq: 4, summary: { through: 9, count: 3 } })
+    expect(at({ type: 'status-update', line: 'Half built.' })).toEqual({ kind: 'status', at: 10, text: 'Half built.', seq: 4 })
+  })
+
+  it("his press reaches the master as a message, and is no entry; words of his own, the same words with no id included, still are", () => {
+    const order = summaryOrder('a1b2c3', [
+      { at: 2, line: 'B.' },
+      { at: 1, line: 'A.' }
+    ])
+    expect(at({ type: 'user-text', text: order, by: { kind: 'owner' } } as AgentEvent)).toBeNull()
+    expect(at({ type: 'user-text', text: order, by: { kind: 'key', keyId: 'phone', owner: true } } as AgentEvent)).toBeNull()
+    const typed = 'Summarize your status updates for me. Keep it to the search work.'
+    expect(at({ type: 'user-text', text: typed, by: { kind: 'owner' } } as AgentEvent)).toEqual({ kind: 'message', at: 10, text: typed, seq: 4 })
+    expect(at({ type: 'user-text', text: 'Summarize the search work in the PR.', by: { kind: 'owner' } } as AgentEvent)).toEqual({ kind: 'message', at: 10, text: 'Summarize the search work in the PR.', seq: 4 })
+  })
+
+  it("a page carries what Summarize archived when the host says, and nothing when it does not: the phone's answer parses", async () => {
+    const { t, row } = timeline()
+    row('m', { type: 'status-update', line: 'Outbox built.' }, 10)
+    row('m', { type: 'status-update', line: 'Search built.' }, 20)
+    row('m', { type: 'status-update', line: 'Both built; the gate runs.', summary: { through: 20, count: 2 } }, 30)
+    now = 40
+    const plain = await t.page('m')
+    expect('summary' in plain).toBe(false)
+    expect(BatchTimelineSchema.safeParse(plain).success).toBe(true)
+
+    t.summaryOf = async (id) => (id === 'm' ? { through: 20, asking: { at: 35, until: 215 } } : { through: 0 })
+    const page = BatchTimelineSchema.parse(await t.page('m'))
+    expect(page.summary).toEqual({ through: 20, asking: { at: 35, until: 215 } })
+    expect(page.entries.map((e) => e.summary ?? null)).toEqual([{ through: 20, count: 2 }, null, null])
+    // An older page says it too: every page answers with the archive's edge.
+    expect(BatchTimelineSchema.parse(await t.page('m', 30)).summary?.through).toBe(20)
+  })
+
+  it("the host's own mark (looked false) moves what is seen and keeps when he last looked; his look sets it to now", () => {
+    const { t, row } = timeline()
+    row('m', { type: 'status-update', line: 'Outbox built.' }, 500)
+    row('m', { type: 'status-update', line: 'Search built.' }, 900)
+    now = 1_000
+    expect(t.markSeen('m', 100)).toEqual({ at: 100, lookedAt: 1_000 })
+    now = 2_000
+    expect(t.markSeen('m', 900, [], false)).toEqual({ at: 900, lookedAt: 1_000 })
+    expect(t.seenOf('m')).toEqual({ at: 900, lookedAt: 1_000 })
+    now = 3_000
+    expect(t.markSeen('m', 900, [], true)).toEqual({ at: 900, lookedAt: 3_000 })
+    now = 4_000
+    expect(t.markSeen('m', 900)).toEqual({ at: 900, lookedAt: 4_000 })
+  })
+
+  it('the host mark on a master he never looked at keeps lookedAt as it was', () => {
+    const { t, row } = timeline()
+    row('m', { type: 'status-update', line: 'Outbox built.' }, 500)
+    const before = t.seenOf('m').lookedAt
+    now = 2_000
+    expect(t.markSeen('m', 500, [], false)).toEqual({ at: 500, lookedAt: before })
   })
 })

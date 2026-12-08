@@ -2752,6 +2752,40 @@ switch in the head; the diagram below still shows that head.)
   is his for that board on this device, kept across a relaunch as the
   sort is (`BoardView.messages`, localStorage `docket.boardNoMessages`:
   the ids of the boards that hide them).
+  **Summarize.** Landon: "I want a 'summarize' button to press when
+  there is more than 2 unread status updates that will turn ALL the past
+  status updates into one status line for me and archive the rest."
+  While more than two of the master's updates are unseen
+  (`SUMMARIZE_OVER`, the head's counted) the rule under them offers
+  Summarize before Mark seen: the two ways of dealing with what piled
+  up, side by side, the new one in the foreground and gone when it does
+  not apply, so the heading grows nothing. In a pane under 32rem the
+  rule's words take a line of their own over the two presses. The press
+  is his order to the master (docs/master-threads.md "Summarize");
+  nothing on the board changes until the master answers. Meanwhile the
+  press is busy with the app's own busy label and cannot be pressed
+  twice (`summarizing`, from the host's `FeedSummary.asking`, so a
+  second window and a relaunch show it too), and the list stands still.
+  When the summary lands it is the head's sentence, with "Summarized 2
+  min ago" where the head says "Updated" (`StatusAge`), and every line
+  it covers is archived: `accountItems` keeps what is at or before
+  `summary.through` out of the rows above the rule and out of the few
+  seen ones kept in view (`archivedBy`), whatever mark this visit still
+  draws its split from, so it is read only in the history the section
+  already has, behind "Seen updates" or "Earlier updates". There is no
+  third place: the fold under the summary is the archive. Once a newer
+  update takes the head the summary is a row of the list, its sentence
+  led by "Summary" as a thread's line is led by its name; an older
+  summary stands in the history among the updates it covered. The fold
+  itself moves under the board's motion rules and nothing more: the
+  summary arrives seconds after the press, so it comes in as any update
+  does and the rows under the folded lines close up as one motion. A
+  refusal (the master is stopped, paused or waiting on a question; there
+  is nothing to sum up) and a master that did not answer in the host's
+  three minutes are said in the app's failure toast, "Couldn't
+  summarize", with the reason, and nothing is archived. The press is
+  offered only to a key that may write to the master, on a host that
+  knows the order (`TimelineState.summary` is not null).
   **Seen and unseen.** An update he has not seen is medium weight in the
   foreground; one he has seen is regular and muted, as a Landed row he has
   seen is (weight is the app's unread language for a row of its own;

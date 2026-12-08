@@ -66,6 +66,9 @@ export type AccountPresses = {
   onRetry: () => Promise<unknown> | void;
   /** Mark everything up to `newest` seen, settling when the host has answered; absent for a key that may only read. */
   onMarkSeen?: (newest: number) => Promise<unknown>;
+  /** His order to the master to sum its past updates up in one, settling when the host has taken it (the rule's
+   *  `summarizing` says the rest); absent where he may not write to the master, and on a host that has no such order. */
+  onSummarize?: () => Promise<unknown>;
   /** Open the thread a line is about, at the moment of the line where it has a row there (`seq`: its post, its
    *  decision); absent, or false for this thread, the line is plain text. */
   onOpen?: (sessionId: string, seq?: number) => void;
@@ -115,7 +118,7 @@ function Update({ item, watch, onPress, aside }: { item: Extract<AccountItem, { 
       ref={seenWhenShown}
       role={press ? "button" : undefined}
       tabIndex={press ? 0 : -1}
-      aria-label={press ? `Go to the update of ${clockTime(at)}${unseen ? ", not seen yet" : ""}: ${item.text}` : undefined}
+      aria-label={press ? `Go to the ${item.summary ? "summary" : "update"} of ${clockTime(at)}${unseen ? ", not seen yet" : ""}: ${item.text}` : undefined}
       onClick={press ? onClick : undefined}
       onKeyDown={press ? onKeyDown : undefined}
       className={cn(GRID, "focus-ring rounded-md py-1", press && cn("cursor-default", ROW_PRESS))}
@@ -126,7 +129,15 @@ function Update({ item, watch, onPress, aside }: { item: Extract<AccountItem, { 
       <span className="flex min-w-0 items-start gap-2">
         <CutTip text={item.text}>
           {/* Whole in a narrow pane: a third line there, since a cut sentence can say the opposite of the whole one. */}
-          <span className={cn("line-clamp-2 min-w-0 flex-1 text-[13px] leading-5 text-pretty @max-[32rem]:line-clamp-3", unseen ? "font-medium text-foreground" : "text-muted-foreground")}>{item.text}</span>
+          <span className={cn("line-clamp-2 min-w-0 flex-1 text-[13px] leading-5 text-pretty @max-[32rem]:line-clamp-3", unseen ? "font-medium text-foreground" : "text-muted-foreground")}>
+            {/* A summary says so before its sentence, as a thread's line names its thread: in the tone the sentence is not. */}
+            {item.summary ? (
+              <span className={cn("pe-1", unseen ? "font-normal text-muted-foreground" : "font-medium text-foreground")} data-summary>
+                Summary{" "}
+              </span>
+            ) : null}
+            {item.text}
+          </span>
         </CutTip>
         {aside}
       </span>
@@ -199,9 +210,21 @@ function You({ item, presses }: { item: Extract<AccountItem, { kind: "you" }>; p
 const lookedWords = (item: Extract<AccountItem, { kind: "rule" }>): string =>
   item.lookedAt > 0 ? `You last looked ${item.day ? `${item.day} ` : ""}at ${clockTime(item.lookedAt)}` : item.never ? "New to you" : "";
 
-function Rule({ item, onMarkSeen, ruleRef }: { item: Extract<AccountItem, { kind: "rule" }>; onMarkSeen: AccountPresses["onMarkSeen"]; ruleRef: AccountPresses["ruleRef"] }) {
+function Rule({ item, onMarkSeen, onSummarize, ruleRef }: { item: Extract<AccountItem, { kind: "rule" }>; onMarkSeen: AccountPresses["onMarkSeen"]; onSummarize: AccountPresses["onSummarize"]; ruleRef: AccountPresses["ruleRef"] }) {
   const sight = useCallback((el: HTMLDivElement | null) => (el && ruleRef ? ruleRef(el) : undefined), [ruleRef]);
   const words = lookedWords(item);
+  // Summarize is his order to the master: busy from the press until the host has taken it, then for as long as the
+  // master writes (`summarizing`, the host's word, so a second window and a relaunch show it too). It cannot be
+  // pressed twice, and a refusal leaves it to press again.
+  const [asking, setAsking] = useState(false);
+  const summing = asking || !!item.summarizing;
+  const summarize = () => {
+    if (summing || !onSummarize) return;
+    setAsking(true);
+    void onSummarize()
+      .catch(() => undefined)
+      .finally(() => setAsking(false));
+  };
   // The split goes when the host has answered: until then the press is busy, and a refusal leaves it to press again.
   const [busy, setBusy] = useState(false);
   const mark = () => {
@@ -211,15 +234,25 @@ function Rule({ item, onMarkSeen, ruleRef }: { item: Extract<AccountItem, { kind
       .catch(() => undefined)
       .finally(() => setBusy(false));
   };
+  const offered = !!item.summarize && !!onSummarize;
   return (
-    <div ref={sight} className="flex h-8 items-center gap-2 px-2" data-account="rule">
+    // With two presses at its end a pane under 32rem has no room for the words beside them: they take a line of
+    // their own there, and the rule with its presses is the line under it.
+    <div ref={sight} className={cn("flex h-8 items-center gap-2 px-2", offered && words && "@max-[32rem]:h-auto @max-[32rem]:flex-wrap @max-[32rem]:gap-y-0 @max-[32rem]:pt-1")} data-account="rule">
       {/* In the narrowest pane a long day gives way to the press, whole on hover. */}
       {words ? (
         <CutTip text={words}>
-          <span className="min-w-0 truncate text-xs font-medium text-muted-foreground">{words}</span>
+          <span className={cn("min-w-0 truncate text-xs font-medium text-muted-foreground", offered && "@max-[32rem]:basis-full")}>{words}</span>
         </CutTip>
       ) : null}
       <span aria-hidden className="h-px min-w-4 flex-1 bg-border" />
+      {/* Offered while more than two updates are unseen, and gone with them: the one press on the board that asks
+          the master to write. In the foreground, where Mark seen beside it is muted: he asked for a button he can see. */}
+      {item.summarize && onSummarize ? (
+        <Button variant="ghost" size="xs" className="shrink-0 font-normal" onClick={summarize} disabled={summing} aria-busy={summing || undefined} data-summarize>
+          <BusyLabel busy={summing} label="Summarize" align="end" />
+        </Button>
+      ) : null}
       {onMarkSeen ? (
         // Its word ends on the clock column's edge, as the heading's press does: the spinner's room is before it.
         <Button variant="ghost" size="xs" className="-me-2 shrink-0 font-normal text-muted-foreground" onClick={mark} disabled={busy} aria-busy={busy || undefined} data-mark-seen>
@@ -308,7 +341,7 @@ export const AccountRow = memo(function AccountRow({ item, presses, first = fals
     case "more":
       return <FoldLine label={moreWords(item.count)} open={item.open} onToggle={presses.onMore} name="unseen" lead="time" />;
     case "rule":
-      return <Rule item={item} onMarkSeen={presses.onMarkSeen} ruleRef={presses.ruleRef} />;
+      return <Rule item={item} onMarkSeen={presses.onMarkSeen} onSummarize={presses.onSummarize} ruleRef={presses.ruleRef} />;
     case "earlier":
       // Under the rule everything is seen, and may be newer than what stands above it: the fold says what it holds.
       return <FoldLine label={item.seen ? "Seen updates" : "Earlier updates"} open={item.open} onToggle={presses.onEarlier} name="earlier" lead="time" />;

@@ -112,6 +112,9 @@ export interface NotifierOptions {
   hostName?: () => string
   /** A desktop window shows this root to its person now (FocusSet.isNamed): the notice is stamped `onScreen`. */
   onScreen?: (rootId: string) => boolean
+  /** The master's post leaving now is a summary he asked for on a phone a moment ago (statusSummary.ts
+   *  `askedOnPhone`): it is before him there, so that one notice is stamped `onScreen` and phones are not told. */
+  quietPost?: (masterId: string) => boolean
   /** A person is at a desktop window of this host now: a Work interrupt is shown there, and the phone is skipped. Absent or false: it is sent. */
   present?: () => boolean
   /** The thread runs here in a batch whose master another host holds (crossHostThreads.ts `ownerOf`): quiet as a batch thread is, though its master is not in this registry. */
@@ -527,7 +530,7 @@ export class Notifier {
     const body = cut(oneLine(line), BODY_CHARS)
     const meta = this.options.registry.get(threadId)
     if (!body || !meta?.isMaster || meta.parentId || meta.archived || (meta.masterId && meta.masterId !== meta.id)) return
-    this.emit(threadId, 'finished', 'batch', body, this.threads.get(threadId)?.lastRowSeq ?? 0)
+    this.emit(threadId, 'finished', 'batch', body, this.threads.get(threadId)?.lastRowSeq ?? 0, {}, undefined, undefined, this.options.quietPost?.(threadId))
   }
 
   /** A master raised a thing only he can do (batch.ts needs_you): one notice, whatever the thread is doing. */
@@ -638,7 +641,8 @@ export class Notifier {
     seq: number,
     prompt: Pick<Notice, 'requestId' | 'choices'> = {},
     held?: Notice['held'],
-    need?: string
+    need?: string,
+    quiet = false
   ): void {
     const meta = this.options.registry.get(id)
     if (!meta) return
@@ -660,7 +664,7 @@ export class Notifier {
       ...(prompt.requestId === undefined ? {} : { requestId: prompt.requestId }),
       ...(prompt.choices ? { choices: prompt.choices } : {}),
       ...(hostName ? { hostName: cut(oneLine(hostName), 80) } : {}),
-      ...(this.options.onScreen?.(id) ? { onScreen: true as const } : {}),
+      ...(quiet || this.options.onScreen?.(id) ? { onScreen: true as const } : {}),
       ...(held ? { held } : {}),
       ...(need ? { need } : {})
     }

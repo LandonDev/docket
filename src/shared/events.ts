@@ -644,8 +644,9 @@ export const AgentEventSchema = z.discriminatedUnion('type', [
   // A thread's status changed: the new first line under its notes' State
   // (notes.ts `stateLine`; '' when it was cleared), one row per change and
   // none when the line did not move (notes.ts `statusChange`). A master's rows are its own
-  // words in its timeline (`batch.timeline`, batchTimeline.ts).
-  z.object({ type: z.literal('status-update'), line: z.string() }),
+  // words in its timeline (`batch.timeline`, batchTimeline.ts). `summary`: the master wrote it to stand for its
+  // updates up to `through`, `count` of them, at his press on Summarize (statusSummary.ts): those are archived behind it.
+  z.object({ type: z.literal('status-update'), line: z.string(), summary: z.object({ through: z.number().int(), count: z.number().int() }).optional() }),
 
   // A plain system row from the server, never a failure: nothing stops, no
   // Continue. `kind` names what happened for a card that wants to say more

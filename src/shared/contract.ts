@@ -1169,7 +1169,7 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   z.object({
     id: z.string(),
     method: z.literal('app.postStatus'),
-    params: z.object({ sessionId: z.string(), status: z.string() })
+    params: z.object({ sessionId: z.string(), status: z.string(), summary: z.string().optional() })
   }),
   // The codex bridge's note_decision (scripts/app-mcp-bridge.mjs): one away row on the caller.
   z.object({

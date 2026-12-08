@@ -5,7 +5,8 @@ import { nanoid } from 'nanoid'
 import { sweepThreadAttachments } from './attachmentUploads'
 import { attachmentDir } from './attachmentDir'
 import { ThreadNotes } from './threadNotes'
-import { NOTES_STREAK_LIMIT, statusChange } from '@shared/notes'
+import { emptyNotes, NOTES_STREAK_LIMIT, statusChange, withStateLine } from '@shared/notes'
+import type { SummarySpan } from './statusSummary'
 import { fitLine, STATUS_MAX_CHARS } from '@shared/contract-batch'
 import { addonTitle } from '@shared/addonNames'
 import { contextThrashRow, isThrashing, recentCompactions } from '@shared/contextThrash'
@@ -1240,15 +1241,13 @@ export class SessionRegistry {
       // Each change of the State line is kept as its own timed row: a thread's status history.
       const line = statusChange(previous, doc.text)
       const row = line !== null ? this.row(sessionId) : null
+      // The summary he asked for (postSummary): its row carries what it stands for.
+      const span = row && line && source === 'tool' ? this.summarySpans.get(sessionId) : undefined
+      if (span) this.summarySpans.delete(sessionId)
       // A master's line from an edit no tool refused (his panel, the file) is held to the cap at a word.
-      if (row && line !== null) this.append(sessionId, { type: 'status-update', line: row.isMaster ? fitLine(line, STATUS_MAX_CHARS) : line })
+      if (row && line !== null) this.append(sessionId, { type: 'status-update', line: row.isMaster ? fitLine(line, STATUS_MAX_CHARS) : line, ...(span ? { summary: span } : {}) })
       if (source !== 'tool') return
-      // The master's own post is news of its batch, the one status that is: its row reads unread until he looks
-      // (docs/agents/read-and-unread.md "A master's batch"). A sub-master's is its master's to pass on.
-      if (row?.isMaster && !row.parentId && !row.archived && line && !(row.masterId && row.masterId !== row.id)) {
-        this.markUnread([sessionId])
-        for (const listener of this.masterPostListeners) listener(sessionId, line)
-      }
+      if (row && line) this.masterPosted(row, line)
       this.turnNoted.add(sessionId)
       this.lastNotesAt.set(sessionId, Date.now())
     })
@@ -4949,7 +4948,7 @@ export class SessionRegistry {
     return tree
   }
 
-  private isTreePaused(sessionId: string): boolean {
+  isTreePaused(sessionId: string): boolean {
     return this.sessionTree(this.rootSessionOf(sessionId)).some(
       (session) => session.status === 'paused'
     )
@@ -7270,6 +7269,46 @@ export class SessionRegistry {
   }
 
   // ── the master thread (CLAUDE.md "Master threads") ────────────────────
+
+  /** The master's own post is news of its batch, the one status that is: its row reads unread until he looks
+   *  (docs/agents/read-and-unread.md "A master's batch"). A sub-master's is its master's to pass on. */
+  private masterPosted(row: SessionMeta, line: string): void {
+    if (!row.isMaster || row.parentId || row.archived || (row.masterId && row.masterId !== row.id)) return
+    this.markUnread([row.id])
+    for (const listener of this.masterPostListeners) listener(row.id, line)
+  }
+
+  /** What a master's post that names an order to summarize stands for, while that order stands (statusSummary.ts `claim`). */
+  private summaryClaim: ((masterId: string, order: string) => SummarySpan | null) | null = null
+  private readonly summarySpans = new Map<string, SummarySpan>()
+  setSummaryClaim(claim: (masterId: string, order: string) => SummarySpan | null): void {
+    this.summaryClaim = claim
+  }
+
+  /**
+   * post_status with `summary: <order>`: when that order of his still stands, the line is posted as a status whose
+   * row carries the span it stands for, and the answer is true. It posts though its words are the status already
+   * (a master may sum its updates up in the sentence it last said): the row is what archives. False when no such
+   * order stands: the caller posts it as a plain status. A write of the notes that throws writes no row.
+   */
+  postSummary(sessionId: string, line: string, order: string): boolean {
+    const span = this.summaryClaim?.(sessionId, order) ?? null
+    const row = this.row(sessionId)
+    if (!span || !row) return false
+    this.summarySpans.set(sessionId, span)
+    try {
+      this.notes.write(sessionId, withStateLine(this.notes.read(sessionId).text || emptyNotes(), line), Date.now(), 'tool')
+    } catch (err) {
+      this.summarySpans.delete(sessionId)
+      throw err
+    }
+    // No change of the State line wrote the row: it is written here.
+    if (this.summarySpans.delete(sessionId)) {
+      this.append(sessionId, { type: 'status-update', line: fitLine(line, STATUS_MAX_CHARS), summary: span })
+      this.masterPosted(row, line)
+    }
+    return true
+  }
 
   /** Has the thread finished a turn (batch.ts: an idle child is done only then)? */
   hasCompletedTurn(sessionId: string): boolean {

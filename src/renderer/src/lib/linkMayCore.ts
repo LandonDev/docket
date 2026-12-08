@@ -13,6 +13,7 @@ const NEEDS = {
   "batch.adopt": "operate",
   "batch.clearNeed": "operate",
   "batch.seen": "operate",
+  "batch.summarize": "operate",
   "batch.setRules": "operate",
   "batch.stopStep": "operate",
   "build.run": "operate",

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
-import type { BatchTimeline } from "@server/shared/contract-batch";
+import type { BatchTimeline, FeedSummary } from "@server/shared/contract-batch";
 import { usePaneVisible } from "../../../hooks/paneVisibility";
 import { registry } from "../../../lib/connection";
 import { NO_PAGES, accountLines, wantsMore, wantsReach, withHead, withOlder, type TimelinePages } from "./timelineModel";
@@ -25,9 +25,17 @@ export type TimelineState = {
   failed: boolean;
   /** An older page is being read. */
   busy: boolean;
+  /** What Summarize has archived and whether a summary is being written, as the host last said; null before it
+   *  said, and on a host that has no Summarize. */
+  summary: FeedSummary | null;
 };
 
-const START: TimelineState = { pages: NO_PAGES, loading: true, failed: false, busy: false };
+const START: TimelineState = { pages: NO_PAGES, loading: true, failed: false, busy: false, summary: null };
+
+/** How long after the host's wait for a summary ends the timeline is read again, so a press nobody answered stops reading busy. */
+const ASK_SLACK_MS = 1_500;
+/** How long until the next such read when that one still says a summary is asked (this clock runs ahead of the host's). */
+const ASK_AGAIN_MS = 10_000;
 
 /** How many lines one press of Earlier tries to add. */
 export const EARLIER_LINES = 10;
@@ -47,6 +55,10 @@ export class TimelineStore {
   private resting = false;
   /** The mark the board draws its split from (a visit's, feedSeen.ts): the reads reach back to it too. */
   private drawn: number | null = null;
+  /** The read that follows the end of the host's wait for a summary. */
+  private askTimer: ReturnType<typeof setTimeout> | undefined;
+  /** How many presses on Summarize the host has answered: a read sent before one is stale after it. */
+  private presses = 0;
   /** The account lists his own messages: hidden, they fill no page (a first read and Older go on past them). */
   private messages = true;
   /** The newest update the timeline has confirmed: the head's time as it stood when the last read that answered was asked. */
@@ -98,9 +110,60 @@ export class TimelineStore {
 
   /** One page from the host; its word on what he has seen goes to the holder. */
   private async page(before?: number): Promise<BatchTimeline> {
+    const pressed = this.presses;
     const page = await this.ask(before);
     this.seen.take(page.seen);
+    // A read that was out when he pressed says what stood before the press: it may move the edge on, and must not
+    // say that nothing is asked.
+    this.took(page.summary, pressed !== this.presses);
     return page;
+  }
+
+  /** The host's word on Summarize, from a page or from the press's own answer: the newest answer stands. `stale`:
+   *  the answer is of a read sent before his press. */
+  private took(summary: FeedSummary | undefined, stale = false): void {
+    if (!summary) return;
+    const held = this.state.summary;
+    // An answer that left the host before a summary landed can arrive after one that saw it: the edge never moves back.
+    if (held && (summary.through < held.through || (stale && summary.through === held.through))) return;
+    const same = !!held && held.through === summary.through && held.asking?.at === summary.asking?.at && held.asking?.until === summary.asking?.until;
+    if (!same) this.set({ summary });
+    const asking = summary.asking;
+    if (same && (!asking || this.askTimer !== undefined)) return;
+    clearTimeout(this.askTimer);
+    this.askTimer = undefined;
+    if (!asking) return;
+    // The wait ends on the host's clock: read again just after it, unless the timeline has left the screen (the
+    // read that brings it back says the same). A read that still says it is asked (the host's clock is behind this
+    // one) arms the next, further apart, so a clock that is far ahead asks a handful of times and no more.
+    const left = same ? ASK_AGAIN_MS : Math.min(asking.until - asking.at, Math.max(0, asking.until - Date.now())) + ASK_SLACK_MS;
+    this.askTimer = setTimeout(() => {
+      this.askTimer = undefined;
+      if (!this.resting) void this.head();
+    }, left);
+  }
+
+  /**
+   * His press on Summarize. Settles when the host has taken the order (it rejects with the host's words when it
+   * refused); `outcome` is called once after that: true when the summary has landed (the archive's edge moved),
+   * false when the host's wait ended with none, so the caller can say that nothing was archived.
+   */
+  async summarize(order: () => Promise<FeedSummary>, outcome: (written: boolean) => void): Promise<void> {
+    const was = this.state.summary?.through ?? 0;
+    const answer = await order();
+    this.presses++;
+    this.took(answer);
+    const settle = (): boolean => {
+      const now = this.state.summary;
+      if ((now?.through ?? 0) > was) outcome(true);
+      else if (!now?.asking) outcome(false);
+      else return false;
+      return true;
+    };
+    if (settle()) return;
+    const off = this.subscribe(() => {
+      if (settle()) off();
+    });
   }
 
   private after(run: () => Promise<void>): Promise<void> {

@@ -18,7 +18,7 @@ import { Button } from "../../../components/ui/button";
 import { Toggle } from "../../../components/ui/toggle";
 import { setHarnessModels } from "../../../lib/models";
 import { SplitShell } from "../SplitShell";
-import { AGE_BOARD, BOARD_FIXTURE_CLOCK, FIXTURE_BOARD, FIXTURE_ROWS, LARGE_BOARD, LOOK_CLOCK, NIGHT_BOARD, NIGHT_LATE_BOARD, NIGHT_LONG_BOARD, NIGHT_NO_FINISH_BOARD, NIGHT_OWED_BOARD, NIGHT_SEEN_BOARD, NIGHT_UNTIMED_BOARD, SMALL_BOARD, STALE_BOARD, TASK_BAR_ROWS, TASK_BAR_WIDTH_ROWS, WEEKEND_BOARD, WEEKEND_READ_BOARD, fixtureItems, type FixtureBoard, type FixtureRow, type FixtureView } from "./boardFixture";
+import { AGE_BOARD, BOARD_FIXTURE_CLOCK, FIXTURE_BOARD, FIXTURE_ROWS, LARGE_BOARD, LOOK_CLOCK, NIGHT_BOARD, NIGHT_LATE_BOARD, NIGHT_LONG_BOARD, NIGHT_NO_FINISH_BOARD, NIGHT_OWED_BOARD, NIGHT_SEEN_BOARD, NIGHT_SUMMED, NIGHT_SUMMED_BOARD, NIGHT_SUMMING, NIGHT_UNTIMED_BOARD, SMALL_BOARD, STALE_BOARD, TASK_BAR_ROWS, TASK_BAR_WIDTH_ROWS, WEEKEND_BOARD, WEEKEND_READ_BOARD, fixtureItems, type FixtureBoard, type FixtureRow, type FixtureView } from "./boardFixture";
 import { AccountNow, AccountRow, type AccountPresses } from "./AccountRows";
 import { boardColumns, clockOf, needsLine, type BoardGroupId, type WorkingSort } from "./boardModel";
 import { FoldLine, GroupHeading, StatusHead, StatusStrip } from "./boardParts";
@@ -42,7 +42,7 @@ import { liveSteps } from "./steps";
 const noop = () => {};
 const never = async () => {};
 /** The Updates section's presses, inert; `read`: a key that may only read has no Mark seen. */
-const accountPresses = (read: boolean): AccountPresses => ({ onLines: noop, onMessages: noop, onMore: noop, onEarlier: noop, onOlder: noop, onRetry: noop, onMarkSeen: read ? undefined : never, onOpen: noop, opens: () => true, onJump: noop });
+const accountPresses = (read: boolean): AccountPresses => ({ onLines: noop, onMessages: noop, onMore: noop, onEarlier: noop, onOlder: noop, onRetry: noop, onMarkSeen: read ? undefined : never, onSummarize: read ? undefined : never, onOpen: noop, opens: () => true, onJump: noop });
 setHarnessModels("codex", [
   { id: "codex:gpt-6.1-sol", nativeId: "gpt-6.1-sol", harness: "codex", name: "GPT-6.1 Sol" },
   { id: "codex:gpt-6.2-sol", nativeId: "gpt-6.2-sol", harness: "codex", name: "GPT-6.2 Sol" },
@@ -428,6 +428,22 @@ export function BoardSorted({ sort = "soonest", narrow = false }: { sort?: Worki
   return (
     <div data-board-shot className={`flex w-full flex-col bg-background ${narrow ? "h-[660px] max-w-[400px] border-r border-border" : "h-[500px] max-w-[720px]"}`}>
       <BoardPreview board={AGE_BOARD} from="working" sort={sort} />
+    </div>
+  );
+}
+
+/** Summarize, in its three states (Landon: "a 'summarize' button to press when there is more than 2 unread status
+ *  updates that will turn ALL the past status updates into one status line for me and archive the rest"). `press`:
+ *  more than two updates are unseen, so the rule offers it before Mark seen. `working`: he pressed, and the master
+ *  writes. `done`: the summary is the head's sentence ("Summarized just now"), and everything it covers is behind
+ *  Seen updates; `open` opens that fold on what was archived. `narrow`: a 400px pane. */
+export function BoardSummarize({ state = "press", narrow = false, open = false }: { state?: "press" | "working" | "done"; narrow?: boolean; open?: boolean }) {
+  const board = state === "done" ? NIGHT_SUMMED_BOARD : NIGHT_BOARD;
+  const view: FixtureView = { earlier: open, summary: state === "done" ? NIGHT_SUMMED : state === "working" ? NIGHT_SUMMING : { through: 0 } };
+  const height = state === "done" && !open ? (narrow ? "h-[520px]" : "h-[420px]") : narrow ? "h-[840px]" : "h-[600px]";
+  return (
+    <div data-board-shot className={`flex w-full flex-col border-r border-border bg-background ${narrow ? "max-w-[400px]" : "max-w-[800px]"} ${height}`}>
+      <BoardColumn board={board} view={view} />
     </div>
   );
 }
