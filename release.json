@@ -1,5 +1,5 @@
 {
-  "n": 479,
-  "notes": "Docket Philosophy: your text rule over the rest of the master board (head, Needs you, Updates, Waiting, Landed, menus); a thread starts your own helper servers only where they are used (an idle thread drops 6 processes and about 390 MB); TC Probe no longer opens at publishes; the percent is scored on live threads in Settings.",
-  "ts": 1796723031110
+  "n": 480,
+  "notes": "Docket Philosophy: progress bars coloured red to green by how far along, and Working sorts by percent done, on the desktop and the phone; the Load page shows each computer's CPU and memory and Docket's share; merges keep their place across a box restart; Expected times in Settings is a table.",
+  "ts": 1796725751787
 }
