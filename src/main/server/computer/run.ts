@@ -1251,13 +1251,13 @@ async function confirmOpened(
   const step: ComputerAction = { action: 'left_click', element: index }
   const targets = heldTargets([step], now)
   // A field the read printed cut cannot be bound whole here: the dialog is left for the thread, as any new step is.
-  if (!targets || cutFields(now).length) return { steps: [`The dialog it opened was left open: its ${said} could not be bound to the window as read.`], shots: [], isError: false }
+  if (!targets || cutFields(now).length) return { steps: [`The dialog it opened was left open: its ${said} could not be bound to the window as read.`], shots: [], body: '', isError: false }
   remember(t, args.app!, obs)
   lookupApp(t, args.app!)!.needsFull = true
   // the window the steps followed is the thread's bound one now: named by no title, the call goes to it
   const confirmArgs = { app: args.app, ...(args.window && !followed ? { window: args.window } : {}), action: 'left_click', element: index }
   const out = await runComputerTool(host, t, { ...ctx, pressed: { mark: screenMark(now), targets } }, 'computer_act', confirmArgs, signal)
-  if ((out as { stale?: true }).stale) return { steps: [`The dialog it opened was left open: it changed before its ${said} was pressed.`], shots: [], isError: false }
+  if ((out as { stale?: true }).stale) return { steps: [`The dialog it opened was left open: it changed before its ${said} was pressed.`], shots: [], body: '', isError: false }
   const { stale: _stale, ...rest } = out as ComputerToolOutcome & { stale?: true }
   return { ...rest, steps: [`Confirmed in the dialog it opened: ${said}.`, ...rest.steps] }
 }
