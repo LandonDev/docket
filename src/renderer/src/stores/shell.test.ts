@@ -10,6 +10,7 @@ import {
   leaveTopOverlay,
   anyViewOpen,
   openComputers,
+  openLoad,
   openMasters,
   openPrototypes,
   openFilesSearch,
@@ -235,6 +236,21 @@ describe("shell store", () => {
     expect(shellStore.getState().computersViewOpen).toBe(true);
     shell.closeComputers();
     expect(shellStore.getState().computersViewOpen).toBe(false);
+  });
+
+  it("Load is a view like the rest", () => {
+    const state = { ...base(), inboxViewOpen: true, filePickerOpen: true, settingsOpen: true };
+    const load = openLoad(state);
+    expect(load).toMatchObject({ loadViewOpen: true, inboxViewOpen: false, filePickerOpen: false, settingsOpen: false });
+    for (const open of [openInbox, openSearchView, openNotes, openComputers, openMasters, openSettings, closeViews]) expect(open(load).loadViewOpen, open.name).toBe(false);
+    expect(openLoad(openComputers(state)).computersViewOpen).toBe(false);
+    expect(leaveTopOverlay(load)).toEqual({ ...load, loadViewOpen: false });
+    expect(anyViewOpen(load)).toBe(true);
+    shellStore.setState(base());
+    shell.openLoad();
+    expect(shellStore.getState().loadViewOpen).toBe(true);
+    shell.closeLoad();
+    expect(shellStore.getState().loadViewOpen).toBe(false);
   });
 
   it("Masters is a view like the rest, and its key closes the page it opened", () => {

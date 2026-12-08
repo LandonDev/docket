@@ -304,6 +304,7 @@ import { SkillMaterializer, configureMaterializedSkills } from './skills/materia
 import { SkillPointers, configureSkillPointers } from './skills/pointers'
 import { configureClaudeSkillRoots, personClaudeJson } from './skills/claudeRoots'
 import { UserServerRules, configureUserServers } from './userServers'
+import { hostLoadSampler } from './load/host'
 import { codexLiveRoots, configureCodexSkills } from './skills/codexSkills'
 import { skillTextMap } from './skills/skillText'
 import { workspaceForCwd, workspaceOfThread } from './skills/views'
@@ -2743,6 +2744,16 @@ export async function startServer(
     }
   })
   registry.admission = admission
+  // The load of this computer and Docket's part of it (load/): read when a window asks, never on a timer.
+  const hostLoad = hostLoadSampler({
+    harness: () => new Map([...registry.liveIds()].flatMap((id) => (registry.harnessPid(id) === null ? [] : [[registry.harnessPid(id)!, id] as const]))),
+    // The undecorated row: a decoration reads summaries, and a roll-up asks for many threads.
+    thread: (id) => {
+      const meta = registry.rowOf(id)
+      return meta ? { title: meta.title, masterId: meta.masterId ?? null } : null
+    },
+    freeBytes: () => admission.state().memory.freeMB * 1024 * 1024
+  })
   // Away from computer: the threads read it at spawn, and every flip reaches the running turns.
   registry.away = away
   // Each thread hears only its own kind's switch (awayKindOf its scope).
@@ -5181,6 +5192,9 @@ export async function startServer(
             break
           case 'limits.settings.set':
             sendFrame({ id: req.id, ok: true, result: registry.setLimitSettings(req.params) })
+            break
+          case 'load.get':
+            sendFrame({ id: req.id, ok: true, result: await hostLoad.read() })
             break
           case 'userServers.get':
             sendFrame({ id: req.id, ok: true, result: userServers.list() })

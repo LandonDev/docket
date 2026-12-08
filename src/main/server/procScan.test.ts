@@ -25,7 +25,7 @@ async function proc(pid: number, comm: string, ppid: number, pgid: number, rssPa
 
 describe('parseProcStat', () => {
   it('reads pid, ppid, pgid and resident pages past a comm with spaces and parens', () => {
-    expect(parseProcStat(STAT(42, 'tmux: server (1)', 1, 42, 700))).toEqual({ pid: 42, ppid: 1, pgid: 42, rssPages: 700 })
+    expect(parseProcStat(STAT(42, 'tmux: server (1)', 1, 42, 700))).toEqual({ pid: 42, ppid: 1, pgid: 42, rssPages: 700, cpuTicks: 60, startTicks: 100 })
   })
   it('refuses a line with no comm', () => {
     expect(parseProcStat('garbage')).toBeNull()
@@ -61,10 +61,10 @@ describe('readProcTable', () => {
     await mkdir(join(root, 'sys'))
     const rows = await readProcTable({ root, uid: process.getuid?.(), pageSize: 4096 })
     expect(rows.sort((a, b) => a.pid - b.pid)).toEqual([
-      { pid: 1, ppid: 0, pgid: 1, rssKb: 40, args: '/sbin/init' },
-      { pid: 2, ppid: 0, pgid: 0, rssKb: 0, args: '[kthreadd]' },
-      { pid: 3100, ppid: 1, pgid: 3100, rssKb: 2_800_000, args: 'node --conditions node /x/tinypool/dist/entry/process.js' },
-      { pid: 3101, ppid: 3100, pgid: 3100, rssKb: 4_800, args: 'bash -c bun test' }
+      { pid: 1, ppid: 0, pgid: 1, rssKb: 40, cpuMs: 600, start: 100, args: '/sbin/init' },
+      { pid: 2, ppid: 0, pgid: 0, rssKb: 0, cpuMs: 600, start: 100, args: '[kthreadd]' },
+      { pid: 3100, ppid: 1, pgid: 3100, rssKb: 2_800_000, cpuMs: 600, start: 100, args: 'node --conditions node /x/tinypool/dist/entry/process.js' },
+      { pid: 3101, ppid: 3100, pgid: 3100, rssKb: 4_800, cpuMs: 600, start: 100, args: 'bash -c bun test' }
     ])
   })
 
@@ -88,7 +88,7 @@ describe('readProcTable', () => {
     await proc(30, 'mine', 1, 30, 1, ['node', long])
     await proc(31, 'other', 1, 31, 1, ['other'])
     const rows = await readProcTable({ root, uid: (process.getuid?.() ?? 0) + 1, pageSize: 4096, pids: async () => [30, 99] })
-    expect(rows).toEqual([{ pid: 30, ppid: 1, pgid: 30, rssKb: 4, args: `node ${long}` }])
+    expect(rows).toEqual([{ pid: 30, ppid: 1, pgid: 30, rssKb: 4, cpuMs: 600, start: 100, args: `node ${long}` }])
   })
 
   it('falls back to every pid dir when the pid list cannot be read', async () => {

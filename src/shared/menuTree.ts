@@ -202,6 +202,8 @@ export const MENU_TREE: MenuSection[] = [
       // Masters, every live master on one page (docs/LAYOUT.md "Masters"): the key opens it, and closes it when it is on screen.
       { ...cmd('open_masters', 'Masters', 'CmdOrCtrl+Shift+B', { desktopOnly: true }), toggle: { show: 'Masters', hide: 'Close Masters' } },
       cmd('open_computers', 'Computers', 'CmdOrCtrl+Shift+L'),
+      // Load: each computer's CPU and memory and Docket's part (docs/agents/host-load.md).
+      cmd('open_load', 'Load'),
       cmd('open_notes', 'Notes'),
       cmd('open_digest', 'Digest')
     ]

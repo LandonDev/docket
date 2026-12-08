@@ -1,0 +1,219 @@
+import { basename, dirname } from 'node:path'
+import type { HostLoad } from '@shared/hostLoad'
+import type { LoadProc } from './rollup'
+import type { Look } from './sampler'
+
+/**
+ * One look at this computer (docs/agents/host-load.md "What a look reads"),
+ * per platform, behind an io the tests fake:
+ *
+ * - Linux: /proc/meminfo, /proc/loadavg, the server's own cgroup (its
+ *   memory, its CPU clock) and the limit above it (the agents slice on the
+ *   box: memory against memory.high, pids against pids.max), and the process
+ *   table of that cgroup alone, which is the guard's own read (procScan.ts):
+ *   no child process, and no walk of every pid on the machine.
+ * - macOS: one `ps` of this user's processes; Docket's are the ones under
+ *   the server in the tree. Free memory is the reading admission.ts keeps.
+ * - Windows: the CIM process table (procTree.ts), which costs a PowerShell,
+ *   so it is kept WIN_TABLE_MS; it has no CPU clock per process.
+ */
+
+export interface LookIo {
+  platform: NodeJS.Platform
+  now(): number
+  /** A small file's text, null when it cannot be read. */
+  readFile(path: string): Promise<string | null>
+  /** Each core's times in ms (os.cpus()). */
+  cpus(): { times: { user: number; nice: number; sys: number; idle: number; irq: number } }[]
+  loadavg(): number
+  totalmem(): number
+  /** Memory free for programs, in bytes (admission.ts keeps it). */
+  freeBytes(): number
+  /** The process table: Docket's own on Linux, this user's elsewhere. Rejects when it could not be read whole. */
+  table(): Promise<Omit<LoadProc, 'own'>[]>
+  /** A clock that never steps back, in ms: what every interval between two looks is measured on. */
+  clock(): number
+  serverPid: number
+}
+
+/** Every core's busy and whole time, summed. */
+export function cpuClock(cpus: ReturnType<LookIo['cpus']>): { busy: number; total: number } {
+  let busy = 0
+  let total = 0
+  for (const { times } of cpus) {
+    const all = times.user + times.nice + times.sys + times.idle + times.irq
+    total += all
+    busy += all - times.idle
+  }
+  return { busy, total }
+}
+
+/** A cgroup file that holds one number; null for `max`, nothing, or no file. */
+const numberOf = (text: string | null): number | null => {
+  const raw = text?.trim()
+  if (!raw || raw === 'max') return null
+  const n = Number(raw)
+  return Number.isFinite(n) && n >= 0 ? n : null
+}
+
+/** The server's unit in the cgroup tree, from /proc/self/cgroup (v2): null in the root group or off cgroup v2. */
+export function unitOf(selfCgroup: string | null): string | null {
+  const line = selfCgroup?.split('\n').find((l) => l.startsWith('0::'))
+  let path = line?.slice(3).trim() ?? ''
+  if (!path || path === '/') return null
+  if (path.endsWith('/server')) path = dirname(path)
+  return path
+}
+
+/** `usage_usec` of a cpu.stat, in ms. */
+export const cpuStatMs = (text: string | null): number | null => {
+  const m = /^usage_usec\s+(\d+)/m.exec(text ?? '')
+  return m ? Number(m[1]) / 1000 : null
+}
+
+export interface GroupLook {
+  group: Look['group']
+  limit: HostLoad['limit']
+  beside: number | null
+}
+
+/** One field of a memory.stat, in bytes; null when it is not there. */
+export function statField(text: string | null, key: string): number | null {
+  const m = new RegExp(`^${key}\\s+(\\d+)`, 'm').exec(text ?? '')
+  return m ? Number(m[1]) : null
+}
+
+/**
+ * Docket's unit and the limits above it. The memory limit is the group, from
+ * the unit up, whose ceiling (the lower of memory.high and memory.max, under
+ * the machine's memory) is nearest reached; the process slots are those of the
+ * group nearest its own cap, which may be another group. With neither there is
+ * no limit and the machine is the whole.
+ */
+export async function groupLook(io: Pick<LookIo, 'readFile'>, machineTotal: number, root = '/sys/fs/cgroup'): Promise<GroupLook> {
+  const unit = unitOf(await io.readFile('/proc/self/cgroup'))
+  if (!unit) return { group: null, limit: null, beside: null }
+  const dirs: string[] = []
+  for (let path = unit; path && path !== '/' && path !== '.'; path = dirname(path)) dirs.push(path)
+  const read = (dir: string, file: string): Promise<number | null> => io.readFile(`${root}${dir}/${file}`).then(numberOf)
+  const unitStat = await io.readFile(`${root}${unit}/memory.stat`)
+  const group = {
+    cpuMs: cpuStatMs(await io.readFile(`${root}${unit}/cpu.stat`)),
+    memory: await read(unit, 'memory.current'),
+    file: statField(unitStat, 'file'),
+    kernel: statField(unitStat, 'kernel')
+  }
+  let memory: { dir: string; used: number; max: number } | null = null
+  for (const dir of dirs) {
+    const ceilings = [await read(dir, 'memory.high'), await read(dir, 'memory.max')].filter((n): n is number => n !== null && n > 0)
+    const max = ceilings.length ? Math.min(...ceilings) : null
+    if (max === null || max >= machineTotal) continue
+    const used = dir === unit ? group.memory : await read(dir, 'memory.current')
+    if (used === null) continue
+    if (memory === null || used / max > memory.used / memory.max) memory = { dir, used, max }
+  }
+  let pids: { dir: string; used: number; max: number } | null = null
+  for (const dir of dirs) {
+    const max = await read(dir, 'pids.max')
+    const used = max === null ? null : await read(dir, 'pids.current')
+    if (max === null || used === null || max <= 0) continue
+    if (pids === null || used / max > pids.used / pids.max) pids = { dir, used, max }
+  }
+  if (!memory && !pids) return { group, limit: null, beside: null }
+  const reclaimable = memory ? statField(memory.dir === unit ? unitStat : await io.readFile(`${root}${memory.dir}/memory.stat`), 'inactive_file') : null
+  return {
+    group,
+    limit: {
+      name: basename((memory ?? pids)!.dir),
+      memory: memory ? { used: memory.used, max: memory.max, ...(reclaimable !== null ? { reclaimable } : {}) } : null,
+      pids: pids ? { used: pids.used, max: pids.max } : null
+    },
+    beside: memory && memory.dir !== unit && group.memory !== null ? Math.max(0, memory.used - group.memory) : null
+  }
+}
+
+/** MemTotal and MemAvailable of a /proc/meminfo, in bytes. */
+export function meminfo(text: string | null): { total: number; available: number } | null {
+  const kb = (key: string): number | null => {
+    const m = new RegExp(`^${key}:\\s+(\\d+)\\s*kB`, 'm').exec(text ?? '')
+    return m ? Number(m[1]) * 1024 : null
+  }
+  const total = kb('MemTotal')
+  const available = kb('MemAvailable')
+  return total !== null && available !== null ? { total, available } : null
+}
+
+/** `ps`'s cumulative CPU time ("3:02.41", "1:03:02.41", "2-01:03:02") in ms. */
+export function psTimeMs(text: string): number | null {
+  const m = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)(?:\.(\d+))?$/.exec(text.trim())
+  if (!m) return null
+  const [days, hours, minutes, seconds] = [m[1], m[2], m[3], m[4]].map((n) => Number(n ?? 0))
+  const fraction = m[5] ? Number(`0.${m[5]}`) : 0
+  return Math.round((((days * 24 + hours) * 60 + minutes) * 60 + seconds + fraction) * 1000)
+}
+
+/** `ps -o pid=,ppid=,rss=,time=,args=` → rows. */
+export function parseLoadPs(text: string): Omit<LoadProc, 'own'>[] {
+  const out: Omit<LoadProc, 'own'>[] = []
+  for (const line of text.split('\n')) {
+    const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line)
+    if (m) out.push({ pid: Number(m[1]), ppid: Number(m[2]), rssKb: Number(m[3]), cpuMs: psTimeMs(m[4]), start: null, args: m[5].trim() })
+  }
+  return out
+}
+
+/** The pids under `root` in a table's tree, `root` included. */
+export function treeOf(procs: readonly { pid: number; ppid: number }[], root: number): Set<number> {
+  const kids = new Map<number, number[]>()
+  for (const p of procs) {
+    const list = kids.get(p.ppid)
+    if (list) list.push(p.pid)
+    else kids.set(p.ppid, [p.pid])
+  }
+  const out = new Set<number>([root])
+  const queue = [root]
+  for (let pid = queue.pop(); pid !== undefined; pid = queue.pop()) {
+    for (const kid of kids.get(pid) ?? []) {
+      if (out.has(kid)) continue
+      out.add(kid)
+      queue.push(kid)
+    }
+  }
+  return out
+}
+
+/** One look, by this computer's platform. The two clocks and the unit's are read together, before the table. */
+export async function lookAt(io: LookIo): Promise<Look> {
+  const at = io.now()
+  const clock = io.clock()
+  const cpu = cpuClock(io.cpus())
+  const linux = io.platform === 'linux'
+  const mem = linux ? meminfo(await io.readFile('/proc/meminfo')) : null
+  const total = mem?.total ?? io.totalmem()
+  const grouped = linux ? await groupLook(io, total) : { group: null, limit: null, beside: null }
+  let table: Omit<LoadProc, 'own'>[] = []
+  let procsOk = true
+  try {
+    table = await io.table()
+  } catch {
+    procsOk = false
+  }
+  const procsClock = io.clock()
+  // On Linux in a unit the table is the unit's own; elsewhere it is this user's, and Docket's are those under the server.
+  const own = linux && grouped.group ? null : treeOf(table, io.serverPid)
+  const procs = table
+    .map((p) => ({ ...p, own: own ? own.has(p.pid) : true }))
+    // Windows lists every user's processes, another's with no command line: those are no program of this user's.
+    .filter((p) => p.own || p.args !== '')
+  return {
+    at,
+    clock,
+    procsClock,
+    procsOk,
+    cpu,
+    procs,
+    ...grouped,
+    memory: { total, used: mem ? mem.total - mem.available : Math.max(0, total - io.freeBytes()) },
+    load: io.platform === 'win32' ? null : io.loadavg()
+  }
+}

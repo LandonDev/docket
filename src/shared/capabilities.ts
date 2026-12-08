@@ -442,6 +442,8 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   // His own MCP servers (userServers.ts): which workspaces' threads start each, on Settings → Threads.
   'userServers.get': 'read',
   'userServers.set': 'admin',
+  // A computer's CPU and memory and Docket's part of it (hostLoad.ts): the Load page reads it while it shows.
+  'load.get': 'read',
   // Code-only updates (contract-code.ts): the pack script's word and This Mac's switch stay on the loopback socket; a Mac asks a host for the pack as admin.
   'code.announce': 'local',
   'code.latest': 'admin',

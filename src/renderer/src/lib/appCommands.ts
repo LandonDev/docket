@@ -86,6 +86,7 @@ export const APP_COMMANDS = [
   "open_beside",
   "open_inbox",
   "open_computers",
+  "open_load",
   "open_masters",
   "open_today",
   "open_notes",

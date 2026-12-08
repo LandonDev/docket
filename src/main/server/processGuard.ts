@@ -71,6 +71,10 @@ export interface GuardProc {
   ppid: number
   pgid: number
   rssKb: number
+  /** CPU time used since it began, in ms, where the scan reads it (Linux's /proc); the load sampler's (load/look.ts). */
+  cpuMs?: number
+  /** When it began, in clock ticks after boot (Linux's /proc): with the pid, a process's identity. */
+  start?: number
   args: string
 }
 

@@ -30,6 +30,8 @@ import type { GuardProc } from './processGuard'
 
 /** Reads in flight at once: at most this many of libuv's four threads are ever in /proc. */
 export const PROC_READERS = 2
+/** A clock tick of /proc/<pid>/stat in ms: USER_HZ, which Linux fixes at 100 for every architecture's user space. */
+export const TICK_MS = 10
 /** A reader's buffer; a longer cmdline is read in more passes. */
 const READ_CHUNK = 16 * 1024
 
@@ -45,7 +47,7 @@ export interface ProcScanOptions {
 }
 
 /** The fields of `/proc/<pid>/stat` the guard reads: `comm` may hold spaces and parens, so the split starts after the last `)`. */
-export function parseProcStat(text: string): { pid: number; ppid: number; pgid: number; rssPages: number } | null {
+export function parseProcStat(text: string): { pid: number; ppid: number; pgid: number; rssPages: number; cpuTicks: number; startTicks: number } | null {
   const close = text.lastIndexOf(')')
   if (close < 0) return null
   const pid = Number(text.slice(0, text.indexOf(' ')))
@@ -54,8 +56,12 @@ export function parseProcStat(text: string): { pid: number; ppid: number; pgid: 
   const ppid = Number(rest[1])
   const pgid = Number(rest[2])
   const rssPages = Number(rest[21])
-  if (![pid, ppid, pgid, rssPages].every(Number.isFinite)) return null
-  return { pid, ppid, pgid, rssPages }
+  // utime and stime, in clock ticks: the CPU time it has used since it began (the load sampler, load/look.ts).
+  const cpuTicks = Number(rest[11]) + Number(rest[12])
+  // starttime, in ticks after boot: with the pid, what tells a process from a later one given the same pid.
+  const startTicks = Number(rest[19])
+  if (![pid, ppid, pgid, rssPages, cpuTicks, startTicks].every(Number.isFinite)) return null
+  return { pid, ppid, pgid, rssPages, cpuTicks, startTicks }
 }
 
 /** `/proc/<pid>/cmdline` (NUL-separated) as `ps` prints `args`; a kernel thread has none. */
@@ -142,7 +148,15 @@ export async function readProcTable(options: ProcScanOptions = {}): Promise<Guar
         const parsed = parseProcStat(statText)
         if (!parsed) continue
         const comm = /\((.*)\)/.exec(statText)?.[1] ?? name
-        rows.push({ pid: parsed.pid, ppid: parsed.ppid, pgid: parsed.pgid, rssKb: Math.round((parsed.rssPages * pageSize) / 1024), args: argsOfCmdline(cmdline) || `[${comm}]` })
+        rows.push({
+          pid: parsed.pid,
+          ppid: parsed.ppid,
+          pgid: parsed.pgid,
+          rssKb: Math.round((parsed.rssPages * pageSize) / 1024),
+          cpuMs: parsed.cpuTicks * TICK_MS,
+          start: parsed.startTicks,
+          args: argsOfCmdline(cmdline) || `[${comm}]`
+        })
       } catch {
         // Gone between the listing and the read.
       }

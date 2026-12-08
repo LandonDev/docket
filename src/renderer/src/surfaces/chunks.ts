@@ -47,6 +47,8 @@ export const computersChunk = defineChunk("computers", () => import("./Computers
 export const threadFinishChunk = defineChunk("threadFinish", () => import("./threads/ThreadFinish"));
 /** Masters: every live master on every linked host (MastersView). */
 export const mastersChunk = defineChunk("masters", () => import("./MastersView"));
+/** Load: each computer's CPU and memory and Docket's part (LoadView). */
+export const loadChunk = defineChunk("load", () => import("./LoadView"));
 /** Prototypes: every prototype thread of a project and its looks (PrototypesView). */
 export const prototypesChunk = defineChunk("prototypes", () => import("./PrototypesView"));
 /** The full window of one computer, over the whole app (FullWindow, lib/fullWindow.ts). */
@@ -215,6 +217,7 @@ export const allChunks = {
   workDigestChunk,
   computersChunk,
   mastersChunk,
+  loadChunk,
   prototypesChunk,
   fullWindowChunk,
   popOutChunk,

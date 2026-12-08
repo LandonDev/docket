@@ -30,6 +30,7 @@ import {
   StickyNote,
   Trash2,
   Desktop,
+  Activity,
 } from "./icons";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useDragResize } from "../hooks/useDragResize";
@@ -110,7 +111,7 @@ import { useComputersMark } from "../lib/computers";
 import { useMastersMark } from "../lib/masters";
 import { CUSTOMIZE, groupMenuRows } from "./TabGroupMenu";
 import { RowsContextMenu, tidy, type MenuOpen, type MenuRow } from "./menuRows";
-import { aliaxChunk, computersChunk, dialogsChunk, inboxChunk, mastersChunk, notesChunk, searchChunk, settingsChunk, customizeChunk, workOutboxChunk, workSearchChunk, workShellChunk } from "../surfaces/chunks";
+import { aliaxChunk, computersChunk, dialogsChunk, inboxChunk, loadChunk, mastersChunk, notesChunk, searchChunk, settingsChunk, customizeChunk, workOutboxChunk, workSearchChunk, workShellChunk } from "../surfaces/chunks";
 import { openWorkSearch } from "../lib/workSearchPort";
 import { shortcutFor } from "../lib/settings";
 
@@ -276,6 +277,7 @@ export function ProjectRail({
   const inboxActive = useShell((s) => s.inboxViewOpen);
   const outboxActive = useShell((s) => s.outboxViewOpen);
   const computersActive = useShell((s) => s.computersViewOpen);
+  const loadActive = useShell((s) => s.loadViewOpen);
   const mastersActive = useShell((s) => s.mastersViewOpen);
   /** The page above the Work workspaces that is open (lib/workPlaces.ts): its row is the selected one. */
   const workPlace = useShell((s) => s.workPlace);
@@ -284,7 +286,7 @@ export function ProjectRail({
   const settingsOpen = useShell((s) => s.settingsOpen);
   const settingsSection = useShell((s) => s.settingsSection);
   /** A full-window view covers the list: no workspace row is selected. */
-  const overlayOpen = searchActive || inboxActive || outboxActive || computersActive || mastersActive || !!workPlace || notesActive || !!accountsPage;
+  const overlayOpen = searchActive || inboxActive || outboxActive || computersActive || mastersActive || loadActive || !!workPlace || notesActive || !!accountsPage;
   const resize = useDragResize({
     min: PROJECT_RAIL_WIDTH_MIN,
     max: () =>
@@ -691,6 +693,9 @@ export function ProjectRail({
             tooltip={<Kbd>{keyHint("mod+shift+L")}</Kbd>}
           />
         );
+      case "load":
+        // Each computer's CPU and memory and Docket's part (docs/agents/host-load.md): no mark, the page says what is tight.
+        return <RailRow key={id} icon={Activity} label="Load" selected={loadActive} onClick={shell.openLoad} intent={loadChunk.intent} />;
       case "workChats":
         return workChatsRow();
       case "read":
@@ -1273,7 +1278,7 @@ function MastersRailRow({ selected }: { selected: boolean }) {
   );
 }
 
-export type RailTopRowId = "search" | "inbox" | "outbox" | "masters" | "computers" | "read" | "notes" | "chats" | "workChats" | "accounts" | "stats";
+export type RailTopRowId = "search" | "inbox" | "outbox" | "masters" | "computers" | "load" | "read" | "notes" | "chats" | "workChats" | "accounts" | "stats";
 
 /** The rail's one navigation group, first in its list and with no heading:
  *  Search, Inbox, Mark all read, Notes (where the view can open), Chats
@@ -1287,6 +1292,8 @@ export function railTopRows(facts: { chats: boolean; notes: boolean; aliax: bool
   if (facts.masters) rows.push("masters");
   // Computers is app-wide and always there: whatever an agent drives is reached from any workspace.
   rows.push("computers");
+  // Load, beside the computers it measures: every host's CPU and memory, from any workspace.
+  rows.push("load");
   rows.push("read");
   if (facts.notes) rows.push("notes");
   if (facts.chats) rows.push("chats");

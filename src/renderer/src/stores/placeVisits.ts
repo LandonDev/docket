@@ -33,7 +33,7 @@ export const placeVisitsStore = createStore<PlaceVisits>()(() => emptyPlaceVisit
 /** The place on screen: a top page, else a Work view, else the active tab. Null under a page that is no place. */
 export function placeNow(): Place | null {
   const shell = shellStore.getState();
-  if (shell.settingsOpen || shell.searchViewOpen || shell.inboxViewOpen || shell.outboxViewOpen || shell.computersViewOpen || shell.mastersViewOpen || shell.prototypesView || shell.notesViewOpen || shell.accountsPage) return null;
+  if (shell.settingsOpen || shell.searchViewOpen || shell.inboxViewOpen || shell.outboxViewOpen || shell.computersViewOpen || shell.mastersViewOpen || shell.loadViewOpen || shell.prototypesView || shell.notesViewOpen || shell.accountsPage) return null;
   if (shell.workPlace) return TOP_PAGES.has(shell.workPlace) && workSwitch.anyOn() ? { kind: "page", page: shell.workPlace } : null;
   const view = workViewNow();
   // A way in that names Docs turns into Files at once (work/shell/WorkViewPage.tsx): Files is the place.
