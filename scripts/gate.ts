@@ -199,6 +199,7 @@ const COMPUTER_PATHS = [
   'scripts/lib/computer*.ts',
   'scripts/lib/bench*.ts',
   'scripts/lib/field*.ts',
+  'scripts/lib/chore*.ts',
   'scripts/lib/proof*.ts',
   'scripts/lib/tc*.ts',
   'scripts/lib/previewProbeApp.ts',
