@@ -66,6 +66,8 @@ it("a master's status, a landing and a failed step come back from the timeline i
     timeline,
     queue: new GateQueue(),
     branchOf: async () => 'master',
+    // The gate judges the head it reads, or nothing (batch.ts): the stub project names one.
+    revParse: async () => 'a'.repeat(40),
     runGate: (opts) => runGateStep({ ...opts, stub: JSON.stringify([{ step: 'gate', ok: false, log: '✓ typecheck 1s passed\n✗ vitest 12s failed' }]) })
   })
   batches.attach()
