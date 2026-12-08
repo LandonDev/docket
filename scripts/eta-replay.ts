@@ -16,7 +16,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 import { join } from 'node:path'
 import { Model, type Stats } from '../src/main/server/eta/model'
-import { START_POINT, batchLooks, batchShots, momentOf, replay, summarize, summarizeBatches, type BatchShot, type ReplayShot, type Trace } from '../src/main/server/eta/replay'
+import { START_POINT, batchLooks, batchShots, outlookAllDone, momentOf, replay, summarize, summarizeBatches, type BatchShot, type ReplayShot, type Trace } from '../src/main/server/eta/replay'
 import { fitBlend, type Blend } from '../src/main/server/eta/work'
 import { packTrace } from '../src/main/server/eta/fixture'
 
@@ -72,6 +72,8 @@ const { rows, walls } = replay(traces, model, {
 })
 // A batch's look is scored when every thread in it was played after the threads that only teach.
 const batches: BatchShot[] = batchShots(traces.filter((t) => t.id && scoredIds.has(t.id)), walls)
+/** The same looks, asked when every thread is done: what a batch's end steps start from. */
+const allDone: BatchShot[] = batchShots(traces.filter((t) => t.id && scoredIds.has(t.id)), walls, outlookAllDone)
 
 /** The start cell: the answer before a run has worked. */
 const startRow = (shots: readonly ReplayShot[]): string => {
@@ -90,7 +92,7 @@ table('Runs of an hour or more', scored.filter((s) => s.total >= 3_600_000))
 table('Runs that ask for a review', scored.filter((s) => s.asks))
 table(`The newest ${FIXTURE_THREADS} threads (the fixture)`, late)
 console.log(`\nThe start, before a run has worked\nevery run: ${startRow(starts)}\nan hour or more: ${startRow(starts.filter((s) => s.total >= 3_600_000))}`)
-console.log(`\nThe batch's finish (past batches, each half hour; threads at work and those queued behind them; worked time)\nevery look: ${batchRow(batches)}\nfour threads or more: ${batchRow(batches.filter((b) => b.threads >= 4))}`)
+console.log(`\nThe batch's finish (past batches, each half hour; threads at work and those queued behind them; worked time)\nits last row (a batch with no end step): ${batchRow(batches)}\n  four threads or more: ${batchRow(batches.filter((b) => b.threads >= 4))}\nevery thread done (what its end steps start from): ${batchRow(allDone)}\n  four threads or more: ${batchRow(allDone.filter((b) => b.threads >= 4))}`)
 
 const md = arg('md', '')
 if (md) {
@@ -100,8 +102,9 @@ if (md) {
   const [st] = summarize(starts, [START_POINT])
   const [stLong] = summarize(starts.filter((s) => s.total >= 3_600_000), [START_POINT])
   const b = summarizeBatches(batches)
+  const d = summarizeBatches(allDone)
   console.log(
-    `\n| ${md} | ${cells(scored)} | ${cells(long)} | ${(st.medianShare * 100).toFixed(1)}%, said/true ${st.bias.toFixed(2)}, hold ${pct(st.inRange)}; 1 h+: ${(stLong.medianShare * 100).toFixed(1)}%, ${stLong.bias.toFixed(2)}, ${pct(stLong.inRange)} | ${summarize(scored).map((r) => pct(r.inRange)).join(', ')}; 1 h+: ${summarize(long).map((r) => pct(r.inRange)).join(', ')} | x${summarize(scored).map((r) => r.widthFactor.toFixed(1)).join(', ')} | ${summarize(scored).map((r) => pct(r.held)).join(', ')}; 1 h+: ${summarize(long).map((r) => pct(r.held)).join(', ')} | ${(b.medianShare * 100).toFixed(1)}% (${b.medianMinutes.toFixed(0)} min), said/true ${b.bias.toFixed(2)}, hold ${pct(b.inRange)}, done by held ${pct(b.held)} (${b.looks} looks) |`
+    `\n| ${md} | ${cells(scored)} | ${cells(long)} | ${(st.medianShare * 100).toFixed(1)}%, said/true ${st.bias.toFixed(2)}, hold ${pct(st.inRange)}; 1 h+: ${(stLong.medianShare * 100).toFixed(1)}%, ${stLong.bias.toFixed(2)}, ${pct(stLong.inRange)} | ${summarize(scored).map((r) => pct(r.inRange)).join(', ')}; 1 h+: ${summarize(long).map((r) => pct(r.inRange)).join(', ')} | x${summarize(scored).map((r) => r.widthFactor.toFixed(1)).join(', ')} | ${summarize(scored).map((r) => pct(r.held)).join(', ')}; 1 h+: ${summarize(long).map((r) => pct(r.held)).join(', ')} | last row: ${(b.medianShare * 100).toFixed(1)}% (${b.medianMinutes.toFixed(0)} min), said/true ${b.bias.toFixed(2)}, hold ${pct(b.inRange)}, done by held ${pct(b.held)}; every thread done: ${(d.medianShare * 100).toFixed(1)}% (${d.medianMinutes.toFixed(0)} min), ${d.bias.toFixed(2)}, ${pct(d.inRange)}, ${pct(d.held)} (${b.looks} looks) |`
   )
 }
 

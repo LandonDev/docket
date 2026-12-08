@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { allDone, matchTitle, outlook, sameTitle, type Length, type OutlookChild } from './outlook'
+import { spreadOf } from './estimate'
+import { allDone, FINISH_HIGH, FINISH_LOW, matchTitle, outlook, sameTitle, type Length, type OutlookChild } from './outlook'
 
 const MIN = 60_000
 const NOW = Date.UTC(2026, 11, 7, 21, 0)
@@ -72,6 +73,69 @@ describe('a batch outlook', () => {
     expect(minutes(o.queued.b.startAt)).toBe(10)
     expect(minutes(o.queued.c.startAt)).toBe(40)
     expect(minutes(o.queued.c.eta.at)).toBe(60)
+  })
+
+  it('keeps a chain rows and finish at the sum of their middles, and carries what a chain adds on the far end', () => {
+    // Five runs of 40 minutes in the middle, a spread of 1, each behind the one before: 200 by the middles, and 284
+    // in the middle of what five such runs truly take (two: 97, not 80).
+    const chain = (n: number) =>
+      outlook({
+        now: NOW,
+        children: [
+          { id: 't0', title: 't0', createdAt: 0, done: false, eta: { at: NOW + 40 * MIN, low: NOW + (40 / Math.exp(1.2816)) * MIN, high: NOW + 40 * Math.exp(1.2816) * MIN } },
+          ...Array.from({ length: n - 1 }, (_, i) => ({ id: `t${i + 1}`, title: `t${i + 1}`, createdAt: i + 1, done: false, queued: { after: `t${i}`, whole: len(40, 1) } }))
+        ],
+        planned: [],
+        steps: []
+      })
+    const five = chain(5)
+    // The rows say their own lengths, and the head the last row: nothing shown moves.
+    expect(minutes(five.queued.t4.eta.at)).toBe(200)
+    expect(minutes(five.finish!.at)).toBe(200)
+    // The far end is the 97th point of the chain as its lengths add: well past what the sum of the middles, spread
+    // as one length, would give (its middle 284, its spread about 0.54: about 790 minutes).
+    expect(minutes(five.finish!.high)).toBeGreaterThan(700)
+    expect(minutes(five.finish!.high)).toBeLessThan(900)
+    const two = chain(2)
+    expect(minutes(two.finish!.at)).toBe(80)
+    // One thread alone is as it was, its far end its own distribution's; each one behind it moves the far end out
+    // by more than its middle.
+    const one = chain(1)
+    expect(minutes(two.finish!.high) - minutes(one.finish!.high)).toBeGreaterThan(40)
+    expect(minutes(five.finish!.high) - minutes(two.finish!.high)).toBeGreaterThan(120)
+  })
+
+  it('carries on the far end only what a waiter start truly waited on: a slot that opens later owes its sibling nothing', () => {
+    // b waits for a, due in 10 minutes, and for a slot: the one slot here is held by another batch's thread until minute 600.
+    const far = (spread: number) =>
+      outlook({
+        now: NOW,
+        children: [
+          { id: 'a', title: 'a', createdAt: 0, done: false, far: true, eta: { at: NOW + 10 * MIN, low: NOW + (10 / spread) * MIN, high: NOW + 10 * spread * MIN } },
+          { id: 'b', title: 'b', createdAt: 1, done: false, queued: { after: 'a', whole: len(60, 0.5) } }
+        ],
+        planned: [],
+        steps: [],
+        slots: { free: 0, others: [NOW + 600 * MIN] }
+      })
+    const narrow = far(1.5)
+    expect(minutes(narrow.queued.b.startAt)).toBe(600)
+    // However unsure the sibling's ten minutes are, the far end is the slot's time and b's own length.
+    expect(far(6).finish!.high).toBe(narrow.finish!.high)
+  })
+
+  it('draws the range of every thread done at the points that held the truth 8 times in 10 on past batches', () => {
+    expect([FINISH_LOW, FINISH_HIGH]).toEqual([0.05, 0.97])
+    // One thread and a gate of ten minutes behind it: the range's ends are the 5th and the 97th point of the
+    // thread's own length (1.645 and 1.881 spreads either side of its middle), and the gate after.
+    const thread = working('a', 60)
+    const { median, sd } = spreadOf(thread.eta!, NOW)
+    const o = outlook({ now: NOW, children: [thread], planned: [], steps: [{ id: 'gate', name: 'Gate', kind: 'gate', usual: len(10, 0.2) }] })
+    const step = (o.finish!.at - NOW) / MIN - 60
+    expect((o.finish!.high - NOW) / MIN - step).toBeGreaterThan((median * Math.exp(1.881 * sd)) / MIN - 1)
+    expect((o.finish!.low - NOW) / MIN - step).toBeLessThan((median * Math.exp(-1.645 * sd)) / MIN + 1)
+    // Wider than the product rule's own 8 in 10, which held the truth 69% of the time.
+    expect(o.finish!.high - NOW).toBeGreaterThan(allDone([{ start: 0, median, sd }], 0.9) + step * MIN)
   })
 
   it('starts the threads waiting for a slot as the working ones finish, oldest first', () => {

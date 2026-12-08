@@ -4,7 +4,7 @@ import { gunzipSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
 import { stripEstimate } from './kinds'
 import { Model, type Stats } from './model'
-import { batchLooks, batchShots, replay, START_POINT, summarize, summarizeBatches, type Trace } from './replay'
+import { batchLooks, batchShots, outlookAllDone, replay, START_POINT, summarize, summarizeBatches, type Trace } from './replay'
 import type { Blend } from './work'
 
 /**
@@ -140,7 +140,14 @@ describe('the replay', () => {
     const row = summarizeBatches(got)
     expect(row.looks).toBe(got.length)
     expect(row.held).toBe(got.filter((b) => b.truth <= b.said).length / got.length)
-    // Another way to reckon the finish is scored by the same looks (the batch's finish by simulation is).
+    // The same look asked when every thread is done, what an end step would start from: never before the last row,
+    // since one of four may run long, and inside a range of its own.
+    const done = batchShots(traces, walls, outlookAllDone).find((b) => b.at === 30 * 60_000)!
+    expect(done.truth).toBe(at30.truth)
+    expect(done.said).toBeGreaterThanOrEqual(at30.said)
+    expect(done.low).toBeLessThan(done.said)
+    expect(done.high).toBeGreaterThan(done.said)
+    // Another way to reckon the finish is scored by the same looks.
     expect(batchShots(traces, walls, (_children, now) => ({ at: now + 170 * 60_000, low: now, high: now + 600 * 60_000 })).find((b) => b.at === 30 * 60_000)).toMatchObject({ said: 170 * 60_000, truth: 170 * 60_000 })
   })
 

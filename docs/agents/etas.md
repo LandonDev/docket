@@ -244,6 +244,47 @@ a clock time he can read off the board. Read this before changing
   now). A master's minutes for a thread it plans stand as before
   (`masterLength`); the one judged case (0.75) is not seeded.
 
+- **The batch's finish, measured** (the research's slice D; public-
+  knowledge.md §5 and TL;DR 3, 6; thread-lengths.md §7.7). Past batches
+  are looked at each half hour of their life (`batchLooks`; 736 looks
+  where two threads or more were at work), and the outlook's answer is
+  set beside the moment the last of those threads ended, two ways: **its
+  last row** (`outlookFinish`: a batch with no end step finishes at its
+  latest row, by the status lane's ruling) and **every thread done**
+  (`outlookAllDone`: the moment the product rule gives, which a batch's
+  end steps start from).
+  The last row reads early: said/true 0.56, the batch done by then 26%
+  of the time. It is each thread's own middle, and with several out one
+  runs long. Every thread done is centred: said/true 1.09, done by then
+  55% of the time (60% with four threads or more), the middle miss 60%
+  of what was left. **Where the time sits**: shipped systems promise
+  from the late side (the 80th to 95th point), so each point of "every
+  thread done" was tried: the 60th says 1.37 times the truth and holds
+  62% of the time, the 70th 1.72 and 72%, the 80th 2.27 and 80%, the
+  90th 3.43 and 88%. To be right 8 times in 10 the head would say more
+  than twice the truth: a time nobody can plan by. So the finish stays
+  the middle, and the promise and "later than planned" carry a slip.
+  **The range** was the product rule's own 10th to 90th point, and held
+  the truth 69% of the time (the last row's: 74%): threads of one batch
+  run long together (one slow day, one tree), which the rule's
+  independence does not know. Its ends are now the 5th and the 97th
+  point (`FINISH_LOW`, `FINISH_HIGH`), which hold it 81% (84%).
+  **A chain's far end** (`asLate`, `endOf`, `moments`): lengths that
+  follow one another add in their means, not their middles (two runs of
+  40 minutes in the middle with a spread of 1 end at 97 in the middle,
+  not 80; five at 284, not 200). The rows and the finish keep the sum of
+  the middles, since each row says its own length and the head never
+  says a time no row shows (the field fault of release 459 was a finish
+  hours past its last row with nothing said between); what a chain adds
+  is carried on the far end of the range, as the log-normal with the
+  path's own mean and variance, which gives 97 and 284 as the report's
+  simulation of 20,000 draws did. Not built: the draws themselves (the
+  match gives a chain's numbers with no random stream to hold steady;
+  what it does not give is the wait for a slot when the cap binds, 347
+  said against 430 true for thirty threads at six at once, and the box's
+  cap is near 120), and a speed factor shared by a batch's threads (the
+  range's two ends stand in for it).
+
 - **Waits as their own things** (the research's slice C; thread-lengths.md
   §2: long threads are long because they wait, and the model's share of
   the time falls from 60% in short runs to 18% past two hours).
@@ -999,6 +1040,11 @@ a clock time he can read off the board. Read this before changing
   more after the first 30%, 1,160 of them an hour or more (the first
   build's clock: 4,002 and 1,179), the middle miss as a share of the
   run's whole length:
+
+  (C and D change no cell of this table but the last row's range: C is
+  the waits the host reads live, D the batch's range and a chain's far
+  end. With D the batch's last row holds the truth 84% of the time, and
+  "every thread done" 81%, from 69%: "The batch's finish, measured".)
 
   | | the first build | counted right (A) | the start table, the level (B) |
   |---|---|---|---|

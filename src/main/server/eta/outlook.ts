@@ -19,6 +19,9 @@ import { leftOf, phi, phiInv } from './model'
 
 const MIN = 60_000
 const Z90 = phiInv(0.9)
+/** The ends of the range of "every thread is done" (`outlook`): the points of the product rule's moment that held the truth 8 times in 10 on past batches (docs/agents/etas.md "The batch's finish, measured"). */
+export const FINISH_LOW = 0.05
+export const FINISH_HIGH = 0.97
 const minute = (at: number): number => Math.round(at / MIN) * MIN
 
 /** A length as the model knows it: its middle and the spread of its logs. */
@@ -124,6 +127,20 @@ export interface Outlook extends BatchEta {
   running: string[]
 }
 
+/** Where a path through the batch ends, from now: by the sum of its middles (`end`: what its rows say) with the doubt carried along it (`variance`), and its mean and variance as the lengths along it truly add (`asLate`). */
+interface End {
+  end: number
+  variance: number
+  mean: number
+  v: number
+}
+
+/** A log-normal length's mean and variance (the spread's square held to 2.5, where the mean would run away). */
+function moments(len: { median: number; sd: number }): { mean: number; v: number } {
+  const s2 = Math.min(len.sd * len.sd, 2.5)
+  return { mean: len.median * Math.exp(s2 / 2), v: (Math.exp(s2) - 1) * Math.exp(s2) * len.median * len.median }
+}
+
 /** One thing still out: when it starts (ms from now) and how long it then runs. */
 interface Out {
   start: number
@@ -201,14 +218,36 @@ export function outlook(input: OutlookInput): Outlook {
   // When each thing still out ends, with the doubt of the whole path before it (a thread that waits for another
   // carries the other's doubt and its own), and the things something else waits for: those end before what waits
   // for them starts, so only the ends of chains are counted when every thread's end is put together.
-  const ends = new Map<string, { end: number; variance: number }>()
+  const ends = new Map<string, End>()
   const covered = new Set<string>()
   /** what each thing's start waited on, directly */
   const waitsOf = new Map<string, string[]>()
   /** whether `a` ends before `b` can start, through any chain of waits */
   const behindOf = (a: string, b: string, seen = new Set<string>()): boolean =>
     (waitsOf.get(b) ?? []).some((id) => id === a || (!seen.has(id) && (seen.add(id), behindOf(a, id, seen))))
-  const asOut = (e: { end: number; variance: number }): Out => ({ start: 0, median: Math.max(e.end, MIN), sd: Math.min(Math.max(Math.sqrt(e.variance) / Math.max(e.end, MIN), 0.15), 1.5) })
+  const asOut = (e: End): Out => ({ start: 0, median: Math.max(e.end, MIN), sd: Math.min(Math.max(Math.sqrt(e.variance) / Math.max(e.end, MIN), 0.15), 1.5) })
+  /**
+   * A path's end for the far end of the range: the log-normal with the path's own mean and variance. Lengths that
+   * follow one another add in their means, not their middles: two runs of 40 minutes in the middle (a spread of
+   * 1) end at 97 in the middle, not 80, and five at 284, not 200 (public-knowledge.md §5; this match gives 97 and
+   * 284, as its simulation of 20,000 draws did). The rows and the finish keep the sum of the middles: each row
+   * says its own length, and the head never says a time no row shows; what a chain adds past that is doubt, and
+   * the far end carries it. A thing that waits for nothing comes back as it went in.
+   */
+  const asLate = (e: End): Out => {
+    const spread = Math.log(1 + e.v / (e.mean * e.mean))
+    return { start: 0, median: Math.max(e.mean / Math.exp(spread / 2), MIN), sd: Math.min(Math.max(Math.sqrt(spread), 0.15), 1.5) }
+  }
+  /** What a thing adds to the path it ends: after `start` ms that are known, a run of this length; `behind`, the paths it waited for (the latest carries). */
+  const endOf = (start: number, len: { median: number; sd: number }, behind: readonly End[] = []): End => {
+    const own = moments(len)
+    // Only what its start truly waited on carries: a thing that ends well before the start (a slot that opens later
+    // set it) moves it by nothing. Of those that set it, the latest in the mean moves the start out past its
+    // middle by that much, and its doubt is the path's.
+    const set = behind.filter((b) => b.end >= start - MIN)
+    const shift = Math.max(0, ...set.map((b) => b.mean - b.end))
+    return { end: start + len.median, variance: Math.max(0, ...behind.map((b) => b.variance)) + (len.median * len.sd) ** 2, mean: start + shift + own.mean, v: Math.max(0, ...set.map((b) => b.v)) + own.v }
+  }
 
   // The threads with a time: working, or stopped on a limit that lifts.
   // The latest time any row of the batch shows, from now: the head's, when no end step follows (below).
@@ -223,7 +262,7 @@ export function outlook(input: OutlookInput): Outlook {
     const s = spreadOf(c.eta, now)
     outs.set(c.id, { start: 0, median: s.median, sd: s.sd })
     if (c.outside) continue
-    ends.set(c.id, { end: s.median, variance: (s.median * s.sd) ** 2 })
+    ends.set(c.id, endOf(0, s))
     lastRow = Math.max(lastRow, c.eta.at - now)
   }
   const finishOf = (id: string): number | null => {
@@ -325,7 +364,7 @@ export function outlook(input: OutlookInput): Outlook {
     if (c.outside) continue
     // What its start waited on: the thread that freed its slot, and its sibling. Their doubt is carried (the greater), and each is counted once, through this one.
     const after = [...new Set([...(owner ? [owner] : []), ...(behind ? [sibling.id] : [])])]
-    ends.set(c.id, { end, variance: Math.max(0, ...after.map((id) => ends.get(id)?.variance ?? 0)) + (whole.median * whole.sd) ** 2 })
+    ends.set(c.id, endOf(start, whole, after.flatMap((id) => ends.get(id) ?? [])))
     for (const id of after) covered.add(id)
     if (after.length) waitsOf.set(c.id, after)
     const wait: EtaWait = { kind: behind && start === at && !owner ? 'sibling' : 'slot', ms: Math.round(ahead(start)) }
@@ -377,7 +416,7 @@ export function outlook(input: OutlookInput): Outlook {
   const missing: string[] = []
   const lengthless: string[] = []
   /** When a planned thread is ready to start, and what still out it waits for (a planned entry's as `planned:<id>`); a start of null is one not known; null while an entry it waits for is not yet placed. */
-  const plannedReady = (p: (typeof input.planned)[number]): { start: number | null; waits: string[]; direct: string[]; before: { end: number; variance: number }[] } | null => {
+  const plannedReady = (p: (typeof input.planned)[number]): { start: number | null; waits: string[]; direct: string[]; before: End[] } | null => {
     let start: number | null = base
     let wait = false
     // What it waits for that is still out, by id (a planned entry's as `planned:<id>`).
@@ -475,7 +514,7 @@ export function outlook(input: OutlookInput): Outlook {
       }
       const carried = [...before, ...(owner && ends.has(owner) ? [ends.get(owner)!] : [])]
       plannedOut.set(p.id, { start, median: p.whole.median, sd: p.whole.sd })
-      ends.set(`planned:${p.id}`, { end, variance: Math.max(0, ...carried.map((e) => e.variance)) + (p.whole.median * p.whole.sd) ** 2 })
+      ends.set(`planned:${p.id}`, endOf(start, p.whole, carried))
       for (const id of waits) covered.add(id)
       entry.startAt = startAt(start)
       entry.eta = etaOf(now, start, p.whole, p.minutes ? 'estimates' : 'history', start > 0 ? [{ kind: slotWait ? 'slot' : 'sibling', ms: Math.round(start) }] : [])
@@ -490,13 +529,17 @@ export function outlook(input: OutlookInput): Outlook {
   coming.sort((a, b) => (a.startAt ?? Infinity) - (b.startAt ?? Infinity))
 
   // Every thread done: the middle, and the range, of the moment the last one is.
-  const all = [...ends].filter(([id]) => !covered.has(id)).map(([, e]) => asOut(e))
+  const last = [...ends].filter(([id]) => !covered.has(id)).map(([, e]) => e)
+  const all = last.map(asOut)
   // With no thread out, what follows could start now: counted from where the plan stands.
   let mid = all.length ? allDone(all, 0.5) : base
   const threadsAt = all.length ? minute(now + mid) : undefined
   const runningSteps: string[] = []
-  let low = all.length ? allDone(all, 0.1) : base
-  let high = all.length ? allDone(all, 0.9) : base
+  // The range: its ends are the 5th and the 97th point of that moment as the product rule has it. Threads of one
+  // batch run long together (one slow day, one tree), so the rule's own 8 in 10 held the truth 69% of the time over
+  // the box's past batches, the far side the worse; these two hold it 81% (`FINISH_LOW`, `FINISH_HIGH`).
+  let low = all.length ? allDone(all, FINISH_LOW) : base
+  let high = all.length ? Math.max(allDone(last.map(asLate), FINISH_HIGH), allDone(all, FINISH_HIGH)) : base
   let samples = all.length
   let measuredOnly = all.length === 0
 

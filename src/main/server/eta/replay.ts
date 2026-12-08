@@ -447,9 +447,24 @@ export function batchShots(traces: readonly Trace[], walls: readonly WallShot[],
   return out
 }
 
-/** The finish the outlook gives a batch of these threads and nothing else. */
+/** The finish the outlook gives a batch of these threads and nothing else: with no end step, its last row's own time (the head never says a time no row shows). */
 export function outlookFinish(children: OutlookChild[], now: number): { at: number; low: number; high: number } | null {
   return outlook({ now, children, planned: [], steps: [] }).finish ?? null
+}
+
+/** How long the end step is that `outlookAllDone` sets behind the threads, and takes off again. */
+const END_STEP_MS = 60_000
+
+/**
+ * The moment the outlook says every thread is done, which a batch's end
+ * steps start from (so a batch with a gate or a release behind its threads
+ * finishes that much after it): read off a batch of these threads with one
+ * end step of exactly a minute behind them (no spread of its own, so
+ * taking it off again leaves the threads' own range).
+ */
+export function outlookAllDone(children: OutlookChild[], now: number): { at: number; low: number; high: number } | null {
+  const finish = outlook({ now, children, planned: [], steps: [{ id: 'end', name: 'end', kind: 'shell', usual: { median: END_STEP_MS, sd: 0, n: 10 } }] }).finish
+  return finish ? { at: finish.at - END_STEP_MS, low: finish.low - END_STEP_MS, high: finish.high - END_STEP_MS } : null
 }
 
 export interface BatchRow {
