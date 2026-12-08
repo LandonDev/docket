@@ -3,7 +3,6 @@ import { limitLinesOf } from "@shared/limitStrip";
 import {
   ageWords,
   boardGroupOf,
-  boardColumns,
   boardItems,
   causeWords,
   clockOf,
@@ -523,22 +522,6 @@ describe("the Updates section", () => {
 
   it("is absent with no account", () => {
     expect(words(boardItems({ ...input, account: undefined }))).not.toContain("@ head");
-  });
-
-  // boardColumns is no longer drawn (the board is one column at every width); it stays until the next slice removes it.
-  it("a wide board's columns cut at the first heading that is not Needs you: Needs you and Updates on his side", () => {
-    const { his, work } = boardColumns(boardItems(input));
-    expect(words(his)).toEqual(["# Needs you", "need n1", "ask", "@ head", "@ update", "@ rule", "@ earlier"]);
-    expect(words(work)).toEqual(["# Working", "work", "# Waiting", "q0", "# Landed", "new"]);
-  });
-
-  it("with no work every row is his, and with nothing of his the work is all", () => {
-    const { his, work } = boardColumns(boardItems({ ...input, threads: input.threads.filter((t) => t.group === "needs") }));
-    expect(words(his)).toEqual(["# Needs you", "need n1", "ask", "@ head", "@ update", "@ rule", "@ earlier"]);
-    expect(work).toEqual([]);
-    const only = boardColumns(boardItems({ ...input, threads: [row("work", "working")], needs: [], account: [] }));
-    expect(only.his).toEqual([]);
-    expect(words(only.work)).toEqual(["# Working", "work"]);
   });
 
   it("its head is a heading, and the one that stays on top over its rows", () => {

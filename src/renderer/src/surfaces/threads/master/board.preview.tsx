@@ -22,7 +22,7 @@ import { AGE_BOARD, BOARD_FIXTURE_CLOCK, FIXTURE_BOARD, FIXTURE_ROWS, LARGE_BOAR
 import { AccountNow, AccountRow, type AccountPresses } from "./AccountRows";
 import { clockOf, needsLine, type BoardGroupId, type WorkingSort } from "./boardModel";
 import { FoldLine, GroupHeading, StatusHead, StatusStrip } from "./boardParts";
-import { ComingRowView, FinishLine, HeadFinish } from "./boardTimes";
+import { ComingRowView, FinishLine, HeadCells, HeadFinish } from "./boardTimes";
 import { dueClock } from "@shared/etaWords";
 import { LimitRowView, NeedRow, StepRow } from "./BoardRows";
 import { MasterRowView, type SelectedAs } from "./MasterRow";
@@ -195,7 +195,7 @@ function BoardColumn({ board, list, foot, loaded = true, failed = false, access 
   const unseen = !!board.status && !!board.seen && updateUnseen(board.seen, board.status.at);
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <StatusHead status={board.status} now={now} finish={board.eta?.finish || board.eta?.heldBy ? <HeadFinish eta={board.eta} now={now} /> : undefined} finishLong={!!board.eta && (board.eta.finish ? !!board.eta.finish.slip : !!board.eta.heldBy)} unseen={unseen} onShowUnseen={backlog ? noop : undefined} onAsk={access === "read" ? undefined : never} held={access === "held" ? "This Mac is not connected" : null} loaded={loaded} failed={failed} onRetry={never} />
+      <StatusHead status={board.status} now={now} finish={board.eta && !board.eta.finish && board.eta.heldBy ? <HeadFinish eta={board.eta} /> : undefined} finishLong={!!board.eta && !board.eta.finish && !!board.eta.heldBy} cells={board.eta?.finish ? <HeadCells eta={board.eta} now={now} /> : undefined} unseen={unseen} onShowUnseen={backlog ? noop : undefined} onAsk={access === "read" ? undefined : never} held={access === "held" ? "This Mac is not connected" : null} loaded={loaded} failed={failed} onRetry={never} />
       <div className="relative flex min-h-0 min-w-0 flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-board-column="all">
           {list ?? <BoardPreview board={board} access={access} view={view} />}

@@ -2449,6 +2449,52 @@ switch in the head; the diagram below still shows that head.)
   is removed when its fade ends, and a mark that is replaced, or whose
   host has left the page, has its fade cut: nothing runs when nothing
   changed.
+  **Grounded text on the rest of the board** (2026-12-08). Landon: "Now
+  with that grounded text rule apply that to all the changes we've made
+  already like the board view". No fact was removed or added. The head:
+  the master's sentence leads, and under it on its left edge when it
+  was said ("Updated 20 min ago", "Summarized …"); beside the sentence,
+  on the columns the rows keep, the batch's two figures (`HeadCells`,
+  boardTimes.tsx): "Done" over the percent on the Done column's left
+  edge, and "Done about" over the finish on the Done by column's right
+  edge, with how late it is under the finish on that edge ("45 min
+  late", the rows' words), so the eye runs down from the batch's
+  percent and finish to each row's. The pair keeps the two columns'
+  widths (columns.ts `DONE_WIDTH_CLASS`, `CLOCK_WIDTH_CLASS`) and their
+  gap, so it is on them wherever its right edge is the board's: beside
+  the sentence from 40rem; under 40rem the sentence has the width and
+  the pair ends the age's line under it; under 28rem, where the rows
+  have no Done column, it is the last line, the percent on the left
+  edge and the finish still on the rows' right one. The age says
+  "Updated" at every width. A batch with no finish says what holds it
+  under the sentence, as before (`HeadFinish`). Updates: a thread's
+  line and his own message name who said them in a column of their own
+  between the time and the words (132px: the thread's title, "You"),
+  so the name in medium never trails into the muted sentence; under
+  32rem the name stands over its words. A thing that happened keeps
+  that column: its glyph stands where a name would and its words where
+  a thread's do, and a fact with neither leaves the column empty, so
+  the list has two edges for words, the master's own and everyone
+  else's. A thread's words and his are whole on two lines at every
+  width. A summary's mark stands under its time, in the time column,
+  and its sentence keeps the updates' edge and one weight. The "Seen
+  updates" fold's chevron stands on the glyphs' edge, as the queue's
+  does. Every row's glyph stands on the pane's 8px with the headings'
+  words and the Updates' times (the rows have no border of their own);
+  a wait or a past time at a row's end rides the title's 20px line; a
+  need with no thread stands its amber mark in the state glyph's slot,
+  under the mark of a thread that asks. Read by the rule and left as
+  they were: the Expected times list (two columns, one size), the row
+  menus, the open task list, the "You last looked" rule with its two
+  presses (one size, a pair on the right edge), the Updates' times on
+  the board's left edge (the edge every glyph and heading shares, so
+  not right-aligned), and the head's "45 min late" in the rows' words.
+  Not swept: the folded board's strip above the composer, one line by
+  design. One council round (Opus 8, Sol 7 for the rule; both 8 as a
+  board read after hours away): taken, the narrow head's finish on the
+  right edge and its age under the sentence, the events' column, the
+  two-line words, the fold's chevron, the need's mark, the head's
+  widths from columns.ts.
   **The rows, on columns** (2026-12-08; this replaces the row's three
   lines described above and the bar's own line below). Landon:
   "everything looks way too clumped together … present ALL of the same

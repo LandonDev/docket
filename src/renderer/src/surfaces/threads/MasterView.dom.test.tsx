@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { dueClock, etaWords } from "@shared/etaWords";
+import { dueClock, etaTitle, etaWords } from "@shared/etaWords";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
@@ -3022,12 +3022,21 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     };
     renderView();
     await flush();
-    const finish = () => head().querySelector("[data-finish]");
+    const finish = () => head().querySelector<HTMLElement>("[data-finish]");
     const clockOf = (sel: string) => document.querySelector(`${sel} [data-clock]`)?.textContent;
     const said = (minutes: number) => `Done by ${dueClock(t + minutes * 60_000, Date.now())}`;
-    expect(finish()?.textContent).toBe(`Done ${etaWords(t + 100 * 60_000, Date.now())}`);
-    // Ahead of the age, on its line.
-    expect(finish()!.compareDocumentPosition(head().querySelector("[data-status-age]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The batch's finish is a cell of the head: its quiet word ("Done about") over the clock, the two the head's old
+    // phrase; the range and what it rests on its description. On time: nothing under the clock. No percent from this host.
+    const cells = head().querySelector<HTMLElement>("[data-head-cells]")!;
+    expect(cells.contains(finish())).toBe(true);
+    expect([...finish()!.children].slice(0, 2).map((c) => c.textContent).join(" ")).toBe(`Done ${etaWords(t + 100 * 60_000, Date.now())}`);
+    expect(finish()!.getAttribute("aria-description")).toBe(etaTitle(eta(100) as Parameters<typeof etaTitle>[0], Date.now()));
+    expect(finish()!.querySelector("[data-finish-late]")).toBeNull();
+    expect(cells.querySelector("[data-head-percent]")).toBeNull();
+    // Beside the sentence, after it in reading order; the age stays under the sentence, out of the cells.
+    expect(head().querySelector("[data-status-words]")!.compareDocumentPosition(cells) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(cells.contains(head().querySelector("[data-status-age]"))).toBe(false);
+    expect(head().querySelector("[data-no-finish]")).toBeNull();
     expect(document.querySelector("[data-group-header='working'] [data-group-times]")?.textContent).toBe("Done by");
     expect(document.querySelector("[data-group-header='waiting'] [data-group-times]")?.textContent).toBe("Done by");
     expect(clockOf("[data-menu-id='c-run']")).toBe(said(40));
@@ -3051,6 +3060,48 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     // Waiting has no finish under its word now: the word goes, and the queued row says how long again.
     expect(document.querySelector("[data-group-header='waiting'] [data-group-times]")).toBeNull();
     expect(document.querySelector("[data-group-header='working'] [data-group-times]")?.textContent).toBe("Done by");
+  });
+
+  it("the head's finish cell says how late the batch is under its clock, on the same edge", async () => {
+    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
+    link.status = status("Home is half done.", 60_000);
+    const t = Date.now();
+    link.eta = { finish: { at: t + 100 * 60_000, low: t, high: t + 200 * 60_000, asOf: t, slip: 25 * 60_000, basis: { from: "history", samples: 40 } }, coming: [] };
+    renderView();
+    await flush();
+    const finish = head().querySelector<HTMLElement>("[data-head-cells] [data-finish]")!;
+    expect(finish.hasAttribute("data-late")).toBe(true);
+    expect(finish.lastElementChild?.getAttribute("data-finish-late")).not.toBeNull();
+    expect(finish.querySelector("[data-finish-late]")?.textContent).toBe("25 min late");
+  });
+
+  it("with no finish and something holding the batch, the head says what holds it under the sentence and draws no cells; an expired finish draws neither", async () => {
+    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
+    link.status = status("Home is half done.", 60_000);
+    link.eta = { heldBy: { title: "iPad layout", more: 0, why: "no-time" }, coming: [] };
+    const view = renderView();
+    await flush();
+    expect(head().querySelector("[data-head-cells]")).toBeNull();
+    const held = head().querySelector<HTMLElement>("[data-no-finish]")!;
+    expect(held.textContent).toBe("No finish yet: iPad layout has no estimate");
+    // Under the sentence, on the age's line, out of the sentence's own block.
+    expect(head().querySelector("[data-status-words]")!.compareDocumentPosition(held) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Nothing holds it and no finish: neither.
+    view.unmount();
+    link.eta = { coming: [] };
+    const again = renderView();
+    await flush();
+    expect(head().querySelector("[data-head-cells]")).toBeNull();
+    expect(head().querySelector("[data-no-finish]")).toBeNull();
+    // A finish whose moment has passed, though something is named as holding: no cells, and no phrase either.
+    again.unmount();
+    const t = Date.now();
+    link.eta = { finish: { at: t - 24 * 60 * 60_000, low: t - 25 * 60 * 60_000, high: t - 23 * 60 * 60_000, asOf: t - 26 * 60 * 60_000, basis: { from: "history", samples: 40 } }, heldBy: { title: "iPad layout", more: 0, why: "no-time" }, coming: [] };
+    renderView();
+    await flush();
+    expect(head().querySelector("[data-head-cells]")).toBeNull();
+    expect(head().querySelector("[data-finish]")).toBeNull();
+    expect(head().querySelector("[data-no-finish]")).toBeNull();
   });
 
   it("says no finish and no Done by while the master's host is out of reach: every time it gave is from when it was last heard", async () => {
@@ -3409,7 +3460,15 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     expect(press().getAttribute("aria-pressed")).toBe("true");
     // Newest first: Home's line (5 min ago) above the update (10 min ago).
     expect(accountKinds()).toEqual(["said", "update", "you", "rule", "earlier"]);
-    expect(document.querySelector("[data-account='said']")?.textContent).toContain("Home Wiring the list");
+    // Who said it in a column of its own, then the words.
+    const said = document.querySelector<HTMLElement>("[data-account='said']")!;
+    expect(said.querySelector("[data-said-who]")?.textContent).toBe("Home");
+    expect(said.querySelector("[data-said-text]")?.textContent).toBe("Wiring the list");
+    expect(said.querySelector("[data-said-who]")!.compareDocumentPosition(said.querySelector("[data-said-text]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // His own message the same way: "You", then his words.
+    const you = document.querySelector<HTMLElement>("[data-account='you']")!;
+    expect(you.querySelector("[data-said-who]")?.textContent).toBe("You");
+    expect(you.querySelector("[data-said-text]")?.textContent).toBe("Use Opus for the reviews");
     fireEvent.click(press());
     expect(press().getAttribute("aria-pressed")).toBe("false");
     expect(document.querySelector("[data-account='said']")).toBeNull();
@@ -5242,10 +5301,13 @@ describe("the host's percent", () => {
     const view = renderView();
     await flush();
     const head = () => document.querySelector<HTMLElement>("[data-status-head]")!;
-    const percent = head().querySelector("[data-head-percent]")!;
-    expect(percent.textContent).toBe("58% done");
-    expect(percent.querySelector(".sr-only")?.textContent).toBe(" done");
-    expect(percent.compareDocumentPosition(head().querySelector("[data-finish]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The percent is a cell of its own, the quiet "Done" over the figure, before the finish's cell.
+    const percent = head().querySelector("[data-head-cells] [data-head-percent]")!;
+    expect(percent.textContent).toBe("58%");
+    const doneCell = percent.closest("[data-head-done]")!;
+    expect(doneCell.firstElementChild?.textContent).toBe("Done");
+    expect(doneCell.lastElementChild).toBe(percent);
+    expect(percent.compareDocumentPosition(head().querySelector("[data-head-cells] [data-finish]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // No percent from the host: the finish alone.
     view.unmount();
     link.eta = { finish, coming: [] };
@@ -5265,6 +5327,7 @@ describe("the host's percent", () => {
     await flush();
     expect(head().querySelector("[data-finish]")).toBeNull();
     expect(head().querySelector("[data-head-percent]")).toBeNull();
+    expect(head().querySelector("[data-head-cells]")).toBeNull();
   });
 
   it("a paused row with tasks keeps its plain tally under the host's figure and its bar, the bar muted", async () => {

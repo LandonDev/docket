@@ -15,6 +15,8 @@ const classes = (el: Element | null) => (el?.getAttribute("class") ?? "").split(
 function onColumns(row: HTMLElement) {
   expect(classes(row)).toEqual(expect.arrayContaining(LEAD_GRID_CLASS.split(" ")));
   expect(classes(row)).not.toContain("grid-cols-[16px_1fr]");
+  // No border of its own: its glyph stands on the pane's 8px with the headings' words and the thread rows' glyphs.
+  expect(classes(row)).toEqual(expect.arrayContaining(["border-0", "px-2"]));
   const lead = row.firstElementChild!;
   expect(lead.querySelector("svg, [data-slot='status-mark']")).not.toBeNull();
   expect(classes(lead)).not.toContain("justify-center");
@@ -42,6 +44,8 @@ describe("a needs-you item", () => {
     const { container } = draw(<NeedRow need={NEED} clock="3m" onReply={() => {}} onDismiss={() => {}} />);
     const row = container.querySelector('[data-need="n1"]') as HTMLElement;
     onColumns(row);
+    // The mark stands in the state glyph's slot, under a thread's amber mark: a type glyph's 16px and its 6px gap in; a narrow pane's lead is one glyph wide.
+    expect(row.querySelector('[data-slot="status-mark"]')!.parentElement!.className.split(/\s+/)).toEqual(expect.arrayContaining(["ps-[22px]", "@max-[28rem]:ps-0"]));
     // The detail's line keeps the lead column empty, so it starts on the title's edge.
     const detail = row.querySelector("[data-need-detail]")!;
     expect(detail.previousElementSibling?.tagName).toBe("SPAN");

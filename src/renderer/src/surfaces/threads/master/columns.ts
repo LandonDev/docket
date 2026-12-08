@@ -21,8 +21,12 @@ export const COLUMN_GAP_CLASS = "gap-x-3";
 export const MODEL_COLUMN_CLASS = "flex w-[124px] shrink-0 items-center @max-[38rem]:w-4";
 /** The model's name and effort give way under 38rem; its mark never does. */
 export const MODEL_NAME_CLASS = "@max-[38rem]:hidden";
-export const DONE_COLUMN_CLASS = "w-[112px] shrink-0 @max-[28rem]:hidden";
-export const CLOCK_COLUMN_CLASS = "w-24 shrink-0 text-right text-xs whitespace-nowrap text-muted-foreground tabular-nums";
+/** The Done and Done by columns' widths, alone: the board's head stands its own two figures on them (boardTimes.tsx `HeadCells`). */
+export const DONE_WIDTH_CLASS = "w-[112px]";
+export const CLOCK_WIDTH_CLASS = "w-24";
+export const DONE_COLUMN_CLASS = cn(DONE_WIDTH_CLASS, "shrink-0 @max-[28rem]:hidden");
+/** The 12px of a wait or a past time rides the title's 20px line, so the two share a baseline across the row. */
+export const CLOCK_COLUMN_CLASS = cn(CLOCK_WIDTH_CLASS, "shrink-0 text-right text-xs leading-5 whitespace-nowrap text-muted-foreground tabular-nums");
 /** A row's strong figure (its percent, its finish): the row's 13px in semibold, never a third size. */
 export const FIGURE_CLASS = "text-[13px] leading-5 font-semibold whitespace-nowrap tabular-nums";
 /** The clock as a finish time, a fact he reads: a figure in the foreground, on the column's right edge. */

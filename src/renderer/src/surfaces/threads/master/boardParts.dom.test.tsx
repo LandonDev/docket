@@ -93,6 +93,41 @@ describe("the board's head", () => {
     expect(classes(head().firstElementChild)).toContain("max-w-[1104px]");
   });
 
+  it("sets what it is handed as cells beside the sentence, after it in reading order; under 40rem under it beside the age's line, under 28rem the last line", () => {
+    draw(<StatusHead status={fresh()} now={NOW} cells={<span data-cells-probe>58%</span>} />);
+    const probe = document.querySelector("[data-cells-probe]")!;
+    const figures = probe.parentElement!;
+    expect(figures.hasAttribute("data-head-figures")).toBe(true);
+    const grid = figures.parentElement!;
+    // One grid of three: the sentence, the figures, the age's line.
+    expect(classes(grid)).toEqual(expect.arrayContaining(["grid", "items-start", "grid-cols-[minmax(0,1fr)_auto]", "gap-x-6", "@max-[28rem]/head:grid-cols-1"]));
+    expect(grid.firstElementChild!.contains(words())).toBe(true);
+    expect(words()!.compareDocumentPosition(probe) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Beside the sentence; under 40rem the sentence has the width and the figures the second row's end; under 28rem a row of their own, last.
+    expect(classes(grid.firstElementChild)).toEqual(expect.arrayContaining(["col-start-1", "row-start-1", "min-w-0", "@max-[40rem]/head:col-span-full"]));
+    expect(classes(figures)).toEqual(expect.arrayContaining(["col-start-2", "row-start-1", "@max-[40rem]/head:row-start-2", "@max-[28rem]/head:col-start-1", "@max-[28rem]/head:row-start-3"]));
+    // The age is on the line under the sentence at every width: the whole second row, and its first column under 40rem.
+    const line = age()!.parentElement!;
+    expect(line.parentElement).toBe(grid);
+    expect(figures.contains(age())).toBe(false);
+    expect(classes(line)).toEqual(expect.arrayContaining(["col-span-full", "row-start-2", "@max-[40rem]/head:col-span-1", "@max-[40rem]/head:col-start-1"]));
+    // Beside the figures the sentence has less room: a third line under 50rem, two again where it has the width.
+    expect(classes(words())).toEqual(expect.arrayContaining(["line-clamp-2", "@max-[50rem]/head:line-clamp-3", "@max-[40rem]/head:line-clamp-2", "@max-[32rem]/head:line-clamp-3", "@max-[22rem]/head:line-clamp-4"]));
+    cleanup();
+    // While the status loads, the cells wait with it; with none handed, the grid is one column and the sentence's clamp as it was.
+    draw(<StatusHead status={fresh()} now={NOW} loaded={false} cells={<span data-cells-probe>58%</span>} />);
+    expect(document.querySelector("[data-cells-probe]")).toBeNull();
+    expect(document.querySelector("[data-head-figures]")).toBeNull();
+    cleanup();
+    draw(<StatusHead status={fresh()} now={NOW} />);
+    expect(document.querySelector("[data-head-figures]")).toBeNull();
+    const alone = age()!.parentElement!.parentElement!;
+    expect(classes(alone)).toContain("grid-cols-1");
+    expect(classes(alone)).not.toContain("gap-x-6");
+    expect(classes(words())).not.toContain("@max-[50rem]/head:line-clamp-3");
+    expect(classes(age()!.parentElement)).not.toContain("@max-[40rem]/head:col-span-1");
+  });
+
   it("keeps a 140-character status whole in the DOM: only the clamp cuts it, never the text", () => {
     const long = "a".repeat(60) + " " + "b".repeat(79);
     expect(long).toHaveLength(140);
@@ -282,24 +317,20 @@ describe("the board's head", () => {
     expect(document.querySelector("[data-status-head] .mt-1\\.5")).toBeNull();
   });
 
-  it("hides the word Updated in a head under 22rem, keeping the age", () => {
+  it("says Updated at every width: the age has its own line, so the word never gives way", () => {
     draw(<StatusHead status={fresh()} now={NOW} />);
-    const word = age()!.querySelector("span")!;
-    expect(word.textContent).toBe("Updated ");
-    expect(classes(word)).toContain("@max-[22rem]/head:hidden");
+    expect(age()!.textContent).toBe("Updated 2 min ago");
+    expect(age()!.innerHTML).not.toContain("hidden");
   });
 
   it("says Summarized for a summary he asked for, and Updated for any other status", () => {
     draw(<StatusHead status={{ ...fresh(), summary: true }} now={NOW} />);
     expect(age()?.textContent).toBe("Summarized 2 min ago");
     expect(age()?.getAttribute("data-summary")).toBe("true");
-    // The summary's one mark in the head: it stays in the narrowest board, where "Updated" gives way.
-    expect(classes(age()!.querySelector("span"))).not.toContain("@max-[22rem]/head:hidden");
     cleanup();
     draw(<StatusHead status={fresh()} now={NOW} />);
     expect(age()?.textContent).toBe("Updated 2 min ago");
     expect(age()?.hasAttribute("data-summary")).toBe(false);
-    expect(classes(age()!.querySelector("span"))).toContain("@max-[22rem]/head:hidden");
   });
 
   it("StatusAge alone says the same", () => {
@@ -644,7 +675,7 @@ describe("a fold's ref", () => {
 });
 
 describe("a fold's lead column", () => {
-  it("stands its chevron in the rows' 72px lead column on the glyph's 16px, or at the end of that column with lead time", () => {
+  it("stands its chevron in the rows' 72px lead column on the glyph's 16px, with lead time too", () => {
     const { rerender } = draw(<FoldLine label="3 more" open={false} onToggle={noop} name="unseen" />);
     const fold = () => document.querySelector("[data-fold='unseen']")!;
     // The rows' lead column (LEAD_GRID_CLASS): 72px, the glyph's 16px alone in a pane under 28rem.
@@ -658,9 +689,9 @@ describe("a fold's lead column", () => {
     );
     expect(classes(fold())).toContain("grid-cols-[72px_1fr]");
     expect(classes(fold())).not.toContain("@max-[28rem]:grid-cols-[16px_1fr]");
-    expect(classes(fold().firstElementChild)).not.toContain("w-4");
-    // At the time column's end, beside the word it opens.
-    expect(classes(fold().firstElementChild)).toContain("justify-end");
+    // On the glyphs' edge there too, as the queue's fold: the time column's end is no edge anything shares.
+    expect(classes(fold().firstElementChild)).toEqual(expect.arrayContaining(["w-4", "justify-center"]));
+    expect(classes(fold().firstElementChild)).not.toContain("justify-end");
   });
 });
 

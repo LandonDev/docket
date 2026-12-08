@@ -94,21 +94,65 @@ describe("an update", () => {
 });
 
 describe("a thread line", () => {
-  it("with a who is the thread's name in medium weight, then its words", () => {
+  it("with a who names its thread in a column of its own, in medium weight, then its words, muted, on their own edge", () => {
     draw(said(), { onOpen: noop });
-    expect(row("said").textContent).toBe("10:41 PMInbox swipe Writing the swipe tests");
-    const name = [...row("said").querySelectorAll("span")].find((s) => s.textContent === "Inbox swipe ")!;
-    expect(classes(name)).toEqual(expect.arrayContaining(["pe-1", "font-medium", "text-foreground"]));
+    const who = row("said").querySelector("[data-said-who]")!;
+    const text = row("said").querySelector("[data-said-text]")!;
+    expect(who.textContent).toBe("Inbox swipe");
+    expect(text.textContent).toBe("Writing the swipe tests");
+    expect(row("said").textContent).toBe("10:41 PMInbox swipeWriting the swipe tests");
+    expect(classes(who)).toEqual(expect.arrayContaining(["font-medium", "text-foreground", "truncate", "min-w-0"]));
+    expect(classes(who)).not.toContain("pe-1");
+    expect(classes(text)).toContain("text-muted-foreground");
+    expect(classes(text)).not.toContain("font-medium");
+    // The name's column: 132px between the time and the words, the name over its words in a pane under 32rem.
+    const grid = who.parentElement!;
+    expect(grid.firstElementChild).toBe(who);
+    expect(grid.lastElementChild!.contains(text)).toBe(true);
+    expect(classes(grid)).toEqual(expect.arrayContaining(["grid", "grid-cols-[132px_minmax(0,1fr)]", "@max-[32rem]:grid-cols-1", "min-w-0"]));
+    // After the time column, as every timed row of the section.
+    expect(row("said").firstElementChild!.tagName).toBe("TIME");
+    expect(row("said").firstElementChild!.nextElementSibling).toBe(grid);
     expect(row("said").hasAttribute("data-mark")).toBe(false);
   });
 
-  it("is one line, and two in a pane under 32rem; so is his message", () => {
-    const LINE = ["truncate", "@max-[32rem]:line-clamp-2", "@max-[32rem]:whitespace-normal"];
+  it("with no who keeps the name's column, empty: its words start where every thread's do, and the column goes where names stack", () => {
+    draw(said({ who: "" }));
+    expect(row("said").querySelector("[data-said-who]")).toBeNull();
+    const text = row("said").querySelector("[data-said-text]")!;
+    expect(text.textContent).toBe("Writing the swipe tests");
+    const line = row("said").firstElementChild!.nextElementSibling!;
+    expect(classes(line)).toEqual(expect.arrayContaining(["grid-cols-[132px_minmax(0,1fr)]", "@max-[32rem]:grid-cols-1"]));
+    const blank = line.firstElementChild!;
+    expect(blank.textContent).toBe("");
+    expect(blank.getAttribute("aria-hidden")).toBe("true");
+    expect(classes(blank)).toContain("@max-[32rem]:hidden");
+    expect(line.lastElementChild!.contains(text)).toBe(true);
+  });
+
+  it("with a mark and no who stands the glyph in the name's column and the words in theirs; under 32rem the glyph leads the words", () => {
+    draw(said({ who: "", text: "Outbox is done and merged", mark: "done" }));
+    const line = row("said").firstElementChild!.nextElementSibling!;
+    expect(classes(line)).toEqual(expect.arrayContaining(["grid-cols-[132px_minmax(0,1fr)]", "@max-[32rem]:grid-cols-[auto_minmax(0,1fr)]", "@max-[32rem]:gap-x-1"]));
+    const glyph = line.firstElementChild!;
+    expect(glyph.hasAttribute("data-said-mark")).toBe(true);
+    expect(glyph.querySelector("svg")).not.toBeNull();
+    // The glyph once, and not in the words' cell.
+    expect(row("said").querySelectorAll("svg")).toHaveLength(1);
+    expect(line.lastElementChild!.querySelector("svg")).toBeNull();
+    expect(line.lastElementChild!.contains(row("said").querySelector("[data-said-text]"))).toBe(true);
+  });
+
+  it("is whole on two lines at every width, never one cut line; so is his message", () => {
     draw(said());
-    expect(classes(row("said").querySelector("[class*='@max-[32rem]:line-clamp-2']"))).toEqual(expect.arrayContaining(LINE));
+    const words = classes(row("said").querySelector("[data-said-text]"));
+    expect(words).toEqual(expect.arrayContaining(["line-clamp-2", "min-w-0"]));
+    expect(words).not.toContain("truncate");
     cleanup();
     draw({ kind: "you", key: "y1", at: AT, text: "Ship the inbox first" });
-    expect(classes(row("you").querySelector("[class*='@max-[32rem]:line-clamp-2']"))).toEqual(expect.arrayContaining(LINE));
+    const his = classes(row("you").querySelector("[data-said-text]"));
+    expect(his).toEqual(expect.arrayContaining(["line-clamp-2", "min-w-0"]));
+    expect(his).not.toContain("truncate");
   });
 
   it("with a mark is one sentence with the mark's glyph", () => {
@@ -116,6 +160,16 @@ describe("a thread line", () => {
     expect(row("said").getAttribute("data-mark")).toBe("done");
     expect(row("said").querySelector("svg")).not.toBeNull();
     expect(row("said").textContent).toBe("10:41 PMOutbox is done and merged");
+    // The glyph leads the words on their line.
+    expect(row("said").querySelector("[data-said-text]")!.parentElement!.parentElement!.contains(row("said").querySelector("svg"))).toBe(true);
+    cleanup();
+    // A failure's words read in the foreground beside the red mark; a name, if any, keeps its column.
+    draw(said({ text: "Tests failed twice", mark: "failed" }));
+    const text = row("said").querySelector("[data-said-text]")!;
+    expect(classes(text)).toContain("text-foreground");
+    expect(classes(text)).not.toContain("text-muted-foreground");
+    expect(row("said").querySelector("[data-said-who]")!.textContent).toBe("Inbox swipe");
+    expect(row("said").querySelector("[data-said-who]")!.compareDocumentPosition(row("said").querySelector("[data-slot='status-mark']")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("opens its thread on a press when opens allows it", () => {
@@ -168,10 +222,23 @@ describe("his message", () => {
     draw({ kind: "you", key: "y1", at: AT, text: "Ship the inbox first" }, { onJump });
     expect(row("you").tagName).toBe("DIV");
     expect(screen.queryByRole("button")).toBeNull();
-    expect(row("you").textContent).toBe("10:41 PMYou Ship the inbox first");
-    const spans = [...row("you").querySelectorAll("span")];
-    expect(classes(spans.find((s) => s.textContent === "You ")!)).toEqual(expect.arrayContaining(["pe-1", "text-foreground"]));
-    expect(classes(spans.find((s) => s.textContent === "Ship the inbox first")!)).toContain("text-muted-foreground");
+    expect(row("you").textContent).toBe("10:41 PMYouShip the inbox first");
+    const who = row("you").querySelector("[data-said-who]")!;
+    const text = row("you").querySelector("[data-said-text]")!;
+    expect(who.textContent).toBe("You");
+    expect(text.textContent).toBe("Ship the inbox first");
+    expect(classes(who)).toEqual(expect.arrayContaining(["font-medium", "text-foreground"]));
+    expect(classes(text)).toContain("text-muted-foreground");
+    // In the same name column a thread's line keeps, so "You" stands on the thread names' edge.
+    expect(who.parentElement).toBe(text.parentElement);
+    expect(classes(who.parentElement)).toEqual(expect.arrayContaining(["grid-cols-[132px_minmax(0,1fr)]", "@max-[32rem]:grid-cols-1"]));
+  });
+
+  it("as a press keeps the name column, and its name says the words once", () => {
+    draw({ kind: "you", key: "y1", at: AT, text: "Ship the inbox first", seq: 812 }, { onJump: noop });
+    expect(row("you").querySelector("[data-said-who]")!.textContent).toBe("You");
+    expect(row("you").querySelector("[data-said-text]")!.textContent).toBe("Ship the inbox first");
+    expect(row("you").getAttribute("aria-label")).toBe("Go to your message of 10:41 PM: Ship the inbox first");
   });
 });
 
@@ -332,18 +399,31 @@ describe("a summary among the updates", () => {
   const summary = (unseen: boolean, over: Partial<Extract<AccountItem, { kind: "update" }>> = {}): AccountItem => ({ ...(update(unseen) as Extract<AccountItem, { kind: "update" }>), summary: true, ...over });
   const label = () => row("update").querySelector("[data-summary]");
 
-  it("says Summary before its sentence, in the tone the sentence is not: muted and regular while unseen", () => {
+  it("says Summary under its time, in the time column, quiet; its sentence keeps the updates' edge, whole", () => {
     draw(summary(true));
-    expect(label()?.textContent).toBe("Summary ");
-    expect(row("update").textContent).toContain("Summary Offline reading is done");
-    expect(classes(label())).toEqual(expect.arrayContaining(["pe-1", "font-normal", "text-muted-foreground"]));
-    expect(classes(label())).not.toContain("font-medium");
+    const mark = label()!;
+    expect(mark.textContent).toBe("Summary");
+    // In the time column, under the time, on its left edge.
+    const cell = mark.parentElement!;
+    expect(cell.firstElementChild!.tagName).toBe("TIME");
+    expect(cell.lastElementChild).toBe(mark);
+    expect(cell).toBe(row("update").firstElementChild);
+    expect(classes(cell)).toEqual(expect.arrayContaining(["flex", "flex-col", "min-w-0"]));
+    expect(classes(mark)).toEqual(expect.arrayContaining(["text-xs", "leading-4", "text-muted-foreground"]));
+    // The sentence is the update's words alone, in its one weight and the same clamp as any update.
+    const words = row("update").querySelector("[class*='line-clamp-2']")!;
+    expect(words.textContent).toBe("Offline reading is done: threads, notes and files open with no connection.");
+    expect(words.contains(mark)).toBe(false);
+    expect(classes(words)).toEqual(expect.arrayContaining(["line-clamp-2", "@max-[32rem]:line-clamp-3", "font-medium", "text-foreground"]));
   });
 
-  it("seen, says it in medium weight in the foreground", () => {
+  it("seen, its mark is the same quiet word; its sentence muted as any seen update", () => {
     draw(summary(false));
-    expect(classes(label())).toEqual(expect.arrayContaining(["font-medium", "text-foreground"]));
-    expect(classes(label())).not.toContain("text-muted-foreground");
+    expect(classes(label())).toEqual(expect.arrayContaining(["text-muted-foreground"]));
+    expect(classes(label())).not.toContain("font-medium");
+    const words = row("update").querySelector("[class*='line-clamp-2']")!;
+    expect(classes(words)).toContain("text-muted-foreground");
+    expect(words.textContent).toBe("Offline reading is done: threads, notes and files open with no connection.");
   });
 
   it("names itself a summary as a press, seen and unseen", () => {
@@ -358,6 +438,8 @@ describe("a summary among the updates", () => {
     draw(update(true));
     expect(label()).toBeNull();
     expect(row("update").textContent).not.toContain("Summary");
+    // Its time column holds the time alone.
+    expect(row("update").firstElementChild!.children).toHaveLength(1);
   });
 });
 

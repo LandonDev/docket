@@ -24,15 +24,15 @@ import { COLUMN_GAP_CLASS, DONE_COLUMN_CLASS, MODEL_COLUMN_CLASS } from "./colum
  * The Masters page and the board's actions build on these.
  */
 
-/** "Updated 2 min ago", muted. In a board too narrow for the words, the age alone. A status the batch has moved past
+/** "Updated 2 min ago", muted, whole at every width (the head's figures stand under it, not beside it, in a narrow
+ *  board). A status the batch has moved past
  *  (`data-stale`) keeps the tone: a status is posted when something happens, so an old one is no call on him, and
  *  amber is kept for what needs him. */
 export function StatusAge({ status, now, className }: { status: Pick<MasterStatus, "at" | "movedAt" | "summary">; now: number; className?: string }) {
   return (
     <span className={cn("min-w-0 truncate text-xs text-muted-foreground tabular-nums", className)} data-status-age data-stale={isStale(status, now) || undefined} data-summary={status.summary || undefined}>
-      {/* A summary he asked for says so in the one word that changes: it stands for the updates before it. That
-          word is its one mark in the head, so it stays in the narrowest board, where "Updated" gives way. */}
-      {status.summary ? <span>Summarized </span> : <span className="@max-[22rem]/head:hidden">Updated </span>}
+      {/* A summary he asked for says so in the one word that changes: it stands for the updates before it. */}
+      {status.summary ? "Summarized " : "Updated "}
       {ageWords(now - status.at)}
     </span>
   );
@@ -86,6 +86,7 @@ export function StatusHead({
   unseen = false,
   finish,
   finishLong = false,
+  cells,
   watch,
   onShowUnseen,
   onAsk,
@@ -107,6 +108,8 @@ export function StatusHead({
   watch?: (el: Element, at: number) => () => void;
   /** Bring what he has not seen under the head into view; passed only while it is off screen or folded. */
   onShowUnseen?: () => void;
+  /** The batch's figures (boardTimes.tsx `HeadCells`): its percent and its finish, on the rows' Done and Done by columns. */
+  cells?: ReactNode;
   /** Ask the master for a new status (a stale one); absent for a key that may not send. */
   onAsk?: () => Promise<unknown>;
   /** The master's host away: Ask is held, this its tooltip. */
@@ -128,7 +131,8 @@ export function StatusHead({
   };
   // At the title's size a sentence of the cap's hundred characters is two lines, three in a board under 32rem and
   // four in the narrowest, so it is never cut.
-  const CLAMP = "line-clamp-2 @max-[32rem]/head:line-clamp-3 @max-[22rem]/head:line-clamp-4";
+  // Beside the figures (40rem and up) it has their 244px less: a third line under 50rem.
+  const CLAMP = cn("line-clamp-2 @max-[32rem]/head:line-clamp-3 @max-[22rem]/head:line-clamp-4", cells ? "@max-[50rem]/head:line-clamp-3 @max-[40rem]/head:line-clamp-2" : null);
   const at = status?.at;
   const root = useRef<HTMLDivElement | null>(null);
   const seenWhenShown = useCallback(
@@ -163,18 +167,31 @@ export function StatusHead({
         <BoardReadFailed onRetry={onRetry} />
       ) : (
         <>
-          <Region loading={!loaded} label="Loading the status" className="min-w-0" bones={() => <StatusWords text={SAMPLE_STATUS} size="lead" className={CLAMP} />}>
-            {!loaded ? null : status?.line ? (
-              <CutTip text={status.line}>
-                <StatusWords text={status.line} size="lead" unseen={unseen} className={cn(CLAMP, "max-w-[768px]")} />
-              </CutTip>
-            ) : (
-              <StatusWords text="No status yet" size="lead" className="font-normal text-muted-foreground" />
-            )}
-          </Region>
+          {/* The sentence leads; the batch's two figures stand beside it on the columns the rows keep, so the eye
+              runs down from the batch's percent and finish to each row's. Under 40rem the sentence has the width:
+              the figures go under it, still on the rows' two columns, beside the age's line. Under 28rem, where
+              the rows have no Done column, they are the last line, the percent on the left edge and the finish on
+              the right. The age is under the sentence at every width. */}
+          <div className={cn("grid min-w-0 items-start", cells ? "grid-cols-[minmax(0,1fr)_auto] gap-x-6 @max-[28rem]/head:grid-cols-1" : "grid-cols-1")}>
+            <div className="col-start-1 row-start-1 min-w-0 @max-[40rem]/head:col-span-full">
+              <Region loading={!loaded} label="Loading the status" className="min-w-0" bones={() => <StatusWords text={SAMPLE_STATUS} size="lead" className={CLAMP} />}>
+                {!loaded ? null : status?.line ? (
+                  <CutTip text={status.line}>
+                    <StatusWords text={status.line} size="lead" unseen={unseen} className={cn(CLAMP, "max-w-[768px]")} />
+                  </CutTip>
+                ) : (
+                  <StatusWords text="No status yet" size="lead" className="font-normal text-muted-foreground" />
+                )}
+              </Region>
+            </div>
+            {loaded && cells ? (
+              <div className="col-start-2 row-start-1 flex min-w-0 @max-[40rem]/head:row-start-2 @max-[40rem]/head:mt-2 @max-[28rem]/head:col-start-1 @max-[28rem]/head:row-start-3 @max-[28rem]/head:mt-1.5" data-head-figures>
+                {cells}
+              </div>
+            ) : null}
           {/* The second line stands for a master with no status too, while it holds the way to what he has not seen or the batch's finish. */}
           {loaded && (status?.line || onShowUnseen || finish) ? (
-            <div className="mt-1.5 flex h-5 min-w-0 items-center gap-3">
+            <div className={cn("col-span-full row-start-2 mt-1.5 flex h-5 min-w-0 items-center gap-3", cells && "@max-[40rem]/head:col-span-1 @max-[40rem]/head:col-start-1")}>
               {unseen ? <span className="sr-only">Not seen yet</span> : null}
               {finish}
               {/* Beside a finish the age gives way first: the finish is never cut. After a finish that ends in muted
@@ -198,6 +215,7 @@ export function StatusHead({
               ) : null}
             </div>
           ) : null}
+          </div>
         </>
       )}
       </div>
@@ -313,8 +331,8 @@ function SortPress({ word, value, onChange }: { word: string; value: WorkingSort
 }
 
 /** What a group folds away, one quiet line on the rows' grid: "64 earlier", "57 more in the queue". `lead`: the
- *  column its chevron stands in, the rows' glyph column or (`time`) the Updates' time column, so its words start
- *  where the lines it opens do. */
+ *  column its words start after, the rows' glyph column or (`time`) the Updates' time column, so they start where
+ *  the lines it opens do; the chevron stands where a row's glyph does in both, on the board's left edge. */
 export function FoldLine({ label, open, onToggle, name, lead = "glyph", ref }: { label: string; open: boolean; onToggle: () => void; name?: string; lead?: "glyph" | "time"; ref?: Ref<HTMLButtonElement> }) {
   return (
     <Button
@@ -326,8 +344,7 @@ export function FoldLine({ label, open, onToggle, name, lead = "glyph", ref }: {
       className={cn("grid h-7 w-full justify-start gap-x-2 px-2 text-left font-normal text-muted-foreground aria-expanded:bg-transparent aria-expanded:hover:bg-foreground/7", lead === "time" ? "grid-cols-[72px_1fr]" : "grid-cols-[72px_1fr] @max-[28rem]:grid-cols-[16px_1fr]")}
       data-fold={name}
     >
-      {/* In the time column the chevron stands at its end, beside the word it opens. */}
-      <span className={cn("flex", lead === "time" ? "justify-end" : "w-4 justify-center")}>
+      <span className="flex w-4 justify-center">
         <ChevronRight aria-hidden className={cn("size-3", DISCLOSURE_CHEVRON, open && "rotate-90")} />
       </span>
       <span className="tabular-nums">{label}</span>

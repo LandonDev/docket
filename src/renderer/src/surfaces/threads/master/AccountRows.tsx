@@ -36,7 +36,18 @@ import { FoldLine, GroupHeading } from "./boardParts";
  */
 
 /** The time's column, then the line: every timed row of the account on one grid. */
+// The time column, then the words: the rows' own lead column and its gap (master/columns.ts), so every sentence
+// here starts on the edge every title under it starts on.
 const GRID = "grid grid-cols-[72px_1fr] gap-x-2 px-2";
+/** Who said a line, in a column of its own between the time and the words (docs/DESIGN.md "Grounded text": two
+ *  texts of different weight share a line only when each stands in its own column): a thread's title, or "You". In
+ *  a pane under 32rem there is no room for the column: the name stands over its words, on their edge. */
+const WHO_GRID = "grid min-w-0 grid-cols-[132px_minmax(0,1fr)] gap-x-2 @max-[32rem]:grid-cols-1";
+const WHO = "min-w-0 truncate font-medium text-foreground";
+/** A line with no name (a thing that happened) keeps the column: its glyph stands where a name would, and its
+ *  words start where every thread's do, so the list has two edges for words, the master's and everyone else's.
+ *  Under 32rem the glyph leads its words on one line. */
+const MARK_GRID = "grid min-w-0 grid-cols-[132px_minmax(0,1fr)] gap-x-2 @max-[32rem]:grid-cols-[auto_minmax(0,1fr)] @max-[32rem]:gap-x-1";
 
 /** The moment a picture or a test stands at; absent, a time reads the board's clock. */
 export const AccountNow = createContext<number | null>(null);
@@ -124,19 +135,19 @@ function Update({ item, watch, onPress, aside }: { item: Extract<AccountItem, { 
       data-account="update"
       data-unseen={unseen || undefined}
     >
-      <Stamp at={at} />
+      {/* A summary says so under its time, in the time column: the sentence keeps the updates' edge and its one weight. */}
+      <span className="flex min-w-0 flex-col">
+        <Stamp at={at} />
+        {item.summary ? (
+          <span className="text-xs leading-4 text-muted-foreground" data-summary>
+            Summary
+          </span>
+        ) : null}
+      </span>
       <span className="flex min-w-0 items-start gap-2">
         <CutTip text={item.text}>
           {/* Whole in a narrow pane: a third line there, since a cut sentence can say the opposite of the whole one. */}
-          <span className={cn("line-clamp-2 min-w-0 flex-1 text-[13px] leading-5 text-pretty @max-[32rem]:line-clamp-3", unseen ? "font-medium text-foreground" : "text-muted-foreground")}>
-            {/* A summary says so before its sentence, as a thread's line names its thread: in the tone the sentence is not. */}
-            {item.summary ? (
-              <span className={cn("pe-1", unseen ? "font-normal text-muted-foreground" : "font-medium text-foreground")} data-summary>
-                Summary{" "}
-              </span>
-            ) : null}
-            {item.text}
-          </span>
+          <span className={cn("line-clamp-2 min-w-0 flex-1 text-[13px] leading-5 text-pretty @max-[32rem]:line-clamp-3", unseen ? "font-medium text-foreground" : "text-muted-foreground")}>{item.text}</span>
         </CutTip>
         {aside}
       </span>
@@ -145,28 +156,39 @@ function Update({ item, watch, onPress, aside }: { item: Extract<AccountItem, { 
   );
 }
 
-/** A thread line's words: one line, and in a pane under 32rem a second, since a cut sentence can say the opposite of the whole one. */
-const LINE_WORDS = "min-w-0 flex-1 truncate @max-[32rem]:line-clamp-2 @max-[32rem]:whitespace-normal";
+/** A thread line's words: two lines at every width, since a cut sentence can say the opposite of the whole one. */
+const LINE_WORDS = "line-clamp-2 min-w-0 flex-1 text-pretty";
 
 function Said({ item, presses, aside }: { item: Extract<AccountItem, { kind: "said" }>; presses: AccountPresses; aside?: ReactNode }) {
+  const mark =
+    item.mark === "done" ? <Check aria-hidden className="size-3.5 text-muted-foreground" /> : item.mark === "limit" ? <Clock aria-hidden className="size-3.5 text-muted-foreground" /> : item.mark === "failed" ? <StatusMark state="failed" word={false} aria-hidden /> : null;
   const body = (
     <>
       <Stamp at={item.at} />
-      <span className="flex min-h-5 min-w-0 items-start gap-1 text-xs leading-5">
-        {item.mark ? (
-          <span className="flex h-5 shrink-0 items-center">
-            {item.mark === "done" ? <Check aria-hidden className="size-3.5 text-muted-foreground" /> : null}
-            {item.mark === "limit" ? <Clock aria-hidden className="size-3.5 text-muted-foreground" /> : null}
-            {item.mark === "failed" ? <StatusMark state="failed" word={false} aria-hidden /> : null}
+      <span className={cn("min-h-5 text-xs leading-5", item.who || !item.mark ? WHO_GRID : MARK_GRID)}>
+        {item.who ? (
+          <CutTip text={item.who}>
+            <span className={WHO} data-said-who>
+              {item.who}
+            </span>
+          </CutTip>
+        ) : item.mark ? (
+          <span className="flex h-5 items-center" data-said-mark>
+            {mark}
           </span>
-        ) : null}
-        <CutTip text={item.who ? `${item.who}: ${item.text}` : item.text}>
-          <span className={LINE_WORDS}>
-            {item.who ? <span className="pe-1 font-medium text-foreground">{item.who} </span> : null}
-            <span className={item.mark === "failed" ? "text-foreground" : "text-muted-foreground"}>{item.text}</span>
-          </span>
-        </CutTip>
-        {aside}
+        ) : (
+          // A fact of no thread and no glyph: the name's column stays empty, and is gone where names stack.
+          <span aria-hidden className="@max-[32rem]:hidden" />
+        )}
+        <span className="flex min-w-0 items-start gap-1">
+          {item.who && item.mark ? <span className="flex h-5 shrink-0 items-center">{mark}</span> : null}
+          <CutTip text={item.text}>
+            <span className={cn(LINE_WORDS, item.mark === "failed" ? "text-foreground" : "text-muted-foreground")} data-said-text>
+              {item.text}
+            </span>
+          </CutTip>
+          {aside}
+        </span>
       </span>
     </>
   );
@@ -184,11 +206,13 @@ function You({ item, presses }: { item: Extract<AccountItem, { kind: "you" }>; p
   const body = (
     <>
       <Stamp at={item.at} />
-      <span className="flex min-h-5 min-w-0 items-start text-xs leading-5">
+      <span className={cn("min-h-5 text-xs leading-5", WHO_GRID)}>
+        <span className={WHO} data-said-who>
+          You
+        </span>
         <CutTip text={item.text}>
-          <span className={LINE_WORDS}>
-            <span className="pe-1 font-medium text-foreground">You </span>
-            <span className="text-muted-foreground">{item.text}</span>
+          <span className={cn(LINE_WORDS, "text-muted-foreground")} data-said-text>
+            {item.text}
           </span>
         </CutTip>
       </span>

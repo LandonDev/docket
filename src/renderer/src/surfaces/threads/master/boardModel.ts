@@ -561,12 +561,3 @@ export function needsLine(titles: readonly string[]): string {
  *  word goes to it (the board's row and the Masters page's line say the same). */
 export const runAgainWords = (step: string): string => `Run the batch's ${step} step again.`;
 
-/**
- * A wide board's two columns: what is for him (Needs you, then Updates) on
- * the left, the work (Working, Waiting, Landed) on the right. The cut is
- * the first heading of a group that is not Needs you.
- */
-export function boardColumns<T extends ListThread>(items: readonly BoardItem<T>[]): { his: BoardItem<T>[]; work: BoardItem<T>[] } {
-  const cut = items.findIndex((item) => item.kind === "header" && item.group !== "needs");
-  return cut < 0 ? { his: [...items], work: [] } : { his: items.slice(0, cut), work: items.slice(cut) };
-}

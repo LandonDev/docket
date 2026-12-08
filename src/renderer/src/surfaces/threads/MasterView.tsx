@@ -41,7 +41,7 @@ import { limitHostOf, runLimitPressAt } from "../../lib/limitPress";
 import { useSessionMetasWhere } from "../../lib/tcserver/metaSelect";
 import { resetClock } from "../../lib/resetClock";
 import { FoldLine, GroupHeading, StatusHead, StatusStrip } from "./master/boardParts";
-import { ComingRowView, FinishLine, HeadFinish } from "./master/boardTimes";
+import { ComingRowView, FinishLine, HeadCells, HeadFinish } from "./master/boardTimes";
 import { dueClock, etaLive, laterWords } from "@shared/etaWords";
 import { LimitRowView, NeedRow, StepRow, type LimitFix } from "./master/BoardRows";
 import { EACH_FIELD, EACH_TITLE, ORDER_ANOTHER, ORDER_END_REVIEW, anotherWords, eachLabel, eachWords, endReviewWords, endReviewsBody, limitMenuRow, limitPressOf, orderMenuRows, rowOrders, withOrders, type EachKind, type OrderThread } from "./master/boardOrders";
@@ -363,7 +363,6 @@ const BoardList = memo(function BoardList({
   onSort,
   account,
   order,
-  onCross,
 }: {
   items: BoardItem[];
   /** The board's scroller, drawn here, so the virtualizer finds it attached in its first layout effect. */
@@ -394,8 +393,6 @@ const BoardList = memo(function BoardList({
   account: AccountPresses;
   /** Every thread of the board, top to bottom: on a two-column board the other column's too, so the arrows walk both. */
   order: readonly string[];
-  /** The arrows stepped to a thread another column draws. */
-  onCross: (key: string) => void;
 }) {
   const getItemKey = useCallback((i: number) => items[i]?.key ?? i, [items]);
   // A change that arrives by itself moves: rows travel to their new places and what is new comes in (boardMotion.ts).
@@ -451,8 +448,7 @@ const BoardList = memo(function BoardList({
       if (!next) return;
       if (e.shiftKey) select.pick(next, "run", key);
       const index = items.findIndex((item) => item.kind === "thread" && item.row.id === next);
-      // The next thread is the other column's: the board lands on it there.
-      if (index < 0) return onCross(next);
+      if (index < 0) return;
       const land = (el: HTMLElement) => {
         el.focus({ preventScroll: true });
         el.scrollIntoView?.({ block: "nearest" });
@@ -597,8 +593,9 @@ const LiveHead = memo(function LiveHead({
     <StatusHead
       status={status}
       now={now}
-      finish={shown && (shown.finish ? etaLive(shown.finish, now) : shown.heldBy) ? <HeadFinish eta={shown} now={now} /> : undefined}
-      finishLong={!!shown && (shown.finish ? !!laterWords(shown.finish) : !!shown.heldBy)}
+      finish={shown && !shown.finish && shown.heldBy ? <HeadFinish eta={shown} /> : undefined}
+      finishLong={!!shown && !shown.finish && !!shown.heldBy}
+      cells={shown?.finish && etaLive(shown.finish, now) ? <HeadCells eta={shown} now={now} /> : undefined}
       unseen={!!status && !!seen && updateUnseen(seen, status.at)}
       watch={watch}
       onShowUnseen={inSight && !folded ? undefined : onShowUnseen}
@@ -1149,8 +1146,6 @@ function MasterBoardView(props: ThreadViewProps) {
   };
   const bringRowRef = useRef(bringRow);
   bringRowRef.current = bringRow;
-  const crossTo = useCallback((id: string) => void bringRowRef.current(id), []);
-
   // Back from a child: each column's saved offset first, then the row that opened it in view and focused, in the
   // column that draws it. Rows re-sort by state while a child is open, so the raw offset can land elsewhere; a row
   // the board no longer lists leaves the offset. BoardList draws the scroller and attaches its virtualizer in its own
@@ -1607,7 +1602,6 @@ function MasterBoardView(props: ThreadViewProps) {
     onSort,
     account: accountPresses,
     order: keyOrder,
-    onCross: crossTo,
   };
   const board = (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">

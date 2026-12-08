@@ -37,7 +37,7 @@ import { CutTip } from "../../../components/cutTip";
  * and until when, with its one press at rest.
  */
 
-const ROW = cn("group relative grid items-start gap-x-2 gap-y-0 rounded-md px-2 py-1.5", LEAD_GRID_CLASS);
+const ROW = cn("group relative grid items-start gap-x-2 gap-y-0 rounded-md border-0 px-2 py-1.5", LEAD_GRID_CLASS);
 const REVEALS = reveal("", { row: true, overlay: true });
 const YIELDS = yields("");
 const TONED = "**:data-[slot=status-detail]:text-current";
@@ -295,8 +295,9 @@ export const NeedRow = memo(function NeedRow({
   };
   return (
     <Item size="xs" role="button" tabIndex={0} onClick={onReply} onKeyDown={onKey} className={cn(ROW, "cursor-default", ROW_PRESS, "[&:has(button:active)]:bg-foreground/5")} data-need={need.id} data-kind="need">
-      {/* The ask is his: the amber mark leads it, where a thread's type glyph would sit. */}
-      <span className="flex h-5 items-center">
+      {/* The ask is his: the amber mark leads it in the state glyph's slot, under the mark of a thread that asks
+          (a thread's type glyph is 16px and its gap 6px); in a pane under 28rem the lead is one glyph wide. */}
+      <span className="flex h-5 items-center ps-[22px] @max-[28rem]:ps-0">
         <StatusMark state="waiting" word={false} aria-hidden />
       </span>
       {/* In a pane under 32rem the ask and its detail take a second line: the part a narrow pane cuts is the part he must answer. */}
@@ -306,7 +307,7 @@ export const NeedRow = memo(function NeedRow({
             {need.title}
           </span>
         </CutTip>
-        <span className={cn(CLOCK_COLUMN_CLASS, YIELDS, "leading-5")} data-clock>
+        <span className={cn(CLOCK_COLUMN_CLASS, YIELDS)} data-clock>
           {clock}
         </span>
       </span>

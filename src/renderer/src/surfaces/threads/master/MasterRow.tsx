@@ -463,7 +463,7 @@ export function MasterRowView({
   );
   const unsure = due && !!facts.quiet;
   const clockMark = (
-    <span className={cn(CLOCK_COLUMN_CLASS, dense && YIELDS, ask && "leading-5", due && (unsure ? DUE_UNSURE_CLASS : DUE_CLOCK_CLASS))} data-clock data-due={due || undefined} data-unsure={unsure || undefined} aria-description={group === "landed" ? pastDescription(digest.past, now) : undefined}>
+    <span className={cn(CLOCK_COLUMN_CLASS, dense && YIELDS, due && (unsure ? DUE_UNSURE_CLASS : DUE_CLOCK_CLASS))} data-clock data-due={due || undefined} data-unsure={unsure || undefined} aria-description={group === "landed" ? pastDescription(digest.past, now) : undefined}>
       {due && clock ? <span className="sr-only">{DONE_BY} </span> : null}
       {/* The fade of a finish that moved is the words' own: the column's opacity is what yields it to the hover actions. */}
       <span ref={finishClock}>{clock}</span>
@@ -552,7 +552,8 @@ export function MasterRowView({
   // A press on a control inside the row (its actions, the task bar) is that control's: the row keeps its hover fill.
   // Selected is `muted`, darker than the hover wash and in its place (DESIGN.md: rest, hover, selected).
   const ROW = cn(
-    "group relative grid cursor-default gap-x-2 gap-y-0 rounded-md px-2",
+    // No border of its own: the row's glyph stands on the pane's 8px, where the headings' words and the Updates' times stand.
+    "group relative grid cursor-default gap-x-2 gap-y-0 rounded-md border-0 px-2",
     LEAD_GRID_CLASS,
     selected ? cn("bg-muted", RUN_CORNERS[selected]) : cn(ROW_PRESS, "[&:has(button:active)]:bg-foreground/5"),
   );

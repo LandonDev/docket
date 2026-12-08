@@ -1,5 +1,5 @@
 import type { BatchEta, Eta } from "@server/shared/contract-eta";
-import { dueClock, etaHover, etaLive, etaTitle, etaWords, noFinishParts, noFinishWords } from "@shared/etaWords";
+import { dueClock, etaHover, etaLive, etaTitle, etaWords, lateFact, noFinishParts, noFinishWords } from "@shared/etaWords";
 import { FinishLate, FinishWords } from "../../../components/finishWords";
 import { percentOf } from "@shared/etaPercent";
 import { CircleDashed, Terminal } from "../../../chrome/icons";
@@ -9,7 +9,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../../../components/ui/
 import { cn } from "../../../lib/cn";
 import { DONE_BY, type ComingRow } from "./boardModel";
 import { useLiveFade } from "./boardMotion";
-import { CLOCK_COLUMN_CLASS, COLUMN_GAP_CLASS, DONE_COLUMN_CLASS, DUE_CLOCK_CLASS, LEAD_GRID_CLASS, MODEL_COLUMN_CLASS } from "./columns";
+import { CLOCK_COLUMN_CLASS, CLOCK_WIDTH_CLASS, COLUMN_GAP_CLASS, DONE_COLUMN_CLASS, DONE_WIDTH_CLASS, DUE_CLOCK_CLASS, FIGURE_CLASS, LEAD_GRID_CLASS, MODEL_COLUMN_CLASS } from "./columns";
 
 /**
  * The board's expected times (docs/agents/etas.md "What he sees"): when the
@@ -60,27 +60,53 @@ export function FinishLine({ finish, now, tip = false }: { finish: Eta; now: num
 }
 
 /**
- * What the head says of when the batch is done, first on its second line:
- * its finish; with none on a host that says why, what holds it, in one
- * muted phrase where the finish would stand ("No finish yet: iPad layout
- * has no estimate"); else nothing.
+ * The head's two figures, on the columns the rows under it keep (columns.ts; docs/DESIGN.md "Grounded text"): how
+ * far through its work the batch is, on the Done column's left edge, and when it is done, on the Done by column's
+ * right edge, each under a quiet word as the rows' figures stand under their headings; under the finish, on the
+ * same edge, how late it is. The host's numbers alone: nothing with no live finish, no percent without the host's
+ * `progress`. The pair keeps the two columns' widths and their gap, so it is on them wherever its right edge is
+ * the board's: beside the sentence, and under 40rem under it. Under 28rem, where the rows have no Done column, the
+ * percent stands on the sentence's left edge and the finish stays on the rows' right one.
  */
-export function HeadFinish({ eta, now }: { eta: BatchEta; now: number }) {
-  if (eta.finish) {
-    if (!etaLive(eta.finish, now)) return null;
-    // How far through its work the batch is leads its finish, as a fact of its own in the finish's size and the
-    // time's weight: the host's number (`percentOf` over `BatchEta.progress`), only there with a finish.
-    return (
-      <>
-        {eta.progress ? (
-          <span className="shrink-0 text-xs font-medium whitespace-nowrap text-foreground tabular-nums" data-head-percent>
-            {percentOf(eta.progress, eta.finish.asOf, now)}%<span className="sr-only"> done</span>
+export function HeadCells({ eta, now }: { eta: BatchEta; now: number }) {
+  const finish = eta.finish;
+  const clock = finish ? dueClock(finish.at, now) : "";
+  const time = useLiveFade(clock);
+  if (!finish || !etaLive(finish, now)) return null;
+  const hover = etaTitle(finish, now);
+  const late = lateFact(finish);
+  const word = "text-xs leading-4 text-muted-foreground";
+  return (
+    <span className={cn("flex shrink-0 items-start @max-[28rem]/head:w-full", COLUMN_GAP_CLASS)} data-head-cells>
+      {eta.progress ? (
+        <span className={cn("flex flex-col @max-[28rem]/head:w-auto", DONE_WIDTH_CLASS)} data-head-done>
+          <span className={word}>Done</span>
+          <span className={cn(FIGURE_CLASS, "text-foreground")} data-head-percent>
+            {percentOf(eta.progress, finish.asOf, now)}%
           </span>
-        ) : null}
-        <FinishLine finish={eta.finish} now={now} tip />
-      </>
-    );
-  }
+        </span>
+      ) : null}
+      <Tooltip>
+        {/* The range and what the time rests on are a screen reader's too: a hover is the pointer's alone. */}
+        <TooltipTrigger render={<span className={cn("ms-auto flex flex-col items-end @max-[28rem]/head:w-auto", CLOCK_WIDTH_CLASS)} aria-description={hover} data-finish data-late={finish.slip ? true : undefined} />}>
+          <span className={word}>Done about</span>
+          <span ref={time} className={cn(FIGURE_CLASS, "text-foreground")}>
+            {clock}
+          </span>
+          {late ? <span className="text-xs leading-4 font-medium whitespace-nowrap text-foreground tabular-nums" data-finish-late>{late}</span> : null}
+        </TooltipTrigger>
+        <TooltipContent className={HOVER}>{hover}</TooltipContent>
+      </Tooltip>
+    </span>
+  );
+}
+
+/**
+ * What the head says when the batch has no finish on a host that says why: what holds it, in one muted phrase
+ * under the sentence ("No finish yet: iPad layout has no estimate"); else nothing (a finish is `HeadCells`').
+ */
+export function HeadFinish({ eta }: { eta: BatchEta; now?: number }) {
+  if (eta.finish) return null;
   if (!eta.heldBy) return null;
   const { lead, title, tail } = noFinishParts(eta.heldBy);
   return (
@@ -110,7 +136,7 @@ export function ComingRowView({ coming, now }: { coming: ComingRow; now: number 
   return (
     // A waiting thread row's own box (Item, as MasterRow lays it out), so the glyphs, the titles and the lines stand
     // under each other at every width.
-    <Item size="xs" className={cn("grid cursor-default items-start gap-x-2 gap-y-0 rounded-md px-2 py-1.5", LEAD_GRID_CLASS)} data-coming={coming.kind} data-dense>
+    <Item size="xs" className={cn("grid cursor-default items-start gap-x-2 gap-y-0 rounded-md border-0 px-2 py-1.5", LEAD_GRID_CLASS)} data-coming={coming.kind} data-dense>
       <span className="flex h-5 items-center text-muted-foreground">
         {coming.kind === "step" ? <Terminal aria-hidden className="size-4" /> : <CircleDashed aria-hidden className="size-4" />}
       </span>

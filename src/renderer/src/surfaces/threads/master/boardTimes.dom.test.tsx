@@ -1,23 +1,23 @@
 // @vitest-environment jsdom
-/** The board's expected times (docs/agents/etas.md "What he sees"): the head's finish, a row's finish in its clock
+/** The board's expected times (docs/agents/etas.md "What he sees"): the head's cells (its percent and finish), a row's finish in its clock
  *  column, a step's, each open task's, and the rows for what has not started. */
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render } from "@testing-library/react";
 import { computeAccessibleName } from "dom-accessibility-api";
 import type { BoardDigest } from "@server/shared/contract-batch";
-import type { Eta } from "@server/shared/contract-eta";
+import type { BatchEta, Eta } from "@server/shared/contract-eta";
 import { percentOf } from "@shared/etaPercent";
-import { dueClock, etaWords } from "@shared/etaWords";
+import { dueClock, etaTitle, etaWords } from "@shared/etaWords";
 import { TooltipProvider } from "../../../components/ui/tooltip";
 import type { TodoItem } from "../../../lib/tcserver/todos";
 import type { SessionMeta } from "../../../lib/tcserver/types";
 import { wireMeta } from "../../../test/fakeMetaLink";
 import { comingRows } from "./boardModel";
 import { StatusHead, StatusStrip } from "./boardParts";
-import { ComingRowView, FinishLine, HeadFinish } from "./boardTimes";
+import { ComingRowView, FinishLine, HeadCells, HeadFinish } from "./boardTimes";
 import { StepRow } from "./BoardRows";
 import { MasterRowView } from "./MasterRow";
-import { CLOCK_COLUMN_CLASS, COLUMN_GAP_CLASS, DONE_COLUMN_CLASS, LEAD_GRID_CLASS, MODEL_COLUMN_CLASS } from "./columns";
+import { CLOCK_COLUMN_CLASS, CLOCK_WIDTH_CLASS, COLUMN_GAP_CLASS, DONE_COLUMN_CLASS, DONE_WIDTH_CLASS, FIGURE_CLASS, LEAD_GRID_CLASS, MODEL_COLUMN_CLASS } from "./columns";
 import { rowDue, taskDues } from "./rowBody";
 import type { LiveStep } from "./steps";
 
@@ -31,37 +31,71 @@ const classes = (el: Element | null) => (el?.getAttribute("class") ?? "").split(
 const menu = { rowsFor: () => [], onPick: () => {}, onOpenChange: () => {} };
 const meta = (over: Partial<SessionMeta> = {}) => ({ ...wireMeta("c1"), environmentId: "local", status: "running", activity: "Editing", ...over }) as SessionMeta;
 
-describe("the head's finish", () => {
-  const head = (finish: Eta) => draw(<HeadFinish eta={{ finish, coming: [] }} now={NOW} />);
+describe("the head's cells", () => {
+  const cells = (finish: Eta, more: Partial<BatchEta> = {}, now = NOW) => draw(<HeadCells eta={{ finish, coming: [], ...more }} now={now} />);
+  const finishCell = () => document.querySelector("[data-finish]")!;
+  /** The finish cell's three lines: the quiet word, the clock, how late. */
+  const lines = () => [...finishCell().children];
 
-  it("says Done and the time on this device's clock, the time in medium weight, in the foreground and never cut", () => {
-    head(eta(153));
-    const finish = document.querySelector("[data-finish]")!;
-    expect(finish.textContent).toBe(`Done ${etaWords(NOW + 153 * MIN, NOW)}`);
-    expect(finish.textContent).toMatch(/^Done about \d{1,2}:\d\d [AP]M$/);
-    expect(finish.querySelector(".font-medium")?.textContent).toBe(etaWords(NOW + 153 * MIN, NOW).replace(/^about /, ""));
-    expect(classes(finish)).toEqual(expect.arrayContaining(["shrink-0", "whitespace-nowrap", "text-foreground"]));
-    expect(classes(finish.parentElement)).toContain("tabular-nums");
-    expect(finish.hasAttribute("data-late")).toBe(false);
+  it("says Done about over the time on this device's clock, the time a figure in the foreground, never cut", () => {
+    cells(eta(153));
+    const [word, clock] = lines();
+    const said = etaWords(NOW + 153 * MIN, NOW);
+    expect(`${word.textContent} ${clock.textContent}`).toBe(`Done ${said}`);
+    expect(word.textContent).toBe("Done about");
+    expect(clock.textContent).toMatch(/^\d{1,2}:\d\d [AP]M$/);
+    // The word is quiet and over the figure; the figure is the rows' 13px semibold, in the foreground.
+    expect(classes(word)).toEqual(expect.arrayContaining(["text-xs", "text-muted-foreground"]));
+    expect(classes(clock)).toEqual(expect.arrayContaining([...FIGURE_CLASS.split(" "), "text-foreground"]));
+    // The cells never give way: the sentence beside them does.
+    expect(classes(document.querySelector("[data-head-cells]"))).toContain("shrink-0");
+    expect(finishCell().hasAttribute("data-late")).toBe(false);
     expect(document.querySelector("[data-finish-late]")).toBeNull();
   });
 
-  it("says how far it has slipped in words after the time, muted: the same ink, no amber, and the words cut before the time is", () => {
-    head(eta(60, { slip: 45 * MIN }));
-    const finish = document.querySelector("[data-finish]")!;
-    expect(finish.hasAttribute("data-late")).toBe(true);
-    expect(finish.className).not.toContain("warning");
-    expect(classes(finish)).toContain("text-foreground");
+  it("stands on the rows' columns: the finish on the Done by edge (its 96px, right-aligned), the percent on Done's 112px; under 28rem the percent on the left edge and the finish still on the right", () => {
+    cells(eta(60), { progress: { worked: 58 * 180_000, total: 18_000_000, rate: 5 } });
+    const box = document.querySelector("[data-head-cells]")!;
+    expect(classes(box)).toEqual(expect.arrayContaining([...COLUMN_GAP_CLASS.split(" "), "@max-[28rem]/head:w-full"]));
+    const [done, finish] = [...box.children];
+    expect(done.hasAttribute("data-head-done")).toBe(true);
+    expect(finish).toBe(finishCell());
+    // The widths are the columns' own (columns.ts), so the head cannot drift off them.
+    expect(classes(done)).toEqual(expect.arrayContaining([DONE_WIDTH_CLASS, "flex-col", "@max-[28rem]/head:w-auto"]));
+    expect(DONE_COLUMN_CLASS.split(" ")).toContain(DONE_WIDTH_CLASS);
+    expect(classes(finish)).toEqual(expect.arrayContaining([CLOCK_WIDTH_CLASS, "ms-auto", "flex-col", "items-end", "@max-[28rem]/head:w-auto"]));
+    expect(CLOCK_COLUMN_CLASS.split(" ")).toContain(CLOCK_WIDTH_CLASS);
+    expect(classes(finish)).not.toContain("@max-[28rem]/head:items-start");
+  });
+
+  it("says how late under the finish, on its edge, in the rows' words: the foreground, no amber", () => {
+    cells(eta(60, { slip: 45 * MIN }));
+    expect(finishCell().hasAttribute("data-late")).toBe(true);
     const late = document.querySelector("[data-finish-late]")!;
-    expect(late.previousElementSibling).toBe(finish);
-    expect(finish.parentElement!.textContent).toBe(`Done ${etaWords(NOW + 60 * MIN, NOW)}, 45 min later than planned`);
-    expect(classes(late)).toEqual(expect.arrayContaining(["text-muted-foreground", "truncate", "min-w-0"]));
-    expect(late.className).not.toMatch(/warning|destructive/);
+    expect(late.textContent).toBe("45 min late");
+    // The cell's last line, under the clock.
+    expect(lines()).toHaveLength(3);
+    expect(lines()[2]).toBe(late);
+    expect(classes(late)).toEqual(expect.arrayContaining(["text-xs", "font-medium", "text-foreground", "whitespace-nowrap"]));
+    expect(late.className).not.toMatch(/warning|destructive|muted/);
+    // The clock stays in the foreground beside a slip.
+    expect(classes(lines()[1])).toContain("text-foreground");
     cleanup();
-    head(eta(60, { slip: 80 * MIN }));
-    expect(document.querySelector("[data-finish-late]")!.textContent).toBe(", 1 hr 20 min later than planned");
-    // The hover keeps the range and what the time rests on: how late is on the line, said once.
-    expect(document.querySelector("[data-finish]")!.getAttribute("aria-description")).toMatch(/^Likely .+ to .+\. From 40 finished steps and threads like it, and its pace so far\.$/);
+    cells(eta(60, { slip: 80 * MIN }));
+    expect(document.querySelector("[data-finish-late]")!.textContent).toBe("1 hr 20 min late");
+    cleanup();
+    // Under a minute is no slip to say.
+    cells(eta(60, { slip: 30_000 }));
+    expect(document.querySelector("[data-finish-late]")).toBeNull();
+  });
+
+  it("keeps the range and what the time rests on for the hover and a reader: etaTitle, how late said once on the cell", () => {
+    const finish = eta(60, { slip: 45 * MIN });
+    cells(finish);
+    const said = finishCell().getAttribute("aria-description")!;
+    expect(said).toBe(etaTitle(finish, NOW));
+    expect(said).toMatch(/^Likely .+ to .+\. From 40 finished steps and threads like it, and its pace so far\.$/);
+    expect(said).not.toMatch(/late/);
   });
 
   it("is the same instant in the same words as the last row under it (the design council, round 6)", () => {
@@ -79,88 +113,25 @@ describe("the head's finish", () => {
       const [last] = comingRows([{ kind: "step", id: "release", title: "Release", stepKind: "release", eta: time }]);
       draw(
         <>
-          <HeadFinish eta={{ finish: time, coming: [] }} now={now} />
+          <HeadCells eta={{ finish: time, coming: [] }} now={now} />
           <ComingRowView coming={last} now={now} />
         </>,
       );
       const said = document.querySelector("[data-coming] [data-clock]")!.textContent!.replace(/^Done by /, "");
       expect(said).toBe(column);
-      expect(document.querySelector("[data-finish]")!.textContent).toBe(`Done about ${said}`);
+      expect(lines()[1].textContent).toBe(said);
       // A thread row's clock says it the same way.
       expect(rowDue({ eta: time }, now)).toBe(column);
       cleanup();
     }
   });
 
-  it("stands first on the head's second line, with the age giving way before it; with no status it has the line alone", () => {
-    const status = { line: "Four of nine are done.", at: NOW - 2 * MIN, movedAt: null, stale: false };
-    const finish = <HeadFinish eta={{ finish: eta(60), coming: [] }} now={NOW} />;
-    draw(<StatusHead status={status} now={NOW} finish={finish} />);
-    const line = document.querySelector("[data-finish-line]")!;
-    const age = document.querySelector("[data-status-age]")!;
-    expect(line.parentElement).toBe(age.parentElement);
-    expect(line.parentElement!.firstElementChild).toBe(line);
-    expect(line.firstElementChild).toBe(document.querySelector("[data-finish]"));
-    expect(classes(age)).toContain("shrink-[999]");
-    expect(classes(age)).not.toContain("shrink-0");
-    cleanup();
-    draw(<StatusHead status={null} now={NOW} finish={finish} />);
-    expect(document.querySelector("[data-finish]")).not.toBeNull();
-    expect(document.querySelector("[data-status-age]")).toBeNull();
-    cleanup();
-    // With no finish the age keeps its width, as before.
-    draw(<StatusHead status={status} now={NOW} />);
-    expect(classes(document.querySelector("[data-status-age]"))).toContain("shrink-0");
-    cleanup();
-    // A finish that ends in muted words (how late it is, why there is none) has the line at every width: the age
-    // after it would be a second muted fact parted from it by space alone (the design council, round 7).
-    draw(<StatusHead status={status} now={NOW} finish={<HeadFinish eta={{ finish: eta(60, { slip: 45 * MIN }), coming: [] }} now={NOW} />} finishLong />);
-    expect(document.querySelector("[data-finish-line]")!.textContent).toMatch(/45 min later than planned$/);
-    expect(document.querySelector("[data-status-age]")).toBeNull();
-    cleanup();
-    draw(<StatusHead status={status} now={NOW} finish={<HeadFinish eta={{ heldBy: { title: "iPad layout", more: 0, why: "no-time" }, coming: [] }} now={NOW} />} finishLong />);
-    expect(document.querySelector("[data-no-finish]")).not.toBeNull();
-    expect(document.querySelector("[data-status-age]")).toBeNull();
-    cleanup();
-    draw(<StatusHead status={status} now={NOW} finish={finish} />);
-    expect(document.querySelector("[data-status-age]")).not.toBeNull();
-  });
-
-  it("says what holds the finish where the finish would stand, muted, when the host says why; nothing from a host that does not", () => {
-    draw(<HeadFinish eta={{ heldBy: { title: "iPad layout", more: 0, why: "no-time" }, coming: [] }} now={NOW} />);
-    const none = document.querySelector("[data-no-finish]")!;
-    expect(none.textContent).toBe("No finish yet: iPad layout has no estimate");
-    expect(classes(none)).toEqual(expect.arrayContaining(["text-muted-foreground", "min-w-0"]));
-    expect(document.querySelector("[data-finish]")).toBeNull();
-    cleanup();
-    draw(<HeadFinish eta={{ heldBy: { title: "iPad layout", more: 2, why: "no-time" }, coming: [] }} now={NOW} />);
-    expect(document.querySelector("[data-no-finish]")!.textContent).toBe("No finish yet: iPad layout and 2 more have no estimate");
-    cleanup();
-    draw(<HeadFinish eta={{ heldBy: { title: "Tests", more: 0, why: "failed" }, coming: [] }} now={NOW} />);
-    expect(document.querySelector("[data-no-finish]")!.textContent).toBe("No finish yet: Tests failed");
-    cleanup();
-    draw(<HeadFinish eta={{ heldBy: { title: "Foundation", more: 0, why: "missing" }, coming: [] }} now={NOW} />);
-    expect(document.querySelector("[data-no-finish]")!.textContent).toBe("No finish yet: no thread is called Foundation");
-    cleanup();
-    // A long name gives way before what happened to it does: the name is the part that is cut.
-    const long = "The second half of the phone board, with the conflict screen and the retry of failed sends in one pass";
-    draw(<HeadFinish eta={{ heldBy: { title: long, more: 0, why: "failed" }, coming: [] }} now={NOW} />);
-    const [lead, name, tail] = [...document.querySelector("[data-no-finish]")!.children];
-    expect([lead.textContent, name.textContent, tail.textContent]).toEqual(["No finish yet: ", long, " failed"]);
-    expect(classes(lead)).toContain("shrink-0");
-    expect(classes(tail)).toContain("shrink-0");
-    expect(classes(name)).toEqual(expect.arrayContaining(["min-w-0", "truncate"]));
-    cleanup();
-    // An older host's answer has no reason: the head stays bare.
-    const { container } = draw(<HeadFinish eta={{ coming: [] }} now={NOW} />);
-    expect(container.textContent).toBe("");
-  });
-
-  it("draws no time for an estimate whose moment has passed with no new one, in the head, a row, a task and a thing not started", () => {
+  it("draws nothing for a finish whose moment has passed with no new one, and a row, a task and a thing not started draw no time either", () => {
     // Sol: a 9:15 estimate that outlived a sleep until 9:30 read "Done about 9:30 AM".
     const stale = eta(-15);
-    const { container } = draw(<HeadFinish eta={{ finish: stale, coming: [] }} now={NOW} />);
+    const { container } = cells(stale, { progress: { worked: 1, total: 2, rate: 1 } });
     expect(container.textContent).toBe("");
+    expect(document.querySelector("[data-head-cells]")).toBeNull();
     expect(rowDue({ eta: stale }, NOW)).toBe("");
     expect(taskDues([{ content: "Tests", status: "in_progress" }], { ...stale, steps: [{ name: "Tests", status: "in_progress", at: NOW - 15 * MIN }] }, NOW)).toEqual([undefined]);
     // A task's own time that has passed says nothing while the thread's finish still stands (a 6:57 task at 7:12).
@@ -172,11 +143,20 @@ describe("the head's finish", () => {
     expect(document.querySelector("[data-coming] [data-clock]")!.textContent).toBe("");
     expect(document.querySelector("[data-coming] [data-due]")).toBeNull();
     cleanup();
-    // One that has only just passed is still said, as it was: the host's next look is on its way, and the minute
-    // it is read in is a time nobody gave.
-    draw(<HeadFinish eta={{ finish: eta(-1), coming: [] }} now={NOW} />);
-    expect(document.querySelector("[data-finish]")!.textContent).toBe(`Done ${etaWords(NOW - MIN, NOW - MIN)}`);
-    expect(etaWords(NOW - MIN, NOW)).toBe(etaWords(NOW - MIN, NOW - MIN));
+    // In the head: the expired finish leaves the sentence and its age, and no cells.
+    const status = { line: "Four of nine are done.", at: NOW - 2 * MIN, movedAt: null, stale: false };
+    draw(<StatusHead status={status} now={NOW} cells={<HeadCells eta={{ finish: stale, coming: [] }} now={NOW} />} />);
+    expect(document.querySelector("[data-head-cells]")).toBeNull();
+    expect(document.querySelector("[data-status-words]")).not.toBeNull();
+    expect(document.querySelector("[data-status-age]")).not.toBeNull();
+  });
+
+  it("says a finish that has only just passed as it was, unsure as it is: the host's next look is on its way", () => {
+    // The minute it is read in is a time nobody gave.
+    cells(eta(-1));
+    const said = etaWords(NOW - MIN, NOW - MIN);
+    expect(`${lines()[0].textContent} ${lines()[1].textContent}`).toBe(`Done ${said}`);
+    expect(etaWords(NOW - MIN, NOW)).toBe(said);
   });
 });
 
@@ -185,42 +165,36 @@ describe("the head's percent", () => {
   const progress = { worked: 58 * 180_000, total: 18_000_000, rate: 5 };
   const percent = () => document.querySelector("[data-head-percent]");
 
-  it("leads the finish with how far through its work the batch is: the host's number, said as done to a reader", () => {
+  it("leads the finish under Done with how far through its work the batch is: the host's number, a figure", () => {
     const finish = eta(60);
-    draw(<HeadFinish eta={{ finish, progress, coming: [] }} now={NOW} />);
+    draw(<HeadCells eta={{ finish, progress, coming: [] }} now={NOW} />);
     const el = percent()!;
     const said = percentOf(progress, finish.asOf, NOW);
     expect(said).toBe(58);
-    expect(el.textContent).toBe(`${said}% done`);
-    expect(el.querySelector(".sr-only")?.textContent).toBe(" done");
-    // Before the finish line, beside it: the first fact of the head's second line.
-    expect(el.nextElementSibling).toBe(document.querySelector("[data-finish-line]"));
-    expect(el.compareDocumentPosition(document.querySelector("[data-finish]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // The finish's size and the time's weight, in the foreground, never cut.
-    expect(classes(el)).toEqual(expect.arrayContaining(["shrink-0", "text-xs", "font-medium", "whitespace-nowrap", "text-foreground", "tabular-nums"]));
-  });
-
-  it("stands first on the head's second line, before the finish", () => {
-    const status = { line: "Four of nine are done.", at: NOW - 2 * MIN, movedAt: null, stale: false };
-    draw(<StatusHead status={status} now={NOW} finish={<HeadFinish eta={{ finish: eta(60), progress, coming: [] }} now={NOW} />} />);
-    const line = document.querySelector("[data-finish-line]")!;
-    expect(line.parentElement!.firstElementChild).toBe(percent());
-    expect(percent()!.nextElementSibling).toBe(line);
+    expect(el.textContent).toBe(`${said}%`);
+    // Under its quiet word, which says what it is to the eye and to a reader alike.
+    const cell = el.closest("[data-head-done]")!;
+    expect(cell.firstElementChild!.textContent).toBe("Done");
+    expect(cell.lastElementChild).toBe(el);
+    expect(cell.textContent).toBe("Done58%");
+    // Before the finish, in the cells' reading order.
+    expect(cell.nextElementSibling).toBe(document.querySelector("[data-finish]"));
+    expect(classes(el)).toEqual(expect.arrayContaining([...FIGURE_CLASS.split(" "), "text-foreground"]));
   });
 
   it("reads on the clock it is handed: the host's worked clock counted on to now", () => {
     const finish = eta(60);
     const later = NOW + 6 * MIN;
-    const { rerender } = draw(<HeadFinish eta={{ finish, progress, coming: [] }} now={NOW} />);
-    expect(percent()!.textContent).toBe("58% done");
+    const { rerender } = draw(<HeadCells eta={{ finish, progress, coming: [] }} now={NOW} />);
+    expect(percent()!.textContent).toBe("58%");
     rerender(
       <TooltipProvider>
-        <HeadFinish eta={{ finish, progress, coming: [] }} now={later} />
+        <HeadCells eta={{ finish, progress, coming: [] }} now={later} />
       </TooltipProvider>,
     );
     const moved = percentOf(progress, finish.asOf, later);
     expect(moved).toBeGreaterThan(58);
-    expect(percent()!.textContent).toBe(`${moved}% done`);
+    expect(percent()!.textContent).toBe(`${moved}%`);
   });
 
   it("is the host's number as percentOf says it, floor and ceiling included", () => {
@@ -230,32 +204,140 @@ describe("the head's percent", () => {
       { worked: 3_600_000, total: 3_600_000, rate: 1 },
     ]) {
       const finish = eta(60);
-      draw(<HeadFinish eta={{ finish, progress: p, coming: [] }} now={NOW} />);
-      expect(percent()!.textContent).toBe(`${percentOf(p, finish.asOf, NOW)}% done`);
+      draw(<HeadCells eta={{ finish, progress: p, coming: [] }} now={NOW} />);
+      expect(percent()!.textContent).toBe(`${percentOf(p, finish.asOf, NOW)}%`);
       cleanup();
     }
     // Never 100 while the work goes on.
-    draw(<HeadFinish eta={{ finish: eta(60), progress: { worked: 3_600_000, total: 3_600_000, rate: 1 }, coming: [] }} now={NOW} />);
-    expect(percent()!.textContent).toBe("99% done");
+    draw(<HeadCells eta={{ finish: eta(60), progress: { worked: 3_600_000, total: 3_600_000, rate: 1 }, coming: [] }} now={NOW} />);
+    expect(percent()!.textContent).toBe("99%");
   });
 
   it("is not drawn without the host's progress, without a finish, or with a finish whose moment has passed", () => {
-    draw(<HeadFinish eta={{ finish: eta(60), coming: [] }} now={NOW} />);
+    draw(<HeadCells eta={{ finish: eta(60), coming: [] }} now={NOW} />);
     expect(percent()).toBeNull();
-    expect(document.querySelector("[data-finish]")).not.toBeNull();
+    expect(document.querySelector("[data-head-done]")).toBeNull();
+    // The finish keeps its cell alone.
+    expect(document.querySelector("[data-head-cells]")!.children).toHaveLength(1);
     cleanup();
-    // No finish: what holds it, and no percent.
-    draw(<HeadFinish eta={{ progress, heldBy: { title: "iPad layout", more: 0, why: "no-time" }, coming: [] }} now={NOW} />);
-    expect(percent()).toBeNull();
-    expect(document.querySelector("[data-no-finish]")).not.toBeNull();
-    cleanup();
-    draw(<HeadFinish eta={{ progress, coming: [] }} now={NOW} />);
-    expect(percent()).toBeNull();
-    cleanup();
-    // A finish no longer live: the head is bare, the percent with it.
-    const { container } = draw(<HeadFinish eta={{ finish: eta(-15), progress, coming: [] }} now={NOW} />);
+    const { container } = draw(<HeadCells eta={{ progress, heldBy: { title: "iPad layout", more: 0, why: "no-time" }, coming: [] }} now={NOW} />);
     expect(percent()).toBeNull();
     expect(container.textContent).toBe("");
+    cleanup();
+    const bare = draw(<HeadCells eta={{ finish: eta(-15), progress, coming: [] }} now={NOW} />);
+    expect(percent()).toBeNull();
+    expect(bare.container.textContent).toBe("");
+  });
+});
+
+describe("the head with no finish", () => {
+  it("says what holds the finish under the sentence, muted, when the host says why; nothing from a host that does not", () => {
+    draw(<HeadFinish eta={{ heldBy: { title: "iPad layout", more: 0, why: "no-time" }, coming: [] }} />);
+    const none = document.querySelector("[data-no-finish]")!;
+    expect(none.textContent).toBe("No finish yet: iPad layout has no estimate");
+    expect(classes(none)).toEqual(expect.arrayContaining(["text-muted-foreground", "min-w-0"]));
+    expect(document.querySelector("[data-finish]")).toBeNull();
+    cleanup();
+    draw(<HeadFinish eta={{ heldBy: { title: "iPad layout", more: 2, why: "no-time" }, coming: [] }} />);
+    expect(document.querySelector("[data-no-finish]")!.textContent).toBe("No finish yet: iPad layout and 2 more have no estimate");
+    cleanup();
+    draw(<HeadFinish eta={{ heldBy: { title: "Tests", more: 0, why: "failed" }, coming: [] }} />);
+    expect(document.querySelector("[data-no-finish]")!.textContent).toBe("No finish yet: Tests failed");
+    cleanup();
+    draw(<HeadFinish eta={{ heldBy: { title: "Foundation", more: 0, why: "missing" }, coming: [] }} />);
+    expect(document.querySelector("[data-no-finish]")!.textContent).toBe("No finish yet: no thread is called Foundation");
+    cleanup();
+    // A long name gives way before what happened to it does: the name is the part that is cut.
+    const long = "The second half of the phone board, with the conflict screen and the retry of failed sends in one pass";
+    draw(<HeadFinish eta={{ heldBy: { title: long, more: 0, why: "failed" }, coming: [] }} />);
+    const [lead, name, tail] = [...document.querySelector("[data-no-finish]")!.children];
+    expect([lead.textContent, name.textContent, tail.textContent]).toEqual(["No finish yet: ", long, " failed"]);
+    expect(classes(lead)).toContain("shrink-0");
+    expect(classes(tail)).toContain("shrink-0");
+    expect(classes(name)).toEqual(expect.arrayContaining(["min-w-0", "truncate"]));
+    cleanup();
+    // An older host's answer has no reason: the head stays bare.
+    const { container } = draw(<HeadFinish eta={{ coming: [] }} />);
+    expect(container.textContent).toBe("");
+  });
+
+  it("is nothing once the batch has a finish, live or not: the finish is the cells'", () => {
+    for (const finish of [eta(60), eta(-15)]) {
+      const { container } = draw(<HeadFinish eta={{ finish, heldBy: { title: "iPad layout", more: 0, why: "no-time" }, coming: [] }} />);
+      expect(container.textContent).toBe("");
+      cleanup();
+    }
+  });
+
+  it("stands first on the head's second line, under the sentence; told it is long, the line is its alone", () => {
+    const status = { line: "Four of nine are done.", at: NOW - 2 * MIN, movedAt: null, stale: false };
+    const held = <HeadFinish eta={{ heldBy: { title: "iPad layout", more: 0, why: "no-time" }, coming: [] }} />;
+    draw(<StatusHead status={status} now={NOW} finish={held} />);
+    const none = document.querySelector("[data-no-finish]")!;
+    const age = document.querySelector("[data-status-age]")!;
+    expect(none.parentElement).toBe(age.parentElement);
+    expect(none.parentElement!.firstElementChild).toBe(none);
+    expect(classes(age)).toContain("shrink-[999]");
+    cleanup();
+    // After a finish that ends in muted words the age is not drawn at any width (the design council, round 7).
+    draw(<StatusHead status={status} now={NOW} finish={held} finishLong />);
+    expect(document.querySelector("[data-no-finish]")).not.toBeNull();
+    expect(document.querySelector("[data-status-age]")).toBeNull();
+    cleanup();
+    draw(<StatusHead status={null} now={NOW} finish={held} />);
+    expect(document.querySelector("[data-no-finish]")).not.toBeNull();
+    expect(document.querySelector("[data-status-age]")).toBeNull();
+    cleanup();
+    // With no finish the age keeps its width, as before.
+    draw(<StatusHead status={status} now={NOW} />);
+    expect(classes(document.querySelector("[data-status-age]"))).toContain("shrink-0");
+  });
+});
+
+describe("the head with its cells", () => {
+  const status = { line: "Four of nine are done.", at: NOW - 2 * MIN, movedAt: null, stale: false };
+  const progress = { worked: 58 * 180_000, total: 18_000_000, rate: 5 };
+  const withCells = (s: typeof status | null = status, loaded = true) =>
+    draw(<StatusHead status={s} now={NOW} loaded={loaded} cells={<HeadCells eta={{ finish: eta(60, { slip: 45 * MIN }), progress, coming: [] }} now={NOW} />} />);
+
+  it("holds the sentence and the cells in one grid, the sentence first in reading order, the cells beside it and under it in a narrow head", () => {
+    withCells();
+    const words = document.querySelector("[data-status-words]")!;
+    const box = document.querySelector("[data-head-cells]")!;
+    expect(words.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The sentence's block, which takes what the cells leave, then the cells in their own.
+    const figures = box.parentElement!;
+    expect(figures.hasAttribute("data-head-figures")).toBe(true);
+    const grid = figures.parentElement!;
+    expect(grid.firstElementChild!.contains(words)).toBe(true);
+    expect(classes(grid)).toEqual(expect.arrayContaining(["grid", "items-start", "grid-cols-[minmax(0,1fr)_auto]", "@max-[28rem]/head:grid-cols-1"]));
+    expect(classes(figures)).toEqual(expect.arrayContaining(["col-start-2", "row-start-1", "@max-[40rem]/head:row-start-2", "@max-[28rem]/head:row-start-3"]));
+    // Each fact once: the percent, the finish and how late in the cells, none on the line under the sentence.
+    expect(document.querySelectorAll("[data-head-percent]")).toHaveLength(1);
+    expect(document.querySelectorAll("[data-finish]")).toHaveLength(1);
+    expect(document.querySelector("[data-finish-late]")!.closest("[data-head-cells]")).toBe(box);
+    expect(document.querySelector("[data-finish-line]")).toBeNull();
+  });
+
+  it("keeps the age under the sentence, on its left edge, at its own width", () => {
+    withCells();
+    const age = document.querySelector("[data-status-age]")!;
+    const row = document.querySelector("[data-head-cells]")!.parentElement!;
+    expect(age.textContent).toBe("Updated 2 min ago");
+    // The line under the row, not in it.
+    expect(row.contains(age)).toBe(false);
+    expect(row.compareDocumentPosition(age) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(age.parentElement!.parentElement).toBe(row.parentElement);
+    expect(classes(age)).toContain("shrink-0");
+  });
+
+  it("draws the cells with no status too, and none while the status is loading", () => {
+    withCells(null);
+    expect(document.querySelector("[data-head-cells]")).not.toBeNull();
+    expect(document.querySelector("[data-status-age]")).toBeNull();
+    cleanup();
+    withCells(status, false);
+    expect(document.querySelector("[data-head-cells]")).toBeNull();
   });
 });
 
@@ -554,6 +636,8 @@ describe("a thing that has not started", () => {
     draw(<ComingRowView coming={planned} now={NOW} />);
     // The lead column every row keeps (16px under 28rem), so the titles start on one edge down the board.
     expect(classes(row())).toEqual(expect.arrayContaining(LEAD_GRID_CLASS.split(" ")));
+    // No border of its own: its glyph on the pane's 8px, where a thread row's stands.
+    expect(classes(row())).toEqual(expect.arrayContaining(["border-0", "px-2"]));
     const [lead, body] = [...row().children];
     expect(lead.querySelector("svg")).not.toBeNull();
     expect(classes(lead)).not.toContain("justify-center");
