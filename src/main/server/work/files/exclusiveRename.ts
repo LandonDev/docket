@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { rename as fsRename, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, win32 } from 'node:path'
 import { compileCs, defaultCsc } from '../../procTree'
 
 /**
@@ -94,7 +94,9 @@ export async function renameExclusive(from: string, to: string, deps: ExclusiveR
     }
     if (platform === 'darwin') return (await run('/usr/bin/osascript', ['-l', 'JavaScript', '-e', MAC_SCRIPT, from, to])).stdout.trim() === 'ok'
     if (platform === 'win32') {
-      const out = await run(await (deps.winExe ?? windowsHelper)(), [from, to])
+      // The long-path form (`\\?\C:\…`): MoveFileExW refuses a plain path of 260 characters or more in a helper with no
+      // long-path manifest, which Node's own calls never did (Opus R2-O1).
+      const out = await run(await (deps.winExe ?? windowsHelper)(), [win32.toNamespacedPath(from), win32.toNamespacedPath(to)])
       return out.code === 0 && out.stdout.trim() === 'ok'
     }
   } catch {

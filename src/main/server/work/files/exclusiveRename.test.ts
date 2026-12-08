@@ -80,8 +80,20 @@ describe('the call on each platform', () => {
   it('Windows: MoveFileExW with no flags through the compiled helper; its error code is a refusal', async () => {
     const winExe = async () => 'C:\\T\\tempcode-rename.exe'
     expect(await renameExclusive('C:\\a', 'C:\\b', { platform: 'win32', winExe, run: answer('ok') })).toBe(true)
-    expect(calls[0]).toEqual({ file: 'C:\\T\\tempcode-rename.exe', args: ['C:\\a', 'C:\\b'] })
+    expect(calls[0]).toEqual({ file: 'C:\\T\\tempcode-rename.exe', args: ['\\\\?\\C:\\a', '\\\\?\\C:\\b'] })
     expect(await renameExclusive('C:\\a', 'C:\\b', { platform: 'win32', winExe, run: answer('', 183) })).toBe(false)
+  })
+
+  it('Windows: a path of 260 characters or more, and a network share, go in their long-path form (Opus R2-O1)', async () => {
+    const winExe = async () => 'C:\\T\\tempcode-rename.exe'
+    const deep = `C:\\Users\\him\\Purdue\\${'Esports Staff - General\\'.repeat(12)}Plan.docx`
+    expect(deep.length).toBeGreaterThanOrEqual(260)
+    await renameExclusive(deep, `${deep}.moved`, { platform: 'win32', winExe, run: answer('ok') })
+    await renameExclusive('\\\\nas\\share\\a', '\\\\nas\\share\\b', { platform: 'win32', winExe, run: answer('ok') })
+    expect(calls.map((c) => c.args)).toEqual([
+      [`\\\\?\\${deep}`, `\\\\?\\${deep}.moved`],
+      ['\\\\?\\UNC\\nas\\share\\a', '\\\\?\\UNC\\nas\\share\\b']
+    ])
   })
 
   it('a tool that will not start, a helper that will not compile, or another system: false, and nothing claimed', async () => {
